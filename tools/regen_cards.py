@@ -460,14 +460,14 @@ MHG_R = [
      'Screen': 'Gimbal lock on / off', 'Where': 'Right hat press', 'Group': 'right hat', 'Actions': ['v_weapon_gimbals_state_toggle'],
      'VariantActions': {'salvage': ['v_salvage_reset_gimbal']},
      'ScreenVariants': {'salvage': 'Reset the salvage gimbal to center'}},
-    {'Label': '17', 'Primary': 'Scan angle +', 'Variants': [V('Salv:', 'tractor dist + (trial)', C_SALV)],
-     'Screen': 'Increase the scanning angle', 'Where': 'Lower hat up', 'Group': 'lower hat', 'Actions': ['v_inc_scan_focus_level'],
+    {'Label': '17', 'Primary': 'Scan angle + (narrows)', 'Variants': [V('Salv:', 'tractor dist + (trial)', C_SALV)],
+     'Screen': 'Increase the scanning angle (narrows the scan cone)', 'Where': 'Lower hat up', 'Group': 'lower hat', 'Actions': ['v_inc_scan_focus_level'],
      'VariantActions': {'salvage': ['tractor_beam_vehicle_increase_distance']},
      'ScreenVariants': {'salvage': 'Vehicle tractor beam: push the held object further out'}},
     {'Label': '18', 'Primary': 'Activate scanning (hold)',
      'Screen': 'Scan the target under the reticle (hold)', 'Where': 'Lower hat right', 'Group': 'lower hat', 'Actions': ['v_scanning_trigger_scan']},
-    {'Label': '19', 'Primary': 'Scan angle -', 'Variants': [V('Salv:', 'tractor dist - (trial)', C_SALV)],
-     'Screen': 'Decrease the scanning angle', 'Where': 'Lower hat down', 'Group': 'lower hat', 'Actions': ['v_dec_scan_focus_level'],
+    {'Label': '19', 'Primary': 'Scan angle - (widens)', 'Variants': [V('Salv:', 'tractor dist - (trial)', C_SALV)],
+     'Screen': 'Decrease the scanning angle (widens the scan cone)', 'Where': 'Lower hat down', 'Group': 'lower hat', 'Actions': ['v_dec_scan_focus_level'],
      'VariantActions': {'salvage': ['tractor_beam_vehicle_decrease_distance']},
      'ScreenVariants': {'salvage': 'Vehicle tractor beam: pull the held object closer'}},
     {'Label': '20', 'Primary': 'Radar ping',
@@ -776,6 +776,10 @@ MAPS = {
 # means what the status claims: read the quote when you change either. A function with no entry has
 # no status: the docs record neither a flight report nor a doubt about how that binding behaves.
 STATUS = [
+    {'Control': 'js1 2', 'Part': None, 'Status': 'unverified', 'Quote': [
+        {'In': '§6 item 28', 'Text': 'Tried once, inconclusive (2026-11-28, about 12:50 PM).'},
+        {'In': '§6 item 28', 'Text': ('With no missiles fitted, neither a tap nor a hold could launch anything, so the hold '
+                                     'is not checked yet.')}]},
     {'Control': 'js1 3', 'Part': None, 'Status': 'flown', 'Quote': [
         {'In': '§4 Mode switching & LAMP', 'Text': 'Confirmed working in cockpit view.'}]},
     {'Control': 'js1 12', 'Part': 'mining', 'Status': 'flown', 'When': '2026-11-27', 'Quote': [
@@ -802,17 +806,12 @@ STATUS = [
                                      'left / right · ↓ flip the beam axis · press = gimbal reset, with fire left / right '
                                      'on MTQ A2 / A3.')},
         {'In': '§4 Salvage', 'Text': "None of the bank's functions has been confirmed in-ship in its new place (nor was it on the wings)."}]},
-    {'Control': 'js1 17', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§4 Radar & scanning', 'Text': ('Which way the cone actually goes is unverified - nobody has checked in a '
-                                              'ship, and this row used to say the opposite ("narrows the cone"), §6 item 26.')},
-        {'In': '§6 item 26', 'Text': ('Not checked in a ship, and only the user can settle it: in Scan operator mode (knob '
-                                     'detent 3), press lower hat ↑ a few times and watch whether the scan cone on the HUD '
-                                     'gets wider or narrower.')}]},
-    {'Control': 'js1 19', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§4 Radar & scanning', 'Text': 'Direction unverified, as above (this row used to say "widens the cone").'},
-        {'In': '§6 item 26', 'Text': ('Not checked in a ship, and only the user can settle it: in Scan operator mode (knob '
-                                     'detent 3), press lower hat ↑ a few times and watch whether the scan cone on the HUD '
-                                     'gets wider or narrower.')}]},
+    {'Control': 'js1 17', 'Part': None, 'Status': 'flown', 'When': '2026-11-28', 'Quote': [
+        {'In': '§4 Radar & scanning', 'Text': 'Narrows the scan cone, confirmed by the user on 2026-11-28 (§6 item 26).'},
+        {'In': '§6 item 26', 'Text': 'Confirmed by the user (2026-11-28): lower hat ↑ narrows the scan cone and ↓ widens it.'}]},
+    {'Control': 'js1 19', 'Part': None, 'Status': 'flown', 'When': '2026-11-28', 'Quote': [
+        {'In': '§4 Radar & scanning', 'Text': 'Widens the scan cone, confirmed by the user on 2026-11-28 (§6 item 26).'},
+        {'In': '§6 item 26', 'Text': 'Confirmed by the user (2026-11-28): lower hat ↑ narrows the scan cone and ↓ widens it.'}]},
     {'Control': 'js1 17', 'Part': 'salvage', 'Status': 'trial', 'Quote': [
         {'In': '§4 Salvage', 'Text': ('Trial (2026-11-26): push an object held by the vehicle tractor beam further out - for '
                                      'the Golem OX, whose tractor turret hangs off a salvage controller in the game files.')},
@@ -844,19 +843,19 @@ STATUS = [
     {'Control': 'js1 29', 'Part': None, 'Status': 'flown', 'When': '2026-11-26', 'Quote': [
         {'In': '§6 item 24', 'Text': 'Confirmed in flight (user, 2026-11-26 night): "pressing the coolie hat button goes in reverse now".'}]},
     {'Control': 'js1 49', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 29', 'Text': 'The six moved bindings were written 2026-11-28, not yet loaded in game or flown.'}]},
+        {'In': '§6 item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
     {'Control': 'js1 50', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 29', 'Text': 'The six moved bindings were written 2026-11-28, not yet loaded in game or flown.'}]},
+        {'In': '§6 item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
     {'Control': 'js1 51', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 29', 'Text': 'The six moved bindings were written 2026-11-28, not yet loaded in game or flown.'}]},
+        {'In': '§6 item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
     {'Control': 'js1 52', 'Part': None, 'Status': 'flown', 'When': '2026-11-26', 'Quote': [
         {'In': '§6 item 23', 'Text': 'The stick press (29) reversed fine, and so did the AB6 wing power panel.'}]},
     {'Control': 'js1 53', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 29', 'Text': 'The six moved bindings were written 2026-11-28, not yet loaded in game or flown.'}]},
+        {'In': '§6 item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
     {'Control': 'js1 54', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 29', 'Text': 'The six moved bindings were written 2026-11-28, not yet loaded in game or flown.'}]},
+        {'In': '§6 item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
     {'Control': 'js1 55', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 29', 'Text': 'The six moved bindings were written 2026-11-28, not yet loaded in game or flown.'}]},
+        {'In': '§6 item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
     {'Control': 'js1 56', 'Part': None, 'Status': 'flown', 'When': '2026-11-26', 'Quote': [
         {'In': '§6 item 23', 'Text': 'The stick press (29) reversed fine, and so did the AB6 wing power panel.'}]},
     {'Control': 'js2 1', 'Part': None, 'Status': 'unverified', 'Quote': [
@@ -905,7 +904,7 @@ STATUS = [
         {'In': '§6 item 14', 'Text': ("Update 2026-11-28: all five work in the Corsair, by the user's report: the four "
                                      'raises (js2 53 to 56) and the reset on the hat press (js2 52).')}]},
     {'Control': 'js2 57', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 30', 'Text': 'Pin on the tap of js2 57 was written 2026-11-28, not yet loaded in game or flown.'}]},
+        {'In': '§6 item 30', 'Text': 'Pin on the tap of js2 57 is loaded and accepted by the game, not yet reported flown.'}]},
     {'Control': 'js2 58', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': '§6 item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
                                      'of that day, §10.3).')},

@@ -184,7 +184,8 @@ runs on the replay's clock.
 - **The preflight check** (`state.preflight`: `ok`, `text`, `order` "usual" or "differs",
   `missing`). The preflight check passes when the AB6 and the MTQ both appear in the
   `Connected joystick` lines, in any order: a different order is a note, not an alert. The
-  keyboard, MTQ, AB6 order worked on 2026-11-27 by the user's report, reason unconfirmed. It fails
+  keyboard, MTQ, AB6 order worked on 2026-11-27 by the user's report; why is seen since 2026-11-28 (root
+  `CLAUDE.md` §1: the saved profile keeps each instance on its device by Product GUID). It fails
   red only when either device is missing, as in the twelve AB6-missing launches in logbackups. The
   board builds the red alert and the Preflight view from it; the page's strip shows Pass or Fail
   from `ok`, with a quiet "other order" when `order` is "differs".

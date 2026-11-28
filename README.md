@@ -197,7 +197,9 @@ on a Mac.
   together with the reset on the left wing and the power toggles above shields-to-max on the
   right. The same day the decoupled toggle came off the rig (it was too easy to hit while pinning
   a target), and the COM hat press went back to pinning the target with a quick tap. Both changes
-  pass the game-data check but have not been loaded in the game or flown yet.
+  were loaded that afternoon and the game accepted every entry; neither has been reported from a
+  flight yet. The same day the scan-angle buttons were tried in a ship: the stick's lower hat up
+  narrows the scan cone and down widens it, the opposite of what the game's labels suggest.
 
 > Badges are self-reported — this is my personal config repo, not a CI'd codebase. The XML
 > "passing" claim is reproducible locally with the `xmllint` command above, and the game-data

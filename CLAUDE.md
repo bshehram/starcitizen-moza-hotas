@@ -5,7 +5,7 @@ This document explains, in detail, **what every bound control does**, **how the 
 
 - **Profile file:** [`MOZA.xml`](MOZA.xml) - the actual bindings loaded by the game.
 - **Master action catalog:** [`reference/SC_KEYBINDS_DATABASE_v4.10.md`](reference/SC_KEYBINDS_DATABASE_v4.10.md) - every action the installed game build defines (1,104 entries across 50 actionmaps), grouped by its **true actionmap**, with the in-game label, description and the game's default keyboard/joystick/gamepad bindings. Read straight out of the game's own `Data.p4k`. Versioned to the SC patch it was read from (**4.10** - build `4.10.201.48085`, the Alpha 4.10.3 line).
-- **Game-data tool:** [`tools/gamedata.py`](tools/gamedata.py) - `check` pre-flights `MOZA.xml` against the installed build (unknown actions, wrong actionmaps, un-overridden game defaults); `catalog` regenerates the catalog above. See [Refreshing the keybind database](#7-refreshing-the-keybind-database) and [§10](#10-authoritative-actionmaps---local-sources--validation).
+- **Game-data tool:** [`tools/gamedata.py`](tools/gamedata.py) - `check` pre-flights `MOZA.xml` against the installed build (unknown actions, wrong actionmaps, un-overridden game defaults); `catalog` regenerates the catalog above. `actions` writes the dashboard's list of the game's actions (every one with a menu name, and those without one that touch the stick: 769 of 1,104 in 4.10), each marked bound or not (`dashboard/data/rig/actions.json`, git-ignored; the dashboard's service is to rebuild it at start-up). See [Refreshing the keybind database](#7-refreshing-the-keybind-database) and [§10](#10-authoritative-actionmaps---local-sources--validation).
 - **Fleet:** the ships this profile is tuned for, and which controls matter on each, are in [§11](#11-fleet---what-each-ship-uses).
 - **Device diagrams:** `diagrams/MOZA_AB6.png`, `diagrams/MOZA_MHG.png`, `diagrams/MOZA_MTQ.png` - the manufacturer button-number maps these bindings are based on. **Do not delete these** - they're the source art for the reference cards below.
 - **Button-reference cards:** [`cards/MOZA_MHG_AB6_ref.png`](cards/MOZA_MHG_AB6_ref.png) (js1: grip 1-29 **+** base 49-62, combined) and [`cards/MOZA_MTQ_ref.png`](cards/MOZA_MTQ_ref.png) (js2 throttle 1-65) - printable **US-Letter landscape (11×8.5)** "cheat sheets": each manufacturer diagram is split into its sub-views and stacked large in the left ~60%, beside a **button# → function** lookup table in the right ~40%. The `.svg` next to each PNG is its editable source. See [Regenerating the button-reference cards](#8-regenerating-the-button-reference-cards) (§8).
@@ -70,7 +70,7 @@ Product GUIDs as written in the profile:
 
 > **Why instance numbers matter:** `js1`/`js2` are assigned by the order the game enumerates USB devices. If Windows re-enumerates them (USB port change, hub, reconnect order), `js1` and `js2` can **swap**, and every binding in this file will point at the wrong stick. If your bindings suddenly land on the wrong device, that's the cause - re-plug in the original order, or swap the `instance="1"`/`instance="2"` Product lines. *(Qualified on 2026-11-27: the order of the `Connected joystickN` lines in `Game.log` is not by itself the instance order. See the note below.)*
 >
-> **⚠ There is a third "joystick" on this PC - the keyboard.** The **Razer Huntsman V3 Pro** (an analog keyboard) exposes a DirectInput game controller, `Joystick (Razer Huntsman V3 Pro)  {02A61532-…}`. Normally the game enumerates AB6 = joystick 1, MTQ = joystick 2, Razer = joystick 3 and it is harmless. But in twelve logged launches (2026-02-02, 02-04, 03-08, 03-15 twice, 04-03, 06-24, 06-25 twice, 08-22, 08-23 and 11-24 at 11:34 AM; counted by the dashboard's log reader over all 409 logs on 2026-11-27, where this note used to know only the two August ones) the **AB6 was not detected at launch** (an FFB base that is powered off or still booting does not enumerate) and the **Razer keyboard took slot 1** - every `js1_` binding then pointed at the keyboard and the stick was dead. Check with `Connected joystick0/1/2` near the top of `…\LIVE\Game.log`, or run `python dashboard/scdash.py timeline`, whose header lists the joysticks in order with a PASS or FAIL. **The order of those lines is not the whole story (2026-11-27, 12:57 PM launch):** the log listed the keyboard first, the throttle second and the AB6 **third** (`joystick0` = Razer, `joystick1` = MTQ, `joystick2` = AB6), and the user, sitting in the Golem that session, reported that **the AB6 and the MTQ both worked fine**. So with all three devices present, a different order in the log did not move the stick off `js1`. Likely reason, not yet confirmed: the game's saved profile pins each instance to a device by its `Product` GUID (`…\Profiles\default\actionmaps.xml` listed instance 1 = AB6, 2 = MTQ, 3 = Razer before that launch). The game did **not** rewrite that file when the session ended at 2:12 PM (its timestamp stayed at 7:27 AM; it is rewritten after a profile is loaded, and none was), so it still lists the same three and the question stays open. A way to settle it: load `MOZA.xml` in a session whose log lists the devices in another order, quit, and read which device the file then gives instance 1. What is still a real failure is the AB6 **missing** from the list. An earlier version of this note, written an hour before the user's report, stated as fact that `js1_` pointed at the keyboard in that session: that was an inference from the log and it was wrong. Fix: make sure the AB6 is powered and seen by MOZA Cockpit **before** starting the game, then restart the game; turning off the keyboard's controller/gamepad mode in Razer Synapse would remove the risk entirely. Device IDs were re-verified after the Nov-2026 MOZA Cockpit update: AB6 = `VID_346E PID_1002`, MTQ = `VID_346E PID_1101`, DirectInput names unchanged - the Product GUIDs above still match.
+> **⚠ There is a third "joystick" on this PC - the keyboard.** The **Razer Huntsman V3 Pro** (an analog keyboard) exposes a DirectInput game controller, `Joystick (Razer Huntsman V3 Pro)  {02A61532-…}`. Normally the game enumerates AB6 = joystick 1, MTQ = joystick 2, Razer = joystick 3 and it is harmless. But in twelve logged launches (2026-02-02, 02-04, 03-08, 03-15 twice, 04-03, 06-24, 06-25 twice, 08-22, 08-23 and 11-24 at 11:34 AM; counted by the dashboard's log reader over all 409 logs on 2026-11-27, where this note used to know only the two August ones) the **AB6 was not detected at launch** (an FFB base that is powered off or still booting does not enumerate) and the **Razer keyboard took slot 1** - every `js1_` binding then pointed at the keyboard and the stick was dead. Check with `Connected joystick0/1/2` near the top of `…\LIVE\Game.log`, or run `python dashboard/scdash.py timeline`, whose header lists the joysticks in order with a PASS or FAIL. **The order of those lines is not the whole story (2026-11-27, 12:57 PM launch):** the log listed the keyboard first, the throttle second and the AB6 **third** (`joystick0` = Razer, `joystick1` = MTQ, `joystick2` = AB6), and the user, sitting in the Golem that session, reported that **the AB6 and the MTQ both worked fine**. So with all three devices present, a different order in the log did not move the stick off `js1`. **Why, seen on 2026-11-28:** the game's saved profile keeps each instance on its device by its `Product` GUID, whatever the order of the log lines. `MOZA.xml` was loaded in a session whose log listed the devices in that other order: the 12:28 PM and 1:25 PM logs both list the Razer keyboard as `joystick0`, the MTQ as `joystick1` and the AB6 as `joystick2`, and the profile was loaded in one of the two (the log does not show which). The export the game wrote at the 2:09 PM quit (`…\Profiles\default\actionmaps.xml`) still gives instance 1 = AB6, 2 = MTQ, 3 = Razer **[seen]** (§10.3), and the stick's buttons worked in the 12:28 PM session by the user's report (the scan-angle buttons, §6 item 26). On 2026-11-27 this was only the likely reason: that session loaded no profile, so the file (last written at 7:27 AM, with the same three) could not show it. What is still a real failure is the AB6 **missing** from the list. An earlier version of this note, written an hour before the user's report, stated as fact that `js1_` pointed at the keyboard in that session: that was an inference from the log and it was wrong. Fix: make sure the AB6 is powered and seen by MOZA Cockpit **before** starting the game, then restart the game; turning off the keyboard's controller/gamepad mode in Razer Synapse would remove the risk entirely. Device IDs were re-verified after the Nov-2026 MOZA Cockpit update: AB6 = `VID_346E PID_1002`, MTQ = `VID_346E PID_1101`, DirectInput names unchanged - the Product GUIDs above still match.
 
 ### 1.1 Device-side settings (MOZA Cockpit)
 
@@ -290,7 +290,7 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | `js1_button56` | AB6 right wing 4 (bottom) | `v_engineering_assignment_shields_max` → *Shields - Set to Max (Hold)* | **Hold** to put all power into shields (burst-tank; returns on release). Stock mode `hold`. |
 | `js2_button23` | MTQ 3-pos rocker **left** | `v_power_set_off` → *Set Power Off* | Dedicated master power **OFF** (always off, not a toggle). |
 
-> **Power panel (AB6 wings `js1_button49–56`, since 2026-11-26):** the user's layout. The **left wing** holds the assignment **taps** (weapons + / engines + / shields +, top to bottom) and the assignment **reset**; the **right wing** mirrors it with the power **toggles** (weapons / thrusters / shields) and **hold = shields to max**. The two wings' top three buttons were **swapped on 2026-11-28** (§6 item 29), because the user taps the assignment far more often than they toggle power, and wanted every assignment button together on one wing; that version is written, not yet loaded or flown. `spaceship_power` is always live, so the eight wing buttons carry **nothing else** in any mode: the combat target-cycle bank that sat there was deleted (the user never used it; general cycling is on the COM hat and the MHG hats), and the Mining / Salvage banks moved to the MHG right hat (§6 item 22). Before this, the toggles were on MTQ keypad A1–A3 and the pips on the "WPN" hat, which now carries shield faces. No decrease binds - reset rebalances. **⚠ Action-map note:** `v_engineering_assignment_*` are placed in **`spaceship_power`** (the catalog confirms); if a button does nothing in-game, the action map is the suspect.
+> **Power panel (AB6 wings `js1_button49–56`, since 2026-11-26):** the user's layout. The **left wing** holds the assignment **taps** (weapons + / engines + / shields +, top to bottom) and the assignment **reset**; the **right wing** mirrors it with the power **toggles** (weapons / thrusters / shields) and **hold = shields to max**. The two wings' top three buttons were **swapped on 2026-11-28** (§6 item 29), because the user taps the assignment far more often than they toggle power, and wanted every assignment button together on one wing; that version is loaded and accepted by the game (2026-11-28, §10.3), not yet reported flown. `spaceship_power` is always live, so the eight wing buttons carry **nothing else** in any mode: the combat target-cycle bank that sat there was deleted (the user never used it; general cycling is on the COM hat and the MHG hats), and the Mining / Salvage banks moved to the MHG right hat (§6 item 22). Before this, the toggles were on MTQ keypad A1–A3 and the pips on the "WPN" hat, which now carries shield faces. No decrease binds - reset rebalances. **⚠ Action-map note:** `v_engineering_assignment_*` are placed in **`spaceship_power`** (the catalog confirms); if a button does nothing in-game, the action map is the suspect.
 
 > **Master power rocker (`js2_button22/23/24`, bottom-center 3-position):** **left (23)** = master power **OFF** (`v_power_set_off`); **right (24)** = Flight Ready / power **ON** (`v_flightready`, in `spaceship_general`); **center (22)** = resting position, intentionally unbound. Keypad A1 is the mining **jettison** (hold), A2 / A3 fire the salvage beams left / right, and A4 toggles LAMP night-vision (see Mining, Salvage and Mode switching & LAMP).
 
@@ -391,8 +391,8 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | --- | --- | --- | --- |
 | `js1_button20` | MHG lower hat ← | `v_invoke_ping` → *Activate Ping (Hold & Release)* | Active radar ping - reveals/marks contacts by their cross-section (also gives away your position). |
 | `js1_button18` | MHG lower hat → | `v_scanning_trigger_scan` → *Activate Scanning* | **Hold** to scan the target under the reticle for detailed info (requires Scan operator mode). |
-| `js1_button17` | MHG lower hat ↑ | `v_inc_scan_focus_level` → *Increase Scanning Angle* | The game's description: *Increase the angle of the Scanning Cone*. **Which way the cone actually goes is unverified** - nobody has checked in a ship, and this row used to say the opposite ("narrows the cone"), §6 item 26. **Salvage:** vehicle tractor distance + (trial, see *Salvage*). |
-| `js1_button19` | MHG lower hat ↓ | `v_dec_scan_focus_level` → *Decrease Scanning Angle* | The game's description: *Decrease the angle of the Scanning Cone*. Direction unverified, as above (this row used to say "widens the cone"). **Salvage:** vehicle tractor distance − (trial). |
+| `js1_button17` | MHG lower hat ↑ | `v_inc_scan_focus_level` → *Increase Scanning Angle* | **Narrows the scan cone, confirmed by the user on 2026-11-28 (§6 item 26).** The game's label and its description (*Increase the angle of the Scanning Cone*) read the other way. **Salvage:** vehicle tractor distance + (trial, see *Salvage*). |
+| `js1_button19` | MHG lower hat ↓ | `v_dec_scan_focus_level` → *Decrease Scanning Angle* | **Widens the scan cone, confirmed by the user on 2026-11-28 (§6 item 26).** The game's label and its description (*Decrease the angle of the Scanning Cone*) read the other way, as above. **Salvage:** vehicle tractor distance − (trial). |
 
 ### Weapons - `spaceship_weapons`
 
@@ -413,7 +413,7 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 
 | Input | Control | Action → In-game label | What it does |
 | --- | --- | --- | --- |
-| `js1_button2` | MHG top-left face button | `v_weapon_toggle_launch_missile` → *Launch Missiles (Tap)* | Launches the selected missile (stock mode `press`). The game also has *Launch Missiles (Hold)* (`v_weapon_launch_missile`, stock mode `delayed_press`), which this profile does not bind. Whether holding this button does anything more than a tap is not checked in a ship (§6 item 28). |
+| `js1_button2` | MHG top-left face button | `v_weapon_toggle_launch_missile` → *Launch Missiles (Tap)* | Launches the selected missile (stock mode `press`). The game also has *Launch Missiles (Hold)* (`v_weapon_launch_missile`, stock mode `delayed_press`), which this profile does not bind. Whether holding this button does anything more than a tap is still open: the one try, on 2026-11-28 in a Golem with no missiles fitted, could not show it (§6 item 28). |
 | `js1_button22` | MHG upper rocker ↑ | `v_weapon_cycle_missile_fwd` → *Cycle Next Missile Type* | Next missile type (in missile mode). Shares the button with *Weapon Preset Next*. |
 | `js1_button23` | MHG upper rocker ↓ | `v_weapon_cycle_missile_back` → *Cycle Previous Missile Type* | Previous missile type. Shares the button with *Weapon Preset Prev*. |
 
@@ -686,14 +686,16 @@ This is normal and intended - only one of these action maps is "live" at a time.
     - **Fallback that was not needed:** a response curve on the throttle axis in the profile's `<options>` block. Untested; SC's axis options are symmetric about the middle of an axis, so it might also have added a dead band above idle.
     - **Also seen that evening:** the *Throttle Detent Setup* dialog showed X = Y = 11227 with the levers at 29.6 % of travel, and the same figure in a later screenshot with them at 13.0 %. So those two readouts do not always refresh: don't read a live value off a still of that dialog.
 
-26. **Open - which way the scan-angle buttons move the scan cone (2026-11-28; wording only, no binding changed).**
+26. **✅ Settled - which way the scan-angle buttons move the scan cone (2026-11-28; wording only, no binding changed).**
     - **The conflict:** MHG lower hat ↑ (`js1_button17`) is `v_inc_scan_focus_level` and ↓ (`js1_button19`) is `v_dec_scan_focus_level`. From the first commit (June 22, 2026) until now, the card, §4, the `MOZA.xml` comments and `reference/MOZA_BINDINGS.html` said that ↑ **narrows** the scan cone and ↓ **widens** it.
     - **Where each wording came from:**
       - "Narrows / widens" was the first session's own reading. The starbinder catalog of the time gave only the labels (*Increase / Decrease Scanning Angle*) with no description, and the first `MOZA.xml` comment read "Narrow scan angle (more focused)". That reads like an inference from the action's internal name (`..._focus_level`), not from anything the game says.
       - **[game]** The 4.10 catalog, read from the game's `global.ini`: *Increase Scanning Angle*, described as "Increase the angle of the Scanning Cone", and *Decrease Scanning Angle*, "Decrease the angle of the Scanning Cone". A larger cone angle reads as a **wider** cone: the opposite of the old wording.
     - **Found by** an independent review that compared the card tables with `MOZA.xml` and the catalog row by row (2026-11-28).
-    - **Change:** the card now says *Scan angle +* / *Scan angle -*, and §4, the XML comments, the binding sheet and the dashboard's rig data give the game's wording. None of them claims a direction any more.
-    - **Not checked in a ship, and only the user can settle it:** in Scan operator mode (knob detent 3), press lower hat ↑ a few times and watch whether the scan cone on the HUD gets wider or narrower. Then put the direction back on the card (`tools/regen_cards.py`) and in §4.
+    - **First change (that morning):** the card said *Scan angle +* / *Scan angle -*, and §4, the XML comments, the binding sheet and the dashboard's rig data gave the game's wording. None of them claimed a direction, and the item asked the user to press lower hat ↑ in a ship and watch the scan cone on the HUD.
+    - **The user's answer (2026-11-28, about 12:41 PM), in their words:** "when i press button 17 on stick the radxar scope gets smaller and when i press 19 it gets wider".
+    - **Confirmed by the user (2026-11-28): lower hat ↑ narrows the scan cone and ↓ widens it.** So the first session's "narrows / widens" was right, and the game's label and description read the other way. **[seen]** The log of the 12:28 PM session names the Golem around that time. The user did not say which operator mode the seat was in.
+    - **Second change (that afternoon):** the card says *Scan angle + (narrows)* / *Scan angle - (widens)*, and §4, the `MOZA.xml` comments, the binding sheet and the dashboard's rig data give the direction beside the game's label. The rig marks both buttons flown.
 
 27. **✅ Fixed - a second "MOZA (1)" in the game's Control Profiles menu (2026-11-28; no binding changed).**
     - **What the user saw:** the profile list in the Keybindings menu showed "MOZA" and "MOZA (1)", with a single `MOZA.xml` in this folder.
@@ -709,7 +711,8 @@ This is normal and intended - only one of these action maps is "live" at a time.
       - **[game]** The 4.10 catalog, read from the game's own files: `v_weapon_toggle_launch_missile` is *Launch Missiles (Tap)*, stock mode `press`. The separate *Launch Missiles (Hold)* is `v_weapon_launch_missile`, stock mode `delayed_press`, and this profile does not bind it.
     - **Found by** the independent review of the dashboard's rig data, which compared each row's wording with the label of the action bound to it (2026-11-28).
     - **Change:** §4, the `MOZA.xml` comment, the binding sheet and the rig data now give the game's label and claim nothing about a hold. The printed card always said only "Launch missiles".
-    - **Not checked in a ship, and only the user can settle it:** in Missile operator mode (knob detent 2) with a target locked, hold the button and see whether anything differs from a tap. If the hold matters, the unbound *Launch Missiles (Hold)* may be the action to bind.
+    - **Tried once, inconclusive (2026-11-28, about 12:50 PM).** The user, in their words: "i doint have any missles on golem but in scm missle mode holding the launch button 2 does nothing". With no missiles fitted, neither a tap nor a hold could launch anything, so the hold is not checked yet.
+    - **Still open, and only the user can settle it:** in a ship with missiles fitted, in Missile operator mode (knob detent 2) with a target locked, hold the button and see whether anything differs from a tap. If the hold matters, the unbound *Launch Missiles (Hold)* may be the action to bind.
 
 29. **✅ AB6 wings: the power-assignment taps and the power toggles swapped places (2026-11-28).**
     - **The user's request (about 10:30 AM), in their words:** "i want to swap the ab6 wing buttons 49-51 with the buttons 53-55 because i find myself needing to use the power assignment up buttons alot more than power on off buttons and it makes more sense all the power assignment buttons are together on the left side with button 52 being and staying as reset power assignment to even on left wing".
@@ -719,8 +722,8 @@ This is normal and intended - only one of these action maps is "live" at a time.
       - All eight stay in `spaceship_power` with one `<rebind>` each. Nothing else is bound on js1 49–56, so nothing doubles up and no other control moved.
     - **Counts unchanged:** 120 bindings + 10 clears across 21 actionmaps. `gamedata.py check`: 130 OK, 0 unknown, 0 wrong-map, 0 multi-bind, and the same ghost list (none on js1 49–56).
     - **Carried over to** the cards, `reference/MOZA_BINDINGS.html`, `README.md` and the dashboard's rig data. The dashboard's combat strip lists the power toggles and shields to max, so it now names right wing 1 / 2 / 3 and right wing 4.
-    - **Status.** The six moved bindings were written 2026-11-28, not yet loaded in game or flown. Buttons 52 and 56 did not change and keep the user's 2026-11-26 report (item 23).
-    - **After the user loads the profile and quits,** `validate_actionmaps.py` should give 0 input-diff and 0 leftover, with the six actions on their new buttons. Until that load it reports an `INPUT-DIFF` on each of the six, which is expected (§10.3).
+    - **Status.** The six moved bindings are loaded and accepted by the game, not yet reported flown. Buttons 52 and 56 did not change and keep the user's 2026-11-26 report (item 23).
+    - **Loaded and validated [seen]:** after the user's 2:09 PM quit on 2026-11-28, `validate_actionmaps.py` gave 0 input-diff and 0 leftover, with the six actions on their new buttons (§10.3). Before that load it reported an `INPUT-DIFF` on each of the six, as expected.
 
 30. **✅ The COM hat press is pin on a tap, and the decoupled toggle is off the rig (2026-11-28).**
     - **The user's words (about 10:40 AM):** "i dont think having decoupled mode on button 57 is right place, it can be mistakenly pressed during combat when trying to pin a selected target ... i think we should remove the binding for decoupled mode from button 57 for now as i really dont go into that advanced racing mode even in combat." Asked whether pin should go back to a tap: "yes that pin should go back on quick tap as its tricky to do hold on coolie hats".
@@ -735,8 +738,9 @@ This is normal and intended - only one of these action maps is "live" at a time.
       - **[game]** Neither action has a stock joystick binding in the 4.10 catalog. So a `js1_ ` clear brings nothing stock back; it only empties the one joystick slot.
       - Both clears stay in the file, so that any load leaves the slot empty. The other ways would have been clearing them by hand in the game's Keybindings menu, or deleting them from the saved profile with the game closed (that needs the user's OK each time).
     - **Counts:** 119 bindings + 12 clears (10 of game defaults, 2 of old bindings) across 21 actionmaps. `gamedata.py check`: 131 OK, 0 unknown, 0 wrong-map, 0 multi-bind, and the same ghost list.
-    - **Status.** Pin on the tap of js2 57 was written 2026-11-28, not yet loaded in game or flown.
-    - **After the next load,** which also carries the wing swap (item 29), `validate_actionmaps.py` should give 0 mismatch, 0 input-diff and 0 leftover, with `v_target_pin_selected` on `js2_button57`. Each of the two clears should come out as `OK` (the game lists `js1_ `) or as `NOT-IN-EXPORT` (an empty slot equals stock, and the export lists only what differs from stock). Which of the two is not known yet. A clear the game did not take would show as an `INPUT-DIFF`, still on `js2_button57`.
+    - **Status.** Pin on the tap of js2 57 is loaded and accepted by the game, not yet reported flown.
+    - **Loaded and validated [seen]:** after the user's 2:09 PM quit on 2026-11-28 (the same load as the wing swap, item 29), `validate_actionmaps.py` gave 0 mismatch, 0 input-diff and 0 leftover, with `v_target_pin_selected` on `js2_button57`.
+    - **The two clears came out `NOT-IN-EXPORT` [seen]:** the export lists neither action. Before the load each of them could have come out as `OK` (the game lists `js1_ `) or as `NOT-IN-EXPORT` (an empty slot equals stock, and the export lists only what differs from stock); it is the second. A clear the game had not taken would have shown as an `INPUT-DIFF`, still on `js2_button57`. So, as far as the export shows, a tap of the press now pins and does nothing else.
     - **The dashboard's Combat strip** changed in the same commit, at the user's request: it shows the assignment taps (left wing 1 / 2 / 3) and the reset (left wing 4) instead of the power toggles, which they use far less. Shields to max stays, and the COM hat press entry is now pin on a tap.
 
 31. **✅ Fixed - the catalog's reader missed two spellings of the activation mode (2026-11-28; no
@@ -776,6 +780,14 @@ python tools/gamedata.py check        # every binding still a real action in the
 python tools/gamedata.py catalog    # rewrite reference/SC_KEYBINDS_DATABASE_v<major.minor>.md, remove the old snapshot
 ```
 
+`python tools/gamedata.py actions` writes the dashboard's list of the game's actions
+(`dashboard/data/rig/actions.json`; its schema is in `dashboard/RIG.md`) from the same two
+entries, `MOZA.xml` and `dashboard/web/rig/rig.json`; `--check` only says whether it is current.
+Once the service's start-up step is built (stage B of the actions view, not built on 2026-11-28),
+the dashboard's service runs it by itself when its inputs changed. All three commands open
+`Data.p4k` with read, write and delete sharing (on Windows) and read its directory in 8 MiB pieces
+(about 80 MB of memory, under a second).
+
 `catalog` names the file after the build's branch version (`sc-alpha-4.10.0` → `v4.10`), so hotfixes
 inside one patch line overwrite the same file. **After it runs, update the version referenced at the
 top of this `CLAUDE.md`, in the folder-layout block, in §9, in `README.md` and in the two `reference/`
@@ -787,7 +799,8 @@ Requires Python 3 and a zstd decoder - built into Python 3.14+, otherwise `pytho
 
 1. **Where the data is.** `…\StarCitizen\LIVE\Data.p4k` is a ZIP64 archive (~160 GB, ~1.4 million
    entries) whose entries use CIG's compression method 100 = zstd. The tool reads only the central
-   directory at the end of the file, finds two entries by name, and decompresses just those:
+   directory at the end of the file (in pieces of at most 8 MiB, stopping once both entries are
+   found; no entry over 64 MiB is read), finds two entries by name, and decompresses just those:
    - `Data\Libs\Config\defaultProfile.xml` - every action, its actionmap, its default
      keyboard / mouse / joystick / gamepad bindings and activation mode. Stored as **CryXmlB** (CIG's
      binary XML), which the tool decodes.
@@ -1019,6 +1032,8 @@ Two steps, in this order:
 ```sh
 # 1) BEFORE launching (no game launch needed) - from the project root:
 python tools/gamedata.py check
+python tools/gamedata.py actions --check   # the dashboard's actions list current? (exit 10 when it would change;
+                                           # once stage B is built, the service rebuilds it at its next start)
 
 # 2) AFTER loading MOZA.xml in-game (Keybindings > Load, or console: pp_rebindkeys MOZA.xml)
 #    AND quitting the game (it writes the export on exit):
@@ -1032,6 +1047,16 @@ python tools/validate_actionmaps.py
   `GHOST` (an un-overridden stock joystick binding, §2.5). Non-zero exit on any
   UNKNOWN / WRONG-MAP / MULTI-BIND / STRAY-PROFILE. The expected `GHOST` list is the "deliberately left in place"
   table in §4 - anything new there after a patch deserves a look.
+  Since 2026-11-28 `check` and `gamedata.py actions` decide bound, cleared and live default with
+  one function. Five edges moved with it, none present in today's profile (its output did not
+  change): an `<action>` with no `<rebind>` no longer counts as overriding the game's joystick
+  default (it is a `GHOST` when it has one); a rebind only to a keyboard, mouse or gamepad input
+  leaves the joystick default live too; the inputs a `MULTI-BIND` loses no longer count as used, so
+  a ghost on one moves from the first list to the second; an empty input (`<rebind input=""/>`, or a
+  `<rebind>` without one) is not a joystick input, so the default stays live; and so is an input
+  whose prefix is not in lower case (`JS2_...`). The actions list reports the multi-bind as a
+  `multi-bind` problem and the empty or upper-case input as `other-device` (a rebind to a keyboard,
+  mouse or gamepad input is `other-device` too).
 - **`validate_actionmaps.py`** reports, per action against the export:
   - `OK` - same actionmap and same input;
   - `MISMATCH` - filed under a different actionmap;
@@ -1044,8 +1069,8 @@ python tools/validate_actionmaps.py
   from stock, so it should be listed in the export after a load - one that shows up as
   `NOT-IN-EXPORT` means the game did not take the clear. The two clears of old bindings (§6 item
   30) are different: their actions have no stock joystick binding, so an emptied slot equals stock
-  and may go unlisted (`NOT-IN-EXPORT` is then fine), while a clear the game did not take shows as
-  `INPUT-DIFF`, with the old input still held.
+  and go unlisted (`NOT-IN-EXPORT` is then fine; both did after the 2026-11-28 load), while a clear
+  the game did not take shows as `INPUT-DIFF`, with the old input still held.
 
 Workflow when adding/moving a binding: look the action up in the catalog (its section heading is the
 actionmap) → edit `MOZA.xml` → `gamedata.py check` → load it in-game → quit → `validate_actionmaps.py`.
@@ -1085,6 +1110,16 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 > 8 input-diff (the six wing actions, and the two clears, which the game still holds as
 > `js2_button57`), 0 leftover, and 4 `NOT-IN-EXPORT` (the usual 3, and the new
 > `v_target_pin_selected`, which the game does not hold yet). One load clears all of it.
+>
+> **State after the user's 2:09 PM quit on 2026-11-28:** both steps pass. Step 1: 131 OK, 0 unknown,
+> 0 wrong-map, 0 multi-bind. Step 2: 126 OK, 0 mismatch, 0 input-diff, 0 leftover, and 5
+> `NOT-IN-EXPORT`: the usual 3 stock-equal, and the two clears of §6 item 30, whose emptied slots
+> equal stock. So the wing swap and pin on a tap (§6 items 29 and 30) are loaded and accepted, not
+> yet reported flown. The profile was loaded in the 12:28 PM or the 1:25 PM session (the saved
+> profile of 10:16 AM still held the old bindings), but neither session's log holds a
+> `MOZA.xml loaded` line, so the log does not show which, or how. Both logs list the Razer keyboard
+> as joystick 0, the MTQ as 1 and the AB6 as 2, and the export written at 2:09 PM gives instance
+> 1 = AB6, 2 = MTQ, 3 = Razer (§1) **[seen]**.
 
 ---
 

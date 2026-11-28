@@ -32,8 +32,9 @@ quotes.*
 - **Not started:** the rest of stage 4 (the logon task; the window opening and closing with the
   game), stage 4b (the Claude terminal), stage 6's second half (the telemetry wiring) and
   stage 7 (docs and routines). Stage 5 is a flown session and the user's verdict.
-- **Written, not loaded in the game:** two binding changes in `MOZA.xml` (the wing swap, and
-  pin on a tap of the COM hat press). The rig reference already shows them, marked unverified.
+- **Loaded, not yet flown:** two binding changes in `MOZA.xml` (the wing swap, and pin on a
+  tap of the COM hat press), accepted by the game at the 2:09 PM quit of 2026-11-28. The rig
+  reference marks them unverified.
 - **The suite passes on `808ba63`:** 713 tests in 362 s, none skipped, with the game closed and
   the live service running **[seen: run at 11:28 AM for this text]**. The guard's own 105 tests
   pass too (`python tools/test_scbot.py`, 7 s).
@@ -109,19 +110,15 @@ what; this plan says what is to be built.
      a plain terminal in the repo root.
    - With the install, automatic compaction is off in every project of the user's, and the
      guard runs only in this one.
-2. **With the user: the bindings are written, not loaded.**
-   - `MOZA.xml` holds two changes the game has not seen: the AB6 wings swapped (`7f95614`: the
-     power-assignment taps on the left wing, js1 49 to 51, and the power toggles on the right,
-     js1 53 to 55) and the COM hat press as pin on a tap, with the decoupled toggle off the rig
-     (`312064a`).
-   - The user loads the profile in the game (Keybindings, Load, or `pp_rebindkeys MOZA.xml` in
-     the console) and quits. Then `python tools/validate_actionmaps.py`: expect no mismatch, no
-     input difference and no leftover. Before the load it reports eight input differences,
-     which is expected. Each of the two new clears should come out `OK` or `NOT-IN-EXPORT`;
-     which of the two is not known yet (root [`../CLAUDE.md`](../CLAUDE.md) §6 item 30, §10.3).
-   - Then their flight report for the six swapped wing buttons and for the tap on js2 57. The
-     status marks follow it: `STATUS` in `tools/regen_cards.py`, then the cards, `web/rig/`,
-     `reference/controls.hand.json` and root `CLAUDE.md` §4 and §6.
+2. **With the user: flight reports for the two loaded binding changes.**
+   - Both are loaded and accepted by the game **[seen]**: `validate_actionmaps.py` after the
+     user's 2:09 PM quit on 2026-11-28 gave OK 126, no mismatch, no input difference, no
+     leftover, and 5 `NOT-IN-EXPORT` (the usual 3, and the two clears of root §6 item 30, which
+     come out that way). The log does not show which session loaded it.
+   - Still wanted: the user's flight report for the six swapped wing buttons (js1 49 to 51 and
+     53 to 55) and for pin on a tap of js2 57. The status marks follow it: `STATUS` in
+     `tools/regen_cards.py`, then the cards, `web/rig/`, `reference/controls.hand.json` and root
+     `CLAUDE.md` §4 and §6.
 3. **Build the base-color theme** (§4 item 19, §11; the brief is
    [`design/theme/THEME.md`](design/theme/THEME.md)).
    - The user: "can we use that as the 'mother' color for the dashboard? can we make it so we
@@ -261,12 +258,11 @@ what; this plan says what is to be built.
 
 In a ship or at the rig (root [`../CLAUDE.md`](../CLAUDE.md) has each item's history):
 
-- Load `MOZA.xml` and quit (queue item 2), then report on the six swapped wing buttons and on
-  pin with a tap of the COM hat press.
-- In Scan mode, press the stick's lower hat up and say whether the scan cone gets wider or
-  narrower (root §6 item 26).
-- In Missile mode with a target locked, hold the launch button and say whether anything
-  differs from a tap (root §6 item 28).
+- Report on the six swapped wing buttons and on pin with a tap of the COM hat press (loaded and
+  accepted on 2026-11-28; queue item 2).
+- In a ship with missiles fitted, in Missile mode with a target locked, hold the launch button
+  and say whether anything differs from a tap (root §6 item 28; tried once on 2026-11-28 in a
+  Golem with no missiles, which could not show it). The scan cone is settled (root §6 item 26).
 - Flight reports still missing, by the lead's list: strafe on the mini-stick and the COM hat's
   target cycling (root §6 item 20), the salvage bank on the right hat with fire left and right
   on A2 and A3, the tractor trial on the Golem OX, the jettison hold on A1, the docking tap on
