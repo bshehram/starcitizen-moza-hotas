@@ -1,38 +1,60 @@
-/* The settings pop-up, the light look and the forced layout: the rules the mockup added to the
-   page's stylesheet, as they were when its captures were made (2026-11-28). SETTINGS.md is the
-   design; this file is its reference for the stylesheet, in four parts. A Worker writes them into
-   web/style.css with the page's own tokens; nothing loads this file.
+/* The settings pop-up, the light look and the forced layout: the rules the page's stylesheet
+   gains. SETTINGS.md is the design; this file is its reference for the stylesheet, in five parts.
+   A Worker writes them into web/style.css with the page's own tokens; nothing loads this file.
 
-   In the mockup the stage took its size from its parent (100 %). On the real page it takes over
-   the size rules .app has today (100vw x 100vh, and the very large window's divided ones):
-   SETTINGS.md, "The frame". */
+   Parts 2 and 4 are as the mockup had them when its captures were made (2026-11-28). The review
+   of the same day (SETTINGS.md, "Review of 2026-11-28 (T025)") changed part 1 (the frame is
+   fitted by the stylesheet; the mockup fitted it from a script, with the same boxes), part 3 (the
+   gear's cell) and added part 5 (the ring). The copy in the mockup's folder is the mockup's own. */
 
 /* ---------------------------------------------------------------- 1. the stage
    The page is laid out in a frame, ".stage", which is the query container "page". Normally the
    frame is the window. With a layout forced on a window of the other shape, the frame is the side
-   monitor's page that way up (1920 x 1080 or 1080 x 1920), drawn smaller to fit and centered. */
+   monitor's page that way up (1920 x 1080 or 1080 x 1920), drawn as large as fits and centered.
+   The fit is the stylesheet's: tan(atan2(a, b)) is the ratio of two lengths (Chromium 111). --win-w and
+   --win-h are the window, already divided by the root's zoom in the very large window, whose block
+   in web/style.css gets  :root { zoom: 1.5; --win-w: calc(100vw / 1.5); --win-h: calc(100vh / 1.5); }
+   in place of today's size rule for .app. The fallback, a script that sets the same variables and
+   data-fit, is in SETTINGS.md, "The frame". */
+:root { --win-w: 100vw; --win-h: 100vh; }
 body { position: relative; }
-.stage { position: absolute; left: 0; top: 0; width: 100%; height: 100%; container: page / size; }
-:root[data-fit] .stage { left: var(--fx); top: var(--fy); width: var(--fw); height: var(--fh);
-                         transform-origin: 0 0; transform: scale(var(--fs)); }
-:root[data-fit] body { background: var(--c-bg); }
-:root[data-fit] .stage { outline: 1px solid var(--c-line-2); }       /* the frame's edge, on the same ground */
+.stage { position: absolute; left: 0; top: 0; width: var(--win-w); height: var(--win-h); container: page / size; }
 /* the note in the empty part of the window: full size, with a way to the settings */
-.fitnote { position: absolute; left: var(--nx); top: var(--ny); z-index: 5; display: none; gap: var(--s-3);
-           max-width: var(--nw, 360px); color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
-:root[data-fit] .fitnote { display: grid; justify-items: start; }
-:root[data-fit="landscape"] .fitnote { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-3) var(--s-5); max-width: none; }
+.fitnote { position: absolute; z-index: 5; display: none; gap: var(--s-3); max-width: 360px;
+           color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
 .fitnote b { font: 500 var(--t-2xl)/1 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text); }
 .fitnote .pbtn { justify-self: start; }
+@media (orientation: landscape) {                                     /* Portrait chosen, a landscape window */
+  :root[data-orient="portrait"] { --fw: 1080px; --fh: 1920px;
+    --fs: min(tan(atan2(var(--win-w), var(--fw))), tan(atan2(var(--win-h), var(--fh))));
+    --fx: calc((var(--win-w) - var(--fw) * var(--fs)) / 2); --fy: calc((var(--win-h) - var(--fh) * var(--fs)) / 2); }
+  :root[data-orient="portrait"] .stage { left: var(--fx); top: var(--fy); width: var(--fw); height: var(--fh);
+    transform-origin: 0 0; transform: scale(var(--fs)); outline: 1px solid var(--c-line-2); }     /* the frame's edge, on the same ground */
+  :root[data-orient="portrait"] .fitnote { display: grid; justify-items: start;
+    left: calc(var(--fx) + var(--fw) * var(--fs) + 32px); top: calc(var(--fy) + 32px); max-width: max(200px, calc(var(--fx) - 64px)); }
+}
+@media (orientation: portrait) {                                      /* Landscape chosen, a portrait window */
+  :root[data-orient="landscape"] { --fw: 1920px; --fh: 1080px;
+    --fs: min(tan(atan2(var(--win-w), var(--fw))), tan(atan2(var(--win-h), var(--fh))));
+    --fx: calc((var(--win-w) - var(--fw) * var(--fs)) / 2); --fy: calc((var(--win-h) - var(--fh) * var(--fs)) / 2); }
+  :root[data-orient="landscape"] .stage { left: var(--fx); top: var(--fy); width: var(--fw); height: var(--fh);
+    transform-origin: 0 0; transform: scale(var(--fs)); outline: 1px solid var(--c-line-2); }
+  :root[data-orient="landscape"] .fitnote { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-3) var(--s-5); max-width: none;
+    left: 36px; top: calc(var(--fy) + var(--fh) * var(--fs) + 28px); }
+}
 
 /* ---------------------------------------------------------------- 2. the appearance
    Each color token holds light-dark(<light look>, <dark look>). The used color-scheme of an
    element picks one, so "System" needs no script, and a signal surface is one rule. */
-:root { color-scheme: dark; }
+:root { color-scheme: dark; }                       /* the fallback in web/style.css; /theme.css sets the look's own */
+/* The mockup's stand-in for /theme.css, NOT for web/style.css: on the real page the served sheet sets color-scheme
+   from theme.appearance, and the page has no data-appearance attribute (SETTINGS.md, "One mechanism"). */
 :root[data-appearance="light"] { color-scheme: light; }
 :root[data-appearance="system"] { color-scheme: light dark; }
 :root {
-  --c-ok: light-dark(#00532E, #4FDB8F);        /* the status inks of the light look: constants, not from the base */
+  /* The status inks of the light look: constants, not from the base. These are the deep ones (7.6:1), which the
+     mockup's captures show. How deep is the user's question 1; the lighter ones (4.5:1) are #007845, #905E00, #D30013. */
+  --c-ok: light-dark(#00532E, #4FDB8F);
   --c-warn: light-dark(#654000, #FFB23E);
   --c-bad: light-dark(#95000A, #FF8578);
   --c-shadow: light-dark(rgba(24, 32, 48, .22), rgba(0, 0, 0, .55));
@@ -45,8 +67,11 @@ body { position: relative; }
 .alert, .app.is-fail .view, .app.is-fail .feed { color: var(--c-text); }
 
 /* ---------------------------------------------------------------- 3. the gear
-   The last thing in the strip, after the switcher and apart from it: it is not a view. */
-.sw__gear { margin-left: 10px !important; width: 44px; padding: 0; justify-content: center; }
+   The last thing in the strip, after the switcher and apart from it: it is not a view. The strip's cell stays
+   .sw and becomes a <div>; the <nav> of views sits inside it and takes no box, so the strip's rules for .sw hold.
+   The gear's previous sibling is the <nav>, so .sw__b + .sw__b does not join it to the switcher. */
+.sw__nav { display: contents; }
+.sw__gear { margin-left: 10px; width: 44px; padding: 0; justify-content: center; }
 .sw__gear .i { font-size: 22px; stroke-width: 1.6; stroke-linejoin: round; }
 .sw__gear[aria-expanded="true"] { color: var(--c-accent); border-color: var(--c-accent-dim); }
 
@@ -124,3 +149,10 @@ body { position: relative; }
 .set__foot { display: flex; align-items: center; gap: var(--s-5); padding: var(--s-4) var(--s-5); border-top: var(--hair-2);
              background: var(--c-pane); }
 .set__where { flex: 1 1 auto; color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); line-height: 1.3; }
+
+/* ---------------------------------------------------------------- 5. the ring (question 5; built only on the user's yes)
+   In the rig reference's diagram a number whose job changes in the chosen mode gets a ring: a cue that is not a
+   color, so the mark holds on a rig near a status color and in both looks. Pointed at or opened, the ring is a
+   step wider than a plain number's. An axis word keeps its box. */
+.dn--em:not(.dn--axis) { box-shadow: 0 0 0 2px var(--c-pane), 0 0 0 4px var(--c-accent); }
+.dn--em.is-hot:not(.dn--axis), .dn--em.is-sel:not(.dn--axis) { box-shadow: 0 0 0 2px var(--c-pane), 0 0 0 6px var(--c-accent); }

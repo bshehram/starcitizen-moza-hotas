@@ -159,7 +159,7 @@ what; this plan says what is to be built.
      C1 and C2, the page (`T004`, `T024`). ACTIONS.md §12 has the briefs.
    - Stages 0 and A share no file with the theme's build. B, C1 and C2 share `service.py`,
      `config.py`, `app.js` and `style.css` with it and go after it.
-5. **A settings pop-up behind a small gear icon** (designed 2026-11-28, not yet reviewed or built).
+5. **A settings pop-up behind a small gear icon** (designed and reviewed 2026-11-28, not built).
    - The user, 2026-11-28, about 11:03 AM: "id like a small gear icon for a settings pop up
      modal and the settings i think we can put there that i can configure from the UI is
      putting in the 0,0,255 color code 'base' for example for the theme to use (while keeping
@@ -185,7 +185,15 @@ what; this plan says what is to be built.
      forced layout in a window of the other shape is the side monitor's page drawn smaller and
      whole. Three stages after `T001`, one after another: S1 the light look, S2 the frame, S3 the
      gear, the pop-up and the endpoint. Five questions for the user at its end.
-   - **Next: a second Architect's review** (`T025`), then the user's answers, then the build.
+   - **Reviewed (`T025`) and revised by its reviewer** (SETTINGS.md, "Review of 2026-11-28
+     (T025)"): S1 and S2 buildable; S3's write to `config.json` was not, and now refuses rather
+     than repairs (a doubled key, a group that is not an object, too deep), names its
+     serializer, and checks the file's signature before each rename try, so a hand save is never
+     overwritten. Status marks on the light ground are now 4.6:1 shades (`#007845`, `#905E00`,
+     `#D30013`) with the alerts' own colors unchanged, which also keeps the accent clear of them.
+   - **Next: the user's answers to SETTINGS.md's five questions** (two before S1: the marks'
+     depth and the ring on the diagram's changed numbers; "Questions waiting for the user",
+     rows 12 to 16), then S1, S2, S3 after `T001`.
 6. **The rest of stage 4** (§12 stage 4 with §6, §8, §11 and §15; [`CLAUDE.md`](CLAUDE.md),
    "Stage 4: the window").
    - **A review of the first slice** (`T019`), best before more is built on it.
@@ -282,6 +290,11 @@ Architect who wrote this section: it is reasoning, not a decision **[verify]**.
 | 8 | Terminal: how far to harden the token before stage 4b is built? | None recorded yet: §8 lists (a) the token only for the window the service opens, (b) the terminal's connections only from the browser the service started, (c) the data folder's files moved or locked to the user. Read §8 whole and bring a recommendation. | §8 gives each option's cost, in rising order of effort. | Stage 4b (`T009`). |
 | 9 | Rig reference: the five layout questions put to them at about 6:40 AM on 2026-11-28 with the mockup's captures (unchanged rows gray or white, Find's text box, the feed while the reference is open, missile in the filter, unbound controls on the drawings). No answer is in the notes. | The designer's five recommendations (`data/design/rig/NOTES.md`, "For the user to decide"). The built section follows them except in two places its builder chose otherwise (`data/handoff/session4/views-rig/NOTES.md`, "Decisions to confirm"). | - | The rig reference's design pass (`T013`). |
 | 10 | Shield faces: which seat were they in when the faces worked in the Corsair? Asked, not answered; the docs assume the pilot seat. | - | - | Nothing. |
+| 12 | Settings, before S1: on the light ground, how deep are the status marks? | **4.6:1 shades** (`#007845`, `#905E00`, `#D30013`), alerts keep their own colors on their dark fills (T025's sweep of 10,082 bases). | 7.6:1 (darker, amber turns brown, and the accent goes quiet); every mark on a dark chip; no light look. | S1. Show `data/design/settings/sheets/inks*.png`. |
+| 13 | Settings: a forced layout in a window of the other shape | **Drawn smaller and whole** (under 18 px only while forced, and the page says so). | Full size and scrolled. | S2. |
+| 14 | Settings: should Portrait turn the picture a quarter turn? | **No:** Windows turns the display. | Yes. | S2. |
+| 15 | Settings: should `open` and the shortcut make the window the chosen shape on the main screen? | **Yes** (stage 4's work). | No. | `T007` or a later slice. |
+| 16 | Settings, better before S1: the accent near a status color (row 4, weightier in the light look) | **The rule unchanged, plus a ring on the diagram's changed numbers in both looks.** On green, red, orange and cyan rigs the highlighted discs are otherwise lost. | No ring; or the look's own accent. | S1. Show `sheets/ring.png`. |
 | 11 | `SCBOT.md` grew from 255 to about 490 lines with the crew rules. Do they want an Architect to trim it? | An offer, not a recommendation. Nothing of theirs may be lost; the prompts' review audited that once. | - | `T016`. |
 
 Decisions builders made on the way, open to change and not yet shown to the user as such:
@@ -348,27 +361,21 @@ second display is tested (queue item 6).
 
 **Tools and reference** (`T014`, `T015`):
 
-- **Any edit of `tools/regen_cards.py`, a comment included, moves the `inputs` hash of every
-  reference table,** because the whole file is hashed. No test fails on a stale hash; only
-  `reference/build_reference.py --check` says so. Until that is narrowed or tested: after
-  every change to the card tool, run `build_reference.py` and commit the tables with it.
-- `regen_cards.read_catalog()` skips a catalog row whose text holds a pipe. None does today.
-- The comment on `config.MAX_RIG_FILE_BYTES` says `rig.json` is 12 KB; it is about 89 KB
-  **[seen]**. ACTIONS.md gives the correction to its stage B.
-- A narrow race in `tests/test_cli.py`, named by the fourth session's lead; the notes do not
-  describe it, so find it first.
 - The rig data's code hash agrees across Python versions by construction only: Python 3.12 is
   the one version it was run on.
 - **The guard's two low findings** (`.claude/scbot/review-guard/REPORT_R3.md`): one odd
   reading in each of three transcripts raises a model its table gives 200,000 tokens to one
   million for good (no model used here is one); and at its cap, one Edit call that fails makes
-  any file readable. Neither blocked the install.
+  any file readable. Neither blocked the install. A third, seen on 2026-11-28: each session's
+  and each sub-agent's first tool call warns that the limits are not enforced, because its
+  transcript holds no usage yet (every later call reads fine; `T015`'s notes).
 
 **Housekeeping:**
 
-- A stray test instance of the service, left by a mutation run at 7:40 AM on 2026-11-28, was
-  gone by 12:10 PM: the only `pythonw` left was the live service **[seen in the process
-  list]**. How a run can leave one behind is `T014`'s.
+- How a run left a test instance behind (7:40 AM, 2026-11-28): a killed run runs no clean-up,
+  and `start` launches out of the caller's job. Closed by `T014`: the run's job object,
+  addCleanup in test_cli and test_replay, and a clean-up that keeps asking an instance still
+  coming up.
 - The game plan page's Controls note (above, "Closed at the end of the fourth session").
 
 ### Reference data: what a reader must know
@@ -377,7 +384,7 @@ Everything committed is read from the game's own files, except the UEX yield row
 
 | Table | The caveat |
 | --- | --- |
-| All of them | A generator run takes about 80 s and 520 MB. It goes online only with `--fetch`, never with `--check`. `_meta.inputs` covers every hand file and the whole of `tools/regen_cards.py` ("Left open" above). |
+| All of them | A generator run took about 80 s and 520 MB before 2026-11-28 (35 s that day). It goes online only with `--fetch`, never with `--check`. `_meta.inputs` covers every hand file and the card tables of `tools/regen_cards.py` (as Python parses them, so a comment there moves nothing); `tests/test_reference.py` fails while it is stale. On 2026-11-28 a rebuild took 35 s and `--check` 37 s, game closed (memory not measured). |
 | Contract kinds | **The lookup order is in the file's `_meta.lookup`, and readers must follow it** (`refdata.contract()` does): the contract name, then the generator when all its contracts agree, then the title, then the rules, then "mission" and the unmapped list. Unverified: that a legacy contract prints its generator's name in the marker line. |
 | Ships | Cargo is counted in 1.25 m grid cells. Many ships carry their grid outside the default loadout, in a vehicle definition this build stores encrypted; there the cargo comes from the one cargo-grid record named for the class (`cargo_how` says which) **[verify]**. All 11 fleet ships resolve. 226 classes have several grids named for them and carry no figure. |
 | Shops | Of 310 shop names, 110 are shared across a chain, so for those the place is the last inventory location in the log. |
