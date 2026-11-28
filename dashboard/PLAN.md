@@ -231,11 +231,17 @@ what; this plan says what is to be built.
      a salvage contract, a bounty, and a contract allowed to fail. Each names the log line
      that turns a built, unverified shape into a seen one.
 9. **Stage 6, second half, then stage 7.**
-   - **The telemetry reader wired in** (`T010`; §12 stage 6, §3 "The first recording", §4 items
-     14 to 16): its own entry point into the state, the strip's ship readouts, the seat event.
-     Two recordings of the real stream are in `data/telemetry/`. A zero or false value is
-     simply not sent. Write the stage brief first. The user still has to compare the readouts
-     with the cockpit.
+   - **The telemetry reader wired in**, briefed on 2026-11-28 by an Architect (`T029`; briefs
+     in `.claude/scbot/notes/T029/briefs/`, evidence in its `NOTES.md`) as three stages:
+     **6b-A** (`T010`, being built): a log event for the stream's announcement (with its port),
+     `scdash/readouts.py` and `board.build(..., readouts=)`; the readings never enter `State`.
+     **6b-B** (`T031`): the reader's life in the service, a gate (game running and the stream
+     announced in this session's log), one sample per loop turn, a save rule, `status`,
+     `telemetry.enabled`, the budget. **6b-C** (`T032`): the page's balance cell and ship band.
+     B goes after the theme (`T001`), stage 4 part 1 (`T007`) and the actions stage B; C after
+     the page builds. The user still has to compare the readouts with the cockpit (6b-C's
+     brief has the ten steps), and to answer whether VTOL is shown (recommended: only on a
+     ship whose VTOL the stream has shown moving).
    - **Docs and routines** (`T011`; §16), last: the "set up on a fresh Windows install" section
      of `README.md` made complete (the section exists; add what stages 4 to 6 change outside
      the repo, and Easy Anti-Cheat as a thing the game may need after a reinstall).
@@ -271,7 +277,8 @@ For the dashboard:
 - Look at the rig reference in portrait, and at the theme's captures (`data/design/theme/`,
   `index.html` lists them): they have seen neither.
 - Fly a session with the dashboard running and say what to change (stage 5).
-- Compare the telemetry readouts with the cockpit, once stage 6 shows them.
+- Compare the telemetry readouts with the cockpit, once stage 6 shows them (ten steps, in
+  `.claude/scbot/notes/T029/briefs/6b-C.brief.md`).
 
 ### Questions waiting for the user
 
@@ -747,10 +754,24 @@ evening, see "The first recording" below].**
     plants and coolers with the first message, weapons, life support and sensors 17 s later,
     engines 2 s after those). So "absent" has to read as off or zero, not as unknown.
   - **Seen changing as the cockpit would:** gear `DEPLOYED`, `RETRACTING`, `RETRACTED`;
-    hydrogen fuel as a fraction, 1 down to 0.996, absent until the engines were on; speed up
-    to 754 m/s; the speed limiter active for two and a half minutes; boost reserves and
-    output; ten warning lights with the values `OFF`, `NOMINAL`, `MINOR_ON`, `MAJOR_ON`;
+    hydrogen fuel as a fraction, 1 down to 0.996, absent until power came on (2 s before the
+    engines flag); speed up to 754 m/s in the minute before the quantum jump; boost reserves
+    and output; ten warning lights with the values `OFF`, `NOMINAL`, `MINOR_ON`, `MAJOR_ON`;
     countermeasures as decoy 48 and noise 5; two weapons with powered and ready flags.
+  - **The quantum jump, read again against the session's log [seen 2026-11-28].** What an
+    earlier reading took for "the speed limiter active for two and a half minutes" was the
+    jump: `ifcs_speed_limiter.active` came on in the second the jump began (5:35:57 PM; the log's
+    "Left MIC-L2 Long Forest Station" is 5:35:58) and went off in the second it ended (5:38:25
+    PM, "Arrived at ARC-L4 Faint Glen Station"), and was never on otherwise. Through the jump
+    `speed` stayed frozen at its value when the drive engaged (344.78 m/s for 147 s), hydrogen
+    fuel did not move, and `quantum_fuel` was never sent. So a speed readout has to go blank in
+    a jump. That `limiter.active and not esp.active` marks a jump rests on this one jump
+    **[verify]**.
+  - **`.active` is not the user's setting** for ESP, G-safe and the speed limiter **[seen
+    2026-11-28]**. `ifcs_esp.active` and `ifcs_g_safe.active` are off until the engines are on
+    and off in a jump, and G-safe's goes off during each boost, while their `.enabled` stays on
+    throughout. The readings `esp`, `g_safe` and `speed_limiter` in `telemetry_readings.py`
+    read `.active`, so none of them is the toggle.
   - **Against the quirks below:** `vtol` did **not** always read deployed here: it went
     through `DEPLOYED`, `RETRACTING`, `RETRACTED` and `DEPLOYING`, in a ship that has VTOL.
     `quantum_fuel` never appeared, which fits "always 0". Altitude read 3.4e38 in space, as
@@ -758,7 +779,9 @@ evening, see "The first recording" below].**
   - **Decoupled and VTOL, settled in a second recording [seen 2026-11-27, 6:03 PM, the user
     flipping both on request].** When the ship is decoupled, `ifcs_coupled.enabled` and
     `ifcs_coupled.active` both stop being sent, within a tenth of a second of each other, and
-    both come back together when it is coupled again (seen twice each way). So the dispute
+    both come back together when it is coupled again (seen twice each way). The `ifcs_coupled`
+    message itself still comes, empty (317 messages in the second recording), so the readings
+    table's `coupled` reads False, not missing **[seen 2026-11-28]**. So the dispute
     between other tools over which of the two means decoupled does not matter in this build:
     either works, and absent means decoupled. `vtol` followed the switch truthfully:
     `RETRACTED`, `DEPLOYING` for two seconds, `DEPLOYED`, then `RETRACTING` for two seconds and
@@ -958,10 +981,19 @@ dashboard adds:
     these are things the rig switches with no light of its own: the AB6 wing power panel and the
     gear lever ([`../CLAUDE.md`](../CLAUDE.md) §4). The decoupled toggle came off the rig on
     2026-11-28 (root §6 item 30) and is the keyboard's stock key now, so that readout shows a
-    state the stick no longer changes. VTOL is left off until a build reports it truthfully
-    (§3, quirks).
+    state the stick no longer changes. VTOL was left off until a build reports it truthfully
+    (§3, quirks); the second recording shows this build doing so on the Golem (§3) **[seen
+    2026-11-27]**. Whether to show it now is the user's question. T029's design (2026-11-28)
+    recommends a VTOL cell only on a ship whose VTOL the stream has shown moving; the other way
+    is none, since the MTQ's VTOL switch latches and its position already shows the state.
+    Until the user answers, the readings table still withholds `vtol`. Where the readouts go, in
+    T029's design (not built): the balance as one more cell of the strip, on foot too, and the
+    rest in a band under the strip while in a ship's seat.
 15. **Taking the pilot seat.** The log only records leaving it. Read it from the ship block
     appearing in the stream, not from the stream's own seat event, which is unreliable (§3).
+    In T029's design (not built) the strip's ship cell and the view rules follow the stream when
+    it says "in a seat" or "on foot", and the log when it says nothing; taking the seat makes no
+    line in the event feed, which stays the log's record.
 16. **Whatever 5.0 adds that the views can use:** a named location, quantum destination and
     state, the tracked contract. To be read from the stream itself once 5.0 is installed, not
     from this list.
@@ -1175,7 +1207,7 @@ dashboard/
     config.py          paths and defaults
     tail.py            log follower
     events.py          log line -> event
-    telemetry.py       the game's telemetry stream -> events (optional second source, §3)
+    telemetry.py       the game's telemetry stream -> readings (optional second source, §3)
     state.py           events -> state (a pure function)
     server.py          local web server and event stream
     service.py         main loop, single instance, lifecycle
@@ -1192,11 +1224,15 @@ Data flows one way: `Game.log` -> follower -> events -> state -> page. The state
 function of the log read so far plus the plan data. That one property gives most of the
 idempotence in §7.
 
-**Two sources, one state.** The telemetry stream, when it is on, is a second producer into the
-same state: stream -> reader -> readings -> state. It comes in through an entry point of its own
-and fills a slot of its own, so that it can never move what belongs to the log: the session's
-last-event time, the event count, and the end time written for a crashed session. The views read
-one state and never ask where a value came from. Telemetry values are live readings, not history, so they are shown while the
+**Two sources, one board.** The telemetry stream, when it is on, is a second producer beside
+the state: stream -> reader -> readings -> `board.build`, which gets the readings next to the
+state (T029's design, 2026-11-28, not built). They never enter `State`, so they can never move
+what belongs to the log: the session's last-event time, the event count, and the end time
+written for a crashed session. A slot inside the state, as this plan first said, would not
+hold: the log reader replaces its `State` whenever a new session starts in the same file
+(`LogReader.reset`), `to_dict()` is what `state.json` and the summaries are made from, and
+`_forget` rewrites every container the state holds **[seen in the code, 2026-11-28]**. The views
+never ask where a value came from. Telemetry values are live readings, not history, so they are shown while the
 stream is connected and dropped when it is not; they are never written into the session records
 as if the log had said them. The reader decodes about one snapshot a second and lets the rest go
 by, since the stream sends 15 or more.
@@ -1286,10 +1322,14 @@ user's own settings. The project also asks the user before anything that needs a
   `Process32NextW`) through `ctypes`: they return the names without opening any process. Do not
   run `tasklist`, PowerShell or a WMI query for this: starting a program every 10 seconds costs
   far more than the whole budget in §9.
-- **Priority is inherited.** A program started by a below-normal process starts below normal
-  too **[seen 2026-11-27 with a Python parent and child]**, so the browser window the service
-  opens runs below normal as well. That suits a display that should yield to the game; just
-  don't be surprised by it when measuring.
+- **Priority is inherited by the child, not by the browser's whole tree.** A program started by
+  a below-normal process starts below normal too **[seen 2026-11-27 with a Python parent and
+  child]**. The browser's own process does, but its helpers do not all follow: headless Edge
+  started with `launch()`'s flags ran its own process below normal, and of its 15 processes 5
+  were below normal, 6 normal, 1 above normal and 3 idle **[seen 2026-11-28, stage 4's review;
+  Edge started at normal priority also had 6 normal and 1 above normal]**. Chromium seems to set
+  its helpers' priority itself **[verify]**. So part of the window's work runs at normal
+  priority beside the game; keep that in mind when measuring.
 - **Follows the game:** when the game starts it begins reading the log, and can open the
   dashboard window on the side monitor. When the game has been closed for a few minutes it can
   close the window it opened, to give the memory back. Both are settings (§15).
@@ -1526,7 +1566,16 @@ is fenced on every side.
     `SameSite=Strict` cookie); (b) accept the terminal's connections only from the browser
     process the service started (`GetExtendedTcpTable` names the owning process without opening
     it); (c) move `run.json` and `config.json` to `%LOCALAPPDATA%`, or give `data/` a
-    user-only permission list.
+    user-only permission list. **The options are now worked out** in
+    `.claude/scbot/notes/T020/RECOMMENDATION.md` (an Architect's reasoning, 2026-11-28; not yet
+    put to the user). It recommends (a) alone: the terminal answers only to the dashboard's own
+    window. In its form the page's token stays as it is and the terminal gets a key of its own
+    (a one-time code in the address's fragment, traded for an `HttpOnly`, `SameSite=Strict`
+    cookie), so a plain tab keeps every view and only its terminal region is closed. The case
+    it names as realistic is a browser extension allowed on all sites in the everyday browser,
+    which could load the page and type into Claude **[verify: reasoning, not tried]**; Claude
+    Code's `!` shell mode runs a typed line as a command without Claude's approval **[ref:
+    Claude Code's documentation, read 2026-11-28]**.
 - **Still nothing toward the game.** The terminal sends no input to the game and reads nothing
   from it. Claude reads the log files the way it always has.
 - **No leftovers.** When the window closes, the service stops, or the user ends the panel, the
@@ -1535,18 +1584,20 @@ is fenced on every side.
 - **Nothing kept.** No terminal output or input is written to the service log, the state file or
   the session records.
 - **Off switch.** `terminal.enabled` in the config. With it off, the endpoints do not exist.
-- **Claude Code itself** is not installed as a program of its own on this PC: the only copy is
-  inside the VS Code extension, in a folder whose name changes with each update **[seen
-  2026-11-27]**. The stage installs Anthropic's own per-user copy (no administrator rights). If
-  it is missing, the panel says so and nothing else is tried.
-  - **Install it the way the user's system-refresh kit does,** so a rebuilt PC matches this one:
-    `winget install --id Anthropic.ClaudeCode -e --source winget --scope user`, after checking
-    that `claude --version` does not already work. (The kit is the user's own, outside this
-    repo; a Windows reinstall was planned as of 2026-11-27.)
+- **Claude Code itself** is installed as a program of its own: `claude.exe` 2.1.332, on the
+  user's PATH as a link under `%LOCALAPPDATA%\Microsoft\WinGet\Links\`, and
+  `shutil.which("claude")` finds it **[seen 2026-11-28]**. Before the Windows reinstall of
+  2026-11-27 the only copy was inside the VS Code extension, in a folder whose name changes with
+  each update **[seen 2026-11-27]**. If it is missing, the panel says so and nothing else is
+  tried.
+  - **If it is ever missing, install it the way the user's system-refresh kit does,** so a
+    rebuilt PC matches this one: `winget install --id Anthropic.ClaudeCode -e --source winget
+    --scope user`, after checking that `claude --version` does not already work. (The kit is the
+    user's own, outside this repo.)
   - What is known about the two ways to install it **[ref: the session that built the kit, from
-    Anthropic's set-up documentation, 2026-11-27; neither was run]**: the winget package is one
-    portable `claude.exe`, expected under `%LOCALAPPDATA%\Microsoft\WinGet\` with a link on the
-    user's PATH, and it does not update itself (`winget upgrade Anthropic.ClaudeCode`).
+    Anthropic's set-up documentation, 2026-11-27]**: the winget package is one portable
+    `claude.exe` with a link on the user's PATH (the place of the link is now seen, above), and
+    it does not update itself (`winget upgrade Anthropic.ClaudeCode`).
     Anthropic's own installer script puts it in `%USERPROFILE%\.local\bin`, does not add that
     folder to PATH, and updates itself. The two places differ, which is why the dashboard looks
     on PATH and not at a fixed path.
@@ -1827,8 +1878,10 @@ files, all local, all bounded.
     Mission, and two cases never captured (six objectives, a very long giver name).
   - Travel shows the short place name large ("CRU-L1") with the full name on the line below.
 - **The Claude terminal has a fixed region in each layout** (§4): a column down the right side in
-  landscape, 780 pixels wide (41%, about 76 columns of 16-pixel type), and a band across the
-  bottom in portrait, 720 pixels tall (37.5%, about 27 lines). The views are laid out in what remains and stay fully visible
+  landscape, 780 pixels wide (41%, about 70 columns of 18-pixel type: the stylesheet's terminal
+  token `--t-term` is 18 px, and `tests/test_page_static.py` fails on any type token under 18
+  **[seen 2026-11-28; the 70 is arithmetic from 81 columns at 16 px in a spike, verify]**), and
+  a band across the bottom in portrait, 720 pixels tall (37.5%, about 27 lines). The views are laid out in what remains and stay fully visible
   while the terminal is in use. With the terminal switched off, the views take the whole screen.
   The terminal's type is sized for someone sitting at the keyboard; the views' type is still
   sized for the pilot's seat.
@@ -1983,21 +2036,34 @@ here: "Where the build stands", at the top of this file, says so. On 2026-11-28 
      over the server's plain close-at-the-end responses. The server guards it like a changing
      request: the token header, the `Host` check, and `Sec-Fetch-Site: same-origin` required,
      which Edge always sends to 127.0.0.1 and no other site can forge. It has a hub of its own
-     that serves one reader, so reconnects of the state stream cannot crowd it out. No guard
+     that serves one reader, so reconnects of the state stream cannot crowd it out. Not a plain
+     `Hub`: `Hub.publish()` keeps only the newest payload, right for a state but not for a
+     terminal, which needs every byte in order, so the terminal's hub is a subclass with its own
+     `serve()` **[seen 2026-11-28 in `scdash/server.py`; a spike ran one]**. No guard
      that accepts a token from the address exists in the server at all.
    - **Start and end.** The service starts Claude when the dashboard window's page connects, and
      ends it when that page has been gone for a minute (a reload must not kill it). A service
      that restarts mid-session cannot keep the old process, so the panel says the session ended
-     and offers to continue the last conversation (`claude --continue`).
+     and offers to continue the same conversation. The service starts Claude with
+     `--session-id <uuid>`, keeps the id, and continues with `--resume <uuid>`. Not
+     `claude --continue`: it continues "the most recent conversation in the current directory"
+     (the program's own help, 2.1.332), and other sessions run in this folder, so it could pick
+     up someone else's conversation **[seen 2026-11-28: the help; the consequence is verify]**.
    - **The window must not close under a conversation.** The setting that closes the window a
      few minutes after the game exits (§6) waits while the terminal has had a key press in the
      last 30 minutes or Claude is still writing.
    - **Size.** The terminal is told its size in rows and columns whenever its panel changes
      shape, so turning the monitor re-fits it.
-   - **The brief.** Find out from the installed Claude Code's own help which option adds a file
-     or a text to the system prompt of an interactive session, and use that. If only a text
-     option exists, the service reads the file and passes its text as one argument (the brief is
-     about 15 KB; a Windows command line holds 32 KB).
+   - **The brief.** The file option is the one to use: `--append-system-prompt-file <file>`
+     exists for an interactive start (a missing file gives "Append system prompt file not
+     found", exit 1), though `claude --help` names the file form only inside another option's
+     text **[seen 2026-11-28, 2.1.332]**. The text cannot go as one argument: `SCBOT.md` is
+     35,672 bytes and a Windows command line holds 32,767 characters **[seen: the size; the
+     limit is Microsoft's, ref]**. The file passed is the one line of §4 followed by the brief's
+     text, written by the service to a folder only the user can write (`%LOCALAPPDATA%\scdash\`),
+     not to `data/`, which every account can write (§8) **[T020's design, 2026-11-28, not
+     built]**. An option the help does not list can go away, so the service notices a start
+     that ends within a second and says why.
    *Done when:* opening the window brings Claude up in the project root with nothing typed; a
    plain question with no `@SCBOT.md` in front is answered by a session that already has
    the brief (ask it what needs the user's approval and compare with the file), and it did not
@@ -2018,6 +2084,14 @@ here: "Where the build stands", at the top of this file, says so. On 2026-11-28 
      2026-11-27]**. Fix on the way in: no limit on message size, an unbounded number loop, a
      fixed port (take it from the log's `GameTelemetryService]: 127.0.0.1:<port>` line, else
      2942).
+   - **The port from the log does not work as built.** `telemetry.port_from_log_line` never
+     matches the real line: the game writes it as a continuation piece with no level part and
+     ` [Insecure]` after the address, and the pattern wants a level part and nothing after the
+     port. On every such line of the eight log backups it gives None **[seen 2026-11-28]**; the
+     port is right today only because 2942 is also the default. Nothing hands the reader a log
+     line either: the service sees events, not lines. In T029's design (2026-11-28, not built)
+     the port comes from the log's announcement line through a log event, no announcement means
+     no connection, and `port_from_log_line` goes.
    - **Decode on demand.** Keep only the newest raw message and decode it once a second, so 15
      or more snapshots a second cost almost nothing even if the game-side rate setting is
      ignored.
@@ -2126,8 +2200,9 @@ build confirms them on this PC; each names its source.
    (§3, *Where the location codes come from*). `S1` to `S4` and `HUR` / `CRU` / `ARC` / `MIC` are
    the four Stanton planets, as two other tools' tables also have it.
 7. Whether below-normal priority has any drawback for a process that wakes once a second. One
-   effect is known: the browser window the service starts inherits it (§6) **[seen
-   2026-11-27]**.
+   effect is known: the browser's own process inherits it from the service, but its tree does
+   not all follow (of its 15 processes 6 ran at normal and 1 above normal, §6) **[seen
+   2026-11-28]**.
 8. **Answered [seen 2026-11-27, game running].** `os.stat` reports the live log's true size; a
    directory listing lags (§8).
 9. Whether opening the window takes focus from the game, and whether a second window can appear
@@ -2135,9 +2210,9 @@ build confirms them on this PC; each names its source.
 10. For the Claude terminal (stage 4b), all **[verify]**: that Claude Code's interface runs
     correctly under a pseudo-console created through `ctypes` by a windowless (`pythonw`) parent;
     that it is usable at the below-normal priority it would inherit from the service (§6), or
-    whether it should be started at normal priority; where the winget package really puts the
-    program and whether the service, started by Task Scheduler, sees it on PATH (§8 has what is
-    known second-hand); which xterm.js release to pin; and what a
+    whether it should be started at normal priority; whether the service, started by Task
+    Scheduler, sees the program on PATH (where the winget package put it is now seen, §8); which
+    xterm.js release to pin; and what a
     fresh Claude Code process really costs in memory. The open question in point 3 matters more
     now: the user will switch away from the game on purpose, so test on the ground whether the
     game still takes stick and throttle input while the dashboard has the keyboard.
