@@ -128,17 +128,16 @@ what; this plan says what is to be built.
      have a singular setting that accepts the RGB 0,0,0 format just like the moza cockpit".
      One setting, `theme.base` in `data/config.json`, default `0,0,255`. The service derives
      the page's color tokens from it, and red, amber and green never move.
-   - **Recommended first: a second Architect's review of the design** (`T017`). None is in the
-     notes, and the design marks one thing as not verified: the diagram drawn as a mask through
-     the real server's request guard.
+   - **Reviewed on 2026-11-28 (`T017`) and revised by its reviewer** (THEME.md, "Review of
+     2026-11-28 (T017)"). The mask through the real server's guard was run and holds. The one
+     structural change was made with the light look in mind: the stylesheet `/theme.css?rev` is
+     the only carrier of the tokens, so "System" can follow `prefers-color-scheme`. Portrait was
+     checked on the review's sheets (`data/design/theme/review-portrait/`).
    - **Stage A, the build** (`T001`, a Worker): everything in THEME.md's file table, its tests
-     and its "done when". It can be built before the two open questions are answered ("Questions
-     waiting for the user" below). Then a review, then the commit.
-   - **THEME.md's stage B** (the same setting as a field on the desk panel) is overtaken by
-     item 5: the user asked for the setting in a settings pop-up. THEME.md still lists it as an
-     open question; correct it there when the pop-up is designed.
-   - Not proven: nothing is built, the mockup is landscape only, and it has not been seen
-     beside the lit rig.
+     and its "done when", one stage on a 1M window. It can be built before the open questions
+     are answered ("Questions waiting for the user" below). Then a review, then the commit.
+   - THEME.md's stage B is overtaken by item 5 (the settings pop-up), and THEME.md says so.
+   - Not proven: nothing is built; the link swap end to end; not seen beside the lit rig.
 4. **Build the bound / not-bound actions view** (§4 item 20; the brief is
    [`design/actions/ACTIONS.md`](design/actions/ACTIONS.md)).
    - The user: "which bindings we do have bound and which ones exist that we have not bound
