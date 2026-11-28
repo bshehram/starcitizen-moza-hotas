@@ -147,11 +147,18 @@ what; this plan says what is to be built.
      rows), and the view lives inside Find.
    - **Recommended first: a review of the design** (`T018`). It was rewritten in one pass to
      the three answers, and 66 of its mockup's 76 captures were made but never looked at.
-   - **Three stages, one Worker after another,** each reviewed before its commit: A, the
+   - **Reviewed on 2026-11-28 (`T018`) and revised by its reviewer** (ACTIONS.md §14): 14
+     findings, five high. The worst: `gamedata.activation()` read the game's `activationMode`
+     case-sensitively (the game also writes `ActivationMode` and `activationmode`), which
+     leaves 22 blank cells in the catalog and 7 nulls in `rig.json` today; a list built from
+     an unreadable archive would have stuck; the archive was to be opened without sharing.
+   - **Five stages now, one Worker after another,** each reviewed before its commit: 0, the
+     activation reader fix and what it regenerates (after `T014`; may fold into A); A, the
      builder and `python tools/gamedata.py actions` (`T002`); B, the service's start-up step
-     (`T003`); C, the page (`T004`). ACTIONS.md §12 has the three briefs.
-   - Stage A shares no file with the theme's build, so the two can run side by side. Stages B
-     and C share `service.py`, `config.py`, `app.js` and `style.css` with it and go after it.
+     (`T003`; its three measurements are the user's, with the game in the PU after a restart);
+     C1 and C2, the page (`T004`, `T024`). ACTIONS.md §12 has the briefs.
+   - Stages 0 and A share no file with the theme's build. B, C1 and C2 share `service.py`,
+     `config.py`, `app.js` and `style.css` with it and go after it.
 5. **A settings pop-up behind a small gear icon** (asked for, not designed).
    - The user, 2026-11-28, about 11:03 AM: "id like a small gear icon for a settings pop up
      modal and the settings i think we can put there that i can configure from the UI is
@@ -1076,8 +1083,8 @@ latest patch in the game, thats better than relying on third party websites data
       out of `Data.p4k`, joins them with `MOZA.xml` and `rig.json`, and writes the list to
       `data/rig/actions.json` (git-ignored; there is no tracked copy).
     - **The service keeps it current by itself, as one step of its start-up** (the user's
-      decision, §15). At start it compares the size and time of five files (the game's build
-      file, the profile, the rig data, the builder, the list) with a small record of the last
+      decision, §15). At start it compares the size and time of six files (the game's build
+      file, `Data.p4k` itself, the profile, the rig data, the builder, the list) with a small record of the last
       check. Unchanged: the list is kept, and that is all a normal start costs. Anything
       changed: it runs the builder as a child process, after the server is up and the log has
       been read once, with a 30 second limit, so it cannot delay either. Nothing watches for
@@ -1099,8 +1106,9 @@ latest patch in the game, thats better than relying on third party websites data
       2026-11-28, 11:19 AM]**. Grouped as the game's Keybindings menu groups them ("Flight -
       Movement", "Vehicles - Weapons"); the names come from the game's file **[game]**.
     - **Three parts, so it stays usable at that size.** In a ship: 431 actions in 21 groups, of
-      which 119 were bound, 308 not bound, 3 cleared and one left on the game's own joystick
-      default. Other seats and cameras: 58. On the gamepad, not the rig (on foot, E.V.A., ground
+      which 119 were bound, 310 not bound, 1 cleared and one left on the game's own joystick
+      default (corrected by the review of 2026-11-28: two of the three "cleared" have no game
+      default, so they count as not bound; ACTIONS.md §3). Other seats and cameras: 58. On the gamepad, not the rig (on foot, E.V.A., ground
       vehicles, menus): 280 in 15 groups, folded away at first and marked as played on the
       gamepad, where the rig binds nothing by design ([`../CLAUDE.md`](../CLAUDE.md) §1). It is
       a view of the whole game, not a plan to bind them.
