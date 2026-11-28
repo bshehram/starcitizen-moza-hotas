@@ -159,7 +159,7 @@ what; this plan says what is to be built.
      C1 and C2, the page (`T004`, `T024`). ACTIONS.md §12 has the briefs.
    - Stages 0 and A share no file with the theme's build. B, C1 and C2 share `service.py`,
      `config.py`, `app.js` and `style.css` with it and go after it.
-5. **A settings pop-up behind a small gear icon** (asked for, not designed).
+5. **A settings pop-up behind a small gear icon** (designed 2026-11-28, not yet reviewed or built).
    - The user, 2026-11-28, about 11:03 AM: "id like a small gear icon for a settings pop up
      modal and the settings i think we can put there that i can configure from the UI is
      putting in the 0,0,255 color code 'base' for example for the theme to use (while keeping
@@ -175,6 +175,17 @@ what; this plan says what is to be built.
    - The user's two decisions in it are in (§15, 2026-11-28 about 12:05 PM): orientation is
      "Follow the window" (default), "Landscape" or "Portrait"; and **Light / Dark / System is
      in the first version**, so the design carries a light look too.
+   - **Designed (`T005`): [`design/settings/SETTINGS.md`](design/settings/SETTINGS.md)**, with
+     `settings.css` beside it and 82 captures in `data/design/settings/` (`index.html`). A gear
+     at the end of the strip opens a modal `<dialog>` with three keys of `config.json`, written
+     by the service through one CHANGE route, `POST /api/settings`: `theme.base`,
+     `theme.appearance` (dark, the default; light; system) and `page.orientation` (auto,
+     landscape, portrait). The light look mirrors each luminance around the ground, so every
+     contrast ratio is the same in both; tokens are `light-dark()` pairs in `/theme.css`. A
+     forced layout in a window of the other shape is the side monitor's page drawn smaller and
+     whole. Three stages after `T001`, one after another: S1 the light look, S2 the frame, S3 the
+     gear, the pop-up and the endpoint. Five questions for the user at its end.
+   - **Next: a second Architect's review** (`T025`), then the user's answers, then the build.
 6. **The rest of stage 4** (§12 stage 4 with §6, §8, §11 and §15; [`CLAUDE.md`](CLAUDE.md),
    "Stage 4: the window").
    - **A review of the first slice** (`T019`), best before more is built on it.

@@ -1,0 +1,126 @@
+/* The settings pop-up, the light look and the forced layout: the rules the mockup added to the
+   page's stylesheet, as they were when its captures were made (2026-11-28). SETTINGS.md is the
+   design; this file is its reference for the stylesheet, in four parts. A Worker writes them into
+   web/style.css with the page's own tokens; nothing loads this file.
+
+   In the mockup the stage took its size from its parent (100 %). On the real page it takes over
+   the size rules .app has today (100vw x 100vh, and the very large window's divided ones):
+   SETTINGS.md, "The frame". */
+
+/* ---------------------------------------------------------------- 1. the stage
+   The page is laid out in a frame, ".stage", which is the query container "page". Normally the
+   frame is the window. With a layout forced on a window of the other shape, the frame is the side
+   monitor's page that way up (1920 x 1080 or 1080 x 1920), drawn smaller to fit and centered. */
+body { position: relative; }
+.stage { position: absolute; left: 0; top: 0; width: 100%; height: 100%; container: page / size; }
+:root[data-fit] .stage { left: var(--fx); top: var(--fy); width: var(--fw); height: var(--fh);
+                         transform-origin: 0 0; transform: scale(var(--fs)); }
+:root[data-fit] body { background: var(--c-bg); }
+:root[data-fit] .stage { outline: 1px solid var(--c-line-2); }       /* the frame's edge, on the same ground */
+/* the note in the empty part of the window: full size, with a way to the settings */
+.fitnote { position: absolute; left: var(--nx); top: var(--ny); z-index: 5; display: none; gap: var(--s-3);
+           max-width: var(--nw, 360px); color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
+:root[data-fit] .fitnote { display: grid; justify-items: start; }
+:root[data-fit="landscape"] .fitnote { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-3) var(--s-5); max-width: none; }
+.fitnote b { font: 500 var(--t-2xl)/1 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text); }
+.fitnote .pbtn { justify-self: start; }
+
+/* ---------------------------------------------------------------- 2. the appearance
+   Each color token holds light-dark(<light look>, <dark look>). The used color-scheme of an
+   element picks one, so "System" needs no script, and a signal surface is one rule. */
+:root { color-scheme: dark; }
+:root[data-appearance="light"] { color-scheme: light; }
+:root[data-appearance="system"] { color-scheme: light dark; }
+:root {
+  --c-ok: light-dark(#00532E, #4FDB8F);        /* the status inks of the light look: constants, not from the base */
+  --c-warn: light-dark(#654000, #FFB23E);
+  --c-bad: light-dark(#95000A, #FF8578);
+  --c-shadow: light-dark(rgba(24, 32, 48, .22), rgba(0, 0, 0, .55));
+  --c-scrim: light-dark(rgba(36, 44, 60, .34), rgba(0, 0, 0, .52));
+}
+/* Signal surfaces: an alert, the refused-change toast, the strip's red cell, the failed preflight.
+   They keep the dark look and the exact red, amber and green under every appearance. */
+.alert, .toast, .si--bad, .app.is-fail .view, .app.is-fail .feed { color-scheme: dark; }
+/* ...and say their text color again: an inherited color was already resolved in the parent's scheme */
+.alert, .app.is-fail .view, .app.is-fail .feed { color: var(--c-text); }
+
+/* ---------------------------------------------------------------- 3. the gear
+   The last thing in the strip, after the switcher and apart from it: it is not a view. */
+.sw__gear { margin-left: 10px !important; width: 44px; padding: 0; justify-content: center; }
+.sw__gear .i { font-size: 22px; stroke-width: 1.6; stroke-linejoin: round; }
+.sw__gear[aria-expanded="true"] { color: var(--c-accent); border-color: var(--c-accent-dim); }
+
+/* ---------------------------------------------------------------- 4. the pop-up
+   A modal <dialog>, outside the stage: always full size, in the middle of the window. */
+.set { width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 32px); margin: auto; padding: 0; overflow: auto;
+       border: 1px solid var(--c-line-2); border-radius: 0; background: var(--c-pane-2); color: var(--c-text);
+       font: 400 var(--t-m)/1.3 var(--f-ui); font-variant-numeric: tabular-nums;
+       box-shadow: 0 18px 48px var(--c-shadow), inset 0 2px 0 var(--c-accent-dim); }
+.set::backdrop { background: var(--c-scrim); }
+.set__head { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-4) var(--s-4) var(--s-5);
+             border-bottom: var(--hair-2); }
+.set__h { display: flex; align-items: center; gap: var(--s-3); flex: 1 1 auto; margin: 0; outline: 0;
+          font: 600 var(--t-l)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .14em; text-transform: uppercase; }
+.set__h .i { font-size: 26px; color: var(--c-accent); stroke-width: 1.6; stroke-linejoin: round; }
+.set__x { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin: 0; padding: 0;
+          border: 1px solid var(--c-line-2); border-radius: 0; background: transparent; color: var(--c-text-3); cursor: pointer; }
+.set__x .i { font-size: 24px; stroke-width: 2; }
+.set__x:hover { color: var(--c-text); border-color: var(--c-br); }
+.set__part { display: grid; gap: var(--s-3); padding: var(--s-5); }
+.set__part + .set__part { border-top: var(--hair-2); }
+.set__help { color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); line-height: 1.35; }
+.set__help b { font-weight: 600; color: var(--c-text); }
+
+/* the base color: what was typed (its own color), the field, Apply */
+.set__base { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: var(--s-3); align-items: stretch; }
+.set__sw { border: 1px solid var(--c-line-2); background: var(--typed, transparent); }
+.set__sw--none { background: repeating-linear-gradient(135deg, var(--c-line) 0 6px, transparent 6px 12px); }
+.set__in { width: 100%; min-height: 48px; padding: 0 var(--s-3); border: 1px solid var(--c-line-2); border-radius: 0;
+           background: var(--c-bg); color: var(--c-text); font: 500 var(--t-l)/1 var(--f-ui); font-stretch: var(--w-semi);
+           letter-spacing: .04em; }
+.set__in[aria-invalid="true"] { border-color: var(--c-bad); box-shadow: inset 3px 0 0 var(--c-bad); }
+.set .pbtn { min-height: 48px; padding: 0 var(--s-5); justify-content: center; text-transform: uppercase;
+             font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .14em; }
+.set .pbtn[disabled] { color: var(--c-text-3); border-color: var(--c-line-2); cursor: default; }
+.set__msg { display: flex; align-items: flex-start; gap: var(--s-3); color: var(--c-bad); font-size: var(--t-s);
+            font-stretch: var(--w-semi); font-weight: 600; line-height: 1.35; }
+.set__msg .i { font-size: 22px; margin-top: 1px; stroke-linejoin: round; }
+.set__msg--warn { color: var(--c-warn); }
+/* what the service made of it: the accent, and the three that never move */
+.set__made { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-5); padding-top: var(--s-2);
+             font-size: var(--t-s); font-stretch: var(--w-semi); color: var(--c-text-2); }
+.set__made > span { display: inline-flex; align-items: center; gap: var(--s-2); }
+.set__chip { width: 34px; height: 18px; background: var(--c-accent); }
+.set__fixed .i { font-size: 20px; stroke-width: 2; stroke-linejoin: round; }
+.set__fixed .i--bad { color: var(--c-bad); } .set__fixed .i--warn { color: var(--c-warn); } .set__fixed .i--ok { color: var(--c-ok); }
+
+/* a choice of three: native radios drawn as joined cells, like the switcher */
+.seg { display: flex; flex-wrap: wrap; }
+.seg__b { position: relative; display: flex; align-items: center; justify-content: center; flex: 1 1 auto; min-height: 48px;
+          margin: 0 -1px 0 0; padding: 0 var(--s-4); border: 1px solid var(--c-line-2); background: var(--c-pane);
+          color: var(--c-text-3); font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .14em;
+          text-transform: uppercase; white-space: nowrap; cursor: pointer; }
+.seg__b input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.seg__b:hover { color: var(--c-text); border-color: var(--c-br); z-index: 1; }
+.seg__b:has(input:checked) { color: var(--c-text); background: var(--c-bg); box-shadow: inset 0 -3px 0 var(--c-accent);
+                             cursor: default; z-index: 1; }
+.seg__b:has(input:focus-visible), .set__x:focus-visible, .set__in:focus-visible, .set .pbtn:focus-visible {
+  outline: 2px solid var(--c-accent); outline-offset: 2px; z-index: 2; }
+.seg__b:has(input:disabled) { color: var(--c-text-3); cursor: default; opacity: .6; }
+.seg__b[aria-busy="true"] { opacity: .55; cursor: progress; }
+
+.set__gone { display: flex; align-items: flex-start; gap: var(--s-3); margin: 0; padding: var(--s-4) var(--s-5);
+             color-scheme: dark; background: var(--c-bad-tint); border-bottom: 1px solid var(--c-bad); border-left: 8px solid var(--c-bad);
+             color: var(--c-text); font-size: var(--t-s); font-stretch: var(--w-semi); font-weight: 600; }
+.set__gone .i { font-size: 30px; color: var(--c-bad); stroke-linejoin: round; }
+.set__in:disabled { color: var(--c-text-3); background: var(--c-pane); }
+/* a short window (a small browser tab): the parts sit closer, so the whole pop-up is in sight at 720 px */
+@media (max-height: 800px) {
+  .set__part { padding: var(--s-4) var(--s-5); gap: var(--s-2); }
+  .set__head { padding: var(--s-2) var(--s-4) var(--s-2) var(--s-5); }
+  .set__foot { padding: var(--s-3) var(--s-5); }
+  .set__made { padding-top: 0; }
+}
+.set__foot { display: flex; align-items: center; gap: var(--s-5); padding: var(--s-4) var(--s-5); border-top: var(--hair-2);
+             background: var(--c-pane); }
+.set__where { flex: 1 1 auto; color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); line-height: 1.3; }
