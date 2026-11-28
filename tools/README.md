@@ -72,5 +72,9 @@ proof that the running game really kept each binding.
   row there too. The XML is the source of truth; the card tables are a view of it.
 - **Card fonts depend on the machine.** The cards ask for Segoe UI, then Arial. Rendered on a Mac
   they use Arial, which runs slightly wider, so check the PNG for clipped table text.
+- **The game spells one attribute three ways.** Its file writes an action's activation mode as
+  `activationMode`, `ActivationMode` or `activationmode`; `gamedata.py` reads all three. Catalogs
+  made before 2026-11-28 left the *Activation* cell blank on the 22 actions with the rarer
+  spellings, most of them salvage controls.
 - **After a catalog refresh**, the SC version may change; update the version stamp where the
   repo records it.

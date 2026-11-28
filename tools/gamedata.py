@@ -206,12 +206,56 @@ def default_binds(action, dev):
     return out
 
 
+def attr_any_case(action, name):
+    """An attribute of an element, its name matched in any letter case: the game's file writes the
+    activation mode as `activationMode` on most actions, `ActivationMode` on 21 and `activationmode`
+    on one (build 4.10.201.48085). The exact spelling wins when an element has more than one."""
+    value = action.get(name)
+    if value is not None:
+        return value
+    low = name.lower()
+    for key, value in action.attrib.items():
+        if key.lower() == low:
+            return value
+    return None
+
+
 def activation(action):
-    mode = action.get('activationMode')
-    if mode:
-        return mode
-    flags = [n[2:].lower() for n in ('onPress', 'onHold', 'onRelease') if action.get(n) == '1']
+    """The game's stock activation mode of an action, as its file gives it: the mode's name, or,
+    with no mode, its trigger flags joined ('press+release'), or '' for neither."""
+    mode = attr_any_case(action, 'activationMode')
+    if mode and mode.strip():
+        return mode.strip()
+    flags = [n[2:].lower() for n in ('onPress', 'onHold', 'onRelease') if (attr_any_case(action, n) or '').strip() == '1']
     return '+'.join(flags)
+
+
+def has_trigger(action):
+    """True when the game's file gives the action an activation mode or a trigger flag (`press` in
+    the actions list). Only what the file says: an action without one is not shown to be one a
+    button cannot fire."""
+    return activation(action) != ''
+
+
+# Stock inputs that are an axis, by the input's own name (a modifier before a '+' set aside). The
+# joystick's and gamepad's names are axes only in their own attribute: on the keyboard 'x' is a key.
+JS_AXES = re.compile(r'(x|y|z|rotx|roty|rotz|slider\d+)')
+PAD_AXES = re.compile(r'thumb[lr][xy]')          # the sticks' axes; thumbl_left and the like are directions
+MOUSE_AXES = re.compile(r'maxis_\w+')             # the game writes mouse inputs in `keyboard` too
+
+
+def is_analog(action):
+    """True when the action takes an analog value: it has an `optionGroup` (the game's own mark of an
+    axis option), or one of its stock defaults is an axis. An action can also have a trigger
+    (v_strafe_forward has both)."""
+    if (attr_any_case(action, 'optionGroup') or '').strip():
+        return True
+    for dev, axes in (('joystick', JS_AXES), ('gamepad', PAD_AXES), ('keyboard', None), ('mouse', None)):
+        for inp in default_binds(action, dev):
+            name = inp.split('+')[-1].strip().lower()
+            if MOUSE_AXES.fullmatch(name) or (axes is not None and axes.fullmatch(name)):
+                return True
+    return False
 
 
 def game_maps(profile):

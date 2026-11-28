@@ -163,7 +163,7 @@ Format: **`<device><axis|button>`**
 - **`hold`** - the action is active only while the control is held. **No binding sets it explicitly** - `v_view_look_behind` (MHG pinky button) already behaves this way natively (rear view while held, snaps back on release), so its binding is left bare. Add `activationMode="hold"` only if a control's default ever proves wrong.
 - **`delayed_press`** - fires once the control has been held ~0.25 s. **Two bindings set it explicitly:** `v_atc_loading_area_request` on the MTQ "ALT" key (`js2_button8`) - its stock mode is `tap`, the same as `v_atc_request` on that key, so without the override one press would fire both requests - and, since 2026-11-26, `v_jettison_volatile_cargo` on MTQ A1 (`js2_button1`), where the user wanted a hold so a brush of the key can't dump cargo. (LAMP on A4 carried one briefly on 2026-11-26 and was put back.)
 
-Every action has a **stock activation mode** (the *Activation* column of the catalog). Two actions can share one key with no attributes at all when their stock modes differ - `tap` fires only on a release inside 0.25 s, `delayed_press` only after a 0.25 s hold - which is how the "AP" key carries *dock* (tap) and *autoland* (hold).
+Most actions have a **stock activation mode** (the *Activation* column of the catalog). The game's file spells the attribute three ways (`activationMode`, `ActivationMode` on 21 actions, `activationmode` on one) and `gamedata.py` reads all three (§6 item 31). 106 actions have neither a mode nor a trigger flag in any spelling (59 of them have a menu name, `v_strafe_longitudinal` among them, §6 item 24); their *Activation* cell is empty. Two actions can share one key with no attributes at all when their stock modes differ - `tap` fires only on a release inside 0.25 s, `delayed_press` only after a 0.25 s hold - which is how the "AP" key carries *dock* (tap) and *autoland* (hold).
 
 Other modes the game supports (not all used here): `press` (fire once on press), `tap`, `double_tap`, `hold_toggle`, `smart_toggle`. A `<rebind>` can also carry `multiTap="2"` (require N taps) and other attributes - only add these if you know you need them.
 
@@ -738,6 +738,26 @@ This is normal and intended - only one of these action maps is "live" at a time.
     - **Status.** Pin on the tap of js2 57 was written 2026-11-28, not yet loaded in game or flown.
     - **After the next load,** which also carries the wing swap (item 29), `validate_actionmaps.py` should give 0 mismatch, 0 input-diff and 0 leftover, with `v_target_pin_selected` on `js2_button57`. Each of the two clears should come out as `OK` (the game lists `js1_ `) or as `NOT-IN-EXPORT` (an empty slot equals stock, and the export lists only what differs from stock). Which of the two is not known yet. A clear the game did not take would show as an `INPUT-DIFF`, still on `js2_button57`.
     - **The dashboard's Combat strip** changed in the same commit, at the user's request: it shows the assignment taps (left wing 1 / 2 / 3) and the reset (left wing 4) instead of the power toggles, which they use far less. Shields to max stays, and the COM hat press entry is now pin on a tap.
+
+31. **✅ Fixed - the catalog's reader missed two spellings of the activation mode (2026-11-28; no
+    binding changed).**
+    - **What was wrong [game]:** the game's `defaultProfile.xml` writes an action's activation mode
+      as `activationMode` on 732 actions, `ActivationMode` on 21 and `activationmode` on one.
+      `gamedata.py` read only the first spelling, from the first `catalog` run (2026-11-20) on.
+      So 22 actions had a blank *Activation* cell in the catalog: 19 in `spaceship_salvage`
+      (`press` on 11, `all` on the 8 nudges), `stopwatch_reset` (`delayed_press`),
+      `stopwatch_trigger` (`tap`) and `pl_hud_open_scoreboard` (`all`). The rig data carried
+      `"activation": null` on the 7 rows with bound salvage actions (`js1-11` to `js1-16`,
+      `js1-24`).
+    - **Found by** the review of the actions view's design (queue task T018), which counted the
+      spellings.
+    - **Change:** `activation()` reads the attribute in any letter case. The catalog gained the 22
+      cells and `dashboard/web/rig/rig.json` the 7 values; nothing else moved. `check`'s output did
+      not change: none of the 22 has a joystick default.
+    - **What stays:** §6 item 24's reason holds in every spelling: `v_strafe_longitudinal` has no
+      mode and no trigger flag **[game]**. That an action has no trigger is a fact of the file, not
+      a rule about what a button can fire: two on-foot actions without one (`prone_rollleft`,
+      `prone_rollright`) have a keyboard key as their default.
 
 ---
 

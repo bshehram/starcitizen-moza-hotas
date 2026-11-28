@@ -475,29 +475,29 @@
 | `v_salvage_toggle_fire_fracture` | Toggle Fire Fracture | Toggle firing the Fracturing tool | ralt+w |  |  | smart_toggle |
 | `v_salvage_toggle_fire_disintegrate` | Toggle Fire Disintegrate | Toggle firing the Disintegration tool | ralt+s |  |  | smart_toggle |
 | `v_salvage_toggle_gimbal_mode` | Salvage Mode Gimbal (Toggle) | Toggle between gimbled and fixed salvage targeting modes. | g |  | b | press |
-| `v_salvage_reset_gimbal` | Salvage Mode Gimbal Reset |  | lalt+g |  |  |  |
+| `v_salvage_reset_gimbal` | Salvage Mode Gimbal Reset |  | lalt+g |  |  | press |
 | `v_salvage_increase_beam_spacing` | Increase Beam Spacing | Increase the spacing between the Vulture's two salvage heads. |  |  |  | press |
 | `v_salvage_decrease_beam_spacing` | Decrease Beam Spacing | Decrease the spacing between the Vulture's two salvage heads. |  |  |  | press |
 | `v_salvage_beam_spacing_rel` | Relative Beam Spacing | Adjust the relative spacing between the Vulture's two salvage heads. | maxis_z |  |  |  |
 | `v_salvage_beam_spacing_abs` | Absolute Beam Spacing | Adjust the absolute spacing between the Vulture's two salvage heads. |  |  |  |  |
-| `v_salvage_toggle_beam_spacing_axis` | Salvage Beam Axis (Toggle) | Set the orientation axis of the salvage beam to vertical or horizontal. | lalt+mouse2 |  |  |  |
-| `v_salvage_cycle_modifiers_focused` | Cycle Focused Salvage Modifiers | Cycle through available modifiers on the Focused salvage head(s) | mouse2 |  |  |  |
-| `v_salvage_cycle_modifiers_left` | Cycle Left Salvage Modifiers | Cycle through available modifiers on the left salvage head or salvage turret. |  |  |  |  |
-| `v_salvage_cycle_modifiers_right` | Cycle Right Salvage Modifiers | Cycle through available modifiers on the right salvage head or salvage turret. |  |  |  |  |
-| `v_salvage_cycle_modifiers_structural` | Cycle Structural Salvage Modes | Cycle through available modes on the Structural Salvage tool. |  |  |  |  |
-| `v_salvage_focus_all_heads` | Focus all salvage heads | Focus all salvage heads | lalt+s |  |  |  |
-| `v_salvage_focus_left` | Focus left salvage head | Focus left salvage head | lalt+a |  |  |  |
-| `v_salvage_focus_right` | Focus right salvage head | Focus right salvage head | lalt+d |  |  |  |
-| `v_salvage_focus_fracture` | Focus Fracture tool | Focus Fracture tool | lalt+w |  |  |  |
-| `v_salvage_focus_disintegrate` | Focus Disintegration tool | Focus Disintegration tool |  |  |  |  |
-| `v_salvage_nudge_up__left` | Nudge left salvage tool up | Nudge left salvage tool up |  |  |  |  |
-| `v_salvage_nudge_down__left` | Nudge left salvage tool down | Nudge left salvage tool down |  |  |  |  |
-| `v_salvage_nudge_left__left` | Nudge left salvage tool left | Nudge left salvage tool left |  |  |  |  |
-| `v_salvage_nudge_right__left` | Nudge left salvage tool right | Nudge left salvage tool right |  |  |  |  |
-| `v_salvage_nudge_up__right` | Nudge right salvage tool up | Nudge right salvage tool up |  |  |  |  |
-| `v_salvage_nudge_down__right` | Nudge right salvage tool down | Nudge right salvage tool down |  |  |  |  |
-| `v_salvage_nudge_left__right` | Nudge right salvage tool left | Nudge right salvage tool left |  |  |  |  |
-| `v_salvage_nudge_right__right` | Nudge right salvage tool right | Nudge right salvage tool right |  |  |  |  |
+| `v_salvage_toggle_beam_spacing_axis` | Salvage Beam Axis (Toggle) | Set the orientation axis of the salvage beam to vertical or horizontal. | lalt+mouse2 |  |  | press |
+| `v_salvage_cycle_modifiers_focused` | Cycle Focused Salvage Modifiers | Cycle through available modifiers on the Focused salvage head(s) | mouse2 |  |  | press |
+| `v_salvage_cycle_modifiers_left` | Cycle Left Salvage Modifiers | Cycle through available modifiers on the left salvage head or salvage turret. |  |  |  | press |
+| `v_salvage_cycle_modifiers_right` | Cycle Right Salvage Modifiers | Cycle through available modifiers on the right salvage head or salvage turret. |  |  |  | press |
+| `v_salvage_cycle_modifiers_structural` | Cycle Structural Salvage Modes | Cycle through available modes on the Structural Salvage tool. |  |  |  | press |
+| `v_salvage_focus_all_heads` | Focus all salvage heads | Focus all salvage heads | lalt+s |  |  | press |
+| `v_salvage_focus_left` | Focus left salvage head | Focus left salvage head | lalt+a |  |  | press |
+| `v_salvage_focus_right` | Focus right salvage head | Focus right salvage head | lalt+d |  |  | press |
+| `v_salvage_focus_fracture` | Focus Fracture tool | Focus Fracture tool | lalt+w |  |  | press |
+| `v_salvage_focus_disintegrate` | Focus Disintegration tool | Focus Disintegration tool |  |  |  | press |
+| `v_salvage_nudge_up__left` | Nudge left salvage tool up | Nudge left salvage tool up |  |  |  | all |
+| `v_salvage_nudge_down__left` | Nudge left salvage tool down | Nudge left salvage tool down |  |  |  | all |
+| `v_salvage_nudge_left__left` | Nudge left salvage tool left | Nudge left salvage tool left |  |  |  | all |
+| `v_salvage_nudge_right__left` | Nudge left salvage tool right | Nudge left salvage tool right |  |  |  | all |
+| `v_salvage_nudge_up__right` | Nudge right salvage tool up | Nudge right salvage tool up |  |  |  | all |
+| `v_salvage_nudge_down__right` | Nudge right salvage tool down | Nudge right salvage tool down |  |  |  | all |
+| `v_salvage_nudge_left__right` | Nudge right salvage tool left | Nudge right salvage tool left |  |  |  | all |
+| `v_salvage_nudge_right__right` | Nudge right salvage tool right | Nudge right salvage tool right |  |  |  | all |
 
 ## turret_movement
 
@@ -764,8 +764,8 @@
 
 | Action | In-Game Label | Description | Keyboard / Mouse | Joystick | Gamepad | Activation |
 | --- | --- | --- | --- | --- | --- | --- |
-| `stopwatch_reset` | Reset (Long Press) |  |  |  |  |  |
-| `stopwatch_trigger` | Start / Pause (Short Press) |  |  |  |  |  |
+| `stopwatch_reset` | Reset (Long Press) |  |  |  |  | delayed_press |
+| `stopwatch_trigger` | Start / Pause (Short Press) |  |  |  |  | tap |
 
 ## player
 
@@ -866,7 +866,7 @@
 | `hmd_rotateroll` | - |  | HMD_Roll |  |  |  |
 | `mobiglas` | mobiGlas (Toggle) |  | f1 |  | shoulderl+back | press |
 | `ship_recall` | Recall Last Vehicle | Activate ship recall on the last flying vehicle used |  |  |  | press |
-| `pl_hud_open_scoreboard` | Scoreboard |  | f1 |  | shoulderl+start |  |
+| `pl_hud_open_scoreboard` | Scoreboard |  | f1 |  | shoulderl+start | all |
 | `pl_hud_confirm` | - |  | enter |  | a | press |
 | `toggle_ar_mode` | - |  |  |  |  | press |
 | `ar_mode_scroll_action_up` | - |  | mwheel_up |  | dpad_up | press |

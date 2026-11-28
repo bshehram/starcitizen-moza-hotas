@@ -32,6 +32,12 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     2026-11-23). The user has cleared installing packages like this as needed.
   - Finds `Data.p4k` by walking up from the repo (`LIVE` = four folders above the root). In a
     clone outside the game install that path doesn't exist, so `--p4k` is required there.
+  - **The activation mode is read in any letter case** (`activation()`): the game's file writes
+    `activationMode`, `ActivationMode` (21 actions) and `activationmode` (1). Until 2026-11-28 it
+    read the first spelling only, so those 22 had a blank *Activation* cell in the catalog and
+    `"activation": null` in `rig.json`. `has_trigger()` and `is_analog()` beside it say only what
+    the file says: a mode or trigger flag, and an `optionGroup` or an axis default (an action can
+    have both, or neither). None of them says a button "cannot" fire an action.
   - It reads only plain-zstd entries. If CIG ever encrypts those two files it exits with a clear
     message; a community extractor such as unp4k is the fallback (see [`../CLAUDE.md` §10](../CLAUDE.md)).
 - **`validate_actionmaps.py` is the post-load proof.** It diffs [`../MOZA.xml`](../MOZA.xml)
