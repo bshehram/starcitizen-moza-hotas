@@ -40,9 +40,13 @@ Two guards stop a run from losing anything typed into an output by mistake:
 Keys the hand file supplied (listed in `_meta.hand_keys`, `_meta.hand_patterns`) are exempt, so
 deleting an entry from a hand file just deletes it. `--force` overrides both guards. A run that
 changes nothing keeps the old `generated` date, so a re-run on the same build is byte-identical.
-`_meta.generator` (this script) and `_meta.inputs` (the hand files, tools/regen_cards.py and, for
-prices, the UEX snapshot) are hashes of the files' text with CRLF read as LF, so a checkout's line
-endings move neither: --check gives the same answer on a CRLF and an LF checkout of one commit.
+`_meta.generator` (this script) and `_meta.inputs` (the hand files, the card tables of
+tools/regen_cards.py and, for prices, the UEX snapshot) are hashes of the files' text with CRLF read
+as LF, so a checkout's line endings move neither: --check gives the same answer on a CRLF and an LF
+checkout of one commit. Of tools/regen_cards.py only what controls.json reads counts: the card rows'
+CARD_FIELDS, as Python parses them (`card_bytes`); a comment, other code or another field of a row
+moves no hash. tests/test_reference.py fails when a committed table's `_meta.inputs` is stale,
+without running this script.
 
 Usage (from the project root):
     python dashboard/reference/build_reference.py           rebuild the files
@@ -1970,11 +1974,28 @@ def build_prices(locs_entries, resources, shops, snap):
 CARD_FILE = ROOT / 'tools' / 'regen_cards.py'
 CARD_TABLES = {'js1': ('AB6', 'MHG_L', 'MHG_R'), 'js2': ('MTQ_L', 'MTQ_R')}
 VARIANT_TAGS = {'mining': 'Mine:', 'salvage': 'Salv:', 'missile': 'Msl:'}
+# What controls.json is made from: these fields of a card row, and of each of its variants. A row
+# read here has only these, so build_controls cannot use another without its name being added; and
+# card_bytes hashes exactly them, so editing any other field (Screen, Where, Actions, a color...)
+# needs no rebuild of the tables. test_reference.py checks that build_controls reads no other key.
+CARD_FIELDS = ('Label', 'Primary', 'Hint', 'Unbound', 'Variants')
+VARIANT_FIELDS = ('Tag', 'Text')
+
+
+def card_row(row):
+    """A card row cut down to CARD_FIELDS, its variants to VARIANT_FIELDS (a field the row lacks
+    stays absent)."""
+    out = {k: row[k] for k in CARD_FIELDS if k in row}
+    if isinstance(out.get('Variants'), list):
+        out['Variants'] = [{k: v[k] for k in VARIANT_FIELDS if k in v} if isinstance(v, dict) else v
+                           for v in out['Variants']]
+    return out
 
 
 def read_card_tables(path=CARD_FILE):
     """The card tables of tools/regen_cards.py, read with `ast` (nothing in that file is run).
-    Returns {'js1': {label: row}, 'js2': {label: row}}; a row has Label, Primary, Hint, Variants."""
+    Returns {'js1': {label: row}, 'js2': {label: row}}; a row has only the CARD_FIELDS it gives
+    (Label, Primary, Hint, Unbound, Variants with Tag and Text)."""
     import ast
     tree = ast.parse(Path(path).read_text(encoding='utf-8'))
     consts = {}
@@ -2012,7 +2033,7 @@ def read_card_tables(path=CARD_FILE):
                 if 'Label' in row:
                     if row['Label'] in rows:
                         raise ValueError('card label %s %s appears twice' % (dev, row['Label']))
-                    rows[row['Label']] = dict(row, table=t)
+                    rows[row['Label']] = card_row(row)
         out[dev] = rows
     return out
 
@@ -2139,15 +2160,30 @@ def text_bytes(path):
 GENERATOR_HASH = hashlib.sha256(text_bytes(__file__)).hexdigest()[:12]
 
 
-def inputs_hash(extra_files=()):
+def card_bytes(path=CARD_FILE):
+    """What the outputs take from tools/regen_cards.py, as bytes to hash: the card tables exactly as
+    read_card_tables() returns them (the only thing build_controls gets from that file: each row's
+    CARD_FIELDS and its variants' VARIANT_FIELDS), as canonical JSON. A comment, a blank line, a
+    change of quotes, any code outside the tables and any other field of a row (Screen, Where,
+    Actions, a variant's color) leave these bytes alone; a changed label, primary text, hint,
+    unbound mark or variant tag or text does not. Raises OSError when the file cannot be read,
+    ValueError or SyntaxError when its tables cannot."""
+    return json.dumps(read_card_tables(path), sort_keys=True, ensure_ascii=False,
+                      separators=(',', ':')).encode('utf-8')
+
+
+def inputs_hash(extra_files=(), card_file=CARD_FILE):
     """A hash of everything besides the game files that shapes the outputs: the hand files, the card
-    tables, and any extra input (the UEX snapshot for prices), each as text_bytes() reads it. With the
-    build and this script it decides whether a difference in an output can only be a hand edit (see
-    `guard`)."""
+    tables (card_bytes(), not the whole of tools/regen_cards.py) and any extra input (the UEX snapshot
+    for prices). The hand files and extra inputs count as text_bytes() reads them. With the build and
+    this script it decides whether a difference in an output can only be a hand edit (see `guard`);
+    test_reference.py fails when a committed table's `_meta.inputs` is not this hash any more."""
     h = hashlib.sha256()
-    for p in sorted(HERE.glob('*.hand.json')) + [CARD_FILE] + [Path(f) for f in extra_files]:
+    parts = [(p, text_bytes) for p in sorted(HERE.glob('*.hand.json'))] + [(Path(card_file), card_bytes)] \
+        + [(Path(f), text_bytes) for f in extra_files]
+    for p, read in parts:
         try:
-            h.update(p.name.encode() + b'\0' + text_bytes(p) + b'\0')
+            h.update(p.name.encode() + b'\0' + read(p) + b'\0')
         except OSError:
             h.update(p.name.encode() + b'\0missing\0')
     return h.hexdigest()[:12]

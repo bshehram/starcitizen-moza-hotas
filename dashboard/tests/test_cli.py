@@ -6,41 +6,57 @@ arrives at the same state and writes no summary twice, and a 100 MB flood does n
 running service's memory.
 
 Each test uses a temporary data folder, a free port, a log of its own and a stand-in "game"
-process with a made-up name; every process it starts is ended in tearDown."""
+process with a made-up name. Each clean-up is registered the moment its thing exists (addCleanup),
+so every one runs, even when setUp fails or another clean-up raises; a killed run is covered by the
+run's job object (test_service_helpers.contain_the_run).
+
+`start` returns once the health check answers, and an instance becomes healthy when it writes
+run.json: it logs "listening on" just after that (service.py, `_run`) and reads the log after that
+(`_loop`, `start_reading`). So a test that reads service.log or the session right after a start
+waits for the instance's first message first (`first_message`); four of them did not, a narrow race
+found in T014 (the same one test_replay.py had fixed that morning)."""
 import http.server
 import json
 import os
+import shutil
 import socket
 import socketserver
+import subprocess
 import sys
 import threading
 import time
 import unittest
+from unittest import mock
 
 import scdash_testlib as lib  # noqa: F401
 import test_service_helpers as h
-from scdash import service, winutil
+from scdash import service, window, winutil
 from test_load import junk_block
 from test_service import FIRST, UNSAFE, strings
 
 FAST = {"process_check_seconds": 2.0, "poll_seconds": 0.25, "state_save_seconds": 2.0}   # the lowest allowed
+# The run's job object is expected on Windows unless the opt-out is set; then it must be on.
+JOB_EXPECTED = winutil.IS_WINDOWS and os.environ.get(h.NO_JOB) != "1"
+
+
+def tearDownModule():
+    h.assert_only_the_run_left()
+
+
+def state_or_none(port):
+    """/api/state's message, or None while there is none yet (503) or nothing listens yet."""
+    try:
+        return h.state(port)
+    except (service.NotListening, OSError, ValueError):
+        return None
 
 
 class CliCase(unittest.TestCase):
     def setUp(self):
         self.inst = h.Instance()
+        self.addCleanup(self.inst.cleanup)                   # registered first, so it runs last
         self.inst.data.mkdir(parents=True)
         service.write_json(self.inst.data / "config.json", dict(FAST, port=self.inst.port))
-        self.servers = []
-        self.games = []
-
-    def tearDown(self):
-        for g in self.games:
-            g.stop()
-        for s in self.servers:
-            s.shutdown()
-            s.server_close()
-        self.inst.cleanup()
 
     def cli(self, *args, **kw):
         return h.cli(*args, **kw)
@@ -48,18 +64,26 @@ class CliCase(unittest.TestCase):
     def start(self, process="nosuchgame_%d.exe" % os.getpid()):
         return self.cli("start", *self.inst.args(process=process))
 
+    def first_message(self):
+        """Wait for the instance's first message: by then it has logged "listening on" and read the
+        log once (see the module's docstring). Returns it."""
+        st = h.wait_until(lambda: state_or_none(self.inst.port), 15)
+        self.assertTrue(st, "the instance's first message")
+        return st
+
     def info(self):
         return service.instance_info(service.Paths(self.inst.data), self.inst.port)
 
     def game(self):
-        g = h.FakeGame(self.inst.dir).start()
-        self.games.append(g)
-        return g
+        g = h.FakeGame(self.inst.dir)
+        self.addCleanup(g.stop)                              # before start(): a start that fails half-way too
+        return g.start()
 
     def foreign(self, handler):
         srv = socketserver.TCPServer(("127.0.0.1", self.inst.port), handler)
+        self.addCleanup(srv.server_close)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
-        self.servers.append(srv)
+        self.addCleanup(srv.shutdown)
         return srv
 
 
@@ -70,6 +94,7 @@ class StartStop(CliCase):
         self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
         self.assertIn("Started", a.stdout)
         pid = self.info()["run"]["pid"]
+        self.first_message()                                 # "listening on" is logged after healthy
         b = self.start()
         self.assertEqual(b.returncode, 0, b.stdout + b.stderr)
         self.assertIn("Already running: pid %d" % pid, b.stdout)
@@ -90,6 +115,7 @@ class StartStop(CliCase):
             t.join(60)
         self.assertEqual([r.returncode for r in out], [0, 0], [r.stdout + r.stderr for r in out])
         self.assertTrue(self.info()["healthy"])
+        self.first_message()
         log = (self.inst.data / "service.log").read_text(encoding="utf-8")
         self.assertEqual(log.count("listening on"), 1)
 
@@ -156,6 +182,7 @@ class StartStop(CliCase):
     def test_status_json(self):
         self.inst.write_log(h.log_bytes())
         self.assertEqual(self.start().returncode, 0)
+        self.first_message()                                 # the session id comes with the first read
         st = json.loads(self.cli("status", "--data", self.inst.data, "--json").stdout)
         self.assertTrue(st["running"])
         s = st["status"]
@@ -328,6 +355,26 @@ class Trust(CliCase):
 
 
 class KillAndRestart(CliCase):
+    def settled(self, size):
+        """The instance's message once it carries the whole log of `size` bytes. status() reads the
+        log offset without the lock, so the offset can be at the end before that turn's message is
+        out, or before there is any message (a TypeError in 2 of 7 runs on a delayed service, the
+        T014 review): wait until the offset is at the end and the message counts the events status
+        counts."""
+        port = self.inst.port
+
+        def done():
+            st = h.status(port) or {}
+            if st.get("log", {}).get("offset") != size:
+                return None
+            msg = state_or_none(port)
+            if msg and msg["state"]["session"]["events"] == st.get("session", {}).get("events"):
+                return msg
+            return None
+        msg = h.wait_until(done, 15)
+        self.assertTrue(msg, "a message with the whole log of %d bytes" % size)
+        return msg
+
     def test_killed_mid_session_restarts_to_the_same_state_and_writes_no_summary_twice(self):
         whole = h.without_quit(h.log_bytes())               # the game will "crash" at the end
         part1 = whole[:whole.rfind(b"\n", 0, len(whole) // 2) + 1]
@@ -337,15 +384,13 @@ class KillAndRestart(CliCase):
         port = self.inst.port
         self.assertTrue(h.wait_until(lambda: (h.status(port) or {}).get("log", {}).get("offset") == len(part1), 15))
         self.inst.write_log(whole[len(part1):], "ab")
-        self.assertTrue(h.wait_until(lambda: (h.status(port) or {}).get("log", {}).get("offset") == len(whole), 15))
         self.assertTrue(h.wait_until(lambda: h.status(port)["game"]["running"], 5))
-        before = h.state(port)["state"]
+        before = self.settled(len(whole))["state"]
         pid1 = self.inst.crash(first)                        # killed: no clean shutdown
         self.assertTrue((self.inst.data / "run.json").exists(), "a kill leaves run.json behind")
         second = self.inst.spawn(process=game.name)
         self.assertNotEqual(self.info()["run"]["pid"], pid1)
-        self.assertTrue(h.wait_until(lambda: (h.status(port) or {}).get("log", {}).get("offset") == len(whole), 15))
-        after = h.state(port)["state"]
+        after = self.settled(len(whole))["state"]
         self.assertEqual(before, after)
         sessions = self.inst.data / "sessions"
         self.assertEqual(list(sessions.glob("*.json")) if sessions.is_dir() else [], [])
@@ -353,7 +398,10 @@ class KillAndRestart(CliCase):
         self.assertTrue(h.wait_until(lambda: sessions.is_dir() and len(list(sessions.glob("*.json"))) == 1, 15))
         sm = service.read_json(next(sessions.glob("*.json")))
         self.assertEqual(sm["ended"]["how"], "no quit line (crash or kill)")
-        payload = h.state(port)
+        # the summary is written in the turn that sends the message, before it: wait for the message
+        payload = h.wait_until(lambda: [m for m in [state_or_none(port)] if m and not m["service"]["game_running"]], 15)
+        self.assertTrue(payload, "a message after the game went away")
+        payload = payload[0]
         self.assertFalse(payload["service"]["game_running"])
         self.assertIsNotNone(payload["clock"]["session_end"])
         self.inst.crash(second)                              # killed again, then started with no game
@@ -370,6 +418,7 @@ class StatusText(CliCase):
         first = FIRST.replace(b"Build(13220821) ", b"Build(13220821) \x1b]0;OWNED\x07\x1b[2J\xc2\x9b31m\xe2\x80\xaeRED ")
         self.inst.write_log(first + h.log_bytes().split(b"\n", 1)[1])
         self.assertEqual(self.start().returncode, 0)
+        self.first_message()
         text = self.cli("status", "--data", self.inst.data).stdout
         self.assertIn("OWNED", text)
         self.assertIsNone(UNSAFE.search(text.replace("\n", "")), repr(text))
@@ -452,6 +501,167 @@ class Flood(CliCase):
                          "%.1f MB]\n" % (mb, took, (before["private_ws"] or 0) / 1e6, (after["private_ws"] or 0) / 1e6,
                                          (after["peak_working_set"] or 0) / 1e6))
         self.assertLess(grow, 6e6, "memory grew by %.1f MB" % (grow / 1e6))
+
+
+@unittest.skipUnless(winutil.IS_WINDOWS, "breakaway from a job object is Windows'")
+class Breakaway(unittest.TestCase):
+    """`start` and `open` ask to leave the caller's job first, so that closing the terminal that ran
+    them leaves the service and the window up, and launch without asking only when that is refused.
+    In this suite every real start takes the second path, because the run's own job refuses
+    breakaway (test_service_helpers.contain_the_run); these keep the first one tested."""
+
+    BREAKAWAY = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+
+    def launches(self, launch, refuse):
+        flags = []
+
+        def fake_popen(cmd, *a, **kw):
+            flags.append(kw.get("creationflags", 0))
+            if refuse and flags[-1] & self.BREAKAWAY:
+                raise PermissionError(13, "Access is denied")      # what CreateProcess gives in such a job
+            return mock.sentinel.proc
+        with mock.patch("subprocess.Popen", fake_popen):
+            self.assertIs(launch(), mock.sentinel.proc)
+        return flags
+
+    def check(self, launch):
+        allowed = self.launches(launch, refuse=False)
+        self.assertEqual(len(allowed), 1, "one launch when breakaway is allowed: %r" % allowed)
+        self.assertTrue(allowed[0] & self.BREAKAWAY, "breakaway asked for first")
+        refused = self.launches(launch, refuse=True)
+        self.assertEqual(len(refused), 2, "a second launch only after a refusal: %r" % refused)
+        self.assertTrue(refused[0] & self.BREAKAWAY)
+        self.assertFalse(refused[1] & self.BREAKAWAY, "the fallback does not ask again")
+        self.assertEqual(refused[0] & ~self.BREAKAWAY, refused[1] & ~self.BREAKAWAY, "and changes nothing else")
+        self.assertEqual(allowed[0], refused[0])
+
+    def test_the_service_asks_to_leave_the_job_first(self):
+        # A folder and a port of the test's own: had the mock been bypassed, a real instance would
+        # come up there (and be stopped by the clean-up), never on the live port or in the repo.
+        inst = h.Instance()
+        self.addCleanup(inst.cleanup)
+        self.check(lambda: service.launch_background([str(a) for a in inst.args(process="nosuchgame.exe")]))
+
+    def test_the_window_asks_to_leave_the_job_first(self):
+        self.check(lambda: window.launch(["no-such-browser.exe", "about:blank"]))
+
+
+def raised(fn, *args):
+    try:
+        fn(*args)
+    except Exception as e:                                    # noqa: BLE001
+        return e
+    return None
+
+
+class CleanUp(CliCase):
+    def test_an_instance_still_coming_up_is_stopped_once_it_answers(self):
+        """The clean-up asks again while the folder's lock is held. Until T014 it read run.json once:
+        an instance holding its lock but not answering yet (here: run.json cannot be written for a
+        moment, so `start` gives up waiting) was never asked to stop, outlived its test, and was
+        blamed 15 s later as left running."""
+        self.inst.write_log(h.log_bytes())
+        block = self.inst.data / "run.json"
+        block.mkdir()
+        (block / "keep").write_text("a folder where run.json goes: its write fails and is retried every 2 s")
+        r = self.cli("start", *self.inst.args(process="nosuchgame_%d.exe" % os.getpid()), "--wait", "2")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("did not answer", r.stdout)
+        paths = service.Paths(self.inst.data)
+        self.assertTrue(paths.lock().held_elsewhere(), "it holds its lock, and has no run.json")
+        out = []
+        t = threading.Thread(target=lambda: out.append(raised(h.end_instance, self.inst.data)))
+        t0 = time.monotonic()
+        t.start()
+        time.sleep(1.0)
+        shutil.rmtree(block)                                  # run.json can be written now: it comes up
+        t.join(30)
+        self.assertEqual(out, [None], "the clean-up stopped it without complaint")
+        self.assertLess(time.monotonic() - t0, 12, "as soon as it answered, not after the 15 s wait")
+        self.assertFalse(paths.lock().held_elsewhere())
+        self.assertIn("shutdown asked for ('test clean-up')", (self.inst.data / "service.log").read_text(encoding="utf-8"))
+
+
+KILLED_RUN = r'''
+import json, sys, time
+sys.path.insert(0, sys.argv[1])
+import test_service_helpers as h            # contains this run in a job of its own, nested in the caller's
+assert h.JOB_STATE == "on", h.JOB_STATE
+r = h.cli("start", *json.loads(sys.argv[2]))
+assert r.returncode == 0, r.stdout + r.stderr
+game = h.FakeGame(sys.argv[3]).start()
+print("READY " + game.name, flush=True)
+time.sleep(600)
+'''
+
+
+@unittest.skipUnless(JOB_EXPECTED, "off Windows, or SCDASH_TEST_NO_JOB=1 is set")
+class Containment(CliCase):
+    """The run's job object (test_service_helpers.contain_the_run): what it holds and what it ends.
+    Skipped only off Windows or with the opt-out set. Anything else that leaves the job off (a
+    failed call, a broken structure) fails here: skipped on JOB_STATE, as until the T014 review, it
+    passed as "OK (skipped=3)" and the stray processes could come back under a green suite."""
+
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(h.JOB_STATE, "on", "the run's job object is not on, so a killed run can leave its processes")
+
+    def test_the_run_and_its_children_are_in_the_job_and_cannot_leave_it(self):
+        self.assertTrue(h.in_the_job(h._kernel32().GetCurrentProcess()))
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                                 creationflags=subprocess.CREATE_NO_WINDOW)
+        self.addCleanup(h.end_popen, child)
+        self.assertTrue(h.in_the_job(int(child._handle)), "a child of the run is in its job")
+        with self.assertRaises(OSError, msg="the job refuses breakaway, so `start` takes its fallback"):
+            p = subprocess.Popen([sys.executable, "-c", "pass"],
+                                 creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_BREAKAWAY_FROM_JOB)
+            p.wait(30)                                        # had it started, it ends by itself
+
+    def test_a_killed_run_leaves_none_of_its_processes(self):
+        """A run killed with TerminateProcess (a timeout's kill, a stopped task) runs no clean-up at all.
+        Its `start`ed instance (detached pythonw) and its stand-in game (a PING copy that would live an
+        hour) end with it, because the job ends them when the killed run's handle closes."""
+        self.inst.write_log(h.log_bytes())
+        script = self.inst.dir / "killed_run.py"
+        script.write_text(KILLED_RUN, encoding="utf-8")
+        args = json.dumps([str(a) for a in self.inst.args(process="nosuchgame_%d.exe" % os.getpid())])
+        run = subprocess.Popen([sys.executable, str(script), str(lib.TESTS), args, str(self.inst.dir)],
+                               cwd=str(h.REPO), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                               encoding="utf-8", errors="replace", creationflags=subprocess.CREATE_NO_WINDOW)
+        self.addCleanup(run.stdout.close)
+        self.addCleanup(h.end_popen, run)                     # runs first: cleanups go last in, first out
+        first = run.stdout.readline()
+        self.assertTrue(first.startswith("READY "), first + (run.stdout.read() if run.poll() is not None else ""))
+        game = first.split()[1]
+        self.assertTrue(self.info()["healthy"], "the run's instance is up")
+        self.assertTrue(winutil.process_running(game), "and its stand-in game")
+        paths = service.Paths(self.inst.data)
+        rj = service.read_json(paths.run)
+        self.assertIsInstance(rj.get("created"), float)
+        run.kill()                                            # TerminateProcess, through our own handle
+        run.wait(15)
+        self.assertTrue(h.wait_until(lambda: not paths.lock().held_elsewhere(), 15), "the instance ended with the run")
+        # by its pid and creation time (read from one snapshot of the process table): not a reused pid
+        self.assertTrue(h.wait_until(lambda: not service.run_process_alive(rj), 15), "pid %d is gone" % rj["pid"])
+        self.assertTrue(h.wait_until(lambda: not winutil.process_running(game), 15), "the stand-in game too")
+        self.assertEqual(service.probe_health(self.inst.port)[0], "none", "nothing answers on its port")
+
+
+@unittest.skipUnless(winutil.IS_WINDOWS, "the job object is Windows'")
+class JobOptOut(unittest.TestCase):
+    """Run whether or not this run has its job: a fresh import is off with SCDASH_TEST_NO_JOB=1 and
+    on without it."""
+
+    def test_the_opt_out(self):
+        code = "import test_service_helpers as h; print(h.JOB_STATE)"
+        for env, want in (({h.NO_JOB: "1"}, "off"), ({}, "on")):
+            with self.subTest(env=env):
+                e = dict(os.environ)
+                e.pop(h.NO_JOB, None)
+                e.update(env)
+                out = subprocess.run([sys.executable, "-c", code], cwd=str(lib.TESTS), env=e, capture_output=True,
+                                     text=True, timeout=60)
+                self.assertEqual(out.stdout.split()[-1:], [want], out.stdout + out.stderr)
 
 
 if __name__ == "__main__":

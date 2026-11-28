@@ -8,7 +8,14 @@ Nothing here ends a process by its number: the tests run while the user plays, a
 belong to someone else by the time it is used. A process a test started itself is ended through
 the Popen object it holds (the handle it was created with); an instance started with the `start`
 command is stopped through its own shutdown endpoint, with a bounded wait; anything that will not
-stop fails the test and names its pid."""
+stop fails the test and names its pid.
+
+A run that is killed runs none of that (no tearDown, no cleanup, no atexit), so on Windows the run
+also holds a job object (`contain_the_run`, done on import): every process the run starts is in it,
+and the system ends them all when the run's handle to the job closes, which happens when the run
+ends, killed or not. Set SCDASH_TEST_NO_JOB=1 to run without it (then `start` and `open` really
+launch out of the caller's job, and a killed run can leave their processes behind)."""
+import ctypes
 import json
 import os
 import shutil
@@ -26,6 +33,143 @@ from scdash import config, service, winutil
 REPO = lib.DASHBOARD.parent
 SCRIPT = lib.DASHBOARD / "scdash.py"
 RUN_A = lib.sample_path("run_a.log")          # the afternoon of 2026-11-26, sanitized
+NO_JOB = "SCDASH_TEST_NO_JOB"
+
+
+# ---------------------------------------------------------------------------- the run's job object
+_JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+_JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+
+
+def _job_structs():
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class Io(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_uint64) for n in ("ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+                                                    "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", Io), ("ProcessMemoryLimit", ctypes.c_size_t),
+                    ("JobMemoryLimit", ctypes.c_size_t), ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                    ("PeakJobMemoryUsed", ctypes.c_size_t)]
+    return Extended
+
+
+def _kernel32():
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = wintypes.HANDLE
+    k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    k.SetInformationJobObject.restype = wintypes.BOOL
+    k.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    k.AssignProcessToJobObject.restype = wintypes.BOOL
+    k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    k.IsProcessInJob.restype = wintypes.BOOL
+    k.IsProcessInJob.argtypes = [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
+    k.GetCurrentProcess.restype = wintypes.HANDLE
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    k.QueryInformationJobObject.restype = wintypes.BOOL
+    k.QueryInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                            ctypes.c_void_p]
+    return k
+
+
+JOB = None                 # the run's job handle, held (never closed) until the run ends
+JOB_STATE = "not tried"    # "on", "off" (SCDASH_TEST_NO_JOB), "not Windows", or why it failed
+
+
+def contain_the_run():
+    """Put this test run in a job object of its own that ends every process in it when the run's
+    last handle to it closes: at the run's end, or when the run is killed (TerminateProcess runs no
+    tearDown, cleanup or atexit, and Windows does not end a process's children with it). Breakaway is
+    not allowed, so `start` and `open`, which ask for it first (service.launch_background,
+    window.launch), take their fallback and stay in the job; test_cli.Breakaway keeps that first
+    attempt tested. Only processes this run starts from now on are in it, and nothing is ended by its
+    number. The handle is not inheritable, so a child cannot keep the job alive. Nested in a job the
+    run is already in, which Windows allows from 8 on. Called once, on import; returns JOB_STATE."""
+    global JOB, JOB_STATE
+    if JOB is not None or JOB_STATE != "not tried":
+        return JOB_STATE
+    if os.environ.get(NO_JOB) == "1":
+        JOB_STATE = "off"
+        return JOB_STATE
+    if not winutil.IS_WINDOWS:
+        JOB_STATE = "not Windows"
+        return JOB_STATE
+    k = _kernel32()
+    job = k.CreateJobObjectW(None, None)
+    if not job:
+        JOB_STATE = "CreateJobObject failed (%d)" % ctypes.get_last_error()
+        return JOB_STATE
+    info = _job_structs()()
+    info.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if not k.SetInformationJobObject(job, _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(info),
+                                     ctypes.sizeof(info)):
+        JOB_STATE = "SetInformationJobObject failed (%d)" % ctypes.get_last_error()
+        k.CloseHandle(job)
+        return JOB_STATE
+    if not k.AssignProcessToJobObject(job, k.GetCurrentProcess()):
+        JOB_STATE = "AssignProcessToJobObject failed (%d)" % ctypes.get_last_error()
+        k.CloseHandle(job)
+        return JOB_STATE
+    JOB, JOB_STATE = job, "on"
+    return JOB_STATE
+
+
+def in_the_job(proc_handle):
+    """Is the process behind this handle (a Popen object's `_handle`, or the run's own) in the run's job?"""
+    from ctypes import wintypes
+    if JOB is None:
+        return False
+    k = _kernel32()
+    out = wintypes.BOOL()
+    if not k.IsProcessInJob(proc_handle, JOB, ctypes.byref(out)):
+        raise OSError(ctypes.get_last_error(), "IsProcessInJob failed")
+    return bool(out.value)
+
+
+def job_pids():
+    """The process ids in the run's job now, the run's own included (read from the job, no handle to
+    any process), or None without the job."""
+    from ctypes import wintypes
+    if JOB is None:
+        return None
+    room = 256
+
+    class Ids(ctypes.Structure):
+        _fields_ = [("Assigned", wintypes.DWORD), ("InList", wintypes.DWORD), ("Ids", ctypes.c_size_t * room)]
+    ids = Ids()
+    if not _kernel32().QueryInformationJobObject(JOB, 3, ctypes.byref(ids), ctypes.sizeof(ids), None):  # basic process id list
+        raise OSError(ctypes.get_last_error(), "QueryInformationJobObject failed")
+    return [ids.Ids[i] for i in range(min(ids.InList, room))]
+
+
+def assert_only_the_run_left(seconds=15.0):
+    """For a module's tearDownModule: every process its tests started has ended, so the run's job
+    holds the run alone again. A clean-up left out (an addCleanup that is missing) then fails here
+    instead of being covered without a word by the job at the run's end; the error names what is
+    left. Waits up to `seconds` for processes that are ending (a stopped instance lets go of its
+    lock a moment before it exits). Does nothing without the job."""
+    if JOB is None:
+        return
+    me = os.getpid()
+    if wait_until(lambda: job_pids() == [me], seconds, 0.2):
+        return
+    names = dict((p, n) for p, n in winutil.process_list())
+    left = ["%d %s" % (p, names.get(p, "?")) for p in job_pids() if p != me]
+    raise AssertionError("still running in the run's job after its tests: %s (a clean-up is missing)" % ", ".join(left))
+
+
+if contain_the_run() not in ("on", "off", "not Windows"):
+    sys.stderr.write("\n[test_service_helpers: no job object for this run (%s): a killed run can leave the "
+                     "processes it started running]\n" % JOB_STATE)
 
 
 def free_port():
@@ -161,25 +305,37 @@ class FakeGame:
         self.stop()
 
 
-def end_instance(data_dir, procs=()):
+def end_instance(data_dir, procs=(), seconds=15.0):
     """Clean-up: stop the instance of this data folder through its shutdown endpoint, end the
     processes the test started itself through their Popen handles, and fail loudly, naming the pid,
-    if the instance still holds its lock afterwards."""
+    if the instance still holds its lock afterwards.
+
+    While the folder's lock is held, run.json is read again and a healthy instance asked to stop,
+    each one once: an instance still coming up (lock taken, run.json not written yet, or not
+    answering yet) is asked as soon as it answers. Read once at the start, as before T014, such an
+    instance was never asked, outlived the test, and the clean-up blamed it."""
     paths = service.Paths(data_dir)
-    run = service.read_json(paths.run)
-    if service.valid_run(run):
-        info = service.instance_info(paths)
-        if info["healthy"]:
-            try:
-                service.ask_to_stop(info, "test clean-up")
-            except Exception:                          # noqa: BLE001
-                pass
-    wait_until(lambda: not paths.lock().held_elsewhere(), 15)
+    end = time.monotonic() + seconds
+    asked, run = set(), None
+    while paths.lock().held_elsewhere() and time.monotonic() < end:
+        now = service.read_json(paths.run)
+        if service.valid_run(now):
+            run = now
+            key = (run["pid"], run["started"])
+            if key not in asked:
+                info = service.instance_info(paths)     # run.json's own port, never the live one
+                if info["healthy"]:
+                    asked.add(key)
+                    try:
+                        service.ask_to_stop(info, "test clean-up")
+                    except Exception:                  # noqa: BLE001
+                        pass
+        time.sleep(0.1)
     for proc in procs:
         end_popen(proc)
     if paths.lock().held_elsewhere():
         raise AssertionError("the test instance in %s (pid %s) did not stop; it was left running"
-                             % (data_dir, run["pid"] if service.valid_run(run) else "unknown"))
+                             % (data_dir, run["pid"] if run else "unknown"))
 
 
 def end_popen(proc, seconds=15.0):

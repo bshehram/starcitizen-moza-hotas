@@ -66,7 +66,7 @@ Three rules that hold for everything in this folder:
 | `scdash/pipeline.py` | `LogReader`: follower -> records -> events -> state. What the stage 2 service drives. `read_whole()`. |
 | `scdash/timeline.py` | The `timeline` text and JSON, and the session list (`--list`). |
 | `THIRD_PARTY_NOTICES` | CSR's MIT license and what was adapted where. `tests/test_credit.py` keeps it honest: a file with a "From CSR" mark must be listed, and a listed file must carry the copyright line. |
-| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started). Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes). The two browser files skip without Edge (`SCDASH_EDGE` names it). |
+| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests; on import it puts the run in its job object, see "Stage 2" below); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started). Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes). The two browser files skip without Edge (`SCDASH_EDGE` names it). |
 
 `scdash.py` sits beside the package folder `scdash/`. With `dashboard/` on `sys.path`, `import
 scdash` finds the package because a package directory wins over a module file of the same name;
@@ -88,12 +88,13 @@ python dashboard/scdash.py timeline --list --since 2026-11-26   # sessions: loca
 its first line looks like a session's. `tests/test_reference.py` belongs to the agent that builds
 `reference/`.
 
-The suite is 713 tests (counted after `6fa5dd9`, 2026-11-28) and took about 5 min with the
-browser tests when it was 696 (seen 2026-11-28, with the game running); `-p "test_page*.py"`
+The suite is 730 tests (counted after T014's fix round, 2026-11-28) and took 6 to 7 min with the
+browser tests (seen 2026-11-28: 406 s with the game closed, 373 to 409 s with it running, other test runs going); `-p "test_page*.py"`
 runs the page's 38 alone. Stage 1's part is about 10 s
 (the 100 MB flood test, which `SCDASH_FLOOD_MB` makes smaller, and the privacy test, which learns
 names and ids from the newest local logs for up to 4 s); stage 2's process tests start and stop
-real background instances (`test_cli.py` about 65 s, `test_replay.py` about 17 s, stage 4's
+real background instances (`test_cli.py` about 85 s for its 24 tests and `test_replay.py` about
+27 s, both seen 2026-11-28 with other test runs going, stage 4's
 `test_open.py` about 35 s); stage 3's
 `test_wiring.py` takes about 16 s (81 tests after the wiring review's two fix rounds, 2026-11-28). With 64 GB (since 2026-11-28) the suite needs no
 `SCDASH_FLOOD_MB` while the game runs; on a PC short of memory, set `SCDASH_FLOOD_MB=5`.
@@ -250,6 +251,22 @@ suspended or busy), and `stop` and `start` refuse to act on it. No handle is eve
 process, and nothing in scdash ever signals, suspends or ends one; a test scans the source for
 both. The tests end only processes they started, through their Popen handles, and stop `start`ed
 instances through the shutdown endpoint; one that will not stop fails the test.
+A killed run runs none of that (no tearDown, cleanup or atexit), and `start` launches out of the
+caller's job, so on Windows the test run holds a job object (`tests/test_service_helpers.py`,
+`contain_the_run`, done on import) with kill-on-close and no breakaway. Every process the run starts
+is in it (a `start`ed or spawned instance, a replay, a stand-in game, a headless Edge); `start` and
+`open` take their launch-without-breakaway fallback there; and the system ends them all when the
+run's handle to the job closes, at the run's end, killed or not. Nothing is ended by its number, and
+only the run and what it starts are in the job. `SCDASH_TEST_NO_JOB=1` runs without it: then `start`
+and `open` really leave the caller's job, and a killed run can leave their processes behind.
+`test_cli.Breakaway` keeps the first, breakaway attempt tested with a mocked launch either way;
+`test_cli.Containment` checks the job (a killed run's instance and stand-in game end with it); it is
+skipped only off Windows or with the opt-out set, and otherwise fails when the job is not on. In
+`test_cli.py` and `test_replay.py` each clean-up is registered the moment its thing exists
+(`addCleanup`), and the clean-up of an instance (`end_instance`) keeps asking while the folder's lock
+is held, so one still coming up is stopped as soon as it answers (since 2026-11-28). Both modules
+end with `assert_only_the_run_left()` (`tearDownModule`): the run's job must hold the run alone
+again within 15 s, or the error names what is left, so a missing clean-up is not hidden by the job.
 
 **Settings** are bounded on both sides (`config.BOUNDS`); a value outside is a mistake and takes
 the default with a note in the log. `replay` copies the past log into its own folder first

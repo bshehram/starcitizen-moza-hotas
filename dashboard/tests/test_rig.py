@@ -267,18 +267,23 @@ def catalog_file():
     return found[-1]
 
 
-def read_catalog():
+def read_catalog(path=None):
+    """The catalog by the Markdown table's escaping rule: a pipe after a backslash is text (gamedata.py
+    writes a cell's `|` as `\\|`). A row that starts like an action's and has not seven cells fails."""
+    path = path or catalog_file()
     out, amap = {}, None
-    for line in catalog_file().read_text(encoding="utf-8").splitlines():
+    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         m = re.match(r"## (\S+)\s*$", line)
         if m:
             amap = m.group(1)
             continue
-        m = re.match(r"\| `([^`]+)` \|(.*)\|\s*$", line)
+        m = re.match(r"\| `([^`]+)` \|(.*)$", line)
         if m and amap:
-            cells = [c.strip() for c in m.group(2).split("|")]
-            if len(cells) == 6:
-                out[(amap, m.group(1))] = {"label": cells[0], "joystick": cells[3], "activation": cells[5]}
+            parts = re.split(r"(?<!\\)\|", m.group(2))
+            cells = [c.strip().replace("\\|", "|") for c in parts[:-1]]
+            if len(parts) < 2 or parts[-1].strip() or len(cells) != 6:
+                raise AssertionError("%s line %d (%s) is not an action row of seven cells" % (path.name, n, m.group(1)))
+            out[(amap, m.group(1))] = {"label": cells[0], "joystick": cells[3], "activation": cells[5]}
     return out
 
 
@@ -1165,6 +1170,63 @@ class RigReferenceTest(unittest.TestCase):
         text = (RIG / "rig.json").read_text(encoding="utf-8")
         self.assertIsNone(re.search(r"[A-Za-z]:[\\/]|[\\/]Users[\\/]|[\\/]home[\\/]", text), "a local path in rig.json")
         self.assertIsNone(re.search(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}", text), "a timestamp finer than the date")
+
+
+class CatalogRows(unittest.TestCase):
+    """A catalog row whose text holds a pipe is read whole, by the generator and by this file's own
+    reader: gamedata.py writes a cell's `|` as `\\|`, the Markdown table's escape. Until 2026-11-28 both
+    split on every pipe and dropped such a row without a word (none existed). A row that starts like an
+    action's but has not its seven cells stops both."""
+
+    HEAD = "## spaceship_test\n\n| Action | In-Game Label | Description | Keyboard / Mouse | Joystick | Gamepad | Activation |\n" \
+           "| --- | --- | --- | --- | --- | --- | --- |\n"
+    ROWS = ("| `v_pipe` | Fire \\| Hold | One \\| two \\\\| three | kb1_a | button1 | - | press |\n"
+            "| `v_plain` | Plain | Ends in a backslash \\ | | button2, button3 | | tap |\n")
+    WANT = {("spaceship_test", "v_pipe"): {"label": "Fire | Hold", "joystick": "button1", "activation": "press"},
+            ("spaceship_test", "v_plain"): {"label": "Plain", "joystick": "button2, button3", "activation": "tap"}}
+
+    def write(self, folder, text):
+        p = Path(folder) / "SC_KEYBINDS_DATABASE_v9.9.md"
+        p.write_text(text, encoding="utf-8", newline="\n")
+        return p
+
+    def generator(self):
+        try:
+            import PIL  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow is not installed: the generator's own reader was NOT checked")
+        spec = importlib.util.spec_from_file_location("regen_cards_catalog_test", CARD_SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def test_a_pipe_in_a_cell_is_text(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = self.write(d, self.HEAD + self.ROWS)
+            self.assertEqual(read_catalog(p), self.WANT)
+            self.assertEqual(self.generator().read_catalog(p), self.WANT)
+
+    def test_the_description_keeps_its_backslash(self):
+        mod = self.generator()
+        cells = mod.catalog_cells(" Fire \\| Hold | One \\| two \\\\| three | kb1_a | button1 | - | press |")
+        self.assertEqual(cells[1], "One | two \\| three")
+
+    def test_a_row_of_the_wrong_shape_stops_both(self):
+        import tempfile
+        for bad in ("| `v_short` | Label | Desc | kb | button1 | press |\n",              # a cell missing
+                    "| `v_open` | Label | Desc | kb | button1 | - | press\n",              # no closing pipe
+                    "| `v_tail` | Label | Desc | kb | button1 | - | press | more\n",       # text after the last pipe
+                    "| `v_split` | Fire | Hold | Desc | kb | button1 | - | press |\n"):   # an unescaped pipe
+            with self.subTest(row=bad.split("`")[1]), tempfile.TemporaryDirectory() as d:
+                p = self.write(d, self.HEAD + self.ROWS + bad)
+                with self.assertRaises(AssertionError):
+                    read_catalog(p)
+                with self.assertRaises(SystemExit):
+                    self.generator().read_catalog(p)
+
+    def test_the_real_catalog_reads_the_same_both_ways(self):
+        self.assertEqual(self.generator().read_catalog(), read_catalog())
 
 
 if __name__ == "__main__":

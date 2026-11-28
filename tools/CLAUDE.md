@@ -88,11 +88,23 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     line in it needs no regeneration. Run it with
     `python -m unittest discover -s dashboard/tests -p "test_rig.py"`. So after any card edit, run the
     full generator and commit `dashboard/web/rig/` with the cards.
-  - **Any change to this script also moves the `inputs` hash of the dashboard's reference tables**
-    (`dashboard/reference/*.json`): `build_reference.py` hashes this whole file, line endings aside,
-    because `controls.json` is built from its card tables. Rerun
-    `python dashboard/reference/build_reference.py` (about a minute; it reads `Data.p4k`) and commit
-    the tables; `--check` says whether they are current. No unit test catches a stale hash there.
+  - **A change to what `controls.json` reads of the card tables moves the `inputs` hash of the
+    dashboard's reference tables** (`dashboard/reference/*.json`): each row's `Label`, `Primary`,
+    `Hint` and `Unbound`, and its variants' tag and text (`CARD_FIELDS`, `VARIANT_FIELDS` in
+    `build_reference.py`, which `read_card_tables` cuts the rows to and `card_bytes` hashes, as
+    Python parses them). A comment, any other code and any other field (`Screen`, `Where`,
+    `Actions`, a variant's color) move nothing (since 2026-11-28; before, the whole file was
+    hashed). After a change to one of those fields rerun
+    `python dashboard/reference/build_reference.py` (35 s on 2026-11-28 with the game closed, 58 s
+    with it running; it reads `Data.p4k`) and commit the tables. `--check` says whether they are current, and
+    `dashboard/tests/test_reference.py` fails while a committed table's `inputs` is stale. An edit
+    of `build_reference.py` itself moves every table's `generator` hash, which no test checks:
+    rerun it then too.
+  - `read_catalog()` reads a catalog row by the Markdown table's escape (`\|` is a pipe inside a
+    cell, as `gamedata.py catalog` writes it) and stops the run on a row that starts like an
+    action's but has not its seven cells. Until 2026-11-28 it split on every pipe and dropped such
+    a row without a word. `test_rig.py` reads the catalog with a reader of its own by the same
+    rule; its `CatalogRows` tests both.
   - The rounding helpers (`rnd`, `r1`) round half-to-even on purpose, to reproduce the original
     geometry exactly. Read [`../CLAUDE.md` §8.4](../CLAUDE.md) before changing the render code.
 - **`scbot.py` is the SCBOT crew guard** ([`../prompts/CLAUDE.md`](../prompts/CLAUDE.md)):

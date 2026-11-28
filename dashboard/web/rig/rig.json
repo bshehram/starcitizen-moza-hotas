@@ -7,7 +7,7 @@
   "catalog": "reference/SC_KEYBINDS_DATABASE_v4.10.md",
   "doc": "Every field is described in dashboard/RIG.md.",
   "status": {"flown": "Confirmed in a ship: root CLAUDE.md says it worked in flight (status_when: when, where it says).", "unverified": "Bound in MOZA.xml, but not yet confirmed in a ship (CLAUDE.md says so); the quote says whether the game has loaded it yet.", "trial": "CLAUDE.md calls the binding a trial: bound to be tried out, not yet tried.", "missing": "No status key: the docs record neither a flight report nor a doubt about how that binding behaves. Doubts about which physical control carries a number, and about the game defaults the profile clears, are not statuses."},
-  "hash": {"tables": "ae9141f65564", "code": "f0977f2cd055", "diagrams": {"MOZA_AB6.png": "89033ca3dc4b", "MOZA_MHG.png": "990a8b841e3b", "MOZA_MTQ.png": "1439c9e6eaab"}, "profile": "2618f3e88b6d", "catalog": "602951f2f6de"},
+  "hash": {"tables": "ae9141f65564", "code": "30a1bfa6112f", "diagrams": {"MOZA_AB6.png": "89033ca3dc4b", "MOZA_MHG.png": "990a8b841e3b", "MOZA_MTQ.png": "1439c9e6eaab"}, "profile": "2618f3e88b6d", "catalog": "602951f2f6de"},
   "counts": {"rows": 96, "views": 8, "discs": 103, "status": {"flown": 15, "none": 75, "trial": 2, "unverified": 28}}
  },
  "modes": [

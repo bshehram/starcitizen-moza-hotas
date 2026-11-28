@@ -784,6 +784,18 @@ class HandAndGenerated(unittest.TestCase):
             (b / 'snap.json').write_bytes(b'{\r\n "x": 2\r\n}\r\n')
             self.assertNotEqual(br.inputs_hash([a / 'snap.json']), br.inputs_hash([b / 'snap.json']))
 
+    def test_the_committed_tables_are_built_from_todays_inputs(self):
+        """Every committed table's `_meta.inputs` is the hash of the inputs as they are now (the hand
+        files and the card tables of tools/regen_cards.py), so a hand file or a card cell edited
+        without rebuilding fails here, with no run of the generator (about 80 s, 520 MB, Data.p4k)."""
+        br = import_generator()
+        want = br.inputs_hash()
+        stale = {name: load('%s.json' % name)['_meta'].get('inputs') for name in TABLES}
+        stale = {k: v for k, v in stale.items() if v != want}
+        self.assertEqual(stale, {}, 'these tables were built from other inputs (a hand file or a card table changed, '
+                                    'today they hash to %s): run python dashboard/reference/build_reference.py and '
+                                    'commit the tables' % want)
+
     def test_generated_entries_come_from_the_game(self):
         """Only the hand file's keys may carry another source; the rest of each table is the game's."""
         for name, main in (('ships', 'ships'), ('contracts', 'contracts'), ('shops', 'shops')):
@@ -792,6 +804,100 @@ class HandAndGenerated(unittest.TestCase):
             for k, v in doc[main].items():
                 if k not in hk:
                     self.assertEqual(v.get('src'), 'game', '%s: %s' % (name, k))
+
+
+class CardTablesInTheHash(unittest.TestCase):
+    """Of tools/regen_cards.py only what controls.json is made from counts for `_meta.inputs`: the
+    card rows' CARD_FIELDS, as Python parses them (build_reference.card_bytes). A comment, other code
+    or another field of a row needs no rebuild of the tables; a changed cell of those fields does."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.br = import_generator()
+        cls.text = CARDS.read_text(encoding='utf-8')
+        cls.tree = ast.parse(cls.text)
+
+    def hash_of(self, text, newline='\n'):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / CARDS.name                  # the same name, so only the content can differ
+            p.write_text(text, encoding='utf-8', newline=newline)
+            return self.br.inputs_hash(card_file=p)
+
+    def table_lines(self, name):
+        node = next(n for n in self.tree.body if isinstance(n, ast.Assign) and len(n.targets) == 1
+                    and getattr(n.targets[0], 'id', None) == name)
+        return node.lineno, node.end_lineno
+
+    def test_a_copy_hashes_the_same(self):
+        self.assertEqual(self.hash_of(self.text), self.br.inputs_hash())
+        self.assertEqual(self.hash_of(self.text, newline='\r\n'), self.br.inputs_hash(), 'line endings count for nothing')
+
+    def test_comments_blank_lines_and_other_code_do_not_move_it(self):
+        lines = self.text.split('\n')
+        first, last = self.table_lines('MHG_L')
+        lines.insert(first, '    # a comment inside a card table')
+        lines.insert(first + 1, '')
+        lines.insert(0, '# a comment at the top')
+        text = '\n'.join(lines) + '\n\ndef _not_a_table():\n    return {"Label": "1", "Primary": "nothing"}\n'
+        self.assertEqual(self.hash_of(text), self.br.inputs_hash())
+
+    def test_a_changed_cell_moves_it(self):
+        first, last = self.table_lines('MTQ_R')
+        lines = self.text.split('\n')
+        body = '\n'.join(lines[first - 1:last])
+        m = re.search(r"'Primary': '([^'\\]+)'", body)
+        self.assertIsNotNone(m, 'a Primary cell in MTQ_R')
+        edited = body[:m.start(1)] + m.group(1) + ' (edited)' + body[m.end(1):]
+        text = '\n'.join(lines[:first - 1] + [edited] + lines[last:])
+        self.assertNotEqual(self.hash_of(text), self.br.inputs_hash())
+
+    def edit_in(self, table, pattern, change):
+        """The card tool's text with the first match of `pattern` (group 1) inside `table` changed."""
+        first, last = self.table_lines(table)
+        lines = self.text.split('\n')
+        body = '\n'.join(lines[first - 1:last])
+        m = re.search(pattern, body)
+        self.assertIsNotNone(m, '%s in %s' % (pattern, table))
+        body = body[:m.start(1)] + change(m.group(1)) + body[m.end(1):]
+        return '\n'.join(lines[:first - 1] + [body] + lines[last:])
+
+    def test_a_changed_variant_text_moves_it(self):
+        text = self.edit_in('MHG_R', r"V\('(?:Mine|Salv):', '([^'\\]+)'", lambda s: s + ' (edited)')
+        self.assertNotEqual(self.hash_of(text), self.br.inputs_hash())
+
+    def test_fields_controls_json_does_not_read_do_not_move_it(self):
+        """Only CARD_FIELDS (and the variants' VARIANT_FIELDS) count: a row's screen wording, place or
+        actions, or a variant's color, is not what controls.json is made from."""
+        text = self.edit_in('MTQ_L', r"'Screen': '([^'\\]+)'", lambda s: s + ' (edited)')
+        text = text.replace("'Where': '", "'Where': 'Somewhere: ", 1)
+        old = "C_MINE = '%s'" % next(n.value.value for n in self.tree.body if isinstance(n, ast.Assign)
+                                     and getattr(n.targets[0], 'id', None) == 'C_MINE')
+        self.assertEqual(text.count(old), 1, old)
+        text = text.replace(old, "C_MINE = '#000000'")
+        self.assertNotEqual(text, self.text)
+        self.assertEqual(self.hash_of(text), self.br.inputs_hash())
+
+    def test_build_controls_reads_only_the_shared_fields(self):
+        """build_controls, card_text and the knob read a card row's keys only from CARD_FIELDS and a
+        variant's only from VARIANT_FIELDS, the lists read_card_tables cuts rows to and card_bytes
+        hashes: a new key read there must be added to them, or the hash would miss its edits."""
+        tree = ast.parse((REF / 'build_reference.py').read_text(encoding='utf-8'))
+        read = {'row': set(), 'v': set()}
+        for fn in [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('build_controls', 'card_text')]:
+            for node in ast.walk(fn):
+                if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id in read \
+                        and isinstance(node.slice, ast.Constant):
+                    read[node.value.id].add(node.slice.value)
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'get' \
+                        and isinstance(node.func.value, ast.Name) and node.func.value.id in read and node.args \
+                        and isinstance(node.args[0], ast.Constant):
+                    read[node.func.value.id].add(node.args[0].value)
+        self.assertTrue({'Primary', 'Hint', 'Variants'} <= read['row'], read)     # the walk found the reads
+        self.assertLessEqual(read['row'], set(self.br.CARD_FIELDS))
+        self.assertLessEqual(read['v'], set(self.br.VARIANT_FIELDS))
+        rows = [r for d in self.br.read_card_tables().values() for r in d.values()]
+        self.assertLessEqual({k for r in rows for k in r}, set(self.br.CARD_FIELDS))
+        self.assertLessEqual({k for r in rows for v in r.get('Variants') or [] for k in v}, set(self.br.VARIANT_FIELDS))
 
 
 if __name__ == '__main__':

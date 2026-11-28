@@ -294,14 +294,15 @@ Architect who wrote this section: it is reasoning, not a decision **[verify]**.
 | 5 | Theme: is it right that the default look turns from cyan to blue? | **Yes** (the designer's decision, open to change): with the default base `0,0,255` the cyan accent the look was chosen with gives way to the rig's blue, and the ground barely changes. It is what the request asks for. | Keeping cyan by default: the page does not match the rig's lights until the user sets a base. A base with no color keeps the cyan on a gray ground. | Stage A's default. |
 | 6 | Settings: how does a portrait or landscape setting combine with the rule that the page follows the shape of its window? | **Answered 2026-11-28, about 12:05 PM:** the three choices, "Follow the window" (default), "Landscape", "Portrait" (§15). | - | - |
 | 7 | Settings: is a light / dark / system choice wanted? Their word was "maybe". | **Answered 2026-11-28, about 12:05 PM: yes, in the first version** (against the recommendation, §15). | - | - |
-| 8 | Terminal: how far to harden the token before stage 4b is built? | None recorded yet: §8 lists (a) the token only for the window the service opens, (b) the terminal's connections only from the browser the service started, (c) the data folder's files moved or locked to the user. Read §8 whole and bring a recommendation. | §8 gives each option's cost, in rising order of effort. | Stage 4b (`T009`). |
+| 8 | Terminal: how far to harden the token before stage 4b is built? | **Answered 2026-11-28, about 2:15 PM: only the dashboard's own window** (the recommendation, `.claude/scbot/notes/T020/RECOMMENDATION.md`; §15). | - | - |
 | 9 | Rig reference: the five layout questions put to them at about 6:40 AM on 2026-11-28 with the mockup's captures (unchanged rows gray or white, Find's text box, the feed while the reference is open, missile in the filter, unbound controls on the drawings). No answer is in the notes. | The designer's five recommendations (`data/design/rig/NOTES.md`, "For the user to decide"). The built section follows them except in two places its builder chose otherwise (`data/handoff/session4/views-rig/NOTES.md`, "Decisions to confirm"). | - | The rig reference's design pass (`T013`). |
 | 10 | Shield faces: which seat were they in when the faces worked in the Corsair? Asked, not answered; the docs assume the pilot seat. | - | - | Nothing. |
-| 12 | Settings, before S1: on the light ground, how deep are the status marks? | **4.6:1 shades** (`#007845`, `#905E00`, `#D30013`), alerts keep their own colors on their dark fills (T025's sweep of 10,082 bases). | 7.6:1 (darker, amber turns brown, and the accent goes quiet); every mark on a dark chip; no light look. | S1. Show `data/design/settings/sheets/inks*.png`. |
+| 12 | Settings, before S1: on the light ground, how deep are the status marks? | **Answered 2026-11-28, about 2:15 PM: the 4.6:1 shades** (the recommendation; §15). | - | - |
 | 13 | Settings: a forced layout in a window of the other shape | **Drawn smaller and whole** (under 18 px only while forced, and the page says so). | Full size and scrolled. | S2. |
 | 14 | Settings: should Portrait turn the picture a quarter turn? | **No:** Windows turns the display. | Yes. | S2. |
 | 15 | Settings: should `open` and the shortcut make the window the chosen shape on the main screen? | **Yes** (stage 4's work). | No. | `T007` or a later slice. |
-| 16 | Settings, better before S1: the accent near a status color (row 4, weightier in the light look) | **The rule unchanged, plus a ring on the diagram's changed numbers in both looks.** On green, red, orange and cyan rigs the highlighted discs are otherwise lost. | No ring; or the look's own accent. | S1. Show `sheets/ring.png`. |
+| 16 | Settings, better before S1: the accent near a status color | **Answered 2026-11-28, about 2:15 PM: yes, the ring** on the diagram's changed numbers, both looks (the recommendation; §15). | - | - |
+| 17 | Stage 4: with one display, should the window open by itself when the game starts? | **Answered 2026-11-28, about 2:15 PM: only on a side display** (the recommendation; `window.with_game` = "side" in the live config once `T007` lands; §15). | - | - |
 | 11 | `SCBOT.md` grew from 255 to about 490 lines with the crew rules. Do they want an Architect to trim it? | An offer, not a recommendation. Nothing of theirs may be lost; the prompts' review audited that once. | - | `T016`. |
 
 Decisions builders made on the way, open to change and not yet shown to the user as such:
@@ -368,6 +369,14 @@ second display is tested (queue item 6).
 
 **Tools and reference** (`T014`, `T015`):
 
+- Left by `T014` (2026-11-28): `free_port()` in the test helpers closes its socket before the
+  instance binds (narrow, never seen to fail); no test checks `_meta.generator`, which any edit
+  of `build_reference.py` moves in every table (only `--check` says so); no real launch in the
+  default suite takes the breakaway path (a mocked test covers it; a real one could run in an
+  inner job that allows breakaway); the test run's job cannot hold what the Task Scheduler
+  starts **[verify]**, so once `start` goes through `schtasks /Run` test instances must never
+  use the real task (`T022`); the catalog reader follows `gamedata.py`'s writer, not strict
+  Markdown, for a backslash right before an escaped pipe (no row has one).
 - The rig data's code hash agrees across Python versions by construction only: Python 3.12 is
   the one version it was run on.
 - **The guard's two low findings** (`.claude/scbot/review-guard/REPORT_R3.md`): one odd
@@ -2303,6 +2312,16 @@ recommendation first):
 | --- | --- | --- |
 | How does a portrait or landscape setting combine with the rule of 2026-11-27 that the page picks its layout by the shape of its window (§11)? | **Three choices: "Follow the window" (the default, today's rule), "Landscape" and "Portrait"** (the recommendation). A forced layout in a window of the other shape scales or scrolls; the design says which. | Only Landscape / Portrait, with no automatic choice; no orientation setting at all. |
 | Is a light / dark / system choice wanted? | **Yes, in the first version.** | Dark only for now, a light look later as a design pass of its own (the recommendation). So the settings design (`T005`) carries a light look on the base color's derivation, with its own contrast checks and captures. |
+
+**Decided by the user on 2026-11-28, at about 2:15 PM**, after the reviews (asked by SCBOT-1,
+recommendation first; each was the recommendation):
+
+| Decision | Their answer | What was turned down |
+| --- | --- | --- |
+| Who can reach the Claude terminal (§8, stage 4b)? | **Only the dashboard's own window:** the window the shortcut opens gets a one-time key; a plain tab keeps every view, and its terminal region says to open the window. | Anything that loads the page (today's token); the window plus a check of each connection's owning process; the window plus the repo folder locked to the user's account. |
+| Light look: how deep are the small status marks on the light ground? | **The 4.6:1 shades** (`#007845`, `#905E00`, `#D30013`); the alerts keep their own colors on their dark fills. | 7.6:1 shades; every mark on a dark chip. |
+| A ring on the rig diagrams' changed numbers? | **Yes, in both looks.** | No ring (on green, red, orange and cyan rigs the highlighted numbers are lost). |
+| With one display, does the window open by itself when the game starts? | **Only on a side display** (`window.with_game` = "side"); on one screen the user opens it with the shortcut. | Always, the main screen too; never by itself. |
 
 **Asked for by the user on 2026-11-28, at about 10:40 AM** (designed the same day; not built):
 

@@ -24,6 +24,10 @@ LIVE_FILES = ("run.json", "state.json", "service.log", "service.log.1", "unmappe
 LIVE_WRITES = ("state.json", "service.log", "service.log.1", "unmapped.json", "sessions")
 
 
+def tearDownModule():
+    h.assert_only_the_run_left()          # a missing clean-up fails here, not hidden by the job
+
+
 def live_data_snapshot():
     """What a replay could write in dashboard/data/: presence and modification time of each.
 
@@ -45,23 +49,26 @@ def live_data_snapshot():
 
 
 class Replay(unittest.TestCase):
+    """Each clean-up is registered the moment its thing exists, so every one runs even when another
+    fails (until T014 a tearDown that timed out on one replay's pipes never stopped the `start`ed
+    instance); a killed run is covered by the run's job object (test_service_helpers)."""
+
     def setUp(self):
         self.inst = h.Instance()
-        self.procs = []
-
-    def tearDown(self):
-        for p in self.procs:
-            if p.poll() is None:
-                p.kill()
-            p.communicate(timeout=10)
-        self.inst.cleanup()
+        self.addCleanup(self.inst.cleanup)                   # registered first, so it runs last
 
     def replay(self, *args, capture=True):
         out = subprocess.PIPE if capture else subprocess.DEVNULL
         p = subprocess.Popen([sys.executable, str(h.SCRIPT), "replay"] + [str(a) for a in args], cwd=str(h.REPO),
                              stdout=out, stderr=out, text=True, encoding="utf-8", errors="replace")
-        self.procs.append(p)
+        self.addCleanup(self.end_replay, p)
         return p
+
+    @staticmethod
+    def end_replay(p):
+        """A replay is a child of the test: ended through its own handle, then its pipes closed."""
+        h.end_popen(p)
+        p.communicate(timeout=10)
 
     def test_replay_unfolds_and_leaves_the_live_side_alone(self):
         live_before = live_data_snapshot()

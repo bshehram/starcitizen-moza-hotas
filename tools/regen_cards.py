@@ -1361,19 +1361,38 @@ def catalog_path():
     return found[-1]
 
 
-def read_catalog():
-    """The action catalog in reference/: {(actionmap, action): {label, joystick, activation}}."""
+CATALOG_CELLS = 6                      # after the action: label, description, keyboard, joystick, gamepad, activation
+
+
+def catalog_cells(rest):
+    """The cells of a catalog row after its action cell, by the Markdown table's escaping rule: a pipe
+    with a backslash before it is text (gamedata.py writes every `|` in a cell as `\\|`), any other pipe
+    ends a cell. Returns the cells, `\\|` read back as `|`, or None when the row does not end with a
+    pipe."""
+    parts = re.split(r'(?<!\\)\|', rest)
+    if len(parts) < 2 or parts[-1].strip():
+        return None
+    return [c.strip().replace('\\|', '|') for c in parts[:-1]]
+
+
+def read_catalog(path=None):
+    """The action catalog in reference/: {(actionmap, action): {label, joystick, activation}}. A row
+    that starts like an action's but does not have its seven cells stops the run: skipped, it would
+    leave that action without a label or a stock binding."""
+    path = path or catalog_path()
     out, amap = {}, None
-    for line in catalog_path().read_text(encoding='utf-8').splitlines():
+    for n, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
         m = re.match(r'## (\S+)\s*$', line)
         if m:
             amap = m.group(1)
             continue
-        m = re.match(r'\| `([^`]+)` \|(.*)\|\s*$', line)
+        m = re.match(r'\| `([^`]+)` \|(.*)$', line)
         if m and amap:
-            cells = [c.strip() for c in m.group(2).split('|')]
-            if len(cells) == 6:
-                out[(amap, m.group(1))] = {'label': cells[0], 'joystick': cells[3], 'activation': cells[5]}
+            cells = catalog_cells(m.group(2))
+            if cells is None or len(cells) != CATALOG_CELLS:
+                sys.exit('regen_cards: %s line %d (%s): not the 7 cells of an action row; a pipe in a cell must be '
+                         'written \\| (python tools/gamedata.py catalog does)' % (path.name, n, m.group(1)))
+            out[(amap, m.group(1))] = {'label': cells[0], 'joystick': cells[3], 'activation': cells[5]}
     return out
 
 
