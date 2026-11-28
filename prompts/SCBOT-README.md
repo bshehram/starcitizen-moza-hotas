@@ -78,7 +78,7 @@ only.
 | A lead stops at 90 percent of its context | Guard: from 90 percent it refuses to start or resume a sub-agent and tells the session it is pending closing. Instruction: the session takes on no new work, says "pending closing, waiting on N sub-agents", records each report, leaves notes, and closes | The session is never cut off. Work that comes back after 90 percent is not committed unreviewed: it stays uncommitted, is snapshotted to a work-in-progress branch, and is listed as "built, not reviewed". At 96 percent the guard also refuses to open more files beyond the session's own notes, memory and saved reports, so the rest of the reserve goes to the closing note. Pending closing follows the meter: if the context falls back under 90 percent (a `/compact` I type, for one), the session is told it is no longer pending |
 | A lead closes itself | Guard: after the session runs `scbot.py close`, every further prompt is refused with a message that says where its closing note is | Claude Code's own "end conversation" tool is not available in the VS Code panel, so the refusal is what makes the close real. `scbot.py reopen` undoes it |
 | A running sub-agent is never stopped to close sooner | By design: the guard only ever refuses a new tool call and never ends an agent. Instruction: the lead waits | The last 10 percent of a lead's context is the reserve for this. Reports are short so that six of them fit |
-| A sub-agent hands over at 80 percent of its context | Guard: tells it at 60, 75 and 80 percent, and at 80 refuses reading and searching while leaving writing, commands, messaging and reporting open. Instruction: at 60 it plans the rest of the task to fit, at 75 it wraps up (finishes the step in hand, leaves no half-edited file, and can say exactly which tests pass and which fail), at 80 only the handoff note and the report are left | A fresh sub-agent continues from the handoff note. The guard sees tool calls only: a `cat` through the shell still reads a file, and a `claude` started from the shell is not counted. So the cap on reading is a prompt to wrap up, not a wall |
+| A sub-agent hands over at 80 percent of its context | Guard: tells it at 60, 75 and 80 percent, and at 80 refuses reading and searching while leaving writing, commands, messaging and reporting open. It may still read its own notes folder, its report files and the files it changed itself in that run; a write call that failed, and so changed nothing, opens nothing. Instruction: at 60 it plans the rest of the task to fit, at 75 it wraps up (finishes the step in hand, leaves no half-edited file, and can say exactly which tests pass and which fail), at 80 only the handoff note and the report are left | A fresh sub-agent continues from the handoff note. The guard sees tool calls only: a `cat` through the shell still reads a file, and a `claude` started from the shell is not counted. So the cap on reading is a prompt to wrap up, not a wall |
 | At most six sub-agents running at once per session | Claude Code: `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=6`. Guard: counts the running ones itself, for the sub-agent tool and the `Workflow` tool alike, and also refuses a message that would restart a finished sub-agent while six run. Each start it lets through holds a slot until the sub-agent is seen starting, so several starts in one message cannot all pass the count | When one finishes, the next may start. There is no limit on how many a session starts over its life. The count mends itself: a sub-agent whose transcript has been silent for 30 minutes, or whose session ended, no longer counts, and counts again as soon as it acts again. `python tools/scbot.py crew --session SCBOT-1` lists them, and `crew clear --session SCBOT-1 <id>` frees the slot of one that has really ended (one active in the last five minutes only with `--force`). The guard cannot stop a workflow from starting several agents at once: it counts each one and refuses the next start while six or more run |
 | A sub-agent does not start sub-agents | Instruction: it is a rule in both role prompts, because a lead's six count only what it started and a nested agent's report would never reach the lead. Claude Code: `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` withholds the tool, and the two definitions remove it. Guard: refuses the call if one ever gets through | Three locks behind the rule, any one of which is enough |
 | Architect on Fable 5.2 only, Worker on Opus 5.5 only, both at xhigh | Claude Code: each definition names its model and effort. Guard: refuses a call that asks for another model or effort for those two types | For a session I start myself, the model is my own choice |
@@ -96,11 +96,20 @@ tokens were sent. It measures that against the model's window, which is one mill
 Fable 5.2 and Opus 5.5.
 
 Two things follow. The transcript's format belongs to Claude Code and can change with an
-update. And the window size comes from a small table in the script. Three separate readings
-above the table's figure prove the table wrong: the guard then measures that model against one
-million tokens, never more, and says so (only `SCBOT_CONTEXT_WINDOW` sets a larger window). A
-reading above every window is taken as a bad reading: it is not used, with a warning, and the
-limits stay on. So the guard is built to fail open: when it cannot do its job (a figure
+update. And the window size comes from a small table in the script. One conversation growing
+past the table's figure proves the table wrong: three readings above it in one transcript, each
+larger than the last. The guard then measures that model against one million tokens, never
+more, and says so (only `SCBOT_CONTEXT_WINDOW` sets a larger window). Odd readings in several
+transcripts, or spikes between ordinary readings, never add up to that: a reading back under
+the figure, or a smaller one, starts that transcript's count again. A reading above every
+window is taken as a bad reading: it is not used, with a warning, and the limits stay on. At
+the first tool call of a session or a sub-agent the transcript holds no reply yet (seen on
+2026-11-28: the reply reaches the file only after the guard has run), so there is nothing to
+measure, and the guard says nothing. A transcript that already shows a finished turn but no
+figure the guard can read is a fault, because the format may have changed. So is one that
+still shows no reply a minute after that session's or sub-agent's first tool call, whatever
+its format: the guard notes the moment of the first call and does not wait longer. So the guard is
+built to fail open: when it cannot do its job (a figure
 it cannot read, a transcript it cannot find, a model it has no window for, records it cannot
 write, a fault of its own) it lets the call through, tells the session and me (again at most
 every five minutes), and writes a line to `.claude/scbot/guard.log`. A guard that failed

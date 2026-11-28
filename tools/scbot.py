@@ -60,7 +60,8 @@ ARCHITECT_NO_WRITE = ("MOZA.xml", "tools/*.py", "dashboard/scdash.py", "dashboar
 # means the call is open whatever it touches. "own" (a sub-agent) means only its own notes
 # folder (.claude/scbot/notes/agent-<id>/), its saved report files, and files it wrote or
 # edited itself in this run, so that Edit on its own handoff note keeps working (Edit needs
-# the file read first) wherever its brief put it. "notes" (a lead) means a file under
+# the file read first) wherever its brief put it. A write call that failed left the file as
+# it was and does not count (is_own_path). "notes" (a lead) means a file under
 # .claude/scbot/ (its notes, its crew's saved reports) or in a Claude memory folder
 # (~/.claude/projects/<project>/memory/). One table, so that the tests can walk it
 # (test_scbot.AllowLists).
@@ -126,8 +127,10 @@ DERIVED = ("lead heads-up = lead limit - 20; lead reserve = lead limit + 6 (at m
            "crew heads-up = crew limit - 20; crew wrap-up = crew limit - 5; a session is live "
            "for 24 h after its last call; a start that was let through holds a slot for 120 s "
            "until Claude Code reports it; `crew clear` needs --force for a sub-agent active in "
-           "the last 5 minutes; a window is corrected after 3 separate readings above the "
-           "table, and never above 1,000,000 unless SCBOT_CONTEXT_WINDOW says so")
+           "the last 5 minutes; a transcript still showing no reply 60 s after its first "
+           "tool call is a fault; a window is corrected after 3 rising readings above the "
+           "table in one transcript, and never above 1,000,000 unless SCBOT_CONTEXT_WINDOW "
+           "says so")
 LIVE_HOURS = 24          # a lead can sit open overnight; after this its label is free again
 RESERVE_TTL = 120        # seconds a start that was let through holds a slot before it is seen
 RECENT = 300             # `crew clear` leaves alone a sub-agent active this recently (seconds)
@@ -461,6 +464,41 @@ def read_usage(path, main_only):
     return None
 
 
+def turn_written(path, main_only):
+    """Whether the transcript shows a finished turn: an entry of a reply from a model (not a
+    synthetic one), or a tool's result. Read from the start, stopping at the first one found;
+    a file longer than 96 MB with none counts as having one. Raises OSError.
+
+    Seen on this PC (2026-11-28): at the first tool call of a session or a sub-agent the
+    transcript holds the prompt, its attachments and the request, often over 700 KB, and no
+    reply yet: the reply's entry is written after the hook has run."""
+    scanned = 0
+    with open(path, "rb") as f:
+        for line in f:
+            scanned += len(line)
+            if scanned > (96 << 20):
+                return True
+            if b"assistant" not in line and b"tool_result" not in line:
+                continue
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(entry, dict) or (main_only and entry.get("isSidechain")):
+                continue
+            message = entry.get("message")
+            if not isinstance(message, dict):
+                continue
+            if entry.get("type") == "assistant" and \
+                    not str(message.get("model") or "").startswith("<"):
+                return True
+            content = message.get("content")
+            if entry.get("type") == "user" and isinstance(content, list) and any(
+                    isinstance(c, dict) and c.get("type") == "tool_result" for c in content):
+                return True
+    return False
+
+
 def last_usage(path, main_only):
     """read_usage, with None for a file that cannot be read."""
     try:
@@ -487,7 +525,9 @@ def table_window(model):
 
 
 LEARNED = None
-CONFIRM_READINGS = 3     # separate readings above the table's window before it is corrected
+CONFIRM_READINGS = 3     # rising readings above the table's window, in one transcript, that
+#                          correct it (window_for)
+SEEN_KEPT = 30           # readings above the table kept per model, across transcripts
 
 
 def learned_windows():
@@ -509,10 +549,14 @@ def window_for(model, tokens=0, source=""):
     SCBOT_CONTEXT_WINDOW sets it outright, to any size. Otherwise it is the table's figure,
     unless readings have proved the table wrong. One reading never does: a reading above the
     table's window is measured against 1,000,000 for that reading only, and the table is
-    corrected (to 1,000,000, never more) once the same model has gone past it on
-    CONFIRM_READINGS separate readings (another transcript, or another count). Only a hook
-    call writes the correction (state/windows.json); a command never does. A reading above
-    1,000,000 is not a window at all: measure_path treats it as a bad reading."""
+    corrected (to 1,000,000, never more) once one conversation of that model has grown past
+    it: CONFIRM_READINGS readings above it in one transcript, each larger than the one before.
+    That is what a table that is wrong looks like, because a context only grows while
+    compaction is off. A reading at or under the window ends that transcript's run, and a
+    smaller one starts it again, so odd readings in several transcripts, or spikes between
+    ordinary readings, never add up to a correction. Only a hook call writes the correction
+    (state/windows.json); a command never does. A reading above 1,000,000 is not a window at
+    all: measure_path treats it as a bad reading."""
     forced = env_int("SCBOT_CONTEXT_WINDOW", 0)
     if forced > 0:
         return forced
@@ -520,26 +564,48 @@ def window_for(model, tokens=0, source=""):
     if table is None:
         return None
     learned = learned_windows()
-    window = max(table, min(ONE_M, int(learned["windows"].get(model) or 0)))
-    if tokens <= window or tokens > ONE_M:
+    try:
+        corrected = int(learned["windows"].get(model) or 0)
+    except (TypeError, ValueError, OverflowError):    # hand-edited (1e400 is infinite): none
+        corrected = 0
+    window = max(table, min(ONE_M, corrected))
+    if tokens > ONE_M:
         return window
-    if CALL is not None:                         # a hook call: count this reading
-        reading = "%s|%d" % (Path(str(source)).name, tokens)
-        seen = [r for r in learned["seen"].get(model, []) if isinstance(r, str)]
-        if reading not in seen:
-            seen = (seen + [reading])[-10:]
-            learned["seen"][model] = seen
-            if len(seen) >= CONFIRM_READINGS:
-                learned["windows"][model] = ONE_M
-                log("window for %s corrected from %d to %d (%d readings above it, the latest "
-                    "%d tokens)" % (model, window, ONE_M, len(seen), tokens))
-                fault("window", "the guard's table gave model %s a window of %s tokens, and "
-                      "%d separate readings have gone past it (the latest %s), so the table is "
-                      "wrong. The guard now measures that model against %s. Tell the user, so "
-                      "that the table in tools/scbot.py can be fixed" % (
-                          model, format(window, ","), len(seen), format(tokens, ","),
-                          format(ONE_M, ",")))
+    if CALL is None or not source or tokens <= 0:   # a command, or no reading: count nothing
+        return window if tokens <= window else ONE_M
+    name = Path(str(source)).name
+    seen = learned["seen"].get(model)
+    seen = [r for r in seen if isinstance(r, str)] if isinstance(seen, list) else []
+
+    def figure_of(reading):
+        try:
+            return int(reading.rpartition("|")[2])
+        except ValueError:
+            return 0
+    run = [figure_of(r) for r in seen if r.rpartition("|")[0] == name]
+    if tokens <= window:
+        if run:                                 # back under: this transcript's run is over
+            learned["seen"][model] = [r for r in seen if r.rpartition("|")[0] != name]
             write_json(STATE / "windows.json", learned)
+        return window
+    if run and tokens == run[-1]:               # the same reading again: nothing new
+        return ONE_M
+    if run and tokens < run[-1]:                # not growing: start this transcript's run again
+        seen, run = [r for r in seen if r.rpartition("|")[0] != name], []
+    seen = (seen + ["%s|%d" % (name, tokens)])[-SEEN_KEPT:]
+    learned["seen"][model] = seen
+    count = sum(1 for r in seen if r.rpartition("|")[0] == name)
+    if count >= CONFIRM_READINGS:
+        learned["windows"][model] = ONE_M
+        log("window for %s corrected from %d to %d (%d rising readings above it in %s, the "
+            "latest %d tokens)" % (model, window, ONE_M, count, name, tokens))
+        fault("window", "the guard's table gave model %s a window of %s tokens, and one "
+              "conversation has grown past it on %d readings in a row (the latest %s), so the "
+              "table is wrong. The guard now measures that model against %s. Tell the user, so "
+              "that the table in tools/scbot.py can be fixed" % (
+                  model, format(window, ","), count, format(tokens, ","),
+                  format(ONE_M, ",")))
+    write_json(STATE / "windows.json", learned)
     return ONE_M
 
 
@@ -559,7 +625,9 @@ def agent_transcript(main_transcript, agent_id):
 
 def measure_path(path, main_only):
     """{'pct','tokens','window','model','path'}, or {'fault': cause, 'detail': ...}, or None
-    when there is nothing to measure yet (a small transcript with no usage in it)."""
+    when there is nothing to measure yet: a transcript with no usage in it and no finished turn
+    (see turn_written), whatever its size. No usage after a finished turn is a fault: the
+    transcript's format may have changed."""
     try:
         found = read_usage(path, main_only)
     except FileNotFoundError:
@@ -568,7 +636,7 @@ def measure_path(path, main_only):
         return {"fault": "unreadable", "detail": "%s: %s" % (rel(path), error.__class__.__name__)}
     if not found:
         try:
-            if os.path.getsize(path) > 300_000:
+            if turn_written(path, main_only):
                 return {"fault": "unreadable", "detail": "no usage in %s" % rel(path)}
         except OSError:
             pass
@@ -584,6 +652,29 @@ def measure_path(path, main_only):
         return {"fault": "model", "detail": "'%s'" % model, "model": model, "tokens": tokens}
     return {"pct": 100.0 * tokens / window, "tokens": tokens, "window": window, "model": model,
             "path": str(path)}
+
+
+NO_REPLY_GRACE = 60      # seconds after its first tool call that an actor may show no reply
+
+
+def held_to_grace(m, marker, path):
+    """measure_path's "nothing to measure yet", bounded in time, for a PreToolUse hook. The
+    reply that holds a tool call reaches the transcript a fraction of a second after the hook
+    (seen 2026-11-28), so an actor still showing no usage and no finished turn NO_REPLY_GRACE
+    after its first tool call has a transcript the guard does not understand: a format it
+    cannot read is then a fault, whatever the format is. `marker` (the actor's own file beside
+    its other state) keeps the moment of that first call; nothing else writes it."""
+    if m is not None or not path:
+        return m
+    first = mtime(marker)
+    if not first:
+        set_marker(marker, now())
+        return None
+    waited = now() - first
+    if waited <= NO_REPLY_GRACE:
+        return None
+    return {"fault": "unreadable", "detail": "no usage and no reply in %s, %d s after its first "
+            "tool call" % (rel(path), waited)}
 
 
 def measure(transcript, agent_id=None):
@@ -1230,10 +1321,22 @@ def role_mismatch(tool_input):
     return None
 
 
+def fold_path(raw):
+    """A tool's file path spelled as the harness reads it: forward slashes, a leading ~ for the
+    home folder, and on Windows /c/... for c:/... (seen 2026-11-28: Claude Code's Read and Write
+    take both spellings). Until then the guard took /c/<repo>/x to be outside the repo."""
+    text = str(raw or "").replace("\\", "/")
+    if text == "~" or text.startswith("~/"):
+        text = os.path.expanduser("~").replace("\\", "/").rstrip("/") + text[1:]
+    if os.name == "nt" and re.match(r"/[A-Za-z](/|$)", text):
+        text = text[1] + ":/" + text[3:]
+    return text
+
+
 def repo_path(raw, cwd=None):
     """A tool's file path relative to the repo root (or to its worktree), lower case with
     forward slashes; None for a path outside the repo."""
-    text = str(raw or "").replace("\\", "/")
+    text = fold_path(raw)
     if not text:
         return None
     if not (text.startswith("/") or re.match(r"[A-Za-z]:/", text)):
@@ -1276,37 +1379,92 @@ def is_note_path(raw, cwd=None):
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 
 
-def norm_path(raw, cwd=None):
-    """A tool's file path, absolute, forward slashes, lower case: for comparing two paths."""
-    text = str(raw or "").replace("\\", "/")
+def abs_path(raw, cwd=None):
+    """A tool's file path, absolute, with forward slashes, its case kept: for opening it."""
+    text = fold_path(raw)
     if not text:
         return ""
     if not (text.startswith("/") or re.match(r"[A-Za-z]:/", text)):
         text = str(cwd or ROOT).replace("\\", "/").rstrip("/") + "/" + text
-    return os.path.normpath(text).replace("\\", "/").lower()
+    return os.path.normpath(text).replace("\\", "/")
+
+
+def norm_path(raw, cwd=None):
+    """A tool's file path, absolute, forward slashes, lower case: for comparing two paths."""
+    return abs_path(raw, cwd).lower()
+
+
+def file_state(path):
+    """What a file holds now, to tell whether a write landed on it: 'absent', or its size,
+    modification time and a hash of its first 4 MB ('?' when it cannot be looked at, 'other'
+    for what is not a regular file: a folder or a device, which is never opened, because
+    reading a console device such as //./CON waits for input and would hang the hook)."""
+    import hashlib
+    import stat
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        return "absent"
+    except (OSError, ValueError):            # ValueError: a path with a NUL in it
+        return "?"
+    if not stat.S_ISREG(info.st_mode):
+        return "other"
+    digest = ""
+    try:
+        with open(path, "rb") as f:
+            digest = hashlib.sha1(f.read(4 << 20)).hexdigest()
+    except (OSError, ValueError):
+        pass
+    return "%d:%d:%s" % (info.st_size, info.st_mtime_ns, digest)
+
+
+# A path holding one of these could forge a line of a .wrote record (control characters, which
+# take in tab, line feed, carriage return and form feed, and the Unicode line separators).
+SEPARATORS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+WROTE_LINE = re.compile(r"([^\t]+)(?:\t(absent|\?|other|\d+:\d+:[0-9a-f]{0,40}))?")
+
+
+def wrote_records(path):
+    """(path, state) for each well-formed line of a .wrote record; state is None for a line
+    written before states were kept. The record is split on line feeds only, as it is written
+    (splitlines also splits at form feeds and Unicode line breaks, which a path could hold),
+    and a line that is not a path, or a path, a tab and a state, is passed over. Raises
+    OSError."""
+    text = Path(path).read_bytes().decode("utf-8", "replace").replace("\r\n", "\n")
+    for line in text.split("\n"):
+        match = WROTE_LINE.fullmatch(line)
+        if match:
+            yield match.group(1), match.group(2)
 
 
 def note_written(record, bare, raw, cwd=None):
-    """Remember a file a sub-agent wrote or edited, so that it may still read it at its cap."""
+    """Remember a file a sub-agent is about to write or edit, with what it holds before the
+    call, so that it may still read it at its cap once the write has landed (is_own_path).
+    The hook runs before the tool, so this cannot know yet whether the call will succeed. A
+    path with a control character or a line separator in it is not recorded."""
     path = norm_path(raw, cwd)
-    if not path:
+    if not path or SEPARATORS.search(path):
         return
     wrote = crew_dir(record["id"]) / ("%s.wrote" % bare)
     try:
-        if path in wrote.read_text(encoding="utf-8").splitlines():
-            return
+        if any(name == path for name, _ in wrote_records(wrote)):
+            return                          # the first state is the one to compare with
     except OSError:
         pass
     try:
         wrote.parent.mkdir(parents=True, exist_ok=True)
         with open(wrote, "a", encoding="utf-8") as f:
-            f.write(path + "\n")
+            f.write("%s\t%s\n" % (path, file_state(abs_path(raw, cwd))))
     except OSError as error:
         fault("state", "%s: %s" % (rel(wrote), error))
 
 
 def is_own_path(record, bare, raw, cwd=None):
-    """A sub-agent's own notes folder, its report files, or a file it wrote in this run."""
+    """A sub-agent's own notes folder, its report files, or a file it wrote in this run: one
+    it made a write call on and that has changed since that call began. A write call that
+    failed (an Edit whose old text was not found, a Write on a file not read first) leaves the
+    file as it was, so it opens nothing. A line from before the state was recorded (no tab)
+    still counts, for a sub-agent running across a reinstall."""
     inside = repo_path(raw, cwd)
     if inside is not None:
         if inside.startswith(".claude/scbot/notes/agent-%s/" % bare.lower()):
@@ -1315,11 +1473,16 @@ def is_own_path(record, bare, raw, cwd=None):
         if inside in (report, report[:-3] + ".full.md"):
             return True
     path = norm_path(raw, cwd)
+    if not path:
+        return False
     try:
-        return bool(path) and path in (crew_dir(record["id"]) / ("%s.wrote" % bare)).read_text(
-            encoding="utf-8").splitlines()
+        records = list(wrote_records(crew_dir(record["id"]) / ("%s.wrote" % bare)))
     except OSError:
         return False
+    for name, before in records:
+        if name == path:
+            return before is None or file_state(abs_path(raw, cwd)) != before
+    return False
 
 
 def open_in(state, tool, tool_input, cwd=None, own=None):
@@ -1399,7 +1562,8 @@ def crew_pre_tool(inp, record, bare, tool, tool_input):
         fault("missing", "no transcript for sub-agent %s (looked for %s)" % (
             bare, ", ".join(rel(c) for c in candidates) or "nothing named"))
         return None
-    m = measure_path(path, main_only=False)
+    m = held_to_grace(measure_path(path, main_only=False),
+                      crew_dir(record["id"]) / ("%s.noreply" % bare), path)
     note_measure_fault(m)
     if not m or "pct" not in m:
         return None
@@ -1445,9 +1609,12 @@ def open_list(state):
 
 def lead_pre_tool(inp, record, tool, tool_input):
     """A tool call of the top-level session."""
-    m = measure(record.get("transcript") or lead_transcript_of(inp))
-    if m is None and not (record.get("transcript") or lead_transcript_of(inp)):
+    transcript = record.get("transcript") or lead_transcript_of(inp)
+    m = measure(transcript)
+    if m is None and not transcript:
         m = {"fault": "missing", "detail": "no transcript_path in the hook input"}
+    m = held_to_grace(m, session_dir(record["id"]) / "lead.noreply",
+                      Path(os.path.expanduser(str(transcript))) if transcript else None)
     note_measure_fault(m)
     pct, pending, change = lead_line(record, m)
 

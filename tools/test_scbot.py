@@ -214,7 +214,7 @@ class Measuring(Sandbox):
         path = self.root / ".claude/scbot/state/windows.json"
         return json.loads(path.read_text()) if path.exists() else None
 
-    def test_three_separate_readings_above_the_table_correct_it_and_say_so(self):
+    def test_one_conversation_growing_past_the_table_corrects_it_and_says_so(self):
         sonnet = "claude-sonnet-4-6"
         for n, tokens in enumerate((300_000, 300_000, 310_000)):
             self.transcript("s1", tokens, sonnet)
@@ -223,15 +223,118 @@ class Measuring(Sandbox):
             self.assertNotIn("table is wrong", self.told_user(result))
         self.assertEqual(len(self.windows()["seen"][sonnet]), 2)      # the repeat is one reading
         self.assertNotIn(sonnet, self.windows()["windows"])
-        self.transcript("s1", 150_000, sonnet)
-        self.assertIn("75%", self.context(self.tool("Read", file_path="y")))   # still the table's
-        self.transcript("s2", 320_000, sonnet)
-        result = self.tool("Read", "s2", file_path="x")
+        self.transcript("s3", 150_000, sonnet)
+        self.assertIn("75%", self.context(self.tool("Read", "s3", file_path="y")))  # the table's
+        self.transcript("s2", 310_000, sonnet)                # another conversation: its own run
+        self.assertNotIn("table is wrong", self.told_user(self.tool("Read", "s2", file_path="x")))
+        self.assertNotIn(sonnet, self.windows()["windows"])
+        self.assertEqual(self.windows()["seen"][sonnet][-1], "s2.jsonl|310000")
+        self.transcript("s1", 330_000, sonnet)                # the first one's third, rising
+        result = self.tool("Read", file_path="x")
         self.assertIn("table is wrong", self.context(result))
         self.assertIn("table is wrong", self.told_user(result))
         self.assertEqual(self.windows()["windows"][sonnet], 1_000_000)
+        self.assertIn("3 rising readings above it in s1.jsonl", self.log())
         scbot.LEARNED = None                     # a later process reads the correction back
         self.assertEqual(scbot.window_for(sonnet, 150_000), 1_000_000)
+
+    def test_one_odd_reading_in_each_of_three_transcripts_corrects_nothing(self):
+        """Finding 1 of the third review: three sub-agents of a 200k-table model, one odd
+        reading each, raised its window to 1,000,000 for good."""
+        haiku = "claude-haiku-4-5"
+        self.transcript("s1", 100_000)
+        for n, tokens in enumerate((250_000, 260_000, 270_000)):
+            self.transcript("s1", tokens, haiku, agent="h%d" % n)
+            self.assertFalse(self.denied(self.tool("Read", agent="h%d" % n, file_path="x")))
+        self.assertNotIn(haiku, self.windows()["windows"])
+        self.transcript("s1", 190_000, haiku, agent="h9")       # 95% of its real 200,000
+        self.assertTrue(self.denied(self.tool("Read", agent="h9", file_path="x")))
+
+    def test_spikes_and_falls_in_one_transcript_correct_nothing(self):
+        haiku = "claude-haiku-4-5"
+        self.transcript("s1", 100_000)
+        for tokens in (250_000, 100_000, 260_000, 120_000, 270_000):   # spikes between readings
+            self.transcript("s1", tokens, haiku, agent="sp")
+            self.tool("Bash", agent="sp", command="ls")
+            if tokens == 100_000:                     # the end of a run is written down at once
+                self.assertEqual(self.windows()["seen"][haiku], [])
+        self.assertNotIn(haiku, self.windows()["windows"])
+        self.assertEqual(self.windows()["seen"][haiku], ["agent-sp.jsonl|270000"])
+        self.transcript("s1", 255_000, haiku, agent="ot")             # another transcript's run
+        self.tool("Bash", agent="ot", command="ls")
+        for tokens in (290_000, 280_000, 285_000):                 # a fall starts the run again
+            self.transcript("s1", tokens, haiku, agent="sp")
+            self.tool("Bash", agent="sp", command="ls")
+        self.assertNotIn(haiku, self.windows()["windows"])
+        self.assertEqual(self.windows()["seen"][haiku], ["agent-ot.jsonl|255000",
+                                                         "agent-sp.jsonl|280000",
+                                                         "agent-sp.jsonl|285000"])
+        self.transcript("s1", 286_000, haiku, agent="sp")
+        self.tool("Bash", agent="sp", command="ls")
+        self.assertEqual(self.windows()["windows"][haiku], 1_000_000)
+
+    def test_readings_kept_across_many_transcripts_are_bounded(self):
+        haiku = "claude-haiku-4-5"
+        self.transcript("s1", 100_000)
+        for n in range(40):
+            self.transcript("s1", 250_000 + n, haiku, agent="m%d" % n)
+            self.tool("Bash", agent="m%d" % n, command="ls")
+        seen = self.windows()["seen"][haiku]
+        self.assertEqual(len(seen), scbot.SEEN_KEPT)
+        self.assertEqual(seen[-1], "agent-m39.jsonl|250039")
+        self.assertNotIn(haiku, self.windows()["windows"])
+
+    def test_a_reading_exactly_at_the_table_is_at_the_table(self):
+        """Review T035, mutants 2 to 4."""
+        haiku = "claude-haiku-4-5"
+        self.transcript("s1", 100_000)
+        self.transcript("s1", 200_000, haiku, agent="ex")
+        self.assertTrue(self.denied(self.tool("Read", agent="ex", file_path="x")))   # 100%
+        self.assertIsNone(self.windows())
+        self.assertEqual(scbot.window_for(haiku, 200_000, "a.jsonl"), 200_000)   # a command
+        self.transcript("s1", 250_000, haiku, agent="ra")                      # A's run
+        self.tool("Bash", agent="ra", command="ls")
+        for tokens in (260_000, 100_000):                                 # B's run, then under
+            self.transcript("s1", tokens, haiku, agent="rb")
+            self.tool("Bash", agent="rb", command="ls")
+        self.assertEqual(self.windows()["seen"][haiku], ["agent-ra.jsonl|250000"])
+
+    def test_a_hand_broken_window_record_keeps_the_cap(self):
+        """Review T035, finding 4: a seen list that was not a list raised on every reading."""
+        path = self.root / ".claude/scbot/state/windows.json"
+        path.parent.mkdir(parents=True)
+        self.transcript("s1", 100_000)
+        self.transcript("s1", 850_000, OPUS, agent="w1")
+        for broken in ({"seen": {OPUS: 5}}, {"seen": {OPUS: "x"}}, {"seen": {OPUS: {"a": 1}}},
+                       {"windows": {OPUS: "abc"}}, {"windows": {OPUS: [1]}},
+                       {"windows": {OPUS: {"a": 1}}, "seen": {OPUS: None}}):
+            path.write_text(json.dumps(broken))
+            scbot.LEARNED = None
+            self.assertTrue(self.denied(self.tool("Read", agent="w1", file_path="x")), broken)
+        for number in ("1e400", "-1e400", "NaN"):              # infinite, or not a number
+            path.write_text('{"windows": {"%s": %s}}' % (OPUS, number))
+            scbot.LEARNED = None
+            self.assertTrue(self.denied(self.tool("Read", agent="w1", file_path="x")), number)
+        self.assertNotIn("fault", self.log())
+
+    def test_a_reading_with_no_transcript_or_a_broken_record_counts_nothing(self):
+        haiku = "claude-haiku-4-5"
+        scbot.CALL = scbot.Call("s1", "PreToolUse")
+        try:
+            for tokens in (250_000, 260_000, 270_000):
+                self.assertEqual(scbot.window_for(haiku, tokens), 1_000_000)
+        finally:
+            scbot.CALL = None
+        self.assertIsNone(self.windows())
+        path = self.root / ".claude/scbot/state/windows.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"seen": {haiku: ["agent-bx.jsonl|abc", 7]}}))
+        scbot.LEARNED = None
+        self.transcript("s1", 100_000)
+        self.transcript("s1", 250_000, haiku, agent="bx")
+        self.assertFalse(self.denied(self.tool("Bash", agent="bx", command="ls")))
+        self.assertEqual(self.windows()["seen"][haiku],
+                         ["agent-bx.jsonl|abc", "agent-bx.jsonl|250000"])
 
     def test_one_odd_reading_never_switches_the_limits_off(self):
         self.transcript("s1", 100_000)
@@ -244,6 +347,7 @@ class Measuring(Sandbox):
         self.assertTrue(self.denied(self.tool("Read", agent="b1", file_path="x")))
         self.transcript("s2", 950_000, OPUS)
         self.assertTrue(self.denied(self.tool("Agent", "s2", subagent_type="scbot-worker")))
+        self.assertIsNone(self.windows())                      # ordinary readings write nothing
         os.environ["SCBOT_CONTEXT_WINDOW"] = "2000000"          # only the user can go higher
         self.transcript("s3", 1_500_000, OPUS)
         self.assertIn("75%", self.context(self.tool("Read", "s3", file_path="x")))
@@ -266,6 +370,9 @@ class Measuring(Sandbox):
         self.edit_session("s1", transcript=str(odd))
         for _ in range(3):
             self.cli("status", "--session", "SCBOT-1")
+        self.assertIsNone(self.windows())
+        self.assertEqual(scbot.window_for("claude-sonnet-4-6", 300_000, odd), 1_000_000)
+        self.assertEqual(scbot.window_for("claude-sonnet-4-6", 150_000, odd), 200_000)
         self.assertIsNone(self.windows())
 
 
@@ -402,16 +509,182 @@ class FailOpen(Sandbox):
             if self.session_file().exists() and self.session().get("transcript") else None
 
     def test_an_unreadable_transcript_is_said_for_a_lead_and_for_a_sub_agent(self):
-        junk = json.dumps({"type": "user", "message": {"content": "y" * 400_000}})
-        self.transcript("s1", extra=[junk])
+        """A finished turn with no usage figure the guard can read: the format has changed."""
+        reply = json.dumps({"type": "assistant", "message": {"model": FABLE, "tally": {
+            "input_tokens": 900_000}, "content": [{"type": "tool_use"}]}})
+        self.transcript("s1", extra=[reply])
         first = self.tool("Read", file_path="x")
         self.assertFalse(self.denied(first))
         self.assertIn("not enforced", self.context(first))
+        self.assertIn("no usage in", self.log())
         self.assertIsNone(self.tool("Read", file_path="x"))
-        self.transcript("s1", extra=[junk], agent="a1")
+        side = json.loads(reply)
+        side["isSidechain"] = True                       # every entry of a sub-agent's own file
+        self.transcript("s1", extra=[json.dumps(side)], agent="a1")
         sub = self.tool("Read", agent="a1", file_path="x")
         self.assertFalse(self.denied(sub))
         self.assertIn("not enforced", self.context(sub))
+        renamed = json.dumps({"type": "reply", "message": {"model": FABLE}})
+        result = json.dumps({"type": "user", "message": {"content": [
+            {"type": "tool_result", "content": "ok"}]}})
+        self.transcript("s2", extra=[renamed, result])               # no reply entry it knows
+        self.assertIn("not enforced", self.context(self.tool("Read", "s2", file_path="x")))
+
+    def start_of_a_transcript(self):
+        """What a transcript holds at the first tool call (seen 2026-11-28): the prompt, big
+        attachments and the request, and no reply yet."""
+        return [json.dumps({"type": "attachment", "attachment": {"content": "y" * 380_000}}),
+                json.dumps({"type": "api-request-blob", "message": {"content": [
+                    {"type": "tool_result", "content": "earlier"}], "role": "assistant"},
+                    "blob": "z" * 200_000}),
+                json.dumps({"type": "user", "message": {"content": [{"type": "text",
+                                                                     "text": "assistant"}]}}),
+                entry(5_000, "<synthetic>")]
+
+    def test_the_first_call_finds_no_reply_yet_and_says_nothing(self):
+        """Finding 3: the first call of every session and sub-agent said the limits were off."""
+        start = self.start_of_a_transcript()
+        path = self.transcript("s1", extra=start)
+        self.assertGreater(path.stat().st_size, 300_000)
+        self.assertIsNone(scbot.measure(path))
+        first = self.tool("Read", file_path="x")
+        self.assertFalse(self.denied(first))
+        self.assertNotIn("not enforced", self.context(first))
+        self.assertEqual(self.told_user(first), "")
+        self.transcript("s1", 100_000)
+        self.start("a1")
+        self.transcript("s1", extra=start, agent="a1")
+        sub = self.tool("Read", agent="a1", file_path="x")
+        self.assertNotIn("not enforced", self.context(sub))
+        self.assertEqual(self.told_user(sub), "")
+        self.assertNotIn("fault", self.log())
+        self.transcript("s1", 850_000, OPUS, agent="a1", extra=start)   # the reply comes in
+        self.assertTrue(self.denied(self.tool("Read", agent="a1", file_path="x")))
+        gone = self.hook("PreToolUse", "s5", tool_name="Read", tool_input={},   # still a fault
+                         transcript_path=str(self.proj / "gone.jsonl"))
+        self.assertIn("cannot find", self.told_user(gone))
+
+    def changed_formats(self):
+        """Review T035, finding 1: formats the guard does not know, 95% full, which read as the
+        start state for ever. Each is (name, the file's bytes)."""
+        usage = {"input_tokens": 2, "cache_creation_input_tokens": 1000,
+                 "cache_read_input_tokens": 948_498, "output_tokens": 500}
+        result = {"type": "user", "message": {"content": [{"type": "tool_result"}]}}
+        cases = {
+            "both entry types renamed": (
+                {"type": "model", "message": {"model": OPUS, "usage": usage}},
+                {"type": "human", "message": {"content": [{"type": "tool_result"}]}}),
+            "'message' key renamed": (
+                {"type": "assistant", "msg": {"model": OPUS, "usage": usage}},
+                {"type": "user", "msg": {"content": [{"type": "tool_result"}]}}),
+            "wrapped one level down": (
+                {"v": 2, "entry": {"type": "assistant", "message": {"model": OPUS,
+                                                                     "usage": usage}}},
+                {"v": 2, "entry": result}),
+            "results in their own type, reply renamed": (
+                {"type": "assistant_message", "message": {"model": OPUS, "usage": usage}},
+                {"type": "tool_result", "toolUseResult": "r"}),
+            "message as a JSON string": (
+                {"type": "assistant", "message": json.dumps({"model": OPUS, "usage": usage})},
+                {"type": "user", "message": json.dumps(result["message"])}),
+        }
+        start = self.start_of_a_transcript()
+        out = []
+        for name, (reply, res) in cases.items():
+            lines = start + [json.dumps(reply), json.dumps(res)] * 5
+            out.append((name, ("\n".join(lines) + "\n").encode("utf-8")))
+        today = start + [entry(950_000, OPUS), json.dumps(result)] * 5
+        text = "\n".join(today) + "\n"
+        import gzip
+        out.append(("the file in UTF-16", text.encode("utf-16")))
+        out.append(("the file compressed", gzip.compress(text.encode("utf-8"))))
+        out.append(("400 KB of NUL bytes", b"\0" * 400_000))
+        return out
+
+    def test_a_format_it_does_not_know_is_said_once_the_grace_is_over(self):
+        self.transcript("s0", 100_000)
+        for n, (name, data) in enumerate(self.changed_formats()):
+            sid, agent = "f%d" % n, "g%d" % n
+            lead = self.transcript(sid)
+            lead.write_bytes(data)
+            sub = self.transcript(sid, agent=agent)
+            sub.write_bytes(data)
+            for who in ({}, {"agent": agent}):
+                first = self.tool("Read", sid, file_path="x", **who)
+                self.assertEqual(self.told_user(first), "", name)        # inside the grace
+                self.shift += 59
+                self.assertEqual(self.told_user(self.tool("Read", sid, file_path="x", **who)),
+                                 "", name)
+                self.shift += 2
+                late = self.tool("Read", sid, file_path="x", **who)
+                self.assertIn("not enforced", self.context(late), name)
+                self.assertIn("not enforced", self.told_user(late), name)
+                self.assertIn("no usage and no reply in", self.told_user(late), name)
+                self.assertRegex(self.told_user(late), r"\b6\d s after its first tool call")
+        self.assertEqual(self.log().count("no usage and no reply in"), 16)
+
+    def test_the_grace_starts_at_the_first_tool_call_and_a_reply_ends_it(self):
+        start = self.start_of_a_transcript()
+        self.transcript("s1", extra=start)
+        self.assertEqual(self.told_user(self.hook("UserPromptSubmit", prompt="hi")), "")
+        self.shift += 600                                 # a long first reply before any tool
+        self.assertEqual(self.told_user(self.tool("Read", file_path="x")), "")
+        self.shift += 30
+        self.transcript("s1", 300_000, extra=start)       # the reply reaches the file
+        self.shift += 600
+        result = self.tool("Read", file_path="x")
+        self.assertEqual(self.told_user(result), "")
+        self.assertNotIn("fault", self.log())
+        self.assertEqual(scbot.held_to_grace(None, self.root / "m", None), None)
+        self.assertFalse((self.root / "m").exists())       # no transcript: no marker
+        clock = {"t": 5000.0}
+        scbot.now = lambda: clock["t"]                     # tearDown puts the real clock back
+        path, marker = self.proj / "s1.jsonl", self.root / "g.noreply"
+        self.assertIsNone(scbot.held_to_grace(None, marker, path))
+        clock["t"] += scbot.NO_REPLY_GRACE                 # exactly the grace: still quiet
+        self.assertIsNone(scbot.held_to_grace(None, marker, path))
+        clock["t"] += 0.5
+        self.assertEqual(scbot.held_to_grace(None, marker, path)["fault"], "unreadable")
+        self.assertEqual(scbot.held_to_grace({"pct": 1}, marker, path), {"pct": 1})
+
+    def test_what_counts_as_a_finished_turn(self):
+        path = self.proj / "t.jsonl"
+
+        def turn(*lines, main_only=True):
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            return scbot.turn_written(path, main_only)
+        start = self.start_of_a_transcript()
+        self.assertFalse(turn(*start))
+        self.assertFalse(turn(*start, main_only=False))
+        side = [json.dumps({"type": "assistant", "isSidechain": True,
+                            "message": {"model": FABLE, "content": []}}),
+                json.dumps({"type": "user", "isSidechain": True, "message": {"content": [
+                    {"type": "tool_result"}]}})]
+        self.assertFalse(turn(side[0]))                  # in a lead's file: another conversation
+        self.assertFalse(turn(side[1]))
+        self.assertTrue(turn(side[0], main_only=False))  # a sub-agent's own file is all sidechain
+        self.assertTrue(turn(side[1], main_only=False))
+        self.assertTrue(turn(json.dumps({"type": "assistant", "message": {"model": ""}})))
+        self.assertTrue(turn("not json", json.dumps({"type": "user", "message": {"content": [
+            "x", {"type": "tool_result"}]}})))
+        self.assertFalse(turn(json.dumps({"type": "assistant", "message": "text"}),
+                              json.dumps(["assistant", "tool_result"]),
+                              json.dumps({"type": "user", "message": {"content": "tool_result"}})))
+        self.assertFalse(turn(*start, '{"type": "assistant", "message": {"mod'))   # half written
+        real = scbot.turn_written                     # gone between the two reads: as before,
+        scbot.turn_written = lambda *a: (_ for _ in ()).throw(PermissionError("held"))
+        try:                                          # nothing to measure, and no fault
+            self.assertIsNone(scbot.measure_path(self.transcript("s1"), True))
+        finally:
+            scbot.turn_written = real
+        with open(path, "wb") as f:                                    # too long to tell
+            line = b"x" * (1 << 20) + b"\n"
+            for _ in range(97):
+                f.write(line)
+        self.assertTrue(scbot.turn_written(path, True))
+        with open(path, "r+b") as f:
+            f.truncate(95 << 20)
+        self.assertFalse(scbot.turn_written(path, True))
 
     def test_an_unknown_model_is_said_and_not_enforced(self):
         self.transcript("s1", 950_000, "totally-new-model-9")
@@ -932,6 +1205,18 @@ class Crew(Sandbox):
         self.assertFalse(self.denied(self.tool("Write", agent="a2", agent_type="scbot-worker",
                                                file_path=root + "/tools/gamedata.py")))
 
+    @unittest.skipUnless(WINDOWS, "/c/... is a drive only on Windows")
+    def test_the_fence_knows_the_shell_spelling_of_a_drive(self):
+        """Review T035: Write /c/<repo>/MOZA.xml was taken to be outside the repo."""
+        self.transcript("s1", 100_000)
+        shell = "/" + self.root.as_posix()[0].lower() + self.root.as_posix()[2:]
+        for path in ("MOZA.xml", "tools/scbot.py"):
+            self.assertTrue(self.denied(self.tool("Write", agent="a1", agent_type="scbot-architect",
+                                                  file_path="%s/%s" % (shell, path))), path)
+        self.assertFalse(self.denied(self.tool("Write", agent="a1", agent_type="scbot-architect",
+                                               file_path=shell + "/dashboard/PLAN.md")))
+        self.assertEqual(scbot.repo_path(shell + "/MOZA.xml"), "moza.xml")
+
 
 # ============================================================================================
 class AllowLists(Sandbox):
@@ -971,7 +1256,13 @@ class AllowLists(Sandbox):
         self.transcript("s1", 500_000, OPUS, agent="a1")
         mine = str(self.root / ".claude/scbot/fix-x/NOTES.md")     # where its brief put them
         self.tool("Write", agent="a1", file_path=mine, content="n")
+        Path(mine).parent.mkdir(parents=True)
+        Path(mine).write_text("n")                                  # the Write lands
+        draft = self.root / "docs/draft.md"
+        draft.parent.mkdir()
+        draft.write_text("old")
         self.tool("Edit", agent="a1", file_path="docs\\draft.md")    # relative, to cwd
+        draft.write_text("new")                                     # the Edit lands
         self.transcript("s1", 810_000, OPUS, agent="a1")
         scbase = self.root / ".claude/scbot"
         for path in (mine, self.note, str(self.root / "docs/draft.md"),
@@ -981,6 +1272,219 @@ class AllowLists(Sandbox):
                      str(scbase / "state/s1/session.json"), str(scbase / "fix-x/OTHER.md"),
                      str(self.root / ".claude/settings.json"), self.memory):
             self.assertTrue(self.denied(self.tool("Read", agent="a1", file_path=path)), path)
+
+    def test_at_its_cap_a_write_that_failed_opens_nothing(self):
+        """Finding 2 of the third review: one Edit call that failed made any file readable."""
+        self.transcript("s1", 100_000)
+        self.start("a1")
+        self.transcript("s1", 810_000, OPUS, agent="a1")
+        secret = self.root / "MOZA_notes_secret.txt"
+        secret.write_text("x")
+
+        def read(path):
+            return self.denied(self.tool("Read", agent="a1", file_path=str(path)))
+        self.assertTrue(read(secret))
+        for tool in ("Edit", "MultiEdit", "Write", "NotebookEdit"):     # each fails: no change
+            self.assertFalse(self.denied(self.tool(tool, agent="a1", file_path=str(secret),
+                                                   old_string="no such text", new_string="y")))
+        self.assertTrue(read(secret))
+        self.assertTrue(read(str(secret).upper() if WINDOWS else secret))
+        secret.write_text("y")                       # an Edit that lands (same size, too)
+        self.assertFalse(read(secret))
+        if WINDOWS:
+            self.assertFalse(read(str(secret).upper()))                # one file, either case
+        self.tool("Edit", agent="a1", file_path=str(secret))           # fails: the first state
+        self.assertFalse(read(secret))                                 # is the one compared
+        wrote = self.root / ".claude/scbot/state/s1/crew/a1.wrote"
+        self.assertEqual(len(wrote.read_text().splitlines()), 1)       # one line per file
+        handoff = self.root / ".claude/scbot/notes/T9/HANDOFF.md"      # a new file, its brief's
+        self.tool("Write", agent="a1", file_path=str(handoff), content="h")
+        self.assertTrue(read(handoff))                                 # not written yet
+        handoff.parent.mkdir(parents=True)
+        handoff.write_text("h")
+        self.assertFalse(read(handoff))
+        old = self.root / "legacy.md"                  # a line the guard wrote before the change
+        old.write_text("z")
+        with open(wrote, "a") as f:
+            f.write(scbot.norm_path(str(old)) + "\n")
+        self.assertFalse(read(old))
+        self.assertTrue(read(self.root / "other.md"))
+
+    def test_the_state_of_a_file(self):
+        path = self.root / "f.txt"
+        self.assertEqual(scbot.file_state(path), "absent")
+        path.write_text("abc")
+        first = scbot.file_state(path)
+        self.assertTrue(first.startswith("3:"))
+        os.utime(path, ns=(10**18, 10**18))
+        self.assertNotEqual(scbot.file_state(path), first)          # only the time moved
+        moved = scbot.file_state(path)
+        path.write_text("abd")
+        os.utime(path, ns=(10**18, 10**18))
+        self.assertNotEqual(scbot.file_state(path), moved)          # only the text moved
+        self.assertEqual(scbot.file_state(path), scbot.file_state(path))
+        self.assertEqual(scbot.file_state(self.root), scbot.file_state(self.root))   # a folder
+        self.assertEqual(scbot.file_state(str(path) + "\0x"), "?")
+        self.assertEqual(scbot.abs_path("a\\b.md", "C:/Repo/X"), "C:/Repo/X/a/b.md")
+
+    def test_the_state_is_taken_from_the_path_as_given(self):
+        """On a disk where case matters, a lower-cased path is another file (or none)."""
+        self.transcript("s1", 100_000)
+        self.transcript("s1", 300_000, OPUS, agent="a1")
+        real, asked = scbot.file_state, []
+        scbot.file_state = lambda path: asked.append(path) or real(path)
+        try:
+            self.tool("Edit", agent="a1", file_path="Docs\\Mixed.MD")
+        finally:
+            scbot.file_state = real
+        self.assertEqual(asked, [scbot.abs_path("Docs/Mixed.MD", self.root)])
+        self.assertIn("Docs/Mixed.MD", asked[0])
+
+    def at_cap(self, agent="a1"):
+        self.transcript("s1", 100_000)
+        self.start(agent)
+        self.transcript("s1", 810_000, OPUS, agent=agent)
+
+    def read(self, path, agent="a1", cwd=None):
+        extra = {"cwd": str(cwd)} if cwd else {}
+        return self.denied(self.hook("PreToolUse", "s1", tool_name="Read",
+                                     tool_input={"file_path": str(path)}, agent_id=agent,
+                                     agent_type="scbot-worker", **extra))
+
+    def write(self, path, agent="a1", cwd=None):
+        extra = {"cwd": str(cwd)} if cwd else {}
+        return self.denied(self.hook("PreToolUse", "s1", tool_name="Write",
+                                     tool_input={"file_path": str(path), "content": "c"},
+                                     agent_id=agent, agent_type="scbot-worker", **extra))
+
+    def test_a_path_with_a_separator_in_it_forges_no_record(self):
+        """Review T035, finding 2: a file_path with a line break in it wrote a second line."""
+        self.at_cap()
+        secret = self.root / "secret.md"
+        secret.write_text("x")
+        for sep in ("\n", "\r", "\u2028", "\u2029", "\x85", "\x0c", "\t", "\x0b", "\x00"):
+            for forged in (str(secret) + sep + "zz", "zz" + sep + str(secret)):
+                self.assertFalse(self.write(forged), repr(forged))      # the write stays open
+                self.assertTrue(self.read(secret), repr(forged))
+                self.assertTrue(self.read(forged), repr(forged))
+        wrote = self.root / ".claude/scbot/state/s1/crew/a1.wrote"
+        self.assertFalse(wrote.exists())                                # nothing was recorded
+
+    def test_a_record_is_read_strictly(self):
+        self.at_cap()
+        files = {name: self.root / name for name in ("a.md", "b.md", "c.md", "d.md", "e.md")}
+        for path in files.values():
+            path.write_text("x")
+        n = {name: scbot.norm_path(str(path)) for name, path in files.items()}
+        wrote = self.root / ".claude/scbot/state/s1/crew/a1.wrote"
+        wrote.parent.mkdir(parents=True, exist_ok=True)
+        wrote.write_bytes(("%s\tgarbage\n%s\t1:2:xyz\n%s\tabsent\textra\n" % (
+            n["a.md"], n["b.md"], n["c.md"])).encode("utf-8") +
+            n["d.md"].encode("utf-8") + "\x85".encode("utf-8") + b"zz\n" +
+            b"\xff\xfe not utf-8\r\n" + ("%s\tabsent\r\n" % n["e.md"]).encode("utf-8"))
+        for name in ("a.md", "b.md", "c.md", "d.md"):
+            self.assertTrue(self.read(files[name]), name)              # malformed: no record
+        self.assertFalse(self.read(files["e.md"]))                     # well formed, CRLF
+        self.assertNotIn("fault", self.log())
+
+    def test_what_is_not_a_regular_file_is_never_opened(self):
+        """Review T035: a write call on //./CON hung the hook, which read the console."""
+        real = open
+
+        def regular_only(path, *args, **kwargs):
+            try:
+                regular = stat.S_ISREG(os.stat(path).st_mode)
+            except (OSError, ValueError):
+                regular = True                   # missing: open fails in its own way
+            if not regular:
+                raise AssertionError("opened %r" % (path,))
+            return real(path, *args, **kwargs)
+        devices = ["//./CON", "//./NUL", "CON"] if WINDOWS else ["/dev/null"]
+        folder = self.root / "was-a-folder"
+        folder.mkdir()
+        self.at_cap()
+        scbot.open = regular_only                # a regression fails here instead of hanging
+        try:
+            for path in [self.root] + devices:
+                self.assertEqual(scbot.file_state(path), "other", path)
+            for path in devices + [str(folder)]:
+                self.assertFalse(self.write(path), path)               # the write stays open
+                self.assertTrue(self.read(path), path)                 # nothing changed
+        finally:
+            del scbot.open
+        folder.rmdir()
+        folder.write_text("now a file")                                 # the write landed
+        self.assertFalse(self.read(folder))
+
+    def test_a_record_that_cannot_be_written_is_said(self):
+        self.at_cap()
+        wrote = self.root / ".claude/scbot/state/s1/crew/a1.wrote"
+        wrote.mkdir(parents=True)                                       # a folder: no file
+        result = self.hook("PreToolUse", "s1", tool_name="Write", agent_id="a1",
+                           agent_type="scbot-worker",
+                           tool_input={"file_path": str(self.root / "n.md"), "content": "c"})
+        self.assertFalse(self.denied(result))
+        self.assertIn("cannot write", self.told_user(result))
+
+    def test_the_shell_and_home_spellings_of_a_path_are_one_file(self):
+        """Review T035, finding 3: a file written through /c/... or ~/... could not be read
+        back at the cap."""
+        self.at_cap()
+        os.environ["USERPROFILE"] = os.environ["HOME"] = str(self.home)
+        home = self.home / "notes.md"
+        self.assertFalse(self.write("~/notes.md"))
+        home.write_text("h")                                            # the Write lands
+        self.assertFalse(self.read("~/notes.md"))
+        self.assertFalse(self.read(home))
+        self.assertTrue(self.read("~/other.md"))
+        self.assertEqual(scbot.fold_path("~"), str(self.home).replace("\\", "/"))
+        if not WINDOWS:
+            self.assertEqual(scbot.fold_path("/c/x"), "/c/x")           # a real folder there
+            return
+        posix = self.root.as_posix()
+        shell = "/" + posix[0].lower() + posix[2:]
+        mine = self.root / "mine.md"
+        self.assertFalse(self.write(shell + "/mine.md"))
+        mine.write_text("m")
+        for spelling in (shell + "/mine.md", mine, str(mine).replace("\\", "/")):
+            self.assertFalse(self.read(spelling), spelling)
+        self.assertTrue(self.read(shell + "/secret.md"))
+        self.assertFalse(self.read(shell + "/.claude/scbot/notes/agent-a1/HANDOFF.md"))
+        for raw, want in (("/c/Data/x", "c:/Data/x"), ("/D", "D:/"), ("/c", "c:/"),
+                          ("/cd/x", "/cd/x"), ("c:\\a", "c:/a"), ("x/y", "x/y")):
+            self.assertEqual(scbot.fold_path(raw), want, raw)
+
+    def test_a_relative_path_is_taken_from_the_call_s_own_folder(self):
+        """Review T035, mutants 5 and 6: a worktree agent's relative paths."""
+        self.at_cap()
+        tree = self.root / ".claude/worktrees/w1"
+        (tree / "docs").mkdir(parents=True)
+        (self.root / "docs").mkdir()
+        secret = tree / "docs/secret.md"
+        secret.write_text("s")
+        (self.root / "docs/secret.md").write_text("other")
+        self.assertFalse(self.write("docs/secret.md", cwd=tree))      # fails: nothing changes
+        self.assertTrue(self.read("docs/secret.md", cwd=tree))
+        self.assertFalse(self.write("docs/new.md", cwd=tree))
+        (tree / "docs/new.md").write_text("n")                          # lands in the worktree
+        self.assertFalse(self.read("docs/new.md", cwd=tree))
+        self.assertFalse(self.read(tree / "docs/new.md"))
+
+    def test_a_record_opens_only_its_own_path(self):
+        """Review T035, mutants 7 and 8."""
+        self.at_cap()
+        mine = self.root / "notes.md"
+        self.write(mine)
+        mine.write_text("n")
+        longer = self.root / "notes.md.bak"
+        longer.write_text("b")
+        self.assertFalse(self.read(mine))
+        self.assertTrue(self.read(longer))                              # not a prefix match
+        self.assertFalse(self.write("docs/../x.md"))
+        (self.root / "x.md").write_text("x")
+        self.assertFalse(self.read("x.md"))                             # .. folded
+        self.assertFalse(self.read(self.root / "y/../x.md"))
+        self.assertEqual(scbot.abs_path("a/../b", "C:/R"), "C:/R/b")
 
     def test_a_lead_in_its_reserve_reads_only_notes_and_memory(self):
         self.transcript("s1", 970_000)

@@ -379,12 +379,14 @@ second display is tested (queue item 6).
   Markdown, for a backslash right before an escaped pipe (no row has one).
 - The rig data's code hash agrees across Python versions by construction only: Python 3.12 is
   the one version it was run on.
-- **The guard's two low findings** (`.claude/scbot/review-guard/REPORT_R3.md`): one odd
-  reading in each of three transcripts raises a model its table gives 200,000 tokens to one
-  million for good (no model used here is one); and at its cap, one Edit call that fails makes
-  any file readable. Neither blocked the install. A third, seen on 2026-11-28: each session's
-  and each sub-agent's first tool call warns that the limits are not enforced, because its
-  transcript holds no usage yet (every later call reads fine; `T015`'s notes).
+- **The guard's low findings are fixed** (`T015`, reviewed by `T035` with two confirming
+  runs, 2026-11-28): one odd reading no longer raises a model's window for good; a failed
+  write opens nothing at the cap; the first call no longer cries wolf, and the start state
+  ends after 60 s, so a changed transcript format is reported; paths with separators are not
+  recorded; `/c/` and `~/` spellings are folded, also in the Architect's write fence; only
+  regular files are hashed. **Live only after a reinstall** (the user's OK). Still open, by the
+  review: a sub-agent can write its own `.wrote` record and so open any file at its cap; `check`
+  never reads a transcript.
 
 **Housekeeping:**
 

@@ -92,11 +92,26 @@ nothing is installed: `SCBOT-README.md` has the checks for the first install.
   panel has no status line. The guard reads the transcript instead:
   `<project>/<session>.jsonl`, and `<project>/<session>/subagents/agent-<id>.jsonl` for a
   sub-agent. That format is internal. Seen on this PC with Claude Code 2.1.332: the newest
-  `assistant` entry has `message.usage` and `message.model`.
+  `assistant` entry has `message.usage` and `message.model`. Seen on 2026-11-28 in the live
+  guard's log: at the first tool call of every session and sub-agent the file holds the prompt,
+  its attachments and the request (often over 700 KB) and no `assistant` entry yet, because the
+  reply reaches the file after the hook has run. So "no reply and no tool result yet" is the
+  start state, not a fault (`turn_written`); until then a no-usage file over 300 KB was called
+  unreadable, and every first call warned that the limits were off. The start state lasts at
+  most `NO_REPLY_GRACE` (60 s) from the actor's first tool call (`held_to_grace`, a
+  `.noreply` marker beside its state), so a format the guard cannot read is still said.
 - Fable models and Opus 4.7 and later have a 1M window (`model-config`). The window is not in
-  the transcript, so the script has a table (`window_for`). Update it for a new model.
+  the transcript, so the script has a table (`window_for`). Update it for a new model. The
+  guard corrects the table only when one conversation grows past it (three rising readings in
+  one transcript); until 2026-11-28 three odd readings in three transcripts were enough.
 - `SubagentStart` can add context to a sub-agent and `SessionStart` to a session. `PreToolUse`
-  can deny with a reason. `SubagentStop` and a `PreToolUse` on `SubagentHandback` see the
+  can deny with a reason. It runs before the tool, so it cannot know whether a write will
+  succeed: a sub-agent at its cap may read a file it made a write call on only once the file
+  has changed since that call (`note_written`, `is_own_path`); until 2026-11-28 a failed Edit
+  was enough. A path with a control character or a line separator in it is not recorded.
+- Read and Write take `/c/...` and `~/...` as well as `c:/...` (seen 2026-11-28).
+  `fold_path` spells a path that way for `repo_path` and `abs_path`; before, the Architect's
+  fence took `/c/<repo>/MOZA.xml` to be outside the repo. `SubagentStop` and a `PreToolUse` on `SubagentHandback` see the
   final report (`hooks`).
 - `EndConversation` is not offered in the VS Code panel and is not for this (`tools-reference`),
   so a closed session is one whose prompts the guard refuses.
