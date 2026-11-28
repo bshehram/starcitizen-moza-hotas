@@ -157,6 +157,11 @@ what; this plan says what is to be built.
      builder and `python tools/gamedata.py actions` (`T002`); B, the service's start-up step
      (`T003`; its three measurements are the user's, with the game in the PU after a restart);
      C1 and C2, the page (`T004`, `T024`). ACTIONS.md §12 has the briefs.
+   - **Stages 0 and A are on `main` (2026-11-28), each reviewed (`T038`) with a fix round and a
+     confirming run:** `8a8d241` the activation reader (any letter case), and stage A's
+     `python tools/gamedata.py actions` (769 listed, 119 bound; 0.6 s, 83 MB; `Data.p4k` opened
+     with full sharing, reads capped, a cut frame or a damaged list refused). Next: stage B
+     (`T003`), after the theme lands.
    - Stages 0 and A share no file with the theme's build. B, C1 and C2 share `service.py`,
      `config.py`, `app.js` and `style.css` with it and go after it.
 5. **A settings pop-up behind a small gear icon** (designed and reviewed 2026-11-28, not built).

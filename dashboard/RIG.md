@@ -3,7 +3,9 @@
 The schema of `web/rig/rig.json` and the images beside it, for whoever builds the page's "Rig
 reference" section or changes the generator. How to regenerate the files, and what to do after a
 change, is in root [`../CLAUDE.md`](../CLAUDE.md) §8.3 and §8.5; how the service serves them is in
-[`STATE.md`](STATE.md) and [`CLAUDE.md`](CLAUDE.md) ("The rig files").
+[`STATE.md`](STATE.md) and [`CLAUDE.md`](CLAUDE.md) ("The rig files"). The last section describes
+`data/rig/actions.json`, the game's actions marked bound or not, which `tools/gamedata.py actions`
+writes into the service's data folder.
 
 ## The files
 
@@ -257,3 +259,90 @@ After the second review (2026-11-28); no field changed meaning, so still schema 
 - `_meta.doc` names this file (it named a section of `STATE.md` that was never written).
 - PNGs are compared by `png_facts()`, not bytes; a file that already holds the same thing is not
   rewritten, and `rig.json` is written last.
+
+## `data/rig/actions.json`: the game's actions, bound and not bound (schema 1)
+
+Every action of the installed game, grouped as its Keybindings menu groups them, each marked bound
+(and to which control of the rig) or not, and for the ship groups the controls with room for one
+more. The design and its reasons are in [`design/actions/ACTIONS.md`](design/actions/ACTIONS.md) (§5);
+this is the file as built.
+
+- **Written by** `python tools/gamedata.py actions` (`--check` builds in memory, writes nothing, and
+  exits 10 when the file would change; `--p4k`, `--mapping`, `--rig`, `--out`, `--time-limit`). From
+  the game's `Data.p4k` (its `defaultProfile.xml` and English `global.ini`, read with full sharing and
+  in bounded pieces), `build_manifest.id`, `MOZA.xml` and `web/rig/rig.json`. Read-only toward the game.
+- **It lives in the service's data folder,** git-ignored. There is no tracked copy, and no test
+  depends on one.
+- **Written** through a temporary file in the same folder and a rename (retried for about two seconds
+  while a reader holds the old file); a run that changes nothing leaves the file and its `generated`
+  date alone; a killed run's temporary files (`.actions.json.*.part`) are swept at the next run that writes, once they
+  are a minute old (a run's own temporary file lives for milliseconds, so two runs at once keep theirs).
+  An existing list that is damaged (a field of another type than the builder reads) is treated as no list:
+  rebuilt from the game's files, or exit 11 without them.
+  UTF-8, LF, one action per line. About 165 KB (2026-11-28).
+- **Without the game's files** (the archive missing or not readable at that moment) the game part of
+  the existing list is kept, the profile and rig parts are rebuilt, and `_meta.game_read` is false.
+  With no existing list it exits 11.
+- **Exit codes** start at 10, because Python's own are 1 and 2: 0 written or current, 10 `--check`
+  found a difference, 11 no archive and no list, 12 no zstd decoder, 13 `rig.json` missing or not
+  schema 2, 14 the profile could not be read, 15 the archive or the build file changed while it was
+  read (nothing written), 16 any other failure it caught (a damaged archive, a directory over 2 GiB, an entry over 64 MiB or
+  one that does not unpack to the size its directory record gives, a missing or unreadable
+  `build_manifest.id`),
+  17 its own `--time-limit` was reached (it ends itself). The last line on stdout is its cost:
+  `done in 0.54 s, peak 82 MB`.
+
+**Top level:** `_meta`, `scopes`, `groups`.
+
+| `_meta` field | Meaning |
+| --- | --- |
+| `schema` | 1. |
+| `generated` | The day a hash last moved. |
+| `generated_by`, `doc` | Provenance; `doc` names this file. |
+| `build` | `{version, branch, change, date}` of the build the game part was read from (`build_manifest.id`). |
+| `game_read` | True when this run read the game's files; false when it kept the game part of the list before it. |
+| `previous` | `{version}` of the build the list was made for before this one, or null. |
+| `removed` | `[{group, id, label, state}]`: listed actions of that earlier build that this build no longer has. |
+| `sources`, `states` | In words: how each kind of fact is known, and what each state means. |
+| `activation` | The game's activation modes: `{name: {press, hold, release, taps, press_after, release_within, words}}`; `words` is empty for the modes nobody here has checked (`smart_toggle`, `hold_toggle`, `all`, `press_quicker`). |
+| `hash` | 12 hex digits each: `game` (the build, the activation table, every actionmap and action as parsed, with their resolved names), `profile`, `rig` (the mode ids, the maps' live / dead / unknown, and each row's id, inputs, buttons, unbound flag and modes), `tables` (`SCOPE`, `SCOPES`, `STATES`, `SOURCES`), `code` (the builder's model and actions sections, parsed as `regen_cards.py` parses its own). |
+| `counts` | `groups`, `total` and `scopes.<id>`, each `{groups, actions, named, listed, bound, unbound, stock, cleared, hidden, new}`. `unbound` counts listed actions only; `hidden` counts actions with no menu name that are not listed. Per group and per scope: `listed = bound + unbound + stock + cleared`, and `named + hidden + (listed actions without a name) = actions`. |
+| `unsorted` | Actionmaps of the game in no part of `SCOPE` (shown as `new`). Empty normally. |
+| `problems` | `[{kind, map, action, inputs, defined_in?}]`: `unknown`, `wrong-map` (with `defined_in`), `multi-bind`, `no-row` (a bound input no row of `rig.json` carries), `other-device` (a rebind to a keyboard, mouse or gamepad input), `extra-default` (the game gives the action more than one joystick default, or one with a modifier), `unchecked` (the game's files were not read and the kept list does not hold the action). Empty normally. |
+
+**`scopes[]`**: `{id, name}` for `ship` ("In a ship"), `seat` ("Other seats and cameras"), `new`, `off`
+("On foot, ground, menus"), in that order. `SCOPE` in `gamedata.py` sorts the actionmaps.
+
+**`groups[]`**, one per actionmap in the game's order: `id`, `name` (the menu's name, or the id with
+`unnamed: true`), `scope`, `counts`, then, except on `off` groups, `modes` (`{live, dead, unknown}`
+copied from `rig.json`'s `maps`, or null when it has no entry) and `room`, then `actions`.
+
+**`room`** (ACTIONS.md §5.4): `{known, buttons: {free, maybe}, axes: {free, maybe}}`, rig row ids, a
+`maybe` as `{row, modes}`. `free` is a row with nothing bound, or one idle in every mode the group is
+live in; `maybe` hangs on a cell the docs leave unknown; `known` is false when the rig data knows no
+live mode for the group, and then only the rows with nothing bound are listed. A row that carries a
+game default still live from a ship, seat or new group counts as busy where that group is live.
+
+**`groups[].actions[]`**, in the game's order: every action with a menu name, and one without
+(`hidden: true`, its id as its label) only when it touches the stick.
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `label`, `desc` | The action's name, the game's menu name, its description when it is not the label again. |
+| `act` | The game's activation mode, read in any letter case, or its trigger flags joined (`press+release`), or `""`. |
+| `press` | The game's file gives it a mode or a trigger flag. |
+| `analog` | It has an `optionGroup`, or a stock default that is an axis. An action can be both, or neither. Neither says anything about what a button can fire. |
+| `keys` | The game's stock bindings `{kb, mouse, pad, js}`, a key only when non-empty; a mouse input goes under `mouse` by its own name, whichever attribute holds it. |
+| `state` | `bound`, `unbound`, `stock` or `cleared`, as `gamedata.slot_state()` decides it (the function `check` uses for its GHOST lines). |
+| `input`, `mode`, `row` | `bound` only: the profile's input, its `activationMode` when it sets one, the `rig.json` row carrying it (absent, with a `no-row` problem, when none does). |
+| `stock` | `stock` only: `{input, row?, with?}`: the default as it lands on joystick 1, its row, and the `map/action` names the profile binds to the same input. |
+| `cleared` | `cleared` only: `{input, row?}`: the game default the profile removes. |
+| `slot_cleared` | `unbound` only: the profile clears a joystick slot the game gives no default. |
+| `new` | Not in the earlier build's list (until the next build change). |
+
+**Counted on 2026-11-28** (build 4.10.201.48085, the profile of that morning): 50 groups, 1,104
+actions, 753 named, 769 listed (119 bound, 608 not bound, 32 stock, 10 cleared), 335 hidden, no
+problem and no unsorted actionmap. In ship groups 431 listed: 119 bound, 310 not bound, 1 stock
+(*Weapon Preset - Fire*), 1 cleared. `tests/test_actions.py` tests the builder on an invented game part
+(`tests/samples/actions_game.json`) and small archives it builds, and on the installed game when
+`Data.p4k` is there.

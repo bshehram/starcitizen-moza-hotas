@@ -38,6 +38,33 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `"activation": null` in `rig.json`. `has_trigger()` and `is_analog()` beside it say only what
     the file says: a mode or trigger flag, and an `optionGroup` or an axis default (an action can
     have both, or neither). None of them says a button "cannot" fire an action.
+  - `python tools/gamedata.py actions` (since 2026-11-28) writes the dashboard's list of every
+    action, bound or not: `dashboard/data/rig/actions.json`, git-ignored, schema in
+    [`../dashboard/RIG.md`](../dashboard/RIG.md), design in
+    [`../dashboard/design/actions/ACTIONS.md`](../dashboard/design/actions/ACTIONS.md) §5.
+    `build_actions()` is its pure core (tested on an invented game part,
+    `dashboard/tests/samples/actions_game.json`); `--check` writes nothing and exits 10 when the file
+    would change; exit codes start at 10 (Python's own are 1 and 2), so that the dashboard's
+    service can tell failures apart without reading text (its start-up step, stage B, is not built
+    yet). Rules that must hold:
+    - **One state function** (`slot_state()`) decides bound / cleared / stock / unbound for both
+      `check`'s GHOST lines and the list. `check`'s output must not move: test 13 keeps the old
+      `cmd_check` beside the new one and compares their lines on the real profile.
+    - **The loader is bounded** (`check` and `catalog` use it too): the archive opened with read,
+      write and delete sharing (`open_shared()`, copied from `dashboard/scdash/winutil.py`), the
+      directory walked in `CD_CHUNK` pieces joined by `CD_OVERLAP` (`find_entries()`), no directory over
+      `CD_MAX` (2 GiB), no entry over `ENTRY_MAX`, each entry unpacked to exactly the size its directory
+      record gives (a zstd frame cut short unpacks without an error), the directory checked to lie inside
+      the file. `read_central_directory`,
+      `read_entry`, `zstd_decompress`, `cryxml_to_tree`, `build_info` and the constants keep their
+      signatures and behavior for `../dashboard/reference/build_reference.py`; the new limits are
+      optional arguments only this loader passes. The loader's errors are `GameDataError`, a
+      `SystemExit`, so uncaught they end a program exactly as the old `sys.exit("text")` did.
+    - **The actions command** checks the size and time of `Data.p4k` and `build_manifest.id`
+      before and after its read and throws the result away when either moved (exit 15), and ends
+      itself at `--time-limit` (exit 17): the service ends no process.
+    - In a git worktree `LIVE` is not the game's folder (the worktree is not inside it): pass
+      `--p4k`. The tests read `SCDASH_LIVE` for the same reason.
   - It reads only plain-zstd entries. If CIG ever encrypts those two files it exits with a clear
     message; a community extractor such as unp4k is the fallback (see [`../CLAUDE.md` §10](../CLAUDE.md)).
 - **`validate_actionmaps.py` is the post-load proof.** It diffs [`../MOZA.xml`](../MOZA.xml)

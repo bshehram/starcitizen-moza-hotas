@@ -4,8 +4,8 @@
 The game ships its authoritative list of bindable actions as
     Data\\Libs\\Config\\defaultProfile.xml      (every action, its actionmap, its default bindings)
     Data\\Localization\\english\\global.ini     (the in-game labels / descriptions)
-packed inside the ~160 GB Data.p4k. This tool reads just those two entries (read-only, a few
-seconds) and does two jobs:
+packed inside the ~160 GB Data.p4k. This tool reads just those two entries (read-only, about a
+second: the archive is opened with full sharing, its directory read in pieces) and does three jobs:
 
   catalog   Regenerate reference/SC_KEYBINDS_DATABASE_v<major.minor>.md - every bindable action
               grouped by its TRUE actionmap, with label, description and default bindings.
@@ -26,20 +26,36 @@ seconds) and does two jobs:
               Exit code is non-zero if any UNKNOWN / WRONG-MAP / MULTI-BIND / STRAY-PROFILE
               is found.
 
+  actions     Write dashboard/data/rig/actions.json: every action of the game, grouped as the
+              game's Keybindings menu groups them, each marked bound (and to which control of
+              the rig), not bound, cleared, or with the game's joystick default still live, and
+              for ship groups the controls with room for one more. The dashboard's service is to
+              run it at start-up when its inputs changed (stage B of
+              dashboard/design/actions/ACTIONS.md); the schema is in dashboard/RIG.md.
+              --check builds in memory and writes nothing (exit 10 when the file would change).
+              Exit codes from 10 up (dashboard/design/actions/ACTIONS.md §5.1).
+
 Usage (from the project root):
     python tools/gamedata.py check
     python tools/gamedata.py catalog
+    python tools/gamedata.py actions [--check] [--rig <rig.json>] [--out <file>] [--time-limit <s>]
     python tools/gamedata.py check --p4k "D:\\...\\LIVE\\Data.p4k" --mapping MOZA.xml
 
 Requires Python 3 and a zstd decoder: Python 3.14+ has one built in; on older Pythons run
     python -m pip install zstandard
 """
 import argparse
+import ast
+import datetime
+import hashlib
 import json
 import os
 import re
 import struct
 import sys
+import tempfile
+import threading
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -52,23 +68,152 @@ LABELS_ENTRY = 'Data\\Localization\\english\\global.ini'
 ZSTD_MAGIC = b'\x28\xb5\x2f\xfd'
 DEVICES = ('keyboard', 'mouse', 'joystick', 'gamepad')
 
+# Bounds on what is read from the archive (the loader check, catalog and actions use). Nothing the
+# archive says about itself is trusted for a size.
+CD_CHUNK = 8 * 1024 * 1024          # the directory is read in pieces of at most this
+CD_OVERLAP = 256 * 1024             # each piece is joined to this much of the one before: a directory
+                                    # record (46 bytes, a name and an extra field of at most 64 KB each)
+                                    # is then whole in one buffer wherever a piece ends
+CD_MAX = 2 * 1024 ** 3              # a directory larger than this is an error (453.5 MiB in 4.10): a wrong end
+                                    # record could otherwise send the walk through the whole 150 GB file
+ENTRY_MAX = 64 * 1024 * 1024        # an entry packed or unpacked over this is an error (global.ini is 10.7 MB)
+EOCD_TAIL = 70000                   # the end of the file searched for the end-of-directory records
+MANIFEST_MAX = 1024 * 1024          # build_manifest.id is read up to this
+
+# The actions command's exit codes. Python itself exits 1 (sys.exit("text"), an uncaught exception)
+# and 2 (a missing script, an argparse error), so the builder's own start at 10.
+EXIT_DIFFERS = 10                   # --check: the file would change
+EXIT_NO_GAME = 11                   # Data.p4k missing or not readable, and no list to keep the game part of
+EXIT_NO_ZSTD = 12                   # no zstd decoder
+EXIT_NO_RIG = 13                    # rig.json missing or not schema 2
+EXIT_NO_PROFILE = 14                # the profile could not be read
+EXIT_CHANGED = 15                   # Data.p4k or build_manifest.id changed while it was read
+EXIT_FAILED = 16                    # any other failure the builder caught (a damaged archive, an entry over a limit)
+EXIT_TIME = 17                      # its own time limit was reached
+
+
+class GameDataError(SystemExit):
+    """A failure the loader or the builder reports in words, with the actions command's exit code.
+
+    It is a SystemExit on purpose: raised and not caught, it ends the program exactly as the
+    `sys.exit("text")` it replaced (the text on stderr, exit 1), so a tool that imports the loader
+    (dashboard/reference/build_reference.py) sees no change."""
+
+    def __init__(self, message, exit_code=EXIT_FAILED):
+        super().__init__(message)
+        self.message = message
+        self.exit_code = exit_code
+
 
 # --------------------------------------------------------------------------- p4k reading
-def zstd_decompress(data):
+if sys.platform == 'win32':
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    # A private kernel32 instance, so setting argtypes here cannot disturb other ctypes users. The
+    # method is dashboard/scdash/winutil.py open_shared(), copied: tools/ does not import the dashboard.
+    _kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    _CreateFileW = _kernel32.CreateFileW
+    _CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                             wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    _CreateFileW.restype = wintypes.HANDLE
+    _CloseHandle = _kernel32.CloseHandle
+    _CloseHandle.argtypes = [wintypes.HANDLE]
+    _CloseHandle.restype = wintypes.BOOL
+    _GENERIC_READ = 0x80000000
+    _FILE_SHARE_ALL = 0x1 | 0x2 | 0x4          # read, write, delete
+    _OPEN_EXISTING = 3
+    _FILE_ATTRIBUTE_NORMAL = 0x80
+    _INVALID_HANDLE = wintypes.HANDLE(-1).value
+    _NOT_FOUND = (2, 3)                         # ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND
+
+
+def open_shared(path):
+    """Open `path` read-only in binary mode, sharing read, write and delete with other programs.
+
+    A plain open() on Windows shares read and write but not delete, so while it is held the game's
+    launcher could not delete, rename or swap the archive. Off Windows this is plain open(). Returns
+    an unbuffered file object; close it as soon as the read is done. Raises FileNotFoundError when
+    the file is missing, OSError otherwise."""
+    if sys.platform != 'win32':
+        return open(path, 'rb', buffering=0)
+    handle = _CreateFileW(str(path), _GENERIC_READ, _FILE_SHARE_ALL, None, _OPEN_EXISTING,
+                          _FILE_ATTRIBUTE_NORMAL, None)
+    if handle == _INVALID_HANDLE or handle is None:
+        err = ctypes.get_last_error()
+        if err in _NOT_FOUND:
+            raise FileNotFoundError(2, 'No such file', str(path))
+        raise ctypes.WinError(err)
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+    except Exception:
+        _CloseHandle(handle)
+        raise
+    return os.fdopen(fd, 'rb', buffering=0)    # the descriptor owns the handle from here
+
+
+def open_archive(p4k):
+    """Data.p4k, opened so that it is in nobody's way (open_shared)."""
+    return open_shared(p4k)
+
+
+def _read(f, n):
+    """Exactly n bytes from f's position, or fewer at the end of the file (an unbuffered file may
+    return a short read)."""
+    parts, left = [], n
+    while left > 0:
+        piece = f.read(left)
+        if not piece:
+            break
+        parts.append(piece)
+        left -= len(piece)
+    return b''.join(parts)
+
+
+def zstd_decompress(data, limit=None):
+    """Unpack one zstd frame. With `limit` (only the bounded loader passes one) an output over it is
+    an error and the frame is never unpacked further than that; without it, as it always was."""
     try:
         from compression import zstd                    # Python 3.14+
-        return zstd.ZstdDecompressor().decompress(data)
     except ImportError:
-        pass
+        zstd = None
+    if zstd is not None:
+        if limit is None:
+            return zstd.ZstdDecompressor().decompress(data)
+        try:
+            out = zstd.ZstdDecompressor().decompress(data, max_length=limit + 1)
+        except zstd.ZstdError as e:
+            raise GameDataError('A zstd frame in Data.p4k does not decode: %s' % e)
+        if len(out) > limit:
+            raise GameDataError('A zstd frame in Data.p4k unpacks to more than %d bytes.' % limit)
+        return out
     try:
         import zstandard
     except ImportError:
-        sys.exit('No zstd decoder found. Run:  python -m pip install zstandard')
-    return zstandard.ZstdDecompressor().decompressobj().decompress(data)
+        raise GameDataError('No zstd decoder found. Run:  python -m pip install zstandard', EXIT_NO_ZSTD)
+    if limit is None:
+        return zstandard.ZstdDecompressor().decompressobj().decompress(data)
+    parts, total = [], 0
+    try:
+        reader = zstandard.ZstdDecompressor().stream_reader(data)
+        while True:
+            piece = reader.read(1 << 20)
+            if not piece:
+                break
+            total += len(piece)
+            if total > limit:
+                raise GameDataError('A zstd frame in Data.p4k unpacks to more than %d bytes.' % limit)
+            parts.append(piece)
+    except zstandard.ZstdError as e:
+        raise GameDataError('A zstd frame in Data.p4k does not decode: %s' % e)
+    return b''.join(parts)
 
 
 def read_central_directory(f):
-    """Data.p4k is a ZIP64 archive; return its central directory as one bytes blob."""
+    """Data.p4k is a ZIP64 archive; return its central directory as one bytes blob (all of it: about
+    454 MiB in 4.10). dashboard/reference/build_reference.py needs the whole directory; this tool's
+    own loader walks it in pieces instead (find_entries)."""
     f.seek(0, os.SEEK_END)
     size = f.tell()
     tail_len = min(size, 70000)
@@ -77,24 +222,100 @@ def read_central_directory(f):
     eocd = tail.rfind(b'PK\x05\x06')
     loc = tail.rfind(b'PK\x06\x07', 0, eocd) if eocd >= 0 else -1
     if loc < 0:
-        sys.exit('Not a ZIP64 archive (no end-of-central-directory locator found).')
+        raise GameDataError('Not a ZIP64 archive (no end-of-central-directory locator found).')
     f.seek(struct.unpack_from('<Q', tail, loc + 8)[0])
     rec = f.read(56)
     if rec[:4] != b'PK\x06\x06':
-        sys.exit('ZIP64 end-of-central-directory record not found.')
+        raise GameDataError('ZIP64 end-of-central-directory record not found.')
     cd_size, cd_off = struct.unpack_from('<QQ', rec, 40)
     f.seek(cd_off)
     return f.read(cd_size)
 
 
-def read_entry(f, cd, name):
-    """Extract one named entry. Entries we need are zstd (method 100) or stored (method 0)."""
+def directory_bounds(f):
+    """(offset, size) of the archive's central directory, checked to lie inside the file. Reads only
+    the file's last EOCD_TAIL bytes and the 56-byte ZIP64 record."""
+    f.seek(0, os.SEEK_END)
+    size = f.tell()
+    tail_len = min(size, EOCD_TAIL)
+    f.seek(size - tail_len)
+    tail = _read(f, tail_len)
+    eocd = tail.rfind(b'PK\x05\x06')
+    loc = tail.rfind(b'PK\x06\x07', 0, eocd) if eocd >= 0 else -1
+    if loc < 0 or loc + 16 > len(tail):
+        raise GameDataError('Not a ZIP64 archive (no end-of-central-directory locator found).')
+    rec_off = struct.unpack_from('<Q', tail, loc + 8)[0]
+    if rec_off + 56 > size:
+        raise GameDataError('ZIP64 end-of-central-directory record not found.')
+    f.seek(rec_off)
+    rec = _read(f, 56)
+    if len(rec) < 56 or rec[:4] != b'PK\x06\x06':
+        raise GameDataError('ZIP64 end-of-central-directory record not found.')
+    cd_size, cd_off = struct.unpack_from('<QQ', rec, 40)
+    if cd_size > CD_MAX:
+        raise GameDataError('The central directory of Data.p4k says it is %d bytes; the limit is %d.' % (cd_size, CD_MAX))
+    if cd_size == 0 or cd_off + cd_size > rec_off:
+        raise GameDataError('The central directory of Data.p4k (offset %d, %d bytes) lies outside the file.'
+                            % (cd_off, cd_size))
+    return cd_off, cd_size
+
+
+def _record_in(buf, raw):
+    """The whole directory record of the entry named `raw` in `buf` (header, name, extra field), or
+    None when it is not whole in this buffer."""
+    p = buf.find(raw)
+    while p >= 0:
+        hdr = p - 46
+        if hdr >= 0 and buf[hdr:hdr + 4] == b'PK\x01\x02' and struct.unpack_from('<H', buf, hdr + 28)[0] == len(raw):
+            end = p + len(raw) + struct.unpack_from('<H', buf, hdr + 30)[0]
+            if end <= len(buf):
+                return buf[hdr:end]
+        p = buf.find(raw, p + 1)
+    return None
+
+
+def find_entries(f, names, chunk=None, overlap=None):
+    """{name: its directory record} for each of `names`, walking the central directory in pieces of
+    at most `chunk` bytes (CD_CHUNK), each joined to the last `overlap` bytes (CD_OVERLAP) of the
+    piece before, and stopping when every name is found. The record is what read_entry() takes as
+    its `cd`. A name not found is an error."""
+    chunk = CD_CHUNK if chunk is None else chunk
+    overlap = CD_OVERLAP if overlap is None else overlap
+    cd_off, cd_size = directory_bounds(f)
+    wanted = [(name, name.encode('utf-8')) for name in names]
+    found = {}
+    buf, pos, end = b'', cd_off, cd_off + cd_size
+    while pos < end and len(found) < len(wanted):
+        n = min(chunk, end - pos)
+        f.seek(pos)
+        piece = _read(f, n)
+        if len(piece) != n:
+            raise GameDataError('Data.p4k ends inside its central directory.')
+        keep = buf[len(buf) - overlap:] if overlap > 0 else b''
+        buf = keep + piece
+        pos += n
+        for name, raw in wanted:
+            if name not in found:
+                rec = _record_in(buf, raw)
+                if rec is not None:
+                    found[name] = rec
+    for name in names:
+        if name not in found:
+            raise GameDataError('Entry not found in Data.p4k: %s' % name)
+    return found
+
+
+def read_entry(f, cd, name, limit=None):
+    """Extract one named entry. Entries we need are zstd (method 100) or stored (method 0). `cd` is
+    the central directory, or any part of it that holds the entry's whole record. With `limit` (only
+    this tool's bounded loader passes one) an entry packed or unpacked over it, or one that ends
+    past the file, is an error and is not read."""
     raw = name.encode('utf-8')
     pos = -1
     while True:
         pos = cd.find(raw, pos + 1)
         if pos < 0:
-            sys.exit('Entry not found in Data.p4k: %s' % name)
+            raise GameDataError('Entry not found in Data.p4k: %s' % name)
         hdr = pos - 46
         if hdr >= 0 and cd[hdr:hdr + 4] == b'PK\x01\x02' and struct.unpack_from('<H', cd, hdr + 28)[0] == len(raw):
             break
@@ -118,18 +339,45 @@ def read_entry(f, cd, name):
                 lho = struct.unpack_from('<Q', extra, q)[0]
             break
         p += 4 + hlen
-    f.seek(lho)
-    local = f.read(30)
-    nlen, xlen = struct.unpack_from('<HH', local, 26)
-    f.seek(lho + 30 + nlen + xlen)
-    data = f.read(csize)
+    if limit is None:
+        f.seek(lho)
+        local = f.read(30)
+        nlen, xlen = struct.unpack_from('<HH', local, 26)
+        f.seek(lho + 30 + nlen + xlen)
+        data = f.read(csize)
+    else:
+        if csize > limit or usize > limit:
+            raise GameDataError('%s declares %d bytes packed and %d unpacked; the limit is %d.'
+                                % (name, csize, usize, limit))
+        f.seek(0, os.SEEK_END)
+        size = f.tell()
+        if lho + 30 > size:
+            raise GameDataError('%s: its local header lies outside Data.p4k.' % name)
+        f.seek(lho)
+        local = _read(f, 30)
+        if len(local) < 30:
+            raise GameDataError('%s: Data.p4k ended inside its local header.' % name)
+        nlen, xlen = struct.unpack_from('<HH', local, 26)
+        start = lho + 30 + nlen + xlen
+        if start + csize > size:
+            raise GameDataError('%s: its data runs past the end of Data.p4k.' % name)
+        f.seek(start)
+        data = _read(f, csize)
+        if len(data) != csize:
+            raise GameDataError('%s: Data.p4k ended inside its data.' % name)
     if method == 0:
-        return data[:usize]
-    if method == 100:
+        out = data[:usize]
+    elif method == 100:
         if data[:4] != ZSTD_MAGIC:
-            sys.exit('%s is not plain zstd in this build (encrypted?) - this tool cannot read it.' % name)
-        return zstd_decompress(data)
-    sys.exit('%s uses unsupported compression method %d.' % (name, method))
+            raise GameDataError('%s is not plain zstd in this build (encrypted?) - this tool cannot read it.' % name)
+        out = zstd_decompress(data) if limit is None else zstd_decompress(data, limit=limit)
+    else:
+        raise GameDataError('%s uses unsupported compression method %d.' % (name, method))
+    # A zstd frame cut short unpacks without an error to what it holds (the decoder does not know the
+    # frame was cut, and these frames carry no checksum): only the directory's size tells.
+    if limit is not None and len(out) != usize:
+        raise GameDataError('%s unpacks to %d bytes; the directory says %d.' % (name, len(out), usize))
+    return out
 
 
 def cryxml_to_tree(buf):
@@ -159,22 +407,36 @@ def cryxml_to_tree(buf):
     return elems[0]
 
 
-def load_game_data(p4k):
-    if p4k is None:
-        sys.exit('Data.p4k location unknown: this copy of the repo is not inside a game install.  '
-                 'Pass --p4k <path to Data.p4k>.')
-    if not p4k.exists():
-        sys.exit('Data.p4k not found: %s  (pass --p4k)' % p4k)
-    with open(p4k, 'rb') as f:
-        cd = read_central_directory(f)
-        profile = cryxml_to_tree(read_entry(f, cd, PROFILE_ENTRY))
-        labels_raw = read_entry(f, cd, LABELS_ENTRY)
+def parse_labels(labels_raw):
+    """global.ini's `key=value` lines as {key in lower case: value}."""
     labels = {}
     for line in labels_raw.decode('utf-8-sig', 'replace').splitlines():
         key, sep, val = line.partition('=')
         if sep:
             labels[key.split(',')[0].strip().lower()] = val.strip()
-    return profile, labels
+    return labels
+
+
+def read_game_entries(f):
+    """The two entries' bytes (defaultProfile.xml, global.ini), read with every bound."""
+    found = find_entries(f, (PROFILE_ENTRY, LABELS_ENTRY))
+    return (read_entry(f, found[PROFILE_ENTRY], PROFILE_ENTRY, limit=ENTRY_MAX),
+            read_entry(f, found[LABELS_ENTRY], LABELS_ENTRY, limit=ENTRY_MAX))
+
+
+def load_game_data(p4k):
+    if p4k is None:
+        raise GameDataError('Data.p4k location unknown: this copy of the repo is not inside a game install.  '
+                            'Pass --p4k <path to Data.p4k>.', EXIT_NO_GAME)
+    if not p4k.exists():
+        raise GameDataError('Data.p4k not found: %s  (pass --p4k)' % p4k, EXIT_NO_GAME)
+    try:
+        f = open_archive(p4k)
+    except OSError as e:
+        raise GameDataError('Data.p4k cannot be opened: %s' % e, EXIT_NO_GAME)
+    with f:                                              # opened once, read, closed
+        profile_raw, labels_raw = read_game_entries(f)
+    return cryxml_to_tree(profile_raw), parse_labels(labels_raw)
 
 
 def build_info(p4k):
@@ -261,6 +523,81 @@ def is_analog(action):
 def game_maps(profile):
     """[(mapname, map_element, [action_element, ...]), ...] in game order."""
     return [(am.get('name'), am, am.findall('action')) for am in profile.findall('actionmap')]
+
+
+JS_INPUT = re.compile(r'js\d+_')
+CLEAR = re.compile(r'js\d+_\s*')
+
+
+def profile_bindings(root):
+    """A profile's bindings as written: {(actionmap, action): [(input, activationMode or None), ...]}
+    in the file's order. An action named twice in one actionmap gets the rebinds of both; an
+    <action> with no <rebind> gets an empty list."""
+    out = {}
+    for am in root.iter('actionmap'):
+        for a in am.findall('action'):
+            out.setdefault((am.get('name'), a.get('name')), []).extend(
+                (r.get('input') or '', attr_any_case(r, 'activationMode')) for r in a.findall('rebind'))
+    return out
+
+
+def slot_state(js_defaults, rebinds):
+    """The one place that decides what an action's joystick slot holds under a profile (`check`'s
+    GHOST lines and the actions list both use it).
+
+    js_defaults: the game's joystick defaults for the action (default_binds(action, 'joystick')).
+    rebinds: the profile's [(input, mode), ...] for it, or None when the profile does not name it.
+
+    The game keeps one joystick input per action: the last joystick <rebind> wins. A rebind to
+    another device (kb1_, mo1_, gp1_) leaves the joystick slot as it was. A clear is a joystick
+    prefix with nothing after it but spaces ("js1_ "). An <action> with no <rebind> leaves the
+    action as the game has it. A game joystick default lands on joystick 1; with more than one, or
+    one with a modifier, the first plain one is taken.
+
+    Returns {'state': 'bound' | 'cleared' | 'stock' | 'unbound', and 'input' + 'mode' (bound),
+    'live' (stock: the default as it lands on js1), 'cleared' (the removed default), 'slot_cleared'
+    (unbound: the profile clears a slot the game gives no default), 'kinds': problems found
+    ('multi-bind', 'other-device', 'extra-default')}."""
+    rebinds = rebinds or []
+    kinds = []
+    if len(rebinds) > 1:
+        kinds.append('multi-bind')
+    js = [(inp.strip(), mode) for inp, mode in rebinds if JS_INPUT.match(inp.strip())]
+    if len(js) < len(rebinds):
+        kinds.append('other-device')
+    default = None
+    if js_defaults:
+        plain = [d for d in js_defaults if '+' not in d]
+        default = 'js1_' + (plain[0] if plain else js_defaults[0].split('+')[-1])
+        if len(js_defaults) > 1 or len(plain) < len(js_defaults):
+            kinds.append('extra-default')
+    out = {'kinds': kinds}
+    if js:
+        inp, mode = js[-1]
+        if CLEAR.fullmatch(inp):
+            if default:
+                out.update(state='cleared', cleared=default)
+            else:
+                out.update(state='unbound', slot_cleared=True)
+        else:
+            out.update(state='bound', input=inp, mode=mode)
+    elif default:
+        out.update(state='stock', live=default)
+    else:
+        out.update(state='unbound')
+    return out
+
+
+def bound_inputs(bindings):
+    """{input: ['map/action', ...]}: what the profile binds to each joystick input, in its order, as
+    slot_state() decides it (a lost rebind of a multi-bind and a rebind to another device bind
+    nothing on the stick)."""
+    used = {}
+    for key, rebinds in bindings.items():
+        s = slot_state([], rebinds)
+        if s['state'] == 'bound':
+            used.setdefault(s['input'], []).append('%s/%s' % key)
+    return used
 
 
 # --------------------------------------------------------------------------- catalog
@@ -376,18 +713,12 @@ def cmd_check(args):
             in_map[(name, a.get('name'))] = a
 
     mroot = ET.parse(args.mapping).getroot()
-    bound, used = set(), {}                              # used: js input -> ['map/action', ...]
+    bindings = profile_bindings(mroot)                   # (map, action) -> [(input as written, mode), ...]
+    used = bound_inputs(bindings)                        # js input -> ['map/action', ...]
     unknown, wrong, ok = [], [], 0
-    rebinds = {}                                         # (map, action) -> [input, ...] as written
     for am in mroot.iter('actionmap'):
         for a in am.findall('action'):
             key = (am.get('name'), a.get('name'))
-            bound.add(key)
-            rebinds.setdefault(key, []).extend(r.get('input') or '' for r in a.findall('rebind'))
-            for r in a.findall('rebind'):
-                inp = (r.get('input') or '').strip()
-                if inp and not inp.endswith('_'):        # "js1_ " (stripped: "js1_") is a cleared binding
-                    used.setdefault(inp, []).append('%s/%s' % key)
             if key[1] not in where:
                 unknown.append(key)
             elif key not in in_map:
@@ -398,7 +729,7 @@ def cmd_check(args):
     print('Game:    Star Citizen Alpha %s (%s)' % (info['short'], info['long']))
     print('Mapping: %s' % args.mapping)
     print('')
-    multi = [(key, inputs) for key, inputs in rebinds.items() if len(inputs) > 1]
+    multi = [(key, [i for i, _mode in rebinds]) for key, rebinds in bindings.items() if len(rebinds) > 1]
     print('OK: %d   UNKNOWN: %d   WRONG-MAP: %d   MULTI-BIND: %d' % (ok, len(unknown), len(wrong), len(multi)))
     for m, a in unknown:
         print('  UNKNOWN    %s / %s  - no such action in this build' % (m, a))
@@ -415,9 +746,10 @@ def cmd_check(args):
     colliding, quiet = [], []
     for name, _am, actions in maps:
         for a in actions:
-            if (name, a.get('name')) in bound:
-                continue
-            for j in default_binds(a, 'joystick'):
+            js = default_binds(a, 'joystick')
+            if slot_state(js, bindings.get((name, a.get('name'))))['state'] != 'stock':
+                continue                                 # bound, cleared, or no joystick default
+            for j in js:
                 clash = used.get('js1_' + j.split('+')[-1], [])
                 (colliding if clash else quiet).append((name, a.get('name'), j, activation(a), clash))
     print('')
@@ -431,14 +763,808 @@ def cmd_check(args):
     return 1 if (unknown or wrong or multi or strays) else 0
 
 
-def main():
+# --------------------------------------------------------------------------- actions list
+# The builder of dashboard/data/rig/actions.json (dashboard/design/actions/ACTIONS.md §5; the schema
+# is in dashboard/RIG.md). build_actions() is the pure core; cmd_actions() reads and writes.
+ACTIONS_SCHEMA = 1
+RIG_SCHEMA = 2
+
+# Where each of the game's actionmaps belongs. It decides which part of the page's rail a group is
+# in, how its rows are marked, and whether room is looked for; every named action is listed in all
+# of them. An actionmap of the game in none of these is `new`: listed, tagged, and warned about.
+SCOPE = {
+    'ship': ['seat_general', 'spaceship_general', 'vehicle_mfd', 'spaceship_view', 'spaceship_movement',
+             'spaceship_quantum', 'spaceship_docking', 'spaceship_targeting', 'spaceship_targeting_advanced',
+             'spaceship_target_hailing', 'spaceship_radar', 'spaceship_scanning', 'spaceship_mining',
+             'spaceship_salvage', 'spaceship_weapons', 'spaceship_missiles', 'spaceship_defensive',
+             'spaceship_auto_weapons', 'spaceship_power', 'spaceship_hud', 'lights_controller',
+             'vehicle_mobiglas', 'stopwatch', 'IFCS_controls'],
+    'seat': ['turret_movement', 'turret_advanced', 'view_director_mode'],
+    'off': ['player', 'prone', 'mapui', 'hacking', 'tractor_beam', 'mining', 'incapacitated', 'zero_gravity_eva',
+            'zero_gravity_traversal', 'vehicle_general', 'vehicle_driver', 'debug', 'spectator', 'default',
+            'ui_textfield', 'ui_notification', 'player_emotes', 'player_input_optical_tracking', 'player_choice',
+            'flycam', 'character_customizer', 'RemoteRigidEntityController', 'server_renderer'],
+}
+SCOPES = [
+    {'id': 'ship', 'name': 'In a ship'},
+    {'id': 'seat', 'name': 'Other seats and cameras'},
+    {'id': 'new', 'name': 'New in this build, not sorted yet'},
+    {'id': 'off', 'name': 'On foot, ground, menus'},
+]
+STATES = {
+    'bound': 'MOZA.xml binds it to an input of the rig.',
+    'unbound': 'Nothing on the rig is bound to it: the game gives it no joystick default, and MOZA.xml '
+               'does not name it or only keeps its joystick slot empty.',
+    'stock': "MOZA.xml does not bind or clear it, and the game's own joystick default for it is still live "
+             'on joystick 1 (the stick).',
+    'cleared': "MOZA.xml removes the game's joystick default for it and binds nothing.",
+}
+SOURCES = {
+    'game': 'Data.p4k of the installed build, read-only: Data\\Libs\\Config\\defaultProfile.xml (actions, their '
+            'actionmaps, stock bindings, activation modes) and Data\\Localization\\english\\global.ini (names, '
+            'descriptions).',
+    'profile': 'MOZA.xml: what is bound to which input, what is cleared, and an activationMode it sets.',
+    'rig': 'dashboard/web/rig/rig.json: which control carries an input, and what each control does in each '
+           'operator mode ("unknown" where the docs do not say).',
+    'scope': 'A table in the builder (SCOPE in tools/gamedata.py): which actionmaps belong to a ship, to other '
+             'seats and cameras, and to on foot, ground vehicles and menus. The rig is used only in ships.',
+}
+COUNT_KEYS = ('actions', 'named', 'listed', 'bound', 'unbound', 'stock', 'cleared', 'hidden', 'new')
+PROBLEM_KINDS = ('unknown', 'wrong-map', 'multi-bind', 'no-row', 'other-device', 'extra-default', 'unchecked')
+MOUSE_INPUT = re.compile(r'(mouse\d+|maxis_\w+|mwheel_\w+)')
+LIST_MAX = 16 * 1024 * 1024        # an existing list larger than this is not read
+RIG_MAX = 16 * 1024 * 1024
+PART = '.part'                     # the temporary files of a write: '.<name>.<random>.part'
+SWEEP_AGE = 60                     # seconds: a temporary file this old is a killed run's (sweep_parts)
+
+
+def digest(obj):
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, ensure_ascii=False).encode('utf-8')).hexdigest()[:12]
+
+
+def _text(text):
+    return re.sub(r'\s+', ' ', (text or '').replace('\\n', ' ')).strip()
+
+
+def _number(value):
+    """A finite number from an attribute, else None."""
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return None
+    return n if n == n and n not in (float('inf'), float('-inf')) else None
+
+
+def keys_of(action):
+    """The game's stock bindings, {kb, mouse, pad, js}, a key only when it has any. A mouse input goes
+    under `mouse` by its own name: the game's file writes many in its `keyboard` attribute."""
+    keys = {}
+    for dev, key in (('keyboard', 'kb'), ('mouse', 'mouse'), ('gamepad', 'pad'), ('joystick', 'js')):
+        for inp in default_binds(action, dev):
+            k = key
+            if dev in ('keyboard', 'mouse'):
+                k = 'mouse' if MOUSE_INPUT.fullmatch(inp.split('+')[-1].strip().lower()) else key
+            keys.setdefault(k, []).append(inp)
+    return {k: keys[k] for k in ('kb', 'mouse', 'pad', 'js') if k in keys}
+
+
+def activation_table(profile):
+    """The game's own activation modes: {name: {press, hold, release, taps, press_after,
+    release_within, words}}. `words` is one line for the modes whose behavior is understood, with the
+    game's own timings; '' for the rest (nobody here has checked what they do)."""
+    out = {}
+    for am in profile.findall('ActivationModes'):
+        for m in am.findall('ActivationMode'):
+            name = (attr_any_case(m, 'name') or '').strip()
+            if not name:
+                continue
+            flag = lambda n: (attr_any_case(m, n) or '').strip() == '1'      # noqa: E731
+            press, hold, rel = flag('onPress'), flag('onHold'), flag('onRelease')
+            taps = _number(attr_any_case(m, 'multiTap'))
+            taps = int(taps) if taps and taps >= 1 else 1
+            pt = _number(attr_any_case(m, 'pressTriggerThreshold'))
+            rt = _number(attr_any_case(m, 'releaseTriggerThreshold'))
+            pt = pt if pt is not None and pt > 0 else None
+            rt = rt if rt is not None and rt > 0 else None
+            if taps > 1:
+                words = '%d quick presses' % taps
+            elif press and pt and not rel:
+                words = 'held for %g s, then it fires once' % pt
+            elif rel and not press and rt:
+                words = 'a short press: it fires on a release within %g s' % rt
+            elif hold:
+                words = 'acts while held' + (' (after %g s)' % pt if pt else '')
+            elif press and rel:
+                words = 'fires on the press and again on the release'
+            elif press:
+                words = 'fires at once on the press'
+            elif rel:
+                words = 'fires on the release'
+            else:
+                words = ''
+            if name.startswith('hold') and name != 'hold_toggle' or name.startswith('delayed_hold'):
+                words = 'acts while held' + (' (after %g s)' % pt if pt else '')
+            elif name in ('smart_toggle', 'hold_toggle', 'all', 'press_quicker'):
+                words = ''
+            out[name] = {'press': press, 'hold': hold, 'release': rel, 'taps': taps,
+                         'press_after': pt, 'release_within': rt, 'words': words}
+    return out
+
+
+def game_part(profile, labels, manifest):
+    """The game's side of the list, from the parsed defaultProfile.xml, global.ini and build manifest:
+    {build, activation, groups: [{id, name, actions: [{id, label, desc, act, press, analog, keys}]}]},
+    every action of every actionmap ('' for a missing name). An archive that yields no actionmap or
+    no action is an error, never an empty list."""
+    def loc(key):
+        if not key:
+            return ''
+        return _text(labels.get(key[1:].lower(), '') if key.startswith('@') else key)
+
+    groups = []
+    for name, am, actions in game_maps(profile):
+        if not name:
+            continue
+        seen, rows = set(), []
+        for a in actions:
+            aid = a.get('name')
+            if not aid or aid in seen:
+                continue
+            seen.add(aid)
+            rows.append({'id': aid, 'label': loc(a.get('UILabel')), 'desc': loc(a.get('UIDescription')),
+                         'act': activation(a), 'press': has_trigger(a), 'analog': is_analog(a), 'keys': keys_of(a)})
+        groups.append({'id': name, 'name': loc(am.get('UILabel')), 'actions': rows})
+    if not groups or not any(g['actions'] for g in groups):
+        raise GameDataError('Data.p4k gave no actionmap or no action: nothing to list.')
+    manifest = manifest or {}
+    build = {k: (str(manifest[src]) if manifest.get(src) is not None else None)
+             for k, src in (('version', 'Version'), ('branch', 'Branch'), ('change', 'RequestedP4ChangeNum'),
+                            ('date', 'BuildDateStamp'))}
+    return {'build': build, 'activation': activation_table(profile), 'groups': groups}
+
+
+def usable_list(doc):
+    """True for an existing list this builder can take its game part, new flags and date from: schema 1,
+    and every field the builder reads of it of the type it reads. A list that fails is treated as no
+    list, so a damaged one is rebuilt (or, without the game, is exit 11) instead of a crash at every run."""
+    if not (isinstance(doc, dict) and isinstance(doc.get('_meta'), dict)
+            and doc['_meta'].get('schema') == ACTIONS_SCHEMA and isinstance(doc.get('groups'), list)):
+        return False
+    meta = doc['_meta']
+    text_or_none = lambda v: v is None or isinstance(v, str)                       # noqa: E731
+    texts = lambda d, keys: all(isinstance(d.get(k, ''), str) for k in keys)       # noqa: E731
+    if not (isinstance(meta.get('build'), dict) and all(text_or_none(v) for v in meta['build'].values())
+            and isinstance(meta.get('activation'), dict) and isinstance(meta.get('hash'), dict)
+            and text_or_none(meta['hash'].get('game')) and isinstance(meta.get('generated', ''), str)
+            and (meta.get('previous') is None or isinstance(meta['previous'], dict))
+            and isinstance(meta.get('removed', []), list) and all(isinstance(x, dict) for x in meta.get('removed', []))):
+        return False
+    for g in doc['groups']:
+        if not (isinstance(g, dict) and isinstance(g.get('id'), str) and texts(g, ('name',))
+                and isinstance(g.get('counts', {}), dict) and isinstance(g.get('actions'), list)):
+            return False
+        if not all(isinstance(g.get('counts', {}).get(k, 0), int) for k in ('actions', 'named')):
+            return False
+        for a in g['actions']:
+            if not (isinstance(a, dict) and isinstance(a.get('id'), str) and texts(a, ('label', 'desc', 'act', 'state'))):
+                return False
+            keys = a.get('keys', {})
+            if not (isinstance(keys, dict) and all(isinstance(v, list) and all(isinstance(i, str) for i in v)
+                                                   for v in keys.values())):
+                return False
+    return True
+
+
+def game_from_list(doc):
+    """The game part kept from an existing list, for a run that could not read the game's files. It
+    holds the listed actions only (the hidden ones the list does not hold are a count)."""
+    groups = []
+    for g in doc['groups']:
+        counts = g.get('counts') or {}
+        rows = []
+        for a in g['actions']:
+            rows.append({'id': a.get('id'), 'label': '' if a.get('hidden') else a.get('label', ''),
+                         'desc': a.get('desc', ''), 'act': a.get('act', ''), 'press': bool(a.get('press')),
+                         'analog': bool(a.get('analog')), 'keys': a.get('keys') or {}})
+        groups.append({'id': g.get('id'), 'name': '' if g.get('unnamed') else g.get('name', ''), 'actions': rows,
+                       'total': counts.get('actions', len(rows)), 'named': counts.get('named')})
+    meta = doc['_meta']
+    return {'build': meta.get('build') or {}, 'activation': meta.get('activation') or {}, 'groups': groups,
+            'hash': (meta.get('hash') or {}).get('game'), 'complete': False}
+
+
+def rig_parts(rig):
+    """What the builder uses of rig.json: the mode ids, the maps' live / dead / unknown, the rows."""
+    modes = [m['id'] for m in rig['modes']]
+    maps = {k: {x: list(v.get(x) or []) for x in ('live', 'dead', 'unknown')} for k, v in sorted(rig['maps'].items())}
+    rows = [{'id': r['id'], 'inputs': list(r['inputs']), 'buttons': list(r['buttons']),
+             'unbound': bool(r.get('unbound')), 'modes': dict(r['modes'])} for r in rig['rows']]
+    return modes, maps, rows
+
+
+def room(modes, rows, gmodes, carried):
+    """Which controls could carry one more action of a group (ACTIONS.md §5.4). `gmodes` is the
+    group's {live, dead, unknown} from rig.json, or None; `carried` is {row id: [the maps of ship and
+    seat groups whose live game default sits on that row]} with each map's modes, as (map, modes)."""
+    known = bool(gmodes and gmodes['live'])
+    live = gmodes['live'] if known else []
+    unknown = gmodes['unknown'] if known else []
+    out = {'known': known, 'buttons': {'free': [], 'maybe': []}, 'axes': {'free': [], 'maybe': []}}
+    rank = {'none': 0, 'unknown': 1, 'variant': 2, 'primary': 2}
+    for r in rows:
+        side = out['buttons' if r['buttons'] else 'axes']
+        cells = {m: r['modes'].get(m, 'unknown') for m in modes}
+        for _map, cm in carried.get(r['id'], ()):       # a live game default counts as a job of its own
+            for m in modes:
+                if cm is None:
+                    want = 'unknown'
+                elif m in cm['live']:
+                    want = 'primary'
+                elif m in cm['unknown']:
+                    want = 'unknown'
+                else:
+                    continue
+                if rank.get(want, 0) > rank.get(cells[m], 0):
+                    cells[m] = want
+        if r['unbound'] and not carried.get(r['id']):
+            side['free'].append(r['id'])                 # 1. nothing is bound to it in any mode
+            continue
+        if not known:
+            continue                                     # 2. only rule 1 applies
+        acts = [m for m in modes if cells[m] in ('primary', 'variant')]
+        dark = [m for m in modes if cells[m] == 'unknown']
+        if any(m in live for m in acts):
+            continue                                     # 3. it has a job where the group is live
+        if not acts and dark and all(m in live for m in dark):
+            continue                                     # 4. bound, and wherever it may act the group is live
+        doubt = [m for m in dark if m in live] + [m for m in acts + dark if m in unknown]
+        if doubt:
+            side['maybe'].append({'row': r['id'], 'modes': [m for m in modes if m in doubt]})
+        else:
+            side['free'].append(r['id'])                 # 5. idle in every mode the group is live in
+    return out
+
+
+def _counts():
+    return {k: 0 for k in COUNT_KEYS}
+
+
+def build_actions(game, profile, rig, previous, today=None, code=None):
+    """The actions list as a document (ACTIONS.md §5.3). Pure: it opens no file.
+
+    game: game_part()'s result, or None when the game's files could not be read (then the game part
+    of `previous` is kept). profile: profile_bindings() of MOZA.xml. rig: rig.json (schema 2) as a
+    dict. previous: the existing list as a dict, or None. today: a datetime.date (the default is
+    today). code: the builder's code hash (the default is builder_code_hash())."""
+    today = today or datetime.date.today()
+    prev = previous if usable_list(previous) else None
+    game_read = game is not None
+    if game is None:
+        if prev is None:
+            raise GameDataError('The game\'s files could not be read and there is no list to keep the game part of.',
+                                EXIT_NO_GAME)
+        game = game_from_list(prev)
+    complete = game.get('complete', True)
+    mode_ids, maps, rows = rig_parts(rig)
+    row_of = {}
+    for r in rows:
+        for inp in r['inputs']:
+            row_of.setdefault(inp, r['id'])
+    used = bound_inputs(profile)
+    scope_of = {m: s for s, ms in SCOPE.items() for m in ms}
+    index = {(g['id'], a['id']) for g in game['groups'] for a in g['actions']}
+    where = {}
+    for g in game['groups']:
+        for a in g['actions']:
+            where.setdefault(a['id'], []).append(g['id'])
+
+    # The patch path: what is new in this build, and what the earlier build's list had that it has not.
+    cur = game['build'].get('version')
+    old = ((prev['_meta'].get('build') or {}).get('version')) if prev else None
+    if prev is None:
+        previous_build, removed, new_keys = None, [], set()
+    elif old != cur:
+        previous_build = {'version': old}
+        old_listed = {(g.get('id'), a.get('id')) for g in prev['groups'] for a in g['actions']}
+        new_keys = {(g['id'], a['id']) for g in game['groups'] for a in g['actions']
+                    if a['label'] and (g['id'], a['id']) not in old_listed}
+        removed = [{'group': g.get('id'), 'id': a.get('id'), 'label': a.get('label'), 'state': a.get('state')}
+                   for g in prev['groups'] for a in g['actions'] if (g.get('id'), a.get('id')) not in index]
+    else:
+        previous_build = prev['_meta'].get('previous')
+        removed = list(prev['_meta'].get('removed') or [])
+        new_keys = {(g.get('id'), a.get('id')) for g in prev['groups'] for a in g['actions'] if a.get('new')}
+
+    # Each action's state, and the live defaults that sit on a rig row (for room).
+    states, carried, problems_late = {}, {}, []
+    for g in game['groups']:
+        scope = scope_of.get(g['id'], 'new')
+        for a in g['actions']:
+            s = slot_state(a['keys'].get('js', []), profile.get((g['id'], a['id'])))
+            states[(g['id'], a['id'])] = s
+            if 'extra-default' in s['kinds']:
+                problems_late.append({'kind': 'extra-default', 'map': g['id'], 'action': a['id'],
+                                      'inputs': list(a['keys'].get('js', []))})
+            if s['state'] == 'stock' and scope != 'off' and s['live'] in row_of:
+                carried.setdefault(row_of[s['live']], []).append((g['id'], maps.get(g['id'])))
+
+    groups, unsorted = [], []
+    for g in game['groups']:
+        gid = g['id']
+        scope = scope_of.get(gid)
+        if scope is None:
+            scope = 'new'
+            unsorted.append(gid)
+        counts = _counts()
+        counts['actions'] = g.get('total', len(g['actions']))
+        counts['named'] = g['named'] if g.get('named') is not None else sum(1 for a in g['actions'] if a['label'])
+        listed_unnamed = 0
+        out = []
+        for a in g['actions']:
+            s = states[(gid, a['id'])]
+            if not (a['label'] or s['state'] != 'unbound' or s.get('slot_cleared')):
+                continue                                 # no menu name and it does not touch the stick
+            e = {'id': a['id'], 'label': a['label'] or a['id']}
+            if a['desc'] and a['desc'] != a['label']:
+                e['desc'] = a['desc']
+            e.update(act=a['act'], press=a['press'], analog=a['analog'])
+            if a['keys']:
+                e['keys'] = a['keys']
+            e['state'] = s['state']
+            if s['state'] == 'bound':
+                e['input'] = s['input']
+                if s['mode']:
+                    e['mode'] = s['mode']
+                if s['input'] in row_of:
+                    e['row'] = row_of[s['input']]
+            elif s['state'] == 'stock':
+                e['stock'] = {'input': s['live']}
+                if s['live'] in row_of:
+                    e['stock']['row'] = row_of[s['live']]
+                if used.get(s['live']):
+                    e['stock']['with'] = list(used[s['live']])
+            elif s['state'] == 'cleared':
+                e['cleared'] = {'input': s['cleared']}
+                if s['cleared'] in row_of:
+                    e['cleared']['row'] = row_of[s['cleared']]
+            elif s.get('slot_cleared'):
+                e['slot_cleared'] = True
+            if (gid, a['id']) in new_keys and a['label']:
+                e['new'] = True
+                counts['new'] += 1
+            if not a['label']:
+                e['hidden'] = True
+                listed_unnamed += 1
+            counts[s['state']] += 1
+            out.append(e)
+        counts['listed'] = len(out)
+        counts['hidden'] = counts['actions'] - counts['named'] - listed_unnamed
+        head = {'id': gid, 'name': g['name'] or gid}
+        if not g['name']:
+            head['unnamed'] = True
+        head.update(scope=scope, counts=counts)
+        if scope != 'off':
+            gm = maps.get(gid)
+            head['modes'] = {k: list(gm[k]) for k in ('live', 'dead', 'unknown')} if gm else None
+            head['room'] = room(mode_ids, rows, gm, carried)
+        head['actions'] = out
+        groups.append(head)
+
+    # Problems: what check reports, and what else cannot be placed, in the profile's order.
+    problems = []
+    for (m, aid), rebinds in profile.items():
+        inputs = [i for i, _mode in rebinds]
+        if (m, aid) not in index:
+            if not complete:
+                problems.append({'kind': 'unchecked', 'map': m, 'action': aid, 'inputs': inputs})
+            elif aid in where:
+                problems.append({'kind': 'wrong-map', 'map': m, 'action': aid, 'inputs': inputs,
+                                 'defined_in': sorted(where[aid])})
+            else:
+                problems.append({'kind': 'unknown', 'map': m, 'action': aid, 'inputs': inputs})
+        s = slot_state([], rebinds)
+        for kind in ('multi-bind', 'other-device'):
+            if kind in s['kinds']:
+                problems.append({'kind': kind, 'map': m, 'action': aid, 'inputs': inputs})
+        if (m, aid) in index and s['state'] == 'bound' and s['input'] not in row_of:
+            problems.append({'kind': 'no-row', 'map': m, 'action': aid, 'inputs': [s['input']]})
+    problems += problems_late
+
+    by_scope = {s['id']: dict(_counts(), groups=0) for s in SCOPES}
+    total = dict(_counts(), groups=0)
+    for grp in groups:
+        for c in (by_scope[grp['scope']], total):
+            c['groups'] += 1
+            for k in COUNT_KEYS:
+                c[k] += grp['counts'][k]
+    total = {'groups': total.pop('groups'), **total}
+    by_scope = {k: {'groups': v.pop('groups'), **v} for k, v in by_scope.items()}
+
+    game_hash = game.get('hash') if not complete else digest(
+        [game['build'], game['activation'], [[g['id'], g['name'], g['actions']] for g in game['groups']]])
+    hashes = {
+        'game': game_hash,
+        'profile': digest([[m, a, [list(r) for r in rb]] for (m, a), rb in sorted(profile.items(), key=lambda kv: (str(kv[0][0]), str(kv[0][1])))]),
+        'rig': digest([mode_ids, maps, rows]),
+        'tables': digest([SCOPE, SCOPES, STATES, SOURCES]),
+        'code': code if code is not None else builder_code_hash(),
+    }
+    generated = today.isoformat()
+    if prev and prev['_meta'].get('hash') == hashes and isinstance(prev['_meta'].get('generated'), str):
+        generated = prev['_meta']['generated']
+    meta = {
+        'schema': ACTIONS_SCHEMA,
+        'generated': generated,
+        'generated_by': 'tools/gamedata.py actions (do not edit by hand)',
+        'doc': 'dashboard/RIG.md',
+        'build': dict(game['build']),
+        'game_read': game_read,
+        'previous': previous_build,
+        'removed': removed,
+        'sources': SOURCES,
+        'states': STATES,
+        'activation': game['activation'],
+        'hash': hashes,
+        'counts': {'groups': len(groups), 'total': total, 'scopes': by_scope},
+        'unsorted': unsorted,
+        'problems': problems,
+    }
+    return {'_meta': meta, 'scopes': SCOPES, 'groups': groups}
+
+
+def dump(doc):
+    """The list as text: UTF-8, LF, one action per line, so a changed binding is a one-line diff."""
+    d = lambda o: json.dumps(o, ensure_ascii=False)       # noqa: E731
+    out = ['{', ' "_meta": {']
+    meta = list(doc['_meta'].items())
+    out += ['  %s: %s%s' % (d(k), d(v), ',' if i < len(meta) - 1 else '') for i, (k, v) in enumerate(meta)]
+    out += [' },', ' "scopes": [']
+    out += ['  %s%s' % (d(x), ',' if i < len(doc['scopes']) - 1 else '') for i, x in enumerate(doc['scopes'])]
+    out += [' ],', ' "groups": [']
+    for gi, grp in enumerate(doc['groups']):
+        head = {k: v for k, v in grp.items() if k != 'actions'}
+        out.append('  {%s,' % d(head)[1:-1])
+        out.append('   "actions": [')
+        out += ['    %s%s' % (d(a), ',' if i < len(grp['actions']) - 1 else '') for i, a in enumerate(grp['actions'])]
+        out.append('   ]}%s' % (',' if gi < len(doc['groups']) - 1 else ''))
+    out += [' ]', '}']
+    return '\n'.join(out) + '\n'
+
+
+def canon(node):
+    """A stable text of parsed code, for the code hash (the method of tools/regen_cards.py canon(),
+    copied): each node's type and fields, without positions, docstrings or empty fields."""
+    if isinstance(node, list):
+        return '[' + ', '.join(canon(x) for x in node) + ']'
+    if not isinstance(node, ast.AST):
+        return repr(node)
+    kind = type(node).__name__
+    if kind == 'Index':
+        return canon(node.value)
+    if kind == 'ExtSlice':
+        return 'Tuple(elts=%s, ctx=Load())' % canon(node.dims)
+    fields = []
+    for name, value in ast.iter_fields(node):
+        if name == 'body' and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and value \
+                and isinstance(value[0], ast.Expr) and isinstance(value[0].value, ast.Constant) \
+                and isinstance(value[0].value.value, str):
+            value = value[1:]                      # the docstring
+        if value is None or value == [] or name in ('kind', 'type_comment'):
+            continue
+        fields.append('%s=%s' % (name, canon(value)))
+    return '%s(%s)' % (kind, ', '.join(fields))
+
+
+_CODE_HASH = []
+
+
+def builder_code_hash():
+    """12 hex digits over the code that decides what the list says, as Python parses it: the model
+    section (activation, the state function...) and the actions section of this file. Comments,
+    blank lines and docstrings do not count."""
+    if not _CODE_HASH:
+        try:
+            text = Path(__file__).read_text(encoding='utf-8')
+            lines = [ln.rstrip() for ln in text.split('\n')]
+
+            def heading(title):
+                return re.compile(r'# -{10,} %s' % re.escape(title))
+
+            spans = []
+            for start, stop in ((heading('model'), heading('catalog')), (heading('actions list'), re.compile(r'def main\('))):
+                a = next(i for i, ln in enumerate(lines) if start.fullmatch(ln)) + 1
+                b = next(i for i, ln in enumerate(lines) if i > a and stop.match(ln)) + 1
+                spans.append((a, b))
+            keep = [n for n in ast.parse(text).body if any(a < n.lineno < b for a, b in spans)]
+            _CODE_HASH.append(digest('\n'.join(canon(n) for n in keep)))
+        except (OSError, StopIteration, SyntaxError, ValueError):
+            _CODE_HASH.append('unknown')
+    return _CODE_HASH[0]
+
+
+def stat_of(path):
+    """[size, modification time in ns] of a file, or None when it cannot be looked at."""
+    try:
+        st = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return [st.st_size, st.st_mtime_ns]
+
+
+def read_manifest(p4k):
+    """build_manifest.id's `Data` object, read with full sharing and a size limit; {} without one."""
+    try:
+        with open_shared(p4k.parent / 'build_manifest.id') as f:
+            raw = _read(f, MANIFEST_MAX + 1)
+        if len(raw) > MANIFEST_MAX:
+            return {}
+        data = json.loads(raw.decode('utf-8-sig'))['Data']
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def read_game(p4k):
+    """The game part, read from Data.p4k with every bound, or GameDataError: EXIT_NO_GAME when the
+    archive is missing or cannot be opened, EXIT_CHANGED when it or the build file changed while it
+    was read (the result is thrown away), EXIT_NO_ZSTD, or EXIT_FAILED for a damaged archive."""
+    if p4k is None:
+        raise GameDataError('Data.p4k location unknown: pass --p4k <path to Data.p4k>.', EXIT_NO_GAME)
+    manifest_path = p4k.parent / 'build_manifest.id'
+    before = (stat_of(p4k), stat_of(manifest_path))
+    if before[0] is None:
+        raise GameDataError('Data.p4k not found: %s' % p4k, EXIT_NO_GAME)
+    try:
+        tree, labels = load_game_data(p4k)
+        manifest = read_manifest(p4k)
+    except GameDataError:
+        raise
+    except (OSError, struct.error, ValueError, IndexError, KeyError, UnicodeError, OverflowError,
+            ET.ParseError, MemoryError) as e:
+        raise GameDataError('Data.p4k could not be read: %s: %s' % (type(e).__name__, e))
+    if (stat_of(p4k), stat_of(manifest_path)) != before:
+        raise GameDataError('Data.p4k or build_manifest.id changed while it was read: the result is thrown away.',
+                            EXIT_CHANGED)
+    version = manifest.get('Version')
+    if not isinstance(version, str) or not version.strip():
+        # A list whose build is not known could never be told from the running game's (ACTIONS.md §5.5).
+        raise GameDataError('build_manifest.id next to Data.p4k is missing, unreadable, over %d bytes or names no '
+                            'Version: the build is not known, so nothing is written.' % MANIFEST_MAX)
+    return game_part(tree, labels, manifest)
+
+
+def read_rig(path):
+    """rig.json as a dict, checked to be schema 2 with the parts the builder uses."""
+    try:
+        with open(path, 'rb') as f:
+            raw = f.read(RIG_MAX + 1)
+        if len(raw) > RIG_MAX:
+            raise ValueError('over %d bytes' % RIG_MAX)
+        rig = json.loads(raw.decode('utf-8-sig'))
+        if not isinstance(rig, dict) or (rig.get('_meta') or {}).get('schema') != RIG_SCHEMA:
+            raise ValueError('not schema %d' % RIG_SCHEMA)
+        rig_parts(rig)
+        for r in rig['rows']:
+            if not (isinstance(r['id'], str) and all(isinstance(i, str) for i in r['inputs'])
+                    and isinstance(r['modes'], dict)):
+                raise ValueError('a row of another shape')
+    except (OSError, ValueError, KeyError, TypeError, AttributeError,
+            RecursionError) as e:
+        raise GameDataError('rig.json cannot be used (%s): %s: %s' % (path, type(e).__name__, e), EXIT_NO_RIG)
+    return rig
+
+
+def read_profile(path):
+    try:
+        root = ET.parse(str(path)).getroot()
+    except (OSError, ET.ParseError, ValueError) as e:
+        raise GameDataError('The profile cannot be read (%s): %s: %s' % (path, type(e).__name__, e), EXIT_NO_PROFILE)
+    if root.tag != 'ActionMaps':
+        raise GameDataError('The profile %s is not a control profile (its root is <%s>).' % (path, root.tag),
+                            EXIT_NO_PROFILE)
+    return profile_bindings(root)
+
+
+def read_list(path):
+    """(the existing list as a dict or None, its bytes or None)."""
+    try:
+        with open(path, 'rb') as f:
+            raw = f.read(LIST_MAX + 1)
+    except OSError:
+        return None, None
+    if len(raw) > LIST_MAX:
+        return None, raw
+    try:
+        doc = json.loads(raw.decode('utf-8'))
+    except (ValueError, RecursionError):
+        return None, raw
+    return (doc if usable_list(doc) else None), raw
+
+
+def write_atomic(path, data):
+    """Write bytes through a temporary file in the same folder and a rename, so a reader never sees half
+    a file. On Windows the rename fails while another handle holds the old file open (the dashboard's
+    server reading it): it is retried for about two seconds (tools/regen_cards.py's method)."""
+    path = Path(path)
+    fd, tmp = tempfile.mkstemp(prefix='.' + path.name + '.', suffix=PART, dir=str(path.parent))
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        for attempt in range(40):
+            try:
+                os.replace(tmp, str(path))
+                return
+            except PermissionError:
+                if attempt == 39 or path.is_dir():
+                    raise
+                time.sleep(0.05)
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
+def sweep_parts(path, min_age=None):
+    """Remove the temporary files a killed run left beside `path`: only those at least SWEEP_AGE seconds
+    old. A run's own temporary file lives from its write to its rename (milliseconds), so a run writing
+    the same list at the same moment never loses its file to this sweep."""
+    path = Path(path)
+    min_age = SWEEP_AGE if min_age is None else min_age
+    now = time.time()
+    for p in path.parent.glob('.' + path.name + '.*' + PART):
+        try:
+            if now - p.stat().st_mtime >= min_age:
+                p.unlink()
+        except OSError:
+            pass
+
+
+def peak_memory():
+    """This process's peak working set in bytes (GetProcessMemoryInfo on Windows, getrusage
+    elsewhere), or None."""
+    if sys.platform == 'win32':
+        class Counters(ctypes.Structure):
+            _fields_ = [('cb', wintypes.DWORD), ('PageFaultCount', wintypes.DWORD),
+                        ('PeakWorkingSetSize', ctypes.c_size_t), ('WorkingSetSize', ctypes.c_size_t),
+                        ('QuotaPeakPagedPoolUsage', ctypes.c_size_t), ('QuotaPagedPoolUsage', ctypes.c_size_t),
+                        ('QuotaPeakNonPagedPoolUsage', ctypes.c_size_t), ('QuotaNonPagedPoolUsage', ctypes.c_size_t),
+                        ('PagefileUsage', ctypes.c_size_t), ('PeakPagefileUsage', ctypes.c_size_t)]
+        try:
+            fn = _kernel32.K32GetProcessMemoryInfo
+            fn.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+            fn.restype = wintypes.BOOL
+            _kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+            c = Counters()
+            c.cb = ctypes.sizeof(Counters)
+            if fn(_kernel32.GetCurrentProcess(), ctypes.byref(c), c.cb):
+                return int(c.PeakWorkingSetSize)
+        except (OSError, AttributeError):
+            pass
+        return None
+    try:
+        import resource
+    except ImportError:
+        return None
+    r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return r if sys.platform == 'darwin' else r * 1024
+
+
+def _time_up(seconds):
+    sys.stderr.write('gamedata.py actions: the time limit of %g s was reached; nothing was written.\n' % seconds)
+    sys.stderr.flush()
+    os._exit(EXIT_TIME)                                  # the child ends itself: the service ends no process
+
+
+def _cost(t0):
+    """The command's last line on stdout, on success and on failure alike: its wall time and peak
+    working set (the dashboard's service keeps a child's last lines for its log)."""
+    peak = peak_memory()
+    print('done in %.2f s, peak %s' % (time.perf_counter() - t0, '%d MB' % round(peak / 1e6) if peak else 'not known'))
+    sys.stdout.flush()
+
+
+def cmd_actions(args):
+    t0 = time.perf_counter()
+    if args.time_limit:
+        timer = threading.Timer(args.time_limit, _time_up, (args.time_limit,))
+        timer.daemon = True
+        timer.start()                                    # before anything is read
+    for stream in (sys.stdout, sys.stderr):
+        # Piped (as the service runs it), the streams use the system's code page: a path outside it
+        # must not turn a written list into a traceback.
+        try:
+            stream.reconfigure(errors='backslashreplace')
+        except (AttributeError, ValueError, OSError):
+            pass
+    out = Path(args.out)
+    try:
+        rig = read_rig(args.rig)
+        profile = read_profile(args.mapping)
+        previous, old_raw = read_list(out)
+        if old_raw is not None and previous is None:
+            print('The existing list %s is damaged or of another schema: it is not used, and is rebuilt.' % out)
+        try:
+            game = read_game(args.p4k)
+        except GameDataError as e:
+            if e.exit_code != EXIT_NO_GAME:
+                raise
+            if previous is None:
+                raise GameDataError('%s  No list to keep the game part of: nothing written.' % e.message, EXIT_NO_GAME)
+            print('The game\'s files could not be read (%s): the game part of the existing list is kept, '
+                  'and the profile and rig parts are rebuilt.' % e.message)
+            game = None
+        doc = build_actions(game, profile, rig, previous)
+    except GameDataError as e:
+        _cost(t0)
+        print(e.message, file=sys.stderr)
+        return e.exit_code
+    meta = doc['_meta']
+    for name in meta['unsorted']:
+        print('WARNING: actionmap %s is in no scope of SCOPE (new in this build?): listed as "new".' % name)
+    data = dump(doc).encode('utf-8')
+    c = meta['counts']['total']
+    summary = ('%d groups, %d listed: %d bound, %d not bound, %d stock, %d cleared; %d hidden; %d problems'
+               % (meta['counts']['groups'], c['listed'], c['bound'], c['unbound'], c['stock'], c['cleared'],
+                  c['hidden'], len(meta['problems'])))
+    code = 0
+    if data == old_raw:
+        print('%s is current (%s).' % (out, summary))
+    elif args.check:
+        old_lines = old_raw.decode('utf-8', 'replace').split('\n') if old_raw else []
+        new_lines = data.decode('utf-8').split('\n')
+        differ = sum(1 for i in range(max(len(old_lines), len(new_lines)))
+                     if i >= len(old_lines) or i >= len(new_lines) or old_lines[i] != new_lines[i])
+        print('%s would change: %s (%d of %d lines differ). Nothing written.'
+              % (out, summary, differ, len(new_lines)) if old_raw else '%s would be written: %s. Nothing written.' % (out, summary))
+        code = EXIT_DIFFERS
+    else:
+        try:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            sweep_parts(out)
+            write_atomic(out, data)
+        except OSError as e:
+            _cost(t0)
+            print('%s could not be written: %s' % (out, e), file=sys.stderr)
+            return EXIT_FAILED
+        print('Wrote %s (%s, build %s%s).' % (out, summary, meta['build'].get('version'),
+                                               '' if meta['game_read'] else ', game part kept'))
+    _cost(t0)
+    return code
+
+
+def seconds(text):
+    """--time-limit: a finite number of seconds, 0 to 10^6 (0: no limit)."""
+    n = _number(text)
+    if n is None or not 0 <= n <= 1e6:
+        raise argparse.ArgumentTypeError('a number of seconds from 0 to 1000000, not %r' % text)
+    return n
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('command', choices=('catalog', 'check'))
+    ap.add_argument('command', choices=('catalog', 'check', 'actions'))
     ap.add_argument('--p4k', type=Path, default=LIVE / 'Data.p4k' if LIVE else None,
                     help='path to Data.p4k (default: this install)')
     ap.add_argument('--mapping', type=Path, default=ROOT / 'MOZA.xml', help='profile to check (default: MOZA.xml)')
-    args = ap.parse_args()
-    return cmd_catalog(args) if args.command == 'catalog' else cmd_check(args)
+    ap.add_argument('--rig', type=Path, default=ROOT / 'dashboard' / 'web' / 'rig' / 'rig.json',
+                    help='actions: the rig data (default: dashboard/web/rig/rig.json)')
+    ap.add_argument('--out', type=Path, default=ROOT / 'dashboard' / 'data' / 'rig' / 'actions.json',
+                    help='actions: the list to write (default: dashboard/data/rig/actions.json)')
+    ap.add_argument('--check', action='store_true', help='actions: build in memory, write nothing; exit 10 if it would change')
+    ap.add_argument('--time-limit', type=seconds, default=None, metavar='SECONDS',
+                    help='actions: end with exit 17 when this much time has passed (0: no limit)')
+    args = ap.parse_args(argv)
+    if args.command == 'actions':
+        return cmd_actions(args)
+    try:
+        return cmd_catalog(args) if args.command == 'catalog' else cmd_check(args)
+    except GameDataError as e:                           # as the sys.exit("text") it replaced: text, exit 1
+        print(e.message, file=sys.stderr)
+        return 1
 
 
 if __name__ == '__main__':

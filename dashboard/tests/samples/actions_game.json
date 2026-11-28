@@ -1,0 +1,93 @@
+{
+ "_about": "An invented game part for dashboard/tests/test_actions.py (dashboard/design/actions/ACTIONS.md §10): a few actionmaps of each scope, named and unnamed actions, actions without a trigger, joystick defaults, an activation mode in each spelling. Shaped like the game's defaultProfile.xml (attributes as the game writes them; `children` are child elements) and global.ini (`labels`). Not the game's data: names and texts are made up or shortened.",
+ "manifest": {"Version": "9.9.1.100", "Branch": "sc-alpha-9.9.0", "RequestedP4ChangeNum": "100", "BuildDateStamp": "Mon Jan 01 2035"},
+ "labels": {
+  "ui_g_move": "Flight - Movement", "ui_g_mining": "Vehicles - Mining", "ui_g_salvage": "Vehicles - Salvage",
+  "ui_g_weapons": "Vehicles - Weapons", "ui_g_defense": "Vehicles - Defensive", "ui_g_hud": "Vehicles - HUD",
+  "ui_g_target": "Vehicles - Targeting", "ui_g_turret": "Turrets - Movement", "ui_g_foot": "On Foot - All",
+  "ui_g_drive": "Vehicles - Driver", "ui_g_new": "Something New",
+  "ui_pitch": "Pitch", "ui_pitch_desc": "Pitch the ship\\nup or down", "ui_fwd": "Throttle - Increase",
+  "ui_long": "Throttle - Forward / Back", "ui_esp": "E.S.P. - Toggle On / Off (Press)",
+  "ui_dec": "Enable / Disable decoupled mode", "ui_dec_desc": "Switch between coupled or decoupled mode",
+  "ui_gear": "Landing System (Toggle)", "ui_autoland": "Autoland", "ui_up": "Strafe up (abs.)",
+  "ui_mthr": "Increase / Decrease Mining Laser Power", "ui_jett": "Jettison Cargo", "ui_mod1": "Activate Mining Module (Slot 1)",
+  "ui_sgr": "Salvage Mode Gimbal Reset", "ui_sax": "Salvage Beam Axis (Toggle)", "ui_nudge": "Nudge left salvage tool up",
+  "ui_preset": "Weapon Preset - Fire", "ui_g1": "Weapon Presets - Fire Guns Group 1", "ui_decoy": "Decoy - Launch",
+  "ui_hudx": "Cycle HUD Thing", "ui_swr": "Reset (Long Press)", "ui_swt": "Start / Pause (Short Press)",
+  "ui_pinh": "Pin Selected Target (Hold)", "ui_xd": "Something With Two Defaults",
+  "ui_tp": "Turret Pitch", "ui_ty": "Turret Yaw", "ui_fwd_foot": "Move Forward", "ui_score": "Scoreboard",
+  "ui_roll": "Roll Left (while Prone)", "ui_brake": "Brake", "ui_newthing": "A New Thing", "ui_blank": ""
+ },
+ "activation_modes": [
+  {"name": "press", "onPress": "1"},
+  {"name": "tap", "onRelease": "1", "releaseTriggerThreshold": "0.25"},
+  {"name": "delayed_press", "onPress": "1", "pressTriggerThreshold": "0.25"},
+  {"name": "hold", "onPress": "1", "onHold": "1", "onRelease": "1"},
+  {"name": "double_tap", "onPress": "1", "multiTap": "2"},
+  {"name": "smart_toggle", "onPress": "1", "onRelease": "1"},
+  {"name": "all", "onPress": "1", "onHold": "1", "onRelease": "1"}
+ ],
+ "actionmaps": [
+  {"name": "spaceship_movement", "UILabel": "@ui_g_move", "actions": [
+   {"name": "v_pitch", "gamepad": "thumbry", "joystick": "y", "optionGroup": "flight_move_pitch", "UILabel": "@ui_pitch", "UIDescription": "@ui_pitch_desc"},
+   {"name": "v_pitch_mouse", "keyboard": "maxis_y", "UILabel": "@ui_pitch"},
+   {"name": "v_strafe_forward", "onPress": "1", "onRelease": "1", "keyboard": "w", "gamepad": " ", "joystick": " ", "optionGroup": "flight_strafe_forward", "UILabel": "@ui_fwd"},
+   {"name": "v_strafe_longitudinal", "gamepad": "thumbly", "joystick": " ", "optionGroup": "flight_strafe_longitudinal", "UILabel": "@ui_long"},
+   {"name": "v_ifcs_toggle_esp", "activationMode": "smart_toggle", "keyboard": " ", "gamepad": " ", "joystick": " ", "UILabel": "@ui_esp"},
+   {"name": "v_ifcs_vector_decoupling_toggle", "activationMode": "tap", "keyboard": "c", "gamepad": "b", "UILabel": "@ui_dec", "UIDescription": "@ui_dec_desc"},
+   {"name": "v_toggle_landing_system", "activationMode": "tap", "keyboard": "n", "gamepad": "dpad_down", "joystick": "button12", "UILabel": "@ui_gear"},
+   {"name": "v_autoland", "activationMode": "delayed_press", "keyboard": "n", "gamepad": "dpad_down", "joystick": "button12", "UILabel": "@ui_autoland", "UIDescription": "@ui_autoland"},
+   {"name": "v_strafe_up", "activationMode": "press", "keyboard": "space", "UILabel": "@ui_up"},
+   {"name": "v_hidden_bound", "activationMode": "press"},
+   {"name": "v_hidden_plain", "activationMode": "press", "UILabel": "@ui_blank"}
+  ]},
+  {"name": "spaceship_mining", "UILabel": "@ui_g_mining", "actions": [
+   {"name": "v_mining_throttle", "onPress": "1", "always": "1", "mouse": "", "keyboard": "", "joystick": " ", "optionGroup": "mining_throttle", "UILabel": "@ui_mthr"},
+   {"name": "v_jettison_volatile_cargo", "activationMode": "press", "keyboard": "lalt+j", "UILabel": "@ui_jett"},
+   {"name": "v_mining_use_consumable1", "activationMode": "press", "keyboard": "1", "UILabel": "@ui_mod1"}
+  ]},
+  {"name": "spaceship_salvage", "UILabel": "@ui_g_salvage", "actions": [
+   {"name": "v_salvage_reset_gimbal", "ActivationMode": "press", "keyboard": "lalt+g", "mouse": " ", "gamepad": " ", "joystick": " ", "UILabel": "@ui_sgr"},
+   {"name": "v_salvage_toggle_beam_spacing_axis", "ActivationMode": "press", "keyboard": "lalt+mouse2", "UILabel": "@ui_sax"},
+   {"name": "v_salvage_nudge_up__left", "ActivationMode": "all", "keyboard": " ", "UILabel": "@ui_nudge"}
+  ]},
+  {"name": "spaceship_weapons", "UILabel": "@ui_g_weapons", "actions": [
+   {"name": "v_weapon_preset_attack", "activationMode": "all", "keyboard": "mouse1", "gamepad": "triggerr_btn", "joystick": "button1", "UILabel": "@ui_preset"},
+   {"name": "v_weapon_preset_fire_guns0", "activationMode": "press", "UILabel": "@ui_g1"}
+  ]},
+  {"name": "spaceship_defensive", "UILabel": "@ui_g_defense", "actions": [
+   {"name": "v_decoy", "activationMode": "press", "joystick": "button5", "UILabel": "@ui_decoy"}
+  ]},
+  {"name": "spaceship_hud", "UILabel": "@ui_g_hud", "actions": [
+   {"name": "v_hud_thing", "activationMode": "press", "UILabel": "@ui_hudx"}
+  ]},
+  {"name": "stopwatch", "actions": [
+   {"name": "stopwatch_reset", "ActivationMode": "delayed_press", "UILabel": "@ui_swr"},
+   {"name": "stopwatch_trigger", "ActivationMode": "tap", "UILabel": "@ui_swt"}
+  ]},
+  {"name": "spaceship_targeting", "UILabel": "@ui_g_target", "actions": [
+   {"name": "v_target_pin_selected_hold", "activationMode": "delayed_press", "UILabel": "@ui_pinh"},
+   {"name": "v_two_defaults", "activationMode": "press", "joystick": "lctrl+button9", "UILabel": "@ui_xd",
+    "children": [{"tag": "joystick", "input": "button8"}]}
+  ]},
+  {"name": "turret_movement", "UILabel": "@ui_g_turret", "actions": [
+   {"name": "turret_pitch", "joystick": "y", "optionGroup": "turret_pitch", "UILabel": "@ui_tp"},
+   {"name": "turret_yaw", "joystick": "x", "UILabel": "@ui_ty"}
+  ]},
+  {"name": "player", "UILabel": "@ui_g_foot", "actions": [
+   {"name": "moveforward", "activationMode": "hold", "keyboard": "w", "UILabel": "@ui_fwd_foot"},
+   {"name": "pl_hud_open_scoreboard", "activationmode": "all", "keyboard": "f1", "gamepad": "shoulderl+start", "joystick": " ", "UILabel": "@ui_score"},
+   {"name": "prone_rollleft", "keyboard": "q", "gamepad": "shoulderl+thumbl_left", "UILabel": "@ui_roll"}
+  ]},
+  {"name": "default", "actions": [
+   {"name": "respawn", "activationMode": "all", "joystick": "button1"},
+   {"name": "ui_quiet", "activationMode": "press", "keyboard": "enter"}
+  ]},
+  {"name": "vehicle_driver", "UILabel": "@ui_g_drive", "actions": [
+   {"name": "v_brake", "activationMode": "hold", "keyboard": "space", "joystick": "button7", "UILabel": "@ui_brake"}
+  ]},
+  {"name": "brand_new_map", "UILabel": "@ui_g_new", "actions": [
+   {"name": "new_thing", "activationMode": "press", "UILabel": "@ui_newthing"}
+  ]}
+ ]
+}
