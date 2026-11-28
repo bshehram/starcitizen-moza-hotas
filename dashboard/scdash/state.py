@@ -238,6 +238,11 @@ class State:
         self.preflight = {"ok": None, "text": "no joysticks logged yet", "order": None, "missing": []}
         self._joy_final = False
         self.profile = None
+        # Stage 6: whether the game started its telemetry stream, and on which port: the log's
+        # announcement in the start-up block ({"port", "t"}), else None. A log fact, not a
+        # reading: no value from the stream is ever kept in the state (PLAN §5).
+        self.stream = None
+        self._startup = True          # the start-up block: no front-end request or Spawned! yet
         self.location = None
         self.places = []
         self.body = None
@@ -647,6 +652,7 @@ class State:
         return MAJOR, "Control profile %s loaded" % ev.name
 
     def _on_front_end(self, ev):
+        self._startup = False
         s = self.session
         was = s["game"]
         self._close_stint(ev.t)
@@ -688,12 +694,23 @@ class State:
         # not in the feed line either (stage 3 review of the wiring).
         return MINOR, "Joining a server"
 
+    def _on_stream_announced(self, ev):
+        # Only in the start-up block: before the game's first front-end request and its first
+        # `Spawned!` (the menu's), which come in that order; the line came 100 and more lines
+        # before the front-end request in every backup [seen 2026-11-28]. The first one wins: a
+        # line of that shape later in the log is not the game's announcement. (`session["game"]`
+        # cannot say it: the session's first line already sets it to "menu".)
+        if self._startup and self.stream is None:
+            self.stream = {"port": ev.port, "t": ev.t}
+        return None                                # no feed line
+
     def _on_connecting(self, ev):
         if self._pending_world is None:
             self._pending_world = "other"         # Arena Commander and the like: no <Join PU>
         return None
 
     def _on_spawned(self, ev):
+        self._startup = False
         s = self.session
         if s["game"] == "in_game":
             return self._respawn(ev)
@@ -1798,6 +1815,7 @@ class State:
             "joysticks": [dict(j, number=j["index"] + 1) for j in self.joysticks],
             "preflight": dict(self.preflight),
             "profile": _times(self.profile),
+            "stream": _times(self.stream),
             "location": dict(place(loc["code"]), how=loc["how"], t=iso(loc["t"]),
                              docked=loc["docked"], left=iso(loc["left"])) if loc else None,
             "places": [dict(place(p["code"]), t=iso(p["t"]), how=p["how"]) for p in self.places],

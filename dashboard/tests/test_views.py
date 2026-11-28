@@ -308,7 +308,8 @@ class PayloadTest(unittest.TestCase):
         with mock.patch("time.time", side_effect=AssertionError("wall clock read")):
             p = board.build(r.state, RUN_A, {}, r.state.session["last_t"] + 5)
         self.assertEqual(set(p), {"schema", "view", "model", "strip", "alerts", "timers", "plan",
-                                  "unmapped_contracts", "next_change_ms", "problems"})
+                                  "unmapped_contracts", "next_change_ms", "readouts", "problems"})
+        self.assertIsNone(p["readouts"])                 # no stream model given (stage 6b)
         self.assertEqual(p["problems"], [])
         text = json.dumps(p, allow_nan=False)
         for name in ("Pilot_Example", "OtherPilot_2", "OtherPilot_3", "900000000003"):

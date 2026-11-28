@@ -10,10 +10,20 @@ when `choose()` says `pick_dropped`.
 
 The log does not say which operator mode the seat is in, so these rows are the best signal for
 the activity there is (PLAN §11). Tune them here, in `RULES`.
+
+**The seat.** The log records leaving a seat, never taking one, so after getting up and sitting
+down again in the same ship it still says "out of the seat". When the telemetry stream is on, its
+model (`readouts.clean`) says "pilot" or "seat" (in a vehicle's seat) or "foot". `Facts` follows
+it in two cases only: in a seat of the log's own ship (`same_ship`), and on foot. In any other
+case (another vehicle, no usable class, a stale model, no model) the log's answer stands (PLAN §4
+item 15). The ship is always the log's record: the stream never invents one. `choose()` and `pick()` must be
+given the same model, or a pick is made in one context and dropped at the next build.
 """
 import hashlib
+import re
 
 from .plan import REFERENCE, VIEWS, current_run
+from .words import compatible
 
 # An open quantum target older than this, in event time, is an intention that was dropped:
 # targets outnumber arrivals about 1.4 to 1 [ref, PLAN §3]. 20 minutes covers a long jump with a
@@ -23,10 +33,19 @@ LEG_WINDOW = 2              # how far ahead of the last leg reached an arrival m
 
 
 class Facts:
-    """What the rules look at, read once from the state and the plan."""
+    """What the rules look at, read once from the state, the plan and the stream's model."""
 
-    def __init__(self, state, plan, game_running):
+    def __init__(self, state, plan, game_running, readouts=None):
         self.state = state
+        # The stream's model as given (the views read it from here), its seat while it is
+        # fresh, and the class of the vehicle it is in (a key; None without a ship part).
+        self.readouts = readouts
+        m = readouts if isinstance(readouts, dict) else None
+        seat = m.get("seat") if m is not None and m.get("stale") is not True else None
+        self.seat = seat if seat in SEATS else None
+        part = m.get("ship") if m is not None else None
+        cls = part.get("class") if isinstance(part, dict) else None
+        self.stream_class = cls if isinstance(cls, str) and CLASS_SHAPE.fullmatch(cls) else None
         s = state.session
         self.live = bool(game_running) and s["game"] != "ended"
         self.game = s["game"]
@@ -48,9 +67,39 @@ class Facts:
         info = state.ship_info() if sh else None
         self.ship = sh
         self.ship_info = info
-        seated = bool(sh and sh["own"] and sh["aboard"] and sh["seated"] is not False)
+        # The stream may do two things only: put the user back in the log's own ship when its
+        # vehicle is that ship (`same_ship`), or say on foot. A seat in any other vehicle, or in
+        # one with no usable class, leaves the log's answer (the T036 review: after the seat
+        # line, a seat in another ship put the user back in the log's ship).
+        if self.seat in SHIP_SEATS and sh and sh["own"] and same_ship(sh, self.stream_class):
+            seated = True
+        elif self.seat == "foot":
+            seated = False
+        else:                                       # no model, a stale one, or another vehicle
+            seated = bool(sh and sh["own"] and sh["aboard"] and sh["seated"] is not False)
         self.ship_job = (info or {}).get("job") if seated else None
         self.on_foot = not seated
+
+
+SEATS = ("pilot", "seat", "foot")
+SHIP_SEATS = ("pilot", "seat")
+# The shape readouts.clean() keeps a class name in (readouts.CLASS_RE, checked equal by
+# tests/test_readouts.py). Checked again here, because the strip words the class when the
+# reference table does not know it: whatever model is given, no other text can reach the page.
+CLASS_SHAPE = re.compile(r"[A-Za-z0-9_]{1,64}", re.ASCII)
+
+
+def same_ship(sh, cls):
+    """Is the log's ship record `sh` the vehicle of class `cls` the stream is in? Its class,
+    without regard to case, or its name fitting the class (`words.compatible`). With no class
+    the answer is no: `compatible` lets an unknown class fit any name, and the stream must not
+    put the user in a ship the log has not tied to it."""
+    if not sh or not isinstance(cls, str) or not cls:
+        return False
+    if isinstance(sh.get("class"), str) and sh["class"].lower() == cls.lower():
+        return True
+    name = sh.get("name")
+    return isinstance(name, str) and bool(name) and compatible(name, cls)
 
 
 def _same_place(state, text, place):
@@ -203,9 +252,10 @@ def _short(ctx):
     return "%s#%s" % (ctx[:80], hashlib.sha1(ctx.encode("utf-8", "replace")).hexdigest()[:16])
 
 
-def auto(state, plan, game_running):
-    """(rule, view, why, context, facts): the first row of RULES that fits."""
-    f = Facts(state, plan, game_running)
+def auto(state, plan, game_running, readouts=None):
+    """(rule, view, why, context, facts): the first row of RULES that fits. `readouts` is the
+    stream's model (`readouts.clean`) or None."""
+    f = Facts(state, plan, game_running, readouts)
     for rule, test, view, why in RULES:
         if test(f):
             v = view(f) if callable(view) else view
@@ -225,14 +275,15 @@ def suggested_mode(view, f):
     return "flight"
 
 
-def choose(state, plan, pick=None, game_running=True):
+def choose(state, plan, pick=None, game_running=True, readouts=None):
     """The view to show: {"name", "rule", "why", "context", "auto", "mode", "picked",
-    "pick_dropped"}. `pick` is the user's hand pick as `pick()` made it, or None.
+    "pick_dropped"}. `pick` is the user's hand pick as `pick()` made it, or None; `readouts`
+    the stream's model, the same one `pick()` was given.
 
     The reference cards are the one pick a change of context does not drop: they stay until
     the user picks Live again (the service then removes the pick). `auto` still says what the
     rules would show, so the page can go back to it."""
-    rule, view, why, ctx, f = auto(state, plan, game_running)
+    rule, view, why, ctx, f = auto(state, plan, game_running, readouts)
     out = {"name": view, "rule": rule, "why": why, "context": ctx, "auto": view,
            "mode": suggested_mode(view, f), "picked": False, "pick_dropped": False}
     if pick and pick.get("view") == REFERENCE:
@@ -248,13 +299,13 @@ def choose(state, plan, pick=None, game_running=True):
 LIVE = "live"                          # the pick that ends a hand pick: back to the rules
 
 
-def pick(state, plan, view, game_running=True, at=None):
+def pick(state, plan, view, game_running=True, at=None, readouts=None):
     """The record the service saves in the user block when the user picks a view by hand:
     {"view", "context", "at"}. None for "live" (save no pick: the rules choose again) and for a
-    name that is not a view."""
+    name that is not a view. `readouts`: the stream's model, as `choose()` gets it."""
     if view == LIVE or view not in VIEWS:
         return None
     if view == REFERENCE:
         return {"view": REFERENCE, "context": REFERENCE, "at": at}
-    _, _, _, ctx, _ = auto(state, plan, game_running)
+    _, _, _, ctx, _ = auto(state, plan, game_running, readouts)
     return {"view": view, "context": ctx, "at": at}

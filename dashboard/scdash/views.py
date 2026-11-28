@@ -15,7 +15,7 @@ from . import config
 from . import plan as planlib
 from .alerts import earned, preflight_alert, when
 from .names import norm
-from .rules import leg_places
+from .rules import SHIP_SEATS, leg_places, same_ship
 from .words import hours_minutes, money, number, scu, ship_class, signed_percent, week_day
 
 MAX_OBJS = 8                # objectives shown in a contract block (the mockup was drawn for 2 to 5)
@@ -254,7 +254,11 @@ def strip(ctx, view):
         where = {"icon": "pin", "text": None}
     name = _ship_name(ctx)
     sh = st.ship
-    if f.live and s["game"] == "in_game" and (not sh or not sh["aboard"] or sh["seated"] is False):
+    if f.seat in SHIP_SEATS:                             # the stream: in a vehicle's seat
+        ship = {"icon": "ship", "text": _seat_ship_name(ctx, name)}
+    elif f.seat == "foot":                               # the stream: on foot
+        ship = {"icon": "walk", "text": "On foot"}
+    elif f.live and s["game"] == "in_game" and (not sh or not sh["aboard"] or sh["seated"] is False):
         ship = {"icon": "walk", "text": "On foot"}       # out of the seat: the log says no more
     elif name and sh and sh["aboard"]:
         ship = {"icon": "ship", "text": name}
@@ -263,6 +267,100 @@ def strip(ctx, view):
     else:
         ship = {"icon": "ship", "text": "No ship"}
     return {"state": state, "tone": tone, "session": session, "where": where, "ship": ship}
+
+
+SEAT_SHIP_WORD = "Ship"       # the ship cell when neither the table nor the log names the vehicle
+
+
+def _seat_ship_name(ctx, log_name):
+    """The ship cell while the stream says the user is in a vehicle's seat: the reference
+    table's name for the stream's class, else the log's name when its ship record is that
+    vehicle (`same_ship`), else SEAT_SHIP_WORD. The stream's class is only a key: it is never
+    worded, so no text the game sent reaches the page (the T036 review: a class the table did
+    not know was worded into the strip)."""
+    cls = ctx.f.stream_class
+    if cls:
+        name = (ctx.ref.ship(cls) or {}).get("name")
+        if name:
+            return name
+    sh = ctx.state.ship
+    if sh and cls and same_ship(sh, cls) and log_name:
+        return log_name
+    return SEAT_SHIP_WORD
+
+
+# ---------------------------------------------------------------------------- the readouts
+
+FUEL_WARN = 0.20              # hydrogen under this is amber...
+FUEL_BAD = 0.10               # ...and under this red (the Architect's choice, open to change)
+MAX_BALANCE = 10 ** 15
+MAX_COUNT = 9999
+POWER_LAMPS = (("main", "Main"), ("weapons", "Wpn"), ("thrusters", "Thr"), ("shields", "Shd"))
+GEAR_WORDS = {"up": ("Up", None), "down": ("Down", None), "moving": ("Moving", "warn")}
+VTOL_WORDS = {"in": ("In", None), "out": ("Out", None), "moving": ("Moving", "warn")}
+
+
+def readouts(ctx):
+    """The stream's readings, worded (dashboard/STATE.md, "`readouts`"), or None with no model.
+    Every string is one of this function's own words or digits it formatted: nothing the game
+    typed reaches the page."""
+    m = ctx.f.readouts
+    if not isinstance(m, dict):
+        return None
+    sh = m.get("ship")
+    return {"stale": m.get("stale") is True, "verified": m.get("verified") is True,
+            "balance": _figure(m.get("balance"), MAX_BALANCE),
+            "ship": _ship_readouts(sh) if isinstance(sh, dict) else None}
+
+
+def _ship_readouts(sh):
+    power = sh.get("power") if isinstance(sh.get("power"), dict) else {}
+    speed = sh.get("speed")
+    return {"fuel": _fuel(sh.get("fuel")),
+            "speed": {"text": None if sh.get("jump") is not False else _figure(speed, 299792458),
+                      "unit": "m/s"},
+            "gear": _state_words(sh.get("gear"), GEAR_WORDS),
+            "vtol": _state_words(sh.get("vtol"), VTOL_WORDS),
+            "flight": ({"text": "Coupled", "tone": None} if sh.get("coupled") is True else
+                       {"text": "Decoupled", "tone": "warn"} if sh.get("coupled") is False else None),
+            "power": [{"label": label, "on": power.get(key) is True} for key, label in POWER_LAMPS],
+            "decoys": _figure(sh.get("decoys"), MAX_COUNT),
+            "noise": _figure(sh.get("noise"), MAX_COUNT)}
+
+
+def _figure(v, hi):
+    """A whole number from 0 to `hi`, thousands separated, or None."""
+    if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= hi:
+        return "{:,}".format(v)
+    return None
+
+
+def _fuel(v):
+    """Whole percent rounded down, never "0%" above 0; amber under FUEL_WARN, red under
+    FUEL_BAD. Not known: no text and an empty meter."""
+    if not (isinstance(v, (int, float)) and not isinstance(v, bool) and 0.0 <= v <= 1.0):
+        return {"text": None, "fill": 0, "tone": None}
+    pct = int(v * 100 + 1e-9)
+    if pct == 0 and v > 0:
+        pct = 1
+    tone = "bad" if v < FUEL_BAD else ("warn" if v < FUEL_WARN else None)
+    return {"text": "%d%%" % pct, "fill": round(float(v), 4), "tone": tone}
+
+
+def _state_words(v, table):
+    if not isinstance(v, str) or v not in table:
+        return None
+    text, tone = table[v]
+    return {"text": text, "tone": tone}
+
+
+def _combat_figures(ctx):
+    """Combat's countermeasures, in a ship, from a fresh model with a ship part; else None."""
+    m = ctx.f.readouts
+    if not isinstance(m, dict) or m.get("stale") is not False or not isinstance(m.get("ship"), dict):
+        return None
+    sh = m["ship"]
+    return {"decoys": _figure(sh.get("decoys"), MAX_COUNT), "noise": _figure(sh.get("noise"), MAX_COUNT)}
 
 
 # ---------------------------------------------------------------------------- the views
@@ -640,7 +738,7 @@ def combat_view(ctx):
             "ship_left": ship_left,
             "health": health,
             "controls": None if on_foot else controls(ctx, "combat"),
-            "telemetry": None}
+            "telemetry": None if on_foot else _combat_figures(ctx)}
 
 
 def cargo_view(ctx):

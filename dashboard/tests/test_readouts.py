@@ -1,0 +1,1335 @@
+"""Stage 6b-A: the telemetry stream's readouts (scdash/readouts.py), the log's announcement of the
+stream (events.py, state.py), and what the board does with the model (rules.py, views.py,
+board.py). dashboard/STATE.md, "`readouts`", is the contract these tests hold the code to.
+
+Everything here is synthetic, except `RecordingsTest`, which reads the user's two real
+recordings of 2026-11-27 when they are there (dashboard/data/telemetry, or the folder named by
+SCDASH_CAPTURES) and is skipped when they are not. It never prints, compares or stores a value
+from them beyond the seat, the jump flag and the coupled flag, so no balance can reach a test
+log. Nothing in this file connects to anything: importing the fake also makes any connect to
+the game's port 2942 fail for the whole test process.
+"""
+import json
+import math
+import os
+import random
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import scdash_testlib as lib
+import test_telemetry_fake as fake          # noqa: F401 - also refuses port 2942 in this process
+from test_incremental import grown
+from test_telemetry_proto import synthetic_exe
+
+from scdash import board, config, events, pipeline, rules, summary, timeline, views
+from scdash import readouts as ro
+from scdash import telemetry as tm
+from scdash import telemetry_h2 as h2
+from scdash import telemetry_proto as proto
+from scdash import telemetry_readings as tr
+from scdash.words import ship_class
+
+NAMES = timeline.load_names()
+MODEL_KEYS = {"seat", "balance", "verified", "stale", "ship"}
+SHIP_KEYS = {"class", "speed", "jump", "fuel", "gear", "vtol", "coupled", "power", "decoys", "noise"}
+POWER_KEYS = {"main", "weapons", "thrusters", "shields"}
+BALANCE = 4321987                            # invented
+
+
+# --------------------------------------------------------------------------- synthetic stream
+
+def _schema_with_role():
+    """The fake's schema (build 4.10.201's names and numbers) plus `actor.state.crew_role`,
+    which the fake leaves out: the seat rule needs it. Built through the fake's own helpers."""
+    real_m, real_f = fake.mdesc, fake.file_desc
+
+    def mdesc(name, fields, *a, **k):
+        if name == "ActorState":
+            fields = list(fields) + [fake.fdesc("crew_role", 2, proto.T_ENUM, "ActorCrewRole")]
+        return real_m(name, fields, *a, **k)
+
+    def file_desc(name, messages=(), enums=(), *a, **k):
+        if name.endswith("types.proto"):
+            enums = list(enums) + [fake._enum("ActorCrewRole", "ACTOR_CREW_ROLE_",
+                                              ("UNSPECIFIED", "PILOT", "GUNNER", "CREW"))]
+        return real_f(name, messages, enums, *a, **k)
+
+    with mock.patch.object(fake, "mdesc", mdesc), mock.patch.object(fake, "file_desc", file_desc):
+        types = fake.types_proto()
+    return proto.Schema.from_blobs([("sc/game/telemetry/v1/api.proto", fake.api_proto()),
+                                    ("sc/game/telemetry/v1/types.proto", types)])
+
+
+SCHEMA = _schema_with_role()
+READINGS = tr.Readings(SCHEMA, fake.RESPONSE)
+
+
+def snap(obj):
+    """A snapshot as the reader's latest() hands it out, from a message built by field name."""
+    raw = fake.encode(SCHEMA, fake.RESPONSE, obj)
+    out = READINGS.build(SCHEMA.decode(fake.RESPONSE, raw))
+    out.pop("events", None)
+    out.update(schema=SCHEMA.hash, stale=False)
+    return out
+
+
+def actor(loco="ON_FOOT", balance=BALANCE, role=None):
+    st = {"locomotion": loco, "uec_balance": balance}
+    if role:
+        st["crew_role"] = role
+    return {"state": st, "vitals": {"health": {"current": 100.0, "max": 100.0}}}
+
+
+POWER_ALL = ("powerplants", "engines", "weapons", "life_support", "sensors", "shield_generators",
+             "shield_emitters")
+
+
+def ship_msg(entity="TEST_Golem_1000", cls="DRAK_Golem", speed=0.0, fuel=None, gear="DEPLOYED",
+             vtol="DEPLOYED", coupled=True, limiter=False, esp=True, power=(), cm=(48, 5)):
+    """The vehicle and weapons parts. `coupled` False sends `ifcs_coupled` empty, as the game
+    does when decoupled [seen 2026-11-27, recordings]."""
+    instruments = {"speed": speed}
+    if fuel is not None:
+        instruments["hydrogen_fuel"] = fuel
+    state = {}
+    if gear:
+        state["gear"] = gear
+    if vtol:
+        state["vtol"] = vtol
+    vs = {"name": entity, "class_name": cls, "type": "SPACESHIP",
+          "flight": {"state": state,
+                     "settings": {"ifcs_coupled": {"enabled": True, "active": True} if coupled else {},
+                                  "ifcs_esp": {"enabled": True, "active": esp},
+                                  "ifcs_speed_limiter": {"enabled": True, "active": limiter}},
+                     "instruments": instruments},
+          "power": {p: True for p in power}}
+    return {"vehicle": {"state": vs},
+            "weapons": {"countermeasures": [{"type": "DECOY", "amount": cm[0]},
+                                            {"type": "NOISE", "amount": cm[1]}]}}
+
+
+def seated(role="PILOT", **kw):
+    obj = {"actor": actor("SEATED", role=role)}
+    obj.update(ship_msg(**kw))
+    return obj
+
+
+class StandIn:
+    """What Readouts needs of a reader, with the snapshot and age set by the test."""
+
+    def __init__(self):
+        self.snap, self.age = None, None
+        self.events = []
+        self.calls = []
+        self.connected = False
+
+    def start(self):
+        self.calls.append("start")
+
+    def stop(self):
+        self.calls.append("stop")
+
+    def join(self, timeout=None):
+        self.calls.append("join")
+        return True
+
+    def wake(self):
+        self.calls.append("wake")
+
+    def set_port(self, port):
+        self.calls.append(("set_port", port))
+
+    def latest(self, allow_stale=False):
+        return self.snap, self.age
+
+    def take_events(self):
+        out, self.events = self.events, []
+        return out
+
+    def status(self):
+        return {"source": "telemetry", "state": "streaming", "port": 2942, "snapshots": 12}
+
+
+class Clock:
+    def __init__(self, t=1000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+PORT = 50051                                 # a port a stand-in is told; nothing listens there
+
+
+def held(reader=None, clock=None, on=True):
+    clock = clock or Clock()
+    r = ro.Readouts(None, None, reader=reader or StandIn(), clock=clock)
+    if on:
+        r.allow(True, port=PORT)
+    return r, r._reader, clock
+
+
+def model(seat="pilot", cls="DRAK_Golem", stale=False, balance=BALANCE, **ship):
+    """A model as clean() makes it (the board's input)."""
+    sh = {"class": cls, "speed": 187, "jump": False, "fuel": 0.9964, "gear": "up", "vtol": None,
+          "coupled": True, "power": {"main": True, "weapons": True, "thrusters": True, "shields": False},
+          "decoys": 48, "noise": 5}
+    sh.update(ship)
+    return {"seat": seat, "balance": balance, "verified": False, "stale": stale,
+            "ship": sh if seat in ("pilot", "seat") else None}
+
+
+# --------------------------------------------------------------------------- 1. clean()
+
+class CleanTest(unittest.TestCase):
+    def check_shape(self, m):
+        self.assertEqual(set(m), MODEL_KEYS)
+        if m["ship"] is not None:
+            self.assertEqual(set(m["ship"]), SHIP_KEYS)
+            self.assertEqual(set(m["ship"]["power"]), POWER_KEYS)
+        json.dumps(m, allow_nan=False)
+
+    def test_each_seat(self):
+        cases = [
+            ({"actor": actor("ON_FOOT")}, "foot"),
+            ({"actor": actor("EVA")}, "foot"),
+            ({"actor": actor("SEATED")}, None),                          # the climb in, or a chair
+            (seated("PILOT"), "pilot"),
+            (seated("GUNNER"), "seat"),
+            (seated("CREW"), "seat"),
+            (seated(None), "seat"),                                      # crew_role not sent
+            (dict(ship_msg(), actor=actor("ON_FOOT")), None),            # a vehicle part that lingered
+            (dict(ship_msg(), actor=actor("EVA")), None),
+        ]
+        for obj, want in cases:
+            with self.subTest(obj=json.dumps(obj["actor"]["state"]), vehicle="vehicle" in obj):
+                m = ro.clean(snap(obj))
+                self.check_shape(m)
+                self.assertEqual(m["seat"], want)
+                self.assertEqual(m["balance"], BALANCE)
+                self.assertIs(m["stale"], False)
+                self.assertIs(m["verified"], False)
+                self.assertEqual(m["ship"] is not None, want in ("pilot", "seat"))
+        self.assertIsNone(ro.clean(snap({})))                            # nothing at all
+        vonly = ro.clean(snap(ship_msg()))                               # a vehicle part alone
+        self.check_shape(vonly)
+        self.assertEqual((vonly["seat"], vonly["ship"], vonly["balance"]), (None, None, None))
+        self.assertIsNone(ro.clean(snap({"actor": {"state": {}}}))["seat"])   # UNSPECIFIED
+
+    def test_a_pilot_model(self):
+        m = ro.clean(snap(seated(speed=186.6, fuel=0.9964, gear="RETRACTED", vtol="RETRACTED",
+                                 power=("powerplants", "engines", "weapons", "shield_generators"))),
+                     vtol_ok=True)
+        self.assertEqual(m["ship"], {"class": "DRAK_Golem", "speed": 187, "jump": False, "fuel": 0.9964,
+                                     "gear": "up", "vtol": "in", "coupled": True,
+                                     "power": {"main": True, "weapons": True, "thrusters": True,
+                                               "shields": False},     # the emitters are off
+                                     "decoys": 48, "noise": 5})
+        self.assertIsNone(ro.clean(snap(seated(vtol="RETRACTED")))["ship"]["vtol"])   # not vtol_ok
+        self.assertIsNone(ro.clean(snap(seated(vtol="RETRACTED")), vtol_ok=1)["ship"]["vtol"])
+
+    def test_words_of_each_state(self):
+        for gear, want in (("RETRACTED", "up"), ("DEPLOYED", "down"), ("RETRACTING", "moving"),
+                           ("DEPLOYING", "moving"), (None, None)):
+            self.assertEqual(ro.clean(snap(seated(gear=gear)))["ship"]["gear"], want, gear)
+        for vtol, want in (("RETRACTED", "in"), ("DEPLOYED", "out"), ("RETRACTING", "moving"),
+                           ("DEPLOYING", "moving"), (None, None)):
+            self.assertEqual(ro.clean(snap(seated(vtol=vtol)), vtol_ok=True)["ship"]["vtol"], want, vtol)
+
+    def test_hostile_values_give_none_and_never_raise(self):
+        bad = ["187", "0.5", float("nan"), float("inf"), -float("inf"), -5, -0.25, 10 ** 30,
+               [1, [2, [3, [4]]]], {"a": {"b": [1]}}, b"bytes", None, object(),
+               "<b>x</b>\x00\x1b[31m‮⁦PILOT", "X" * 10240, "DRAK_Golem\n", "SEATED "]
+        for v in bad + [True, False]:
+            r = {n: v for n in ro.USED}
+            r.update(in_vehicle=True, locomotion="SEATED", crew_role="PILOT")
+            s = {"readings": r, "withheld": {"vtol": v}, "other": {"x": v}}
+            with self.subTest(v=repr(v)[:40]):
+                m = ro.clean(s, vtol_ok=True)
+                self.check_shape(m)
+                self.assertEqual(m["seat"], "pilot")
+                self.assertIsNone(m["balance"])
+                sh = m["ship"]
+                for k in ("speed", "fuel", "gear", "vtol", "decoys", "noise"):
+                    self.assertIsNone(sh[k], k)
+                # Only a text with a class name's shape is kept ("187" has it), never shown as is.
+                self.assertEqual(sh["class"], v if v == "187" else None)
+                self.assertIs(sh["jump"], False)                # limiter and esp equal: no jump
+                self.assertEqual(sh["coupled"], v if isinstance(v, bool) else None)
+                self.assertEqual(sh["power"], {k: v is True for k in POWER_KEYS})
+        # Booleans are not numbers, and a NaN does not slip through as a number.
+        r = {"balance_auec": True, "locomotion": "ON_FOOT"}
+        self.assertIsNone(ro.clean({"readings": r})["balance"])
+        # Shapes that are not a snapshot at all.
+        for s in (None, 5, "x", [], {"readings": None}, {"readings": [1, 2]}, {"readings": "x"},
+                  {"readings": {"in_vehicle": [True]}}, {"withheld": {}}):
+            self.assertIsNone(ro.clean(s), repr(s))
+        deep = []
+        for _ in range(10000):
+            deep = [deep]
+        m = ro.clean({"readings": {"locomotion": "SEATED", "in_vehicle": True, "crew_role": deep,
+                                   "gear": deep, "vehicle_class": deep}, "withheld": deep})
+        self.assertEqual((m["seat"], m["ship"]["gear"], m["ship"]["class"]), ("seat", None, None))
+        # A class name keeps only its shape: letters, digits and underscores, 1 to 64 of them.
+        for cls, want in (("DRAK_Golem", "DRAK_Golem"), ("A" * 64, "A" * 64), ("A" * 65, None),
+                          ("DRAK-Golem", None), ("DRAK Golem", None), ("", None), ("Gölem", None),
+                          ("DRAK_Golem<script>", None), ("１２", None)):
+            r = {"locomotion": "SEATED", "in_vehicle": True, "vehicle_class": cls}
+            self.assertEqual(ro.clean({"readings": r})["ship"]["class"], want, cls)
+
+    def test_ranges(self):
+        def ship(**r):
+            base = {"locomotion": "SEATED", "in_vehicle": True, "crew_role": "PILOT"}
+            base.update(r)
+            return ro.clean({"readings": base})["ship"]
+        self.assertEqual(ship(speed_mps=0.4)["speed"], 0)
+        self.assertEqual(ship(speed_mps=299792458)["speed"], 299792458)
+        self.assertIsNone(ship(speed_mps=299792459)["speed"])
+        self.assertIsNone(ship(speed_mps=-1.0)["speed"])
+        self.assertEqual(ship(fuel_hydrogen_frac=1.0005)["fuel"], 1.0)    # the table's tolerance
+        self.assertIsNone(ship(fuel_hydrogen_frac=1.01)["fuel"])
+        self.assertIsNone(ship(fuel_hydrogen_frac=-0.001)["fuel"])
+        self.assertEqual(ship(fuel_hydrogen_frac=0.123456)["fuel"], 0.1235)
+        self.assertEqual(ship(decoys=9999, noise=0)["decoys"], 9999)
+        self.assertIsNone(ship(decoys=10000)["decoys"])
+        self.assertEqual(ship(noise=0)["noise"], 0)
+        self.assertEqual(ro.clean({"readings": {"locomotion": "ON_FOOT", "balance_auec": 10 ** 15}})["balance"], 10 ** 15)
+        self.assertIsNone(ro.clean({"readings": {"locomotion": "ON_FOOT", "balance_auec": 10 ** 15 + 1}})["balance"])
+        self.assertIsNone(ro.clean({"readings": {"locomotion": "ON_FOOT", "balance_auec": -1}})["balance"])
+
+    def test_other_changes_nothing(self):
+        s = snap(seated(speed=50.0, fuel=0.5, power=POWER_ALL))
+        want = ro.clean(s, vtol_ok=True)
+        for other in ({"vehicle": {"state": {"pilot_name": "Someone_Else", "x": list(range(100))}}},
+                      {"player": "<img src=x>", "seat": "foot", "ship": None, "balance": 1},
+                      {"readings": {"in_vehicle": False}}, "x" * 100000, None, [1, 2, 3]):
+            self.assertEqual(ro.clean(dict(s, other=other), vtol_ok=True), want)
+        # Keys the model does not name, in readings or beside them, change nothing either.
+        r = dict(s["readings"], pilot_name="Someone_Else", seat="Seat_Pilot_123", vehicle_manufacturer="X")
+        self.assertEqual(ro.clean(dict(s, readings=r, extra={"a": 1}), vtol_ok=True), want)
+
+    def test_verified_follows_the_table(self):
+        s = snap(seated())
+        self.assertIs(ro.clean(s)["verified"], False)
+        with mock.patch.object(tr, "VERIFIED", frozenset(ro.USED)):
+            self.assertIs(ro.clean(s)["verified"], True)
+        with mock.patch.object(tr, "VERIFIED", frozenset(ro.USED[1:])):
+            self.assertIs(ro.clean(s)["verified"], False)
+        self.assertEqual(tr.VERIFIED, frozenset())
+        self.assertTrue(all(v["verified"] is False for v in READINGS.info.values()))
+        with mock.patch.object(tr, "VERIFIED", frozenset({"speed_mps"})):
+            info = tr.Readings(SCHEMA, fake.RESPONSE).info
+        self.assertIs(info["speed_mps"]["verified"], True)
+        self.assertIs(info["fuel_hydrogen_frac"]["verified"], False)
+        self.assertNotIn("crew_role", READINGS.missing)
+
+
+# --------------------------------------------------------------------------- 2. a scripted stream
+
+class ScriptedStreamTest(unittest.TestCase):
+    """The order the first recording shows [seen 2026-11-27]: on foot, the seat taken with no
+    vehicle part yet, the partial first vehicle message, power on, NAV mode, take-off, the
+    quantum jump (speed frozen), the arrival, and decoupled (an empty message)."""
+
+    def test_the_first_recordings_order(self):
+        on = ("powerplants", "engines", "weapons", "life_support", "sensors")
+        steps = [
+            ("on foot", {"actor": actor("ON_FOOT")}, False,
+             {"seat": "foot", "ship": None}),
+            ("seat taken, no vehicle part", {"actor": actor("SEATED")}, False,
+             {"seat": None, "ship": None}),
+            ("first vehicle message, partial", seated(esp=False, cm=(0, 0)), False,
+             {"seat": "pilot", "ship": {"class": "DRAK_Golem", "speed": 0, "jump": False, "fuel": None,
+                                        "gear": "down", "vtol": None, "coupled": True,
+                                        "power": dict.fromkeys(POWER_KEYS, False), "decoys": 0, "noise": 0}}),
+            ("power on", seated(fuel=1.0, vtol="RETRACTED", power=POWER_ALL), True,
+             {"seat": "pilot", "ship": {"class": "DRAK_Golem", "speed": 0, "jump": False, "fuel": 1.0,
+                                        "gear": "down", "vtol": "in", "coupled": True,
+                                        "power": dict.fromkeys(POWER_KEYS, True), "decoys": 48, "noise": 5}}),
+            ("NAV mode: shields off", seated(fuel=0.9990, vtol="RETRACTED", power=on), True,
+             {"ship.power": {"main": True, "weapons": True, "thrusters": True, "shields": False}}),
+            ("take-off, gear moving", seated(speed=12.6, fuel=0.9985, gear="RETRACTING", vtol="RETRACTED", power=on), True,
+             {"ship.gear": "moving", "ship.speed": 13}),
+            ("gear up", seated(speed=754.2, fuel=0.9970, gear="RETRACTED", vtol="RETRACTED", power=on), True,
+             {"ship.gear": "up", "ship.speed": 754, "ship.jump": False}),
+            ("the jump: speed frozen", seated(speed=344.78, fuel=0.9966, gear="RETRACTED", vtol="RETRACTED",
+                                              power=on, limiter=True, esp=False), True,
+             {"ship.jump": True, "ship.speed": None, "ship.fuel": 0.9966}),
+            ("arrival", seated(speed=0.0, fuel=0.9966, gear="RETRACTED", vtol="RETRACTED", power=POWER_ALL), True,
+             {"ship.jump": False, "ship.speed": 0, "ship.power": dict.fromkeys(POWER_KEYS, True)}),
+            ("decoupled: the message sent empty", seated(speed=80.0, fuel=0.9964, gear="RETRACTED",
+                                                         vtol="RETRACTED", power=POWER_ALL, coupled=False), True,
+             {"ship.coupled": False, "ship.speed": 80}),
+        ]
+        for name, obj, vtol_ok, want in steps:
+            with self.subTest(step=name):
+                m = ro.clean(snap(obj), vtol_ok=vtol_ok)
+                self.assertEqual(m["balance"], BALANCE)
+                for k, v in want.items():
+                    got = m
+                    for part in k.split("."):
+                        got = got[part]
+                    self.assertEqual(got, v, k)
+
+
+# --------------------------------------------------------------------------- 3. Readouts
+
+class ReadoutsTest(unittest.TestCase):
+    def test_the_settle_second(self):
+        r, rd, clock = held()
+        rd.snap, rd.age = snap({"actor": actor("SEATED")}), 0.0
+        self.assertIsNone(r.sample()["seat"])
+        rd.snap, rd.age = snap(seated(cm=(0, 0))), 0.0       # the vehicle part appears at 1000.0
+        m = r.sample()
+        self.assertEqual((m["seat"], m["ship"]), (None, None))
+        clock.t += 0.5
+        self.assertIsNone(r.sample()["ship"])
+        clock.t += 0.25
+        self.assertIsNone(r.sample()["ship"])
+        clock.t += 0.25                                       # 1.0 s after it appeared
+        rd.snap = snap(seated())
+        m = r.sample()
+        self.assertEqual((m["seat"], m["ship"]["decoys"]), ("pilot", 48))
+        # An older snapshot's age counts: a part first seen 0.5 s old settles 0.5 s later.
+        r, rd, clock = held()
+        rd.snap, rd.age = snap(seated()), 0.5
+        self.assertIsNone(r.sample()["ship"])
+        clock.t += 0.25
+        self.assertIsNone(r.sample()["ship"])
+        clock.t += 0.25
+        rd.age = 0.0625
+        self.assertEqual(r.sample()["seat"], "pilot")
+        # The part stopping and coming back settles again.
+        rd.snap = snap({"actor": actor("ON_FOOT")})
+        self.assertEqual(r.sample()["seat"], "foot")
+        clock.t += 5
+        rd.snap = snap(seated())
+        self.assertIsNone(r.sample()["ship"])
+        clock.t += 1.0
+        self.assertEqual(r.sample()["seat"], "pilot")
+        # Another vehicle settles again too.
+        rd.snap = snap(seated(entity="TEST_Golem_2000"))
+        self.assertIsNone(r.sample()["ship"])
+
+    def test_stale_for_hold_then_none(self):
+        r, rd, clock = held()
+        rd.snap, rd.age = snap(seated()), 0.0
+        r.sample()                                            # the settle second
+        clock.t += 2
+        fresh = r.sample()
+        self.assertEqual((fresh["stale"], fresh["seat"]), (False, "pilot"))
+        rd.snap = None
+        for age in (3.1, 5.0, ro.HOLD_S):
+            rd.age = age
+            m = r.sample()
+            self.assertIs(m["stale"], True, age)
+            self.assertEqual(dict(m, stale=False), fresh)
+        self.assertIs(fresh["stale"], False)                  # never changed in place
+        rd.age = ro.HOLD_S + 0.01
+        self.assertIsNone(r.sample())
+        rd.age = 5.0                                          # a hold does not come back after it ended
+        self.assertIsNone(r.sample())
+        # Not connected: None at once.
+        r, rd, clock = held()
+        rd.snap, rd.age = snap(seated()), 0.0
+        r.sample()
+        rd.snap, rd.age = None, None
+        self.assertIsNone(r.sample())
+        # A silent stream before any snapshot was sampled holds nothing.
+        r, rd, clock = held()
+        rd.snap, rd.age = None, 2.0
+        self.assertIsNone(r.sample())
+
+    def test_version_moves_only_with_the_model(self):
+        r, rd, clock = held()
+        self.assertEqual(r.version, 0)
+        self.assertIsNone(r.sample())
+        self.assertEqual(r.version, 0)
+        rd.snap, rd.age = snap(seated(speed=187.0)), 0.0
+        clock.t += 1
+        r.sample()
+        clock.t += 1
+        m = r.sample()
+        v = r.version
+        self.assertEqual(m["ship"]["speed"], 187)
+        for speed in (187.0, 187.4, 186.6):                   # rounds to the same number
+            rd.snap = snap(seated(speed=speed))
+            clock.t += 1
+            self.assertIs(r.sample(), m)
+            self.assertEqual(r.version, v)
+        rd.snap = snap(seated(speed=188.0))
+        clock.t += 1
+        self.assertEqual(r.sample()["ship"]["speed"], 188)
+        self.assertEqual(r.version, v + 1)
+        self.assertIs(r.model, r.sample())
+        self.assertEqual(r.version, v + 1)
+
+    def test_the_gate(self):
+        r, rd, clock = held(on=False)
+        self.assertIs(r.allowed(), False)
+        rd.snap, rd.age = snap(seated()), 0.0
+        self.assertIsNone(r.sample())                         # closed: nothing reaches the page
+        r.allow(True)                                         # no port announced: stays closed
+        self.assertIs(r.allowed(), False)
+        for on in (1, "yes", [True], None):                   # only True opens it
+            r.allow(on, port=PORT)
+            self.assertIs(r.allowed(), False, on)
+        self.assertEqual(rd.calls, [("set_port", PORT)])      # the port is kept, the gate shut
+        r.allow(True)                                         # the port from before is enough
+        self.assertIs(r.allowed(), True)
+        self.assertEqual(rd.calls, [("set_port", PORT), "wake"])
+        r.allow(True)
+        r.allow(True, port=PORT)
+        self.assertEqual(rd.calls, [("set_port", PORT), "wake"])   # no edge, no new port: nothing
+        for bad in (0, 70000, True, "2942", 2942.0, -1, None):
+            r.allow(True, port=bad)
+        self.assertEqual(rd.calls, [("set_port", PORT), "wake"])
+        r.allow(False, port=2942)                              # a new port while closed: passed on
+        self.assertIs(r.allowed(), False)
+        self.assertEqual(rd.calls[-1], ("set_port", 2942))
+        self.assertIsNone(r.sample())
+        r.allow(True)
+        self.assertEqual(rd.calls[-1], "wake")
+        r.nudge()
+        self.assertEqual(rd.calls[-2:], ["wake", "wake"])
+        r.start()
+        r.stop()
+        self.assertTrue(r.join(1))
+        self.assertEqual(rd.calls[-3:], ["start", "stop", "join"])
+
+    def test_no_port_no_connection(self):
+        """The held reader has no default port, and the gate needs one: a log that announced
+        nothing leads to no connection at all (the T036 review: allow(True) went to 2942)."""
+        made = []
+
+        class Stub:                                           # stands in for the socket's client
+            def __init__(self, port, *a, **k):
+                made.append(port)
+
+            def connect(self):
+                raise OSError("stub: nothing connects in this test")
+
+            def close(self):
+                pass
+        with lib.TempDir() as tmp, mock.patch.object(h2, "GrpcStream", Stub):
+            exe = str(tmp / "StarCitizen.exe")
+            lib.write(exe, synthetic_exe(fake.blobs()))
+            r = ro.Readouts(exe, str(tmp / "schema.json"))
+            self.assertIsNone(r._reader.default_port)
+            self.assertIsNone(r._reader.status()["port"])
+            r.start()
+            try:
+                r.allow(True)                                 # the game runs, nothing announced
+                time.sleep(0.4)
+                self.assertIs(r.allowed(), False)
+                self.assertEqual(made, [])
+                port = fake.free_port()
+                r.allow(True, port=port)
+                deadline = time.monotonic() + 5
+                while not made and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertEqual(made[:1], [port])
+                self.assertNotIn(2942, made)
+            finally:
+                r.stop()
+                self.assertTrue(r.join(3))
+            made.clear()
+            rd = tm.TelemetryReader(schema=fake.make_schema(), game_running=lambda: True,
+                                    default_port=None, retry_steps=((None, 0.05),))
+            rd.start()
+            try:
+                time.sleep(0.4)
+                st = rd.status()
+                self.assertEqual((made, st["state"], st["reason"]), ([], "idle", "no port announced"))
+            finally:
+                rd.stop()
+                self.assertTrue(rd.join(3))
+        self.assertEqual(tm.TelemetryReader().default_port, tm.DEFAULT_PORT)   # unchanged for capture tools
+
+    def test_the_stream_lost_forgets_the_vehicle(self):
+        r, rd, clock = held()
+        rd.snap, rd.age = snap(seated(vtol="RETRACTED")), 0.0
+        r.sample()
+        clock.t += 1
+        self.assertEqual(r.sample()["ship"]["vtol"], "in")
+        rd.snap, rd.age = None, None                          # the connection ends
+        clock.t += 1
+        self.assertIsNone(r.sample())
+        rd.snap, rd.age = snap(seated(vtol="DEPLOYED")), 0.0  # the same vehicle, a new connection
+        clock.t += 1
+        self.assertIsNone(r.sample()["ship"])                 # settles again
+        clock.t += 1
+        self.assertIsNone(r.sample()["ship"]["vtol"])         # and has not shown VTOL moving yet
+
+    def test_the_gate_is_set_before_the_wake(self):
+        seen = []
+
+        class Peeking(StandIn):
+            def wake(self):
+                seen.append(r.allowed())
+
+            def set_port(self, port):
+                seen.append(("port", r.allowed()))
+
+        r = ro.Readouts(None, None, reader=Peeking())
+        r.allow(True, port=3000)
+        self.assertEqual(seen, [("port", True), True])
+
+    def test_vtol_only_after_it_has_moved(self):
+        r, rd, clock = held()
+
+        def at(**kw):
+            rd.snap, rd.age = snap(seated(**kw)), 0.0
+            clock.t += 1
+            m = r.sample()
+            return m["ship"]["vtol"] if m["ship"] else "hidden"
+        self.assertEqual(at(vtol="DEPLOYED"), "hidden")        # the settle second
+        self.assertIsNone(at(vtol="DEPLOYED"))                 # a parked ship, or one without VTOL
+        self.assertEqual(at(vtol="RETRACTING"), "moving")
+        self.assertEqual(at(vtol="RETRACTED"), "in")
+        self.assertEqual(at(vtol="DEPLOYING"), "moving")
+        self.assertEqual(at(vtol="DEPLOYED"), "out")           # stays shown once it has moved
+        self.assertEqual(at(vtol="DEPLOYED", entity="TEST_Other_2"), "hidden")   # another vehicle
+        self.assertIsNone(at(vtol="DEPLOYED", entity="TEST_Other_2"))
+        self.assertEqual(at(vtol="RETRACTED", entity="TEST_Other_2"), "in")
+        rd.snap = snap({"actor": actor("ON_FOOT")})             # the vehicle part stops
+        clock.t += 1
+        self.assertEqual(r.sample()["seat"], "foot")
+        self.assertEqual(at(vtol="DEPLOYED", entity="TEST_Other_2"), "hidden")
+        self.assertIsNone(at(vtol="DEPLOYED", entity="TEST_Other_2"))
+        self.assertEqual(at(vtol=None, entity="TEST_Other_2"), None)          # UNSPECIFIED is no move
+        self.assertIsNone(at(vtol="DEPLOYED", entity="TEST_Other_2"))
+        with mock.patch.object(ro, "SHOW_VTOL", False):
+            self.assertIsNone(at(vtol="RETRACTED", entity="TEST_Other_2"))
+            self.assertIsNone(at(vtol="RETRACTED", entity="TEST_Other_2"))
+        self.assertEqual(at(vtol="RETRACTED", entity="TEST_Other_2"), "in")
+
+    def test_events_are_drained_and_counted(self):
+        r, rd, clock = held()
+        rd.events = [{"kind": "telemetry.ACTOR_ENTER_SEAT"}] * 3
+        r.sample()
+        self.assertEqual(rd.events, [])
+        self.assertEqual(r.status()["events_seen"], 3)
+        rd.events = "not a list"
+        r.sample()
+        self.assertEqual(r.status()["events_seen"], 3)
+
+    def test_status_holds_no_reading_value(self):
+        r, rd, clock = held()
+        rd.snap, rd.age = snap(seated(entity="ZQENTITY_Unique_778899", cls="ZQCLASS_Unique",
+                                      speed=4321.0, fuel=0.4321, cm=(77, 66))), 0.0
+        rd.snap["readings"]["balance_auec"] = 987654321
+        clock.t += 2
+        r.sample()
+        clock.t += 2
+        m = r.sample()
+        self.assertEqual(m["balance"], 987654321)
+        text = json.dumps(r.status())
+        for value in ("987654321", "987,654,321", "4321", "0.4321", "ZQCLASS", "ZQENTITY", "77", "66",
+                      "DRAK", "Golem"):
+            self.assertNotIn(value, text)
+        st = r.status()
+        self.assertEqual((st["allowed"], st["seat"], st["ship_shown"], st["stale"], st["version"]),
+                         (True, "pilot", True, False, r.version))
+        self.assertEqual((st["state"], st["port"]), ("streaming", 2942))   # the reader's own
+        r.allow(False)
+        r.sample()
+        st = r.status()
+        self.assertEqual((st["allowed"], st["seat"], st["ship_shown"]), (False, None, False))
+
+    def test_a_real_reader_behind_a_closed_gate_reads_and_connects_nothing(self):
+        with lib.TempDir() as tmp:
+            exe = str(tmp / "StarCitizen.exe")
+            cache = str(tmp / "data" / "telemetry" / "schema.json")
+            lib.write(exe, synthetic_exe(fake.blobs()))
+            calls = []
+            real = proto.load_schema
+            with mock.patch.object(proto, "load_schema", lambda *a, **k: (calls.append(a), real(*a, **k))[1]):
+                r = ro.Readouts(exe, cache)
+                self.assertIsInstance(r._reader, tm.TelemetryReader)
+                self.assertIs(r._reader.game_running(), False)
+                r.start()
+                try:
+                    deadline = time.monotonic() + 3
+                    while r.status()["state"] != "idle" and time.monotonic() < deadline:
+                        time.sleep(0.02)
+                    time.sleep(0.2)
+                    st = r.status()
+                    self.assertEqual(st["state"], "idle")
+                    self.assertEqual((st["connects"], st["refusals"], st["allowed"]), (0, 0, False))
+                    self.assertEqual(calls, [])               # not even the program file
+                    self.assertIsNone(r.sample())
+                finally:
+                    r.stop()
+                    self.assertTrue(r.join(3))
+            self.assertFalse(os.path.exists(cache))
+
+    def test_the_cache_writer_is_passed_through(self):
+        def writer(p, o):
+            return True
+        r = ro.Readouts("x.exe", "y.json", cache_write=writer)
+        self.assertIs(r._reader.cache_write, writer)
+        self.assertIsNone(ro.Readouts("x.exe", "y.json")._reader.cache_write)
+        with lib.TempDir() as tmp:
+            exe = str(tmp / "StarCitizen.exe")
+            cache = str(tmp / "data" / "telemetry" / "schema.json")
+            lib.write(exe, synthetic_exe(fake.blobs()))
+            got = []
+            schema, how = proto.load_schema(exe, cache, write=lambda p, o: got.append((p, o)) or True)
+            self.assertEqual(how, "read")
+            self.assertEqual(len(got), 1)
+            self.assertEqual(got[0][0], os.path.abspath(cache))
+            self.assertEqual(got[0][1]["format"], proto.CACHE_FORMAT)
+            self.assertEqual(proto.Schema.from_json(json.loads(json.dumps(got[0][1]["schema"]))).hash, schema.hash)
+            self.assertFalse(os.path.exists(cache))           # its own write was not made
+            self.assertFalse(os.path.exists(os.path.dirname(cache)))
+
+            def boom(p, o):
+                raise OSError("disk")
+            for w in (boom, lambda p, o: False):
+                schema2, how2 = proto.load_schema(exe, cache, write=w)
+                self.assertEqual((how2, schema2.hash), ("read", schema.hash))
+                self.assertFalse(os.path.exists(cache))
+            self.assertEqual(proto.load_schema(exe, cache)[1], "read")   # without one: its own write
+            self.assertTrue(os.path.exists(cache))
+            self.assertEqual(proto.load_schema(exe, cache, write=boom)[1], "cache")
+
+
+# --------------------------------------------------------------------------- 4. the recordings
+
+def _captures():
+    folder = Path(os.environ.get("SCDASH_CAPTURES") or (config.DATA_DIR / "telemetry"))
+    return {p.name: p for p in folder.glob("capture-*.sctlm")} if folder.is_dir() else {}
+
+
+class Replay(StandIn):
+    """A reader that plays a capture back at the clock's time, as latest() would hand it out."""
+
+    def __init__(self, path, clock):
+        super().__init__()
+        header, self.msgs = tm.read_capture(str(path))
+        self.schema = tm.schema_of_capture(header)
+        self.tname = self.schema.stream_response_type()
+        self.readings = tr.Readings(self.schema, self.tname)
+        self.clock = clock
+        self.i = -1
+
+    def latest(self, allow_stale=False):
+        while self.i + 1 < len(self.msgs) and self.msgs[self.i + 1][0] <= self.clock.t:
+            self.i += 1
+        if self.i < 0:
+            return None, None
+        t, raw = self.msgs[self.i]
+        age = self.clock.t - t
+        if age > tm.STALE_S:
+            return None, age
+        out = self.readings.build(self.schema.decode_safe(self.tname, raw))
+        out.pop("events", None)
+        out.update(stale=False)
+        return out, age
+
+
+@unittest.skipUnless(len(_captures()) >= 2, "the user's two recordings are not here (dashboard/data/telemetry)")
+class RecordingsTest(unittest.TestCase):
+    """Sampled once a second, as the service will. Compares only the seat, the jump flag and the
+    coupled flag: nothing else from the recordings is asserted on, so no value can be printed."""
+
+    def run_capture(self, name):
+        caps = _captures()
+        if name not in caps:
+            self.skipTest("%s is not here" % name)
+        clock = Clock(0.0)
+        rep = Replay(caps[name], clock)
+        r = ro.Readouts(None, None, reader=rep, clock=clock)
+        r.allow(True, port=PORT)
+        out = {}
+        end = int(rep.msgs[-1][0])
+        for t in range(0, end + 1):
+            clock.t = float(t)
+            m = r.sample()
+            snap_, _ = rep.latest()
+            self.assertTrue(snap_ is None or ro.clean(snap_) is not None)     # no exception, a model
+            sh = m["ship"] if m else None
+            out[t] = (m["seat"] if m else None, sh["jump"] if sh else None, sh["coupled"] if sh else None)
+        return out
+
+    def test_the_first_recording(self):
+        out = self.run_capture("capture-20261128-013116.sctlm")
+        self.assertEqual(out[10][0], "foot")
+        first_pilot = min(t for t, v in out.items() if v[0] == "pilot")
+        self.assertTrue(190 <= first_pilot <= 193, "the seat turned pilot at %d s" % first_pilot)
+        for t, (seat, jump, _) in out.items():
+            if 283 <= t <= 428:
+                self.assertIs(jump, True, "no jump at %d s" % t)
+            elif not 281 <= t <= 430:
+                self.assertIsNot(jump, True, "a jump at %d s" % t)
+
+    def test_the_second_recording(self):
+        out = self.run_capture("capture-20261128-020307.sctlm")
+        # Its first message is at 0.02 s, so 1 s is the settle second: the ship part shows from 2 s.
+        self.assertEqual(out[1], (None, None, None))
+        for t in range(2, 18):
+            self.assertIs(out[t][2], True, "not coupled at %d s" % t)
+        for t in list(range(20, 32)) + list(range(44, 51)):
+            self.assertIs(out[t][2], False, "coupled at %d s" % t)
+        self.assertTrue(all(v[0] == "pilot" for t, v in out.items() if t >= 2))
+
+
+# --------------------------------------------------------------------------- 5. the log event
+
+TS = "<2026-11-28T17:27:00.123Z>"
+SVC = "[sc.game.telemetry.v1.GameTelemetryService]: "
+REAL = TS + "    " + SVC + "127.0.0.1:2942 [Insecure]"
+FIRST = '<2026-11-28T17:26:55.000Z> BackupNameAttachment=" Build(13220821) 28 Nov 26 (09 26 55)"  -- used by backup system'
+
+
+def parse(lines):
+    p = events.EventParser()
+    p.begin(FIRST.encode())
+    data = [x.encode("utf-8") for x in lines]
+    offs, pos = [], 0
+    for x in data:
+        offs.append(pos)
+        pos += len(x) + 1
+    p.lines(data, offs)
+    p.flush()
+    return p.take()
+
+
+def announced(lines):
+    return [e.port for e in parse(lines) if e.kind == "stream_announced"]
+
+
+class AnnouncementTest(unittest.TestCase):
+    def test_the_real_line(self):
+        self.assertEqual(announced([FIRST, REAL]), [2942])
+        self.assertEqual(announced([FIRST, REAL + "\r"]), [2942])
+        ev = next(e for e in parse([FIRST, REAL]) if e.kind == "stream_announced")
+        self.assertEqual(events.event_from_dict(ev.to_dict()), ev)
+        self.assertEqual(ev.to_dict()["port"], 2942)
+
+    def test_accepted_shapes(self):
+        for tail, port in (("127.0.0.1:2942", 2942), ("localhost:3000 [Insecure]", 3000),
+                           ("0.0.0.0:2942 [Secure]", 2942), ("127.0.0.1:65535", 65535), ("127.0.0.1:1", 1)):
+            self.assertEqual(announced([FIRST, TS + "    " + SVC + tail]), [port], tail)
+
+    def test_refused(self):
+        bad = [
+            TS + "    " + SVC + "192.168.1.5:2942 [Insecure]",          # another host
+            TS + "    " + SVC + "127.0.0.2:2942 [Insecure]",
+            TS + "    " + SVC + "127.0.0.1:0 [Insecure]",               # port 0
+            TS + "    " + SVC + "127.0.0.1:70000 [Insecure]",           # past 65535
+            TS + "    " + SVC + "127.0.0.1:294299",
+            TS + "    " + SVC + "127.0.0.1:2942 [Insecure] and more",   # text after the bracket
+            TS + "    " + SVC + "127.0.0.1:2942 [Insecure] [Secure]",   # two bracketed words
+            TS + "    " + SVC + "127.0.0.1:2942 [In secure]",
+            TS + "    " + SVC + "127.0.0.1:2942 ",
+            TS + "    " + SVC + "127.0.0.1:２９４２",                    # not ASCII digits
+            TS + "    " + SVC + "127.0.0.1:2942 [Insecure]\n127.0.0.1:1",
+            TS + " [Notice]    " + SVC + "127.0.0.1:2942 [Insecure]",   # the same text with a level part
+            TS + " [Notice] " + SVC + "127.0.0.1:2942 [Insecure]",
+            TS + " [Notice] <GRPC Server> " + SVC + "127.0.0.1:2942 [Insecure]",
+            TS + " " + SVC + "127.0.0.1:2942 [Insecure]",               # no leading spaces
+            TS + "  " + SVC + "127.0.0.1:2942 [Insecure]",
+            SVC + "127.0.0.1:2942 [Insecure]",                          # no time prefix
+        ]
+        for line in bad:
+            self.assertEqual(announced([FIRST, line]), [], line)
+        # Inside a notice, and in the middle of a notice's continuation piece.
+        notice = [TS + ' [Notice] <SHUDEvent_OnNotification> Added notification "Hello ' + SVC
+                  + '127.0.0.1:4444 [Insecure]" [12] to queue. [Team_CoreGameplayFeatures][Missions][Comms]']
+        self.assertEqual(announced([FIRST] + notice), [])
+        piece = [TS + ' [Notice] <SHUDEvent_OnNotification> Added notification "Two lines',
+                 TS + "  more words    " + SVC + '127.0.0.1:4444 [Insecure]" [13] to queue. [Team_x]']
+        evs = parse([FIRST] + piece)
+        self.assertEqual([e for e in evs if e.kind == "stream_announced"], [])
+        self.assertTrue(any(e.kind != "session_start" for e in evs))      # the notice was read
+
+    def state_of(self, lines):
+        st = pipeline.LogReader("Game.log", lib.NAMES, opener=lib.MemoryLog(
+            ("\n".join(lines) + "\n").encode()).opener)
+        while st.poll() == "read":
+            pass
+        st.finish()
+        return st.state
+
+    BLOCK = [FIRST,
+             "<2026-11-28T17:26:58.000Z> - Connected joystick0: MOZA AB6 FFB Base  {1002346E-0000-0000-0000-504944564944}",
+             REAL,
+             "<2026-11-28T17:27:30.000Z> [CSessionManager::OnClientSpawned] Spawned!",
+             "<2026-11-28T17:28:00.000Z> [Notice] <Join PU> address[192.0.2.1] port[1] shard[pub_x_1] locationId[1] [Team_GameServices][GIM][Matchmaking]",
+             "<2026-11-28T17:28:30.000Z> [CSessionManager::OnClientSpawned] Spawned!"]
+
+    def test_the_state_slot(self):
+        st = self.state_of(self.BLOCK)
+        self.assertEqual(st.stream["port"], 2942)
+        self.assertEqual(st.to_dict()["stream"], {"port": 2942, "t": "2026-11-28T17:27:00.123Z"})
+        self.assertEqual(st.session["spawns"], 1)
+        self.assertNotIn("stream_announced", [x["kind"] for x in st.to_dict()["feed"]])   # no feed line
+        # The first one wins.
+        later = TS.replace("27:00", "27:05") + "    " + SVC + "127.0.0.1:3000 [Insecure]"
+        st = self.state_of(self.BLOCK[:3] + [later] + self.BLOCK[3:])
+        self.assertEqual(st.stream["port"], 2942)
+        # After the first spawn into the world it changes nothing.
+        after = "<2026-11-28T17:29:00.000Z>    " + SVC + "127.0.0.1:3000 [Insecure]"
+        st = self.state_of(self.BLOCK[:2] + self.BLOCK[3:] + [after])
+        self.assertIsNone(st.stream)
+        self.assertIsNone(st.to_dict()["stream"])
+        st = self.state_of(self.BLOCK + [after])
+        self.assertEqual(st.stream["port"], 2942)
+        # A new session in the same file starts with none.
+        second = FIRST.replace("09 26 55", "10 00 00").replace("17:26:55", "18:00:00")
+        st = self.state_of(self.BLOCK + [second, "<2026-11-28T18:00:05.000Z> - Connected joystick0: MOZA AB6 FFB Base  {1002346E-0000-0000-0000-504944564944}"])
+        self.assertIsNone(st.stream)
+        self.assertIsNone(pipeline.LogReader("Game.log", lib.NAMES, opener=lib.MemoryLog(b"").opener).state.stream)
+
+    def test_whole_and_in_random_pieces(self):
+        lines = lib.sample_bytes("run_a.log").split(b"\n")
+        at = next(i for i, x in enumerate(lines) if b"Connected joystick2" in x) + 1
+        t = lines[at - 1][:26]
+        data = b"\n".join(lines[:at] + [t + b"    " + SVC.encode() + b"127.0.0.1:2942 [Insecure]\r"] + lines[at:])
+        with lib.TempDir() as tmp:
+            path = tmp / "Game.log"
+            lib.write(path, data)
+            whole = pipeline.read_whole(path, lib.NAMES)
+            want = json.dumps(whole.state.to_dict(private=True), sort_keys=True)
+            self.assertEqual(whole.state.stream["port"], 2942)
+            for seed, max_piece, read_piece in ((1, 9, 64), (2, 300, 1000), (3, 5000, 1 << 20)):
+                got = grown(data, seed, max_piece, read_piece)
+                self.assertEqual(json.dumps(got.state.to_dict(private=True), sort_keys=True), want, seed)
+            self.assertEqual(grown(data, 5, 40, 100, path=tmp / "g.log").state.stream["port"], 2942)
+
+
+# --------------------------------------------------------------------------- 6-9. the board
+
+def run_a_state(upto=None, extra=()):
+    """The state of samples/run_a.log read to the line holding `upto` (all of it when None),
+    with `extra` lines after it."""
+    lines = lib.sample_bytes("run_a.log").split(b"\n")
+    if upto is not None:
+        lines = lines[:next(i for i, x in enumerate(lines) if upto in x) + 1]
+    data = b"\n".join(lines + [x.encode() for x in extra]) + b"\n"
+    r = pipeline.LogReader("Game.log", NAMES, opener=lib.MemoryLog(data).opener)
+    while r.poll() == "read":
+        pass
+    return r.state
+
+
+SEAT_LEFT = b"releasing control token for 'DRAK_Golem_900000000014'"
+BOARDED = b"Leaving Armistice Zone - Caution Advised"          # after boarding, before the seat line
+LEFT_CHANNEL = ['<2026-11-27T00:05:40.000Z> [Notice] <SHUDEvent_OnNotification> Added notification '
+                '"You have left the channel \'Drake Golem : Pilot_Example\'.',
+                '<2026-11-27T00:05:40.000Z> : " [3] to queue. New queue size: 1, MissionId: '
+                '[00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]']
+
+
+def facts(state, m):
+    return rules.choose(state, None, None, True, m)[1]
+
+
+def ship_cell(state, m):
+    p = board.build(state, None, {}, (state.session["last_t"] or 1.8e9) + 5, True, readouts=m)
+    return p["strip"]["ship"]
+
+
+class SeatRulesTest(unittest.TestCase):
+    def test_seat_left_then_the_stream_says_pilot(self):
+        st = run_a_state(SEAT_LEFT)
+        self.assertIs(st.ship["seated"], False)
+        self.assertIs(st.ship["aboard"], True)
+        f = facts(st, None)
+        self.assertEqual((f.on_foot, f.ship_job), (True, None))                # the log alone
+        self.assertEqual(ship_cell(st, None), {"icon": "walk", "text": "On foot"})
+        f = facts(st, model("pilot"))
+        self.assertEqual((f.on_foot, f.ship_job, f.seat), (False, "mining", "pilot"))   # the job back
+        self.assertEqual(ship_cell(st, model("pilot")), {"icon": "ship", "text": "Drake Golem"})
+        self.assertEqual(facts(st, model("pilot", cls="drak_golem")).ship_job, "mining")   # case
+        f = facts(st, model("seat"))                                            # a turret, a crew seat
+        self.assertEqual((f.on_foot, f.ship_job), (False, "mining"))
+        p = board.build(st, None, {}, st.session["last_t"] + 5, True, readouts=model("pilot"))
+        self.assertEqual((p["view"]["rule"], p["view"]["name"]), ("ship", "mining"))
+        # A stale model: the log's answer.
+        f = facts(st, model("pilot", stale=True))
+        self.assertEqual((f.on_foot, f.ship_job, f.seat), (True, None, None))
+        self.assertEqual(ship_cell(st, model("pilot", stale=True)), {"icon": "walk", "text": "On foot"})
+        # A model with no seat: the log's answer.
+        self.assertEqual(facts(st, model(None)).on_foot, True)
+        for junk in ("x", 5, [], {"seat": "captain"}, {"seat": ["pilot"]}):
+            self.assertEqual((facts(st, junk).on_foot, facts(st, junk).seat), (True, None), junk)
+
+    def test_foot_while_the_log_says_boarded(self):
+        st = run_a_state(BOARDED)
+        self.assertIsNone(st.ship["seated"])
+        self.assertEqual(facts(st, None).ship_job, "mining")
+        self.assertEqual(ship_cell(st, None)["text"], "Drake Golem")
+        f = facts(st, model("foot"))
+        self.assertEqual((f.on_foot, f.ship_job), (True, None))
+        self.assertEqual(ship_cell(st, model("foot")), {"icon": "walk", "text": "On foot"})
+        self.assertEqual(facts(st, model("foot", stale=True)).ship_job, "mining")
+
+    def test_another_ship_class(self):
+        other = "AEGS_Avenger_Titan"
+        name = (lib_ref().ship(other) or {}).get("name") or ship_class(other)
+        self.assertNotIn("Golem", name)
+        # The log still holds the Golem's channel: the rules keep today's answer (seated in it).
+        st = run_a_state(BOARDED)
+        self.assertEqual(facts(st, model("pilot", cls=other)).ship_job, facts(st, None).ship_job)
+        self.assertEqual(ship_cell(st, model("pilot", cls=other)), {"icon": "ship", "text": name})
+        # The Golem's channel left: today's answer (not seated), and the stream's ship on the strip.
+        st = run_a_state(SEAT_LEFT, LEFT_CHANNEL)
+        self.assertIs(st.ship["aboard"], False)
+        today = facts(st, None)
+        f = facts(st, model("pilot", cls=other))
+        self.assertEqual((f.on_foot, f.ship_job), (today.on_foot, today.ship_job))
+        self.assertEqual((f.on_foot, f.ship_job), (True, None))
+        self.assertEqual(ship_cell(st, model("pilot", cls=other)), {"icon": "ship", "text": name})
+        # The same class as the log's ship, after its channel was left: back in the seat.
+        f = facts(st, model("pilot"))
+        self.assertEqual((f.on_foot, f.ship_job), (False, "mining"))
+        # No usable class: never the log's ship for the rules; the log's name on the strip.
+        f = facts(st, model("pilot", cls=None))
+        self.assertEqual((f.on_foot, f.ship_job), (True, None))
+        self.assertEqual(ship_cell(st, model("pilot", cls=None))["text"], views.SEAT_SHIP_WORD)
+        self.assertEqual(ship_cell(State_empty(), model("pilot", cls="DRAK_Golem"))["text"],
+                         (lib_ref().ship("DRAK_Golem") or {}).get("name") or ship_class("DRAK_Golem"))
+
+    def test_the_class_shape_is_checked_twice_the_same_way(self):
+        self.assertEqual((rules.CLASS_SHAPE.pattern, rules.CLASS_SHAPE.flags),
+                         (ro.CLASS_RE.pattern, ro.CLASS_RE.flags))
+        st = run_a_state(SEAT_LEFT, LEFT_CHANNEL)              # the log: not aboard any more
+        self.assertEqual(facts(st, model("pilot")).ship_job, "mining")   # the class fits: back in
+        for cls in ("DRAK Golem", "<b>", "A" * 65, "", 5, ["DRAK_Golem"]):
+            f = facts(st, model("pilot", cls=cls))
+            self.assertIsNone(f.stream_class, cls)
+            self.assertEqual((f.on_foot, f.ship_job), (True, None))
+
+    def test_same_ship(self):
+        sh = {"class": "DRAK_Golem", "name": "Drake Golem"}
+        self.assertTrue(rules.same_ship(sh, "DRAK_Golem"))
+        self.assertTrue(rules.same_ship(sh, "drak_golem"))
+        self.assertTrue(rules.same_ship({"class": None, "name": "Drake Golem"}, "DRAK_Golem"))
+        self.assertFalse(rules.same_ship({"class": None, "name": "Drake Golem"}, "DRAK_Golem_OX"))
+        self.assertFalse(rules.same_ship(sh, "AEGS_Avenger_Titan"))
+        for cls in (None, "", 5):
+            self.assertFalse(rules.same_ship(sh, cls))
+        self.assertFalse(rules.same_ship({"class": None, "name": None}, "DRAK_Golem"))
+        self.assertFalse(rules.same_ship(None, "DRAK_Golem"))
+
+
+def lib_ref():
+    from scdash import refdata
+    return refdata.shared()
+
+
+def State_empty():
+    from scdash.state import State
+    st = State(NAMES)
+    st.reset("s")
+    st.session["game"] = "in_game"
+    return st
+
+
+class PickTest(unittest.TestCase):
+    def test_a_pick_made_with_the_model_is_kept_with_it(self):
+        st = run_a_state(SEAT_LEFT)
+        now = st.session["last_t"] + 5
+        m = model("pilot")
+        pk = board.pick(st, None, "cargo", True, now, readouts=m)
+        p = board.build(st, None, {"view": pk}, now, True, readouts=m)
+        self.assertEqual((p["view"]["name"], p["view"]["picked"], p["view"]["pick_dropped"]),
+                         ("cargo", True, False))
+        self.assertEqual(p["view"]["rule"], "ship")
+        # The same pick under another model is another context: dropped.
+        p = board.build(st, None, {"view": pk}, now, True, readouts=None)
+        self.assertIs(p["view"]["pick_dropped"], True)
+        pk = board.pick(st, None, "cargo", True, now)
+        self.assertIs(board.build(st, None, {"view": pk}, now, True)["view"]["picked"], True)
+        self.assertEqual(rules.pick(st, None, "cargo", True, None, m)["context"],
+                         rules.choose(st, None, None, True, m)[0]["context"])
+
+
+class StateUntouchedTest(unittest.TestCase):
+    def test_a_thousand_builds_change_nothing(self):
+        st = run_a_state()
+        before = json.dumps(st.to_dict(private=True), sort_keys=True)
+        sb = json.dumps(summary.build_summary(st, complete=True, last_line_t=st.session["last_t"]), sort_keys=True)
+        rnd = random.Random(7)
+        now = st.session["last_t"] + 5
+        for i in range(1000):
+            m = model(rnd.choice(["pilot", "seat", "foot", None]), cls=rnd.choice(["DRAK_Golem", "AEGS_Avenger_Titan", None]),
+                      stale=rnd.random() < 0.2, speed=rnd.randint(0, 2000), fuel=rnd.random(),
+                      balance=rnd.randint(0, 10 ** 9))
+            p = board.build(st, None, {}, now + i, True, readouts=m if i % 7 else None)
+            self.assertEqual(p["problems"], [])
+        self.assertEqual(json.dumps(st.to_dict(private=True), sort_keys=True), before)
+        self.assertEqual(json.dumps(summary.build_summary(st, complete=True, last_line_t=st.session["last_t"]),
+                                    sort_keys=True), sb)
+        self.assertNotIn("readouts", before)
+        self.assertNotIn(str(BALANCE), before + sb)
+
+
+class PayloadTest(unittest.TestCase):
+    def payload(self, m, state=None, user=None):
+        st = state or run_a_state(BOARDED)
+        return board.build(st, None, user or {}, st.session["last_t"] + 5, True, readouts=m)
+
+    def ro_of(self, m, state=None):
+        return self.payload(m, state)["readouts"]
+
+    def test_the_example(self):
+        self.assertEqual(self.ro_of(model("pilot")), {
+            "stale": False, "verified": False, "balance": "4,321,987",
+            "ship": {"fuel": {"text": "99%", "fill": 0.9964, "tone": None},
+                     "speed": {"text": "187", "unit": "m/s"},
+                     "gear": {"text": "Up", "tone": None},
+                     "vtol": None,
+                     "flight": {"text": "Coupled", "tone": None},
+                     "power": [{"label": "Main", "on": True}, {"label": "Wpn", "on": True},
+                               {"label": "Thr", "on": True}, {"label": "Shd", "on": False}],
+                     "decoys": "48", "noise": "5"}})
+
+    def test_every_row(self):
+        def sh(**kw):
+            return self.ro_of(model("pilot", **kw))["ship"]
+        self.assertEqual(self.ro_of(model("foot"))["ship"], None)
+        self.assertEqual(self.ro_of(model("foot"))["balance"], "4,321,987")
+        self.assertIsNone(self.ro_of(model("foot", balance=None))["balance"])
+        self.assertIsNone(self.ro_of(None))
+        self.assertIsNone(self.payload(None)["readouts"])
+        self.assertIs(self.ro_of(model("pilot", stale=True))["stale"], True)
+        self.assertIs(self.ro_of(dict(model("pilot"), verified=True))["verified"], True)
+        self.assertEqual(self.ro_of(model("foot", balance=0))["balance"], "0")
+        # fuel
+        for fuel, text, tone in ((1.0, "100%", None), (0.9964, "99%", None), (0.2, "20%", None),
+                                 (0.1999, "19%", "warn"), (0.10, "10%", "warn"), (0.0999, "9%", "bad"),
+                                 (0.29, "29%", None), (0.57, "57%", None), (0.004, "1%", "bad"),
+                                 (0.0001, "1%", "bad"), (0.0, "0%", "bad")):
+            self.assertEqual(sh(fuel=fuel)["fuel"], {"text": text, "fill": fuel, "tone": tone}, fuel)
+        self.assertEqual(sh(fuel=None)["fuel"], {"text": None, "fill": 0, "tone": None})
+        self.assertEqual(sh(fuel=1.5)["fuel"], {"text": None, "fill": 0, "tone": None})
+        # speed
+        self.assertEqual(sh(speed=12345)["speed"], {"text": "12,345", "unit": "m/s"})
+        self.assertEqual(sh(speed=0)["speed"], {"text": "0", "unit": "m/s"})
+        self.assertEqual(sh(speed=None)["speed"], {"text": None, "unit": "m/s"})
+        self.assertEqual(sh(speed=345, jump=True)["speed"], {"text": None, "unit": "m/s"})
+        # gear and vtol
+        for v, words in (("up", ("Up", None)), ("down", ("Down", None)), ("moving", ("Moving", "warn"))):
+            self.assertEqual(sh(gear=v)["gear"], {"text": words[0], "tone": words[1]})
+        for v, words in (("in", ("In", None)), ("out", ("Out", None)), ("moving", ("Moving", "warn"))):
+            self.assertEqual(sh(vtol=v)["vtol"], {"text": words[0], "tone": words[1]})
+        self.assertIsNone(sh(gear=None)["gear"])
+        self.assertIsNone(sh(vtol=None)["vtol"])
+        # flight
+        self.assertEqual(sh(coupled=False)["flight"], {"text": "Decoupled", "tone": "warn"})
+        self.assertIsNone(sh(coupled=None)["flight"])
+        # power: always four, a missing flag reads off
+        self.assertEqual(sh(power={})["power"], [{"label": x, "on": False} for x in ("Main", "Wpn", "Thr", "Shd")])
+        self.assertEqual(sh(power=None)["power"], [{"label": x, "on": False} for x in ("Main", "Wpn", "Thr", "Shd")])
+        # counts
+        self.assertEqual((sh(decoys=None)["decoys"], sh(noise=None)["noise"]), (None, None))
+        self.assertEqual(sh(decoys=0)["decoys"], "0")
+
+    def test_only_its_own_words(self):
+        allowed = {"m/s", "Up", "Down", "Moving", "In", "Out", "Coupled", "Decoupled", "Main", "Wpn",
+                   "Thr", "Shd", "warn", "bad"}
+        import re
+        figure = re.compile(r"\d{1,3}(,\d{3})*%?")
+        rnd = random.Random(3)
+        for _ in range(200):
+            m = model(rnd.choice(["pilot", "seat", "foot"]), cls=rnd.choice(["DRAK_Golem", None]),
+                      speed=rnd.randint(0, 10 ** 6), fuel=rnd.random(), gear=rnd.choice(["up", "down", "moving", None]),
+                      vtol=rnd.choice(["in", "out", "moving", None]), coupled=rnd.choice([True, False, None]),
+                      decoys=rnd.randint(0, 9999), balance=rnd.randint(0, 10 ** 15))
+            block = self.ro_of(m)
+            for s in _strings(block):
+                self.assertTrue(s in allowed or figure.fullmatch(s), s)
+
+    def test_text_from_a_model_never_reaches_the_page(self):
+        evil = "<img src=x onerror=alert(1)>‮Someone_Else"
+        m = model("pilot", gear=evil, vtol=evil, coupled=evil, decoys=evil, fuel=evil, speed=evil,
+                  balance=evil, power={"main": evil}, cls=evil)
+        text = json.dumps(self.payload(m))
+        self.assertNotIn("img", text)
+        self.assertNotIn("Someone_Else", text)
+
+    def test_survives_the_scrubber_and_the_clip(self):
+        st = run_a_state(BOARDED)
+        m = model("pilot", speed=123456789, balance=999999999999999)
+        rules_f = rules.choose(st, None, None, True, m)[1]
+        ctx = views.Ctx(st, None, rules_f, st.session["last_t"] + 5)
+        self.assertEqual(self.payload(m, st)["readouts"], views.readouts(ctx))
+        self.assertEqual(self.payload(m, st)["readouts"]["balance"], "999,999,999,999,999")
+
+    def test_a_failing_part_is_named(self):
+        with mock.patch.object(views, "readouts", side_effect=KeyError("x")):
+            p = self.payload(model("pilot"))
+        self.assertIsNone(p["readouts"])
+        self.assertIn("readouts: KeyError", p["problems"])
+        with mock.patch.object(board, "_build", side_effect=KeyError("x")):
+            p = self.payload(model("pilot"))
+        self.assertIsNone(p["readouts"])
+        self.assertIn("build: KeyError", p["problems"])
+
+    def test_combat_figures(self):
+        st = run_a_state(BOARDED)
+        now = st.session["last_t"] + 5
+
+        def combat(m):
+            pk = board.pick(st, None, "combat", True, now, readouts=m)
+            p = board.build(st, None, {"view": pk}, now, True, readouts=m)
+            self.assertEqual(p["model"]["view"], "combat")
+            return p["model"]["telemetry"]
+        self.assertEqual(combat(model("pilot", decoys=31, noise=4)), {"decoys": "31", "noise": "4"})
+        self.assertEqual(combat(model("pilot", decoys=None, noise=4)), {"decoys": None, "noise": "4"})
+        self.assertIsNone(combat(model("pilot", stale=True)))
+        self.assertIsNone(combat(model("foot")))
+        self.assertIsNone(combat(None))
+        self.assertIsNone(combat(model(None)))
+
+
+class FixRoundTest(unittest.TestCase):
+    """The T036 review's findings and the mutations no test caught, each pinned here."""
+
+    def test_a_handle_shaped_class_never_reaches_the_page(self):
+        # Classes that pass the shape check but are no class the table knows: a handle, say.
+        states = {"boarded": run_a_state(BOARDED), "seat left": run_a_state(SEAT_LEFT),
+                  "channel left": run_a_state(SEAT_LEFT, LEFT_CHANNEL), "no ship": State_empty()}
+        for cls in ("Someone_Else", "Zxqv_Handle9"):
+            self.assertIsNone(lib_ref().ship(cls))
+            forms = {cls, cls.replace("_", " "), cls.lower(), cls.lower().replace("_", " ")}
+            forms |= {w.lower() for w in cls.split("_")}
+            for name, st in states.items():
+                now = (st.session["last_t"] or 1.8e9) + 5
+                for seat in ("pilot", "seat"):
+                    with self.subTest(cls=cls, state=name, seat=seat):
+                        m = model(seat, cls=cls)
+                        base = json.dumps(board.build(st, None, {}, now, True), ensure_ascii=False).lower()
+                        for user in ({}, {"view": board.pick(st, None, "combat", True, now, readouts=m)}):
+                            p = board.build(st, None, user, now, True, readouts=m)
+                            low = json.dumps(p, ensure_ascii=False).lower()
+                            for form in forms:
+                                self.assertEqual(low.count(form.lower()), base.count(form.lower()), form)
+                            self.assertEqual(p["strip"]["ship"], {"icon": "ship", "text": views.SEAT_SHIP_WORD})
+
+    def test_the_table_name_comes_first(self):
+        other = "AEGS_Avenger_Titan"
+        info = lib_ref().ship(other)
+        self.assertTrue(info and info.get("name"))
+        for st in (run_a_state(BOARDED), run_a_state(SEAT_LEFT), State_empty()):
+            self.assertEqual(ship_cell(st, model("pilot", cls=other))["text"], info["name"])
+        # The log's name when the table does not know the class but the log's record is it.
+        st = run_a_state(SEAT_LEFT)
+        st.ship["class"] = "ZZQ_Unlisted"
+        self.assertIsNone(lib_ref().ship("ZZQ_Unlisted"))
+        self.assertEqual(ship_cell(st, model("pilot", cls="ZZQ_Unlisted"))["text"], "Drake Golem")
+
+    def test_a_seat_in_another_ship_after_the_seat_line(self):
+        st = run_a_state(SEAT_LEFT)
+        now = st.session["last_t"] + 5
+        m = model("pilot", cls="AEGS_Avenger_Titan", decoys=31, noise=4)
+        f = facts(st, m)
+        self.assertEqual((f.on_foot, f.ship_job), (True, None))           # the log's line decides
+        p = board.build(st, None, {}, now, True, readouts=m)
+        self.assertNotEqual(p["view"]["rule"], "ship")
+        self.assertNotEqual(p["view"]["name"], "mining")
+        self.assertNotIn("Drake Golem", p["view"]["why"])
+        pk = board.pick(st, None, "combat", True, now, readouts=m)
+        combat = board.build(st, None, {"view": pk}, now, True, readouts=m)["model"]
+        self.assertEqual((combat["view"], combat["on_foot"], combat["telemetry"]), ("combat", True, None))
+        self.assertIsNone(combat["ship"])
+        # In a seat of the log's own ship: back in it, its job and its figures.
+        m = model("pilot", decoys=31, noise=4)
+        self.assertEqual(facts(st, m).ship_job, "mining")
+        pk = board.pick(st, None, "combat", True, now, readouts=m)
+        self.assertEqual(board.build(st, None, {"view": pk}, now, True, readouts=m)["model"]["telemetry"],
+                         {"decoys": "31", "noise": "4"})
+
+    def test_a_ship_that_is_not_the_users(self):
+        joined = ['<2026-11-27T00:06:00.000Z> [Notice] <SHUDEvent_OnNotification> Added notification '
+                  '"You have joined channel \'Drake Golem : OtherPilot_9\'.',
+                  '<2026-11-27T00:06:00.000Z> : " [4] to queue. New queue size: 1, MissionId: '
+                  '[00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]']
+        st = run_a_state(SEAT_LEFT, joined)
+        self.assertIs(st.ship["own"], False)
+        self.assertEqual(st.ship["name"], "Drake Golem")
+        for seat in ("pilot", "seat"):
+            f = facts(st, model(seat))
+            self.assertEqual((f.on_foot, f.ship_job), (True, None), seat)
+
+    def test_the_strip_follows_any_seat_of_a_vehicle(self):
+        st = run_a_state(SEAT_LEFT)
+        self.assertEqual(ship_cell(st, None), {"icon": "walk", "text": "On foot"})
+        for seat in ("pilot", "seat"):
+            self.assertEqual(ship_cell(st, model(seat)), {"icon": "ship", "text": "Drake Golem"}, seat)
+        self.assertEqual(ship_cell(run_a_state(BOARDED), model("foot")), {"icon": "walk", "text": "On foot"})
+
+    def test_the_reader_hands_the_cache_writer_to_load_schema(self):
+        with lib.TempDir() as tmp:
+            exe = str(tmp / "StarCitizen.exe")
+            cache = str(tmp / "data" / "telemetry" / "schema.json")
+            lib.write(exe, synthetic_exe(fake.blobs()))
+            got = []
+            rd = tm.TelemetryReader(exe_path=exe, cache_path=cache, port=fake.free_port(),
+                                    connect_timeout=0.2, retry_steps=((None, 0.2),), game_running=lambda: True,
+                                    cache_write=lambda path_, obj: got.append((path_, obj)) or True)
+            rd.start()
+            try:
+                deadline = time.monotonic() + 5
+                while rd.status()["schema_how"] != "read" and time.monotonic() < deadline:
+                    time.sleep(0.02)
+            finally:
+                rd.stop()
+                self.assertTrue(rd.join(3))
+            self.assertEqual(rd.status()["schema_how"], "read")
+            self.assertEqual([g[0] for g in got], [os.path.abspath(cache)])
+            self.assertEqual(got[0][1]["format"], proto.CACHE_FORMAT)
+            self.assertFalse(os.path.exists(cache))                  # the reader's own write not made
+            self.assertFalse(os.path.exists(os.path.dirname(cache)))
+
+    def test_the_announcement_window(self):
+        st_of = AnnouncementTest.state_of
+        block = AnnouncementTest.BLOCK
+        front = ('<2026-11-28T17:27:20.000Z> [CSessionManager::RequestFrontEnd] Started - '
+                 'RequestFrontEndReason="ProcessBootRequest"!')
+        line = lambda ts: "<2026-11-28T%sZ>    " % ts + SVC + "127.0.0.1:3000 [Insecure]"   # noqa: E731
+        full = [block[0], block[1], front, block[3], block[4], block[5]]   # menu spawn, join, world spawn
+        self.assertEqual(st_of(self, full[:2] + [line("17:27:10.000")] + full[2:]).stream["port"], 3000)
+        for at, ts in ((3, "17:27:25.000"),       # after the front end, before the menu's spawn
+                       (4, "17:27:45.000"),       # between the menu's spawn and the server join
+                       (5, "17:28:10.000"),       # between the join and the world's spawn
+                       (6, "17:29:00.000")):      # in the world
+            st = st_of(self, full[:at] + [line(ts)] + full[at:])
+            self.assertIsNone(st.stream, ts)
+        st = st_of(self, full[:at] + [line(ts)] + full[at:])
+        self.assertEqual(st.session["game"], "in_game")
+
+    def test_huge_numbers_drop_only_their_field(self):
+        for big in (10 ** 400, -10 ** 400, 10 ** 30):
+            r = {"locomotion": "SEATED", "in_vehicle": True, "crew_role": "PILOT", "balance_auec": 5,
+                 "speed_mps": big, "fuel_hydrogen_frac": big, "decoys": 3, "coupled": True}
+            m = ro.clean({"readings": r})
+            self.assertEqual((m["seat"], m["balance"]), ("pilot", 5), big)
+            self.assertEqual((m["ship"]["speed"], m["ship"]["fuel"], m["ship"]["decoys"]), (None, None, 3))
+            r = dict(r, speed_mps=12.0, balance_auec=big, decoys=big)
+            m = ro.clean({"readings": r})
+            self.assertEqual((m["ship"]["speed"], m["balance"], m["ship"]["decoys"]), (12, None, None))
+        sh = PayloadTest().ro_of(model("pilot", fuel=10 ** 400, speed=10 ** 400, balance=10 ** 400))
+        self.assertEqual((sh["balance"], sh["ship"]["speed"]["text"], sh["ship"]["fuel"]["text"]),
+                         (None, None, None))
+
+
+def _strings(x):
+    if isinstance(x, str):
+        yield x
+    elif isinstance(x, dict):
+        for v in x.values():
+            yield from _strings(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from _strings(v)
+
+
+if __name__ == "__main__":
+    unittest.main()

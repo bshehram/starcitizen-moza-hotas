@@ -9,10 +9,11 @@ together.*
 
 ```python
 from scdash import board
-payload = board.build(state, plans, user, now, game_running, tz=None)
+payload = board.build(state, plans, user, now, game_running, tz=None, readouts=None)
 ```
 
 - `state`: the `LogReader`'s `State`.
+- `readouts`: the stream's model (`readouts.Readouts.sample()`) or None; see "`readouts`".
 - `plans`: a `plan.PlanStore` over `data/plan.json` (or a plan dict, or None).
 - `user`: the `user` block of `data/state.json`, where the service keeps quick timers and the view
   picked by hand.
@@ -65,6 +66,7 @@ itself. `state.alerts`, `state.timers`, `state.plan` and `state.view` stay empty
 | `plan` | object | The plan's state (below). Never null. |
 | `unmapped_contracts` | list | Contracts the reference table could not place: `{"contract", "generator", "title"}`, any of them null. For `data/unmapped.json`; the page need not show them. |
 | `next_change_ms` | int or null | When the payload next changes without a new event: an alert expiring, a timer coming due, a quick timer dropping out, or the next local midnight. Null only when even midnight cannot be told (the payload that failed to build). |
+| `readouts` | object or null | The telemetry stream's readings, worded (below, "`readouts`"). Null with no stream model, and in the payload that failed to build. |
 | `problems` | list of strings | Parts that failed and were left empty, such as `"model: KeyError"`, `"now: not a usable time"`, or `"build: KeyError"` when the whole payload fell back to an empty Now view. Empty normally. The service logs them; the page can ignore them. |
 
 ### `view`
@@ -118,7 +120,57 @@ anything else → `now`.
 | `tone` | `live`, `quantum`, `bad`, `off`: the mockup's `state--live`, `state--quantum`, `state--bad`, `state--off`. |
 | `session` | `label` "Session" with `since_ms` (count up from it, `h:mm`), or `label` "Last played" with `text` such as `"Thu, Nov 26"`. With no session at all: `text` "none yet". |
 | `where` | `icon` `pin` or `jump`; `text`: the place, `"To ARC-L4"` while travelling, `"Main menu"`, `"Left New Babbage"`, `"Near microTech"`, or null when the log has said nothing yet. |
-| `ship` | `icon` `ship` or `walk`; `text`: the ship's display name, `"On foot"` out of the seat in the game world, or `"No ship"`. |
+| `ship` | `icon` `ship` or `walk`; `text`: the ship's display name, `"On foot"` out of the seat in the game world, or `"No ship"`; with the stream on, also `"Ship"` (a seat in a vehicle neither the reference table nor the log names; "`readouts`" below). |
+
+### `readouts`
+
+*Added 2026-11-28 with stage 6b-A (`scdash/readouts.py`, `views.readouts`).* The game's
+telemetry stream, when it is on, worded for the page. `board.build(..., readouts=model)` takes
+the model `readouts.Readouts.sample()` gives once a second (the service passes it, stage 6b-B);
+`board.pick` must be given the same model. The model sits beside the state and never in it: no
+reading is in `state`, `state.json`, `status` or a session summary.
+
+```json
+{"stale": false, "verified": false, "balance": "4,321,987",
+ "ship": {"fuel": {"text": "99%", "fill": 0.9964, "tone": null},
+          "speed": {"text": "187", "unit": "m/s"},
+          "gear": {"text": "Up", "tone": null},
+          "vtol": null,
+          "flight": {"text": "Coupled", "tone": null},
+          "power": [{"label": "Main", "on": true}, {"label": "Wpn", "on": true},
+                    {"label": "Thr", "on": true}, {"label": "Shd", "on": false}],
+          "decoys": "48", "noise": "5"}}
+```
+
+| Value | Wording | When it is not known |
+| --- | --- | --- |
+| `stale` | True while the stream is connected but silent: the last readings, kept for at most 10 s (`readouts.HOLD_S`), then the block goes. Draw them dimmed. | - |
+| `verified` | True only when the user has compared every reading used here with the cockpit (`telemetry_readings.VERIFIED`, empty today). | - |
+| `balance` | The aUEC balance, thousands separated, no unit (the page's label is "aUEC"). Sent on foot too. | null: the cell is not drawn. |
+| `fuel.text` | Hydrogen, whole percent rounded down, never "0%" for a value above 0 (then "1%"). `tone` "warn" under 20% (`views.FUEL_WARN`), "bad" under 10% (`views.FUEL_BAD`). `fill` is the fraction, 0 to 1, for the meter. | `text` null, `fill` 0: an empty meter and a dash. The stream sends no fuel until the ship has power, and cannot tell that from an empty tank. |
+| `speed.text` | Whole m/s, thousands separated; `unit` is always "m/s". | null in a quantum jump (the stream's speed is frozen then) or when missing: a dash. |
+| `gear.text` | "Up", "Down", "Moving" (`tone` "warn" while moving). | `gear` null: a dash. |
+| `vtol` | `{"text": "In" / "Out" / "Moving", "tone": ...}` as gear. Shown only for a vehicle whose VTOL the stream has shown other than deployed (`readouts.SHOW_VTOL`). | null: no cell at all. |
+| `flight.text` | "Coupled"; "Decoupled" with `tone` "warn". | `flight` null: a dash. |
+| `power` | Always these four, in this order: the master power rocker and the AB6 right wing's three toggles. "Shd" needs both the shield generators and the emitters; it is off in NAV mode, which is normal, never a fault. | A flag that is missing reads off. |
+| `decoys`, `noise` | The countermeasures left, thousands separated. | null: a dash. |
+
+- **What hides it.** The whole block is null with no model: the stream off, not announced in
+  this session's log, not connected, or silent for more than 10 s. `ship` is null unless the
+  stream says the user is in a vehicle's seat: on foot, in the first second after the vehicle
+  part appears (its first message is partial), and while seated with no vehicle part yet (the
+  climb in).
+- **Only its own words.** Every string in the block is one of the table's words or digits the
+  code formatted. Nothing the game typed reaches it; the vehicle's class is used only as a key
+  into the reference table.
+- **The seat.** A fresh model changes the view rules in two cases only: in a seat (`pilot` or
+  another seat) of the vehicle that is the log's own ship (by class, or by its name fitting the
+  class), which puts the user back in it after the log recorded leaving the seat; and on foot,
+  while the log only knows the ship was boarded. A seat in any other vehicle, a model with no
+  usable class, a stale model or none: the log decides as before. The rules never take a ship
+  the log has not seen. `strip.ship` follows the model's seat: in a seat it is the reference
+  table's name for the stream's class, else the log's ship name when its record is that vehicle,
+  else "Ship". The stream's class is never worded. Taking a seat makes no line in the event feed.
 
 ### Alert
 
@@ -362,7 +414,7 @@ Examples are invented or from the sanitized samples; lists are cut where marked 
 | `law` | A law block. |
 | `health` | `"Severe injury: torso, tier 1"`, `"Downed"`, `"Dead"`, or null. |
 | `controls` | Combat (guns) mode. |
-| `telemetry` | Always null until stage 6 wires the stream in: draw no countermeasure or power figures. |
+| `telemetry` | `{"decoys": "31", "noise": "4"}`: the countermeasures left, from the stream, when its model is fresh and has a ship part (each null when not sent); null otherwise (no stream, a stale model, on foot), and then no countermeasure figures are drawn. |
 | `ship_left` | null here. |
 
 ```json
@@ -674,6 +726,10 @@ Lean on them lightly in the design.
 | Pay ("Awarded <n> aUEC") | Contract `reward`, Cargo `earned`, alerts | none |
 | A commodity sale's quantity read as SCU (the line prints no unit; the one sample's box data does not fit) | Selling `sold`, the feed | `selling.unverified` |
 | A death read from the body item, which starts a burst of its own (gear lost alone is no death) | Deaths, the Dead alert | none |
+| Every telemetry readout (balance, fuel, speed, gear, VTOL, coupled, the four power lamps, decoys, noise): read from two recordings of one ship, the Golem, in the pilot's seat [seen 2026-11-27], never compared with the cockpit | `readouts`, Combat `telemetry` | `readouts.verified: false` until the user has checked them (`telemetry_readings.VERIFIED`) |
+| The quantum-jump rule (`speed_limiter` on and `esp` off, both the `.active` parts): one jump, one ship | `readouts.ship.speed` blank | none |
+| The seat from the stream when leaving a seat: neither recording has it; the vehicle part is said to stop and `locomotion` to read on foot some seconds later [ref] | The view rules, `strip.ship` | none |
+| That the "Thr" lamp (`power.engines`) is what the rig's *Toggle Power - Thrusters* switches | `readouts.ship.power` | none |
 
 Also from the reference tables, each with its own caveats there: a contract's kind when its
 contract name is not in the table (generator, title and rules steps), a ship's cargo grid (some
@@ -693,7 +749,11 @@ New keys, all scrubbed like the rest: `tally` (`destroyed`, `crippled`, `lost`, 
 `zone` gains `monitored_down` and `t`; `monitored_down` is reset on a return to the menu, a
 server join and a disconnect. An open quantum target is closed by a return to the menu, a
 disconnect, a server join and a respawn, so it no longer brings the Travel view back.
-`session` gains `withheld` and `withheld_tips` (the counts under "Limits" above). `server` is
+`session` gains `withheld` and `withheld_tips` (the counts under "Limits" above). `stream`
+(stage 6b-A) is `{"port", "t"}` when the log's start-up block announced the game's telemetry
+stream (`127.0.0.1:2942 [Insecure]` after the service's name, in the start-up block, before
+the game's first front-end request and its first `Spawned!`; the first one counts), else null: a log fact, the reader's gate and port. No reading
+from the stream is ever in the state. `server` is
 `{joined, count}`: when the last server was joined and how many were. The shard names (`shard`,
 `shards`), which say which servers the user was on, are in the private form only
 (`to_dict(private=True)`); the feed line reads "Joining a server", and the summary's `servers`

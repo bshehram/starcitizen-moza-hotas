@@ -578,34 +578,7 @@ class CaptureTest(ReaderCase):
 
 
 class PortFromLogTest(unittest.TestCase):
-    def test_lines(self):
-        f = tm.port_from_log_line
-        head = "<2026-11-27T17:26:05.541Z> [Notice] <GRPC> "
-        svc = "[sc.game.telemetry.v1.GameTelemetryService]: "
-        self.assertEqual(f(head + svc + "127.0.0.1:2942"), 2942)
-        self.assertEqual(f((head + svc + "127.0.0.1:2942\r\n").encode()), 2942)
-        self.assertEqual(f(bytearray((head + svc + "127.0.0.1:50051").encode())), 50051)
-        self.assertEqual(f("<2026-11-27T17:26:05.541Z> [Notice] " + svc + "localhost:3000"), 3000)
-        # The shape of a continuation piece (time prefix, no level part) is not a record.
-        self.assertIsNone(f("<2026-11-27T17:26:05.541Z> " + svc + "127.0.0.1:4444"))
-        self.assertIsNone(f("<2026-11-27T17:26:05.541Z> " + svc + svc.strip() + " 127.0.0.1:4444"))
-        self.assertEqual(f("<2026-11-27T17:26:05.541Z> [SPAM 1][Info] " + svc + "0.0.0.0:2942"), 2942)
-        self.assertIsNone(f(head + svc + "192.168.1.5:2942"))
-        self.assertIsNone(f(head + svc + "127.0.0.1:70000"))
-        self.assertIsNone(f(head + svc + "127.0.0.1:0"))
-        self.assertIsNone(f(head + svc + "127.0.0.1:294299"))
-        self.assertIsNone(f(head + svc + "127.0.0.1:2942 and more"))
-        # Text inside another record cannot set the port.
-        self.assertIsNone(f(head.replace("<GRPC>", "<SHUDEvent_OnNotification>")
-                            + 'Added notification "' + svc + '127.0.0.1:4444" [3]'))
-        self.assertIsNone(f("<2026-11-27T17:26:05.541Z> [Notice] <Chat> someone: " + svc + "127.0.0.1:4444"))
-        self.assertIsNone(f(svc + "127.0.0.1:2942"))                        # no time prefix
-        self.assertIsNone(f(head + svc + "127.0.0.1:2942" + " " * 2000))    # too long
-        self.assertIsNone(f("Service 'sc.game.telemetry.v1.GameTelemetryService' registered"))
-        self.assertEqual(tm.STARTUP_LINES, 1500)
-        self.assertIsNone(f(b"\xff\xfe garbage \x00"))
-        self.assertIsNone(f(None))
-        self.assertIsNone(f(12345))
+    # The port now comes from the log's `stream_announced` event: tests/test_readouts.py.
 
     def test_retry_ladder(self):
         self.assertEqual(tm.retry_delay(0), 5.0)

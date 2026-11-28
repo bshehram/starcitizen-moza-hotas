@@ -658,7 +658,7 @@ def _schema_from_cache(saved):
         return None
 
 
-def load_schema(exe_path, cache_path, allow_scan=True):
+def load_schema(exe_path, cache_path, allow_scan=True, write=None):
     """(schema or None, how it was got) for the program file at `exe_path`. Never raises.
 
     `how` is "cache" (the saved schema matched the file's path, size and modified time),
@@ -670,6 +670,12 @@ def load_schema(exe_path, cache_path, allow_scan=True):
     while the game is running or once the file has `settled()`, so that a scan (about 0.15 s)
     does not coincide with the launcher patching the game: the shared open lets the file be
     moved or deleted meanwhile, but not replaced by a rename over it.
+
+    `write`: when given, the cache is saved by calling `write(cache_path, obj)` with the
+    JSON-ready dict, instead of this function's own temporary file and rename (the service
+    passes its writer, so the cache gets its link check and temporary-file rules like every
+    other data file). A `write` that raises or returns False is ignored, as a failed write of
+    its own is: the schema is still returned, and the next start scans again.
 
     From CSR sc_telemetry.py lines 286-320 (`load_schema`). Changed: the key is the file's
     path, size and modified time in nanoseconds; the cache holds the descriptor bytes and is
@@ -700,11 +706,15 @@ def load_schema(exe_path, cache_path, allow_scan=True):
             schema = None
         if schema is not None:
             try:
-                os.makedirs(os.path.dirname(cache_path), exist_ok=True)
-                tmp = cache_path + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as fh:
-                    json.dump({"format": CACHE_FORMAT, "exe": key, "schema": schema.to_json()}, fh)
-                os.replace(tmp, cache_path)
+                obj = {"format": CACHE_FORMAT, "exe": key, "schema": schema.to_json()}
+                if write is not None:
+                    write(cache_path, obj)         # False or an exception: ignored, as below
+                else:
+                    os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+                    tmp = cache_path + ".tmp"
+                    with open(tmp, "w", encoding="utf-8") as fh:
+                        json.dump(obj, fh)
+                    os.replace(tmp, cache_path)
             except Exception:
                 pass
             return schema, "read"

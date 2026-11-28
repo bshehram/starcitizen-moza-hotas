@@ -565,7 +565,7 @@ def fallback_board(plans, err):
             "model": {"view": "now", "unavailable": True}, "strip": None, "alerts": [], "timers": [],
             "plan": {"loaded": plans.plan is not None, "notice": plans.notice, "updated": None, "updated_text": None,
                      "run": None, "run_kind": None},
-            "unmapped_contracts": [], "next_change_ms": None,
+            "unmapped_contracts": [], "next_change_ms": None, "readouts": None,
             "problems": ["service: %s" % err.__class__.__name__]}
 
 

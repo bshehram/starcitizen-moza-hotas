@@ -14,10 +14,13 @@ compiled against the schema read from the installed program file, so:
 
 How each entry is known. The field paths are **[game]**: read from build 4.10.201's descriptors
 on 2026-11-27, except the ones marked 5.0, which come from CSR's notes on a 5.0 test build
-(docs/telemetry/schema-ptu-5.0.201.txt) and are absent from this build. Every unit, meaning and
-quirk is **[ref]** (CSR's docs/telemetry/NOTES.md, Starglance's docs/FIELDS.md as quoted in
-PLAN §3) or my own reading, and none of them has been checked against a cockpit: each entry
-carries a note, and `verified` is False for all of them until a real session confirms it.
+(docs/telemetry/schema-ptu-5.0.201.txt) and are absent from this build. Units, meanings and
+quirks are **[ref]** (CSR's docs/telemetry/NOTES.md, Starglance's docs/FIELDS.md as quoted in
+PLAN §3), my own reading, or, where a note says `[seen 2026-11-27, recordings]`, what the two
+recordings of that evening show (the Golem, the pilot's seat, one quantum jump; read offline
+with telemetry.read_capture, PLAN §3). A recording shows how a value moves, not that it is
+what the cockpit shows: no entry has been compared with the cockpit yet, so VERIFIED (below) is
+empty and `verified` is False for all of them until the user has checked them.
 
 Proto3 sends no field that holds its default (0, false, ""), so a field missing from a message
 that is present means that default, while a missing *message* means "no data". A reading is
@@ -44,11 +47,17 @@ def _e(name, field, unit, rules=(), note="", kind="value", params=None):
 
 _CSR = "[ref: CSR NOTES.md]"
 _SG = "[ref: Starglance FIELDS.md, via PLAN §3]"
-_AVAIL = ("which part of the Availability means on is disputed between tools; this reads "
-          "`active` like CSR's live page, Starglance reads `enabled` [ref]. Both parts were true "
-          "in every frame of CSR's two 4.10 captures, cruise mode included, so `active` may mean "
-          "available rather than engaged: check by toggling it in the cockpit")
+_REC = "[seen 2026-11-27, recordings]"
+# What `.active` of an Availability is, for the three readings that are not `coupled`.
+_ACTIVE = ("reads `active`, which is not the user's setting " + _REC + ": `enabled` stayed on "
+           "throughout while `active` was off until the engines were on and off for the whole "
+           "quantum jump")
 _50 = "5.0 test builds only [ref: CSR schema-ptu-5.0.201.txt]; not in build 4.10.201"
+
+# Reading names the user has compared with the cockpit and found right. None yet: a recording
+# shows how a value moves, not that it is the cockpit's (the module docstring). A name goes in
+# here only after the user's own check; `Readings.info[name]["verified"]` says whether it is.
+VERIFIED = frozenset()
 
 # Rules, applied in this order: unspecified_none, empty_none, flt_max_none, zero_none, fraction,
 # withhold. Each is a quirk recorded by another tool, or my reading, and unverified.
@@ -88,15 +97,20 @@ TABLE = [
     _e("gear", "vehicle.state.flight.state.gear", "state", ("unspecified_none",),
        "RETRACTED, DEPLOYING, DEPLOYED or RETRACTING"),
     _e("vtol", "vehicle.state.flight.state.vtol", "state", ("unspecified_none", "withhold"),
-       "always reads DEPLOYED, even on a ship without VTOL " + _SG + " and CSR's captures; "
-       "withheld until a build reports it truthfully (PLAN §4)"),
+       "followed the switch truthfully on the Golem " + _REC + ": DEPLOYED parked and unpowered, "
+       "RETRACTING then RETRACTED at power-on, then each throw of the switch; said to read "
+       "DEPLOYED always on a ship without VTOL " + _SG + ". Withheld here (PLAN §4); "
+       "readouts.py shows it only for a vehicle whose VTOL the stream has shown moving"),
     # --- flight instruments ---------------------------------------------------------------
     _e("speed_mps", "vehicle.state.flight.instruments.speed", "m/s", (),
-       "CSR reads it as m/s (a NAV to SCM drop went 1073 to 766)"),
+       "CSR reads it as m/s (a NAV to SCM drop went 1073 to 766); frozen at its value when the "
+       "quantum drive engaged for the whole jump (344.78 for 147 s) " + _REC + ", so it is not "
+       "the travel speed then"),
     _e("fuel_hydrogen_frac", "vehicle.state.flight.instruments.hydrogen_fuel", "fraction",
        ("zero_none", "fraction"),
-       "0 to 1; reads 0 (is not sent) with the engines off " + _SG + ", so 0 shows as none: a "
-       "truly empty tank shows as none too"),
+       "0 to 1; not sent until the ship has power (2 s before the engines flag), then 1.0 "
+       "falling, and it did not move during the quantum jump " + _REC + "; so 0 shows as none: "
+       "a truly empty tank shows as none too"),
     _e("fuel_quantum_frac", "vehicle.state.flight.instruments.quantum_fuel", "fraction",
        ("zero_none", "fraction"), "always 0 on 4.10 " + _SG + ", so 0 shows as none"),
     _e("g_force", "vehicle.state.flight.instruments.g_meter.current", "G", (),
@@ -117,11 +131,17 @@ TABLE = [
     _e("heading_deg", "vehicle.state.flight.instruments.heading", "degrees", (),
        "unit my guess (180.0068 in CSR's captures)"),
     # --- flight settings: the rig switches these with no light of its own (PLAN §4) ------
-    _e("coupled", "vehicle.state.flight.settings.ifcs_coupled.active", "bool", (), _AVAIL),
-    _e("esp", "vehicle.state.flight.settings.ifcs_esp.active", "bool", (), _AVAIL),
-    _e("g_safe", "vehicle.state.flight.settings.ifcs_g_safe.active", "bool", (), _AVAIL),
+    _e("coupled", "vehicle.state.flight.settings.ifcs_coupled.active", "bool", (),
+       "the message is sent in every seated snapshot; decoupled, it is sent empty, so this reads "
+       "False, not missing; coupled again, both parts return " + _REC),
+    _e("esp", "vehicle.state.flight.settings.ifcs_esp.active", "bool", (),
+       _ACTIVE + "; not shown on the page"),
+    _e("g_safe", "vehicle.state.flight.settings.ifcs_g_safe.active", "bool", (),
+       _ACTIVE + ", and also off during each boost; not shown on the page"),
     _e("speed_limiter", "vehicle.state.flight.settings.ifcs_speed_limiter.active", "bool", (),
-       _AVAIL),
+       "on for exactly the quantum jump and never otherwise, with esp off then: that pair is "
+       "readouts.py's jump rule (one jump, one ship) " + _REC + "; not the user's limiter, "
+       "not shown on the page"),
     _e("light_amplification", "vehicle.state.flight.settings.flight_light_amplification",
        "bool", (), "my reading of the name: the cockpit LAMP"),
 ] + [
@@ -138,7 +158,9 @@ TABLE = [
 ] + [
     # --- weapons --------------------------------------------------------------------------
     _e("countermeasures", "weapons.countermeasures", "count", (),
-       "decoys and noise left, per type", kind="count",
+       "decoys and noise left, per type; in the first snapshot of the vehicle part both read 0, "
+       "and were right one snapshot (63 ms) later " + _REC + "; none were spent in the "
+       "recordings", kind="count",
        params=("type", "amount", {"DECOY": "decoys", "NOISE": "noise"})),
     _e("weapon_preset", "weapons.preset_name", "text", ("empty_none",), ""),
     # --- 5.0 (absent from this build: compiled away until a patch declares them) ---------
@@ -213,7 +235,7 @@ class Readings:
             names = [e.name] if e.kind != "count" else list(e.params[2].values())
             for n in names:
                 self.info[n] = {"unit": e.unit, "field": e.field, "note": e.note,
-                                "verified": False, "withheld": "withhold" in e.rules}
+                                "verified": n in VERIFIED, "withheld": "withhold" in e.rules}
 
     def _resolve(self, field):
         msg, steps = self.response_type, []

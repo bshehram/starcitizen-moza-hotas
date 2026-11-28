@@ -1,6 +1,6 @@
 """Stage 3's one entry point for the service: everything the page needs beyond today's state.
 
-    payload = board.build(reader.state, plans, user_block, now, game_running)
+    payload = board.build(reader.state, plans, user_block, now, game_running, readouts=model)
 
 - `state`: the LogReader's State.
 - `plan`: a plan.PlanStore (its `.plan` and `.notice` are used), a plan dict as
@@ -10,6 +10,11 @@
 - `now`: seconds since the epoch, from the service's clock (the replay clock in a replay).
 - `game_running`: whether the game process is running (the service knows; the log alone does
   not, since a crash leaves no line).
+- `readouts`: the telemetry stream's model (`readouts.Readouts.sample()`), or None when the
+  stream is off or silent. It sits beside the state, never in it: it gives the payload its
+  `readouts` block, the seat for the view rules and the strip, and Combat's countermeasures.
+  `pick()` must be given the same model as `build()`, or a pick is made in one context and
+  dropped at the next build.
 
 A pure function of those: the same inputs give the same payload. It reads no clock and no
 file except the reference tables (loaded once, PLAN §9). The payload changes with `now` only at
@@ -37,7 +42,7 @@ MAX_TEXT = 300            # every text in the payload, whatever the log or the p
 MIN_NOW, MAX_NOW = 31536000.0, 4102444800.0      # 1971 to 2099: a time every date function can word
 
 
-def build(state, plan=None, user=None, now=None, game_running=True, tz=None):
+def build(state, plan=None, user=None, now=None, game_running=True, tz=None, readouts=None):
     if now is None:
         raise ValueError("build() needs `now`: the state never reads the clock (PLAN §7)")
     if isinstance(plan, PlanStore):
@@ -51,7 +56,7 @@ def build(state, plan=None, user=None, now=None, game_running=True, tz=None):
         problems.append("now: not a usable time")
         now = state.session["last_t"] or MIN_NOW
     try:
-        payload = _build(state, plan_obj, notice, user, now, game_running, tz, problems)
+        payload = _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts)
     except Exception as e:                         # noqa: BLE001 - the page gets something, always
         payload = {"schema": SCHEMA,
                    "view": {"name": "now", "rule": "error", "why": "The payload could not be built",
@@ -60,7 +65,7 @@ def build(state, plan=None, user=None, now=None, game_running=True, tz=None):
                    "model": {"view": "now", "unavailable": True}, "strip": None, "alerts": [], "timers": [],
                    "plan": {"loaded": plan_obj is not None, "notice": notice, "updated": None,
                             "updated_text": None, "run": None, "run_kind": None},
-                   "unmapped_contracts": [], "next_change_ms": None,
+                   "unmapped_contracts": [], "next_change_ms": None, "readouts": None,
                    "problems": problems + ["build: %s" % e.__class__.__name__]}
     return _clip(state.scrub(payload))
 
@@ -75,9 +80,9 @@ def _clip(x):
     return x
 
 
-def _build(state, plan_obj, notice, user, now, game_running, tz, problems):
+def _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts):
     u = clean_user(user)
-    view, facts = rules.choose(state, plan_obj, u["view"], game_running)
+    view, facts = rules.choose(state, plan_obj, u["view"], game_running, readouts)
     # One part that fails must not blank the page: it is left empty and named in `problems`
     # (the service logs them). The view rules above have no such guard: they are the page.
     timers, t_next = _guarded(problems, "timers", lambda: alertlib.build_timers(state, plan_obj, u, now, tz), ([], None))
@@ -86,6 +91,7 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems):
     model = _guarded(problems, "model", lambda: views.model(ctx, view["name"], view),
                      {"view": view["name"], "unavailable": True})
     strip = _guarded(problems, "strip", lambda: views.strip(ctx, view["name"]), None)
+    ro = _guarded(problems, "readouts", lambda: views.readouts(ctx), None)
     run = current_run(plan_obj)
     # Every worded time switches from "10:24 PM" to "Nov 26, 10:24 PM" at local midnight, so the
     # payload changes then too (stage 3 review).
@@ -103,6 +109,7 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems):
                  "run": run["name"] if run else None, "run_kind": run["kind"] if run else None},
         "unmapped_contracts": state.unmapped_contracts(),
         "next_change_ms": int(round(min(nxt) * 1000)) if nxt else None,
+        "readouts": ro,
         "problems": problems,
     }
     return payload
@@ -116,12 +123,14 @@ def _guarded(problems, what, make, fallback):
         return fallback
 
 
-def pick(state, plan, view, game_running=True, now=None):
+def pick(state, plan, view, game_running=True, now=None, readouts=None):
     """What to save in the user block as `view` when the user picks a view by hand. It stays
     picked until the context changes (rules.choose); "reference" stays until "live" is picked.
-    None for "live" (save None: the rules choose again) and for a name that is not a view."""
+    None for "live" (save None: the rules choose again) and for a name that is not a view.
+    `readouts`: the same model the next `build()` gets."""
     plan_obj = plan.plan if isinstance(plan, PlanStore) else plan
-    return rules.pick(state, plan_obj, view, game_running, at=iso(now) if now is not None else None)
+    return rules.pick(state, plan_obj, view, game_running, at=iso(now) if now is not None else None,
+                      readouts=readouts)
 
 
 def add_quick_timer(user, label, minutes, now):

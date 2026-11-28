@@ -1,0 +1,319 @@
+"""The game's telemetry stream, cleaned into the few readings the page shows (PLAN §4 items 14
+and 15, §5, §12 stage 6).
+
+This project's own. It is the one module outside `telemetry*.py` that imports a telemetry
+module, so that the service, which has its own reasons to call `getattr`, can import this one
+instead (`tests/test_telemetry_path.py` decides what a file that imports telemetry may do).
+
+    ro = Readouts(exe_path, cache_path, cache_write)   # holds one TelemetryReader; connects to nothing
+    ro.start()                    # the reader's thread, idle until the gate opens
+    ro.allow(on, port)            # every turn: the gate (the game runs and its log announced the stream)
+    ro.nudge()                    # the log says the character spawned: try now
+    model = ro.sample()           # once a second: the model below, or None
+    board.build(..., readouts=model)
+    ro.status()                   # counters for `status`: never a reading
+    ro.stop(); ro.join(timeout)
+
+**The model is a whitelist.** `clean()` reads the reader's readings by name, checks each for
+type and range, and builds a small fixed dict of numbers, booleans and words from fixed sets.
+No text the game sent reaches it: the ship's class is kept only when it has the shape of a class
+name, as a key for the reference table, and is never shown as it is. The `other` tree, where a
+later build's new fields land (a 5.0 build may add some that name players), is never read.
+
+**The readings never enter the state.** The model goes to `board.build` beside the state; it is
+never in `State`, `to_dict()`, `state.json` or a session summary, so it cannot move the
+session's last-event time or event count (dashboard/CLAUDE.md, "Interfaces from stage 1").
+
+How things are known: what the two recordings of 2026-11-27 show is marked [seen 2026-11-27,
+recordings] (the Golem, the pilot's seat, one quantum jump; PLAN §3). Leaving a seat is in
+neither, so the model is built for both a vehicle part that stops and one that lingers.
+"""
+import hashlib
+import math
+import re
+import time
+
+from . import telemetry
+from . import telemetry_readings
+
+# The first second of a vehicle part is not read: its first message is partial (countermeasures
+# read 0 and 0, and were right 63 ms later; crew_role was missing once 0.3 s in) [seen
+# 2026-11-27, recordings].
+SETTLE_S = 1.0
+# A stream that is connected but silent: its last model stays this long, marked stale, then goes.
+HOLD_S = 10.0
+# The VTOL cell, on a vehicle whose VTOL the stream has shown moving. The one switch for it: the
+# Architect's reading of PLAN §4 item 14, which the lead puts to the user (False hides it).
+SHOW_VTOL = True
+
+MAX_BALANCE = 10 ** 15
+MAX_SPEED = 299792458                 # m/s: anything faster is not a speed
+MAX_COUNT = 9999                      # countermeasures
+CLASS_RE = re.compile(r"[A-Za-z0-9_]{1,64}", re.ASCII)
+MAX_CLASS = 64
+
+SEATS = ("pilot", "seat", "foot")
+SHIP_SEATS = ("pilot", "seat")
+LOCOMOTION = ("ON_FOOT", "EVA", "SEATED")
+GEAR = {"RETRACTED": "up", "DEPLOYED": "down", "RETRACTING": "moving", "DEPLOYING": "moving"}
+VTOL = {"RETRACTED": "in", "DEPLOYED": "out", "RETRACTING": "moving", "DEPLOYING": "moving"}
+# The power lamps: the master power rocker and the AB6 right wing's three toggles (root CLAUDE.md
+# §4), which have no light of their own. The shield lamp needs both the generators and the
+# emitters (they read off together in NAV mode [seen 2026-11-27, recordings]).
+POWER = (("main", ("power_powerplants",)), ("weapons", ("power_weapons",)),
+         ("thrusters", ("power_engines",)),
+         ("shields", ("power_shield_generators", "power_shield_emitters")))
+# Every reading the model is made from: `verified` is True only when the user has compared all
+# of them with the cockpit (telemetry_readings.VERIFIED).
+USED = ("balance_auec", "locomotion", "in_vehicle", "crew_role", "vehicle_class", "speed_mps",
+        "speed_limiter", "esp", "fuel_hydrogen_frac", "gear", "vtol", "coupled",
+        "power_powerplants", "power_weapons", "power_engines", "power_shield_generators",
+        "power_shield_emitters", "decoys", "noise")
+
+
+# --------------------------------------------------------------------------- the model
+
+def clean(snapshot, vtol_ok=False):
+    """The model of one snapshot as the reader's `latest()` gives it, or None when it has no
+    `locomotion`, no balance and no vehicle part. Pure; never raises.
+
+        {"seat": "pilot" | "seat" | "foot" | None, "balance": int or None,
+         "verified": bool, "stale": False,
+         "ship": None or {"class", "speed", "jump", "fuel", "gear", "vtol", "coupled",
+                          "power": {"main", "weapons", "thrusters", "shields"},
+                          "decoys", "noise"}}
+
+    `vtol_ok`: show the VTOL state (`Readouts` says when). dashboard/STATE.md, "`readouts`",
+    has each value's range and words."""
+    try:
+        return _clean(snapshot, vtol_ok is True, False)
+    except Exception:                      # noqa: BLE001 - hostile data never reaches the caller
+        return None
+
+
+def _clean(snapshot, vtol_ok, hide_ship):
+    if not isinstance(snapshot, dict):
+        return None
+    r = snapshot.get("readings")
+    if not isinstance(r, dict):
+        return None
+    w = snapshot.get("withheld")
+    w = w if isinstance(w, dict) else {}
+    in_vehicle = not hide_ship and r.get("in_vehicle") is True
+    loco = _word(r.get("locomotion"), LOCOMOTION)
+    balance = _int(r.get("balance_auec"), MAX_BALANCE)
+    if loco is None and balance is None and not in_vehicle:
+        return None
+    if in_vehicle and loco == "SEATED":
+        seat = "pilot" if r.get("crew_role") == "PILOT" else "seat"
+    elif not in_vehicle and loco in ("ON_FOOT", "EVA"):
+        seat = "foot"
+    else:
+        seat = None             # SEATED with no vehicle part (the climb in, a chair), or a part that lingered
+    ship = None
+    if seat in SHIP_SEATS:
+        # In a quantum jump the speed is frozen at its value when the drive engaged, and
+        # `speed_limiter` (.active) is on with `esp` (.active) off, which happened at no other
+        # time (one jump, one ship) [seen 2026-11-27, recordings].
+        jump = r.get("speed_limiter") is True and r.get("esp") is False
+        vtol = w.get("vtol") if "vtol" in w else r.get("vtol")
+        coupled = r.get("coupled")
+        ship = {"class": _class(r.get("vehicle_class")),
+                "speed": None if jump else _speed(r.get("speed_mps")),
+                "jump": jump,
+                "fuel": _fraction(r.get("fuel_hydrogen_frac")),
+                "gear": _word(r.get("gear"), GEAR),
+                "vtol": _word(vtol, VTOL) if vtol_ok else None,
+                "coupled": coupled if isinstance(coupled, bool) else None,
+                "power": {k: all(r.get(n) is True for n in names) for k, names in POWER},
+                "decoys": _int(r.get("decoys"), MAX_COUNT),
+                "noise": _int(r.get("noise"), MAX_COUNT)}
+    return {"seat": seat, "balance": balance,
+            "verified": all(n in telemetry_readings.VERIFIED for n in USED),
+            "stale": False, "ship": ship}
+
+
+def _word(v, table):
+    """A state from a fixed set: the table's word for it (or the state itself for a tuple)."""
+    if not isinstance(v, str) or v not in table:
+        return None
+    return table[v] if isinstance(table, dict) else v
+
+
+def _int(v, hi):
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= hi else None
+
+
+def _number(v):
+    """A real number: an int of any size (never turned into a float, so 10**400 is just out of
+    range) or a finite float. Not a bool."""
+    if isinstance(v, bool):
+        return False
+    return isinstance(v, int) or (isinstance(v, float) and math.isfinite(v))
+
+
+def _speed(v):
+    return int(round(v)) if _number(v) and 0 <= v <= MAX_SPEED else None
+
+
+def _fraction(v):
+    """0.0 to 1.0, rounded to 4 places; a hair over 1 (the readings table's own tolerance) is
+    1.0; anything else is None."""
+    if not _number(v):
+        return None
+    if 1.0 < v <= 1.001:
+        v = 1.0
+    return round(float(v), 4) if 0.0 <= v <= 1.0 else None
+
+
+def _class(v):
+    if isinstance(v, str) and len(v) <= MAX_CLASS and CLASS_RE.fullmatch(v):
+        return v
+    return None
+
+
+def _key(v):
+    """A vehicle's entity name as a comparison key only: a digest, so no text is kept."""
+    if not isinstance(v, str):
+        return None
+    return hashlib.blake2b(v.encode("utf-8", "replace"), digest_size=16).digest()
+
+
+def _age(v):
+    return v if _number(v) and v >= 0 else None
+
+
+def _port(v):
+    return isinstance(v, int) and not isinstance(v, bool) and 0 < v < 65536
+
+
+# --------------------------------------------------------------------------- the reader held
+
+class Readouts:
+    """One TelemetryReader, its gate, and the model it gives once a second.
+
+    `reader` is for tests: anything with `start`, `stop`, `join`, `wake`, `set_port`, `latest`,
+    `take_events`, `status` and `connected`. Without it a TelemetryReader is made here, with
+    `allowed()` as its `game_running` and no default port, so it connects to nothing until
+    `allow(True, port)` has given it the port the log announced.
+
+    `sample()`, `allow()` and `nudge()` are called from the service's loop; `allowed()` from the
+    reader's thread; `status()` from any thread. `model` is never changed in place, so a caller
+    can hold it."""
+
+    def __init__(self, exe_path, cache_path, cache_write=None, reader=None, clock=time.monotonic):
+        self._on = False
+        self._port = None
+        self._clock = clock
+        self.model = None             # the last model handed out
+        self.version = 0              # moves when the model handed out differs from the last
+        self._fresh = None            # the last model made from a snapshot, for the stale hold
+        self._since = None            # when the vehicle part was first seen (the clock's time)
+        self._vehicle = None          # that vehicle's key (`_key`)
+        self._vtol_moved = False      # the stream has shown its VTOL other than DEPLOYED
+        self._events = 0              # stream events taken (counted, not used: PLAN §4 item 15)
+        if reader is None:
+            reader = telemetry.TelemetryReader(exe_path=exe_path, cache_path=cache_path,
+                                               game_running=self.allowed, cache_write=cache_write,
+                                               default_port=None)
+        self._reader = reader
+
+    # -- the reader's life -------------------------------------------------
+
+    def start(self):
+        self._reader.start()
+
+    def stop(self):
+        """Never blocks: the reader's thread ends within about a second (`join` waits)."""
+        self._reader.stop()
+
+    def join(self, timeout=None):
+        return self._reader.join(timeout)
+
+    # -- the gate ------------------------------------------------------------
+
+    def allow(self, on, port=None):
+        """The gate, set every turn. It opens only when `on` is True (the game runs and this
+        session's log announced the stream) and a valid port is known (this call's or an earlier
+        one's), so no announcement means no connection. Closed, the reader idles and connects
+        to nothing, and `sample()` gives None. A valid `port` that differs goes to the reader."""
+        new = _port(port) and port != self._port
+        if new:
+            self._port = port
+        on = on is True and self._port is not None
+        was = self._on
+        self._on = on                 # before any wake, so a woken reader sees it
+        if new:
+            self._reader.set_port(port)
+        if on and not was:
+            self._reader.wake()
+
+    def allowed(self):
+        """The gate's value (from the reader's thread: one attribute, nothing more)."""
+        return self._on
+
+    def nudge(self):
+        """Try to connect now (the log says the character spawned)."""
+        self._reader.wake()
+
+    # -- the model -----------------------------------------------------------
+
+    def sample(self):
+        """The model now, or None. Call once a second."""
+        events = self._reader.take_events()
+        self._events += len(events) if isinstance(events, list) else 0
+        m, snap = None, None
+        if self._on:
+            snap, age = self._reader.latest()
+            now = self._clock()
+            if snap is not None:
+                m = self._fresh = self._from(snap, _age(age) or 0.0, now)
+            else:
+                a = _age(age)
+                if a is not None and a <= HOLD_S and self._fresh is not None:
+                    m = dict(self._fresh, stale=True)
+        if snap is None and m is None:      # no stream, the gate shut, or silent past HOLD_S
+            self._fresh = None
+            self._forget_vehicle()
+        if m != self.model:
+            self.model = m
+            self.version += 1
+        return self.model
+
+    def _from(self, snap, age, now):
+        r = snap.get("readings") if isinstance(snap, dict) else None
+        r = r if isinstance(r, dict) else {}
+        w = snap.get("withheld") if isinstance(snap, dict) else None
+        w = w if isinstance(w, dict) else {}
+        hide = False
+        if r.get("in_vehicle") is True:
+            key = _key(r.get("vehicle_entity"))
+            if self._since is None or key != self._vehicle:
+                self._since, self._vehicle, self._vtol_moved = now - age, key, False
+            v = w.get("vtol") if "vtol" in w else r.get("vtol")
+            if isinstance(v, str) and v in VTOL and v != "DEPLOYED":
+                self._vtol_moved = True
+            hide = now - self._since < SETTLE_S
+        else:
+            self._forget_vehicle()
+        try:
+            return _clean(snap, SHOW_VTOL and self._vtol_moved, hide)
+        except Exception:                  # noqa: BLE001 - as clean()
+            return None
+
+    def _forget_vehicle(self):
+        self._since, self._vehicle, self._vtol_moved = None, None, False
+
+    # -- status --------------------------------------------------------------
+
+    def status(self):
+        """The reader's own status (counters and states, no reading and no text the game sent)
+        and the gate, the seat word, whether a ship part is shown, the version and the events
+        taken. Never a reading value: no balance, speed or class."""
+        st = self._reader.status()
+        out = dict(st) if isinstance(st, dict) else {}
+        m = self.model
+        out.update(allowed=self._on, seat=m["seat"] if m else None,
+                   ship_shown=bool(m and m["ship"]), stale=bool(m and m["stale"]),
+                   version=self.version, events_seen=self._events)
+        return out

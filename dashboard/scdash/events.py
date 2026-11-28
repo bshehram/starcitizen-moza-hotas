@@ -92,6 +92,11 @@ class ProfileLoaded(Event):         # `%SAVEDATA%/Controls/Mappings/MOZA.xml loa
     name: str
 
 
+@_event("stream_announced")
+class StreamAnnounced(Event):       # `   [sc.game.telemetry.v1.GameTelemetryService]: 127.0.0.1:2942 [Insecure]`
+    port: int                       # in the start-up block when the stream is on [seen: 7 of 7 backups]
+
+
 @_event("front_end")
 class FrontEnd(Event):              # `[CSessionManager::RequestFrontEnd] Started - RequestFrontEndReason="..."`
     reason: str                     # ProcessBootRequest at launch, OnLobbyPostGameUnload after leaving
@@ -519,7 +524,8 @@ class Unreadable(Event):            # a line of interest that could not be read;
 
 EVENT_TYPES = {cls.kind: cls for cls in [
     SessionStart, GameVersion, Joystick, Login, Character, ProfileLoaded, FrontEnd, Connecting,
-    JoinServer, Spawned, Disconnected, Quit, QuantumTarget, RouteStart, RouteFuel, QuantumArrived,
+    StreamAnnounced, JoinServer, Spawned, Disconnected, Quit, QuantumTarget, RouteStart, RouteFuel,
+    QuantumArrived,
     InventoryLocation, LocationInventory, PlanetCells, TerrainLoaded, ShipRetrieved, SeatLeft,
     VehicleDestroyed, FatalCollision, Stowed, ThrownOut, ItemLost, MissionEnded, MissionMarker,
     ShopBuy, ShopSell, ShopResult, CommoditySell, CommodityBuy, RefinerySell, Rental, ShopOffer,
@@ -732,6 +738,27 @@ def _h_profile(rec, base):
     m = re.match(r"^(.+?) loaded\b", rec.text)
     if m:
         return ProfileLoaded(*base, m.group(1))
+
+
+# The game's announcement of its telemetry stream [seen 2026-11-28 in all seven backups where the
+# stream was on, 4 to 8 s after the start]: a level-less line, the time prefix and its space, three
+# more spaces, the service's bracketed name and a colon, then the address and a bracketed word:
+#     <2026-11-28T17:27:00.123Z>    [sc.game.telemetry.v1.GameTelemetryService]: 127.0.0.1:2942 [Insecure]
+# The prefix key below is the start, up to the colon and its space; the record layer strips any
+# further spaces. What is left must be the whole of a loopback or all-interfaces address and a
+# port, then at most one bracketed word. Anything else (another host, text after the word, two
+# words) is no event. The state takes it only before the first spawn (state.py).
+STREAM_PREFIX = "   [sc.game.telemetry.v1.GameTelemetryService]: "
+STREAM_RE = re.compile(r"(?:127\.0\.0\.1|localhost|0\.0\.0\.0):([0-9]{1,5})(?: \[[A-Za-z]{1,32}\])?",
+                       re.ASCII)
+
+
+def _h_stream(rec, base):
+    m = STREAM_RE.fullmatch(rec.text)
+    if m:
+        port = int(m.group(1))
+        if 0 < port < 65536:
+            return StreamAnnounced(*base, port)
 
 
 def _h_front(rec, base):
@@ -1369,6 +1396,7 @@ PREFIX_HANDLERS = {                # level-less lines, matched on how they start
     "  planet cells:": _h_cells,
     "ScreenShot: ": _h_screenshot,
     "%SAVEDATA%/Controls/Mappings/": _h_profile,
+    STREAM_PREFIX: _h_stream,
 }
 MULTILINE = {"SHUDEvent_OnNotification", "CEntityComponentShipListProvider::SetVehicleSpawningInformations"}
 

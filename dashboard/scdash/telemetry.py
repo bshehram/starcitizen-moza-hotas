@@ -4,11 +4,13 @@ Copyright (c) 2026 archelium (support@archelium.com) for the parts marked "From 
 used under the MIT License (see dashboard/THIRD_PARTY_NOTICES). Everything else in this file is
 this project's own.
 
-What the service (stage 6 wiring) uses:
+What uses it: `scdash/readouts.py` holds one reader and is the only module outside these files
+that imports one of them (the service talks to `readouts.Readouts`, never to this file):
 
-    reader = TelemetryReader(game_running=...)   # nothing is read or connected yet
+    reader = TelemetryReader(game_running=..., cache_write=...)   # nothing read or connected yet
     reader.start()                        # a background thread; returns at once
-    reader.set_port(port)                 # from port_from_log_line(), on a startup-block line
+    reader.set_port(port)                 # the port of the log's `stream_announced` event
+                                          # (events.py, state.stream), passed on by readouts.py
     snap, age = reader.latest()           # the newest fresh snapshot and its age, or (None, ...)
     events = reader.take_events()         # stream events since the last call
     reader.connected, reader.status()     # for `status`
@@ -26,14 +28,18 @@ times out. It never switches the stream on: that is the user's step. It never wr
 dashboard/data/; the program file is only read, with full sharing, only by `load_schema`, and
 only while the game runs or once the file has not changed for a minute.
 
-Nothing about the live stream's behavior has been seen on this PC. The rate (about 15 to 18
-snapshots a second), the stream being silent until the character spawns, and two clients being
-able to read at once are other tools' notes [ref: CSR docs/telemetry/NOTES.md, PLAN §3].
+What has been seen of the live stream on this PC: two recordings made with `capture()` on
+2026-11-27 (5:31 PM and 6:03 PM, the Golem, the pilot's seat), read offline with this file's
+`read_capture` [seen 2026-11-27, recordings]: 15.0 snapshots a second, 96 bytes on foot and up
+to 477 seated, gaps of 63 ms (the longest 1.0 s), nothing undecodable. On foot only the actor
+part is sent; the vehicle part begins about 14 s after the seat is taken. Not seen: the stream
+before the character spawns, leaving a seat, and two clients reading at once, which are other
+tools' notes [ref: CSR docs/telemetry/NOTES.md, PLAN §3]. Nothing has connected to the stream
+while the dashboard runs.
 """
 import base64
 import json
 import os
-import re
 import struct
 import threading
 import time
@@ -71,9 +77,6 @@ MAX_EVENTS_BYTES = 2048
 EVENT_KEEP = 64            # raw events parts kept between take_events() calls
 MAX_EVENTS_PER_CALL = 64
 EVENT_ITEMS = 64           # decode budget for one events part
-# From CSR sc_stats.py line 1452 (`_TLM_SERVICE_LINES`): the game says whether it started the
-# telemetry service in its startup block, within the first 1,500 lines. Unchanged.
-STARTUP_LINES = 1500
 CAPTURE_MAGIC = b"SCDTLM1\n"
 CAPTURE_MAX_BYTES = 64 << 20
 
@@ -92,42 +95,10 @@ def retry_delay(failing_for, steps=RETRY_STEPS):
     return steps[-1][1]
 
 
-# --------------------------------------------------------------------------- the log line
-
-# The whole record: the time prefix, at least one level part, an optional tag, then the
-# service's own bracketed name, then only the address. Text anywhere else in a line (inside a
-# notice, say) cannot match, and neither can a continuation piece of a multi-line record, which
-# has a time prefix but no level part (PLAN §3, *Reading the lines*).
-_PORT_RE = re.compile(
-    rb"<[^>\r\n]{1,40}>[ \t]+(?:\[(?!sc\.game\.)[^\]\r\n]{1,40}\][ \t]*)+(?:<[^>\r\n]{1,80}>[ \t]*)?"
-    rb"\[sc\.game\.telemetry\.v1\.GameTelemetryService\]:[ \t]*"
-    rb"(127\.0\.0\.1|localhost|0\.0\.0\.0):(\d{1,5})[ \t]*\r?\n?")
-
-
-def port_from_log_line(line):
-    """The port in a log record that announces the stream's address, else None.
-
-    Contract: call it only on lines of the log's startup block, the first STARTUP_LINES lines
-    of a session, where the game reports the services it started (From CSR: sc_stats.py lines
-    1449-1452 look for the service's markers within the first 1,500 lines). The caller enforces
-    that.
-
-    The record's shape is second-hand: CSR's sc_stats.py looks for the text
-    "[sc.game.telemetry.v1.GameTelemetryService]:" and the brief for this stage gives the
-    address after it; no log on this PC has one, because the stream has never been on. So the
-    match is strict: time prefix, at least one level part, at most one tag, the bracketed
-    service name, the address, end of line. 0.0.0.0 (all interfaces, which include loopback) is accepted too, my
-    reading: the program file lets the address be set (grpc.client.server.address [game]). Any
-    other host gives None, since the reader connects to 127.0.0.1 only. Takes bytes or text."""
-    if isinstance(line, str):
-        line = line.encode("utf-8", "replace")
-    if not isinstance(line, (bytes, bytearray)) or len(line) > 1024:
-        return None
-    m = _PORT_RE.fullmatch(bytes(line))
-    if not m:
-        return None
-    port = int(m.group(2))
-    return port if 0 < port < 65536 else None
+# The port comes from the log, read in one place: the `stream_announced` event (events.py) and
+# `State.stream`. The line parser this file once had wanted a level part and nothing after the
+# address, and the real line has neither, so it never matched [seen 2026-11-28, seven backups];
+# it was removed in stage 6b.
 
 
 class _Breach(Exception):
@@ -149,6 +120,11 @@ class TelemetryReader:
     call from any thread. It is asked before each attempt and every IDLE_S while connected;
     False means no connection and no reading of the program file.
 
+    `cache_write`, when given, saves the schema cache: `cache_write(cache_path, obj)` (see
+    `telemetry_proto.load_schema`'s `write`). `default_port`: the port used before `set_port()`
+    has given one; None (as readouts.py makes it) means no attempt at all until then, so a log
+    that announced nothing leads to no connection.
+
     The retry-and-silence loop follows CSR's Recorder (sc_telemetry.py lines 754-946: the
     `game_running` callable, 769; `stop` closing the open stream from the calling thread,
     804-815; the refusal timing in `_cycle`, 887-946; the silence check in `_read`, 985-999).
@@ -159,9 +135,12 @@ class TelemetryReader:
     def __init__(self, exe_path=None, cache_path=None, port=None, game_running=None,
                  schema=None, silent_s=SILENT_S, retry_steps=RETRY_STEPS,
                  read_timeout=READ_TIMEOUT_S, connect_timeout=CONNECT_TIMEOUT_S,
-                 stale_s=STALE_S, settle_s=proto.SETTLE_S, clock=time.monotonic, wall=time.time):
+                 stale_s=STALE_S, settle_s=proto.SETTLE_S, clock=time.monotonic, wall=time.time,
+                 cache_write=None, default_port=DEFAULT_PORT):
         self.exe_path = exe_path if exe_path is not None else default_exe()
         self.cache_path = str(cache_path if cache_path is not None else SCHEMA_CACHE)
+        self.cache_write = cache_write
+        self.default_port = default_port   # None: no connection until set_port() gives one
         self.game_running = game_running
         self.silent_s = silent_s
         self.retry_steps = retry_steps
@@ -193,6 +172,7 @@ class TelemetryReader:
                     "bytes": 0, "snapshots": 0, "decode_errors": 0, "protocol_errors": 0,
                     "connects": 0, "reconnects": 0, "refusals": 0, "events": 0,
                     "events_dropped": 0, "schema": "", "schema_how": "", "missing_readings": []}
+        self._st["port"] = default_port
         if port is not None:
             self.set_port(port)
 
@@ -411,7 +391,8 @@ class TelemetryReader:
                 allow = running is True or proto.settled(key, self.wall(), self.settle_s)
                 self._set(state="loading", reason="")
                 try:
-                    schema, how = proto.load_schema(self.exe_path or "", self.cache_path, allow)
+                    kw = {"write": self.cache_write} if self.cache_write is not None else {}
+                    schema, how = proto.load_schema(self.exe_path or "", self.cache_path, allow, **kw)
                 except Exception:                  # load_schema does not raise; belt and braces
                     schema, how = None, "none"
                 if how == "unsettled":
@@ -451,10 +432,13 @@ class TelemetryReader:
             if running is False:
                 self._set(state="idle", reason="game not running")
                 return "idle"
+        with self._lock:
+            port = self._port or self.default_port
+        if port is None:                     # no port given and no default: nothing to try
+            self._set(state="idle", reason="no port announced")
+            return "idle"
         if not self._ensure_schema(running):
             return "no-schema"
-        with self._lock:
-            port = self._port or DEFAULT_PORT
         self._set(state="waiting", port=port)
         try:
             stream = h2.GrpcStream(port, connect_timeout=self.connect_timeout,
