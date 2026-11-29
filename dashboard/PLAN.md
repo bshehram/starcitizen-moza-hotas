@@ -524,9 +524,10 @@ the lead. What follows is what is particular to this build, and the traps it has
 - **While the game runs.** With 32 GB the PC sat at about 96% of its memory in play, and the
   rule was a small flood test, never the reference generator, and one headless browser at a
   time. With 64 GB (four 16 GB modules, seen by the lead on 2026-11-28) those limits are
-  dropped. Not yet seen: how much memory is free with the game running. Look once at the
-  first flown session, and bring the limits back if it is tight after all. Renders stay
-  headless: a visible window can take the focus from the game.
+  dropped. **Seen 2026-11-28 at 12:39 PM:** with the game running (about 21.7 GB) and six
+  crew agents running suites, 26.7 GB of 63.9 GB was free, and the day's eight game sessions
+  all quit cleanly with no low-memory warning. Renders stay headless: a visible window can take
+  the focus from the game.
 - **Reports and meters.** Once the guard is installed, every final report is saved under
   `.claude/scbot/reports/`, and `python tools/scbot.py meter` prints how full each context is.
   Without it, `python dashboard/data/handoff/session4/crew_meter.py` prints the same from the
