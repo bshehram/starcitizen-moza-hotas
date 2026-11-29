@@ -654,5 +654,73 @@ class BaseColor(unittest.TestCase):
         self.assertIn("RIG_IMAGE.test(", self.js)
 
 
+class ActionsList(unittest.TestCase):
+    """The rig reference's Actions list (design/actions/ACTIONS.md §6, §8; stage C1), read as text."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.js = strip_js_comments(read("app.js"))
+        start = cls.js.index("RIG_FILTERS = ")
+        cls.rig = cls.js[start:cls.js.index("const RENDERERS")]              # the rig reference's section
+        cls.rest = cls.js[:start] + cls.js[cls.js.index("const RENDERERS"):]
+
+    def body(self, name):
+        """The text of one function of the section, by its name (to the next function at its depth)."""
+        m = re.search(r"\n( *)function %s\(" % name, self.rig)
+        self.assertIsNotNone(m, name)
+        end = re.search(r"\n%s(function |const |let )" % m.group(1), self.rig[m.end():])
+        return self.rig[m.start():m.end() + (end.start() if end else len(self.rig))]
+
+    def test_one_fetch_of_the_list_made_only_when_wanted(self):
+        # no-cache, and the page's time limit for a request (review T064: a fetch with no answer waited for good)
+        self.assertEqual(re.findall(r"fetch\(\s*\"/rig/actions\.json\"\s*,\s*\{[^}]*\}\)", self.js),
+                         ['fetch("/rig/actions.json", { cache: "no-cache", signal: AbortSignal.timeout(REQUEST_SECONDS * 1000) })'])
+        self.assertIn('fetch("/rig/actions.json"', self.body("actLoad"))
+        self.assertEqual(len(re.findall(r"(?<!function )\bactLoad\(\)", self.rig)), 2, "actLoad: from actWant and the pane's Try again only")
+        self.assertIn("actLoad()", self.body("actWant"))
+        calls = [m.start() for m in re.finditer(r"(?<!function )\bactWant\(\)", self.rig)]
+        find = self.body("drawFind")
+        self.assertEqual(len(calls), 1)
+        self.assertIn("actWant()", find, "the list is wanted only where Find is drawn")
+        for name in ("actLoad", "actWant", "drawActions", "actModel", "actRoom", "actBridge"):
+            self.assertNotIn(name, self.rest, "%s outside the rig section (the tick, render())" % name)
+
+    def test_the_page_computes_no_room(self):
+        """It draws the file's `room`: no reading rule, no row modes, in the room's code."""
+        for name in ("actRoom", "actChips"):
+            text = self.body(name)
+            for bad in ("rigJob", "rigActs", "rigLeads", "r.modes", ".modes[", "unknown\""):
+                self.assertNotIn(bad, text, "%s uses %s" % (name, bad))
+        self.assertIn("R.buttons", self.body("actRoom"))
+        self.assertIn("R.axes", self.body("actRoom"))
+
+    def test_never_free_for_a_maybe_and_never_cannot_fire(self):
+        lits = string_literals(self.rig)
+        self.assertFalse([s for s in lits if re.search(r"(?i)\bfree\b", s)], "the word free on the page")
+        self.assertFalse([s for s in string_literals(self.js) if "cannot fire" in s.lower()])
+        self.assertIn("not known", " ".join(lits))
+
+    def test_the_rail_bar_is_the_one_style_set_and_it_is_a_custom_property(self):
+        code = "\n".join(self.body(n) for n in ("drawActions", "drawRail", "actRow", "actLines", "actRoom", "actChips", "actChip", "actBridge"))
+        self.assertEqual(re.findall(r"\.style\.\w+\(\s*([\"'][^\"']*[\"'])", code), ['"--fill"'])
+        self.assertIsNone(re.search(r"\.style\.(?!setProperty)\w+\s*=", code), "a style set as a property")
+
+    def test_no_null_appended(self):
+        """Element.append() writes "null" for a null child (the first captures' "NULL ALL"): the
+        Actions code appends through add() or h() when a child can be missing."""
+        code = "\n".join(self.body(n) for n in ("drawActions", "drawRail", "actRow", "actLines", "actRoom", "actChips", "actChip", "actBridge"))
+        for m in re.finditer(r"\.append\(([^;]*)\);", code):
+            self.assertNotRegex(m.group(1), r":\s*null\b", "append() with a child that can be null: %s" % m.group(1)[:80])
+
+    def test_its_rules_keep_the_floor_and_take_no_new_color(self):
+        raw = read("style.css")
+        block = strip_css_comments(raw[raw.index("THE RIG REFERENCE: THE GAME'S ACTIONS"):raw.index("the arrangements, by the region's shape")])
+        self.assertIn(".rail__b--dim", block)
+        self.assertFalse(COLOR_LITERAL.search(block), "a color written in the actions rules")
+        for m in re.finditer(r"font-size:\s*(\d+)px", block):
+            self.assertGreaterEqual(int(m.group(1)), 18)
+        self.assertIn("opacity: .55", block)                      # a dimmed rail entry (ACTIONS.md §6.2)
+
+
 if __name__ == "__main__":
     unittest.main()

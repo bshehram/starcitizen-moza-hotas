@@ -451,10 +451,18 @@ SMALL_TYPE = r"""
 (() => {
   const out = [];
   const floor = %d;
+  // the scale an element is drawn at: its box on the screen over its layout box. offsetWidth is the
+  // layout width rounded to a whole pixel, so a gap of half a pixel or less is that rounding, not a
+  // scale (a 19.5 px count read as type drawn at 17.5 px: review T064)
   const drawn = (el) => {
     const r = el.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
-    let k = w >= h ? (w > 0 ? r.width / w : 1) : (h > 0 ? r.height / h : 1);
-    if (!(w > 0 || h > 0)) k = el.currentCSSZoom || 1;
+    const [a, n] = w >= h ? [r.width, w] : [r.height, h];
+    if (!(w > 0 || h > 0)) {
+      const z = el.currentCSSZoom || 1;
+      return Math.abs(z - 1) < 0.02 ? 1 : z;
+    }
+    if (Math.abs(a - n) <= 0.51) return 1;
+    const k = a / n;
     return Math.abs(k - 1) < 0.02 ? 1 : k;
   };
   for (const el of document.querySelectorAll("body *")) {

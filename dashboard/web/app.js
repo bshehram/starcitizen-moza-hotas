@@ -1425,7 +1425,10 @@
         modes: r.modes && typeof r.modes === "object" ? r.modes : {},
         variants: list(r.variants).map((v) => ({ mode: str(v.mode), text: str(v.text), status: mark(v.status), when: str(v.status_when) || null })),
         jobs: list(r.jobs).map((j) => ({ press: str(j.press), text: str(j.text), modes: j.modes && typeof j.modes === "object" ? j.modes : {},
-                                         status: mark(j.status), when: str(j.status_when) || null })),
+                                         status: mark(j.status), when: str(j.status_when) || null,
+                                         actions: list(j.actions).map(str) })),
+        // the profile's actions on the control, each with the part of the row it is (primary or a mode): the Actions list's marks
+        acts: list(r.actions).filter((a) => a && typeof a === "object").map((a) => ({ part: str(a.part), map: str(a.map), action: str(a.action) })),
         discs: list(r.discs).filter((d) => num(d.x) && num(d.y)).map((d) => ({
           n: num(d.n) ? d.n : null, word: str(d.word), x: d.x, y: d.y, w: num(d.w) ? d.w : 16, h: num(d.h) ? d.h : 16, box: d.box === true })),
         view: str(r.view), page: null, brk: false,
@@ -1455,7 +1458,7 @@
     const rows = [];
     for (const r of byId.values()) if (r.page) rows.push(r);
     return { modes: modes, modeName: modeName, live: live, pages: pages, rows: rows, total: rows.length,
-             lost: byId.size - rows.length };
+             lost: byId.size - rows.length, devName: devName };
   }
 
   function rigRanges(nums) {             // [1, 3, 4, 6, 22, 23, 24] -> "1 · 3–4 · 6 · 22–24"
@@ -1637,8 +1640,200 @@
     return o.kind === "change" || o.kind === "own";
   }
 
+  /* ---- the game's actions: Find's second list (design/actions/ACTIONS.md §6, stage C1)
+     /rig/actions.json, schema 1 (dashboard/RIG.md, "actions.json"), written into the service's data
+     folder by `tools/gamedata.py actions`: every action of the game, bound on the rig or not, in
+     the game's own groups. Fetched the first time the Actions list or the bridge from Controls
+     needs it, never before and never on the tick. The page draws the file's `room`; it computes
+     none. Every text from the file goes in as a text node. */
+  const ACT_RETRY_MS = 600;            // a failed first fetch is tried once more after this (the service may be replacing the list: review T047)
+  const ACT_BRIDGE_ROWS = 8;           // the bridge from Controls shows at most this many actions
+  const ACT_KEYS = [["all", "All"], ["bound", "Bound"], ["unbound", "Not bound"], ["stock", "Game default live"],
+                    ["cleared", "Cleared"], ["new", "New in this build"]];   // "New" only when the list has a new action
+  const ACT_ORDER = { ship: ["bound", "unbound", "stock", "cleared"], off: ["cleared", "stock", "unbound"] };   // a group's sections
+  const ACT_SECTION = { bound: "Bound", unbound: "Not bound", stock: "Game default still live", cleared: "Game default cleared" };
+  const ACT_EMPTY = { bound: "bound", unbound: "not bound", stock: "a game default still live", cleared: "cleared", new: "new in this build" };
+  const ACT_STATES = ["bound", "unbound", "stock", "cleared"];
+  const ACT_SCOPES = ["ship", "seat", "new", "off"];
+  const ACT_OFF_ROOM = "Not looked for. The rig is used only in ships; this group is played on the gamepad.";
+  const ACT_NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+  // the bridge from Controls into Actions shows every match: key All, no entry clicked (review T064, F1)
+  const ACT_BRIDGED = Object.freeze({ list: "actions", key: "all", qgrp: null });
+
+  /* actions.json -> what the list draws. Rows of rig.json are looked up in the rig's model M: an id
+     the rig does not have is left out (a bound action then shows its input, ACTIONS.md §7).
+       model  {groups [group], parts {1, 2, 3: [group]}, all [action], meta {build, generated, source,
+               activation}, total {listed, bound, unbound, stock, cleared, new}}
+       group  {id, name, sub (its internal name, when another group shares its name), unnamed, scope,
+               part (1 in a ship, 2 other seats and cameras and new ones, 3 the gamepad's), modes
+               {live, dead, unknown} or null, room, actions, n (counts as listed)}
+       action {key, g, id, label, desc, act, press, analog, keys {kb, mouse, pad, js}, state, input,
+               mode, row (a rig row or null), with, slot, isNew, hidden, dup (its label repeats in its
+               group), hay} */
+  function actModel(json, M) {
+    const meta = json && json._meta;
+    if (!meta || meta.schema !== 1 || !Array.isArray(json.groups)) {
+      throw new Error("this page reads actions.json schema 1, and the file is schema " + (meta && num(meta.schema) ? meta.schema : "unknown"));
+    }
+    const str = (x) => (typeof x === "string" ? x : "");
+    const list = (x) => (Array.isArray(x) ? x : []);
+    const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : null);
+    const rowById = new Map(M.rows.map((r) => [r.id, r]));
+    // every lookup by a name from the file is a Map or an own property: a group, an action or a mode
+    // named "constructor" or "__proto__" is a name like any other (review T064, F4)
+    const ids = (x) => list(x).map(str).filter((id) => Object.prototype.hasOwnProperty.call(M.modeName, id));
+    const side = (s) => ({ free: list(s && s.free).map((id) => rowById.get(str(id))).filter(Boolean),
+                           maybe: list(s && s.maybe).map((m) => ({ row: rowById.get(str(m && m.row)), modes: ids(m && m.modes) }))
+                             .filter((m) => m.row) });
+    const groups = [];
+    for (const g of list(json.groups)) {
+      if (!obj(g) || !str(g.id)) continue;
+      const scope = ACT_SCOPES.indexOf(g.scope) >= 0 ? g.scope : "new";
+      const md = obj(g.modes), rm = obj(g.room);
+      const G = { id: str(g.id), name: str(g.name) || str(g.id), sub: "", unnamed: g.unnamed === true, scope: scope,
+                  part: scope === "ship" ? 1 : scope === "off" ? 3 : 2,
+                  modes: md ? { live: ids(md.live), dead: ids(md.dead), unknown: ids(md.unknown) } : null,
+                  room: rm ? { known: rm.known === true, buttons: side(obj(rm.buttons)), axes: side(obj(rm.axes)) } : null,
+                  actions: [], n: null };
+      for (const a of list(g.actions)) {
+        if (!obj(a) || !str(a.id) || ACT_STATES.indexOf(a.state) < 0) continue;
+        const k = obj(a.keys) || {};
+        const A = { key: G.id + "/" + str(a.id), g: G, id: str(a.id), label: str(a.label) || str(a.id), desc: str(a.desc), act: str(a.act),
+                    press: a.press === true, analog: a.analog === true,
+                    keys: { kb: list(k.kb).map(str).filter(Boolean), mouse: list(k.mouse).map(str).filter(Boolean),
+                            pad: list(k.pad).map(str).filter(Boolean), js: list(k.js).map(str).filter(Boolean) },
+                    state: a.state, input: "", mode: "", row: null, with: [], slot: a.slot_cleared === true,
+                    isNew: a.new === true, hidden: a.hidden === true, dup: false, hay: "" };
+        const ref = a.state === "bound" ? a : a.state === "stock" ? obj(a.stock) : a.state === "cleared" ? obj(a.cleared) : null;
+        if (ref) {
+          A.input = str(ref.input);
+          A.row = rowById.get(str(ref.row)) || null;
+        }
+        if (a.state === "bound") A.mode = str(a.mode);
+        if (a.state === "stock") A.with = list(ref && ref.with).map(str).filter(Boolean);
+        G.actions.push(A);
+      }
+      const seen = new Map();
+      for (const A of G.actions) seen.set(A.label, (seen.get(A.label) || 0) + 1);
+      for (const A of G.actions) A.dup = seen.get(A.label) > 1;
+      G.n = actCount(G.actions);
+      groups.push(G);
+    }
+    const byName = new Map();
+    for (const G of groups) byName.set(G.name, (byName.get(G.name) || 0) + 1);
+    for (const G of groups) if (byName.get(G.name) > 1 && !G.unnamed) G.sub = G.id;
+    const all = [];
+    for (const G of groups) {
+      for (const A of G.actions) {
+        const r = A.state === "bound" && A.row;
+        A.hay = [A.label, A.id, A.desc, G.name, G.sub].concat(r ? [r.label, r.where, r.group] : []).join(" ").toLowerCase();
+        all.push(A);
+      }
+    }
+    const parts = { 1: [], 2: [], 3: [] };
+    for (const G of groups) if (G.actions.length) parts[G.part].push(G);
+    const b = obj(meta.build) || {}, src = obj(meta.sources) || {}, acts = obj(meta.activation) || {};
+    const activation = new Map();
+    for (const name of Object.keys(acts)) activation.set(name, str(obj(acts[name]) && acts[name].words));
+    return { groups: groups, parts: parts, all: all, total: actCount(all),
+             meta: { build: str(b.version), generated: str(meta.generated), source: str(src.game), activation: activation } };
+  }
+  function actCount(actions) {
+    const n = { listed: actions.length, bound: 0, unbound: 0, stock: 0, cleared: 0, new: 0 };
+    for (const A of actions) {
+      n[A.state] += 1;
+      if (A.isNew) n.new += 1;
+    }
+    return n;
+  }
+  /* Search on Actions: every word must occur in the action's label, internal name, description or
+     group, or, when it is bound, its control's label, place and group. A number finds the actions
+     bound to that button (or a number in the label: "Slot 1"). */
+  function actMatches(A, tokens) {
+    return tokens.every((x) => {
+      if (/^\d+$/.test(x)) {
+        const r = A.state === "bound" && A.row;
+        return !!r && r.nums.indexOf(parseInt(x, 10)) >= 0 || new RegExp("(^|\\D)" + x + "(\\D|$)").test(A.label);
+      }
+      return A.hay.indexOf(x) >= 0;
+    });
+  }
+  const actTokens = (q) => q.toLowerCase().split(/\s+/).filter(Boolean);
+  /* A group's live modes, under the page's filter: is it dead there? (Mining or Salvage: dead in
+     that mode; Flight: dead in all three of its modes.) Unknown or unrecorded is never dead. */
+  function actDead(G, f, M) {
+    if (G.scope !== "ship" || !G.modes || f === "all") return false;
+    const L = M.live[f] || [];
+    return L.length > 0 && L.every((id) => G.modes.dead.indexOf(id) >= 0);
+  }
+  function actNames(ids, M) {              // ["combat", "mining"] -> "Combat and Mining"
+    const xs = ids.map((id) => M.modeName[id] || id);
+    return xs.length > 1 ? xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1] : xs.join("");
+  }
+  function actModesLine(G, M) {
+    if (!G.modes) return "Operator modes not recorded";
+    if (!G.modes.live.length) return "Operator modes not known";
+    const every = G.modes.live.length === M.modes.length;
+    return (every ? "Live in every operator mode" : "Live in " + G.modes.live.map((id) => M.modeName[id] || id).join(", ")) +
+      (G.modes.unknown.length ? " · not known: " + G.modes.unknown.map((id) => M.modeName[id] || id).join(", ") : "");
+  }
+  /* A key as a person reads it: "c" -> "C", "lalt+j" -> "LAlt+J", "mouse3" -> "Mouse 3". */
+  const ACT_KEY_WORDS = new Map([["lalt", "LAlt"], ["ralt", "RAlt"], ["lctrl", "LCtrl"], ["rctrl", "RCtrl"], ["lshift", "LShift"],
+                                 ["rshift", "RShift"], ["space", "Space"], ["enter", "Enter"], ["escape", "Esc"], ["tab", "Tab"],
+                                 ["backspace", "Backspace"]]);
+  function actKey(k) {
+    return k.split("+").map((p) => {
+      if (ACT_KEY_WORDS.has(p)) return ACT_KEY_WORDS.get(p);
+      let m = /^mouse(\d+)$/.exec(p);
+      if (m) return "Mouse " + m[1];
+      m = /^maxis_([a-z]+)$/.exec(p);
+      if (m) return "Mouse " + m[1].toUpperCase() + " axis";
+      m = /^mwheel_([a-z]+)$/.exec(p);
+      if (m) return "Mouse wheel " + m[1];
+      return p.length === 1 || /^f\d{1,2}$/.test(p) ? p.toUpperCase() : p.charAt(0).toUpperCase() + p.slice(1);   // "c" -> "C", "f1" -> "F1", "up" -> "Up"
+    }).join("+");
+  }
+  function actKeyHint(A) {                  // the game's keyboard or mouse default, for a row's hint
+    if (A.keys.kb.length) return "Keyboard " + actKey(A.keys.kb[0]);
+    if (A.keys.mouse.length) return actMouse([A.keys.mouse[0]], "Mouse");
+    return "";
+  }
+  /* Mouse inputs as a person reads them, the device named once: "Mouse 3", "Mouse Y axis" and the
+     game's "mouse1_2" ("Mouse1_2") name it already; anything else gets the word first ("mouse Mouse
+     Y axis" was said twice: review T064). */
+  function actMouse(xs, word) {
+    const ks = xs.map(actKey);
+    return (ks.every((k) => /mouse/i.test(k)) ? "" : word + " ") + ks.join(", ");
+  }
+  const actInput = (s) => s.replace("_", " ");      // "js2_button57" -> "js2 button57"
+  function actNumber(n) {
+    return n >= 0 && n < ACT_NUMBERS.length ? ACT_NUMBERS[n] : String(n);
+  }
+  /* The status of a bound action's own job on its control (rig.json): the job that names it; else
+     the variant whose mode is the action's part of the row; else the row's own status. */
+  function actJob(A) {
+    const r = A.state === "bound" && A.row;
+    if (!r) return null;
+    const j = r.jobs.find((x) => x.actions.indexOf(A.id) >= 0);
+    if (j) return { press: j.press, status: j.status, when: j.when };
+    const e = r.acts.find((x) => x.action === A.id && x.map === A.g.id);
+    const v = e && e.part !== "primary" ? r.variants.find((x) => x.mode === e.part) : null;
+    if (v) return { press: "", status: v.status, when: v.when };
+    return { press: "", status: r.status, when: r.when };
+  }
+  /* Text selected in a row by a drag (its internal name, to copy it): the click that ends the drag
+     is not taken (it closed the row: review T064). A plain click collapses the selection first. */
+  function actSelecting(li) {
+    const s = window.getSelection();
+    return !!s && !s.isCollapsed && (li.contains(s.anchorNode) || li.contains(s.focusNode));
+  }
+
   function rigMount(root, M, mode) {
-    const st = { page: M.pages.length ? M.pages[0].id : "find", mode: mode, q: "", sel: null };
+    // Find's list (controls or actions); on Actions: the rail entry (ship, off, or "g:" + a group),
+    // the state key, part 3 unfolded, the open action, and the entry clicked while text is typed
+    const st = { page: M.pages.length ? M.pages[0].id : "find", mode: mode, q: "", sel: null,
+                 list: "controls", grp: "ship", key: "all", fold: false, asel: null, qgrp: null };
+    const acts = { model: null, loading: null, error: null };   // the actions list, once fetched
     let hot = null, fitWatch = null, moreWatch = null;
     root.textContent = "";
     const head = h("header", "rig__head");
@@ -1847,37 +2042,70 @@
     let findInput = null;
     function drawFind(keep) {
       let wrap = keep ? body.querySelector(".find") : null;
-      let list;
-      if (wrap) {
-        list = wrap.querySelector(".find__list");
-        list.textContent = "";
-      } else {
+      if (!wrap) {
         wrap = h("div", "find");
         const bar = h("div", "find__bar");
         if (RIG_FIND_BOX) {
           findInput = h("input", "find__in");
           findInput.type = "search";
-          findInput.placeholder = "A number or a word";
           findInput.autocomplete = "off";
           findInput.spellcheck = false;
           findInput.maxLength = 60;
-          findInput.setAttribute("aria-label", "Find a control");
           findInput.value = st.q;
-          findInput.addEventListener("input", () => change({ q: findInput.value, sel: null }, true));
+          findInput.addEventListener("input", () => {
+            const v = findInput.value;
+            change({ q: v, sel: null, qgrp: v.trim() ? st.qgrp : null }, true);
+          });
           findInput.addEventListener("keydown", (e) => {
-            if (e.key === "Escape" && findInput.value) { findInput.value = ""; change({ q: "", sel: null }, true); }
+            if (e.key === "Escape" && findInput.value) { findInput.value = ""; change({ q: "", sel: null, qgrp: null }, true); }
           });
           bar.appendChild(h("label", "find__box", icon("find"), findInput));
         }
-        bar.append(h("span", "cap find__count", ""), h("span", "find__hint", "Click a row to see it on its diagram"));
+        // the two lists Find can show (ACTIONS.md §6.1)
+        const seg = h("div", "seg");
+        seg.setAttribute("role", "group");
+        seg.setAttribute("aria-label", "List");
+        for (const [id, name] of [["controls", "Controls"], ["actions", "Actions"]]) {
+          const b = rigButton("seg__b");
+          b.dataset.list = id;
+          b.append(h("span", "seg__name", name), h("span", "seg__n num", ""));
+          b.addEventListener("click", () => { if (st.list !== id) change({ list: id }, true); });
+          seg.appendChild(b);
+        }
+        // no count beside the switch: it carries both counts, and the hint is whole in the four shapes (review T064, F3)
+        bar.append(seg, h("span", "find__hint", ""));
+        wrap.appendChild(bar);
+      }
+      const q = st.q.trim();
+      const onActions = st.list === "actions";
+      if (onActions || q) actWant();
+      for (const b of wrap.querySelectorAll(".seg__b")) {
+        b.setAttribute("aria-pressed", String(b.dataset.list === st.list));
+        b.querySelector(".seg__n").textContent = b.dataset.list === "controls" ? String(M.total)
+          : acts.model ? String(acts.model.total.listed) : "";
+      }
+      wrap.querySelector(".find__hint").textContent = onActions ? "Click an action to open it" : "Click a row to see it on its diagram";
+      if (findInput) {
+        findInput.placeholder = onActions ? "A word, or a button number" : "A number or a word";
+        findInput.setAttribute("aria-label", onActions ? "Find an action" : "Find a control");
+      }
+      wrap.dataset.list = st.list;
+      if (onActions) {
+        drawActions(wrap, q);
+        return wrap;
+      }
+      let list = wrap.querySelector(".find__list");
+      if (list) {
+        list.textContent = "";
+      } else {
+        for (const n of Array.from(wrap.children).slice(1)) n.remove();
         const pane = h("div", "rows");
         const scroll = h("div", "rows__scroll");
         list = h("div", "find__list");
         scroll.appendChild(list);
         pane.append(scroll, more(scroll, pane, null));
-        wrap.append(bar, pane);
+        wrap.appendChild(pane);
       }
-      const q = st.q.trim();
       const hits = rigSearch(M.rows, q, M);
       const section = (title, rows, isLead) => {
         if (!rows.length) return;
@@ -1897,8 +2125,448 @@
         section(null, hits, false);
       }
       if (!hits.length) list.appendChild(h("p", "find__none", "Nothing on the rig matches “" + q + "”"));
-      wrap.querySelector(".find__count").textContent = q ? hits.length + " of " + M.total : M.total + " controls";
+      if (q && acts.model) actBridge(list, q);
       return wrap;
+    }
+
+    // ---- the game's actions (ACTIONS.md §6.2 to §6.5)
+    function actWant() {
+      if (!acts.model && !acts.loading && !acts.error) actLoad();
+    }
+    /* One fetch, and one more after ACT_RETRY_MS when it fails; then the plain pane, whose button
+       fetches again. A fetch has REQUEST_SECONDS, as the page's other requests do: one with no
+       answer by then is not tried again, and the pane says so (review T064). The section is
+       redrawn when the answer is in, if Find is still shown. */
+    function actLoad() {
+      const late = (err) => !!err && err.name === "TimeoutError";
+      const one = () => fetch("/rig/actions.json", { cache: "no-cache", signal: AbortSignal.timeout(REQUEST_SECONDS * 1000) })
+        .then((r) => {
+          if (!r.ok) throw new Error("the service answered " + r.status);
+          return r.json();
+        })
+        .then((json) => actModel(json, M));
+      acts.error = null;
+      acts.loading = one()
+        .catch((err) => (late(err) ? Promise.reject(err) : new Promise((ok) => setTimeout(ok, ACT_RETRY_MS)).then(one)))
+        .then((model) => { acts.model = model; },
+              (err) => { acts.error = late(err) ? "the dashboard service did not answer within " + REQUEST_SECONDS + " s"
+                                                : String((err && err.message) || err) || "unknown"; })
+        .then(() => {
+          acts.loading = null;
+          if (st.page === "find" && root.isConnected) draw(true);
+        });
+    }
+
+    /* The bridge from Controls: what was typed, among the game's actions (ship and seat ones first). */
+    function actBridge(list, q) {
+      const tokens = actTokens(q);
+      const hits = acts.model.all.filter((A) => actMatches(A, tokens));
+      if (!hits.length) return;
+      hits.sort((a, b) => (a.g.part === 3) - (b.g.part === 3));
+      const go = rigButton("pbtn ar__go", "Show in Actions");
+      go.addEventListener("click", () => change(ACT_BRIDGED, true));
+      list.appendChild(h("h3", "cap find__sec find__sec--lead ar__bridge",
+                         h("span", "ar__bridge-t", "The game's actions · " + hits.length + " match · " +
+                           hits.filter((A) => A.state === "unbound").length + " not bound"), go));
+      const ol = h("ol", "rr-list rr-list--wide ar-list");
+      for (const A of hits.slice(0, ACT_BRIDGE_ROWS)) ol.appendChild(actRow(A, false, true));
+      list.appendChild(h("section", "ag ag--bridge", ol));
+    }
+
+    /* The Actions list: the state keys and the source line, the rail, the rows. */
+    function drawActions(wrap, q) {
+      const X = acts.model;
+      const phase = X ? "ready" : acts.error ? "fail" : "wait";
+      let top = wrap.querySelector(".act__top"), rail = wrap.querySelector(".rail"), listEl = wrap.querySelector(".act__list");
+      if (wrap.dataset.phase !== phase || !(X ? top && rail && listEl : wrap.querySelector(".act__pane"))) {
+        for (const n of Array.from(wrap.children).slice(1)) n.remove();
+        wrap.dataset.phase = phase;
+        if (phase === "wait") {
+          wrap.appendChild(h("p", "rig__wait act__pane", "Reading the game's actions…"));
+          return;
+        }
+        if (phase === "fail") {
+          const again = rigButton("pbtn", "Try again");
+          again.addEventListener("click", () => { acts.error = null; actLoad(); draw(true); });
+          wrap.appendChild(h("div", "rig__fail frame act__pane", h("p", "rig__fail-t", "The game's actions could not be read"),
+                             h("p", "rig__fail-sub", "The list could not be loaded (" + acts.error + ")."), again));
+          return;
+        }
+        top = h("div", "act__top");
+        rail = h("nav", "rail");
+        rail.setAttribute("aria-label", "The game's groups");
+        const pane = h("div", "rows");
+        const scroll = h("div", "rows__scroll");
+        listEl = h("div", "act__list");
+        scroll.appendChild(listEl);
+        pane.append(scroll, more(scroll, pane, null));
+        wrap.append(top, h("div", "act__cols", rail, pane));
+      }
+      if (phase !== "ready") return;
+      const tokens = actTokens(q);
+      const hit = (A) => !tokens.length || actMatches(A, tokens);
+      const entryGroups = (id) => (id === "ship" ? X.parts[1] : id === "off" ? X.parts[3]
+        : X.groups.filter((G) => "g:" + G.id === id && G.actions.length));
+      // what is in view: the chosen entry; with text typed, every group's matches (or the entry clicked)
+      const cur = tokens.length ? st.qgrp : st.grp;
+      const groups = tokens.length && !st.qgrp ? X.parts[1].concat(X.parts[2], X.parts[3]) : entryGroups(cur);
+      const inView = [];
+      for (const G of groups) for (const A of G.actions) if (hit(A)) inView.push(A);
+      const n = actCount(inView);
+      const key = st.key === "new" && !X.total.new ? "all" : st.key;
+      const keep = (A) => key === "all" || (key === "new" ? A.isNew : A.state === key);
+
+      // the keys and the source line: one wrapping row
+      top.textContent = "";
+      const keys = h("div", "act__keys");
+      keys.setAttribute("role", "group");
+      keys.setAttribute("aria-label", "State");
+      for (const [id, name] of ACT_KEYS) {
+        if (id === "new" && !X.total.new) continue;
+        const b = rigButton("akey");
+        b.dataset.key = id;
+        b.setAttribute("aria-pressed", String(key === id));
+        add(b, [id === "bound" || id === "unbound" ? h("span", "akey__sw akey__sw--" + (id === "bound" ? "bound" : "none")) : null,
+                h("span", "akey__name", name), h("span", "akey__n num", String(id === "all" ? n.listed : n[id]))]);   // add() skips null; append() writes "null"
+        b.addEventListener("click", () => { if (st.key !== id) change({ key: id, asel: null }, true); });
+        keys.appendChild(b);
+      }
+      const src = h("p", "act__src", "Game files" + (X.meta.build ? " · build " + X.meta.build : ""));
+      src.title = (X.meta.source || "Read from the game's own files.") + (X.meta.generated ? " The list was built on " + rigWhen(X.meta.generated) +
+                                                                          ", " + X.meta.generated.slice(0, 4) + "." : "");
+      top.append(keys, src);
+
+      drawRail(rail, X, tokens, hit, cur);
+
+      // the list
+      const view = JSON.stringify([cur, key, q, !!tokens.length && !st.qgrp]);
+      const scroll = listEl.parentNode;
+      if (listEl.dataset.view !== view) {
+        listEl.dataset.view = view;
+        scroll.scrollTop = 0;
+      }
+      listEl.textContent = "";
+      if (!tokens.length && cur === "off") {
+        const off = X.parts[3], o = actCount([].concat(...off.map((G) => G.actions)));
+        listEl.appendChild(h("p", "ar__why", "On foot, E.V.A., ground vehicles, menus and spectator are played on the gamepad: the rig " +
+          "binds nothing there, by design. They are listed so the whole game is in one place: " + o.listed + " actions in " + off.length +
+          " groups. " + (o.stock + o.cleared) + " of them touch the stick: " + o.cleared + " game defaults the profile clears and " +
+          o.stock + " it leaves live."));
+      }
+      let drawn = 0;
+      for (const G of groups) {
+        const rows = G.actions.filter((A) => hit(A) && keep(A));
+        if (!rows.length && (groups.length > 1 || tokens.length)) continue;
+        drawn += rows.length;
+        const ag = h("section", "ag" + (G.part === 3 ? " ag--off" : ""));
+        const touch = G.n.stock + G.n.cleared;
+        ag.appendChild(h("h3", "cap find__sec ar__sec", h("span", "ar__sec-t", G.name, G.sub ? h("span", "ar__sub", " · " + G.sub) : null),
+                         h("span", "ar__sec-n num", G.part === 3 ? G.n.listed + " actions" + (touch ? " · " + touch + " touch the stick" : "")
+                           : G.n.bound + " of " + G.n.listed + " bound"),
+                         h("span", "ar__sec-m", G.part === 3 ? "On the gamepad: the rig binds nothing here" : actModesLine(G, M))));
+        for (const s of ACT_ORDER[G.part === 3 ? "off" : "ship"]) {
+          const mine = rows.filter((A) => A.state === s);
+          if (!mine.length) continue;
+          ag.appendChild(h("h4", "cap fg__k ar__k", ACT_SECTION[s] + " · " + mine.length));
+          const ol = h("ol", "rr-list rr-list--wide ar-list");
+          for (const A of mine) ol.appendChild(actRow(A, st.asel === A.key, false));
+          ag.appendChild(ol);
+        }
+        if (!rows.length) {
+          ag.appendChild(h("p", "find__none", key === "all" ? "Nothing in this group is listed" : "Nothing in this group is " + ACT_EMPTY[key]));
+        }
+        listEl.appendChild(ag);
+      }
+      // an empty list says why: no match at all, matches elsewhere than the entry clicked, matches in
+      // another state than the key's, or nothing listed (review T064, F1 and F6)
+      if (drawn) return;
+      let none = null;
+      if (tokens.length) {
+        const all = X.all.filter(hit);
+        const match = (k) => k + (k === 1 ? " action matches “" : " actions match “") + q + "”";
+        // one match is "it", and says its own state: "it is not not bound" would read wrong
+        if (!all.length) none = "No action of the game matches “" + q + "”";
+        else if (!inView.length) none = match(all.length) + (all.length === 1 ? ", but it is not in " : ", none of them in ") + actEntryName(X, cur);
+        else if (inView.length > 1) none = match(inView.length) + ", but none of them is " + (ACT_EMPTY[key] || "listed");
+        else if (key === "new") none = match(1) + ", but it is not " + ACT_EMPTY.new;
+        else none = match(1) + ", and it is " + ACT_EMPTY[inView[0].state];
+      } else if (groups.length > 1) {
+        none = "Nothing in these groups is " + (ACT_EMPTY[key] || "listed");
+      } else if (!groups.length) {
+        none = "The list holds no action " + (cur === "ship" ? "in a ship group" : cur === "off" ? "on the gamepad" : "in this group");
+      }
+      if (none) listEl.appendChild(h("p", "find__none", none));
+    }
+    /* A rail entry's name, as the rail shows it. */
+    function actEntryName(X, id) {
+      if (id === "ship") return "All ship groups";
+      if (id === "off") return "On foot, ground, menus";
+      const G = X.groups.find((x) => "g:" + x.id === id);
+      return G ? G.name + (G.sub ? " · " + G.sub : "") : "this group";
+    }
+
+    /* The rail: the game's groups in three parts (ACTIONS.md §6.2). */
+    function drawRail(rail, X, tokens, hit, cur) {
+      const top = rail.scrollTop;
+      rail.textContent = "";
+      const typing = tokens.length > 0;
+      const matches = (gs) => gs.reduce((k, G) => k + G.actions.filter(hit).length, 0);
+      const entry = (id, name, sub, count, share, dim, cls) => {
+        const b = rigButton("rail__b" + (dim ? " rail__b--dim" : "") + (cls ? " " + cls : ""));
+        b.dataset.entry = id;
+        if (cur === id) b.setAttribute("aria-current", "true");
+        const nm = h("span", "rail__name", name, sub ? h("span", "rail__sub", " · " + sub) : null);
+        nm.title = name + (sub ? " · " + sub : "");
+        b.append(nm, h("span", "rail__n num", count));
+        if (share !== null && !dim) {
+          const bar = h("span", "rail__bar");
+          bar.style.setProperty("--fill", Math.round(share * 1000) / 10 + "%");
+          b.appendChild(bar);
+        }
+        b.addEventListener("click", () => {
+          if (typing) change({ qgrp: st.qgrp === id ? null : id, asel: null }, true);
+          else if (st.grp !== id) change({ grp: id, asel: null, fold: st.fold || /^g:/.test(id) && X.parts[3].some((G) => "g:" + G.id === id) }, true);
+        });
+        rail.appendChild(b);
+        return b;
+      };
+      const share = (n) => (n.listed ? n.bound / n.listed : 0);
+      const counted = (gs, n) => (typing ? String(matches(gs)) : n.bound + " / " + n.listed);
+      // 1. in a ship
+      rail.appendChild(h("h3", "cap rail__k", typing ? "Matches" : "In a ship · bound / all"));
+      const ship = actCount([].concat(...X.parts[1].map((G) => G.actions)));
+      entry("ship", "All ship groups", "", counted(X.parts[1], ship), share(ship), typing && !matches(X.parts[1]), "rail__b--all");
+      for (const G of X.parts[1]) {
+        entry("g:" + G.id, G.name, G.sub, counted([G], G.n), share(G.n), actDead(G, st.mode, M) || typing && !matches([G]), "");
+      }
+      // 2. other seats and cameras, and groups new in this build
+      if (X.parts[2].length) {
+        rail.appendChild(h("h3", "cap rail__k", "Other seats and cameras"));
+        for (const G of X.parts[2]) {
+          const b = entry("g:" + G.id, G.name, G.sub, counted([G], G.n), share(G.n), typing && !matches([G]), "");
+          if (G.scope === "new") b.querySelector(".rail__name").appendChild(h("span", "rail__tag", "New"));
+        }
+      }
+      // 3. on the gamepad: one entry, its groups folded away at first
+      if (X.parts[3].length) {
+        rail.appendChild(h("h3", "cap rail__k", "On the gamepad, not the rig"));
+        const off = actCount([].concat(...X.parts[3].map((G) => G.actions)));
+        entry("off", "On foot, ground, menus", "", String(typing ? matches(X.parts[3]) : off.listed), null,
+              typing && !matches(X.parts[3]), "rail__b--all");
+        const open = st.fold || typing;
+        if (!typing) {
+          const fold = rigButton("rail__b rail__more");
+          fold.append(icon("down", open ? "rail__up" : ""), h("span", "rail__name", (open ? "Hide" : "Show") + " its " + X.parts[3].length + " groups"));
+          fold.setAttribute("aria-expanded", String(open));
+          // hiding them while one of them is chosen chooses the entry that holds them (review T064, F6)
+          fold.addEventListener("click", () => change({ fold: !st.fold, grp: st.fold && X.parts[3].some((G) => "g:" + G.id === st.grp) ? "off" : st.grp }, true));
+          rail.appendChild(fold);
+        }
+        if (open) {
+          for (const G of X.parts[3]) entry("g:" + G.id, G.name, G.sub, String(typing ? matches([G]) : G.n.listed), null, typing && !matches([G]), "rail__b--off");
+        }
+      }
+      rail.scrollTop = top;
+      /* The rail moves only for a reason of its own: the chosen entry changed (it is brought into
+         sight, with its part's caption when it is the part's first), or the fold line was clicked
+         (it stays in sight, and the groups it showed as far as they fit). A key, a row, the mode
+         filter or a fetch leaves a rail the user scrolled where it is (review T064, F2). */
+      const was = rail.dataset.cur, wasFold = rail.dataset.fold;
+      rail.dataset.cur = cur || "";
+      rail.dataset.fold = String(!!st.fold);
+      let a = null;
+      const z = zoom(), b = rail.getBoundingClientRect();
+      const chosen = rail.querySelector('[aria-current="true"]');
+      const line = rail.querySelector(".rail__more");
+      if (was !== rail.dataset.cur && chosen) {
+        const cap = chosen.previousElementSibling && chosen.previousElementSibling.matches(".rail__k") ? chosen.previousElementSibling : null;
+        a = { top: (cap || chosen).getBoundingClientRect().top, bottom: chosen.getBoundingClientRect().bottom };
+      } else if (wasFold !== undefined && wasFold !== rail.dataset.fold && line) {
+        const last = st.fold ? rail.lastElementChild : line;
+        a = { top: line.getBoundingClientRect().top, bottom: last.getBoundingClientRect().bottom };
+      }
+      if (a && a.bottom > b.bottom) rail.scrollTop += Math.min(a.bottom - b.bottom, a.top - b.top) / z;
+      else if (a && a.top < b.top) rail.scrollTop -= (b.top - a.top) / z;
+    }
+
+    /* An action's row (ACTIONS.md §6.3): the control's label in the badge, the game's label, the
+       device and the place in the hint, its mark; opened, its lines (§6.4). In the bridge the
+       hint starts with the group's name. */
+    function actRow(A, opened, bridge) {
+      const r = A.row, G = A.g;
+      const li = h("li", "rr ar ar--" + A.state + (G.part === 3 ? " ar--off" : "") + (opened ? " rr--sel" : ""));
+      li.dataset.act = A.key;
+      const dev = (rr) => rr.page.devName;
+      let badge, hint = "";
+      if (A.state === "bound" && r) {
+        badge = h("b", "rr__n" + (/^\d{1,2}$/.test(r.label) ? "" : " rr__n--wide"), rigDashes(r.label));
+        hint = dev(r) + " · " + rigWhere(r.where);
+      } else if (A.state === "bound") {                // a bound input no rig row carries (ACTIONS.md §7)
+        const dn = /^(js\d+)_(.*)$/.exec(A.input);
+        badge = h("b", "rr__n rr__n--wide ar__n--stock", dn ? dn[2].replace(/^button/, "") : "?");
+        hint = (dn && M.devName[dn[1]] ? M.devName[dn[1]] + " · " : "") + actInput(A.input) + ", which the rig reference has no control for";
+      } else if (A.state === "stock") {
+        badge = h("b", "rr__n rr__n--wide ar__n--stock", r ? rigDashes(r.label) : (/^(js\d+)_/.exec(A.input) || ["", "js1"])[1]);
+        hint = "game default, still live · " + (r ? dev(r) + " · " + rigWhere(r.where) : actInput(A.input));
+      } else if (A.state === "cleared") {
+        badge = h("b", "rr__n ar__n--cleared", icon("x"), h("span", "sw__sr", "cleared"));
+        hint = "game default removed · " + (r ? dev(r) + " " + rigDashes(r.label) + " · " + rigWhere(r.where) : actInput(A.input));
+      } else {
+        badge = h("b", "rr__n ar__n--none", "–");
+        hint = actKeyHint(A);
+      }
+      li.appendChild(badge);
+      const job = actJob(A);
+      const tags = [];
+      if (job && job.press) tags.push(job.press);
+      if (A.mode === "delayed_press" && tags.indexOf("hold") < 0) tags.push("hold");
+      const name = h("span", "rr__f", A.label, A.dup ? h("span", "ar__code", " · " + A.id) : null);
+      name.title = A.label + (A.dup ? " · " + A.id : "");
+      const nm = h("span", "ar__nm", name, tags.map((x) => h("span", "rr__tag", x)),
+                   A.isNew ? h("span", "rr__tag ar__new", "New") : null,
+                   A.hidden ? h("span", "rr__tag", "no menu name") : null,
+                   A.slot ? h("span", "rr__tag", "slot kept empty") : null);
+      if (bridge) hint = G.name + (hint ? " · " + hint : "");
+      const hn = hint ? h("span", "rr__h", hint) : null;
+      if (hn) hn.title = hint;
+      li.appendChild(h("div", "rr__l", nm, hn));
+      const mk = job ? rigMark(job.status, job.when, false, false) : null;
+      if (mk) li.appendChild(mk);
+      if (opened) for (const line of actLines(A)) li.appendChild(line);
+      return li;
+    }
+
+    function actLine(cap, ...kids) {
+      return h("div", "rr__v ar__v", h("span", "rr__t", cap), ...kids);
+    }
+    const actText = (text, quiet) => h("span", "rr__vt" + (quiet ? " ar__quiet" : ""), text);
+
+    /* An opened action: what it is, how it is fired, the game's defaults, its name for MOZA.xml,
+       what the rig does with it, and room for it when nothing is bound (ACTIONS.md §6.4). */
+    function actLines(A) {
+      const X = acts.model, out = [];
+      out.push(actLine("What", A.desc ? actText(A.desc) : actText("The game gives no description", true)));
+      let press;
+      if (A.act) {
+        const words = X.meta.activation.get(A.act);
+        press = A.act + (words ? ": " + words : "");
+        if (A.analog) press += ". It also takes an analog value (an axis).";
+      } else {
+        press = "The game's file gives it no press, hold or release trigger." + (A.analog ? " It takes an analog value (an axis)." : "");
+      }
+      if (A.mode) press += " · the profile sets " + A.mode;
+      out.push(actLine("Press", actText(press)));
+      const k = A.keys, keys = [];
+      for (const [name, xs] of [["keyboard", k.kb], ["mouse", k.mouse], ["gamepad", k.pad], ["joystick", k.js]]) {
+        if (xs.length) keys.push(name === "mouse" ? actMouse(xs, name) : name + " " + xs.map((x) => (name === "keyboard" ? actKey(x) : x)).join(", "));
+      }
+      out.push(actLine("Game default", keys.length ? actText(keys.join(" · ")) : actText("none on any device", true)));
+      out.push(actLine("Name", h("span", "rr__vt ar__code", A.g.id + " / " + A.id)));
+      if (A.state === "bound") {
+        out.push(actLine("On the rig", A.row ? h("span", "rr__chips", actChip(A.row, ""))
+          : actText("MOZA.xml binds it to " + actInput(A.input) + ", which the rig reference has no control for.")));
+      } else if (A.state === "stock") {
+        const n = A.with.length;
+        out.push(actLine("On the rig", h("span", "rr__chips", A.row ? actChip(A.row, "") : null,
+          h("span", "rchip__note ar__says", n ? "MOZA.xml binds " + n + " action" + (n > 1 ? "s" : "") + " to the same input. " +
+            (n > 1 ? "Each fires where its group is live, and this one with them." : "Both fire where both groups are live.")
+            : "The game's default, which MOZA.xml leaves in place."))));
+      } else if (A.state === "cleared") {
+        out.push(actLine("On the rig", h("span", "rr__chips", A.row ? actChip(A.row, "") : null,
+          h("span", "rchip__note ar__says", "MOZA.xml removes this game default and binds nothing to the action."))));
+      } else if (A.slot) {
+        out.push(actLine("On the rig", actText("MOZA.xml keeps this action's joystick slot empty.")));
+      }
+      if (A.state === "unbound") for (const line of actRoom(A)) out.push(line);
+      return out;
+    }
+
+    /* Room: the file's `room` for the action's group, drawn as it is (ACTIONS.md §5.4, §6.4). The
+       page adds nothing to it: "free" is the file's, a `maybe` is "not known". */
+    function actRoom(A) {
+      const G = A.g, R = G.room;
+      if (G.part === 3 || !R) return [actLine("Room", actText(ACT_OFF_ROOM, true))];
+      const out = [];
+      const sides = [];
+      if (A.press) sides.push(["button", "buttons", R.buttons]);
+      if (A.analog) sides.push(["axis", "axes", R.axes]);
+      const unsaid = !sides.length;
+      if (unsaid) sides.push(["button", "buttons", R.buttons]);
+      const every = !!G.modes && G.modes.live.length === M.modes.length;
+      let say;
+      if (!R.known) say = "The rig's tables do not say in which operator modes this group is live, so only a control with nothing bound is sure.";
+      else if (every) say = "This group is live in every operator mode, so a control has to do nothing in all " + actNumber(M.modes.length) + ".";
+      else {
+        say = "This group is live in " + actNames(G.modes.live, M) + " mode" + (G.modes.live.length > 1 ? "s" : "") +
+          (G.modes.unknown.length ? " (not known: " + G.modes.unknown.map((id) => M.modeName[id] || id).join(", ") + ")" : "") + ".";
+      }
+      out.push(actLine("Room", actText((unsaid ? "The game's file does not say how this action is fired. " : "") + say)));
+      const two = sides.length > 1;
+      for (const [one, many, side] of sides) {
+        const word = (n) => (two ? " " + (n === 1 ? one : many) : "");
+        const idle = side.free.filter((r) => !r.unbound), empty = side.free.filter((r) => r.unbound);
+        if (R.known) {
+          if (idle.length) out.push(actLine(idle.length + word(idle.length) + " idle there", actChips(idle, () => "", false)));
+          else out.push(actLine("Idle" + word(2), actText("No bound " + one + " is idle " + (every ? "in every mode" : "there"), true)));
+        }
+        if (empty.length) out.push(actLine(empty.length + word(empty.length) + " unbound", actChips(empty, (r) => r.text, true)));
+        if (R.known && side.maybe.length) {
+          const rows = side.maybe.map((m) => m.row), why = new Map(side.maybe.map((m) => [m.row, m.modes]));
+          out.push(actLine(side.maybe.length + word(side.maybe.length) + " not known",
+                           actChips(rows, (r) => "in " + actNames(why.get(r) || [], M), true)));
+        }
+      }
+      return out;
+    }
+    /* Chips grouped by device, each run under the device's name. */
+    function actChips(rows, note, col) {
+      const box = h("span", "rr__chips" + (col ? " rr__chips--col" : ""));
+      const order = M.pages.map((p) => p.device);
+      const sorted = rows.slice().sort((a, b) => order.indexOf(a.page.device) - order.indexOf(b.page.device));
+      let dev = null;
+      for (const r of sorted) {
+        if (r.page.device !== dev) {
+          dev = r.page.device;
+          box.appendChild(h("span", "cap rchip__dev", r.page.devName));
+        }
+        box.appendChild(actChip(r, note(r)));
+      }
+      return box;
+    }
+    /* A control as a chip: its label, where it is (and why it is listed); a click opens its page. */
+    function actChip(r, note) {
+      const b = rigButton("rchip");
+      b.dataset.row = r.id;
+      add(b, [h("span", "rchip__n num" + (/^\d{1,2}$/.test(r.label) ? "" : " rchip__n--wide"), rigDashes(r.label)),
+              h("span", "rchip__w", rigWhere(r.where)), note ? h("span", "rchip__note", note) : null]);
+      b.title = r.page.devName + " · " + r.page.title + " · " + (r.unbound ? "nothing bound" : r.text);
+      return b;
+    }
+
+    /* A click in the Actions list or the bridge: a chip opens its control's page; a row opens in
+       place, or, from the bridge, on Actions. Returns true when the click was the list's. */
+    function actClick(e) {
+      const chip = e.target.closest(".rchip");
+      if (chip) {
+        const r = rowById.get(chip.dataset.row);
+        if (r && !notTaken(e, drawnAt)) change({ page: r.page.id, sel: r.id });
+        return true;
+      }
+      const li = e.target.closest(".ar");
+      if (!li) return false;
+      if (notTaken(e, drawnAt)) return true;
+      if (actSelecting(li)) return true;     // a drag that selected text in the row (its internal name): not a click
+      const key = li.dataset.act;
+      if (st.list !== "actions") change(Object.assign({ asel: key }, ACT_BRIDGED), true);
+      else change({ asel: st.asel === key ? null : key }, true);
+      const open = st.asel && body.querySelector(".ar.rr--sel");
+      const sc = open && open.closest(".rows__scroll");
+      if (sc) {                              // the opened row in sight, without moving the page
+        const z = zoom(), a = open.getBoundingClientRect(), b = sc.getBoundingClientRect();
+        if (a.bottom > b.bottom) sc.scrollTop += Math.min(a.bottom - b.bottom, a.top - b.top) / z;
+        else if (a.top < b.top) sc.scrollTop -= (b.top - a.top) / z;
+      }
+      return true;
     }
 
     let drawnAt = 0;
@@ -1948,6 +2616,7 @@
     /* A click on a number or a row opens the row (its job in every mode), a second one closes it.
        On Find it opens the row's own page with the row open. */
     body.addEventListener("click", (e) => {
+      if (actClick(e)) return;
       const n = e.target.closest(".rr, .dn");
       const r = n && rowById.get(n.dataset.key);
       if (!r || notTaken(e, drawnAt)) return;           // a double click, or a row that just slid under the pointer
@@ -1965,6 +2634,8 @@
         total: M.total, lost: M.lost, state: Object.assign({}, st),
         pages: M.pages.map((p) => ({ id: p.id, device: p.device, rows: p.rows.map((r) => r.id), axes: p.axes.map((r) => r.id),
                                      discs: p.rows.concat(p.axes).reduce((n, r) => n + r.discs.length, 0) })),
+        actions: acts.model ? { total: Object.assign({}, acts.model.total), groups: acts.model.groups.length }
+                 : { loading: !!acts.loading, error: acts.error },
       }),
     };
   }

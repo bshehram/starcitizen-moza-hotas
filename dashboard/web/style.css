@@ -1099,7 +1099,6 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
             color: var(--c-text); font: 500 var(--t-l)/1 var(--f-ui); font-stretch: var(--w-semi); }
 .find__in::placeholder { color: var(--c-text-3); font-weight: 400; }
 .find__in::-webkit-search-cancel-button { -webkit-appearance: none; }
-.find__count { color: var(--c-text-2); white-space: nowrap; }
 .find__hint { margin-left: auto; color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); white-space: nowrap; }
 .find .rows { flex: 1 1 auto; }
 .find .rows__scroll { flex: 1 1 auto; }
@@ -1168,6 +1167,162 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
   :root[data-terminal] .rows__scroll { overflow: visible; }
   :root[data-terminal] .rows__more { display: none; }
   :root[data-terminal] .fg .rr-list { columns: 1; }
+}
+
+/* THE RIG REFERENCE: THE GAME'S ACTIONS (Find's second list) ------------------------------------ */
+/* design/actions/ACTIONS.md §6 and its mockup's actions.css, in the page's tokens: no new color,
+   nothing under 18 px, no inline style (a rail bar's --fill is set from script). */
+/* Find's bar: the two lists it can show */
+.seg { flex: none; display: flex; }
+.seg__b { display: flex; align-items: center; gap: 10px; height: 50px; margin: 0 0 0 -1px; padding: 0 18px;
+          border: var(--hair-2); border-radius: 0; background: transparent; color: var(--c-text-2); cursor: pointer;
+          font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; }
+.seg__b:first-child { margin-left: 0; }
+.seg__n { font-weight: 400; letter-spacing: .02em; color: var(--c-text-3); }
+.seg__n:empty { display: none; }
+.seg__b:hover { color: var(--c-text); background: var(--c-pane); }
+.seg__b[aria-pressed="true"] { position: relative; color: var(--c-accent); background: var(--c-pane-2); box-shadow: inset 0 -3px 0 var(--c-accent); }
+.seg__b[aria-pressed="true"] .seg__n { color: var(--c-text-2); }
+.seg__b:focus-visible, .akey:focus-visible, .rail__b:focus-visible, .rchip:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+.find[data-list="actions"] { gap: 10px; }
+.find__bar .find__hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* the state keys and the source line: one wrapping row; the line goes under the keys,
+   right-aligned, when it does not fit beside them, and is never cut */
+.act__top { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--s-4); }
+.act__keys { flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; row-gap: 6px; }   /* six keys fit both ways up; narrower, they wrap */
+.akey { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; margin: 0 0 0 -1px; padding: 0 14px;
+        border: var(--hair-2); border-radius: 0; background: transparent; color: var(--c-text-2); cursor: pointer;
+        font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.akey:first-child { margin-left: 0; }
+.akey__n { font-weight: 400; letter-spacing: .02em; color: var(--c-text-3); }
+.akey:hover { color: var(--c-text); background: var(--c-pane); }
+.akey[aria-pressed="true"] { position: relative; color: var(--c-accent); background: var(--c-pane-2); box-shadow: inset 0 -3px 0 var(--c-accent); }
+.akey__sw { flex: none; width: 22px; height: 14px; }
+.akey__sw--bound { background: var(--c-line-2); box-shadow: inset 0 0 0 1px var(--c-br); }
+.akey__sw--none { outline: 1px dashed var(--c-br); outline-offset: -1px; }
+.act__src { flex: 0 1 auto; min-width: 0; margin: 0 0 0 auto; color: var(--c-text-3); text-align: right;
+            font-size: var(--t-s); font-stretch: var(--w-cond); overflow-wrap: anywhere; }
+.act__pane { flex: none; }
+
+/* the rail of the game's groups, and the list beside it */
+.act__cols { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: var(--rail-w, 348px) minmax(0, 1fr);
+             grid-template-rows: minmax(0, 1fr); gap: var(--s-4); }
+.act__cols .rows { container: actlist / inline-size; }
+.rail { --rail-h: 30px; min-height: 0; overflow-x: hidden; overflow-y: auto; padding-right: 6px; border-right: var(--hair); }
+.rail::-webkit-scrollbar { width: 10px; }
+.rail::-webkit-scrollbar-thumb { background: var(--c-line-2); border-left: 3px solid var(--c-bg); }
+.rail__k { margin: 12px 0 4px 10px; white-space: nowrap; }
+.rail__k:first-child { margin-top: 2px; }
+.rail__b { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px;
+           width: 100%; height: var(--rail-h); margin: 0; padding: 0 10px 3px; border: 0; border-radius: 0; background: transparent;
+           color: var(--c-text-2); cursor: pointer; text-align: left; font: 400 var(--t-s)/1 var(--f-ui); font-stretch: var(--w-cond); }
+.rail__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail__sub { color: var(--c-text-3); }
+.rail__tag { margin-left: 8px; padding: 0 5px; border: 1px solid var(--c-accent); color: var(--c-accent); font-weight: 600;
+             letter-spacing: .08em; text-transform: uppercase; }
+.rail__n { color: var(--c-text-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rail__b:hover { color: var(--c-text); background: var(--c-pane); }
+.rail__b[aria-current="true"] { color: var(--c-text); background: var(--c-pane-2); box-shadow: inset 3px 0 0 var(--c-accent); font-weight: 600; }
+.rail__b[aria-current="true"] .rail__n { color: var(--c-accent); }
+.rail__bar { position: absolute; left: 10px; right: 10px; bottom: 2px; height: 2px; background: var(--c-line); }
+.rail__bar::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--fill, 0%); background: var(--c-text-3); }
+.rail__b[aria-current="true"] .rail__bar::after { background: var(--c-accent); }
+/* dimmed (a group dead under the filter, or without a match): seen at a glance, not only a step of gray */
+.rail__b--dim { opacity: .55; }
+.rail__b--dim .rail__name, .rail__b--dim .rail__n, .rail__b--dim .rail__sub { color: var(--c-text-3); }
+.rail__b--dim[aria-current="true"] .rail__n { color: var(--c-text-3); }
+.rail__more { grid-template-columns: auto minmax(0, 1fr); justify-items: start; color: var(--c-text-3); }
+.rail__more .i { font-size: 18px; stroke-width: 2.25; }
+.rail__more .rail__up { transform: rotate(180deg); }
+.rail__b--off { padding-left: 22px; }
+
+/* a group's heading in the list, and its state sections */
+.ag { margin-bottom: var(--s-4); padding-right: var(--s-2); }
+.ar__sec { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--s-4); }
+.ar__sec-t { min-width: 0; max-width: 100%; color: var(--c-text); overflow-wrap: anywhere; }   /* a name from the file, wrapped when unbroken */
+.ar__sub { color: var(--c-text-3); font-weight: 400; }
+.ar__sec-n { color: var(--c-accent); letter-spacing: .04em; white-space: nowrap; }
+.ar__sec-m { margin-left: auto; color: var(--c-text-3); font-weight: 400; letter-spacing: .02em; text-transform: none; }
+.ar__k { margin-top: var(--s-3); }
+.ar__why { margin: 2px 10px 12px; color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); line-height: 1.35; }
+.act__list .rr-list { columns: 1; }
+@container actlist (width >= 1040px) {                              /* two columns from 1040 px of list width */
+  .act__list .rr-list { columns: 2; column-gap: var(--s-6); }
+  .act__list .ar.rr--sel { column-span: all; }                       /* an opened action takes the list's whole width */
+}
+.ar__bridge { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); margin-top: var(--s-5); }
+.ar__go { min-height: 34px; height: 34px; }
+.ag--bridge .rr-list { columns: 1; }
+
+/* an action's row: a control's row read the other way (the job first, the control in the badge) */
+.ar { cursor: pointer; break-inside: avoid; }
+.ar:hover { background: var(--c-pane-2); }
+.ar .rr__l { flex-wrap: wrap; gap: 0 10px; }
+/* the name is one line, cut last: the hint gives way first (cut, then onto a second line that is
+   not shown), never under the name; whole when opened */
+.ar:not(.rr--sel) .rr__l { max-height: var(--bh); overflow: hidden; }
+.ar__nm { flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 0 10px; }
+.ar__nm .rr__f { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar .rr__h { flex: 1 1 6em; min-width: 6em; max-width: max-content; }
+.ar.rr--sel .rr__l { max-height: none; }
+.ar.rr--sel .ar__nm { flex-wrap: wrap; }
+.ar.rr--sel .rr__f { white-space: normal; overflow-wrap: anywhere; }
+.ar.rr--sel .rr__h { white-space: normal; min-width: 0; overflow-wrap: anywhere; }
+.ar__code { font-family: var(--f-mono); font-size: 18px; color: var(--c-text-3); overflow-wrap: anywhere; }
+.rr__vt.ar__code { color: var(--c-text-2); }
+.ar__n--none { background: transparent; color: var(--c-text-3); outline: 1px dashed var(--c-br); outline-offset: -1px; font-weight: 400; }
+.ar__n--stock { background: transparent; color: var(--c-text-2); box-shadow: inset 0 0 0 1px var(--c-text-3); }
+.ar__n--cleared { background: transparent; color: var(--c-text-3); box-shadow: inset 0 0 0 1px var(--c-line-2); }
+.ar__n--cleared .i { font-size: 18px; stroke-width: 2.2; }
+.ar--cleared .rr__f { color: var(--c-text-3); }
+.ar--off .rr__f { color: var(--c-text-2); }
+.ar--off .ar__n--none { outline-color: var(--c-line-2); }
+.ar__new { color: var(--c-accent); border-color: var(--c-accent); }
+/* an opened action's lines: a 7.2 em caption, then the text or the chips */
+.ar .rr__v { grid-column: 2 / -1; flex-wrap: nowrap; align-items: baseline; }
+.ar .rr__t { flex: 0 0 7.2em; white-space: normal; }
+.ar .rr__vt, .ar .rr__chips { flex: 1 1 0; min-width: 0; }
+.ar .rr__vt { overflow-wrap: anywhere; }                               /* a description or a key from the file, unbroken */
+.ar__quiet { color: var(--c-text-3); }
+.rr__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 3px 0; }
+.rr__chips--col { flex-direction: column; align-items: flex-start; flex-wrap: nowrap; }
+.rchip { display: inline-flex; align-items: stretch; gap: 8px; min-height: 30px; max-width: 100%; margin: 0; padding: 0 10px 0 0;
+         border: var(--hair-2); border-radius: 0; background: var(--c-pane); color: var(--c-text-2); cursor: pointer;
+         font: 400 var(--t-s)/1.2 var(--f-ui); font-stretch: var(--w-semi); text-align: left; }
+.rchip > * { align-self: center; }
+.rchip__n { flex: none; align-self: stretch; display: grid; place-items: center; min-width: 40px; padding: 0 6px; background: var(--c-line-2);
+            color: var(--c-text); font-weight: 600; white-space: nowrap; }
+.rchip__n--wide { font-stretch: var(--w-cond); }
+/* where the control is, and why it is listed: wrapped onto more lines when long, never cut */
+.rchip__w, .rchip__note { min-width: 0; padding: 4px 0; overflow-wrap: anywhere; }
+.rchip__note { color: var(--c-text-3); font-stretch: var(--w-cond); }
+.rchip:hover { color: var(--c-text); border-color: var(--c-accent); }
+.ar__says { padding: 0; }
+.rchip__dev { flex: none; margin: 0 2px 0 6px; }
+.rchip__dev:first-child { margin-left: 0; }
+.rr__chips--col .rchip__dev { margin: 4px 0 0; }
+.rr__chips--col .rchip__dev:first-child { margin-top: 0; }
+
+@media (orientation: portrait) {
+  .act__cols { --rail-w: 330px; gap: var(--s-3); }
+  .seg__b { padding: 0 14px; }
+  .akey { padding: 0 10px; letter-spacing: .05em; }
+}
+@media (orientation: landscape) {
+  :root[data-terminal="off"] .act__cols { --rail-w: 420px; gap: var(--s-5); }
+  :root[data-terminal="off"] .rail { --rail-h: 34px; }
+  :root[data-terminal="off"] .rail__b { font-size: var(--t-m); }
+}
+@media (orientation: portrait) {
+  :root[data-terminal="off"] .act__cols { --rail-w: 380px; }
+  :root[data-terminal="off"] .rail { --rail-h: 36px; }
+  :root[data-terminal="off"] .rail__b { font-size: var(--t-m); }
+}
+@container view (width < 860px) {                                     /* the rail above the list, a strip five entries high */
+  :root[data-terminal] .act__cols { flex: none; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; }
+  :root[data-terminal] .rail { max-height: calc(var(--rail-h) * 5 + 8px); padding-right: 0; border-right: 0; border-bottom: var(--hair); }
+  :root[data-terminal] .act__cols .rows { max-height: none; }
 }
 
 /* ------------------------------------------------- the arrangements, by the region's shape */
