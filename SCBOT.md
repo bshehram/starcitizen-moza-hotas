@@ -451,7 +451,8 @@ file and on the page.
 
 **The game plan page.** It is the one place I look to see what I'm doing next. After every
 session I report, update it in place (`gameplan/index.html`; I reload it in my browser),
-following the routine in memory `game-plan-artifact`.
+following the routine in memory `game-plan-artifact`. Keep it factual and concise: no quotes
+of what I said and no narration of my choices; state the fact or the decision.
 
 **A new game patch.** `python tools/gamedata.py check` shows whether a bound action was renamed,
 moved or removed and whether new stock defaults overlap my controls. `python tools/gamedata.py
