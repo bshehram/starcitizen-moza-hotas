@@ -13,12 +13,14 @@ import json
 import threading
 import time
 import unittest
+from unittest import mock
 
 import scdash_testlib as lib
 import test_telemetry_fake as fake
 
 from scdash import telemetry as tm
 from scdash import telemetry_h2 as h2
+from scdash import telemetry_proto as proto
 
 FAST = ((5.0, 0.2), (None, 0.4))          # a quick retry ladder for tests
 
@@ -338,6 +340,114 @@ class FailureTest(ReaderCase):
             r = self.reader(srv.port, game_running=boom)
             r.start()
             self.assertTrue(wait_for(lambda: r.latest()[0] is not None, 5))
+
+
+class Gate:
+    """A `game_running` the test can close: one attribute read, as `Readouts.allowed` is."""
+
+    def __init__(self, on=True):
+        self.on = on
+
+    def __call__(self):
+        return self.on
+
+
+def no_socket():
+    """A stand-in for h2.GrpcStream that opens nothing: (the class, the ports it was made for).
+    Its connect fails as a refused port does, so the reader goes on retrying."""
+    made = []
+
+    class Stream:
+        def __init__(self, port, **kw):
+            made.append(port)
+
+        def connect(self):
+            raise OSError("no socket in this test")
+
+        def close(self):
+            pass
+    return Stream, made
+
+
+class GateTest(ReaderCase):
+    """Stage 6b-A2: the gate (`game_running`; `Readouts.allowed` in the service) is asked again
+    after the schema load, right before the socket, and every GATE_S while connected (the T036
+    review, F6: one attempt was made after the gate had closed in the load, and a connected
+    reader read on for 8.1 s after it closed)."""
+
+    def run_loading(self, during, gate):
+        """A reader with no schema given, and a load_schema that runs `during(reader)` inside
+        the load before it hands the fake's schema back (as a scan of the program file would);
+        h2.GrpcStream replaced by `no_socket()`. Returns the reader, the load's `allow`
+        arguments and the ports a stream was made for."""
+        Stream, made = no_socket()
+        calls, box = [], []
+
+        def load(exe, cache, allow, **kw):
+            calls.append(allow)
+            during(box[0])
+            return self.schema, "read"
+        with lib.TempDir() as tmp:
+            with mock.patch.object(proto, "load_schema", load), mock.patch.object(h2, "GrpcStream", Stream):
+                r = self.reader(fake.free_port(), schema=None, exe_path=str(tmp / "StarCitizen.exe"),
+                                cache_path=str(tmp / "schema.json"), game_running=gate)
+                box.append(r)
+                r.start()
+                self.assertTrue(wait_for(lambda: calls and (made or r.status()["state"] == "idle"), 5),
+                                r.status())
+                time.sleep(0.5)
+                st = r.status()                         # before the stop, which says "stopped"
+                r.stop()
+                self.assertTrue(r.join(3))              # inside the patch: the stand-ins to the end
+        return st, calls, made
+
+    def test_the_gate_closing_during_the_schema_load_makes_no_stream(self):
+        gate = Gate()
+        st, calls, made = self.run_loading(lambda rd: setattr(gate, "on", False), gate)
+        self.assertEqual(calls, [True])                 # the load ran with the gate open
+        self.assertEqual(made, [], "a stream was made after the gate closed")
+        self.assertEqual((st["state"], st["reason"]), ("idle", "game not running"))
+        self.assertEqual((st["connects"], st["refusals"]), (0, 0))
+
+    def test_a_port_announced_during_the_schema_load_is_the_one_used(self):
+        new = fake.free_port()
+        st, calls, made = self.run_loading(lambda rd: rd.set_port(new), Gate())
+        self.assertEqual(calls, [True])
+        self.assertTrue(made, st)
+        self.assertEqual(set(made), {new})
+        self.assertEqual(st["port"], new)
+
+    def test_a_closed_gate_ends_a_connection_within_about_a_second(self):
+        self.closed_gate_ends_the_connection(("normal",))
+
+    def test_a_closed_gate_ends_a_silent_connection_too(self):
+        # Connected, the headers sent, then nothing (well inside SILENT_S): the gate is asked
+        # on time whether messages come or not (the T048 review: no test had it).
+        self.closed_gate_ends_the_connection(("silent",))
+
+    def closed_gate_ends_the_connection(self, modes):
+        gate = Gate()
+        with fake.FakeServer([fake.snapshot(self.schema)], rate=18.0, modes=modes) as srv:
+            # The real read timeout: the wait for a closed gate is GATE_S plus at most one poll.
+            r = self.reader(srv.port, game_running=gate, read_timeout=tm.READ_TIMEOUT_S)
+            r.start()
+            if modes == ("silent",):
+                self.assertTrue(wait_for(lambda: r.connected, 5), r.status())
+                time.sleep(0.5)                           # past the connect, into the reads
+                self.assertTrue(r.connected and r.latest()[0] is None, r.status())
+            else:
+                self.assertTrue(wait_for(lambda: r.connected and r.latest()[0] is not None, 5), r.status())
+            seen = srv.connections
+            gate.on = False
+            t0 = time.monotonic()
+            gone = wait_for(lambda: not r.connected, 2.5, step=0.01)
+            self.assertTrue(gone, "still connected %.1f s after the gate closed" % (time.monotonic() - t0))
+            self.assertEqual(r.status()["reason"], "game not running")
+            self.assertEqual(r.latest(), (None, None))
+            time.sleep(3.0)                               # the test ladder retries every 0.2 s
+            self.assertEqual(srv.connections, seen, "connected again behind a closed gate")
+            self.assertFalse(r.connected)
+            self.assertEqual(r.status()["state"], "idle")
 
 
 class CapsTest(ReaderCase):

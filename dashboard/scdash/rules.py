@@ -15,8 +15,14 @@ the activity there is (PLAN §11). Tune them here, in `RULES`.
 down again in the same ship it still says "out of the seat". When the telemetry stream is on, its
 model (`readouts.clean`) says "pilot" or "seat" (in a vehicle's seat) or "foot". `Facts` follows
 it in two cases only: in a seat of the log's own ship (`same_ship`), and on foot. In any other
-case (another vehicle, no usable class, a stale model, no model) the log's answer stands (PLAN §4
-item 15). The ship is always the log's record: the stream never invents one. `choose()` and `pick()` must be
+case (another vehicle, no usable class, no model) the log's answer stands (PLAN §4 item 15). The
+model counts only while the game runs and the log says the user is in the game world
+(`session["game"]` "in_game"): at the main menu, while the game starts, after it ended, or with
+no game process, its seat is not taken (the T036 review, F8). A stale model (connected but silent) keeps its seat: its block stays on the
+page, dimmed, until `Readouts.sample()` ends it after `readouts.HOLD_S`, and the seat lasts as
+long, so a few seconds of silence do not turn the view or drop a pick (stage 6b-A2, the
+Architect's decision in T045; until then a stale model gave the log's answer at once). The ship
+is always the log's record: the stream never invents one. `choose()` and `pick()` must be
 given the same model, or a pick is made in one context and dropped at the next build.
 """
 import hashlib
@@ -37,11 +43,14 @@ class Facts:
 
     def __init__(self, state, plan, game_running, readouts=None):
         self.state = state
-        # The stream's model as given (the views read it from here), its seat while it is
-        # fresh, and the class of the vehicle it is in (a key; None without a ship part).
+        # The stream's model as given (the views read it from here), its seat while the log
+        # says the user is in the game world, and the class of the vehicle it is in (a key; None
+        # without a ship part). A stale model keeps its seat: `Readouts.sample()` ends it after
+        # HOLD_S, so the seat lasts exactly as long as its readings on the page.
         self.readouts = readouts
         m = readouts if isinstance(readouts, dict) else None
-        seat = m.get("seat") if m is not None and m.get("stale") is not True else None
+        in_world = bool(game_running) and state.session["game"] == "in_game"
+        seat = m.get("seat") if m is not None and in_world else None
         self.seat = seat if seat in SEATS else None
         part = m.get("ship") if m is not None else None
         cls = part.get("class") if isinstance(part, dict) else None
@@ -75,7 +84,7 @@ class Facts:
             seated = True
         elif self.seat == "foot":
             seated = False
-        else:                                       # no model, a stale one, or another vehicle
+        else:                                       # no model or seat, another vehicle, not in the world
             seated = bool(sh and sh["own"] and sh["aboard"] and sh["seated"] is not False)
         self.ship_job = (info or {}).get("job") if seated else None
         self.on_foot = not seated
@@ -84,8 +93,10 @@ class Facts:
 SEATS = ("pilot", "seat", "foot")
 SHIP_SEATS = ("pilot", "seat")
 # The shape readouts.clean() keeps a class name in (readouts.CLASS_RE, checked equal by
-# tests/test_readouts.py). Checked again here, because the strip words the class when the
-# reference table does not know it: whatever model is given, no other text can reach the page.
+# tests/test_readouts.py). Checked again here, whatever model is given: the class is only ever a
+# key, into the reference table and for `same_ship`. The strip never words it (it names the
+# vehicle from the table, the log, or the fixed word "Ship": views._seat_ship_name, the T036
+# review's F1).
 CLASS_SHAPE = re.compile(r"[A-Za-z0-9_]{1,64}", re.ASCII)
 
 

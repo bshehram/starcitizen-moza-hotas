@@ -649,6 +649,11 @@ class ReadoutsTest(unittest.TestCase):
             with mock.patch.object(proto, "load_schema", lambda *a, **k: (calls.append(a), real(*a, **k))[1]):
                 r = ro.Readouts(exe, cache)
                 self.assertIsInstance(r._reader, tm.TelemetryReader)
+                # A port the log announced, with the gate closed: so the reader gets past "no port
+                # announced", and only the gate check before the schema load stops it (the T048
+                # review: without a port this test held whatever the gate did).
+                port = fake.free_port()
+                r.allow(False, port=port)
                 self.assertIs(r._reader.game_running(), False)
                 r.start()
                 try:
@@ -657,7 +662,7 @@ class ReadoutsTest(unittest.TestCase):
                         time.sleep(0.02)
                     time.sleep(0.2)
                     st = r.status()
-                    self.assertEqual(st["state"], "idle")
+                    self.assertEqual((st["state"], st["reason"], st["port"]), ("idle", "game not running", port))
                     self.assertEqual((st["connects"], st["refusals"], st["allowed"]), (0, 0, False))
                     self.assertEqual(calls, [])               # not even the program file
                     self.assertIsNone(r.sample())
@@ -950,10 +955,11 @@ class SeatRulesTest(unittest.TestCase):
         self.assertEqual((f.on_foot, f.ship_job), (False, "mining"))
         p = board.build(st, None, {}, st.session["last_t"] + 5, True, readouts=model("pilot"))
         self.assertEqual((p["view"]["rule"], p["view"]["name"]), ("ship", "mining"))
-        # A stale model: the log's answer.
+        # A stale model keeps its seat (stage 6b-A2; it was the log's answer before): the job
+        # back, as with a fresh one. StaleSeatTest has the rest.
         f = facts(st, model("pilot", stale=True))
-        self.assertEqual((f.on_foot, f.ship_job, f.seat), (True, None, None))
-        self.assertEqual(ship_cell(st, model("pilot", stale=True)), {"icon": "walk", "text": "On foot"})
+        self.assertEqual((f.on_foot, f.ship_job, f.seat), (False, "mining", "pilot"))
+        self.assertEqual(ship_cell(st, model("pilot", stale=True)), {"icon": "ship", "text": "Drake Golem"})
         # A model with no seat: the log's answer.
         self.assertEqual(facts(st, model(None)).on_foot, True)
         for junk in ("x", 5, [], {"seat": "captain"}, {"seat": ["pilot"]}):
@@ -967,7 +973,7 @@ class SeatRulesTest(unittest.TestCase):
         f = facts(st, model("foot"))
         self.assertEqual((f.on_foot, f.ship_job), (True, None))
         self.assertEqual(ship_cell(st, model("foot")), {"icon": "walk", "text": "On foot"})
-        self.assertEqual(facts(st, model("foot", stale=True)).ship_job, "mining")
+        self.assertIsNone(facts(st, model("foot", stale=True)).ship_job)    # stale: still on foot (6b-A2)
 
     def test_another_ship_class(self):
         other = "AEGS_Avenger_Titan"
@@ -1318,6 +1324,180 @@ class FixRoundTest(unittest.TestCase):
         sh = PayloadTest().ro_of(model("pilot", fuel=10 ** 400, speed=10 ** 400, balance=10 ** 400))
         self.assertEqual((sh["balance"], sh["ship"]["speed"]["text"], sh["ship"]["fuel"]["text"]),
                          (None, None, None))
+
+
+# --------------------------------------------------------------------------- stage 6b-A2
+
+MENU = ('<2026-11-27T00:06:30.000Z> [CSessionManager::RequestFrontEnd] Started - '
+        'RequestFrontEndReason="OnLobbyPostGameUnload"!')          # back at the main menu
+
+
+def without_readouts(payload):
+    return {k: v for k, v in payload.items() if k != "readouts"}
+
+
+def starting(state):
+    """`state` as the log leaves it while the game starts: no session line read yet. Set by
+    hand, as State_empty() sets "in_game": a log in that state holds no ship to test with."""
+    state.session["game"] = "not_running"
+    return state
+
+
+class StaleSeatTest(unittest.TestCase):
+    """Stage 6b-A2, part 2 (the Architect's decision in T045): a stale model keeps its seat for
+    as long as its block stays on the page (`Readouts.sample()` ends it after HOLD_S), and a
+    model counts only while the game runs and the log says the user is in the game world (the
+    T036 review: F8, and the design point on stale models, probe p1 D)."""
+
+    def test_the_seat_holds_while_the_model_is_stale(self):
+        # The case the stream exists for: the log recorded leaving the seat, the stream put the
+        # user back in it; then a few seconds of silence, then the stream again.
+        st = run_a_state(SEAT_LEFT)
+        now = st.session["last_t"] + 5
+        fresh = model("pilot")
+        pk = board.pick(st, None, "cargo", True, now, readouts=fresh)
+        for i, m in enumerate((fresh, model("pilot", stale=True), fresh, model("pilot", stale=True), fresh)):
+            f = facts(st, m)
+            self.assertEqual((f.on_foot, f.ship_job, f.seat), (False, "mining", "pilot"), i)
+            p = board.build(st, None, {}, now + i, True, readouts=m)
+            self.assertEqual((p["view"]["rule"], p["view"]["name"]), ("ship", "mining"), i)
+            self.assertEqual(p["strip"]["ship"], {"icon": "ship", "text": "Drake Golem"}, i)
+            self.assertIs(p["readouts"]["stale"], m["stale"], i)
+            p = board.build(st, None, {"view": pk}, now + i, True, readouts=m)
+            self.assertEqual((p["view"]["name"], p["view"]["picked"], p["view"]["pick_dropped"]),
+                             ("cargo", True, False), i)
+
+    def test_through_the_readouts_the_seat_lasts_as_long_as_the_block(self):
+        st = run_a_state(SEAT_LEFT)
+        now = st.session["last_t"] + 5
+        r, rd, clock = held()
+        rd.snap, rd.age = snap(seated()), 0.0
+        r.sample()                                   # the settle second: no ship part yet
+        clock.t += 2.0
+        m = r.sample()
+        self.assertEqual((m["seat"], m["stale"], m["ship"]["class"]), ("pilot", False, "DRAK_Golem"))
+        pk = board.pick(st, None, "cargo", True, now, readouts=m)
+
+        def shown(m):
+            p = board.build(st, None, {"view": pk}, now, True, readouts=m)
+            return (p["view"]["rule"], p["view"]["name"], p["view"]["pick_dropped"], p["strip"]["ship"]["text"],
+                    (p["readouts"] or {}).get("stale"))
+        seated_ = ("ship", "cargo", False, "Drake Golem")
+        self.assertEqual(shown(m), seated_ + (False,))
+        for stale_run in range(2):
+            rd.snap = None                           # connected but silent
+            for age in (3.1, 6.0, ro.HOLD_S):
+                rd.age = age
+                clock.t += 1.0
+                m = r.sample()
+                self.assertIs(m["stale"], True, age)
+                self.assertEqual(shown(m), seated_ + (True,), age)
+            rd.snap, rd.age = snap(seated()), 0.0    # the stream speaks again: the same vehicle
+            clock.t += 1.0
+            m = r.sample()
+            self.assertEqual(shown(m), seated_ + (False,), stale_run)
+        # Silent past HOLD_S: the block goes, and the seat with it: the log's answer again.
+        rd.snap, rd.age = None, ro.HOLD_S + 0.5
+        clock.t += 1.0
+        self.assertIsNone(r.sample())
+        p = board.build(st, None, {"view": pk}, now, True, readouts=None)
+        self.assertEqual((p["strip"]["ship"], p["view"]["pick_dropped"]), ({"icon": "walk", "text": "On foot"}, True))
+
+    def test_combat_figures_still_need_a_fresh_model(self):
+        st = run_a_state(SEAT_LEFT)
+        now = st.session["last_t"] + 5
+        for m, want in ((model("pilot", decoys=31, noise=4), {"decoys": "31", "noise": "4"}),
+                        (model("pilot", stale=True, decoys=31, noise=4), None)):
+            pk = board.pick(st, None, "combat", True, now, readouts=m)
+            p = board.build(st, None, {"view": pk}, now, True, readouts=m)
+            self.assertEqual((p["model"]["on_foot"], p["model"]["telemetry"]), (False, want), m["stale"])
+
+    def test_a_stale_foot_model_keeps_the_user_on_foot(self):
+        st = run_a_state(BOARDED)                    # the log: boarded, no seat line
+        f = facts(st, None)
+        self.assertEqual((f.on_foot, f.ship_job), (False, "mining"))
+        for m in (model("foot"), model("foot", stale=True)):
+            f = facts(st, m)
+            self.assertEqual((f.on_foot, f.ship_job, f.seat), (True, None, "foot"), m["stale"])
+            self.assertEqual(ship_cell(st, m), {"icon": "walk", "text": "On foot"}, m["stale"])
+            p = board.build(st, None, {}, st.session["last_t"] + 5, True, readouts=m)
+            self.assertEqual(p["view"]["mode"], "flight", m["stale"])     # not the Golem's mining
+
+    def test_a_model_counts_only_in_the_game_world(self):
+        cases = {"the menu after the seat line": (run_a_state(SEAT_LEFT, [MENU]), True, "menu"),
+                 "the menu after boarding": (run_a_state(BOARDED, [MENU]), True, "menu"),
+                 "no game, the seat line": (run_a_state(SEAT_LEFT), False, "in_game"),
+                 "no game, boarded": (run_a_state(BOARDED), False, "in_game"),
+                 # The process runs, the log is not in the world (the T048 review): the game
+                 # quit (the whole log), and the game starting (no session line read yet).
+                 "ended, the process still there": (run_a_state(), True, "ended"),
+                 "starting": (starting(run_a_state(SEAT_LEFT)), True, "not_running")}
+        models = (model("foot"), model("pilot"), model("pilot", cls="AEGS_Avenger_Titan"), model("seat"),
+                  model("foot", stale=True), model("pilot", stale=True))
+        for name, (st, running, game) in cases.items():
+            self.assertEqual(st.session["game"], game, name)
+            self.assertIn(st.ship["name"], ("Drake Golem", "Drake Golem OX"), name)
+            now = st.session["last_t"] + 5
+            f0 = rules.choose(st, None, None, running, None)[1]
+            base = without_readouts(board.build(st, None, {}, now, running))
+            for m in models:
+                with self.subTest(case=name, seat=m["seat"], cls=(m["ship"] or {}).get("class"), stale=m["stale"]):
+                    f = rules.choose(st, None, None, running, m)[1]
+                    self.assertIsNone(f.seat)
+                    self.assertEqual((f.on_foot, f.ship_job), (f0.on_foot, f0.ship_job))
+                    p = board.build(st, None, {}, now, running, readouts=m)
+                    self.assertEqual(p["strip"]["ship"], base["strip"]["ship"])
+                    self.assertEqual(without_readouts(p), base)
+
+
+class SecondSessionTest(unittest.TestCase):
+    """Stage 6b-A2, part 3 (the T036 review's N7): a second session takes its own announcement,
+    both ways a session can begin: the log emptied and started again (a new State), and a
+    session's first line met inside the same file (`State.apply` resets itself)."""
+
+    SECOND = [FIRST.replace("09 26 55", "10 00 00").replace("17:26:55", "18:00:00"),
+              "<2026-11-28T18:00:03.000Z> - Connected joystick0: MOZA AB6 FFB Base  {1002346E-0000-0000-0000-504944564944}"]
+
+    def ann(self, port):
+        return "<2026-11-28T18:00:05.000Z>    " + SVC + "127.0.0.1:%d [Insecure]" % port
+
+    def read(self, mem, reader=None):
+        r = reader or pipeline.LogReader("Game.log", lib.NAMES, opener=mem.opener)
+        for _ in range(3):
+            r.poll()
+        return r
+
+    def test_a_session_line_inside_the_same_file(self):
+        for tail, port in (([self.ann(3000)], 3000), ([self.ann(2942)], 2942), ([], None)):
+            with self.subTest(port=port):
+                mem = lib.MemoryLog(("\n".join(AnnouncementTest.BLOCK) + "\n").encode())
+                r = self.read(mem)
+                first, first_id = r.state, r.state.session["id"]
+                self.assertEqual(first.stream["port"], 2942)
+                mem.data += ("\n".join(self.SECOND + tail) + "\n").encode()
+                self.read(mem, r)
+                self.assertIs(r.state, first)                     # the same State, reset in apply()
+                self.assertNotEqual(r.state.session["id"], first_id)
+                if port is None:
+                    self.assertIsNone(r.state.stream)
+                else:
+                    self.assertEqual(r.state.to_dict()["stream"], {"port": port, "t": "2026-11-28T18:00:05.000Z"})
+
+    def test_the_log_emptied_and_started_again(self):
+        for tail, port in (([self.ann(3000)], 3000), ([], None)):
+            with self.subTest(port=port):
+                mem = lib.MemoryLog(("\n".join(AnnouncementTest.BLOCK) + "\n").encode())
+                r = self.read(mem)
+                first = r.state
+                self.assertEqual(first.stream["port"], 2942)
+                mem.data = bytearray(("\n".join(self.SECOND + tail) + "\n").encode())
+                self.read(mem, r)
+                self.assertIsNot(r.state, first)                  # a new State
+                self.assertIn("28 Nov 26 (10 00 00)", r.state.session["id"])
+                if port is None:
+                    self.assertIsNone(r.state.stream)
+                else:
+                    self.assertEqual(r.state.stream["port"], port)
 
 
 def _strings(x):

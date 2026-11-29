@@ -70,6 +70,10 @@ READ_TIMEOUT_S = 1.0
 SILENT_S = 30.0
 STALE_S = 3.0              # a snapshot older than this is not handed out as current
 IDLE_S = 10.0              # how often a reader told the game is not running asks again
+# How often a connected reader asks the gate (this project's own, stage 6b-A2): a closed gate
+# ends the connection within about this, plus one read timeout. The gate is one attribute read
+# (`readouts.Readouts.allowed`), so asking it this often costs nothing.
+GATE_S = 1.0
 # Caps on what one snapshot may make the reader do (real snapshots: 3 top-level fields, an
 # events part of 4 bytes [CSR's captures, decoded here]). Breaking one drops the connection.
 MAX_TOP_FIELDS = 16
@@ -117,8 +121,10 @@ class TelemetryReader:
     buffer swap and a walk of at most MAX_TOP_FIELDS top-level fields each.
 
     `game_running`, when given, is called from the reader's own thread, so it must be safe to
-    call from any thread. It is asked before each attempt and every IDLE_S while connected;
-    False means no connection and no reading of the program file.
+    call from any thread. It is asked before each attempt (so every IDLE_S while it says False),
+    once more after the schema load and before the connection is made, and every GATE_S while
+    connected; False means no connection and no reading of the program file, and a connection
+    open when it turns False ends within GATE_S and one read timeout.
 
     `cache_write`, when given, saves the schema cache: `cache_write(cache_path, obj)` (see
     `telemetry_proto.load_schema`'s `write`). `default_port`: the port used before `set_port()`
@@ -130,7 +136,11 @@ class TelemetryReader:
     804-815; the refusal timing in `_cycle`, 887-946; the silence check in `_read`, 985-999).
     From CSR, rewritten: no recording, no channel or lock file, a three-step retry ladder,
     decode on demand, caps on events and top-level fields, staleness, per-run stop events so
-    that start() after stop() never blocks, and every state change under one lock."""
+    that start() after stop() never blocks, and every state change under one lock. Changed in
+    stage 6b-A2: `_cycle` asks `game_running` a second time, after the schema load and before
+    the socket is made (and reads the port again there), and `_read` asks it every GATE_S
+    instead of every IDLE_S (the T036 review saw one attempt made after the gate had closed,
+    and a connection read on for 8.1 s)."""
 
     def __init__(self, exe_path=None, cache_path=None, port=None, game_running=None,
                  schema=None, silent_s=SILENT_S, retry_steps=RETRY_STEPS,
@@ -439,6 +449,19 @@ class TelemetryReader:
             return "idle"
         if not self._ensure_schema(running):
             return "no-schema"
+        # The gate again, right before the socket: the schema load can take a while (a scan of
+        # the program file), and the gate may have closed in it. Then the port again, so a port
+        # announced during the load is the one used (it never goes back to None once set).
+        if self.game_running is not None:
+            try:
+                running = self.game_running()
+            except Exception:
+                running = None
+            if running is False:
+                self._set(state="idle", reason="game not running")
+                return "idle"
+        with self._lock:
+            port = self._port or self.default_port
         self._set(state="waiting", port=port)
         try:
             stream = h2.GrpcStream(port, connect_timeout=self.connect_timeout,
@@ -526,7 +549,7 @@ class TelemetryReader:
                 last_msg = now
             elif now - last_msg >= self.silent_s:
                 return got, "silent for %d s" % self.silent_s
-            if now - last_check >= IDLE_S and self.game_running is not None:
+            if now - last_check >= GATE_S and self.game_running is not None:
                 last_check = now
                 try:
                     if self.game_running() is False:

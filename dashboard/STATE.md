@@ -144,7 +144,7 @@ reading is in `state`, `state.json`, `status` or a session summary.
 
 | Value | Wording | When it is not known |
 | --- | --- | --- |
-| `stale` | True while the stream is connected but silent: the last readings, kept for at most 10 s (`readouts.HOLD_S`), then the block goes. Draw them dimmed. | - |
+| `stale` | True while the stream is connected but silent: the last readings, kept for at most 10 s (`readouts.HOLD_S`), then the block goes. Draw them dimmed. The seat they came with holds as long ("The seat" below); Combat's countermeasure figures do not (they need a fresh model). | - |
 | `verified` | True only when the user has compared every reading used here with the cockpit (`telemetry_readings.VERIFIED`, empty today). | - |
 | `balance` | The aUEC balance, thousands separated, no unit (the page's label is "aUEC"). Sent on foot too. | null: the cell is not drawn. |
 | `fuel.text` | Hydrogen, whole percent rounded down, never "0%" for a value above 0 (then "1%"). `tone` "warn" under 20% (`views.FUEL_WARN`), "bad" under 10% (`views.FUEL_BAD`). `fill` is the fraction, 0 to 1, for the meter. | `text` null, `fill` 0: an empty meter and a dash. The stream sends no fuel until the ship has power, and cannot tell that from an empty tank. |
@@ -163,14 +163,20 @@ reading is in `state`, `state.json`, `status` or a session summary.
 - **Only its own words.** Every string in the block is one of the table's words or digits the
   code formatted. Nothing the game typed reaches it; the vehicle's class is used only as a key
   into the reference table.
-- **The seat.** A fresh model changes the view rules in two cases only: in a seat (`pilot` or
+- **The seat.** A model changes the view rules in two cases only: in a seat (`pilot` or
   another seat) of the vehicle that is the log's own ship (by class, or by its name fitting the
   class), which puts the user back in it after the log recorded leaving the seat; and on foot,
   while the log only knows the ship was boarded. A seat in any other vehicle, a model with no
-  usable class, a stale model or none: the log decides as before. The rules never take a ship
-  the log has not seen. `strip.ship` follows the model's seat: in a seat it is the reference
-  table's name for the stream's class, else the log's ship name when its record is that vehicle,
-  else "Ship". The stream's class is never worded. Taking a seat makes no line in the event feed.
+  usable class, or none: the log decides as before. A stale model keeps its seat until the
+  block goes (`readouts.HOLD_S`, 10 s), so a pause in the stream turns neither the view nor the
+  strip, and drops no view picked by hand (stage 6b-A2; until then a stale model gave the log's
+  answer at once). A model counts only in the game world: while the game runs and the log says
+  `session.game` is "in_game"; at the main menu, while the game starts, after it ended, or with
+  no game process, its seat is not taken and the log decides. The rules never take a ship the log has not seen. `strip.ship` follows the
+  model's seat whenever the model counts, in any vehicle: in a seat it is the reference table's
+  name for the stream's class, else the log's ship name when its record is that vehicle, else
+  "Ship"; on foot, "On foot". The stream's class is never worded. Taking a seat makes no line in
+  the event feed.
 
 ### Alert
 
