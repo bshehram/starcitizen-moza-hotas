@@ -71,6 +71,31 @@ files, listens on this PC alone (127.0.0.1), and runs below normal priority. To 
 setting is explained in the example. A `config.json` saved with a byte-order mark (as Windows
 PowerShell 5.1 saves) is read like any other.
 
+## Starting by itself at sign-in
+
+```sh
+python dashboard/scdash.py install           # the service starts when you sign in to Windows
+python dashboard/scdash.py install --print   # shows what it would register, and changes nothing
+python dashboard/scdash.py uninstall         # takes it away again
+```
+
+`install` registers one task in the Windows Task Scheduler, called **SC Dashboard**. It runs the
+service (with `pythonw`, so no window) each time you sign in, as you and with your ordinary
+rights, and looks again every five minutes: if the service has stopped or crashed, it starts it
+again; if it is running, the extra start exits at once. The five-minute look begins at your next
+sign-in. A `stop` stays stopped: the five-minute look sees the stop marker and does nothing, until
+you `start` again. With the task installed, `start` and `open` ask the scheduler to start the
+service, so the scheduler always knows the copy that runs.
+
+`install` reads the task back from the scheduler and checks every setting. If the scheduler will
+not take the task without administrator rights, `install` puts a shortcut in your Startup folder
+instead and says so: that starts the service at sign-in, but has no five-minute look. It never
+asks for administrator rights. Running `install` again replaces the task (a task of the same name
+that is not this dashboard's is left alone, and `install` says so); `uninstall` removes the
+task (or the shortcut) and the record of it in `data/task.json`, and leaves a running service
+running (`stop` stops it). `status` has an "Autostart" line, which says when the task points at a
+Python that is no longer there (after a Python upgrade that moved it): run `install` again then.
+
 ## The base color
 
 The page takes its colors from one setting, `theme.base` in `data/config.json`: red, green and
@@ -178,8 +203,8 @@ a "Window" line with what it decided last.
 
 ## Setting up on a fresh Windows install
 
-The dashboard is not finished, so this list is short. It will grow as later stages add autostart
-and the Claude terminal. Every step is safe to repeat.
+The dashboard is not finished, so this list is short. It will grow as a later stage adds the
+Claude terminal. Every step is safe to repeat.
 
 1. **Python 3.12 or newer**, with `python` on your PATH. The dashboard needs nothing else: it
    uses the standard library only. (The other tools in this repo need
@@ -197,9 +222,11 @@ and the Claude terminal. Every step is safe to repeat.
    Windows user, run `setx GRPC_CLIENT_SERVER_ENABLED true`, then quit the launcher completely
    and start it again. To undo it, run `reg delete HKCU\Environment /v GRPC_CLIENT_SERVER_ENABLED`
    and restart the launcher. Nothing in the dashboard reads the stream yet.
+6. **Starting at sign-in:** `python dashboard/scdash.py install`, as described in "Starting by
+   itself at sign-in" above. It names the Python it was run with, so run it again after moving to
+   a new Python (`status` says when that is needed).
 
-Not needed yet, because those stages are not built: registering the start-at-sign-in task
-(`python dashboard/scdash.py install`) and installing Claude Code for the terminal panel.
+Not needed yet, because that stage is not built: installing Claude Code for the terminal panel.
 
 `timeline` finds the game folder from where this repo sits inside it. In a copy of the repo
 somewhere else, add `--live <path to the LIVE folder>` or give the log file's path.

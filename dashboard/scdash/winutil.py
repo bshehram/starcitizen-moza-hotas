@@ -660,9 +660,11 @@ if IS_WINDOWS:
     _IID_SHELL_LINK_W = "000214F9-0000-0000-C000-000000000046"
     _IID_PERSIST_FILE = "0000010B-0000-0000-C000-000000000046"
     _FOLDERID_DESKTOP = "B4BFCC3A-DB2C-424C-B029-7FE99A87C641"
+    _FOLDERID_STARTUP = "B97D20BB-F46A-4C97-BA10-5E3608430854"   # the user's own Startup folder
 
 
 DESKTOP_ENV = "SCDASH_TEST_DESKTOP"     # set by the tests' library: no test can write to the real Desktop
+STARTUP_ENV = "SCDASH_TEST_STARTUP"     # the same for the Startup folder (`install`'s fallback, stage 4)
 
 
 def desktop_folder():
@@ -684,6 +686,39 @@ def desktop_folder():
             if out.value:
                 _ole32.CoTaskMemFree(out)
     return Path.home() / "Desktop"
+
+
+def _known_folder(folder_id):
+    """Where Windows says one of the user's known folders is (it can be moved), or None."""
+    if not IS_WINDOWS:
+        return None
+    out = ctypes.c_void_p()
+    try:
+        _shell32.SHGetKnownFolderPath(ctypes.byref(_guid(folder_id)), 0, None, ctypes.byref(out))
+        if out.value:
+            return Path(ctypes.wstring_at(out.value))
+    except OSError:
+        pass
+    finally:
+        if out.value:
+            _ole32.CoTaskMemFree(out)
+    return None
+
+
+def startup_folder():
+    """The user's own Startup folder (FOLDERID_Startup: what Windows starts at this user's sign-in),
+    where Windows says it is; `%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Startup` when it
+    cannot say [seen 2026-11-28: the two are the same folder on this PC]. `install` writes its
+    fallback shortcut there (stage 4). `SCDASH_TEST_STARTUP`, when set, is used instead: the test
+    library sets it to a temporary folder, so no test can write to the real one."""
+    seam = os.environ.get(STARTUP_ENV)
+    if seam:
+        return Path(seam)
+    found = _known_folder(_FOLDERID_STARTUP) if IS_WINDOWS else None
+    if found:
+        return found
+    appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+    return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
 
 
 def _com_method(obj, index, *argtypes):
@@ -761,6 +796,74 @@ def read_shortcut(path):
             sl.link, buf, n, ctypes.byref(idx))                                  # GetIconLocation
         out["icon"] = (buf.value, idx.value)
         return out
+
+
+# ------------------------------------------------------------------------- the account (stage 4, the logon task)
+#
+# The logon task names the user's own account (PLAN §6), as a SID: it is what the scheduler itself
+# stores for a user's task [seen 2026-11-28: the Principal of a task Brave registered as this user],
+# it is read from this process's own token, so no environment variable can change it, it needs no
+# quoting, and it survives a rename of the account. The token is reached through the pseudo-handle
+# GetCurrentProcessToken() returns (-4, Windows 8 and later, query rights only): nothing is opened.
+
+if IS_WINDOWS:
+    _advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    _advapi32.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                              ctypes.POINTER(wintypes.DWORD)]
+    _advapi32.GetTokenInformation.restype = wintypes.BOOL
+    _advapi32.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_wchar_p)]
+    _advapi32.ConvertSidToStringSidW.restype = wintypes.BOOL
+    _advapi32.LookupAccountNameW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_void_p,
+                                             ctypes.POINTER(wintypes.DWORD), wintypes.LPWSTR,
+                                             ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(ctypes.c_int)]
+    _advapi32.LookupAccountNameW.restype = wintypes.BOOL
+    _kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    _kernel32.LocalFree.restype = ctypes.c_void_p
+    _CURRENT_PROCESS_TOKEN = wintypes.HANDLE(-4)      # GetCurrentProcessToken(), an inline function of the headers
+    _TOKEN_USER = 1
+
+
+def _sid_text(psid):
+    text = ctypes.c_wchar_p()
+    if not _advapi32.ConvertSidToStringSidW(psid, ctypes.byref(text)):
+        raise OSError(ctypes.get_last_error(), "ConvertSidToStringSidW failed")
+    try:
+        return text.value
+    finally:
+        _kernel32.LocalFree(text)
+
+
+def current_user_sid():
+    """The SID of the account this process runs as ("S-1-5-21-..."), read from its own token."""
+    if not IS_WINDOWS:
+        raise OSError("an account's SID is read on Windows only")
+    need = wintypes.DWORD(0)
+    _advapi32.GetTokenInformation(_CURRENT_PROCESS_TOKEN, _TOKEN_USER, None, 0, ctypes.byref(need))
+    if not need.value:
+        raise OSError(ctypes.get_last_error(), "GetTokenInformation gave no size")
+    buf = ctypes.create_string_buffer(need.value)
+    if not _advapi32.GetTokenInformation(_CURRENT_PROCESS_TOKEN, _TOKEN_USER, buf, need, ctypes.byref(need)):
+        raise OSError(ctypes.get_last_error(), "GetTokenInformation failed")
+    return _sid_text(ctypes.cast(buf, ctypes.POINTER(ctypes.c_void_p))[0])    # TOKEN_USER.User.Sid
+
+
+def account_sid(name):
+    """The SID of an account given by name ("DOMAIN\\name" or "name"), or None when Windows does
+    not know it. For `install`'s read-back: the scheduler could give an account by name."""
+    if not IS_WINDOWS or not name or "\0" in name:
+        return None
+    sid_size, dom_size, use = wintypes.DWORD(0), wintypes.DWORD(0), ctypes.c_int(0)
+    _advapi32.LookupAccountNameW(None, name, None, ctypes.byref(sid_size), None, ctypes.byref(dom_size), ctypes.byref(use))
+    if not sid_size.value:
+        return None
+    sid, dom = ctypes.create_string_buffer(sid_size.value), ctypes.create_unicode_buffer(max(1, dom_size.value))
+    if not _advapi32.LookupAccountNameW(None, name, sid, ctypes.byref(sid_size), dom, ctypes.byref(dom_size),
+                                        ctypes.byref(use)):
+        return None
+    try:
+        return _sid_text(sid)
+    except OSError:
+        return None
 
 
 # ------------------------------------------------------------------------- the terminal (stage 4b)

@@ -9,12 +9,19 @@
     python dashboard/scdash.py timeline [log] [--json] [--list --since 2026-11-26]
     python dashboard/scdash.py open [--portrait]        # the dashboard's own window; starts the service if needed
     python dashboard/scdash.py shortcut [--desktop]     # writes dashboard/SC Dashboard.lnk, which runs `open`
+    python dashboard/scdash.py install [--print]        # the logon task: the service starts at sign-in
+    python dashboard/scdash.py uninstall                # removes it again (a running service keeps running)
 
 Every service command takes `--data <folder>` (default dashboard/data) and, where it makes sense,
 `--port`, `--log`, `--live` and `--process`: an instance belongs to its data folder, so tests and
 replays run beside the live one. What each command does when repeated is in PLAN.md §6.
 
-`install` and `uninstall` belong to stage 4 (PLAN.md §12) and do nothing yet.
+`install` registers a Task Scheduler task (scdash/task.py) that starts the service at each sign-in
+and again within five minutes when it has stopped; refused without elevation, it writes a shortcut
+in the Startup folder instead (no relaunch). While the task is installed, `start` (and so `open`)
+asks the scheduler to start the service, so the scheduler knows the instance it would otherwise
+start a second copy of every five minutes. `install --print` shows the definition and changes
+nothing. Only these commands run `schtasks`, never the service.
 
 `open` is also run by `pythonw` from the shortcut, with no console: then what the user must see
 (a problem, or "already open") goes into a message box, and a problem also into the service's log.
@@ -51,11 +58,6 @@ HAS_CONSOLE = sys.stdout is not None
 TITLE = "SC Dashboard"
 SHORTCUT_NAME = "SC Dashboard.lnk"     # git-ignored (*.lnk): a shortcut holds absolute paths
 ICON = Path(__file__).resolve().parent / "scdash.ico"   # made by dashboard/make_icon.py
-
-STAGE4 = {
-    "install": "register the logon task (stage 4, not built yet)",
-    "uninstall": "remove the logon task (stage 4, not built yet)",
-}
 
 
 def main(argv=None):
@@ -121,13 +123,18 @@ def main(argv=None):
     sc.add_argument("--desktop", action="store_true", help="also put it on your Desktop")
     sc.add_argument("--folder", help="write it into this folder instead of dashboard/")
 
-    for name, text in STAGE4.items():       # stage 4 fills these in
-        sub.add_parser(name, help=text)
+    ins = sub.add_parser("install", help="register the logon task: the service starts at sign-in, and again "
+                                         "within five minutes if it has stopped")
+    ins.add_argument("--data", help="the instance's data folder (default dashboard/data)")
+    ins.add_argument("--print", action="store_true", help="print the task definition it would register, and change nothing")
+
+    un = sub.add_parser("uninstall", help="remove the logon task (or the Startup shortcut) that install made")
+    un.add_argument("--data", help="the instance's data folder (default dashboard/data)")
 
     args = ap.parse_args(argv)
     return {"timeline": cmd_timeline, "run": cmd_run, "start": cmd_start, "stop": cmd_stop,
             "status": cmd_status, "replay": cmd_replay, "open": cmd_open,
-            "shortcut": cmd_shortcut}.get(args.command, cmd_stage4)(args)
+            "shortcut": cmd_shortcut, "install": cmd_install, "uninstall": cmd_uninstall}[args.command](args)
 
 
 def _port_arg(text):
@@ -266,10 +273,40 @@ def _ensure_running(args, paths, settings, say):
         say("An instance holds the lock for %s but does not answer; not starting another. "
             "See %s." % (paths.data, paths.log))
         return 1, info
+    via = _through_the_task(args, paths, say)       # the task's name when the scheduler took the run
+    if via:
+        code, info = _wait_started(args, paths, port, None, via, say, info)
+        if code is not None:
+            return code, info
+        # The scheduler started it, so there is no process of ours whose exit code could be read.
+        # The lock first: held, the instance is this folder's own, still coming up or hung.
+        if paths.lock().held_elsewhere():
+            say('Asked the scheduler to start the service (the logon task "%s"), but it did not answer within %.0f s. '
+                "See %s; `status` shows the task." % (via, args.wait, paths.log))
+            return 1, info
+        if service.probe_health(port)[0] != "none":
+            _port_taken(port, paths, say)
+            return service.EXIT_PORT, info
+        # Nothing came up and nothing holds the lock: the scheduler took the run and started nothing
+        # (with IgnoreNew, while it still counts an earlier start as running; T051 F3).
+        say('The scheduler took the run of the logon task "%s", but nothing came up within %.0f s and nothing holds '
+            "the instance's lock: starting directly, so the scheduler does not know this instance." % (via, args.wait))
     proc = service.launch_background(_forward(args, paths))
+    code, info = _wait_started(args, paths, port, proc, None, say, info)
+    if code is not None:
+        return code, info
+    say("Started (pid %d), but it did not answer within %.0f s. See %s." % (proc.pid, args.wait, paths.log))
+    return 1, info
+
+
+def _wait_started(args, paths, port, proc, via, say, info):
+    """Wait up to `args.wait` for the instance a start asked for: (exit code, info) once it is
+    healthy or `proc` (a direct start's process) has exited, or (None, info) when the time ran out.
+    `via` is the task's name when the scheduler started it; `info` is the last look at the instance."""
+    from scdash import service
     end = time.monotonic() + args.wait
     while time.monotonic() < end:
-        code = proc.poll()
+        code = proc.poll() if proc is not None else None
         if code is not None:
             if code == service.EXIT_RUNNING:
                 info = _wait_healthy(paths, port, max(1.0, end - time.monotonic()))
@@ -277,23 +314,72 @@ def _ensure_running(args, paths, settings, say):
                     _already_running(args, info, say)
                     return 0, info
             if code == service.EXIT_PORT:
-                kind, why = service.probe_health(port)
-                if kind == "scdash":
-                    say("Not started: another dashboard instance (pid %s, another data folder) is using port %d."
-                        % (why.get("pid"), port))
-                else:
-                    say("Not started: port %d is taken by another program, not this dashboard (%s). "
-                        "Set \"port\" in %s to another number." % (port, why or "it answered", paths.config))
+                _port_taken(port, paths, say)
                 return service.EXIT_PORT, info
             say("Not started: the service exited with code %d. See %s." % (code, paths.log))
             return code or 1, info
         info = service.instance_info(paths, port)
         if info["healthy"]:
-            say("Started: pid %d, http://127.0.0.1:%d/" % (info["run"]["pid"], info["port"]))
+            say("Started%s: pid %d, http://127.0.0.1:%d/" % (' through the logon task "%s"' % via if via else "",
+                                                               info["run"]["pid"], info["port"]))
             return 0, info
         time.sleep(0.2)
-    say("Started (pid %d), but it did not answer within %.0f s. See %s." % (proc.pid, args.wait, paths.log))
-    return 1, info
+    return None, info
+
+
+def _port_taken(port, paths, say):
+    """What `start` says when the service could not bind its port."""
+    from scdash import service
+    kind, why = service.probe_health(port)
+    if kind == "scdash":
+        say("Not started: another dashboard instance (pid %s, another data folder) is using port %d."
+            % (why.get("pid"), port))
+    else:
+        say("Not started: port %d is taken by another program, not this dashboard (%s). "
+            "Set \"port\" in %s to another number." % (port, why or "it answered", paths.config))
+
+
+# A flag given to `start` (or `open`) that the task cannot pass on: the task runs `run --background`
+# with --data alone, so with any of these the instance is started directly.
+_OVERRIDES = (("--port", "port"), ("--log", "log"), ("--live", "live"), ("--process", "process"), ("--base", "base"))
+
+
+def _through_the_task(args, paths, say):
+    """PLAN §6, "One way in": with the logon task installed, the scheduler is asked to start the
+    instance (`schtasks /Run`), so that it knows it; one started any other way would have it launch
+    a copy every five minutes, each finding the lock and exiting. Returns the task's name when the
+    scheduler took the run, or None to start directly, having said why when a task is installed."""
+    from scdash import task
+    from scdash.service import shown_path
+    info = task.read_info(paths.data)
+    if info is None or info.get("how") != "task":
+        return None
+    name = task.task_name(paths.data)               # never task.json's: every account can write data/
+    given = [flag for flag, attr in _OVERRIDES if getattr(args, attr, None) is not None]
+    if given:
+        say("Starting it directly, not through the logon task, which runs without %s: the scheduler does not "
+            "know this instance." % " and ".join(given))
+        return None
+    python = info.get("python")
+    if not isinstance(python, str) or not Path(python).is_file():
+        say("The logon task points at a Python that is no longer there (%s): starting directly. `install` "
+            "repairs the task." % (shown_path(python) if isinstance(python, str) else "none recorded"))
+        return None
+    try:
+        if not task.exists(name):
+            say('data/task.json names the logon task "%s", but the scheduler does not have it: starting directly. '
+                "`install` registers it again." % name)
+            return None
+        code, out, err = task.run_task(name)
+    except task.SchedulerError as e:
+        say("The scheduler could not be asked (%s): starting directly, so the scheduler does not know this "
+            "instance." % e)
+        return None
+    if code != 0:
+        say('The scheduler refused to run the logon task "%s" (schtasks exit %d: %s): starting directly, so the '
+            "scheduler does not know this instance." % (name, code, task.said(out, err)))
+        return None
+    return name
 
 
 def cmd_stop(args):
@@ -339,7 +425,7 @@ def cmd_stop(args):
 
 
 def cmd_status(args):
-    from scdash import service
+    from scdash import service, task
     from scdash.words import clean_all, clock, day_clock, duration
     paths, settings, notes, log = _resolve(args)
     info = service.instance_info(paths, args.port or settings["port"])
@@ -348,7 +434,8 @@ def cmd_status(args):
            "pid": info["run"]["pid"] if info["healthy"] else None,
            "stop_marker": paths.stopped.exists(), "lock_held": bool(info["lock_held"]),
            "port_user": info["port_user"], "port_note": info["port_note"], "hung": bool(info["hung"]),
-           "stale_run_json": bool(info["run"] and not info["healthy"] and not info["hung"]), "status": st}
+           "stale_run_json": bool(info["run"] and not info["healthy"] and not info["hung"]), "status": st,
+           "autostart": task.autostart(paths.data)}
     # The session id is the log's first line, and the rest came over the wire: no control or bidi
     # character from either reaches the console, or a script reading --json.
     out = clean_all(out)
@@ -356,12 +443,14 @@ def cmd_status(args):
     if args.json:
         print(json.dumps(out, indent=2, ensure_ascii=False))
         return 0
+    auto = "  Autostart %s" % _autostart_words(out["autostart"], day_clock)
     if info["hung"]:
         print("Running but not answering: pid %d, port %d (data %s). It is this dashboard's own process, "
               "hung, suspended or busy; `stop` cannot reach it, and `start` will not start a second one."
               % (info["run"]["pid"], info["port"], paths.data))
         if out["stop_marker"]:
             print("  Note      a stop marker is present.")
+        print(auto)
         return 0
     if not info["healthy"]:
         print("Not running (data %s)." % paths.data)
@@ -375,6 +464,7 @@ def cmd_status(args):
             print("  run.json is stale (left by pid %d)." % info["run"]["pid"])
         if out["stop_marker"]:
             print("  Stopped on purpose: automatic starts exit until `start`.")
+        print(auto)
         return 0
     s = st or {}
     mem = s.get("memory") or {}
@@ -424,9 +514,36 @@ def cmd_status(args):
     w = s.get("window") or {}
     if w:
         print("  Window    %s" % _window_words(w, day_clock))
+    print(auto)
     if out["stop_marker"]:
         print("  Note      a stop marker is present, though it runs (a manual `run`?)")
     return 0
+
+
+def _autostart_words(a, clock):
+    """`status`'s one line about how the service starts by itself (the `autostart` block)."""
+    if not a.get("installed"):
+        return "not installed (`install` registers the logon task)"
+    bits = []
+    if a.get("how") == "task":
+        head = 'the logon task "%s"' % a.get("name")
+        if a.get("registered") is True:
+            bits.append("registered")
+        elif a.get("scheduler_note"):
+            bits.append(a["scheduler_note"])
+    else:
+        head = "the Startup shortcut %s" % a.get("shortcut")
+        bits.append("no five-minute relaunch")
+    try:
+        when = _clock_iso(a.get("installed_at"), clock)
+    except (TypeError, ValueError, OverflowError, OSError):
+        when = None
+    if when:
+        bits.append("installed %s" % when)
+    text = head + (" (%s)" % "; ".join(bits) if bits else "")
+    if a.get("problems"):
+        text += ": " + "; ".join(a["problems"])
+    return text
 
 
 def _clock_iso(text, clock):
@@ -692,11 +809,243 @@ def cmd_shortcut(args):
     return 0
 
 
-# ---------------------------------------------------------------------------- stage 4, timeline
+# ---------------------------------------------------------------------------- install, uninstall (the logon task)
 
-def cmd_stage4(args):
-    print("`%s` comes in stage 4 (dashboard/PLAN.md §12): nothing was done." % args.command)
-    return 2
+def _left_alone_advice(kind, command):
+    """What to do about a task of our name that `install` or `uninstall` leaves alone."""
+    if kind == "checkout":
+        return ": run `%s` in that copy" % command
+    if kind == "foreign":
+        return ": if it is not needed, remove or rename it in Task Scheduler, or give this instance another --data folder"
+    return ": look at it in Task Scheduler"
+
+
+def _uninstall_command(paths):
+    from scdash import task
+    return "python dashboard\\scdash.py uninstall" + ("" if task.is_default(paths.data) else ' --data "%s"' % paths.data)
+
+
+def _shown_value(v):
+    """A read-back value as `install` names it in a difference."""
+    from scdash.service import shown_path
+    if v is None:
+        return "nothing (the element is absent)"
+    if isinstance(v, list):
+        return ", ".join(v) if v else "none"
+    return '"%s"' % shown_path(v)
+
+
+def cmd_install(args):
+    """`install` (PLAN §6, §7, §15): register the logon task (scdash/task.py), read it back and
+    compare it field by field, then write data/task.json. Refused by the scheduler (no elevation):
+    a shortcut in the Startup folder instead, said plainly. Never elevates, never asks to. A second
+    `install` replaces the one task (`/F`). `--print` shows the definition and changes nothing."""
+    from scdash import service, task, window, winutil
+    from scdash.service import Paths, shown_path
+    paths = Paths(args.data if args.data else config.DATA_DIR)
+    name = task.task_name(paths.data)
+    if not winutil.IS_WINDOWS:
+        print("The logon task is a Windows feature: nothing was done.")
+        return 2
+    python = task.interpreter()
+    if python is None:
+        print("No pythonw.exe beside %s: a task that ran python.exe would open a console window at each sign-in. "
+              "Nothing was registered." % shown_path(sys.executable))
+        return 1
+    try:
+        act = task.action(paths.data, python)
+        user = winutil.current_user_sid()
+    except (ValueError, OSError) as e:
+        print("The task cannot be registered: %s. Nothing was registered." % e)
+        return 1
+    xml = task.task_xml(user, act["command"], act["arguments"], act["workdir"])
+    if args.print:
+        sys.stdout.write(xml)
+        return 0
+    try:
+        code, raw, _ = task.query_xml(name)
+        why = task.left_alone(raw, act["workdir"]) if code == 0 else None
+        if why:
+            print('A task named "%s" is already registered, and %s. It is left as it is, and nothing was changed%s.'
+                  % (name, window.hide_home(why[1]), _left_alone_advice(why[0], "install")))
+            return 1
+        code, out, err = task.create(name, xml)
+    except task.SchedulerError as e:
+        print("The task was not registered: %s." % e)
+        return 1
+    if code != 0:
+        return _install_startup(paths, name, act, code, task.said(out, err))
+    try:
+        qcode, raw, qerr = task.query_xml(name)
+        if qcode == 0:
+            diffs = task.verify(task.intended(user, act["command"], act["arguments"], act["workdir"]), raw)
+        else:
+            diffs = [("the read-back", "the task's definition", "schtasks exit %d: %s" % (qcode, task.said(raw, qerr)))]
+    except task.SchedulerError as e:
+        diffs = [("the read-back", "the task's definition", str(e))]
+    if diffs:
+        print('The scheduler took the logon task "%s", but what it holds is not what was intended:' % name)
+        for where, want, got in diffs:
+            print("  %s: intended %s; the scheduler has %s" % (where, _shown_value(want), _shown_value(got)))
+        print(_undo_install(paths, name))
+        return 1
+    try:
+        task.write_info(paths.data, task.make_info(paths.data, "task", act))
+    except OSError as e:
+        print('Registered the logon task "%s", but %s could not be written (%s), so `start` and `status` do not '
+              "know about it. Run `install` again." % (name, shown_path(task.info_path(paths.data)), e))
+        return 1
+    print('Registered the logon task "%s" and read it back from the scheduler: every setting is as intended.' % name)
+    print("  Runs    %s" % window.hide_home("%s %s" % (act["command"], act["arguments"])))
+    print("  In      %s" % window.hide_home(act["workdir"]))
+    print("  When    at each sign-in of this account, then every five minutes; a copy that finds the service "
+          "running exits at once")
+    print("  As      this account, with its ordinary rights (not elevated), on its own desktop")
+    print("The five-minute relaunch begins at your next sign-in: it belongs to the sign-in trigger. Until then, "
+          "`start` and `open` start the service through the task.")
+    print("Wrote %s." % shown_path(task.info_path(paths.data)))
+    sc = task.shortcut_path(paths.data)
+    if sc.is_file():
+        try:
+            sc.unlink()
+            print("Removed the Startup shortcut %s: the task takes its place." % shown_path(sc))
+        except OSError as e:
+            print("The Startup shortcut %s could not be removed (%s): it would start a second copy at sign-in, "
+                  "which finds the first and exits. Delete it by hand." % (shown_path(sc), e))
+    # Only an instance with a run.json can be healthy, and then on run.json's own port: no other
+    # port is looked at (a test's data folder must never lead to the live one's).
+    info = service.instance_info(paths) if service.valid_run(service.read_json(paths.run)) else {"healthy": False}
+    if info["healthy"]:
+        print("The service running now (pid %d) was started directly and keeps running; the scheduler does not know "
+              "it. `stop`, then `start`, hands it to the task." % info["run"]["pid"])
+    print("To remove the task: %s" % _uninstall_command(paths))
+    return 0
+
+
+def _undo_install(paths, name):
+    """A task the read-back did not confirm is removed again, so nothing half right stays registered;
+    a data/task.json that names a task goes with it. What was done, as a sentence."""
+    from scdash import task
+    try:
+        code, out, err = task.delete(name)
+        gone = code == 0 and not task.exists(name)
+    except task.SchedulerError as e:
+        return "It could not be removed again (%s): run `uninstall`." % e
+    if not gone:
+        return "It could not be removed again (schtasks exit %d: %s): run `uninstall`." % (code, task.said(out, err))
+    info = task.read_info(paths.data)
+    if info is not None and info.get("how") == "task":
+        try:
+            task.info_path(paths.data).unlink()
+        except OSError:
+            pass
+    return "It was removed again, so nothing half right is left registered. Nothing starts the service by itself now."
+
+
+def _install_startup(paths, name, act, code, words):
+    """The scheduler refused the task: a shortcut in the user's Startup folder instead (PLAN §6),
+    unless a task of this name still stands (an earlier `install`), which is left as it is."""
+    from scdash import task, winutil
+    from scdash.service import shown_path
+    try:
+        still = task.exists(name)
+    except task.SchedulerError:
+        still = False
+    if still:
+        print('The scheduler refused to replace the logon task "%s" (schtasks exit %d: %s). The task registered '
+              "earlier is unchanged, and nothing else was written." % (name, code, words))
+        return 1
+    sc = task.shortcut_path(paths.data)
+    try:
+        sc.parent.mkdir(parents=True, exist_ok=True)
+        winutil.write_shortcut(sc, act["command"], act["arguments"], workdir=act["workdir"],
+                               description="Starts the Star Citizen dashboard's service at sign-in (scdash install)")
+    except OSError as e:
+        print("The scheduler refused the logon task (schtasks exit %d: %s), and the Startup shortcut %s could not "
+              "be written either (%s). Nothing starts the service by itself." % (code, words, shown_path(sc), e))
+        return 1
+    print("The scheduler refused the logon task (schtasks exit %d: %s)." % (code, words))
+    print("Wrote a shortcut in your Startup folder instead: %s" % shown_path(sc))
+    print("It starts the service at each sign-in, but it has no five-minute relaunch: if the service stops, it "
+          "stays stopped until `start` or the next sign-in.")
+    print("If the scheduler's words above do not say that access was denied, the task's definition itself may be "
+          "at fault: `install --print` shows it.")
+    try:
+        task.write_info(paths.data, task.make_info(paths.data, "startup", act, shortcut=sc))
+        print("Wrote %s." % shown_path(task.info_path(paths.data)))
+    except OSError as e:
+        print("%s could not be written (%s): `status` does not know about the shortcut."
+              % (shown_path(task.info_path(paths.data)), e))
+    print("To remove it: %s" % _uninstall_command(paths))
+    return 0
+
+
+def cmd_uninstall(args):
+    """`uninstall` (PLAN §6, §7): the task, if the scheduler has it; the Startup shortcut, if it is
+    there; then data/task.json, once nothing else failed. Nothing to remove is not an error. It does
+    not stop a running instance: `stop` does."""
+    from scdash import task, window, winutil
+    from scdash.service import Paths, read_json, shown_path
+    paths = Paths(args.data if args.data else config.DATA_DIR)
+    name = task.task_name(paths.data)
+    if not winutil.IS_WINDOWS:
+        print("The logon task is a Windows feature: nothing was done.")
+        return 2
+    removed, failed = 0, False
+    try:
+        code, raw, _ = task.query_xml(name)
+        if code == 0:
+            why = task.left_alone(raw, config.REPO_ROOT)
+            if why:
+                print('The task named "%s" is not removed: %s. Nothing was removed%s.'
+                      % (name, window.hide_home(why[1]), _left_alone_advice(why[0], "uninstall")))
+                return 1
+            dcode, out, err = task.delete(name)
+            if dcode == 0 and not task.exists(name):
+                print('Removed the logon task "%s".' % name)
+                removed += 1
+            else:
+                print('Could not remove the logon task "%s" (schtasks exit %d: %s).' % (name, dcode, task.said(out, err)))
+                failed = True
+    except task.SchedulerError as e:
+        print("The scheduler could not be asked (%s): nothing was removed." % e)
+        return 1
+    shortcuts = [task.shortcut_path(paths.data)]
+    recorded = read_json(task.info_path(paths.data))
+    if isinstance(recorded, dict) and isinstance(recorded.get("shortcut"), str):
+        p = Path(recorded["shortcut"])
+        # Only a file of our own name: data/task.json is writable by every account (PLAN §8).
+        if p.name == task.shortcut_name(paths.data) and os.path.normcase(str(p)) != os.path.normcase(str(shortcuts[0])):
+            shortcuts.append(p)
+    for sc in shortcuts:
+        if not sc.is_file():
+            continue
+        try:
+            sc.unlink()
+            print("Removed the Startup shortcut %s." % shown_path(sc))
+            removed += 1
+        except OSError as e:
+            print("Could not remove the Startup shortcut %s (%s)." % (shown_path(sc), e))
+            failed = True
+    ip = task.info_path(paths.data)
+    if ip.exists() and not failed:
+        try:
+            ip.unlink()
+            print("Removed %s." % shown_path(ip))
+            removed += 1
+        except OSError as e:
+            print("Could not remove %s (%s)." % (shown_path(ip), e))
+            failed = True
+    if failed:
+        return 1
+    if not removed:
+        print('Nothing to remove: no logon task named "%s", no Startup shortcut and no %s.' % (name, shown_path(ip)))
+        return 0
+    print("A service already running keeps running: `stop` stops it.")
+    return 0
+
+
+# ---------------------------------------------------------------------------- timeline
 
 
 def cmd_timeline(args):

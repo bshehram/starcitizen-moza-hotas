@@ -25,6 +25,24 @@ if not os.environ.get(DESKTOP_ENV):
 else:
     TEST_DESKTOP = os.environ[DESKTOP_ENV]
 
+# No test may reach the Task Scheduler (stage 4, the logon task) or write to the real Startup
+# folder. What the scheduler starts runs outside the test run's job object (test_service_helpers.
+# contain_the_run) [verify], so a test that went through it could leave a service running, and one
+# that ran `uninstall` would delete the user's own task. So SCDASH_SCHTASKS is "refuse" in this
+# process and in every process a test starts (they inherit the environment): every scheduler call
+# raises task.Blocked before any program is started, whatever value was there before. A test that
+# needs a scheduler names a stand-in (test_task.py) in the environment of the one command it runs.
+# The Startup folder is a temporary one, like the Desktop above.
+SCHTASKS_ENV = "SCDASH_SCHTASKS"
+os.environ[SCHTASKS_ENV] = "refuse"
+STARTUP_ENV = "SCDASH_TEST_STARTUP"
+if not os.environ.get(STARTUP_ENV):
+    TEST_STARTUP = tempfile.mkdtemp(prefix="scdash-test-startup-")
+    os.environ[STARTUP_ENV] = TEST_STARTUP
+    atexit.register(shutil.rmtree, TEST_STARTUP, True)
+else:
+    TEST_STARTUP = os.environ[STARTUP_ENV]
+
 from scdash.names import LocationNames  # noqa: E402
 
 # A small names table of our own, so tests do not depend on reference/locations.json.

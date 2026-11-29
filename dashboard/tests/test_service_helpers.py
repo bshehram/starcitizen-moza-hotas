@@ -14,7 +14,13 @@ A run that is killed runs none of that (no tearDown, no cleanup, no atexit), so 
 also holds a job object (`contain_the_run`, done on import): every process the run starts is in it,
 and the system ends them all when the run's handle to the job closes, which happens when the run
 ends, killed or not. Set SCDASH_TEST_NO_JOB=1 to run without it (then `start` and `open` really
-launch out of the caller's job, and a killed run can leave their processes behind)."""
+launch out of the caller's job, and a killed run can leave their processes behind).
+
+The job cannot hold what the Task Scheduler starts [verify; from T014's review]: the scheduler's
+own service starts a task's program, not this run. So no test may go through the real scheduler:
+scdash_testlib sets SCDASH_SCHTASKS to "refuse" on import, and `start` through the logon task
+(stage 4) is tested only with a stand-in scheduler that starts the instance as its own child,
+inside this job (test_task.py)."""
 import ctypes
 import json
 import os

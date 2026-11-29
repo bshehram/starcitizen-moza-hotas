@@ -2345,6 +2345,17 @@ recommendation first):
 | How does a portrait or landscape setting combine with the rule of 2026-11-27 that the page picks its layout by the shape of its window (§11)? | **Three choices: "Follow the window" (the default, today's rule), "Landscape" and "Portrait"** (the recommendation). A forced layout in a window of the other shape scales or scrolls; the design says which. | Only Landscape / Portrait, with no automatic choice; no orientation setting at all. |
 | Is a light / dark / system choice wanted? | **Yes, in the first version.** | Dark only for now, a light look later as a design pass of its own (the recommendation). So the settings design (`T005`) carries a light look on the base color's derivation, with its own contrast checks and captures. |
 
+**Decided by the user on 2026-11-28, at about 7:50 PM** (asked by SCBOT-1, recommendation first;
+each was the recommendation):
+
+| Decision | Their answer | What was turned down |
+| --- | --- | --- |
+| The terminal's settings: a private file and an allow-list of Claude options? (asked about 3:50 PM) | **No: they stay in `config.json`**, trusted as the user's own; the argument refusal is best effort. | A private settings file under `%LOCALAPPDATA%\scdash\` with an allow-list. |
+| After a Windows restart, what does the first window's terminal show? | **A waiting Claude.** "Continue or start new" only when a page was still open at the restart (120 s). | Ask after every start that found a run cut off. |
+| Combat with telemetry: decoys and noise as two large figures too? | **No:** the ship band shows them on every view. | Large figures where the hero is at least 1,200 px wide. |
+| A service that starts while the game already runs: open the window by itself? | **No,** only a game start it sees opens one (`window.OPEN_AT_SERVICE_START` = False). | Opening it then too. |
+| Theme on a red, orange or pink rig: alarms told by border, mark and hatching rather than their ground? | **Accept it, and say so** (THEME.md). | Changing the alarm ground on those rigs. |
+
 **Decided by the user on 2026-11-28, at about 2:15 PM**, after the reviews (asked by SCBOT-1,
 recommendation first; each was the recommendation):
 

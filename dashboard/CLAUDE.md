@@ -18,7 +18,9 @@ section ("The page (stage 3)" below).
 starts the service first if needed), `shortcut` writes a `.lnk` that runs it through `pythonw`
 for the taskbar, and the service can open the window when the game starts and close the one it
 opened itself after the game exits (`window.with_game`, off by default) ("Stage 4: the window"
-below). There is no autostart (the logon task).
+below). **The logon task is built** since 2026-11-28 (`install`, `uninstall`, `start` through the
+task, `status`'s autostart line: "Stage 4: the logon task" below), tested against a stand-in
+scheduler only; no real task has been registered on this PC.
 **The Claude terminal's program exists** since 2026-11-28 (stage 4b-A, "Stage 4b-A" below: a
 pseudo-console, a job and the program in them, with no server and no page); its endpoints, key and
 panel (stages 4b-B to D) do not yet. A plain browser tab at `http://127.0.0.1:<port>/` is still a full client
@@ -39,11 +41,12 @@ Three rules that hold for everything in this folder:
 
 | File | What it does |
 | --- | --- |
-| `scdash.py` | Command line, run from the project root: `run`, `start`, `stop`, `status`, `replay`, `timeline`, `open`, `shortcut`; `install`, `uninstall` are stage 4 stubs that do nothing. `start` and `open` share `_ensure_running()`. `HAS_CONSOLE` is read at import, before `__main__` points missing streams at the null device; `_Out` sends `open`'s messages to the console, or (none, under pythonw) to a message box and `data/service.log`. |
+| `scdash.py` | Command line, run from the project root: `run`, `start`, `stop`, `status`, `replay`, `timeline`, `open`, `shortcut`, `install`, `uninstall` (the logon task, with `scdash/task.py`). `start` and `open` share `_ensure_running()`, which asks the scheduler to start the instance when the task is installed (`_through_the_task`). `HAS_CONSOLE` is read at import, before `__main__` points missing streams at the null device; `_Out` sends `open`'s messages to the console, or (none, under pythonw) to a message box and `data/service.log`. |
 | `scdash/theme.py` | The base color (`design/theme/THEME.md`): `parse_base` (what `theme.base` and `--base` accept), `derive(base, look=DARK)` (the 13 derived color tokens: luminance fixed per token, hue and saturation from the base, a pale accent near a status color), `sheet(tokens)` (the text of `/theme.css` and its revision). THEME.md's reference module as it is; pure. |
 | `scdash/config.py` | Paths (LIVE found from the repo's place, or `SCDASH_LIVE`), read sizes, caps, the expected joysticks; the service settings `DEFAULTS` (with `window.browser` and `window.profile` for `open`, `window.with_game` and `window.close_after_game_minutes` for the service, and `theme.base`; `CHOICES` for settings that take one of a few words, `WHOLE_BLOCK` for the block a wrong key refuses whole, the theme; an unknown key inside a block is noted) and `load_settings(data_dir, overrides)`; the one reader of `config.json` (`read_config`, with `config_signature` and `theme_setting` for the live look); stage 3's service constants (plan look, catch-up, the lock waits of a change and of the last save, the last save's write, user ops, the user block's other keys, the largest data file read, the damaged copies kept, error repeats, rig file bounds). |
-| `scdash/winutil.py` | Windows-only calls, each with a fallback: `open_shared()`, `InstanceLock` (named mutex), `process_list()`/`process_table()` (pid, name and creation time from one `NtQuerySystemInformation` call, no handle to any process; Toolhelp as the fallback), `process_created()`, `below_normal_priority()`, `exclusive_address()`, `own_memory()`; for stage 4 `monitors()` (bounds, work area, primary, scale, in physical pixels, read on a per-monitor-DPI-aware thread), `app_path()` (App Paths in the registry), `message_box()`, `close_windows()` (`WM_CLOSE` to one process's visible top-level windows: the service's close of the window it opened), `boot_time()`, `desktop_folder()` (`SCDASH_TEST_DESKTOP` first), `write_shortcut()` / `read_shortcut()` (the shell's ShellLink COM object through ctypes, no PowerShell); for stage 4b, in a block of its own at the end ("the terminal"): `pseudo_console_available()`, `pseudo_console()` (the console and its two pipes as descriptors), `resize_pseudo_console()`, `close_pseudo_console()`, `kill_on_close_job()` (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and nothing else), `end_job()` (`TerminateJobObject`), `job_accounting()`, `start_in_pseudo_console()` (`CreateProcessW` with the console and the job in the start-up attribute list), `wait_for_process()`, `process_exit_code()`, `process_in_job()`, `close_handle()`, `handle_count()`, `stored_environment_names()` (registry value names only), `PRIORITY_CLASSES`. Only `terminal.py` calls the functions that start or end anything (`test_service.NothingEndsAProcess`). |
+| `scdash/winutil.py` | Windows-only calls, each with a fallback: `open_shared()`, `InstanceLock` (named mutex), `process_list()`/`process_table()` (pid, name and creation time from one `NtQuerySystemInformation` call, no handle to any process; Toolhelp as the fallback), `process_created()`, `below_normal_priority()`, `exclusive_address()`, `own_memory()`; for stage 4 `monitors()` (bounds, work area, primary, scale, in physical pixels, read on a per-monitor-DPI-aware thread), `app_path()` (App Paths in the registry), `message_box()`, `close_windows()` (`WM_CLOSE` to one process's visible top-level windows: the service's close of the window it opened), `boot_time()`, `desktop_folder()` (`SCDASH_TEST_DESKTOP` first), `startup_folder()` (`SCDASH_TEST_STARTUP` first; the logon task's fallback), `write_shortcut()` / `read_shortcut()` (the shell's ShellLink COM object through ctypes, no PowerShell), `current_user_sid()` (from this process's own token, through its pseudo-handle) and `account_sid(name)`; for stage 4b, in a block of its own at the end ("the terminal"): `pseudo_console_available()`, `pseudo_console()` (the console and its two pipes as descriptors), `resize_pseudo_console()`, `close_pseudo_console()`, `kill_on_close_job()` (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and nothing else), `end_job()` (`TerminateJobObject`), `job_accounting()`, `start_in_pseudo_console()` (`CreateProcessW` with the console and the job in the start-up attribute list), `wait_for_process()`, `process_exit_code()`, `process_in_job()`, `close_handle()`, `handle_count()`, `stored_environment_names()` (registry value names only), `PRIORITY_CLASSES`. Only `terminal.py` calls the functions that start or end anything (`test_service.NothingEndsAProcess`). |
 | `scdash/window.py` | Stage 4's window: `find_browser()` (a named one, else Edge, then Chrome: App Paths, install folder, PATH; a bare name never in the current folder, a drive-relative `C:name.exe` not at all), `profile_dir()` (refuses a relative folder, one in the repo or the game folder, a browser's own profile; a `\\?\` prefix taken off first), `profile_in_use()` (Chromium's `lockfile`, not older than the Windows start), `placement(monitors, portrait, main)` (pure: a centered window on the main screen, or a point inside the second display and full screen), `command()` (the exact command line), `batch_problem()`, `launch()` (below normal, out of the caller's job, no console window), `describe()`; `open_window()` (the one way to open it: the opener lock, the decision, the launch, ownership), and `GameWindow` (the service's half: open with the game, close the window it opened). |
+| `scdash/task.py` | Stage 4's logon task, for the commands only (the service never imports it): `task_name()`, `action()` and `task_xml()` (pure: the definition), `intended()`, `fields()`, `compare()`, `verify()` (the read-back, by value), `run()` (the one place `schtasks` is started; `SCDASH_SCHTASKS` is its seam), `exists()`, `create()`, `query_xml()`, `delete()`, `run_task()`, `left_alone()` and `another_checkout()` (which existing task of our name may be touched), data/task.json (`read_info`, `write_info`, `make_info`) and `autostart()` (`status`'s block) ("Stage 4: the logon task" below). |
 | `scdash/terminal.py` | Stage 4b-A, the Claude terminal's program (no server, no page, no setting read): `find_program()` (`claude.exe` in the PATH's absolute folders, never the working folder, or a full path from the setting; `.exe` only, any case), `compose_brief()` (the note, an empty line, the brief: a plain file inside the root reached through no link, one name, at most 256 KB, UTF-8, no NUL), `DEFAULT_NOTE`, `command()` (CONTRACT's command line, with `lead` words for the tests; a best-effort refusal of approvals-off, other kinds of run and the options the dashboard sets itself; the settings are trusted as the user's own), `child_environment()` (pure: no `CLAUDE*`, `MCP_*`, `VSCODE_*` unless stored in the registry; `TERM`, `COLORTERM`), `persistent_environment_names()`, and `Session`: one run of one program in a pseudo-console and a job, with a reader, a writer and a finisher thread ("Stage 4b-A" below). |
 | `make_icon.py`, `scdash.ico` | The shortcut's icon and its generator (Pillow, which only this script imports): the ink-blue ground, the panes' corner brackets and a cyan segmented meter, each size drawn on its own pixel grid. |
 | `scdash/server.py` | The web server: `Server` (its file table `files`: the page's three `FILES` plus `rig_files()`, built once; registered routes), the request guard (`READ`, `CHANGE`, `PRIVATE`), `Hub` (one event stream, with its own cap), `json_text()` / `encodable()` / `scrub()` (JSON that always encodes and parses; `scrub` and `_finite` stop at `MAX_DEPTH` = 64 levels, deeper becomes null, so neither can raise `RecursionError`), `json_depth_over()` (a depth check without recursion, for values read from a file), `_plain()` (no junction, link or other reparse point, and a file with a single name), `error_key()` / `remember()` (a repeating fault logged once). |
@@ -74,7 +77,7 @@ Three rules that hold for everything in this folder:
 | `scdash/pipeline.py` | `LogReader`: follower -> records -> events -> state. What the stage 2 service drives. `read_whole()`. |
 | `scdash/timeline.py` | The `timeline` text and JSON, and the session list (`--list`). |
 | `THIRD_PARTY_NOTICES` | CSR's MIT license and what was adapted where. `tests/test_credit.py` keeps it honest: a file with a "From CSR" mark must be listed, and a listed file must carry the copyright line. |
-| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests; on import it puts the run in its job object, see "Stage 2" below); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started) and `test_window_game.py` (the service following the game, with a stand-in window started directly). Stage 4b-A's is `test_terminal.py` (71 tests, about 15 s): every program it starts is `terminal_standin.py` (a stand-in for Claude Code that prints its arguments, environment names, terminal state, size and priority as JSON, a color line and a non-ASCII line, then echoes keys, floods, starts two children or exits by mode; stages B and D start it too), never the real `claude`; the first six checks and the priority run twice, in the test process and in a helper parent started the way the service is (this file run as a script under pythonw). The base color's are `test_theme.py` (pure: what a base may be, the vectors, a sweep of 723 bases against every contrast and distance floor, and the module the same text as THEME.md's), the `Theme*` classes at the end of `test_wiring.py` (the one reader, `/theme.css`, the live look's every case, the first look before the server answers, a file held then let go, a start that could not use the file, `--base` on `run`, `start` and `replay`), `BaseColor` in `test_page_static.py` (also which rule takes each new token), `ThemeInTheBrowser` in `test_page_browser.py` (colors read through a probe element's computed `color`, never `getPropertyValue`, which returns a later `light-dark()` as text; requests counted through the Network domain, a load held with the Fetch domain; each test closes its tab, since from the fifth the service refuses the stream) and the two mask tests in `test_page_rig.py`. The actions list's start-up step is `test_actions_step.py` (with `actions_standin.py`, a stand-in builder that reads no game file and does what a plan file named in `SCDASH_STANDIN` says) and `ActionsRoute` in `test_server.py`. `EdgeHarness` in `test_page_browser.py` tests the harness with no browser: the port file read while Edge holds it, and a launch that fails after `Popen` leaving no process and no profile. Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes). The two browser files skip without Edge (`SCDASH_EDGE` names it). |
+| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests; on import it puts the run in its job object, see "Stage 2" below); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started) and `test_window_game.py` (the service following the game, with a stand-in window started directly). Stage 4's logon task is `test_task.py` (70 tests, about 70 s, one skipped where the account cannot make a symbolic link: no real scheduler, a stand-in that records its calls; "Stage 4: the logon task" below). Stage 4b-A's is `test_terminal.py` (71 tests, about 15 s): every program it starts is `terminal_standin.py` (a stand-in for Claude Code that prints its arguments, environment names, terminal state, size and priority as JSON, a color line and a non-ASCII line, then echoes keys, floods, starts two children or exits by mode; stages B and D start it too), never the real `claude`; the first six checks and the priority run twice, in the test process and in a helper parent started the way the service is (this file run as a script under pythonw). The base color's are `test_theme.py` (pure: what a base may be, the vectors, a sweep of 723 bases against every contrast and distance floor, and the module the same text as THEME.md's), the `Theme*` classes at the end of `test_wiring.py` (the one reader, `/theme.css`, the live look's every case, the first look before the server answers, a file held then let go, a start that could not use the file, `--base` on `run`, `start` and `replay`), `BaseColor` in `test_page_static.py` (also which rule takes each new token), `ThemeInTheBrowser` in `test_page_browser.py` (colors read through a probe element's computed `color`, never `getPropertyValue`, which returns a later `light-dark()` as text; requests counted through the Network domain, a load held with the Fetch domain; each test closes its tab, since from the fifth the service refuses the stream) and the two mask tests in `test_page_rig.py`. The actions list's start-up step is `test_actions_step.py` (with `actions_standin.py`, a stand-in builder that reads no game file and does what a plan file named in `SCDASH_STANDIN` says) and `ActionsRoute` in `test_server.py`. `EdgeHarness` in `test_page_browser.py` tests the harness with no browser: the port file read while Edge holds it, and a launch that fails after `Popen` leaving no process and no profile. Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes). The two browser files skip without Edge (`SCDASH_EDGE` names it). |
 
 `scdash.py` sits beside the package folder `scdash/`. With `dashboard/` on `sys.path`, `import
 scdash` finds the package because a package directory wins over a module file of the same name;
@@ -96,9 +99,9 @@ python dashboard/scdash.py timeline --list --since 2026-11-26   # sessions: loca
 its first line looks like a session's. `tests/test_reference.py` belongs to the agent that builds
 `reference/`.
 
-The suite is 1107 tests (counted after T041, stage 4 part 1's fix round, on `main` at fe0aded, 2026-11-28) and took 6 to 12 min with the
+The suite is 1236 tests (counted after T022's fix round, the logon task, on 5ac04a7 with its changes, 2026-11-28) and took 6 to 14 min with the
 browser tests (seen 2026-11-28: 406 s with the game closed, 373 to 409 s with it running, other test runs going;
-488 s for 804 and 495 s for the 865, each with the game running and another whole suite going; 955 in 447 s, four skips, with 4b-A on ddb0aad; 1035 in 688 s, T041 on 30c841c; 1107 in 654 s with the game running, T041 on fe0aded); `-p "test_page*.py"`
+488 s for 804 and 495 s for the 865, each with the game running and another whole suite going; 955 in 447 s, four skips, with 4b-A on ddb0aad; 1035 in 688 s, T041 on 30c841c; 1107 in 654 s with the game running, T041 on fe0aded; 1169 in 764 s, four skips, T022 on b218e0c; 1236 in 759 s, four skips, T022's fix round on 5ac04a7); `-p "test_page*.py"`
 runs the page's 62 alone. Stage 1's part is about 10 s
 (the 100 MB flood test, which `SCDASH_FLOOD_MB` makes smaller, and the privacy test, which learns
 names and ids from the newest local logs for up to 4 s); stage 2's process tests start and stop
@@ -121,6 +124,8 @@ python dashboard/scdash.py replay "26 Nov 26 (15 11 12)" [--minutes 1.5 | --spee
 python dashboard/scdash.py replay <log> --plan dashboard/plan.example.json   # with a plan of its own
 python dashboard/scdash.py open [--portrait] [--main] [--browser <program>]   # the window (stage 4)
 python dashboard/scdash.py shortcut [--desktop] [--folder <dir>]   # SC Dashboard.lnk, running `open` via pythonw
+python dashboard/scdash.py install [--print]  # the logon task (a Windows setting: only with the user's OK)
+python dashboard/scdash.py uninstall          # removes it; a running service keeps running
 ```
 
 Every service command takes `--data <folder>` (default `dashboard/data`); `run` and `start` also
@@ -249,7 +254,8 @@ Exit codes: 0 done, 1 another instance holds the lock, 2 the port is taken, 3 a 
   scheduled relaunch brings up one that works.
 
 `start` launches the background process through `service.launch_background()` (pythonw,
-detached, out of the caller's job); in stage 4 `start` goes through the scheduled task there.
+detached, out of the caller's job), or, with the logon task installed, asks the scheduler to start
+it (`_through_the_task` in `scdash.py`, stage 4: "Stage 4: the logon task" below).
 
 **run.json is trusted only as far as the live process confirms it.** Healthy means the named
 mutex is held *and* the health answer carries run.json's pid and start time. The mutex is the
@@ -260,7 +266,7 @@ When the lock is held but nothing answers,
 `status` checks run.json's process: a live python(w).exe created at the recorded time (to the
 millisecond, both read from one snapshot of the process table) is "ours, not answering" (hung,
 suspended or busy), and `stop` and `start` refuse to act on it. No handle is ever opened to another
-process, and nothing in scdash ever signals, suspends or ends one (the one message it sends another program is the service's `WM_CLOSE` to the window it opened itself, stage 4); a test scans the source for
+process, and nothing in scdash ever signals, suspends or ends one (the one message it sends another program is the service's `WM_CLOSE` to the window it opened itself, stage 4; a `schtasks` that `task.run` started itself and that has not ended within 30 s is ended by `subprocess.run`'s own timeout, through the handle it holds); a test scans the source for
 both. The tests end only processes they started, through their Popen handles, and stop `start`ed
 instances through the shutdown endpoint; one that will not stop fails the test.
 A killed run runs none of that (no tearDown, cleanup or atexit), and `start` launches out of the
@@ -366,10 +372,11 @@ catches up on a large log (stage 3 section below).
   `CHANGE` and through `_locked_change()`, which gives it the lock, the 503s and the save before
   the answer. The page reloads itself when the payload's `service.pid` or `service.started`
   changes, so it never posts with a dead token.
-- Stage 4: `open`, `shortcut` and the window with the game exist ("Stage 4: the window" below).
-  Still to come: the `install` and `uninstall` commands in `scdash.py`; `start` (and so `open`)
-  through the task in `launch_background()`; `run.json` records `python` for the
-  moved-interpreter check.
+- Stage 4: `open`, `shortcut` and the window with the game exist ("Stage 4: the window" below),
+  and so do `install`, `uninstall` and `start` (and so `open`) through the task, with the
+  moved-interpreter check read from `data/task.json` ("Stage 4: the logon task" below). The switch
+  is in `scdash.py`'s `_ensure_running`, not in `launch_background()`, whose docstring still says
+  it belongs there.
 - Stage 4b: a `Hub` of its own (`max_clients=1`) registered with
   `server.stream(path, hub, PRIVATE)` for the terminal's output, read on the page with
   `window.scdash.openPrivateStream(path, onData)` (fetch with the token header over the
@@ -1149,7 +1156,8 @@ owns or closes one `open` started. `Uncaught`, `NotCovered` and `Findings` need 
 everything that reaches Windows (`EnumWindows`, `PostMessageW`, the process table, the
 opener) is mocked; they hold T037's tests for T007's uncaught mutations W42, U07, W40, U04 and
 its N16, N25, N49, and one test per finding of the fix round (T041). `scdash_testlib` sets `SCDASH_TEST_DESKTOP` to a temporary folder,
-which `winutil.desktop_folder()` answers with, so no test can write to the real Desktop.
+which `winutil.desktop_folder()` answers with, so no test can write to the real Desktop (and, for
+the logon task, `SCDASH_TEST_STARTUP` and `SCDASH_SCHTASKS`: "Stage 4: the logon task" below).
 
 **`shortcut`** writes `dashboard/SC Dashboard.lnk` (`--folder` elsewhere, `--desktop` also on
 the Desktop, from `SHGetKnownFolderPath`): target `pythonw.exe` beside the running Python,
@@ -1186,8 +1194,8 @@ bringing the window to the front (that would need finding the window by its titl
 - The window's real memory (PLAN §9); what still goes online with the window open (PLAN §8).
 - Pinning the shortcut to the taskbar, and the message box under pythonw (the tests patch it).
 
-**Left in stage 4:** the logon task (`install`, `uninstall`, `start` through `schtasks /Run`);
-the second-display checks above.
+**Left in stage 4:** the second-display checks above, and the logon task's first real `install`
+with the user's OK ("Stage 4: the logon task" below).
 
 ### A browser tab instead of the window
 
@@ -1215,6 +1223,158 @@ browsers' documented behavior, not tried in a tab yet]:
   The page's builders captured it at tab sizes too (1920x950, 2560x1300, 1280x720, 820x1000 and
   a 4K tab, headless), and a window of 3000x1700 or more is zoomed 1.5 as a whole ("The page
   (stage 3)" below).
+
+## Stage 4: the logon task (`install`, `uninstall`, `start` through it), 2026-11-28
+
+PLAN §6 "Starts by itself" and "One way in", §7, §14 item 1, §15 (the user agreed on 2026-11-27
+that Claude registers the task once it is built and tested, tells them, and shows them
+`uninstall`). `scdash/task.py` and four commands of `scdash.py`. Built and tested against a
+stand-in scheduler (T022); **no real task has been registered on this PC**, so everything below
+about what the real scheduler does is [ref] or [verify] until the first real `install`.
+
+**What `install` registers** (`task.task_xml`, printed by `install --print`):
+
+- Name `SC Dashboard` for the checkout's own `dashboard/data`, `SC Dashboard <8 hex digits>` (a
+  hash of the folder) for any other, so no other instance can replace the live one's task. Always
+  derived from the folder, never read from `data/task.json` (every account can write `data/`).
+- One `LogonTrigger` naming the user's account, with a `Repetition` of `PT5M` and no `Duration`
+  (no end), `StopAtDurationEnd` false. The relaunch belongs to the trigger, so it begins at the
+  next sign-in, not at `install`; `install` says so.
+- `Principal`: the same account, `InteractiveToken`, `LeastPrivilege`.
+- `Settings`: `ExecutionTimeLimit` PT0S, `DisallowStartIfOnBatteries` and
+  `StopIfGoingOnBatteries` false, `MultipleInstancesPolicy` IgnoreNew, `AllowStartOnDemand` true
+  (`start` needs `/Run`), `Enabled` true. No `Priority`: the scheduler's default is said to be
+  below normal (PLAN §14 item 1, [verify]); the service sets its own below-normal priority anyway.
+- One `Exec`: `pythonw.exe` beside the running Python (no `pythonw.exe`: refused, since
+  `python.exe` would open a console window at every sign-in), arguments
+  `dashboard\scdash.py run --background` (plus `--data "<folder>"` for another data folder, quoted
+  by `subprocess.list2cmdline`), working directory the repo root. The script is relative to it,
+  so the repo's spaces are not in the arguments. `Command` and `WorkingDirectory` are not quoted:
+  Defender's own tasks on this PC have an unquoted `Command` with spaces, and they run [seen
+  2026-11-28]; no task here has a `WorkingDirectory` with a space, so that one is [verify].
+- A path holding `%` is refused (the scheduler expands variables in these fields: Microsoft's own
+  tasks use `%windir%` [seen]). Every value is XML-escaped (`&`, `<`).
+- **The account is a SID** (`winutil.current_user_sid()`): what the scheduler stores for a user's
+  task (the Principal of a task Brave registered as the user [seen]), read from this process's own
+  token through `GetCurrentProcessToken()`'s pseudo-handle (-4), so no environment variable can
+  change it; no quoting; survives a rename. `OpenProcessToken` is not used (and the source scan
+  forbids the substring `OpenProcess`).
+
+**The file and the scheduler.** `task.create` writes the definition as UTF-16 with a byte-order
+mark (as its declaration says) to a `mkstemp` file in the user's own `%TEMP%` (it holds the SID and
+paths: never under a tracked path), runs `schtasks /Create /TN <name> /XML <file> /F`, and removes
+the file whatever happened. Every `schtasks` call is `task.run`: System32's `schtasks.exe` by its
+full path (`%SystemRoot%`), an argument list, `CREATE_NO_WINDOW`, the null device as input, a 30 s
+timeout (then `subprocess.run` ends it through its own handle and the call raises
+`SchedulerError`). Decided by exit code only; its words are shown to the user (`task.said`, one
+line, OEM code page), never parsed. Only the commands run it: no module of the package imports
+`task.py`, and importing `scdash.service` does not load it (`test_task.Net`).
+
+**The read-back** (`task.verify`): `schtasks /Query /TN <name> /XML`, compared with `intended()`
+field by field (`FIELDS`), never as text. Seen on this PC [2026-11-28, read-only queries of other
+tasks]: sent to a pipe it is single-byte text whose declaration still says UTF-16 (so it is decoded
+first and parsed as a str: as bytes ElementTree refuses it); the child's console is code page 437
+(OEM); element order varies freely (86 different `Settings` orders among 184 tasks). So the
+candidates are tried in order OEM, ANSI, UTF-8 (a byte-order mark decides alone), an absent element
+counts as the schema's default, durations compare in seconds, paths by `normcase` without quotes,
+and an account given back by name is looked up (`winutil.account_sid`). Which code page carries a
+non-ASCII path is [verify]: a path the scheduler cannot write back would read as a difference.
+
+**`install`'s outcomes:**
+
+- Registered and the read-back agrees: `data/task.json` (`name`, `how` "task", `python`, `script`,
+  `workdir`, `arguments`, `installed`), an earlier Startup shortcut of ours removed, a note when a
+  service started directly is running now (`stop`, `start` hands it to the task), and the
+  `uninstall` command. Exit 0.
+- The read-back differs (or cannot be read): each field named, intended against found; the task
+  is deleted again and a `task.json` that names a task removed, so nothing half right stays
+  registered. Exit 1.
+- `/Create` refused (any non-zero exit: refused without elevation is the case PLAN §6 expects, but
+  the exit code cannot tell it from a definition the scheduler rejects): a shortcut
+  `<task name> service.lnk` in the user's Startup folder (`winutil.startup_folder()`,
+  FOLDERID_Startup, [seen] to be `%APPDATA%\...\Startup` here), same target, arguments and working
+  directory; `task.json` with `how` "startup"; said plainly, with the scheduler's words, that it has
+  no five-minute relaunch, and that `install --print` shows the definition if the words are not
+  "access denied". Exit 0. Unless a task of that name still stands (an earlier `install`): then
+  it is left as it is, nothing written, exit 1. Never elevates, never asks to.
+- The scheduler blocked (the tests' seam), not answering, or no `schtasks`: nothing written, no
+  fallback, exit 1.
+- **A task of our name that is not this checkout's** (`task.left_alone`, before `/Create` and
+  before `/Delete`): `install` and `uninstall` touch an existing task only when its read-back can
+  be read and its one action's arguments start with `dashboard\scdash.py`; otherwise they refuse,
+  name it, change nothing and exit 1 (the review T051, F1 and F2: a same-name task of another
+  program was replaced and deleted, and an unreadable one was replaced, failed the read-back and
+  was deleted). Every checkout also calls its own data folder's task `SC Dashboard`, and worktrees
+  of this repo exist: a dashboard task whose working directory is another folder that still holds
+  `dashboard\scdash.py` is refused too (`task.another_checkout`); one left by a repo that moved
+  (its folder gone) is replaced.
+- A path holding `$(` is refused as `%` is: the scheduler substitutes `$(Arg0)` to `$(Arg31)` in
+  the arguments [ref, T051 F5].
+
+**`uninstall`:** `/Query /XML` first; the task deleted if there is one and it is ours (the rule
+above), and believed gone only when a `/Query` afterwards finds no task (here and in `install`'s
+undo: T051 N14); the Startup shortcut of our name removed if present (also the one `task.json`
+names, only when its file name is ours); then `task.json`, once nothing failed (so a failed run can
+be repeated with the same facts). Nothing to remove: said, exit 0. A blocked scheduler: "nothing was removed", exit 1. It
+does not stop a running instance, and says so.
+
+**`start` through the task** (`_through_the_task`, called by `_ensure_running`, so `open` follows):
+after the stop marker is removed and only when no instance answers, with `task.json` saying "task",
+no `--port`, `--log`, `--live`, `--process` or `--base` (the task runs with `--data` alone), its
+Python still there (the moved-interpreter check), and the scheduler still having the task:
+`schtasks /Run`, then the same wait for health. The exit code of the instance cannot be read (the
+scheduler started it), so a timeout looks at the instance's lock first: held, the instance is this
+folder's own and slow or hung ("did not answer within N s", exit 1, no second start); not held, a
+program on the port is said as before (exit 2); otherwise the scheduler took the run and started
+nothing (with `IgnoreNew`, while it still counts an earlier start as running: T051 F3), and the
+instance is started directly, which is said. Each other case starts directly as before and says
+why, ending with "the scheduler does not know this instance". A Startup-shortcut install never
+asks the scheduler (`test_task` N13).
+
+**`status`:** an `autostart` block in `--json` (`installed`, `how`, `name`, `registered`,
+`scheduler_note`, `shortcut` and `shortcut_present`, `python` and `python_present`, `script` and
+`script_present`, `installed_at`, `problems`) and one `Autostart` line in every branch of the text.
+The scheduler is asked (one `/Query`) only when `task.json` says "task". **The moved-interpreter
+check** reads `task.json`'s `python` (run.json is gone exactly when it matters): gone, it says the
+task points at a Python that is no longer there and that `install` repairs it. Every path goes
+through `service.shown_path`.
+
+**The seams, and why no test can reach the real scheduler.** `SCDASH_SCHTASKS`: unset, System32's
+`schtasks.exe`; `refuse` makes every call raise `task.Blocked` before a program is started (and
+`create` before it writes its file); a JSON list is a stand-in program with its first arguments;
+other text, a program's path. `scdash_testlib` sets `refuse` on import, whatever was there, for
+the test process and every process a test starts; `SCDASH_TEST_STARTUP` gets a temporary folder
+like the Desktop's. What the Task Scheduler starts runs outside the test run's job object (T014's
+review, [verify]), so a test through it could leave a service running, and one that ran
+`uninstall` would delete the user's task. `test_task.Net` proves the net: with the library
+imported, no scheduler call starts a program, the default without the seam is System32's
+`schtasks.exe` (looked at, not run), and `install` and `uninstall` run as programs fail and change
+nothing. The other tests name a stand-in (`STANDIN` in `test_task.py`, written into the test's
+own folder) that records every call and answers from a script; its `/Query /XML` answers the way
+the real one does here (single-byte, UTF-16 declared, reordered, elements added and a default left
+out), and its `/Run` starts the task's own command line as its child, inside the run's job.
+
+**Unverified until the first real `install`** (the lead's, with the user's OK; the checklist is in
+the T022 notes): that `schtasks /XML` takes the UTF-16 file; that an unquoted `WorkingDirectory`
+with spaces works; that a non-admin may register the self-naming logon trigger; what the read-back
+looks like for this definition (an unexpected normalization would read as a difference, and
+`install` would remove the task again and name the field); whether the scheduler lowers the task's
+priority itself; whether a window the service opens stays inside the task's job. Only the user can
+report the sign-out and sign-in test and that a `stop` is still stopped ten minutes later.
+
+**Known limits** (the review T051, accepted): a data folder or Python path with a letter outside
+the console's code page reads back as `?` and fails `install`'s own read-back, so the task is
+removed again (seen through the stand-in; what the real scheduler sends is [verify]; this PC's
+paths are ASCII). The repo folder is writable by every account on the PC [seen by T051: Users
+full control, inherited], so the script the task runs at sign-in can be rewritten by any of them
+(one account here). The definition sets no `Priority`, so the task runs at the scheduler's default
+7 [ref]: below-normal CPU, and also a low I/O and memory priority [ref, verify]. A program a
+process starts takes its CPU priority class (the service's window browser is started below normal
+anyway) and, it is said, its I/O and memory priority [verify]: then the window's browser would read
+its disk and keep its memory at low priority while the game runs, so it could redraw more slowly
+after it has been paged out. Helpers Chromium starts get the priority Chromium sets [seen, T019]. A
+`<Priority>6</Priority>` (normal I/O and memory, below-normal CPU) is the change to try if that is
+seen; the user's decision.
 
 ## Stage 4b-A: the terminal's program (2026-11-28)
 
