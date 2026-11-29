@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<!-- Test fixture for tools/test_gameplan.py: an invented game plan page with one of every block. -->
+<meta charset="utf-8">
+<title>Fixture plan</title>
+<style>
+body { margin: 0; }
+</style>
+</head>
+<body>
+<aside class="side">
+  <!-- gp:begin stamp -->
+  <!-- gp:end stamp -->
+  <datalist id="jumplist">
+    <!-- gp:begin jump -->
+    <!-- gp:end jump -->
+  </datalist>
+  <!-- gp:begin toc -->
+  <!-- gp:end toc -->
+</aside>
+<main>
+
+<section class="sec" id="now" data-group="Plan">
+  <div class="sec-head"><h2>Now</h2></div>
+  <!-- gp:begin now-next -->
+  <!-- gp:end now-next -->
+  <div class="block" id="objectives">
+    <!-- gp:begin now-objectives -->
+    <!-- gp:end now-objectives -->
+  </div>
+  <div class="panel" id="calls">
+    <h3>Your calls</h3>
+    <!-- gp:begin now-calls -->
+    <!-- gp:end now-calls -->
+  </div>
+  <div class="panel" id="checks">
+    <h3>To check</h3>
+    <!-- gp:begin now-checks -->
+    <!-- gp:end now-checks -->
+  </div>
+  <div class="block" id="orders">
+    <!-- gp:begin now-orders -->
+    <!-- gp:end now-orders -->
+  </div>
+  <div class="block" id="where">
+    <!-- gp:begin now-where -->
+    <!-- gp:end now-where -->
+  </div>
+  <div class="block" id="latest">
+    <!-- gp:begin now-latest -->
+    <!-- gp:end now-latest -->
+  </div>
+</section>
+
+<section class="sec" id="plans" data-group="Plan">
+  <div class="sec-head"><h2>Plans</h2></div>
+  <div class="dossier" id="haul">
+    <h3>Haul the ore <a class="anc" href="#haul">#</a></h3>
+    <p>Two trips with the cargo ship. <span class="k inf">worked out</span></p>
+    <div class="call" id="haul-split" data-call>
+      <p class="q">Which lots go first?</p>
+      <p class="rec"><b>Suggested</b> The better lots, so the first craft can start.</p>
+      <p class="alt">The other way: the big lots first, one trip fewer.</p>
+    </div>
+    <p id="haul-check" data-check><span class="q">Does the hatch open from outside?</span> <span class="how">Try it once at the pad.</span></p>
+  </div>
+  <div class="dossier" id="craft">
+    <h3>Craft the part <a class="anc" href="#craft">#</a></h3>
+    <p>Done on day one. <span class="k seen">seen · log · Jan 3</span></p>
+  </div>
+</section>
+
+<section class="sec" id="ores" data-group="Make">
+  <div class="sec-head"><h2>Ores</h2></div>
+  <article class="ore" id="ore-ferrite">
+    <header><h3>Ferrite <a class="anc" href="#ore-ferrite">#</a></h3></header>
+    <!-- gp:begin ore-facts Ferrite -->
+    <!-- gp:end ore-facts Ferrite -->
+    <!-- gp:begin ore-refine Ferrite -->
+    <!-- gp:end ore-refine Ferrite -->
+    <!-- gp:begin ore-held Ferrite -->
+    <!-- gp:end ore-held Ferrite -->
+  </article>
+  <article class="ore" id="ore-glimmer">
+    <header><h3>Glimmer</h3></header>
+    <!-- gp:begin ore-facts Glimmer -->
+    <!-- gp:end ore-facts Glimmer -->
+    <!-- gp:begin ore-refine Glimmer -->
+    <!-- gp:end ore-refine Glimmer -->
+    <!-- gp:begin ore-held Glimmer -->
+    <!-- gp:end ore-held Glimmer -->
+  </article>
+</section>
+
+<section class="sec" id="crafting" data-group="Make">
+  <div class="sec-head"><h2>Crafting</h2></div>
+  <div class="block" id="recipe-part">
+    <h3>The part</h3>
+    <!-- gp:begin recipe-held part -->
+    <!-- gp:end recipe-held part -->
+    <!-- gp:begin recipe-held haul -->
+    <!-- gp:end recipe-held haul -->
+  </div>
+  <div class="block" id="methods">
+    <h3>Methods</h3>
+    <!-- gp:begin methods -->
+    <!-- gp:end methods -->
+  </div>
+</section>
+
+<section class="sec" id="mining" data-group="Make">
+  <div class="sec-head"><h2>Mining</h2></div>
+  <div class="block" id="lookalikes">
+    <h3>Look-alikes</h3>
+    <!-- gp:begin lookalikes -->
+    <!-- gp:end lookalikes -->
+  </div>
+</section>
+
+<section class="sec" id="places" data-group="Know">
+  <div class="sec-head"><h2>Places</h2></div>
+  <div class="block" id="refineries">
+    <h3>Refineries</h3>
+    <!-- gp:begin refineries -->
+    <!-- gp:end refineries -->
+  </div>
+</section>
+
+<section class="sec" id="rules" data-group="Know">
+  <div class="sec-head"><h2>Rules</h2></div>
+  <div class="block" id="controls">
+    <h3>Controls</h3>
+    <!-- gp:begin controls-open -->
+    <!-- gp:end controls-open -->
+  </div>
+</section>
+
+<section class="sec" id="journal" data-group="Record">
+  <div class="sec-head"><h2>Journal</h2></div>
+  <details class="day" id="day-0105" open>
+    <!-- gp:begin journal-day 0105 -->
+    <!-- gp:end journal-day 0105 -->
+    <ol class="log">
+      <li id="j-0105-2"><time>Evening</time><div><b class="hl">Second trip done.</b> The rest came home.</div></li>
+      <li id="j-0105-1"><time>9:10 AM</time><div><b class="hl">First trip.</b> Half the ore. <span class="k seen">seen · log · Jan 5</span></div></li>
+    </ol>
+  </details>
+  <details class="day" id="day-0103">
+    <!-- gp:begin journal-day 0103 -->
+    <!-- gp:end journal-day 0103 -->
+    <ol class="log">
+      <li id="j-0103-1"><time>&nbsp;</time><div><b class="hl">The part is crafted.</b> At the home station.</div></li>
+    </ol>
+  </details>
+</section>
+
+<section class="sec" id="gallery" data-group="Record">
+  <div class="sec-head"><h2>Pictures</h2></div>
+  <figure><a class="shot" href="img/pic.svg"><img src="img/pic.svg" alt="A square"></a></figure>
+</section>
+
+</main>
+<script>
+/* The fixture's script: the capture aid only. */
+var only = /[?&]only=([\w-]+)/.exec(location.search);
+</script>
+</body>
+</html>

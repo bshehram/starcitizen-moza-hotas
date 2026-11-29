@@ -39,7 +39,7 @@ mappings/
 ├─ reference/                ← bulk reference material
 │   └─ SC_KEYBINDS_DATABASE_v4.10.md · MOZA_BINDINGS.html · README.md · CLAUDE.md
 └─ tools/                    ← regeneration + validation scripts (run from the project root)
-    └─ gamedata.py · validate_actionmaps.py · regen_cards.py · scbot.py · test_scbot.py · requirements.txt · README.md · CLAUDE.md
+    └─ gamedata.py · validate_actionmaps.py · regen_cards.py · scbot.py · test_scbot.py · gameplan.py · test_gameplan.py · gameplan_fixture/ · requirements.txt · README.md · CLAUDE.md
 ```
 
 > **Docs convention.** Every folder has a `README.md` (human-facing) and a `CLAUDE.md` (working

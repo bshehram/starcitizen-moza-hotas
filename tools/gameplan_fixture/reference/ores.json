@@ -1,0 +1,33 @@
+{
+  "_meta": {"build": "1.0.0.1", "generated": "2027-01-01", "lookup": "Test fixture: two invented ores in the shape of dashboard/reference/ores.json."},
+  "ores": {
+    "Ferrite": {
+      "src": "game",
+      "element": {"resistance": -0.2, "instability": 10},
+      "modes": ["ship"],
+      "found": [{"spot": "field-a", "share": 0.3, "mode": "ship"}, {"spot": "moon-b", "share": 0.15, "mode": "ship"}],
+      "quality": {"src": "game", "tier": "Common",
+                  "distribution": {"min": 1, "max": 1000, "mean": 500, "sd": 100},
+                  "overrides": [{"where": "Testa System", "min": 1, "max": 1000, "mean": 500, "sd": 120}],
+                  "bands": [{"from": 0, "to": 399, "value": 350}, {"from": 400, "to": 599, "value": 410}, {"from": 600, "to": 1000, "value": 640}],
+                  "values": [350, 410, 640]},
+      "rocks": {
+        "Rock_Ferrite": {"mode": "ship", "signature": 3000,
+                         "composition": [{"ore": "Ferrite", "min": 30, "max": 70, "quality_scale": 1},
+                                         {"ore": "Ferrite", "min": 5, "max": 10, "quality_scale": 0.5},
+                                         {"ore": "Slag", "min": 10, "max": 20}],
+                         "clusters": [{"sizes": [{"rocks": 2, "chance": 0.7, "scan": 6000, "lookalikes": [{"ore": "Slagite", "scan": 6030}]},
+                                                 {"rocks": 3, "chance": 0.3, "scan": 9000, "lookalikes": []}]}]}
+      }
+    },
+    "Glimmer": {
+      "src": "game",
+      "element": {"resistance": 0.4, "instability": 0},
+      "modes": ["hand"],
+      "found": [{"spot": "moon-b", "share": 1.0, "mode": "hand"}],
+      "quality": {"src": "game", "bands": [{"from": 0, "to": 499, "value": 300}, {"from": 500, "to": 1000, "value": 800}], "values": [300, 800]},
+      "rocks": {"Rock_Glimmer": {"mode": "hand", "signature": 2000}}
+    }
+  },
+  "spots": {"field-a": {"name": "Field A", "system": "Testa"}, "moon-b": {"name": "Moon B", "system": "Testa"}}
+}

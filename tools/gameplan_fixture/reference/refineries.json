@@ -1,0 +1,16 @@
+{
+  "_meta": {"generated": "2027-01-01", "lookup": "Test fixture: two invented stations in the shape of dashboard/reference/refineries.json."},
+  "methods": {
+    "FastCareful": {"name": "Fast Careful Method", "detail": "High Yield // High Cost"},
+    "NormalNormal": {"name": "Middle Method", "detail": "Moderate Yield // Moderate Cost"},
+    "SlowWasteful": {"name": "Slow Rough Method", "detail": "Low Yield // Low Cost"}
+  },
+  "places": {},
+  "stations": {
+    "alpha": {"name": "Alpha Station", "system": "Testa", "place": "alpha",
+              "yields": {"Ferrite": [{"bonus": 5, "date": "2027-01-02", "src": "ref", "source": "uex"},
+                                     {"bonus": 2, "date": "2026-12-01", "src": "ref", "source": "uex"}]}},
+    "beta": {"name": "Beta Station", "system": "Testa", "place": "beta",
+             "yields": {"Ferrite": [{"bonus": -3, "date": "2027-01-01", "src": "ref", "source": "uex"}]}}
+  }
+}

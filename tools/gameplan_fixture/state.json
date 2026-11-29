@@ -1,0 +1,57 @@
+{
+  "_about": "Test fixture for tools/test_gameplan.py. Invented: no real lot, place, ship or player.",
+  "schema": 1,
+  "updated": "2027-01-06T08:00:00-08:00",
+  "patch": "Test 1.0",
+  "build": "1.0.0.1",
+  "home": {"name": "Home Port", "place": "home-port"},
+  "pinned_ids": ["now", "haul", "ore-ferrite", "journal"],
+  "objectives": [
+    {"id": "haul", "n": 2, "status": "in_progress", "chip": "Current", "title": "Haul the ore home", "plan": "#haul",
+     "aim": "Bring the <b>Ferrite</b> home. <span class=\"k you\">you · Jan 5</span>",
+     "slots_label": "Trips",
+     "slots": [{"k": "Trip 1", "v": "done", "have": true}, {"k": "Trip 2", "v": "to fly"},
+               {"k": "Guild standing", "v": "≈{standing:guild} of 500"}],
+     "steps": [{"what": "Fly to the field.", "detail": "Ten minutes out. <span class=\"k inf\">worked out</span>"},
+               {"what": "Load the cargo."}],
+     "next_step": "Fly to the field and load the cargo.",
+     "materials": [{"ore": "Ferrite", "sets": "strength", "need_scu": "2.50", "min_quality": 400}]},
+    {"id": "stock", "n": 3, "status": "blocked", "chip": "Waiting", "title": "Stock the shelf",
+     "next": "Waiting on a patch.", "next_step": "Waiting on a patch."},
+    {"id": "craft", "n": 1, "status": "done", "chip": "Done", "title": "Craft the part", "plan": "#craft", "done": "Jan 3",
+     "done_line": "Crafted at the home station. <a href=\"#craft\">The craft</a>"}
+  ],
+  "lots": [
+    {"ore": "Ferrite", "q": 640, "scu": "0.80", "at": "Home Port", "known": {"kind": "seen", "what": "terminal", "when": "Jan 5"}},
+    {"ore": "Ferrite", "q": 350, "scu": "1.2", "at": "Home Port", "known": {"kind": "seen", "what": "terminal", "when": "Jan 5"}},
+    {"ore": "Glimmer", "q": null, "scu": "not read", "at": "Home Port", "known": {"kind": "you", "when": "Jan 4"}}
+  ],
+  "orders": [
+    {"id": "alpha-ferrite", "station": "Alpha Station", "state": "running", "ready_at": "2027-01-06T09:30:00-08:00",
+     "label": "Ferrite from the field", "known": {"kind": "seen", "what": "capture", "when": "Jan 6 8:00 AM"},
+     "lots": [{"ore": "Ferrite", "q": 640, "scu": "0.35"}, {"ore": "Ferrite", "q": 410, "scu": "not read"}]}
+  ],
+  "ships": [
+    {"ship": "Hauler", "at": "Home Port", "as_of": "Jan 5, 9:40 PM", "known": {"kind": "seen", "what": "log"}}
+  ],
+  "standing": [
+    {"id": "guild", "who": "The Guild", "value": "100", "target": "500", "known": {"kind": "inf", "what": "counted"},
+     "note": "counted from the log, never read in the game"}
+  ],
+  "recipes": {
+    "part": {"title": "The part", "materials": [{"ore": "Ferrite", "need_scu": "0.40"}, {"ore": "Glimmer"}]},
+    "haul": {"title": "The haul", "objective": "haul"}
+  },
+  "plan": {
+    "preflight": ["Plug in the stick."],
+    "notes": ["A note for the dashboard.", "The Guild standing is about {standing:guild}."],
+    "refine_method": "Fast Careful Method",
+    "current_run": "run-1",
+    "runs": [
+      {"id": "run-1", "name": "Field run", "kind": "mining", "status": "planned", "ship": "Hauler",
+       "targets": [{"ore": "Ferrite", "min_quality": 600, "skip_below": 450}],
+       "legs": [{"to": "The field", "view": "mining", "do": "Mine Ferrite"}]}
+    ],
+    "sell": []
+  }
+}

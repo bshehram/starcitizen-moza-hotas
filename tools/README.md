@@ -16,6 +16,8 @@ this folder.
 | `requirements.txt` | The Python packages the scripts need: Pillow, and zstandard on Python older than 3.14. |
 | `scbot.py` | **Not about the game.** The guard, work queue and installer for the way Claude sessions are organized in this repo: a lead session, a crew of sub-agents, and limits on how full their contexts get. [`../prompts/`](../prompts/README.md) has the guide. Standard library only. |
 | `test_scbot.py` | The tests for `scbot.py`. `python tools/test_scbot.py` runs them, entirely in temporary folders. |
+| `gameplan.py` | **Not about the bindings.** Keeps the game plan page (a local HTML file the repo does not track, `gameplan/index.html`) in step with one state file and with the dashboard's reference tables: `build` rewrites the marked blocks of the page and writes the dashboard's plan (and writes nothing at all when the page it made would fail a check), `check` changes nothing and fails on anything wrong, `shots` takes headless screenshots. Standard library only. |
+| `test_gameplan.py` | The tests for `gameplan.py`, on the invented page and data in `gameplan_fixture/`. `python tools/test_gameplan.py` runs them, entirely in temporary folders. |
 
 ## Running
 
@@ -28,6 +30,8 @@ python tools/gamedata.py catalog                # regenerate the action catalog 
 python tools/gamedata.py actions                  # the dashboard's list of the game's actions, bound or not (--check: compare only)
 python tools/validate_actionmaps.py               # after loading MOZA.xml in-game: does the game hold exactly these bindings?
 python tools/regen_cards.py                       # rebuild the reference cards
+python tools/gameplan.py build                    # the game plan page: rewrite its blocks, write the dashboard's plan, check
+python tools/gameplan.py check                    # the same checks, changing nothing
 ```
 
 (On a Mac, use `python3` if `python` isn't on your path.)
@@ -42,6 +46,10 @@ proof that the running game really kept each binding.
   `zstandard` from `requirements.txt`. It needs no internet, but it does need the game: it reads
   `Data.p4k` from the install this repo sits in. Pass `--p4k <path>` for another one (e.g. PTU),
   or when running from a clone outside the game folder.
+- **`gameplan.py`** needs nothing beyond Python for `build` and `check`, and the dashboard's own
+  `plan.py` beside it (it checks the plan with the dashboard's loader). `shots` needs Edge, Chrome
+  or Chromium, run headless at below-normal priority with a profile of its own; set
+  `GAMEPLAN_BROWSER=<path>` to choose one.
 - **`validate_actionmaps.py`** needs nothing beyond Python — it reads two local XML files. Load
   `MOZA.xml` in-game first so the game's export reflects it; pass `--profile <path>` to point at
   a different export.

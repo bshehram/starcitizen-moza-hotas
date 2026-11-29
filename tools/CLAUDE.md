@@ -149,6 +149,80 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   fails open, and it only ever refuses a new tool call, never ends an agent.
   `test_scbot.py` runs entirely in temporary folders.
 
+- **`gameplan.py` keeps the game plan page and the dashboard's plan in step** (the page is
+  `gameplan/index.html`, git-ignored; its design is `gameplan/design/DESIGN.md`, also ignored).
+  The page is prose written by hand, with blocks between `<!-- gp:begin NAME [ARG] -->` and
+  `<!-- gp:end NAME [ARG] -->` that the tool writes. **Never edit inside a block:** change
+  `gameplan/data/state.json` (or the reference table) and run `build`; `check` fails on a block
+  that differs from what the tool would write.
+  - **Commands** (from the project root): `build` rewrites every block, writes
+    `dashboard/data/plan.json` whole from the state file, keeps copies in `gameplan/history/`, then
+    checks; `check` changes nothing; `shots` takes headless screenshots of every section (light and
+    dark, 1920 and 1000 px wide, the top of the page, the first section at 3840) into `shots/` beside
+    the page. `--page`, `--state`, `--plan-out`, `--history`, `--ref`, `--rig`, `--dashboard` and
+    `--out` move any path (the knowledge-base build used `--page gameplan/index.new.html`).
+  - **Blocks:** `stamp`, `toc`, `jump` (the side list and the Jump box, from the page's own sections
+    and headings), `now-next`, `now-objectives`, `now-orders`, `now-where` (from the state file),
+    `now-calls`, `now-checks` (collected from the page), `now-latest`, `journal-day MMDD`,
+    `ore-facts ORE`, `ore-refine ORE`, `ore-held ORE`, `recipe-held ID`, `methods`, `refineries`,
+    `lookalikes` (from `dashboard/reference/ores.json`, `refineries.json`, `locations.json`),
+    `controls-open` (the rig rows, jobs and variants whose status is `unverified` or `trial`, from
+    `dashboard/web/rig/rig.json`). Blocks read only hand-written content: a heading a block wrote never
+    names a link or a label (`Ctx.by_hand`), so the page is parsed once per build and a second build
+    changes nothing; the jump list, which also lists the headings other blocks write, is made last.
+    **Required, each exactly once:** `stamp`, the eight `now-*`, `methods`, `refineries`, `lookalikes`,
+    `controls-open`, `toc`, `jump`; besides them every ore card (`article.ore#ore-NAME`) holds its own
+    `ore-facts`, `ore-refine` and `ore-held`, every journal day its `journal-day`, and every recipe of
+    the state file has a `recipe-held` (`REQUIRED`, `check_required`). A cut-out block is a problem.
+  - **The state file** (`SHAPES` in the script is the full shape): `schema`, `updated` (when the facts
+    last changed: the page's stamp, never the clock; every other time prints in its offset), `patch`,
+    `build`, `home`, `pinned_ids` (ids the check requires on the page; `check` also fails when an id of
+    the newest state copy in `history/` is gone from the list), `objectives` (with `steps`, `slots`,
+    `materials`, `next_step` for the dashboard; one at most `in_progress`, each `n` once), `lots`
+    (every lot as read: `scu` is **text** such as `"0.80"` (up to 6 digits, a point and 4), or
+    `"not read"`; each with `known`, whose `what` is at most two words: the rest goes in the lot's
+    `note`), `orders`, `ships`, `standing` (with an `id`, its `value` is typed once: `{standing:ID}` in
+    any text of the objectives or the plan prints it), `recipes`, and `plan` (the dashboard keys
+    `preflight`, `notes`, `refine_method`, `current_run`, `runs`, `sell`, passed through; a run's `id`,
+    `status` and `targets` are checked, the rest is `plan.normalize()`'s). A material's `floor_open`
+    says its quality floor is still the user's call: its meter lists the qualities held and says
+    neither short nor covered. Keys starting with `_` are comments. Any problem names its field
+    (`state.plan.runs[0].targets: should be a list`); times are within the years 2000 to 2999. A lot
+    counts for a material when it was read and, with a floor, its quality is at least the floor
+    (`counted()`, the one rule of the meters, the recipe tables and plan.json; a lot of unread
+    quality counts only where there is no floor). One lot prints as typed; a sum, to two decimals.
+  - **An `html` field** (an objective's `aim`, `next`, a step's `detail`, a lot's `note`...) takes
+    `b i em strong a span br small time`, each closed in order, `class href title datetime` only,
+    links into the page, marks of the five kinds, and no comment or declaration. The build also
+    checks the page it made, so what passes here and still breaks its place stops the build.
+  - **What the page keeps by hand:** marks are `<span class="k KIND">WORD · source · day</span>` with
+    KIND one of `game`, `seen`, `ref`, `you`, `inf` (word "worked out"); a journal entry is
+    `<li id="j-MMDD-n">` (n counts down to 1 through the day, newest first) inside
+    `<details class="day" id="day-MMDD">`, with a `<time>` and a `<b class="hl">` headline; an open
+    decision is an element with an `id`, `data-call` and children `.q`, `.rec`, `.alt`, and a thing to
+    check in the game one with an `id`, `data-check`, `.q` and optionally `.how`. Sections are
+    `<section class="sec" id=... data-group=...>`; their `h2` names them in the side list.
+  - **The page's references:** nothing but `#id`, `data:` and a relative path to a file beside the
+    page (percent-escapes decoded), in every URL attribute, `srcset`, `ping`, a `style` or the
+    stylesheet's `url()` and `image-set()`; no scheme (`https:`, `http:x`, `file:`, `javascript:`),
+    `//host`, UNC or absolute path, no `@import`, `srcdoc`, meta refresh or `<base>`, and no script
+    that fetches. A journal entry outside a `<details class="day">` fails too.
+  - **Writing:** a build makes the page and the plan in memory and runs every check on them first;
+    if anything fails it writes nothing (`build: nothing written ...`) and exits 1. The page and the
+    plan go through a temporary file beside them and a rename (retried while a reader holds the old
+    one); the page keeps its own line ends. Before a build that changes the page or the plan, the old
+    ones and the state file are copied to `history/`; a build that changes nothing copies nothing.
+    `plan.json` is checked with the dashboard's own `plan.normalize()`, which must leave nothing out;
+    a text over plan.py's length is cut at a word, and the build prints a `cut` line for each. No
+    input ends in a traceback: a block or a check that fails is reported by name. Caps: a state file
+    of 1 MB, a page of 32 MB.
+  - **Tests:** `python tools/test_gameplan.py` (83 tests, about 17 s), on the invented
+    `gameplan_fixture/` (no real lot, place, ship or player: keep it that way; the repo is public).
+    Each rule they guard was taken out once and its test failed (20 of 20, 2026-11-29); the fix round
+    after the review reran the review's mutations and one per new rule: 138 mutations, 137 caught; the one left, "build: exit code ignores the check", is equivalent (the closing check repeats the checks the build ran on what it then wrote), 2026-11-29.
+    Python 3.8 or later: no f-string may hold a backslash or its own quote inside the braces (a test
+    reads the file's tokens for that on 3.12; only 3.12 was run here).
+
 ## Where the detail lives
 
 - Card generator internals and layout knobs: [`../CLAUDE.md` §8](../CLAUDE.md).

@@ -1,0 +1,2172 @@
+"""The game plan page's tool: `build`, `check` and `shots` for one static HTML page.
+
+The page (by default `gameplan/index.html`, which git ignores) is prose written by hand, with a few
+blocks this tool writes:
+
+    <!-- gp:begin NAME [ARG] -->
+    ...written by the tool; never edit between the two markers...
+    <!-- gp:end NAME [ARG] -->
+
+The blocks come from one state file (`gameplan/data/state.json`: objectives, lots held, refinery
+orders, where the ships are) and from the dashboard's reference tables (`dashboard/reference/`,
+`dashboard/web/rig/rig.json`). The same state file writes the dashboard's plan
+(`dashboard/data/plan.json`), so the page and the dashboard show the same figures.
+
+    python tools/gameplan.py build   rewrite every block, write plan.json, keep copies in history/, check
+    python tools/gameplan.py check   change nothing; exit 1 when anything is wrong
+    python tools/gameplan.py shots   headless screenshots of every section, light and dark
+
+Every path can be given (`--page`, `--state`, `--plan-out`, `--history`, `--ref`, `--rig`,
+`--dashboard`); `python tools/gameplan.py -h` lists them. `tools/CLAUDE.md` describes the blocks, the
+state file's shape and the conventions the page keeps (journal entries, marks, calls and checks).
+
+A build makes everything in memory and checks it first: when anything would fail, it writes nothing.
+
+Standard library only. Python 3.8 or later in its syntax (only 3.12 has run it); Windows, macOS and Linux.
+"""
+import argparse
+import datetime
+import hashlib
+import html
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.parse
+from decimal import Decimal, ROUND_HALF_UP
+from html.parser import HTMLParser
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+KINDS = {"game": "game", "seen": "seen", "ref": "ref", "you": "you", "inf": "worked out"}
+SRC_KIND = {"game": "game", "ref": "ref", "seen": "seen", "user": "you"}   # the reference tables' `src` words
+STATUSES = ("planned", "in_progress", "done", "blocked")
+CHIP_CLASS = {"in_progress": "go", "blocked": "warn", "planned": "", "done": "ok"}
+ORDER_STATES = ("running", "ready")
+UNREAD = "not read"
+MAX_TEXT = 300           # dashboard/scdash/plan.py: MAX_TEXT and MAX_LABEL
+MAX_LABEL = 80
+VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+BEGIN_RE = re.compile(r"<!-- gp:begin ([a-z][a-z0-9-]*)(?: ([A-Za-z0-9_.-]+))? -->")
+END_RE = re.compile(r"<!-- gp:end ([a-z][a-z0-9-]*)(?: ([A-Za-z0-9_.-]+))? -->")
+ANY_MARKER_RE = re.compile(r"<!--\s*gp:")
+ID_RE = re.compile(r"[A-Za-z0-9_.:-]{1,40}\Z")              # used with match(): \Z, so no newline slips through
+AMOUNT_RE = re.compile(r"[0-9]{1,6}(?:\.[0-9]{1,4})?\Z")         # an amount as read: "0.80", "4.25", at most 999999.9999
+ENTRY_ID_RE = re.compile(r"j-([0-9]{4})-([1-9][0-9]{0,2})\Z")       # [0-9]: \d takes any script's digits
+DAY_ID_RE = re.compile(r"day-([0-9]{4})\Z")
+TOKEN_RE = re.compile(r"\{standing:([^}]*)\}")             # {standing:ID} in a text: the standing's value
+YEARS = (2000, 2999)                                       # a time outside these years is a typing slip
+MAX_N = 999                                                # an objective's number
+MAX_STATE_BYTES = 1024 * 1024
+MAX_PAGE_BYTES = 32 * 1024 * 1024
+MAX_WHAT_WORDS = 2                                         # DESIGN §5: the source in at most two words
+
+
+# ====================================================================== small helpers
+def esc(s):
+    return html.escape(str(s), quote=True)
+
+
+def fold(s):
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def strip_tags(s):
+    return fold(html.unescape(re.sub(r"<[^>]+>", " ", s)))
+
+
+def mark(kind, what="", when=""):
+    """One of the five marks: `<span class="k seen">seen · log · Nov 28</span>`."""
+    text = " · ".join(x for x in (KINDS[kind], what, when) if x)
+    return f'<span class="k {kind}">{esc(text)}</span>'
+
+
+def known_mark(known):
+    return mark(known["kind"], known.get("what", ""), known.get("when", ""))
+
+
+def dec(text):
+    """An amount typed as text ("0.80") as a Decimal, or None when it was not read."""
+    return None if text in (None, UNREAD) else Decimal(text)
+
+
+def two(d):
+    """A sum, shown to two decimals."""
+    return str(Decimal(d).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def clock(t):
+    return f"{t.hour % 12 or 12}:{t:%M} {'AM' if t.hour < 12 else 'PM'}"
+
+
+def md(t):
+    return f"{t:%b} {t.day}"
+
+
+def slug(name):
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+def cut_words(text, n, cuts=None, where=""):
+    """`text` cut at a word to at most `n` characters, ending in an ellipsis when cut. A cut is
+    recorded in `cuts` (a list), so the build can say what it shortened."""
+    if len(text) <= n:
+        return text
+    if cuts is not None:
+        cuts.append(f"{where}: {len(text)} characters, cut to at most {n} at a word")
+    t = text[: n - 1]
+    sp = t.rfind(" ")
+    if sp > n // 2:
+        t = t[:sp]
+    return t.rstrip(" ,;:.") + "…"
+
+
+# ====================================================================== a small HTML tree with offsets
+class Node:
+    __slots__ = ("tag", "attrs", "start", "inner", "inner_end", "end", "children", "parent")
+
+    def __init__(self, tag, attrs, start, inner, parent):
+        self.tag, self.attrs, self.start, self.inner, self.parent = tag, attrs, start, inner, parent
+        self.inner_end = self.end = inner
+        self.children = []
+
+    def get(self, name, default=None):
+        return self.attrs.get(name, default)
+
+    @property
+    def classes(self):
+        return (self.attrs.get("class") or "").split()
+
+    def walk(self):
+        for c in self.children:
+            yield c
+            yield from c.walk()
+
+    def find_all(self, pred):
+        return [n for n in self.walk() if pred(n)]
+
+    def first(self, pred):
+        return next((n for n in self.walk() if pred(n)), None)
+
+    def ancestors(self):
+        p = self.parent
+        while p is not None and p.tag is not None:
+            yield p
+            p = p.parent
+
+
+class Tree(HTMLParser):
+    """Parse a page into Nodes that know where they sit in the text; `errors` lists tags that do not balance."""
+
+    def __init__(self, text):
+        super().__init__(convert_charrefs=True)
+        self.text = text
+        self.lines = [0]
+        for m in re.finditer("\n", text):
+            self.lines.append(m.end())
+        self.root = Node(None, {}, 0, 0, None)
+        self.root.inner_end = self.root.end = len(text)
+        self.cur = self.root
+        self.errors = []
+        self.feed(text)
+        self.close()
+        while self.cur is not self.root:
+            self.errors.append(f"<{self.cur.tag}> at line {self.line_of(self.cur.start)} is never closed")
+            self.cur = self.cur.parent
+
+    def off(self):
+        line, col = self.getpos()
+        return self.lines[line - 1] + col
+
+    def line_of(self, off):
+        lo, hi = 0, len(self.lines) - 1
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if self.lines[mid] <= off:
+                lo = mid
+            else:
+                hi = mid - 1
+        return lo + 1
+
+    def handle_starttag(self, tag, attrs):
+        start = self.off()
+        raw = self.get_starttag_text() or ""
+        node = Node(tag, {k: (v if v is not None else "") for k, v in attrs}, start, start + len(raw), self.cur)
+        self.cur.children.append(node)
+        if tag in VOID:
+            return
+        self.cur = node
+
+    def handle_startendtag(self, tag, attrs):
+        start = self.off()
+        raw = self.get_starttag_text() or ""
+        node = Node(tag, {k: (v if v is not None else "") for k, v in attrs}, start, start + len(raw), self.cur)
+        self.cur.children.append(node)
+
+    def handle_endtag(self, tag):
+        if tag in VOID:
+            return
+        pos = self.off()
+        end = self.text.find(">", pos) + 1
+        if self.cur is not self.root and self.cur.tag == tag:
+            self.cur.inner_end, self.cur.end = pos, end
+            self.cur = self.cur.parent
+            return
+        open_tags = [n.tag for n in [self.cur, *self.cur.ancestors()] if n.tag]
+        where = f"line {self.line_of(pos)}"
+        if tag in open_tags:
+            while self.cur.tag != tag:                      # report each element closed by this end tag
+                self.errors.append(f"<{self.cur.tag}> at line {self.line_of(self.cur.start)} is closed by </{tag}> at {where}")
+                self.cur.inner_end = self.cur.end = pos
+                self.cur = self.cur.parent
+            self.cur.inner_end, self.cur.end = pos, end
+            self.cur = self.cur.parent
+        else:
+            self.errors.append(f"</{tag}> at {where} closes nothing")
+
+    def inner_html(self, node):
+        return self.text[node.inner:node.inner_end]
+
+    def text_of(self, node):
+        return strip_tags(self.inner_html(node))
+
+    def by_id(self):
+        out = {}
+        for n in self.root.walk():
+            if "id" in n.attrs:
+                out.setdefault(n.attrs["id"], n)
+        return out
+
+
+# ====================================================================== the state file
+def _err(errs, where, msg):
+    errs.append(f"{where}: {msg}")
+
+
+INLINE_TAGS = {"b", "i", "em", "strong", "a", "span", "br", "small", "time"}
+
+
+class _Inline(HTMLParser):
+    """The rules for an `html` field of the state file: a few inline tags, each closed in order, no comment or
+    declaration, links only into the page, marks of the five kinds. Whatever passes here can still break the
+    page in its place (a link to an id that is not there), so the build also checks the page it made."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.bad = []
+        self.open = []
+
+    def feed_all(self, text):
+        for bit in ("<!--", "-->", "<!", "<?", "]]>"):
+            if bit in text:
+                self.bad.append(f"{bit!r}: no comment, declaration or processing instruction in a text")
+                break
+        self.feed(text)
+        self.close()
+        for tag in reversed(self.open):
+            self.bad.append(f"<{tag}> is never closed")
+        return self.bad
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag not in INLINE_TAGS:
+            self.bad.append(f"<{tag}> is not allowed")
+        for k, v in a.items():
+            if k not in ("class", "href", "title", "datetime"):
+                self.bad.append(f"attribute {k} is not allowed")
+        if tag == "a" and not (a.get("href") or "").startswith("#"):
+            self.bad.append("a link must point into the page (#id)")
+        if tag == "span" and "k" in (a.get("class") or "").split():
+            kinds = [c for c in a["class"].split() if c != "k"]
+            if len(kinds) != 1 or kinds[0] not in KINDS:
+                self.bad.append(f"a mark of an unknown kind ({a['class']!r})")
+        if tag not in VOID:
+            self.open.append(tag)
+
+    def handle_startendtag(self, tag, attrs):
+        if tag not in VOID:
+            self.bad.append(f"<{tag}/> must be written <{tag}></{tag}>")
+        self.handle_starttag(tag, attrs)
+        if tag not in VOID and self.open and self.open[-1] == tag:
+            self.open.pop()
+
+    def handle_endtag(self, tag):
+        if tag in VOID:
+            return
+        if self.open and self.open[-1] == tag:
+            self.open.pop()
+        elif tag in self.open:
+            self.bad.append(f"</{tag}> closes <{self.open[-1]}> first")
+            while self.open[-1] != tag:
+                self.open.pop()
+            self.open.pop()
+        else:
+            self.bad.append(f"</{tag}> closes nothing")
+    # No handler for comments, declarations or processing instructions: feed_all refuses "<!" and "<?" before
+    # the parser sees them (a comment left open, "Text <!-- oops", is no comment to the parser at all).
+
+
+def _check_type(v, typ, where, errs):
+    if typ == "skip":
+        return
+    if isinstance(typ, list):
+        if not isinstance(v, list):
+            return _err(errs, where, "should be a list")
+        for i, x in enumerate(v):
+            _check_type(x, typ[0], f"{where}[{i}]", errs)
+        return
+    if isinstance(typ, tuple) and typ[0] == "map":
+        if not isinstance(v, dict):
+            return _err(errs, where, "should be an object")
+        for k, x in v.items():
+            if not k.startswith("_"):
+                if not ID_RE.match(k):
+                    _err(errs, f"{where}.{k}", "not a valid id")
+                _check_type(x, typ[1], f"{where}.{k}", errs)
+        return
+    if typ in SHAPES:
+        return _check_shape(v, typ, where, errs)
+    is_num = isinstance(v, (int, float)) and not isinstance(v, bool)
+    if typ in ("text", "html", "amount", "amount_or_unread", "time", "id", "anchor", "kind", "status", "order_state", "what"):
+        if is_num:
+            hint = f' (write "{v}")' if typ.startswith("amount") else ""
+            return _err(errs, where, f"a number where text belongs{hint}")
+        if not isinstance(v, str) or not v.strip():
+            return _err(errs, where, "should be a text")
+    if typ == "html":
+        for b in _Inline().feed_all(v):
+            _err(errs, where, b)
+    elif typ == "amount":
+        if not AMOUNT_RE.match(v):
+            _err(errs, where, f"an amount is typed as read: up to 6 digits, then a point and up to 4 (\"0.80\"), not {v[:20]!r}")
+    elif typ == "amount_or_unread":
+        if v != UNREAD and not AMOUNT_RE.match(v):
+            _err(errs, where, f"an amount as read (up to 6 digits, a point and up to 4: \"0.80\") or \"{UNREAD}\", not {v[:20]!r}")
+    elif typ == "time":
+        try:
+            t = datetime.datetime.fromisoformat(v)
+        except ValueError:
+            return _err(errs, where, f"not a time: {v[:40]!r}")
+        if t.utcoffset() is None:
+            _err(errs, where, "a time needs its offset (2026-11-29T05:23:00-08:00)")
+        elif not YEARS[0] <= t.year <= YEARS[1]:
+            _err(errs, where, f"a time in the year {t.year}: the tool takes the years {YEARS[0]} to {YEARS[1]}")
+    elif typ == "what":
+        if len(v.split()) > MAX_WHAT_WORDS:
+            _err(errs, where, f"the source in a mark is at most {MAX_WHAT_WORDS} words (DESIGN §5), not {v[:40]!r}; "
+                              "put the rest in the note")
+    elif typ == "id":
+        if not ID_RE.match(v):
+            _err(errs, where, f"not a valid id: {v!r}")
+    elif typ == "anchor":
+        if not (v.startswith("#") and ID_RE.match(v[1:])):
+            _err(errs, where, f"should be a link into the page (#id), not {v!r}")
+    elif typ == "kind":
+        if v not in KINDS:
+            _err(errs, where, f"a mark of an unknown kind: {v!r} (one of {', '.join(KINDS)})")
+    elif typ == "status":
+        if v not in STATUSES:
+            _err(errs, where, f"not a status: {v!r} (one of {', '.join(STATUSES)})")
+    elif typ == "order_state":
+        if v not in ORDER_STATES:
+            _err(errs, where, f"not an order state: {v!r}")
+    elif typ == "int":
+        if not isinstance(v, int) or isinstance(v, bool):
+            _err(errs, where, "should be a whole number")
+    elif typ == "n":
+        if not isinstance(v, int) or isinstance(v, bool) or not 1 <= v <= MAX_N:
+            _err(errs, where, f"an objective's number is a whole number from 1 to {MAX_N}")
+    elif typ in ("quality", "quality_or_null"):
+        if v is None and typ == "quality_or_null":
+            return
+        if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= 1000:
+            _err(errs, where, "a quality is a whole number from 0 to 1000" + (" or null when not read" if typ == "quality_or_null" else ""))
+    elif typ == "bool":
+        if not isinstance(v, bool):
+            _err(errs, where, "should be true or false")
+    elif typ == "any_list":
+        if not isinstance(v, list):
+            _err(errs, where, "should be a list")
+    elif typ not in ("text",):
+        raise AssertionError(typ)
+
+
+def _check_shape(obj, shape, where, errs):
+    if shape == "target" and isinstance(obj, str):          # a run's target may be just the ore's name
+        if not obj.strip():
+            _err(errs, where, "should be a text")
+        return
+    if not isinstance(obj, dict):
+        return _err(errs, where, "should be an object")
+    spec = SHAPES[shape]
+    open_ = spec.get("_open", False)
+    for k, v in obj.items():
+        if isinstance(k, str) and k.startswith("_"):
+            continue
+        if k not in spec:
+            if not open_:
+                _err(errs, f"{where}.{k}", "unknown key")
+            continue
+        _check_type(v, spec[k][0], f"{where}.{k}", errs)
+    for k, rule in spec.items():
+        if k == "_open":
+            continue
+        if rule[1] and k not in obj:
+            _err(errs, f"{where}.{k}", "missing")
+
+
+SHAPES = {
+    "state": {"schema": ("int", True), "updated": ("time", True), "patch": ("text", True), "build": ("text", True),
+              "home": ("home", False), "pinned_ids": (["id"], True), "objectives": (["objective"], True),
+              "lots": (["lot"], True), "orders": (["order"], True), "ships": (["ship"], True),
+              "standing": (["standing"], False), "recipes": (("map", "recipe"), False), "plan": ("plan", True)},
+    "home": {"name": ("text", True), "place": ("id", True)},
+    "known": {"kind": ("kind", True), "what": ("what", False), "when": ("text", False)},
+    "objective": {"id": ("id", True), "n": ("n", True), "status": ("status", True), "chip": ("text", True),
+                  "title": ("text", True), "plan": ("anchor", False), "aim": ("html", False),
+                  "slots_label": ("text", False), "slots": (["slot"], False), "steps_title": ("text", False),
+                  "steps": (["step"], False), "next": ("html", False), "next_step": ("text", False),
+                  "materials": (["material"], False), "done": ("text", False), "done_line": ("html", False)},
+    "slot": {"k": ("text", True), "v": ("text", True), "have": ("bool", False), "first": ("bool", False)},
+    "step": {"what": ("text", True), "detail": ("html", False)},
+    "material": {"ore": ("text", True), "sets": ("text", False), "need_scu": ("amount", True),
+                 "min_quality": ("quality", False), "floor_open": ("bool", False)},
+    "lot": {"ore": ("text", True), "q": ("quality_or_null", True), "scu": ("amount_or_unread", True),
+            "at": ("text", True), "known": ("known", True), "note": ("html", False)},
+    "order": {"id": ("id", True), "station": ("text", True), "state": ("order_state", True),
+              "ready_at": ("time", True), "label": ("text", True), "known": ("known", True),
+              "note": ("text", False), "lots": (["order_lot"], True)},
+    "order_lot": {"ore": ("text", True), "q": ("quality_or_null", True), "scu": ("amount_or_unread", True)},
+    "ship": {"ship": ("text", True), "at": ("text", True), "as_of": ("text", True), "known": ("known", True)},
+    "standing": {"id": ("id", False), "who": ("text", True), "value": ("text", True), "target": ("text", False),
+                 "known": ("known", True), "note": ("text", False)},
+    "recipe": {"title": ("text", True), "objective": ("id", False), "materials": (["recipe_material"], False)},
+    "recipe_material": {"ore": ("text", True), "need_scu": ("amount", False), "min_quality": ("quality", False)},
+    "plan": {"preflight": (["text"], False), "notes": (["text"], False), "refine_method": ("text", False),
+             "current_run": ("id", False), "runs": (["run"], False), "sell": (["sell"], False)},
+    # A run and a sell entry go to plan.json as they are, and the dashboard's plan.normalize() is their judge
+    # (`check` fails when it would leave anything out). These are the keys the page itself reads.
+    "run": {"id": ("id", True), "status": ("status", False), "targets": (["target"], False), "_open": True},
+    "target": {"ore": ("text", True), "min_quality": ("quality", False), "skip_below": ("quality", False)},
+    "sell": {"_open": True},
+}
+
+
+def validate_state(state):
+    """The shape problems of a state file, as readable lines ([] when it fits)."""
+    errs = []
+    _check_shape(state, "state", "state", errs)
+    if errs:
+        return errs
+    if state["schema"] != 1:
+        errs.append("state.schema: this tool knows schema 1")
+    ids = [o["id"] for o in state["objectives"]]
+    for i in sorted({x for x in ids if ids.count(x) > 1}):
+        errs.append(f"state.objectives: id {i!r} is used twice")
+    ns = [o["n"] for o in state["objectives"]]
+    for n in sorted({x for x in ns if ns.count(x) > 1}):
+        errs.append(f"state.objectives: number {n} is used twice")
+    going = [o["id"] for o in state["objectives"] if o["status"] == "in_progress"]
+    if len(going) > 1:
+        errs.append(f"state.objectives: {', '.join(going)} are all in progress; Now's next steps show one, so one is")
+    objs = {o["id"]: o for o in state["objectives"]}
+    for rid, r in (state.get("recipes") or {}).items():
+        if r.get("objective") and r["objective"] not in ids:
+            errs.append(f"state.recipes.{rid}.objective: no objective {r['objective']!r}")
+        elif r.get("objective") and not objs[r["objective"]].get("materials"):
+            errs.append(f"state.recipes.{rid}.objective: objective {r['objective']!r} lists no materials")
+        if not r.get("objective") and not r.get("materials"):
+            errs.append(f"state.recipes.{rid}: needs an objective or materials")
+    oids = [o["id"] for o in state["orders"]]
+    for i in sorted({x for x in oids if oids.count(x) > 1}):
+        errs.append(f"state.orders: id {i!r} is used twice")
+    sids = [s["id"] for s in state.get("standing") or [] if "id" in s]
+    for i in sorted({x for x in sids if sids.count(x) > 1}):
+        errs.append(f"state.standing: id {i!r} is used twice")
+    run_ids = [r["id"] for r in state["plan"].get("runs") or []]
+    for i in sorted({x for x in run_ids if run_ids.count(x) > 1}):
+        errs.append(f"state.plan.runs: id {i!r} is used twice")
+    cur = state["plan"].get("current_run")
+    if cur and cur not in run_ids:
+        errs.append(f"state.plan.current_run: no run {cur!r}")
+    for where, text in _strings(state, "state"):
+        for m in TOKEN_RE.finditer(text):
+            if m.group(1) not in sids:
+                errs.append(f"{where}: {m.group(0)} names no standing (the ids: {', '.join(sids) or 'none'})")
+    return errs
+
+
+def _strings(x, where):
+    """(where, text) for every text inside `x`, keys included in `where`."""
+    if isinstance(x, str):
+        yield where, x
+    elif isinstance(x, list):
+        for i, v in enumerate(x):
+            yield from _strings(v, f"{where}[{i}]")
+    elif isinstance(x, dict):
+        for k, v in x.items():
+            if not str(k).startswith("_"):
+                yield from _strings(v, f"{where}.{k}")
+
+
+def fill_tokens(state):
+    """The state with each {standing:ID} in the objectives and the plan replaced by that standing's value: the
+    figure is typed once, in `standing`, and every place that shows it reads it from there."""
+    values = {s["id"]: s["value"] for s in state.get("standing") or [] if "id" in s}
+
+    def fill(x):
+        if isinstance(x, str):
+            return TOKEN_RE.sub(lambda m: values[m.group(1)], x)
+        if isinstance(x, list):
+            return [fill(v) for v in x]
+        if isinstance(x, dict):
+            return {k: fill(v) for k, v in x.items()}
+        return x
+    out = dict(state)
+    out["objectives"] = fill(state["objectives"])
+    out["plan"] = fill(state["plan"])
+    return out
+
+
+def load_state(path):
+    """(the state with its tokens filled, the shape problems). The state is None when it cannot be read."""
+    try:
+        raw = Path(path).read_bytes()
+        if len(raw) > MAX_STATE_BYTES:
+            return None, [f"{path}: {len(raw):,} bytes; the tool reads a state file of at most {MAX_STATE_BYTES:,}"]
+        state = json.loads(raw.decode("utf-8"))
+    except (OSError, ValueError) as e:
+        return None, [f"{path}: cannot read it ({e})"]
+    errs = validate_state(state)
+    return (state if errs else fill_tokens(state)), errs
+
+
+# ====================================================================== the build context
+class Paths:
+    def __init__(self, page=None, state=None, plan_out=None, history=None, ref=None, rig=None, dashboard=None):
+        self.page = Path(page or ROOT / "gameplan" / "index.html")
+        self.state = Path(state or ROOT / "gameplan" / "data" / "state.json")
+        self.plan_out = Path(plan_out or ROOT / "dashboard" / "data" / "plan.json")
+        self.history = Path(history or ROOT / "gameplan" / "history")
+        self.ref = Path(ref or ROOT / "dashboard" / "reference")
+        self.rig = Path(rig or ROOT / "dashboard" / "web" / "rig" / "rig.json")
+        self.dashboard = Path(dashboard or ROOT / "dashboard")
+
+
+class BlockError(Exception):
+    pass
+
+
+class Ctx:
+    def __init__(self, state, paths, page):
+        self.state, self.paths = state, paths
+        self._page = page
+        self._tree = None
+        self._refs = {}
+
+    @property
+    def page(self):
+        return self._page
+
+    @page.setter
+    def page(self, text):
+        self._page = text            # the tree stays as parsed: see refresh_tree()
+
+    @property
+    def tree(self):
+        """The page as parsed when the build started (or at the last refresh_tree()). The blocks read only what is
+        written by hand, which no block changes, so one parse serves them all; the jump list, which also lists the
+        headings the other blocks write, refreshes it first."""
+        if self._tree is None:
+            self._tree = Tree(self._page)
+        return self._tree
+
+    def refresh_tree(self):
+        self._tree = None
+
+    def ref(self, name):
+        if name not in self._refs:
+            path = self.paths.rig if name == "rig" else self.paths.ref / f"{name}.json"
+            try:
+                self._refs[name] = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as e:
+                raise BlockError(f"cannot read {path} ({e})")
+        return self._refs[name]
+
+    def ore(self, arg):
+        ores = self.ref("ores")["ores"]
+        want = slug(arg)
+        for name, o in ores.items():
+            if slug(name) == want:
+                return name, o
+        raise BlockError(f"no ore {arg!r} in {self.paths.ref / 'ores.json'}")
+
+    def lots(self, ore):
+        return [l for l in self.state["lots"] if l["ore"] == ore]
+
+    def objective(self, oid):
+        return next(o for o in self.state["objectives"] if o["id"] == oid)
+
+    def year_of(self, mmdd):
+        """The year of a journal day given as MMDD: the year of `updated`, or the one before for a day after it."""
+        up = datetime.datetime.fromisoformat(self.state["updated"])
+        m, d = int(mmdd[:2]), int(mmdd[2:])
+        return up.year - 1 if (m, d) > (up.month, up.day) else up.year
+
+    def day(self, mmdd):
+        """The date of a journal day given as MMDD, or a BlockError naming it."""
+        try:
+            return datetime.date(self.year_of(mmdd), int(mmdd[:2]), int(mmdd[2:]))
+        except ValueError:
+            raise BlockError(f"{mmdd} is not a day of {self.year_of(mmdd)} (a journal day is MMDD)")
+
+    def local(self, text):
+        """A time from the state file, in the offset of `updated` (the page's own time): a ready time typed in
+        UTC prints as the same wall time the dashboard shows."""
+        zone = datetime.datetime.fromisoformat(self.state["updated"]).tzinfo
+        return datetime.datetime.fromisoformat(text).astimezone(zone)
+
+    @property
+    def spans(self):
+        if getattr(self, "_spans", None) is None or self._spans[0] is not self.tree:
+            self._spans = (self.tree, block_spans(self.tree.text))
+        return self._spans[1]
+
+    def by_hand(self, node):
+        """True when `node` is written by hand: not inside a gp block. Blocks read only these, so what they write
+        never depends on what another block wrote, and a second build changes nothing."""
+        return not any(a <= node.start < b for a, b in self.spans)
+
+    def own_heading(self, box):
+        """The hand-written heading that opens `box` (a heading inside it, wrapped only in a header, a .bh or a
+        .row), or None."""
+        for h in box.walk():
+            if h.tag not in ("h2", "h3", "h4", "h5") or not self.by_hand(h):
+                continue
+            p, ok = h.parent, True
+            while p is not box:
+                if not (p.tag in ("header", "summary", "a", "span", "b") or set(p.classes) & {"bh", "row", "sec-head"}):
+                    ok = False
+                    break
+                p = p.parent
+            if ok:
+                return h
+        return None
+
+    def label_for(self, node):
+        """"Section › box › inner box" for a node, from the hand-written headings of the boxes around it, for the
+        links Now gives back to it. A node right in its section takes the hand heading before it."""
+        t = self.tree
+        chain = [a for a in node.ancestors()]
+        sec = next((a for a in chain if a.tag == "section"), None)
+        if sec is None:
+            return ""
+        h2 = self.own_heading(sec)
+        sec_name = heading_text(t, h2) if h2 is not None else sec.get("id", "")
+        heads = []
+        for box in reversed(chain[:chain.index(sec)]):           # outermost first
+            h = self.own_heading(box)
+            if h is not None and h.start < node.start:
+                name = heading_text(t, h)
+                if name and name != sec_name and name not in heads:
+                    heads.append(name)
+        if not heads:
+            before = [h for h in sec.find_all(lambda n: n.tag in ("h3", "h4")) if h.start < node.start and self.by_hand(h)]
+            if before and heading_text(t, before[-1]) != sec_name:
+                heads.append(heading_text(t, before[-1]))
+        if len(heads) > 2:
+            heads = [heads[0], heads[-1]]
+        return " › ".join([sec_name] + heads)
+
+
+def heading_text(tree, node):
+    raw = tree.inner_html(node)
+    raw = re.sub(r'<a class="anc".*?</a>|<span class="(?:k|chip|asof)\b[^"]*"[^>]*>.*?</span>', "", raw, flags=re.S)
+    return strip_tags(raw)
+
+
+# ====================================================================== the blocks: Now
+def b_stamp(ctx, arg):
+    st = ctx.state
+    t = datetime.datetime.fromisoformat(st["updated"])
+    return (f'<div class="stamp">\n  <span class="eyebrow">{esc(st["patch"])} · build {esc(st["build"])}</span>\n'
+            f'  <span class="eyebrow">Updated {md(t)}, {t.year} · {clock(t)}</span>\n</div>')
+
+
+def _slots(slots, label):
+    if not slots:
+        return ""
+    cells = "".join(
+        f'\n    <div class="slot{" have" if s.get("have") else ""}{" first" if s.get("first") else ""}">'
+        f'<span class="kk">{esc(s["k"])}</span><span class="v">{esc(s["v"])}</span></div>' for s in slots)
+    return f'\n  <div class="slots" aria-label="{esc(label or "Progress")}">{cells}\n  </div>'
+
+
+def counted(lot, floor):
+    """How a lot counts for a material with this quality floor: "unread" (no amount), "counted", "unknown" (a floor
+    is set and the lot's quality was not read) or "below". With no floor every lot that was read counts. The
+    meters, the recipe tables and plan.json all count with this one rule."""
+    if dec(lot["scu"]) is None:
+        return "unread"
+    if not floor:
+        return "counted"
+    if lot["q"] is None:
+        return "unknown"
+    return "counted" if lot["q"] >= floor else "below"
+
+
+def amount_of(lots):
+    """The amount of these lots: one lot as it was typed ("10.0"), several summed to two decimals."""
+    vals = [l["scu"] for l in lots]
+    return vals[0] if len(vals) == 1 else two(sum((Decimal(v) for v in vals), Decimal(0)))
+
+
+def _material_figures(ctx, m):
+    floor = m.get("min_quality", 0)
+    lots = ctx.lots(m["ore"])
+    have, below, unknown, unread, at, used = Decimal(0), Decimal(0), Decimal(0), 0, {}, []
+    for l in lots:
+        how = counted(l, floor)
+        if how == "unread":
+            unread += 1
+        elif how == "counted":
+            have += dec(l["scu"])
+            at.setdefault(l["at"], []).append(l)
+            used.append(l)
+        elif how == "unknown":
+            unknown += dec(l["scu"])
+        else:
+            below += dec(l["scu"])
+    due, due_at, due_lots = Decimal(0), [], []
+    for o in ctx.state["orders"]:
+        for l in o["lots"]:
+            if l["ore"] == m["ore"] and counted(l, floor) == "counted":
+                due += dec(l["scu"])
+                due_lots.append(l)
+                if o["station"] not in due_at:
+                    due_at.append(o["station"])
+    return {"need": Decimal(m["need_scu"]), "floor": floor, "have": have, "below": below, "unknown": unknown,
+            "unread": unread, "at": at, "due": due, "due_at": due_at, "lots": lots, "used": used, "due_lots": due_lots}
+
+
+def _meters(ctx, obj):
+    rows, marks = [], []
+    for m in obj["materials"]:
+        f = _material_figures(ctx, m)
+        need, have, due = f["need"], f["have"], f["due"]
+        is_open = bool(m.get("floor_open"))             # the floor is still your call: neither short nor covered
+        covered = have >= need and not is_open
+        w_have = 100.0 if need == 0 else min(100.0, float(100 * have / need))
+        w_due = 0.0 if need == 0 else min(100.0 - w_have, float(100 * due / need))
+        short = max(Decimal(0), need - have - due)
+        held_txt = amount_of(f["used"]) if f["used"] else two(0)
+        if is_open:
+            qs = [f"q{q}" for q in sorted({l["q"] for l in f["used"] if l["q"] is not None})]
+            if any(l["q"] is None for l in f["used"]):
+                qs.append("quality not read")
+            bits = [f"{held_txt} held" + (" · " + ", ".join(qs) if qs else "") if f["used"] else "none held"]
+        else:
+            bits = [", ".join(f"{amount_of(ls)} at {a}" for a, ls in f["at"].items()) or "none held"]
+            if f["floor"]:
+                bits[0] += f", q{f['floor']} or better"
+        if due:
+            bits.append(f"{amount_of(f['due_lots'])} due at {', '.join(f['due_at'])}")
+        if f["below"]:
+            bits.append(f"{two(f['below'])} more below q{f['floor']}, not counted")
+        if f["unknown"]:
+            bits.append(f"{two(f['unknown'])} more of a quality not read, not counted")
+        if f["unread"]:
+            bits.append(f"{f['unread']} lot{'s' if f['unread'] > 1 else ''} not read")
+        if not is_open:
+            bits.append("covered" if covered else (f"{two(short)} short" if short else "covered once the order is home"))
+        label = f"{m['ore']}: {held_txt} SCU held" + (f" and {amount_of(f['due_lots'])} due" if due else "") + f" of {m['need_scu']} needed"
+        segs = f'<span class="seg" style="width:{w_have:.1f}%"></span>' + (
+            f'<span class="seg due" style="width:{w_due:.1f}%"></span>' if due else "")
+        fig = amount_of(f["used"] + f["due_lots"]) if f["used"] or f["due_lots"] else two(0)
+        rows.append(
+            f'    <div class="meter{" ok" if covered else ""}" role="listitem">\n'
+            f'      <div class="m-name">{esc(m["ore"])}' + (f'<span class="m-for">{esc(m["sets"])}</span>' if m.get("sets") else "") + '</div>\n'
+            f'      <div class="m-bar" role="img" aria-label="{esc(label)}" title="{esc(label)}">{segs}</div>\n'
+            f'      <div class="m-fig"><b>{fig}</b> of {esc(m["need_scu"])} SCU</div>\n'
+            f'      <div class="m-note">{esc(" · ".join(bits))}</div>\n'
+            f'    </div>')
+        for l in f["lots"]:
+            mk = known_mark(l["known"])
+            if mk not in marks:
+                marks.append(mk)
+    return ('\n  <div class="meters" role="list" aria-label="Materials">\n' + "\n".join(rows) + "\n  </div>\n"
+            '  <p class="legendline"><span><i class="l-have"></i>held and counted</span><span><i class="l-due"></i>in a refinery order</span>'
+            f'<span><i class="l-short"></i>still to mine</span><span>{" ".join(marks)}</span></p>')
+
+
+def _plan_link(ctx, anchor, title):
+    node = ctx.tree.by_id().get(anchor[1:])
+    label = title
+    if node is not None:
+        # the first hand-written heading of the target: a heading a block writes would change with the state
+        h = node if node.tag in ("h2", "h3", "h4") else node.first(lambda n: n.tag in ("h2", "h3", "h4") and ctx.by_hand(n))
+        if h is not None and ctx.by_hand(h):
+            label = heading_text(ctx.tree, h) or title
+    return f'<p class="more"><a href="{esc(anchor)}">Plans › {esc(label)}</a></p>'
+
+
+def b_now_next(ctx, arg):
+    cur = next((o for o in ctx.state["objectives"] if o["status"] == "in_progress"), None)
+    if cur is None:
+        return '<div class="next" id="next">\n  <span class="eyebrow">Next up</span>\n  <p>Nothing is in progress.</p>\n</div>'
+    steps = []
+    for i, s in enumerate(cur.get("steps") or []):
+        detail = f'\n      <span>{s["detail"]}</span>' if s.get("detail") else ""
+        first = ' class="first"' if i == 0 else ""          # outside the f-string: Python before 3.12 refuses \" in one
+        steps.append(f'    <li{first}><div><span class="what">{esc(s["what"])}</span>{detail}</div></li>')
+    body = ('\n  <ol class="steps">\n' + "\n".join(steps) + "\n  </ol>") if steps else (
+        f'\n  <p>{cur["next"]}</p>' if cur.get("next") else "")
+    more = ("\n  " + _plan_link(ctx, cur["plan"], cur["title"])) if cur.get("plan") else ""
+    return (f'<div class="next" id="next">\n  <span class="eyebrow">Next up · Objective {cur["n"]}</span>\n'
+            f'  <h3>{esc(cur.get("steps_title") or cur["title"])}</h3>{body}{more}\n</div>')
+
+
+def b_now_objectives(ctx, arg):
+    objs = ctx.state["objectives"]
+    open_ = sorted((o for o in objs if o["status"] != "done"), key=lambda o: o["n"])
+    done = sorted((o for o in objs if o["status"] == "done"), key=lambda o: o["n"])
+    cards = []
+    for o in open_:
+        wide = o["status"] == "in_progress" or bool(o.get("materials"))
+        chip_cls = CHIP_CLASS[o["status"]]
+        parts = [f'<article class="obj{" wide" if wide else ""}" id="obj-{esc(o["id"])}">',
+                 f'  <div class="row"><span class="idx">OBJECTIVE {o["n"]}</span><span class="chip{" " + chip_cls if chip_cls else ""}">{esc(o["chip"])}</span></div>',
+                 f'  <h3>{esc(o["title"])}</h3>']
+        if o.get("aim"):
+            parts.append(f'  <p>{o["aim"]}</p>')
+        s = _slots(o.get("slots"), o.get("slots_label"))
+        if s:
+            parts.append(s.lstrip("\n"))
+        if o.get("materials"):
+            parts.append(_meters(ctx, o).lstrip("\n"))
+        if o.get("next"):
+            parts.append(f'  <p><b>Next:</b> {o["next"]}</p>')
+        if o.get("plan"):
+            parts.append("  " + _plan_link(ctx, o["plan"], o["title"]))
+        parts.append("</article>")
+        cards.append("\n".join("  " + p if not p.startswith("  ") else "  " + p for p in parts))
+    head = (f'<div class="bh"><h3>Objectives, in order <a class="anc" href="#objectives">#</a></h3>'
+            f'<span class="asof">{len(open_)} open · {len(done)} done</span></div>')
+    out = [head, '<div class="objs">', "\n".join(cards), "</div>"]
+    if done:
+        lines = []
+        for o in done:
+            lines.append(f'      <li><span class="i">{o["n"]}</span><span class="t">{esc(o["title"])}</span>'
+                         f'<span class="d">{o.get("done_line", "")}</span><span class="chip ok">{esc(o.get("done", "Done"))}</span></li>')
+        span = f'{done[0].get("done", "")}'
+        dates = [o.get("done") for o in done if o.get("done")]
+        if dates:
+            span = f"{min(dates, key=_md_key)} to {max(dates, key=_md_key)}" if len(set(dates)) > 1 else dates[0]
+        out.append(f'<details class="fold">\n  <summary><b>Done</b><span>{len(done)} objective{"s" if len(done) != 1 else ""}'
+                   f'{" · " + esc(span) if span else ""}</span></summary>\n  <div class="in">\n    <ul class="donelist">\n'
+                   + "\n".join(lines) + "\n    </ul>\n  </div>\n</details>")
+    return "\n".join(out)
+
+
+def _md_key(s):
+    m = re.match(r"([A-Z][a-z]{2}) (\d{1,2})$", s or "")
+    if not m:
+        return (99, 99)
+    return ("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split().index(m.group(1)), int(m.group(2)))
+
+
+def b_now_orders(ctx, arg):
+    orders = ctx.state["orders"]
+    running = sum(1 for o in orders if o["state"] == "running")
+    ready = sum(1 for o in orders if o["state"] == "ready")
+    head = (f'<div class="bh"><h3>Refinery orders <a class="anc" href="#orders">#</a></h3>'
+            f'<span class="asof">{running or "none"} running · {ready or "none"} waiting</span></div>')
+    if not orders:
+        return head + '\n<p class="note">No refinery order is open.</p>'
+    cards = []
+    for o in orders:
+        t = ctx.local(o["ready_at"])
+        totals = {}
+        for l in o["lots"]:
+            v = dec(l["scu"])
+            totals.setdefault(l["ore"], [Decimal(0), 0])
+            if v is None:
+                totals[l["ore"]][1] += 1
+            else:
+                totals[l["ore"]][0] += v
+        holds = " · ".join(f"{ore} {two(v)} SCU" + (f" and {n} lot{'s' if n > 1 else ''} not read" if n else "")
+                           for ore, (v, n) in totals.items())
+        lots = "; ".join(f"{ore}: " + ", ".join(f"{l['scu']} at q{l['q']}" if l["q"] is not None else f"{l['scu']} (quality not read)"
+                                              for l in o["lots"] if l["ore"] == ore) for ore in totals)
+        chip = '<span class="chip go">Running</span>' if o["state"] == "running" else '<span class="chip ok">Ready to collect</span>'
+        note = f' {esc(o["note"])}' if o.get("note") else ""
+        cards.append(f'<div class="order" id="order-{esc(o["id"])}">\n'
+                     f'  <div class="o-head"><span class="cname">{esc(o["station"])}</span>{chip}</div>\n'
+                     f'  <div class="o-when">Ready <b>{md(t)}, about {clock(t)}</b> <span class="sub">{esc(o["label"])}</span></div>\n'
+                     f'  <div>{esc(holds)}<span class="sub">{esc(lots)}.{note}</span></div>\n'
+                     f'  <div>{known_mark(o["known"])}</div>\n</div>')
+    return head + "\n" + "\n".join(cards)
+
+
+def b_now_where(ctx, arg):
+    head = '<div class="bh"><h3>Where things are <a class="anc" href="#where">#</a></h3></div>'
+    ships = ctx.state["ships"]
+    if not ships:
+        return head + '\n<p class="note">No ship position is recorded.</p>'
+    rows = [f'  <dt>{esc(s["ship"])}</dt><dd><b>{esc(s["at"])}</b> <span class="sub">{esc(s["as_of"])} {known_mark(s["known"])}</span></dd>'
+            for s in ships]
+    return head + '\n<dl class="kv where">\n' + "\n".join(rows) + "\n</dl>"
+
+
+def _copy_inner(tree, node):
+    """A child's inner HTML for a copy elsewhere on the page: ids and data- attributes taken out."""
+    raw = tree.inner_html(node)
+    return re.sub(r'\s(?:id|data-[\w-]+)="[^"]*"', "", raw).strip()
+
+
+def _marked(ctx, attr):
+    """Elements with `attr` outside the tool's blocks, in page order."""
+    spans = block_spans(ctx.tree.text)
+    out = []
+    for n in ctx.tree.root.walk():
+        if attr in n.attrs and not any(a <= n.start < b for a, b in spans):
+            out.append(n)
+    return out
+
+
+def _child(node, cls):
+    return node.first(lambda n: cls in n.classes)
+
+
+def b_now_calls(ctx, arg):
+    items = []
+    for n in _marked(ctx, "data-call"):
+        q, rec, alt = _child(n, "q"), _child(n, "rec"), _child(n, "alt")
+        if not n.get("id") or q is None or rec is None:
+            raise BlockError(f"a data-call at line {ctx.tree.line_of(n.start)} needs an id, a .q and a .rec")
+        rec_html = re.sub(r"^\s*<b>\s*Suggested\s*</b>\s*", "", _copy_inner(ctx.tree, rec))
+        alt_html = (_copy_inner(ctx.tree, alt) + " ") if alt is not None else ""
+        items.append(f'  <li class="call"><span class="q">{_copy_inner(ctx.tree, q)}</span>\n'
+                     f'    <span class="rec"><b>Suggested</b>{rec_html}</span>\n'
+                     f'    <span class="sub">{alt_html}<a href="#{esc(n.get("id"))}">{esc(ctx.label_for(n))}</a></span></li>')
+    if not items:
+        return '<p class="note">No open call is marked on the page.</p>'
+    return '<ul class="asklist">\n' + "\n".join(items) + "\n</ul>"
+
+
+def b_now_checks(ctx, arg):
+    items = []
+    for n in _marked(ctx, "data-check"):
+        q, how = _child(n, "q"), _child(n, "how")
+        if not n.get("id") or q is None:
+            raise BlockError(f"a data-check at line {ctx.tree.line_of(n.start)} needs an id and a .q")
+        how_html = (_copy_inner(ctx.tree, how) + " ") if how is not None else ""
+        items.append(f'  <li><span class="q">{_copy_inner(ctx.tree, q)}</span>'
+                     f'<span class="sub">{how_html}<a href="#{esc(n.get("id"))}">{esc(ctx.label_for(n))}</a></span></li>')
+    if not items:
+        return '<p class="note">Nothing to check in game is marked on the page.</p>'
+    return '<ul class="asklist">\n' + "\n".join(items) + "\n</ul>"
+
+
+# ====================================================================== the blocks: the journal
+def journal_entries(ctx):
+    """(day node, entry node, MMDD, n, time text, headline) for every journal entry, in page order."""
+    t = ctx.tree
+    sec = t.by_id().get("journal")
+    out = []
+    if sec is None:
+        return out
+    for day in sec.find_all(lambda n: n.tag == "details" and "day" in n.classes):
+        for li in day.find_all(lambda n: n.tag == "li" and n.parent is not None and "log" in n.parent.classes):
+            m = ENTRY_ID_RE.match(li.get("id", ""))
+            tm = li.first(lambda n: n.tag == "time")
+            hl = li.first(lambda n: n.tag == "b" and "hl" in n.classes)
+            out.append((day, li, m.group(1) if m else "", int(m.group(2)) if m else 0,
+                        t.text_of(tm) if tm else "", t.text_of(hl) if hl else ""))
+    return out
+
+
+def b_journal_day(ctx, arg):
+    if not re.match(r"[0-9]{4}\Z", arg or ""):
+        raise BlockError("journal-day needs a day as MMDD")
+    es = [e for e in journal_entries(ctx) if e[0].get("id") == f"day-{arg}"]
+    d = ctx.day(arg)
+    heads = [e[5] for e in es if e[5]]
+    gist = "; ".join(heads[:4]) + ("; …" if len(heads) > 4 else "")
+    return (f'<summary><time datetime="{d.isoformat()}">{d:%a}, {md(d)}</time><span class="gist">{esc(gist)}</span>'
+            f'<span class="cnt">{len(es)} {"entry" if len(es) == 1 else "entries"}</span></summary>')
+
+
+def b_now_latest(ctx, arg, n=3):
+    es = journal_entries(ctx)
+    head = (f'<div class="bh"><h3>Latest sessions <a class="anc" href="#latest">#</a></h3>'
+            f'<a href="#journal">The whole journal, {len(es)} entr{"y" if len(es) == 1 else "ies"}</a></div>')
+    rows = []
+    for day, li, mmdd, _n, when, headline in es[:n]:
+        d = ctx.day(mmdd) if mmdd else None
+        label = (md(d) if d else "") + (f" · {when}" if when.strip() else "")
+        rows.append(f'  <li><time>{esc(label)}</time><span><a href="#{esc(li.get("id", ""))}">{esc(headline)}</a></span></li>')
+    if not rows:
+        return head + '\n<p class="note">The journal has no entries yet.</p>'
+    return head + '\n<ul class="latest">\n' + "\n".join(rows) + "\n</ul>"
+
+
+# ====================================================================== the blocks: ores, refineries
+def _targets(ctx, ore):
+    """(take from, skip below) for an ore, from the runs in the state file that are not done."""
+    take = skip = None
+    for r in (ctx.state["plan"].get("runs") or []):
+        if r.get("status") == "done":
+            continue
+        for t in r.get("targets") or []:
+            if isinstance(t, dict) and t.get("ore") == ore:
+                take = t.get("min_quality", take)
+                skip = t.get("skip_below", skip)
+    return take, skip
+
+
+def _main_rock(o, mode=None):
+    rocks = list(o["rocks"].items())
+    if mode:
+        rocks = [r for r in rocks if r[1]["mode"] == mode]
+    rocks.sort(key=lambda r: (not r[1].get("clusters"), "Surface" in r[0]))
+    return rocks[0] if rocks else (None, None)
+
+
+def b_ore_facts(ctx, arg):
+    ore, o = ctx.ore(arg)
+    ref = ctx.ref("ores")
+    src = SRC_KIND.get(o.get("src", "game"), "ref")
+    ship_name, ship = _main_rock(o, "ship")
+    any_name, any_rock = ship_name and (ship_name, ship) or _main_rock(o)
+    parts = []
+    if ship:
+        sizes = ship["clusters"][0]["sizes"] if ship.get("clusters") else []
+        tiles = "".join(f'<div><b>{s["scan"]:,}</b><small>{s["rocks"]} rocks · {round(s["chance"] * 100)}% of clusters</small></div>' for s in sizes)
+        look = sizes[0]["lookalikes"] if sizes else []
+        look_txt = ", ".join(f'{esc(l["ore"])} <span class="sig">{l["scan"]:,}</span>' for l in look) or "none within 1%"
+        parts.append(f'<div class="part">\n  <h4>Scan readings {mark("ref", "rock × count")}</h4>\n  <div class="scan">{tiles}</div>\n'
+                     f'  <p class="note">One rock reads <span class="sig">{ship["signature"]:,}</span> {mark(src)}. A cluster reads that '
+                     f'times the number of rocks. Look-alikes for a cluster of {sizes[0]["rocks"] if sizes else 3}: {look_txt}.</p>\n</div>')
+    elif any_rock:
+        how = {"vehicle": "with a ROC or another ground vehicle", "hand": "by hand"}.get(any_rock["mode"], any_rock["mode"])
+        parts.append(f'<div class="part">\n  <h4>Scan reading {mark(src)}</h4>\n  <p>One rock reads <span class="sig">{any_rock["signature"]:,}</span>. '
+                     f'Mined {esc(how)}; the scan of a cluster is not this figure times the rocks.</p>\n</div>')
+    q = o.get("quality")
+    if q and q.get("bands"):
+        take, skip = _targets(ctx, ore)
+        held = {}
+        for l in ctx.lots(ore):
+            if dec(l["scu"]) is not None and l["q"] is not None:
+                held.setdefault(l["q"], []).append(l)
+        held = {q: amount_of(ls) for q, ls in held.items()}          # one lot as typed, several summed
+        bands = []
+        for i, b in enumerate(q["bands"]):
+            if i == 0:
+                cls, word = "bulk", "big part"
+            elif take is not None and b["value"] >= take:
+                cls, word = "take", "take"
+            elif skip is not None and b["value"] < skip:
+                cls, word = "skip", "skip"
+            else:
+                cls, word = "", "&nbsp;"
+            h = held.get(b["value"])
+            bands.append(f'<div class="band{" " + cls if cls else ""}{" held" if h else ""}" title="A draw of {b["from"]} to {b["to"]} reads {b["value"]}">'
+                         f'<small>{word}</small><b>{b["value"]}</b><em>{h + " SCU" if h else "–"}</em></div>')
+        tnote = ""
+        if take is not None or skip is not None:
+            tnote = " Take and skip are the targets of a run in the plan that is not done."
+        parts.append(f'<div class="part">\n  <h4>Quality of the small part {mark(SRC_KIND.get(q.get("src", "game"), "ref"))}</h4>\n'
+                     f'  <div class="bands" role="img" aria-label="The fixed quality figures of {esc(ore)}, with what you hold at each">{"".join(bands)}</div>\n'
+                     f'  <p class="note">The big part of a rock always reads {q["values"][0]}. The small part reads one of the other seven; '
+                     f'under each is what you hold at that figure.{tnote}</p>\n</div>')
+    el = o.get("element") or {}
+    dl = []
+    if el:
+        res = f"{el['resistance']:+g}".replace("-", "−")
+        dl.append(f'<dt>Cracking</dt><dd>Resistance {res} · instability {el["instability"]:g}</dd>')
+    comp = (any_rock or {}).get("composition") or []
+    if comp:
+        mine = [c for c in comp if c["ore"] == ore]
+        other = [c for c in comp if c["ore"] != ore]
+        txt = ", ".join(f'{c["min"]:g}–{c["max"]:g}% {esc(ore)}' + (" at high quality" if c.get("quality_scale") == 1 else " at low quality" if c.get("quality_scale") is not None else "")
+                        for c in mine)
+        txt += "".join(f", {c['min']:g}–{c['max']:g}% {esc(c['ore'])}" for c in other)
+        dl.append(f"<dt>Make-up</dt><dd>{txt}</dd>")
+    by_sys = {}
+    for f in o.get("found") or []:
+        spot = ref["spots"].get(f["spot"], {})
+        by_sys.setdefault(spot.get("system") or "Elsewhere", []).append((spot.get("name") or f.get("name") or f["spot"], f.get("share"), f.get("mode")))
+    if by_sys:
+        where = "; ".join(f"<b>{esc(s)}:</b> " + ", ".join(esc(n) for n, _sh, _m in v) for s, v in by_sys.items())
+        shares = sorted({round(sh * 100, 1) for v in by_sys.values() for _n, sh, _m in v if sh})
+        sub = f'<span class="sub">{" or ".join(f"{s:g}%" for s in shares)} of the rocks at each</span>' if shares else ""
+        dl.append(f"<dt>Found</dt><dd>{where}{sub}</dd>")
+    d = (q or {}).get("distribution")
+    if d:
+        ov = (q.get("overrides") or [None])[0]
+        tier = f'{esc(q["tier"])} tier: a' if q.get("tier") else "A"
+        extra = f"; in {esc(ov['where'].replace(' System', ''))} the spread is {ov['sd']}" if ov and ov.get("sd") != d["sd"] else ""
+        dl.append(f'<dt>The draw</dt><dd>{tier} normal draw around {d["mean"]} with a spread of {d["sd"]}, kept to {d["min"]}–{d["max"]}{extra}</dd>')
+    if dl:
+        parts.append(f'<div class="part">\n  <h4>The rock {mark(src)}</h4>\n  <dl class="kv">\n    ' + "\n    ".join(dl) + "\n  </dl>\n</div>")
+    return "\n".join(parts)
+
+
+def _yields(ctx, ore):
+    """{station name: (bonus, date, source, kind)}, the newest report per station."""
+    rows = {}
+    for st in ctx.ref("refineries")["stations"].values():
+        for y in (st.get("yields") or {}).get(ore, []):
+            if st["name"] not in rows or y["date"] > rows[st["name"]][1]:
+                rows[st["name"]] = (y["bonus"], y["date"], y.get("source", ""), SRC_KIND.get(y.get("src", "ref"), "ref"))
+    return rows
+
+
+def _signed(n):
+    return f"{n:+d}".replace("-", "−")
+
+
+def b_ore_refine(ctx, arg):
+    ore, _o = ctx.ore(arg)
+    rows = _yields(ctx, ore)
+    if not rows:
+        return f'<p class="note">No refinery lists a yield bonus for {esc(ore)}.</p>'
+    ordered = sorted(rows.items(), key=lambda kv: (-kv[1][0], kv[0]))
+    best = [r for r in ordered if r[1][0] > 0]
+    show = best[:5] + [r for r in ordered if r[1][0] <= 0]
+    trs = []
+    for name, (bonus, date, source, kind) in show:
+        d = datetime.date.fromisoformat(date)
+        cls = "plus" if bonus > 0 else "minus" if bonus < 0 else ""
+        trs.append(f'    <tr><td>{esc(name.replace(" Station", ""))}</td><td class="n"><span class="{cls}">{_signed(bonus)}</span></td>'
+                   f'<td>{mark(kind, source.upper(), md(d))}</td></tr>')
+    note = ""
+    if len(best) > 5:
+        rest = [r[1][0] for r in best[5:]]
+        note = (f'\n<p class="note">{len(rest)} more place{"s" if len(rest) > 1 else ""} list a bonus of '
+                f'{_signed(min(rest))} to {_signed(max(rest))}; the whole table is in <a href="#refineries">Places</a>.</p>')
+    return ('<table class="mini">\n  <thead><tr><th>Refinery</th><th class="n">Bonus</th><th>Reported</th></tr></thead>\n  <tbody>\n'
+            + "\n".join(trs) + "\n  </tbody>\n</table>" + note)
+
+
+def b_ore_held(ctx, arg):
+    ore, _o = ctx.ore(arg)
+    lots = ctx.lots(ore)
+    if not lots:
+        return '<p class="note">None held.</p>'
+    take, skip = _targets(ctx, ore)
+    floor = skip if skip is not None else take
+    lots = sorted(lots, key=lambda l: (l["q"] is None, -(l["q"] or 0)))
+    nums = [dec(l["scu"]) for l in lots if dec(l["scu"]) is not None]
+    top = max(nums) if nums else Decimal(1)
+    total, unread = (sum(nums) if nums else Decimal(0)), sum(1 for l in lots if dec(l["scu"]) is None)
+    rows = []
+    for l in lots:
+        v = dec(l["scu"])
+        width = f"{max(2, float(100 * v / top)):.0f}" if v is not None and top else "0"
+        low = floor is not None and l["q"] is not None and l["q"] < floor
+        bar = f'<span class="bar{" low" if low else ""}" style="width:{width}%"></span>' if v is not None else ""
+        qtxt = f'q{l["q"]}' if l["q"] is not None else UNREAD
+        note = f' <span class="sub">{l["note"]}</span>' if l.get("note") else ""
+        rows.append(f'    <tr><td class="n">{qtxt}</td><td class="n">{esc(l["scu"])}</td><td>{bar}</td>'
+                    f'<td>{esc(l["at"])}{note} {known_mark(l["known"])}</td></tr>')
+    all_txt = two(total) + (f" and {unread} not read" if unread else "")
+    return ('<table class="mini">\n  <thead><tr><th class="n">Quality</th><th class="n">SCU</th><th style="width:30%"></th><th>Where, and how it is known</th></tr></thead>\n  <tbody>\n'
+            + "\n".join(rows)
+            + f'\n    <tr class="total"><td class="n">All</td><td class="n">{all_txt}</td><td></td><td></td></tr>\n  </tbody>\n</table>')
+
+
+def b_recipe_held(ctx, arg):
+    recipes = ctx.state.get("recipes") or {}
+    if arg not in recipes:
+        raise BlockError(f"no recipe {arg!r} in the state file")
+    r = recipes[arg]
+    mats = ctx.objective(r["objective"])["materials"] if r.get("objective") else r["materials"]
+    trs = []
+    for m in mats:
+        need_given = "need_scu" in m
+        f = _material_figures(ctx, dict(m, need_scu=m.get("need_scu", "0")))
+        floor = f["floor"]
+        held = (amount_of(f["used"]) if f["used"] else two(0)) + (f" at q{floor} or better" if floor else "")
+        if f["below"]:
+            held += f", {two(f['below'])} below"
+        if f["unknown"]:
+            held += f", {two(f['unknown'])} of a quality not read"
+        if f["unread"]:
+            held += f", {f['unread']} lot{'s' if f['unread'] > 1 else ''} not read"
+        best = max((l["q"] for l in f["lots"] if l["q"] is not None), default=None)
+        trs.append(f'    <tr><td class="cname">{esc(m["ore"])}</td><td class="n">{esc(m["need_scu"]) + " SCU" if need_given else "–"}</td>'
+                   f'<td class="n">{held if f["lots"] else "none"}</td><td class="n">{"q" + str(best) if best is not None else "–"}</td></tr>')
+    marks = []
+    for m in mats:
+        for l in ctx.lots(m["ore"]):
+            mk = known_mark(l["known"])
+            if mk not in marks:
+                marks.append(mk)
+    return (f'<table class="mini">\n  <caption>{esc(r["title"])}: what you hold</caption>\n'
+            '  <thead><tr><th>Material</th><th class="n">Need</th><th class="n">You hold, SCU</th><th class="n">Best lot</th></tr></thead>\n  <tbody>\n'
+            + "\n".join(trs) + "\n  </tbody>\n</table>" + (f'\n<p class="note">{" ".join(marks)}</p>' if marks else ""))
+
+
+def b_methods(ctx, arg):
+    ref = ctx.ref("refineries")
+    yours = ctx.state["plan"].get("refine_method")
+    cols = [("Careful", "High yield"), ("Normal", "Moderate yield"), ("Wasteful", "Low yield")]
+    trs = []
+    for speed in ("Fast", "Normal", "Slow"):
+        tds = []
+        for key, _ in cols:
+            m = ref["methods"].get(speed + key)
+            if m is None:
+                tds.append("<td>–</td>")
+                continue
+            chip = ' <span class="chip acc">Yours</span>' if yours and m["name"] == yours else ""
+            tds.append(f'<td><span class="cname">{esc(m["name"])}</span>{chip}<span class="sub">{esc(m["detail"].replace(" // ", " · "))}</span></td>')
+        trs.append(f'    <tr><td class="cname">{speed}</td>{"".join(tds)}</tr>')
+    return ('<div class="tbl"><table>\n  <thead><tr><th>Speed</th>' + "".join(f"<th>{t}</th>" for _, t in cols)
+            + '</tr></thead>\n  <tbody>\n' + "\n".join(trs) + f'\n  </tbody>\n</table></div>\n<p class="note">{mark("game")} The nine methods and their descriptions, as the game names them.</p>')
+
+
+def _card_ores(ctx):
+    """The ores that have a card on the page (article.ore with id ore-<name>), in page order."""
+    names = []
+    ores = ctx.ref("ores")["ores"]
+    by_slug = {slug(n): n for n in ores}
+    for n in ctx.tree.root.walk():
+        if n.tag == "article" and "ore" in n.classes and n.get("id", "").startswith("ore-"):
+            name = by_slug.get(n.get("id")[4:])
+            if name and name not in names:
+                names.append(name)
+    return names
+
+
+def _distance_gm(a, b):
+    return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5 / 1e9
+
+
+def b_refineries(ctx, arg):
+    ref = ctx.ref("refineries")
+    ores = [o for o in _card_ores(ctx) if _yields(ctx, o)]
+    home = ctx.state.get("home")
+    pos = {}
+    if home:
+        for code, loc in ctx.ref("locations")["locations"].items():
+            if loc.get("place") and loc.get("pos") and loc["place"] not in pos:
+                pos[loc["place"]] = (loc["pos"], loc.get("system"))
+    hp = pos.get(home["place"]) if home else None
+    rows = []
+    for key, st in ref["stations"].items():
+        gm = None
+        if hp and st.get("place") in pos and pos[st["place"]][1] == hp[1]:
+            gm = _distance_gm(pos[st["place"]][0], hp[0])
+        rows.append((st.get("system") or "", gm if gm is not None else 1e9, st))
+    rows.sort(key=lambda r: (r[0] != (hp[1] if hp else ""), r[0], r[1], r[2]["name"]))
+    dates = sorted({y["date"] for st in ref["stations"].values() for ys in (st.get("yields") or {}).values() for y in ys})
+    trs = []
+    for system, gm, st in rows:
+        cells = []
+        for o in ores:
+            ys = (st.get("yields") or {}).get(o) or []
+            y = max(ys, key=lambda y: y["date"]) if ys else None
+            if y is None:
+                cells.append('<td class="n"></td>')
+            else:
+                cls = "plus" if y["bonus"] > 0 else "minus" if y["bonus"] < 0 else ""
+                cells.append(f'<td class="n"><span class="{cls}" title="{esc(y.get("source", "").upper())} · {esc(y["date"])}">{_signed(y["bonus"])}</span></td>')
+        dist = f'<td class="n">{gm:.1f}</td>' if gm is not None and gm < 1e8 else '<td class="n">–</td>'
+        trs.append(f'    <tr><td class="cname">{esc(st["name"].replace(" Station", ""))}</td><td>{esc(system)}</td>{dist}{"".join(cells)}</tr>')
+    hname = esc(home["name"]) if home else ""
+    head = (f'<th>Station</th><th>System</th><th class="n">{"Gm from " + hname if home else "Gm"}</th>'
+            + "".join(f'<th class="n">{esc(o)}</th>' for o in ores))
+    span = ""
+    if dates:
+        d0, d1 = datetime.date.fromisoformat(dates[0]), datetime.date.fromisoformat(dates[-1])
+        span = f"{md(d0)}" + (f" to {md(d1)}" if d1 != d0 else "")
+    note = (f'<p class="note">Yield bonus in percent, the newest report per station {mark("ref", "UEX", span)}. '
+            f'Distances in a straight line between the positions in the game files {mark("game")} {mark("inf", "straight line")}; '
+            f'a dash is another system.</p>')
+    return ('<div class="tbl"><table>\n  <thead><tr>' + head + '</tr></thead>\n  <tbody>\n' + "\n".join(trs)
+            + "\n  </tbody>\n</table></div>\n" + note)
+
+
+def b_lookalikes(ctx, arg):
+    ores = ctx.ref("ores")["ores"]
+    trs = []
+    for name in _card_ores(ctx):
+        _rn, rock = _main_rock(ores[name], "ship")
+        if not rock or not rock.get("clusters"):
+            continue
+        s = rock["clusters"][0]["sizes"][0]
+        look = ", ".join(f'{esc(l["ore"])} <span class="sig">{l["scan"]:,}</span>' for l in s["lookalikes"]) or "none"
+        trs.append(f'    <tr><td class="cname">{esc(name)}</td><td class="n">{rock["signature"]:,}</td>'
+                   f'<td class="n">{s["scan"]:,}</td><td>{look}</td></tr>')
+    if not trs:
+        return '<p class="note">No ore with a card on this page has a ship rock.</p>'
+    return ('<div class="tbl"><table>\n  <thead><tr><th>Ore</th><th class="n">One rock</th><th class="n">Smallest cluster</th>'
+            '<th>Reads within 1% of it</th></tr></thead>\n  <tbody>\n' + "\n".join(trs) + "\n  </tbody>\n</table></div>\n"
+            f'<p class="note">One rock {mark("game")}; a cluster as one rock times the count {mark("ref", "scan rule")}. '
+            'The smallest cluster is the one the game spawns most often.</p>')
+
+
+def b_controls_open(ctx, arg):
+    rig = ctx.ref("rig")
+    want = {"unverified": "not confirmed", "trial": "trial"}
+    trs, controls = [], 0
+    for r in rig.get("rows") or []:
+        where = esc(r.get("where", "")) + (f' <span class="sub">{esc(r["device"])} {esc(r["label"])}</span>' if r.get("device") else "")
+        items = []
+        if r.get("status") in want and not r.get("jobs"):
+            items.append((r.get("text", ""), r["status"], r.get("status_ref", "")))
+        for j in r.get("jobs") or []:
+            if j.get("status") in want:
+                items.append((f'{j.get("press", "")}: {j.get("text", "")}', j["status"], j.get("status_ref", "")))
+        for v in r.get("variants") or []:
+            if v.get("status") in want:
+                items.append((f'{v.get("mode", "").capitalize()}: {v.get("text", "")}', v["status"], v.get("status_ref", "")))
+        controls += bool(items)
+        for text, status, sref in items:
+            trs.append(f'    <tr><td>{where}</td><td>{esc(text)}</td><td><span class="chip{" warn" if status == "trial" else ""}">{want[status]}</span></td>'
+                       f'<td class="mono">{esc(sref)}</td></tr>')
+    if not trs:
+        return '<p class="note">Every bound control is confirmed in a ship.</p>'
+    return ('<div class="tbl"><table>\n  <thead><tr><th>Control</th><th>What it does</th><th>Status</th><th>In CLAUDE.md</th></tr></thead>\n  <tbody>\n'
+            + "\n".join(trs) + f'\n  </tbody>\n</table></div>\n<p class="note">{len(trs)} function{"s" if len(trs) != 1 else ""} on '
+            f'{controls} control{"s" if controls != 1 else ""} not yet confirmed in a ship, '
+            'from the dashboard\'s rig reference (made from MOZA.xml and the project\'s CLAUDE.md).</p>')
+
+
+# ====================================================================== the blocks: side list and jump list
+COUNTS = {"plans": "open", "ores": "ores", "blueprints": "owned", "ships": "fleet", "journal": "entries"}
+
+
+def b_toc(ctx, arg):
+    t = ctx.tree
+    groups, order = {}, []
+    for sec in t.root.find_all(lambda n: n.tag == "section" and "sec" in n.classes and n.get("id")):
+        g = sec.get("data-group", "")
+        if g not in groups:
+            groups[g] = []
+            order.append(g)
+        h2 = sec.first(lambda n: n.tag == "h2")
+        label = sec.get("data-toc") or (heading_text(t, h2) if h2 else sec.get("id"))
+        count = ""
+        kind, sid = COUNTS.get(sec.get("id")), sec.get("id")
+        if kind == "open":
+            count = f'{sum(1 for o in ctx.state["objectives"] if o["status"] != "done")} open'
+        elif kind == "ores":
+            count = str(len(sec.find_all(lambda n: n.tag == "article" and "ore" in n.classes)))
+        elif kind == "owned":
+            box = t.by_id().get("bp-owned")
+            if box is not None:
+                count = f'{len(box.find_all(lambda n: n.tag == "tr" and n.parent is not None and n.parent.tag == "tbody"))} owned'
+        elif kind == "fleet":
+            box = t.by_id().get("fleet")
+            if box is not None:
+                count = str(len(box.find_all(lambda n: n.tag == "tr" and n.parent is not None and n.parent.tag == "tbody")))
+        elif kind == "entries":
+            count = str(len(journal_entries(ctx)))
+        small = f" <small>{esc(count)}</small>" if count and count not in ("0", "0 owned") else ""
+        groups[g].append(f'    <a href="#{esc(sid)}">{esc(label)}{small}</a>')
+    out = ['<nav class="toc" aria-label="Sections">']
+    for g in order:
+        out.append(f'  <div class="grp">' + (f"<span>{esc(g)}</span>" if g else "") + "\n" + "\n".join(groups[g]) + "\n  </div>")
+    out.append("</nav>")
+    return "\n".join(out)
+
+
+def b_jump(ctx, arg):
+    t = ctx.tree
+    opts, seen = [], set()
+    for sec in t.root.find_all(lambda n: n.tag == "section" and "sec" in n.classes and n.get("id")):
+        h2 = sec.first(lambda n: n.tag == "h2")
+        sec_name = heading_text(t, h2) if h2 else sec.get("id")
+        for h in [n for n in sec.walk() if n.tag in ("h2", "h3", "h4")]:
+            text = heading_text(t, h)
+            if h.tag == "h2":
+                hid = sec.get("id")
+            else:
+                hid = h.get("id")
+                if not hid:
+                    anc = h.first(lambda n: n.tag == "a" and "anc" in n.classes)
+                    hid = anc.get("href", "")[1:] if anc is not None else None
+                node = h
+                for _ in range(3):                    # the box a heading opens: its parent's id
+                    if hid or node.parent is None or node.parent.tag is None:
+                        break
+                    kids = [c for c in node.parent.children]
+                    if not kids or kids[0] is not node:
+                        break
+                    node = node.parent
+                    hid = node.get("id")
+            if not hid or hid in seen or not text:
+                continue
+            seen.add(hid)
+            label = text if h.tag == "h2" else f"{text} · {sec_name}"
+            opts.append(f'<option value="{esc(label)}" data-id="{esc(hid)}"></option>')
+    return "\n".join(opts)
+
+
+BLOCKS = {
+    "stamp": b_stamp, "now-next": b_now_next, "now-objectives": b_now_objectives, "now-orders": b_now_orders,
+    "now-where": b_now_where, "ore-facts": b_ore_facts, "ore-refine": b_ore_refine, "ore-held": b_ore_held,
+    "recipe-held": b_recipe_held, "methods": b_methods, "refineries": b_refineries, "lookalikes": b_lookalikes,
+    "controls-open": b_controls_open, "journal-day": b_journal_day, "now-latest": b_now_latest,
+    "now-calls": b_now_calls, "now-checks": b_now_checks, "toc": b_toc, "jump": b_jump,
+}
+ORDER = list(BLOCKS)            # the jump list, last, reads every heading, those the other blocks wrote included
+NEEDS_ARG = {"ore-facts", "ore-refine", "ore-held", "recipe-held", "journal-day"}
+# The blocks the page cannot do without, each exactly once: without one, its figures would be typed by hand.
+# Besides these: every ore card holds its own ore-facts, ore-refine and ore-held; every journal day its
+# journal-day; every recipe in the state file has a recipe-held somewhere.
+REQUIRED = ("stamp", "now-next", "now-objectives", "now-orders", "now-where", "now-calls", "now-checks", "now-latest",
+            "methods", "refineries", "lookalikes", "controls-open", "toc", "jump")
+
+
+# ====================================================================== finding and rewriting the blocks
+def find_blocks(page):
+    """[(name, arg, begin_start, body_start, body_end, end_end)], and the marker problems."""
+    out, errs = [], []
+    markers = sorted([(m.start(), "begin", m) for m in BEGIN_RE.finditer(page)] + [(m.start(), "end", m) for m in END_RE.finditer(page)],
+                     key=lambda x: x[0])
+    known = {m.start() for _p, _k, m in markers}
+    for m in ANY_MARKER_RE.finditer(page):
+        if m.start() not in known:
+            errs.append(f"line {page.count(chr(10), 0, m.start()) + 1}: a gp marker that is not '<!-- gp:begin name [arg] -->' or '<!-- gp:end name [arg] -->'")
+    open_ = None
+
+    def lineno(pos):
+        return page.count("\n", 0, pos) + 1
+
+    for pos, kind, m in markers:
+        if kind == "begin":
+            if open_ is not None:
+                errs.append(f"line {lineno(pos)}: gp:begin {m.group(1)} inside the block {open_[1].group(1)}")
+                continue
+            open_ = (pos, m)
+        else:
+            if open_ is None:
+                errs.append(f"line {lineno(pos)}: gp:end {m.group(1)} with no begin")
+                continue
+            bm = open_[1]
+            if (m.group(1), m.group(2)) != (bm.group(1), bm.group(2)):
+                errs.append(f"line {lineno(pos)}: gp:end {m.group(1)} {m.group(2) or ''} closes gp:begin {bm.group(1)} {bm.group(2) or ''}".replace("  ", " "))
+            out.append((bm.group(1), bm.group(2), open_[0], bm.end(), m.start(), m.end()))
+            open_ = None
+    if open_ is not None:
+        errs.append(f"line {page.count(chr(10), 0, open_[0]) + 1}: gp:begin {open_[1].group(1)} is never ended")
+    for name, arg, b0, *_ in out:
+        if name not in BLOCKS:
+            errs.append(f"line {lineno(b0)}: unknown block {name!r}")
+        elif (name in NEEDS_ARG) != bool(arg):
+            errs.append(f"line {lineno(b0)}: block {name} " + ("needs an argument" if name in NEEDS_ARG else "takes no argument"))
+    return out, errs
+
+
+def block_spans(page):
+    blocks, _ = find_blocks(page)
+    return [(b[2], b[5]) for b in blocks]
+
+
+def _indent_before(page, pos):
+    line_start = page.rfind("\n", 0, pos) + 1
+    lead = page[line_start:pos]
+    return lead if lead.strip() == "" else ""
+
+
+def render(page, state, paths):
+    """The page with every block rewritten, and {block label: problem} for blocks that could not be made."""
+    blocks, errs = find_blocks(page)
+    if errs:
+        raise BlockError("; ".join(errs))
+    ctx = Ctx(state, paths, page)
+    problems = {}
+    for name in ORDER:
+        if name == "jump":
+            ctx.refresh_tree()
+        blocks, _ = find_blocks(ctx.page)
+        edits = []
+        for b in blocks:
+            if b[0] != name:
+                continue
+            label = f"{b[0]} {b[1]}" if b[1] else b[0]
+            try:
+                body = BLOCKS[name](ctx, b[1])
+            except BlockError as e:
+                problems[label] = str(e)
+                continue
+            except Exception as e:                      # a block never stops the others with a traceback
+                problems[label] = f"could not be made ({type(e).__name__}: {e})"
+                continue
+            if ANY_MARKER_RE.search(body):
+                raise BlockError(f"block {label} wrote a gp marker")
+            edits.append((b[3], b[4], "\n" + body + "\n" + _indent_before(ctx.page, b[2])))
+        for start, end, new in reversed(edits):      # from the end, so the offsets before stay right
+            ctx.page = ctx.page[:start] + new + ctx.page[end:]
+    return ctx.page, problems
+
+
+# ====================================================================== plan.json
+def plan_from_state(state, cuts=None):
+    """The dashboard's plan (dashboard/data/plan.json), whole, from the state file. A text longer than plan.py
+    keeps is cut at a word, and the cut is listed in `cuts` when it is given."""
+    p = state["plan"]
+    objectives = []
+    for i, o in enumerate(state["objectives"]):
+        w = f"objectives[{i}]"
+        d = {"id": o["id"], "title": cut_words(o["title"], MAX_TEXT, cuts, w + ".title"), "status": o["status"]}
+        if o.get("next_step"):
+            d["next_step"] = cut_words(o["next_step"], MAX_TEXT, cuts, w + ".next_step")
+        if o.get("materials"):
+            mats = []
+            for j, m in enumerate(o["materials"]):
+                floor = m.get("min_quality", 0)
+                held = sum((dec(l["scu"]) for l in state["lots"] if l["ore"] == m["ore"] and counted(l, floor) == "counted"),
+                           Decimal(0))
+                x = {"name": cut_words(m["ore"], MAX_LABEL, cuts, f"{w}.materials[{j}].ore"), "need_scu": float(Decimal(m["need_scu"])),
+                     "held_scu": float(Decimal(two(held)))}
+                if "min_quality" in m:
+                    x["min_quality"] = m["min_quality"]
+                mats.append(x)
+            d["materials"] = mats
+        objectives.append(d)
+    timers = [{"id": f"order-{o['id']}", "kind": "refinery",
+               "label": cut_words(o["label"], MAX_LABEL, cuts, f"orders[{i}].label"),
+               "location": cut_words(o["station"], MAX_LABEL, cuts, f"orders[{i}].station"), "ready_at": o["ready_at"]}
+              for i, o in enumerate(state["orders"])]
+    out = {"_about": "The user's plan for the dashboard, written whole by tools/gameplan.py from gameplan/data/state.json. "
+                     "Edit the state file and run the tool; never edit this file by hand. Never committed.",
+           "schema": 1, "updated": state["updated"]}
+    for k in ("preflight", "notes"):
+        if k in p:
+            out[k] = [cut_words(x, MAX_TEXT, cuts, f"plan.{k}[{i}]") for i, x in enumerate(p[k])]
+    if p.get("refine_method"):
+        out["refine_method"] = p["refine_method"]
+    out["objectives"] = objectives
+    if p.get("current_run"):
+        out["current_run"] = p["current_run"]
+    out["runs"] = p.get("runs", [])
+    out["timers"] = timers
+    out["sell"] = p.get("sell", [])
+    return out
+
+
+def plan_bytes(plan):
+    return (json.dumps(plan, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def dashboard_plan_module(paths):
+    d = str(paths.dashboard)
+    if d not in sys.path:
+        sys.path.insert(0, d)
+    try:
+        from scdash import plan as dplan            # noqa: E402  (the dashboard's own loader)
+    except Exception as e:                           # pragma: no cover - only without the dashboard
+        raise BlockError(f"cannot load the dashboard's plan.py from {paths.dashboard} ({e})")
+    return dplan
+
+
+def plan_left_out(plan, paths):
+    """What the dashboard's plan.normalize() would leave out or change, in its own words ('' when nothing)."""
+    dplan = dashboard_plan_module(paths)
+    _norm, skipped = dplan.normalize(plan)
+    return dplan.left_out(skipped) if skipped else ""
+
+
+# ====================================================================== writing
+def atomic_write(path, data, tries=25, wait=0.1):
+    """Write `data` (bytes) to `path` through a temporary file beside it and a rename, so a reader never sees
+    half a file. A reader that holds the old file open (Windows) gets a few retries."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        for i in range(tries):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if i == tries - 1:
+                    raise
+                time.sleep(wait)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def history_copy(history, src, stem, suffix, stamp):
+    """Copy `src` into history/ as <stem>.<stamp><suffix> (a second one in the same second gets -2, -3...)."""
+    history.mkdir(parents=True, exist_ok=True)
+    dest = history / f"{stem}.{stamp}{suffix}"
+    n = 2
+    while dest.exists():
+        dest = history / f"{stem}.{stamp}-{n}{suffix}"
+        n += 1
+    shutil.copy2(src, dest)
+    return dest
+
+
+COPY_RE = re.compile(r"state\.([0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{6})(?:-([0-9]+))?\.json\Z")
+
+
+def newest_state_copy(history):
+    """The newest copy of the state file in history/, by its stamp and then its -2, -3 (a name sort would put
+    state.<stamp>-2.json before state.<stamp>.json)."""
+    copies = []
+    for p in (history.iterdir() if history.exists() else []):
+        m = COPY_RE.match(p.name)
+        if m:
+            copies.append((m.group(1), int(m.group(2) or 1), p))
+    return max(copies)[2] if copies else None
+
+
+def build(paths, out=print):
+    """Rewrite the blocks, write plan.json, keep copies of what changes; then check. Returns an exit code."""
+    state, errs = load_state(paths.state)
+    if errs:
+        for e in errs:
+            out("STATE  " + e)
+        out("build: nothing written (the state file does not fit its shape)")
+        return 1
+    try:
+        raw, old_page, crlf = read_page(paths.page)
+        new_page, problems = render(old_page, state, paths)
+        cuts = []
+        plan = plan_from_state(state, cuts)
+        left = plan_left_out(plan, paths)
+    except (OSError, BlockError) as e:
+        out(f"build: nothing written ({e})")
+        return 1
+    except Exception as e:                                  # never a traceback, and never half a build
+        out(f"build: nothing written (an error in the tool: {type(e).__name__}: {e})")
+        return 1
+    if problems:
+        for k, v in problems.items():
+            out(f"BLOCK  {k}: {v}")
+        out("build: nothing written")
+        return 1
+    if left:
+        out(f"build: nothing written (the dashboard's plan.normalize() would leave out {left})")
+        return 1
+    # The page as built is checked in memory first: a build writes nothing it would then report as broken.
+    probs = page_problems(new_page, state, paths, built=True) + pinned_history_problems(state, paths)
+    if probs:
+        for p in probs:
+            out("FAIL   " + p)
+        out(f"build: nothing written (the page as built would fail {len(probs)} check{'s' if len(probs) != 1 else ''})")
+        return 1
+    for c in cuts:
+        out(f"cut    plan.json, {c}")
+    pdata = plan_bytes(plan)
+    new_raw = (new_page.replace("\n", "\r\n") if crlf else new_page).encode("utf-8")
+    old_plan = paths.plan_out.read_bytes() if paths.plan_out.exists() else None
+    page_changes = new_raw != raw
+    plan_changes = pdata != old_plan
+    if page_changes or plan_changes:
+        stamp = datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S")
+        if page_changes:
+            out(f"kept   {history_copy(paths.history, paths.page, paths.page.stem, paths.page.suffix, stamp)}")
+        if plan_changes and old_plan is not None:
+            out(f"kept   {history_copy(paths.history, paths.plan_out, 'plan', '.json', stamp)}")
+        last = newest_state_copy(paths.history)
+        if last is None or last.read_bytes() != paths.state.read_bytes():
+            out(f"kept   {history_copy(paths.history, paths.state, 'state', '.json', stamp)}")
+        if page_changes:
+            atomic_write(paths.page, new_raw)
+            out(f"wrote  {paths.page}")
+        if plan_changes:
+            atomic_write(paths.plan_out, pdata)
+            out(f"wrote  {paths.plan_out}")
+    else:
+        out("build: nothing changed")
+    return check(paths, out)
+
+
+def read_page(path):
+    """(the bytes on disk, the text with \\n line ends, whether the file uses \\r\\n): a build keeps the page's own
+    line ends."""
+    raw = Path(path).read_bytes()
+    if len(raw) > MAX_PAGE_BYTES:
+        raise BlockError(f"{path}: {len(raw):,} bytes; the tool reads a page of at most {MAX_PAGE_BYTES:,}")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise BlockError(f"{path}: not UTF-8 text ({e.reason} at byte {e.start})")
+    nl = text.find("\n")
+    crlf = nl > 0 and text[nl - 1] == "\r"
+    return raw, text.replace("\r\n", "\n"), crlf
+
+
+# ====================================================================== the checks
+# Every attribute that names something to load or open. A value that is not "#...", "data:" or a relative path is
+# refused: a scheme ("https:", "http:x", "file:", "javascript:"), "//host", a UNC path or an absolute one.
+URL_ATTRS = ("src", "href", "srcset", "poster", "data", "action", "formaction", "xlink:href", "background", "ping",
+             "cite", "longdesc", "manifest", "icon", "codebase", "archive", "usemap", "lowsrc", "dynsrc")
+SCHEME_RE = re.compile(r"\s*([a-z][a-z0-9+.-]*):", re.I)
+SCRIPT_NET_RE = re.compile(r"\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts)\b|\bimport\s*\(|"
+                           r"\b(?:https?|wss?|ftp):", re.I)
+CSS_URL_RE = re.compile(r"url\(\s*(['\"]?)(.*?)\1\s*\)|image-set\(([^)]*)\)", re.I | re.S)
+
+
+def url_problem(v):
+    """Why a reference in the page is not local ('' when it is): the page loads nothing from the network and
+    points only at files beside it."""
+    v = (v or "").strip()
+    if not v or v.startswith("#"):
+        return ""
+    m = SCHEME_RE.match(v)
+    if m:
+        if m.group(1).lower() == "data":
+            return ""
+        if len(m.group(1)) == 1:
+            return "an absolute path (a drive letter)"
+        return f"reaches the network or leaves the page ({m.group(1).lower()}:)"
+    if v.startswith(("//", "\\\\", "/\\", "\\/")):
+        return "reaches the network (//host)"
+    if v.startswith(("/", "\\")):
+        return "an absolute path"
+    return ""
+
+
+def _urls(attr, v):
+    """The references inside one attribute value: srcset and ping hold several."""
+    if attr == "srcset":
+        return [part.strip().split()[0] for part in v.split(",") if part.strip()]
+    if attr == "ping":
+        return v.split()
+    return [v]
+
+
+def css_urls(css):
+    """Every url() and image-set() reference in a piece of CSS."""
+    out = []
+    for m in CSS_URL_RE.finditer(css):
+        if m.group(3) is not None:
+            for a, b in re.findall(r"['\"]([^'\"]*)['\"]|url\(\s*['\"]?([^'\")\s]*)", m.group(3)):
+                if (a or b).strip():
+                    out.append((a or b).strip())
+        else:
+            out.append(m.group(2).strip())
+    return out
+
+
+def local_path(v):
+    """The file a local reference names, percent-escapes decoded ('' for "#..." and data:)."""
+    v = v.strip()
+    if not v or v.startswith("#") or v.lower().startswith("data:"):
+        return ""
+    return urllib.parse.unquote(v.split("#")[0].split("?")[0])
+
+
+def check_tags(tree):
+    return [f"tags: {e}" for e in tree.errors]
+
+
+def check_ids(tree):
+    probs = []
+    ids = {}
+    for n in tree.root.walk():
+        if "id" in n.attrs:
+            ids.setdefault(n.attrs["id"], []).append(n)
+    for i, ns in sorted(ids.items()):
+        if len(ns) > 1:
+            probs.append(f"ids: {i!r} is used {len(ns)} times (lines {', '.join(str(tree.line_of(n.start)) for n in ns)})")
+    for n in tree.root.walk():
+        for attr in ("href", "data-id"):
+            v = n.get(attr)
+            if v is None:
+                continue
+            target = v[1:] if attr == "href" and v.startswith("#") else v if attr == "data-id" else None
+            if target is not None and target not in ids:
+                probs.append(f"links: line {tree.line_of(n.start)} points to #{target}, and no element has that id")
+    return probs
+
+
+def check_pinned(tree, state):
+    ids = tree.by_id()
+    return [f"pinned: the id {i!r} is gone (it must stay: links from elsewhere use it)" for i in state.get("pinned_ids", []) if i not in ids]
+
+
+def pinned_history_problems(state, paths):
+    """A pinned id is never dropped: the list in the state file must hold every id of the newest copy in history/."""
+    last = newest_state_copy(paths.history)
+    if last is None:
+        return []
+    try:
+        old = json.loads(last.read_text(encoding="utf-8")).get("pinned_ids") or []
+    except (OSError, ValueError, AttributeError) as e:
+        return [f"pinned: cannot read {last.name} to compare the pinned ids ({e})"]
+    now = set(state.get("pinned_ids") or [])
+    return [f"pinned: {i!r} was pinned in {last.name} and is gone from state.pinned_ids (a pinned id is never dropped)"
+            for i in old if isinstance(i, str) and i not in now]
+
+
+def check_files(tree, page, page_dir):
+    probs = []
+    base = Path(page_dir).resolve()
+
+    def look(line, v):
+        path = local_path(v)
+        if not path or url_problem(v):
+            return
+        target = (base / path).resolve()
+        if base not in target.parents and target != base:
+            probs.append(f"files: line {line}: {v} is outside the page's folder")
+        elif not target.exists():
+            probs.append(f"files: line {line}: {v} is not on disk")
+    for n in tree.root.walk():
+        line = tree.line_of(n.start)
+        for attr in ("src", "href", "srcset", "poster"):
+            v = n.get(attr)
+            if v:
+                for u in _urls(attr, v):
+                    look(line, u)
+        for u in css_urls(n.get("style") or ""):
+            look(line, u)
+    for m in re.finditer(r"<style[^>]*>(.*?)</style>", page, re.S | re.I):
+        for u in css_urls(m.group(1)):
+            look(page.count("\n", 0, m.start(1)) + 1, u)
+    return probs
+
+
+def check_network(page, tree):
+    probs = []
+    for n in tree.root.walk():
+        line = tree.line_of(n.start)
+        for attr in URL_ATTRS:
+            v = n.get(attr)
+            if v:
+                for u in _urls(attr, v):
+                    why = url_problem(u)
+                    if why:
+                        probs.append(f"network: line {line}: <{n.tag} {attr}=\"{v[:60]}\"> {why}")
+                        break
+        if "srcdoc" in n.attrs:
+            probs.append(f"network: line {line}: <{n.tag} srcdoc> embeds another page")
+        if n.tag == "meta" and (n.get("http-equiv") or "").lower() == "refresh":
+            probs.append(f"network: line {line}: a meta refresh sends the page elsewhere")
+        if n.tag == "base":
+            probs.append(f"network: line {line}: <base> moves every link of the page")
+        for u in css_urls(n.get("style") or ""):
+            why = url_problem(u)
+            if why:
+                probs.append(f"network: line {line}: a style url() {why}")
+        if n.tag == "script":
+            m = SCRIPT_NET_RE.search(tree.inner_html(n))
+            if m:
+                probs.append(f"network: line {line}: the script uses {m.group(0)!r}")
+    for m in re.finditer(r"<style[^>]*>(.*?)</style>", page, re.S | re.I):
+        css = m.group(1)
+        for u in css_urls(css):
+            why = url_problem(u)
+            if why:
+                probs.append(f"network: line {page.count(chr(10), 0, m.start(1)) + 1}: the stylesheet loads {u[:60]} ({why})")
+        for imp in re.finditer(r"@import\s*(?:url\()?\s*['\"]?([^'\";)\s]*)", css, re.I):
+            probs.append(f"network: line {page.count(chr(10), 0, m.start(1) + imp.start()) + 1}: the stylesheet loads "
+                         f"{imp.group(1) or 'another file'} (the page is one file: no @import)")
+    return probs
+
+
+def check_marks(tree):
+    probs = []
+    for n in tree.root.walk():
+        if "k" not in n.classes:
+            continue
+        kinds = [c for c in n.classes if c != "k"]
+        line = tree.line_of(n.start)
+        if len(kinds) != 1 or kinds[0] not in KINDS:
+            probs.append(f"marks: line {line}: a mark of an unknown kind (class=\"{n.get('class')}\"; the kinds are {', '.join(KINDS)})")
+            continue
+        text = tree.text_of(n)
+        if not (text == KINDS[kinds[0]] or text.startswith(KINDS[kinds[0]] + " · ")):
+            probs.append(f"marks: line {line}: a {kinds[0]} mark must start with the word \"{KINDS[kinds[0]]}\", not {text[:30]!r}")
+    return probs
+
+
+def _real_day(mmdd):
+    """A day given as MMDD exists in some year (Feb 29 counts: a leap year is checked by the journal-day block)."""
+    try:
+        datetime.date(2000, int(mmdd[:2]), int(mmdd[2:]))
+        return True
+    except ValueError:
+        return False
+
+
+def check_journal(tree):
+    probs = []
+    sec = tree.by_id().get("journal")
+    if sec is None:
+        return ["journal: no element with id 'journal'"]
+    days = sec.find_all(lambda n: n.tag == "details" and "day" in n.classes)
+    in_day = set()
+    for day in days:
+        line = tree.line_of(day.start)
+        dm = DAY_ID_RE.match(day.get("id", ""))
+        if not dm or not _real_day(dm.group(1)):
+            probs.append(f"journal: line {line}: a day needs id=\"day-MMDD\" with a real month and day, not {day.get('id', '')!r}")
+            continue
+        ns = []
+        for li in day.find_all(lambda n: n.tag == "li" and n.parent is not None and "log" in n.parent.classes):
+            in_day.add(li.start)
+            ll = tree.line_of(li.start)
+            m = ENTRY_ID_RE.match(li.get("id", ""))
+            if not m:
+                probs.append(f"journal: line {ll}: an entry needs id=\"j-MMDD-n\"")
+                continue
+            if m.group(1) != dm.group(1):
+                probs.append(f"journal: line {ll}: entry {li.get('id')} sits in day-{dm.group(1)}")
+            if li.first(lambda n: n.tag == "time") is None:
+                probs.append(f"journal: line {ll}: entry {li.get('id')} has no <time>")
+            hl = li.first(lambda n: n.tag == "b" and "hl" in n.classes)
+            if hl is None or not tree.text_of(hl):
+                probs.append(f"journal: line {ll}: entry {li.get('id')} has no headline (<b class=\"hl\">)")
+            ns.append(int(m.group(2)))
+        if ns and ns != list(range(len(ns), 0, -1)):
+            probs.append(f"journal: line {line}: day-{dm.group(1)} numbers its entries {ns}; newest first, counting down to 1")
+    for li in sec.find_all(lambda n: n.tag == "li" and n.parent is not None and "log" in n.parent.classes):
+        if li.start not in in_day and not any(a.tag == "details" and "day" in a.classes for a in li.ancestors()):
+            probs.append(f"journal: line {tree.line_of(li.start)}: an entry outside any day (<details class=\"day\">)")
+    return probs
+
+
+def check_required(tree, blocks, state):
+    """The blocks the page cannot do without (REQUIRED, the ore cards', the journal days', the recipes')."""
+    probs = []
+    names = [b[0] for b in blocks]
+    for name in REQUIRED:
+        n = names.count(name)
+        if n != 1:
+            probs.append(f"blocks: the page needs the block {name} exactly once, and has it {n} times")
+
+    def inside(node, name, arg):
+        return [b for b in blocks if b[0] == name and b[1] == arg and node.start <= b[2] < node.end]
+    ores = {}
+    for card in tree.root.find_all(lambda n: n.tag == "article" and "ore" in n.classes and n.get("id", "").startswith("ore-")):
+        own = {b[1] for b in blocks if b[0] in ("ore-facts", "ore-refine", "ore-held") and card.start <= b[2] < card.end and b[1]}
+        arg = next((a for a in own if slug(a) == card.get("id")[4:]), None)
+        if arg is None:
+            probs.append(f"blocks: the ore card #{card.get('id')} at line {tree.line_of(card.start)} has no ore-held, "
+                         f"ore-facts and ore-refine for its ore")
+            continue
+        ores[arg] = card
+        for name in ("ore-facts", "ore-refine", "ore-held"):
+            if len(inside(card, name, arg)) != 1:
+                probs.append(f"blocks: the ore card #{card.get('id')} needs {name} {arg} once")
+    for name, arg, b0, *_ in blocks:
+        card = ores.get(arg)
+        if name in ("ore-facts", "ore-refine", "ore-held") and (card is None or not card.start <= b0 < card.end):
+            probs.append(f"blocks: {name} {arg} at line {tree.line_of(b0)} sits in no ore card for {arg}")
+    journal = tree.by_id().get("journal")
+    for day in (journal.find_all(lambda n: n.tag == "details" and "day" in n.classes) if journal is not None else []):
+        dm = DAY_ID_RE.match(day.get("id", ""))
+        if dm and len(inside(day, "journal-day", dm.group(1))) != 1:
+            probs.append(f"blocks: the journal day #{day.get('id')} needs journal-day {dm.group(1)} once, inside it")
+    for rid in (state or {}).get("recipes") or {}:
+        if ("recipe-held", rid) not in {(b[0], b[1]) for b in blocks}:
+            probs.append(f"blocks: the recipe {rid!r} of the state file has no recipe-held {rid} on the page")
+    return probs
+
+
+def check_blocks(page, state, paths, tree, built=False):
+    blocks, errs = find_blocks(page)
+    probs = [f"blocks: {e}" for e in errs]
+    if errs:
+        return probs
+    probs += check_required(tree, blocks, state)
+    if not state:
+        return probs
+    try:
+        again, problems = render(page, state, paths)
+    except BlockError as e:
+        return probs + [f"blocks: {e}"]
+    for k, v in problems.items():
+        probs.append(f"blocks: {k}: {v}")
+    if again != page:
+        new_blocks, _ = find_blocks(again)
+        old = {(b[0], b[1], i): page[b[3]:b[4]] for i, b in enumerate(blocks)}
+        new = {(b[0], b[1], i): again[b[3]:b[4]] for i, b in enumerate(new_blocks)}
+        for key in old:
+            if old[key] != new.get(key):
+                name = f"{key[0]} {key[1]}" if key[1] else key[0]
+                line = page.count("\n", 0, blocks[key[2]][2]) + 1
+                probs.append(f"blocks: line {line}: {name} " + (
+                    "does not settle: built twice it comes out different (a block reads what another writes)" if built
+                    else "is out of date or was edited by hand (run build)"))
+    return probs
+
+
+def check_plan(state, paths):
+    probs = []
+    plan = plan_from_state(state)
+    try:
+        left = plan_left_out(plan, paths)
+    except BlockError as e:
+        return [f"plan: {e}"]
+    if left:
+        probs.append(f"plan: the dashboard's plan.normalize() would leave out {left}")
+    if not paths.plan_out.exists():
+        probs.append(f"plan: {paths.plan_out} does not exist (run build)")
+    elif paths.plan_out.read_bytes() != plan_bytes(plan):
+        probs.append(f"plan: {paths.plan_out} is out of date with the state file (run build)")
+    return probs
+
+
+def page_problems(page, state, paths, built=False):
+    """Every check on one page text (the file, or the page a build made in memory). A check that cannot run is
+    itself a problem, never a traceback."""
+    tree = Tree(page)
+    runs = [("tags", lambda: check_tags(tree)), ("ids", lambda: check_ids(tree)),
+            ("pinned", lambda: check_pinned(tree, state) if state else []),
+            ("files", lambda: check_files(tree, page, paths.page.parent)), ("network", lambda: check_network(page, tree)),
+            ("marks", lambda: check_marks(tree)), ("journal", lambda: check_journal(tree)),
+            ("blocks", lambda: check_blocks(page, state, paths, tree, built))]
+    probs = []
+    for name, fn in runs:
+        try:
+            probs += fn()
+        except Exception as e:
+            probs.append(f"{name}: the check could not run ({type(e).__name__}: {e})")
+    return probs
+
+
+def check(paths, out=print):
+    """Every check on the page, the state file and plan.json. Returns 0 when all pass, else 1."""
+    probs = []
+    state, errs = load_state(paths.state)
+    probs += [f"state: {e}" for e in errs]
+    if errs:
+        state = None
+    try:
+        _raw, page, _crlf = read_page(paths.page)
+    except (OSError, BlockError, ValueError) as e:
+        out(f"check: cannot read the page ({e})")
+        return 1
+    probs += page_problems(page, state, paths)
+    if state:
+        for name, fn in (("pinned", lambda: pinned_history_problems(state, paths)), ("plan", lambda: check_plan(state, paths))):
+            try:
+                probs += fn()
+            except Exception as e:
+                probs.append(f"{name}: the check could not run ({type(e).__name__}: {e})")
+    for p in probs:
+        out("FAIL   " + p)
+    tree = Tree(page)
+    blocks, _ = find_blocks(page)
+    old_src = len(tree.root.find_all(lambda n: "src" in n.classes and n.tag == "span"))
+    out(f"check: {len(probs)} problem{'s' if len(probs) != 1 else ''}; {len(blocks)} blocks, "
+        f"{len(tree.by_id())} ids, {len(journal_entries(Ctx(state or {}, paths, page)))} journal entries"
+        + (f"; {old_src} old .src tags not yet turned into marks" if old_src else ""))
+    return 1 if probs else 0
+
+
+# ====================================================================== shots
+BROWSERS = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+BELOW_NORMAL = 0x00004000
+NO_WINDOW = 0x08000000
+
+
+def find_browser():
+    env = os.environ.get("GAMEPLAN_BROWSER")
+    if env:
+        return env
+    for b in BROWSERS:
+        if os.path.exists(b):
+            return b
+    for name in ("msedge", "microsoft-edge", "google-chrome", "chromium", "chromium-browser", "chrome"):
+        p = shutil.which(name)
+        if p:
+            return p
+    return None
+
+
+def shot_list(page, widths=(1920, 1000), height=2600, big=True):
+    """(name, query, width, height) for every section of the page, plus the top of the page and Now at 4K."""
+    tree = Tree(page)
+    secs = [n.get("id") for n in tree.root.find_all(lambda n: n.tag == "section" and "sec" in n.classes and n.get("id"))]
+    shots = [("00-top", "", 1920, 1080)]
+    for i, sid in enumerate(secs, 1):
+        for w in widths:
+            shots.append((f"{i:02d}-{sid}-{w}", f"&only={sid}", w, height if w >= 1280 else int(height * 1.4)))
+    if big and secs:
+        shots.append((f"99-{secs[0]}-3840", f"&only={secs[0]}", 3840, 2160))
+    return shots
+
+
+def shot_command(exe, profile, page_path, out_png, query, w, h, theme):
+    url = Path(page_path).resolve().as_uri() + f"?theme={theme}" + query
+    return [exe, "--headless=new", f"--user-data-dir={profile}", f"--screenshot={out_png}", f"--window-size={w},{h}",
+            "--force-device-scale-factor=1", "--hide-scrollbars", "--disable-gpu", "--no-first-run",
+            "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
+            "--disable-sync", "--disable-extensions", "--force-prefers-reduced-motion", url]
+
+
+def shots(paths, out_dir=None, words=(), out=print):
+    exe = find_browser()
+    if not exe:
+        out("shots: no Edge, Chrome or Chromium found (set GAMEPLAN_BROWSER)")
+        return 1
+    page = paths.page.read_text(encoding="utf-8")
+    out_dir = Path(out_dir or paths.page.parent / "shots")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    profile = tempfile.mkdtemp(prefix="gameplan-shots-")
+    flags = (BELOW_NORMAL | NO_WINDOW) if os.name == "nt" else 0
+    bad = 0
+    try:
+        for name, query, w, h in shot_list(page):
+            if words and not any(wd in name for wd in words):
+                continue
+            for theme in ("light", "dark"):
+                png = out_dir / f"{name}-{theme}.png"
+                if png.exists():
+                    png.unlink()
+                subprocess.run(shot_command(exe, profile, paths.page, png, query, w, h, theme), stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=120, creationflags=flags)
+                ok = png.exists()
+                bad += not ok
+                out(("ok     " if ok else "FAIL   ") + str(png))
+    finally:
+        shutil.rmtree(profile, ignore_errors=True)
+    return 1 if bad else 0
+
+
+# ====================================================================== command line
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("command", choices=("build", "check", "shots"))
+    ap.add_argument("words", nargs="*", help="shots: only the shots whose name holds one of these words")
+    ap.add_argument("--page", help="the page (default gameplan/index.html)")
+    ap.add_argument("--state", help="the state file (default gameplan/data/state.json)")
+    ap.add_argument("--plan-out", help="the dashboard's plan (default dashboard/data/plan.json)")
+    ap.add_argument("--history", help="where copies go before a change (default gameplan/history)")
+    ap.add_argument("--ref", help="the dashboard's reference tables (default dashboard/reference)")
+    ap.add_argument("--rig", help="the rig reference (default dashboard/web/rig/rig.json)")
+    ap.add_argument("--dashboard", help="the dashboard folder, for its plan.py (default dashboard)")
+    ap.add_argument("--out", help="shots: the folder for the pictures (default: shots/ beside the page)")
+    a = ap.parse_args(argv)
+    paths = Paths(a.page, a.state, a.plan_out, a.history, a.ref, a.rig, a.dashboard)
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+        except (ValueError, OSError):
+            pass
+    if a.command == "build":
+        return build(paths)
+    if a.command == "check":
+        return check(paths)
+    return shots(paths, a.out, a.words)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
