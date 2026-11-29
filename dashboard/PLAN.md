@@ -131,7 +131,8 @@ worktrees, is in `.claude/scbot/notes/T044/NOTES.md`, "Stage order", and in the 
    patch on `main`, bring the patch onto `a3365ba`, a confirming run of the whole suite on
    `main`, the commit, and removing the `T006` worktree and its branch.
 2. **Settings S2, the frame** (`T042`), then **S3, the gear, the pop-up and the endpoint**
-   (`T043`), one after the other.
+   (`T043`), one after the other; then `open` and the shortcut taking a forced layout's shape
+   (`T059`, the user's answer of 2026-11-29).
 3. **Terminal 4b-B, the service side** (`T026`). By `T044` it can go in a worktree beside the
    page-only builds and, with one merge, beside S1; not beside 6b-B. Then **4b-C, the window
    key** (`T027`, after B, not beside S2), then **4b-D, the panel** (`T028`, after B, C, S1 and
@@ -194,8 +195,10 @@ The items, by subject:
      and bringing the patch onto `a3365ba` (its notes: `.claude/scbot/notes/T050/`). Not done
      in S1: THEME.md's own item 2 (so `TheReferenceModule` still compares up to `sheet()`), and
      the review's F6, a look, which is the user's call.
-   - **S2** (`T042`) and **S3** (`T043`) after it. Three of SETTINGS.md's questions are still
-     the user's ("Questions waiting for the user", rows 13 to 15): S2 needs the answer to 13.
+   - **S2** (`T042`) and **S3** (`T043`) after it. SETTINGS.md's questions 2 to 4 are answered
+     (2026-11-29, §15), each as recommended: a forced layout in a window of the other shape is
+     drawn smaller and whole; Portrait never turns the picture; and `open` and the shortcut give
+     the window the forced layout's shape (`T059`, after S3).
 6. **The rest of stage 4** (§12 stage 4 with §6, §8, §11 and §15; [`CLAUDE.md`](CLAUDE.md),
    "Stage 4: the window" and "Stage 4: the logon task").
    - Parts 1 and 2 are on `main`, and the task is registered ("In short").
@@ -276,8 +279,10 @@ For the dashboard:
 - Look at the rig reference in portrait, and at the theme's captures (`data/design/theme/`,
   `index.html` lists them): they have seen neither.
 - Fly a session with the dashboard running and say what to change (stage 5).
-- The logon task: sign out and in again, and see that the dashboard is back; `python
-  dashboard/scdash.py stop`, and see that it is still stopped ten minutes later.
+- The logon task: `python dashboard/scdash.py stop`, and see that it is still stopped ten
+  minutes later. (That a sign-in brings the dashboard back is seen: the PC started at 5:00:46 AM
+  on 2026-11-29, and the service's `pythonw.exe` was created at 5:00:58 AM with `svchost.exe` as
+  its parent **[seen in the process table and `status` at about 5:04 AM]**.)
 - Time the actions list's start-up step three times: right after a Windows restart (a cold
   cache), while the game is loading, and in the PU. Each: `python dashboard/scdash.py stop`,
   delete `dashboard/data/rig/actions.state.json`, `python dashboard/scdash.py start`, then read
@@ -301,9 +306,6 @@ fourth session; answered ones are gone (they are in §15).
 | 9 | Rig reference: the five layout questions put to them at about 6:40 AM on 2026-11-28 with the mockup's captures (unchanged rows gray or white, Find's text box, the feed while the reference is open, missile in the filter, unbound controls on the drawings). No answer is in the notes. | The designer's five recommendations (`data/design/rig/NOTES.md`, "For the user to decide"). The built section follows them except in two places its builder chose otherwise (`data/handoff/session4/views-rig/NOTES.md`, "Decisions to confirm"). | - | The rig reference's design pass (`T013`). |
 | 10 | Shield faces: which seat were they in when the faces worked in the Corsair? Asked, not answered; the docs assume the pilot seat. | - | - | Nothing. |
 | 11 | `SCBOT.md` grew from 255 to about 490 lines with the crew rules. Do they want an Architect to trim it? | An offer, not a recommendation. Nothing of theirs may be lost; the prompts' review audited that once. | - | `T016`. |
-| 13 | Settings (SETTINGS.md question 2): "Landscape" or "Portrait" in a window of the other shape. | **Drawn smaller and whole** (under 18 px only while forced, and the page says so with the percentage). | Full size and scrolled: the floor holds. | S2 (`T042`). |
-| 14 | Settings (question 3): should Portrait turn the picture a quarter turn? | **No:** Windows' own display setting turns the display, with sharp text and a pointer that moves the right way. | Yes: a design of its own, with softer text. | Nothing. |
-| 15 | Settings (question 4): with Layout set to Landscape or Portrait, should `open` and the shortcut make the window that shape on the main screen? | **Yes:** a forced layout then fills its window at full size. | No: the window stays landscape unless `--portrait` is typed. | A later slice of stage 4's window work; none is queued. |
 
 Decisions builders made on the way, open to change and not yet shown to the user as such:
 `FAR_TIMER_HOURS` = 3 (on Now, a countdown further out steps back and the next step leads);
@@ -2377,8 +2379,15 @@ recommendation first; each was the recommendation):
 
 They also said of the first captures: "those images look ok".
 
-Still to be put to the user, with a recommendation, before the stage that needs it: how far to
-harden the token for the Claude terminal (§8, three options; stage 4b).
+**Decided by the user on 2026-11-29, at about 5:07 AM**, on the settings pop-up's questions 2
+to 4 ([`design/settings/SETTINGS.md`](design/settings/SETTINGS.md), "Questions for the user";
+asked by SCBOT-1, recommendation first; each was the recommendation):
+
+| Decision | Their answer | What was turned down |
+| --- | --- | --- |
+| "Landscape" or "Portrait" forced in a window of the other shape | **Drawn smaller and whole**, under the 18 px floor only while forced; the pop-up and a note say so with the percentage. | Full size and scrolled. |
+| Should Portrait turn the picture a quarter turn? | **No:** Windows' own display setting turns the display; the page follows the window. | A turned page, with softer text and a pointer that moves sideways. |
+| With a layout forced, do `open` and the shortcut make the window that shape on the main screen? | **Yes** (`T059`, after S3). | The window stays landscape unless `--portrait` is typed. |
 
 What "permanent" means, so nobody is surprised later: while the game runs, any program on this PC
 can read the stream, not only the dashboard. To undo it, delete the variable
