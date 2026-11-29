@@ -20,7 +20,7 @@ import scdash_testlib as lib  # noqa: F401  (puts dashboard/ on sys.path)
 import test_service_helpers as h
 from unittest import mock
 
-from scdash import config, server, winutil
+from scdash import config, server, service, winutil
 from scdash.server import CHANGE, PRIVATE, READ, Hub, Server
 from test_service import make_junction
 
@@ -789,6 +789,92 @@ class RigFolderRule(unittest.TestCase):
         srv = self.serve()
         self.assertEqual(set(srv.files), set(server.FILES))
         self.assertEqual(self.warnings, [])
+
+
+class ActionsRoute(unittest.TestCase):
+    """GET /rig/actions.json (design/actions/ACTIONS.md §5.6, stage B): a route the service
+    registers, served from the instance's data folder by rig.json's rules (a plain folder and a
+    plain file of at most 1 MiB, read at each request), a 404 before the file exists and for
+    anything else; the record beside it is never served. A real service in this process, with
+    SCDASH_ACTIONS=off (the helpers' value): the route is there all the same."""
+
+    def setUp(self):
+        from test_service import Probe, settings
+        self.inst = h.Instance()
+        self.inst.write_log(h.log_bytes())
+        self.svc = service.Service(self.inst.data, self.inst.log, settings(), probe=Probe(False), names=lib.NAMES)
+        self.thread = threading.Thread(target=self.svc.run)
+        self.thread.start()
+        self.port = h.wait_until(lambda: (service.read_json(self.svc.paths.run) or {}).get("port"), 15)
+        self.assertTrue(self.port)
+        self.rig = self.inst.data / "rig"
+        self.list = self.rig / "actions.json"
+
+    def tearDown(self):
+        self.svc.request_stop()
+        self.thread.join(30)
+        self.svc.close()
+        self.inst.cleanup()
+
+    def get(self, path, **kw):
+        return h.request(self.port, "GET", path, **kw)
+
+    def test_a_404_until_the_file_is_there_then_served_without_a_restart(self):
+        self.assertIsNone(self.svc._actions, "off: no step")
+        self.assertEqual(self.get("/rig/actions.json")[0], 404)
+        self.rig.mkdir()
+        self.assertEqual(self.get("/rig/actions.json")[0], 404)
+        self.list.write_bytes(b'{"_meta": {"schema": 1}}\n')
+        status, hdr, body = self.get("/rig/actions.json")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, b'{"_meta": {"schema": 1}}\n')
+        self.assertEqual(hdr["content-type"], "application/json; charset=utf-8")
+        for k, v in server.COMMON_HEADERS:
+            self.assertEqual(hdr.get(k.lower()), v, k)
+        self.list.write_bytes(b'{"_meta": {"schema": 1}, "n": 2}\n')
+        self.assertEqual(self.get("/rig/actions.json")[2], b'{"_meta": {"schema": 1}, "n": 2}\n', "read at each request")
+        self.assertEqual(self.get("/rig/actions.json", host="evil.example:%d" % self.port)[0], 403)
+        self.assertEqual(self.get("/rig/actions.json", headers={"Sec-Fetch-Site": "cross-site"})[0], 403)
+        self.assertEqual(h.request(self.port, "HEAD", "/rig/actions.json")[0], 405)
+        self.assertEqual(h.request(self.port, "POST", "/rig/actions.json", body={})[0], 405)
+
+    def test_what_is_never_served(self):
+        self.rig.mkdir()
+        (self.rig / "actions.state.json").write_text('{"schema": 1}', encoding="utf-8")
+        (self.rig / "other.json").write_text("{}", encoding="utf-8")
+        for path in ("/rig/actions.state.json", "/rig/other.json", "/rig/actions.json", "/rig/ACTIONS.JSON",
+                     "/rig/actions.json/", "/rig/../data/rig/actions.json", "/data/rig/actions.json"):
+            self.assertEqual(self.get(path)[0], 404, path)
+
+    def test_a_hard_link_and_a_file_over_1_mib_are_not_served(self):
+        self.rig.mkdir()
+        self.list.write_bytes(b"{}")
+        os.link(self.list, self.inst.dir / "second-name.json")
+        self.assertEqual(self.get("/rig/actions.json")[0], 404, "a file with two names")
+        os.remove(self.inst.dir / "second-name.json")
+        self.assertEqual(self.get("/rig/actions.json")[0], 200)
+        self.list.write_bytes(b" " * (config.MAX_RIG_FILE_BYTES + 1))
+        self.assertEqual(self.get("/rig/actions.json")[0], 404, "over 1 MiB")
+        self.list.write_bytes(b" " * config.MAX_RIG_FILE_BYTES)
+        self.assertEqual(self.get("/rig/actions.json")[0], 200, "1 MiB itself is served")
+
+    def test_a_junction_is_not_followed(self):
+        target = self.inst.dir / "elsewhere"
+        target.mkdir()
+        (target / "actions.json").write_bytes(b"{}")
+        if not make_junction(self.rig, target):
+            self.skipTest("no junction could be made")
+        try:
+            self.assertEqual(self.get("/rig/actions.json")[0], 404, "data/rig a junction")
+        finally:
+            os.rmdir(self.rig)
+        self.rig.mkdir()
+        if not make_junction(self.list, target):
+            self.skipTest("no junction could be made")
+        try:
+            self.assertEqual(self.get("/rig/actions.json")[0], 404, "the list a junction")
+        finally:
+            os.rmdir(self.list)
 
 
 class Binding(unittest.TestCase):

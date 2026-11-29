@@ -171,6 +171,16 @@ if contain_the_run() not in ("on", "off", "not Windows"):
     sys.stderr.write("\n[test_service_helpers: no job object for this run (%s): a killed run can leave the "
                      "processes it started running]\n" % JOB_STATE)
 
+# The actions list's start-up step (scdash/actions.py) runs the real builder on the real Data.p4k
+# unless SCDASH_ACTIONS says otherwise, and every test instance's game folder is the real install.
+# So the run itself has `off`, and so has every process it starts: `cli()` and `Instance.spawn()`
+# set it in their child's environment, and any other start inherits it from here. A test of the
+# step names the stand-in instead (tests/actions_standin.py), in its own process or through the
+# `actions` argument of those two (ACTIONS.md §5.5, "Tests and replays").
+ACTIONS_ENV = "SCDASH_ACTIONS"
+ACTIONS_STANDIN = Path(__file__).resolve().parent / "actions_standin.py"
+os.environ[ACTIONS_ENV] = "off"
+
 
 def free_port():
     """A port nothing listens on now (never the live or replay default)."""
@@ -240,10 +250,12 @@ def request(port, method, path, headers=None, body=None, host=None):
     return raw_request(port, ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + data)
 
 
-def cli(*args, timeout=60):
-    """Run `python dashboard/scdash.py <args>` from the repo root."""
+def cli(*args, timeout=60, actions="off"):
+    """Run `python dashboard/scdash.py <args>` from the repo root, with SCDASH_ACTIONS `actions`
+    (`off`: no actions step in an instance it starts; a path: that stand-in)."""
     env = dict(os.environ)
     env.pop(config.LIVE_ENV, None)
+    env[ACTIONS_ENV] = str(actions)
     p = subprocess.run([sys.executable, str(SCRIPT)] + [str(a) for a in args], cwd=str(REPO),
                        capture_output=True, text=True, encoding="utf-8", errors="replace",
                        timeout=timeout, env=env)
@@ -378,13 +390,14 @@ class Instance:
             out += ["--process", process]
         return out + list(extra)
 
-    def spawn(self, process=None):
+    def spawn(self, process=None, actions="off"):
         """Start an instance as a child of this test (`run --background`), so the test holds its
-        handle and can crash it with `crash()`. Waits until it answers."""
+        handle and can crash it with `crash()`. Waits until it answers. SCDASH_ACTIONS is `actions`
+        (`off`, or the stand-in's path)."""
         cmd = [sys.executable, str(SCRIPT), "run", "--background"] + [str(a) for a in self.args(process=process)]
         kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if winutil.IS_WINDOWS else {}
         proc = subprocess.Popen(cmd, cwd=str(REPO), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, **kw)
+                                stderr=subprocess.DEVNULL, env=dict(os.environ, **{ACTIONS_ENV: str(actions)}), **kw)
         self.procs.append(proc)
         paths = service.Paths(self.data)
         ok = wait_until(lambda: proc.poll() is not None or service.instance_info(paths, self.port)["healthy"], 20)

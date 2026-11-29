@@ -69,6 +69,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 from . import __version__, board as boardlib, config, refdata, theme as themelib, winutil
+from . import actions as actionslib
 from .names import LocationNames
 from .pipeline import LogReader
 from .plan import MAX_QUICK, PlanStore, VIEWS as VIEW_NAMES
@@ -722,6 +723,7 @@ class Service:
         self._run_give_up = None         # when an instance nothing can find stops trying
         self._links_logged = set()       # junctions and links already reported
         self._exit_code = EXIT_OK        # what run() returns once the loop ends
+        self._setup_actions()            # the actions list's start-up step, or none (SCDASH_ACTIONS)
 
     # ------------------------------------------------------------------ logging
 
@@ -834,6 +836,7 @@ class Service:
             self.port = self.server.port
             self._write_run()
             lg.info("listening on http://127.0.0.1:%d/", self.port)
+            self._start_actions()                     # its build waits for the first read, on its own thread
             self._install_signals()
             self._loop()
             return self._exit_code
@@ -962,6 +965,7 @@ class Service:
         srv.route("POST", "/api/view/live", self._api_live, CHANGE)
         srv.route("POST", "/api/timers/add", self._api_timer_add, CHANGE)
         srv.route("POST", "/api/timers/remove", self._api_timer_remove, CHANGE)
+        srv.route("GET", "/rig/actions.json", self._rig_actions, READ)   # from the data folder (ACTIONS.md §5.6)
 
     # ------------------------------------------------------------------ changes from the page
 
@@ -1195,7 +1199,81 @@ class Service:
             "reference_tables": list(refdata.shared().loaded),
             "window": self.gamewin.status(),
             "theme": dict(self.theme.block(), **{"from": self._theme_from}),
+            "actions": self._actions_status(),
         }))
+
+    # ------------------------------------------------------------------ the actions list (ACTIONS.md §5.5, §5.6)
+
+    def _setup_actions(self):
+        """The switch, read once, when the service is made (`actionslib.switch`). Live: the route
+        serves this data folder's list, and unless the switch is `off` a step checks it once at the
+        start (`_start_actions`). A replay runs no step (its data folder is temporary): with the
+        switch unset its route serves the default data folder's list, read-only, and its message
+        carries a `ready` block read from that list once; `off` or a script path: no block, 404."""
+        kind, builder = actionslib.switch()
+        self._actions = None
+        self._actions_block = None       # service.actions in the message; replaced whole, never changed in place
+        if self.mode == "replay":
+            self._actions_list = actionslib.list_path(config.DATA_DIR) if kind == "builder" else None
+            return
+        self._actions_list = actionslib.list_path(self.paths.data)
+        if kind == "off":
+            return
+        live = Path(self.settings["live"]) if self.settings.get("live") else config.default_live()
+        self._actions = actionslib.Step(
+            self.paths.data, live, builder, self.log, publish=self._actions_changed,
+            linked=lambda path: self._linked(path, include_self=True), write=self._write, error=self._error,
+            ready=lambda: self._first_read_done, stopping=lambda: self._closing)
+
+    def _start_actions(self):
+        """At the start, once the server listens: the step's first block (`checking`) and its thread,
+        whose build waits for the log's first read; the temporary files a stopped instance left in
+        data/rig/ swept first. In a replay, the block read from the default folder's list."""
+        if self._actions is not None:
+            rig = self.paths.data / actionslib.RIG_DIR
+            if not self._linked(rig, include_self=True):
+                swept = sweep_temp_files(rig)
+                if swept:
+                    self.log.info("removed %d temporary file(s) a stopped instance left in %s/", swept, rig.name)
+            self._actions.start()
+        elif self.mode == "replay" and self._actions_list is not None:
+            block = actionslib.replay_block(self._actions_list)
+            if block is not None:
+                with self._lock:
+                    self._actions_block = block
+                    self._dirty = True
+
+    def _actions_changed(self, block):
+        """The step's block changed (`checking`, `building`, then `ready` or `failed`): stored and sent
+        at once, the way a change from the page is (`_after_change`), from the step's own thread, so
+        the result does not wait for the loop's next turn (10 s with no game). Before the log's
+        first read, and while the reader catches up on a large log, it is only stored: the loop's
+        own next message carries it (nothing half-read goes out). After a stop, nothing."""
+        seq = None
+        with self._lock:
+            if self._closing:
+                return
+            self._actions_block = dict(block)
+            self._dirty = True
+            if self._first_read_done:
+                self._after_change(self.clock.now())
+                seq = self._take_pending_save()
+        if seq:
+            self._write_snapshot(seq)
+
+    def _actions_status(self):
+        """`status`'s `actions`: the block, and the record's result, exit code and time. No path."""
+        block = self._actions_block
+        if block is None:
+            return None
+        outcome = self._actions.outcome if self._actions is not None else {}
+        return dict(block, result=outcome.get("result"), code=outcome.get("code"), took_ms=outcome.get("took_ms"))
+
+    def _rig_actions(self, req):
+        """GET /rig/actions.json, from the data folder, by rig.json's rules: a plain folder and a plain
+        file of at most 1 MiB, read from disk at each request; a 404 for anything else, and before
+        the first build. The record beside it has no route."""
+        return actionslib.serve(self._actions_list)
 
     # ------------------------------------------------------------------ the loop
 
@@ -1929,11 +2007,14 @@ class Service:
         self._note_unmapped(state, self.board)
 
     def _service_block(self):
-        return {"mode": self.mode, "pid": os.getpid(), "started": self.started_iso,
-                "game_running": bool(self.game_running), "game_since": iso(self.game_since),
-                "log_found": self.log_status not in ("missing", None),
-                "replay": self._replay_block(), "terminal": bool(self.settings["terminal"]["enabled"]),
-                "theme": self.theme.block()}
+        out = {"mode": self.mode, "pid": os.getpid(), "started": self.started_iso,
+               "game_running": bool(self.game_running), "game_since": iso(self.game_since),
+               "log_found": self.log_status not in ("missing", None),
+               "replay": self._replay_block(), "terminal": bool(self.settings["terminal"]["enabled"]),
+               "theme": self.theme.block()}
+        if self._actions_block is not None:           # absent with SCDASH_ACTIONS=off (ACTIONS.md §5.5)
+            out["actions"] = dict(self._actions_block)
+        return out
 
     def _replay_block(self):
         if self.replay_info is None:

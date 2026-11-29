@@ -161,8 +161,13 @@ what; this plan says what is to be built.
    - **Stages 0 and A are on `main` (2026-11-28), each reviewed (`T038`) with a fix round and a
      confirming run:** `8a8d241` the activation reader (any letter case), and stage A's
      `python tools/gamedata.py actions` (769 listed, 119 bound; 0.6 s, 83 MB; `Data.p4k` opened
-     with full sharing, reads capped, a cut frame or a damaged list refused). Next: stage B
-     (`T003`), after the theme lands.
+     with full sharing, reads capped, a cut frame or a damaged list refused).
+   - **Stage B is on `main` too** (`T003`, reviewed by `T047`, a fix round): at each start the
+     service keeps the list when six input stats match its record, and otherwise runs the
+     builder as a child after the first read (0.45 s, the service at 25 to 26 MB);
+     `GET /rig/actions.json`, `service.actions`; `SCDASH_ACTIONS` (off in every test). Next:
+     **C1 and C2, the page inside Find** (`T004`, `T024`); the page should retry the list once
+     (about 1 % of requests get a 404 while it is replaced).
    - Stages 0 and A share no file with the theme's build. B, C1 and C2 share `service.py`,
      `config.py`, `app.js` and `style.css` with it and go after it.
 5. **A settings pop-up behind a small gear icon** (designed and reviewed 2026-11-28, not built).
@@ -291,6 +296,12 @@ For the dashboard:
 - Look at the rig reference in portrait, and at the theme's captures (`data/design/theme/`,
   `index.html` lists them): they have seen neither.
 - Fly a session with the dashboard running and say what to change (stage 5).
+- Time the actions list's start-up step three times: right after a Windows restart (a cold
+  cache), while the game is loading, and in the PU. Each: `python dashboard/scdash.py stop`,
+  delete `dashboard/data/rig/actions.state.json`, `python dashboard/scdash.py start`, then read
+  `actions.took_ms` from `status --json` and the "actions list: built" line in
+  `dashboard/data/service.log`. Targets: under 3 s and 100 MB (over 3 s is reported, not a
+  failure).
 - Compare the telemetry readouts with the cockpit, once stage 6 shows them (ten steps, in
   `.claude/scbot/notes/T029/briefs/6b-C.brief.md`).
 

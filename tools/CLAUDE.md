@@ -45,8 +45,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `build_actions()` is its pure core (tested on an invented game part,
     `dashboard/tests/samples/actions_game.json`); `--check` writes nothing and exits 10 when the file
     would change; exit codes start at 10 (Python's own are 1 and 2), so that the dashboard's
-    service can tell failures apart without reading text (its start-up step, stage B, is not built
-    yet). Rules that must hold:
+    service can tell failures apart without reading text (its start-up step, stage B, is
+    `dashboard/scdash/actions.py`, 2026-11-28). Rules that must hold:
     - **One state function** (`slot_state()`) decides bound / cleared / stock / unbound for both
       `check`'s GHOST lines and the list. `check`'s output must not move: test 13 keeps the old
       `cmd_check` beside the new one and compares their lines on the real profile.

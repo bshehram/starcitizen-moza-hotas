@@ -784,7 +784,9 @@ on `GET /api/state`:
 ```json
 {"service": {"mode": "live", "pid": 4242, "started": "2026-11-26T23:05:00.000Z", "game_running": true,
              "game_since": "2026-11-26T23:11:20.000Z", "log_found": true, "replay": null, "terminal": false,
-             "theme": {"base": "0,0,255", "rev": "r555fe09dd6ba", "accent": "base", "pale": 0.0}},
+             "theme": {"base": "0,0,255", "rev": "r555fe09dd6ba", "accent": "base", "pale": 0.0},
+             "actions": {"state": "ready", "rev": 1, "has_list": true, "build": "4.10.201.48085",
+                         "generated": "2026-11-28", "reason": null}},
  "clock": {"rate": 1.0, "real": 0, "virtual": 0, "session_end": null},
  "flags": {"hangar_stuck": false},
  "state": {"schema": 1, "session": {"…": "…"}, "feed": ["…"], "…": "…"},
@@ -793,7 +795,7 @@ on `GET /api/state`:
 
 | Key | What it is |
 | --- | --- |
-| `service` | `mode` (`live` or `replay`), `pid` and `started` (which instance sent it: the page reloads itself when they change, because a restarted service has a new token), `game_running`, `game_since`, `log_found`, `replay` (null live; in a replay `{"source", "speed", "from", "to", "done"}`), `terminal` (the terminal region is laid out), `theme` (below). |
+| `service` | `mode` (`live` or `replay`), `pid` and `started` (which instance sent it: the page reloads itself when they change, because a restarted service has a new token), `game_running`, `game_since`, `log_found`, `replay` (null live; in a replay `{"source", "speed", "from", "to", "done"}`), `terminal` (the terminal region is laid out), `theme` (below), `actions` (below; absent when the service runs no actions step). |
 | `clock` | The page's "now" is `virtual + (Date.now() - real) * rate`: the system clock live (`rate` 1, `real` and `virtual` 0), the replay's clock in a replay (`rate` 0 once the replay is over). `session_end`: milliseconds, once the game is not running, else null. |
 | `flags` | Facts that need the clock and are not in the board: `hangar_stuck`. |
 | `state` | `State.to_dict(private=False)`: the stage 2 state, with the stage 3 additions above. The page reads two parts of it, below. |
@@ -826,6 +828,31 @@ removing the old link once the new one has loaded (on an error it removes the ne
 again 5 s later). The base is looked at live, where `plan.json` is: a change of `theme.base` in
 `config.json` goes out with the next message, within a second or two while the game runs and
 within one loop turn (about 10 s) while it does not. With `--base` the file's `theme` is not read.
+
+**`service.actions`** (since the actions view's stage B, `design/actions/ACTIONS.md` §5.5; read
+from the code and checked by `tests/test_actions_step.py`): the list of the game's actions
+(`GET /rig/actions.json`, schema in [`RIG.md`](RIG.md), "actions.json") as the service's
+start-up step left it. The service checks the list once, when it starts, and builds it again only
+when something it was made from changed (a game patch, `MOZA.xml`, `rig.json`, the builder) or
+the last build could not read the game's files; nothing watches it while the service runs.
+
+| Field | Values |
+| --- | --- |
+| `state` | `checking` (the start, before the step has decided), `building` (the builder is running), `ready` (the list was kept, or built), `failed` (the build failed or ran out of time; a list on disk is the last good one). |
+| `rev` | An integer, 0 at each start, one higher each time the list on disk was replaced by this start's build. Fetch the list again when it differs from the `rev` you fetched under (the page reloads itself when the service restarts, so `rev` needs no meaning across starts). |
+| `has_list` | Whether a list is on disk that `GET /rig/actions.json` serves (by its rule: a plain folder, a plain file). After a failure: the last good one. |
+| `build`, `generated` | The list's own `_meta.build.version` and `_meta.generated`, as the step read them: texts of at most 40 characters with no control or bidi character, or null (no list, or not read yet: always null while `checking`). |
+| `reason` | With `failed`, one of `no-game`, `no-zstd`, `no-rig`, `no-profile`, `no-builder`, `busy`, `timeout`, `error`; else null. The page turns each into a sentence (ACTIONS.md §6.6). **No path and no text of the builder reach the message;** its last lines go to the service's log. |
+
+- It is sent the moment it changes, from the step's own thread (each change costs one message, and
+  `state.json` is saved at the loop's pace as after any message), except before the log's first
+  read and while the service catches up on a large log: then the loop's next message carries it.
+- **Absent** when the service runs no step: with `SCDASH_ACTIONS=off` (every test instance), and in
+  a replay with no usable list in the default data folder. A replay never builds: with the
+  variable unset it serves `dashboard/data/rig/actions.json` read-only and its message carries a
+  `ready` block read from that list once, at its start (`rev` 0); with `off` or a script path,
+  no block and a 404.
+- The game's version the page compares the list's `build` with is `state.session.version`.
 
 When a message is sent:
 
@@ -872,8 +899,9 @@ JSON object with exactly the listed fields (an unknown or a missing one is a 400
 | `GET /theme.css` | - | The base color's 13 derived tokens as one rule, `text/css; charset=utf-8`: `:root{--theme-rev:<rev>;--c-bg:#070A0F;...}` and a line feed (`theme.sheet`). `--theme-rev` equals the message's `service.theme.rev`. A query string changes nothing (`?v=<rev>` is only the page's way to name a new sheet). |
 | `GET /rig/rig.json` | - | The rig reference's data (`application/json`), written by `tools/regen_cards.py`. |
 | `GET /rig/<name>.png` | - | A diagram, for each view's `image` in `rig.json`. Take the names from `rig.json`; do not write them into the page. |
+| `GET /rig/actions.json` | - | The game's actions list (`application/json; charset=utf-8`), from the data folder (`data/rig/actions.json`, git-ignored, written by `tools/gamedata.py actions`), read from disk at each request, so a list built after the start is served with no restart. A 404 when there is none yet, and for a folder or a file that is a junction, a link or a hard link, or a file over 1 MiB: the rules of `rig.json`. In a replay: the default data folder's list, read-only (above). `actions.state.json` beside it has no route. |
 | `GET /api/health` | - | `{"program": "scdash", "pid", "started"}` and nothing else. |
-| `GET /api/status` | - | The instance's figures (what `scdash.py status --json` prints under `status`), with `session` `{id, game, last_event, events, unreadable, withheld, withheld_tips}` (`withheld`: notices and objectives of a shape that may name a player, not read; `withheld_tips`: tip-shaped ones, never shown), `board` `{view, auto, rule, why, picked, builds, next_change, problems, problem_list}`, `plan` `{path, loaded, notice, updated, run}`, `user` `{read, quick_timers, pick}`, `reference_tables`, (stage 4) `window` `{with_game, close_after_game_minutes, follows_game, opening, own, own_open, close_due, last, last_at}`: the window following the game, where `own` is `{pid, name, opened}` of the browser the service started itself (null when it owns none), `own_open` whether that process is still the one it recorded, `close_due` when it asks it to close, and `last` its last decision in words, and `theme` `{base, rev, accent, pale, from}` (`from`: `"flag"` with `--base`, `"config.json"` when the file judged last held an accepted `theme.base`, else `"default"`). Every path in it (`data_dir`, `python`, `log.path`, `plan.path`) shows the user's profile folder as `%USERPROFILE%`, which keeps the Windows user name out, and so does `window.last` wherever a folder under it stands in the words (`window.hide_home`). |
+| `GET /api/status` | - | The instance's figures (what `scdash.py status --json` prints under `status`), with `session` `{id, game, last_event, events, unreadable, withheld, withheld_tips}` (`withheld`: notices and objectives of a shape that may name a player, not read; `withheld_tips`: tip-shaped ones, never shown), `board` `{view, auto, rule, why, picked, builds, next_change, problems, problem_list}`, `plan` `{path, loaded, notice, updated, run}`, `user` `{read, quick_timers, pick}`, `reference_tables`, (stage 4) `window` `{with_game, close_after_game_minutes, follows_game, opening, own, own_open, close_due, last, last_at}`: the window following the game, where `own` is `{pid, name, opened}` of the browser the service started itself (null when it owns none), `own_open` whether that process is still the one it recorded, `close_due` when it asks it to close, and `last` its last decision in words, `theme` `{base, rev, accent, pale, from}` (`from`: `"flag"` with `--base`, `"config.json"` when the file judged last held an accepted `theme.base`, else `"default"`) and `actions`: the `service.actions` block with the record's `result` (`built`, `kept-game`, `failed`), `code` (the builder's exit code, null when none ran to its end) and `took_ms` (the last check's time; for a list kept at this start, those of the build it was made by), or null without a step. Every path in it (`data_dir`, `python`, `log.path`, `plan.path`) shows the user's profile folder as `%USERPROFILE%`, which keeps the Windows user name out, and so does `window.last` wherever a folder under it stands in the words (`window.hide_home`). |
 | `GET /api/state` | - | The last message, or 503 `{"error": "no state yet"}` before the first one. |
 | `GET /api/stream` | - | The event stream above. |
 | `POST /api/view` | `{"view": "<name>"}`, one of `now`, `travel`, `mining`, `salvage`, `combat`, `cargo`, `mission`, `refinery`, `selling`, `preflight`, `idle`, `reference` | `{"ok": true, "view": {"name", "auto", "picked"}}`. Any other name is a 400 that lists the twelve. **503** `{"error": "still reading the log: pick again in a moment"}` while the service is catching up on a large log: a pick is kept under the context it was made in, and on a half-read state it would be dropped at once. |

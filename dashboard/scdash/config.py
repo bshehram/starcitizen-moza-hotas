@@ -145,6 +145,11 @@ SHUTDOWN_SAVE_SECONDS = 30.0         # ... and this long for its write (and one 
 MAX_DAMAGED_COPIES = 5               # state.damaged.json and state.damaged-2..5.json (the same for unmapped)
 MAX_RIG_IMAGES = 64                  # images served from web/rig/ (the cards make about ten)
 MAX_RIG_FILE_BYTES = 1 << 20         # each file served from web/rig/ (2026-11-28: the images 5 to 15 KB, rig.json 89 KB)
+# The actions list's start-up step (scdash/actions.py, design/actions/ACTIONS.md §5.5): the builder
+# is given this time limit (--time-limit) and ends itself when it is up (exit 17); the step waits
+# for it that long and the grace more, then stops waiting. The service ends no process.
+ACTIONS_BUILD_SECONDS = 30.0
+ACTIONS_WAIT_GRACE_SECONDS = 5.0
 MAX_CONFIG_BYTES = 1 << 20           # a larger config.json is not read: the defaults at the start, the theme kept live
 
 

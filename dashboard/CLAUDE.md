@@ -49,6 +49,7 @@ Three rules that hold for everything in this folder:
 | `scdash/server.py` | The web server: `Server` (its file table `files`: the page's three `FILES` plus `rig_files()`, built once; registered routes), the request guard (`READ`, `CHANGE`, `PRIVATE`), `Hub` (one event stream, with its own cap), `json_text()` / `encodable()` / `scrub()` (JSON that always encodes and parses; `scrub` and `_finite` stop at `MAX_DEPTH` = 64 levels, deeper becomes null, so neither can raise `RecursionError`), `json_depth_over()` (a depth check without recursion, for values read from a file), `_plain()` (no junction, link or other reparse point, and a file with a single name), `error_key()` / `remember()` (a repeating fault logged once). |
 | `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the four changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`), `user_block_from_file()` (the block as stored, bounded), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). |
 | `scdash/telemetry*.py` | Stage 6's telemetry reader, written by another agent. Held for the service by `readouts.py` (stage 6b-A); the service does not run it yet (6b-B). |
+| `scdash/actions.py` | The actions list's start-up step (`design/actions/ACTIONS.md` §5.5, §5.6): `switch()` (`SCDASH_ACTIONS`, read once), `Step` (the record's rule, the builder run as a child on the `scdash-actions` thread, its exit code turned into the page's reason word, the record written), `serve()` (the route `GET /rig/actions.json`, rig.json's rules), `list_facts()` (the three facts taken from a list), `replay_block()`. Standard library only; the game's files are read in the child. "The actions list's start-up step" below. |
 | `scdash/readouts.py` | The stream held for the service: `Readouts` (the gate: a valid announced port and the game running; `sample()` once a second; `status()`) and `clean()`, the whitelist model. The only non-telemetry file that imports a telemetry module. The stream's text never reaches the page: a ship's name comes from the reference table, the log, or the fixed word "Ship". |
 | `web/` | The page: `index.html` (the regions, the icon sprite, the switcher and the desk panel; it links `/theme.css` after `/style.css`), `app.js` (the stream, the one-second timer, the strip, the alerts, one renderer per view in `RENDERERS`, the fit, the rig reference section, the desk panel, `request()` / `window.scdash.post()`, `applyTheme`), `style.css` (the design system, every view's arrangement and the rig section's; its `:root` colors are the default base's and the fixed tokens). No framework, nothing from outside. |
 | `config.example.json` | Every setting with its default and an explanation; copied to `data/config.json` to change one. |
@@ -73,7 +74,7 @@ Three rules that hold for everything in this folder:
 | `scdash/pipeline.py` | `LogReader`: follower -> records -> events -> state. What the stage 2 service drives. `read_whole()`. |
 | `scdash/timeline.py` | The `timeline` text and JSON, and the session list (`--list`). |
 | `THIRD_PARTY_NOTICES` | CSR's MIT license and what was adapted where. `tests/test_credit.py` keeps it honest: a file with a "From CSR" mark must be listed, and a listed file must carry the copyright line. |
-| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests; on import it puts the run in its job object, see "Stage 2" below); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started) and `test_window_game.py` (the service following the game, with a stand-in window started directly). Stage 4b-A's is `test_terminal.py` (71 tests, about 15 s): every program it starts is `terminal_standin.py` (a stand-in for Claude Code that prints its arguments, environment names, terminal state, size and priority as JSON, a color line and a non-ASCII line, then echoes keys, floods, starts two children or exits by mode; stages B and D start it too), never the real `claude`; the first six checks and the priority run twice, in the test process and in a helper parent started the way the service is (this file run as a script under pythonw). The base color's are `test_theme.py` (pure: what a base may be, the vectors, a sweep of 723 bases against every contrast and distance floor, and the module the same text as THEME.md's), the `Theme*` classes at the end of `test_wiring.py` (the one reader, `/theme.css`, the live look's every case, the first look before the server answers, a file held then let go, a start that could not use the file, `--base` on `run`, `start` and `replay`), `BaseColor` in `test_page_static.py` (also which rule takes each new token), `ThemeInTheBrowser` in `test_page_browser.py` (colors read through a probe element's computed `color`, never `getPropertyValue`, which returns a later `light-dark()` as text; requests counted through the Network domain, a load held with the Fetch domain; each test closes its tab, since from the fifth the service refuses the stream) and the two mask tests in `test_page_rig.py`. `EdgeHarness` in `test_page_browser.py` tests the harness with no browser: the port file read while Edge holds it, and a launch that fails after `Popen` leaving no process and no profile. Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes). The two browser files skip without Edge (`SCDASH_EDGE` names it). |
+| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests; on import it puts the run in its job object, see "Stage 2" below); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started) and `test_window_game.py` (the service following the game, with a stand-in window started directly). Stage 4b-A's is `test_terminal.py` (71 tests, about 15 s): every program it starts is `terminal_standin.py` (a stand-in for Claude Code that prints its arguments, environment names, terminal state, size and priority as JSON, a color line and a non-ASCII line, then echoes keys, floods, starts two children or exits by mode; stages B and D start it too), never the real `claude`; the first six checks and the priority run twice, in the test process and in a helper parent started the way the service is (this file run as a script under pythonw). The base color's are `test_theme.py` (pure: what a base may be, the vectors, a sweep of 723 bases against every contrast and distance floor, and the module the same text as THEME.md's), the `Theme*` classes at the end of `test_wiring.py` (the one reader, `/theme.css`, the live look's every case, the first look before the server answers, a file held then let go, a start that could not use the file, `--base` on `run`, `start` and `replay`), `BaseColor` in `test_page_static.py` (also which rule takes each new token), `ThemeInTheBrowser` in `test_page_browser.py` (colors read through a probe element's computed `color`, never `getPropertyValue`, which returns a later `light-dark()` as text; requests counted through the Network domain, a load held with the Fetch domain; each test closes its tab, since from the fifth the service refuses the stream) and the two mask tests in `test_page_rig.py`. The actions list's start-up step is `test_actions_step.py` (with `actions_standin.py`, a stand-in builder that reads no game file and does what a plan file named in `SCDASH_STANDIN` says) and `ActionsRoute` in `test_server.py`. `EdgeHarness` in `test_page_browser.py` tests the harness with no browser: the port file read while Edge holds it, and a launch that fails after `Popen` leaving no process and no profile. Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes). The two browser files skip without Edge (`SCDASH_EDGE` names it). |
 
 `scdash.py` sits beside the package folder `scdash/`. With `dashboard/` on `sys.path`, `import
 scdash` finds the package because a package directory wins over a module file of the same name;
@@ -337,7 +338,8 @@ WARNING: the first in full, then at most one line a minute with a count. The `re
 `refused` counters are bumped under a lock.
 
 Endpoints: `GET /` (`/app.js`, `/style.css`), `GET /theme.css` (the base color), `GET
-/rig/rig.json` and `/rig/<name>.png` (stage 3), `GET /api/health`, `GET /api/status`, `GET /api/state` (the last payload), `GET /api/stream`,
+/rig/rig.json` and `/rig/<name>.png` (stage 3), `GET /rig/actions.json` (the actions list, from the
+data folder: "The actions list's start-up step" below), `GET /api/health`, `GET /api/status`, `GET /api/state` (the last payload), `GET /api/stream`,
 `POST /api/shutdown`, and stage 3's four `CHANGE` routes `POST /api/view`, `/api/view/live`,
 `/api/timers/add`, `/api/timers/remove`. [`STATE.md`](STATE.md)'s last section has each one's
 body, answer and error codes. At most 16 requests at once (once their head is in), 64
@@ -1416,6 +1418,116 @@ one theme link left and the accent equal to the module's. The real page was capt
 bases (Mining, Now, the rig reference under Salvage and the failed preflight, both ways up, and
 Mining with the terminal region on), and the captures were judged for color against the
 mockup's. Not seen: the side monitor beside the lit rig, which only the user can judge.
+
+## The actions list's start-up step (2026-11-28)
+
+Stage B of the actions view ([`design/actions/ACTIONS.md`](design/actions/ACTIONS.md) §5.5, §5.6,
+§12): the list of every action of the game, bound or not, that the rig reference's Find page is
+to show (stages C1 and C2, the page, are not built yet). The list is `data/rig/actions.json`
+(git-ignored, about 165 KB), written by `python tools/gamedata.py actions` (its schema in
+[`RIG.md`](RIG.md), "actions.json"); what the page gets is in [`STATE.md`](STATE.md),
+`service.actions` and `GET /rig/actions.json`.
+
+**Once, at the start** (`scdash/actions.py`, the user's choice: "it only needs to refresh itself
+when it first starts up"). Nothing watches the list while the service runs.
+
+- Right after the server listens, `Service._start_actions()` sweeps the temporary files a stopped
+  instance left in `data/rig/`, sets the block to `checking` (with `has_list` from one lstat of
+  the folder and one of the file) and starts the `scdash-actions` thread. The thread waits for the
+  log's first read (`_first_read_done`), at most `FIRST_READ_WAIT_SECONDS` (30 s), and never holds
+  the service's lock while it waits.
+- **The record** beside the list, `data/rig/actions.state.json`: the last check's `result`
+  (`built`, `kept-game`, `failed`), the builder's exit `code`, `took_ms`, the list as it then was
+  (size, time, build, day, `game_read`), and after a `built` the size and time of the five inputs:
+  the game's `build_manifest.id` and `Data.p4k`, `MOZA.xml`, `web/rig/rig.json`, `tools/gamedata.py`.
+  No path is stored. A record of another shape is damaged and counts as none (one build), and so
+  is one whose build or day holds anything `clean_text` would take out, or a lone surrogate: the
+  keep path sends those two texts to the page and the log as they are (the review T047 forged a
+  log line through a hand-edited record).
+- **Kept** (no child) when the record says `built`, the list's game part was read, the list is
+  there with the recorded size and time, and each input has its recorded size and time: a link
+  check of the two names, six stats and one read of the record (under 1 KB).
+- **Built** otherwise: the builder as a child (below). After a `built` the inputs are recorded as
+  they were **before** the child started, so a file changed during the build makes the next start
+  build again. After `kept-game` (the archive missing, the old list's game part kept) or `failed`,
+  the record keeps the inputs of the last `built`, so the next start builds again: a list whose
+  game part was not read is never current (ACTIONS.md rule 3).
+- **The child:** `[sys.executable, tools/gamedata.py, "actions", "--p4k", <LIVE>/Data.p4k,
+  "--mapping", MOZA.xml, "--rig", web/rig/rig.json, "--out", data/rig/actions.json, "--time-limit",
+  "30"]`, no shell, stdin closed, stdout and stderr to pipes whose last 2 KB go to the service's
+  log, `CREATE_NO_WINDOW` and below-normal priority, the repo root as its folder. Not `python -I`
+  (the zstd package may be in the user's site folder). LIVE is `settings["live"]`, else
+  `config.default_live()`; with neither, `failed` / `no-game` and no child. No `tools/gamedata.py`:
+  `no-builder`, no child.
+- **Its exit code is all that decides** (no text of it is parsed): 0 with a readable list is
+  `ready` (`built` when the list's `_meta.game_read` is true, else `kept-game`); 11 to 17 are
+  `no-game`, `no-zstd`, `no-rig`, `no-profile`, `busy`, `error`, `timeout`; anything else (1 and 2
+  are Python's own, a crash), and an exit 0 that leaves no list the service can read, is `error`.
+  An exit 0 that left the old list alone (the builder found nothing to change) is `ready`.
+- **The service ends no process** (`NothingEndsAProcess`): the child ends itself at
+  `--time-limit` (`config.ACTIONS_BUILD_SECONDS`, 30 s; exit 17). The step waits for it that long
+  plus `config.ACTIONS_WAIT_GRACE_SECONDS` (5 s), then stops waiting, logs the child's pid and
+  reports `timeout`. One build per start, never a retry. A stop of the service neither waits for
+  a running child nor touches it, and nothing is recorded then, so the next start builds again.
+- **The pipes** are read and closed by two reader threads of their own: on Windows a close from
+  another thread waits for the pending read [seen 2026-11-28, a scratch test: the close took
+  5.06 s, until the child wrote again]. A child that has exited closes its ends, so the readers
+  end at once; a child that ignores its time limit keeps its two daemon readers until it is ended
+  by hand, and if such a child writes the list late, the block says `failed` until the next start
+  (accepted, ACTIONS.md §7: the real builder ends itself).
+- **The result reaches the page by itself:** each change of the block (`checking`, `building`,
+  then `ready` or `failed`) is stored and published under the lock from the step's thread
+  (`Service._actions_changed` calls `_after_change`), except before the first read and while the
+  reader catches up, when only `_dirty` is set and the loop's next message carries it.
+- **Before the child**, the list's and the record's paths are looked at with `link_on_the_way()`
+  (they come first, before the record is read): a junction or a link is `failed` / `error`, logged
+  once, no child.
+- **What the service reads from a list** (`list_facts`): the file by the route's rule (at most
+  1 MiB), `json.loads`, then `_meta.build.version`, `_meta.generated` (texts, control and bidi
+  characters out, cut to 40) and `_meta.game_read` (a bool). Anything else is `error`. Nothing
+  else of the file stays in memory. A kept list's three facts come from the record.
+
+**The switch** `SCDASH_ACTIONS`, read once when the `Service` is made: unset or empty runs
+`tools/gamedata.py`; `off` runs no step (no stat, no child, no `service.actions` block; the route
+still serves a list in the instance's own data folder); a path runs that script instead, with the
+same arguments. `tests/test_service_helpers.py` sets `off` for the test run on import, and `cli()`
+and `Instance.spawn()` pass `actions="off"` (or a stand-in's path) to the process they start, so
+**no test runs the real builder through the service**. A replay runs no step: with the variable
+unset it serves `config.DATA_DIR`'s list read-only and sends a `ready` block read from it at its
+start; with `off` or a path, nothing (no block, a 404). It is not a `config.json` key on purpose
+(ACTIONS.md §5.5: the data folder is writable by every account, and the key would name a program).
+
+**To rerun it** (the list after a binding change while the service runs, or a fresh measurement):
+`python dashboard/scdash.py stop`, delete `dashboard/data/rig/actions.state.json` only to force a
+build when nothing changed, `python dashboard/scdash.py start`; `status --json` then shows
+`actions` (`state`, `result`, `code`, `took_ms`), and `data/service.log` the step's lines
+(`actions list: building (MOZA.xml changed)`, then `actions list: built (exit 0, 0.45 s); the
+builder said: Wrote ... | done in 0.37 s, peak 82 MB / -`). `python tools/gamedata.py actions` by hand
+writes the same file; the page shows it after its next reload. If that run replaced the file, the
+next start builds once (the list's time no longer matches the record), and the builder leaves the
+file alone when nothing changed.
+
+### Measured (the actions step, 2026-11-28, about 4:50 PM, the game not running, a warm cache) [seen]
+
+On test instances started with `start` from a worktree (a temporary data folder, a free port, the
+sample log `run_a.log`, `SCDASH_ACTIONS` unset), the real builder and the real `Data.p4k`. The
+scripts are scratch files of that session.
+
+| What | Measured | Target |
+| --- | --- | --- |
+| A first start, no list: the step (decision, child, reading the list, the record) | 0.45 s (`took_ms` 453); the builder's own line: "done in 0.37 s, peak 82 MB"; 769 listed, 0 problems | under 3 s, under 100 MB |
+| The builder's command as the step runs it, from the parent's side (three runs: wall time from `Popen` to its exit, peak working set read on the child's handle after it) | 0.44 to 0.50 s; 82.5 to 83.5 MB | the same |
+| A second start, the record matching | no child; the log's "actions list: current (...): no build" | - |
+| A start after the record's `MOZA.xml` entry was edited (the file itself untouched) | one child, 0.45 s; the builder said the list "is current" and left it alone: the same time and bytes, `rev` 0 | - |
+| `--live` an empty folder, a list on disk | `ready`, the list's `game_read` false, the record `kept-game` with no inputs; the next start built again ("the last check's result was kept-game"), 0.11 s each | - |
+| `--live` an empty folder, no list | `failed` / `no-game` (exit 11), 0.08 s | - |
+| The service's private working set | 25.2 MB at its first answer, 26.0 MB three seconds after a build; 25.2 MB with the step `off` | 30 MB |
+
+Python 3.12.10 and its `pythonw` (what `start` runs) both import `zstandard` 0.25.0. Not measured
+here, and the user's to arrange (ACTIONS.md §12, stage B, "With the user"): a cold cache (the first
+start after Windows restarts), the game loading, the game in the PU. A second start in any data
+folder showed a peak working set near 70 MB (the private working set stayed at 25 MB) with the
+step `off` too, so that peak is not the step's [seen; its cause not looked into].
 
 ## Measured (stage 1, game not running, 2026-11-27)
 

@@ -53,6 +53,10 @@ bind.
   builder and its command), stage B (the service's start-up step), stage C1 (the page's lists) and
   stage C2 (the page's states and its captures). §12 has the five briefs. Stage 0 waits until queue
   task T014 is committed.
+- **Built:** stages 0 and A are on `main`; stage B (`dashboard/scdash/actions.py`, queue task T003)
+  was built and reviewed on 2026-11-28 (T047, no finding that blocks it, a small round after it).
+  Its three timings with the real game are the user's (§12, stage B, "With the user"). Stages C1
+  and C2 are not built.
 
 ## 3. The facts it rests on
 
@@ -466,8 +470,11 @@ second. That is accepted in place of hashing the inputs at every start.
   its own children included (`NothingEndsAProcess`, §3), so the child ends itself: it is given
   `--time-limit` = `ACTIONS_BUILD_SECONDS` (30, in `config.py`) and exits 17 when that is up
   (§5.1). The service waits for it `ACTIONS_BUILD_SECONDS` + `ACTIONS_WAIT_GRACE_SECONDS` (5) at
-  most. Past that it stops waiting, closes its ends of the pipes, logs the child's process id,
-  and the result is `timeout`. One build per start, never a retry loop. A stop of the service
+  most. Past that it stops waiting, logs the child's process id, and the result is `timeout`. The
+  pipes are read, and closed, by a reader thread each: on Windows a close from another thread
+  waits for a read in progress [seen 2026-11-28, 3.5 to 5 s, until the child wrote or ended], so
+  each reader closes its own end once its read returns, at once for a child that has exited. A
+  child that ignores its limit keeps its two readers until it is ended by hand. One build per start, never a retry loop. A stop of the service
   does not wait for a running child and does not touch it: the child ends by itself within its
   limit, and because nothing was recorded, the next start builds again.
 - **What an exit code means to the service.** 0, and the list is on disk afterwards: `ready`;
@@ -876,7 +883,8 @@ rail entry is the third text color at 55 % opacity (§6.2): an opacity, not a ne
 | A bound input with no rig row | Written, with a `no-row` problem; the page shows the action with its input in the outlined badge and a red notice. |
 | The profile names an action the game does not have | Written, with a `problems` entry; the page shows it in red; `check` still exits non-zero as today. |
 | The child runs past its 30 s | It ends itself, exit 17; `failed`, `timeout`; the last good list stays (the child writes through a temporary file, so its end leaves no half-written list). |
-| The child does not end at its limit | Five seconds later the service stops waiting, closes its pipes and logs the child's process id; `failed`, `timeout`. The service ends no process. |
+| The child does not end at its limit | Five seconds later the service stops waiting and logs the child's process id; `failed`, `timeout`. The service ends no process (its pipes are closed by their readers once it ends). |
+| That child writes the list after the service stopped waiting | The list on disk is new, and the route serves it, but the block stays `failed` (`has_list` as it was before, `rev` unchanged) until the next start, which builds again: nothing was recorded. Accepted (the review T047): only a child that ignores its own limit does it, and the real builder ends itself. |
 | The child exits with a code §5.1's table does not have (1, 2, a crash), or exits 0 and leaves no list | `failed`, `error`. |
 | The child cannot be started | `failed`, `error`. When `tools/gamedata.py` is not there: `no-builder`, and no child is started. |
 | A junction or a link on the way to the list or the record | No child is started; `failed`, `error`; logged once. |
@@ -1085,12 +1093,13 @@ writes tells it: the code to exit with, how long to sleep, the list to copy, whe
     `built` and the new sizes and times. One that exits 0 with a list whose `game_read` is
     false: `ready`, and the record says `kept-game` and keeps the inputs of the last `built`.
 18. A child that exits 11 to 17: `failed` with the matching reason. One that exits 1, 2, 9 or
-    255, or 0 without writing a list: `failed`, `error`. In every case the old list is byte for
+    255, or 0 with no list on disk: `failed`, `error`. (An exit 0 that left the old list as it was
+    is the builder's "nothing to change": `ready`.) In every case the old list is byte for
     byte as it was, `has_list` is true, and the record's inputs are unchanged, so the next start
     builds.
 19. A child that honors `--time-limit` (1 s in the test) ends itself: `timeout`. One that ignores
     it: the service stops waiting at the limit plus the grace (both set small), reports
-    `timeout` and has closed its pipes; the test, which made the `Service` in its own process,
+    `timeout`, and its pipes are closed once the child ends; the test, which made the `Service` in its own process,
     ends that child itself.
 20. A stop of the service while the child runs returns without waiting for the child, and
     nothing was recorded.
