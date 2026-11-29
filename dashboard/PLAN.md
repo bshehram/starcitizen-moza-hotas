@@ -1,286 +1,266 @@
 # Side-screen dashboard: implementation plan
 
-**Status: being built, stage by stage. On `main`, built and reviewed: the reference tables,
-stage 1 (the log reader), stage 2 (the service and its server), stage 3 (the logic behind the
-page, its wiring into the service, and the page with every live view and the rig reference) and
-the telemetry reader. Built and checked, not yet reviewed: the first slice of stage 4, the
-dashboard's own window. Designed and not built: a base-color theme and a bound / not-bound view
-of the game's actions. Next: those two, a settings pop-up, the rest of stage 4, the Claude
-terminal, a flown session, the telemetry wiring, the docs.** Written 2026-11-26, reviewed
-2026-11-27 against the user's logs and this PC (corrections are marked **[seen 2026-11-27]**),
-and built in four sessions on 2026-11-27 and 2026-11-28, the second after a Windows reinstall.
-Start with the section below: it says what exists, what is open and what to do next, in order.
+**Status: being built, stage by stage. Five sessions so far (2026-11-27 and 2026-11-28); the
+fifth closed at about 8:25 PM on 2026-11-28 with `main` at `a3365ba` and the logon task
+installed. "Where the build stands" below is the account of what exists, what is open and what
+to do next, in order: start there.** Written 2026-11-26, reviewed 2026-11-27 against the user's
+logs and this PC (corrections are marked **[seen 2026-11-27]**).
 
 ## Where the build stands
 
-*Rewritten at 11:40 AM on 2026-11-28 (the clock was read), at the close of the fourth build
-session, as one account of the repo at `808ba63`, the commit before this text's own, with a
-clean tree. A new session reads this first. Keep it true by correcting the part a new fact
-touches; `git log` has the order in which things happened. Where it is not plain how a fact is
-known, it is marked: **[seen]** with what was looked at, "by the lead's report" for something
-the fourth session's lead saw and this text could not check again, and the user's own words in
-quotes.*
+*Rewritten at 8:23 PM on 2026-11-28 (the clock was read), at the close of the fifth build
+session (SCBOT-1), as one account of `main` at `a3365ba`, with a clean main tree and one
+worktree (settings S1, below). A new session reads this first. Keep it true by correcting the
+part a new fact touches; `git log` has the order in which things happened. Where it is not
+plain how a fact is known, it is marked: **[seen]** with what was looked at, "by the lead's
+report" for something the fifth session's lead saw and this text could not check again, and
+the user's own words in quotes.*
 
 ### In short
 
-- **On `main`, built and reviewed by a second agent:** stages 1 to 3 whole (the log reader, the
-  service, the logic, the page with every live view and the rig reference section), the
-  reference tables and the telemetry reader. **Built and checked by the lead, not yet
-  reviewed:** the first slice of stage 4, `open` and `shortcut`.
-- **Designed, not built:** the base-color theme and the bound / not-bound actions view. **Asked
-  for, not designed:** a settings pop-up. All three are the user's requests of 2026-11-28.
-- **Not started:** the rest of stage 4 (the logon task; the window opening and closing with the
-  game), stage 4b (the Claude terminal), stage 6's second half (the telemetry wiring) and
-  stage 7 (docs and routines). Stage 5 is a flown session and the user's verdict.
+- **On `main`, built and reviewed by a second agent:** stages 1 to 3 whole (the log reader,
+  the service, the logic, the page with every live view and the rig reference section), the
+  reference tables and the telemetry reader; and, from the fifth session, stage 4 but for the
+  second display (the window opening and closing with the game, the logon task), the
+  base-color theme (stage A), the actions list's builder and the service's start-up step for
+  it (actions stages 0, A and B), the telemetry readings on the board (6b-A and 6b-A2; the
+  service does not run the reader yet) and the Claude terminal's program (4b-A, with no server
+  or page). The settings design is reviewed.
+- **Built and reviewed, not on `main`:** settings S1, the light look. With its patch on `main`
+  one pixel test failed twice, so it was not committed (queue item 5).
+- **Not built:** settings S2 and S3, the actions view's page (C1, C2), the terminal's stages
+  4b-B to 4b-D, telemetry 6b-B and 6b-C, and stage 7 (docs and routines). Stage 5 is a flown
+  session and the user's verdict. The second-display checks wait for the side monitor,
+  expected 2026-11-29.
+- **The logon task is installed for real.** "SC Dashboard" was registered at 8:08 PM, and the
+  live service runs through it **[seen at 8:10 PM: `status` gives "Autostart the logon task
+  "SC Dashboard" (registered; installed Nov 28, 8:08 PM)", and the service's process,
+  `pythonw.exe` pid 25808, created at 8:08:14 PM, has `svchost.exe` as its parent]**. Its
+  definition starts the service at each sign-in and again every 5 minutes; that relaunch
+  begins at the next sign-in.
+- **The live service** answers on port 47826 from the repo's own `dashboard/data`, with the
+  default base color, `window.with_game` = "side" and the actions list current **[seen at
+  8:10 PM in `status`, and in `data/service.log`: "actions list: current (build
+  4.10.201.48085, made 2026-11-28): no build"]**. The user opens the window with the "SC
+  Dashboard" shortcut (one in `dashboard/`, one on the Desktop).
+- **The suite passes on `a3365ba`:** 1,236 tests in 725 s, one skipped, with the game closed and the live
+  service running **[seen: run from 8:10 to 8:23 PM for this text]**. The guard's
+  installed copy matches its source (`python tools/scbot.py check`: "all good" **[seen at
+  8:12 PM]**), so its fixed low findings are live.
 - **Loaded, not yet flown:** two binding changes in `MOZA.xml` (the wing swap, and pin on a
-  tap of the COM hat press), accepted by the game at the 2:09 PM quit of 2026-11-28. The rig
-  reference marks them unverified.
-- **The suite passes on `808ba63`:** 713 tests in 362 s, none skipped, with the game closed and
-  the live service running **[seen: run at 11:28 AM for this text]**. The guard's own 105 tests
-  pass too (`python tools/test_scbot.py`, 7 s).
-- **The live service runs from the repo itself** since 11:24 AM, on port 47826 **[seen at
-  11:28 AM in the process list: `pythonw dashboard/scdash.py run --background` with the repo's
-  `dashboard/data`]**. It runs the code on disk: stage 3's page, in stage 4's window. The user
-  opens it with the "SC Dashboard" shortcut (one in `dashboard/`, one on the Desktop).
-- **Nothing is uncommitted and nothing is parked.** The tree is clean, `main` is the only
-  branch here and on the remote, and the main tree is the only worktree **[seen at 11:28 AM]**.
-- **Start at "The work queue" below, with item 1.**
+  tap of the COM hat press), accepted by the game at the 2:09 PM quit. The rig reference
+  marks 14 rows flown and 20 unverified **[seen in `rig.json`]**.
+- **Uncommitted: S1 only.** The main tree is clean and `main` equals `origin/main`. The one
+  other worktree is `.claude/worktrees/T006` (branch `wt-T006`, at `1f0ba2e`), holding S1's 13
+  changed files; `main` and `wt-T006` are the only local branches **[seen at 8:10 PM]**.
+- **Start at "The work queue" below: "Next, in order", then the item it names.**
 
 ### What exists on `main`
 
 Every row was built by one agent, checked by the lead, attacked by a second agent on a frozen
-copy and fixed before its commit, unless the last column says otherwise.
+copy and fixed before its commit, unless the last column says otherwise. The queue ids (`T0nn`)
+name the crew's tasks; each one's notes are in `.claude/scbot/notes/T0nn/`.
 
 | Part | What exists | Commits | How it was checked, and what is not proven |
 | --- | --- | --- | --- |
-| Reference tables (§10) | `reference/`: location codes and positions, commodities, ores, refineries, ships, contract kinds, shops, the controls per operator mode, and the generator `build_reference.py`. Prices are built into the git-ignored `data/reference/`. | `c4e537c`, `a391e66`, `0da1a24`, `9e548cf` | `--check` passes and 42 reference tests. The hashes in each table's `_meta` ignore line endings since `9e548cf`. The caveats a reader needs are in "Reference data" below. |
+| Reference tables (§10) | `reference/`: location codes and positions, commodities, ores, refineries, ships, contract kinds, shops, the controls per operator mode, and the generator `build_reference.py`. Prices are built into the git-ignored `data/reference/`. | `c4e537c`, `a391e66`, `0da1a24`, `9e548cf`, `bd4fca5` | `--check` passes, and the reference tests. Since `bd4fca5` (`T014`, reviewed by `T030`) the tables hash only the card-table fields `controls.json` reads, and `test_reference` fails while a committed table's hash is stale. The caveats a reader needs are in "Reference data" below. |
 | Stage 1: the log reader | `scdash/tail.py`, `records.py`, `events.py`, `state.py`, `pipeline.py`, `summary.py`, `timeline.py`, `names.py`, `words.py`. `python dashboard/scdash.py timeline [log] [--json] [--list --since <date>]`. | `b1c1f4f`, `7448bdb`, `bbb7fe6` | All 409 logs that existed before the reinstall parsed with no error (377 MB in about a second, memory flat). Reviewed twice. |
 | Stage 2: the service and its server | `scdash/service.py`, `server.py`, `config.py`, `winutil.py`. `run`, `start`, `stop`, `status [--json]`, `replay <log>`. | `c2d203d`, `40553f9`, `1ca537b`, `0af8188` | Reviewed four times: 101 raw request variants and a hostile page in a real browser got nothing past the request guard. It followed two real game launches on 2026-11-27 without disturbing the log's rotation (§8). |
-| Stage 3: the logic behind the page | `scdash/refdata.py`, `law.py` with `notice_words.txt`, `plan.py`, `rules.py`, `alerts.py`, `views.py`, `board.py`; one entry point, `board.build(state, plans, user, now, game_running)`; `plan.example.json`; [`STATE.md`](STATE.md). | `f094c6c`, `3ea7dc7` | Five review rounds. The last two were about other players' names, which must not reach the page, `state.json` or the summaries: the fifth review found it fit to commit, and all 41 mutations of its last round are caught. **Not proven:** every beacon, bounty, party, transfer and crime notice shape is the game's own text and has never been seen in a real log. |
-| Stage 3: the logic wired into the service | The board in every message; the user's quick timers and hand pick kept in `state.json`; four changing endpoints behind the request guard (pick a view, back to Live, add and remove a quick timer); `unmapped.json`; the rig files served from `web/rig/`; `replay --plan`. | `ba81853` | Two reviews and two fix rounds; the confirming round ran 106 mutations. What was measured and replayed is in [`CLAUDE.md`](CLAUDE.md), "Stage 3 in the service". |
-| Stage 3: the page | `web/index.html`, `app.js`, `style.css`: Now, Travel, Mining, Salvage, Combat (in a ship, downed, on foot), Cargo, Mission, Refinery, Selling, Preflight and Idle, each in landscape and portrait with the terminal's region on and off; alerts from the board only (three shown, then "+N more"); the hand pick and the way back to Live; quick timers; the "Live / Rig reference" switcher; the rig reference section (eight pages and Find, a filter by operator mode); a keepalive event on the stream, so a service that goes silent shows as offline after 33 s. | `dd150d2`, `6fa5dd9` | One review of the whole page: 73 hostile strings ran nothing, and 7,200 messages left memory flat. Then a fix round, and a second round for the review's lower tier, after which 33 of 33 mutations are caught. Headless Edge: about 133 MB and under 2% of one core. **Not proven:** nothing was seen on the 15.6 inch panel, and Salvage only as a hand pick. More in "Left open" below. |
-| Rig reference data (§4 item 18) | `tools/regen_cards.py` also writes `web/rig/`: `rig.json`, schema 2 (96 rows in 8 views, each with its job per operator mode, a status with the sentence it rests on, and the place of its number on the art) and eight diagram images; [`RIG.md`](RIG.md) describes every field; `tests/test_rig.py`. | `34c482d`, `1b0d305`, `0e7bd17`, `9e548cf` | Two reviews and two fix rounds: all 109 marks were read against the art, and the printed cards come out byte for byte the same. Today 12 rows are marked flown and 21 unverified **[seen in `rig.json`]**. |
-| Stage 4, first slice: the window | `scdash.py open` (the page in Edge's app mode with a profile of its own, below normal priority; it starts the service first if needed) and `shortcut` (`SC Dashboard.lnk`, git-ignored); `scdash/window.py`; `scdash.ico`. | `b551f9e` | 22 tests; checked by the lead. **No second agent has attacked it** (the notes hold only the builder's, whose mutation checks are "by reasoning, not run"). The user saw the window on the main screen that day: no tabs or address bar, at the intended size (their screenshot, by the lead's report). Nothing about a second display is tested. |
-| Telemetry reader (stage 6, first half) | `scdash/telemetry.py`, `telemetry_h2.py`, `telemetry_proto.py`, `telemetry_readings.py`. | `56aca44`, `58e9c16` | 97 tests against a fake stream; reviewed twice; run against the real stream on 2026-11-27 (two recordings, none undecodable: §3, "The first recording"). **Not wired into the service, the state or the page.** |
-| The survey | [`SURVEY.md`](SURVEY.md): what salvage, hauling, combat and missions leave in the log, each item marked seen, game text or second-hand, with 16 checks for new sessions. | `bc4108f` | Rebuilt without the old logs, from this plan's record, the game's files and five other tools' parsers. |
-| The look (§11) | Direction B, "Avionics", tracked in `design/avionics/` (every screen by `#name` on the address). | `7c23588` | The user picked it from captures of every screen in both orientations. |
-| The working docs | [`CLAUDE.md`](CLAUDE.md) (the code as it is, measurements, open points), [`STATE.md`](STATE.md) (the message and the endpoints), [`RIG.md`](RIG.md), [`README.md`](README.md). | `fe1ecbc`, and with each stage | Merged from the builders' notes; where a note and the code disagreed, the code won. A few lines went stale again with `6fa5dd9` ("Left open" below). |
-| Two designs, not built | [`design/theme/THEME.md`](design/theme/THEME.md) (§4 item 19) and [`design/actions/ACTIONS.md`](design/actions/ACTIONS.md) (§4 item 20), each the brief a Worker builds from. Their mockups and captures are git-ignored, in `data/design/theme/` and `data/design/actions/`. | `8b979b6`, `808ba63` | Each designer rendered and captured its mockup. **Neither design has been reviewed by a second Architect** (no review is in the notes). The user has seen the first captures of the actions view ("those images look ok") and none of the theme's. |
+| Stage 3: the logic behind the page | `scdash/refdata.py`, `law.py` with `notice_words.txt`, `plan.py`, `rules.py`, `alerts.py`, `views.py`, `board.py`; one entry point, `board.build(state, plans, user, now, game_running)`; `plan.example.json`; [`STATE.md`](STATE.md). | `f094c6c`, `3ea7dc7` | Five review rounds; the last two were about other players' names, which must not reach the page, `state.json` or the summaries. **Not proven:** every beacon, bounty, party, transfer and crime notice shape is the game's own text and has never been seen in a real log. |
+| Stage 3: the logic wired into the service | The board in every message; the user's quick timers and hand pick kept in `state.json`; four changing endpoints behind the request guard; `unmapped.json`; the rig files served from `web/rig/`; `replay --plan`. | `ba81853` | Two reviews and two fix rounds; the confirming round ran 106 mutations. What was measured and replayed is in [`CLAUDE.md`](CLAUDE.md), "Stage 3 in the service". |
+| Stage 3: the page | `web/index.html`, `app.js`, `style.css`: every view, in landscape and portrait, with the terminal's region on and off; alerts from the board only; the hand pick and the way back to Live; quick timers; the "Live / Rig reference" switcher and the rig reference section; a keepalive event, so a silent service shows as offline after 33 s. | `dd150d2`, `6fa5dd9`, `0da17ca` | One review of the whole page, a fix round, and a second round for its lower tier (33 of 33 mutations caught). Its doc text is in since `0da17ca` (`T021`). **Not proven:** nothing was seen on the 15.6 inch panel, and Salvage only as a hand pick. More in "Left open" below. |
+| Rig reference data (§4 item 18) | `tools/regen_cards.py` also writes `web/rig/`: `rig.json`, schema 2 (96 rows in 8 views) and eight diagram images; [`RIG.md`](RIG.md); `tests/test_rig.py`. | `34c482d`, `1b0d305`, `0e7bd17`, `9e548cf`, regenerated in `ddb0aad` | Two reviews and two fix rounds; all 109 marks read against the art. Since `8a8d241` the 7 rows with bound salvage actions carry their activation mode (it was null). |
+| The base color (§4 item 19, §11) | `scdash/theme.py`; `theme.base` in `data/config.json` (default `0,0,255`), read by one bounded reader at the start and looked at live; `/theme.css?rev`, the only carrier of the page's colors, swapped by the page with no reload; the rig diagrams drawn as masks; `--base` on `start`, `run` and `replay`. | `260a213` (the design's review), `30c841c` | Designed, reviewed (`T017`), built (`T001`), reviewed (`T034`: no product fault, 12 of 24 mutations missed), a fix round for the tests and the harness (`T039`), a confirming run of 957 tests. **Not proven:** the page beside the lit rig; the side monitor. The user has not seen the theme's captures. |
+| The actions list (§4 item 20), stages 0, A and B | `gamedata.py` reads the activation mode in any letter case; `python tools/gamedata.py actions` writes `data/rig/actions.json` (769 named actions, 119 bound, 0.6 s, 83 MB); `scdash/actions.py`: at each start the service keeps the list when six input stats match its record, or runs the builder as a child after the log's first read; `GET /rig/actions.json`, `service.actions`, `SCDASH_ACTIONS` (off in every test). | `0a46c58` (the design's review), `8a8d241`, `9d880d0`, `5ac04a7` | The design reviewed (`T018`: none of its stages buildable as written; now five). Stages 0 and A reviewed (`T038`) with a fix round and a confirming run (44 mutations); stage B (`T003`) reviewed (`T047`), a fix round, 1,155 tests. **Not proven:** the user's three timings ("Only the user can do these"). The page (C1, C2) is not built, so nothing shows the list yet. |
+| Telemetry reader (stage 6, first half) | `scdash/telemetry.py`, `telemetry_h2.py`, `telemetry_proto.py`, `telemetry_readings.py`. | `56aca44`, `58e9c16` | 97 tests against a fake stream; reviewed twice; run against the real stream on 2026-11-27 (§3, "The first recording"). |
+| Telemetry on the board (6b-A, 6b-A2) | The stream's announcement in the log is an event with its port; `scdash/readouts.py` holds the reader behind a gate (a valid announced port and the game running) and cleans each snapshot into a whitelist model; `board.build(..., readouts=)` takes it beside the state. Since 6b-A2 the gate is asked again after the schema load and every second, and the stream's seat holds while the model is briefly stale. | `97a235a`, `1f0ba2e` | Briefed by `T029`. 6b-A built (`T010`), reviewed (`T036`: 5,760 payloads, no leak); 6b-A2 built (`T046`), reviewed (`T048`: 224 states, 10,752 payloads, no leak). The readings never enter `State`, and no text from the stream reaches the page. **Not wired in:** the service does not run the reader (6b-B), and the page draws nothing of it (6b-C). |
+| Stage 4: the window | `scdash.py open` and `shortcut` (`SC Dashboard.lnk`, git-ignored), `scdash/window.py`, `scdash.ico`. One opener for `open` and the service, with a per-profile mutex and a stale-lock rule; the service opens the window when it sees the game start (`window.with_game`: off, side, always; "side" opens only on a second display of the side monitor's size) and, `close_after_game_minutes` after the game exits, closes only a window it opened itself, with `WM_CLOSE`. A service that starts while the game already runs opens nothing (the user's choice, §15). | `b551f9e`, `b218e0c` | The first slice reviewed (`T019`); the rest built (`T007`), reviewed (`T037`), a fix round by a fresh builder (`T041`), a confirming run of 1,107 tests; no test shows a visible window, message box or console. The user saw the window on the main screen on 2026-11-28 (by the lead's report). **Not proven:** anything on a second display (`T008`); `window.FRAME`; that `WM_CLOSE` closes the real app window; focus with the game in front ([`CLAUDE.md`](CLAUDE.md), "Unverified until checked by hand or with the side monitor"). |
+| Stage 4: the logon task | `scdash/task.py`; `install [--print]`, `uninstall`, `start` (and so `open`) through the task, the moved-interpreter check, `status`'s Autostart line. A task under the user's own account (by SID, not elevated), a Startup shortcut when the scheduler refuses the definition, and a task of our name that is not this checkout's left alone. | `a3365ba` | Built (`T022`), reviewed (`T051`), a fix round and a confirming run; no test reaches the real scheduler. **Registered for real at 8:08 PM on 2026-11-28**, and the live service started through it **[seen, "In short" above]**. **Not proven:** a sign-out and sign-in, a `stop` still stopped ten minutes later, the priority the scheduler gives the task ([`CLAUDE.md`](CLAUDE.md), "Stage 4: the logon task", whose "no real task has been registered" is now out of date). |
+| The terminal's program (stage 4b-A) | `scdash/terminal.py` and the terminal block of `winutil.py`: one program under a Windows pseudo-console, in a job object from birth with kill-on-close; three threads; `command()` with its best-effort refusals. No server, no page. | `fe0aded` | Briefed by `T020`, built (`T009`), reviewed (`T040`), a fix round and a confirming run; 71 tests, every program started a stand-in. **Not proven:** Claude Code itself in the pseudo-console; non-ASCII typed into it. |
+| The survey | [`SURVEY.md`](SURVEY.md): what salvage, hauling, combat and missions leave in the log, with 16 checks for new sessions. | `bc4108f` | Rebuilt without the old logs, from this plan's record, the game's files and five other tools' parsers. |
+| The look (§11) | Direction B, "Avionics", tracked in `design/avionics/`. | `7c23588` | The user picked it from captures of every screen in both orientations. |
+| The working docs | [`CLAUDE.md`](CLAUDE.md), [`STATE.md`](STATE.md), [`RIG.md`](RIG.md), [`README.md`](README.md). | `fe1ecbc`, and with each stage. This plan: `8e4a496` (this section at the fourth session's close), `4923f90` (the user's two settings answers, the guard confirmed), `48cfbd3` (`T033`: what the session's research corrected), `bbb255a` (memory with the game running) | Merged from the builders' notes; where a note and the code disagreed, the code won. The doc text still owed is under "Left open". |
+| The settings design (§4, queue item 5) | [`design/settings/SETTINGS.md`](design/settings/SETTINGS.md) and `settings.css`: a gear at the end of the strip opens a `<dialog>` with three keys of `config.json` (`theme.base`, `theme.appearance`, `page.orientation`), written by the service through one CHANGE route; a light look that mirrors each luminance around the ground. Three stages, S1 to S3. Captures in the git-ignored `data/design/settings/`. | `d722d74`, `66edf7a` | Designed (`T005`), reviewed and revised by its reviewer (`T025`). Two of its five questions are answered (§15); three wait ("Questions waiting for the user"). |
 
-Outside this folder, the same session also landed: the crew setup (`SCBOT.md`, `prompts/`,
-`tools/scbot.py`: `ba80836`, `d18daf2`; the prompts reviewed twice, the script three times in
-sandboxes) and three changes to the binding profile that the rig data follows (`7f95614` the
-wing swap, `3d94f3c` the shield faces confirmed in the Corsair, `312064a` the COM hat press;
-root [`../CLAUDE.md`](../CLAUDE.md) §6 items 26 to 30).
+Outside this folder, the fifth session also landed: the guard's low findings fixed (`4439201`,
+`T015`, reviewed by `T035`; reinstalled, so live); the bindings docs (`ddb0aad`, `T023`: the
+scan cone settled by the user's report, root [`../CLAUDE.md`](../CLAUDE.md) §6 item 26; the
+profile with the wing swap and pin on a tap loaded and accepted; why the stick order in the
+log does not move `js1`; the activation reader, root §6 item 31; cards, rig data and reference
+tables regenerated, no binding changed); and the game plan page moved off the claude.ai
+artifact to `gameplan/index.html` in this repo, git-ignored and edited in place (`701d160`,
+`T052`; its redesign as a knowledge base by `T053`, and an icon for its desktop shortcut by
+`T054`, both in git-ignored files). The fourth session's crew setup and its three binding
+changes are on `main` from before (`ba80836`, `d18daf2`, `7f95614`, `3d94f3c`, `312064a`).
 
-**Closed at the end of the fourth session:**
+**Closed in the fifth session**, besides the rows above:
 
-- The guard for the crew's limits was installed as the lead's last act, after this text was
-  written (queue item 1 confirms it).
-- The live service was stopped and started again from the repo (above). Until then it had run
-  from an export of `main`, because the tree held unfinished work.
-- The build's two worktrees, their local branches and the `wip-dashboard` snapshot branch were
-  removed at the close, with the user's OK.
-- Every entry of the session's hand-kept list of the user's requests and reports
-  (`data/handoff/session4/PENDING_FROM_USER.md`, git-ignored) is now either in the repo or in
-  the queue below. One is neither: the game plan page's Controls note may still describe the
-  old wing layout or call the shield faces a trial. Check it at the next page update.
+- The guard, installed at the end of the fourth session, was confirmed at the start of the
+  fifth (12:00 PM: `check` passed on every line, the session was named SCBOT-1, and `crew`
+  showed each sub-agent's context use), and its fixes are reinstalled (above). The hooks run
+  inside sub-agents with the sub-agent's id **[seen: the agent writing this text was given its
+  id by the guard's start notice]**.
+- The user's answers of about 12:05 PM, 2:15 PM and 7:50 PM are in §15 (orientation choices;
+  light / dark / system in the first version; only the dashboard's own window reaches the
+  terminal; the 4.6:1 status marks and the ring; the window opening by itself only on a side
+  display; the terminal's settings in `config.json`; a waiting Claude after a restart; no large
+  decoy and noise figures on Combat; no window from a service started mid-game; the alarm's
+  ground on red, orange and pink rigs).
+- The memory with the game running on 64 GB: 26.7 GB of 63.9 GB free at 12:39 PM with the game
+  and six crew suites running (`bbb255a`; "How the build is run" below).
+- The test run's job object and the clean-ups (`bd4fca5`): a killed run leaves no service
+  instance or stand-in game behind, and four `test_cli` tests and `KillAndRestart` wait for the
+  service's first message before they read the log or the state.
+- The terminal's and the telemetry's stage briefs were reviewed and revised before their
+  builds (`T044`: `.claude/scbot/notes/T020/briefs/`, CONTRACT.md "Revised 2026-11-28 (T044)";
+  `T045`: `.claude/scbot/notes/T029/briefs/`, "Revised 2026-11-28 (T045)").
+- The fourth session's open item about the game plan page's Controls note is now part of
+  `T055` (the user's answers of about 8:05 PM: the note is slimmed).
 
 ### The work queue, in order
 
-These are the user's requests and the plan's remaining stages. Items 1 and 2 are done with the
-user before anything is built. Items 3 to 10 are pieces of work for a crew: each has an entry
-in the crew's own queue (`python tools/scbot.py queue list`; `queue show T001` prints one),
-added at the close of the fourth session, and the ids are given here. The queue says who has
-what; this plan says what is to be built.
+These are the user's requests and the plan's remaining stages. The crew's queue holds one entry
+for each piece (`python tools/scbot.py queue list`; `queue show T004` prints one, with the notes
+each builder or reviewer left for the next): the queue says who has what, this plan says what
+is to be built. The items keep the numbers the queue's titles cite ("PLAN queue item 4").
 
-1. **With the user, first: confirm the guard, then walk its first-install checklist.**
-   - The guard was installed at the end of the fourth session. **Confirmed by the fifth
-     session at 12:00 PM on 2026-11-28 [seen]:** `python tools/scbot.py check` gave PASS on
-     every line, the session was named SCBOT-1 at its start, and `crew --session SCBOT-1`
-     showed six sub-agents running, each with its context use (a crew member starts at 16 to
-     21 % of its window, before it has read anything). The guard's first call of the session
-     said it could not read the context use yet and let the call through; every later call
-     read it.
-   - Then the twelve steps in `prompts/SCBOT-README.md`, "After the install: the first-install
-     checklist". None of the guard had run inside Claude Code when it was written, and the
-     steps turn "documented" into "seen". Record what was seen in that file's "What is tested,
-     and what is only documented".
-   - **The way out if a hook ever blocks everything:** `python tools/scbot.py uninstall`, from
-     a plain terminal in the repo root.
-   - With the install, automatic compaction is off in every project of the user's, and the
-     guard runs only in this one.
-2. **With the user: flight reports for the two loaded binding changes.**
-   - Both are loaded and accepted by the game **[seen]**: `validate_actionmaps.py` after the
-     user's 2:09 PM quit on 2026-11-28 gave OK 126, no mismatch, no input difference, no
-     leftover, and 5 `NOT-IN-EXPORT` (the usual 3, and the two clears of root §6 item 30, which
-     come out that way). The log does not show which session loaded it.
-   - Still wanted: the user's flight report for the six swapped wing buttons (js1 49 to 51 and
-     53 to 55) and for pin on a tap of js2 57. The status marks follow it: `STATUS` in
-     `tools/regen_cards.py`, then the cards, `web/rig/`, `reference/controls.hand.json` and root
-     `CLAUDE.md` §4 and §6.
-3. **Build the base-color theme** (§4 item 19, §11; the brief is
-   [`design/theme/THEME.md`](design/theme/THEME.md)).
-   - The user: "can we use that as the 'mother' color for the dashboard? can we make it so we
-     have a singular setting that accepts the RGB 0,0,0 format just like the moza cockpit".
-     One setting, `theme.base` in `data/config.json`, default `0,0,255`. The service derives
-     the page's color tokens from it, and red, amber and green never move.
-   - **Reviewed on 2026-11-28 (`T017`) and revised by its reviewer** (THEME.md, "Review of
-     2026-11-28 (T017)"). The mask through the real server's guard was run and holds. The one
-     structural change was made with the light look in mind: the stylesheet `/theme.css?rev` is
-     the only carrier of the tokens, so "System" can follow `prefers-color-scheme`. Portrait was
-     checked on the review's sheets (`data/design/theme/review-portrait/`).
-   - **Stage A, the build** (`T001`, a Worker): everything in THEME.md's file table, its tests
-     and its "done when", one stage on a 1M window. It can be built before the open questions
-     are answered ("Questions waiting for the user" below). Then a review, then the commit.
-   - THEME.md's stage B is overtaken by item 5 (the settings pop-up), and THEME.md says so.
-   - **Stage A is on `main` (2026-11-28):** built (`T001`), reviewed (`T034`: no product fault;
-     12 of 24 mutations missed), a fix round by a fresh builder (`T039`: every miss caught, a
-     harness fault that left a headless Edge running fixed, `start --base` on a running
-     instance says it was not applied), and a confirming run (957 tests). Not proven: seen
-     beside the lit rig; the side monitor.
-4. **Build the bound / not-bound actions view** (§4 item 20; the brief is
-   [`design/actions/ACTIONS.md`](design/actions/ACTIONS.md)).
-   - The user: "which bindings we do have bound and which ones exist that we have not bound
-     (like ESP and Decoupled, etc) ... pull the available bindings from existing game files so
-     its always updated with the latest patch". Their three answers are in (§15): the service
-     refreshes the list by itself at its own start-up, every named action is in scope (769
-     rows), and the view lives inside Find.
-   - **Recommended first: a review of the design** (`T018`). It was rewritten in one pass to
-     the three answers, and 66 of its mockup's 76 captures were made but never looked at.
-   - **Reviewed on 2026-11-28 (`T018`) and revised by its reviewer** (ACTIONS.md §14): 14
-     findings, five high. The worst: `gamedata.activation()` read the game's `activationMode`
-     case-sensitively (the game also writes `ActivationMode` and `activationmode`), which
-     leaves 22 blank cells in the catalog and 7 nulls in `rig.json` today; a list built from
-     an unreadable archive would have stuck; the archive was to be opened without sharing.
-   - **Five stages now, one Worker after another,** each reviewed before its commit: 0, the
-     activation reader fix and what it regenerates (after `T014`; may fold into A); A, the
-     builder and `python tools/gamedata.py actions` (`T002`); B, the service's start-up step
-     (`T003`; its three measurements are the user's, with the game in the PU after a restart);
-     C1 and C2, the page (`T004`, `T024`). ACTIONS.md §12 has the briefs.
-   - **Stages 0 and A are on `main` (2026-11-28), each reviewed (`T038`) with a fix round and a
-     confirming run:** `8a8d241` the activation reader (any letter case), and stage A's
-     `python tools/gamedata.py actions` (769 listed, 119 bound; 0.6 s, 83 MB; `Data.p4k` opened
-     with full sharing, reads capped, a cut frame or a damaged list refused).
-   - **Stage B is on `main` too** (`T003`, reviewed by `T047`, a fix round): at each start the
-     service keeps the list when six input stats match its record, and otherwise runs the
-     builder as a child after the first read (0.45 s, the service at 25 to 26 MB);
-     `GET /rig/actions.json`, `service.actions`; `SCDASH_ACTIONS` (off in every test). Next:
-     **C1 and C2, the page inside Find** (`T004`, `T024`); the page should retry the list once
-     (about 1 % of requests get a 404 while it is replaced).
-   - Stages 0 and A share no file with the theme's build. B, C1 and C2 share `service.py`,
-     `config.py`, `app.js` and `style.css` with it and go after it.
-5. **A settings pop-up behind a small gear icon** (designed and reviewed 2026-11-28, not built).
+**Next, in order** (from each entry's own after-list; which stages may run side by side, in
+worktrees, is in `.claude/scbot/notes/T044/NOTES.md`, "Stage order", and in the T045 briefs):
+
+1. **Settings S1 onto `main`** (`T050`, then the lead): find why the pixel test fails with the
+   patch on `main`, bring the patch onto `a3365ba`, a confirming run of the whole suite on
+   `main`, the commit, and removing the `T006` worktree and its branch.
+2. **Settings S2, the frame** (`T042`), then **S3, the gear, the pop-up and the endpoint**
+   (`T043`), one after the other.
+3. **Terminal 4b-B, the service side** (`T026`). By `T044` it can go in a worktree beside the
+   page-only builds and, with one merge, beside S1; not beside 6b-B. Then **4b-C, the window
+   key** (`T027`, after B, not beside S2), then **4b-D, the panel** (`T028`, after B, C, S1 and
+   S2).
+4. **Telemetry 6b-B, the reader in the service** (`T031`, after S1), then **6b-C, the ship band
+   and balance cell** (`T032`, after 6b-B and S1 to S3).
+5. **Actions C1 and C2, the page inside Find** (`T004`, `T024`): they share `app.js` and
+   `style.css` with S2 and S3, so one after the other with those, or in worktrees with a merge.
+6. **The second-display checks** (`T008`), once the user has connected the side monitor.
+7. **Loose ends** (`T012`, `T013`), then **docs and routines** (`T011`), last.
+
+Outside the dashboard, on files of their own: **the game plan knowledge base** (`T055`, open:
+`gameplan/` and `tools/gameplan.py`, from `T053`'s brief in three stages with an Architect's
+review after B), and **a plan for sniper-style ground missions that earn reputation** (`T056`,
+an Architect's research into memory, running at the close).
+
+The items, by subject:
+
+1. **With the user: the guard's first-install checklist.** The install is confirmed and its
+   fixes are live ("Closed" above). Still to walk: the twelve steps in
+   `prompts/SCBOT-README.md`, "After the install: the first-install checklist", and record what
+   was seen in that file's "What is tested, and what is only documented", which has not been
+   updated since the install. **The way out if a hook ever blocks everything:** `python
+   tools/scbot.py uninstall`, from a plain terminal in the repo root. With the install,
+   automatic compaction is off in every project of the user's, and the guard runs only in this
+   one.
+2. **With the user: flight reports for the two loaded binding changes.** Both are loaded and
+   accepted **[seen]**: `validate_actionmaps.py` after the user's 2:09 PM quit gave OK 126, no
+   mismatch, no input difference, no leftover, and 5 `NOT-IN-EXPORT` (the usual 3, and the two
+   clears of root §6 item 30). Still wanted: the user's report on the six swapped wing buttons
+   (js1 49 to 51 and 53 to 55) and on pin with a tap of js2 57. The status marks follow it:
+   `STATUS` in `tools/regen_cards.py`, then the cards, `web/rig/`,
+   `reference/controls.hand.json` and root `CLAUDE.md` §4 and §6.
+3. **The base-color theme** (§4 item 19; [`design/theme/THEME.md`](design/theme/THEME.md)):
+   stage A is on `main`. THEME.md's stage B is overtaken by the settings pop-up (item 5), and
+   its open decisions are closed (§15). Left: the user's look at it beside the lit rig, and at
+   its captures (`data/design/theme/`).
+4. **The bound / not-bound actions view** (§4 item 20;
+   [`design/actions/ACTIONS.md`](design/actions/ACTIONS.md) §12). Stages 0, A and B are on
+   `main`. Next: **C1** (`T004`) and **C2** (`T024`), the page inside Find. The page should
+   retry the list once: about 1 % of requests get a 404 while the list is replaced (`T047`).
+   C1's builder also captures what the mockup did not cover: the narrow layout under 860 px,
+   the loading and failure panes, the removed line. Then an Architect's review, then the user
+   looks at it.
+5. **The settings pop-up behind a gear icon** (§4;
+   [`design/settings/SETTINGS.md`](design/settings/SETTINGS.md), "The stages and their
+   briefs").
    - The user, 2026-11-28, about 11:03 AM: "id like a small gear icon for a settings pop up
      modal and the settings i think we can put there that i can configure from the UI is
      putting in the 0,0,255 color code 'base' for example for the theme to use (while keeping
      our existing alert colors the same across the themes) and also a setting for portrait or
      landscape mode and maybe even a light/dark/system mode as well".
-   - So it holds the theme's base color, portrait or landscape, and perhaps light / dark /
-     system. That answers THEME.md's first question: yes, the base color is set from the page.
-   - **An Architect's design first** (`T005`): a design file with stage briefs, a mockup, and
-     captures in both orientations with the terminal on and off. It takes over THEME.md's
-     stage B and its rules for the one write to `config.json`, and it can start beside the
-     theme's build. Then a second Architect's review, the user's answers, and the build
-     (`T006`).
-   - The user's two decisions in it are in (§15, 2026-11-28 about 12:05 PM): orientation is
-     "Follow the window" (default), "Landscape" or "Portrait"; and **Light / Dark / System is
-     in the first version**, so the design carries a light look too.
-   - **Designed (`T005`): [`design/settings/SETTINGS.md`](design/settings/SETTINGS.md)**, with
-     `settings.css` beside it and 82 captures in `data/design/settings/` (`index.html`). A gear
-     at the end of the strip opens a modal `<dialog>` with three keys of `config.json`, written
-     by the service through one CHANGE route, `POST /api/settings`: `theme.base`,
-     `theme.appearance` (dark, the default; light; system) and `page.orientation` (auto,
-     landscape, portrait). The light look mirrors each luminance around the ground, so every
-     contrast ratio is the same in both; tokens are `light-dark()` pairs in `/theme.css`. A
-     forced layout in a window of the other shape is the side monitor's page drawn smaller and
-     whole. Three stages after `T001`, one after another: S1 the light look, S2 the frame, S3 the
-     gear, the pop-up and the endpoint. Five questions for the user at its end.
-   - **Reviewed (`T025`) and revised by its reviewer** (SETTINGS.md, "Review of 2026-11-28
-     (T025)"): S1 and S2 buildable; S3's write to `config.json` was not, and now refuses rather
-     than repairs (a doubled key, a group that is not an object, too deep), names its
-     serializer, and checks the file's signature before each rename try, so a hand save is never
-     overwritten. Status marks on the light ground are now 4.6:1 shades (`#007845`, `#905E00`,
-     `#D30013`) with the alerts' own colors unchanged, which also keeps the accent clear of them.
-   - **Next: the user's answers to SETTINGS.md's five questions** (two before S1: the marks'
-     depth and the ring on the diagram's changed numbers; "Questions waiting for the user",
-     rows 12 to 16), then S1, S2, S3 after `T001`.
+   - **S1, the light look** (`T006`): built in the worktree `.claude/worktrees/T006`, reviewed
+     (`T049`), merged onto `1f0ba2e` with the review's fixes by a fresh builder (`T050`: 1,158
+     tests passed in the worktree, its mutations caught). **Not committed:** with
+     `changes-onto-5ac04a7.patch` on `main` the whole suite failed twice in
+     `LightLookInTheBrowser.test_a_signal_surface_is_the_same_in_both_looks_to_the_pixel`
+     (`#alerts .alert--bad` differed on 12,784 pixels), so the lead took the patch back out of
+     the main tree (the `T006` queue entry, at about 8:08 PM). `T050`'s builder is diagnosing it
+     and bringing the patch onto `a3365ba` (its notes: `.claude/scbot/notes/T050/`). Not done
+     in S1: THEME.md's own item 2 (so `TheReferenceModule` still compares up to `sheet()`), and
+     the review's F6, a look, which is the user's call.
+   - **S2** (`T042`) and **S3** (`T043`) after it. Three of SETTINGS.md's questions are still
+     the user's ("Questions waiting for the user", rows 13 to 15): S2 needs the answer to 13.
 6. **The rest of stage 4** (§12 stage 4 with §6, §8, §11 and §15; [`CLAUDE.md`](CLAUDE.md),
-   "Stage 4: the window").
-   - **Part 1 is on `main` (2026-11-28):** the first slice reviewed (`T019`), the rest built
-     (`T007`), reviewed (`T037`), a fix round by a fresh builder (`T041`) and a confirming run
-     (1,107 tests; no test shows a visible window, message box or console). One opener for
-     `open` and the service, with a per-profile mutex and a stale-lock rule; the service opens
-     the window when it sees the game start (`window.with_game`: off, side, always; the live
-     config says "side") and, `close_after_game_minutes` after the game exits, closes only a
-     window it opened itself, with `WM_CLOSE`, never ending a process. A service that starts
-     while the game already runs opens nothing (`OPEN_AT_SERVICE_START`, a question for the
-     user).
-   - **Part 2, the logon task** (`T022`; brief `.claude/scbot/queue/T022.brief.md`): `install`,
-     `uninstall`, `start` through the task, the moved-interpreter check. Registering the real
-     task needs the user's OK (agreed 2026-11-27: tell them, show `uninstall`).
-   - `window.FRAME` = (16, 39) is still a guess: check `innerWidth` / `innerHeight` with F12.
+   "Stage 4: the window" and "Stage 4: the logon task").
+   - Parts 1 and 2 are on `main`, and the task is registered ("In short").
+   - `window.FRAME` = (16, 39) is still a guess: check `innerWidth` / `innerHeight` with F12 in
+     the window.
    - **The second-display checks** (`T008`), once the side monitor is connected (expected
-     2026-11-29).
+     2026-11-29): placement, full screen in both orientations, a rotation made while the window
+     is open, focus while the game is in front, the window's real memory, what still goes
+     online; and with the user, a first look at every view and the rig reference on the 15.6
+     inch panel.
 7. **Stage 4b: the Claude terminal in the page** (§4 item 17, §8, §11, §12).
-   - **The user's decisions (2026-11-28, §15):** only the dashboard's own window may reach the
-     terminal (about 2:15 PM); its settings stay in `config.json`, with no private settings file
-     and no allow-list, and the argument refusal is best effort (about 3:50 PM).
-   - **Briefed by an Architect (`T020`):** four stages, in `.claude/scbot/notes/T020/briefs/`
-     with `CONTRACT.md` and `RESEARCH.md` (a ctypes pseudo-console, the job object and Claude
-     Code's first screen were all run on this PC).
-   - **4b-A, the program under a pseudo-console, is on `main`** (`T009`, reviewed by `T040` with
-     a fix round and a confirming run): `scdash/terminal.py`, the job from birth, three threads,
-     `command()` with its refusals. Next: **4b-B** (`T026`, the service side), **4b-C** (`T027`,
-     the window key), **4b-D** (`T028`, the panel with xterm.js). Notes for B: `stop()` can return
-     True before `on_exit` when the finisher is held past its timeout; while the console host
-     cannot deliver output, the writer can stay stuck in a resize and keys queue behind it
-     (`scratchpad\T040b\probe11.py` is the test); `on_output` must return fast; `command()` takes
-     the stand-in through `lead=`. For D: typed snowman and emoji arrive on Alt's release; a person
-     must type them in the real panel.
+   - The user's decisions are in §15: only the dashboard's own window reaches the terminal; its
+     settings stay in `config.json`, trusted, with a best-effort argument refusal; after a
+     Windows restart the first window shows a waiting Claude, and "continue or start new" only
+     when a page was open at the restart (120 s).
+   - **4b-A is on `main`.** The briefs for B to D (`.claude/scbot/notes/T020/briefs/`, with
+     `CONTRACT.md`) were revised by `T044`, whose `NOTES.md` has the stages' current file lists
+     (the queue entries' `files` are stale).
+   - Next: **4b-B** (`T026`), **4b-C** (`T027`), **4b-D** (`T028`, xterm.js 6.0.0 vendored with
+     its checksums pinned). The queue entries carry what each needs from 4b-A: the stand-in
+     passes through `lead=` and the service's constructor, not `terminal.arguments`;
+     `stop()` can return before `on_exit` when the finisher is held past its timeout; while the
+     console host cannot deliver output, keys can queue behind a resize; and for D, a person
+     must type a snowman and an emoji in the real panel (they arrive on Alt's release).
    - Still the user's, on the ground: whether the game keeps taking stick and throttle input
      while another window has the keyboard (§11, §14).
 8. **Stage 5: a flown session with the dashboard, and the user's verdict** (§12).
    - First figures at the pace of real play, by the lead's report from the user's sessions of
      2026-11-28: the service at 26 MB and about a second of CPU in 14 minutes with the game
-     running, and the views switching to Travel and Mining by themselves.
-   - Still owed: the session's summary compared with Claude's own reading of the same log,
-     what the user wants changed, and one look at how much memory is free with the game
-     running on 64 GB ("How the build is run" below).
-   - As chances come, the 16 checks at the end of [`SURVEY.md`](SURVEY.md): a hauling contract,
-     a salvage contract, a bounty, and a contract allowed to fail. Each names the log line
-     that turns a built, unverified shape into a seen one.
+     running, and the views switching to Travel and Mining by themselves. Ten summaries of the
+     day's sessions are in `data/sessions/` **[seen at 8:20 PM]**.
+   - Still owed: a session's summary compared with Claude's own reading of the same log, and
+     what the user wants changed.
+   - As chances come, the 16 checks at the end of [`SURVEY.md`](SURVEY.md): a hauling
+     contract, a salvage contract, a bounty, and a contract allowed to fail.
 9. **Stage 6, second half, then stage 7.**
-   - **The telemetry reader wired in**, briefed on 2026-11-28 by an Architect (`T029`; briefs
-     in `.claude/scbot/notes/T029/briefs/`, evidence in its `NOTES.md`) as three stages:
-     **6b-A** (`T010`, being built): a log event for the stream's announcement (with its port),
-     `scdash/readouts.py` and `board.build(..., readouts=)`; the readings never enter `State`.
-     **6b-B** (`T031`): the reader's life in the service, a gate (game running and the stream
-     announced in this session's log), one sample per loop turn, a save rule, `status`,
-     `telemetry.enabled`, the budget. **6b-C** (`T032`): the page's balance cell and ship band.
-     B goes after the theme (`T001`), stage 4 part 1 (`T007`) and the actions stage B; C after
-     the page builds. The user still has to compare the readouts with the cockpit (6b-C's
-     brief has the ten steps), and to answer whether VTOL is shown (recommended: only on a
-     ship whose VTOL the stream has shown moving).
+   - **6b-A and 6b-A2 are on `main`.** Next: **6b-B** (`T031`: the reader's life in the
+     service, the gate, one sample per loop turn, a save rule, `status`, `telemetry.enabled`,
+     the budget), then **6b-C** (`T032`: the page's balance cell and ship band). The briefs are
+     in `.claude/scbot/notes/T029/briefs/`, revised by `T045`. The queue entries carry the
+     reviews' notes for B (one connection attempt can slip out while the gate closes during
+     the schema load; pass `readouts=` to both `board.pick` and `board.build`) and for C (at
+     the main menu the readouts block is left-over data: `views.readouts` should give null
+     outside the game world, or 6b-C must not draw it on Preflight).
+   - The user still has to compare the readouts with the cockpit once 6b-C shows them (its
+     brief has the ten steps). VTOL is shown only on a ship whose VTOL the stream has shown
+     moving: the recommendation, kept, not formally asked.
    - **Docs and routines** (`T011`; §16), last: the "set up on a fresh Windows install" section
-     of `README.md` made complete (the section exists; add what stages 4 to 6 change outside
-     the repo, and Easy Anti-Cheat as a thing the game may need after a reinstall).
+     of `README.md` made complete (everything the dashboard changes outside the repo, the logon
+     task now among them, each step safe to repeat, and Easy Anti-Cheat).
 10. **What reviews and builders left open:** the lists in "Left open" below. `T012` the service
     and the page, `T013` the rig reference's rough spots (an Architect's pass, best after the
-    side monitor is connected), `T014` the reference tables, the card tool and the tests,
-    `T015` the guard's two low findings, `T016` a trim of `SCBOT.md` (blocked: only if the
-    user says yes). They are small: hand each to the stage that next touches its file where
-    that is simpler.
+    side monitor is connected and the user has used the section), `T016` a trim of `SCBOT.md`
+    (blocked: only if the user says yes). They are small: hand each to the stage that next
+    touches its file where that is simpler.
 
 ### Only the user can do these
 
 In a ship or at the rig (root [`../CLAUDE.md`](../CLAUDE.md) has each item's history):
 
-- Report on the six swapped wing buttons and on pin with a tap of the COM hat press (loaded and
-  accepted on 2026-11-28; queue item 2).
+- Report on the six swapped wing buttons and on pin with a tap of the COM hat press (queue
+  item 2).
 - In a ship with missiles fitted, in Missile mode with a target locked, hold the launch button
-  and say whether anything differs from a tap (root §6 item 28; tried once on 2026-11-28 in a
-  Golem with no missiles, which could not show it). The scan cone is settled (root §6 item 26).
+  and say whether anything differs from a tap (root §6 item 28; tried once in a Golem with no
+  missiles, which could not show it).
 - Flight reports still missing, by the lead's list: strafe on the mini-stick and the COM hat's
   target cycling (root §6 item 20), the salvage bank on the right hat with fire left and right
   on A2 and A3, the tractor trial on the Golem OX, the jettison hold on A1, the docking tap on
@@ -292,10 +272,12 @@ In a ship or at the rig (root [`../CLAUDE.md`](../CLAUDE.md) has each item's his
 For the dashboard:
 
 - Connect the side monitor when it arrives (expected 2026-11-29) and try it in both
-  orientations. Nothing waits for it (§15), but nothing has been seen on it either.
+  orientations (`T008`).
 - Look at the rig reference in portrait, and at the theme's captures (`data/design/theme/`,
   `index.html` lists them): they have seen neither.
 - Fly a session with the dashboard running and say what to change (stage 5).
+- The logon task: sign out and in again, and see that the dashboard is back; `python
+  dashboard/scdash.py stop`, and see that it is still stopped ten minutes later.
 - Time the actions list's start-up step three times: right after a Windows restart (a cold
   cache), while the game is loading, and in the PU. Each: `python dashboard/scdash.py stop`,
   delete `dashboard/data/rig/actions.state.json`, `python dashboard/scdash.py start`, then read
@@ -307,28 +289,21 @@ For the dashboard:
 
 ### Questions waiting for the user
 
-Each is put with AskUserQuestion, recommendation first. "Mine" marks a recommendation of the
-Architect who wrote this section: it is reasoning, not a decision **[verify]**.
+Each is put with AskUserQuestion, recommendation first. The rows keep their numbers from the
+fourth session; answered ones are gone (they are in §15).
 
 | # | Question | Recommendation, and whose | The other way, and what it costs | What waits on it |
 | --- | --- | --- | --- | --- |
-| 1 | Do reviews go to the Architect by default, or stay with Workers? | **The Architect** (the review of the prompts, 2026-11-28): the user's description of that role names review. The prompts already say so, and they have not objected. | Workers again, as on every stage before 2026-11-28: one paragraph in `SCBOT.md` ("Who reviews") and one bullet in each role prompt. | Nothing. Until answered, a review goes to an Architect. |
-| 2 | Should a typed `/compact` be blocked as well? | **No, keep it** (the same review). After the install, compaction is off in the user's other projects too, where no guard runs, and there a typed `/compact` is the way out of a full session. | Blocked: "no compacting" holds without exception in this project, and a session at its line can only close. | Nothing. |
-| 3 | Should js1 56 (shields to max, a hold) move to the left wing with the other power-assignment buttons? Asked on 2026-11-28, not answered. | None recorded. The left wing is full (49 to 51 the three increases, 52 the reset), so 56 would trade places with one of them, most likely the reset (the layout: root `CLAUDE.md` §6 item 29). | Staying: the hold sits under the three power toggles on the right wing. | Nothing. A yes is a binding change like root §6 item 29, with the cards and the rig data. |
-| 4 | Theme: on a rig lit near a status color (green, red, orange, yellow), what is the accent? | **The rig's own hue, pale** (the designer): the page stays one color family and the accent cannot be read as a status. | The look's cyan on those rigs: emphasis as strong as on blue, but two colors where the request was for one. With the pale accent, emphasis is weaker on red, orange and yellow rigs. | Nothing for stage A, which is built to the recommendation. Show the captures with the question. |
-| 5 | Theme: is it right that the default look turns from cyan to blue? | **Yes** (the designer's decision, open to change): with the default base `0,0,255` the cyan accent the look was chosen with gives way to the rig's blue, and the ground barely changes. It is what the request asks for. | Keeping cyan by default: the page does not match the rig's lights until the user sets a base. A base with no color keeps the cyan on a gray ground. | Stage A's default. |
-| 6 | Settings: how does a portrait or landscape setting combine with the rule that the page follows the shape of its window? | **Answered 2026-11-28, about 12:05 PM:** the three choices, "Follow the window" (default), "Landscape", "Portrait" (§15). | - | - |
-| 7 | Settings: is a light / dark / system choice wanted? Their word was "maybe". | **Answered 2026-11-28, about 12:05 PM: yes, in the first version** (against the recommendation, §15). | - | - |
-| 8 | Terminal: how far to harden the token before stage 4b is built? | **Answered 2026-11-28, about 2:15 PM: only the dashboard's own window** (the recommendation, `.claude/scbot/notes/T020/RECOMMENDATION.md`; §15). | - | - |
+| 1 | Do reviews go to the Architect by default, or stay with Workers? | **The Architect** (the review of the prompts, 2026-11-28): the user's description of that role names review. `SCBOT.md` and the prompts say so, and the fifth session ran it that way. | Workers again, as on every stage before 2026-11-28: one paragraph in `SCBOT.md` ("Who reviews") and one bullet in each role prompt. | Nothing. Until answered, a review goes to an Architect. |
+| 2 | Should a typed `/compact` be blocked as well? | **No, keep it** (the same review). With the install, compaction is off in the user's other projects too, where no guard runs, and there a typed `/compact` is the way out of a full session. | Blocked: "no compacting" holds without exception in this project, and a session at its line can only close. | Nothing. |
+| 3 | Should js1 56 (shields to max, a hold) move to the left wing with the other power-assignment buttons? Asked on 2026-11-28, not answered. | None recorded. The left wing is full (49 to 51 the three increases, 52 the reset), so 56 would trade places with one of them, most likely the reset (root `CLAUDE.md` §6 item 29). | Staying: the hold sits under the three power toggles on the right wing. | Nothing. A yes is a binding change like root §6 item 29, with the cards and the rig data. |
+| 5 | Theme: is it right that the default look turns from cyan to blue? Not put to the user yet. | **Yes** (the designer's decision, open to change; THEME.md, "Decided by the design session and the review"): with the default base `0,0,255` the rig's blue replaces the cyan accent the look was chosen with, and the ground barely changes. It is what the request asks for, and stage A is built that way. | Keeping cyan by default: the page does not match the rig's lights until the user sets a base. | Nothing; a no changes one default. |
 | 9 | Rig reference: the five layout questions put to them at about 6:40 AM on 2026-11-28 with the mockup's captures (unchanged rows gray or white, Find's text box, the feed while the reference is open, missile in the filter, unbound controls on the drawings). No answer is in the notes. | The designer's five recommendations (`data/design/rig/NOTES.md`, "For the user to decide"). The built section follows them except in two places its builder chose otherwise (`data/handoff/session4/views-rig/NOTES.md`, "Decisions to confirm"). | - | The rig reference's design pass (`T013`). |
 | 10 | Shield faces: which seat were they in when the faces worked in the Corsair? Asked, not answered; the docs assume the pilot seat. | - | - | Nothing. |
-| 12 | Settings, before S1: on the light ground, how deep are the status marks? | **Answered 2026-11-28, about 2:15 PM: the 4.6:1 shades** (the recommendation; §15). | - | - |
-| 13 | Settings: a forced layout in a window of the other shape | **Drawn smaller and whole** (under 18 px only while forced, and the page says so). | Full size and scrolled. | S2. |
-| 14 | Settings: should Portrait turn the picture a quarter turn? | **No:** Windows turns the display. | Yes. | S2. |
-| 15 | Settings: should `open` and the shortcut make the window the chosen shape on the main screen? | **Yes** (stage 4's work). | No. | `T007` or a later slice. |
-| 16 | Settings, better before S1: the accent near a status color | **Answered 2026-11-28, about 2:15 PM: yes, the ring** on the diagram's changed numbers, both looks (the recommendation; §15). | - | - |
-| 17 | Stage 4: with one display, should the window open by itself when the game starts? | **Answered 2026-11-28, about 2:15 PM: only on a side display** (the recommendation; `window.with_game` = "side" in the live config since `T041` landed; "side" opens only on a display besides the main one that has the side monitor's size, 1920x1080 either way up, since any other second display may be the game's; §15). | - | - |
 | 11 | `SCBOT.md` grew from 255 to about 490 lines with the crew rules. Do they want an Architect to trim it? | An offer, not a recommendation. Nothing of theirs may be lost; the prompts' review audited that once. | - | `T016`. |
+| 13 | Settings (SETTINGS.md question 2): "Landscape" or "Portrait" in a window of the other shape. | **Drawn smaller and whole** (under 18 px only while forced, and the page says so with the percentage). | Full size and scrolled: the floor holds. | S2 (`T042`). |
+| 14 | Settings (question 3): should Portrait turn the picture a quarter turn? | **No:** Windows' own display setting turns the display, with sharp text and a pointer that moves the right way. | Yes: a design of its own, with softer text. | Nothing. |
+| 15 | Settings (question 4): with Layout set to Landscape or Portrait, should `open` and the shortcut make the window that shape on the main screen? | **Yes:** a forced layout then fills its window at full size. | No: the window stays landscape unless `--portrait` is typed. | A later slice of stage 4's window work; none is queued. |
 
 Decisions builders made on the way, open to change and not yet shown to the user as such:
 `FAR_TIMER_HOURS` = 3 (on Now, a countdown further out steps back and the next step leads);
@@ -336,22 +311,25 @@ Combat with a contract puts the contract above the tally; three alerts shown, th
 full; the page counts the service as gone after two keepalive intervals plus 3 s; for the
 window, a browser tab does not count as the window, "already open" from the shortcut is a
 message box and does not bring the window forward, and the icon is the dashboard's own
-([`CLAUDE.md`](CLAUDE.md), "The page" and "Stage 4: the window").
+([`CLAUDE.md`](CLAUDE.md), "The page" and "Stage 4: the window"); for the logon task, no
+`Priority` in its definition (the scheduler's default, said to be below normal; a
+`<Priority>6</Priority>` is the change to try if the window is seen to redraw slowly after the
+game, and it is the user's decision).
 
 ### Left open by reviews and builders
 
-Collected from the notes of the fourth session (`data/handoff/session4/<piece>/`, git-ignored:
-each folder's `NOTES.md`, `FIXROUND.md`, `HANDOFF.md` or `REPORT.md`) and `.claude/scbot/`
-(the crew setup's reviews). None of it blocked a commit.
+Collected from the notes of the fourth and fifth sessions (`data/handoff/session4/<piece>/`,
+git-ignored, and `.claude/scbot/notes/T0nn/`) and from the queue entries' notes. None of it
+blocked a commit.
 
 **The service and the logic** (`T012`):
 
 - **A hung main loop whose web server still answers still looks live.** The keepalives come
   from each page's own thread in the server, so only a stream with nothing on it is seen as
   gone (`page-followup/NOTES.md` §4).
-- **The cargo view sends no next step.** `views.cargo_view` has no `next` **[seen]**; the page
-  already reads one. Suggested by the page's builder: the leg's `do`, as `salvage_view` sends
-  it, and one row in `STATE.md`.
+- **The cargo view sends no next step.** `views.cargo_view` has no `next`; the page already
+  reads one. Suggested by the page's builder: the leg's `do`, as `salvage_view` sends it, and
+  one row in `STATE.md`.
 - Rare disk writes still run under the main lock (`unmapped.json`, a session summary,
   `run.json`, a damaged file's rename): none was measured. A change in flight at the moment of
   a stop is saved, but its client may see a dropped connection (read in the code, not seen).
@@ -373,8 +351,6 @@ each folder's `NOTES.md`, `FIXROUND.md`, `HANDOFF.md` or `REPORT.md`) and `.clau
   the diagrams' largest scale went to 2. Five of the review's mutations were not run again
   (`no-feed`, `no-plan-note`, `no-reconnect`, `rig-mark-dropped`, `rig-fetch-on-load`), and a
   lost reconnect timer is covered by no test.
-- The doc text `6fa5dd9` left owed is in (`T021`, 2026-11-28): the keepalive described as an
-  event everywhere, `CLAUDE.md`'s "Open points" without the four items that commit closed.
 
 **The rig reference** (`T013`):
 
@@ -389,37 +365,49 @@ each folder's `NOTES.md`, `FIXROUND.md`, `HANDOFF.md` or `REPORT.md`) and `.clau
 - No real mouse has been on it beyond the user's own use, which found one overlap in the
   section's head (fixed in `6fa5dd9`, with a test). No page test pins a row's content.
 
-**The window** (`T019`, `T007`): no review yet; `window.FRAME` is a guess; nothing about a
-second display is tested (queue item 6).
+**The window and the logon task** (`T019`, `T037`, `T051`):
+
+- What only the side monitor or a person can show is listed in [`CLAUDE.md`](CLAUDE.md),
+  "Unverified until checked by hand or with the side monitor" (queue item 6). One case left by
+  reasoning: between the last look at the process table and `WM_CLOSE`, the window's process
+  could end and its id go to a new process with a window of the same handle value.
+- The task's accepted limits (`T051`): a data folder or Python path with a letter outside the
+  console's code page fails `install`'s own read-back (this PC's paths are ASCII); the repo
+  folder is writable by every account on the PC, so the script the task runs at sign-in can be
+  rewritten by any of them (one account here).
+
+**Tests** (`T012`, from the queue entry's notes):
+
+- Flaky under load, each passing alone: `test_page_browser` "travel overflows its region by
+  15 px" (seen by four builders), `test_page_rig.test_every_number_sits_on_its_mark` (before a
+  wait fix landed), `test_window_game.test_side_never_uses_a_second_display_of_another_size`.
+- When the theme's held-file tests fail, their temporary folder stays in `%TEMP%` and the
+  failure is reported twice: let the handle go before the folder is removed (`T034`).
 
 **Tools and reference** (`T014`, `T015`):
 
-- Left by `T014` (2026-11-28): `free_port()` in the test helpers closes its socket before the
-  instance binds (narrow, never seen to fail); no test checks `_meta.generator`, which any edit
-  of `build_reference.py` moves in every table (only `--check` says so); no real launch in the
-  default suite takes the breakaway path (a mocked test covers it; a real one could run in an
-  inner job that allows breakaway); the test run's job cannot hold what the Task Scheduler
-  starts **[verify]**, so once `start` goes through `schtasks /Run` test instances must never
-  use the real task (`T022`); the catalog reader follows `gamedata.py`'s writer, not strict
-  Markdown, for a backslash right before an escaped pipe (no row has one).
+- Left by `T014`: `free_port()` in the test helpers closes its socket before the instance binds
+  (narrow, never seen to fail); no test checks `_meta.generator`, which any edit of
+  `build_reference.py` moves in every table (only `--check` says so); no real launch in the
+  default suite takes the breakaway path (a mocked test covers it); the test run's job cannot
+  hold what the Task Scheduler starts **[verify]**, so no test may use the real task (the seam
+  `SCDASH_SCHTASKS` makes sure of it, `test_task.Net`); the catalog reader follows
+  `gamedata.py`'s writer, not strict Markdown, for a backslash right before an escaped pipe (no
+  row has one).
 - The rig data's code hash agrees across Python versions by construction only: Python 3.12 is
   the one version it was run on.
-- **The guard's low findings are fixed** (`T015`, reviewed by `T035` with two confirming
-  runs, 2026-11-28): one odd reading no longer raises a model's window for good; a failed
-  write opens nothing at the cap; the first call no longer cries wolf, and the start state
-  ends after 60 s, so a changed transcript format is reported; paths with separators are not
-  recorded; `/c/` and `~/` spellings are folded, also in the Architect's write fence; only
-  regular files are hashed. **Live only after a reinstall** (the user's OK). Still open, by the
-  review: a sub-agent can write its own `.wrote` record and so open any file at its cap; `check`
-  never reads a transcript.
+- The guard, by its review (`T035`): a sub-agent can write its own `.wrote` record and so open
+  any file at its cap; `check` never reads a transcript.
 
 **Housekeeping:**
 
-- How a run left a test instance behind (7:40 AM, 2026-11-28): a killed run runs no clean-up,
-  and `start` launches out of the caller's job. Closed by `T014`: the run's job object,
-  addCleanup in test_cli and test_replay, and a clean-up that keeps asking an instance still
-  coming up.
-- The game plan page's Controls note (above, "Closed at the end of the fourth session").
+- **Doc text owed** (for the next stage that touches each file): [`CLAUDE.md`](CLAUDE.md),
+  its opening paragraph and "Stage 4: the logon task", still say no real task has been
+  registered on this PC; the status paragraph at the top of this file still describes the
+  close of the fourth session; `T026` and `T031` each carry one line of `CLAUDE.md` to correct
+  with their stage (the terminal's Hub, the telemetry's entry point).
+- The queue entries `T044`, `T045` and `T049` still read "claimed", though their work is done
+  (the briefs revised; the S1 review, followed by `T050`): mark them done.
 
 ### Reference data: what a reader must know
 
@@ -444,9 +432,9 @@ memory. What still matters:
 - **Every game log from before that evening is gone for good.** The 409 logs behind the
   **[seen]** counts in §3, in [`CLAUDE.md`](CLAUDE.md) and in the measurements cannot be read
   again: those figures stand as a record. The only real logs on this PC are from sessions
-  played since (six when the logic was last reviewed, on 2026-11-28), and the kit backs the
-  game's logs up from now on. A new marker can be learned only from a session the user plays,
-  from the game's own files, or second-hand from other tools' parsers.
+  played since, and the kit backs the game's logs up from now on. A new marker can be learned
+  only from a session the user plays, from the game's own files, or second-hand from other
+  tools' parsers.
 - **The privacy scan and `tests/test_privacy.py` learn the user's handle and ids from the
   local logs.** On a PC with no logs they know only the Windows user and PC names.
 - **Easy Anti-Cheat has to be installed by hand after a reinstall.** The game refused to start
@@ -456,87 +444,93 @@ memory. What still matters:
 - **The telemetry variable** `GRPC_CLIENT_SERVER_ENABLED=true` is set for the user with `setx`
   (their standing decision, §15) and has to be set again after a reinstall. With it, the log
   shows the stream registered on `127.0.0.1:2942` **[seen 2026-11-27]**.
+- **The logon task has to be registered again after a reinstall** (`python dashboard/scdash.py
+  install`, with the user's OK): it lives in the Task Scheduler, not in the repo, and
+  `data/task.json` records only what was registered.
 - **The repo must sit at this path** (`...\StarCitizen\LIVE\user\client\0\controls\mappings`),
   or Claude's memory for the project does not reconnect.
-- **`dashboard/data/` is git-ignored and survives a reinstall only through the kit's backup of
-  this folder:** the user's `plan.json`, the session records, the mockups and captures in
-  `data/design/`, and every note in `data/handoff/`.
-- **No logon task has ever been registered** (stage 4 builds it). Nothing starts the service
-  by itself: `python dashboard/scdash.py start`, or the shortcut.
+- **`dashboard/data/` and `gameplan/` are git-ignored** and survive a reinstall only through
+  the kit's backup: the user's `plan.json`, the session records, the mockups and captures in
+  `data/design/`, every note in `data/handoff/`, and the game plan page. The user is adding
+  `gameplan/` to their kit (their answer of about 8:05 PM, in `T055`'s notes); `.claude/scbot/`
+  (the queue, the notes and the reports) is git-ignored too.
 - CSR's code, when it has to be compared again: clone `archelium/csr` at commit `ba6dad0`.
 
 ### How the build is run
 
 The user asked for it to be orchestrated (2026-11-27): one session leads, and a crew of
-sub-agents does the work, each in a context of its own. **The crew's rules are no longer
-restated here.** They are in [`../SCBOT.md`](../SCBOT.md) ("Running a crew", "Context budget",
-"Other sessions", "Leaving things for the next session"), in the two role prompts
+sub-agents does the work, each in a context of its own. **The crew's rules are not restated
+here.** They are in [`../SCBOT.md`](../SCBOT.md) ("Running a crew", "Context budget", "Other
+sessions", "Leaving things for the next session"), in the two role prompts
 ([`../prompts/SCBOT-ARCHITECT.md`](../prompts/SCBOT-ARCHITECT.md) and
 [`../prompts/SCBOT-WORKER.md`](../prompts/SCBOT-WORKER.md)), and, for the guard and the queue,
-in `prompts/SCBOT-README.md`: which model does what, six at once, no nested sub-agents, a
-crew member's line at 80% of its context and a lead's at 90%, short reports, questions through
-the lead. What follows is what is particular to this build, and the traps it has met.
+in `prompts/SCBOT-README.md`. What follows is what is particular to this build, and the traps it
+has met.
 
 - **One piece, one fresh builder, then the lead's checks, then a reviewer that tries to break
   it, then the fix round, the reviewer's confirmation by running, and one commit, pushed at
-  once.** Every review so far found real faults the tests had missed: code taken from another
-  project without credit, a reader that one bad line stalled for good, a state file wiped by
-  one deeply nested block, another player's name reaching the page through a rescue beacon's
-  objective, a hook that would have frozen every session.
+  once.** Every review so far found real faults the tests had missed. Every review of the fifth
+  session was an Architect's.
+- **A review returns its findings in its final report.** The harness refuses a sub-agent's
+  `REPORT.md`, so a reviewer keeps its working files in its notes folder and puts the findings
+  in the report, which the guard saves under `.claude/scbot/reports/<session>/`.
 - **A fix round goes to a fresh builder once the old one is past about 60% of its context.**
   Seen on 2026-11-28: three builders at 66%, 70% and 88% after two or three rounds each.
 - **The lead tests exactly what it is about to commit.** Stage the files by path, then
   `git checkout-index --prefix=<scratch>/ -a` exports the staged tree to a scratch folder
-  outside the repo, and the suite runs there. A reviewer gets the same kind of frozen copy,
-  so the builder can go on working in the tree. A fix made in a copy is carried back file by
-  file, after checking that the tree's versions have not changed meanwhile.
+  outside the repo, and the suite runs there. A reviewer gets the same kind of frozen copy.
+  **A patch that passed in its worktree is run again on `main` before its commit:** S1 passed
+  1,158 tests in its worktree and failed a pixel test twice on `main` (queue item 5).
+- **Parallel builders on overlapping files work in git worktrees** under `.claude/worktrees/`.
+  The Agent tool's own worktree isolation refuses this repo (it compares the path with a
+  lower-case `c:` against git's upper-case `C:`); start the builder without isolation and give
+  it the worktree's path. The builder leaves its work uncommitted and writes `changes.patch`
+  into its notes folder. When `main` has moved, the worktree is brought up with `git merge
+  --ff-only main` and the builder's files are merged three ways, file by file, against the
+  commit it started from (`T050`'s `merge3.py`, which works on LF text and writes the files
+  back with CRLF: `git merge-file` on the CRLF copies against LF blobs made each file one whole
+  conflict). Under `core.autocrlf` a patch once wrote `rig.json` with the wrong line endings
+  (run the generator again). A worktree holds its own copy of `MOZA.xml`; under a folder whose
+  name starts with a dot the game did not list it (seen once: root
+  [`../CLAUDE.md`](../CLAUDE.md) §6 item 27). Remove worktrees and their branches once their
+  patches are on `main`.
 - **The privacy scan before every push** is `python dashboard/data/handoff/privscan2.py <repo
   root> [subfolder ...]`, a local helper that is not tracked. It searches the files git would
   publish for the user's handle, ids, addresses, profile paths and e-mail addresses, learned
-  from the local logs, and exits with 1 on any hit **[seen in the script]**, so a commit chained
-  after it with `&&` stops. Twice, before it did that, a chained commit went through with a
-  hit. Run on an export or a worktree, it needs `PRIVSCAN_LIVE` set to the game's `LIVE`
-  folder, or it learns no names and is blind. It found nothing in the tree with this text in
-  it (162 files, at 11:41 AM on 2026-11-28).
-- **Unfinished work is snapshotted while agents run** (the user asked that nothing be lost).
-  `dashboard/data/handoff/wip_snapshot.ps1` builds a commit from the working tree with a
+  from the local logs, and exits with 1 on any hit, so a commit chained after it with `&&`
+  stops. Run on an export or a worktree, it needs `PRIVSCAN_LIVE` set to the game's `LIVE`
+  folder, or it learns no names and is blind.
+- **Unfinished work can be snapshotted while agents run** (the user asked that nothing be
+  lost): `dashboard/data/handoff/wip_snapshot.ps1` builds a commit from the working tree with a
   temporary index, leaving the tree and the real index alone, and pushes it to a branch named
   `wip-dashboard`, only after the scan finds nothing. That branch does not exist now. Delete it
   again each time everything on it is on `main`.
-- **Agents work side by side only on files that do not overlap.** For two builders on one
-  file set, each gets a git worktree. The Agent tool's own worktree isolation refuses this repo
-  (it compares the path with a lower-case `c:` against git's upper-case `C:`), but it leaves
-  the worktrees it made, and they are sound: start the builder without isolation and give it
-  the worktree's path. The builder leaves its work uncommitted and writes `changes.patch` into
-  its notes folder; the lead applies it with `git apply`. Under `core.autocrlf` that once wrote
-  `rig.json` with the wrong line endings (run the generator again). A worktree holds its own
-  copy of `MOZA.xml`; under a folder whose name starts with a dot the game did not list it
-  (seen once: root [`../CLAUDE.md`](../CLAUDE.md) §6 item 27). Remove worktrees and their
-  branches once their patches are on `main`.
-- **The live service runs the code that is on disk.** While the tree holds an unfinished
+- **The live service runs the code that is on disk, and it runs through the logon task.**
+  After a commit that changes the service, `python dashboard/scdash.py stop`, then `start`,
+  which goes through the task; the open page reloads itself. While the tree holds an unfinished
   `service.py`, run it from an export of `main` in a scratch folder (`scdash.py start --data
-  <repo>/dashboard/data --live <LIVE>` from there), and `stop`, then `start` from the repo once
-  the work is committed. New code needs that restart; the open page reloads itself.
-- **The suite uses temporary folders and free ports and never touches port 47826 or the live
-  data folder,** so it can run while the user plays. Run it through `discover` (`python -m
-  unittest discover -s dashboard/tests`): a test file run by its path cannot import its
-  helper. It takes about six minutes.
-- **While the game runs.** With 32 GB the PC sat at about 96% of its memory in play, and the
-  rule was a small flood test, never the reference generator, and one headless browser at a
-  time. With 64 GB (four 16 GB modules, seen by the lead on 2026-11-28) those limits are
-  dropped. **Seen 2026-11-28 at 12:39 PM:** with the game running (about 21.7 GB) and six
-  crew agents running suites, 26.7 GB of 63.9 GB was free, and the day's eight game sessions
-  all quit cleanly with no low-memory warning. Renders stay headless: a visible window can take
-  the focus from the game.
-- **Reports and meters.** Once the guard is installed, every final report is saved under
-  `.claude/scbot/reports/`, and `python tools/scbot.py meter` prints how full each context is.
-  Without it, `python dashboard/data/handoff/session4/crew_meter.py` prints the same from the
-  transcripts, and `crew_meter.py save <agent id> <file>` writes an agent's final report to a
-  file (a sub-agent may be refused when it writes its own report file).
+  <repo>/dashboard/data --live <LIVE>` from there, which starts it directly); it holds the data
+  folder's lock, so the task's relaunch every five minutes should exit at once (the life cycle
+  in [`CLAUDE.md`](CLAUDE.md), step 2) **[verify: not tried]**.
+- **The suite uses temporary folders and free ports and never touches port 47826, the live data
+  folder or the real Task Scheduler,** so it can run while the user plays. Run it through
+  `discover` (`python -m unittest discover -s dashboard/tests`): a test file run by its path
+  cannot import its helper. It takes
+  about 12 to 14 minutes (1,236 tests in 725 s on `a3365ba`).
+- **While the game runs.** With 64 GB the old limits (a small flood test, no reference
+  generator, one headless browser at a time) are gone: at 12:39 PM on 2026-11-28, with the game
+  running (about 21.7 GB) and six crew agents running suites, 26.7 GB of 63.9 GB was free, and
+  the day's game sessions all quit cleanly with no low-memory warning. Renders stay headless: a
+  visible window can take the focus from the game.
+- **Reports and meters.** The guard saves every final report under
+  `.claude/scbot/reports/<session>/`; `python tools/scbot.py status --session SCBOT-1` and
+  `meter` print how full each context is. The guard's first call no longer warns that the
+  limits are off: "no reply yet" is the start state for 60 s (`T015`).
 - **Earlier agents' scripts, to read before writing new ones:** `data/handoff/review/` (the
   request-guard and front-end attacks, the hostile-line and privacy probes of stage 2),
   `data/handoff/session3/` and `data/handoff/session4/` (per piece: capture scripts, mutation
-  runs, probes; `session4/views/cap.py` captures any view from a test instance).
+  runs, probes; `session4/views/cap.py` captures any view from a test instance), and each crew
+  member's folder in `.claude/scbot/notes/`.
 - **Read the clock before writing a time.** The fourth session wrote four times from memory
   and had to correct each.
 - **The user's decisions are put to them as questions with a recommendation** and recorded in
