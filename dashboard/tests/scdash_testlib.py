@@ -1,6 +1,9 @@
 """Shared helpers for the dashboard tests. Puts dashboard/ on sys.path so `import scdash` finds
 the package (see the note in dashboard/scdash.py)."""
+import atexit
 import io
+import os
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -10,6 +13,17 @@ DASHBOARD = TESTS.parent
 SAMPLES = TESTS / "samples"
 if str(DASHBOARD) not in sys.path:
     sys.path.insert(0, str(DASHBOARD))
+
+# No test may write to the real Desktop (`shortcut --desktop`): winutil.desktop_folder() answers
+# with this temporary folder instead, in this process and in every process a test starts (they
+# inherit the environment). One already set (a mutation run's) is kept.
+DESKTOP_ENV = "SCDASH_TEST_DESKTOP"
+if not os.environ.get(DESKTOP_ENV):
+    TEST_DESKTOP = tempfile.mkdtemp(prefix="scdash-test-desktop-")
+    os.environ[DESKTOP_ENV] = TEST_DESKTOP
+    atexit.register(shutil.rmtree, TEST_DESKTOP, True)
+else:
+    TEST_DESKTOP = os.environ[DESKTOP_ENV]
 
 from scdash.names import LocationNames  # noqa: E402
 

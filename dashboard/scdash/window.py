@@ -1,5 +1,5 @@
-"""The dashboard's own window: what `scdash.py open` starts (PLAN §6, §11 "Opening the window",
-§12 stage 4).
+"""The dashboard's own window: what `scdash.py open` starts, and what the service opens when the
+game starts and closes after it exits (PLAN §6, §11 "Opening the window", §12 stage 4, §15).
 
 The page is shown in a Chromium browser's app mode (Edge first, Chrome as the fallback): a window
 with no tabs, address bar or toolbar. It runs from a profile folder of its own,
@@ -18,15 +18,38 @@ keep a new profile from going online by itself apply to it alone.
   2), so the point is chosen to lie inside the display under both readings when it can
   [unverified: no second display yet].
 
-Nothing here decides whether to open: that is `cmd_open` in scdash.py (a window already open, the
-service running). Nothing here ends, signals or looks inside a process.
+**One way to open it** (`open_window`), used by the command and by the service alike, so the two
+can never disagree about whether a window is open:
+
+1. One opener at a time for a profile folder: a named mutex (`OpenerLock`), held from before the
+   decision until the started browser's lock file has appeared (or 5 s, or the started process
+   has ended). A second opener waits for it, bounded, and then decides afresh.
+2. The decision. The profile is in use when Chromium's `lockfile` is in it and is not older than
+   the last Windows start (a power cut leaves the file behind). In use and a page connected:
+   already open. In use and no page: wait as long as a page can take to come back
+   (`reconnect_wait`), then decide. Not in use: open; a connected page is a tab elsewhere.
+3. The launch, and whether the window is ours: only when the process started was still running
+   when a fresh lock file appeared. A launch handed to a browser already running from the profile
+   ends within seconds, and that window is not ours to close.
+
+`GameWindow` is the service's half: it opens the window when the game starts (in a thread of its
+own, so the main loop never waits on a browser) and, `close_after_game_minutes` after the game has
+gone, asks the window it opened itself to close: `WM_CLOSE` posted to that process's visible
+top-level windows, the request Alt+F4 makes (`winutil.close_windows`). It never ends a process,
+and a process whose id, creation time or name no longer match the record is left alone.
 """
+import hashlib
+import math
 import os
-import shutil
+import re
 import subprocess
+import tempfile
+import threading
+import time
 from pathlib import Path
 
-from . import winutil
+from . import config, winutil
+from .words import iso
 
 LANDSCAPE = (1920, 1080)          # the side monitor's pixel size (PLAN §11)
 PORTRAIT = (1080, 1920)
@@ -41,75 +64,256 @@ QUIET = ("--no-first-run", "--no-default-browser-check", "--disable-background-n
          "--disable-component-update", "--disable-sync")
 
 # A page that was open when the service went away reconnects by itself: its stream retries after
-# the server's `retry:` (3 s), and the page opens a new one 5 s after an HTTP error (web/app.js).
-# `open` waits until the service has been up this long before it decides a window is needed.
-RECONNECT_SECONDS = 8.0
+# the server's `retry:` (the `retry_ms` setting), and the page opens a new one 5 s after an HTTP
+# error (web/app.js). `reconnect_wait` adds the two and a second's slack.
+APP_RETRY_SECONDS = 5.0
+RECONNECT_SLACK = 1.0
+LOCKFILE_WAIT = 5.0               # after a launch: how long the opener lock is held for the browser's lock file
+POLL_SECONDS = 0.25               # how often a wait looks again (pages, lock file, the opener lock)
+LOCK_SLACK = 5.0                  # a second opener waits this much longer than the first can hold the lock
+FRESH_SLACK = 1.0                 # a lock file this much older than the started process still counts as its own
 
 EDGE, CHROME = "msedge.exe", "chrome.exe"
 INSTALL_FOLDERS = {EDGE: r"Microsoft\Edge\Application", CHROME: r"Google\Chrome\Application"}
 ON_PATH = ("msedge", "chrome", "microsoft-edge", "google-chrome", "chromium", "chromium-browser")
 
 PROFILE_SHOWN = r"%LOCALAPPDATA%\scdash\browser"   # how docs and messages write the default
+PROFILE_SETTING = "window.profile"
+
+# A batch file is run by cmd.exe, which parses its arguments again: `&` in one ran a second
+# command [seen 2026-11-28, T019 probe I]. Arguments holding any of these are refused for one.
+BATCH_SUFFIXES = (".bat", ".cmd")
+BATCH_UNSAFE = frozenset('&|<>^%"')
+
+WITH_GAME = ("off", "side", "always")
+
+# A service that starts while the game is already running (a restart mid-session, a lead's restart
+# of the live service after a commit) opens no window by itself: only a game start the service
+# sees itself opens one. Whether a window opened then takes the focus from the game has not been
+# checked, and after minutes of flying Windows may let it (T037; put to the user). True brings the
+# opening back, with its wait for the old page to reconnect (PLAN §11).
+OPEN_AT_SERVICE_START = False
+
+# Where Chromium browsers keep their everyday profile: `User Data` under these folders (the maker's
+# folder, or None for any; the product folder's name starts with the second word, for the
+# channels: Edge Beta, Chrome SxS, Brave-Browser-Nightly, ...).
+EVERYDAY_PROFILES = (("microsoft", "edge"), ("google", "chrome"), ("bravesoftware", "brave-browser"),
+                     (None, "vivaldi"), (None, "chromium"))
+EVERYDAY_MARK = "Local State"     # the file a Chromium `User Data` folder holds, whichever browser it is
 
 
-def profile_dir(setting=None):
+class Refused(Exception):
+    """A setting or a command line the opener will not use. The message is for the user."""
+
+
+# ---------------------------------------------------------------------------- the profile folder
+
+def _plain(text):
+    """A path without Windows' `\\\\?\\` or `\\\\.\\` prefix (`\\\\?\\UNC\\server\\share` back to
+    `\\\\server\\share`). With the prefix, `resolve()` keeps it, and the folder would never compare
+    as inside the repo or the game's folder (T037: `\\\\?\\<repo>\\browser` was accepted)."""
+    t = str(text)
+    for pre in ("\\\\?\\UNC\\", "//?/UNC/"):
+        if t[:len(pre)].upper() == pre.upper():
+            return "\\\\" + t[len(pre):]
+    for pre in ("\\\\?\\", "\\\\.\\", "//?/", "//./"):
+        if t.startswith(pre):
+            return t[len(pre):]
+    return t
+
+
+def _inside(path, root):
+    """Is `path` the folder `root` or inside it (both resolved, case as Windows compares it)?"""
+    p, r = os.path.normcase(_plain(path)), os.path.normcase(_plain(root)).rstrip("\\/")
+    return p == r or p.startswith(r + os.sep)
+
+
+def _everyday_profile(path):
+    """Is `path` a Chromium browser's own everyday profile folder, or inside one: a `User Data`
+    folder under one of `EVERYDAY_PROFILES` (Edge, Chrome, Brave, Vivaldi, Chromium, each in any
+    channel), or any `User Data` folder that holds `Local State`, the file every Chromium browser
+    keeps there (T037: Brave's, Vivaldi's and Chromium's were accepted)."""
+    raw = Path(path).parts
+    parts = [x.lower() for x in raw]
+    for i in range(1, len(parts)):
+        if parts[i] != "user data":
+            continue
+        product, maker = parts[i - 1], (parts[i - 2] if i >= 2 else None)
+        for want_maker, want_product in EVERYDAY_PROFILES:
+            if product.startswith(want_product) and (want_maker is None or maker == want_maker):
+                return True
+        try:
+            if (Path(*raw[:i + 1]) / EVERYDAY_MARK).is_file():
+                return True
+        except (OSError, ValueError):
+            return True                                # a folder that cannot be looked at is not taken
+    return False
+
+
+def profile_dir(setting=None, live=None, repo=None):
     """The window's browser profile folder: the setting when there is one (environment variables
-    in it are expanded), else %LOCALAPPDATA%\\scdash\\browser. Never inside the repo or the game
-    folder: the browser writes there for as long as the window is open (PLAN §10)."""
+    in it are expanded), else %LOCALAPPDATA%\\scdash\\browser.
+
+    Refused (`Refused`, naming the setting): a value that is not a full path (it would land in
+    whatever the current folder is: the repo root, from the shortcut), one inside the repo or the
+    game's LIVE folder (the browser writes there for as long as the window is open, PLAN §10), and
+    a browser's own everyday profile (the window would run in the user's own browser profile,
+    with its sign-ins and extensions). A `\\\\?\\` or `\\\\.\\` prefix is taken off the folder
+    returned, and the comparisons ignore it (`_plain`, in `_inside`)."""
+    repo = Path(repo) if repo is not None else config.REPO_ROOT
+    if live is None:
+        live = config.default_live()
     if setting:
-        return Path(os.path.expandvars(str(setting))).expanduser().resolve()
-    base = os.environ.get("LOCALAPPDATA")
-    if base:
-        return Path(base) / "scdash" / "browser"
-    return Path.home() / ".scdash" / "browser"
+        text = os.path.expanduser(os.path.expandvars(str(setting))).strip().strip('"')
+        if not text or "\0" in text:
+            raise Refused("The %s setting %r is not a folder. Give a full path, or null for %s."
+                          % (PROFILE_SETTING, str(setting), PROFILE_SHOWN))
+        p = Path(text)
+        if not p.is_absolute():
+            raise Refused("The %s setting %r is not a full path: it would be a folder inside whatever the current "
+                          "folder is. Give a full path, or null for %s." % (PROFILE_SETTING, str(setting), PROFILE_SHOWN))
+        try:
+            p = Path(_plain(p.resolve()))              # resolve() keeps a \\?\ prefix: the browser gets none
+        except (OSError, ValueError):
+            raise Refused("The %s setting %r cannot be used as a folder." % (PROFILE_SETTING, str(setting))) from None
+        where = "the setting %s" % PROFILE_SETTING
+    else:
+        base = os.environ.get("LOCALAPPDATA")
+        p = (Path(base) / "scdash" / "browser") if base else (Path.home() / ".scdash" / "browser")
+        where = "the default profile folder (the %s setting is not set)" % PROFILE_SETTING
+    try:
+        repo_r = repo.resolve()
+        live_r = Path(live).resolve() if live else None
+    except (OSError, ValueError):
+        repo_r, live_r = repo, (Path(live) if live else None)
+    if _inside(p, repo_r):
+        raise Refused("%s is %s, inside this repo: the browser would write its profile there. Set %s to a "
+                      "folder outside it, or null for %s." % (where.capitalize(), p, PROFILE_SETTING, PROFILE_SHOWN))
+    if live_r is not None and _inside(p, live_r):
+        raise Refused("%s is %s, inside the game's folder: the browser would write its profile there. Set %s "
+                      "to a folder outside it, or null for %s." % (where.capitalize(), p, PROFILE_SETTING, PROFILE_SHOWN))
+    if _everyday_profile(p):
+        raise Refused("%s is %s, a browser's own everyday profile: the window must run from a profile of its own. "
+                      "Set %s to another folder, or null for %s." % (where.capitalize(), p, PROFILE_SETTING, PROFILE_SHOWN))
+    return p
 
 
-def profile_in_use(profile):
-    """Is a browser running from this profile folder now? Chromium keeps a file named `lockfile`
-    in it for as long as it runs, opened delete-on-close, so the file goes when the browser ends,
-    however it ends [seen 2026-11-28: present while the window's Edge ran, and opening it without
-    delete sharing was refused]. Only its presence is looked at: opening it could get in the way
-    of a browser starting at that moment. Elsewhere Chromium's lock is a link, `SingletonLock`."""
-    p = Path(profile)
-    if winutil.IS_WINDOWS:
-        return (p / "lockfile").exists()
-    return os.path.lexists(p / "SingletonLock")
+def lock_file(profile):
+    """The file Chromium keeps in its profile folder while it runs: `lockfile` on Windows (opened
+    delete-on-close), the link `SingletonLock` elsewhere."""
+    return Path(profile) / ("lockfile" if winutil.IS_WINDOWS else "SingletonLock")
+
+
+def _lock_time(profile):
+    """The lock file's modification time, or None when there is none. Only its metadata is read:
+    opening it could get in the way of a browser starting at that moment."""
+    try:
+        return os.lstat(lock_file(profile)).st_mtime
+    except (OSError, ValueError):
+        return None
+
+
+def profile_in_use(profile, boot=None):
+    """Is a browser running from this profile folder now? Chromium keeps `lockfile` in it for as
+    long as it runs, opened delete-on-close, so the file goes when the browser ends [seen
+    2026-11-28: present while the window's Edge ran, and opening it without delete sharing was
+    refused]. A power cut or a hard reset leaves it behind (delete-on-close is not carried out
+    then [ref: Windows; not produced here]), so a lock file older than `boot`, the last Windows
+    start, does not count."""
+    t = _lock_time(profile)
+    if t is None:
+        return False
+    return boot is None or t >= boot
+
+
+# ---------------------------------------------------------------------------- the browser
+
+def _bare(text):
+    """A program name with no folder in it: not absolute, no `\\` or `/`, no drive."""
+    p = Path(text)
+    return not (p.is_absolute() or p.drive or "\\" in text or "/" in text)
+
+
+def _program_names(name):
+    """The file names a bare program name may have: on Windows `.exe` is added when it has no
+    suffix (a name with one is taken as it is)."""
+    if winutil.IS_WINDOWS and not Path(name).suffix:
+        return (name + ".exe",)
+    return (name,)
+
+
+def _runnable(p):
+    try:
+        return p.is_file() and (winutil.IS_WINDOWS or os.access(p, os.X_OK))
+    except (OSError, ValueError):
+        return False
+
+
+def on_path(name):
+    """A bare program name looked up in the folders of PATH, in order, and never in the current
+    folder: an empty, `.` or relative PATH entry is skipped (the current folder is the repo root
+    from the shortcut, and `shutil.which` looks there first [seen 2026-11-28, T019 probe H])."""
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        entry = os.path.expandvars(entry.strip().strip('"'))
+        if not entry or "\0" in entry:
+            continue
+        folder = Path(entry)
+        if not folder.is_absolute() or (winutil.IS_WINDOWS and not folder.drive):
+            continue
+        for cand in _program_names(name):
+            p = folder / cand
+            if _runnable(p):
+                return p
+    return None
 
 
 def find_browser(name=None):
     """The browser program to start, or None.
 
     `name` (the `--browser` option or the `window.browser` setting): a path to the program, or a
-    program name such as "chrome.exe", looked up under App Paths and then on PATH. A name that is
-    not found is not replaced by another browser: the user asked for that one.
+    program name such as "chrome.exe". Only something with a folder in it (absolute, or with a
+    `\\` or `/`) is a path, and it must be a file. A bare name is only ever a name: looked up under
+    App Paths, then in the folders of PATH, and never in the current folder. A name that is not
+    found is not replaced by another browser: the user asked for that one. A value the lookups
+    cannot take (a NUL character, for one) is not found, and so is a drive with no folder after it
+    (`C:name.exe`), which Windows reads in the current folder on that drive (T037).
 
     Without a name: Edge, then Chrome, each where it registered itself under App Paths (the place
     Microsoft documents for a program's location), then in its usual install folder; last, PATH.
     """
+    try:
+        return _find_browser(name)
+    except (OSError, ValueError):
+        return None
+
+
+def _find_browser(name):
     if name:
         text = os.path.expandvars(str(name)).strip().strip('"')
-        p = Path(text).expanduser()
-        if p.is_file():
-            return p.resolve()
-        if "\\" in text or "/" in text:
-            return None                                   # a path, and nothing is there
-        for cand in ((text,) if text.lower().endswith(".exe") else (text, text + ".exe")):
-            hit = winutil.app_path(cand) or shutil.which(cand)
-            if hit and Path(hit).is_file():
+        if not text or "\0" in text:
+            return None
+        if not _bare(text):
+            p = Path(text).expanduser()
+            if p.drive and not p.root:                 # drive-relative: the current folder on that drive
+                return None
+            return p.resolve() if _runnable(p) else None
+        for cand in _program_names(text):
+            hit = winutil.app_path(cand)
+            if hit and _runnable(Path(hit)):
                 return Path(hit)
-        return None
+        return on_path(text)
     for exe in (EDGE, CHROME):
         hit = winutil.app_path(exe)
-        if hit and Path(hit).is_file():
+        if hit and _runnable(Path(hit)):
             return Path(hit)
         for var in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
             root = os.environ.get(var)
             if root and (Path(root) / INSTALL_FOLDERS[exe] / exe).is_file():
                 return Path(root) / INSTALL_FOLDERS[exe] / exe
     for prog in ON_PATH:
-        hit = shutil.which(prog)
+        hit = on_path(prog)
         if hit:
-            return Path(hit)
+            return hit
     return None
 
 
@@ -123,6 +327,11 @@ def browser_label(path):
 
 def _size(rect):
     return (rect[2] - rect[0], rect[3] - rect[1])
+
+
+def _primary(monitors):
+    """The display Windows flags as the primary, else the first listed, else None."""
+    return next((m for m in monitors if m.get("primary")), monitors[0] if monitors else None)
 
 
 def _pick_side(others):
@@ -180,7 +389,7 @@ def placement(monitors, portrait=False, main=False):
 
     A second display is used unless `main` is set; `portrait` then means nothing, because full
     screen takes the display's own shape."""
-    prim = next((m for m in monitors if m.get("primary")), monitors[0] if monitors else None)
+    prim = _primary(monitors)
     others = [m for m in monitors if m is not prim]
     if others and not main:
         m = _pick_side(others)
@@ -214,15 +423,36 @@ def command(browser, profile, url, place):
     return cmd + list(QUIET)
 
 
+def batch_problem(cmd):
+    """Why this command line must not be started, or None. Only a batch file (.bat, .cmd) can
+    have a problem: cmd.exe parses its arguments again, so an `&` in one runs a second command
+    [seen 2026-11-28, T019 probe I], and `|`, `<`, `>`, `^`, `%` and `"` change them too."""
+    if Path(str(cmd[0])).suffix.lower() not in BATCH_SUFFIXES:
+        return None
+    for arg in cmd:
+        bad = sorted(set(str(arg)) & BATCH_UNSAFE)
+        if bad:
+            return ("The browser %s is a batch file, and cmd.exe would read the character%s %s in %r as a command: "
+                    "nothing was started. Name the browser's own program, or move the folder that holds the "
+                    "character." % (Path(str(cmd[0])).name, "" if len(bad) == 1 else "s", " ".join(bad), str(arg)))
+    return None
+
+
 def launch(cmd):
     """Start the browser and return at once (the Popen object; never waited on).
 
-    Below normal priority, so the window and every process the browser starts yield to the game
-    (a child of a below-normal process starts below normal too, PLAN §6). Out of the caller's job
+    Started below normal priority. That is the browser's own process: Chromium sets the priority
+    of the processes it starts itself, so the rest of the tree does not inherit it [seen
+    2026-11-28, headless Edge started with these flags: the browser's own process below normal;
+    of its 15 processes 5 below normal, 6 normal, 1 above normal, 3 idle]. Out of the caller's job
     and console, so closing the terminal that ran `open` leaves the window alone. No console
     window: a GUI program has none, and `CREATE_NO_WINDOW` keeps a console program (a test's
     stand-in) from showing one. Its working folder is the home folder, not the repo inside the
-    game's folder."""
+    game's folder. A batch file with an argument cmd.exe would read as a command is refused
+    (`Refused`, `batch_problem`)."""
+    problem = batch_problem(cmd)
+    if problem:
+        raise Refused(problem)
     kw = dict(cwd=str(Path.home()), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
               stderr=subprocess.DEVNULL, close_fds=True)
     if winutil.IS_WINDOWS:
@@ -248,3 +478,470 @@ def describe(place, label):
     if place["capped"]:
         text += " The screen has no room for more."
     return text
+
+
+# ---------------------------------------------------------------------------- one way to open it
+
+def reconnect_wait(retry_ms):
+    """How long a page that was open can take to come back, in seconds: the stream's own retry
+    (`retry_ms`), the page's 5 s retry after an HTTP error (web/app.js), and a second's slack."""
+    try:
+        retry = max(0.0, float(retry_ms)) / 1000.0
+    except (TypeError, ValueError):
+        retry = config.DEFAULTS["retry_ms"] / 1000.0
+    return retry + APP_RETRY_SECONDS + RECONNECT_SLACK
+
+
+def opener_wait(retry_ms):
+    """How long a second opener waits for the first: the longest the first can hold the lock (the
+    reconnect wait, then the lock file's wait), and a margin."""
+    return reconnect_wait(retry_ms) + LOCKFILE_WAIT + LOCK_SLACK
+
+
+class OpenerLock:
+    """One opener at a time for one profile folder: a named mutex (as `winutil.InstanceLock` does
+    it), its name from a hash of the folder, so a test's profile and the user's never meet."""
+
+    def __init__(self, profile):
+        key = hashlib.sha256(os.path.normcase(str(profile)).encode("utf-8", "surrogatepass")).hexdigest()[:24]
+        self.name = "scdash-open-" + key
+        self._lock = winutil.InstanceLock(self.name, Path(tempfile.gettempdir()) / (self.name + ".lock"))
+
+    def acquire(self, seconds=0.0, clock=time.monotonic, sleep=time.sleep, cancel=None):
+        """True once held; False when another opener still held it after `seconds`."""
+        end = clock() + seconds
+        while True:
+            if self._lock.acquire():
+                return True
+            if clock() >= end or (cancel is not None and cancel.is_set()):
+                return False
+            sleep(POLL_SECONDS)
+
+    def release(self):
+        self._lock.release()
+
+
+def _entry(pid, table=None):
+    """(name, creation time) of a process from one snapshot of the process table, or (None, None)."""
+    for p, name, created in (table if table is not None else winutil.process_table()):
+        if p == pid:
+            return name, created
+    return None, None
+
+
+def _plural(n, word="page"):
+    return "%d %s%s" % (n, word, "" if n == 1 else "s")
+
+
+def open_window(browser, profile, url, pages, retry_ms, place, say=None, max_pages=None, launcher=None,
+                cancel=None, clock=None, sleep=None):
+    """Open the dashboard window unless it is open already: the command's and the service's one way
+    to do it (the module docstring has the steps). `pages()` counts the pages connected to the
+    service now; `place` is `placement()`'s answer, or a function that gives it, called under the
+    opener lock just before the launch, after every wait, so the displays it reads are the ones
+    there at the launch (T037: they were read before waits of up to a minute); a `Refused` from it
+    ends with "refused" and its words. `say` gets progress lines; `launcher` starts the command
+    line (`launch`, a test's stand-in); `cancel` (an Event) ends a wait early.
+
+    Returns {"outcome": "opened", "already_open", "refused", "failed", "busy" or "cancelled",
+    "text": the words for the user, "pages": pages connected when it decided, "waited": seconds
+    spent waiting for a page, "tab": a page was connected though the profile was not in use,
+    "place": the placement used, "cmd": the command line started, and for "opened": "pid",
+    "created", "name" (from the process table, None when the process had already ended) and
+    "owned" (the window is the started process's own)}. Never shows anything and never raises
+    for a refusal."""
+    say = say or (lambda text: None)
+    clock = clock or time.monotonic
+    sleep = sleep or time.sleep
+    launcher = launcher or launch
+    res = {"outcome": None, "text": "", "pages": 0, "waited": 0.0, "tab": False, "place": None, "cmd": None,
+           "pid": None, "created": None, "name": None, "owned": False}
+
+    def done(outcome, text):
+        res.update(outcome=outcome, text=text)
+        return res
+
+    def cancelled():
+        return cancel is not None and cancel.is_set()
+
+    lock = OpenerLock(profile)
+    if not lock.acquire(0.0, clock, sleep):
+        say("Another opener of the dashboard window is deciding; waiting for it ...")
+        if not lock.acquire(opener_wait(retry_ms), clock, sleep, cancel):
+            if cancelled():
+                return done("cancelled", "Stopped before the window was opened.")
+            return done("busy", "Another opener of the dashboard window was still deciding after %d s, so nothing was "
+                                "opened. Try again in a moment." % math.ceil(opener_wait(retry_ms)))
+    try:
+        boot = winutil.boot_time()
+        in_use = profile_in_use(profile, boot)
+        n = pages()
+        if in_use and not n:
+            wait = reconnect_wait(retry_ms)
+            say("The window's browser is running but no page is connected: waiting up to %d s for it to reconnect ..."
+                % math.ceil(wait))
+            t0 = clock()
+            while not n and in_use and clock() - t0 < wait:
+                if cancelled():
+                    return done("cancelled", "Stopped before the window was opened.")
+                sleep(POLL_SECONDS)
+                n = pages()
+                in_use = profile_in_use(profile, boot)
+            res["waited"] = round(clock() - t0, 2)
+        res["pages"] = n
+        if in_use and n:
+            return done("already_open", "The dashboard window is already open (%s connected), so no second one was "
+                                        "opened. It may be behind another window or minimized." % _plural(n))
+        if n:
+            res["tab"] = True
+            say("%s already connected (a browser tab?); opening the window as well." % _plural(n))
+            if max_pages and n >= max_pages:
+                say("That is the most the service serves (max_pages %d): the window will wait until one is closed."
+                    % max_pages)
+        if callable(place):
+            try:
+                place = place()                        # the displays as they are now, at the launch
+            except Refused as e:
+                return done("refused", str(e))
+        res["place"] = place
+        cmd = command(browser, profile, url, place)
+        res["cmd"] = cmd
+        problem = batch_problem(cmd)
+        if problem:
+            return done("refused", problem)
+        before = _lock_time(profile)
+        t_launch = time.time()
+        try:
+            proc = launcher(cmd)
+        except Refused as e:
+            return done("refused", str(e))
+        except OSError as e:
+            return done("failed", "Could not start the browser %s (%s)." % (browser, e.strerror or e.__class__.__name__))
+        name, created = _entry(proc.pid)
+        res.update(pid=proc.pid, created=created, name=name or Path(str(cmd[0])).name)
+        since = (created if created is not None else t_launch) - FRESH_SLACK
+        end = clock() + LOCKFILE_WAIT
+        while True:
+            alive = proc.poll() is None
+            t = _lock_time(profile)
+            if t is not None and t >= since and t != before:
+                # A fresh lock file: the window is ours if the process we started still runs (a
+                # launch handed to a browser already running from the profile ends instead).
+                res["owned"] = bool(alive and created is not None)
+                break
+            if not alive or clock() >= end:
+                break
+            sleep(POLL_SECONDS / 2)
+        return done("opened", "")
+    finally:
+        lock.release()
+
+
+# ---------------------------------------------------------------------------- the service's half
+
+def _same_process(rec, table):
+    """The process table's entry for the recorded process: same id, creation time to the
+    millisecond, same name. None for anything else (gone, or the id now someone else's)."""
+    for pid, name, created in table:
+        if pid != rec["pid"]:
+            continue
+        if created is None or rec.get("created") is None or abs(created - rec["created"]) >= 0.001:
+            return None
+        if (name or "").lower() != (rec.get("name") or "").lower():
+            return None
+        return (pid, name, created)
+    return None
+
+
+def _clock(t):
+    return time.strftime("%I:%M:%S %p", time.localtime(t)).lstrip("0") if t else None
+
+
+def hide_home(text):
+    """`text` with the user's profile folder (it holds the Windows user name) written as
+    %USERPROFILE% wherever it stands, in any letter case and with `\\`, a doubled `\\` (a repr) or
+    `/` between its parts. For `status`: a refusal's words can name a folder under it (T037: a
+    refused `window.profile` put it in `/api/status`). The log keeps the full words."""
+    home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+    if not text or not home or home == "~":
+        return text
+    parts = [p for p in re.split(r"[\\/]+", home) if p]
+    if not parts:
+        return text
+    pattern = (r"[\\/]{2,}" if home[:2] in ("\\\\", "//") else "") + r"[\\/]+".join(re.escape(p) for p in parts)
+    # Only the whole folder name: "D:\Homes\ann" is not taken out of "D:\Homes\anna".
+    return re.sub(pattern + r"(?![^\\/\s'\"),.;:\]])", "%USERPROFILE%", text, flags=re.IGNORECASE)
+
+
+class GameWindow:
+    """The service's half of the window (PLAN §6 "Follows the game", §8, §15): the `window`
+    settings `with_game` ("off", "side": only on a display besides the main one that has the side
+    monitor's size, "always": also on the main screen) and `close_after_game_minutes` (0: never).
+
+    - Live mode only: a replay has no game. `game_started()` (the game process appeared) opens the
+      window through `open_window`, in a thread of its own; the main loop never waits on it. The
+      displays are read again under the opener lock, just before the launch. A service that
+      starts with the game already running opens nothing by itself (`OPEN_AT_SERVICE_START`).
+    - The window is the service's own only if `open_window` says so (`owned`): kept in memory as
+      (pid, creation time, name); a restarted service owns nothing. A record on disk was dropped
+      on purpose: `data/` is writable by every account (PLAN §8), and it would choose whose
+      windows get closed.
+    - `game_ended()` sets the close for `close_after_game_minutes` later; the game coming back
+      drops it. `tick()` (each turn of the main loop) carries it out: the recorded process looked
+      up in one snapshot of the process table, `WM_CLOSE` posted to its visible top-level windows
+      (`winutil.close_windows`), and 15 s later, if it is still there, one line in the log and the
+      record forgotten. Nothing ends a process, and nothing is ever shown or printed: a refusal
+      is a line in the log and the `last` field of `status()`.
+
+    Seams for the tests: `launcher` (starts the command line), `monitors` (the displays),
+    `mono` (the interval clock), `CLOSE_CHECK_SECONDS`."""
+
+    CLOSE_CHECK_SECONDS = 15.0
+
+    def __init__(self, settings, live, port, pages, log, mono=None):
+        w = settings.get("window") if isinstance(settings.get("window"), dict) else {}
+        self.with_game = w.get("with_game") if w.get("with_game") in WITH_GAME else "off"
+        try:
+            self.close_after = max(0.0, float(w.get("close_after_game_minutes", 5.0)))
+        except (TypeError, ValueError):
+            self.close_after = 5.0
+        self.browser_setting = w.get("browser")
+        self.profile_setting = w.get("profile")
+        self.live_dir = settings.get("live")
+        self.retry_ms = settings.get("retry_ms", config.DEFAULTS["retry_ms"])
+        self.max_pages = settings.get("max_pages")
+        self.game_process = (settings.get("game_process") or "").lower()
+        self.enabled = bool(live)
+        self.port = port
+        self.pages = pages
+        self.log = log
+        self.mono = mono or time.monotonic
+        self.launcher = launch
+        self.monitors = winutil.monitors
+        self._lk = threading.Lock()
+        self._cancel = threading.Event()
+        self._thread = None
+        self._opening = False            # an opener is deciding; cleared in its own last locked step
+        self._game = False
+        self._gone_at = None
+        self._own = None                 # {"pid", "created", "name", "opened" (wall clock), "label"}
+        self._close_due = None           # (mono) when WM_CLOSE goes out
+        self._check_due = None           # (mono) when to look whether the process is gone
+        self._check_rec = None           # the record that look is for (a newer window may be _own by then)
+        self._close_due_wall = None
+        self._last = "nothing yet" if self.enabled else "not in a replay"
+        self._last_at = None
+
+    # -------------------------------------------------------------- what the service calls
+
+    def game_started(self, restart=False):
+        """The game process appeared (`restart`: the service started with the game running, which
+        opens nothing unless `OPEN_AT_SERVICE_START`)."""
+        with self._lk:
+            self._game = True
+            self._gone_at = None
+            if self._close_due is not None:
+                self._close_due = self._close_due_wall = None
+                self._note("the game is back: the window stays open")
+            if not self.enabled or self.with_game == "off":
+                return
+            if restart and not OPEN_AT_SERVICE_START:
+                self._note("the service started with the game already running: it opens the window only when it sees "
+                           "the game start (the shortcut opens it now)")
+                return
+            if self._opening:
+                return
+            self._opening = True
+            self._thread = threading.Thread(target=self._open_for_game, args=(restart,), name="scdash-window",
+                                            daemon=True)
+            try:
+                self._thread.start()
+            except RuntimeError:
+                self._opening = False
+                raise
+
+    def game_ended(self):
+        """The game process has gone: the window it opened closes `close_after` minutes later."""
+        with self._lk:
+            self._game = False
+            self._gone_at = self.mono()
+            self._schedule_close()
+
+    def tick(self):
+        """One turn of the main loop: a close that is due, and the look 15 s after it. Fast: one
+        snapshot of the process table and one pass over the top-level windows at most."""
+        mono = self.mono()
+        with self._lk:
+            close = self._close_due is not None and mono >= self._close_due and not self._game
+            if close:
+                self._close_due = self._close_due_wall = None
+            look = None
+            if self._check_due is not None and mono >= self._check_due:
+                # The look is for the window the close went to, whatever is recorded now: a new
+                # window opened inside the 15 s is another record (T037).
+                look, self._check_due, self._check_rec = self._check_rec, None, None
+        if look:
+            self._look_after_close(look)
+        if close:
+            with self._lk:
+                rec = dict(self._own) if self._own else None
+            if rec:
+                self._close(rec)
+
+    def next_due(self):
+        """(mono) the next moment `tick()` has something to do, or None."""
+        with self._lk:
+            due = [t for t in (self._close_due if not self._game else None, self._check_due) if t is not None]
+        return min(due) if due else None
+
+    def stop(self):
+        """The service is stopping: a wait in the opener ends. Nothing is closed."""
+        self._cancel.set()
+
+    def status(self):
+        """The `window` block of `/api/status`."""
+        with self._lk:
+            own = dict(self._own) if self._own else None
+            opening = self._opening
+            close_due = self._close_due_wall
+            last, last_at = self._last, self._last_at
+        alive = False
+        if own:
+            try:
+                alive = _same_process(own, winutil.process_table()) is not None
+            except Exception:                          # noqa: BLE001 - status never fails over this
+                alive = False
+        return {"with_game": self.with_game, "close_after_game_minutes": self.close_after,
+                "follows_game": self.enabled and self.with_game != "off", "opening": opening,
+                "own": ({"pid": own["pid"], "name": own["name"], "opened": iso(own["opened"])} if own else None),
+                "own_open": alive, "close_due": iso(close_due) if close_due else None,
+                "last": hide_home(last), "last_at": iso(last_at) if last_at else None}
+
+    # -------------------------------------------------------------- inside
+
+    def _note(self, text):
+        """The last decision, in words (for `status`), and one line in the log: the line first, so
+        whoever sees the decision in `status` finds it in the log too."""
+        self.log.info("window: %s", text)
+        self._last, self._last_at = text, time.time()
+
+    def _schedule_close(self, from_opener=False):
+        if self._own is None or self._game or self.close_after <= 0:
+            return
+        if not from_opener and self._opening:
+            return                                     # the opener sets it when it is done (it sees the game gone)
+        base = self._gone_at if self._gone_at is not None else self.mono()
+        self._close_due = base + self.close_after * 60.0
+        self._close_due_wall = time.time() + (self._close_due - self.mono())
+        self._note("the game has exited: the window it opened (%s, pid %d) is asked to close at %s"
+                   % (self._own["label"], self._own["pid"], _clock(self._close_due_wall)))
+
+    def _where_for_game(self):
+        """Where a window opened with the game goes, from the displays Windows reports now
+        (`placement`). With "side", only a display besides the main one that has the side
+        monitor's size (`SIDE_SIZES`) will do: a second display of another size can be the one the
+        game is on (the side monitor made Windows' main display, the game on a 4K screen beside
+        it), and full screen there would cover the game (T037; the user's words: "only on a side
+        display"). `Refused` with the reason when there is none. `open` by hand does not ask this:
+        the user chose to open the window."""
+        mons = list(self.monitors() or [])
+        if self.with_game == "side":
+            prim = _primary(mons)
+            others = [m for m in mons if m is not prim]
+            if not others:
+                raise Refused('with_game is "side" with one display')
+            if not any(_size(m["bounds"]) in SIDE_SIZES for m in others):
+                raise Refused('with_game is "side", and no display besides the main one has the side monitor\'s size '
+                              '(%s; found %s)' % (" or ".join("%dx%d" % s for s in sorted(SIDE_SIZES, reverse=True)),
+                                                  ", ".join("%dx%d" % _size(m["bounds"]) for m in others)))
+        return placement(mons)
+
+    def _open_for_game(self, restart):
+        try:
+            self._open_for_game_inner(restart)
+        except Exception as e:                         # noqa: BLE001 - a thread of its own: log it, never raise
+            with self._lk:
+                self._note("could not open the window (%s)" % e.__class__.__name__)
+            self.log.exception("window: the opener failed")
+        finally:
+            with self._lk:
+                if self._opening:                      # a way out that did not settle it (an early return, an error)
+                    self._opening = False
+                    if not self._game:
+                        self._schedule_close(from_opener=True)
+
+    def _open_for_game_inner(self, restart):
+        why = "the service started with the game running" if restart else "the game started"
+        try:
+            first = self._where_for_game()             # a first look; open_window looks again at the launch
+        except Refused as e:
+            with self._lk:
+                self._note("%s, and %s: the window was not opened" % (why, e))
+            return
+        browser = find_browser(self.browser_setting)
+        if browser is None:
+            with self._lk:
+                self._note("the game started, but no browser was found (%s): the window was not opened"
+                           % ("window.browser %r" % self.browser_setting if self.browser_setting else "neither Edge nor Chrome"))
+            return
+        try:
+            profile = profile_dir(self.profile_setting, live=self.live_dir or None)
+        except Refused as e:
+            with self._lk:
+                self._note("the window was not opened: %s" % e)
+            return
+        res = open_window(browser, profile, "http://127.0.0.1:%d/" % self.port(), self.pages, self.retry_ms,
+                          self._where_for_game, say=lambda text: self.log.info("window: %s", text),
+                          max_pages=self.max_pages, launcher=self.launcher, cancel=self._cancel)
+        place = res.get("place") or first
+        label = browser_label(browser)
+        with self._lk:
+            self._opening = False
+            out = res["outcome"]
+            if out == "opened" and res["owned"]:
+                self._own = {"pid": res["pid"], "created": res["created"], "name": res["name"],
+                             "opened": time.time(), "label": label}
+                self._note("%s: opened the window (%s, pid %d). %s" % (why, label, res["pid"], describe(place, label)))
+            elif out == "opened":
+                self._note("%s: started %s (pid %d), but the window is not its own (the launch was handed to a "
+                           "browser already running from the profile, or it ended): it will not be closed by the "
+                           "service" % (why, label, res["pid"]))
+            elif out == "already_open":
+                self._note("%s: the window is already open (%s connected)" % (why, _plural(res["pages"])))
+            else:
+                self._note("%s: the window was not opened (%s): %s" % (why, out, res["text"]))
+            if not self._game:
+                # The game went while the opener was deciding: the close counts from when it went.
+                self._schedule_close(from_opener=True)
+
+    def _close(self, rec):
+        table = winutil.process_table()
+        if _same_process(rec, table) is None:
+            with self._lk:
+                self._own = None
+                self._note("the window's browser (pid %d) is gone, or its id now belongs to another program: "
+                           "nothing to close" % rec["pid"])
+            return
+        if rec["pid"] == os.getpid() or (rec.get("name") or "").lower() == self.game_process:
+            with self._lk:
+                self._own = None
+                self._note("refused to close pid %d: it is not a browser this service started" % rec["pid"])
+            return
+        n = winutil.close_windows(rec["pid"], verify=lambda: _same_process(rec, winutil.process_table()) is not None)
+        with self._lk:
+            self._check_due = self.mono() + self.CLOSE_CHECK_SECONDS
+            self._check_rec = dict(rec)
+            self._note("asked the window it opened (%s, pid %d) to close: WM_CLOSE to %d window%s, %s after the "
+                       "game exited" % (rec["label"], rec["pid"], n, "" if n == 1 else "s",
+                                        "%g min" % self.close_after))
+
+    def _look_after_close(self, rec):
+        still = _same_process(rec, winutil.process_table()) is not None
+        with self._lk:
+            if self._own and self._own.get("pid") == rec["pid"] and self._own.get("created") == rec["created"]:
+                self._own = None
+            if still:
+                self._note("the browser it opened (%s, pid %d) still runs %g s after the close request: left alone"
+                           % (rec["label"], rec["pid"], self.CLOSE_CHECK_SECONDS))
+            else:
+                self._note("the window it opened (%s, pid %d) has closed" % (rec["label"], rec["pid"]))

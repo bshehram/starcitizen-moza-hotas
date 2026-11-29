@@ -1,13 +1,18 @@
-"""`open` and `shortcut` (PLAN §6, §11 "Opening the window", §12 stage 4).
+"""`open` and `shortcut` (PLAN §6, §11 "Opening the window", §12 stage 4), and the opener they
+share with the service (`window.open_window`).
 
 No test starts a real browser or shows a window: every `open` is given a stand-in "browser" (a
 small script behind a .cmd file, named with --browser) that records the command line it was
-started with and exits. Every instance has a temporary data folder, a free port and a log of its
-own, and is stopped through its shutdown endpoint (test_service_helpers.Instance); the window's
-profile folder is a temporary one too, so the user's own dashboard window is never looked at.
-Every `open` passes --main, so the tests do not depend on how many displays are connected; the
-second display's placement is tested on made-up display lists."""
+started with. By default it exits at once; `behave()` makes it act like the window's browser: it
+holds the profile's lock file (opened delete-on-close, as Chromium does), connects one page to the
+service's event stream, and stays until the test releases it. Every instance has a temporary data
+folder, a free port and a log of its own, and is stopped through its shutdown endpoint
+(test_service_helpers.Instance); the window's profile folder is a temporary one too, so the user's
+own dashboard window is never looked at. Every `open` passes --main, so the tests do not depend
+on how many displays are connected; the second display's placement is tested on made-up display
+lists. No message box is ever shown (`winutil.message_box` is patched wherever one could be)."""
 import contextlib
+import http.server
 import importlib.util
 import io
 import json
@@ -31,8 +36,13 @@ LAND = "--window-size=%d,%d" % (1920 + window.FRAME[0], 1080 + window.FRAME[1])
 PORT_ = "--window-size=%d,%d" % (1080 + window.FRAME[0], 1920 + window.FRAME[1])
 
 FAKE_BROWSER = r'''
-import ctypes, json, os, sys, time
+import ctypes, json, os, socket, sys, time
 here = os.path.dirname(os.path.abspath(__file__))
+try:
+    with open(os.path.join(here, "behave.json"), encoding="utf-8") as f:
+        behave = json.load(f)
+except OSError:
+    behave = {}
 out = os.path.join(here, "calls")
 os.makedirs(out, exist_ok=True)
 below = None
@@ -43,13 +53,41 @@ if os.name == "nt":
     below = k.GetPriorityClass(k.GetCurrentProcess()) == 0x4000
 name = "%d-%d.json" % (time.time_ns(), os.getpid())
 with open(os.path.join(out, name + ".part"), "w", encoding="utf-8") as f:
-    json.dump({"argv": sys.argv[1:], "cwd": os.getcwd(), "below_normal": below}, f)
+    json.dump({"argv": sys.argv[1:], "cwd": os.getcwd(), "below_normal": below, "pid": os.getpid()}, f)
 os.replace(os.path.join(out, name + ".part"), os.path.join(out, name))
+if not behave:
+    with open(os.path.join(out, name + ".exited"), "w") as f:
+        f.write("1")
+    sys.exit(0)
+opts = dict(a[2:].split("=", 1) for a in sys.argv[1:] if a.startswith("--") and "=" in a)
+lock = sock = None
+try:
+    if behave.get("lockfile") and opts.get("user-data-dir"):
+        prof = opts["user-data-dir"]
+        os.makedirs(prof, exist_ok=True)
+        flags = os.O_CREAT | os.O_RDWR | os.O_TRUNC | getattr(os, "O_TEMPORARY", 0)
+        lock = os.open(os.path.join(prof, "lockfile" if os.name == "nt" else "SingletonLock"), flags)
+    if behave.get("page") and opts.get("app"):
+        port = int(opts["app"].rstrip("/").rsplit(":", 1)[1])
+        sock = socket.create_connection(("127.0.0.1", port), timeout=5)
+        sock.sendall(("GET /api/stream HTTP/1.0\r\nHost: 127.0.0.1:%d\r\n\r\n" % port).encode())
+    end = time.monotonic() + float(behave.get("linger", 30))
+    release = os.path.join(here, "release")
+    while time.monotonic() < end and not os.path.exists(release):
+        time.sleep(0.1)
+finally:
+    if sock is not None:
+        sock.close()
+    if lock is not None:
+        os.close(lock)
+    with open(os.path.join(out, name + ".exited"), "w") as f:
+        f.write("1")
 '''
 
 
 class FakeBrowser:
-    """A stand-in browser: records each command line it is started with, then exits."""
+    """A stand-in browser: records each command line it is started with; exits at once, or, after
+    `behave()`, holds the profile's lock file and a page until `release()`."""
 
     def __init__(self, folder):
         self.dir = Path(folder) / "fakebrowser"
@@ -64,6 +102,10 @@ class FakeBrowser:
             self.program.write_text('#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, script))
             os.chmod(self.program, 0o755)
 
+    def behave(self, lockfile=True, page=True, linger=30.0):
+        (self.dir / "behave.json").write_text(json.dumps({"lockfile": lockfile, "page": page, "linger": linger}),
+                                              encoding="utf-8")
+
     def calls(self):
         folder = self.dir / "calls"
         if not folder.is_dir():
@@ -73,6 +115,15 @@ class FakeBrowser:
     def wait_calls(self, n, seconds=15.0):
         h.wait_until(lambda: len(self.calls()) >= n, seconds, 0.1)
         return self.calls()
+
+    def release(self, seconds=15.0):
+        """End every stand-in still running (they watch for this file) and wait until each has."""
+        (self.dir / "release").write_text("1", encoding="utf-8")
+        folder = self.dir / "calls"
+        ok = h.wait_until(lambda: not folder.is_dir() or
+                          len(list(folder.glob("*.exited"))) >= len(list(folder.glob("*.json"))), seconds, 0.1)
+        if not ok:
+            raise AssertionError("a stand-in browser did not end")
 
 
 def work_area_allows(size):
@@ -86,48 +137,77 @@ def work_area_allows(size):
     return (r - l) / s >= size[0] and (b - t) / s >= size[1]
 
 
+def open_env(extra=None):
+    e = dict(os.environ)
+    e.pop(config.LIVE_ENV, None)
+    e.update(extra or {})
+    return e
+
+
 class OpenCase(unittest.TestCase):
     def setUp(self):
         self.inst = h.Instance()
+        self.addCleanup(self.inst.cleanup)                # runs last, even when setUp or a test fails
         self.inst.data.mkdir(parents=True)
         self.profile = self.inst.dir / "profile"
         self.write_config(profile=str(self.profile))
         self.fake = FakeBrowser(self.inst.dir)
+        self.addCleanup(self.fake.release)
         self.streams = []
+        self.addCleanup(self.close_streams)
         self.inst.write_log(h.log_bytes())
 
-    def tearDown(self):
+    def close_streams(self):
         for s in self.streams:
             s.close()
-        self.inst.cleanup()
 
-    def write_config(self, **window_settings):
+    def write_config(self, extra=None, **window_settings):
         cfg = dict(FAST, port=self.inst.port)
+        cfg.update(extra or {})
         if window_settings:
             cfg["window"] = window_settings
         service.write_json(self.inst.data / "config.json", cfg)
 
-    def open(self, *extra, env=None, timeout=60):
-        e = dict(os.environ)
-        e.pop(config.LIVE_ENV, None)
-        e.update(env or {})
-        cmd = [sys.executable, str(h.SCRIPT), "open"] + [str(a) for a in self.inst.args(process="nosuchgame_%d.exe" % os.getpid())]
-        cmd += ["--browser", str(self.fake.program), "--main"] + [str(a) for a in extra]
-        return subprocess.run(cmd, cwd=str(h.REPO), capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=timeout, env=e)
+    def open_cmd(self, *extra, browser=True, port=True):
+        args = ["--data", self.inst.data, "--log", self.inst.log, "--process", "nosuchgame_%d.exe" % os.getpid()]
+        if port:
+            args += ["--port", self.inst.port]
+        cmd = [sys.executable, str(h.SCRIPT), "open"] + [str(a) for a in args]
+        if browser:
+            cmd += ["--browser", str(self.fake.program)]
+        return cmd + ["--main"] + [str(a) for a in extra]
 
-    def start(self):
-        r = h.cli("start", *self.inst.args(process="nosuchgame_%d.exe" % os.getpid()))
+    def open(self, *extra, env=None, timeout=90, browser=True, port=True):
+        return subprocess.run(self.open_cmd(*extra, browser=browser, port=port), cwd=str(h.REPO), capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=timeout, env=open_env(env))
+
+    def start(self, *extra):
+        r = h.cli("start", *self.inst.args(*extra, process="nosuchgame_%d.exe" % os.getpid()))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.first_message()
         return self.info()["run"]["pid"]
 
-    def info(self):
-        return service.instance_info(service.Paths(self.inst.data), self.inst.port)
+    def first_message(self):
+        """Wait for the instance's first message. `start` returns once it is healthy (run.json
+        written), which is before the service logs "listening on" and reads the log (the race
+        T014 fixed in test_cli)."""
+        def answers():
+            try:
+                return h.state(self.inst.port) is not None
+            except (service.NotListening, OSError, ValueError):
+                return False
+        self.assertTrue(h.wait_until(answers, 15, 0.1), "the instance never sent its first message")
 
-    def hold_profile(self):
+    def info(self, port=None):
+        return service.instance_info(service.Paths(self.inst.data), port or self.inst.port)
+
+    def hold_profile(self, mtime=None):
         """What the window's own browser leaves while it runs: the profile's lock file."""
         self.profile.mkdir(parents=True, exist_ok=True)
-        (self.profile / "lockfile").write_bytes(b"")
+        lf = self.profile / ("lockfile" if winutil.IS_WINDOWS else "SingletonLock")   # Chromium's name
+        lf.write_bytes(b"")
+        if mtime is not None:
+            os.utime(lf, (mtime, mtime))
 
     def connect_page(self):
         s = Stream(self.inst.port)
@@ -166,6 +246,8 @@ class Opening(OpenCase):
         self.assertTrue(x >= 0 and y >= 0, pos)
         if winutil.IS_WINDOWS:
             self.assertTrue(calls[0]["below_normal"], "the browser starts below normal priority")
+        self.assertEqual(os.path.normcase(calls[0]["cwd"]), os.path.normcase(str(Path.home())),
+                         "the browser's working folder is the home folder, not the repo")
         self.assertIn("Opened the dashboard window", r.stdout)
         self.assertIn("INFO open: started fakebrowser.cmd" if winutil.IS_WINDOWS else "INFO open: started",
                       self.service_log())
@@ -176,6 +258,7 @@ class Opening(OpenCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("Already running: pid %d" % pid, r.stdout)
         self.assertEqual(self.info()["run"]["pid"], pid)
+        self.first_message()
         self.assertEqual(self.service_log().count("listening on"), 1)
         argv = self.fake.wait_calls(1)[0]["argv"]
         self.assertEqual(argv[0], "--user-data-dir=%s" % self.profile)
@@ -202,6 +285,14 @@ class Opening(OpenCase):
         self.assertIn("1 page already connected", r.stdout)
         self.assertEqual(len(self.fake.wait_calls(1)), 1)
 
+    def test_max_pages_connected_is_said(self):
+        self.write_config({"max_pages": 1}, profile=str(self.profile))
+        self.start()
+        self.connect_page()
+        r = self.open()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("the most the service serves (max_pages 1)", r.stdout)
+
     def test_a_window_open_from_before_the_start_is_given_time_to_reconnect(self):
         self.hold_profile()
 
@@ -225,30 +316,346 @@ class Opening(OpenCase):
         r = self.open()
         took = time.monotonic() - t0
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("Waiting a few seconds", r.stdout)
-        self.assertGreater(took, window.RECONNECT_SECONDS - 2)
+        self.assertIn("waiting up to %d s" % (window.reconnect_wait(config.DEFAULTS["retry_ms"]) + 0.999), r.stdout)
+        self.assertGreater(took, window.reconnect_wait(config.DEFAULTS["retry_ms"]) - 1)
         self.assertEqual(len(self.fake.wait_calls(1)), 1)
+
+    def test_the_wait_for_a_page_does_not_depend_on_the_services_age(self):
+        """T019 probe E: the old code waited only while the service was younger than 8 s, so an
+        `open` while the first window was still loading started a second one at once."""
+        self.write_config({"retry_ms": 500}, profile=str(self.profile))
+        self.start()
+        self.assertTrue(h.wait_until(lambda: ((h.status(self.inst.port) or {}).get("uptime_s") or 0) > 9, 20, 0.25))
+        self.hold_profile()
+        t0 = time.monotonic()
+        r = self.open()
+        took = time.monotonic() - t0
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("waiting up to 7 s", r.stdout)
+        self.assertGreater(took, window.reconnect_wait(500) - 0.5, r.stdout)
+        self.assertEqual(len(self.fake.wait_calls(1)), 1)
+
+    def test_a_lock_file_from_before_the_windows_start_does_not_block(self):
+        """T019 probe G: a lock file a power cut left, and any tab connected, read as "already
+        open" for good."""
+        # When Windows started: the System process's creation time (read here as the code reads it).
+        boot = next((c for pid, _n, c in winutil.process_table() if pid == 4), None)
+        if boot is None:
+            self.skipTest("no Windows start time here")
+        self.start()
+        self.hold_profile(mtime=boot - 3600)
+        self.connect_page()
+        r = self.open()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("1 page already connected", r.stdout)
+        self.assertEqual(len(self.fake.wait_calls(1)), 1)
+
+    def test_two_opens_at_once_start_the_browser_once(self):
+        """T019 probe F: two `open` at the same moment started the browser twice."""
+        self.fake.behave(lockfile=True, page=True, linger=60)
+        self.start()
+        procs = [subprocess.Popen(self.open_cmd(), cwd=str(h.REPO), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  text=True, encoding="utf-8", errors="replace", env=open_env()) for _ in range(2)]
+        outs = []
+        for p in procs:
+            try:
+                outs.append(p.communicate(timeout=90)[0])
+            finally:
+                h.end_popen(p)
+        self.assertEqual([p.returncode for p in procs], [0, 0], outs)
+        time.sleep(1.0)
+        self.assertEqual(len(self.fake.calls()), 1, outs)
+        self.assertEqual(sum("already open" in o for o in outs), 1, outs)
+
+    def test_open_does_not_wait_for_the_browser_to_end(self):
+        self.fake.behave(lockfile=True, page=True, linger=60)
+        self.start()
+        t0 = time.monotonic()
+        r = self.open()
+        took = time.monotonic() - t0
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertLess(took, 30, "open waited for the browser")
+        self.assertEqual(len(self.fake.wait_calls(1)), 1)
+        self.assertEqual(list((self.fake.dir / "calls").glob("*.exited")), [], "the stand-in is still running")
 
     def test_a_browser_that_is_not_there_is_a_plain_failure(self):
         missing = self.inst.dir / "nowhere" / "browser.exe"
-        e = dict(os.environ)
-        e.pop(config.LIVE_ENV, None)
         cmd = [sys.executable, str(h.SCRIPT), "open"] + [str(a) for a in self.inst.args()] + ["--browser", str(missing)]
-        r = subprocess.run(cmd, cwd=str(h.REPO), capture_output=True, text=True, encoding="utf-8", timeout=60, env=e)
+        r = subprocess.run(cmd, cwd=str(h.REPO), capture_output=True, text=True, encoding="utf-8", timeout=60,
+                           env=open_env())
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         self.assertIn("was not found", r.stdout)
         self.assertFalse(self.info()["healthy"], "no service is started when there is nothing to show it in")
         self.assertIn("ERROR open: The browser", self.service_log())
 
+    def test_a_nul_in_the_browser_setting_is_not_found_not_a_crash(self):
+        self.write_config(profile=str(self.profile), browser="a\u0000b")
+        r = self.open(browser=False)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("was not found", r.stdout)
+        self.assertNotIn("Traceback", r.stdout + r.stderr)
+
     def test_the_window_browser_setting_is_used(self):
         self.write_config(profile=str(self.profile), browser=str(self.fake.program))
         self.start()
-        e = dict(os.environ)
-        e.pop(config.LIVE_ENV, None)
-        cmd = [sys.executable, str(h.SCRIPT), "open", "--data", str(self.inst.data), "--main"]
-        r = subprocess.run(cmd, cwd=str(h.REPO), capture_output=True, text=True, encoding="utf-8", timeout=60, env=e)
+        r = subprocess.run([sys.executable, str(h.SCRIPT), "open", "--data", str(self.inst.data), "--main"],
+                           cwd=str(h.REPO), capture_output=True, text=True, encoding="utf-8", timeout=60, env=open_env())
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(len(self.fake.wait_calls(1)), 1)
+
+    def test_the_browser_option_wins_over_the_setting(self):
+        self.write_config(profile=str(self.profile), browser=str(self.inst.dir / "nowhere" / "setting.exe"))
+        r = self.open()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(len(self.fake.wait_calls(1)), 1)
+
+    def test_the_url_takes_the_running_instances_port_not_the_settings(self):
+        other = h.free_port()
+        self.write_config({"port": other}, profile=str(self.profile))
+        self.start()                                         # with --port: the instance's own port
+        self.assertNotEqual(other, self.inst.port)
+        r = self.open(port=False)                            # the settings say `other`
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        argv = self.fake.wait_calls(1)[0]["argv"]
+        self.assertEqual(argv[1], "--app=http://127.0.0.1:%d/" % self.inst.port)
+
+    def test_a_stop_marker_is_removed_when_open_starts_the_service(self):
+        (self.inst.data / "stopped.json").write_text("{}", encoding="utf-8")
+        r = self.open()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("Removed the stop marker", r.stdout)
+        self.assertFalse((self.inst.data / "stopped.json").exists())
+        self.assertTrue(self.info()["healthy"])
+
+    def test_nothing_opens_when_the_service_cannot_start(self):
+        """A foreign program on the port: `open` stops there, and says why once."""
+        with ForeignServer(self.inst.port):
+            r = self.open()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.count("is taken by another program"), 1, r.stdout)
+        self.assertIn("nothing to show", r.stdout)
+        time.sleep(1.0)
+        self.assertEqual(self.fake.calls(), [])
+        self.assertIn("ERROR open: The dashboard service is not running", self.service_log())
+        self.assertIn("is taken by another program", self.service_log().split("ERROR open:")[-1])
+
+
+class Refusals(OpenCase):
+    def test_a_relative_profile_is_refused_before_anything_starts(self):
+        self.write_config(profile="browser")
+        r = self.open()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn(window.PROFILE_SETTING, r.stdout)
+        self.assertIn("not a full path", r.stdout)
+        self.assertFalse(self.info()["healthy"], "no service was started")
+        self.assertFalse((h.REPO / "browser").exists())
+        self.assertEqual(self.fake.calls(), [])
+
+    def test_a_profile_inside_the_live_folder_given_to_open_is_refused(self):
+        """T037 (mutation N31): the LIVE folder `open` was given (--live) is the one the profile
+        is checked against, not only the one found from the repo."""
+        live = self.inst.dir / "OTHER-LIVE"
+        live.mkdir()
+        self.write_config(profile=str(live / "browser"))
+        r = self.open("--live", live)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("inside the game's folder", r.stdout)
+        self.assertFalse(self.info()["healthy"], "no service was started")
+        self.assertFalse((live / "browser").exists())
+        self.assertEqual(self.fake.calls(), [])
+
+    @unittest.skipUnless(winutil.IS_WINDOWS, "cmd.exe")
+    def test_a_batch_browser_with_an_ampersand_in_an_argument_is_refused(self):
+        """T019 probe I: cmd.exe parses a batch file's arguments again, and an `&` in the profile
+        path ran a second command."""
+        prof = self.inst.dir / "a&rem x" / "profile"
+        self.write_config(profile=str(prof))
+        self.start()
+        r = self.open()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("batch file", r.stdout)
+        time.sleep(1.0)
+        self.assertEqual(self.fake.calls(), [], "the stand-in was not started")
+
+
+class ForeignServer:
+    """Something on the port that is not the dashboard: answers 404 to everything."""
+
+    def __init__(self, port):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(404)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        self.httpd = http.server.HTTPServer(("127.0.0.1", port), Handler)
+        self.t = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+
+    def __enter__(self):
+        self.t.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+# ---------------------------------------------------------------------------- the opener, no processes
+
+class FakeClock:
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
+class FakeProc:
+    def __init__(self, pid=999999, alive=True):
+        self.pid, self.alive = pid, alive
+
+    def poll(self):
+        return None if self.alive else 0
+
+
+class Opener(unittest.TestCase):
+    def setUp(self):
+        self._td = lib.TempDir()
+        self.d = self._td.__enter__()
+        self.profile = self.d / "profile"
+        self.profile.mkdir()
+        self.place = window.placement([])
+
+    def tearDown(self):
+        self._td.__exit__(None, None, None)
+
+    def run_opener(self, pages, retry_ms=3000, launcher=None, **kw):
+        clock = FakeClock()
+        launched = []
+
+        def launch(cmd):
+            launched.append(cmd)
+            return FakeProc()
+        res = window.open_window(Path("C:/b/msedge.exe"), self.profile, "http://127.0.0.1:1/", pages, retry_ms,
+                                 self.place, launcher=launcher or launch, clock=clock, sleep=clock.sleep, **kw)
+        return res, launched, clock
+
+    def test_the_reconnect_wait_follows_retry_ms(self):
+        for retry_ms, want in ((500, 6.5), (3000, 9.0), (60000, 66.0)):
+            self.assertAlmostEqual(window.reconnect_wait(retry_ms), want)
+            window.lock_file(self.profile).write_bytes(b"")
+            res, launched, clock = self.run_opener(lambda: 0, retry_ms)
+            self.assertEqual(res["outcome"], "opened", res)
+            self.assertEqual(len(launched), 1)
+            self.assertGreaterEqual(res["waited"], want)
+            self.assertLess(res["waited"], want + 1)
+
+    def test_a_page_that_comes_back_ends_the_wait(self):
+        window.lock_file(self.profile).write_bytes(b"")
+        clock = FakeClock()
+        res = window.open_window(Path("C:/b/msedge.exe"), self.profile, "http://127.0.0.1:1/",
+                                 lambda: 1 if clock.t >= 4 else 0, 3000, self.place,
+                                 launcher=lambda cmd: self.fail("nothing is started"), clock=clock, sleep=clock.sleep)
+        self.assertEqual(res["outcome"], "already_open")
+        self.assertLess(res["waited"], 5)
+
+    def test_no_page_and_no_browser_opens_at_once(self):
+        res, launched, clock = self.run_opener(lambda: 0)
+        self.assertEqual(res["outcome"], "opened")
+        self.assertEqual(res["waited"], 0)
+        self.assertFalse(res["tab"])
+
+    def test_a_stale_lock_file_does_not_count(self):
+        lf = window.lock_file(self.profile)
+        lf.write_bytes(b"")
+        with mock.patch.object(winutil, "boot_time", return_value=time.time() + 60):
+            res, launched, _ = self.run_opener(lambda: 1)
+        self.assertEqual(res["outcome"], "opened", "a lock file from before the start is left over")
+        self.assertTrue(res["tab"])
+        with mock.patch.object(winutil, "boot_time", return_value=time.time() - 60):
+            res, launched, _ = self.run_opener(lambda: 1)
+        self.assertEqual(res["outcome"], "already_open")
+
+    def test_ownership_needs_a_fresh_lock_file_while_the_process_runs(self):
+        lf = window.lock_file(self.profile)
+
+        def browser_that_locks(cmd):
+            lf.write_bytes(b"")
+            return FakeProc(os.getpid())                     # an id the process table has, with a creation time
+        res, _, _ = self.run_opener(lambda: 0, launcher=browser_that_locks)
+        self.assertTrue(res["owned"], res)
+        self.assertEqual(res["pid"], os.getpid())
+        self.assertIsNotNone(res["created"])
+        lf.unlink()
+
+        def handed_over(cmd):
+            return FakeProc(os.getpid(), alive=False)         # ended at once, no lock file of its own
+        res, _, clock = self.run_opener(lambda: 0, launcher=handed_over)
+        self.assertEqual(res["outcome"], "opened")
+        self.assertFalse(res["owned"])
+        self.assertLess(clock.t, 1, "the wait ends when the started process has ended")
+
+        def ended_beside_a_fresh_lock(cmd):
+            lf.write_bytes(b"")                               # a lock file appears, but the process has ended
+            return FakeProc(os.getpid(), alive=False)
+        res, _, _ = self.run_opener(lambda: 0, launcher=ended_beside_a_fresh_lock)
+        self.assertFalse(res["owned"], "only a process still running when the lock file appeared")
+        lf.unlink()
+
+        def silent(cmd):
+            return FakeProc(os.getpid())                      # runs, but no lock file appears
+        res, _, clock = self.run_opener(lambda: 0, launcher=silent)
+        self.assertFalse(res["owned"])
+        self.assertGreaterEqual(clock.t, window.LOCKFILE_WAIT)
+
+    def test_a_lock_file_that_was_there_before_the_launch_is_not_ours(self):
+        lf = window.lock_file(self.profile)
+        lf.write_bytes(b"")
+        os.utime(lf, (time.time() - 30, time.time() - 30))
+        res, _, _ = self.run_opener(lambda: 0, retry_ms=500, launcher=lambda cmd: FakeProc(os.getpid()))
+        self.assertEqual(res["outcome"], "opened")
+        self.assertFalse(res["owned"], "a launch handed to the browser already running is not the service's")
+
+    def test_a_second_opener_waits_for_the_first(self):
+        lock = window.OpenerLock(self.profile)
+        self.assertTrue(lock.acquire())
+        try:
+            res, launched, clock = self.run_opener(lambda: 0, retry_ms=500)
+            self.assertEqual(res["outcome"], "busy")
+            self.assertEqual(launched, [])
+            self.assertGreaterEqual(clock.t, window.opener_wait(500))
+            other = window.OpenerLock(self.d / "another")
+            self.assertTrue(other.acquire(), "a lock per profile folder")
+            other.release()
+        finally:
+            lock.release()
+        res, launched, _ = self.run_opener(lambda: 0)
+        self.assertEqual(res["outcome"], "opened")
+
+    def test_a_refused_batch_file_and_a_failed_start(self):
+        def boom(cmd):
+            raise OSError(2, "not found")
+        res, _, _ = self.run_opener(lambda: 0, launcher=boom)
+        self.assertEqual(res["outcome"], "failed")
+        self.assertIn("Could not start the browser", res["text"])
+        bad = self.d / "a&b"
+        bad.mkdir()
+        res = window.open_window(Path("C:/b/browser.cmd"), bad, "http://127.0.0.1:1/", lambda: 0, 3000, self.place,
+                                 launcher=lambda cmd: self.fail("never started"))
+        self.assertEqual(res["outcome"], "refused")
+        self.assertIn("batch file", res["text"])
+
+    def test_cancel_ends_the_wait(self):
+        window.lock_file(self.profile).write_bytes(b"")
+        ev = threading.Event()
+        ev.set()
+        res, launched, _ = self.run_opener(lambda: 0, cancel=ev)
+        self.assertEqual(res["outcome"], "cancelled")
+        self.assertEqual(launched, [])
 
 
 # ---------------------------------------------------------------------------- placement, no processes
@@ -302,6 +709,30 @@ class Placement(unittest.TestCase):
         x, y = q["position"]
         self.assertTrue(2560 < x < 3640 and -300 < y < 1620, q["position"])
 
+    def test_a_display_above_or_below_the_primary(self):
+        """A main display at 150 %: the scaled reading of a display beyond its top or bottom edge
+        starts at the primary's scaled edge, not at 0 (T019's mutations W24, W25)."""
+        prim = mon(0, 0, 3840, 2160, scale=1.5, primary=True)
+        below = window.placement([prim, mon(0, 2160, 1920, 1080)])
+        x, y = below["position"]
+        # Physical 2160-3240, scaled 1440-2520: the overlap is 2160-2520.
+        self.assertTrue(2160 + window.INSIDE_MARGIN <= y <= 2520 - window.INSIDE_MARGIN, below["position"])
+        above = window.placement([prim, mon(0, -1080, 1920, 1080)])
+        x, y = above["position"]
+        self.assertTrue(-1080 + window.INSIDE_MARGIN <= y <= -window.INSIDE_MARGIN, above["position"])
+        self.assertEqual(window._scaled_rect(mon(0, -1080, 1920, 1080), prim)[1], -1080)
+        self.assertEqual(window._scaled_rect(mon(0, 2160, 1920, 1080), prim)[1], 1440)
+
+    def test_the_primary_is_the_one_windows_flags_not_the_first_listed(self):
+        side = mon(3840, 0, 1920, 1080)
+        prim = mon(0, 0, 3840, 2160, primary=True, taskbar=48)
+        p = window.placement([side, prim])
+        self.assertEqual(p["where"], "side")
+        self.assertEqual(p["display"], (1920, 1080))
+        q = window.placement([side, prim], main=True)
+        self.assertEqual(q["display"], (3840, 2160))
+        self.assertEqual(q["position"], ((3840 - 1936) // 2, (2112 - 1119) // 2))
+
     def test_the_side_monitors_size_is_preferred_and_main_keeps_a_window(self):
         three = [mon(0, 0, 2560, 1440, primary=True), mon(2560, 0, 2560, 1440), mon(5120, 0, 1080, 1920)]
         self.assertEqual(window.placement(three)["display"], (1080, 1920))
@@ -339,6 +770,62 @@ class Browser(unittest.TestCase):
             self.assertEqual(window.find_browser(str(exe)), exe.resolve())
             self.assertIsNone(window.find_browser(str(d / "missing.exe")))
             self.assertIsNone(window.find_browser("nosuchbrowser-%d" % os.getpid()))
+            self.assertIsNone(window.find_browser(str(d)), "a folder is not a browser")
+            self.assertIsNone(window.find_browser("a\u0000b"), "a NUL is not found, not a crash")
+            self.assertIsNone(window.find_browser(str(d) + "\\a\u0000b.exe"))
+            var = "%SCDASH_T_BROWSER%" if winutil.IS_WINDOWS else "$SCDASH_T_BROWSER"
+            with mock.patch.dict(os.environ, {"SCDASH_T_BROWSER": str(d)}):
+                self.assertEqual(window.find_browser(' "%s%smybrowser.exe" ' % (var, os.sep)), exe.resolve(),
+                                 "environment variables expanded, quotes and spaces taken off")
+
+    def test_a_bare_name_is_never_looked_up_in_the_current_folder(self):
+        """T019 probe H: `--browser msedge.exe` in a folder holding a file of that name took that
+        file, and `shutil.which` also takes a .bat there through PATHEXT (hidden when the shell
+        sets NoDefaultCurrentDirectoryInExePath, which is why it is unset here)."""
+        name = "scdashbrowser%d" % os.getpid()
+        with lib.TempDir() as d, lib.TempDir() as onpath:
+            (d / (name + ".exe")).write_bytes(b"")
+            (d / (name + "b.bat")).write_text("@echo off\r\n", encoding="ascii")
+            old = os.getcwd()
+            env = {k: v for k, v in os.environ.items() if k.upper() != "NODEFAULTCURRENTDIRECTORYINEXEPATH"}
+            env["PATH"] = os.pathsep.join([".", "", "relative-folder", os.environ.get("PATH", "")])
+            os.chdir(d)
+            try:
+                with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(winutil, "app_path", return_value=None):
+                    self.assertIsNone(window.find_browser(name + ".exe"))
+                    self.assertIsNone(window.find_browser(name))
+                    self.assertIsNone(window.find_browser(name + "b"))
+                    self.assertIsNone(window.on_path(name + ".exe"))
+                    (onpath / (name + ".exe")).write_bytes(b"")
+                    os.environ["PATH"] = os.pathsep.join([".", str(onpath)])
+                    self.assertEqual(window.find_browser(name), onpath / (name + ".exe"))
+                    self.assertEqual(window.find_browser(name + ".exe"), onpath / (name + ".exe"))
+                    rel = "." + os.sep + name + ".exe"
+                    self.assertEqual(window.find_browser(rel), (d / (name + ".exe")).resolve(),
+                                     "a path with a folder in it is a path")
+                    if winutil.IS_WINDOWS:
+                        # T037 finding 7: "C:name.exe" is the current folder on drive C, and was found there.
+                        drive = os.path.splitdrive(str(d))[0]
+                        self.assertTrue((Path(drive + name + ".exe")).is_file(), "the probe's premise")
+                        self.assertIsNone(window.find_browser(drive + name + ".exe"))
+                        self.assertIsNone(window.find_browser(drive + "." + os.sep + name + ".exe"))
+            finally:
+                os.chdir(old)
+
+    def test_a_named_program_is_found_through_app_paths_first(self):
+        with lib.TempDir() as d, lib.TempDir() as onpath:
+            registered = d / "registered" / "mybrowser.exe"
+            registered.parent.mkdir()
+            registered.write_bytes(b"")
+            (onpath / "mybrowser.exe").write_bytes(b"")
+            with mock.patch.dict(os.environ, {"PATH": str(onpath)}), \
+                    mock.patch.object(winutil, "app_path", side_effect=lambda exe: str(registered)
+                                      if exe.lower() == "mybrowser.exe" else None):
+                self.assertEqual(window.find_browser("mybrowser.exe"), registered)
+                self.assertEqual(window.find_browser("mybrowser"), registered)
+            with mock.patch.dict(os.environ, {"PATH": str(onpath)}), \
+                    mock.patch.object(winutil, "app_path", return_value=None):
+                self.assertEqual(window.find_browser("mybrowser"), onpath / "mybrowser.exe")
 
     @unittest.skipUnless(winutil.IS_WINDOWS, "App Paths is a Windows registry key")
     def test_edge_then_chrome_by_default(self):
@@ -355,16 +842,132 @@ class Browser(unittest.TestCase):
     def test_the_profile_folder(self):
         with lib.TempDir() as d:
             with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(d)}):
-                self.assertEqual(window.profile_dir(None), d / "scdash" / "browser")
-                self.assertEqual(window.profile_dir("%LOCALAPPDATA%\\other" if winutil.IS_WINDOWS else "$LOCALAPPDATA/other"),
-                                 (d / "other").resolve())
+                self.assertEqual(window.profile_dir(None, live=d / "LIVE"), d / "scdash" / "browser")
+                self.assertEqual(window.profile_dir("%LOCALAPPDATA%\\other" if winutil.IS_WINDOWS else "$LOCALAPPDATA/other",
+                                                    live=d / "LIVE"), (d / "other").resolve())
             prof = d / "browser"
             self.assertFalse(window.profile_in_use(prof))
             prof.mkdir()
             self.assertFalse(window.profile_in_use(prof))
             (prof / ("lockfile" if winutil.IS_WINDOWS else "SingletonLock")).write_bytes(b"")
             self.assertTrue(window.profile_in_use(prof))
+            self.assertTrue(window.profile_in_use(prof, boot=time.time() - 60))
+            self.assertFalse(window.profile_in_use(prof, boot=time.time() + 60), "older than the Windows start")
         self.assertEqual(window.PROFILE_SHOWN, r"%LOCALAPPDATA%\scdash\browser")
+
+    def test_each_refused_profile_value(self):
+        with lib.TempDir() as d:
+            repo, live = d / "LIVE" / "repo", d / "LIVE"
+            repo.mkdir(parents=True)
+            local = d / "AppData" / "Local"
+            refused = {
+                "relative": "browser",
+                "relative with a folder": "sub\\browser",
+                "a NUL": "C:\\a\u0000b",
+                "inside the repo": str(repo / "dashboard" / "browser"),
+                "the repo itself": str(repo),
+                "inside the game folder": str(live / "browser"),
+                "Edge's own": str(local / "Microsoft" / "Edge" / "User Data"),
+                "inside Edge's own": str(local / "Microsoft" / "Edge" / "User Data" / "Default"),
+                "Edge Beta's own": str(local / "Microsoft" / "Edge Beta" / "User Data"),
+                "Chrome's own": str(local / "Google" / "Chrome" / "User Data"),
+                # T037 (mutation N40): Chrome's other channels.
+                "Chrome Canary's own": str(local / "Google" / "Chrome SxS" / "User Data"),
+                # T037 finding 8: other Chromium browsers, and a prefix that hid the repo.
+                "Brave's own": str(local / "BraveSoftware" / "Brave-Browser" / "User Data" / "Default"),
+                "Vivaldi's own": str(local / "Vivaldi" / "User Data"),
+                "Chromium's own": str(local / "Chromium" / "User Data"),
+                "any User Data that holds Local State": str(local / "Some Browser" / "User Data" / "Default"),
+                "inside the repo, with \\\\?\\": "\\\\?\\" + str(repo / "browser"),
+                "inside the repo, with \\\\.\\": "\\\\.\\" + str(repo / "browser"),
+                "inside the game folder, with \\\\?\\": "\\\\?\\" + str(live / "browser"),
+                # T037 (mutations N53, N54): the setting resolved, and compared as Windows does.
+                "into the repo through ..": str(d / "elsewhere" / ".." / "LIVE" / "repo" / "browser"),
+                "the repo in another letter case": str(repo).upper() + "\\browser",
+            }
+            (local / "Some Browser" / "User Data").mkdir(parents=True)
+            (local / "Some Browser" / "User Data" / window.EVERYDAY_MARK).write_text("{}", encoding="utf-8")
+            junction = d / "junction"
+            try:
+                import _winapi
+                _winapi.CreateJunction(str(repo), str(junction))
+                self.addCleanup(lambda: os.path.isdir(junction) and os.rmdir(junction))
+                refused["into the repo through a junction"] = str(junction / "browser")
+            except (ImportError, AttributeError, OSError):
+                pass
+            if not winutil.IS_WINDOWS:
+                for why in [w for w in refused if "\\\\" in w or "case" in w]:
+                    del refused[why]
+            for why, value in refused.items():
+                with self.assertRaises(window.Refused, msg=why) as cm:
+                    window.profile_dir(value, live=live, repo=repo)
+                self.assertIn(window.PROFILE_SETTING, str(cm.exception), why)
+            if winutil.IS_WINDOWS:
+                self.assertIn("into the repo through a junction", refused, "the junction case ran")
+                # resolve() gives an existing folder its real letter case, so compare as Windows does
+                # on the words themselves too (mutation N54).
+                self.assertTrue(window._inside(r"C:\Some\REPO\browser", r"c:\some\repo"))
+                self.assertFalse(window._inside(r"C:\Some\REPO2\browser", r"c:\some\repo"))
+                # The prefix: ignored when comparing, and not in the folder the browser is given.
+                self.assertTrue(window._inside(r"\\?\C:\Some\repo\browser", r"C:\Some\repo"))
+                self.assertTrue(window._inside(r"\\?\UNC\srv\share\repo\b", r"\\srv\share\repo"))
+                ok = d / "scdash-browser"
+                for pre in ("\\\\?\\", "\\\\.\\"):
+                    got = window.profile_dir(pre + str(ok), live=live, repo=repo)
+                    self.assertEqual(got, ok.resolve(), pre)
+                    self.assertFalse(str(got).startswith("\\\\"), pre)
+            if os.path.isdir(junction):
+                os.rmdir(junction)                     # the link only, before the folder it points into goes
+            for ok in (d / "scdash-browser", local / "Microsoft" / "Edge" / "scdash", local / "User Data",
+                       d / "LIVE2" / "browser"):              # beside the game folder, its name a prefix of the other
+                self.assertEqual(window.profile_dir(str(ok), live=live, repo=repo), ok.resolve())
+            with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(repo)}):
+                with self.assertRaises(window.Refused):
+                    window.profile_dir(None, live=live, repo=repo)
+            clone = d / "elsewhere" / "clone"                # a clone outside any game folder
+            with self.assertRaises(window.Refused) as cm:
+                window.profile_dir(str(clone / "browser"), live=None, repo=clone)
+            self.assertIn("inside this repo", str(cm.exception))
+
+    def test_a_batch_file_with_a_character_cmd_reads_is_refused(self):
+        place = window.placement([])
+        for ch in "&|<>^%\"":
+            cmd = window.command(Path("C:/b/fake.cmd"), Path("C:/p%sq" % ch), "http://127.0.0.1:1/", place)
+            self.assertIn("batch file", window.batch_problem(cmd) or "", ch)
+            with self.assertRaises(window.Refused):
+                window.launch(cmd)
+        ok = window.command(Path("C:/b/fake.cmd"), Path("C:/plain folder/p"), "http://127.0.0.1:1/", place)
+        self.assertIsNone(window.batch_problem(ok))
+        exe = window.command(Path("C:/b/msedge.exe"), Path("C:/p&q"), "http://127.0.0.1:1/", place)
+        self.assertIsNone(window.batch_problem(exe), "only a batch file is parsed again")
+        # T037 (mutation N55): the batch file's own path is read by cmd.exe too.
+        own = window.command(Path("C:/a&b/fake.cmd"), Path("C:/plain folder/p"), "http://127.0.0.1:1/", place)
+        self.assertIn("batch file", window.batch_problem(own) or "")
+
+    @unittest.skipUnless(winutil.IS_WINDOWS, "job objects and creation flags are Windows")
+    def test_launch_breaks_away_from_the_callers_job_and_falls_back(self):
+        calls = []
+
+        class Spy:
+            def __init__(self, cmd, **kw):
+                calls.append(kw)
+                if fail_first and len(calls) == 1:
+                    raise PermissionError(5, "Access is denied")
+                self.pid = 1
+        cmd = window.command(Path("C:/b/msedge.exe"), Path("C:/p"), "http://127.0.0.1:1/", window.placement([]))
+        for fail_first in (False, True):
+            calls.clear()
+            with mock.patch.object(subprocess, "Popen", Spy):
+                window.launch(cmd)
+            self.assertTrue(calls[0]["creationflags"] & subprocess.CREATE_BREAKAWAY_FROM_JOB)
+            for kw in calls:
+                self.assertTrue(kw["creationflags"] & subprocess.CREATE_NO_WINDOW)
+                self.assertTrue(kw["creationflags"] & subprocess.BELOW_NORMAL_PRIORITY_CLASS)
+                self.assertTrue(kw["creationflags"] & subprocess.CREATE_NEW_PROCESS_GROUP)
+                self.assertEqual(os.path.normcase(kw["cwd"]), os.path.normcase(str(Path.home())))
+            self.assertEqual(len(calls), 2 if fail_first else 1)
+            if fail_first:
+                self.assertFalse(calls[1]["creationflags"] & subprocess.CREATE_BREAKAWAY_FROM_JOB)
 
 
 # ---------------------------------------------------------------------------- no console
@@ -391,19 +994,89 @@ class NoConsole(unittest.TestCase):
                     self.assertEqual(out.fail("no browser"), 1)
                     self.assertEqual(out.tell("already open"), 0)
                     out.say("Started: pid 1")
+                    self.assertEqual(out.fail("not running.", 2, detail="Not started: port 1 is taken."), 2)
                 self.assertEqual(buf.getvalue(), "", "nothing printed")
                 self.assertEqual(box.call_args_list, [mock.call(cli.TITLE, "no browser", error=True),
-                                                      mock.call(cli.TITLE, "already open", error=False)])
+                                                      mock.call(cli.TITLE, "already open", error=False),
+                                                      mock.call(cli.TITLE, "not running. Not started: port 1 is taken.",
+                                                                error=True)])
             text = paths.log.read_text(encoding="utf-8")
             self.assertIn(" ERROR open: no browser", text)
+            self.assertIn(" ERROR open: not running. Not started: port 1 is taken.", text)
             self.assertNotIn("already open", text)
             self.assertNotIn("Started", text)
             with mock.patch.object(winutil, "message_box") as box:
                 buf = io.StringIO()
                 with contextlib.redirect_stdout(buf):
                     cli._Out(paths, console=True).fail("again")
+                    cli._Out(paths, console=True).fail("lead.", detail="the reason, printed already")
                 self.assertEqual(box.call_count, 0)
                 self.assertIn("again", buf.getvalue())
+                self.assertNotIn("the reason", buf.getvalue(), "a reason printed by a step is not printed again")
+            self.assertIn("lead. the reason, printed already", paths.log.read_text(encoding="utf-8"))
+
+    def test_an_unexpected_error_is_caught_with_its_traceback_in_the_log(self):
+        """T019: `"browser": "a\\u0000b"` under pythonw ended with exit 1 and nothing shown or logged."""
+        cli = load_cli()
+        with lib.TempDir() as d:
+            data = d / "data"
+            with mock.patch.object(cli, "_open", side_effect=RuntimeError("deep inside")), \
+                    mock.patch.object(cli, "HAS_CONSOLE", False), mock.patch.object(winutil, "message_box") as box:
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                    code = cli.main(["open", "--data", str(data)])
+            self.assertEqual(code, 1)
+            self.assertEqual(buf.getvalue(), "")
+            self.assertEqual(box.call_count, 1)
+            (title, text), kw = box.call_args
+            self.assertTrue(kw["error"])
+            self.assertIn("RuntimeError", text)
+            self.assertIn("service.log", text)
+            log = (data / "service.log").read_text(encoding="utf-8")
+            self.assertIn("ERROR open: failed with an unexpected error", log)
+            self.assertIn("Traceback", log)
+            self.assertIn("deep inside", log)
+            with mock.patch.object(cli, "_open", side_effect=RuntimeError("again")), \
+                    mock.patch.object(cli, "HAS_CONSOLE", True), mock.patch.object(winutil, "message_box") as box:
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    self.assertEqual(cli.main(["open", "--data", str(data)]), 1)
+            self.assertEqual(box.call_count, 0)
+            self.assertIn("RuntimeError", out.getvalue())
+            self.assertIn("Traceback", err.getvalue())
+
+    def test_nothing_is_opened_unless_the_instance_is_healthy(self):
+        cli = load_cli()
+        with lib.TempDir() as d:
+            data = d / "data"
+            data.mkdir()
+            service.write_json(data / "config.json", {"window": {"profile": str(d / "profile")}})
+            fake = FakeBrowser(d)
+            for code, info in ((0, {"healthy": False, "port": 1, "run": None}), (0, None), (2, {"healthy": True, "port": 1})):
+                with mock.patch.object(cli, "_ensure_running", return_value=(code, info)), \
+                        mock.patch.object(window, "launch") as launch, mock.patch.object(winutil, "message_box"):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        self.assertNotEqual(cli.main(["open", "--data", str(data), "--browser", str(fake.program)]), 0)
+                    self.assertEqual(launch.call_count, 0, (code, info))
+
+    def test_log_lines_are_never_written_through_a_link(self):
+        cli = load_cli()
+        with lib.TempDir() as d:
+            paths = service.Paths(d / "data")
+            with mock.patch.object(service, "link_on_the_way", return_value=paths.log):
+                cli._log_line(paths, "ERROR", "through a link")
+            self.assertFalse(paths.log.exists())
+            cli._log_line(paths, "ERROR", "plain")
+            self.assertIn("ERROR open: plain", paths.log.read_text(encoding="utf-8"))
+
+    @unittest.skipUnless(winutil.IS_WINDOWS, "a Windows message box")
+    def test_already_open_is_information_not_a_warning(self):
+        with mock.patch.object(winutil._user32, "MessageBoxW") as mb:
+            winutil.message_box("t", "already open", error=False)
+            winutil.message_box("t", "broken", error=True)
+        info, err = (c.args[3] for c in mb.call_args_list)
+        self.assertEqual(info & 0xF0, 0x40, "MB_ICONINFORMATION")
+        self.assertEqual(err & 0xF0, 0x10, "MB_ICONERROR")
 
 
 # ---------------------------------------------------------------------------- shortcut, icon
@@ -424,6 +1097,21 @@ class Shortcut(unittest.TestCase):
             self.assertEqual(os.path.normcase(lnk["workdir"]), os.path.normcase(str(h.REPO.resolve())))
             self.assertEqual(os.path.normcase(lnk["icon"][0]), os.path.normcase(str(lib.DASHBOARD / "scdash.ico")))
             self.assertTrue(lnk["description"])
+            self.assertFalse((Path(lib.TEST_DESKTOP) / "SC Dashboard.lnk").exists(), "not on the Desktop unasked")
+
+    def test_desktop_puts_a_copy_on_the_desktop(self):
+        desktop = Path(lib.TEST_DESKTOP)
+        self.assertEqual(winutil.desktop_folder(), desktop, "the tests' Desktop is a temporary folder")
+        self.assertNotIn(os.path.normcase(str(Path.home() / "Desktop")), os.path.normcase(str(desktop)))
+        with lib.TempDir() as d:
+            try:
+                r = h.cli("shortcut", "--folder", d, "--desktop")
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertTrue((d / "SC Dashboard.lnk").is_file())
+                lnk = winutil.read_shortcut(desktop / "SC Dashboard.lnk")
+                self.assertEqual(lnk["arguments"], '"%s" open' % h.SCRIPT.resolve())
+            finally:
+                (desktop / "SC Dashboard.lnk").unlink(missing_ok=True)
 
     def test_a_shortcut_in_the_repo_is_never_committed(self):
         if shutil.which("git") is None:

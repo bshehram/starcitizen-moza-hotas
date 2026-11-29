@@ -16,7 +16,7 @@
 - `own_memory()`: this process's memory, for `status` (PLAN §9).
 
 - `process_created()`: a process's creation time, to tell a live instance of ours from a reused
-  process id.
+  process id. `boot_time()`: when Windows last started (the `System` process's creation time).
 
 For `open` and `shortcut` (stage 4, `window.py`):
 
@@ -24,6 +24,7 @@ For `open` and `shortcut` (stage 4, `window.py`):
 - `app_path()`: where a program registered itself under App Paths, Microsoft's documented place
   for an installed program's location (how Edge and Chrome are found).
 - `message_box()`: a plain message box, for `open` run without a console (from the shortcut).
+- `close_windows()`: the service's request to the window it opened itself to close (below).
 - `desktop_folder()`, `write_shortcut()`, `read_shortcut()`: a `.lnk` file through the shell's own
   ShellLink object.
 
@@ -34,6 +35,11 @@ or signals another program's process; the one thing scdash ends is the terminal'
 it started itself and everything that program started (the block "the terminal (stage 4b)" at the
 end: `pseudo_console()`, `start_in_pseudo_console()`, `kill_on_close_job()`, `end_job()`, called from
 `terminal.py` only).
+One message reaches another program: `close_windows(pid)` posts `WM_CLOSE`, the request
+Alt+F4 makes, to the visible top-level windows of one process. Only the service calls it, for
+the browser it started itself for the window, a few minutes after the game has exited, and only
+once that process's id, creation time and name still match what it recorded at the launch
+(`window.GameWindow`). The window may refuse; the browser's process is never ended.
 """
 import os
 import socket
@@ -398,6 +404,22 @@ def process_created(pid=None, table=None):
     return None
 
 
+SYSTEM_PID = 4                                       # the `System` process: created when Windows starts
+
+
+def boot_time(table=None):
+    """When Windows last started, in seconds since the epoch, or None: the creation time of the
+    `System` process (id 4) in the process table. An absolute time, where a tick count may or may
+    not include time asleep [seen 2026-11-28: 5:57:01 AM from the table, 5:56:59 from the tick
+    count]. Off Windows: None."""
+    if not IS_WINDOWS:
+        return None
+    for p, _name, created in (table if table is not None else process_table()):
+        if p == SYSTEM_PID:
+            return created
+    return None
+
+
 # ------------------------------------------------------------------------- this process
 
 def below_normal_priority():
@@ -476,6 +498,16 @@ if IS_WINDOWS:
     _user32.GetMonitorInfoW.restype = wintypes.BOOL
     _user32.MessageBoxW.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.UINT]
     _user32.MessageBoxW.restype = ctypes.c_int
+    _WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    _user32.EnumWindows.argtypes = [_WNDENUMPROC, wintypes.LPARAM]
+    _user32.EnumWindows.restype = wintypes.BOOL
+    _user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    _user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    _user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    _user32.IsWindowVisible.restype = wintypes.BOOL
+    _user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    _user32.PostMessageW.restype = wintypes.BOOL
+    _WM_CLOSE = 0x0010
     try:                                          # Windows 10 1607 and later
         _SetThreadDpiAwarenessContext = _user32.SetThreadDpiAwarenessContext
         _SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
@@ -552,12 +584,50 @@ def app_path(exe):
 
 def message_box(title, text, error=False):
     """A plain message box with an OK button, for `open` run without a console. Returns False off
-    Windows (nothing shown). The user started the command, so the box may come to the front."""
+    Windows (nothing shown). The user started the command, so the box may come to the front. A
+    problem has the error icon; anything else ("already open") is information, not a warning."""
     if not IS_WINDOWS:
         return False
-    flags = (0x10 if error else 0x30) | 0x10000          # MB_ICONERROR or MB_ICONWARNING, MB_SETFOREGROUND
+    flags = (0x10 if error else 0x40) | 0x10000          # MB_ICONERROR or MB_ICONINFORMATION, MB_SETFOREGROUND
     _user32.MessageBoxW(None, str(text), str(title), flags)
     return True
+
+
+def _window_pid(hwnd):
+    pid = wintypes.DWORD(0)
+    _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
+
+
+def close_windows(pid, verify=None):
+    """Post `WM_CLOSE` (the request Alt+F4 makes) to every visible top-level window of process
+    `pid`, and return how many got it. No handle to the process is opened, and nothing waits for
+    an answer: the window decides, and its process is never ended.
+
+    The windows are found with `EnumWindows` and `GetWindowThreadProcessId`, never by their
+    titles. `verify()` is called after they are found and before anything is posted (the caller's
+    check, in a fresh snapshot of the process table, that the id still belongs to the process it
+    recorded); each window's process is read again just before its message. Never this process,
+    and never ids 0 or 4. Off Windows: 0."""
+    if not IS_WINDOWS or isinstance(pid, bool) or not isinstance(pid, int) or pid in (0, SYSTEM_PID) \
+            or pid == os.getpid():
+        return 0
+    found = []
+
+    def one(hwnd, _data):
+        if _window_pid(hwnd) == pid and _user32.IsWindowVisible(hwnd):
+            found.append(hwnd)
+        return True
+
+    if not _user32.EnumWindows(_WNDENUMPROC(one), 0):
+        return 0
+    if not found or (verify is not None and not verify()):
+        return 0
+    posted = 0
+    for hwnd in found:
+        if _window_pid(hwnd) == pid and _user32.PostMessageW(hwnd, _WM_CLOSE, 0, 0):
+            posted += 1
+    return posted
 
 
 # ------------------------------------------------------------------------- shortcuts
@@ -592,9 +662,16 @@ if IS_WINDOWS:
     _FOLDERID_DESKTOP = "B4BFCC3A-DB2C-424C-B029-7FE99A87C641"
 
 
+DESKTOP_ENV = "SCDASH_TEST_DESKTOP"     # set by the tests' library: no test can write to the real Desktop
+
+
 def desktop_folder():
     """The user's Desktop folder, where Windows says it is (it can be moved); the usual place
-    under the home folder when it cannot say."""
+    under the home folder when it cannot say. `SCDASH_TEST_DESKTOP`, when set, is used instead: the
+    test library sets it to a temporary folder for every test and every process a test starts."""
+    seam = os.environ.get(DESKTOP_ENV)
+    if seam:
+        return Path(seam)
     if IS_WINDOWS:
         out = ctypes.c_void_p()
         try:

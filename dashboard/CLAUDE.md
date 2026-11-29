@@ -15,8 +15,10 @@ orientations, the alerts from `board.alerts`, the timers inside the views, the h
 way back to Live, quick timers, and the "Live / Rig reference" switcher with the rig reference
 section ("The page (stage 3)" below).
 **Stage 4's window half exists** since 2026-11-28: `open` shows the page in Edge's app mode (and
-starts the service first if needed), and `shortcut` writes a `.lnk` that runs it through
-`pythonw` for the taskbar ("Stage 4: the window" below). There is no autostart (the logon task).
+starts the service first if needed), `shortcut` writes a `.lnk` that runs it through `pythonw`
+for the taskbar, and the service can open the window when the game starts and close the one it
+opened itself after the game exits (`window.with_game`, off by default) ("Stage 4: the window"
+below). There is no autostart (the logon task).
 **The Claude terminal's program exists** since 2026-11-28 (stage 4b-A, "Stage 4b-A" below: a
 pseudo-console, a job and the program in them, with no server and no page); its endpoints, key and
 panel (stages 4b-B to D) do not yet. A plain browser tab at `http://127.0.0.1:<port>/` is still a full client
@@ -39,9 +41,9 @@ Three rules that hold for everything in this folder:
 | --- | --- |
 | `scdash.py` | Command line, run from the project root: `run`, `start`, `stop`, `status`, `replay`, `timeline`, `open`, `shortcut`; `install`, `uninstall` are stage 4 stubs that do nothing. `start` and `open` share `_ensure_running()`. `HAS_CONSOLE` is read at import, before `__main__` points missing streams at the null device; `_Out` sends `open`'s messages to the console, or (none, under pythonw) to a message box and `data/service.log`. |
 | `scdash/theme.py` | The base color (`design/theme/THEME.md`): `parse_base` (what `theme.base` and `--base` accept), `derive(base, look=DARK)` (the 13 derived color tokens: luminance fixed per token, hue and saturation from the base, a pale accent near a status color), `sheet(tokens)` (the text of `/theme.css` and its revision). THEME.md's reference module as it is; pure. |
-| `scdash/config.py` | Paths (LIVE found from the repo's place, or `SCDASH_LIVE`), read sizes, caps, the expected joysticks; the service settings `DEFAULTS` (with `window.browser` and `window.profile` for `open`, and `theme.base`) and `load_settings(data_dir, overrides)`; the one reader of `config.json` (`read_config`, with `config_signature` and `theme_setting` for the live look); stage 3's service constants (plan look, catch-up, the lock waits of a change and of the last save, the last save's write, user ops, the user block's other keys, the largest data file read, the damaged copies kept, error repeats, rig file bounds). |
-| `scdash/winutil.py` | Windows-only calls, each with a fallback: `open_shared()`, `InstanceLock` (named mutex), `process_list()`/`process_table()` (pid, name and creation time from one `NtQuerySystemInformation` call, no handle to any process; Toolhelp as the fallback), `process_created()`, `below_normal_priority()`, `exclusive_address()`, `own_memory()`; for stage 4 `monitors()` (bounds, work area, primary, scale, in physical pixels, read on a per-monitor-DPI-aware thread), `app_path()` (App Paths in the registry), `message_box()`, `desktop_folder()`, `write_shortcut()` / `read_shortcut()` (the shell's ShellLink COM object through ctypes, no PowerShell); for stage 4b, in a block of its own at the end ("the terminal"): `pseudo_console_available()`, `pseudo_console()` (the console and its two pipes as descriptors), `resize_pseudo_console()`, `close_pseudo_console()`, `kill_on_close_job()` (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and nothing else), `end_job()` (`TerminateJobObject`), `job_accounting()`, `start_in_pseudo_console()` (`CreateProcessW` with the console and the job in the start-up attribute list), `wait_for_process()`, `process_exit_code()`, `process_in_job()`, `close_handle()`, `handle_count()`, `stored_environment_names()` (registry value names only), `PRIORITY_CLASSES`. Only `terminal.py` calls the functions that start or end anything (`test_service.NothingEndsAProcess`). |
-| `scdash/window.py` | Stage 4's window: `find_browser()` (a named one, else Edge, then Chrome: App Paths, install folder, PATH), `profile_dir()`, `profile_in_use()` (Chromium's `lockfile` in the profile folder), `placement(monitors, portrait, main)` (pure: a centered window on the main screen, or a point inside the second display and full screen), `command()` (the exact command line), `launch()` (below normal, out of the caller's job, no console window), `describe()`. |
+| `scdash/config.py` | Paths (LIVE found from the repo's place, or `SCDASH_LIVE`), read sizes, caps, the expected joysticks; the service settings `DEFAULTS` (with `window.browser` and `window.profile` for `open`, `window.with_game` and `window.close_after_game_minutes` for the service, and `theme.base`; `CHOICES` for settings that take one of a few words, `WHOLE_BLOCK` for the block a wrong key refuses whole, the theme; an unknown key inside a block is noted) and `load_settings(data_dir, overrides)`; the one reader of `config.json` (`read_config`, with `config_signature` and `theme_setting` for the live look); stage 3's service constants (plan look, catch-up, the lock waits of a change and of the last save, the last save's write, user ops, the user block's other keys, the largest data file read, the damaged copies kept, error repeats, rig file bounds). |
+| `scdash/winutil.py` | Windows-only calls, each with a fallback: `open_shared()`, `InstanceLock` (named mutex), `process_list()`/`process_table()` (pid, name and creation time from one `NtQuerySystemInformation` call, no handle to any process; Toolhelp as the fallback), `process_created()`, `below_normal_priority()`, `exclusive_address()`, `own_memory()`; for stage 4 `monitors()` (bounds, work area, primary, scale, in physical pixels, read on a per-monitor-DPI-aware thread), `app_path()` (App Paths in the registry), `message_box()`, `close_windows()` (`WM_CLOSE` to one process's visible top-level windows: the service's close of the window it opened), `boot_time()`, `desktop_folder()` (`SCDASH_TEST_DESKTOP` first), `write_shortcut()` / `read_shortcut()` (the shell's ShellLink COM object through ctypes, no PowerShell); for stage 4b, in a block of its own at the end ("the terminal"): `pseudo_console_available()`, `pseudo_console()` (the console and its two pipes as descriptors), `resize_pseudo_console()`, `close_pseudo_console()`, `kill_on_close_job()` (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and nothing else), `end_job()` (`TerminateJobObject`), `job_accounting()`, `start_in_pseudo_console()` (`CreateProcessW` with the console and the job in the start-up attribute list), `wait_for_process()`, `process_exit_code()`, `process_in_job()`, `close_handle()`, `handle_count()`, `stored_environment_names()` (registry value names only), `PRIORITY_CLASSES`. Only `terminal.py` calls the functions that start or end anything (`test_service.NothingEndsAProcess`). |
+| `scdash/window.py` | Stage 4's window: `find_browser()` (a named one, else Edge, then Chrome: App Paths, install folder, PATH; a bare name never in the current folder, a drive-relative `C:name.exe` not at all), `profile_dir()` (refuses a relative folder, one in the repo or the game folder, a browser's own profile; a `\\?\` prefix taken off first), `profile_in_use()` (Chromium's `lockfile`, not older than the Windows start), `placement(monitors, portrait, main)` (pure: a centered window on the main screen, or a point inside the second display and full screen), `command()` (the exact command line), `batch_problem()`, `launch()` (below normal, out of the caller's job, no console window), `describe()`; `open_window()` (the one way to open it: the opener lock, the decision, the launch, ownership), and `GameWindow` (the service's half: open with the game, close the window it opened). |
 | `scdash/terminal.py` | Stage 4b-A, the Claude terminal's program (no server, no page, no setting read): `find_program()` (`claude.exe` in the PATH's absolute folders, never the working folder, or a full path from the setting; `.exe` only, any case), `compose_brief()` (the note, an empty line, the brief: a plain file inside the root reached through no link, one name, at most 256 KB, UTF-8, no NUL), `DEFAULT_NOTE`, `command()` (CONTRACT's command line, with `lead` words for the tests; a best-effort refusal of approvals-off, other kinds of run and the options the dashboard sets itself; the settings are trusted as the user's own), `child_environment()` (pure: no `CLAUDE*`, `MCP_*`, `VSCODE_*` unless stored in the registry; `TERM`, `COLORTERM`), `persistent_environment_names()`, and `Session`: one run of one program in a pseudo-console and a job, with a reader, a writer and a finisher thread ("Stage 4b-A" below). |
 | `make_icon.py`, `scdash.ico` | The shortcut's icon and its generator (Pillow, which only this script imports): the ink-blue ground, the panes' corner brackets and a cyan segmented meter, each size drawn on its own pixel grid. |
 | `scdash/server.py` | The web server: `Server` (its file table `files`: the page's three `FILES` plus `rig_files()`, built once; registered routes), the request guard (`READ`, `CHANGE`, `PRIVATE`), `Hub` (one event stream, with its own cap), `json_text()` / `encodable()` / `scrub()` (JSON that always encodes and parses; `scrub` and `_finite` stop at `MAX_DEPTH` = 64 levels, deeper becomes null, so neither can raise `RecursionError`), `json_depth_over()` (a depth check without recursion, for values read from a file), `_plain()` (no junction, link or other reparse point, and a file with a single name), `error_key()` / `remember()` (a repeating fault logged once). |
@@ -71,7 +73,7 @@ Three rules that hold for everything in this folder:
 | `scdash/pipeline.py` | `LogReader`: follower -> records -> events -> state. What the stage 2 service drives. `read_whole()`. |
 | `scdash/timeline.py` | The `timeline` text and JSON, and the session list (`--list`). |
 | `THIRD_PARTY_NOTICES` | CSR's MIT license and what was adapted where. `tests/test_credit.py` keeps it honest: a file with a "From CSR" mark must be listed, and a listed file must carry the copyright line. |
-| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests; on import it puts the run in its job object, see "Stage 2" below); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started). Stage 4b-A's is `test_terminal.py` (71 tests, about 15 s): every program it starts is `terminal_standin.py` (a stand-in for Claude Code that prints its arguments, environment names, terminal state, size and priority as JSON, a color line and a non-ASCII line, then echoes keys, floods, starts two children or exits by mode; stages B and D start it too), never the real `claude`; the first six checks and the priority run twice, in the test process and in a helper parent started the way the service is (this file run as a script under pythonw). The base color's are `test_theme.py` (pure: what a base may be, the vectors, a sweep of 723 bases against every contrast and distance floor, and the module the same text as THEME.md's), the `Theme*` classes at the end of `test_wiring.py` (the one reader, `/theme.css`, the live look's every case, the first look before the server answers, a file held then let go, a start that could not use the file, `--base` on `run`, `start` and `replay`), `BaseColor` in `test_page_static.py` (also which rule takes each new token), `ThemeInTheBrowser` in `test_page_browser.py` (colors read through a probe element's computed `color`, never `getPropertyValue`, which returns a later `light-dark()` as text; requests counted through the Network domain, a load held with the Fetch domain; each test closes its tab, since from the fifth the service refuses the stream) and the two mask tests in `test_page_rig.py`. `EdgeHarness` in `test_page_browser.py` tests the harness with no browser: the port file read while Edge holds it, and a launch that fails after `Popen` leaving no process and no profile. Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes). The two browser files skip without Edge (`SCDASH_EDGE` names it). |
+| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests; on import it puts the run in its job object, see "Stage 2" below); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started) and `test_window_game.py` (the service following the game, with a stand-in window started directly). Stage 4b-A's is `test_terminal.py` (71 tests, about 15 s): every program it starts is `terminal_standin.py` (a stand-in for Claude Code that prints its arguments, environment names, terminal state, size and priority as JSON, a color line and a non-ASCII line, then echoes keys, floods, starts two children or exits by mode; stages B and D start it too), never the real `claude`; the first six checks and the priority run twice, in the test process and in a helper parent started the way the service is (this file run as a script under pythonw). The base color's are `test_theme.py` (pure: what a base may be, the vectors, a sweep of 723 bases against every contrast and distance floor, and the module the same text as THEME.md's), the `Theme*` classes at the end of `test_wiring.py` (the one reader, `/theme.css`, the live look's every case, the first look before the server answers, a file held then let go, a start that could not use the file, `--base` on `run`, `start` and `replay`), `BaseColor` in `test_page_static.py` (also which rule takes each new token), `ThemeInTheBrowser` in `test_page_browser.py` (colors read through a probe element's computed `color`, never `getPropertyValue`, which returns a later `light-dark()` as text; requests counted through the Network domain, a load held with the Fetch domain; each test closes its tab, since from the fifth the service refuses the stream) and the two mask tests in `test_page_rig.py`. `EdgeHarness` in `test_page_browser.py` tests the harness with no browser: the port file read while Edge holds it, and a launch that fails after `Popen` leaving no process and no profile. Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes). The two browser files skip without Edge (`SCDASH_EDGE` names it). |
 
 `scdash.py` sits beside the package folder `scdash/`. With `dashboard/` on `sys.path`, `import
 scdash` finds the package because a package directory wins over a module file of the same name;
@@ -93,15 +95,16 @@ python dashboard/scdash.py timeline --list --since 2026-11-26   # sessions: loca
 its first line looks like a session's. `tests/test_reference.py` belongs to the agent that builds
 `reference/`.
 
-The suite is 955 tests (counted with stage 4b-A applied to `main` at ddb0aad, 2026-11-28: 447 s, four skips, the game running) and took 6 to 9 min with the
+The suite is 1107 tests (counted after T041, stage 4 part 1's fix round, on `main` at fe0aded, 2026-11-28) and took 6 to 12 min with the
 browser tests (seen 2026-11-28: 406 s with the game closed, 373 to 409 s with it running, other test runs going;
-488 s for 804 and 495 s for the 865, each with the game running and another whole suite going); `-p "test_page*.py"`
+488 s for 804 and 495 s for the 865, each with the game running and another whole suite going; 955 in 447 s, four skips, with 4b-A on ddb0aad; 1035 in 688 s, T041 on 30c841c; 1107 in 654 s with the game running, T041 on fe0aded); `-p "test_page*.py"`
 runs the page's 62 alone. Stage 1's part is about 10 s
 (the 100 MB flood test, which `SCDASH_FLOOD_MB` makes smaller, and the privacy test, which learns
 names and ids from the newest local logs for up to 4 s); stage 2's process tests start and stop
 real background instances (`test_cli.py` about 85 s for its 24 tests and `test_replay.py` about
 27 s, both seen 2026-11-28 with other test runs going, stage 4's
-`test_open.py` about 35 s); stage 3's
+`test_open.py` about 90 s for its 56 tests and `test_window_game.py` about 100 s for its 43, both
+seen 2026-11-28 with the game running); stage 3's
 `test_wiring.py` took about 16 s for its 81 tests after the wiring review's two fix rounds (2026-11-28); it is 113 with the
 base color's, whose `Theme` classes alone take about 30 s (they start real instances for `--base`; seen 2026-11-28, T039). With 64 GB (since 2026-11-28) the suite needs no
 `SCDASH_FLOOD_MB` while the game runs; on a PC short of memory, set `SCDASH_FLOOD_MB=5`.
@@ -256,7 +259,7 @@ When the lock is held but nothing answers,
 `status` checks run.json's process: a live python(w).exe created at the recorded time (to the
 millisecond, both read from one snapshot of the process table) is "ours, not answering" (hung,
 suspended or busy), and `stop` and `start` refuse to act on it. No handle is ever opened to another
-process, and nothing in scdash ever signals, suspends or ends one; a test scans the source for
+process, and nothing in scdash ever signals, suspends or ends one (the one message it sends another program is the service's `WM_CLOSE` to the window it opened itself, stage 4); a test scans the source for
 both. The tests end only processes they started, through their Popen handles, and stop `start`ed
 instances through the shutdown endpoint; one that will not stop fails the test.
 A killed run runs none of that (no tearDown, cleanup or atexit), and `start` launches out of the
@@ -361,10 +364,10 @@ catches up on a large log (stage 3 section below).
   `CHANGE` and through `_locked_change()`, which gives it the lock, the 503s and the save before
   the answer. The page reloads itself when the payload's `service.pid` or `service.started`
   changes, so it never posts with a dead token.
-- Stage 4: `open` and `shortcut` exist ("Stage 4: the window" below). Still to come: the
-  `install` and `uninstall` commands in `scdash.py`; `start` (and so `open`) through the task in
-  `launch_background()`; `run.json` records `python` for the moved-interpreter check; the service
-  opening and closing the window by itself.
+- Stage 4: `open`, `shortcut` and the window with the game exist ("Stage 4: the window" below).
+  Still to come: the `install` and `uninstall` commands in `scdash.py`; `start` (and so `open`)
+  through the task in `launch_background()`; `run.json` records `python` for the
+  moved-interpreter check.
 - Stage 4b: a `Hub` of its own (`max_clients=1`) registered with
   `server.stream(path, hub, PRIVATE)` for the terminal's output, read on the page with
   `window.scdash.openPrivateStream(path, onData)` (fetch with the token header over the
@@ -920,37 +923,95 @@ page's own DOM in order (`views/replay_page.py`):
   (which found the rig head's overlap, fixed in `6fa5dd9`); Salvage with real data (no log of a
   salvage session exists: it is seen only as a hand pick); the 4K tab by eye.
 
-## Stage 4: the window (`open`, `shortcut`), 2026-11-28
+## Stage 4: the window (`open`, `shortcut`, the window with the game), 2026-11-28
 
-The `open` half of stage 4 (PLAN §6, §11 "Opening the window", §12 stage 4). The logon task
+The window half of stage 4 (PLAN §6, §11 "Opening the window", §12 stage 4): `open` and
+`shortcut`, and since T007 the service opening the window when the game starts and closing the
+one it opened itself after the game exits (PLAN §6 "Follows the game", §8, §15). The logon task
 (`install`, `uninstall`) is not part of it.
 
-**`open`** (`cmd_open` in `scdash.py`, the mechanics in `scdash/window.py`):
+**One way to open the window** (`window.open_window`). `open` and the service both call it, so
+the two cannot disagree about whether a window is open.
 
-1. Finds the browser first, so nothing is started when there is nothing to show it in: `--browser`,
-   else the `window.browser` setting (a path, or a name looked up under App Paths and on PATH; a
-   named browser that is missing is an error, not a reason to use another), else Edge, then
-   Chrome: App Paths (HKCU, then HKLM), their install folders, PATH. On this PC App Paths gives
-   `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe` [seen].
-2. Makes sure the service answers, through `_ensure_running()`, the code `start` uses (it clears a
-   stop marker too, as `start` does).
-3. Decides whether a window is open. `pages` from `/api/status` alone cannot tell the window from
-   a browser tab, so it is combined with the window's profile folder: Chromium keeps `lockfile`
-   in it while it runs, opened delete-on-close [seen 2026-11-28: present while the user's
-   hand-made Edge window ran; Python's `open()` was refused, `open_shared()` was not, so the
-   holder has delete access]. Only its presence is tested (opening it could race a starting
-   browser).
-   - Profile in use and a page connected: "already open", exit 0, nothing started.
-   - Profile in use, no page, the service up less than `RECONNECT_SECONDS` (8 s): waits for the old
-     page to reconnect (its stream retries after 3 s, `app.js` after 5 s), as PLAN §11 asks.
-     Then "already open", or it opens one (the launch is handed to the running browser, whose
-     placement switches are then dropped).
-   - A page connected but the profile not in use: a tab elsewhere; the window opens anyway and
-     the output says so (and warns at `max_pages`).
-4. Places the window (`window.placement()`, displays read from Windows each time) and starts the
-   browser below normal priority (the whole browser tree inherits it, so it yields to the game),
-   out of the caller's job, with `CREATE_NO_WINDOW`, working folder the home folder. It does not
-   wait for the browser. One `INFO open: started ...` line goes to `data/service.log`.
+1. **One opener at a time** for a profile folder: a named mutex,
+   `Local\scdash-open-<sha256 of the folder>` (`window.OpenerLock`, as `InstanceLock` does it),
+   taken before the decision. It is held until the started browser's lock file has appeared, or
+   `LOCKFILE_WAIT` (5 s) has passed, or the started process has ended (nothing more can come from
+   it: a step past T007's brief, with the same outcomes, sooner). A second opener waits for it as
+   long as the first can hold it (`opener_wait`: the reconnect wait, 5 s, and 5 s more), then
+   decides afresh; still held after that, it opens nothing ("busy"). Nothing that waits for the
+   user happens while the lock is held. Before T007, two `open` at the same moment started the
+   browser twice (T019 probe F).
+2. **The decision.** The profile is in use when Chromium's `lockfile` is in it and its
+   modification time is not before the last Windows start (`winutil.boot_time()`: the creation
+   time of the `System` process, id 4, in the process table; an absolute time, where a tick count
+   may or may not include sleep). A lock file a power cut or a hard reset leaves behind no longer
+   reads as "already open" for good (probe G; delete-on-close is not carried out then [ref:
+   Windows; not produced here]).
+   - In use and a page connected: already open, nothing started.
+   - In use and no page: it waits `reconnect_wait(retry_ms)` = `retry_ms` / 1000 + 5 s (`app.js`'s
+     own retry) + 1 s, 9 s at the default, whatever the service's age, and stops waiting when the
+     page comes or the lock file goes. Then already open, or it opens (a launch then goes to the
+     running browser, whose placement switches are dropped). Before, the wait happened only while
+     the service was younger than 8 s, so an `open` while the first window was still loading
+     started a second one at once (probe E).
+   - Not in use: it opens. A connected page is a tab elsewhere: said, with the `max_pages` warning.
+3. **The launch** (`window.launch`), then the wait of step 1. The window is the started process's
+   own (`owned`) only if a fresh lock file (modified at most `FRESH_SLACK`, 1 s, before the
+   process's creation time) appeared while that process was still running, and the lock file had
+   not been there before the launch. A launch handed to a browser already running from the
+   profile ends within seconds and is never the service's to close.
+
+**`open`** (`cmd_open`, which wraps `_open` in the net below):
+
+1. **The browser** (`find_browser`), so nothing is started when there is nothing to show it in:
+   `--browser`, else the `window.browser` setting, else Edge, then Chrome (App Paths, HKCU then
+   HKLM; their install folders; PATH). On this PC App Paths gives
+   `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe` [seen]. A named browser that is
+   missing is an error, not a reason to use another.
+   - Only something with a folder in it (absolute, or with a `\` or `/`) is a path, and it must
+     be a file. A bare name is only ever a name: App Paths, then the absolute folders of PATH
+     (`window.on_path`), never the current folder, which is the repo root from the shortcut. On
+     Windows `.exe` is added to a bare name without a suffix. Before, `--browser msedge.exe` in a
+     folder holding a file of that name took that file, and `shutil.which` looks in the current
+     folder first and takes `.bat` and `.cmd` through PATHEXT (probe H). The crew's shell sets
+     `NoDefaultCurrentDirectoryInExePath`, which hides the second: the test unsets it.
+   - A drive with no folder after it (`C:name.exe`) is not found: Windows reads it in the current
+     folder on that drive, and until T041 it was found there (T037 probe P3). A relative path
+     with a folder in it (`.\name.exe`) is a path, taken against the current folder, as T007's
+     brief has it.
+   - A value the lookups cannot take (a NUL character, for one) is "not found", not a crash.
+2. **The profile** (`profile_dir`): refused, with a message naming `window.profile`, when the
+   value is not a full path, lies inside the repo or inside the game's `LIVE` folder (compared
+   after `resolve()`, so `..` and a junction count, and in Windows' letter case), or is a
+   browser's own everyday profile: `User Data` under `Microsoft\Edge*`, `Google\Chrome*`,
+   `BraveSoftware\Brave-Browser*`, `Vivaldi` or `Chromium` (`window.EVERYDAY_PROFILES`), any
+   `User Data` folder that holds `Local State` (the file every Chromium browser keeps there), or
+   a folder inside one. A `\\?\` or `\\.\` prefix is taken off first (`window._plain`): with it,
+   `resolve()` kept the prefix and `\\?\<repo>\browser` was accepted, and so were Brave's,
+   Vivaldi's and Chromium's own profiles (T037 finding 8). Before T007, nothing checked it, and
+   `"profile": "browser"` from the shortcut was `<repo>\browser` (probe H). The default is
+   checked too.
+3. **The service:** `_ensure_running()`, the code `start` uses (it clears a stop marker too).
+   Nothing is opened unless the instance is healthy (probes A, B and C held). With a console, a
+   failed start prints its reason once: `_Out.fail(detail=)` puts the reason in the log and the
+   box, and does not print it again.
+4. **The opener** above, at the running instance's own port (not the settings'), with the
+   displays read from Windows (`window.placement()`).
+
+- **A batch file as the browser** (`batch_problem`, checked in the opener and in `launch`
+  itself): refused, with a plain message, when any argument holds one of `& | < > ^ %` or `"`.
+  cmd.exe parses a batch file's arguments again, and an `&` in the profile path ran a second
+  command (probe I). The tests' `.cmd` stand-in has none of them in its arguments.
+- **The net:** an unexpected exception anywhere in `open` is caught. Its kind goes in an error box
+  (with a console: printed, and the traceback on stderr) and its traceback in `data/service.log`,
+  never through a link. Before, under `pythonw` from the shortcut, `"browser": "a\u0000b"` ended
+  with exit 1 and nothing shown or logged.
+- **The boxes:** a problem has the error icon; "already open" is information
+  (`MB_ICONINFORMATION`, 0x40), not a warning. `MB_SETFOREGROUND`: the user started the command.
+- Exits: 0 opened or already open; 1 a refusal, a failure or the net; the service's code when it
+  did not start (2 for a port taken). One `INFO open: started ...` line goes to
+  `data/service.log`.
 
 **The exact command line** (Edge on this PC, one display at 3840x2160 and 100 %, taskbar 48 px):
 
@@ -970,15 +1031,123 @@ msedge.exe --user-data-dir=%LOCALAPPDATA%\scdash\browser --app=http://127.0.0.1:
   smaller, the window is capped to it and the output says so. `FRAME` is an estimate of Edge's
   app-window borders and title bar on Windows 11 **[unverified]**.
 - **A second display:** a non-primary display of 1920x1080 or 1080x1920 if there is one, else the
-  first. Whether Chromium reads `--window-position` in physical or scaled pixels is still open
+  first (for `open`; the service's "side" takes only the first kind, see below). Whether Chromium reads `--window-position` in physical or scaled pixels is still open
   (PLAN §14 item 2), so `inside_point()` takes the middle of the overlap of both readings (the
   scaled one estimated by placing the display against the primary's edge at its own scale), and
   the scaled one alone when they do not overlap. With a main screen at 100 %, as on this PC,
   both readings are the same. `--main` keeps a window on the main screen. **[unverified: no
   second display until the side monitor is connected]**
-- **No console** (pythonw from the shortcut): `_Out` puts a problem in a message box and in
-  `data/service.log` (`ERROR open: ...`, never through a link), and "already open" in a message
-  box; progress is not shown. The box is `MB_SETFOREGROUND`: the user started the command.
+- **Priority:** the browser is started below normal priority, out of the caller's job (falling
+  back without breakaway when a job refuses it), with `CREATE_NO_WINDOW`, working folder the home
+  folder, and not waited for. Below normal is the browser's own process only: Chromium sets the
+  priority of the processes it starts itself **[seen 2026-11-28 (T019), headless Edge started
+  with `launch()`'s flags: the browser's own process below normal; of its 15 processes 5 below
+  normal, 6 normal, 1 above normal, 3 idle; the same started at normal priority: 6 normal, 1
+  above normal, 1 idle]**. Before, this file said the whole tree inherited it.
+- **No console** (pythonw from the shortcut): `_Out` puts a problem in an error box and in
+  `data/service.log` (`ERROR open: ...`), and "already open" in an information box; progress is
+  not shown.
+
+**The lock file, with real headless Edge** **[seen 2026-11-28 at 1:10 PM, by T007:
+`.claude/scbot/notes/T007/tools/edge_lock.py`, `--headless=new` added to `open_window`'s command
+line, a profile in a scratch folder, one browser at a time, ended through the handle held]**:
+`open_window` returned after 0.16 s with the lock file there (well inside the 5 s it allows), its
+modification time 0.09 s after the started process's creation time, and `owned`. Ten seconds
+later the same process (id, creation time, `msedge.exe`) still ran: the process started is the
+browser's own, not a launcher that hands over. Ended, the lock file was gone at the first look. A
+lock file dated three days back was rewritten when Edge started (modification time 0.08 s after
+the process's creation), so a left-over file does not spoil ownership.
+
+**The window with the game** (`window.GameWindow`; the service calls it from `start_reading`,
+`_game_appeared`, `_game_gone`, `_tick`, `_next_wait`, `status` and its stop):
+
+- **Settings** (`window` in `data/config.json`, read when the service starts): `with_game` is
+  `"off"` (the code's default: hundreds of tests start a stand-in game, and each would start Edge
+  on the user's screen), `"side"` (open only on a display besides the primary that has the side
+  monitor's size, `window.SIDE_SIZES`, 1920x1080 either way up; otherwise one log line and
+  nothing opened) or `"always"` (also on the main screen with one display). Until T041, "side"
+  took any second display: with the side monitor as Windows' main display and the game on a 4K
+  screen beside it, the window went full screen on the 4K screen, over the game (T037 finding
+  1). `open` by hand still takes any second display: the user chose to open it. An unknown word
+  is `"off"` with a note. `close_after_game_minutes`: 5 by default, 0 never, allowed 0 to 240. A
+  bad key in a settings block takes its own default with a note and keeps the rest of the block
+  (`config._check`); before, the whole block took its defaults. A key a block does not have
+  (`"with_gmae"`) is ignored with a note, as one at the top level is; before T041 it was dropped
+  without a word (T037 finding 5). The user's choice (PLAN §15: yes
+  to both) is set in the live `data/config.json` by the lead. With one display: the user's answer
+  (2026-11-28, about 2:15 PM, through the lead) is "Only on a side display", so the live config
+  gets `"side"` once this stage is reviewed; on one screen they open the window with the
+  shortcut.
+- **Opening:** live mode only (a replay starts nothing). When the game process appears,
+  `game_started()` runs the opener in a thread of its own. The main loop never waits on it: no
+  reconnect wait, mutex wait or browser start under the main lock or in the loop's turn. The
+  service never shows a box and never prints: a refusal is one line in its log (`window: ...`)
+  and `status`'s `window.last`.
+  - **The displays are read at the launch:** the opener passes `open_window` a function
+    (`GameWindow._where_for_game`), which it calls under the opener lock after every wait, just
+    before the launch; a `Refused` from it is the outcome "refused". The opener also looks once
+    first, so "side" with no side display is one line and nothing else. Until T041 the displays
+    were read once, before waits of up to a minute (the opener lock, the reconnect wait), and the
+    launch used that placement whatever the displays were by then (T037 finding 2).
+  - **A service that starts with the game already running opens nothing by itself**
+    (`window.OPEN_AT_SERVICE_START = False`, one line in the log): only a game start the service
+    sees opens a window. T037 recommended it: whether a window opened then takes the focus from
+    the game has not been checked, and after minutes of flying Windows' foreground lock may have
+    run out; the lead restarts the live service after commits. It is put to the user; `True`
+    brings back the opening, with its reconnect wait for the old page (PLAN §11), and the tests
+    of that path run with it switched on (`GameCase.open_at_service_start`).
+  - **"An opener is deciding"** is a flag (`_opening`), set by `game_started()` and cleared in
+    the opener's own last locked step (or, on an early way out or an error, in its `finally`,
+    which then sets the close if the game has gone). Until T041 it was the thread being alive,
+    so the game ending just after that last step, while the thread was still ending, set no close
+    (T037 note 10), and an early way out never set one.
+- **Ownership,** in memory only: (pid, creation time, name) of the process started, when the
+  opener says `owned`. A restarted service owns nothing. A record on disk was considered and
+  dropped: `data/` is writable by every account (PLAN §8), and the record would choose whose
+  windows get closed. A launch that is not its own leaves an earlier record as it was.
+- **Closing,** `close_after_game_minutes` after the game process went; the game coming back drops
+  the pending close. `tick()`, each turn of the main loop (which wakes for it: `next_due()`):
+  1. The record looked up in one snapshot of `winutil.process_table()`: same id, same creation
+     time to the millisecond, same name. Anything else: forgotten, nothing sent.
+  2. `winutil.close_windows(pid)`: `WM_CLOSE`, the request Alt+F4 makes, posted to that process's
+     visible top-level windows, found with `EnumWindows` and `GetWindowThreadProcessId`, never by
+     title, after a second look at the process table; each window's process id is read again
+     just before its message. No handle to any process. Never to this process, to ids 0 and 4,
+     or to a process with the game's name.
+  3. Never ended: 15 s later (`CLOSE_CHECK_SECONDS`), if it is still there, one line in the log
+     and the record forgotten. (Ending it was considered and dropped: a browser that is killed
+     treats it as a crash.) The look is for the record the close went to (`_check_rec`), and
+     forgets the current record only when it is that one: until T041 it looked at whatever was
+     recorded by then, so a window opened inside the 15 s (the game back, the old window gone)
+     was forgotten and never closed, and the line named the wrong window (T037 finding 3).
+  - What is left [by reasoning]: between that second look and `PostMessageW` the process could
+    end and its id go to a new process owning a window with the same handle value. Without a
+    handle to the process, which would pin the id, it cannot be closed off entirely.
+- **Status:** a `window` block in `/api/status` ([`STATE.md`](STATE.md)) and one line in
+  `status`: `Window    with the game side; its own window open since 1:05:12 PM (msedge.exe,
+  pid 1234); closes at 1:12:03 PM; last: ...`. `last` goes through `window.hide_home`: the
+  user's profile folder written as %USERPROFILE% wherever it stands, in any letter case and
+  with `\`, a doubled `\` (a repr) or `/` between its parts. A refusal's words can name a folder
+  under it, and until T041 a refused `window.profile` put the Windows user name in
+  `/api/status` (T037 finding 4). The log line keeps the full words (`data/` is local).
+
+**The tests.** `test_open.py`: `open` through the CLI with a stand-in browser behind a `.cmd` (it
+records its command line; `behave()` makes it hold the profile's lock file delete-on-close, as
+Chromium does, connect one page and stay until released), the opener on its own with a fake
+clock, placement, the browser lookup, the refusals, the net and the boxes (patched).
+`test_window_game.py`: the service in this process with the game check replaced, its displays
+and launcher given, and a stand-in browser started directly (so the window belongs to the process
+the service started), one pixel, off every display, `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`,
+`SW_SHOWNOACTIVATE`, never activated; a second stand-in of another process with the same title
+for the close tests; and an AST scan of every test file for a setting that turns `with_game` on
+without naming a browser. Its `Race` class is T037's probe made tests: the service's opener
+against a real `open` (test_open.py's `.cmd` stand-in) on one profile, at five offsets around the
+game's start, and `open` before the game: exactly one window each time, and the service never
+owns or closes one `open` started. `Uncaught`, `NotCovered` and `Findings` need no process:
+everything that reaches Windows (`EnumWindows`, `PostMessageW`, the process table, the
+opener) is mocked; they hold T037's tests for T007's uncaught mutations W42, U07, W40, U04 and
+its N16, N25, N49, and one test per finding of the fix round (T041). `scdash_testlib` sets `SCDASH_TEST_DESKTOP` to a temporary folder,
+which `winutil.desktop_folder()` answers with, so no test can write to the real Desktop.
 
 **`shortcut`** writes `dashboard/SC Dashboard.lnk` (`--folder` elsewhere, `--desktop` also on
 the Desktop, from `SHGetKnownFolderPath`): target `pythonw.exe` beside the running Python,
@@ -998,16 +1167,25 @@ bringing the window to the front (that would need finding the window by its titl
 
 - `FRAME`: whether the page gets exactly 1920x1080 (check `innerWidth`, `innerHeight` with F12 in
   the window and adjust `window.FRAME`).
-- Everything about the second display: placement, full screen in both orientations, and whether
-  a full-screen window follows a rotation made while it is open (PLAN §11).
-- Focus while the game is in front; the window's real memory (PLAN §9); what still goes online
-  with the window open (PLAN §8).
+- That `WM_CLOSE` closes the real app window and the profile's lock file is gone within 30 s. If
+  Edge stays in the background, the switch to try is `--disable-background-mode` [ref:
+  Chromium's switch list; not tried].
+- With the game in front: that the window the service opens takes neither focus nor stick input
+  (PLAN §12 stage 4). Nothing in `launch()` is about focus (no start-up show state). If it does,
+  the thing to try is starting the browser with a "show, do not activate" start-up state. The
+  harder case, a service started mid-flight, opens nothing by itself since T041
+  (`OPEN_AT_SERVICE_START`): check that case before switching it on.
+- Everything about the second display (`T008`): placement, full screen in both orientations, and
+  whether a full-screen window follows a rotation made while it is open (PLAN §11). If Chromium
+  read `--window-position` in physical pixels, the point `inside_point` gives would lie on the
+  main display whenever the main display is scaled to about 200 %, and the window would go full
+  screen over the game [ran by T019: 5,217 of 20,000 made-up display pairs]. This PC's main
+  display is at 100 %, where both readings agree.
+- The window's real memory (PLAN §9); what still goes online with the window open (PLAN §8).
 - Pinning the shortcut to the taskbar, and the message box under pythonw (the tests patch it).
 
 **Left in stage 4:** the logon task (`install`, `uninstall`, `start` through `schtasks /Run`);
-the service opening the window when the game starts and closing the one it opened a few minutes
-after the game exits (PLAN §6, §15; it must close only a window it opened itself, by process id
-and start time, PLAN §8); the second-display checks above.
+the second-display checks above.
 
 ### A browser tab instead of the window
 

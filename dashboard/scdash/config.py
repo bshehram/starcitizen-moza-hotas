@@ -72,13 +72,27 @@ DEFAULTS = {
     "sessions_keep": 500,               # session summaries kept in data/sessions/
     "terminal": {"enabled": False},     # the Claude terminal panel (stage 4b); in stage 2 a placeholder
     # `open` (stage 4): the browser that shows the window (None: Edge, then Chrome) and the
-    # window's own profile folder (None: %LOCALAPPDATA%\scdash\browser).
-    "window": {"browser": None, "profile": None},
+    # window's own profile folder (None: %LOCALAPPDATA%\scdash\browser). The service follows the
+    # game with it: `with_game` "off" (the code's default: hundreds of tests start a stand-in game),
+    # "side" (open it when the game starts, only on a display besides the main one that has the
+    # side monitor's size) or "always" (also on the main screen); the window it opened itself is
+    # asked to close `close_after_game_minutes` after the game exits (0: never).
+    "window": {"browser": None, "profile": None, "with_game": "off", "close_after_game_minutes": 5.0},
     # The color the page takes its colors from (design/theme/THEME.md): red, green, blue as MOZA
     # Cockpit writes an LED color. Checked by theme.parse_base and stored as "r,g,b". Unlike the
     # other settings it is also looked at while the service runs (Service._refresh_theme).
     "theme": {"base": "0,0,255"},
 }
+
+# Settings that take one of a few words. Anything else takes the default, with a note.
+CHOICES = {
+    "window.with_game": ("off", "side", "always"),
+}
+
+# Blocks where a key that is wrong refuses the whole block, with the block named in the note, as
+# before T007: the theme, so the note at the start and the service's live look (`theme_setting`,
+# which judges strictly) say the same thing. In any other block that key alone takes its default.
+WHOLE_BLOCK = {"theme"}
 
 # Every number's allowed range, both ends included. A value outside it is a mistake in the file:
 # it takes the default, with a note in the log. (A tiny poll would spin the loop; a zero log size
@@ -95,6 +109,7 @@ BOUNDS = {
     "log_max_bytes": (50_000, 50_000_000),
     "log_backups": (1, 10),
     "sessions_keep": (10, 100_000),
+    "window.close_after_game_minutes": (0.0, 240.0),
 }
 
 # Not settings: internal bounds.
@@ -224,7 +239,7 @@ def load_settings(data_dir, overrides=None):
         if k not in DEFAULTS:
             notes.append("unknown setting %r ignored" % k)
             continue
-        ok, val = _check(k, DEFAULTS[k], v)
+        ok, val = _check(k, DEFAULTS[k], v, notes)
         if ok:
             s[k] = val
         else:
@@ -239,7 +254,13 @@ def load_settings(data_dir, overrides=None):
     return s, notes
 
 
-def _check(key, default, value):
+def _check(key, default, value, notes=None):
+    """(ok, value) for one setting. In a block of settings ("window": {...}) with `notes` given, a
+    key that is wrong takes its own default with a note, and the rest of the block is kept (a bad
+    close delay must not drop the browser setting beside it), and a key the block does not have is
+    ignored with a note; without `notes`, the whole block is refused, and an unknown key is ignored
+    silently. A block in `WHOLE_BLOCK` (the theme) is refused whole either way, so the note at the
+    start names it as the live look does."""
     if key == "theme.base":                          # the one setting with its own parser: stored as "r,g,b"
         rgb = _theme.parse_base(value)
         return rgb is not None, ("%d,%d,%d" % rgb if rgb is not None else None)
@@ -251,10 +272,20 @@ def _check(key, default, value):
             if k.startswith("_"):
                 continue
             if k in default:
-                ok, val = _check(key + "." + k, default[k], v)
-                if not ok:
+                name = key + "." + k
+                ok, val = _check(name, default[k], v, notes)
+                if ok:
+                    out[k] = val
+                elif notes is None or key in WHOLE_BLOCK:
                     return False, None
-                out[k] = val
+                elif name in CHOICES:
+                    notes.append("setting %r must be one of %s; using %r"
+                                 % (name, ", ".join(repr(c) for c in CHOICES[name]), default[k]))
+                else:
+                    notes.append("setting %r has the wrong type or is out of range; using %r" % (name, default[k]))
+            elif notes is not None:
+                # A misspelled key ("with_gmae") is said, as one at the top level is (T037).
+                notes.append("unknown setting %r ignored" % (key + "." + k))
         return True, out
     if default is None:                              # a path: a string or null
         return (value is None or isinstance(value, str)), value
@@ -272,6 +303,8 @@ def _check(key, default, value):
         value = float(value)
         return (lo <= value <= hi), value
     if isinstance(default, str):
+        if key in CHOICES:
+            return value in CHOICES[key], value
         return isinstance(value, str) and bool(value), value
     return False, None
 

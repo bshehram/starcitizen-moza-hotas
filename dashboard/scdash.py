@@ -421,6 +421,9 @@ def cmd_status(args):
     if b:
         probs = b.get("problem_list") or []
         print("  Problems  %d%s" % (b.get("problems") or 0, ": %s" % "; ".join(probs) if probs else ""))
+    w = s.get("window") or {}
+    if w:
+        print("  Window    %s" % _window_words(w, day_clock))
     if out["stop_marker"]:
         print("  Note      a stop marker is present, though it runs (a manual `run`?)")
     return 0
@@ -431,6 +434,24 @@ def _clock_iso(text, clock):
         return None
     t = datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
     return clock(t)
+
+
+def _window_words(w, clock):
+    """`status`'s one line about the window following the game (the `window` block)."""
+    parts = ["with the game %s" % (w.get("with_game") or "off")]
+    if w.get("with_game") not in (None, "off") and not w.get("follows_game"):
+        parts.append("not followed in this mode")
+    own = w.get("own") or {}
+    if own:
+        parts.append("its own window %s since %s (%s, pid %s)" % (
+            "open" if w.get("own_open") else "gone", _clock_iso(own.get("opened"), clock), own.get("name"), own.get("pid")))
+    if w.get("opening"):
+        parts.append("opening now")
+    if w.get("close_due"):
+        parts.append("closes at %s" % _clock_iso(w["close_due"], clock))
+    if w.get("last"):
+        parts.append("last: %s" % w["last"])
+    return "; ".join(parts)
 
 
 # ---------------------------------------------------------------------------- replay
@@ -527,12 +548,16 @@ class _Out:
             _message_box(text, error=False)
         return 0
 
-    def fail(self, text, code=1):
-        _log_line(self.paths, "ERROR", text)
+    def fail(self, text, code=1, detail=None):
+        """A problem: in the log, and printed or in a box. `detail` is the reason a step already
+        printed with a console (`_ensure_running`'s last line): it goes into the log and the box,
+        and is not printed a second time."""
+        full = "%s %s" % (text, detail) if detail else text
+        _log_line(self.paths, "ERROR", full)
         if self.console:
             print(text)
         else:
-            _message_box(text, error=True)
+            _message_box(full, error=True)
         return code
 
 
@@ -557,10 +582,41 @@ def _log_line(paths, level, text):
 
 
 def cmd_open(args):
-    """The dashboard in its own window (PLAN §6 `open`, §11). The service is started first if it
-    is not running. No second window: when the window's own browser runs from its profile folder
-    and a page is connected, nothing is opened. A page connected while that browser is not running
-    is a tab somewhere else, so the window still opens."""
+    """The dashboard in its own window (PLAN §6 `open`, §11). The decision is
+    `window.open_window`'s, the one the service also uses when the game starts. The net: from the
+    shortcut there is no console, so an unexpected error would show nothing at all. It is caught
+    here, its kind goes into a message box (printed, with a console) and its traceback into
+    data/service.log."""
+    try:
+        return _open(args)
+    except Exception as e:                             # noqa: BLE001 - the net, see above
+        import traceback
+        from scdash.service import Paths
+        try:
+            paths = Paths(args.data if getattr(args, "data", None) else config.DATA_DIR)
+        except Exception:                              # noqa: BLE001
+            paths = None
+        tb = traceback.format_exc().rstrip()
+        if paths is not None:
+            _log_line(paths, "ERROR", "failed with an unexpected error:\n%s" % tb)
+        where = paths.log if paths is not None else "data/service.log"
+        text = "Opening the dashboard window failed with an unexpected error (%s). The details are in %s." % (
+            e.__class__.__name__, where)
+        if HAS_CONSOLE:
+            print(text)
+            print(tb, file=sys.stderr)
+        else:
+            try:
+                _message_box(text, error=True)
+            except Exception:                          # noqa: BLE001 - nothing more can be shown
+                pass
+        return 1
+
+
+def _open(args):
+    """`open`: the browser and the profile first (nothing is started when there is nothing to show
+    it in), then the service (`_ensure_running`, the code `start` uses; nothing is opened unless the
+    instance is healthy), then `window.open_window` at the running instance's own port."""
     from scdash import service, window, winutil
     paths, settings, notes, log = _resolve(args)
     out = _Out(paths, HAS_CONSOLE)
@@ -573,6 +629,10 @@ def cmd_open(args):
                             "or set \"window\": {\"browser\": ...} in %s." % (named, paths.config))
         return out.fail("No browser to show the dashboard in: neither Microsoft Edge nor Google Chrome was found. "
                         "Install one, or name another Chromium browser with --browser.")
+    try:
+        profile = window.profile_dir(wset.get("profile"), live=settings.get("live") or None)
+    except window.Refused as e:
+        return out.fail("%s The setting is in %s." % (e, paths.config))
     said = []
 
     def say(text):
@@ -580,39 +640,23 @@ def cmd_open(args):
         out.say(text)
     code, info = _ensure_running(args, paths, settings, say)
     if code != 0 or not info or not info["healthy"]:
-        return out.fail("The dashboard service is not running, so there is nothing to show. %s"
-                        % (said[-1] if said else ""), code or 1)
-    profile = window.profile_dir(wset.get("profile"))
-    st = service.instance_status(info) or {}
-    pages = st.get("pages") or 0
-    in_use = window.profile_in_use(profile)
-    if in_use and not pages and (st.get("uptime_s") or 0) < window.RECONNECT_SECONDS:
-        # A window open from before this service started reconnects by itself within seconds:
-        # wait for it rather than open a second one (PLAN §11).
-        say("Waiting a few seconds for an open dashboard window to reconnect ...")
-        end = time.monotonic() + window.RECONNECT_SECONDS - (st.get("uptime_s") or 0) + 0.5
-        while not pages and time.monotonic() < end:
-            time.sleep(0.25)
-            pages = (service.instance_status(info) or {}).get("pages") or 0
-    if in_use and pages:
-        return out.tell("The dashboard window is already open (%d page%s connected), so no second one was "
-                        "opened. It may be behind another window or minimized." % (pages, "" if pages == 1 else "s"))
-    if pages:
-        say("%d page%s already connected (a browser tab?); opening the window as well." % (pages, "" if pages == 1 else "s"))
-        if pages >= settings["max_pages"]:
-            say("That is the most the service serves (max_pages %d): the window will wait until one is closed."
-                % settings["max_pages"])
+        return out.fail("The dashboard service is not running, so there is nothing to show.",
+                        code or 1, detail=said[-1] if said else None)
     place = window.placement(winutil.monitors(), portrait=args.portrait, main=args.main)
     if place["where"] == "side" and args.portrait:
         say("--portrait is for the main screen: on the second display the window takes the display's own shape.")
-    cmd = window.command(browser, profile, "http://127.0.0.1:%d/" % info["port"], place)
-    try:
-        proc = window.launch(cmd)
-    except OSError as e:
-        return out.fail("Could not start the browser %s (%s)." % (browser, e.strerror or e.__class__.__name__))
+
+    def pages():
+        return (service.instance_status(info) or {}).get("pages") or 0
+    res = window.open_window(browser, profile, "http://127.0.0.1:%d/" % info["port"], pages, settings["retry_ms"],
+                             place, say=say, max_pages=settings["max_pages"])
+    if res["outcome"] == "already_open":
+        return out.tell(res["text"])
+    if res["outcome"] != "opened":
+        return out.fail(res["text"])
     text = window.describe(place, window.browser_label(browser))
     say(text)
-    _log_line(paths, "INFO", "started %s (pid %d). %s" % (browser.name, proc.pid, text))
+    _log_line(paths, "INFO", "started %s (pid %d). %s" % (browser.name, res["pid"], text))
     return 0
 
 

@@ -202,19 +202,21 @@ what; this plan says what is to be built.
      rows 12 to 16), then S1, S2, S3 after `T001`.
 6. **The rest of stage 4** (§12 stage 4 with §6, §8, §11 and §15; [`CLAUDE.md`](CLAUDE.md),
    "Stage 4: the window").
-   - **A review of the first slice** (`T019`), best before more is built on it.
-   - **The logon task and the window's life** (`T007`): `install` and `uninstall` (today both
-     print "comes in stage 4" and exit with 2 **[seen in `scdash.py`]**), the service opening
-     the window when the game starts, and closing, a few minutes after the game exits, only a
-     window it opened itself. The user agreed on 2026-11-27 that Claude registers the task once
-     it is built and tested, tells them, and shows them `uninstall` (§15). The plan has the
-     "done when" but no file list: write the stage brief first.
-   - `window.FRAME` = (16, 39) is the builder's guess at Edge's window frame: check
-     `innerWidth` and `innerHeight` with F12 in the real window.
-   - **Every second-display check, once the side monitor is connected** (expected 2026-11-29;
-     `T008`): placement, full screen in both orientations, a rotation made while the window is
-     open, focus while the game is in front, the window's real memory, what still goes online.
-     The PC had one display, 3840x2160, at 11:28 AM **[seen]**.
+   - **Part 1 is on `main` (2026-11-28):** the first slice reviewed (`T019`), the rest built
+     (`T007`), reviewed (`T037`), a fix round by a fresh builder (`T041`) and a confirming run
+     (1,107 tests; no test shows a visible window, message box or console). One opener for
+     `open` and the service, with a per-profile mutex and a stale-lock rule; the service opens
+     the window when it sees the game start (`window.with_game`: off, side, always; the live
+     config says "side") and, `close_after_game_minutes` after the game exits, closes only a
+     window it opened itself, with `WM_CLOSE`, never ending a process. A service that starts
+     while the game already runs opens nothing (`OPEN_AT_SERVICE_START`, a question for the
+     user).
+   - **Part 2, the logon task** (`T022`; brief `.claude/scbot/queue/T022.brief.md`): `install`,
+     `uninstall`, `start` through the task, the moved-interpreter check. Registering the real
+     task needs the user's OK (agreed 2026-11-27: tell them, show `uninstall`).
+   - `window.FRAME` = (16, 39) is still a guess: check `innerWidth` / `innerHeight` with F12.
+   - **The second-display checks** (`T008`), once the side monitor is connected (expected
+     2026-11-29).
 7. **Stage 4b: the Claude terminal in the page** (§4 item 17, §8, §11, §12).
    - **The user's decisions (2026-11-28, §15):** only the dashboard's own window may reach the
      terminal (about 2:15 PM); its settings stay in `config.json`, with no private settings file
@@ -314,7 +316,7 @@ Architect who wrote this section: it is reasoning, not a decision **[verify]**.
 | 14 | Settings: should Portrait turn the picture a quarter turn? | **No:** Windows turns the display. | Yes. | S2. |
 | 15 | Settings: should `open` and the shortcut make the window the chosen shape on the main screen? | **Yes** (stage 4's work). | No. | `T007` or a later slice. |
 | 16 | Settings, better before S1: the accent near a status color | **Answered 2026-11-28, about 2:15 PM: yes, the ring** on the diagram's changed numbers, both looks (the recommendation; §15). | - | - |
-| 17 | Stage 4: with one display, should the window open by itself when the game starts? | **Answered 2026-11-28, about 2:15 PM: only on a side display** (the recommendation; `window.with_game` = "side" in the live config once `T007` lands; §15). | - | - |
+| 17 | Stage 4: with one display, should the window open by itself when the game starts? | **Answered 2026-11-28, about 2:15 PM: only on a side display** (the recommendation; `window.with_game` = "side" in the live config since `T041` landed; "side" opens only on a display besides the main one that has the side monitor's size, 1920x1080 either way up, since any other second display may be the game's; §15). | - | - |
 | 11 | `SCBOT.md` grew from 255 to about 490 lines with the crew rules. Do they want an Architect to trim it? | An offer, not a recommendation. Nothing of theirs may be lost; the prompts' review audited that once. | - | `T016`. |
 
 Decisions builders made on the way, open to change and not yet shown to the user as such:
@@ -1954,8 +1956,12 @@ msedge.exe --user-data-dir=<%LOCALAPPDATA%\scdash\browser> --app=http://127.0.0.
   window while another program was in front, and that program was still in front 3 and 25
   seconds later **[seen 2026-11-27; the game was not running]**. Stage 4 repeats it with the game
   in front.
-- A service that restarts mid-session must not open a second window. The old page reconnects by
-  itself within seconds, so wait for that before deciding a window is needed.
+- A service that restarts mid-session opens no window by itself: only a game start the service
+  sees opens one (`window.OPEN_AT_SERVICE_START`, off since T041, on T037's recommendation;
+  put to the user). Whether a window opened then takes the focus from the game has not been
+  checked, and after minutes of flying Windows' foreground lock may have run out. Switched on,
+  it must not open a second window: the old page reconnects by itself within seconds, so it
+  waits for that before deciding a window is needed.
 
 View rules, kept as a small table in code so they are easy to tune. The first row that fits
 wins:

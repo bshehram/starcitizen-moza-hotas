@@ -77,6 +77,7 @@ from .server import (CHANGE, PROGRAM, READ, SURROGATES, TOKEN_HEADER, Hub, Serve
                      json_text, remember, scrub)
 from .state import clock_facts
 from .words import clean_all, clean_text, iso
+from . import window as windowlib
 
 EXIT_OK, EXIT_RUNNING, EXIT_PORT, EXIT_SETUP, EXIT_SERVER = 0, 1, 2, 3, 4
 
@@ -647,6 +648,10 @@ class Service:
         s = self.settings
         self.hub = Hub("state", min_interval=s["push_min_seconds"], keepalive=s["keepalive_seconds"],
                        retry_ms=s["retry_ms"], max_clients=s["max_pages"])
+        # Stage 4: the window follows the game (`window.with_game`), in live mode only. It opens in
+        # a thread of its own and is closed from the loop's turn (window.GameWindow).
+        self.gamewin = windowlib.GameWindow(s, live=(mode == "live"), port=lambda: self.port,
+                                            pages=lambda: self.hub.clients, log=self.log, mono=lambda: self.mono())
         self.server = None
         self.token = None
         self.started = time.time()
@@ -834,6 +839,7 @@ class Service:
             return self._exit_code
         finally:
             self._closing = True                       # changes get 503 from here on
+            self.gamewin.stop()                        # an opener's wait ends; nothing is closed
             if self.feeder is not None:
                 self.feeder.stop()
             if self.server is not None:
@@ -1187,6 +1193,7 @@ class Service:
             "user": {"read": self._user_loaded, "quick_timers": sum(1 for x in timers if isinstance(x, dict)),
                      "pick": pick.get("view") if pick else None},
             "reference_tables": list(refdata.shared().loaded),
+            "window": self.gamewin.status(),
             "theme": dict(self.theme.block(), **{"from": self._theme_from}),
         }))
 
@@ -1259,6 +1266,9 @@ class Service:
                 wait = min(wait, max(0.05, (nxt / 1000.0 - self.clock.now()) / rate))
         if self._run_due:
             wait = min(wait, max(0.05, self._next_run_try - mono))
+        due = self.gamewin.next_due()                  # the window's close, and the look after it
+        if due is not None:
+            wait = min(wait, max(0.05, due - mono))
         # The server is looked at every turn: at least every SERVER_CHECK_SECONDS.
         return min(wait, s["process_check_seconds"], config.SERVER_CHECK_SECONDS)
 
@@ -1284,6 +1294,7 @@ class Service:
             self._log_facts("at start, game %s" % ("running" if running else "not running"))
             if running:
                 self.log.info("the game is running: reading the current log from the top")
+                self.gamewin.game_started(restart=True)     # waits for the old page before deciding
             else:
                 self.log.info("no game running: reading the last log once")
                 self._last_read_due = True
@@ -1453,6 +1464,10 @@ class Service:
                 self._game_appeared(now)
             elif not running and self.game_running:
                 self._game_gone()
+        try:
+            self.gamewin.tick()                        # a close that is due (fast: no waiting)
+        except Exception:                              # noqa: BLE001 - never stops the turn
+            self._error("the window")
         if self._run_due and mono >= self._next_run_try:
             self._write_run()
         busy = False
@@ -1518,6 +1533,7 @@ class Service:
         mono = self.mono()
         self._backup_checks = [mono + 30, mono + 120]
         self._dirty = True
+        self.gamewin.game_started()                    # opens the window in a thread of its own
 
     def _game_gone(self):
         self.log.info("the game process is gone")
@@ -1526,6 +1542,7 @@ class Service:
         self.game_running = False
         self._log_facts("the game ended")
         self._dirty = True
+        self.gamewin.game_ended()                      # the window it opened closes a few minutes later
         if self.mode == "replay" and self.exit_when_done:
             self._halt()
 

@@ -887,23 +887,86 @@ class NothingEndsAProcess(unittest.TestCase):
     The calls that start and end it (CreateProcessW, CreatePseudoConsole, TerminateJobObject; and
     AssignProcessToJobObject, which nothing uses: the job holds the program from birth) are in
     winutil.py alone, and the winutil functions that use them are called from terminal.py alone.
-    The one process handle scdash holds is the one CreateProcessW returned for that program."""
+    The one process handle scdash holds is the one CreateProcessW returned for that program;
+    otherwise it uses `GetCurrentProcess()`, this process's own pseudo-handle. Its one message to
+    another program is `WM_CLOSE`, the request Alt+F4 makes, posted by `winutil.close_windows` to
+    the visible windows of a browser the service started itself (`window.GameWindow`, stage 4):
+    the window decides, and nothing waits for it. No other way of sending a window or a thread a
+    message is used."""
 
     TERMINAL_CALLS = ("TerminateJobObject", "CreateProcessW", "CreatePseudoConsole", "AssignProcessToJobObject")
 
     FORBIDDEN = re.compile(r"os\.kill|killpg|TerminateProcess|NtSuspend|SuspendThread|\.terminate\(|\.kill\(|"
                            r"send_signal|taskkill|raise_signal|DebugActiveProcess|CreateRemoteThread|"
-                           r"WriteProcessMemory|ReadProcessMemory")
+                           r"WriteProcessMemory|ReadProcessMemory|"
+                           r"SendMessage|PostThreadMessage|SendNotifyMessage|BroadcastSystemMessage|EndTask|"
+                           r"PostQuitMessage|WM_QUIT|WM_DESTROY|DestroyWindow|ExitProcess")
+
+    def files(self):
+        return sorted((lib.DASHBOARD / "scdash").glob("*.py")) + [lib.DASHBOARD / "scdash.py"]
 
     def test_no_process_is_ever_signalled(self):
-        files = sorted((lib.DASHBOARD / "scdash").glob("*.py")) + [lib.DASHBOARD / "scdash.py"]
         hits = []
-        for f in files:
+        for f in self.files():
             for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
                 code = line.split("#", 1)[0]
                 if self.FORBIDDEN.search(code):
                     hits.append("%s:%d" % (f.name, i))
         self.assertEqual(hits, [])
+
+    def test_the_one_posted_message_is_wm_close_in_close_windows(self):
+        """`PostMessageW` is called in one place, `winutil.close_windows`, with `_WM_CLOSE`, which
+        is 0x0010 (T037: nothing pinned it before)."""
+        import ast
+
+        class Finder(ast.NodeVisitor):
+            def __init__(self, name):
+                self.name, self.stack, self.calls, self.other, self.wm_close = name, [], [], [], []
+
+            def visit_FunctionDef(self, node):
+                self.stack.append(node.name)
+                self.generic_visit(node)
+                self.stack.pop()
+            visit_AsyncFunctionDef = visit_FunctionDef
+
+            def visit_Call(self, node):
+                if getattr(node.func, "attr", None) == "PostMessageW" or getattr(node.func, "id", None) == "PostMessageW":
+                    self.calls.append((self.name, self.stack[0] if self.stack else "<module>",
+                                       ast.unparse(node.args[1]) if len(node.args) > 1 else None))
+                    for part in [node.func.value] if isinstance(node.func, ast.Attribute) else []:
+                        self.visit(part)
+                    for a in node.args + [k.value for k in node.keywords]:
+                        self.visit(a)
+                    return
+                self.generic_visit(node)
+
+            def visit_Attribute(self, node):
+                # Anything else that names it, but setting its argtypes and restype, could call it.
+                if node.attr in ("argtypes", "restype") and getattr(node.value, "attr", None) == "PostMessageW":
+                    self.visit(node.value.value)
+                    return
+                if node.attr == "PostMessageW":
+                    self.other.append("%s:%d" % (self.name, node.lineno))
+                self.generic_visit(node)
+
+            def visit_Name(self, node):
+                if node.id == "PostMessageW":
+                    self.other.append("%s:%d" % (self.name, node.lineno))
+
+            def visit_Assign(self, node):
+                if any(getattr(t, "id", None) == "_WM_CLOSE" for t in node.targets):
+                    self.wm_close.append(ast.literal_eval(node.value))
+                self.generic_visit(node)
+        calls, other, wm_close = [], [], []
+        for f in self.files():
+            v = Finder(f.name)
+            v.visit(ast.parse(f.read_text(encoding="utf-8"), f.name))
+            calls += v.calls
+            other += v.other
+            wm_close += v.wm_close
+        self.assertEqual(calls, [("winutil.py", "close_windows", "_WM_CLOSE")])
+        self.assertEqual(other, [], "PostMessageW named somewhere it could be called from")
+        self.assertEqual(wm_close, [0x0010])
 
     def test_no_process_handle_is_ever_opened(self):
         for f in sorted((lib.DASHBOARD / "scdash").glob("*.py")) + [lib.DASHBOARD / "scdash.py"]:

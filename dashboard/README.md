@@ -12,8 +12,9 @@ jumps, contracts, refinery orders, trades, deaths, and how the session ended. Th
 the game's log while you play, works out which view fits the moment, the alerts and timers, and
 what your plan file says, and serves the page at http://127.0.0.1:47826/. `open` shows that page in
 a window of its own (see "The dashboard's own window" below); any browser tab at that address
-works too. Starting by itself at sign-in, and opening the window by itself when the game starts,
-come in a later stage.
+works too. The service can also open the window by itself when the game starts and close it a few
+minutes after the game exits (off until you switch it on: "The window with the game" below).
+Starting by itself at sign-in comes in a later stage.
 
 **What the page shows.** Across the top, the status strip: the time, the game's state, the joystick
 check as a clear pass or fail, the session's length, where you are and your ship. Under it, one
@@ -115,8 +116,15 @@ so the window still opens beside it.
   screen instead. This part has not been tried yet: the side monitor was not connected when it
   was written.
 - **Another browser:** `--browser chrome.exe` (or the full path to the program), or set it once
-  in `data/config.json` under `"window"` (see `config.example.json`). It has to be a Chromium
-  browser.
+  in `data/config.json` under `"window"` (see `config.example.json`); `--browser` wins over the
+  setting. It has to be a Chromium browser. A name without a folder is looked up where Windows
+  records installed programs and then in the folders of your PATH, never in the current folder,
+  and a drive letter with no folder after it (`C:chrome.exe`) is not taken either; a batch file (`.bat`, `.cmd`) is refused when one of its arguments holds a character the command
+  prompt would read as a command (`& | < > ^ %` or `"`).
+- **Two `open` at once** (a double click on the shortcut) open one window: the second waits for
+  the first and then finds the window open. If the window's browser is running but its page is
+  not connected yet (it is still loading, or the service has just restarted), `open` waits about
+  ten seconds for the page before it opens another.
 
 **The shortcut, for the taskbar.** `shortcut` writes `dashboard/SC Dashboard.lnk`. It runs `open`
 through `pythonw`, so no console window appears; if something goes wrong (no browser, the
@@ -139,8 +147,34 @@ for example in PowerShell:
 Remove-Item -Recurse -Force "$env:LOCALAPPDATA\scdash\browser"
 ```
 
-The next `open` makes a fresh one. The window runs below normal priority, so it gives way to the
-game, as the service does.
+The next `open` makes a fresh one. A `"profile"` setting must be a full path outside this repo
+and the game folder, and not your browser's own profile (the `User Data` folder of Edge, Chrome,
+Brave, Vivaldi or Chromium, or any `User Data` folder a Chromium browser has used): anything else
+is refused with a message that names the setting. The window's browser starts below normal
+priority, so it gives way to the game, as the service does (the browser sets the priority of the
+helper processes it starts itself).
+
+## The window with the game
+
+Two settings in `data/config.json`, under `"window"`, make the service follow the game:
+
+- `"with_game"`: `"off"` (the default: only `open` and the shortcut open the window), `"side"`
+  (open it when the game starts, but only on a second screen of the side monitor's size,
+  1920x1080 either way up, beside the main one; with any other screens it opens nothing, so it
+  never goes full screen over the game) or `"always"` (with one screen too, on the main screen).
+  The service does nothing to bring the window to the front, but whether the game keeps the
+  focus and the stick input when the window opens has not been tried in a session yet.
+- Only a game start the service sees opens the window. A service that starts while the game is
+  already running (after a restart) opens nothing by itself: open the window with the shortcut
+  then.
+- `"close_after_game_minutes"`: how long after the game exits the service asks the window to
+  close, as Alt+F4 would (default 5; 0 never). If the game starts again in the meantime, the
+  window stays. Only a window the service opened itself is closed: one you opened with `open` or
+  the shortcut, or one the service found already open, is left alone. Nothing is ever forced
+  shut.
+
+The service reads them when it starts, so run `stop` and `start` after a change. `status` shows
+a "Window" line with what it decided last.
 
 ## Setting up on a fresh Windows install
 

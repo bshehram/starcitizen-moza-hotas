@@ -1,0 +1,1028 @@
+"""The service opens the window when the game starts and closes the one it opened itself a few
+minutes after the game exits (PLAN §6 "Follows the game", §8, §15; window.GameWindow).
+
+No real browser and no visible window: the service runs in this process with the game's process
+check replaced (`Probe`), its displays given (`gamewin.monitors`), and its launcher replaced by a
+stand-in "browser" (`gamewin.launcher`): a small Python program, started directly so that its
+window belongs to the process the service started, that holds the profile's lock file (opened
+delete-on-close, as Chromium does), connects one page to the event stream, and shows a one-pixel
+window off every display with `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` and `SW_SHOWNOACTIVATE`, so it
+is never activated and takes no focus. Each stand-in records its command line, the `WM_CLOSE` it
+gets and its exit in files. Every process a test starts is ended through its own handle at the
+end, and the instance is stopped through `request_stop`. The settings name the stand-in as
+`window.browser`, and a test of its own scans every test file for a setting that turns
+`with_game` on without naming a browser."""
+import ast
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import uuid
+from pathlib import Path
+from unittest import mock
+
+import scdash_testlib as lib
+import test_open as to
+import test_service as ts
+import test_service_helpers as h
+from scdash import config, service, window, winutil
+from scdash.service import Service
+
+STAND_IN = r'''
+import ctypes, json, os, socket, sys, threading, time
+from ctypes import wintypes
+opts = dict(a[2:].split("=", 1) for a in sys.argv[1:] if a.startswith("--") and "=" in a)
+with open(opts["fake"], encoding="utf-8") as f:
+    behave = json.load(f)
+out = behave["calls"]
+os.makedirs(out, exist_ok=True)
+pid = os.getpid()
+
+
+def mark(suffix, data=""):
+    p = os.path.join(out, "%d.%s" % (pid, suffix))
+    with open(p + ".part", "w", encoding="utf-8") as f:
+        f.write(data)
+    os.replace(p + ".part", p)
+
+
+mark("json", json.dumps({"argv": sys.argv[1:]}))
+if behave.get("handoff"):
+    mark("exited")
+    sys.exit(0)
+release = os.path.join(out, "release")
+end = time.monotonic() + float(behave.get("linger", 60))
+lock = None
+sock = []
+
+
+def page():
+    port = int(opts["app"].rstrip("/").rsplit(":", 1)[1])
+    time.sleep(float(behave.get("page_delay", 0)))
+    while time.monotonic() < end and not os.path.exists(release):
+        try:
+            s = socket.create_connection(("127.0.0.1", port), timeout=0.5)
+        except OSError:
+            time.sleep(0.3)
+            continue
+        s.sendall(("GET /api/stream HTTP/1.0\r\nHost: 127.0.0.1:%d\r\n\r\n" % port).encode())
+        sock.append(s)
+        mark("page")
+        return
+
+
+try:
+    if behave.get("lockfile"):
+        os.makedirs(opts["user-data-dir"], exist_ok=True)
+        lock = os.open(os.path.join(opts["user-data-dir"], "lockfile"),
+                       os.O_CREAT | os.O_RDWR | os.O_TRUNC | os.O_TEMPORARY)
+    if behave.get("page"):
+        threading.Thread(target=page, daemon=True).start()
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32")
+    LRESULT = ctypes.c_ssize_t
+    WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+
+    class WNDCLASSW(ctypes.Structure):
+        _fields_ = [("style", wintypes.UINT), ("lpfnWndProc", WNDPROC), ("cbClsExtra", ctypes.c_int),
+                    ("cbWndExtra", ctypes.c_int), ("hInstance", wintypes.HINSTANCE), ("hIcon", wintypes.HICON),
+                    ("hCursor", wintypes.HANDLE), ("hbrBackground", wintypes.HBRUSH),
+                    ("lpszMenuName", wintypes.LPCWSTR), ("lpszClassName", wintypes.LPCWSTR)]
+
+    user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.DefWindowProcW.restype = LRESULT
+    user32.RegisterClassW.argtypes = [ctypes.POINTER(WNDCLASSW)]
+    user32.RegisterClassW.restype = wintypes.ATOM
+    user32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                                       ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND,
+                                       wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
+    user32.CreateWindowExW.restype = wintypes.HWND
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.DestroyWindow.argtypes = [wintypes.HWND]
+    user32.SetTimer.argtypes = [wintypes.HWND, ctypes.c_size_t, wintypes.UINT, ctypes.c_void_p]
+    user32.GetMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT]
+    user32.TranslateMessage.argtypes = [ctypes.POINTER(wintypes.MSG)]
+    user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+    user32.PostQuitMessage.argtypes = [ctypes.c_int]
+    kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+    kernel32.GetModuleHandleW.restype = wintypes.HMODULE
+
+    hidden = []
+
+    def wndproc(hwnd, msg, wp, lp):
+        if msg == 0x0010 and hwnd in hidden:               # WM_CLOSE to the hidden window: must never come
+            mark("hidden-closed")
+            return 0
+        if msg == 0x0010:                                  # WM_CLOSE
+            mark("closed")
+            if not behave.get("ignore_close"):
+                user32.DestroyWindow(hwnd)
+            return 0
+        if msg == 0x0002:                                  # WM_DESTROY
+            user32.PostQuitMessage(0)
+            return 0
+        if msg == 0x0113:                                  # WM_TIMER
+            if os.path.exists(release) or time.monotonic() > end:
+                user32.DestroyWindow(hwnd)
+            return 0
+        return user32.DefWindowProcW(hwnd, msg, wp, lp)
+
+    proc = WNDPROC(wndproc)
+    hinst = kernel32.GetModuleHandleW(None)
+    wc = WNDCLASSW()
+    wc.lpfnWndProc = proc
+    wc.hInstance = hinst
+    wc.lpszClassName = "scdashStandIn%d" % pid
+    user32.RegisterClassW(ctypes.byref(wc))
+    # One pixel, far off every display, never activated: no focus is taken from anything.
+    hwnd = user32.CreateWindowExW(0x08000000 | 0x00000080, wc.lpszClassName, behave["title"], 0x80000000,
+                                  -20000, -20000, 1, 1, None, None, hinst, None)
+    user32.ShowWindow(hwnd, 4)                             # SW_SHOWNOACTIVATE
+    # A second top-level window, never shown: a browser has hidden ones too, and they are not asked.
+    hidden.append(user32.CreateWindowExW(0x08000000 | 0x00000080, wc.lpszClassName, behave["title"], 0x80000000,
+                                         -20000, -20000, 1, 1, None, None, hinst, None))
+    user32.SetTimer(hwnd, 1, 100, None)
+    mark("window", str(hwnd or 0))
+    msg = wintypes.MSG()
+    while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+        user32.TranslateMessage(ctypes.byref(msg))
+        user32.DispatchMessageW(ctypes.byref(msg))
+finally:
+    for s in sock:
+        s.close()
+    if lock is not None:
+        os.close(lock)
+    mark("exited")
+'''
+
+FLAGS = subprocess.CREATE_NO_WINDOW if winutil.IS_WINDOWS else 0
+TITLE_PREFIX = "scdash-stand-in-"
+
+
+def mon(left, top, w, h, primary=False):
+    return {"bounds": (left, top, left + w, top + h), "work": (left, top, left + w, top + h - 48),
+            "primary": primary, "scale": 1.0}
+
+
+DISPLAYS = {1: [mon(0, 0, 3840, 2160, primary=True)],
+            2: [mon(0, 0, 3840, 2160, primary=True), mon(3840, 0, 1920, 1080)],
+            # The side monitor made Windows' main display, the game's 4K screen beside it (T037).
+            3: [mon(0, 0, 1920, 1080, primary=True), mon(1920, 0, 3840, 2160)]}
+
+
+class StandIns:
+    """The stand-in browser windows of one test: the program, the launcher the service is given,
+    and the ones the test starts itself; all ended at the end through their own handles."""
+
+    def __init__(self, folder):
+        self.dir = Path(folder) / "standin"
+        self.calls = self.dir / "calls"
+        self.calls.mkdir(parents=True)
+        self.script = self.dir / "standin.py"
+        self.script.write_text(STAND_IN, encoding="utf-8")
+        # What the settings name as window.browser: a real file, and itself only a stand-in.
+        self.program = self.dir / "fakebrowser.cmd"
+        self.program.write_text('@"%s" "%s" %%*\r\n' % (sys.executable, self.script), encoding="ascii")
+        self.title = TITLE_PREFIX + uuid.uuid4().hex[:12]
+        self.procs = []
+        self.launched = []
+        self.behave(lockfile=True, page=True)
+
+    def behave(self, name="service", **kw):
+        kw.setdefault("title", self.title)
+        kw["calls"] = str(self.calls)
+        path = self.dir / ("%s.json" % name)
+        path.write_text(json.dumps(kw), encoding="utf-8")
+        return path
+
+    def _start(self, args, behave_file):
+        p = subprocess.Popen([sys.executable, str(self.script)] + list(args) + ["--fake=%s" % behave_file],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             creationflags=FLAGS)
+        self.procs.append(p)
+        return p
+
+    def launcher(self, cmd):
+        """The service's launcher: the stand-in started directly, so the process the service
+        started is the one with the window (behind a .cmd it would belong to a grandchild)."""
+        self.launched.append(list(cmd))
+        return self._start(cmd[1:], self.dir / "service.json")
+
+    def start_other(self, profile, port, **behave):
+        """A window of another process, started by the test (an old window, or a bystander)."""
+        f = self.behave("other-%d" % len(self.procs), **behave)
+        p = self._start(["--user-data-dir=%s" % profile, "--app=http://127.0.0.1:%d/" % port], f)
+        self.wait(p, "window")
+        return p
+
+    def has(self, proc, what):
+        return (self.calls / ("%d.%s" % (proc.pid, what))).exists()
+
+    def wait(self, proc, what, seconds=15.0):
+        if not h.wait_until(lambda: self.has(proc, what), seconds, 0.05):
+            raise AssertionError("the stand-in (pid %d) never reached %r" % (proc.pid, what))
+
+    def cleanup(self):
+        (self.calls / "release").write_text("1", encoding="utf-8")
+        for p in self.procs:
+            try:
+                p.wait(15)
+            except subprocess.TimeoutExpired:
+                h.end_popen(p)
+
+
+@unittest.skipUnless(winutil.IS_WINDOWS, "the window, its processes and WM_CLOSE are Windows")
+class GameCase(unittest.TestCase):
+    def setUp(self):
+        self.inst = h.Instance()
+        self.addCleanup(self.inst.cleanup)
+        self.inst.write_log(h.log_bytes())
+        self.fake = StandIns(self.inst.dir)
+        self.addCleanup(self.fake.cleanup)
+        self.profile = self.inst.dir / "profile"
+
+    def service(self, with_game="side", close=0.02, running=False, mode="live", displays=2, retry_ms=500, check=0.2):
+        s = ts.settings(process_check_seconds=check, poll_seconds=0.25, port=self.inst.port, retry_ms=retry_ms,
+                        state_save_seconds=2.0)
+        s["window"] = {"browser": str(self.fake.program), "profile": str(self.profile), "with_game": with_game,
+                       "close_after_game_minutes": close}
+        probe = ts.Probe(running)
+        svc = Service(self.inst.data, self.inst.log, s, mode=mode, probe=probe, names=lib.NAMES)
+        svc.gamewin.launcher = self.fake.launcher
+        svc.gamewin.monitors = lambda: DISPLAYS[displays]
+        svc.gamewin.CLOSE_CHECK_SECONDS = 1.5
+        t, out = ts.run_in_thread(svc)
+        self.addCleanup(self.stop, svc, t)
+        self.assertTrue(h.wait_until(lambda: service.port_answering(self.inst.port), 15), "the service answers")
+        return svc, probe
+
+    def open_at_service_start(self):
+        """For this test, a service started with the game running opens the window as it did
+        before T041 (`window.OPEN_AT_SERVICE_START`, off by default). Call it before `service()`."""
+        p = mock.patch.object(window, "OPEN_AT_SERVICE_START", True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def stop(self, svc, t):
+        svc.request_stop()
+        t.join(30)
+        if t.is_alive():
+            raise AssertionError("the in-process service did not stop")
+
+    def win(self, svc):
+        return svc.gamewin.status()
+
+    def owned(self, svc, seconds=20.0):
+        self.assertTrue(h.wait_until(lambda: self.win(svc)["own"] is not None, seconds, 0.1), self.win(svc))
+        proc = self.fake.procs[-1]
+        self.fake.wait(proc, "window")
+        return proc
+
+    def log(self):
+        p = self.inst.data / "service.log"
+        return p.read_text(encoding="utf-8") if p.exists() else ""
+
+
+class Opening(GameCase):
+    def test_the_game_starting_opens_the_window_once_with_the_expected_command_line(self):
+        svc, probe = self.service()
+        time.sleep(0.6)
+        self.assertEqual(self.fake.launched, [], "nothing before the game")
+        probe.on = True
+        proc = self.owned(svc)
+        expected = window.command(self.fake.program, self.profile.resolve(), "http://127.0.0.1:%d/" % self.inst.port,
+                                  window.placement(DISPLAYS[2]))
+        self.assertEqual(self.fake.launched, [expected])
+        self.assertIn("--start-fullscreen", expected)
+        st = self.win(svc)
+        self.assertEqual(st["with_game"], "side")
+        self.assertEqual(st["own"]["pid"], proc.pid)
+        self.assertTrue(st["own_open"])
+        self.assertIsNone(st["close_due"])
+        self.assertIn("opened the window", st["last"])
+        time.sleep(1.5)
+        self.assertEqual(len(self.fake.launched), 1, "started once")
+        # `status --json` shows the block (the brief's "done when" 5).
+        r = h.cli("status", "--data", self.inst.data, "--json")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        block = json.loads(r.stdout)["status"]["window"]
+        self.assertEqual(block["with_game"], "side")
+        self.assertEqual(block["own"]["pid"], proc.pid)
+        self.assertTrue(block["own_open"])
+        text = h.cli("status", "--data", self.inst.data)
+        self.assertIn("Window    with the game side; its own window open since", text.stdout)
+        self.assertIn("window: the game started: opened the window", self.log())
+
+    def test_off_starts_nothing(self):
+        svc, probe = self.service(with_game="off")
+        probe.on = True
+        self.assertTrue(h.wait_until(lambda: svc.game_running, 10))
+        time.sleep(1.5)
+        self.assertEqual(self.fake.launched, [])
+        self.assertFalse(self.win(svc)["follows_game"])
+
+    def test_a_replay_starts_nothing(self):
+        svc, probe = self.service(with_game="always", mode="replay")
+        probe.on = True
+        self.assertTrue(h.wait_until(lambda: svc.game_running, 10))
+        time.sleep(1.5)
+        self.assertEqual(self.fake.launched, [])
+        self.assertEqual(self.win(svc)["last"], "not in a replay")
+
+    def test_side_with_one_display_starts_nothing(self):
+        svc, probe = self.service(with_game="side", displays=1)
+        probe.on = True
+        self.assertTrue(h.wait_until(lambda: "one display" in self.win(svc)["last"], 10), self.win(svc))
+        time.sleep(1.0)
+        self.assertEqual(self.fake.launched, [])
+        self.assertEqual(self.log().count("with one display"), 1)
+
+    def test_always_with_one_display_opens_on_the_main_screen(self):
+        svc, probe = self.service(with_game="always", displays=1)
+        probe.on = True
+        self.owned(svc)
+        cmd = self.fake.launched[0]
+        self.assertNotIn("--start-fullscreen", cmd)
+        self.assertTrue([a for a in cmd if a.startswith("--window-size=")], cmd)
+
+    def test_a_service_started_with_the_game_running_opens_nothing_by_itself(self):
+        """T037's recommendation (put to the user): a service that starts while the game runs (a
+        restart mid-session) opens no window by itself; the next game start it sees does."""
+        self.assertFalse(window.OPEN_AT_SERVICE_START)
+        svc, probe = self.service(running=True)
+        self.assertTrue(h.wait_until(lambda: "already running" in self.win(svc)["last"], 15), self.win(svc))
+        time.sleep(1.5)
+        self.assertEqual(self.fake.launched, [])
+        self.assertFalse(self.win(svc)["opening"], "no opener was started")
+        self.assertEqual(self.log().count("it opens the window only when it sees the game start"), 1)
+        probe.on = False
+        self.assertTrue(h.wait_until(lambda: not svc.game_running, 10))
+        probe.on = True
+        self.owned(svc)
+        self.assertEqual(len(self.fake.launched), 1)
+        self.assertIn("the game started: opened the window", self.win(svc)["last"])
+
+    def test_side_never_uses_a_second_display_of_another_size(self):
+        """T037 finding 1: with the side monitor as Windows' main display and the game's 4K screen
+        beside it, "side" went full screen on the 4K screen, over the game."""
+        svc, probe = self.service(with_game="side", displays=3)
+        probe.on = True
+        self.assertTrue(h.wait_until(lambda: "side monitor's size" in self.win(svc)["last"], 10), self.win(svc))
+        time.sleep(1.0)
+        self.assertEqual(self.fake.launched, [])
+        self.assertIn("found 3840x2160", self.win(svc)["last"])
+        self.assertEqual(self.log().count("side monitor's size"), 1)
+
+    def test_a_restart_with_the_game_running_and_a_page_that_reconnects_starts_nothing(self):
+        """PLAN §11: a service that restarts mid-session must not open a second window (with the
+        opening at a service start switched on, as it was before T041)."""
+        self.open_at_service_start()
+        old = self.fake.start_other(self.profile, self.inst.port, lockfile=True, page=True, page_delay=2.0)
+        svc, probe = self.service(running=True, retry_ms=3000)
+        self.assertTrue(h.wait_until(lambda: "already open" in self.win(svc)["last"], 20), self.win(svc))
+        self.assertTrue(self.fake.has(old, "page"))
+        time.sleep(1.0)
+        self.assertEqual(self.fake.launched, [])
+        self.assertIsNone(self.win(svc)["own"], "a window it did not start is not its own")
+        self.assertIn("the service started with the game running", self.win(svc)["last"])
+
+    def test_the_loop_keeps_polling_the_log_while_the_opener_waits(self):
+        self.open_at_service_start()
+        self.fake.start_other(self.profile, self.inst.port, lockfile=True, page=False)
+        data = h.log_bytes()
+        self.inst.write_log(h.log_bytes(0.3))
+        svc, probe = self.service(running=True, retry_ms=8000)       # waits 14 s for a page
+        self.assertTrue(h.wait_until(lambda: self.win(svc)["opening"], 10))
+        self.assertTrue(h.wait_until(lambda: (h.status(self.inst.port) or {}).get("session", {}).get("events"), 10))
+        before = h.status(self.inst.port)["log"]["offset"]
+        self.inst.write_log(data[len(h.log_bytes(0.3)):], mode="ab")
+        self.assertTrue(h.wait_until(lambda: h.status(self.inst.port)["log"]["offset"] > before, 5),
+                        "the log was read while the opener waited")
+        self.assertTrue(self.win(svc)["opening"], "the opener was still waiting")
+        self.assertEqual(self.fake.launched, [])
+
+
+class Closing(GameCase):
+    def test_the_game_back_inside_the_delay_closes_nothing(self):
+        svc, probe = self.service(close=0.05)                       # 3 s
+        probe.on = True
+        proc = self.owned(svc)
+        probe.on = False
+        self.assertTrue(h.wait_until(lambda: self.win(svc)["close_due"], 10), self.win(svc))
+        probe.on = True
+        self.assertTrue(h.wait_until(lambda: self.win(svc)["close_due"] is None, 10))
+        time.sleep(4.5)
+        self.assertFalse(self.fake.has(proc, "closed"), "no WM_CLOSE")
+        self.assertIsNone(proc.poll())
+        self.assertTrue(self.win(svc)["own_open"])
+        self.assertIn("the game is back", self.log())
+        self.assertEqual(len(self.fake.launched), 1, "the window it has is still open: no second one")
+
+    def test_after_the_delay_only_its_own_window_gets_wm_close(self):
+        other = self.fake.start_other(self.inst.dir / "other-profile", self.inst.port, lockfile=True, page=False)
+        svc, probe = self.service(close=0.02)                       # 1.2 s
+        probe.on = True
+        proc = self.owned(svc)
+        probe.on = False
+        self.fake.wait(proc, "closed", 20)
+        self.fake.wait(proc, "exited", 10)
+        self.assertTrue(h.wait_until(lambda: "has closed" in self.win(svc)["last"], 10), self.win(svc))
+        self.assertIsNone(self.win(svc)["own"])
+        self.assertFalse(self.fake.has(other, "closed"), "a window of another process with the same title")
+        self.assertFalse(self.fake.has(proc, "hidden-closed"), "only its visible windows are asked")
+        self.assertIsNone(other.poll())
+        self.assertFalse((self.profile / "lockfile").exists(), "the lock file went with the browser")
+
+    def test_the_loop_wakes_for_the_close(self):
+        """The close is due 1.2 s after the game went; the loop's own next turn (the process check)
+        is 6 s away: it must wake for the close (`next_due`)."""
+        svc, probe = self.service(close=0.02, check=6.0)
+        probe.on = True
+        proc = self.owned(svc, 30)
+        probe.on = False
+        self.assertTrue(h.wait_until(lambda: self.win(svc)["close_due"], 15, 0.05), self.win(svc))
+        t0 = time.monotonic()
+        self.fake.wait(proc, "closed", 15)
+        self.assertLess(time.monotonic() - t0, 4.0, "the close waited for the next process check")
+
+    def test_a_browser_that_stays_is_left_alone_and_forgotten(self):
+        self.fake.behave(lockfile=True, page=True, ignore_close=True)
+        svc, probe = self.service(close=0.02)
+        probe.on = True
+        proc = self.owned(svc)
+        probe.on = False
+        self.fake.wait(proc, "closed", 20)
+        self.assertTrue(h.wait_until(lambda: "left alone" in self.win(svc)["last"], 10), self.win(svc))
+        self.assertIsNone(proc.poll(), "nothing ended it")
+        self.assertIsNone(self.win(svc)["own"])
+        self.assertEqual(self.log().count("left alone"), 1)
+
+    def test_a_reused_process_id_gets_nothing(self):
+        svc, probe = self.service(close=0.02)
+        probe.on = True
+        proc = self.owned(svc)
+        with svc.gamewin._lk:
+            svc.gamewin._own["created"] -= 5.0      # the id now belongs to a process created at another time
+        probe.on = False
+        self.assertTrue(h.wait_until(lambda: "its id now belongs to another program" in self.win(svc)["last"], 10),
+                        self.win(svc))
+        time.sleep(1.0)
+        self.assertFalse(self.fake.has(proc, "closed"))
+        self.assertIsNone(proc.poll())
+
+    def test_a_handed_over_launch_is_never_closed(self):
+        old = self.fake.start_other(self.profile, self.inst.port, lockfile=True, page=False)
+        self.fake.behave(handoff=True)
+        svc, probe = self.service(close=0.02, retry_ms=500)          # waits 6.5 s for a page, then launches
+        probe.on = True
+        self.assertTrue(h.wait_until(lambda: "not its own" in self.win(svc)["last"], 20), self.win(svc))
+        self.assertEqual(len(self.fake.launched), 1)
+        self.assertIsNone(self.win(svc)["own"])
+        probe.on = False
+        self.assertTrue(h.wait_until(lambda: not svc.game_running, 10))
+        time.sleep(3.0)
+        self.assertIsNone(self.win(svc)["close_due"])
+        self.assertFalse(self.fake.has(old, "closed"))
+        self.assertIsNone(old.poll())
+
+    def test_zero_minutes_never_closes(self):
+        svc, probe = self.service(close=0)
+        probe.on = True
+        proc = self.owned(svc)
+        probe.on = False
+        self.assertTrue(h.wait_until(lambda: not svc.game_running, 10))
+        time.sleep(2.0)
+        self.assertIsNone(self.win(svc)["close_due"])
+        self.assertFalse(self.fake.has(proc, "closed"))
+
+
+class Race(GameCase):
+    """The service's opener against `open` from the command line, on one profile (T037's probe):
+    exactly one window, whichever comes first, and the service never owns or closes one `open`
+    started. The service runs in this process with the stand-in launcher; `open` is a real command
+    with test_open.py's `.cmd` stand-in browser. No real browser, nothing shown."""
+
+    def setUp(self):
+        super().setUp()
+        self.cli_fake = to.FakeBrowser(self.inst.dir)
+        self.addCleanup(self.cli_fake.release)
+        self.cli_fake.behave(lockfile=True, page=True, linger=60)
+
+    def write_config(self, retry_ms=500):
+        self.inst.data.mkdir(parents=True, exist_ok=True)
+        service.write_json(self.inst.data / "config.json", {
+            "port": self.inst.port, "retry_ms": retry_ms, "process_check_seconds": 2.0, "poll_seconds": 0.25,
+            "window": {"profile": str(self.profile)}})
+
+    def open_cmd(self):
+        return [sys.executable, str(h.SCRIPT), "open", "--data", str(self.inst.data), "--log", str(self.inst.log),
+                "--process", "nosuchgame_%d.exe" % os.getpid(), "--port", str(self.inst.port),
+                "--browser", str(self.cli_fake.program), "--main"]
+
+    def both(self, offset):
+        """`open` started now; the game "appears" `offset` seconds later (negative: before)."""
+        svc, probe = self.service(with_game="always", close=0.03, displays=1, retry_ms=500, check=0.2)
+        self.write_config()
+        if offset < 0:
+            probe.on = True
+            time.sleep(-offset)
+        p = subprocess.Popen(self.open_cmd(), cwd=str(h.REPO), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, encoding="utf-8", errors="replace", env=to.open_env())
+        if offset >= 0:
+            time.sleep(offset)
+            probe.on = True
+        try:
+            out = p.communicate(timeout=90)[0]
+        finally:
+            h.end_popen(p)
+        self.assertEqual(p.returncode, 0, out)
+        # Let the service's opener finish its decision too.
+        self.assertTrue(h.wait_until(lambda: svc.game_running and not self.win(svc)["opening"]
+                                     and self.win(svc)["last"] != "nothing yet", 30), self.win(svc))
+        time.sleep(1.0)
+        by_service, by_cli = len(self.fake.launched), len(self.cli_fake.calls())
+        st = self.win(svc)
+        self.assertEqual(by_service + by_cli, 1, "exactly one window: %s / %s" % (st, out))
+        if by_cli:
+            self.assertIsNone(st["own"], "a window `open` started is not the service's")
+            self.assertIn("already open", st["last"])
+            # The game ends: the service must schedule no close and ask nothing to close.
+            probe.on = False
+            self.assertTrue(h.wait_until(lambda: not svc.game_running, 10))
+            time.sleep(3.5)                                  # the close delay is 1.8 s
+            self.assertIsNone(self.win(svc)["close_due"])
+            self.assertNotIn("asked the window", self.log())
+            self.assertEqual(len(self.cli_fake.calls()), 1)
+        else:
+            self.assertIsNotNone(st["own"])
+            self.assertIn("already open", out)
+        return by_service, by_cli
+
+    def test_open_0_before_the_game(self):
+        self.both(0.6)
+
+    def test_open_1_just_before(self):
+        self.both(0.3)
+
+    def test_open_2_same_moment(self):
+        self.both(0.0)
+
+    def test_open_3_just_after(self):
+        self.both(-0.15)
+
+    def test_open_4_after(self):
+        self.both(-0.3)
+
+    def test_open_first_then_the_game_then_the_end(self):
+        """A window opened with `open` (the shortcut) before the game: never the service's to close."""
+        svc, probe = self.service(with_game="always", close=0.02, displays=1, retry_ms=500, check=0.2)
+        self.write_config()
+        r = subprocess.run(self.open_cmd(), cwd=str(h.REPO), capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=90, env=to.open_env())
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(len(self.cli_fake.wait_calls(1)), 1)
+        self.assertTrue(h.wait_until(lambda: (h.status(self.inst.port) or {}).get("pages") == 1, 10))
+        probe.on = True
+        self.assertTrue(h.wait_until(lambda: "already open" in self.win(svc)["last"], 20), self.win(svc))
+        self.assertIsNone(self.win(svc)["own"])
+        probe.on = False
+        self.assertTrue(h.wait_until(lambda: not svc.game_running, 10))
+        time.sleep(3.0)
+        self.assertIsNone(self.win(svc)["close_due"])
+        self.assertEqual(self.fake.launched, [])
+        self.assertNotIn("asked the window", self.log())
+
+
+# ---------------------------------------------------------------------------- no processes
+
+class Log:
+    def __init__(self):
+        self.lines = []
+
+    def info(self, fmt, *a):
+        self.lines.append(fmt % a)
+
+    exception = info
+
+
+class Mono:
+    def __init__(self):
+        self.t = 100.0
+
+    def __call__(self):
+        return self.t
+
+
+class Pieces(unittest.TestCase):
+    def test_the_record_must_match_id_creation_time_and_name(self):
+        rec = {"pid": 10, "created": 1000.0, "name": "msedge.exe"}
+        self.assertIsNotNone(window._same_process(rec, [(10, "MSEDGE.EXE", 1000.0004)]))
+        self.assertIsNone(window._same_process(rec, [(10, "msedge.exe", 1000.002)]), "created at another time")
+        self.assertIsNone(window._same_process(rec, [(10, "chrome.exe", 1000.0)]), "another program")
+        self.assertIsNone(window._same_process(rec, [(11, "msedge.exe", 1000.0)]), "gone")
+        self.assertIsNone(window._same_process(rec, [(10, "msedge.exe", None)]))
+        self.assertIsNone(window._same_process(dict(rec, created=None), [(10, "msedge.exe", 1000.0)]))
+
+    def test_close_windows_never_touches_this_process_or_the_system(self):
+        for pid in (0, 4, os.getpid(), True, None, "12"):
+            self.assertEqual(winutil.close_windows(pid), 0, pid)
+
+    @unittest.skipUnless(winutil.IS_WINDOWS, "window messages are Windows")
+    def test_nothing_is_posted_to_this_process_even_when_every_window_seems_its_own(self):
+        with mock.patch.object(winutil, "_window_pid", side_effect=lambda hwnd: os.getpid()),                 mock.patch.object(winutil._user32, "PostMessageW", return_value=1) as post:
+            for pid in (os.getpid(), 0, 4):
+                self.assertEqual(winutil.close_windows(pid), 0, pid)
+        self.assertEqual(post.call_count, 0)
+
+    def test_the_close_is_scheduled_dropped_and_woken_for(self):
+        mono = Mono()
+        s = ts.settings()
+        s["window"] = dict(config.DEFAULTS["window"], with_game="off", close_after_game_minutes=2.0)
+        gw = window.GameWindow(s, live=True, port=lambda: 1, pages=lambda: 0, log=Log(), mono=mono)
+        self.assertIsNone(gw.next_due())
+        gw._own = {"pid": 123456789, "created": 1.0, "name": "msedge.exe", "opened": time.time(), "label": "Edge"}
+        gw.game_started()
+        gw.game_ended()
+        self.assertEqual(gw.next_due(), 100.0 + 120.0)
+        self.assertIsNotNone(gw.status()["close_due"])
+        mono.t = 150.0
+        gw.game_started()
+        self.assertIsNone(gw.next_due(), "the game came back: no close")
+        gw.game_ended()
+        self.assertEqual(gw.next_due(), 150.0 + 120.0)
+        mono.t = 300.0
+        gw.tick()                                   # pid 123456789 is no process: forgotten, nothing sent
+        self.assertIsNone(gw._own)
+        self.assertIn("nothing to close", gw.status()["last"])
+
+    def test_settings_of_the_window(self):
+        with lib.TempDir() as d:
+            (d / "config.json").write_text(json.dumps({"window": {
+                "browser": "x.exe", "with_game": "sometimes", "close_after_game_minutes": 241}}), encoding="utf-8")
+            s, notes = config.load_settings(d)
+            self.assertEqual(s["window"]["with_game"], "off")
+            self.assertEqual(s["window"]["close_after_game_minutes"], 5.0)
+            self.assertEqual(s["window"]["browser"], "x.exe", "a bad key keeps the rest of the block")
+            self.assertEqual(len(notes), 2, notes)
+            self.assertIn("'off', 'side', 'always'", notes[0])
+            for ok in ("off", "side", "always"):
+                (d / "config.json").write_text(json.dumps({"window": {"with_game": ok, "close_after_game_minutes": 0,
+                                                                      "browser": "nowhere.exe"}}), encoding="utf-8")
+                s, notes = config.load_settings(d)
+                self.assertEqual((s["window"]["with_game"], s["window"]["close_after_game_minutes"], notes),
+                                 (ok, 0.0, []))
+        self.assertEqual(config.DEFAULTS["window"]["with_game"], "off", "hundreds of tests start a stand-in game")
+        gw = window.GameWindow({"window": {"with_game": "bogus", "browser": "nowhere.exe"}}, live=True, port=None,
+                               pages=None, log=Log())
+        self.assertEqual(gw.with_game, "off")
+
+    def test_a_misspelled_key_inside_a_block_is_said(self):
+        """T037 finding 5: {"window": {"with_gmae": "side"}} left the window off without a word
+        (one misspelled at the top level gets a note)."""
+        with lib.TempDir() as d:
+            (d / "config.json").write_text(json.dumps({"window": {"with_gmae": "side", "browser": "x.exe"},
+                                                       "terminal": {"enabeld": True}}), encoding="utf-8")
+            s, notes = config.load_settings(d)
+            self.assertEqual(s["window"]["with_game"], "off")
+            self.assertEqual(s["window"]["browser"], "x.exe")
+            self.assertEqual(notes, ["unknown setting 'window.with_gmae' ignored",
+                                     "unknown setting 'terminal.enabeld' ignored"])
+            (d / "config.json").write_text(json.dumps({"window": {"_comment": "kept quiet", "browser": "x.exe"}}),
+                                           encoding="utf-8")
+            self.assertEqual(config.load_settings(d)[1], [], "a key starting with _ is a comment")
+
+
+# ---------------------------------------------------------------------------- mocked: nothing reaches Windows
+
+REC = {"pid": 424242, "created": 50.0, "name": "msedge.exe", "opened": 0.0, "label": "Edge"}
+NO_PROFILE = str(Path(tempfile.gettempdir()) / "scdash-t041-no-such-profile")
+
+
+def game_window(mono, side=False, **win):
+    """A GameWindow with no service: "always" (or "side"), a browser that does not exist, a profile
+    folder that is never made; the tests mock what reaches Windows."""
+    s = {"window": dict({"with_game": "side" if side else "always", "browser": "t041-no-such-browser.exe",
+                         "profile": NO_PROFILE, "close_after_game_minutes": 1.0}, **win),
+         "retry_ms": 500, "game_process": "StarCitizen.exe"}
+    return window.GameWindow(s, live=True, port=lambda: 1, pages=lambda: 0, log=Log(), mono=mono)
+
+
+class Ended:
+    """What a launcher returns for a process that has already ended."""
+    pid = 999999
+
+    def poll(self):
+        return 0
+
+
+def windows_seen(windows):
+    """EnumWindows replaced: `windows` is {hwnd: pid}; every one visible; PostMessageW recorded."""
+    def fake_enum(callback, _lparam):
+        for hwnd in windows:
+            callback(hwnd, 0)
+        return 1
+    return (mock.patch.object(winutil._user32, "EnumWindows", side_effect=fake_enum),
+            mock.patch.object(winutil, "_window_pid", side_effect=lambda hwnd: windows.get(hwnd, 0)),
+            mock.patch.object(winutil._user32, "IsWindowVisible", return_value=1),
+            mock.patch.object(winutil._user32, "PostMessageW", return_value=1))
+
+
+@unittest.skipUnless(winutil.IS_WINDOWS, "Windows")
+class Uncaught(unittest.TestCase):
+    """T037's tests for four of T007's uncaught mutations, which T007 had called impossible or
+    equivalent: W42, U07, W40, U04."""
+
+    def test_U07_verify_false_posts_nothing(self):
+        a, b, c, post = windows_seen({1001: 424242, 1002: 777})
+        with a, b, c, post as posted:
+            self.assertEqual(winutil.close_windows(424242, verify=lambda: False), 0)
+            self.assertEqual(posted.call_count, 0)
+            self.assertEqual(winutil.close_windows(424242, verify=lambda: True), 1)
+            self.assertEqual([call.args[0] for call in posted.call_args_list], [1001])
+            self.assertEqual(posted.call_args_list[0].args[1], 0x0010)
+
+    def test_W42_the_id_reused_between_the_first_look_and_the_post(self):
+        gw = game_window(Mono())
+        gw._own = dict(REC)
+        tables = [[(424242, "msedge.exe", 50.0)],              # _close's first look: the recorded process
+                  [(424242, "msedge.exe", 99.0)]]              # the look just before posting: another process now
+        a, b, c, post = windows_seen({1001: 424242})
+        with a, b, c, post as posted, mock.patch.object(winutil, "process_table", side_effect=lambda: tables.pop(0)):
+            gw._close(dict(REC))
+        self.assertEqual(posted.call_count, 0, "WM_CLOSE went to a process that took the id")
+
+    def test_W40_no_close_while_the_game_runs(self):
+        mono = Mono()
+        gw = game_window(mono)
+        gw._own = dict(REC)
+        gw._game = True
+        gw._close_due = mono.t - 1                             # due, though the game runs (the second layer)
+        with mock.patch.object(winutil, "process_table", return_value=[(424242, "msedge.exe", 50.0)]), \
+                mock.patch.object(winutil, "close_windows", return_value=1) as close:
+            gw.tick()
+        self.assertEqual(close.call_count, 0)
+
+    def test_U04_the_windows_start_is_the_system_process(self):
+        self.assertEqual(winutil.boot_time([(0, "", 5.0), (4, "System", 7.0), (99, "x.exe", 9.0)]), 7.0)
+        self.assertIsNone(winutil.boot_time([(0, "", 5.0), (99, "x.exe", 9.0)]))
+
+
+@unittest.skipUnless(winutil.IS_WINDOWS, "Windows")
+class NotCovered(unittest.TestCase):
+    """T037: three things no test covered (mutations N16, N25, N49)."""
+
+    def test_the_games_process_is_never_asked_to_close(self):
+        gw = game_window(Mono())
+        rec = dict(REC, name="StarCitizen.exe")
+        gw._own = dict(rec)
+        with mock.patch.object(winutil, "process_table", return_value=[(424242, "StarCitizen.exe", 50.0)]), \
+                mock.patch.object(winutil, "close_windows", return_value=1) as close:
+            gw._close(rec)
+        self.assertEqual(close.call_count, 0)
+        self.assertIsNone(gw._own)
+
+    def test_ids_0_and_4_are_refused_before_any_window_is_looked_at(self):
+        with mock.patch.object(winutil._user32, "EnumWindows", return_value=1) as enum:
+            for pid in (0, 4):
+                self.assertEqual(winutil.close_windows(pid), 0)
+            self.assertEqual(enum.call_count, 0)
+
+    def test_the_game_ends_while_the_opener_decides(self):
+        mono = Mono()
+        gw = game_window(mono)
+        gw.monitors = lambda: []
+        gw._game = True
+
+        def opened(*a, **k):
+            gw._game = False                                   # the game went while the opener was deciding
+            gw._gone_at = mono.t
+            return {"outcome": "opened", "owned": True, "pid": 424242, "created": 50.0, "name": "msedge.exe",
+                    "pages": 0, "text": ""}
+        with mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")), \
+                mock.patch.object(window, "open_window", side_effect=opened):
+            gw._open_for_game_inner(False)
+        self.assertEqual(gw.next_due(), 100.0 + 60.0, "the close counts from when the game went")
+
+
+@unittest.skipUnless(winutil.IS_WINDOWS, "Windows")
+class Findings(unittest.TestCase):
+    """T037's findings 1 to 4 and its note 10, each with a test that fails without its fix."""
+
+    def test_side_takes_only_a_display_of_the_side_monitors_size(self):
+        """Finding 1: "side" took any second display, so with the side monitor as Windows' main
+        display, the window went full screen on the game's screen."""
+        gw = game_window(Mono(), side=True)
+        refused = {
+            "the side monitor as the main display": [mon(0, 0, 1920, 1080, primary=True), mon(1920, 0, 3840, 2160)],
+            "a second display of another size": [mon(0, 0, 3840, 2160, primary=True), mon(3840, 0, 2560, 1440)],
+            "one display": [mon(0, 0, 3840, 2160, primary=True)],
+            "one display of the side monitor's size": [mon(0, 0, 1920, 1080, primary=True)],
+        }
+        for why, mons in refused.items():
+            gw.monitors = lambda mons=mons: mons
+            with self.assertRaises(window.Refused, msg=why):
+                gw._where_for_game()
+        taken = {
+            "a third display, turned": ([mon(0, 0, 3840, 2160, primary=True), mon(3840, 0, 2560, 1440),
+                                         mon(-1080, 0, 1080, 1920)], (1080, 1920)),
+            "two of the side monitor's size": ([mon(0, 0, 1920, 1080, primary=True), mon(1920, 0, 1920, 1080)],
+                                               (1920, 1080)),
+        }
+        for why, (mons, size) in taken.items():
+            gw.monitors = lambda mons=mons: mons
+            place = gw._where_for_game()
+            self.assertEqual((place["where"], place["display"]), ("side", size), why)
+        # Through the opener: nothing is started, one line.
+        gw.monitors = lambda: refused["the side monitor as the main display"]
+        with mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")), \
+                mock.patch.object(window, "open_window") as ow:
+            gw._open_for_game_inner(False)
+        ow.assert_not_called()
+        self.assertEqual(len(gw.log.lines), 1, gw.log.lines)
+        self.assertIn("no display besides the main one has the side monitor's size", gw.log.lines[0])
+        self.assertIn("found 3840x2160", gw.log.lines[0])
+        # `open` by hand still takes the second display: the user chose to open it.
+        self.assertEqual(window.placement(refused["the side monitor as the main display"])["display"], (3840, 2160))
+
+    def test_the_displays_are_read_again_at_the_launch(self):
+        """Finding 2: the displays were read once, before the opener's waits (up to a minute), and
+        the launch used that placement whatever the displays were by then."""
+        url = "http://127.0.0.1:1/"
+        with lib.TempDir() as d:
+            gw = game_window(Mono(), side=True, profile=str(d / "profile"))
+            launched = []
+            gw.launcher = lambda cmd: launched.append(cmd) or Ended()
+            looks = []
+
+            def displays(*seq):
+                looks[:] = list(seq)
+                gw.monitors = lambda: looks.pop(0) if len(looks) > 1 else looks[0]
+            # The side monitor unplugged between the first look and the launch: nothing opens.
+            displays(DISPLAYS[2], DISPLAYS[1])
+            with mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")):
+                gw._open_for_game_inner(False)
+            self.assertEqual(launched, [])
+            self.assertIn("the window was not opened (refused)", gw.status()["last"])
+            self.assertIn("one display", gw.status()["last"])
+            # The side monitor moved to the left of the main one: the launch goes where it is now.
+            left = [mon(0, 0, 3840, 2160, primary=True), mon(-1920, 0, 1920, 1080)]
+            displays(DISPLAYS[2], left)
+            with mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")):
+                gw._open_for_game_inner(False)
+            profile = window.profile_dir(str(d / "profile"))
+            self.assertEqual(launched, [window.command(Path("C:/b/msedge.exe"), profile, url, window.placement(left))])
+        # In open_window itself: the function is called after the reconnect wait, under the lock.
+        with lib.TempDir() as d:
+            (d / "profile").mkdir()
+            window.lock_file(d / "profile").write_bytes(b"")
+            clock = to.FakeClock()
+            called = []
+
+            def place():
+                called.append(clock.t)
+                raise window.Refused("no display for it now")
+            res = window.open_window(Path("C:/b/msedge.exe"), d / "profile", url, lambda: 0, 500, place,
+                                     launcher=lambda cmd: self.fail("nothing is started"), clock=clock,
+                                     sleep=clock.sleep)
+            self.assertEqual((res["outcome"], res["text"]), ("refused", "no display for it now"))
+            self.assertEqual(len(called), 1)
+            self.assertGreaterEqual(called[0], window.reconnect_wait(500), "after the wait for a page")
+
+    def test_a_window_opened_inside_the_look_after_a_close_is_kept(self):
+        """Finding 3: WM_CLOSE to window A; the game came back and the service opened B within the
+        15 s; the look meant for A was made on B: B forgotten, never closed, the line wrong."""
+        mono = Mono()
+        gw = game_window(mono)
+        a, b = dict(REC), dict(REC, pid=434343, created=60.0)
+        gw._own = dict(a)
+        with mock.patch.object(winutil, "process_table", return_value=[(a["pid"], "msedge.exe", 50.0)]), \
+                mock.patch.object(winutil, "close_windows", return_value=1):
+            gw._close(dict(a))
+        gw._own = dict(b)                                      # what the opener records for the new window
+        mono.t += gw.CLOSE_CHECK_SECONDS + 1
+        with mock.patch.object(winutil, "process_table", return_value=[(b["pid"], "msedge.exe", 60.0)]):
+            gw.tick()
+        self.assertEqual(gw._own, b, "the new window is still the service's")
+        self.assertIn("(Edge, pid %d) has closed" % a["pid"], gw._last)
+        gw.game_ended()
+        self.assertEqual(gw.next_due(), mono.t + 60.0, "the new window's close is set")
+
+    def test_status_never_shows_the_profile_folder(self):
+        """Finding 4: a refused `window.profile` under the user's profile folder put that folder
+        (with the Windows user name) in `/api/status`."""
+        home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+        chrome = str(Path(home) / "AppData" / "Local" / "Google" / "Chrome" / "User Data")
+        gw = game_window(Mono(), profile=chrome)
+        gw.monitors = lambda: []
+        with mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")), \
+                mock.patch.object(window, "open_window") as ow:
+            gw._open_for_game_inner(False)
+        ow.assert_not_called()
+        self.assertIn(home.lower(), gw.log.lines[-1].lower(), "the log keeps the full words")
+        last = gw.status()["last"]
+        for spelling in (home, home.replace("\\", "\\\\"), home.replace("\\", "/")):
+            self.assertNotIn(spelling.lower(), last.lower())
+        self.assertIn("%USERPROFILE%", last)
+        self.assertIn("everyday profile", last)
+
+    def test_hide_home(self):
+        with mock.patch.dict(os.environ, {"USERPROFILE": r"D:\Homes\ann"}):
+            self.assertEqual(window.hide_home(r"at D:\Homes\ann\x and 'd:\\homes\\ANN\\y' and D:/Homes/ann."),
+                             r"at %USERPROFILE%\x and '%USERPROFILE%\\y' and %USERPROFILE%.")
+            self.assertEqual(window.hide_home(r"D:\Homes\anna\x"), r"D:\Homes\anna\x", "only the whole folder name")
+            self.assertEqual(window.hide_home(""), "")
+
+    def test_the_game_ending_just_after_the_opener_decided_sets_the_close(self):
+        """T037 note 10: "an opener is running" was the thread being alive, so the game ending
+        after the opener's last step, while its thread was still ending, set no close; and an
+        opener's early way out (no browser found) never set one."""
+        mono = Mono()
+        gw = game_window(mono)
+        gw.monitors = lambda: []
+        gw._game = True
+        gw._opening = True                                     # as game_started() sets it
+        alive = threading.Event()
+        t = threading.Thread(target=alive.wait, args=(10,), daemon=True)
+        t.start()
+        self.addCleanup(alive.set)
+        gw._thread = t                                         # the opener's thread, still ending
+        opened = {"outcome": "opened", "owned": True, "pid": 424242, "created": 50.0, "name": "msedge.exe",
+                  "pages": 0, "text": ""}
+        with mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")), \
+                mock.patch.object(window, "open_window", return_value=opened):
+            gw._open_for_game_inner(False)
+        self.assertTrue(t.is_alive())
+        gw.game_ended()
+        self.assertEqual(gw.next_due(), mono.t + 60.0)
+        # An early way out: the game ends while the opener looks for the browser.
+        gw2 = game_window(mono)
+        gw2.monitors = lambda: []
+        gw2._own = dict(REC)
+        gw2._game = True
+        gw2._opening = True
+
+        def no_browser(name):
+            gw2.game_ended()                                   # the opener is deciding: it leaves the close to it
+            return None
+        with mock.patch.object(window, "find_browser", side_effect=no_browser):
+            gw2._open_for_game(False)
+        self.assertFalse(gw2._opening)
+        self.assertEqual(gw2.next_due(), mono.t + 60.0)
+
+
+# ---------------------------------------------------------------------------- the tests' own settings
+
+def with_game_problems(source, name="<test>"):
+    """Places in a test file's source where a setting turns `with_game` on without naming a
+    browser: a dict with a "with_game" key whose value is not "off" and no "browser" key with a
+    value, or "with_game" assigned through a subscript. Either could start the real browser."""
+    problems = []
+    for node in ast.walk(ast.parse(source, name)):
+        if isinstance(node, ast.Dict):
+            keys = {k.value: v for k, v in zip(node.keys, node.values) if isinstance(k, ast.Constant)}
+            if "with_game" not in keys:
+                continue
+            v = keys["with_game"]
+            if isinstance(v, ast.Constant) and v.value == "off":
+                continue
+            b = keys.get("browser")
+            if b is None or (isinstance(b, ast.Constant) and not b.value):
+                problems.append("%s:%d" % (name, node.lineno))
+        elif isinstance(node, (ast.Assign, ast.AugAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for t in targets:
+                if isinstance(t, ast.Subscript) and isinstance(t.slice, ast.Constant) and t.slice.value == "with_game":
+                    problems.append("%s:%d" % (name, node.lineno))
+        elif isinstance(node, ast.Call):
+            # GameCase.service() names the stand-in itself; any other call with with_game=... does not.
+            if isinstance(node.func, ast.Attribute) and node.func.attr == "service":
+                continue
+            for kw in node.keywords:
+                if kw.arg == "with_game" and not (isinstance(kw.value, ast.Constant) and kw.value.value == "off"):
+                    problems.append("%s:%d (keyword)" % (name, node.lineno))
+    return problems
+
+
+class TestSettings(unittest.TestCase):
+    def test_no_test_turns_with_game_on_without_a_stand_in_browser(self):
+        problems = []
+        for f in sorted(lib.TESTS.glob("*.py")):
+            problems += with_game_problems(f.read_text(encoding="utf-8"), f.name)
+        self.assertEqual(problems, [])
+
+    def test_the_scan_catches_a_setting_without_a_browser(self):
+        self.assertEqual(with_game_problems('cfg = {"window": {"with_game": "side"}}'), ["<test>:1"])
+        self.assertEqual(with_game_problems('cfg = {"window": {"with_game": "always", "browser": None}}'), ["<test>:1"])
+        self.assertEqual(with_game_problems('s["window"]["with_game"] = "side"'), ["<test>:1"])
+        self.assertEqual(with_game_problems('w = dict(with_game="side")'), ["<test>:1 (keyword)"])
+        self.assertEqual(with_game_problems('svc = self.service(with_game="side")'), [], "the helper names the stand-in")
+        self.assertEqual(with_game_problems('cfg = {"window": {"with_game": "off"}}'), [])
+        self.assertEqual(with_game_problems('cfg = {"window": {"with_game": "side", "browser": str(p)}}'), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
