@@ -2485,6 +2485,7 @@ at `f5450ec` and never run; the notes are in `.claude/scbot/notes/T060/`, the ve
 | --- | --- | --- |
 | The scan lists' room on Mining with two target ores ([`design/scan/SCAN.md`](design/scan/SCAN.md), asked at about 6:38 AM) | **The readings list stays and the Goal and Refine pair drops** (in portrait with the terminal on, the controls strip too). | The list drops first, so the view stays as today with two or more targets. |
 | What to take from sc-signature | **Ideas only, from the game's own data:** the hull-debris and panel scan readings on the Salvage view, and a sorted list of every reading the current mining spot can give on the Mining view. No code borrowed, nothing of it run. Designed by `T062`, built by `T063` after S3 and actions C2. | Also running the app itself (screen reading four times a second, an overlay on the game, key presses, a listener on the home network); taking nothing. |
+| Lone rocks and salvage pieces in the scan lists (`T067`'s finding 1, asked at about 12:28 PM) | **Shown now, from the game's records:** a spawn that does not cluster pings its bare signature (one Quantainium rock 3,170, one hull piece 2,000), so the lists carry those rows, marked as read from the game's files. The user has seen lone pings in game (values not given). | Only once such a reading is seen in a ship. |
 
 What "permanent" means, so nobody is surprised later: while the game runs, any program on this PC
 can read the stream, not only the dashboard. To undo it, delete the variable
