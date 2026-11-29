@@ -142,6 +142,8 @@ worktrees, is in `.claude/scbot/notes/T044/NOTES.md`, "Stage order", and in the 
 5. **Actions C1 and C2, the page inside Find** (`T004`, `T024`): they share `app.js` and
    `style.css` with S2 and S3, so one after the other with those, or in worktrees with a merge.
 6. **The second-display checks** (`T008`), once the user has connected the side monitor.
+   **Scan readings on Mining and Salvage** (`T062` design, then `T063` build after S3 and
+   actions C2; the user's choice of 2026-11-29, §15).
 7. **Loose ends** (`T012`, `T013`), then **docs and routines** (`T011`), last.
 
 Outside the dashboard, on files of their own: **the game plan knowledge base** (`T055`, open:
@@ -2388,6 +2390,15 @@ asked by SCBOT-1, recommendation first; each was the recommendation):
 | "Landscape" or "Portrait" forced in a window of the other shape | **Drawn smaller and whole**, under the 18 px floor only while forced; the pop-up and a note say so with the percentage. | Full size and scrolled. |
 | Should Portrait turn the picture a quarter turn? | **No:** Windows' own display setting turns the display; the page follows the window. | A turned page, with softer text and a pointer that moves sideways. |
 | With a layout forced, do `open` and the shortcut make the window that shape on the main screen? | **Yes** (`T059`, after S3). | The window stays landscape unless `--portrait` is typed. |
+
+**Decided by the user on 2026-11-29, at about 5:53 AM**, after an Architect's audit of a community
+app the user found, sc-signature (`T060`: MIT, its signature values match the game's files, read
+at `f5450ec` and never run; the notes are in `.claude/scbot/notes/T060/`, the verdict in memory
+`sc-community-tools`):
+
+| Decision | Their answer | What was turned down |
+| --- | --- | --- |
+| What to take from sc-signature | **Ideas only, from the game's own data:** the hull-debris and panel scan readings on the Salvage view, and a sorted list of every reading the current mining spot can give on the Mining view. No code borrowed, nothing of it run. Designed by `T062`, built by `T063` after S3 and actions C2. | Also running the app itself (screen reading four times a second, an overlay on the game, key presses, a listener on the home network); taking nothing. |
 
 What "permanent" means, so nobody is surprised later: while the game runs, any program on this PC
 can read the stream, not only the dashboard. To undo it, delete the variable
