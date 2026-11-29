@@ -134,7 +134,11 @@ what; this plan says what is to be built.
      and its "done when", one stage on a 1M window. It can be built before the open questions
      are answered ("Questions waiting for the user" below). Then a review, then the commit.
    - THEME.md's stage B is overtaken by item 5 (the settings pop-up), and THEME.md says so.
-   - Not proven: nothing is built; the link swap end to end; not seen beside the lit rig.
+   - **Stage A is on `main` (2026-11-28):** built (`T001`), reviewed (`T034`: no product fault;
+     12 of 24 mutations missed), a fix round by a fresh builder (`T039`: every miss caught, a
+     harness fault that left a headless Edge running fixed, `start --base` on a running
+     instance says it was not applied), and a confirming run (957 tests). Not proven: seen
+     beside the lit rig; the side monitor.
 4. **Build the bound / not-bound actions view** (§4 item 20; the brief is
    [`design/actions/ACTIONS.md`](design/actions/ACTIONS.md)).
    - The user: "which bindings we do have bound and which ones exist that we have not bound

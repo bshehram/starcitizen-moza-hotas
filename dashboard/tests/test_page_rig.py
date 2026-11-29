@@ -23,6 +23,9 @@ What is checked:
 - It stays open, unchanged, through a change of context on the live side; it never changes
   while nothing is done to it (the one-second tick does not touch it); the diagram refits when
   something above the view takes height.
+- The diagram is its PNG as a CSS mask over a box in the text color (the base color,
+  design/theme/THEME.md): the box has the art's size, its image is answered 200, and it is lit
+  exactly where the image is; a masked box with nothing to draw paints nothing.
 
 Skipped when Edge is not installed (set SCDASH_EDGE)."""
 import json
@@ -41,6 +44,14 @@ SHAPES = ((1920, 1080, "on"), (1920, 1080, "off"), (1080, 1920, "on"), (1080, 19
 UNTIL_MINING = "2026-11-26T23:23:00.000Z"        # run_a.log at the ARC-L4 field: the Mining view
 
 # The numbers drawn over the diagram: each one's center, from the art's corner.
+# The page shown is `id` and its art has been fitted: a size, and the scale fit() sets.
+FITTED = r"""
+window.scdash.rig().state.page === %s && (() => {
+  const a = document.querySelector(".rig .dg__art");
+  return !!(a && a.dataset.scale && a.getBoundingClientRect().width > 0);
+})()
+"""
+
 DISCS = r"""
 (() => {
   const art = document.querySelector(".rig .dg__art"), ar = art.getBoundingClientRect();
@@ -123,6 +134,78 @@ class TheFileAsThePageReadsIt(unittest.TestCase):
             for rid in v["rows"]:
                 self.assertEqual(ROWS[rid]["view"], v["id"])
         self.assertEqual(sum(len(v["rows"]) for v in RIG["views"]), RIG["_meta"]["counts"]["rows"])
+
+
+# ------------------------------------------------- the base color: the diagram as a mask (THEME.md)
+# Two screenshots compared on a canvas in the page itself (data: images are allowed by the policy
+# and do not taint a canvas): the largest channel difference inside a rectangle, and how many
+# pixels are lit (brighter than a third of white) in each.
+COMPARE = r"""
+(async (a, b, x, y, w, h) => {
+  const load = (src) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error("image")); i.src = src; });
+  const [ia, ib] = await Promise.all([load(a), load(b)]);
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.drawImage(ia, x, y, w, h, 0, 0, w, h); const da = g.getImageData(0, 0, w, h).data;
+  g.clearRect(0, 0, w, h);
+  g.drawImage(ib, x, y, w, h, 0, 0, w, h); const db = g.getImageData(0, 0, w, h).data;
+  let worst = 0, litA = 0, litB = 0;
+  for (let i = 0; i < da.length; i += 4) {
+    worst = Math.max(worst, Math.abs(da[i] - db[i]), Math.abs(da[i + 1] - db[i + 1]), Math.abs(da[i + 2] - db[i + 2]));
+    if (da[i] + da[i + 1] + da[i + 2] > 255) litA++;
+    if (db[i] + db[i + 1] + db[i + 2] > 255) litB++;
+  }
+  return { worst: worst, lit_a: litA, lit_b: litB, n: w * h };
+})(%s, %s, %d, %d, %d, %d)
+"""
+MASKED_BOX = r"""
+(() => {
+  const b = document.querySelector(".rig .dg__img"), a = document.querySelector(".rig .dg__art");
+  const s = getComputedStyle(b), rb = b.getBoundingClientRect(), ra = a.getBoundingClientRect();
+  return { tag: b.tagName, role: b.getAttribute("role"), label: b.getAttribute("aria-label") || "",
+           mask: s.maskImage || s.webkitMaskImage || "", bg: s.backgroundColor,
+           box: [rb.x, rb.y, rb.width, rb.height], art: [ra.x, ra.y, ra.width, ra.height] };
+})()
+"""
+PROBE_TEXT = r"""
+(() => { const el = document.createElement("i"); document.body.appendChild(el); el.style.color = "var(--c-text)";
+         const c = getComputedStyle(el).color; el.remove(); return c; })()
+"""
+IMG_IN_PLACE = r"""
+(() => {
+  const box = document.querySelector(".rig .dg__img"), i = document.createElement("img");
+  i.className = "t001-img";
+  for (const [k, v] of [["position", "absolute"], ["inset", "0"], ["width", "100%"], ["height", "100%"],
+                        ["display", "block"], ["max-width", "none"]]) i.style.setProperty(k, v);
+  i.src = "/rig/grip_front.png";
+  box.after(i);
+  box.style.setProperty("visibility", "hidden");
+  return 1;
+})()
+"""
+EMPTY_BOXES = r"""
+((boxes) => {
+  if (!document.querySelector(".t001-wrap")) {
+    for (const [i, left] of [[0, 0], [1, 320]]) {
+      const w = document.createElement("div");
+      w.className = "t001-wrap t001-w" + i;
+      for (const [k, v] of [["position", "fixed"], ["left", left + "px"], ["top", "0px"], ["width", "300px"],
+                            ["height", "200px"], ["background", "#000"], ["z-index", "2147483647"]]) w.style.setProperty(k, v);
+      document.body.appendChild(w);
+    }
+  }
+  if (boxes) {
+    const a = document.createElement("div");
+    a.className = "dg__img";
+    a.style.setProperty("--art", 'url("/rig/nope.png")');
+    document.querySelector(".t001-w0").appendChild(a);
+    const b = document.createElement("div");
+    b.className = "dg__img";
+    document.querySelector(".t001-w1").appendChild(b);
+  }
+  return 1;
+})(%s)
+"""
 
 
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
@@ -369,7 +452,9 @@ class RigInTheBrowser(unittest.TestCase):
                 if not v.get("image"):
                     continue
                 p.js("document.querySelector('.rig .tab[data-page=%s]').click()" % json.dumps(v["id"]))
-                time.sleep(0.05)
+                # The new page's art is 0x0 until its first fit (a ResizeObserver callback at the
+                # next rendering step): read only once it is fitted. A fixed 0.05 s raced it.
+                self.assertTrue(p.wait(FITTED % json.dumps(v["id"]), 5), "%dx%d %s was never fitted" % (w, h, v["id"]))
                 d = p.js(DISCS)
                 if not d["discs"]:
                     problems.append("%dx%d %s: no numbers drawn" % (w, h, v["id"]))
@@ -438,6 +523,72 @@ class RigInTheBrowser(unittest.TestCase):
         self.assertTrue(p.wait("document.getElementById('view-host').className === 'v v--reference'", 10))
         s = self.state()
         self.assertEqual((s["page"], s["sel"], s["mode"]), ("levers", "js2-dial", live_mode))
+
+
+    # the base color (design/theme/THEME.md, "The rig reference"): the diagram is a masked box
+    def shot(self):
+        return "data:image/png;base64," + self.page.call("Page.captureScreenshot", {"format": "png"}, timeout=60)["data"]
+
+    def compare(self, a, b, rect):
+        """The largest channel difference between two screenshots inside `rect`, and how many pixels
+        are lit (brighter than a third of white) in each: read on a canvas in the page itself."""
+        x, y, w, h = [int(round(v)) for v in rect]
+        return self.page.js(COMPARE % (json.dumps(a), json.dumps(b), x, y, w, h), timeout=60)
+
+    def test_the_diagram_is_its_png_as_a_mask_in_the_text_color(self):
+        p = self.page
+        self.go("grip_front")
+        b = p.js(MASKED_BOX)
+        self.assertEqual((b["tag"], b["role"]), ("DIV", "img"))
+        self.assertTrue(b["label"].endswith(": the manufacturer's diagram"), b["label"])
+        self.assertIn('/rig/grip_front.png")', b["mask"])
+        self.assertEqual(b["box"], b["art"], "the box has the size of the art")
+        self.assertGreater(b["box"][2] * b["box"][3], 10000)
+        self.assertEqual(b["bg"], p.js(PROBE_TEXT), "drawn in the text color")
+        got = p.js("performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/rig/grip_front.png'))"
+                   ".map((e) => e.responseStatus)")
+        self.assertTrue(got and all(s == 200 for s in got), got)
+        # Lit where the PNG is: the box in the diagrams' own ink against an <img> of the same file.
+        p.js("document.querySelectorAll('.rig .dn').forEach((n) => n.style.setProperty('visibility', 'hidden'));"
+             "document.querySelector('.rig .dg__img').style.setProperty('background-color', '#E4ECF2')")
+        try:
+            time.sleep(0.3)
+            masked = self.shot()
+            p.js(IMG_IN_PLACE)
+            self.assertTrue(p.wait("document.querySelector('.t001-img').complete && "
+                                   "document.querySelector('.t001-img').naturalWidth > 0", 10))
+            time.sleep(0.3)
+            img = self.shot()
+        finally:
+            p.js("document.querySelectorAll('.t001-img').forEach((n) => n.remove());"
+                 "document.querySelectorAll('.rig .dn').forEach((n) => n.style.removeProperty('visibility'));"
+                 "(() => { const b = document.querySelector('.rig .dg__img'); b.style.removeProperty('background-color');"
+                 " b.style.removeProperty('visibility'); })()")
+        r = self.compare(masked, img, b["box"])
+        self.assertLessEqual(r["worst"], 2, r)
+        self.assertGreater(r["lit_a"], 1000, r)
+        self.assertLess(abs(r["lit_a"] - r["lit_b"]), max(20, r["lit_b"] // 100), r)
+
+    def test_the_masked_box_with_nothing_to_draw_paints_nothing(self):
+        """One whose --art names a file that is not served (a 404), one with no --art at all
+        (without the fallback in the mask's value, a solid rectangle in the text color)."""
+        p = self.page
+        p.js(EMPTY_BOXES % "false")
+        try:
+            time.sleep(0.3)
+            bare = self.shot()
+            p.js(EMPTY_BOXES % "true")
+            self.assertTrue(p.wait("performance.getEntriesByType('resource').some((e) => e.name.endsWith('/rig/nope.png'))", 10))
+            time.sleep(0.5)
+            boxed = self.shot()
+            status = p.js("performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/rig/nope.png'))"
+                          ".map((e) => e.responseStatus)")
+        finally:
+            p.js("document.querySelectorAll('.t001-wrap').forEach((n) => n.remove())")
+        self.assertEqual(status[-1:], [404])
+        for rect in ((0, 0, 300, 200), (320, 0, 300, 200)):
+            r = self.compare(bare, boxed, rect)
+            self.assertEqual(r["worst"], 0, (rect, r))
 
 
 if __name__ == "__main__":

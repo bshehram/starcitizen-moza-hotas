@@ -36,15 +36,16 @@ Three rules that hold for everything in this folder:
 | File | What it does |
 | --- | --- |
 | `scdash.py` | Command line, run from the project root: `run`, `start`, `stop`, `status`, `replay`, `timeline`, `open`, `shortcut`; `install`, `uninstall` are stage 4 stubs that do nothing. `start` and `open` share `_ensure_running()`. `HAS_CONSOLE` is read at import, before `__main__` points missing streams at the null device; `_Out` sends `open`'s messages to the console, or (none, under pythonw) to a message box and `data/service.log`. |
-| `scdash/config.py` | Paths (LIVE found from the repo's place, or `SCDASH_LIVE`), read sizes, caps, the expected joysticks; the service settings `DEFAULTS` (with `window.browser` and `window.profile` for `open`) and `load_settings(data_dir, overrides)`; stage 3's service constants (plan look, catch-up, the lock waits of a change and of the last save, the last save's write, user ops, the user block's other keys, the largest data file read, the damaged copies kept, error repeats, rig file bounds). |
+| `scdash/theme.py` | The base color (`design/theme/THEME.md`): `parse_base` (what `theme.base` and `--base` accept), `derive(base, look=DARK)` (the 13 derived color tokens: luminance fixed per token, hue and saturation from the base, a pale accent near a status color), `sheet(tokens)` (the text of `/theme.css` and its revision). THEME.md's reference module as it is; pure. |
+| `scdash/config.py` | Paths (LIVE found from the repo's place, or `SCDASH_LIVE`), read sizes, caps, the expected joysticks; the service settings `DEFAULTS` (with `window.browser` and `window.profile` for `open`, and `theme.base`) and `load_settings(data_dir, overrides)`; the one reader of `config.json` (`read_config`, with `config_signature` and `theme_setting` for the live look); stage 3's service constants (plan look, catch-up, the lock waits of a change and of the last save, the last save's write, user ops, the user block's other keys, the largest data file read, the damaged copies kept, error repeats, rig file bounds). |
 | `scdash/winutil.py` | Windows-only calls, each with a fallback: `open_shared()`, `InstanceLock` (named mutex), `process_list()`/`process_table()` (pid, name and creation time from one `NtQuerySystemInformation` call, no handle to any process; Toolhelp as the fallback), `process_created()`, `below_normal_priority()`, `exclusive_address()`, `own_memory()`; for stage 4 `monitors()` (bounds, work area, primary, scale, in physical pixels, read on a per-monitor-DPI-aware thread), `app_path()` (App Paths in the registry), `message_box()`, `desktop_folder()`, `write_shortcut()` / `read_shortcut()` (the shell's ShellLink COM object through ctypes, no PowerShell). |
 | `scdash/window.py` | Stage 4's window: `find_browser()` (a named one, else Edge, then Chrome: App Paths, install folder, PATH), `profile_dir()`, `profile_in_use()` (Chromium's `lockfile` in the profile folder), `placement(monitors, portrait, main)` (pure: a centered window on the main screen, or a point inside the second display and full screen), `command()` (the exact command line), `launch()` (below normal, out of the caller's job, no console window), `describe()`. |
 | `make_icon.py`, `scdash.ico` | The shortcut's icon and its generator (Pillow, which only this script imports): the ink-blue ground, the panes' corner brackets and a cyan segmented meter, each size drawn on its own pixel grid. |
 | `scdash/server.py` | The web server: `Server` (its file table `files`: the page's three `FILES` plus `rig_files()`, built once; registered routes), the request guard (`READ`, `CHANGE`, `PRIVATE`), `Hub` (one event stream, with its own cap), `json_text()` / `encodable()` / `scrub()` (JSON that always encodes and parses; `scrub` and `_finite` stop at `MAX_DEPTH` = 64 levels, deeper becomes null, so neither can raise `RecursionError`), `json_depth_over()` (a depth check without recursion, for values read from a file), `_plain()` (no junction, link or other reparse point, and a file with a single name), `error_key()` / `remember()` (a repeating fault logged once). |
-| `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the four changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts), `user_block_from_file()` (the block as stored, bounded), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). |
+| `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the four changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`), `user_block_from_file()` (the block as stored, bounded), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). |
 | `scdash/telemetry*.py` | Stage 6's telemetry reader, written by another agent. Held for the service by `readouts.py` (stage 6b-A); the service does not run it yet (6b-B). |
 | `scdash/readouts.py` | The stream held for the service: `Readouts` (the gate: a valid announced port and the game running; `sample()` once a second; `status()`) and `clean()`, the whitelist model. The only non-telemetry file that imports a telemetry module. The stream's text never reaches the page: a ship's name comes from the reference table, the log, or the fixed word "Ship". |
-| `web/` | The page: `index.html` (the regions, the icon sprite, the switcher and the desk panel), `app.js` (the stream, the one-second timer, the strip, the alerts, one renderer per view in `RENDERERS`, the fit, the rig reference section, the desk panel, `request()` / `window.scdash.post()`), `style.css` (the design system, every view's arrangement and the rig section's). No framework, nothing from outside. |
+| `web/` | The page: `index.html` (the regions, the icon sprite, the switcher and the desk panel; it links `/theme.css` after `/style.css`), `app.js` (the stream, the one-second timer, the strip, the alerts, one renderer per view in `RENDERERS`, the fit, the rig reference section, the desk panel, `request()` / `window.scdash.post()`, `applyTheme`), `style.css` (the design system, every view's arrangement and the rig section's; its `:root` colors are the default base's and the fixed tokens). No framework, nothing from outside. |
 | `config.example.json` | Every setting with its default and an explanation; copied to `data/config.json` to change one. |
 | `scdash/tail.py` | `Follower`: each poll opens the log, compares its first line, reads past the saved offset in pieces of at most 1 MB, closes it. Holds a partial last line; cuts lines over 64 KB. Part adapted from CSR. |
 | `scdash/records.py` | Line to `Record`: fixed-width time, level part, tag; joins continuation pieces; the one cheap table lookup that drops most lines. Part adapted from CSR. |
@@ -67,7 +68,7 @@ Three rules that hold for everything in this folder:
 | `scdash/pipeline.py` | `LogReader`: follower -> records -> events -> state. What the stage 2 service drives. `read_whole()`. |
 | `scdash/timeline.py` | The `timeline` text and JSON, and the session list (`--list`). |
 | `THIRD_PARTY_NOTICES` | CSR's MIT license and what was adapted where. `tests/test_credit.py` keeps it honest: a file with a "From CSR" mark must be listed, and a listed file must carry the copyright line. |
-| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests; on import it puts the run in its job object, see "Stage 2" below); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started). Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes). The two browser files skip without Edge (`SCDASH_EDGE` names it). |
+| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests; on import it puts the run in its job object, see "Stage 2" below); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started). The base color's are `test_theme.py` (pure: what a base may be, the vectors, a sweep of 723 bases against every contrast and distance floor, and the module the same text as THEME.md's), the `Theme*` classes at the end of `test_wiring.py` (the one reader, `/theme.css`, the live look's every case, the first look before the server answers, a file held then let go, a start that could not use the file, `--base` on `run`, `start` and `replay`), `BaseColor` in `test_page_static.py` (also which rule takes each new token), `ThemeInTheBrowser` in `test_page_browser.py` (colors read through a probe element's computed `color`, never `getPropertyValue`, which returns a later `light-dark()` as text; requests counted through the Network domain, a load held with the Fetch domain; each test closes its tab, since from the fifth the service refuses the stream) and the two mask tests in `test_page_rig.py`. `EdgeHarness` in `test_page_browser.py` tests the harness with no browser: the port file read while Edge holds it, and a launch that fails after `Popen` leaving no process and no profile. Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes). The two browser files skip without Edge (`SCDASH_EDGE` names it). |
 
 `scdash.py` sits beside the package folder `scdash/`. With `dashboard/` on `sys.path`, `import
 scdash` finds the package because a package directory wins over a module file of the same name;
@@ -89,15 +90,17 @@ python dashboard/scdash.py timeline --list --since 2026-11-26   # sessions: loca
 its first line looks like a session's. `tests/test_reference.py` belongs to the agent that builds
 `reference/`.
 
-The suite is 730 tests (counted after T014's fix round, 2026-11-28) and took 6 to 7 min with the
-browser tests (seen 2026-11-28: 406 s with the game closed, 373 to 409 s with it running, other test runs going); `-p "test_page*.py"`
-runs the page's 38 alone. Stage 1's part is about 10 s
+The suite is 865 tests (counted in the base color's fix round, T039, 2026-11-28, on `main` at 8a8d241) and took 6 to 9 min with the
+browser tests (seen 2026-11-28: 406 s with the game closed, 373 to 409 s with it running, other test runs going;
+488 s for 804 and 495 s for the 865, each with the game running and another whole suite going); `-p "test_page*.py"`
+runs the page's 62 alone. Stage 1's part is about 10 s
 (the 100 MB flood test, which `SCDASH_FLOOD_MB` makes smaller, and the privacy test, which learns
 names and ids from the newest local logs for up to 4 s); stage 2's process tests start and stop
 real background instances (`test_cli.py` about 85 s for its 24 tests and `test_replay.py` about
 27 s, both seen 2026-11-28 with other test runs going, stage 4's
 `test_open.py` about 35 s); stage 3's
-`test_wiring.py` takes about 16 s (81 tests after the wiring review's two fix rounds, 2026-11-28). With 64 GB (since 2026-11-28) the suite needs no
+`test_wiring.py` took about 16 s for its 81 tests after the wiring review's two fix rounds (2026-11-28); it is 113 with the
+base color's, whose `Theme` classes alone take about 30 s (they start real instances for `--base`; seen 2026-11-28, T039). With 64 GB (since 2026-11-28) the suite needs no
 `SCDASH_FLOOD_MB` while the game runs; on a PC short of memory, set `SCDASH_FLOOD_MB=5`.
 
 The service (stage 2):
@@ -327,8 +330,8 @@ what is left of the 5 s (a watcher thread cuts it). A failed front-end turn is l
 WARNING: the first in full, then at most one line a minute with a count. The `requests` and
 `refused` counters are bumped under a lock.
 
-Endpoints: `GET /` (`/app.js`, `/style.css`), `GET /rig/rig.json` and `/rig/<name>.png` (stage
-3), `GET /api/health`, `GET /api/status`, `GET /api/state` (the last payload), `GET /api/stream`,
+Endpoints: `GET /` (`/app.js`, `/style.css`), `GET /theme.css` (the base color), `GET
+/rig/rig.json` and `/rig/<name>.png` (stage 3), `GET /api/health`, `GET /api/status`, `GET /api/state` (the last payload), `GET /api/stream`,
 `POST /api/shutdown`, and stage 3's four `CHANGE` routes `POST /api/view`, `/api/view/live`,
 `/api/timers/add`, `/api/timers/remove`. [`STATE.md`](STATE.md)'s last section has each one's
 body, answer and error codes. At most 16 requests at once (once their head is in), 64
@@ -336,7 +339,8 @@ connections waiting for a head, 5 s to send one. The shutdown reason is logged t
 cut at 80 characters.
 
 **What the page gets** (one JSON line per event-stream message, `event: state`): `service` (mode,
-pid, game running and since, log found, replay info, terminal on), `clock` (`rate`, `real`,
+pid, game running and since, log found, replay info, terminal on, and `theme`: the base color's
+revision, no color), `clock` (`rate`, `real`,
 `virtual`: the page's now is `virtual + (Date.now() - real) * rate`, which is the system clock in
 live mode and the replay clock in a replay; `session_end` once the game is not running), `flags`
 (clock-dependent facts the service computes: `hangar_stuck`), `state` (`to_dict(private=False)`),
@@ -1028,6 +1032,72 @@ browsers' documented behavior, not tried in a tab yet]:
   The page's builders captured it at tab sizes too (1920x950, 2560x1300, 1280x720, 820x1000 and
   a 4K tab, headless), and a window of 3000x1700 or more is zoomed 1.5 as a whole ("The page
   (stage 3)" below).
+
+## The base color (2026-11-28)
+
+Built from [`design/theme/THEME.md`](design/theme/THEME.md), stage A (its stage B, the setting on
+the desk panel, is overtaken by the settings pop-up, `design/settings/`). One setting,
+`theme.base` in `data/config.json` (an RGB triple as MOZA Cockpit writes an LED color, default
+`0,0,255`), from which the page takes every color but the fixed ones.
+
+- **`scdash/theme.py`** is THEME.md's reference module as it is (the vectors under it are exact,
+  so do not "tidy" it): `parse_base`, `derive(base, look=DARK)`, `sheet(tokens)`. A light look is
+  a second `Look` record and a second block in `/theme.css`, nothing more ("Room for a light
+  look" in THEME.md).
+- **One reader of `config.json`**, `config.read_config`: at most 1 MB and one byte, read binary,
+  decoded as `utf-8-sig`, `ValueError` and `RecursionError` caught, only an object taken. Used by
+  `load_settings` at the start and by the live look, so one file never means two things. Since it,
+  a file with a byte-order mark is read (it gave every setting its default before), and one nested
+  100,000 deep gives the defaults with a note instead of raising out of `load_settings`.
+- **The live look** (`Service._refresh_theme`, beside `_refresh_plan` in `_after_read`, and once
+  in `_run` before the server starts, so `/theme.css` and `status` are right from the first
+  request): at most every `PLAN_CHECK_SECONDS`, on a turn that runs anyway (no wake-up of its
+  own: about 10 s with no game process is the design); one `os.stat`; a read only when the
+  signature (size, `st_mtime_ns`) differs from the one recorded. **The signature is recorded only
+  once the content was judged, the one taken before the read** (PlanStore's rule): a file held for
+  a moment is read when the hold ends, untouched (`ThemeHeld`). The new `Theme` is made before
+  anything is recorded, so a failing derivation loses nothing. Only `theme` is taken live; a
+  changed other known setting is logged as needing a restart (unknown keys are not mentioned:
+  a restart does nothing for them either). The first look stands for the start's read and notes
+  nothing; but when it cannot use the file (held, a folder in its place, damaged), the start most
+  likely could not either and ran on the defaults, so the first look that can read the file
+  names every known setting it holds as needing a restart (`_started_on_defaults`; the theme
+  review's P2). The start's own read is not known to the service: one that worked, followed
+  within that moment by a look that did not, would get the line too. A damaged file keeps the
+  current base and its `from`. With `--base` the file's theme is not read at all; `start --base`
+  when an instance already answers starts nothing and says the flag was not applied.
+- **The signature can miss a write** [seen 2026-11-28, the review T034]: two writes of the same
+  size less than about 1 ms apart can share (size, `st_mtime_ns`) on this PC (242 of 300
+  back-to-back rewrites did; none of 100 with 1 ms or more between them), so a change written
+  that soon after a look's read is not seen until the file changes again. By hand that cannot
+  happen. The settings pop-up's own write of `config.json` (`design/settings/`) must therefore not
+  rely on the look to see it; how it does without is that design's to settle (THEME.md, "Stage
+  B: overtaken").
+- **`Theme`** (in `service.py`) holds one base's tokens, the sheet's bytes and its revision; it is
+  replaced whole, never changed in place, because a worker thread serves `/theme.css` from it.
+  The theme is not a board input: a change sets `_dirty`, which makes that turn publish.
+- **The page**: `app.js`'s `applyTheme` compares `service.theme.rev` (used only when it matches
+  `^r[0-9a-f]{12}$`) with the `--theme-rev` its applied sheet sets, and swaps the link: the new one
+  in after the current one, the old one out on `load`; on `error` the new one out and one retry
+  5 s later. Each message may ask once, so a base changed twice within one merge of messages is
+  not missed. The page holds no token name and derives nothing. `style.css`'s `:root` colors are
+  `derive((0, 0, 255))` plus the fixed tokens (status colors, their fills, the failed-preflight
+  screen's five, `--c-claude`, `--c-shadow`): what the page shows when `/theme.css` did not load.
+  Change them by running the module (a test compares them), never by hand.
+- **The diagrams** are masked boxes: `.dg__img` is a `<div role="img">` whose `--art` is set from
+  script to `url("/rig/<image>")`, drawn in `--c-text` through that mask. Without `--art` the
+  mask falls back to a transparent image: a masked box with no mask is a solid rectangle. The
+  image is fetched when the box is drawn, as the `<img>` was.
+
+**Measured and seen** (2026-11-28, the game running on the PC) [seen]: a look that finds the
+file unchanged costs about 8.5 µs (one `stat`), one with a new base about 1 ms (read and
+derive; a single cold derivation up to 30 ms, `255,128,0` the dearest). In headless Edge against
+a real instance, a change of `config.json` recolored the open page in 0.5 to 1.0 s with a
+stand-in game process and in 8.4 to 9.0 s without one (one loop turn), each time with no reload,
+one theme link left and the accent equal to the module's. The real page was captured at four
+bases (Mining, Now, the rig reference under Salvage and the failed preflight, both ways up, and
+Mining with the terminal region on), and the captures were judged for color against the
+mockup's. Not seen: the side monitor beside the lit rig, which only the user can judge.
 
 ## Measured (stage 1, game not running, 2026-11-27)
 

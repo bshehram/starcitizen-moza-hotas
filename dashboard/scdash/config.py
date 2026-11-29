@@ -6,7 +6,10 @@ tools/gamedata.py). A clone outside a game install (the repo's tools are also us
 has no LIVE there; set the environment variable SCDASH_LIVE, or pass --live, to point at one.
 """
 import os
+import stat
 from pathlib import Path
+
+from . import theme as _theme
 
 PACKAGE_DIR = Path(__file__).resolve().parent          # dashboard/scdash
 DASHBOARD_DIR = PACKAGE_DIR.parent                     # dashboard
@@ -71,6 +74,10 @@ DEFAULTS = {
     # `open` (stage 4): the browser that shows the window (None: Edge, then Chrome) and the
     # window's own profile folder (None: %LOCALAPPDATA%\scdash\browser).
     "window": {"browser": None, "profile": None},
+    # The color the page takes its colors from (design/theme/THEME.md): red, green, blue as MOZA
+    # Cockpit writes an LED color. Checked by theme.parse_base and stored as "r,g,b". Unlike the
+    # other settings it is also looked at while the service runs (Service._refresh_theme).
+    "theme": {"base": "0,0,255"},
 }
 
 # Every number's allowed range, both ends included. A value outside it is a mistake in the file:
@@ -123,25 +130,94 @@ SHUTDOWN_SAVE_SECONDS = 30.0         # ... and this long for its write (and one 
 MAX_DAMAGED_COPIES = 5               # state.damaged.json and state.damaged-2..5.json (the same for unmapped)
 MAX_RIG_IMAGES = 64                  # images served from web/rig/ (the cards make about ten)
 MAX_RIG_FILE_BYTES = 1 << 20         # each file served from web/rig/ (2026-11-28: the images 5 to 15 KB, rig.json 89 KB)
+MAX_CONFIG_BYTES = 1 << 20           # a larger config.json is not read: the defaults at the start, the theme kept live
+
+
+def config_signature(path):
+    """One stat of config.json: (size, st_mtime_ns), "missing" when there is no file, or None when
+    the stat failed for another reason or the name is not a plain file (a folder in its place).
+    The service's live look compares it with the signature it recorded (Service._refresh_theme)."""
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        return "missing"
+    except (OSError, ValueError):
+        return None
+    if not stat.S_ISREG(st.st_mode):
+        return None
+    return (st.st_size, st.st_mtime_ns)
+
+
+def read_config(path):
+    """The one reader of config.json, used at the start (`load_settings`) and by the service's
+    live look (`Service._refresh_theme`), so one file never means two things. Returns
+    (kind, value), and never raises:
+
+    - ("object", dict): the file is a JSON object;
+    - ("missing", None): there is no file;
+    - ("unreadable", why): it could not be opened now (held without sharing, a folder in its
+      place): a look tries again later;
+    - ("damaged", why): over MAX_CONFIG_BYTES, not UTF-8, not JSON, nested deeper than json
+      reads, or not an object.
+
+    At most MAX_CONFIG_BYTES and one byte are read, from a binary handle; the text is decoded as
+    utf-8-sig (Windows PowerShell 5.1 saves with a byte-order mark, which gave every setting its
+    default before), and parsed with ValueError and RecursionError caught (a file nested 100,000
+    deep raised out of load_settings)."""
+    import json
+    try:
+        with open(path, "rb") as f:
+            data = f.read(MAX_CONFIG_BYTES + 1)
+    except FileNotFoundError:
+        return "missing", None
+    except (OSError, ValueError) as e:
+        return "unreadable", "could not be opened (%s)" % e.__class__.__name__
+    if len(data) > MAX_CONFIG_BYTES:
+        return "damaged", "larger than %d KB" % (MAX_CONFIG_BYTES // 1024)
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return "damaged", "not UTF-8"
+    try:
+        obj = json.loads(text)
+    except RecursionError:
+        return "damaged", "nested too deep"
+    except ValueError:
+        return "damaged", "not JSON"
+    if not isinstance(obj, dict):
+        return "damaged", "not a JSON object"
+    return "object", obj
+
+
+def theme_setting(obj):
+    """What a config.json object (read by `read_config`) says the base color is, judged by the
+    rules `load_settings` uses: (canonical "r,g,b", given, note). `given` is True when the file
+    holds an accepted theme.base; `note` is load_settings' note for a refused `theme`, else None.
+    An absent `theme` or `base` is the default."""
+    default = DEFAULTS["theme"]["base"]
+    if "theme" not in obj:
+        return default, False, None
+    ok, val = _check("theme", DEFAULTS["theme"], obj["theme"])
+    if not ok:
+        return default, False, _refused("theme")
+    return val["base"], "base" in obj["theme"], None
+
+
+def _refused(key):
+    return "setting %r has the wrong type or is out of range; using %r" % (key, DEFAULTS[key])
 
 
 def load_settings(data_dir, overrides=None):
-    """The settings: defaults, then data_dir/config.json, then `overrides` (command-line flags).
-    Returns (settings, notes): `notes` are plain-words problems with the file, for the log."""
-    import json
+    """The settings: defaults, then data_dir/config.json (through `read_config`), then
+    `overrides` (command-line flags). Returns (settings, notes): `notes` are plain-words problems
+    with the file, for the log."""
     s = {k: (dict(v) if isinstance(v, dict) else v) for k, v in DEFAULTS.items()}
     notes = []
-    path = Path(data_dir) / CONFIG_NAME
-    raw = None
-    if path.exists():
-        try:
-            with open(path, encoding="utf-8") as f:
-                raw = json.load(f)
-        except (OSError, ValueError) as e:
-            notes.append("%s could not be read (%s); using the defaults" % (CONFIG_NAME, e.__class__.__name__))
-        if raw is not None and not isinstance(raw, dict):
-            notes.append("%s is not a JSON object; using the defaults" % CONFIG_NAME)
-            raw = None
+    kind, raw = read_config(Path(data_dir) / CONFIG_NAME)
+    if kind != "object":
+        if kind != "missing":
+            notes.append("%s could not be read (%s); using the defaults" % (CONFIG_NAME, raw))
+        raw = None
     for k, v in (raw or {}).items():
         if k.startswith("_"):
             continue
@@ -152,7 +228,7 @@ def load_settings(data_dir, overrides=None):
         if ok:
             s[k] = val
         else:
-            notes.append("setting %r has the wrong type or is out of range; using %r" % (k, DEFAULTS[k]))
+            notes.append(_refused(k))
     for k, v in (overrides or {}).items():
         if v is None:
             continue
@@ -164,6 +240,9 @@ def load_settings(data_dir, overrides=None):
 
 
 def _check(key, default, value):
+    if key == "theme.base":                          # the one setting with its own parser: stored as "r,g,b"
+        rgb = _theme.parse_base(value)
+        return rgb is not None, ("%d,%d,%d" % rgb if rgb is not None else None)
     if isinstance(default, dict):
         if not isinstance(value, dict):
             return False, None

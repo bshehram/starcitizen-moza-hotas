@@ -67,7 +67,30 @@ Repeating a command is safe: a second `start` finds the running one, a second `s
 running. With no game running it only looks for the game every 10 seconds. It only reads the game's
 files, listens on this PC alone (127.0.0.1), and runs below normal priority. To change a setting
 (the port, for example), copy `config.example.json` to `data/config.json` and edit that copy; every
-setting is explained in the example.
+setting is explained in the example. A `config.json` saved with a byte-order mark (as Windows
+PowerShell 5.1 saves) is read like any other.
+
+## The base color
+
+The page takes its colors from one setting, `theme.base` in `data/config.json`: red, green and
+blue, each 0 to 255, written the way MOZA Cockpit shows an LED color. `"0,0,255"`, the default,
+is the blue of the rig's lights; `"0,255,0"` is green. Only the color's hue and saturation are
+used: how light each part of the page is stays as designed, so every text keeps its contrast,
+and red, amber and green keep their meanings under every base. A base with no color (white, any
+gray, black) gives a gray page with the look's own cyan. `"rgb(0, 255, 0)"`, `"#00FF00"` and
+`[0, 255, 0]` are accepted too; anything else is refused with a note in `data/service.log`, and
+the page takes the default.
+
+```json
+"theme": { "base": "0,255,0" }
+```
+
+Unlike the other settings, this one is picked up while the service runs: an open page recolors
+itself, with no reload, within a second or two while the game runs and within about ten seconds
+when it does not. `start --base 0,255,0` (and `run`, `replay`) uses a color for that run alone, and
+the file's is then not read. While the service already runs, `start --base` starts nothing and
+says the color was not applied: stop the service first. `status` shows the base in use and where
+it came from.
 
 ## The dashboard's own window
 

@@ -15,6 +15,12 @@ policy and its type floor, proven from the source.
   wherever it is set; no zoom under 1, no font-size-adjust, no scale() under 1 on anything but an
   icon, and no size set from script without the floor.
 
+- The base color (design/theme/THEME.md): the stylesheet's 13 derived colors are the module's for
+  0,0,255, every fixed one keeps its value, no color is written outside the `:root` block (the
+  shadows included: `--c-shadow`), the stylesheet never sets `--theme-rev`, app.js holds no token
+  name, sets an `href` only for an icon or the theme sheet with a checked revision, and builds the
+  diagram's mask address from `p.image` alone.
+
 test_page_browser.py measures the same floor in the browser, in every view."""
 import re
 import unittest
@@ -307,6 +313,142 @@ class TypeFloor(unittest.TestCase):
         sizes = font_sizes(self.css)
         self.assertGreater(len(sizes), 100)        # the stylesheet sets many; a parser that sees none proves nothing
         self.assertIn(("body", "var(--t-m)"), sizes)
+
+
+# ---------------------------------------------------------------- the base color (design/theme/THEME.md)
+
+DERIVED = ("--c-bg", "--c-pane", "--c-pane-2", "--c-term", "--c-line", "--c-line-2", "--c-br", "--c-text",
+           "--c-term-text", "--c-text-2", "--c-text-3", "--c-accent", "--c-accent-dim")
+# "What the base does not move", and --c-shadow (the two shadows, a token since the settings review).
+FIXED = {"--c-ok": "#4FDB8F", "--c-warn": "#FFB23E", "--c-bad": "#FF8578",
+         "--c-warn-tint": "#241B0B", "--c-bad-tint": "#241010", "--c-bad-hatch": "#2E1212",
+         "--c-bad-hatch-2": "#1A0B0B", "--c-fail-feed": "#160909", "--c-fail-pane": "#120707",
+         "--c-fail-line": "#3A1A18", "--c-on-bad": "#1A0505", "--c-claude": "#D97757",
+         "--c-shadow": "rgba(0, 0, 0, .55)"}
+# A color written out: hex, a color function, or a named color. `transparent` and `currentColor`
+# are not colors a look picks, and the mask's fallback needs `transparent`.
+COLOR_NAMES = ("black|white|red|green|blue|yellow|orange|gray|grey|silver|navy|teal|aqua|cyan|magenta|fuchsia|"
+               "purple|maroon|olive|lime|pink|brown|gold|indigo|violet|coral|salmon|crimson|tomato|khaki|beige|"
+               "ivory|lavender|orchid|plum|tan|turquoise|wheat|snow|linen|azure")
+COLOR_LITERAL = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\s*\("
+                           r"|(?<![\w-])(?:%s)(?![\w-])" % COLOR_NAMES, re.I)
+
+
+def root_split(css):
+    """(the custom properties of the first `:root` block: name -> value, the stylesheet without that block)."""
+    css = strip_css_comments(css)
+    m = re.search(r"(?m)^:root\s*\{([^}]*)\}", css)
+    if not m:
+        return {}, css
+    props = {k: v.strip() for k, v in re.findall(r"(--[\w-]+)\s*:\s*([^;]+);", m.group(1))}
+    return props, css[:m.start()] + css[m.end():]
+
+
+def declarations(css):
+    """Every declaration's value outside the selectors: (property, value)."""
+    out = []
+    for body in re.findall(r"\{([^{}]*)\}", css):
+        out += [(p.strip(), v.strip()) for p, v in re.findall(r"([\w-]+)\s*:\s*([^;]+)", body)]
+    return out
+
+
+def token_uses(css, token):
+    """Where a token is used: {(selector, property)} for every rule (inside an @media too) whose
+    declaration's value holds var(<token>); a selector list counts once per selector."""
+    out = set()
+    use = re.compile(r"var\(\s*%s\s*[,)]" % re.escape(token))
+    for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", strip_css_comments(css)):
+        for p, v in re.findall(r"([\w-]+)\s*:\s*([^;]+)", body):
+            if use.search(v):
+                out |= {(" ".join(s.split()), p.strip()) for s in sel.split(",")}
+    return out
+
+
+# Which rule takes each token the base color added or named (THEME.md, "What changes, file by
+# file": style.css (1) and (2)). A token swapped for another in one of these rules is a color
+# that no longer follows the design, and nothing else would notice: the value is still a token.
+TOKEN_USES = {
+    "--c-term": {(".term", "--fill")},
+    "--c-term-text": {(".term", "color")},
+    "--c-bad-hatch-2": {(".alert--bad", "--fill"), (".app.is-fail .view", "background")},
+    "--c-fail-feed": {(".app.is-fail .feed", "background")},
+    "--c-fail-pane": {(".fail__head--fail", "background"), (".devs--fail", "--fill")},
+    "--c-fail-line": {(".devs--fail .dev + .dev", "border-top-color")},
+    "--c-on-bad": {(".do", "color")},
+}
+
+
+class BaseColor(unittest.TestCase):
+    """The base color's rules for the three files: the stylesheet's derived tokens are the module's
+    for 0,0,255, its fixed ones keep their values, no color is written outside its `:root` block,
+    the page holds no token name and adds a stylesheet link only to /theme.css with a checked
+    revision, and the diagram's address is checked."""
+
+    @classmethod
+    def setUpClass(cls):
+        import sys
+        sys.path.insert(0, str(lib.DASHBOARD))
+        from scdash import theme
+        cls.theme = theme
+        cls.css = read("style.css")
+        cls.root, cls.rest = root_split(cls.css)
+        cls.js = strip_js_comments(read("app.js"))
+
+    def test_the_derived_tokens_are_the_module_s_for_the_default_base(self):
+        want = self.theme.derive((0, 0, 255))["tokens"]
+        self.assertEqual(tuple(want), DERIVED)
+        self.assertEqual({k: self.root.get(k, "").upper() for k in DERIVED}, want)
+
+    def test_every_fixed_token_is_in_the_root_block_with_its_value(self):
+        for name, value in FIXED.items():
+            self.assertEqual(self.root.get(name, "").lower(), value.lower(), name)
+        self.assertEqual({k for k in self.root if k.startswith("--c-")}, set(DERIVED) | set(FIXED),
+                         "every color token is a derived one or a fixed one")
+
+    def test_no_color_literal_outside_the_root_block(self):
+        found = [(p, v) for p, v in declarations(self.rest) if COLOR_LITERAL.search(v)]
+        self.assertEqual(found, [], "a color written outside the :root block")
+        self.assertTrue(COLOR_LITERAL.search("0 18px 48px rgba(0, 0, 0, .55)"), "the check sees a shadow")
+        self.assertTrue(COLOR_LITERAL.search("1px solid #3A1A18") and COLOR_LITERAL.search("white"))
+        self.assertFalse(COLOR_LITERAL.search("var(--c-bad-hatch-2) 14px 28px"))
+
+    def test_each_new_token_is_taken_by_its_rules(self):
+        """The terminal's two tokens and the five fixed ones that replaced literals, each in exactly
+        the rules THEME.md names (the review, T034: swapping one for another token went unseen)."""
+        for token, want in TOKEN_USES.items():
+            self.assertEqual(token_uses(self.rest, token), want, token)
+        self.assertEqual(token_uses(".a, .b c { color: var(--c-x); } @media (x) { .d { --f: var(--c-x, red); } }", "--c-x"),
+                         {(".a", "color"), (".b c", "color"), (".d", "--f")}, "the parser sees lists and @media")
+        self.assertEqual(token_uses(".a { color: var(--c-x-2); }", "--c-x"), set(), "a longer name is another token")
+
+    def test_the_stylesheet_never_sets_the_revision(self):
+        self.assertNotIn("--theme-rev", strip_css_comments(self.css))
+
+    def test_the_page_links_the_theme_sheet_right_after_its_own(self):
+        html = read("index.html")
+        links = re.findall(r"<link\b[^>]*rel=\"stylesheet\"[^>]*>", html)
+        self.assertEqual(links, ['<link rel="stylesheet" href="/style.css">',
+                                 '<link rel="stylesheet" href="/theme.css" id="theme-css">'])
+
+    def test_app_js_holds_no_token_name(self):
+        self.assertEqual([s for s in string_literals(self.js) if "--c-" in s], [])
+
+    def test_every_href_set_is_the_icon_s_or_the_theme_link_s(self):
+        sets = [m.group(1).strip() for m in re.finditer(r"\.setAttribute\(\s*[\"']href[\"']\s*,\s*([^)]*)\)", self.js)]
+        self.assertTrue(sets)
+        for arg in sets:
+            self.assertIn(arg, ('"#i-" + name', '"/theme.css?v=" + rev'), "an href other than an icon or the theme sheet")
+        self.assertIn('"/theme.css?v=" + rev', sets)
+        self.assertIn("/^r[0-9a-f]{12}$/", self.js, "the revision is checked by its pattern")
+
+    def test_the_diagram_s_address_is_checked(self):
+        """With the <img> gone, the check of every `.src =` has nothing to look at: this one
+        looks at the mask's address instead."""
+        urls = [s for s in string_literals(self.js) if "url(" in s]
+        self.assertEqual(urls, ['url("/rig/'])
+        joined = re.findall(r"'url\(\"/rig/'\s*\+\s*([\w.]+)\s*\+", self.js)
+        self.assertEqual(joined, ["p.image"])
+        self.assertIn("RIG_IMAGE.test(", self.js)
 
 
 if __name__ == "__main__":

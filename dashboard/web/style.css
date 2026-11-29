@@ -7,8 +7,8 @@
    out by the shape of their own region (container queries), not by the window's width.
 
    A well-made instrument panel: Bahnschrift (a DIN face) in its condensed and normal widths, 1px
-   line work, corner-bracketed panes, labelled data blocks. One cyan for the instrument; amber,
-   red and green only for states, always with a shape and a word.
+   line work, corner-bracketed panes, labelled data blocks. One accent, taken from the base color;
+   amber, red and green only for states, always with a shape and a word.
 
    The page, chosen by the window's shape (PLAN §11):
      landscape (1920x1080)  the strip runs the full width; alerts across the top of the view; the
@@ -31,25 +31,40 @@
   --w-cond: condensed;          /* Bahnschrift width axis, via font-stretch */
   --w-semi: semi-condensed;
 
-  /* color: every text color 7:1 or better on --c-bg, --c-pane and --c-pane-2 */
-  --c-bg: #060A0E;
-  --c-pane: #0A1017;
-  --c-pane-2: #10161E;
-  --c-line: #18222D;
-  --c-line-2: #263444;
-  --c-br: #4A6176;              /* corner brackets */
-  --c-text: #E4ECF2;            /* 16.6:1 */
-  --c-text-2: #A9B8C6;          /*  9.8:1 */
-  --c-text-3: #93A4B5;          /*  7.8:1 */
-  --c-accent: #46D3E6;          /* the instrument color */
-  --c-accent-dim: #1D5560;
+  /* color. The 13 derived colors are theme.derive((0, 0, 255)) in scdash/theme.py, the default
+     base. /theme.css, linked after this sheet, sets them again for the base in data/config.json
+     (design/theme/THEME.md), so these values show only when that sheet did not load. A test
+     compares them with the module: change them by running it, not by hand. Every text color is
+     7:1 or better on --c-bg, --c-pane and --c-pane-2 under every base. The revision of the
+     applied colors, --theme-rev, is set by /theme.css alone. */
+  --c-bg: #070A0F;
+  --c-pane: #0C1017;
+  --c-pane-2: #11161E;
+  --c-term: #090C13;          /* the terminal pane's fill */
+  --c-line: #1B212D;
+  --c-line-2: #2A3345;
+  --c-br: #525F78;            /* corner brackets */
+  --c-text: #E7EBF3;          /* 16.6:1; also the ink of the rig diagrams */
+  --c-term-text: #D6DBE5;     /* the terminal's text, 14.1:1 on --c-term */
+  --c-text-2: #AEB7C7;        /*  9.8:1 */
+  --c-text-3: #98A2B6;        /*  7.7:1 */
+  --c-accent: #83ABFF;        /* the accent, taken from the base color */
+  --c-accent-dim: #3E4E6F;
+  /* fixed: no base moves these (all-clear, attention, alarm and their fills, the failed-preflight
+     screen, the brand mark, the shadows); a light look would give each its own value */
   --c-ok: #4FDB8F;
   --c-warn: #FFB23E;
   --c-bad: #FF8578;
   --c-warn-tint: #241B0B;
   --c-bad-tint: #241010;
   --c-bad-hatch: #2E1212;
-  --c-claude: #D97757;
+  --c-bad-hatch-2: #1A0B0B;     /* the hatching's other stripe */
+  --c-fail-feed: #160909;       /* the failed-preflight screen: its feed, */
+  --c-fail-pane: #120707;       /* its panes */
+  --c-fail-line: #3A1A18;       /* and its rules */
+  --c-on-bad: #1A0505;          /* text on the alarm red */
+  --c-claude: #D97757;          /* a brand mark, not the instrument's color */
+  --c-shadow: rgba(0, 0, 0, .55);
 
   /* type scale: nothing below 18 px on this page */
   --t-cap: 18px;
@@ -252,7 +267,7 @@ button, input { font: inherit; color: inherit; }
 .panel { position: fixed; z-index: 20; top: var(--top, 90px); right: var(--right, 40px);
          width: min(620px, calc(100vw - 16px)); max-height: calc(100vh - var(--top, 90px) - 8px); overflow: auto;
          display: grid; gap: var(--s-5); padding: var(--s-5); background: var(--c-pane-2);
-         border: 1px solid var(--c-line-2); box-shadow: 0 18px 48px rgba(0, 0, 0, .55), inset 0 2px 0 var(--c-accent-dim); }
+         border: 1px solid var(--c-line-2); box-shadow: 0 18px 48px var(--c-shadow), inset 0 2px 0 var(--c-accent-dim); }
 .panel__part { display: grid; gap: var(--s-3); }
 .panel__part + .panel__part { padding-top: var(--s-5); border-top: var(--hair-2); }
 .panel__h { display: flex; align-items: baseline; gap: var(--s-3); }
@@ -291,7 +306,7 @@ button, input { font: inherit; color: inherit; }
 .toast { position: fixed; z-index: 30; bottom: 24px; right: var(--right, 40px); max-width: min(620px, calc(100vw - 16px));
          display: flex; align-items: flex-start; gap: var(--s-3); margin: 0; padding: var(--s-4) var(--s-5);
          background: var(--c-warn-tint); border: 1px solid var(--c-warn); border-left-width: 4px; color: var(--c-text);
-         font-size: var(--t-s); font-stretch: var(--w-semi); box-shadow: 0 18px 48px rgba(0, 0, 0, .55); cursor: pointer;
+         font-size: var(--t-s); font-stretch: var(--w-semi); box-shadow: 0 18px 48px var(--c-shadow); cursor: pointer;
          animation: arrive var(--ease) both; }
 .toast .i { font-size: 24px; color: var(--c-warn); stroke-linejoin: round; margin-top: 1px; }
 
@@ -321,7 +336,7 @@ button, input { font: inherit; color: inherit; }
 .alert--ok { --b: var(--c-ok); --fill: var(--c-pane-2); border-left-color: var(--c-ok); }
 .alert--ok .alert__icon, .alert--ok .alert__kind, .alert--ok .alert__do { color: var(--c-ok); }
 .alert--bad { --b: var(--c-bad); border-left-width: 8px; border-left-color: var(--c-bad); padding: var(--s-5);
-               --fill: repeating-linear-gradient(135deg, var(--c-bad-hatch) 0 14px, #1A0B0B 14px 28px);
+               --fill: repeating-linear-gradient(135deg, var(--c-bad-hatch) 0 14px, var(--c-bad-hatch-2) 14px 28px);
                box-shadow: inset 0 0 0 2px var(--c-bad); }
 .alert--bad .alert__icon, .alert--bad .alert__kind, .alert--bad .alert__do { color: var(--c-bad); }
 .alert--bad .alert__icon { font-size: 50px; }
@@ -803,14 +818,14 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 /* PREFLIGHT -------------------------------------------------------------------
    The loudest state when it fails: the view is hatched red. */
 .app.is-fail .view {
-  background: repeating-linear-gradient(135deg, var(--c-bad-hatch) 0 14px, #1A0B0B 14px 28px);
+  background: repeating-linear-gradient(135deg, var(--c-bad-hatch) 0 14px, var(--c-bad-hatch-2) 14px 28px);
   box-shadow: inset 0 0 0 3px var(--c-bad);
 }
-.app.is-fail .feed { background: #160909; }
+.app.is-fail .feed { background: var(--c-fail-feed); }
 .v--preflight { justify-content: center; gap: var(--s-5); }
 .fail__head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-5); align-items: center;
               padding: var(--s-5); background: var(--c-pane); border: 1px solid var(--c-line-2); }
-.fail__head--fail { background: #120707; border-color: var(--c-bad); animation: arrive var(--ease) both; }
+.fail__head--fail { background: var(--c-fail-pane); border-color: var(--c-bad); animation: arrive var(--ease) both; }
 .fail__head--pass { border-color: var(--c-ok); }
 .fail__icon { font-size: 96px; color: var(--c-text-3); stroke-width: 1.5; stroke-linejoin: round; }
 .fail__head--fail .fail__icon { color: var(--c-bad); }
@@ -826,11 +841,11 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .pfnote > p { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
 .pfnote .i { font-size: 22px; color: var(--c-ok); }
 .devs { --fill: var(--c-pane); padding: var(--s-2) var(--s-5); }
-.devs--fail { --fill: #120707; --b: var(--c-bad); }
+.devs--fail { --fill: var(--c-fail-pane); --b: var(--c-bad); }
 .dev { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: var(--s-5); align-items: center;
        padding: var(--s-3) 0; font-stretch: var(--w-semi); }
 .dev + .dev { border-top: var(--hair); }
-.devs--fail .dev + .dev { border-top-color: #3A1A18; }
+.devs--fail .dev + .dev { border-top-color: var(--c-fail-line); }
 .dev__slot { font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .16em; text-transform: uppercase;
              color: var(--c-text-3); }
 .dev__name { display: grid; min-width: 0; }
@@ -842,7 +857,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .dev--bad .dev__mark { color: var(--c-bad); }
 .dev--ok .dev__mark { color: var(--c-ok); }
 .dev__mark--info { color: var(--c-text-3); border-style: dashed; }
-.do { display: grid; gap: var(--s-2); padding: var(--s-5); background: var(--c-bad); color: #1A0505; }
+.do { display: grid; gap: var(--s-2); padding: var(--s-5); background: var(--c-bad); color: var(--c-on-bad); }
 .do__k { font: 700 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .2em; text-transform: uppercase; }
 .do__text { font: 600 var(--t-xl)/1.15 var(--f-ui); font-stretch: var(--w-semi); }
 .pfnotes { display: grid; gap: var(--s-3); }
@@ -947,7 +962,14 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .dg__cap { flex: none; display: flex; align-items: baseline; gap: var(--s-3); }
 .dg__stage { flex: 1 1 auto; min-height: 0; min-width: 0; display: grid; place-items: center; }
 .dg__art { position: relative; }
-.dg__img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; max-width: none; user-select: none; }
+/* The diagram: its PNG (one ink with alpha) as a mask over a box in the text color, so the line work
+   follows the base color and the image files stay as they are. app.js sets --art on the box. With
+   no --art the mask falls back to a transparent image: a masked box with no mask at all would be
+   a solid rectangle in the text color. */
+.dg__img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; max-width: none; user-select: none;
+           background-color: var(--c-text);
+           -webkit-mask: var(--art, linear-gradient(transparent, transparent)) center / 100% 100% no-repeat;
+           mask: var(--art, linear-gradient(transparent, transparent)) center / 100% 100% no-repeat; }
 
 /* a button's number, drawn by the page over the art's own mark */
 .dn { position: absolute; z-index: 1; display: grid; place-items: center; margin: 0; padding: 0; border: 0; border-radius: 50%;
@@ -1296,8 +1318,8 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 
 /* ----------------------------------------------------------- Claude terminal
    A placeholder in this stage; stage 4b puts the real terminal in this region. */
-.term { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; --fill: #080D12;
-        font: 400 var(--t-term)/1.55 var(--f-mono); color: #D3DCE4; }
+.term { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; --fill: var(--c-term);
+        font: 400 var(--t-term)/1.55 var(--f-mono); color: var(--c-term-text); }
 @media (orientation: landscape) { .term { border-left: var(--hair-2); } }
 @media (orientation: portrait)  { .term { border-top: var(--hair-2); } }
 .term__bar { display: flex; align-items: center; gap: var(--s-3); height: 52px; flex: none; padding: 0 var(--s-6);

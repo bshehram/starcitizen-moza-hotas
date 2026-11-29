@@ -72,11 +72,13 @@ def main(argv=None):
 
     run = sub.add_parser("run", help="run the service in the foreground until Ctrl+C (for development)")
     _instance_args(run)
+    _base_args(run)
     run.add_argument("--background", action="store_true",
                      help="how `start` runs it: log to the data folder only, and exit at once after a `stop`")
 
     st = sub.add_parser("start", help="start the background service and wait until it answers")
     _instance_args(st)
+    _base_args(st)
     st.add_argument("--wait", type=float, default=15.0, help="seconds to wait for it to answer (default 15)")
 
     sp = sub.add_parser("stop", help="stop the service; it stays stopped until `start`")
@@ -103,6 +105,7 @@ def main(argv=None):
     rp.add_argument("--live", help="the game's LIVE folder, to find a backup by name")
     rp.add_argument("--plan", help="a plan.json to replay with (copied into the replay's own folder; "
                                    "for example dashboard/plan.example.json). Without it there is no plan")
+    _base_args(rp)
 
     op = sub.add_parser("open", help="open the dashboard in its own window, starting the service if it is not running")
     _instance_args(op)
@@ -136,6 +139,22 @@ def _port_arg(text):
     if not lo <= v <= hi:
         raise argparse.ArgumentTypeError("a port from %d to %d" % (lo, hi))
     return v
+
+
+def _base_arg(text):
+    """--base: what theme.parse_base accepts, as the canonical "r,g,b"; anything else is a usage error."""
+    from scdash import theme
+    rgb = theme.parse_base(text)
+    if rgb is None:
+        raise argparse.ArgumentTypeError("not a base color: %r (three whole numbers 0 to 255, such as 0,0,255)"
+                                         % text[:40])
+    return "%d,%d,%d" % rgb
+
+
+def _base_args(p):
+    p.add_argument("--base", type=_base_arg, metavar="R,G,B",
+                   help="the base color for this run, as MOZA Cockpit writes an LED color "
+                        "(default: theme.base in data/config.json, else 0,0,255); the file's theme is then not read")
 
 
 def _instance_args(p):
@@ -174,7 +193,7 @@ def cmd_run(args):
                   % (info["run"]["pid"], info["port"]))
             return service.EXIT_RUNNING
     svc = service.Service(paths.data, log, settings, background=args.background, notes=notes,
-                          console=not args.background)
+                          console=not args.background, base=args.base)
     code = svc.run()
     if not args.background and svc.refusal:
         why = svc.refusal
@@ -187,7 +206,8 @@ def cmd_run(args):
 
 def _forward(args, paths):
     out = ["--data", str(paths.data)]
-    for flag, val in (("--port", args.port), ("--live", args.live), ("--process", args.process)):
+    for flag, val in (("--port", args.port), ("--live", args.live), ("--process", args.process),
+                      ("--base", getattr(args, "base", None))):        # `open` has no --base
         if val is not None:
             out += [flag, str(val)]
     if args.log:
@@ -210,6 +230,18 @@ def cmd_start(args):
     return _ensure_running(args, paths, settings, print)[0]
 
 
+def _already_running(args, info, say):
+    """What `start` and `open` say when an instance already answers. They started nothing, so a
+    `--base` given (`start` has one, `open` none) was not applied: the running instance keeps its
+    own base color, and only a new start takes the flag (the review, T034: it was dropped without
+    a word)."""
+    say("Already running: pid %d, http://127.0.0.1:%d/" % (info["run"]["pid"], info["port"]))
+    base = getattr(args, "base", None)
+    if base is not None:
+        say("--base %s was not applied: the running instance keeps its own base color. To use it, "
+            "stop the service, then start it again with --base %s." % (base, base))
+
+
 def _ensure_running(args, paths, settings, say):
     """`start`'s work, shared with `open`: make sure an instance for this data folder answers,
     starting one if none does. Each message goes to `say`. Returns (exit code, instance info)."""
@@ -224,12 +256,12 @@ def _ensure_running(args, paths, settings, say):
             return 1, None
     info = service.instance_info(paths, port)
     if info["healthy"]:
-        say("Already running: pid %d, http://127.0.0.1:%d/" % (info["run"]["pid"], info["port"]))
+        _already_running(args, info, say)
         return 0, info
     if info["lock_held"]:
         info = _wait_healthy(paths, port, args.wait)
         if info["healthy"]:
-            say("Already running: pid %d, http://127.0.0.1:%d/" % (info["run"]["pid"], info["port"]))
+            _already_running(args, info, say)
             return 0, info
         say("An instance holds the lock for %s but does not answer; not starting another. "
             "See %s." % (paths.data, paths.log))
@@ -242,7 +274,7 @@ def _ensure_running(args, paths, settings, say):
             if code == service.EXIT_RUNNING:
                 info = _wait_healthy(paths, port, max(1.0, end - time.monotonic()))
                 if info["healthy"]:
-                    say("Already running: pid %d, http://127.0.0.1:%d/" % (info["run"]["pid"], info["port"]))
+                    _already_running(args, info, say)
                     return 0, info
             if code == service.EXIT_PORT:
                 kind, why = service.probe_health(port)
@@ -369,6 +401,9 @@ def cmd_status(args):
     print("  CPU       %.1f s in all; below-normal priority: %s" % (s.get("cpu_s", 0), "yes" if s.get("below_normal_priority") else "no"))
     print("  Pages     %s connected; %s state sends; %s errors caught" % (
         s.get("pages"), s.get("publishes"), s.get("errors")))
+    th = s.get("theme") or {}
+    if th.get("base"):
+        print("  Theme     %s (%s)" % (th["base"], th.get("from")))
     b = s.get("board") or {}
     if b.get("view"):
         how = "picked by hand; the rules would show %s" % b.get("auto") if b.get("picked") else "rule %s" % b.get("rule")
@@ -450,7 +485,7 @@ def cmd_replay(args):
         info = {"source": src.name, "speed": round(speed, 1), "from": iso(first), "to": iso(last)}
         svc = service.Service(data, feed, settings, mode="replay", clock=clock, probe=feeder, feeder=feeder,
                               notes=notes, replay_info=info, exit_when_done=args.exit_at_end, console=True,
-                              plan_path=plan_copy)
+                              plan_path=plan_copy, base=args.base)
         feeder.logger = svc.log
         print("Replay of %s (%s of log) at %.1fx%s: http://127.0.0.1:%d/  data %s%s. Ctrl+C to stop." % (
             src.name, _span_words(span), speed, " with the plan %s" % Path(args.plan).name if args.plan else "",

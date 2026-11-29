@@ -10,8 +10,10 @@ import json
 import logging
 import os
 import random
+import re
 import secrets
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -20,7 +22,7 @@ from unittest import mock
 
 import scdash_testlib as lib
 import test_service_helpers as h
-from scdash import config, server, service
+from scdash import config, server, service, theme
 from scdash.service import Service
 from test_service import Case, Clock, Mono, Probe, answers, run_in_thread, settings
 from test_server import Stream
@@ -1788,6 +1790,541 @@ class StatusPrivacy(FixCase):
                          "only the folder itself, not a name that starts like it")
         self.assertIn("withheld", st["session"])
         self.assertEqual(st["session"]["withheld_tips"], 0)       # the tip-shaped ones (round 5)
+
+
+# ---------------------------------------------------------------------------- the base color
+# design/theme/THEME.md, "Tests that must exist (stage A)", settings and service.
+
+GREEN, RED, BLUE = "0,255,0", "255,0,0", "0,0,255"
+_MTIME = [1_700_000_000 * 10 ** 9]
+
+
+def write_config(data_dir, content):
+    """data/config.json with `content` (an object as JSON, or bytes as they are), its time set to
+    a new value each call: two writes of one size within the same tick of the file clock would
+    otherwise share a signature."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    path = data_dir / config.CONFIG_NAME
+    raw = content if isinstance(content, bytes) else json.dumps(content).encode("utf-8")
+    path.write_bytes(raw)
+    _MTIME[0] += 10 ** 9
+    os.utime(path, ns=(_MTIME[0], _MTIME[0]))
+    return path
+
+
+def sent_theme(svc):
+    return json.loads(svc.hub.latest)["service"]["theme"]
+
+
+def css_rev(css):
+    m = re.search(r"--theme-rev:(r[0-9a-f]{12});", css)
+    return m.group(1) if m else None
+
+
+class ThemeSettings(unittest.TestCase):
+    """load_settings and its one reader of config.json."""
+
+    def load(self, content):
+        with lib.TempDir() as d:
+            write_config(d, content)
+            return config.load_settings(d)
+
+    def test_each_accepted_form_gives_the_canonical_text(self):
+        for value, want in (("0,255,0", GREEN), ("rgb(0, 255, 0)", GREEN), ("#00ff00", GREEN), ([0, 255, 0], GREEN),
+                            (" 0 255 0 ", GREEN), ("000,255,000", GREEN), ("RGB(255 0 0)", RED)):
+            s, notes = self.load({"theme": {"base": value}})
+            self.assertEqual(s["theme"]["base"], want, value)
+            self.assertEqual(notes, [], value)
+
+    def test_a_refused_one_gives_the_default_and_a_note(self):
+        for theme_value in ({"base": "blue"}, {"base": [0, 0, 255.0]}, {"base": "256,0,0"}, {"base": 5},
+                            {"base": None}, {"base": "0,0,255,0"}, "0,255,0", [0, 255, 0], None):
+            s, notes = self.load({"theme": theme_value, "port": 50001})
+            self.assertEqual(s["theme"]["base"], BLUE, theme_value)
+            self.assertEqual(s["port"], 50001, "the other settings are still read")
+            self.assertEqual(len(notes), 1, (theme_value, notes))
+            self.assertIn("'theme'", notes[0])
+
+    def test_a_file_with_a_byte_order_mark_is_read(self):
+        s, notes = self.load(b"\xef\xbb\xbf" + json.dumps({"port": 50001, "theme": {"base": GREEN}}).encode("utf-8"))
+        self.assertEqual(notes, [])
+        self.assertEqual((s["port"], s["theme"]["base"]), (50001, GREEN))
+
+    def test_too_large_and_too_deep_give_the_defaults_and_raise_nothing(self):
+        big = b'{"port": 50001, "_pad": "' + b"x" * config.MAX_CONFIG_BYTES + b'"}'
+        self.assertGreater(len(big), config.MAX_CONFIG_BYTES + 1)
+        just_over = b" " * (config.MAX_CONFIG_BYTES - 14) + b'{"port": 50001}'   # 1 MB and one byte
+        self.assertEqual(len(just_over), config.MAX_CONFIG_BYTES + 1)
+        deep = b"[" * 100_000 + b"]" * 100_000
+        deep_obj = b'{"port": 50001, "x": ' + b"[" * 100_000 + b"]" * 100_000 + b"}"
+        for raw, why in ((big, "larger than"), (just_over, "larger than"), (deep, "nested too deep"),
+                         (deep_obj, "nested too deep"), (b"[1, 2", "not JSON"), (b"\xff\xfe{}", "not UTF-8"),
+                         (b"[1]", "not a JSON object")):
+            s, notes = self.load(raw)
+            self.assertEqual(s, config.DEFAULTS, why)
+            self.assertEqual(len(notes), 1, (why, notes))
+            self.assertIn(why, notes[0])
+        exact = b" " * (config.MAX_CONFIG_BYTES - 14) + b'{"port":50001}'           # exactly 1 MB is read
+        self.assertEqual(len(exact), config.MAX_CONFIG_BYTES)
+        self.assertEqual(self.load(exact)[0]["port"], 50001)
+
+    def test_at_most_1_mb_and_one_byte_is_read(self):
+        """A 100 MB config.json costs no 100 MB of memory: the reader asks for the bound and one
+        byte, whatever the file's size."""
+        asked = []
+        real = open
+
+        class Recording:
+            def __init__(self, f):
+                self.f = f
+
+            def read(self, n=-1):
+                asked.append(n)
+                return self.f.read(n)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.f.close()
+
+        with lib.TempDir() as d:
+            path = write_config(d, b" " * (3 * config.MAX_CONFIG_BYTES) + b"{}")
+            with mock.patch.object(config, "open", create=True, new=lambda *a, **kw: Recording(real(*a, **kw))):
+                kind, why = config.read_config(path)
+        self.assertEqual((kind, why), ("damaged", "larger than 1024 KB"))
+        self.assertEqual(asked, [config.MAX_CONFIG_BYTES + 1])
+
+    def test_a_folder_in_its_place_gives_the_defaults(self):
+        with lib.TempDir() as d:
+            (d / config.CONFIG_NAME).mkdir()
+            s, notes = config.load_settings(d)
+            self.assertEqual(s, config.DEFAULTS)
+            self.assertEqual(len(notes), 1)
+            self.assertIn("could not be read", notes[0])
+
+    def test_the_reader_never_raises(self):
+        with lib.TempDir() as d:
+            for raw in (b"", b"\x00" * 100, b'{"a": NaN}', b'{"a": 1e999}', b'"\\ud800"', b"{" * 50_000):
+                kind, value = config.read_config(write_config(d, raw))
+                self.assertIn(kind, ("object", "damaged"), raw[:20])
+            self.assertEqual(config.read_config(d / "nothing.json"), ("missing", None))
+            self.assertEqual(config.config_signature(d / "nothing.json"), "missing")
+            self.assertIsNone(config.config_signature(d), "a folder has no signature")
+
+
+class ThemeSheet(WiringCase):
+    """GET /theme.css on a running instance."""
+
+    def test_the_sheet_route(self):
+        write_config(self.inst.data, {"theme": {"base": GREEN}})
+        self.inst.write_log(RUN_A)
+        svc = self.make(running=False)
+        t, out = run_in_thread(svc)
+        try:
+            run = h.wait_until(lambda: service.read_json(svc.paths.run), 10)
+            port = run["port"]
+            self.assertTrue(h.wait_until(lambda: answers(port), 10))
+            status, headers, body = h.request(port, "GET", "/theme.css")
+            self.assertEqual(status, 200)
+            self.assertEqual(headers["content-type"], "text/css; charset=utf-8")
+            self.assertEqual(headers["cache-control"], "no-store")
+            want = theme.sheet(theme.derive((0, 255, 0))["tokens"])
+            self.assertEqual(body.decode("ascii"), want[1])
+            self.assertEqual(css_rev(body.decode("ascii")), answers(port)["service"]["theme"]["rev"])
+            self.assertEqual(answers(port)["service"]["theme"], {"base": GREEN, "rev": want[0], "accent": "base",
+                                                                  "pale": theme.derive((0, 255, 0))["pale"]})
+            for q in ("?v=anything", "?v=" + want[0], "?v=r000000000000&x=1", "?"):
+                self.assertEqual(h.request(port, "GET", "/theme.css" + q)[2], body, q)
+            for site in ("cross-site", "same-site"):
+                self.assertEqual(h.request(port, "GET", "/theme.css", {"Sec-Fetch-Site": site})[0], 403, site)
+            self.assertEqual(h.request(port, "GET", "/theme.css", {"Sec-Fetch-Site": "same-origin"})[0], 200)
+            self.assertEqual(h.request(port, "POST", "/theme.css")[0], 405)
+            self.assertEqual(svc.status()["theme"]["from"], "config.json")
+        finally:
+            svc.request_stop()
+            t.join(15)
+        self.assertEqual(out.get("code"), service.EXIT_OK)
+
+
+class ThemeLive(WiringCase):
+    """The live look: one stat on a turn that runs anyway, a read only on a new signature, and
+    each row of THEME.md's table ("How a change takes effect")."""
+
+    def look(self, svc):
+        svc._next_theme_check = 0.0                     # the look is due (it is at most once a second)
+        svc.tick()
+
+    def logged(self, svc):
+        return svc.paths.log.read_text(encoding="utf-8")
+
+    def test_a_new_base_reaches_the_next_message_with_its_log_line(self):
+        svc = self.started(RUN_A, running=False)
+        self.assertEqual(sent_theme(svc)["base"], BLUE)
+        sent = svc.publishes
+        write_config(self.inst.data, {"theme": {"base": GREEN}})
+        self.look(svc)
+        self.assertEqual(sent_theme(svc)["base"], GREEN)
+        self.assertEqual(sent_theme(svc)["rev"], theme.sheet(theme.derive((0, 255, 0))["tokens"])[0])
+        self.assertEqual(svc.publishes, sent + 1, "sent on that turn")
+        self.assertIn("theme base 0,255,0 (was 0,0,255)", self.logged(svc))
+        self.assertEqual(svc.theme.css, theme.sheet(theme.derive((0, 255, 0))["tokens"])[1].encode("ascii"))
+        self.assertEqual(svc.status()["theme"], dict(sent_theme(svc), **{"from": "config.json"}))
+        self.look(svc)
+        self.assertEqual(svc.publishes, sent + 1, "nothing changed: nothing sent")
+
+    def test_never_there_is_the_default_and_nothing_logged(self):
+        svc = self.started(RUN_A, running=False)
+        for _ in range(3):
+            self.look(svc)
+        self.assertEqual(sent_theme(svc)["base"], BLUE)
+        self.assertEqual(svc._theme_sig, "missing")
+        self.assertEqual(svc.status()["theme"]["from"], "default")
+        log = self.logged(svc)
+        self.assertNotIn("config.json", log)
+        self.assertNotIn("theme", log)
+
+    def test_gone_is_the_default_logged_once(self):
+        write_config(self.inst.data, {"theme": {"base": GREEN}})
+        svc = self.started(RUN_A, running=False, theme={"base": GREEN})
+        self.assertEqual(sent_theme(svc)["base"], GREEN)
+        self.assertNotIn("theme base", self.logged(svc), "the first look finds the base the service started with")
+        (self.inst.data / config.CONFIG_NAME).unlink()
+        for _ in range(3):
+            self.look(svc)
+        self.assertEqual(sent_theme(svc)["base"], BLUE)
+        self.assertEqual(self.logged(svc).count("config.json is gone"), 1)
+        self.assertEqual(svc.status()["theme"]["from"], "default")
+
+    def test_refused_is_the_default_and_the_note(self):
+        write_config(self.inst.data, {"theme": {"base": GREEN}})
+        svc = self.started(RUN_A, running=False)
+        write_config(self.inst.data, {"theme": {"base": "blue"}})
+        self.look(svc)
+        self.assertEqual(sent_theme(svc)["base"], BLUE)
+        self.assertIn("setting 'theme' has the wrong type", self.logged(svc))
+        self.assertEqual(svc.status()["theme"]["from"], "default")
+
+    def test_absent_is_the_default_and_other_keys_need_a_restart(self):
+        write_config(self.inst.data, {"theme": {"base": GREEN}, "port": 50001})
+        svc = self.started(RUN_A, running=False)
+        write_config(self.inst.data, {"port": 50002, "_note": "comments are no setting", "nonsense": 1})
+        self.look(svc)
+        self.assertEqual(sent_theme(svc)["base"], BLUE)
+        log = self.logged(svc)
+        self.assertIn("config.json changed port: a restart is needed for that", log)
+        self.assertNotIn("_note", log)
+        self.assertEqual(svc.port, 0, "the running settings are untouched")
+
+    def test_a_damaged_file_keeps_the_theme_and_the_loop_turns(self):
+        write_config(self.inst.data, {"theme": {"base": GREEN}})
+        svc = self.started(RUN_A, running=False)
+        self.assertEqual(sent_theme(svc)["base"], GREEN)
+        damaged = ((b'{"theme": {"base": "255,0,0"}, "_pad": "' + b"x" * config.MAX_CONFIG_BYTES + b'"}', "larger than"),
+                   (b'{"theme": ' + b"[" * 100_000 + b"]" * 100_000 + b"}", "nested too deep"),
+                   (b'{"theme": {"base": "255,0,0"', "not JSON"), (b"\xff\xfe\x00", "not UTF-8"),
+                   (b'["255,0,0"]', "not a JSON object"))
+        for raw, why in damaged:
+            write_config(self.inst.data, raw)
+            turns = svc.publishes
+            self.look(svc)
+            self.look(svc)
+            self.assertEqual(sent_theme(svc)["base"], GREEN, why)
+            self.assertEqual(self.logged(svc).count(why), 1, why)
+            self.assertEqual(svc.errors, 0, why)
+            self.assertGreaterEqual(svc.publishes, turns)
+        write_config(self.inst.data, b"\xef\xbb\xbf" + json.dumps({"theme": {"base": RED}}).encode("utf-8"))
+        self.look(svc)
+        self.assertEqual(sent_theme(svc)["base"], RED, "a byte-order mark is read live too")
+
+    def test_a_folder_in_its_place_keeps_the_theme_and_is_tried_again(self):
+        write_config(self.inst.data, {"theme": {"base": GREEN}})
+        svc = self.started(RUN_A, running=False)
+        path = self.inst.data / config.CONFIG_NAME
+        path.unlink()
+        path.mkdir()
+        for _ in range(3):
+            self.look(svc)
+        self.assertEqual(sent_theme(svc)["base"], GREEN)
+        self.assertEqual(self.logged(svc).count("cannot be looked at"), 1, "logged once for that state")
+        path.rmdir()
+        write_config(self.inst.data, {"theme": {"base": RED}})
+        self.look(svc)
+        self.assertEqual(sent_theme(svc)["base"], RED)
+
+    def test_a_look_that_fails_keeps_the_theme_and_the_loop(self):
+        svc = self.started(RUN_A, running=False)
+        write_config(self.inst.data, {"theme": {"base": GREEN}})
+        with mock.patch.object(service.themelib, "derive", side_effect=RuntimeError("broken")):
+            for _ in range(3):
+                self.look(svc)
+            self.assertEqual(sent_theme(svc)["base"], BLUE)
+        self.assertGreaterEqual(svc.errors, 1)
+        self.assertEqual(self.logged(svc).count("error in looking at the theme"), 1)
+        self.look(svc)
+        self.assertEqual(sent_theme(svc)["base"], GREEN, "the file was not counted as judged while derive failed")
+
+    def test_the_look_rides_the_turns_at_most_once_a_second(self):
+        svc = self.started(RUN_A, running=True)
+        svc.mono = Mono(5000.0)
+        svc._next_theme_check = 0.0
+        svc.tick()
+        write_config(self.inst.data, {"theme": {"base": GREEN}})
+        svc.mono.t += 0.5
+        svc.tick()
+        self.assertEqual(sent_theme(svc)["base"], BLUE, "not before PLAN_CHECK_SECONDS")
+        svc.mono.t += config.PLAN_CHECK_SECONDS
+        svc.tick()
+        self.assertEqual(sent_theme(svc)["base"], GREEN)
+
+    def test_no_wake_up_of_its_own(self):
+        import inspect
+        src = inspect.getsource(Service._next_wait)
+        self.assertNotIn("theme", src, "the loop's wait knows nothing of the theme")
+
+    def test_the_first_look_logs_only_a_base_the_service_did_not_start_with(self):
+        write_config(self.inst.data, {"theme": {"base": GREEN}})
+        svc = self.started(RUN_A, running=False)         # its settings say blue: the file changed since
+        self.assertEqual(sent_theme(svc)["base"], GREEN)
+        self.assertIn("theme base 0,255,0 (was 0,0,255)", self.logged(svc))
+
+    def test_the_first_look_does_not_repeat_the_start_s_note(self):
+        """A refused theme is noted by load_settings at the start; the first look stands for that
+        read and says nothing, a later one says it once (the review: logged twice went unseen)."""
+        write_config(self.inst.data, {"theme": {"base": "blue"}})
+        self.assertEqual(len(config.load_settings(self.inst.data)[1]), 1, "the start's own note")
+        svc = self.started(RUN_A, running=False)
+        self.assertNotIn("has the wrong type", self.logged(svc))
+        write_config(self.inst.data, {"theme": {"base": [0, 0]}})
+        self.look(svc)
+        self.assertEqual(self.logged(svc).count("config: setting 'theme' has the wrong type"), 1)
+
+    def test_an_empty_theme_is_the_default_from_the_default(self):
+        """`{"theme": {}}` names no base: the default, and `status` says it came from the default
+        (the review: "from" counted the theme block, not its base)."""
+        self.assertEqual(config.theme_setting({"theme": {}}), (BLUE, False, None))
+        self.assertEqual(config.theme_setting({"theme": {"base": RED}}), (RED, True, None))
+        write_config(self.inst.data, {"theme": {"base": GREEN}})
+        svc = self.started(RUN_A, running=False)
+        self.assertEqual(svc.status()["theme"]["from"], "config.json")
+        write_config(self.inst.data, {"theme": {}})
+        self.look(svc)
+        self.assertEqual(sent_theme(svc)["base"], BLUE)
+        self.assertEqual(svc.status()["theme"]["from"], "default")
+
+    def test_a_start_on_a_damaged_file_says_what_needs_a_restart(self):
+        """Damaged at the start: the start ran on the defaults, so the first good file's other
+        settings need a restart, and the log says so (the review's P2, T034)."""
+        write_config(self.inst.data, b'{"port": 50001, "theme": {"base": "0,255,0"}')
+        svc = self.started(RUN_A, running=False)
+        self.assertIn("not JSON", self.logged(svc))
+        self.assertNotIn("a restart is needed", self.logged(svc))
+        write_config(self.inst.data, {"port": 50001, "theme": {"base": GREEN}})
+        self.look(svc)
+        self.assertEqual(sent_theme(svc)["base"], GREEN)
+        self.assertIn("config.json changed port: a restart is needed for that", self.logged(svc))
+        self.look(svc)
+        self.assertEqual(self.logged(svc).count("a restart is needed"), 1)
+
+    def test_a_good_start_says_nothing_until_the_file_changes(self):
+        """The other side of P2: a start that could read the file runs on its settings, so the
+        first look notices nothing, and a later change does."""
+        write_config(self.inst.data, {"port": 50001, "theme": {"base": GREEN}})
+        svc = self.started(RUN_A, running=False)
+        self.look(svc)
+        self.assertNotIn("a restart is needed", self.logged(svc))
+        write_config(self.inst.data, {"port": 50002, "theme": {"base": GREEN}})
+        self.look(svc)
+        self.assertIn("config.json changed port: a restart is needed for that", self.logged(svc))
+
+
+class ThemeFirstLook(WiringCase):
+    def test_the_first_look_is_before_the_server_answers(self):
+        """`_run` looks once before the server starts, so /theme.css and `status` are the file's
+        from the first request; the start's read here is held back, so no later look can stand in
+        for it (the review: with the first look gone, the defaults were served until a turn)."""
+        write_config(self.inst.data, {"theme": {"base": GREEN}})
+        self.inst.write_log(RUN_A)
+        svc = self.make(running=False)                   # its settings say blue
+        gate = threading.Event()
+        real = svc.start_reading
+
+        def held_back():
+            gate.wait(20)
+            return real()
+        svc.start_reading = held_back
+        t, out = run_in_thread(svc)
+        try:
+            run = h.wait_until(lambda: service.read_json(svc.paths.run), 10)
+            self.assertTrue(run, "run.json is written before the first read")
+            status, _, body = h.request(run["port"], "GET", "/theme.css")
+            self.assertEqual(status, 200)
+            self.assertEqual(css_rev(body.decode("ascii")), theme.sheet(theme.derive((0, 255, 0))["tokens"])[0])
+            self.assertEqual(svc.status()["theme"]["base"], GREEN)
+            self.assertEqual(svc.status()["theme"]["from"], "config.json")
+            self.assertFalse(gate.is_set(), "and the first read has not run yet")
+        finally:
+            gate.set()
+            svc.request_stop()
+            t.join(15)
+        self.assertEqual(out.get("code"), service.EXIT_OK)
+
+
+@unittest.skipUnless(sys.platform == "win32", "a file held with no sharing is Windows behavior")
+class ThemeHeld(WiringCase):
+    def hold(self, path):
+        """config.json opened with no sharing, as an editor or a scanner may hold it; returns the
+        function that lets it go."""
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                    wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        k32.CreateFileW.restype = wintypes.HANDLE
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = k32.CreateFileW(str(path), 0x80000000, 0, None, 3, 0x80, None)
+        self.assertNotEqual(handle, wintypes.HANDLE(-1).value)
+        done = []
+
+        def let_go():
+            if not done:
+                done.append(k32.CloseHandle(handle))
+        self.addCleanup(let_go)
+        return let_go
+
+    def look(self, svc, times=1):
+        for _ in range(times):
+            svc._next_theme_check = 0.0
+            svc.tick()
+
+    def test_held_then_let_go(self):
+        """With the signature recorded before the read, this one fails: the base would never come.
+        It starts from a base the file gave (green), so "the old base stays" is not the default: a
+        look that dropped to the default while the file is held fails here (the review, T034)."""
+        write_config(self.inst.data, {"theme": {"base": GREEN}, "port": 50001})
+        svc = self.started(RUN_A, running=False)         # the first look takes green from the file
+        self.assertEqual(sent_theme(svc)["base"], GREEN)
+        let_go = self.hold(write_config(self.inst.data, {"theme": {"base": RED}, "port": 50001}))
+        self.look(svc, 3)
+        self.assertEqual(sent_theme(svc)["base"], GREEN, "held: the old base stays")
+        self.assertEqual(svc.status()["theme"]["from"], "config.json")
+        self.assertEqual(svc.paths.log.read_text(encoding="utf-8").count("could not be opened"), 1)
+        let_go()
+        self.look(svc)                                   # nothing touched the file since
+        self.assertEqual(sent_theme(svc)["base"], RED, "let go: the new base arrives")
+        self.assertNotIn("a restart is needed", svc.paths.log.read_text(encoding="utf-8"),
+                         "a hold after a judged look does not reset what the file's settings were")
+
+    def test_a_start_that_found_it_held_says_what_needs_a_restart(self):
+        """Held from before the start: the start ran on the defaults, so once the file can be
+        read, its other settings need a restart, and the log says so (the review's P2, T034: no
+        line came, because the first judged look counted as the start's own read)."""
+        let_go = self.hold(write_config(self.inst.data, {"theme": {"base": GREEN}, "port": 50001,
+                                                         "keepalive_seconds": 20}))
+        svc = self.started(RUN_A, running=False)         # its settings are the defaults, as load_settings gives
+        self.assertEqual(sent_theme(svc)["base"], BLUE)
+        let_go()
+        self.look(svc)
+        self.assertEqual(sent_theme(svc)["base"], GREEN)
+        line = "config.json changed keepalive_seconds, port: a restart is needed for those"
+        self.assertIn(line, svc.paths.log.read_text(encoding="utf-8"))
+        self.look(svc)
+        self.assertEqual(svc.paths.log.read_text(encoding="utf-8").count("a restart is needed"), 1, "said once")
+
+
+class ThemeFlag(WiringCase):
+    """--base on run, start and replay; the file is not read for that run."""
+
+    def test_run_takes_the_flag_and_ignores_the_file(self):
+        write_config(self.inst.data, {"theme": {"base": RED}})
+        self.inst.write_log(RUN_A)
+        cmd = [sys.executable, str(h.SCRIPT), "run", "--background", "--base", "rgb(0, 255, 0)"] + \
+            [str(a) for a in self.inst.args()]
+        kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+        proc = subprocess.Popen(cmd, cwd=str(h.REPO), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, **kw)
+        self.inst.procs.append(proc)
+        self.assertTrue(h.wait_until(lambda: (answers(self.inst.port) or {}).get("service"), 20))
+        self.assertEqual(answers(self.inst.port)["service"]["theme"]["base"], GREEN)
+        write_config(self.inst.data, {"theme": {"base": RED}})
+        time.sleep(1.5)
+        self.assertEqual(answers(self.inst.port)["service"]["theme"]["base"], GREEN, "the file is not read")
+        r = h.cli("status", "--data", self.inst.data)
+        self.assertRegex(r.stdout, r"Theme +0,255,0 \(flag\)")
+        self.assertEqual(h.status(self.inst.port)["theme"]["from"], "flag")
+
+    def test_start_hands_the_flag_to_the_background_instance(self):
+        self.inst.write_log(RUN_A)
+        r = h.cli("start", *self.inst.args("--base", "#FF0000"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        try:
+            self.assertEqual(answers(self.inst.port)["service"]["theme"]["base"], RED)
+            st = h.cli("status", "--data", self.inst.data)
+            self.assertRegex(st.stdout, r"Theme +255,0,0 \(flag\)")
+        finally:
+            h.end_instance(self.inst.data)
+
+    def test_start_on_a_running_instance_says_the_flag_was_not_applied(self):
+        """`start --base` when an instance already runs starts nothing, so the flag does nothing:
+        it says so, and how to apply it (the review's P1, T034: it was dropped without a word)."""
+        self.inst.write_log(RUN_A)
+        r = h.cli("start", *self.inst.args())
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        try:
+            again = h.cli("start", *self.inst.args("--base", "#FF0000"))
+            self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+            self.assertIn("Already running", again.stdout)
+            self.assertIn("--base 255,0,0 was not applied", again.stdout)
+            self.assertIn("stop", again.stdout.split("not applied", 1)[1], "and how to apply it")
+            self.assertEqual(answers(self.inst.port)["service"]["theme"]["base"], BLUE)
+            plain = h.cli("start", *self.inst.args())
+            self.assertNotIn("not applied", plain.stdout, "nothing to say without the flag")
+        finally:
+            h.end_instance(self.inst.data)
+
+    def test_replay_takes_the_flag(self):
+        """`replay --base` hands the base to its service, and the replay folder's config.json is
+        not read for it (the review: a replay that dropped the flag went unseen)."""
+        data = self.inst.dir / "replay-data"
+        write_config(data, {"theme": {"base": GREEN}})
+        port = h.free_port()
+        cmd = [sys.executable, str(h.SCRIPT), "replay", str(h.RUN_A), "--minutes", "0.12", "--port", str(port),
+               "--data", str(data), "--base", "255,0,0", "--exit-at-end"]
+        kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if sys.platform == "win32" else {}
+        proc = subprocess.Popen(cmd, cwd=str(h.REPO), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, **kw)
+        self.inst.procs.append(proc)
+        self.addCleanup(h.end_instance, data)
+        seen = h.wait_until(lambda: ((answers(port) or {}).get("service") or {}).get("theme"), 30)
+        self.assertTrue(seen, "the replay answered")
+        self.assertEqual(seen["base"], RED)
+        self.assertEqual((h.status(port) or {}).get("theme", {}).get("from"), "flag")
+        self.assertEqual(proc.wait(60), 0)
+
+    def test_without_the_flag_status_names_the_file_or_the_default(self):
+        self.inst.write_log(RUN_A)
+        r = h.cli("start", *self.inst.args())
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        try:
+            self.assertRegex(h.cli("status", "--data", self.inst.data).stdout, r"Theme +0,0,255 \(default\)")
+            write_config(self.inst.data, {"theme": {"base": "0 255 0"}})
+            self.assertTrue(h.wait_until(lambda: answers(self.inst.port)["service"]["theme"]["base"] == GREEN, 20),
+                            "picked up within a loop turn, with no game process")
+            self.assertRegex(h.cli("status", "--data", self.inst.data).stdout, r"Theme +0,255,0 \(config.json\)")
+        finally:
+            h.end_instance(self.inst.data)
+
+    def test_a_bad_flag_is_a_usage_error(self):
+        for command in ("run", "start"):
+            r = h.cli(command, *self.inst.args("--base", "blue"))
+            self.assertEqual(r.returncode, 2, (command, r.stdout, r.stderr))
+            self.assertIn("not a base color", r.stderr)
+        r = h.cli("replay", str(h.RUN_A), "--port", str(self.inst.port), "--base", "0,0,256")
+        self.assertEqual(r.returncode, 2, r.stderr)
+        self.assertIn("not a base color", r.stderr)
+        r = h.cli("open", "--data", self.inst.data, "--base", "0,0,255")
+        self.assertEqual(r.returncode, 2, "open takes no --base")
+        self.assertFalse(service.Paths(self.inst.data).run.exists(), "nothing was started")
 
 
 if __name__ == "__main__":

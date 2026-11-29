@@ -11,7 +11,10 @@ adding and removing a quick timer work with real pointer events; a refused chang
 swallowed; Combat's objective outranks its tally and its controls' key shows only with a marked
 row on screen; Now's countdown many hours out steps back for the next step; a quiet service
 (keepalives only) stays live, a hung one (nothing at all on an open stream) raises the banner
-and is connected to again, a crashed one raises it and a restarted one reloads the page.
+and is connected to again, a crashed one raises it and a restarted one reloads the page; and
+the base color: /theme.css colors the first paint by itself, a change of config.json
+recolors the open page with no reload, a swap that fails keeps the colors and heals by itself,
+a revision that is not one adds no link, and no base moves a fixed color.
 
 The instance is the real service (`scdash.py run --background`) with a temporary data folder, a
 free port, a stand-in game process (test_service_helpers.FakeGame) and a sample log whose times
@@ -23,6 +26,7 @@ The helpers here (`Edge`, `shift_log`, `Scene`) are also what the page's capture
 import base64
 import json
 import os
+import re
 import shutil
 import socket
 import struct
@@ -33,6 +37,7 @@ import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 import scdash_testlib as lib
 import test_service_helpers as H
@@ -149,10 +154,13 @@ class Target:
         return out
 
     def pump(self, seconds=0.05):
-        """Read whatever events arrive in `seconds` (the protocol pushes them unasked)."""
+        """Read whatever events arrive in `seconds` (the protocol pushes them unasked), and no
+        longer: under a flood of events (a page asking for a sheet in a loop) a read until the
+        first quiet gap never ended (T039)."""
+        end = time.monotonic() + seconds
         self.ws.s.settimeout(seconds)
         try:
-            while True:
+            while time.monotonic() < end:
                 self.events.append(json.loads(self.ws.recv()))
         except (socket.timeout, TimeoutError):
             pass
@@ -204,9 +212,31 @@ class Target:
         self.ws.close()
 
 
+DEVTOOLS_PATH = re.compile(r"/devtools/browser/[0-9A-Fa-f-]{36}")
+
+
+def devtools_port(f):
+    """(port, browser path) from Edge's DevToolsActivePort file `f`, or None while it is not
+    there or not whole. Edge writes the file in place and holds it without sharing for a moment:
+    a read in that moment raises PermissionError (the review measured 47 such reads in 25
+    launches, T034), which only means "not yet", as any OSError here does."""
+    try:
+        lines = f.read_text(encoding="ascii", errors="replace").split("\n")
+    except OSError:
+        return None
+    if len(lines) < 2 or not lines[0].strip().isdigit() or not DEVTOOLS_PATH.fullmatch(lines[1].strip()):
+        return None
+    return int(lines[0].strip()), lines[1].strip()
+
+
 class Edge:
     """Headless Edge with a profile folder of its own; closed through the protocol, then through
-    the handle we hold. Only ever one at a time."""
+    the handle we hold. Only ever one at a time. If anything fails after the launch (the port
+    file never comes, the protocol does not answer), that Edge is ended through the same handle
+    and its profile removed before the error goes on: a headless Edge left running holds its
+    profile and, outside the run's job object, outlives the run (seen 2026-11-28, T034)."""
+
+    PORT_WAIT = 30.0                   # s for the DevToolsActivePort file
 
     def __init__(self, edge, extra=()):
         self.prof = Path(tempfile.mkdtemp(prefix="scdash-edge-"))
@@ -214,12 +244,32 @@ class Edge:
                 "--no-first-run", "--no-default-browser-check", "--disable-extensions",
                 "--disable-background-networking", "--disable-component-update", "--disable-sync",
                 "--force-prefers-reduced-motion", "--hide-scrollbars", "--window-size=1920,1080"] + list(extra) + ["about:blank"]
-        self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        f = self.prof / "DevToolsActivePort"
-        H.wait_until(lambda: f.exists() and f.read_text().strip().count("\n") >= 1, 30)
-        port, path = f.read_text().split("\n")[:2]
-        self.port = int(port)
-        self.browser = Target("ws://127.0.0.1:%d%s" % (self.port, path.strip()))
+        try:
+            self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except BaseException:
+            H.remove_tree(self.prof)
+            raise
+        try:
+            f = self.prof / "DevToolsActivePort"
+            got = H.wait_until(lambda: devtools_port(f), self.PORT_WAIT)
+            if not got:
+                raise RuntimeError("Edge wrote no complete %s within %g s (exit code %r)"
+                                   % (f.name, self.PORT_WAIT, self.proc.poll()))
+            self.port, path = got
+            self.browser = Target("ws://127.0.0.1:%d%s" % (self.port, path))
+        except BaseException:
+            self._end()
+            raise
+
+    def _end(self):
+        """Ends this Edge through the handle this test holds, then removes its profile."""
+        try:
+            if self.proc.poll() is None:
+                self.proc.kill()
+            self.proc.wait(10)
+        except Exception:                              # noqa: BLE001 - the profile goes either way
+            pass
+        H.remove_tree(self.prof)
 
     def new_page(self, url, before=()):
         """A page at `url`; each script in `before` runs in it ahead of the page's own, on every
@@ -230,6 +280,7 @@ class Edge:
             for t in self._list():
                 if t.get("id") == tid and t.get("webSocketDebuggerUrl"):
                     page = Target(t["webSocketDebuggerUrl"])
+                    page.target_id = tid                   # for Target.closeTarget
                     page.call("Page.enable")
                     page.call("Runtime.enable")
                     page.size(1920, 1080)
@@ -256,9 +307,8 @@ class Edge:
         try:
             self.proc.wait(15)
         except subprocess.TimeoutExpired:
-            self.proc.kill()
-            self.proc.wait(10)
-        H.remove_tree(self.prof)
+            pass
+        self._end()
 
 
 # ---------------------------------------------------------------- scenes: a sample log moved to now
@@ -904,6 +954,440 @@ class StaysAliveInTheBrowser(unittest.TestCase):
         self.assertTrue(p.wait("!(%s)" % self.BANNER, 10))
         a = p.js("window.scdash.post('/api/view/live', {})")
         self.assertTrue(a.get("ok"), "the reloaded page's token works: %s" % a)
+
+
+# ---------------------------------------------------------------- the base color (design/theme/THEME.md)
+
+# The page's EventSource with every state message rewritten before the page sees it: the
+# service.theme.rev of each is replaced by window.__rev while that is set; window.__seen counts them.
+REWRITE = r"""
+(() => {
+  const Real = window.EventSource;
+  window.__rev = null;
+  window.__seen = 0;
+  const W = function (url) {
+    const es = new Real(url);
+    const add = es.addEventListener.bind(es);
+    es.addEventListener = (type, fn, opt) => add(type, (e) => {
+      if (type === "state") window.__seen++;
+      if (type !== "state" || window.__rev === null) return fn(e);
+      const p = JSON.parse(e.data);
+      if (p.service && p.service.theme) p.service.theme.rev = window.__rev;
+      fn({ data: JSON.stringify(p) });
+    }, opt);
+    return es;
+  };
+  W.CLOSED = Real.CLOSED; W.OPEN = Real.OPEN; W.CONNECTING = Real.CONNECTING;
+  window.EventSource = W;
+})();
+"""
+
+# A color read as the browser resolves it: a probe element's computed `color` with the token as
+# its color (the lead's rule: a later look may write a token as light-dark(), whose text
+# getPropertyValue returns as it is).
+PROBE = r"""
+((names) => {
+  const el = document.createElement("i");
+  document.body.appendChild(el);
+  const out = {};
+  for (const n of names) { el.style.color = "var(" + n + ")"; out[n] = getComputedStyle(el).color; }
+  el.remove();
+  return out;
+})(%s)
+"""
+APPLIED = "getComputedStyle(document.documentElement).getPropertyValue('--theme-rev').trim()"
+THEME_LINKS = "[...document.querySelectorAll('link[rel=stylesheet]')].map((l) => l.getAttribute('href'))"
+# The custom properties named --c-* set inline on <html>: none, since the colors come from
+# /theme.css alone (a later stage may set others there, such as --fw).
+INLINE_COLORS = "[...document.documentElement.style].filter((n) => n.startsWith('--c-'))"
+
+
+def css_color(value):
+    """A token's value as a computed `color` reads: #RRGGBB as rgb(r, g, b), rgba() with its alpha."""
+    value = value.strip()
+    m = re.fullmatch(r"#([0-9A-Fa-f]{6})", value)
+    if m:
+        return "rgb(%d, %d, %d)" % tuple(int(m.group(1)[i:i + 2], 16) for i in (0, 2, 4))
+    m = re.fullmatch(r"rgba\(\s*(\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\s*\)", value)
+    if m:
+        return "rgba(%s, %s, %s, %s)" % (m.group(1), m.group(2), m.group(3), ("%g" % float(m.group(4))))
+    raise ValueError(value)
+
+
+def stylesheet_root():
+    import test_page_static as S
+    return S.root_split(S.read("style.css"))[0]
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class ThemeInTheBrowser(unittest.TestCase):
+    """The base color in the browser: one service with a stand-in game (the live look then runs
+    once a second) and its config.json changed under it. Colors are read through a probe
+    element (PROBE), the revision with getPropertyValue."""
+
+    @classmethod
+    def setUpClass(cls):
+        from scdash import theme
+        cls.theme = theme
+        cls.scene = Scene("run_a.log", until="2026-11-26T23:23:00.000Z", plan=RUN_A_PLAN, terminal=True,
+                          settings={"theme": {"base": "0,255,0"}})
+        cls.addClassCleanup(cls.scene.stop)            # also when start() or the rest of this fails
+        cls.scene.start()
+        cls.edge = Edge(find_edge())
+        cls.addClassCleanup(cls.edge.close)
+        cls.page = None
+
+    def tearDown(self):
+        """The page's tab is closed, not only its protocol connection: a tab left open keeps its
+        event stream, and from the fifth the service (max_pages 4) refuses the stream, so a later
+        test's page would get no message at all."""
+        if self.page is not None:
+            for method, params in (("Fetch.disable", {}), ("Network.setBlockedURLs", {"urls": []})):
+                try:
+                    self.page.call(method, params)
+                except Exception:                      # noqa: BLE001
+                    pass
+            self.page.close()
+            self.edge.browser.call("Target.closeTarget", {"targetId": self.page.target_id})
+            self.page = None
+            self.assertTrue(H.wait_until(lambda: H.status(self.scene.port)["pages"] == 0, 10),
+                            "the closed tab's stream is gone")
+
+    # helpers
+    def open(self, before=(), wait_view=True):
+        self.page = self.edge.new_page(self.scene.url, before=before)
+        if wait_view:
+            self.assertTrue(self.page.wait("document.getElementById('view-host') && "
+                                           "!document.getElementById('view-wait')", 20), "the page drew nothing")
+        return self.page
+
+    def rev_of(self, base):
+        return self.theme.sheet(self.theme.derive(self.theme.parse_base(base))["tokens"])[0]
+
+    def want(self, base):
+        return {k: css_color(v) for k, v in self.theme.derive(self.theme.parse_base(base))["tokens"].items()}
+
+    def colors(self, names):
+        return self.page.js(PROBE % json.dumps(list(names)))
+
+    def set_base(self, base, wait=True):
+        conf = {"terminal": {"enabled": True}, "theme": {"base": base}}
+        (self.scene.inst.data / "config.json").write_text(json.dumps(conf), encoding="utf-8")
+        if wait:
+            rev = self.rev_of(base)
+            self.assertTrue(H.wait_until(lambda: H.state(self.scene.port)["service"]["theme"]["rev"] == rev, 15),
+                            "the service did not take %s" % base)
+
+    @staticmethod
+    def theme_requests(p):
+        """The theme sheet's requests the page sent since the last call (Network.enable first):
+        each one that was sent counts, blocked or not, in a way the page's own resource timing
+        (250 entries at most) does not."""
+        p.pump(0.2)
+        return [e["params"]["request"]["url"].rsplit("/", 1)[-1] for e in p.take_events("Network.requestWillBeSent")
+                if "/theme.css" in e["params"]["request"]["url"]]
+
+    @staticmethod
+    def paused(p, seconds):
+        """The requests the Fetch domain holds, waiting up to `seconds` for the first."""
+        end = time.monotonic() + seconds
+        while True:
+            p.pump(0.1)
+            held = p.take_events("Fetch.requestPaused")
+            if held or time.monotonic() >= end:
+                return held
+
+    def open_on(self, base, before=()):
+        self.set_base(base)
+        p = self.open(before=before)
+        self.assertTrue(p.wait("%s === %s" % (APPLIED, json.dumps(self.rev_of(base))), 10), "%s applied" % base)
+        p.call("Network.enable")
+        self.theme_requests(p)                         # from here on
+        return p
+
+    # the checks
+    def test_the_stylesheet_alone_colors_the_first_paint(self):
+        """No state ever reaches the page (HUSH from the start), so only the link in index.html
+        can have colored it."""
+        self.set_base("0,255,0")
+        p = self.open(before=(HUSH, "window.__es.hush = 'state';"), wait_view=False)
+        self.assertTrue(p.wait("document.readyState === 'complete'", 15))
+        time.sleep(1.0)
+        self.assertEqual(p.js("window.__es.opened"), 1)
+        self.assertTrue(p.js("!!document.getElementById('view-wait')"), "no state was drawn")
+        self.assertEqual(self.colors(["--c-accent"])["--c-accent"], self.want("0,255,0")["--c-accent"])
+        self.assertEqual(p.js(APPLIED), H.state(self.scene.port)["service"]["theme"]["rev"])
+        self.assertEqual(p.js(INLINE_COLORS), [], "no color custom property set inline on <html>")
+        self.assertEqual(p.js(THEME_LINKS), ["/style.css", "/theme.css"])
+
+    def test_a_change_recolors_the_open_page_with_no_reload(self):
+        self.set_base("0,255,0")
+        p = self.open()
+        self.assertTrue(p.wait("%s === %s" % (APPLIED, json.dumps(self.rev_of("0,255,0"))), 10))
+        p.js("window.__marker = 'kept'")
+        t0 = time.monotonic()
+        self.set_base("255,0,0", wait=False)
+        red = self.rev_of("255,0,0")
+        self.assertTrue(p.wait("%s === %s" % (APPLIED, json.dumps(red)), 10, step=0.05), p.js(APPLIED))
+        took = time.monotonic() - t0
+        self.assertLess(took, 5.0, "a second or two with a game process")
+        self.assertEqual(self.colors(["--c-accent"])["--c-accent"], self.want("255,0,0")["--c-accent"])
+        self.assertEqual(p.js("window.__marker"), "kept", "the page was not reloaded")
+        self.assertEqual(p.js(THEME_LINKS), ["/style.css", "/theme.css?v=" + red], "exactly one theme link")
+        self.assertEqual(p.js(INLINE_COLORS), [])
+
+    def test_a_swap_that_fails_keeps_the_colors_and_heals_by_itself(self):
+        self.set_base("0,255,0")
+        p = self.open(before=(HUSH,))
+        green = self.want("0,255,0")
+        self.assertTrue(p.wait("%s === %s" % (APPLIED, json.dumps(self.rev_of("0,255,0"))), 10))
+        p.call("Network.enable")
+        p.call("Network.setBlockedURLs", {"urls": ["*theme.css?v=*"]})
+        self.theme_requests(p)
+        self.set_base("0,0,255")
+        time.sleep(7.0)                                # the message, the blocked load, its error, one retry 5 s on
+        asked = self.theme_requests(p)
+        self.assertTrue(1 <= len(asked) <= 2, "the first try and one retry 5 s later, no more: %s" % asked)
+        self.assertEqual(p.js(APPLIED), self.rev_of("0,255,0"))
+        self.assertEqual(self.colors(["--c-accent", "--c-bg"]), {k: green[k] for k in ("--c-accent", "--c-bg")})
+        links = p.js(THEME_LINKS)
+        self.assertEqual(len(links), 2, links)
+        p.js("window.__es.hush = 'state'")             # from here on no message reaches the page
+        p.call("Network.setBlockedURLs", {"urls": []})
+        blue = self.rev_of("0,0,255")
+        self.assertTrue(p.wait("%s === %s" % (APPLIED, json.dumps(blue)), 10, step=0.1),
+                        "healed within 10 s, with no new message")
+        self.assertEqual(self.colors(["--c-accent"])["--c-accent"], self.want("0,0,255")["--c-accent"])
+        self.assertEqual(p.js(THEME_LINKS), ["/style.css", "/theme.css?v=" + blue])
+
+    def test_a_revision_that_is_not_one_adds_no_link(self):
+        self.set_base("0,255,0")
+        p = self.open(before=(REWRITE,))
+        green = self.rev_of("0,255,0")
+        self.assertTrue(p.wait("%s === %s" % (APPLIED, json.dumps(green)), 10))
+        before = p.js(THEME_LINKS)
+        ids = []
+        try:
+            for i, bad in enumerate(('x"><', "../app.js", "r555fe09dd6bA", " " + self.rev_of("0,0,255"),
+                                     self.rev_of("0,0,255") + "0", "", None, 7, [self.rev_of("0,0,255")])):
+                p.js("window.__rev = %s; window.__seen = 0" % json.dumps(bad))
+                answer = p.js("window.scdash.post('/api/timers/add', %s)" % json.dumps({"label": "T%d" % i, "minutes": 30}))
+                ids.append(answer["timer"]["id"])                 # a change, so a message goes out
+                self.assertTrue(p.wait("window.__seen > 0", 10), repr(bad))
+                time.sleep(0.3)
+                self.assertEqual(p.js(THEME_LINKS), before, repr(bad))
+                self.assertEqual(p.js(APPLIED), green, repr(bad))
+        finally:
+            for tid in ids:
+                p.js("window.scdash.post('/api/timers/remove', %s)" % json.dumps({"id": tid}))
+        p.js("window.__rev = null")
+        self.set_base("0,0,255")
+        self.assertTrue(p.wait("%s === %s" % (APPLIED, json.dumps(self.rev_of("0,0,255"))), 10), "a real one still works")
+
+    def test_a_load_that_brings_another_revision_asks_once_and_forgets(self):
+        """A message names a well-formed revision the service does not hold (blue's, while it
+        serves green): the page asks once per such message, and the load that brings green asks
+        nothing more. Then blue comes for real and is asked for again: the first ask is not
+        remembered past its message, and the applied revision is read from the page, not assumed
+        to be the one asked for. (The review, T034: without the "asked" guard, 247 requests in
+        2.5 s; without its reset, or with the revision assumed, blue never came.)"""
+        p = self.open_on("0,255,0", before=(REWRITE,))
+        green, blue = self.rev_of("0,255,0"), self.rev_of("0,0,255")
+        ids = []
+        try:
+            p.js("window.__rev = %s; window.__seen = 0" % json.dumps(blue))
+            answer = p.js("window.scdash.post('/api/timers/add', %s)" % json.dumps({"label": "Ask once", "minutes": 30}))
+            ids.append(answer["timer"]["id"])                     # a change, so a message goes out
+            self.assertTrue(p.wait("window.__seen > 0", 10))
+            time.sleep(2.0)
+            asked, seen = self.theme_requests(p), p.js("window.__seen")
+            self.assertTrue(1 <= len(asked) <= seen, "one request per message (%d): %s" % (seen, asked[:5]))
+            self.assertEqual(set(asked), {"theme.css?v=" + blue})
+            self.assertEqual(p.js(APPLIED), green, "the service serves green whatever is asked")
+            self.assertEqual(p.js(THEME_LINKS), ["/style.css", "/theme.css?v=" + blue], "one theme link")
+            p.js("window.__rev = null")
+            self.set_base("0,0,255", wait=False)
+            self.assertTrue(p.wait("%s === %s" % (APPLIED, json.dumps(blue)), 10, step=0.1),
+                            "blue, asked for once already, is asked for again: %s" % p.js(APPLIED))
+            self.assertEqual(self.colors(["--c-accent"])["--c-accent"], self.want("0,0,255")["--c-accent"])
+        finally:
+            for tid in ids:
+                p.js("window.scdash.post('/api/timers/remove', %s)" % json.dumps({"id": tid}))
+
+    def test_a_change_while_the_new_sheet_loads_waits_for_that_load(self):
+        """green -> blue, whose sheet's request is held (the Fetch domain) -> red, then let go: no
+        second link while the first loads, the held load brings red (the service answers its
+        current sheet), the page reads red from it and asks nothing more. (The review, T034:
+        without the loading guard two links loaded at once; with the revision assumed to be the one
+        asked for, a second request followed.)"""
+        p = self.open_on("0,255,0")
+        blue, red = self.rev_of("0,0,255"), self.rev_of("255,0,0")
+        p.call("Fetch.enable", {"patterns": [{"urlPattern": "*theme.css?v=*"}]})
+        try:
+            self.set_base("0,0,255")
+            held = self.paused(p, 10)
+            self.assertEqual([e["params"]["request"]["url"].rsplit("/", 1)[-1] for e in held], ["theme.css?v=" + blue])
+            self.set_base("255,0,0")
+            time.sleep(1.0)                                       # the message naming red reaches the page
+            self.assertEqual(self.paused(p, 0.5), [], "no second request while the first loads")
+            self.assertEqual(p.js(THEME_LINKS), ["/style.css", "/theme.css", "/theme.css?v=" + blue],
+                             "the applied link and the one loading, no third")
+            p.call("Fetch.continueRequest", {"requestId": held[0]["params"]["requestId"]})
+            self.assertTrue(p.wait("%s === %s" % (APPLIED, json.dumps(red)), 10, step=0.1), p.js(APPLIED))
+            self.assertEqual(self.paused(p, 2.0), [], "red came with that load: nothing more is asked")
+            self.assertEqual(p.js(THEME_LINKS), ["/style.css", "/theme.css?v=" + blue])
+            self.assertEqual(self.colors(["--c-accent"])["--c-accent"], self.want("255,0,0")["--c-accent"])
+        finally:
+            for e in self.paused(p, 0.1):
+                p.call("Fetch.continueRequest", {"requestId": e["params"]["requestId"]})
+            p.call("Fetch.disable")
+
+    def test_the_fixed_colors_do_not_move_and_the_derived_ones_are_the_module_s(self):
+        self.set_base("255,0,0")
+        p = self.open()
+        self.assertTrue(p.wait("%s === %s" % (APPLIED, json.dumps(self.rev_of("255,0,0"))), 10))
+        root = stylesheet_root()
+        fixed = [k for k in root if k.startswith("--c-") and k not in self.want("0,0,255")]
+        self.assertEqual(len(fixed), 13)
+        got = self.colors(fixed)
+        self.assertEqual(got, {k: css_color(root[k]) for k in fixed})
+        self.assertEqual(self.colors(list(self.want("255,0,0"))), self.want("255,0,0"))
+
+
+# ---------------------------------------------------------------- the harness itself, with no browser
+
+PORT_TEXT = "9333\n/devtools/browser/0b7c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
+
+
+class EdgeHarness(unittest.TestCase):
+    """`Edge` with a real, idle Python process standing in for the browser (Popen replaced in
+    this module's view of subprocess) and the protocol client replaced: the wait reads through a
+    port file Edge holds while writing it, and a launch that fails after Popen leaves no process
+    and no profile folder behind (the review, T034: a PermissionError there left a headless Edge
+    running)."""
+
+    def setUp(self):
+        self.procs, self.profs, self.urls = [], [], []
+        self.write = None                              # writes the port file at the launch, or not
+        real = subprocess.Popen
+
+        def popen(args, **kw):
+            prof = Path(next(a for a in args if a.startswith("--user-data-dir=")).split("=", 1)[1])
+            self.profs.append(prof)
+            if self.write:
+                (prof / "DevToolsActivePort").write_text(self.write, encoding="ascii")
+            p = real([sys.executable, "-c", "import time; time.sleep(120)"], **kw)
+            self.procs.append(p)
+            return p
+
+        test = self
+
+        class FakeTarget:
+            def __init__(self, url):
+                test.urls.append(url)
+                if test.refuse:
+                    raise ConnectionRefusedError("the protocol does not answer")
+
+            def call(self, method, params=None, timeout=None):
+                if method == "Browser.close":
+                    test.procs[-1].kill()              # as Edge ends itself on Browser.close
+
+        self.refuse = False
+        self.real_target = Target                      # before it is replaced below
+        for p in (mock.patch.object(subprocess, "Popen", popen),
+                  mock.patch.object(sys.modules[__name__], "Target", FakeTarget)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(self.leave_nothing)
+
+    def leave_nothing(self):
+        for p in self.procs:                           # only the stand-ins this test started
+            if p.poll() is None:
+                p.kill()
+                p.wait(10)
+        for prof in self.profs:
+            H.remove_tree(prof)
+
+    def assertNothingLeft(self):
+        self.assertEqual(len(self.procs), 1)
+        self.assertIsNotNone(self.procs[0].poll(), "the stand-in Edge was ended")
+        self.assertFalse(self.profs[0].exists(), "its profile folder was removed")
+
+    def test_a_port_file_held_while_edge_writes_it_is_waited_for(self):
+        self.write = PORT_TEXT
+        refused = []
+        real_read = Path.read_text
+
+        def read_text(path, *a, **kw):
+            if path.name == "DevToolsActivePort" and len(refused) < 2:
+                refused.append(path)
+                raise PermissionError(13, "The process cannot access the file because it is being used")
+            return real_read(path, *a, **kw)
+
+        with mock.patch.object(Path, "read_text", read_text):
+            edge = Edge("msedge.exe")
+        self.assertEqual(len(refused), 2, "read while held, twice, then whole")
+        self.assertEqual(edge.port, 9333)
+        self.assertEqual(self.urls, ["ws://127.0.0.1:9333/devtools/browser/0b7c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"])
+        edge.close()
+        self.assertNothingLeft()
+
+    def test_a_launch_that_writes_no_port_file_leaves_nothing_behind(self):
+        with mock.patch.object(Edge, "PORT_WAIT", 0.5):
+            with self.assertRaises(RuntimeError) as cm:
+                Edge("msedge.exe")
+        self.assertIn("DevToolsActivePort", str(cm.exception))
+        self.assertNothingLeft()
+
+    def test_a_protocol_that_does_not_answer_leaves_nothing_behind(self):
+        self.write, self.refuse = PORT_TEXT, True
+        with self.assertRaises(ConnectionRefusedError):
+            Edge("msedge.exe")
+        self.assertNothingLeft()
+
+    def test_a_port_file_that_is_not_whole_is_not_read_yet(self):
+        with lib.TempDir() as d:
+            f = d / "DevToolsActivePort"
+            self.assertIsNone(devtools_port(f), "not there")
+            for text in ("", "9333", "9333\n", "9333\n/devtools/browser/0b7c1d2e-3f40", "x\n" + PORT_TEXT.split("\n")[1]):
+                f.write_text(text, encoding="ascii")
+                self.assertIsNone(devtools_port(f), repr(text))
+            f.write_text(PORT_TEXT + "\n", encoding="ascii")
+            self.assertEqual(devtools_port(f), (9333, PORT_TEXT.split("\n")[1]))
+
+    def test_pump_ends_at_its_time_under_a_flood(self):
+        """A page asking for a sheet in a loop floods the protocol with events; pump(0.2) must
+        still return after about 0.2 s (it read until the first quiet gap, and the review's
+        mutation run hung there for good, T039). The stand-in floods for 3 s, then goes quiet."""
+        class Flood:
+            def __init__(self):
+                self.end = time.monotonic() + 3.0
+                self.s = self
+
+            def settimeout(self, t):
+                pass
+
+            def recv(self):
+                if time.monotonic() >= self.end:
+                    raise socket.timeout()
+                return '{"method": "Network.requestWillBeSent"}'
+
+        t = self.real_target.__new__(self.real_target)
+        t.ws, t.events = Flood(), []
+        t0 = time.monotonic()
+        t.pump(0.2)
+        self.assertLess(time.monotonic() - t0, 1.0)
+        self.assertTrue(t.events, "what came in that time is kept")
+
+    def test_every_class_that_starts_an_edge_skips_without_one(self):
+        """The repo is public: on a PC with no Edge the browser classes skip, never error."""
+        import inspect
+        starts = [c for c in globals().values() if isinstance(c, type) and issubclass(c, unittest.TestCase)
+                  and c is not EdgeHarness and "Edge(find_edge())" in inspect.getsource(c)]
+        self.assertGreaterEqual(len(starts), 5)
+        for c in starts:
+            self.assertIn('@unittest.skipUnless(find_edge() and sys.platform == "win32"',
+                          inspect.getsource(c).split("\n", 1)[0], c.__name__)
 
 
 if __name__ == "__main__":

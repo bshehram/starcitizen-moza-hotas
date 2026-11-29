@@ -7,8 +7,12 @@ checks the build against it.
 
 ## Where it stands
 
-- **Designed, mocked up and reviewed on 2026-11-28. Not built.** Nothing in `scdash/`, `web/` or
-  `tests/` has changed for it.
+- **Designed, mocked up and reviewed on 2026-11-28; stage A built and reviewed the same day.**
+  The build (T001) was reviewed by an Architect (T034: no fault in the product code, the tests
+  and the harness to be tightened), and a fix round (T039) made those changes and the review's
+  three small product suggestions. **Not committed until the lead commits it**; until then it
+  lives in the worktree `.claude/worktrees/T001`. Not seen by the user on the real screen.
+  `dashboard/CLAUDE.md`, "The base color", says how it was built and what was measured.
 - The mockup is real: the page's own screens, frozen from a running test instance, with only the
   color tokens swapped. It is in the git-ignored `dashboard/data/design/theme/` on the PC where
   it was made (`index.html` lists everything; `sheets/` and `shots/` hold the captures). It is
@@ -369,6 +373,8 @@ def _y(lin):                           # relative luminance (WCAG)
 
 
 def _lab(lin):                         # linear RGB -> OKLab
+    # The matrices are Björn Ottosson's OKLab (bottosson.github.io/posts/oklab); his reference
+    # code is in the public domain.
     r, g, b = lin
     l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
     m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
@@ -626,6 +632,10 @@ size and `st_mtime_ns`) with the last one recorded.
   is: a failure is logged through `_error()` and the current theme stays.
 - **The first look after the start** finds no signature recorded, reads the file once more and
   records it. It logs a change only if the base differs from the one the service started with.
+  When that look cannot use the file (held, a folder in its place, damaged), the start most
+  likely could not either and runs on the defaults: the first look that can read the file then
+  logs every other known setting it holds as needing a restart (added in the build's fix round,
+  T039).
 
 | What it finds | What happens | Signature recorded |
 | --- | --- | --- |
@@ -740,7 +750,11 @@ What that design can rely on from this one:
 - `theme.parse_base` for what a base may be, and the canonical text `"r,g,b"`;
 - `theme.base` in `data/config.json` as the one store;
 - the live look, which sees the service's own write of the file like any other change (that
-  design decides whether a write records the signature itself);
+  design decides whether a write records the signature itself). **But not every write:** the
+  build's review measured that two writes of the same size less than about 1 ms apart can share
+  one signature on this PC (242 of 300 back-to-back rewrites; none with 1 ms or more between
+  them), so a change written that soon after a look's read is not seen until the file changes
+  again. By hand that cannot happen; the pop-up's own write must not rely on the look to see it;
 - `/theme.css` and `service.theme.rev` as the only way colors reach the page;
 - "Room for a light look", next.
 

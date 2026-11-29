@@ -237,6 +237,60 @@
     }
   }
 
+  // ---------------------------------------------------------------- the base color
+
+  /* The page's colors come from /theme.css alone (design/theme/THEME.md): the message names the
+     current sheet's revision (service.theme.rev) and carries no color, and the page derives
+     nothing. The applied revision is the --theme-rev the applied sheet sets (style.css sets
+     none, so a /theme.css that did not load reads as ""). When the wanted one differs, a link to
+     the new sheet goes in right after the current one, and the old link is removed once the new
+     one has loaded, so nothing flashes; a link that fails is removed, and the page tries again
+     5 s later (one timer at most). A revision that is not "r" and 12 hex digits is never used,
+     and a load that brought another revision than the one asked for (the base changed again
+     meanwhile) waits for the next message instead of asking again. */
+  const THEME_REV = /^r[0-9a-f]{12}$/;
+  const THEME_RETRY_MS = 5000;
+  let themeLink = document.getElementById("theme-css");   // the applied sheet's link
+  let themeApplied = appliedTheme();
+  let themeWanted = null;
+  let themeAsked = null;              // the revision of the last link that loaded
+  let themeLoading = null;            // the link being loaded
+  let themeRetry = null;              // the retry after a link that failed
+
+  function appliedTheme() {
+    return getComputedStyle(document.documentElement).getPropertyValue("--theme-rev").trim();
+  }
+  function applyTheme(t) {
+    if (!t || typeof t !== "object" || typeof t.rev !== "string" || !THEME_REV.test(t.rev)) return;
+    themeAsked = null;                // each message may ask once (a base changed twice in one merge)
+    themeWanted = t.rev;
+    swapTheme();
+  }
+  function swapTheme() {
+    if (themeLoading !== null || themeRetry !== null || themeWanted === null) return;
+    if (themeWanted === themeApplied || themeWanted === themeAsked) return;
+    const rev = themeWanted;
+    const link = document.createElement("link");
+    link.setAttribute("rel", "stylesheet");
+    link.addEventListener("load", () => {
+      if (themeLink && themeLink !== link) themeLink.remove();
+      themeLink = link;
+      themeLoading = null;
+      themeAsked = rev;
+      themeApplied = appliedTheme();
+      swapTheme();                    // a newer revision may have come while this one loaded
+    });
+    link.addEventListener("error", () => {
+      link.remove();
+      themeLoading = null;
+      themeRetry = setTimeout(() => { themeRetry = null; swapTheme(); }, THEME_RETRY_MS);
+    });
+    link.setAttribute("href", "/theme.css?v=" + rev);
+    themeLoading = link;
+    if (themeLink && themeLink.parentNode) themeLink.after(link);
+    else document.head.appendChild(link);
+  }
+
   function renderClock(now) {
     const d = new Date(now);
     setText(ui.clock, TIME.format(d));
@@ -309,6 +363,7 @@
     const b = p.board && typeof p.board === "object" ? p.board : null;
     const now = nowMs();
     const st = p.state && typeof p.state === "object" ? p.state : {};
+    guarded("theme", () => applyTheme(svc && svc.theme));
     guarded("strip", () => renderStrip(Object.assign({}, p, { state: st, service: svc || {} }), b));
     guarded("switcher", () => renderSwitcher(b));
     guarded("alerts", () => renderAlerts(b));
@@ -1674,11 +1729,12 @@
         const fig = h("figure", "dg frame", h("figcaption", "dg__cap", h("span", "cap", p.devName + " · " + p.title)));
         const stage = h("div", "dg__stage");
         const art = h("div", "dg__art");
-        const img = h("img", "dg__img");
-        img.alt = (p.caption || p.title) + ": the manufacturer's diagram";
-        img.draggable = false;
-        img.decoding = "async";
-        img.src = "/rig/" + p.image;                   // requested now, not before
+        // The diagram's PNG as a mask over a box in the text color (style.css, .dg__img), so its
+        // line work follows the base color. p.image was checked against RIG_IMAGE in rigModel.
+        const img = h("div", "dg__img");
+        img.setAttribute("role", "img");
+        img.setAttribute("aria-label", (p.caption || p.title) + ": the manufacturer's diagram");
+        img.style.setProperty("--art", 'url("/rig/' + p.image + '")');   // requested when the box is drawn, not before
         art.appendChild(img);
         const discs = [];
         for (const r of all) {

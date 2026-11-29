@@ -68,7 +68,7 @@ import unicodedata
 from collections import OrderedDict
 from pathlib import Path
 
-from . import __version__, board as boardlib, config, refdata, winutil
+from . import __version__, board as boardlib, config, refdata, theme as themelib, winutil
 from .names import LocationNames
 from .pipeline import LogReader
 from .plan import MAX_QUICK, PlanStore, VIEWS as VIEW_NAMES
@@ -588,12 +588,48 @@ class _Reader(LogReader):
         super().reset()
 
 
+class Theme:
+    """The page's colors for one base color (`theme.derive`), with the text GET /theme.css
+    answers (`theme.sheet`) and its revision. Made whole and never changed afterwards: the loop
+    replaces the service's one while a worker thread may be serving it (design/theme/THEME.md)."""
+    __slots__ = ("base", "text", "tokens", "rev", "css", "accent", "pale")
+
+    def __init__(self, base):
+        d = themelib.derive(base)
+        self.base = tuple(base)
+        self.text = d["base"]                          # canonical "r,g,b"
+        self.tokens = dict(d["tokens"])
+        self.rev, sheet = themelib.sheet(self.tokens)
+        self.css = sheet.encode("ascii")
+        self.accent = "look" if d["hue"] is None else "base"   # a base with no color keeps the look's cyan
+        self.pale = d["pale"]
+
+    def block(self):
+        """`service.theme` in every message: which sheet is current, and no token."""
+        return {"base": self.text, "rev": self.rev, "accent": self.accent, "pale": self.pale}
+
+
 class Service:
     def __init__(self, data_dir, log_path, settings=None, mode="live", clock=None, probe=None,
                  names=None, feeder=None, background=False, notes=(), replay_info=None,
-                 exit_when_done=False, console=False, plan_path=None):
+                 exit_when_done=False, console=False, plan_path=None, base=None):
         self.paths = Paths(data_dir)
         self.settings = settings or config.load_settings(self.paths.data)[0]
+        # The base color (design/theme/THEME.md). `base` is the --base flag, already checked by
+        # the command line: with it the file's `theme` is not read for this run.
+        self.theme_flag = themelib.parse_base(base) if base is not None else None
+        start = self.theme_flag or themelib.parse_base(
+            (self.settings.get("theme") or {}).get("base") or "") or themelib.DEFAULT_BASE
+        self.theme = Theme(start)        # replaced whole, never changed in place: /theme.css reads it from a worker
+        self._theme_from = "flag" if self.theme_flag else (
+            "default" if start == themelib.DEFAULT_BASE else "config.json")   # the first look settles it
+        self._theme_sig = None           # config.json's signature, recorded once its content was judged
+        # The other settings of the file judged last (digests); {} once a look could not use the file
+        # before one was judged (`_started_on_defaults`); None until then.
+        self._theme_keys = None
+        self._theme_unread = None        # why the last look could not read the file (logged once per state)
+        self._theme_file_seen = False    # the last judged look found a file
+        self._next_theme_check = 0.0
         self.notes = list(notes)
         self.mode = mode
         self.log_path = Path(log_path) if log_path else None
@@ -778,6 +814,7 @@ class Service:
             if port_answering(self.port):
                 kind, why = probe_health(self.port)
                 return self._port_taken(kind, why, None)
+            self._refresh_theme()                     # the first look: /theme.css and `status` right from the start
             self.token = secrets.token_urlsafe(32)
             self.started = time.time()                # before the server answers health checks
             self.started_iso = iso(self.started)
@@ -909,6 +946,7 @@ class Service:
         """Every endpoint, behind its guard. Stage 3's four changes to the user block are CHANGE
         routes (dashboard/STATE.md, "The message and the endpoints"); stage 4b adds the terminal
         (CHANGE for keystrokes, a Hub of its own behind PRIVATE for its output)."""
+        srv.route("GET", "/theme.css", self._theme_css, READ)
         srv.route("GET", "/api/health", self._api_health, READ)
         srv.route("GET", "/api/status", self._api_status, READ)
         srv.route("GET", "/api/state", self._api_state, READ)
@@ -1080,6 +1118,13 @@ class Service:
     def _api_health(self, req):
         return 200, {"program": PROGRAM, "pid": os.getpid(), "started": self.started_iso}
 
+    def _theme_css(self, req):
+        """GET /theme.css: the 13 derived colors of the current base, as one `:root` rule that
+        also carries its revision (`--theme-rev`). Routed by the path alone, so the page's
+        `?v=<rev>` changes nothing; no-store, as every answer."""
+        t = self.theme                                 # one reference: the loop replaces it whole
+        return 200, (t.css, "text/css; charset=utf-8")
+
     def _api_state(self, req):
         text = self.hub.latest
         if text is None:
@@ -1142,6 +1187,7 @@ class Service:
             "user": {"read": self._user_loaded, "quick_timers": sum(1 for x in timers if isinstance(x, dict)),
                      "pick": pick.get("view") if pick else None},
             "reference_tables": list(refdata.shared().loaded),
+            "theme": dict(self.theme.block(), **{"from": self._theme_from}),
         }))
 
     # ------------------------------------------------------------------ the loop
@@ -1562,6 +1608,7 @@ class Service:
         behind a mocked 3 s write of unmapped.json)."""
         self._retry_user_load()
         self._refresh_plan()
+        self._refresh_theme()
         flags = self._flags(now)
         if flags != self._flags_last:
             self._flags_last = flags
@@ -1658,6 +1705,114 @@ class Service:
             self.log.info("%s: %s", config.PLAN_NAME, clean_text(self.plans.notice)[:300])
         else:
             self.log.info("%s read", config.PLAN_NAME)
+
+    def _refresh_theme(self):
+        """theme.base in data/config.json, looked at live where plan.json is: at most every
+        PLAN_CHECK_SECONDS, on a loop turn that runs anyway (no wake-up of its own). So a change
+        shows within a second or two while a game process runs, and within one turn, about 10 s,
+        while none does (design/theme/THEME.md, "How a change takes effect"). With --base the
+        file's theme is not read. A look that fails is logged and the current theme stays: it
+        never ends the loop."""
+        if self.theme_flag is not None:
+            return
+        mono = self.mono()
+        if mono < self._next_theme_check:
+            return
+        self._next_theme_check = mono + config.PLAN_CHECK_SECONDS
+        try:
+            self._look_at_theme()
+        except Exception:                              # noqa: BLE001 - derive and the reader never raise; guarded anyway
+            self._error("looking at the theme in %s" % config.CONFIG_NAME)
+
+    def _look_at_theme(self):
+        """One look: one stat, and a read only when the file's signature (size, st_mtime_ns)
+        differs from the one recorded. The signature is recorded only once the content has been
+        judged (accepted or refused), and it is the one taken before the read, as PlanStore does:
+        recorded before, a file held by an editor or a scanner for a moment would be skipped, and
+        once the hold ended nothing about the file would change again, so it would never be read.
+        THEME.md's table is the rule for each case."""
+        name = config.CONFIG_NAME
+        sig = config.config_signature(self.paths.config)
+        if sig is not None and sig == self._theme_sig:
+            return
+        if sig is None:
+            return self._theme_not_read("cannot be looked at (a folder in its place, or the stat failed)")
+        kind, value = ("missing", None) if sig == "missing" else config.read_config(self.paths.config)
+        if kind == "missing" and sig != "missing":
+            return                                     # gone between the stat and the read: the next look
+        if kind == "unreadable":
+            return self._theme_not_read(value)
+        # The first look stands where the start's read stood a moment before: its notes were logged
+        # then, and the running settings are the file's, so it notices no change. Once a look could
+        # not use the file (`_theme_keys` is then {}), the next one that can is not first.
+        first = self._theme_keys is None
+        self._theme_unread = None
+        if kind == "damaged":                          # an editor may be halfway through saving: kept
+            self._theme_sig = sig
+            self._started_on_defaults()
+            self.log.warning("%s %s: the theme stays %s", name, value, self.theme.text)
+            return
+        if kind == "missing":
+            base, given, note, keys = themelib.DEFAULT_BASE, False, None, {}
+            if self._theme_file_seen:
+                self.log.info("%s is gone: the theme takes the default base", name)
+            self._theme_file_seen = False
+        else:
+            text, given, note = config.theme_setting(value)
+            base, keys = themelib.parse_base(text), self._setting_digests(value)
+            self._theme_file_seen = True
+        # Made before anything is recorded: if it raised, the file would count as judged and its
+        # base would be lost until the file changed again.
+        new = Theme(base) if base != self.theme.base else None
+        if note and not first:                         # at the start, load_settings' notes were logged already
+            self.log.warning("config: %s", note)
+        if not first:
+            changed = sorted(k for k in set(keys) | set(self._theme_keys) if keys.get(k) != self._theme_keys.get(k))
+            if changed:
+                self.log.info("%s changed %s: a restart is needed for %s (only the theme is read while the "
+                              "service runs)", name, ", ".join(changed), "that" if len(changed) == 1 else "those")
+        self._theme_keys = keys
+        self._theme_sig = sig
+        self._theme_from = "config.json" if given else "default"
+        if new is not None:
+            self.log.info("theme base %s (was %s)", new.text, self.theme.text)
+            self.theme = new
+            self._dirty = True                         # the theme is no board input: this makes the turn publish
+
+    def _started_on_defaults(self):
+        """A look that could not use the file before any look had judged one: the start's read, a
+        moment earlier, most likely could not either, and load_settings then gave every setting its
+        default. So the other settings in force are none of the file's (digests {}), and the first
+        look that can read it says which of them need a restart (the review, T034: after a start
+        that found the file held or damaged, that line never came). The start's own read is not
+        known here; one that worked, followed within the moment by a look that did not, would get
+        that line for settings it already runs with."""
+        if self._theme_keys is None:
+            self._theme_keys = {}
+
+    def _theme_not_read(self, why):
+        """The file could not be read now: the current theme stays, nothing is recorded, and the
+        next look tries again. Logged once per such state."""
+        self._started_on_defaults()
+        if why != self._theme_unread:
+            self._theme_unread = why
+            self.log.warning("%s %s: the theme stays %s; looked at again", config.CONFIG_NAME, why, self.theme.text)
+
+    @staticmethod
+    def _setting_digests(obj):
+        """The file's other settings, one short digest each, for the restart notice: only the
+        settings the service knows (an unknown key does nothing at a restart either), and digests
+        rather than the values, which a 1 MB file can make large."""
+        out = {}
+        for k in config.DEFAULTS:
+            if k == "theme" or k not in obj:
+                continue
+            try:
+                text = json.dumps(obj[k], sort_keys=True, separators=(",", ":"))
+            except Exception:                          # noqa: BLE001 - nested too deep to write: counts as changed
+                text = "\0%d" % id(obj[k])
+            out[k] = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+        return out
 
     def _board_inputs(self):
         """What board.build depends on besides the clock: the state (it changes only by an event
@@ -1760,7 +1915,8 @@ class Service:
         return {"mode": self.mode, "pid": os.getpid(), "started": self.started_iso,
                 "game_running": bool(self.game_running), "game_since": iso(self.game_since),
                 "log_found": self.log_status not in ("missing", None),
-                "replay": self._replay_block(), "terminal": bool(self.settings["terminal"]["enabled"])}
+                "replay": self._replay_block(), "terminal": bool(self.settings["terminal"]["enabled"]),
+                "theme": self.theme.block()}
 
     def _replay_block(self):
         if self.replay_info is None:

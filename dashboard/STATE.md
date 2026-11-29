@@ -777,7 +777,8 @@ on `GET /api/state`:
 
 ```json
 {"service": {"mode": "live", "pid": 4242, "started": "2026-11-26T23:05:00.000Z", "game_running": true,
-             "game_since": "2026-11-26T23:11:20.000Z", "log_found": true, "replay": null, "terminal": false},
+             "game_since": "2026-11-26T23:11:20.000Z", "log_found": true, "replay": null, "terminal": false,
+             "theme": {"base": "0,0,255", "rev": "r555fe09dd6ba", "accent": "base", "pale": 0.0}},
  "clock": {"rate": 1.0, "real": 0, "virtual": 0, "session_end": null},
  "flags": {"hangar_stuck": false},
  "state": {"schema": 1, "session": {"…": "…"}, "feed": ["…"], "…": "…"},
@@ -786,7 +787,7 @@ on `GET /api/state`:
 
 | Key | What it is |
 | --- | --- |
-| `service` | `mode` (`live` or `replay`), `pid` and `started` (which instance sent it: the page reloads itself when they change, because a restarted service has a new token), `game_running`, `game_since`, `log_found`, `replay` (null live; in a replay `{"source", "speed", "from", "to", "done"}`), `terminal` (the terminal region is laid out). |
+| `service` | `mode` (`live` or `replay`), `pid` and `started` (which instance sent it: the page reloads itself when they change, because a restarted service has a new token), `game_running`, `game_since`, `log_found`, `replay` (null live; in a replay `{"source", "speed", "from", "to", "done"}`), `terminal` (the terminal region is laid out), `theme` (below). |
 | `clock` | The page's "now" is `virtual + (Date.now() - real) * rate`: the system clock live (`rate` 1, `real` and `virtual` 0), the replay's clock in a replay (`rate` 0 once the replay is over). `session_end`: milliseconds, once the game is not running, else null. |
 | `flags` | Facts that need the clock and are not in the board: `hangar_stuck`. |
 | `state` | `State.to_dict(private=False)`: the stage 2 state, with the stage 3 additions above. The page reads two parts of it, below. |
@@ -806,6 +807,19 @@ on `GET /api/state`:
   `"differs"` (both there in another order: a pass, shown as a quiet "other order") or null;
   `missing` lists the missing devices' names. The strip's Pass or Fail comes from `ok`; the red
   alert and the Preflight view come from `board`.
+
+**`service.theme`** (since the base color, `design/theme/THEME.md`): `{"base", "rev", "accent",
+"pale"}`. `base` is the canonical `"r,g,b"` of the base color in use; `rev` names the current
+`/theme.css` (`"r"` and 12 hex digits of the SHA-256 of its declarations); `accent` is `"base"`,
+or `"look"` when the base has no color and the accent is the look's own cyan; `pale` (0 to 1) is
+how far the accent was moved toward its pale end to keep away from the status colors. **It
+carries no color:** the 13 derived tokens reach the page only in `/theme.css`. The page compares
+`rev` (used only when it matches `^r[0-9a-f]{12}$`) with the `--theme-rev` its applied sheet
+carries, and when they differ adds a `<link>` to `/theme.css?v=<rev>` after the current one,
+removing the old link once the new one has loaded (on an error it removes the new one and tries
+again 5 s later). The base is looked at live, where `plan.json` is: a change of `theme.base` in
+`config.json` goes out with the next message, within a second or two while the game runs and
+within one loop turn (about 10 s) while it does not. With `--base` the file's `theme` is not read.
 
 When a message is sent:
 
@@ -849,10 +863,11 @@ JSON object with exactly the listed fields (an unknown or a missing one is a 400
 | Method and path | Body | Answer (200) |
 | --- | --- | --- |
 | `GET /`, `/app.js`, `/style.css` | - | The page; the HTML carries the token and the Content-Security-Policy below. |
+| `GET /theme.css` | - | The base color's 13 derived tokens as one rule, `text/css; charset=utf-8`: `:root{--theme-rev:<rev>;--c-bg:#070A0F;...}` and a line feed (`theme.sheet`). `--theme-rev` equals the message's `service.theme.rev`. A query string changes nothing (`?v=<rev>` is only the page's way to name a new sheet). |
 | `GET /rig/rig.json` | - | The rig reference's data (`application/json`), written by `tools/regen_cards.py`. |
 | `GET /rig/<name>.png` | - | A diagram, for each view's `image` in `rig.json`. Take the names from `rig.json`; do not write them into the page. |
 | `GET /api/health` | - | `{"program": "scdash", "pid", "started"}` and nothing else. |
-| `GET /api/status` | - | The instance's figures (what `scdash.py status --json` prints under `status`), with `session` `{id, game, last_event, events, unreadable, withheld, withheld_tips}` (`withheld`: notices and objectives of a shape that may name a player, not read; `withheld_tips`: tip-shaped ones, never shown), `board` `{view, auto, rule, why, picked, builds, next_change, problems, problem_list}`, `plan` `{path, loaded, notice, updated, run}`, `user` `{read, quick_timers, pick}` and `reference_tables`. Every path in it (`data_dir`, `python`, `log.path`, `plan.path`) shows the user's profile folder as `%USERPROFILE%`, which keeps the Windows user name out. |
+| `GET /api/status` | - | The instance's figures (what `scdash.py status --json` prints under `status`), with `session` `{id, game, last_event, events, unreadable, withheld, withheld_tips}` (`withheld`: notices and objectives of a shape that may name a player, not read; `withheld_tips`: tip-shaped ones, never shown), `board` `{view, auto, rule, why, picked, builds, next_change, problems, problem_list}`, `plan` `{path, loaded, notice, updated, run}`, `user` `{read, quick_timers, pick}`, `reference_tables` and `theme` `{base, rev, accent, pale, from}` (`from`: `"flag"` with `--base`, `"config.json"` when the file judged last held an accepted `theme.base`, else `"default"`). Every path in it (`data_dir`, `python`, `log.path`, `plan.path`) shows the user's profile folder as `%USERPROFILE%`, which keeps the Windows user name out. |
 | `GET /api/state` | - | The last message, or 503 `{"error": "no state yet"}` before the first one. |
 | `GET /api/stream` | - | The event stream above. |
 | `POST /api/view` | `{"view": "<name>"}`, one of `now`, `travel`, `mining`, `salvage`, `combat`, `cargo`, `mission`, `refinery`, `selling`, `preflight`, `idle`, `reference` | `{"ok": true, "view": {"name", "auto", "picked"}}`. Any other name is a 400 that lists the twelve. **503** `{"error": "still reading the log: pick again in a moment"}` while the service is catching up on a large log: a pick is kept under the context it was made in, and on a half-read state it would be dropped at once. |
@@ -920,9 +935,10 @@ which resolves to `{status, answer}` so that a refusal can be worded by its stat
 
 **The content policy** sent with the page: `default-src 'none'; script-src 'self'; style-src
 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none';
-frame-ancestors 'none'`. So the page may load `/rig/*.png` and fetch `/rig/rig.json` from the
-server itself, and nothing from anywhere else; no inline script or `style` attribute (set a meter
-with `element.style.setProperty("--v", fill)`). Proved in headless Edge on 2026-11-28: both
+frame-ancestors 'none'`. So the page may load `/theme.css`, load `/rig/*.png` (since the base
+color, as CSS masks: `img-src` governs a mask too) and fetch `/rig/rig.json` from the server
+itself, and nothing from anywhere else; no inline script or `style` attribute (set a meter with
+`element.style.setProperty("--v", fill)`, and a diagram's mask the same way, `--art`). Proved in headless Edge on 2026-11-28: both
 images loaded, `rig.json` fetched, and an image and a fetch from another origin were blocked
 with a policy violation each.
 
