@@ -43,6 +43,42 @@ if not os.environ.get(STARTUP_ENV):
 else:
     TEST_STARTUP = os.environ[STARTUP_ENV]
 
+# No test may read or write the terminal's real private folder (%LOCALAPPDATA%\scdash\instances\...,
+# stage 4b-B): service.private_base() answers with this temporary folder instead, in this process
+# and in every process a test starts (they inherit the environment). One already set (a mutation
+# run's) is kept. A test file that starts a service or `open` imports this module, directly or
+# through test_service_helpers.
+PRIVATE_ENV = "SCDASH_PRIVATE"
+if not os.environ.get(PRIVATE_ENV):
+    TEST_PRIVATE = tempfile.mkdtemp(prefix="scdash-test-private-")
+    os.environ[PRIVATE_ENV] = TEST_PRIVATE
+    atexit.register(shutil.rmtree, TEST_PRIVATE, True)
+else:
+    TEST_PRIVATE = os.environ[PRIVATE_ENV]
+
+
+# No test may start the real `claude` (stage 4b-B's rule 9). `terminal.program` null means
+# `claude.exe` in the PATH's folders (terminal.find_program), and `autostart` is on by default, so a
+# test that left `program` out would start it. So every PATH folder that find_program would take a
+# `claude.exe` from is dropped from PATH, in this process and in every process a test starts (they
+# inherit the environment); a test that sets PATH itself sets one of its own. (T065 F6.)
+def _without_claude(path):
+    kept, dropped = [], 0
+    for entry in path.split(os.pathsep):
+        folder = entry.strip().strip('"')
+        try:
+            found = bool(folder) and os.path.isabs(folder) and (Path(folder) / "claude.exe").is_file()
+        except OSError:
+            found = False
+        if found:
+            dropped += 1
+        else:
+            kept.append(entry)
+    return os.pathsep.join(kept), dropped
+
+
+os.environ["PATH"], PATH_FOLDERS_DROPPED = _without_claude(os.environ.get("PATH", ""))
+
 from scdash.names import LocationNames  # noqa: E402
 
 # A small names table of our own, so tests do not depend on reference/locations.json.

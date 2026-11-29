@@ -1244,6 +1244,124 @@ class OffWindows(unittest.TestCase):
 
 # ---------------------------------------------------------------------------------- the helper parent
 
+class KeyBytes(unittest.TestCase):
+    """Stage 4b-B: what a typed text becomes for Session.write() (CONTRACT.md, "Keys outside ASCII")."""
+
+    def test_ascii_and_a_control_character_are_unchanged_in_both(self):
+        for mode in terminal.KEY_MODES:
+            self.assertEqual(terminal.key_bytes("ls -la\r", mode), b"ls -la\r")
+            self.assertEqual(terminal.key_bytes("\x03\x1b[A", mode), b"\x03\x1b[A")
+
+    def test_utf8(self):
+        self.assertEqual(terminal.key_bytes("é", "utf8"), b"\xc3\xa9")
+        self.assertEqual(terminal.key_bytes("☃", "utf8"), b"\xe2\x98\x83")
+        self.assertEqual(terminal.key_bytes("\U0001F600", "utf8"), b"\xf0\x9f\x98\x80")
+
+    def test_key_records(self):
+        self.assertEqual(terminal.key_bytes("aé", "key_records"), b"a\x1b[0;0;233;1;0;1_")
+        self.assertEqual(terminal.key_bytes("☃", "key_records"), b"\x1b[0;0;9731;1;0;1_")
+        self.assertEqual(terminal.key_bytes("\U0001F600", "key_records"),
+                         b"\x1b[0;0;55357;1;0;1_\x1b[0;0;56832;1;0;1_", "one record per UTF-16 unit")
+
+    def test_a_lone_surrogate_is_refused_in_both(self):
+        for mode in terminal.KEY_MODES:
+            for text in ("\ud800", "a\udc00b", chr(0xD83D) + chr(0xDE00)):    # the last: two halves, not one character
+                with self.assertRaises(terminal.TerminalError) as cm:
+                    terminal.key_bytes(text, mode)
+                self.assertNotIn(text, str(cm.exception))
+        with self.assertRaises(ValueError):
+            terminal.key_bytes("a", "raw")
+
+
+@unittest.skipUnless(ON_WINDOWS, "the pseudo-console is Windows only")
+class TheStuckWriter(unittest.TestCase):
+    """Stage 4b-B, test 19 (T040's probe 11 written again as a test): the reader held in on_output
+    while the program floods, sizes asked one by one until the writer sits inside the resize call.
+    Then write() still says yes at once, stop(5) is true within about 5 s with the program gone,
+    the console host is gone while the callback is still held (the finisher's wait for the
+    console's lock is bounded), on_exit has come once when the callback returns, and nothing is
+    left. Fails with `stop()` returning False after its wait instead of looking at the job, and with
+    the finisher waiting for the console's lock with no time limit (each seen, 2026-11-29)."""
+
+    def test_stop_with_the_writer_inside_a_resize(self):
+        gate, holding = threading.Event(), threading.Event()
+
+        def on_output(run, data):
+            if holding.is_set() and not gate.is_set():
+                gate.wait(30)
+
+        quiet = logging.getLogger("scdash.terminal.stuck-writer-test")
+        quiet.propagate = False
+        quiet.addHandler(logging.NullHandler())
+        threads_before = {t.ident for t in threading.enumerate()}
+        closes = []
+        real_close = winutil.close_pseudo_console
+
+        def recording_close(console):
+            closes.append(time.monotonic())
+            return real_close(console)
+        patch = mock.patch.object(winutil, "close_pseudo_console", recording_close)
+        patch.start()
+        self.addCleanup(patch.stop)
+        r = Run("raw", on_output=on_output, log=quiet)
+        try:
+            r.start()
+            self.assertGreaterEqual(r.wait_for(b"READY"), 0)
+            time.sleep(0.3)
+            hosts = r.hosts()
+            self.assertTrue(hosts, "no console host was seen")
+            s = r.session
+            program = identities([s.pid])
+            holding.set()
+            s.write(b"F")
+            time.sleep(0.5)
+            stuck = False
+            for i in range(4000):
+                want = s.resize(60 + i % 100, 20 + i % 30)
+                end = time.monotonic() + 0.5
+                while s._size_applied != want and time.monotonic() < end:
+                    time.sleep(0.0005)
+                if s._size_applied != want:
+                    stuck = True
+                    break
+            self.assertTrue(stuck, "the writer never sat inside a resize")
+            t = time.monotonic()
+            self.assertTrue(s.write(b"zz"))
+            self.assertLess(time.monotonic() - t, 0.1, "write() waited")
+            result = {}
+            stopper = threading.Thread(target=lambda: result.update(ok=s.stop(timeout=5), at=time.monotonic()),
+                                       daemon=True)
+            t0 = time.monotonic()
+            stopper.start()
+            stopper.join(12)
+            self.assertFalse(stopper.is_alive(), "stop() did not return")
+            self.assertIs(result["ok"], True)
+            self.assertLess(result["at"] - t0, 6.5)
+            self.assertEqual(wait_gone(program, 1.0), [], "the program outlived stop()")
+            # The console is closed while the callback still holds the reader: the finisher's wait
+            # for the console's lock, which the stuck resize holds, is bounded (3 s). The console
+            # host itself stays until its screen pipe is drained [seen 2026-11-29].
+            self.assertTrue(h_wait(lambda: closes, 6.0), "the console was not closed while the callback was held")
+        finally:
+            gate.set()
+            self.assertTrue(r.exited.wait(15), "on_exit never came")
+            r.close()
+        time.sleep(0.5)
+        self.assertEqual(len(r.exits), 1, "on_exit more than once")
+        self.assertEqual(wait_gone(hosts, 5.0), [], "a console host was left")
+        left = [t.name for t in threading.enumerate() if t.ident not in threads_before and t.name.startswith("terminal-")]
+        self.assertEqual(left, [], "a thread of the run was left")
+
+
+def h_wait(fn, seconds):
+    end = time.monotonic() + seconds
+    while not fn():
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.02)
+    return True
+
+
 def helper_main(out_path, names):
     """Run as the service runs (see the module's docstring) and write what was seen."""
     winutil.below_normal_priority()

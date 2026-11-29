@@ -43,14 +43,14 @@ Three rules that hold for everything in this folder:
 | --- | --- |
 | `scdash.py` | Command line, run from the project root: `run`, `start`, `stop`, `status`, `replay`, `timeline`, `open`, `shortcut`, `install`, `uninstall` (the logon task, with `scdash/task.py`). `start` and `open` share `_ensure_running()`, which asks the scheduler to start the instance when the task is installed (`_through_the_task`). `HAS_CONSOLE` is read at import, before `__main__` points missing streams at the null device; `_Out` sends `open`'s messages to the console, or (none, under pythonw) to a message box and `data/service.log`. |
 | `scdash/theme.py` | The base color (`design/theme/THEME.md`) and the light look (`design/settings/SETTINGS.md`, stage S1): `parse_base` (what `theme.base` and `--base` accept), `derive(base, look=DARK)` (the 13 derived color tokens: luminance fixed per token, hue and saturation from the base, a pale accent near a status color), the light look's record `LIGHT` (the dark one mirrored in contrast, `MIRROR_K`; its status inks are `fit(INK_Y, INK_C, hue)`), `SCHEMES` / `APPEARANCES`, `sheet(dark, light, appearance)` (the text of `/theme.css`: every token a `light-dark()` pair under the appearance's `color-scheme`, and its revision). THEME.md's reference module but for the light look's additions and `sheet()` (`test_theme.TheReferenceModule` checks the rest word for word); pure. |
-| `scdash/config.py` | Paths (LIVE found from the repo's place, or `SCDASH_LIVE`), read sizes, caps, the expected joysticks; the service settings `DEFAULTS` (with `window.browser` and `window.profile` for `open`, `window.with_game` and `window.close_after_game_minutes` for the service, and `theme.base` and `theme.appearance`; `CHOICES` for settings that take one of a few words) and `load_settings(data_dir, overrides)`, which judges a block key by key, the theme too (a refused key takes its default with a note and leaves the others; an unknown key inside a block is noted); the one reader of `config.json` (`read_config`, with `config_signature` and `theme_setting` for the live look); stage 3's service constants (plan look, catch-up, the lock waits of a change and of the last save, the last save's write, user ops, the user block's other keys, the largest data file read, the damaged copies kept, error repeats, rig file bounds). |
+| `scdash/config.py` | Paths (LIVE found from the repo's place, or `SCDASH_LIVE`), read sizes, caps, the expected joysticks; the service settings `DEFAULTS` (with `window.browser` and `window.profile` for `open`, `window.with_game` and `window.close_after_game_minutes` for the service, and `theme.base` and `theme.appearance`, and the twelve `terminal` settings (stage 4b-B; `TERMINAL_RULES` for its list, its path-or-null and its bounded text); `CHOICES` for settings that take one of a few words) and `load_settings(data_dir, overrides)`, which judges a block key by key, the theme too (a refused key takes its default with a note and leaves the others; an unknown key inside a block is noted); the one reader of `config.json` (`read_config`, with `config_signature` and `theme_setting` for the live look); stage 3's service constants (plan look, catch-up, the lock waits of a change and of the last save, the last save's write, user ops, the user block's other keys, the largest data file read, the damaged copies kept, error repeats, rig file bounds). |
 | `scdash/winutil.py` | Windows-only calls, each with a fallback: `open_shared()`, `InstanceLock` (named mutex), `process_list()`/`process_table()` (pid, name and creation time from one `NtQuerySystemInformation` call, no handle to any process; Toolhelp as the fallback), `process_created()`, `below_normal_priority()`, `exclusive_address()`, `own_memory()`; for stage 4 `monitors()` (bounds, work area, primary, scale, in physical pixels, read on a per-monitor-DPI-aware thread), `app_path()` (App Paths in the registry), `message_box()`, `close_windows()` (`WM_CLOSE` to one process's visible top-level windows: the service's close of the window it opened), `boot_time()`, `desktop_folder()` (`SCDASH_TEST_DESKTOP` first), `startup_folder()` (`SCDASH_TEST_STARTUP` first; the logon task's fallback), `write_shortcut()` / `read_shortcut()` (the shell's ShellLink COM object through ctypes, no PowerShell), `current_user_sid()` (from this process's own token, through its pseudo-handle) and `account_sid(name)`; for stage 4b, in a block of its own at the end ("the terminal"): `pseudo_console_available()`, `pseudo_console()` (the console and its two pipes as descriptors), `resize_pseudo_console()`, `close_pseudo_console()`, `kill_on_close_job()` (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and nothing else), `end_job()` (`TerminateJobObject`), `job_accounting()`, `start_in_pseudo_console()` (`CreateProcessW` with the console and the job in the start-up attribute list), `wait_for_process()`, `process_exit_code()`, `process_in_job()`, `close_handle()`, `handle_count()`, `stored_environment_names()` (registry value names only), `PRIORITY_CLASSES`. Only `terminal.py` calls the functions that start or end anything (`test_service.NothingEndsAProcess`). |
 | `scdash/window.py` | Stage 4's window: `find_browser()` (a named one, else Edge, then Chrome: App Paths, install folder, PATH; a bare name never in the current folder, a drive-relative `C:name.exe` not at all), `profile_dir()` (refuses a relative folder, one in the repo or the game folder, a browser's own profile; a `\\?\` prefix taken off first), `profile_in_use()` (Chromium's `lockfile`, not older than the Windows start), `placement(monitors, portrait, main)` (pure: a centered window on the main screen, or a point inside the second display and full screen), `command()` (the exact command line), `batch_problem()`, `launch()` (below normal, out of the caller's job, no console window), `describe()`; `open_window()` (the one way to open it: the opener lock, the decision, the launch, ownership), and `GameWindow` (the service's half: open with the game, close the window it opened). |
 | `scdash/task.py` | Stage 4's logon task, for the commands only (the service never imports it): `task_name()`, `action()` and `task_xml()` (pure: the definition), `intended()`, `fields()`, `compare()`, `verify()` (the read-back, by value), `run()` (the one place `schtasks` is started; `SCDASH_SCHTASKS` is its seam), `exists()`, `create()`, `query_xml()`, `delete()`, `run_task()`, `left_alone()` and `another_checkout()` (which existing task of our name may be touched), data/task.json (`read_info`, `write_info`, `make_info`) and `autostart()` (`status`'s block) ("Stage 4: the logon task" below). |
-| `scdash/terminal.py` | Stage 4b-A, the Claude terminal's program (no server, no page, no setting read): `find_program()` (`claude.exe` in the PATH's absolute folders, never the working folder, or a full path from the setting; `.exe` only, any case), `compose_brief()` (the note, an empty line, the brief: a plain file inside the root reached through no link, one name, at most 256 KB, UTF-8, no NUL), `DEFAULT_NOTE`, `command()` (CONTRACT's command line, with `lead` words for the tests; a best-effort refusal of approvals-off, other kinds of run and the options the dashboard sets itself; the settings are trusted as the user's own), `child_environment()` (pure: no `CLAUDE*`, `MCP_*`, `VSCODE_*` unless stored in the registry; `TERM`, `COLORTERM`), `persistent_environment_names()`, and `Session`: one run of one program in a pseudo-console and a job, with a reader, a writer and a finisher thread ("Stage 4b-A" below). |
+| `scdash/terminal.py` | Stage 4b-A, the Claude terminal's program (no server, no page, no setting read): `find_program()` (`claude.exe` in the PATH's absolute folders, never the working folder, or a full path from the setting; `.exe` only, any case), `compose_brief()` (the note, an empty line, the brief: a plain file inside the root reached through no link, one name, at most 256 KB, UTF-8, no NUL), `DEFAULT_NOTE`, `command()` (CONTRACT's command line, with `lead` words for the tests; a best-effort refusal of approvals-off, other kinds of run and the options the dashboard sets itself; the settings are trusted as the user's own), `child_environment()` (pure: no `CLAUDE*`, `MCP_*`, `VSCODE_*` unless stored in the registry; `TERM`, `COLORTERM`), `persistent_environment_names()`, and `Session`: one run of one program in a pseudo-console and a job, with a reader, a writer and a finisher thread ("Stage 4b-A" below); stage 4b-B, in a block of its own at the end: `key_bytes()` (pure: a typed text as UTF-8, or with `"key_records"` each UTF-16 unit at or above 0x80 as `ESC[0;0;<unit>;1;0;1_`; a lone surrogate refused) and `Terminal`, the part that decides (one per service, its own lock and a timer thread: the stream's status, at most one Session, when the program starts and ends, `terminal.json`, `busy()`) ("Stage 4b-B" below). |
 | `make_icon.py`, `scdash.ico` | The shortcut's icon and its generator (Pillow, which only this script imports): the ink-blue ground, the panes' corner brackets and a cyan segmented meter, each size drawn on its own pixel grid. |
-| `scdash/server.py` | The web server: `Server` (its file table `files`: the page's three `FILES` plus `rig_files()`, built once; registered routes), the request guard (`READ`, `CHANGE`, `PRIVATE`), `Hub` (one event stream, with its own cap), `json_text()` / `encodable()` / `scrub()` (JSON that always encodes and parses; `scrub` and `_finite` stop at `MAX_DEPTH` = 64 levels, deeper becomes null, so neither can raise `RecursionError`), `json_depth_over()` (a depth check without recursion, for values read from a file), `_plain()` (no junction, link or other reparse point, and a file with a single name), `error_key()` / `remember()` (a repeating fault logged once). |
-| `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the four changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`), `user_block_from_file()` (the block as stored, bounded), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). |
+| `scdash/server.py` | The web server: `Server` (its file table `files`: the page's three `FILES` plus `rig_files()`, built once; registered routes), the request guard (`READ`, `CHANGE`, `PRIVATE`), `Hub` (one event stream, with its own cap), `ByteStream` (stage 4b-B: a `Hub` subclass with its own `serve()`, the terminal's output in order: the first 16 KB and the last `replay_kb` kept, pieces under 4 KB joined so the bound holds in memory, one reader, `reset` / `out` / `live` / `taken`, the status beside the bytes), `json_text()` / `encodable()` / `scrub()` (JSON that always encodes and parses; `scrub` and `_finite` stop at `MAX_DEPTH` = 64 levels, deeper becomes null, so neither can raise `RecursionError`), `json_depth_over()` (a depth check without recursion, for values read from a file), `_plain()` (no junction, link or other reparse point, and a file with a single name), `error_key()` / `remember()` (a repeating fault logged once). |
+| `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the four changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`; stage 4b-B: the terminal's settings, stream, deciding object and four routes, made only with `terminal.enabled` in a live instance (`_setup_terminal`), `status`'s `terminal` block, the terminal ended first at the stop), `user_block_from_file()` (the block as stored, bounded), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), `private_folder()` and `PrivateFiles` (the terminal's own folder, `SCDASH_PRIVATE` or `%LOCALAPPDATA%\scdash\instances\<hex>`, never through a link), clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). |
 | `scdash/telemetry*.py` | Stage 6's telemetry reader, written by another agent. Held for the service by `readouts.py` (stage 6b-A); the service does not run it yet (6b-B). |
 | `scdash/actions.py` | The actions list's start-up step (`design/actions/ACTIONS.md` §5.5, §5.6): `switch()` (`SCDASH_ACTIONS`, read once), `Step` (the record's rule, the builder run as a child on the `scdash-actions` thread, its exit code turned into the page's reason word, the record written), `serve()` (the route `GET /rig/actions.json`, rig.json's rules), `list_facts()` (the three facts taken from a list), `replay_block()`. Standard library only; the game's files are read in the child. "The actions list's start-up step" below. |
 | `scdash/readouts.py` | The stream held for the service: `Readouts` (the gate: a valid announced port and the game running; `sample()` once a second; `status()`) and `clean()`, the whitelist model. The only non-telemetry file that imports a telemetry module. The stream's text never reaches the page: a ship's name comes from the reference table, the log, or the fixed word "Ship". |
@@ -77,7 +77,7 @@ Three rules that hold for everything in this folder:
 | `scdash/pipeline.py` | `LogReader`: follower -> records -> events -> state. What the stage 2 service drives. `read_whole()`. |
 | `scdash/timeline.py` | The `timeline` text and JSON, and the session list (`--list`). |
 | `THIRD_PARTY_NOTICES` | CSR's MIT license and what was adapted where. `tests/test_credit.py` keeps it honest: a file with a "From CSR" mark must be listed, and a listed file must carry the copyright line. |
-| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests; on import it puts the run in its job object, see "Stage 2" below); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started) and `test_window_game.py` (the service following the game, with a stand-in window started directly). Stage 4's logon task is `test_task.py` (70 tests, about 70 s, one skipped where the account cannot make a symbolic link: no real scheduler, a stand-in that records its calls; "Stage 4: the logon task" below). Stage 4b-A's is `test_terminal.py` (71 tests, about 15 s): every program it starts is `terminal_standin.py` (a stand-in for Claude Code that prints its arguments, environment names, terminal state, size and priority as JSON, a color line and a non-ASCII line, then echoes keys, floods, starts two children or exits by mode; stages B and D start it too), never the real `claude`; the first six checks and the priority run twice, in the test process and in a helper parent started the way the service is (this file run as a script under pythonw). The base color's are `test_theme.py` (pure: what a base may be, the vectors, a sweep of 723 bases against every contrast and distance floor, and the module the same text as THEME.md's), the `Theme*` classes at the end of `test_wiring.py` (the one reader, `/theme.css`, the live look's every case, the first look before the server answers, a file held then let go, a start that could not use the file, `--base` on `run`, `start` and `replay`), `BaseColor` in `test_page_static.py` (also which rule takes each new token), `ThemeInTheBrowser` in `test_page_browser.py` (colors read through a probe element's computed `color`, never `getPropertyValue`, which returns a later `light-dark()` as text; requests counted through the Network domain, a load held with the Fetch domain; each test closes its tab, since from the fifth the service refuses the stream) and the two mask tests in `test_page_rig.py`. The actions list's start-up step is `test_actions_step.py` (with `actions_standin.py`, a stand-in builder that reads no game file and does what a plan file named in `SCDASH_STANDIN` says) and `ActionsRoute` in `test_server.py`. `EdgeHarness` in `test_page_browser.py` tests the harness with no browser: the port file read while Edge holds it, and a launch that fails after `Popen` leaving no process and no profile; `LightLookHarness` beside it, the light-look pixel test's tolerance, its alerts' fixed time and its retakes. Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes). The two browser files skip without Edge (`SCDASH_EDGE` names it). |
+| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests; on import it puts the run in its job object, see "Stage 2" below); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started) and `test_window_game.py` (the service following the game, with a stand-in window started directly). Stage 4's logon task is `test_task.py` (70 tests, about 70 s, one skipped where the account cannot make a symbolic link: no real scheduler, a stand-in that records its calls; "Stage 4: the logon task" below). Stage 4b-A's is `test_terminal.py` (71 tests, about 15 s): every program it starts is `terminal_standin.py` (a stand-in for Claude Code that prints its arguments, environment names, terminal state, size and priority as JSON, a color line and a non-ASCII line, then echoes keys, floods, starts two children or exits by mode; stages B and D start it too), never the real `claude`; the first six checks and the priority run twice, in the test process and in a helper parent started the way the service is (this file run as a script under pythonw). Stage 4b-B's is `test_terminal_service.py` (73 tests, about 75 s): the stream alone on a `Server`, the endpoints off and on, the guard, the program a request cannot choose, keys and output end to end, the life cycle, resume, interrupted and the clean stop in instances of their own (`terminal_host.py`, which gives the service the stand-in's lead in code and runs `scdash.py`'s command line; `Instance.spawn(terminal=...)` starts one), the brief, missing, `status --json`, nothing kept at DEBUG, stage A's ordering and the deciding object's rules one by one with a made-up `Session` and a clock the test moves (`StageAOrdering`, `TheRules`), the stream's two callbacks with real readers (`CallbackOrder`), the settings and the private folder; with `KeyBytes` and `TheStuckWriter` in `test_terminal.py`. `scdash_testlib` sets `SCDASH_PRIVATE` to a temporary folder for the whole run, and drops every PATH folder holding a `claude.exe`, so no test can reach the real one through `terminal.program` null (`TheRealClaudeIsFenced`). The base color's are `test_theme.py` (pure: what a base may be, the vectors, a sweep of 723 bases against every contrast and distance floor, and the module the same text as THEME.md's), the `Theme*` classes at the end of `test_wiring.py` (the one reader, `/theme.css`, the live look's every case, the first look before the server answers, a file held then let go, a start that could not use the file, `--base` on `run`, `start` and `replay`), `BaseColor` in `test_page_static.py` (also which rule takes each new token), `ThemeInTheBrowser` in `test_page_browser.py` (colors read through a probe element's computed `color`, never `getPropertyValue`, which returns a later `light-dark()` as text; requests counted through the Network domain, a load held with the Fetch domain; each test closes its tab, since from the fifth the service refuses the stream) and the two mask tests in `test_page_rig.py`. The actions list's start-up step is `test_actions_step.py` (with `actions_standin.py`, a stand-in builder that reads no game file and does what a plan file named in `SCDASH_STANDIN` says) and `ActionsRoute` in `test_server.py`. `EdgeHarness` in `test_page_browser.py` tests the harness with no browser: the port file read while Edge holds it, and a launch that fails after `Popen` leaving no process and no profile; `LightLookHarness` beside it, the light-look pixel test's tolerance, its alerts' fixed time and its retakes. Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes). The two browser files skip without Edge (`SCDASH_EDGE` names it). |
 
 `scdash.py` sits beside the package folder `scdash/`. With `dashboard/` on `sys.path`, `import
 scdash` finds the package because a package directory wins over a module file of the same name;
@@ -99,9 +99,9 @@ python dashboard/scdash.py timeline --list --since 2026-11-26   # sessions: loca
 its first line looks like a session's. `tests/test_reference.py` belongs to the agent that builds
 `reference/`.
 
-The suite is 1285 tests (counted with settings S1 and its review's fixes, T050, on 2b6189f, 2026-11-29) and took 6 to 16 min with the
+The suite is 1363 tests (counted with stage 4b-B and its fix round, T026, on bfd7c95, 2026-11-29) and took 6 to 16 min with the
 browser tests (seen 2026-11-28: 406 s with the game closed, 373 to 409 s with it running, other test runs going;
-488 s for 804 and 495 s for the 865, each with the game running and another whole suite going; 955 in 447 s, four skips, with 4b-A on ddb0aad; 1035 in 688 s, T041 on 30c841c; 1107 in 654 s with the game running, T041 on fe0aded; 1169 in 764 s, four skips, T022 on b218e0c; 1236 in 759 s, four skips, T022's fix round on 5ac04a7; 1285 in 965 s, 12 skips, the game closed at the start and running at the end, T050 on 2b6189f); `-p "test_page*.py"`
+488 s for 804 and 495 s for the 865, each with the game running and another whole suite going; 955 in 447 s, four skips, with 4b-A on ddb0aad; 1035 in 688 s, T041 on 30c841c; 1107 in 654 s with the game running, T041 on fe0aded; 1169 in 764 s, four skips, T022 on b218e0c; 1236 in 759 s, four skips, T022's fix round on 5ac04a7; 1285 in 965 s, 12 skips, the game closed at the start and running at the end, T050 on 2b6189f; 1363 in 1088 s, 12 skips (four of them `test_actions` 11 to 14: `Data.p4k` is not found from a worktree), the game running, T026 with its fix round in its worktree on bfd7c95); `-p "test_page*.py"`
 runs the page's 83 alone (`LightLookInTheBrowser` about 135 s of them, its walk of every element about 70 s). Stage 1's part is about 10 s
 (the 100 MB flood test, which `SCDASH_FLOOD_MB` makes smaller, and the privacy test, which learns
 names and ids from the newest local logs for up to 4 s); stage 2's process tests start and stop
@@ -377,12 +377,13 @@ catches up on a large log (stage 3 section below).
   moved-interpreter check read from `data/task.json` ("Stage 4: the logon task" below). The switch
   is in `scdash.py`'s `_ensure_running`, not in `launch_background()`, whose docstring still says
   it belongs there.
-- Stage 4b: a `Hub` of its own (`max_clients=1`) registered with
-  `server.stream(path, hub, PRIVATE)` for the terminal's output, read on the page with
-  `window.scdash.openPrivateStream(path, onData)` (fetch with the token header over the
-  close-delimited response, reconnecting by itself), and a `CHANGE` route for keystrokes; the
-  `terminal.enabled` setting already lays the page out with the region (`data-terminal` on
-  `<html>`).
+- Stage 4b: built through stage B ("Stage 4b-B" below): a subclass of `Hub` with its own
+  `serve()` (`server.ByteStream`; `publish()` keeps only the newest payload, right for a state and
+  wrong for a terminal) registered with `server.stream("/api/terminal/out", stream, PRIVATE)`,
+  read on the page with `window.scdash.openPrivateStream(path, onData)` (fetch with the token
+  header over the close-delimited response, reconnecting by itself), and four `CHANGE` routes
+  (keys, size, start, stop); the `terminal.enabled` setting already lays the page out with the
+  region (`data-terminal` on `<html>`). Stage C puts the window's key in front of them.
 
 **The page** (direction B, "Avionics"; the chosen mockup is tracked in `design/avionics/`, and the
 working folder with all three directions and their captures is the git-ignored `data/design/`): the strip (time and date, state,
@@ -1512,6 +1513,137 @@ are referenced from `terminal.py` only.
 outside the repo); typed non-ASCII into Claude Code (above); Windows before 11 24H2, where
 `ClosePseudoConsole` waits for the screen pipe (the code never closes it on the reader's thread,
 but no such Windows was at hand).
+
+## Stage 4b-B: the terminal in the server and the service (2026-11-29)
+
+`server.ByteStream`, `terminal.key_bytes()` and `terminal.Terminal`, and in `service.py`
+`_setup_terminal()`, the four routes, `private_folder()` / `PrivateFiles`, `status`'s block and
+the order at the stop. **[`STATE.md`](STATE.md), "The terminal", describes the settings, the
+endpoints, the stream, the status and the rules as built**; this section is how the code keeps
+them. Built in a worktree (T026) beside settings S1; `terminal.enabled` stays false everywhere
+but in tests until stage D is committed.
+
+**Who runs where.**
+
+- `Service.__init__` makes the stream and the `Terminal` only when the mode is live and
+  `terminal.enabled` is true; the block is filled from `config.DEFAULTS` and read once.
+  `Service(terminal_lead=(), private_dir=None)`: the lead goes to `terminal.command()` and
+  nowhere else, and only code gives it (the tests through the constructor, or `terminal_host.py`).
+- `_run` calls `terminal.begin()` once the lock is held (it reads `terminal.json`, sets the first
+  status, starts the `scdash-terminal` thread) and `_close_terminal()` first in its `finally`,
+  right after `_closing` is set, before the server stops (at most 5 s).
+- The four routes check `self._closing` themselves and never take the main loop's lock
+  (`_locked_change()` is not used: a key must not wait behind a long log read, test 7); the body
+  is checked with `body_fields`, then `Terminal.keys/size/start/stop`.
+- `Terminal`'s own lock guards its state; it is never held while a `Session` is started or
+  stopped or a file is written (`_launch`, `_finish_end`, `_record` work outside it, with a
+  token per run so a stop that came meanwhile wins). Lock order: the `Terminal`'s lock, then the
+  stream's; the stream calls `on_attach` / `on_idle` outside its own lock, so a reloaded page's
+  attach can be told before the old page's going: `_idle` drops a going told while
+  `stream.attached`, the linger (`tick`, `_due`) asks `stream.attached` too, for an attach
+  not told yet (T065 F2), and `_attached` counts a reader (and autostarts) only while the
+  stream holds one, for an attach told after its reader and a newer one have gone (T065 N1). An exception in either callback is passed over by the stream and
+  logged by its type once (`ByteStream(log=)`, the service's log).
+- `_launch` wraps `_launch_steps`: an exception it does not turn into a reason (`TerminalError`,
+  `OSError`) is logged by its type and leaves `failed`, "The program could not be started
+  (<type>).", with a `Session` it made stopped (`_abandon`), never `starting`.
+- `_finish_end` (a stop, the linger) writes `terminal.json` (`running` false) before it stops the
+  tree, so a service killed during the stop's wait does not start `interrupted` (T065 F3). A
+  `stop` with nothing running changes nothing.
+- `ByteStream.feed` fills a newest piece under 4 KB (`JOIN_BYTES`, a `bytearray`) before it makes
+  new pieces, so every piece but the newest holds 4 KB or more and what is kept is bounded in
+  memory as well as in bytes (T065 F4); `_kept` and `_since` copy under the lock (the newest
+  piece can grow after), and `_since` walks the tail from its newest piece. A reader behind the
+  tail's start while the tail starts inside the head is sent the missing bytes from the head, with
+  no `reset` (T065 F1); `reset` is for a reader behind what is kept.
+- The `Session`'s reader thread runs `Terminal._output`: `stream.feed(data, run=...)` (the stream's
+  lock only; a late piece of a replaced run is dropped there), the time noted, and at a run's
+  first piece an `Event` set so the timer thread moves `starting` to `running`. It takes neither
+  the `Terminal`'s lock nor the service's (rule 5, `ReaderThreadTakesNoLock`).
+- The finisher runs `Terminal._exited`: a run that is no longer the current one, or that the
+  `Terminal` stopped, changes nothing (`_Run.stopped`, the token); a resume that ended at once
+  claims a new start and launches it outside the lock.
+- The timer thread sleeps until the next moment due (`_due()`: two seconds of `starting`, the
+  linger, the 120 s of `interrupted`) or a poke; `tick()` does what is due, and tests call it after
+  moving `Terminal.clock`.
+- Each stream reader writes in its own request thread, outside the stream's lock (rule 6,
+  `StreamAlone.test_a_held_reader_is_reset_and_the_feed_never_waits`, which shrinks the server
+  socket's send buffer so the page's write really blocks).
+
+**Rules the code keeps, with the test that fails without each** [seen 2026-11-29: each mutation
+applied to a copy of `dashboard/` in the scratchpad, the test run there and failing;
+the runs are in T026's notes]:
+
+| Rule | Mutation | Fails |
+| --- | --- | --- |
+| 1. No request chooses the program | the routes take any body (`dict(req.json)`) | `TheProgramIsTheConfiguredOne` |
+| 2. Nothing typed or shown is written | `_output` logs the bytes at DEBUG; `keys` logs the text at DEBUG | `NothingKept` (both) |
+| 3. Off means absent | the terminal made whatever `enabled` and the mode say | `Off` (2 tests) |
+| 5. The reader's thread only feeds the stream | `_output` takes the `Terminal`'s lock | `ReaderThreadTakesNoLock` |
+| 6. A slow page cannot stall the program | the stream's write under its lock | `StreamAlone.test_a_held_reader_is_reset_and_the_feed_never_waits` (feed waited 5.0 s) |
+| Stage A: `stop()` looks at the job after its wait | `return False` instead of `_wait_empty(0)` | `test_terminal.TheStuckWriter` |
+| Stage A: the finisher's wait for the console's lock is bounded | `acquire()` with no time limit | `test_terminal.TheStuckWriter` |
+
+The review (T065) and its fix round, 2026-11-29: each fix taken out of a copy of the worktree, its
+test run there and failing (`.claude/scbot/notes/T026/fix1/without_fix.txt`):
+
+| Rule | Taken out | Fails |
+| --- | --- | --- |
+| F1. A reader behind a tail that starts inside the head misses nothing | the head no longer fills `_since` | `StreamAlone.test_a_reader_behind_a_tail_that_starts_inside_the_head_misses_nothing` |
+| F2. A going told after a newer reader's attach is dropped | `_idle` does not ask `stream.attached` | `CallbackOrder.test_a_reload_whose_attach_is_told_before_the_old_readers_going_keeps_the_run`, `TheRules.test_an_old_readers_going_told_after_a_new_one_came_is_dropped` |
+| F2. The linger waits for an attach not told yet | `tick` does not ask `stream.attached` | `CallbackOrder.test_a_reader_whose_attach_is_told_late_holds_the_linger_off` |
+| N1. An attach told after its reader and a newer one have gone counts no reader | `_attached` does not ask `stream.attached` | `CallbackOrder.test_an_attach_told_after_its_reader_and_a_newer_one_have_gone_lets_the_linger_end_it`, `TheRules.test_an_attach_told_after_the_readers_have_gone_changes_nothing` |
+| F3. `terminal.json` says `running` false before the tree's stop | the file written after the stop | `TheRules.test_terminal_json_says_running_false_before_the_tree_is_gone` |
+| F4. Small pieces joined: the bound holds in memory | no join | `StreamAlone.test_small_pieces_are_joined_so_the_bound_holds_in_memory` |
+| F6. No test finds the real `claude` on the PATH | no PATH fence | `TheRealClaudeIsFenced` (both; on a PC with `claude.exe` on its PATH) |
+| A stop with nothing running changes nothing | the old "Stopped." | `TheRules.test_a_stop_with_nothing_running_changes_nothing` |
+| A callback's fault is logged once | not logged | `StreamAlone.test_a_callback_that_raises_does_not_end_the_stream_and_is_logged_once` |
+| An unforeseen fault in a start is `failed` | not caught | `TheRules.test_an_unforeseen_fault_in_a_start_is_failed_and_logged` |
+| `program` in the status is cleaned | not cleaned | `TheRules.test_why_and_program_are_cleaned_and_bounded` |
+
+Not caught by a test, on purpose: `_due`'s own `stream.attached` (without it the timer thread
+wakes every 10 ms until a late attach is told, and ends nothing: CPU only), and `_since`'s walk
+from the newest piece (with the join, the tail holds at most (`replay_kb` + 48 KB) / 4 KB + 2
+pieces, so a walk from the oldest is bounded as well; the walk from the newest is the cheaper of
+the two).
+
+**Learned on this PC** (Windows 11 build 26300, Python 3.12.10, 2026-11-29) [seen]:
+
+- The console host writes `ESC[?9001h ESC[?1004h` (win32-input-mode and focus events asked of the
+  terminal) before the program's own first byte, so `running` "at the first output" comes within
+  about 10 ms even for a program that prints nothing. The two-second rule is tested with a
+  made-up `Session` (`StageAOrdering`).
+- With the reader held in `on_output` and the writer inside a resize, the finisher closes the
+  console after its bounded 3 s wait, but the console host process stays until its screen pipe is
+  drained, and goes once the callback returns. `TheStuckWriter` checks the close call while the
+  callback is held, and the host's end after.
+- A blocking `send` on Windows takes one write beyond `SO_SNDBUF` and blocks on the next: a page
+  that stops reading stalls its reader's second write, not the first. With the feed far faster
+  than the reader's turns (8 MB in 10 ms), a held reader is passed by the tail without ever
+  blocking, which is why rule 6's test feeds over 1.5 s.
+- A service stopped cleanly leaves `terminal.json` with `running` true (on purpose), so the next
+  instance on the same data folder starts `interrupted` and does not autostart.
+- F1 was seen in real output, not only by construction: in 40 floods through the console at
+  `replay_kb` 16 with three busy threads in the process, 4 readers lost 20,704 bytes with no
+  `reset`, all inside a run's first 16 KB; at 256, none in 40 (T065's probes).
+- This account cannot make a file symbolic link (`os.symlink` fails with error 1314, the
+  privilege not held); a junction it can. So the private files' link tests use a junction in a
+  file's place.
+
+**Measured** (5:40 to 5:46 AM, the game not running, two instances of their own side by side
+through `terminal_host.py`, the stand-in in `raw` mode as the program, a reader attached; private
+working set from `status`) [seen]:
+
+| What | Measured | PLAN §9 |
+| --- | --- | --- |
+| The service, terminal on, no program yet | 23.4 MB (the terminal-off instance beside it: 25.9 MB; two processes differ by more than the terminal) | - |
+| The same instance with the stand-in running and quiet, a reader attached | 23.6 MB (+0.2 MB) | the terminal adds 5 MB at most |
+| After 10.7 MB of output through the stream (32 floods in 6.9 s) | 24.5 MB (+1.2 MB over no program) | within it |
+| CPU over five quiet minutes | 0.19 s with the stand-in and a reader (the reader's thread wakes once a second to notice a closed page, as the state stream's does); 0.12 s with the terminal off | within noise: 0.07 s in 300 s |
+| CPU per key (200 one-character posts, one after another, each echoed) | 1.85 ms (0.72 s of wall time for the 200) | - |
+
+**Not proven here:** Claude Code itself behind the routes (only the stand-in ran); the page
+(stages C and D); typed non-ASCII into Claude Code under either `non_ascii_keys`.
 
 ## The base color (2026-11-28)
 

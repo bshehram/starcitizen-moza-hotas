@@ -1893,7 +1893,7 @@ class ThemeSettings(unittest.TestCase):
         other (THEME.md, "Room for a light look": the whole group was refused before)."""
         s, notes = self.load({"window": {"browser": "msedge", "profile": 5}, "terminal": {"enabled": "yes"}})
         self.assertEqual(s["window"], dict(config.DEFAULTS["window"], browser="msedge"))
-        self.assertEqual(s["terminal"], {"enabled": False})
+        self.assertEqual(s["terminal"], config.DEFAULTS["terminal"])   # stage 4b-B: the block has twelve keys
         self.assertEqual(sorted(notes), ["setting 'terminal.enabled' has the wrong type or is out of range; using False",
                                          "setting 'window.profile' has the wrong type or is out of range; using None"])
 

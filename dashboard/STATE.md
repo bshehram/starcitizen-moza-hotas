@@ -999,3 +999,179 @@ most 1 MB (64 images at most). A plain file is not a junction, a symbolic link o
 reparse point, and has a single name: a hard link is not served either, at the start or at a
 request. A file changed under the same name is served fresh at once; a new or renamed image is
 served only after the service is restarted (`stop`, then `start`).
+
+## The terminal
+
+*Added 2026-11-29 with stage 4b-B (`scdash/server.py` `ByteStream`, `scdash/terminal.py`
+`Terminal` and `key_bytes`, `scdash/service.py`), read from the code and checked by
+`tests/test_terminal_service.py` and `tests/test_terminal.py` (`KeyBytes`, `TheStuckWriter`). It
+replaces the copy in the stage briefs' CONTRACT.md. Stage 4b-C puts the window's own key in front
+of every endpoint below; until then they are guarded as the four changing routes are. **None of it
+exists with `terminal.enabled` false, nor in a replay** (`replay --terminal` only lays the page out
+with the region): every endpoint is then a 404 and every other answer is as before. The message on
+`/api/stream` keeps `service.terminal` as the true or false of the setting, and nothing else about
+the terminal goes on it.*
+
+### The settings (`config.json`, the `terminal` block)
+
+Read once, when the service starts; a change needs a restart, and the service's look at
+`config.json` logs that `terminal` changed. A key that is wrong takes its own default with a note
+in the log and the block's other keys are kept. They are trusted as the user's own (the user's
+decision, 2026-11-28): `terminal.command()`'s refusal of some arguments is a best-effort guard
+against a mistake, not a boundary.
+
+| Key | Default | Bounds | Meaning |
+| --- | --- | --- | --- |
+| `enabled` | `false` | true or false | Off: no terminal region, none of the endpoints. Stays false until stage 4b-D is committed. |
+| `program` | `null` | a text or null | `null`: `claude.exe` in the PATH's full-path folders, looked for at each start (never the working folder). Otherwise the full path of a `.exe`. |
+| `arguments` | `[]` | at most 16 texts of at most 200 characters | Put before the dashboard's own. |
+| `brief` | `"SCBOT.md"` | a non-empty text or null | Relative to the repo root, inside it. `null`: no brief. |
+| `brief_note` | `terminal.DEFAULT_NOTE` | at most 600 characters | Put in front of the brief, with an empty line. |
+| `autostart` | `true` | true or false | Start Claude when a reader attaches (below). |
+| `linger_seconds` | `60` | 10 to 3600 (a whole number) | End Claude this long after its last reader is gone. |
+| `priority` | `"below_normal"` | or `"normal"` | Claude's priority class. |
+| `scrollback` | `5000` | 500 to 20000 | Lines the page keeps (passed on in the status). |
+| `replay_kb` | `256` | 16 to 2048 | The tail of the output the service keeps, beside the first 16 KB. |
+| `caution` | `true` | true or false | The page's "Keyboard is here, not in the game" line (passed on in the status). |
+| `non_ascii_keys` | `"utf8"` | or `"key_records"` | How a typed character outside ASCII is written (below). |
+
+### The endpoints
+
+| Endpoint | Guard | Body | Answers |
+| --- | --- | --- | --- |
+| `GET /api/terminal/out` | private (the token header, `Sec-Fetch-Site: same-origin` present) | - | The stream below. 503 once the service is stopping, or with 4 connections held. |
+| `POST /api/terminal/in` | change | `{"seq": n, "d": "<text>"}` | 200 `{"ok": true, "seq": n}`. 400: `seq` not a whole number of 0 or more (`true` is not one); `d` not a text of 1 to 8,192 characters (code points), or holding a lone surrogate; a field missing or unknown (`b` included). 409 `{"error": "out of order", "expected": m}`. 503 `{"error": "not running"}` (no program runs: also while one is being started, before its `Session` runs), `{"error": "input is backed up"}` (the `Session`'s queue holds 1 MB), `{"error": "shutting down"}`. |
+| `POST /api/terminal/size` | change | `{"cols": 20..400, "rows": 5..200}` (whole numbers) | 200 `{"ok": true}`: kept for the next start, applied now when a program runs. 400 out of range. |
+| `POST /api/terminal/start` | change | `{"resume": true or false}` | 200 `{"ok": true}`; 409 `{"error": "already running"}` while `starting` or `running`. What happened next is in the stream's status. |
+| `POST /api/terminal/stop` | change | `{}` | 200 `{"ok": true}`, answered once the program and everything it started are gone (at most 5 s). With nothing running (`idle`, `exited`, `failed`, `missing`) at once, and nothing changes: the state, its `why` and `interrupted` stay. |
+
+Every body is checked exactly (`body_fields`): an unknown or missing field is a 400. No field,
+header or query of any request is ever read as a program, a path, an argument, a folder or an
+environment variable. The four `POST` routes do not take the main loop's lock (a long log read
+holds it for seconds): each answers 503 `shutting down` from the moment a stop is asked for, on
+its own check.
+
+**`seq`.** The service keeps the last number it took (`in_seq`), 0 at each start of the program,
+**so the first key of a run is 1**. `seq` one above it is written; the same number again is
+answered 200 and not written (a retry after a lost answer); anything else is the 409. A key that
+the `Session` refuses ("input is backed up") does not move `in_seq`.
+
+**Keys outside ASCII.** `"utf8"`: `d`'s UTF-8. `"key_records"`: ASCII unchanged, and each UTF-16
+unit of `d` at or above 0x80 as `ESC[0;0;<unit>;1;0;1_` (an emoji is two). Both deliver "é ☃ 😀"
+to the stand-in as those three characters [seen 2026-11-29, test 18]; whether Claude Code reads
+them in either form is stage D's check by a person.
+
+### The stream (`GET /api/terminal/out`)
+
+The event-stream format of the state stream: `retry: 3000` and `event: keepalive` first, then
+these events; a keepalive after `keepalive_seconds` with nothing written.
+
+| Event | Data | When |
+| --- | --- | --- |
+| `status` | The status object below, one line of JSON. | First on every connection; then at every change, after the bytes fed before it. |
+| `reset` | `{"cut": true or false}` | After the first `status` of a connection; at a new start of the program (a new run: the offsets begin at 0 again); and when this reader fell behind what is kept (the tail starts past the head and past the reader's place: output it has not had was dropped). The kept output follows, then `live`. |
+| `out` | Base64 of at most 48 KB of output bytes; `id:` the byte offset after them. | In order, every byte once per connection (between two `reset`s). |
+| `live` | `{}` | After the kept output that follows a `reset`. |
+| `taken` | `{}` | A reader's last event, when a newer reader took the stream. |
+
+- **What is kept** (`ByteStream`): the first 16 KB of the run (the head) and its last `replay_kb`
+  in whole pieces of at most 48 KB (the tail; the oldest piece goes once the rest still holds
+  `replay_kb`). When nothing was dropped between them, `cut` is false and what is sent is the
+  whole run; otherwise the head, then the tail, and `cut` true. So the service holds at most
+  16 KB + `replay_kb` + 48 KB of output. A piece under 4 KB takes the next bytes fed, so every
+  piece but the newest holds at least 4 KB and the bound holds in memory too, whatever size the
+  output comes in: 300,000 one-byte pieces at 256 KB, and 60,000 of 37 bytes at 2048 KB, stay
+  within 1.25 times the bytes kept plus 64 KB (`StreamAlone`; the review found 25.8 MB for
+  262,144 one-byte pieces before the join [seen 2026-11-29, T065]). PLAN §9's 5 MB holds at
+  every `replay_kb`.
+- **One reader.** A new connection takes the stream at once; the one it displaces sends `taken`
+  on its next turn and ends. The cap on connections is 4 (so a reloading page is never refused
+  while its old connection is noticed). A displaced reader is not counted as attached. The
+  stream tells the deciding object of a reader's attaching and of the last one's going from the
+  readers' own threads, outside its lock, so a reloaded page's attach can be told before the old
+  page's going: a going told while the stream holds a reader is dropped, the linger never
+  ends a run while the stream holds one (its attach not told yet), and an attach told when
+  the stream holds none (that reader and any newer one gone) counts no reader and starts
+  nothing. An exception in either
+  callback is passed over, and logged by its type once per callback.
+- **A slow page.** Each reader writes in its own request thread, outside the stream's lock; the
+  feed never waits for it. A write that does not go through within 5 s (the request timeout)
+  ends that reader only. One that falls behind the tail's start while the tail still starts
+  inside the head is sent what it lacks from the head, with no `reset` (every byte once); one
+  that falls behind what is kept gets a `reset` with `cut` true, the kept output and `live`
+  again.
+
+### The status object
+
+```json
+{"state": "running", "since_ms": 1795959051932, "exit_code": null, "why": "", "resumable": true,
+ "interrupted": false, "cols": 80, "rows": 24, "in_seq": 12, "program": "claude.exe",
+ "scrollback": 5000, "caution": true}
+```
+
+| Field | Values |
+| --- | --- |
+| `state` | `idle` (nothing runs), `starting`, `running`, `exited` (ended by itself; `exit_code` says how), `failed` (could not be started, or ended within 3 s of its start with a code other than 0; `why` says why), `missing` (no program found). |
+| `since_ms` | When the state was entered (Unix ms). |
+| `why` | Plain words, at most 200 characters, control and bidi characters taken out; a file by its name, never a path. The fixed ones: `Stopped.`, `Ended after the dashboard window was closed.`, `The last conversation could not be continued, so this is a new one.` (kept through `starting` and `running` of the new one), `Claude ended at once (code N).`, `The program could not be started (<the error's type>).` (a fault nobody foresaw, logged by its type); otherwise stage A's reasons (`claude.exe was not found on the PATH`, `the brief X was not found`, `the argument --settings is not passed from the settings`, ...). |
+| `resumable` | A conversation id is kept (from a run that started) that `start {"resume": true}` would continue. |
+| `interrupted` | Only with `idle`: the service found at its start that its last run was cut off by its own end (`terminal.json` said `running`). |
+| `cols`, `rows` | The last size posted (80 by 24 until one is). |
+| `in_seq` | The last `seq` taken. |
+| `program` | The program's file name (`claude.exe` until one is found), cleaned and bounded as `why` is. |
+| `scrollback`, `caution` | The settings, for the page. |
+
+**`running` at once.** The state is `running` at the run's first output, or two seconds after its
+start without any. This PC's console host writes `ESC[?9001h ESC[?1004h` before the program's own
+first byte [seen 2026-11-29], so in practice `running` comes within milliseconds even for a
+program that prints nothing.
+
+### When the program starts and ends
+
+| When | What happens |
+| --- | --- |
+| A reader attaches, `autostart` true, state `idle`, not `interrupted`, and no program was started since the service's start or since the last one was ended for lack of a reader | A new conversation is started. Once per visit: after a stop, an exit or a failure a reload starts nothing. It is decided and the program started in the attach callback, before the reader's first turn, on purpose: the page's first status already says `starting` (it never shows `idle` for a moment) and the replay after it is the new run's, empty. The cost is the start's own time before that first status. |
+| The service starts and `terminal.json` says `running` true | `idle`, `interrupted`. If no reader has attached 120 s after the start, `interrupted` is dropped and `terminal.json` says `running` false (the id is kept); the next reader then gets an autostart. A reader that attached within the 120 s keeps it until the user chooses. |
+| A reader attaches while `interrupted` | Nothing: the page asks the user (stage D), then posts `start`. |
+| `start` | The program found (`missing` if none), the brief written to `brief.md`, the command made (`failed` with its reason), the `Session` started in the repo root with the filtered environment, the last size and the priority: `starting`. `terminal.json` gets the id and `running` true once the program runs. With `resume` and an id kept: `--resume <id>`; with none kept: a new conversation. |
+| The program ends within 3 s with a code other than 0, the start was a resume, nobody stopped it | A new conversation, once, with the `why` above. |
+| The same, otherwise | `failed`, `Claude ended at once (code N).`; its output stays in the stream. |
+| The program ends otherwise, by itself | `exited` with the code; `running` false. |
+| `stop` | `idle`, `Stopped.`; `terminal.json` says `running` false, then the tree is ended (the file first: a service killed during the stop's wait must not find `running` true at its next start). With nothing running, nothing changes. |
+| No reader for `linger_seconds` while `starting` or `running` (counted from the last reader's going, or the start when it came later) | `idle`, `Ended after the dashboard window was closed.`; `running` false, then the tree ended; the next reader gets an autostart. A reader back in time keeps the run. |
+| A start meets an exception nobody foresaw (not one of the reasons above) | `failed`, `The program could not be started (<type>).`, logged by its type; a `Session` it made is stopped. Never left in `starting`. |
+| The service stops | The tree ended first, before the server stops (at most 5 s); `terminal.json` keeps `running` true on purpose. Killed: the job ends the tree (stage A); the same. |
+
+`busy()` (for stage C's window close): a key within 30 minutes, or output within 60 seconds.
+
+### The private folder
+
+`service.private_folder(data_dir)`, the one function the service uses and `open` will (stage C):
+`Service(private_dir=...)` when given; else `<SCDASH_PRIVATE>\instances\<hex>`; else
+`%LOCALAPPDATA%\scdash\instances\<hex>`, where `<hex>` is the 24 hex digits of
+`service.lock_name(data folder)`; off Windows or with no `LOCALAPPDATA`, `~/.scdash` in place of
+`%LOCALAPPDATA%\scdash`. There is no command-line option; `tests/scdash_testlib.py` sets
+`SCDASH_PRIVATE` to a temporary folder for every test run. Made on first write; each part from
+the base down is looked at with lstat, and a junction or a link there refuses the write. Files:
+`brief.md` (the note, an empty line and the brief, written at each start) and `terminal.json`
+(`{"session": "<uuid>", "running": true or false}`, read at the start with a 4 KB bound, written
+through a temporary file and a rename). Nothing typed into the terminal and nothing it shows is
+written to any file, at any log level.
+
+### `status`
+
+`/api/status` (and `status --json`) has a `terminal` block: `{"enabled": false}` when the
+terminal does not exist; otherwise `{"enabled": true, "state", "seconds" (in the state, whole),
+"reader" (a reader attached), "program" (file name), "since_key_s", "since_output_s" (whole
+seconds, null before the first), "processes", "cpu_seconds", "peak_memory"}` (the newest run's
+job, its last figures once it has ended). No conversation id, no path.
+
+### Where this leaves CONTRACT.md
+
+- `reset` is also sent at a new start of the program on an open connection (CONTRACT names only
+  the connection's start and a reader that fell behind).
+- `in_seq` starts at 0 with each start, so the first key is `seq` 1 (CONTRACT says the number
+  starts at 0 without saying whether that is the first key or the last one taken).
+- `terminal.json` is written once the program runs, not before the `Session` starts, so an id is
+  kept only for a conversation that started.
+- The 503 `not running` also covers the moment between `start` and the `Session` running.

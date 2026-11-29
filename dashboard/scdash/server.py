@@ -42,7 +42,7 @@ Every registration names its guard; there is no default. A later stage adds an e
 call, and the guard comes with it:
 
     server.route("POST", "/api/timers", handler, CHANGE)       # handler(request) -> (status, obj)
-    server.stream("/api/terminal/out", Hub(max_clients=1), PRIVATE)
+    server.stream("/api/terminal/out", ByteStream(...), PRIVATE)  # a Hub subclass with its own serve()
 
 The event streams (PLAN §5): plain HTTP/1.0, one thread per page, a `retry:` value and a
 keepalive event first, the current payload at once, then each new one merged to at most two sends
@@ -54,6 +54,7 @@ is noticed by the next failed write or, within a second, by peeking at its socke
 Ideas taken (not code) from sc-log-tracker's server (PLAN §5): the Host check on every request,
 a custom header on writes, no address reuse on Windows, and peeking at a page's socket.
 """
+import base64
 import hmac
 import html
 import http.client
@@ -71,7 +72,7 @@ import sys
 import threading
 import time
 import traceback
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from urllib.parse import parse_qs, urlsplit
 
 from . import config
@@ -449,6 +450,265 @@ def _peer_closed(sock):
         return sock.recv(1, socket.MSG_PEEK) == b""
     except (OSError, ValueError):
         return True
+
+
+class ByteStream(Hub):
+    """The terminal's output (stage 4b-B; dashboard/STATE.md, "The terminal"): every byte in order,
+    a status beside it, one reader at a time.
+
+    `Hub.publish()` keeps only the newest payload, right for a state and wrong for a terminal; this
+    keeps bytes. `feed(data)` appends: the first HEAD_BYTES of the run (the head, where a program
+    sets its terminal modes) and the last `replay_bytes` of it (the tail, in whole pieces of at most
+    PIECE_BYTES; the oldest piece goes once the rest still holds `replay_bytes`). A piece smaller
+    than JOIN_BYTES takes the next bytes fed, so every piece but the newest holds at least that
+    much: the bound on what is kept is one in memory as well as in bytes, whatever size the pieces
+    come in (T065 F4: 262,144 one-byte pieces were 25.8 MB for 256 KB). It never blocks and never
+    waits for a reader: it takes this stream's lock and no other, so the terminal's reader thread
+    can call it. `set_status(obj)` replaces the status (one JSON line); `new_run()` empties what is
+    kept and starts the byte offset again at 0.
+
+    `serve()` sends, in the event-stream format of the state stream: `retry:` and a keepalive; the
+    status; `reset` (`{"cut": ...}`); the kept output as `out` events (base64 of at most PIECE_BYTES
+    each, `id:` the byte offset after them; the head, then the tail, and `cut` true when bytes were
+    dropped between them); `live`; then each new piece as it comes, the status at each change
+    (after the bytes fed before it), a keepalive after `keepalive` seconds of silence. A new run
+    and a reader that fell behind what is kept (the tail starts past the head and past the reader)
+    get `reset`, the kept output and `live` again. A reader behind the tail's start while the head
+    still holds what it has not had is sent that from the head, with no reset (T065 F1: it used to
+    be sent the tail only, the bytes between lost). Every write happens outside the lock, in the
+    page's own request thread; one that fails ends that reader only.
+
+    One reader: a new one takes the stream at once (`max_clients` is not 1, so a reloading page is
+    never refused while the old connection is noticed), and the old one's loop sends `taken` on its
+    next turn and ends. `on_attach()` is called when a reader attaches and `on_idle()` when the
+    newest one has gone (the ones it displaced do not count), both from the reader's thread and
+    outside the lock, so two readers' calls can come in either order: an owner that must know
+    asks `attached`. An exception in one is passed over (it must not end the stream), logged by
+    its type once per callback when `log` is given. `close()` ends every reader."""
+
+    HEAD_BYTES = 16 * 1024
+    PIECE_BYTES = 48 * 1024
+    JOIN_BYTES = 4 * 1024
+
+    def __init__(self, replay_bytes=256 * 1024, keepalive=15.0, retry_ms=3000, on_attach=None, on_idle=None,
+                 log=None):
+        super().__init__(event="out", min_interval=0.0, keepalive=keepalive, retry_ms=retry_ms, max_clients=4)
+        self.replay_bytes = int(replay_bytes)
+        self.on_attach = on_attach
+        self.on_idle = on_idle
+        self.log = log
+        self._failed_calls = set()             # the callbacks whose fault was logged (once each)
+        self._head = bytearray()
+        self._tail = deque()                   # (offset, bytearray): whole pieces, oldest first
+        self._tail_bytes = 0
+        self._end = 0                          # the byte offset after the last byte fed
+        self._run = 0                          # bumped by new_run()
+        self._status = None                    # one JSON line
+        self._status_v = 0
+        self._reader = 0                       # the newest reader's number; 0 when none is attached
+        self._readers = 0                      # numbers handed out
+
+    def publish(self, text):
+        raise TypeError("a ByteStream is fed with feed() and set_status(), not publish()")
+
+    @property
+    def attached(self):
+        """Is a reader attached (the newest one, not yet gone)?"""
+        return self._reader != 0
+
+    @property
+    def offset(self):
+        return self._end
+
+    def kept(self):
+        """(head bytes, tail bytes, cut): what a reader that connects now would be sent."""
+        with self._cond:
+            head, pieces, cut = self._kept()
+        return head, b"".join(pieces), cut
+
+    def feed(self, data, run=None):
+        """Append `data`. With `run` (what `new_run()` returned), only while that run is the
+        stream's: a late piece of a run that was replaced is dropped here, under the lock."""
+        data = bytes(data)
+        if not data:
+            return
+        with self._cond:
+            if run is not None and run != self._run:
+                return
+            if len(self._head) < self.HEAD_BYTES:
+                self._head += data[:self.HEAD_BYTES - len(self._head)]
+            joined = 0
+            if self._tail and len(self._tail[-1][1]) < self.JOIN_BYTES:
+                last = self._tail[-1][1]               # a small newest piece takes what fits of this one
+                joined = min(len(data), self.JOIN_BYTES - len(last))
+                last.extend(data[:joined])
+                self._end += joined
+                self._tail_bytes += joined
+            for i in range(joined, len(data), self.PIECE_BYTES):
+                piece = bytearray(data[i:i + self.PIECE_BYTES])
+                self._tail.append((self._end, piece))
+                self._end += len(piece)
+                self._tail_bytes += len(piece)
+            while len(self._tail) > 1 and self._tail_bytes - len(self._tail[0][1]) >= self.replay_bytes:
+                self._tail_bytes -= len(self._tail.popleft()[1])
+            self._cond.notify_all()
+
+    def set_status(self, obj):
+        text = encodable(json_text(obj, separators=(",", ":")))
+        with self._cond:
+            self._status = text
+            self._status_v += 1
+            self._cond.notify_all()
+
+    def new_run(self):
+        with self._cond:
+            self._head = bytearray()
+            self._tail.clear()
+            self._tail_bytes = 0
+            self._end = 0
+            self._run += 1
+            self._cond.notify_all()
+            return self._run
+
+    def _tail_start(self):
+        return self._tail[0][0] if self._tail else self._end
+
+    def _kept(self):
+        """Under the lock: (head, [tail pieces], cut). When nothing was dropped between the head and
+        the tail, the head is the run's start and the pieces carry on from its end."""
+        head = bytes(self._head)
+        start = self._tail_start()
+        cut = start > len(head)
+        pieces = [bytes(d) if off >= len(head) else bytes(d[len(head) - off:]) for off, d in self._tail
+                  if off + len(d) > len(head)]
+        return head, pieces, cut
+
+    def _since(self, pos):
+        """Under the lock: the bytes after offset `pos`, copied (the newest piece can grow once the
+        lock is let go). Called only when the reader is not behind what is kept, so a `pos` before
+        the tail's start lies in the head, which holds the bytes up to the tail (T065 F1). The tail
+        is walked from its newest piece, so a turn costs what it sends, not the whole tail (F4)."""
+        out = []
+        for off, d in reversed(self._tail):
+            if off + len(d) <= pos:
+                break
+            out.append(bytes(d[pos - off:]) if off < pos else bytes(d))
+            if off <= pos:
+                break
+        out.reverse()
+        start = self._tail_start()
+        if pos < start:
+            out.insert(0, bytes(self._head[pos:start]))
+        return out
+
+    def _event(self, kind, data):
+        return b"event: %s\ndata: %s\n\n" % (kind, data)
+
+    def _out(self, pieces, end):
+        """`out` events for `pieces`, which end at offset `end`: at most PIECE_BYTES each."""
+        data = b"".join(pieces)
+        events, start = [], end - len(data)
+        for i in range(0, len(data), self.PIECE_BYTES):
+            chunk = data[i:i + self.PIECE_BYTES]
+            events.append(b"id: %d\nevent: out\ndata: %s\n\n" % (start + i + len(chunk), base64.b64encode(chunk)))
+        return events
+
+    def _call(self, fn, name):
+        if fn is not None:
+            try:
+                fn()
+            except Exception as e:                 # noqa: BLE001 - the owner's fault must not end the stream
+                with self._cond:
+                    first = name not in self._failed_calls
+                    self._failed_calls.add(name)
+                if first and self.log is not None:  # once: a fault that repeats would fill the log at every reload
+                    self.log.warning("terminal stream: the owner's %s callback failed (%s); the stream goes on",
+                                     name, type(e).__name__)
+
+    def serve(self, handler):
+        """Runs in the page's own request thread until the page goes away, a newer reader takes the
+        stream, or the stream closes."""
+        self._join()
+        me = 0
+        try:
+            handler.send_response(200)
+            handler.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            for k, v in COMMON_HEADERS:
+                handler.send_header(k, v)
+            handler.end_headers()
+            w = handler.wfile
+            w.write(b"retry: %d\n\n" % self.retry_ms + self.keepalive_event())
+            w.flush()
+            with self._cond:
+                self._readers += 1
+                me = self._reader = self._readers
+                self._cond.notify_all()           # the reader it displaces sends `taken` on its next turn
+            self._call(self.on_attach, "attach")
+            sock = handler.connection
+            run, pos, status_v = None, 0, -1
+            last_write = time.monotonic()
+            while True:
+                out = []
+                with self._cond:
+                    while True:
+                        if self._closed or self._reader != me:
+                            break
+                        behind = self._tail_start() > len(self._head) and pos < self._tail_start()
+                        if run != self._run or behind or pos < self._end or status_v != self._status_v:
+                            break
+                        left = self.keepalive - (time.monotonic() - last_write)
+                        if left <= 0:
+                            break
+                        self._cond.wait(min(1.0, left))
+                        if _peer_closed(sock):
+                            return
+                    if self._closed:
+                        return
+                    if self._reader != me:
+                        out.append(self._event(b"taken", b"{}"))
+                    else:
+                        status = self._status.encode("utf-8") if status_v != self._status_v and self._status else None
+                        status_v = self._status_v
+                        behind = self._tail_start() > len(self._head) and pos < self._tail_start()
+                        if run != self._run or behind:
+                            head, pieces, cut = self._kept()
+                            if status is not None:
+                                out.append(self._event(b"status", status))
+                            out.append(self._event(b"reset", b'{"cut":true}' if cut else b'{"cut":false}'))
+                            out += self._out([head], len(head))
+                            out += self._out(pieces, self._end)
+                            out.append(self._event(b"live", b"{}"))
+                            run, pos = self._run, self._end
+                        else:
+                            if pos < self._end:
+                                out += self._out(self._since(pos), self._end)
+                                pos = self._end
+                            if status is not None:
+                                out.append(self._event(b"status", status))
+                if out:
+                    w.write(b"".join(out))
+                    w.flush()
+                    with self._cond:
+                        self.sent += 1
+                    if out[0].startswith(b"event: taken"):
+                        return
+                else:
+                    w.write(self.keepalive_event())
+                    w.flush()
+                last_write = time.monotonic()
+                if _peer_closed(sock):
+                    return
+        except OSError:
+            return                                  # the page went away mid-write: that reader only
+        finally:
+            idle = False
+            with self._cond:
+                if me and self._reader == me:
+                    self._reader = 0
+                    idle = True
+            self._leave()
+            if idle:
+                self._call(self.on_idle, "idle")
 
 
 # ---------------------------------------------------------------------------- the deadline

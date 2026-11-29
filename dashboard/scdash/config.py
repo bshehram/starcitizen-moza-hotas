@@ -10,6 +10,7 @@ import stat
 from pathlib import Path
 
 from . import theme as _theme
+from .terminal import DEFAULT_NOTE as _TERMINAL_NOTE
 
 PACKAGE_DIR = Path(__file__).resolve().parent          # dashboard/scdash
 DASHBOARD_DIR = PACKAGE_DIR.parent                     # dashboard
@@ -70,7 +71,12 @@ DEFAULTS = {
     "log_max_bytes": 1_000_000,         # data/service.log, rotated at this size
     "log_backups": 1,                   # rotated copies kept (service.log.1)
     "sessions_keep": 500,               # session summaries kept in data/sessions/
-    "terminal": {"enabled": False},     # the Claude terminal panel (stage 4b); in stage 2 a placeholder
+    # The Claude terminal panel (stage 4b-B; dashboard/STATE.md, "The terminal"). Read once, when the
+    # service starts. `enabled` stays false until stage 4b-D is reviewed and committed.
+    "terminal": {"enabled": False, "program": None, "arguments": [], "brief": "SCBOT.md",
+                 "brief_note": _TERMINAL_NOTE, "autostart": True, "linger_seconds": 60,
+                 "priority": "below_normal", "scrollback": 5000, "replay_kb": 256, "caution": True,
+                 "non_ascii_keys": "utf8"},
     # `open` (stage 4): the browser that shows the window (None: Edge, then Chrome) and the
     # window's own profile folder (None: %LOCALAPPDATA%\scdash\browser). The service follows the
     # game with it: `with_game` "off" (the code's default: hundreds of tests start a stand-in game),
@@ -89,6 +95,8 @@ DEFAULTS = {
 CHOICES = {
     "window.with_game": ("off", "side", "always"),
     "theme.appearance": _theme.APPEARANCES,
+    "terminal.priority": ("below_normal", "normal"),
+    "terminal.non_ascii_keys": ("utf8", "key_records"),
 }
 
 # Every number's allowed range, both ends included. A value outside it is a mistake in the file:
@@ -107,6 +115,9 @@ BOUNDS = {
     "log_backups": (1, 10),
     "sessions_keep": (10, 100_000),
     "window.close_after_game_minutes": (0.0, 240.0),
+    "terminal.linger_seconds": (10, 3600),
+    "terminal.scrollback": (500, 20000),
+    "terminal.replay_kb": (16, 2048),
 }
 
 # Not settings: internal bounds.
@@ -233,6 +244,17 @@ def theme_setting(obj, flag_base=None):
     return val, given, notes
 
 
+# Stage 4b-B: the terminal's settings that are not a plain number, word or switch (dashboard/STATE.md,
+# "The terminal"): (ok, value) for each.
+TERMINAL_ARGUMENTS_MAX, TERMINAL_ARGUMENT_CHARS, TERMINAL_NOTE_CHARS = 16, 200, 600
+TERMINAL_RULES = {
+    "terminal.arguments": lambda v: (isinstance(v, list) and len(v) <= TERMINAL_ARGUMENTS_MAX and all(
+        isinstance(a, str) and len(a) <= TERMINAL_ARGUMENT_CHARS for a in v), list(v) if isinstance(v, list) else None),
+    "terminal.brief": lambda v: (v is None or (isinstance(v, str) and bool(v.strip())), v),
+    "terminal.brief_note": lambda v: (isinstance(v, str) and len(v) <= TERMINAL_NOTE_CHARS, v),
+}
+
+
 def _refused(key):
     return "setting %r has the wrong type or is out of range; using %r" % (key, DEFAULTS[key])
 
@@ -279,6 +301,8 @@ def _check(key, default, value, notes=None):
     if key == "theme.base":                          # the one setting with its own parser: stored as "r,g,b"
         rgb = _theme.parse_base(value)
         return rgb is not None, ("%d,%d,%d" % rgb if rgb is not None else None)
+    if key in TERMINAL_RULES:                        # stage 4b-B: a list of texts, a path or null, a bounded text
+        return TERMINAL_RULES[key](value)
     if isinstance(default, dict):
         if not isinstance(value, dict):
             return False, None

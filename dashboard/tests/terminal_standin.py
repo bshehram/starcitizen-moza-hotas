@@ -24,7 +24,10 @@ Then, by mode:
   prints "INTERRUPTED" and exits with 9.
 - `deaf`: prints "DEAF" and never reads its input.
 - `exit`: exits at once with `code` (default 3).
-Every mode prints "READY" when it starts waiting.
+Every mode prints "READY" when it starts waiting, except:
+- `silent` (stage 4b-B): prints nothing at all, reads nothing, and sleeps until it is ended.
+With SCDASH_STANDIN_REPORTS (stage 4b-B), the first line's JSON is also appended to that file, one
+line per start, so a test sees every start of a service's terminal, not only the last.
 """
 import ctypes
 import json
@@ -114,6 +117,10 @@ def hello(mode):
               "size": size(), "priority": PRIORITIES.get(k32.GetPriorityClass(k32.GetCurrentProcess()), "other"),
               "in_job": bool(in_job.value), "inherited": inherited()}
     line = json.dumps(report, sort_keys=True)
+    every = os.environ.get("SCDASH_STANDIN_REPORTS")
+    if every:
+        with open(every, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
     path = os.environ.get("SCDASH_STANDIN_REPORT")
     if path:
         with open(path + ".tmp", "w", encoding="utf-8") as f:
@@ -180,6 +187,9 @@ def command(ch, code):
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "raw"
     code = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].lstrip("-").isdigit() else None
+    if mode == "silent":
+        while True:
+            time.sleep(60)
     hello(mode)
     if mode == "exit":
         sys.exit(3 if code is None else code)

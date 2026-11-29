@@ -38,8 +38,10 @@ What a Session guarantees:
   runs on a caller's thread or under a lock `stop()` needs.
 - Nothing typed and nothing shown is logged or put in an exception's text: sizes and counts only.
 """
+import json
 import logging
 import os
+import re
 import stat
 import threading
 import time
@@ -688,3 +690,564 @@ def _plain_reason(e):
     """An exception's message for the panel, without the path of any file in it."""
     text = str(e.args[-1] if isinstance(e, OSError) and e.args and isinstance(e.args[-1], str) else e)
     return text[:160]
+
+
+# ================================================================================== stage 4b-B
+# The keys and the part that decides (dashboard/STATE.md, "The terminal"). The service makes one
+# `Terminal` when `terminal.enabled` is true and the mode is live, and registers its routes.
+
+KEY_MODES = ("utf8", "key_records")
+_SURROGATE = re.compile("[\ud800-\udfff]")
+_UNSHOWN = re.compile("[\x00-\x1f\x7f-\x9f​-‏ -‮⁦-⁩﻿]")
+
+
+def key_bytes(text, mode="utf8"):
+    """The bytes for `Session.write()` for text typed on the page (CONTRACT.md, "Keys outside
+    ASCII"). "utf8": the text's UTF-8. "key_records": ASCII unchanged, and each UTF-16 unit at or
+    above 0x80 as `ESC [ 0 ; 0 ; <the unit, decimal> ; 1 ; 0 ; 1 _`, which this PC's console host
+    turns into one key press carrying the unit [seen, T040]. A lone surrogate raises TerminalError
+    in both modes (UTF-8 cannot carry one, and half a character would hold back the keys after it).
+    Pure; the text is never put in the error."""
+    if not isinstance(text, str):
+        raise TerminalError("the keys are not text")
+    if _SURROGATE.search(text):
+        raise TerminalError("the keys hold a lone surrogate")
+    if mode == "utf8":
+        return text.encode("utf-8")
+    if mode != "key_records":
+        raise ValueError("the key mode must be one of %s" % ", ".join(KEY_MODES))
+    if text.isascii():
+        return text.encode("ascii")
+    out = bytearray()
+    for ch in text:
+        o = ord(ch)
+        if o < 0x80:
+            out.append(o)
+            continue
+        units = ch.encode("utf-16-le")
+        for i in range(0, len(units), 2):
+            out += b"\x1b[0;0;%d;1;0;1_" % (units[i] | units[i + 1] << 8)
+    return bytes(out)
+
+
+STATES = ("idle", "starting", "running", "exited", "failed", "missing")
+AT_ONCE_SECONDS = 3.0            # a run that ends this soon with a code other than 0 ended "at once"
+RUNNING_AFTER_SECONDS = 2.0      # `starting` with no output for this long is `running` all the same
+INTERRUPTED_SECONDS = 120.0      # after the service's start: a cut-off run no reader came back for is let go
+BUSY_KEY_SECONDS = 30 * 60.0     # busy(): a key within this long ...
+BUSY_OUTPUT_SECONDS = 60.0       # ... or output within this long (PLAN §12)
+WHY_MAX = 200
+DEFAULT_COLS, DEFAULT_ROWS = 80, 24
+STATE_FILE = "terminal.json"     # {"session": "<uuid>", "running": true or false}
+BRIEF_FILE = "brief.md"
+STATE_FILE_MAX = 4096
+WHY_STOPPED = "Stopped."
+WHY_LINGER = "Ended after the dashboard window was closed."
+WHY_RESUME_FAILED = "The last conversation could not be continued, so this is a new one."
+
+
+def _shown(text):
+    """A text for a status: control and bidi characters taken out, at most WHY_MAX characters."""
+    return _UNSHOWN.sub("", text or "")[:WHY_MAX]
+
+
+class _Run:
+    """One start: its token, whether it continues a conversation, the conversation's id, its
+    Session, the stream's run number, when it started (the clock's), its first output, and whether
+    the deciding object stopped it."""
+
+    __slots__ = ("token", "resume", "session_id", "session", "stream_run", "started", "first_output", "stopped")
+
+    def __init__(self, token, resume, session_id):
+        self.token = token
+        self.resume = resume
+        self.session_id = session_id
+        self.session = None
+        self.stream_run = None
+        self.started = None
+        self.first_output = None
+        self.stopped = False
+
+
+class Terminal:
+    """The part that decides (CONTRACT.md; dashboard/STATE.md, "The terminal"): one per service,
+    with its own lock. It owns the stream's status, at most one Session, and the rules for when the
+    program starts and ends.
+
+    `settings` is the `terminal` block, read once; `root` the project root (the program's working
+    folder, and where the brief is looked for); `files` the private folder's reader and writer
+    (`read(name, limit)` -> bytes or None, `write(name, data)` -> the file's path); `stream` a
+    `server.ByteStream`, whose two callbacks this sets; `lead` the tests' words for the command line
+    (code's, never a setting's); `clock` the interval clock and `wall` the time of day.
+
+    Threads. A page's request thread runs a route (`keys`, `size`, `start`, `stop`); the stream's
+    callbacks run in the stream's request thread; the Session's reader thread runs `_output`, which
+    only feeds the stream, notes the time and, at a run's first piece, sets an Event (it takes no
+    lock of this object's or the service's); the finisher runs `_exited`. One thread of this
+    object's (`scdash-terminal`) sleeps until the next moment something is due (the two seconds of
+    `starting`, the linger, the 120 s of `interrupted`) or it is poked; nothing polls. This
+    object's lock is never held while a Session is started or stopped, or a file written."""
+
+    def __init__(self, settings, root, files, stream, lead=(), log=None, clock=time.monotonic, wall=time.time,
+                 environ=None, session_class=None):
+        self.settings = dict(settings)
+        self.root = Path(root)
+        self.files = files
+        self.stream = stream
+        self.lead = tuple(str(w) for w in lead or ())
+        self.log = log or LOG
+        self.clock = clock
+        self.wall = wall
+        self.environ = environ
+        self.session_class = session_class or Session
+        self.key_mode = self.settings.get("non_ascii_keys", "utf8")
+        self._lock = threading.Lock()
+        self._file_lock = threading.Lock()       # one writer of terminal.json at a time: the newest state
+        self._state = "idle"
+        self._since = wall()
+        self._why = ""
+        self._exit_code = None
+        self._session_id = None                  # the conversation `start {"resume": true}` continues
+        self._running_flag = False               # what terminal.json says
+        self._interrupted = False
+        self._cols, self._rows = DEFAULT_COLS, DEFAULT_ROWS
+        self._in_seq = 0
+        setting = self.settings.get("program")
+        self._program = (Path(setting.strip()).name if isinstance(setting, str) and setting.strip() else "") \
+            or "claude.exe"
+        self._run = None                         # the current _Run
+        self._last_session = None                # the newest Session, for its figures
+        self._token = 0
+        self._visit_used = False                 # a program was started since the service's start or the last linger end
+        self._closing = False
+        self._reader_on = False
+        self._ever_attached = False
+        self._began = None
+        self._no_reader_since = None
+        self._last_key = None
+        self._last_output = None
+        self._poke = threading.Event()
+        self._timer = None
+        stream.on_attach = self._attached
+        stream.on_idle = self._idle
+
+    # ------------------------------------------------------------------ life
+
+    def begin(self):
+        """When the service holds its lock: terminal.json read (a run cut off by the service's
+        end is `interrupted`), the first status, the timer thread."""
+        now = self.clock()
+        kept = self._read_state_file()
+        with self._lock:
+            self._began = self._no_reader_since = now
+            if kept is not None:
+                self._session_id, running = kept
+                self._running_flag = running
+                if running:
+                    self._interrupted = True
+                    self.log.info("terminal: the last run was cut off by the service's end; the page is asked")
+            self._publish()
+        self._timer = threading.Thread(target=self._timers, name="scdash-terminal", daemon=True)
+        self._timer.start()
+
+    def close(self, timeout=STOP_SECONDS):
+        """At the service's stop: the program and its tree ended (at most `timeout` seconds), the
+        timer thread ended. terminal.json is left as it is, `running` true on purpose."""
+        with self._lock:
+            self._closing = True
+            rec, self._run = self._run, None
+            self._token += 1
+            if rec is not None:
+                rec.stopped = True
+        self._poke.set()
+        if rec is not None and rec.session is not None:
+            if not rec.session.stop(timeout):
+                self.log.warning("terminal: the program's tree was not gone within %.0f s of the stop", timeout)
+        if self._timer is not None:
+            self._timer.join(1.0)
+
+    def busy(self):
+        """True when a key came within 30 minutes or output within 60 seconds (PLAN §12: the window
+        must not close under a conversation). Reads two times and never waits."""
+        now, key, out = self.clock(), self._last_key, self._last_output
+        return (key is not None and now - key < BUSY_KEY_SECONDS) or (out is not None and now - out < BUSY_OUTPUT_SECONDS)
+
+    # ------------------------------------------------------------------ the routes (bodies checked by the service)
+
+    def start(self, resume):
+        with self._lock:
+            if self._closing:
+                return 503, {"error": "shutting down"}
+            if self._state in ("starting", "running"):
+                return 409, {"error": "already running"}
+            token = self._claim("")
+        self._launch(token, bool(resume))
+        return 200, {"ok": True}
+
+    def stop(self):
+        with self._lock:
+            if self._closing:
+                return 503, {"error": "shutting down"}
+            if self._run is None and self._state not in ("starting", "running"):
+                return 200, {"ok": True}                # nothing runs: the state, its reason and `interrupted` stay
+            rec = self._end_run(WHY_STOPPED)
+        self._finish_end(rec)
+        return 200, {"ok": True}
+
+    def keys(self, seq, text):
+        try:
+            data = key_bytes(text, self.key_mode)
+        except TerminalError as e:
+            return 400, {"error": str(e)}
+        with self._lock:
+            if self._closing:
+                return 503, {"error": "shutting down"}
+            rec = self._run
+            if rec is None or rec.session is None or rec.started is None or not rec.session.running:
+                return 503, {"error": "not running"}
+            if seq == self._in_seq:
+                return 200, {"ok": True, "seq": seq}        # a retry after a lost answer: not written again
+            if seq != self._in_seq + 1:
+                return 409, {"error": "out of order", "expected": self._in_seq + 1}
+            if not rec.session.write(data):
+                return 503, {"error": "input is backed up"}
+            self._in_seq = seq
+            self._last_key = self.clock()
+            self._publish()
+        return 200, {"ok": True, "seq": seq}
+
+    def size(self, cols, rows):
+        with self._lock:
+            if self._closing:
+                return 503, {"error": "shutting down"}
+            self._cols, self._rows = clamp_size(cols, rows)
+            rec = self._run
+            self._publish()
+        if rec is not None and rec.session is not None:
+            rec.session.resize(cols, rows)              # never blocks: the writer applies the newest
+        return 200, {"ok": True}
+
+    # ------------------------------------------------------------------ what `status` shows
+
+    def info(self):
+        """`status`'s block: no conversation id and no path."""
+        now, wall = self.clock(), self.wall()
+        with self._lock:
+            state, since, reader, name = self._state, self._since, self._reader_on, self._program
+            key, out, session = self._last_key, self._last_output, self._last_session
+        stats = session.stats() if session is not None else {"processes": 0, "cpu_seconds": 0.0, "peak_memory": None}
+        return {"enabled": True, "state": state, "seconds": max(0, int(wall - since)), "reader": reader,
+                "program": _shown(name), "since_key_s": None if key is None else int(now - key),
+                "since_output_s": None if out is None else int(now - out),
+                "processes": stats.get("processes"), "cpu_seconds": stats.get("cpu_seconds"),
+                "peak_memory": stats.get("peak_memory")}
+
+    def status_object(self):
+        with self._lock:
+            return self._status_object()
+
+    # ------------------------------------------------------------------ inside (the lock held where named)
+
+    def _status_object(self):
+        """Under the lock: the stream's status (CONTRACT.md, "The status object")."""
+        return {"state": self._state, "since_ms": int(self._since * 1000), "exit_code": self._exit_code,
+                "why": _shown(self._why), "resumable": self._session_id is not None,
+                "interrupted": bool(self._interrupted and self._state == "idle"),
+                "cols": self._cols, "rows": self._rows, "in_seq": self._in_seq, "program": _shown(self._program),
+                "scrollback": self.settings.get("scrollback"), "caution": self.settings.get("caution")}
+
+    def _publish(self):
+        self.stream.set_status(self._status_object())
+
+    def _set(self, state, why=None, exit_code=None):
+        """Under the lock: a new state, published. `why` None keeps the one there."""
+        if state != self._state:
+            self.log.info("terminal: %s -> %s%s", self._state, state, "" if exit_code is None else " (code %s)" % exit_code)
+        self._state = state
+        self._since = self.wall()
+        if why is not None:
+            self._why = why
+        self._exit_code = exit_code
+        self._publish()
+
+    def _claim(self, why):
+        """Under the lock: a start is on its way (`starting`); its token."""
+        self._token += 1
+        self._visit_used = True
+        self._interrupted = False
+        self._set("starting", why=why)
+        return self._token
+
+    def _end_run(self, why, linger=False):
+        """Under the lock: the current run ended by this object (stop, linger): `idle` with `why`,
+        terminal.json to say `running` false. Returns the run, to be stopped outside the lock."""
+        rec, self._run = self._run, None
+        self._token += 1
+        if rec is not None:
+            rec.stopped = True
+        self._interrupted = False
+        self._running_flag = False
+        if linger:
+            self._visit_used = False              # the next reader gets an autostart again
+        self._set("idle", why=why)
+        return rec
+
+    def _finish_end(self, rec):
+        """Outside the lock: terminal.json written, then the run's tree ended. The file first: the
+        state already says `idle`, and a service killed during the stop's wait (up to 5 s) must not
+        find `running` true at its next start and call the run `interrupted` (T065 F3)."""
+        self._record()
+        if rec is not None and rec.session is not None:
+            rec.session.stop(STOP_SECONDS)
+        self._poke.set()
+
+    def _settle(self, token, state, why):
+        """A start that ended before a program ran: `missing` or `failed`, with the reason."""
+        with self._lock:
+            if token != self._token or self._closing:
+                return
+            self._run = None
+            self._running_flag = False
+            self._set(state, why=why)
+        self._record()
+
+    def _launch(self, token, resume):
+        """Outside the lock: find the program, write the brief, start the Session. A fault nobody
+        foresaw (an exception other than the ones `_launch_steps` turns into a reason) is logged by
+        its type and leaves the state `failed`, never `starting`, with any Session it made stopped:
+        from a route it would have been a 500, and from the stream's attach callback a silence."""
+        try:
+            self._launch_steps(token, resume)
+        except Exception as e:                      # noqa: BLE001 - never left in `starting`
+            self.log.warning("terminal: the start failed (%s)", type(e).__name__)
+            self._abandon(token, "The program could not be started (%s)." % type(e).__name__)
+
+    def _abandon(self, token, why):
+        """Outside the lock: the start of `token` given up after a fault: `failed`, its Session (if
+        it made one) stopped, terminal.json to say `running` false."""
+        with self._lock:
+            if token != self._token or self._closing:
+                return
+            rec, self._run = self._run, None
+            self._token += 1
+            if rec is not None:
+                rec.stopped = True
+            self._running_flag = False
+            self._set("failed", why=why)
+        if rec is not None and rec.session is not None:
+            try:
+                rec.session.stop(STOP_SECONDS)
+            except Exception as e:                  # noqa: BLE001 - the state is set; the stop is best effort
+                self.log.warning("terminal: the failed start's program could not be stopped (%s)", type(e).__name__)
+        self._record()
+
+    def _launch_steps(self, token, resume):
+        s = self.settings
+        program, reason = find_program(s.get("program"))
+        if program is None:
+            return self._settle(token, "missing", reason)
+        try:
+            brief_path = None
+            if s.get("brief") is not None:
+                text = compose_brief(self.root, s["brief"], s.get("brief_note", DEFAULT_NOTE))
+                brief_path = self.files.write(BRIEF_FILE, text.encode("utf-8"))
+            with self._lock:
+                kept = self._session_id
+            resume = bool(resume and kept)
+            sid = kept if resume else str(uuid.uuid4())
+            argv = command(program, brief_path, sid, resume, s.get("arguments") or (), lead=self.lead)
+            env = child_environment(os.environ if self.environ is None else self.environ,
+                                    persistent_environment_names())
+        except TerminalError as e:
+            return self._settle(token, "failed", str(e))
+        except OSError as e:
+            return self._settle(token, "failed", "the terminal's own files could not be written (%s)" % type(e).__name__)
+        rec = _Run(token, resume, sid)
+        with self._lock:
+            if token != self._token or self._closing:
+                return                              # stopped while it was being prepared
+            try:
+                rec.session = self.session_class(
+                    argv[0], argv[1:], self.root, env, self._cols, self._rows, s.get("priority", "below_normal"),
+                    lambda data: self._output(rec, data), lambda code, seconds: self._exited(rec, code, seconds),
+                    log=self.log)
+            except (TerminalError, ValueError) as e:
+                self._run = None
+                self._set("failed", why=str(e))
+                return
+            self._program = Path(program).name
+            self._run = rec
+            self._last_session = rec.session
+            self._in_seq = 0
+            rec.stream_run = self.stream.new_run()
+            self._publish()
+        try:
+            rec.session.start()
+        except TerminalError as e:
+            return self._settle(token, "failed", str(e))
+        with self._lock:
+            rec.started = self.clock()
+            current = self._run is rec and not rec.stopped
+            if current:
+                self._session_id = sid
+                self._running_flag = True
+                self.log.info("terminal: %s %s", "continued the conversation in" if resume else "started", self._program)
+        if current:
+            self._record()
+        self._poke.set()
+
+    # ------------------------------------------------------------------ the Session's callbacks
+
+    def _output(self, rec, data):
+        """On the Session's reader thread: feed the stream, note the time. No lock of this object's."""
+        self.stream.feed(data, run=rec.stream_run)
+        now = self.clock()
+        self._last_output = now
+        if rec.first_output is None:
+            rec.first_output = now
+            self._poke.set()                        # `running` at the first output, from the timer thread
+
+    def _exited(self, rec, code, seconds):
+        """On the Session's finisher thread. A run that is not the current one, or that this object
+        stopped, changes nothing: its state was set by the stop."""
+        token = None
+        with self._lock:
+            if self._run is not rec or rec.stopped or self._closing:
+                return
+            self._run = None
+            self._running_flag = False
+            at_once = code != 0 and seconds is not None and seconds < AT_ONCE_SECONDS and not rec.session.stopped
+            if at_once and rec.resume:
+                token = self._claim(WHY_RESUME_FAILED)
+            elif at_once:
+                self._set("failed", why="Claude ended at once (code %s)." % code, exit_code=code)
+            else:
+                self._set("exited", why="", exit_code=code)
+        if token is not None:
+            self._launch(token, False)
+        else:
+            self._record()
+
+    # ------------------------------------------------------------------ the stream's callbacks
+
+    def _attached(self):
+        """A reader has attached. Told outside the stream's lock, so it can come late: after that
+        reader, and a newer one, have gone (T065 N1). So what counts is whether the stream holds a
+        reader now: with none, nothing changes and nothing is started (the going was already told,
+        and the linger runs on)."""
+        token = None
+        with self._lock:
+            self._ever_attached = True
+            if not self.stream.attached:
+                return
+            self._reader_on = True
+            self._no_reader_since = None
+            if (not self._closing and self.settings.get("autostart") and self._state == "idle"
+                    and not self._interrupted and not self._visit_used):
+                token = self._claim("")
+        if token is not None:
+            self._launch(token, False)
+        self._poke.set()
+
+    def _idle(self):
+        """The stream's last reader has gone. The stream calls this and `_attached` outside its
+        lock, so a reloaded page's attach can come before the old page's going is told (T065 F2):
+        a reader attached now means this news is old, and it is dropped. Asked under this object's
+        lock: the stream marks a reader attached before it calls `_attached`, so whichever of the
+        two takes the lock second sees the newer reader."""
+        with self._lock:
+            if self.stream.attached:
+                return
+            self._reader_on = False
+            self._no_reader_since = self.clock()
+        self._poke.set()
+
+    # ------------------------------------------------------------------ the timers
+
+    def _linger_from(self, rec):
+        """Under the lock: when the run's linger started (the last reader gone, or its start)."""
+        return max(self._no_reader_since if self._no_reader_since is not None else rec.started, rec.started)
+
+    def _due(self):
+        """Under the lock: the clock's next moment something is due, or None."""
+        due, rec = [], self._run
+        if self._state == "starting" and rec is not None and rec.started is not None:
+            due.append(rec.started + RUNNING_AFTER_SECONDS)
+        if self._interrupted and not self._ever_attached and self._began is not None:
+            due.append(self._began + INTERRUPTED_SECONDS)
+        if self._state in ("starting", "running") and rec is not None and rec.started is not None \
+                and not self._reader_on and not self.stream.attached:
+            due.append(self._linger_from(rec) + float(self.settings.get("linger_seconds", 60)))
+        return min(due) if due else None
+
+    def _timers(self):
+        while True:
+            with self._lock:
+                if self._closing:
+                    return
+                due = self._due()
+            self._poke.wait(None if due is None else max(0.0, due - self.clock()) + 0.01)
+            self._poke.clear()
+            try:
+                self.tick()
+            except Exception as e:                  # noqa: BLE001 - the timers must go on
+                self.log.warning("terminal: a timer failed (%s)", type(e).__name__)
+
+    def tick(self):
+        """What is due now: `running` after the first output or two seconds, `interrupted` let go
+        120 s after the service's start with no reader, the linger's end. Tests call it after
+        moving the clock."""
+        now = self.clock()
+        ended, record = None, False
+        with self._lock:
+            if self._closing:
+                return
+            rec = self._run
+            if self._state == "starting" and rec is not None and rec.started is not None and \
+                    (rec.first_output is not None or now - rec.started >= RUNNING_AFTER_SECONDS):
+                self._set("running")
+            if self._interrupted and not self._ever_attached and self._began is not None and \
+                    now - self._began >= INTERRUPTED_SECONDS:
+                self._interrupted = False
+                self._running_flag = False
+                self.log.info("terminal: no page came back for the cut-off run; the next window gets a new one")
+                self._publish()
+                record = True
+            if self._state in ("starting", "running") and rec is not None and rec.started is not None and \
+                    not self._reader_on and not self.stream.attached and \
+                    now - self._linger_from(rec) >= float(self.settings.get("linger_seconds", 60)):
+                ended = self._end_run(WHY_LINGER, linger=True)
+        if ended is not None:
+            self._finish_end(ended)
+        elif record:
+            self._record()
+
+    # ------------------------------------------------------------------ terminal.json
+
+    def _read_state_file(self):
+        """(session id, running) from terminal.json, or None when there is none that fits."""
+        try:
+            raw = self.files.read(STATE_FILE, STATE_FILE_MAX)
+        except OSError:
+            raw = None
+        if not raw:
+            return None
+        try:
+            obj = json.loads(raw.decode("utf-8"))
+            sid = str(uuid.UUID(str(obj["session"])))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self.log.warning("terminal: %s is not one this service wrote; it is not used", STATE_FILE)
+            return None
+        return sid, obj.get("running") is True
+
+    def _record(self):
+        """terminal.json as the state is now: the newest writer writes the newest state."""
+        with self._file_lock:
+            with self._lock:
+                sid, running = self._session_id, self._running_flag
+            if sid is None:
+                return
+            try:
+                self.files.write(STATE_FILE, json.dumps({"session": sid, "running": running}).encode("utf-8"))
+            except OSError as e:
+                self.log.warning("terminal: %s could not be written (%s)", STATE_FILE, type(e).__name__)

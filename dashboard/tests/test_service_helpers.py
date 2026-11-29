@@ -38,6 +38,7 @@ from scdash import config, service, winutil
 
 REPO = lib.DASHBOARD.parent
 SCRIPT = lib.DASHBOARD / "scdash.py"
+TERMINAL_HOST = lib.TESTS / "terminal_host.py"   # stage 4b-B: an instance with the terminal's lead (Instance.spawn)
 RUN_A = lib.sample_path("run_a.log")          # the afternoon of 2026-11-26, sanitized
 NO_JOB = "SCDASH_TEST_NO_JOB"
 
@@ -396,14 +397,20 @@ class Instance:
             out += ["--process", process]
         return out + list(extra)
 
-    def spawn(self, process=None, actions="off"):
+    def spawn(self, process=None, actions="off", terminal=None, env=None):
         """Start an instance as a child of this test (`run --background`), so the test holds its
         handle and can crash it with `crash()`. Waits until it answers. SCDASH_ACTIONS is `actions`
-        (`off`, or the stand-in's path)."""
+        (`off`, or the stand-in's path). `terminal` (stage 4b-B): the stand-in's mode, or (mode,
+        code), given to the service as the terminal's lead through `terminal_host.py`; `env`: more
+        variables for the instance."""
         cmd = [sys.executable, str(SCRIPT), "run", "--background"] + [str(a) for a in self.args(process=process)]
+        if terminal is not None:
+            lead = [terminal] if isinstance(terminal, str) else [str(w) for w in terminal]
+            cmd = [sys.executable, str(TERMINAL_HOST)] + lead + ["--"] + cmd[2:]
         kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if winutil.IS_WINDOWS else {}
         proc = subprocess.Popen(cmd, cwd=str(REPO), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, env=dict(os.environ, **{ACTIONS_ENV: str(actions)}), **kw)
+                                stderr=subprocess.DEVNULL, env=dict(os.environ, **{ACTIONS_ENV: str(actions)},
+                                                                    **(env or {})), **kw)
         self.procs.append(proc)
         paths = service.Paths(self.data)
         ok = wait_until(lambda: proc.poll() is not None or service.instance_info(paths, self.port)["healthy"], 20)

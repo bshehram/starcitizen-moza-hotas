@@ -40,9 +40,20 @@
   "_sessions_keep": "How many session summaries data/sessions/ keeps; the oldest go first. Allowed: 10 to 100,000.",
   "sessions_keep": 500,
 
-  "_terminal": "The Claude terminal panel (a later stage). With enabled false, the page has no terminal region at all; with true it is laid out with one (in this stage an empty placeholder).",
+  "_terminal": "The Claude terminal panel: Claude Code running in the dashboard's window. Read when the service starts, so run `stop` and `start` after a change (the service's log names a changed key). A wrong value takes its own default with a note in the log and keeps the rest. enabled: false leaves the page without a terminal region and the service without any of the terminal's endpoints; keep it false until the panel is finished (stage 4b-D). program: null looks for claude.exe in the PATH's folders (full-path folders only, never the current folder) each time Claude starts; otherwise the full path of a .exe. arguments: extra arguments for Claude, put before the dashboard's own, at most 16 texts of at most 200 characters; the first must be an option (starting with -), and the ones that turn approvals off, bring settings, hooks or commands of their own, start another kind of run, or that the dashboard sets itself are refused (best effort: an option it does not know passes). brief: the session brief, a path relative to the repo root and inside it, given to Claude with its note in front (brief_note, at most 600 characters); null gives none. autostart: start Claude when the dashboard's window connects, once per visit. linger_seconds: end Claude this long after the window that showed it is gone. Allowed: 10 to 3,600. priority: \"below_normal\" or \"normal\". scrollback: lines the page keeps. Allowed: 500 to 20,000. replay_kb: recent output the service keeps in memory, besides the first 16 KB, to redraw a page that reloads. Allowed: 16 to 2,048. caution: the panel's line \"Keyboard is here, not in the game\". non_ascii_keys: how a typed character outside ASCII reaches Claude: \"utf8\" as text, or \"key_records\" as one key record each, for a program that loses some characters as text.",
   "terminal": {
-    "enabled": false
+    "enabled": false,
+    "program": null,
+    "arguments": [],
+    "brief": "SCBOT.md",
+    "brief_note": "This session was started by the dashboard's terminal panel. The brief below applies to every message. Do not run its ramp-up unless the user asks for one.",
+    "autostart": true,
+    "linger_seconds": 60,
+    "priority": "below_normal",
+    "scrollback": 5000,
+    "replay_kb": 256,
+    "caution": true,
+    "non_ascii_keys": "utf8"
   },
 
   "_window": "The dashboard's own window, which `scdash.py open` (and the shortcut) starts, and which the service can open when the game starts. browser: the program that shows it; null finds Microsoft Edge, then Google Chrome, where Windows records installed programs (App Paths); otherwise a full path to the program, or a program name such as \"chrome.exe\", looked up under App Paths and then in the folders of PATH (never in the current folder; \"C:name.exe\", with no folder after the drive, is not taken). Only Chromium browsers take the switches `open` passes. profile: the window's own browser profile folder, a full path; null is %LOCALAPPDATA%\\scdash\\browser. A folder inside the repo or the game folder, or a browser's own everyday profile (its User Data folder), is refused. with_game: \"off\" leaves the window to `open`; \"side\" opens it when the game starts, only on a display besides the main one that has the side monitor's size (1920x1080 either way up), so never over the game; \"always\" also opens it on the main screen when there is one display. Anything else is \"off\". close_after_game_minutes: this long after the game exits, the service asks the window it opened itself to close (as Alt+F4 does; a window opened with `open` or the shortcut is never closed by the service), and the game coming back in the meantime keeps it; 0 is never. Allowed: 0 to 240. A wrong value takes its own default and keeps the rest. `open` reads browser and profile each time; the service reads all four when it starts, so run `stop` and `start` after changing with_game or the delay. A service that starts while the game is already running opens no window by itself: only a game start it sees does.",

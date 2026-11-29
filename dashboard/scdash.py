@@ -618,7 +618,7 @@ def cmd_replay(args):
         speed = args.speed if args.speed else max(1.0, span / max(1.0, args.minutes * 60))
         settings, notes = config.load_settings(data, {"port": args.port})
         settings.update(poll_seconds=0.25, process_check_seconds=0.5, state_save_seconds=2.0)
-        settings["terminal"] = {"enabled": bool(args.terminal)}
+        settings["terminal"] = dict(settings["terminal"], enabled=bool(args.terminal))   # the block's other keys kept
         feed = data / "replay" / "Game.log"
         clock = service.ReplayClock(first, speed)
         feeder = service.ReplayFeeder(copy, feed, clock)

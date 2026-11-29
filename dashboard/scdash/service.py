@@ -79,6 +79,8 @@ from .server import (CHANGE, PROGRAM, READ, SURROGATES, TOKEN_HEADER, Hub, Serve
 from .state import clock_facts
 from .words import clean_all, clean_text, iso
 from . import window as windowlib
+from . import terminal as terminallib
+from .server import PRIVATE, ByteStream
 
 EXIT_OK, EXIT_RUNNING, EXIT_PORT, EXIT_SETUP, EXIT_SERVER = 0, 1, 2, 3, 4
 
@@ -113,6 +115,7 @@ def lock_name(data_dir):
     return "scdash-" + hashlib.sha256(key).hexdigest()[:24]
 
 
+TERMINAL_KEYS_MAX = 8192                         # POST /api/terminal/in: `d` at most this many characters
 TEMP_PREFIX = ".scdash-tmp-"                      # atomic_write's temporary files, and only theirs
 _UNREADABLE = object()                            # Service._read_data_file: the file cannot be read now
 _DAMAGED = object()                               # ... it was read and is not a JSON object
@@ -524,6 +527,88 @@ def visible(ch):
     return unicodedata.category(ch)[0] in "LNPS"
 
 
+# ---------------------------------------------------------------------------- the terminal's private folder (stage 4b-B)
+
+PRIVATE_ENV = "SCDASH_PRIVATE"           # the private folders' base: the tests set it; no option does
+
+
+def private_base():
+    """Where the instances' private folders live: SCDASH_PRIVATE, else %LOCALAPPDATA%\\scdash (a
+    folder only the user can write [seen 2026-11-28]), else, off Windows or with no LOCALAPPDATA,
+    ~/.scdash."""
+    given = os.environ.get(PRIVATE_ENV)
+    if given:
+        return Path(given)
+    local = os.environ.get("LOCALAPPDATA") if winutil.IS_WINDOWS else None
+    return Path(local) / "scdash" if local else Path.home() / ".scdash"
+
+
+def private_folder(data_dir, given=None, make=False):
+    """The terminal's own folder for the instance of `data_dir` (dashboard/STATE.md, "The
+    terminal"): `given` (Service(private_dir=)) when given, else
+    <private_base()>\\instances\\<the 24 hex digits of lock_name(data_dir)>. The one function the
+    service uses, and `open` (stage 4b-C). Every part from the base down is looked at with lstat:
+    a junction, a link or a file there raises OSError. With `make`, a missing part is made (on first
+    use); without, the folder is returned as it is, made or not."""
+    if given is not None:
+        folder = Path(given)
+        parts = [folder]
+    else:
+        base = private_base()
+        folder = base / "instances" / lock_name(data_dir)[len("scdash-"):]
+        parts = [base, base / "instances", folder]
+    for i, part in enumerate(parts):
+        try:
+            st = os.lstat(part)
+        except FileNotFoundError:
+            if not make:
+                return folder
+            part.mkdir(parents=(i == 0), exist_ok=True)
+            st = os.lstat(part)
+        if stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            raise OSError("the terminal's folder %s is a junction or a link" % part.name)
+        if not stat.S_ISDIR(st.st_mode):
+            raise OSError("the terminal's folder %s is not a folder" % part.name)
+    return folder
+
+
+class PrivateFiles:
+    """The terminal's files in the private folder (`terminal.Terminal`'s `files`): each read with a
+    size bound and never through a link, each written the way the data files are (a temporary file,
+    then a rename), the folder made on the first write."""
+
+    def __init__(self, data_dir, given=None):
+        self.data_dir = data_dir
+        self.given = given
+
+    def folder(self, make=False):
+        return private_folder(self.data_dir, self.given, make)
+
+    def read(self, name, limit):
+        """The file's bytes, or None when it is missing, a link, not a plain file or over `limit`."""
+        path = self.folder() / name
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            return None
+        if not stat.S_ISREG(st.st_mode) or getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+            return None
+        with open(path, "rb") as f:
+            data = f.read(limit + 1)
+        return data if len(data) <= limit else None
+
+    def write(self, name, data):
+        path = self.folder(make=True) / name
+        try:
+            st = os.lstat(path)
+            if stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                raise OSError("%s is a junction or a link" % name)
+        except FileNotFoundError:
+            pass
+        atomic_write(path, data)
+        return path
+
+
 class BadRequest(Exception):
     """A changing request whose body does not fit: 400 with the reason."""
 
@@ -622,7 +707,7 @@ class Theme:
 class Service:
     def __init__(self, data_dir, log_path, settings=None, mode="live", clock=None, probe=None,
                  names=None, feeder=None, background=False, notes=(), replay_info=None,
-                 exit_when_done=False, console=False, plan_path=None, base=None):
+                 exit_when_done=False, console=False, plan_path=None, base=None, terminal_lead=(), private_dir=None):
         self.paths = Paths(data_dir)
         self.settings = settings or config.load_settings(self.paths.data)[0]
         # The base color (design/theme/THEME.md) and the appearance (design/settings/SETTINGS.md).
@@ -734,6 +819,7 @@ class Service:
         self._links_logged = set()       # junctions and links already reported
         self._exit_code = EXIT_OK        # what run() returns once the loop ends
         self._setup_actions()            # the actions list's start-up step, or none (SCDASH_ACTIONS)
+        self._setup_terminal(terminal_lead, private_dir)   # stage 4b-B: only with terminal.enabled, live
 
     # ------------------------------------------------------------------ logging
 
@@ -837,6 +923,8 @@ class Service:
             self.started_iso = iso(self.started)
             self.server = Server(self.port, self.token, page_vars=self._page_vars(), logger=lg)
             self._register(self.server)
+            if self.terminal is not None:
+                self.terminal.begin()                  # terminal.json read, the first status, its timer thread
             try:
                 self.server.start()
             except OSError as e:
@@ -852,6 +940,8 @@ class Service:
             return self._exit_code
         finally:
             self._closing = True                       # changes get 503 from here on
+            if self.terminal is not None:              # stage 4b-B: the terminal first, before the server stops
+                self._close_terminal()
             self.gamewin.stop()                        # an opener's wait ends; nothing is closed
             if self.feeder is not None:
                 self.feeder.stop()
@@ -976,6 +1066,12 @@ class Service:
         srv.route("POST", "/api/timers/add", self._api_timer_add, CHANGE)
         srv.route("POST", "/api/timers/remove", self._api_timer_remove, CHANGE)
         srv.route("GET", "/rig/actions.json", self._rig_actions, READ)   # from the data folder (ACTIONS.md §5.6)
+        if self.terminal is not None:                  # stage 4b-B (dashboard/STATE.md, "The terminal")
+            srv.stream("/api/terminal/out", self.terminal_stream, PRIVATE)
+            srv.route("POST", "/api/terminal/in", self._terminal_in, CHANGE)
+            srv.route("POST", "/api/terminal/size", self._terminal_size, CHANGE)
+            srv.route("POST", "/api/terminal/start", self._terminal_start, CHANGE)
+            srv.route("POST", "/api/terminal/stop", self._terminal_stop, CHANGE)
 
     # ------------------------------------------------------------------ changes from the page
 
@@ -1210,6 +1306,7 @@ class Service:
             "window": self.gamewin.status(),
             "theme": dict(self.theme.block(), **{"from": self._theme_from}),
             "actions": self._actions_status(),
+            "terminal": self._terminal_status(),
         }))
 
     # ------------------------------------------------------------------ the actions list (ACTIONS.md §5.5, §5.6)
@@ -1278,6 +1375,79 @@ class Service:
             return None
         outcome = self._actions.outcome if self._actions is not None else {}
         return dict(block, result=outcome.get("result"), code=outcome.get("code"), took_ms=outcome.get("took_ms"))
+
+    # ------------------------------------------------------------------ the terminal (stage 4b-B; dashboard/STATE.md, "The terminal")
+
+    def _setup_terminal(self, lead, private_dir):
+        """The terminal's stream and its deciding object, made only with `terminal.enabled` true in a
+        live instance: otherwise none of it exists (a replay with --terminal only lays the page out).
+        The block is read here, once; a change needs a restart. `lead` is code's (the tests'
+        stand-in): no setting, environment variable, request or option gives it."""
+        self.terminal = self.terminal_stream = None
+        self.private = PrivateFiles(self.paths.data, private_dir)
+        block = dict(config.DEFAULTS["terminal"], **(self.settings.get("terminal") or {}))
+        if self.mode != "live" or block.get("enabled") is not True:
+            return
+        self.terminal_stream = ByteStream(replay_bytes=int(block["replay_kb"]) * 1024,
+                                          keepalive=self.settings["keepalive_seconds"], retry_ms=self.settings["retry_ms"],
+                                          log=self.log)
+        self.terminal = terminallib.Terminal(block, config.REPO_ROOT, self.private, self.terminal_stream,
+                                             lead=lead, log=self.log, clock=lambda: self.mono())
+
+    def _close_terminal(self):
+        """At the stop: the program and its tree end before the server stops (at most 5 s)."""
+        try:
+            self.terminal.close(terminallib.STOP_SECONDS)
+        except Exception:                              # noqa: BLE001 - the stop goes on
+            self._error("stopping the terminal")
+
+    def _terminal_status(self):
+        """`status`'s `terminal` block: no conversation id, no path."""
+        if self.terminal is None:
+            return {"enabled": False}
+        return self.terminal.info()
+
+    def _terminal_route(self, req, required, check):
+        """A terminal route's body checked exactly (`body_fields`), then `check(body)` -> (status,
+        answer). 503 from the moment a stop is asked for. Not through `_locked_change()`: a key must
+        never wait for the main loop's lock, which a long log read holds."""
+        if self._closing:
+            return 503, {"error": "shutting down"}
+        try:
+            return check(body_fields(req.json, required))
+        except BadRequest as e:
+            return 400, {"error": str(e)}
+
+    def _terminal_in(self, req):
+        def check(body):
+            seq, d = body["seq"], body["d"]
+            if isinstance(seq, bool) or not isinstance(seq, int) or seq < 0:
+                raise BadRequest("seq must be a whole number, 0 or more")
+            if not isinstance(d, str) or not 1 <= len(d) <= TERMINAL_KEYS_MAX:
+                raise BadRequest("d must be a text of 1 to %d characters" % TERMINAL_KEYS_MAX)
+            if SURROGATES.search(d):
+                raise BadRequest("d holds a lone surrogate")
+            return self.terminal.keys(seq, d)
+        return self._terminal_route(req, ("seq", "d"), check)
+
+    def _terminal_size(self, req):
+        def check(body):
+            cols, rows = body["cols"], body["rows"]
+            for name, v, (lo, hi) in (("cols", cols, terminallib.COLS), ("rows", rows, terminallib.ROWS)):
+                if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+                    raise BadRequest("%s must be a whole number from %d to %d" % (name, lo, hi))
+            return self.terminal.size(cols, rows)
+        return self._terminal_route(req, ("cols", "rows"), check)
+
+    def _terminal_start(self, req):
+        def check(body):
+            if not isinstance(body["resume"], bool):
+                raise BadRequest("resume must be true or false")
+            return self.terminal.start(body["resume"])
+        return self._terminal_route(req, ("resume",), check)
+
+    def _terminal_stop(self, req):
+        return self._terminal_route(req, (), lambda body: self.terminal.stop())
 
     def _rig_actions(self, req):
         """GET /rig/actions.json, from the data folder, by rig.json's rules: a plain folder and a plain
