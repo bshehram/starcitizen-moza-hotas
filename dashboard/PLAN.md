@@ -3,7 +3,11 @@
 **Status: being built, stage by stage. Six sessions so far (2026-11-27 to 2026-11-29); the
 sixth (SCBOT-1, from about 5 AM on 2026-11-29) closed in the late morning with `main` at
 `7531f5c` (actions C1). "Where the build stands" below is the account of what
-exists, what is open and what to do next, in order: start there.** Written 2026-11-26, reviewed
+exists, what is open and what to do next, in order: start there.** **In flight in the seventh
+session** (SCBOT-1, from 11:31 AM on 2026-11-29, on this plan only): settings S2 (`T042`,
+worktree `.claude/worktrees/T042`), telemetry 6b-B (`T031`, worktree `.claude/worktrees/T031`)
+and the scan design's review (`T067`); each one's brief is in `.claude/scbot/queue/`, its notes in
+`.claude/scbot/notes/<id>/`. Written 2026-11-26, reviewed
 2026-11-27 against the user's logs and this PC (corrections are marked **[seen 2026-11-27]**).
 
 ## Where the build stands
@@ -152,7 +156,10 @@ worktrees, is in `.claude/scbot/notes/T044/NOTES.md`, "Stage order", and in the 
    taking a forced layout's shape** (`T059`, after S3, which puts `page.orientation` in
    `config.json`).
 2. **Telemetry 6b-B, the reader in the service** (`T031`): free to start now (S1 and 4b-B are on
-   `main`, and the stages it waited for are done). Beside S2 it shares no file; S3 waits for it
+   `main`, and the stages it waited for are done). Beside S2 it shares files after all:
+   SETTINGS.md's S2 brief gives S2 `config.py`, `service.py`, `scdash.py`, `config.example.json`
+   and the three docs for `page.orientation` (`T045`'s notes put S2 in the page chain only), so
+   the two run in separate worktrees and the second to land is merged three ways. S3 waits for it
    (`T045`'s notes, "Stage order, by file": S3 holds the files of both the service chain and the
    page chain), and so does 4b-C (the same notes: the service chain runs one stage at a time;
    `T044`'s notes would allow 4b-C beside it in a worktree with one merge). Then **6b-C, the ship
@@ -170,8 +177,9 @@ worktrees, is in `.claude/scbot/notes/T044/NOTES.md`, "Stage order", and in the 
    `build_reference.py`).
 6. **The knowledge base's stage C** (`T055`, from the T053 brief, "Stage C: what the page never
    had": the blocks of MOVE-MAP's last table from memory), with the three leftovers its entry
-   names. Its files are `gameplan/` and `tools/gameplan.py`, so it can run beside any dashboard
-   stage.
+   names. **SCBOT-2's, not this build's** (the user, 11:36 AM on 2026-11-29): from the seventh
+   session on, SCBOT-1 works on this plan only, and SCBOT-2 owns the game plan page and the game
+   memory it writes from.
 7. **The second-display checks** (`T008`), once the user has connected the side monitor; then
    **loose ends** (`T012`, `T013`), then **docs and routines** (`T011`), last.
 
@@ -318,7 +326,10 @@ For the dashboard:
   `data/design/actions/c1/fix1/index.html`).
 - Fly a session with the dashboard running and say what to change (stage 5).
 - The logon task: `python dashboard/scdash.py stop`, and see that it is still stopped ten
-  minutes later. (That a sign-in brings the dashboard back is seen: the PC started at 5:00:46 AM
+  minutes later. **Seen in part on 2026-11-29:** the user ran `stop` at 11:29:40 AM, the task's
+  relaunches at 11:30:59 and 11:35:59 each logged "not starting: stopped on purpose", and the
+  service was started again at 11:36:52 at the user's word: seven minutes and two relaunches,
+  not ten **[seen in `data/service.log`]**. (That a sign-in brings the dashboard back is seen: the PC started at 5:00:46 AM
   on 2026-11-29, and the service's `pythonw.exe` was created at 5:00:58 AM with `svchost.exe` as
   its parent **[seen in the process table and `status` at about 5:04 AM]**.)
 - Time the actions list's start-up step three times: right after a Windows restart (a cold
