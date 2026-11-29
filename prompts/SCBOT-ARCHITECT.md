@@ -55,7 +55,8 @@ it does is an instruction you keep by hand:
 I play Star Citizen. This git repo is my MOZA HOTAS binding profile (`MOZA.xml`) with its docs,
 reference cards and tools, and a side-screen dashboard being built in `dashboard/`. It is
 public on GitHub. Sessions here also plan my mining, refining and crafting from the game's own
-data and keep a private game plan page current. [`../SCBOT.md`](../SCBOT.md) is my standing
+data and keep a private game plan page current (`gameplan/index.html`, git-ignored, edited in
+place). [`../SCBOT.md`](../SCBOT.md) is my standing
 brief for the whole project.
 
 | What | Where | Worth knowing |

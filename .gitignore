@@ -19,3 +19,6 @@ __pycache__/
 # The dashboard's local data: the user's plan, state and session records (never public)
 dashboard/data/
 *.lnk
+
+# The user's private game plan page, opened locally in a browser (never public)
+gameplan/

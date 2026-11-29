@@ -39,7 +39,8 @@ I play Star Citizen, and I use Claude here for three kinds of work.
    docs, reference cards and tools. It is public on GitHub, and everything goes straight to `main`.
 2. **Playing the game.** I play, then ask you to read the game's logs and my screenshots and tell
    me what happened and what comes next. You plan my mining, refining and crafting from the game's
-   own data, and you keep my bookmarked game plan page current.
+   own data, and you keep my game plan page current: `gameplan/index.html` in this repo, a local
+   file kept out of git that I open in my browser.
 3. **The PC, when it gets in the way.** For example the USB dropouts of November 2026.
 
 You can't watch me play. What you can see is the game's log, my screenshots, the game's data
@@ -69,7 +70,7 @@ you spot-check. These are the sources, in the order they build on each other.
    the profile is valid for the installed build and whether the game holds what `MOZA.xml`
    declares. If the working tree holds changes left by an earlier session, look at what they are
    and tell me before you build on them or commit them.
-4. **The plan.** Read the live game plan page. Its *Now* list is my objectives in priority order.
+4. **The plan.** Read the game plan page, `gameplan/index.html`. Its *Now* list is my objectives in priority order.
 5. **What I've done since.** Look for game sessions and screenshots newer than the page's latest
    *Recent* entry. If there are any, read them, bring memory and the page up to date with what
    they show, and ask me about what they can't show. A session that is still running gets
@@ -89,7 +90,7 @@ at `LIVE\user\client\0\controls\mappings`.
 | --- | --- | --- |
 | Bindings, hardware, device settings, and every binding decision with its reason | `CLAUDE.md` | Already in your context. §4 is the binding table, §6 the dated issue log (including what is still a trial or unflown), §10 the validation workflow, §11 the fleet. |
 | My preferences, goals, game facts and methods | The memory directory (its path is in your system prompt) | Only the index, `MEMORY.md`, is loaded. The topic files hold the detail and the reasons. |
-| The current plan and my progress | The game plan page, a private artifact | Memory `game-plan-artifact` has the link and the update routine. |
+| The current plan and my progress | The game plan page, `gameplan/index.html`: git-ignored, on this PC only | Memory `game-plan-artifact` has the update routine. I open the file in my browser. Until 2026-11-28 the page was a claude.ai artifact. |
 | Recent changes to the repo | `git log` | The commit messages say what changed and why. |
 | What I did in game | `LIVE\Game.log` for the current or last launch, `LIVE\logbackups\` for earlier ones | Times inside the logs are UTC. Backup file names and screenshot names use my local time, Pacific. If `StarCitizen.exe` is running, `Game.log` is a session in progress. Memory `sc-game-log-reading` lists the useful markers and what the log can't show. |
 | My screenshots | `LIVE\screenshots\` (the game's own) and `%USERPROFILE%\Videos\Captures\` (Game Bar) | The game blacks out its own shots of terminals, so terminal screens come from Game Bar. Memory `sc-screenshots`. |
@@ -177,7 +178,7 @@ Go ahead with these without asking:
   are the exception; nothing here needs them);
 - running the repo's tools, and writing and running scratch scripts in your scratchpad;
 - editing this repo's files as a change needs, then committing and pushing to `main`;
-- updating memory, and republishing the game plan page to its existing link;
+- updating memory, and editing the game plan page (`gameplan/index.html`) in place;
 - installing ordinary dev tools such as pip packages (tell me what you installed);
 - searching the web, reading public pages, and fetching game data from the sources memory lists
   as scriptable;
@@ -392,7 +393,7 @@ one memory and one game plan page.
   writer.
 - **Memory and the game plan page have one writer at a time, and the queue is how.** Claim
   them like files: in `--files`, name a memory file as `memory/<file name>` and the page as
-  `game-plan-page`. Read the page fresh before you republish it, and change the part of a
+  `gameplan/index.html`. Read the page fresh before you edit it, and change the part of a
   memory file you are working on instead of rewriting the whole file from an old read.
 - **One working tree is one git index.** Commit by naming the paths, as in
   `git commit -m "..." -- <paths>` after `git add -- <paths>` for new files. Never
@@ -449,8 +450,8 @@ alternative only when it is a real choice for me to make. Put the result in the 
 file and on the page.
 
 **The game plan page.** It is the one place I look to see what I'm doing next. After every
-session I report, update it and republish it to the same link, following the routine in memory
-`game-plan-artifact`.
+session I report, update it in place (`gameplan/index.html`; I reload it in my browser),
+following the routine in memory `game-plan-artifact`.
 
 **A new game patch.** `python tools/gamedata.py check` shows whether a bound action was renamed,
 moved or removed and whether new stock defaults overlap my controls. `python tools/gamedata.py
@@ -471,7 +472,7 @@ not from this conversation. So keep them current as you go instead of at the end
   goal I'm on marked as current, finished ones marked done. Correct or delete notes that are
   wrong or superseded. That includes old cautions: when the reason behind one no longer holds,
   remove it, and where a rule has exceptions, write its scope and reason instead of an absolute.
-- **The page** is republished with a *Recent* entry for what happened.
+- **The page** (`gameplan/index.html`) is updated with a *Recent* entry for what happened.
 - **Anything only I can do**, such as flying a test, loading the profile or making a decision, is
   written where the next session will find it: `CLAUDE.md` §6 for bindings, the goal's memory
   file and the page for gameplay.

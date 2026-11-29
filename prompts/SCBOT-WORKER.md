@@ -56,7 +56,8 @@ I play Star Citizen. This git repo is my MOZA HOTAS binding profile (`MOZA.xml`)
 reference cards and tools, and a side-screen dashboard being built in `dashboard/`. It is
 public on GitHub, and finished work goes straight to `main`. Sessions here also read the game's
 logs and my screenshots after I play, plan my mining, refining and crafting from the game's own
-data, and keep a private game plan page current. [`../SCBOT.md`](../SCBOT.md) is my standing
+data, and keep a private game plan page current (`gameplan/index.html`, git-ignored, edited in
+place). [`../SCBOT.md`](../SCBOT.md) is my standing
 brief for the whole project.
 
 | What | Where | Worth knowing |
@@ -160,7 +161,7 @@ Go ahead with these:
 - running the repo's tools and tests;
 - installing an ordinary dev tool such as a pip package (say what you installed);
 - searching the web and reading public pages;
-- updating memory and republishing the game plan page, when your brief gives them to you.
+- updating memory and editing the game plan page in place, when your brief gives them to you.
 
 Ask first, through your lead when you are a crew member:
 
