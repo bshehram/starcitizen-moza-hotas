@@ -41,9 +41,11 @@ quotes.*
   `data/plan.json` by hand** ([`../tools/CLAUDE.md`](../tools/CLAUDE.md)). The live board has
   it loaded **[seen at 10:58 AM in `status`: "Plan loaded; run Sniping, Leg 1: CFP standing to
   800; updated Nov 29, 10:12 AM"]**.
-- **Designed, not reviewed:** scan readings on the Mining and Salvage views
+- **Designed and reviewed, not built:** scan readings on the Mining and Salvage views
   ([`design/scan/SCAN.md`](design/scan/SCAN.md), `2b6189f`, `T062`), from the user's choice of
-  2026-11-29 (§15). Its review (`T067`) comes before the build (`T063`).
+  2026-11-29 (§15). Reviewed by `T067` in the seventh session (buildable after its fixes; the
+  lists lacked lone rocks and pieces, which the user chose to show, §15), who folded the fixes
+  into the design and retook the captures. Next: the build (`T063`), after S3 and C2.
 - **Not built:** settings S2 and S3, and the window taking a forced layout's shape (`T059`);
   actions C2; the terminal's stages 4b-C and 4b-D; telemetry 6b-B and 6b-C; scan readings; the
   knowledge base's stage C; and stage 7 (docs and routines). Stage 5 is a flown session and the
@@ -107,7 +109,7 @@ name the crew's tasks; each one's notes are in `.claude/scbot/notes/T0nn/`.
 | The look (§11) | Direction B, "Avionics", tracked in `design/avionics/`. | `7c23588` | The user picked it from captures of every screen in both orientations. |
 | The working docs | [`CLAUDE.md`](CLAUDE.md), [`STATE.md`](STATE.md), [`RIG.md`](RIG.md), [`README.md`](README.md). | `fe1ecbc`, and with each stage. This plan: `1858d1f` (this section at the fifth session's close), `3425cec` (the user's settings answers of 2026-11-29), `48507df` (the scan readings choice), and this section at the sixth's close (committed by the lead after `7531f5c`) | Merged from the builders' notes; where a note and the code disagreed, the code won. The doc text still owed is under "Left open". |
 | The settings design (§4, queue item 5) | [`design/settings/SETTINGS.md`](design/settings/SETTINGS.md) and `settings.css`: a gear at the end of the strip opens a `<dialog>` with three keys of `config.json` (`theme.base`, `theme.appearance`, `page.orientation`), written by the service through one CHANGE route; a light look that mirrors each luminance around the ground. Three stages, S1 to S3. Captures in the git-ignored `data/design/settings/`. | `d722d74`, `66edf7a`, `3425cec` | Designed (`T005`), reviewed and revised by its reviewer (`T025`). All five of its questions are answered (§15: 1 and 5 on 2026-11-28, 2 to 4 on 2026-11-29, each as recommended). S1 is built (above). |
-| The scan readings design (§15, 2026-11-29) | [`design/scan/SCAN.md`](design/scan/SCAN.md) and `scan.css`: on Mining, every reading the current spot can give, sorted, with the plan's targets and look-alikes marked; on Salvage, the readings the game places at a spot (hull pieces, scrap fields, five derelict classes), from the salvage groups the ore presets carry, in a new reference table, `reference/salvage.json`. | `48507df` (the choice), `2b6189f` | Designed (`T062`) from `T060`'s audit of sc-signature, an MIT app the user found (ideas only, nothing of it run). The user's one question is answered (§15). **Not reviewed** (`T067`). |
+| The scan readings design (§15, 2026-11-29) | [`design/scan/SCAN.md`](design/scan/SCAN.md) and `scan.css`: on Mining, every reading the current spot can give, sorted, with the plan's targets and look-alikes marked; on Salvage, the readings the game places at a spot (hull pieces, scrap fields, five derelict classes), from the salvage groups the ore presets carry, in a new reference table, `reference/salvage.json`. | `48507df` (the choice), `2b6189f` | Designed (`T062`) from `T060`'s audit of sc-signature, an MIT app the user found (ideas only, nothing of it run). The user's one question is answered (§15). Reviewed and amended by `T067` (seventh session). |
 
 Outside this folder, the sixth session landed the game plan knowledge base's tool
 (`tools/gameplan.py`, `tools/test_gameplan.py` with 95 tests on an invented fixture,
@@ -172,9 +174,10 @@ worktrees, is in `.claude/scbot/notes/T044/NOTES.md`, "Stage order", and in the 
    builder to show, with the test the entry asks for.
 4. **Actions C2, the page's second half** (`T024`): the same files as S2 and S3, so one after the
    other with those, or a worktree and a merge. Its entry carries what C1's confirming round left.
-5. **Scan readings:** the design's review (`T067`), then the build (`T063`, after S3 and C2: it
-   shares `app.js` and `style.css`, and adds `reference/salvage.json` through
-   `build_reference.py`).
+5. **Scan readings:** the design is reviewed (`T067`, done); the build (`T063`, after S3 and C2:
+   it shares `app.js` and `style.css`, adds `reference/salvage.json` and two keys to
+   `reference/ores.json` through `build_reference.py`; SCAN.md's "Build brief" names what its
+   builder must know).
 6. **The knowledge base's stage C** (`T055`, from the T053 brief, "Stage C: what the page never
    had": the blocks of MOVE-MAP's last table from memory), with the three leftovers its entry
    names. **SCBOT-2's, not this build's** (the user, 11:36 AM on 2026-11-29): from the seventh
@@ -294,8 +297,9 @@ The items, by subject:
     (blocked: only if the user says yes). They are small: hand each to the stage that next
     touches its file where that is simpler.
 11. **Scan readings on Mining and Salvage** ([`design/scan/SCAN.md`](design/scan/SCAN.md), the
-    user's choices of 2026-11-29 in §15): designed (`T062`), a review of the design (`T067`),
-    then `T063`'s build after S3 and actions C2. It adds `reference/salvage.json`, made by
+    user's choices of 2026-11-29 in §15): designed (`T062`), reviewed and amended (`T067`, with the
+    user's answer on lone rocks and pieces; captures in the git-ignored `data/design/scan/`,
+    round 1's in `round1/`), then `T063`'s build after S3 and actions C2. It adds `reference/salvage.json`, made by
     `build_reference.py` from the salvage groups the ore presets already carry.
 
 ### Only the user can do these
