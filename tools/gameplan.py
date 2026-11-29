@@ -58,6 +58,8 @@ END_RE = re.compile(r"<!-- gp:end ([a-z][a-z0-9-]*)(?: ([A-Za-z0-9_.-]+))? -->")
 ANY_MARKER_RE = re.compile(r"<!--\s*gp:")
 ID_RE = re.compile(r"[A-Za-z0-9_.:-]{1,40}\Z")              # used with match(): \Z, so no newline slips through
 AMOUNT_RE = re.compile(r"[0-9]{1,6}(?:\.[0-9]{1,4})?\Z")         # an amount as read: "0.80", "4.25", at most 999999.9999
+# a standing: a whole number of zero or more, as text, with or without commas between the thousands ("120", "1,200")
+STANDING_RE = re.compile(r"(?:0|[1-9][0-9]{0,8}|[1-9][0-9]{0,2}(?:,[0-9]{3}){1,2})\Z")
 ENTRY_ID_RE = re.compile(r"j-([0-9]{4})-([1-9][0-9]{0,2})\Z")       # [0-9]: \d takes any script's digits
 DAY_ID_RE = re.compile(r"day-([0-9]{4})\Z")
 TOKEN_RE = re.compile(r"\{standing:([^}]*)\}")             # {standing:ID} in a text: the standing's value
@@ -333,9 +335,10 @@ def _check_type(v, typ, where, errs):
     if typ in SHAPES:
         return _check_shape(v, typ, where, errs)
     is_num = isinstance(v, (int, float)) and not isinstance(v, bool)
-    if typ in ("text", "html", "amount", "amount_or_unread", "time", "id", "anchor", "kind", "status", "order_state", "what"):
+    if typ in ("text", "html", "amount", "amount_or_unread", "standing_value", "time", "id", "anchor", "kind", "status",
+               "order_state", "what"):
         if is_num:
-            hint = f' (write "{v}")' if typ.startswith("amount") else ""
+            hint = f' (write "{v}")' if typ.startswith("amount") or typ == "standing_value" else ""
             return _err(errs, where, f"a number where text belongs{hint}")
         if not isinstance(v, str) or not v.strip():
             return _err(errs, where, "should be a text")
@@ -348,6 +351,10 @@ def _check_type(v, typ, where, errs):
     elif typ == "amount_or_unread":
         if v != UNREAD and not AMOUNT_RE.match(v):
             _err(errs, where, f"an amount as read (up to 6 digits, a point and up to 4: \"0.80\") or \"{UNREAD}\", not {v[:20]!r}")
+    elif typ == "standing_value":
+        if not STANDING_RE.match(v):
+            _err(errs, where, "a standing is a whole number of zero or more, typed as text with or without commas between "
+                              f"the thousands (\"120\", \"1,200\"; at most 9 digits), not {v[:20]!r}")
     elif typ == "time":
         try:
             t = datetime.datetime.fromisoformat(v)
@@ -425,7 +432,8 @@ SHAPES = {
     "state": {"schema": ("int", True), "updated": ("time", True), "patch": ("text", True), "build": ("text", True),
               "home": ("home", False), "pinned_ids": (["id"], True), "objectives": (["objective"], True),
               "lots": (["lot"], True), "orders": (["order"], True), "ships": (["ship"], True),
-              "standing": (["standing"], False), "recipes": (("map", "recipe"), False), "plan": ("plan", True)},
+              "standing": (["standing"], False), "ranks": (("map", ["rank"]), False), "recipes": (("map", "recipe"), False),
+              "plan": ("plan", True)},
     "home": {"name": ("text", True), "place": ("id", True)},
     "known": {"kind": ("kind", True), "what": ("what", False), "when": ("text", False)},
     "objective": {"id": ("id", True), "n": ("n", True), "status": ("status", True), "chip": ("text", True),
@@ -444,8 +452,9 @@ SHAPES = {
               "note": ("text", False), "lots": (["order_lot"], True)},
     "order_lot": {"ore": ("text", True), "q": ("quality_or_null", True), "scu": ("amount_or_unread", True)},
     "ship": {"ship": ("text", True), "at": ("text", True), "as_of": ("text", True), "known": ("known", True)},
-    "standing": {"id": ("id", False), "who": ("text", True), "value": ("text", True), "target": ("text", False),
-                 "known": ("known", True), "note": ("text", False)},
+    "standing": {"id": ("id", False), "who": ("text", True), "value": ("standing_value", True), "target": ("text", False),
+                 "known": ("known", True), "note": ("text", False), "goal_at": ("int", False), "goal": ("text", False)},
+    "rank": {"name": ("text", True), "at": ("int", True)},
     "recipe": {"title": ("text", True), "objective": ("id", False), "materials": (["recipe_material"], False)},
     "recipe_material": {"ore": ("text", True), "need_scu": ("amount", False), "min_quality": ("quality", False)},
     "plan": {"preflight": (["text"], False), "notes": (["text"], False), "refine_method": ("text", False),
@@ -489,6 +498,26 @@ def validate_state(state):
     sids = [s["id"] for s in state.get("standing") or [] if "id" in s]
     for i in sorted({x for x in sids if sids.count(x) > 1}):
         errs.append(f"state.standing: id {i!r} is used twice")
+    # Each contractor has its own ladder, state.ranks.<its standing's id>: two of them may share the same figures in
+    # the game today, and one that does not would otherwise be drawn on the other's ladder.
+    ladders = {k: v for k, v in (state.get("ranks") or {}).items() if not k.startswith("_")}
+    for k in sorted(set(ladders) - set(sids)):
+        errs.append(f"state.ranks.{k}: names no standing (the ids: {', '.join(sids) or 'none'})")
+    for sid, lad in ladders.items():
+        ats = [r["at"] for r in lad]
+        if not ats:
+            errs.append(f"state.ranks.{sid}: a ladder needs at least one rank")
+        elif ats != sorted(set(ats)):
+            errs.append(f"state.ranks.{sid}: the ranks go up, each from a higher standing than the one before, not {ats}")
+    for i, s in enumerate(state.get("standing") or []):
+        if "id" not in s:
+            if "goal_at" in s:
+                errs.append(f"state.standing[{i}].goal_at: a goal needs the standing's id, which names its ladder in state.ranks")
+            continue
+        if s["id"] not in ladders:
+            errs.append(f"state.standing[{i}]: the standing {s['id']!r} has no ladder; give it one, state.ranks.{s['id']}")
+        elif "goal_at" in s and s["goal_at"] not in [r["at"] for r in ladders[s["id"]]]:
+            errs.append(f"state.standing[{i}].goal_at: {s['goal_at']} is no rank in state.ranks.{s['id']}")
     run_ids = [r["id"] for r in state["plan"].get("runs") or []]
     for i in sorted({x for x in run_ids if run_ids.count(x) > 1}):
         errs.append(f"state.plan.runs: id {i!r} is used twice")
@@ -1215,6 +1244,56 @@ def b_recipe_held(ctx, arg):
             + "\n".join(trs) + "\n  </tbody>\n</table>" + (f'\n<p class="note">{" ".join(marks)}</p>' if marks else ""))
 
 
+def _card_ids(ctx):
+    """The ore names (as slugs) that have a card on the page: article.ore with id ore-<name>."""
+    return {n.get("id")[4:] for n in ctx.tree.root.walk()
+            if n.tag == "article" and "ore" in n.classes and n.get("id", "").startswith("ore-") and ctx.by_hand(n)}
+
+
+def b_held_other(ctx, arg):
+    """Every lot of an ore that has no card on the page, so that no lot is held without a place that shows it."""
+    ids = _card_ids(ctx)
+    lots = sorted((l for l in ctx.state["lots"] if slug(l["ore"]) not in ids),
+                  key=lambda l: (l["ore"], l["q"] is None, -(l["q"] or 0)))
+    if not lots:
+        return '<p class="note">Every ore held has its card on this page.</p>'
+    rows = []
+    for l in lots:
+        qtxt = f'q{l["q"]}' if l["q"] is not None else UNREAD
+        note = f' <span class="sub">{l["note"]}</span>' if l.get("note") else ""
+        rows.append(f'    <tr><td class="cname">{esc(l["ore"])}</td><td class="n">{qtxt}</td><td class="n">{esc(l["scu"])}</td>'
+                    f'<td>{esc(l["at"])}{note} {known_mark(l["known"])}</td></tr>')
+    return ('<table class="mini">\n  <thead><tr><th>Ore</th><th class="n">Quality</th><th class="n">SCU</th>'
+            '<th>Where, and how it is known</th></tr></thead>\n  <tbody>\n' + "\n".join(rows) + "\n  </tbody>\n</table>")
+
+
+def b_standing(ctx, arg):
+    """The standing ladder of one contractor: its own ranks (state.ranks.<id>), the rung the standing sits on, the goal."""
+    st = next((s for s in ctx.state.get("standing") or [] if s.get("id") == arg), None)
+    if st is None:
+        raise BlockError(f"no standing {arg!r} in the state file")
+    ranks = (ctx.state.get("ranks") or {}).get(arg)
+    if not ranks:
+        raise BlockError(f"the state file has no ladder for the standing {arg!r} (state.ranks.{arg})")
+    value = int(st["value"].replace(",", ""))           # a whole number: validate_state has checked it
+    here = max((i for i, r in enumerate(ranks) if r["at"] <= value), default=None)
+    approx = "≈" if st["known"]["kind"] == "inf" else ""
+    rungs = []
+    for i, r in enumerate(ranks):
+        bits = [f'{r["at"]:,}']
+        if i == here:
+            bits.append(f"now {approx}{st['value']}")
+        goal = st.get("goal_at") == r["at"]
+        if goal and st.get("goal"):
+            bits.append(st["goal"])
+        cls = "rung" + (" here" if i == here else "") + (" goal" if goal else "")
+        rungs.append(f'  <div class="{cls}" role="listitem"><b>{esc(r["name"])}</b><span class="num">{esc(" · ".join(bits))}</span></div>')
+    target = f' of {esc(st["target"])}' if st.get("target") else ""
+    note = f' {esc(st["note"])}' if st.get("note") else ""
+    return (f'<div class="ladder" role="list" aria-label="{esc(st["who"])}: standing">\n' + "\n".join(rungs) + "\n</div>\n"
+            f'<p class="note"><b>{esc(st["who"])}:</b> {approx}{esc(st["value"])}{target}.{note} {known_mark(st["known"])}</p>')
+
+
 def b_methods(ctx, arg):
     ref = ctx.ref("refineries")
     yours = ctx.state["plan"].get("refine_method")
@@ -1361,7 +1440,7 @@ def b_toc(ctx, arg):
         if kind == "open":
             count = f'{sum(1 for o in ctx.state["objectives"] if o["status"] != "done")} open'
         elif kind == "ores":
-            count = str(len(sec.find_all(lambda n: n.tag == "article" and "ore" in n.classes)))
+            count = str(len(sec.find_all(lambda n: n.tag == "article" and "ore" in n.classes and ctx.by_hand(n))))
         elif kind == "owned":
             box = t.by_id().get("bp-owned")
             if box is not None:
@@ -1416,17 +1495,18 @@ def b_jump(ctx, arg):
 BLOCKS = {
     "stamp": b_stamp, "now-next": b_now_next, "now-objectives": b_now_objectives, "now-orders": b_now_orders,
     "now-where": b_now_where, "ore-facts": b_ore_facts, "ore-refine": b_ore_refine, "ore-held": b_ore_held,
-    "recipe-held": b_recipe_held, "methods": b_methods, "refineries": b_refineries, "lookalikes": b_lookalikes,
+    "recipe-held": b_recipe_held, "held-other": b_held_other, "standing": b_standing, "methods": b_methods,
+    "refineries": b_refineries, "lookalikes": b_lookalikes,
     "controls-open": b_controls_open, "journal-day": b_journal_day, "now-latest": b_now_latest,
     "now-calls": b_now_calls, "now-checks": b_now_checks, "toc": b_toc, "jump": b_jump,
 }
 ORDER = list(BLOCKS)            # the jump list, last, reads every heading, those the other blocks wrote included
-NEEDS_ARG = {"ore-facts", "ore-refine", "ore-held", "recipe-held", "journal-day"}
+NEEDS_ARG = {"ore-facts", "ore-refine", "ore-held", "recipe-held", "journal-day", "standing"}
 # The blocks the page cannot do without, each exactly once: without one, its figures would be typed by hand.
 # Besides these: every ore card holds its own ore-facts, ore-refine and ore-held; every journal day its
-# journal-day; every recipe in the state file has a recipe-held somewhere.
+# journal-day; every recipe in the state file has a recipe-held somewhere; every standing with an id its ladder.
 REQUIRED = ("stamp", "now-next", "now-objectives", "now-orders", "now-where", "now-calls", "now-checks", "now-latest",
-            "methods", "refineries", "lookalikes", "controls-open", "toc", "jump")
+            "methods", "refineries", "lookalikes", "controls-open", "held-other", "toc", "jump")
 
 
 # ====================================================================== finding and rewriting the blocks
@@ -1878,6 +1958,10 @@ def check_network(page, tree):
 def check_marks(tree):
     probs = []
     for n in tree.root.walk():
+        if "src" in n.classes:                             # any element: <small class="src x"> is the old tag too
+            probs.append(f"marks: line {tree.line_of(n.start)}: an old source tag <{n.tag} class=\"{n.get('class')}\">"
+                         f"{tree.text_of(n)[:30]}</{n.tag}>; write one of the five marks instead (<span class=\"k ref\">ref · UEX</span>)")
+            continue
         if "k" not in n.classes:
             continue
         kinds = [c for c in n.classes if c != "k"]
@@ -1972,6 +2056,11 @@ def check_required(tree, blocks, state):
     for rid in (state or {}).get("recipes") or {}:
         if ("recipe-held", rid) not in {(b[0], b[1]) for b in blocks}:
             probs.append(f"blocks: the recipe {rid!r} of the state file has no recipe-held {rid} on the page")
+    for sid in [s["id"] for s in (state or {}).get("standing") or [] if "id" in s]:
+        n = sum(1 for b in blocks if (b[0], b[1]) == ("standing", sid))
+        if n != 1:
+            probs.append(f"blocks: the standing {sid!r} of the state file needs its ladder, standing {sid}, once on the page, "
+                         f"and has it {n} times")
     return probs
 
 
@@ -2060,10 +2149,8 @@ def check(paths, out=print):
         out("FAIL   " + p)
     tree = Tree(page)
     blocks, _ = find_blocks(page)
-    old_src = len(tree.root.find_all(lambda n: "src" in n.classes and n.tag == "span"))
     out(f"check: {len(probs)} problem{'s' if len(probs) != 1 else ''}; {len(blocks)} blocks, "
-        f"{len(tree.by_id())} ids, {len(journal_entries(Ctx(state or {}, paths, page)))} journal entries"
-        + (f"; {old_src} old .src tags not yet turned into marks" if old_src else ""))
+        f"{len(tree.by_id())} ids, {len(journal_entries(Ctx(state or {}, paths, page)))} journal entries")
     return 1 if probs else 0
 
 
@@ -2091,17 +2178,96 @@ def find_browser():
     return None
 
 
-def shot_list(page, widths=(1920, 1000), height=2600, big=True):
-    """(name, query, width, height) for every section of the page, plus the top of the page and Now at 4K."""
+SHOT_WIDTHS = (1920, 1000)
+SHOT_MAX_H = 32000          # the tallest window headless Edge was seen to draw whole (32,000 px at 1000 wide, 2026-11-29)
+SHOT_PAD = 40               # below the section's foot
+# Read into a copy of the page (never the page itself): each section alone, as the page's ?only= aid shows it, with
+# the folds as the page opens them; the page's height then goes on <html data-gp-heights>.
+MEASURE_SCRIPT = """<script>
+(function () {
+  function measure() {
+    var secs = [].slice.call(document.querySelectorAll('section.sec[id]')), out = {};
+    secs.forEach(function (s) {
+      secs.forEach(function (o) { o.hidden = o !== s; });
+      out[s.id] = Math.ceil(document.documentElement.scrollHeight);
+    });
+    document.documentElement.setAttribute('data-gp-heights', JSON.stringify(out));
+  }
+  if (document.readyState === 'complete') setTimeout(measure, 300); else addEventListener('load', function () { setTimeout(measure, 300); });
+})();
+</script>
+"""
+
+
+def measure_page(page, page_dir):
+    """The page with a <base> on its own folder (so its pictures load from a copy elsewhere) and MEASURE_SCRIPT."""
+    base = f'<base href="{esc(Path(page_dir).resolve().as_uri().rstrip("/") + "/")}">'
+    m = re.search(r"<head[^>]*>", page, re.I)
+    page = page[:m.end()] + base + page[m.end():] if m else base + page
+    i = page.lower().rfind("</body>")
+    return page[:i] + MEASURE_SCRIPT + page[i:] if i >= 0 else page + MEASURE_SCRIPT
+
+
+def heights_from_dom(dom):
+    """{section id: height} from a page MEASURE_SCRIPT ran in, as the browser dumped it ({} when it did not run)."""
+    m = re.search(r"""data-gp-heights=(["'])(.*?)\1""", dom, re.S)
+    if not m:
+        return {}
+    try:
+        got = json.loads(html.unescape(m.group(2)))
+    except ValueError:
+        return {}
+    return {k: v for k, v in got.items() if isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) and v > 0}
+
+
+def fixed_height(w, height=2600):
+    """The window of a section whose height was not measured."""
+    return height if w >= 1280 else int(height * 1.4)
+
+
+def shot_list(page, widths=SHOT_WIDTHS, height=2600, big=True, heights=None):
+    """(name, query, width, height) for every section of the page, plus the top of the page and Now at 4K.
+    `heights` ({width: {section id: px}}, from measure_heights) makes each section's window its own full height, up to
+    SHOT_MAX_H; without it, or for a section it lacks, the window is the fixed `height`."""
     tree = Tree(page)
     secs = [n.get("id") for n in tree.root.find_all(lambda n: n.tag == "section" and "sec" in n.classes and n.get("id"))]
     shots = [("00-top", "", 1920, 1080)]
     for i, sid in enumerate(secs, 1):
         for w in widths:
-            shots.append((f"{i:02d}-{sid}-{w}", f"&only={sid}", w, height if w >= 1280 else int(height * 1.4)))
+            h = (heights or {}).get(w, {}).get(sid)
+            h = min(SHOT_MAX_H, h + SHOT_PAD) if h else fixed_height(w, height)
+            shots.append((f"{i:02d}-{sid}-{w}", f"&only={sid}", w, h))
     if big and secs:
         shots.append((f"99-{secs[0]}-3840", f"&only={secs[0]}", 3840, 2160))
     return shots
+
+
+def measure_command(exe, profile, page_path, w):
+    return [exe, "--headless=new", f"--user-data-dir={profile}", f"--window-size={w},1200", "--force-device-scale-factor=1",
+            "--hide-scrollbars", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+            "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-extensions",
+            "--virtual-time-budget=5000", "--dump-dom", Path(page_path).resolve().as_uri() + "?theme=light"]
+
+
+def measure_heights(exe, profile, paths, page, widths, flags, out=print):
+    """{width: {section id: px}}: one headless run per width on a copy of the page in a temporary folder."""
+    work = Path(tempfile.mkdtemp(prefix="gameplan-measure-"))
+    got = {}
+    try:
+        copy = work / "measure.html"
+        copy.write_text(measure_page(page, paths.page.parent), encoding="utf-8")
+        for w in widths:
+            try:
+                r = subprocess.run(measure_command(exe, profile, copy, w), capture_output=True, timeout=180, creationflags=flags)
+                got[w] = heights_from_dom(r.stdout.decode("utf-8", "replace"))
+            except (OSError, subprocess.SubprocessError) as e:
+                got[w] = {}
+                out(f"shots: could not measure the sections at {w} px ({type(e).__name__})")
+            if not got[w]:
+                out(f"shots: no section heights at {w} px; those shots are {fixed_height(w)} px tall")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return got
 
 
 def shot_command(exe, profile, page_path, out_png, query, w, h, theme):
@@ -2124,18 +2290,22 @@ def shots(paths, out_dir=None, words=(), out=print):
     flags = (BELOW_NORMAL | NO_WINDOW) if os.name == "nt" else 0
     bad = 0
     try:
-        for name, query, w, h in shot_list(page):
+        heights = measure_heights(exe, profile, paths, page, SHOT_WIDTHS, flags, out)
+        for name, query, w, h in shot_list(page, heights=heights):
             if words and not any(wd in name for wd in words):
                 continue
+            sid = query[len("&only="):]
+            cut = sid and (heights.get(w, {}).get(sid) or 0) + SHOT_PAD > SHOT_MAX_H
             for theme in ("light", "dark"):
                 png = out_dir / f"{name}-{theme}.png"
                 if png.exists():
                     png.unlink()
                 subprocess.run(shot_command(exe, profile, paths.page, png, query, w, h, theme), stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, timeout=120, creationflags=flags)
+                               stderr=subprocess.DEVNULL, timeout=180, creationflags=flags)
                 ok = png.exists()
                 bad += not ok
-                out(("ok     " if ok else "FAIL   ") + str(png))
+                out(("ok     " if ok else "FAIL   ") + f"{png}  {w} x {h}"
+                    + (f"  (cut: the section is {heights[w][sid]:,} px tall)" if cut else ""))
     finally:
         shutil.rmtree(profile, ignore_errors=True)
     return 1 if bad else 0

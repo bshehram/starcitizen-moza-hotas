@@ -371,6 +371,33 @@ class TestShots(unittest.TestCase):
         self.assertTrue(cmd[-1].endswith("?theme=dark&only=now"), cmd[-1])
         self.assertNotIn("#", cmd[-1])                        # a fragment gave blank shots
 
+    def test_each_section_at_its_own_full_height(self):     # T069 B finding 2
+        page = (FIXTURE / "page.html").read_text(encoding="utf-8")
+        secs = re.findall(r'<section class="sec" id="([\w-]+)"', page)
+        heights = {1920: {secs[0]: 7300, secs[1]: 1200}, 1000: {secs[0]: 40000}}
+        shots = {s[0]: s for s in gp.shot_list(page, heights=heights)}
+        self.assertEqual(shots[f"01-{secs[0]}-1920"][3], 7300 + gp.SHOT_PAD)
+        self.assertEqual(shots[f"02-{secs[1]}-1920"][3], 1200 + gp.SHOT_PAD)
+        self.assertEqual(shots[f"01-{secs[0]}-1000"][3], gp.SHOT_MAX_H)      # taller than the browser draws: cut, and said
+        self.assertEqual(shots[f"02-{secs[1]}-1000"][3], gp.fixed_height(1000))  # not measured: the fixed height
+        self.assertEqual(shots["00-top"][3], 1080)
+
+    def test_the_heights_are_read_from_a_copy_of_the_page(self):
+        page = (FIXTURE / "page.html").read_text(encoding="utf-8")
+        copy = gp.measure_page(page, FIXTURE)
+        self.assertIn(f'<base href="{FIXTURE.resolve().as_uri()}/">', copy)  # the pictures load from the page's folder
+        self.assertEqual(copy.count("data-gp-heights"), 1)
+        self.assertLess(copy.index("data-gp-heights"), copy.lower().rindex("</body>"))
+        self.assertNotIn(".open = true", copy)                              # the folds stay as the page opens them
+        self.assertEqual(page, (FIXTURE / "page.html").read_text(encoding="utf-8"))
+        dom = '<html data-theme="light" data-gp-heights="{&quot;now&quot;:3402,&quot;rules&quot;:5093,&quot;x&quot;:-1}"><body>'
+        self.assertEqual(gp.heights_from_dom(dom), {"now": 3402, "rules": 5093})
+        self.assertEqual(gp.heights_from_dom("<html><body>"), {})
+        self.assertEqual(gp.heights_from_dom('<html data-gp-heights="{broken">'), {})
+        cmd = gp.measure_command("edge", "/tmp/p", FIXTURE / "page.html", 1000)
+        self.assertIn("--dump-dom", cmd)
+        self.assertIn("--window-size=1000,1200", cmd)
+
 
 class Snapshot:
     """What a build may write: the page, plan.json and history/, as bytes."""
@@ -520,7 +547,7 @@ class TestRequiredBlocks(Refuses):                   # T069 finding 3
         self.built()
 
     def test_a_block_cut_out_and_typed_by_hand(self):
-        for name in ("now-orders", "stamp", "now-where", "toc"):
+        for name in ("now-orders", "stamp", "now-where", "toc", "held-other"):
             with self.subTest(name=name):
                 self.fresh()
                 p = self.page()
@@ -556,6 +583,129 @@ class TestRequiredBlocks(Refuses):                   # T069 finding 3
         m = blk(p, "recipe-held part")
         self.set_page(p[:m.start()] + p[m.end():])
         self.fails_with("the recipe 'part' of the state file has no recipe-held part")
+
+    def test_a_standing_without_its_ladder(self):           # T055 stage B: the standing is typed once, shown by its block
+        p = self.page()
+        m = blk(p, "standing guild")
+        self.set_page(p[:m.start()] + '<p class="note">The Guild: about 100.</p>\n' + p[m.end():])
+        self.fails_with("the standing 'guild' of the state file needs its ladder, standing guild, once on the page, and has it 0 times")
+        self.refuses("needs its ladder")
+
+
+class TestStageB(Refuses):                            # T055 stage B: the standing ladder, the ores with no card, old tags
+    def test_the_standing_ladder_reads_the_state_file(self):
+        lad = blk(self.built(), "standing guild").group(0)
+        self.assertIn('<div class="rung here" role="listitem"><b>Neutral</b><span class="num">0 · now ≈100</span></div>', lad)
+        self.assertIn('<div class="rung goal" role="listitem"><b>Trusted</b><span class="num">500 · the part</span></div>', lad)
+        self.assertIn("<b>The Guild:</b> ≈100 of 500. Counted from the log, never read in the game.", lad)
+        st = self.state()
+        st["standing"][0]["value"] = "750"
+        self.set_state(st)
+        lad = blk(self.built(), "standing guild").group(0)
+        self.assertIn('<div class="rung here goal" role="listitem"><b>Trusted</b><span class="num">500 · now ≈750 · the part</span></div>', lad)
+        self.assertIn('<div class="rung" role="listitem"><b>Neutral</b><span class="num">0</span></div>', lad)
+        st["standing"][0]["value"] = "500"                  # a standing at a rank's figure has that rank
+        self.set_state(st)
+        self.assertIn('<div class="rung here goal" role="listitem"><b>Trusted</b><span class="num">500 · now ≈500 · the part</span></div>',
+                      blk(self.built(), "standing guild").group(0))
+        st["standing"][0]["value"] = "not read"             # a standing is a whole number (T069 B finding 4)
+        self.set_state(st)
+        self.refuses("state.standing[0].value: a standing is a whole number of zero or more")
+
+    def test_the_ladder_prints_its_figures_and_its_mark(self):   # stage B fix round: the review's mutations 3 to 5
+        lad = blk(self.built(), "standing guild").group(0)
+        self.assertIn('<div class="rung" role="listitem"><b>Elite</b><span class="num">2,000</span></div>', lad)
+        self.assertIn('≈100 of 500. Counted from the log, never read in the game. <span class="k inf">worked out · counted</span></p>', lad)
+        st = self.state()
+        st["standing"][0]["known"] = {"kind": "seen", "what": "mobiGlas"}   # read in the game: no "≈"
+        st["standing"][0]["value"] = "2,000"
+        self.set_state(st)
+        lad = blk(self.built(), "standing guild").group(0)
+        self.assertNotIn("≈", lad)
+        self.assertIn('<div class="rung here" role="listitem"><b>Elite</b><span class="num">2,000 · now 2,000</span></div>', lad)
+        self.assertIn('<b>The Guild:</b> 2,000 of 500. Counted from the log, never read in the game. <span class="k seen">seen · mobiGlas</span></p>', lad)
+
+    def test_each_standing_draws_its_own_ladder(self):      # stage B fix round: state.ranks holds one ladder per standing id
+        p = self.page().replace("<!-- gp:begin standing guild -->\n    <!-- gp:end standing guild -->",
+                                "<!-- gp:begin standing guild -->\n    <!-- gp:end standing guild -->\n"
+                                "    <!-- gp:begin standing rivals -->\n    <!-- gp:end standing rivals -->")
+        self.assertIn("standing rivals", p)
+        self.set_page(p)
+        st = self.state()
+        st["standing"].append({"id": "rivals", "who": "The Rivals", "value": "40", "known": {"kind": "inf", "what": "counted"}, "goal_at": 90})
+        st["ranks"]["rivals"] = [{"name": "Stranger", "at": 0}, {"name": "Friend", "at": 90}]
+        self.set_state(st)
+        page = self.built()
+        guild, rivals = blk(page, "standing guild").group(0), blk(page, "standing rivals").group(0)
+        self.assertIn("<b>Trusted</b>", guild)
+        self.assertNotIn("Stranger", guild)
+        self.assertIn('<div class="rung here" role="listitem"><b>Stranger</b><span class="num">0 · now ≈40</span></div>', rivals)
+        self.assertIn('<div class="rung goal" role="listitem"><b>Friend</b><span class="num">90</span></div>', rivals)
+        self.assertNotIn("Trusted", rivals)
+        self.assertEqual(self.check(), 0, "\n".join(self.log))
+
+    def test_a_standing_has_one_ladder(self):               # stage B fix round: the review's mutation 6
+        p = self.built()
+        m = blk(p, "standing guild")
+        self.set_page(p[:m.end()] + m.group(0) + p[m.end():])
+        self.fails_with("the standing 'guild' of the state file needs its ladder, standing guild, once on the page, and has it 2 times")
+        self.refuses("and has it 2 times")
+
+    def test_a_ladder_needs_its_standing_and_the_ranks(self):
+        p = self.page().replace("<!-- gp:begin standing guild -->\n    <!-- gp:end standing guild -->",
+                                "<!-- gp:begin standing guild -->\n    <!-- gp:end standing guild -->\n"
+                                "    <!-- gp:begin standing nobody -->\n    <!-- gp:end standing nobody -->")
+        self.set_page(p)
+        self.refuses("standing nobody: no standing 'nobody' in the state file")
+        self.fresh()
+        self.state_says(lambda st: (st.pop("ranks"), st["standing"][0].pop("goal_at")),
+                        "state.standing[0]: the standing 'guild' has no ladder; give it one, state.ranks.guild")
+
+    def test_a_lot_of_an_ore_with_no_card_has_a_home(self):
+        other = blk(self.built(), "held-other").group(0)
+        self.assertIn("Every ore held has its card on this page.", other)
+        st = self.state()
+        st["lots"].append({"ore": "Cobalt", "q": 410, "scu": "0.30", "at": "Port Alpha", "known": {"kind": "seen", "what": "log"}})
+        self.set_state(st)
+        other = blk(self.built(), "held-other").group(0)
+        self.assertIn('<td class="cname">Cobalt</td><td class="n">q410</td><td class="n">0.30</td><td>Port Alpha <span class="k seen">seen · log</span></td>', other)
+        self.assertNotIn("Ferrite", other)                  # an ore with a card is shown there, not here
+
+    def test_the_ores_with_no_card_in_order(self):          # stage B fix round: the review's mutation 2
+        st = self.state()
+        st["lots"] += [{"ore": "Cobalt", "q": 300, "scu": "0.10", "at": "Port Alpha", "known": {"kind": "seen"}},
+                       {"ore": "Cobalt", "q": None, "scu": "0.20", "at": "Port Alpha", "known": {"kind": "seen"}},
+                       {"ore": "Cobalt", "q": 410, "scu": "0.30", "at": "Port Alpha", "known": {"kind": "seen"}},
+                       {"ore": "Azurite", "q": 100, "scu": "0.40", "at": "Port Alpha", "known": {"kind": "seen"}}]
+        self.set_state(st)
+        other = blk(self.built(), "held-other").group(0)
+        rows = re.findall(r'<td class="cname">(\w+)</td><td class="n">([^<]+)</td><td class="n">([0-9.]+)</td>', other)
+        self.assertEqual(rows, [("Azurite", "q100", "0.40"), ("Cobalt", "q410", "0.30"), ("Cobalt", "q300", "0.10"),
+                                ("Cobalt", gp.UNREAD, "0.20")])    # by ore, then the best quality first, unread last
+
+    def test_a_card_typed_inside_a_block_is_no_card(self):  # stage B fix round: the review's mutation 1
+        st = self.state()
+        st["lots"].append({"ore": "Cobalt", "q": 410, "scu": "0.30", "at": "Port Alpha", "known": {"kind": "seen"}})
+        self.set_state(st)
+        p = self.built()
+        m = blk(p, "held-other")
+        stray = '<article class="ore" id="ore-cobalt"><h3>Cobalt</h3></article>\n'
+        i = m.group(0).index("<!-- gp:end held-other -->")
+        self.set_page(p[:m.start()] + m.group(0)[:i] + stray + m.group(0)[i:] + p[m.end():])
+        self.assertEqual(self.build(), 0, "\n".join(self.log))   # the block is written again, and Cobalt stays in it
+        other = blk(self.page(), "held-other").group(0)
+        self.assertIn('<td class="cname">Cobalt</td>', other)
+        self.assertNotIn("<article", other)
+
+    def test_an_old_source_tag_fails(self):
+        for tag in ('<span class="src">UEX</span>', '<small class="src">UEX</small>', '<span class="src x">UEX</span>',
+                    '<b class="note src">UEX</b>'):            # any element with the class src (T069 B finding 4)
+            with self.subTest(tag=tag):
+                self.fresh()
+                p = self.built().replace("<p>Done on day one.", "<p>Done on day one. " + tag)
+                self.set_page(p)
+                self.fails_with("an old source tag <" + tag[1:tag.index(">") + 1])
+                self.refuses("an old source tag")
 
 
 class TestSecondBuild(Refuses):                       # T069 finding 4
@@ -650,11 +800,33 @@ class TestStateRules(Base):                           # the state file's shape, 
             (lambda st: st.__setitem__("pinned_ids", "now"), "state.pinned_ids: should be a list"),
             (lambda st: st.__setitem__("home", {"name": "X"}), "state.home.place: missing"),
             (lambda st: st.__setitem__("recipes", {"bad id": {"title": "X", "materials": [{"ore": "Ferrite"}]}}), "state.recipes.bad id: not a valid id"),
+            (lambda st: st["ranks"]["guild"].reverse(), "state.ranks.guild: the ranks go up"),
+            (lambda st: st["ranks"]["guild"].append(dict(st["ranks"]["guild"][-1])), "state.ranks.guild: the ranks go up"),
+            (lambda st: st["ranks"]["guild"][1].__setitem__("at", "500"), "state.ranks.guild[1].at: should be a whole number"),
+            (lambda st: st["standing"][0].__setitem__("goal_at", 600), "state.standing[0].goal_at: 600 is no rank in state.ranks.guild"),
+            (lambda st: st.__setitem__("ranks", [{"name": "Neutral", "at": 0}]), "state.ranks: should be an object"),
+            (lambda st: st["ranks"].__setitem__("rivals", [{"name": "Neutral", "at": 0}]), "state.ranks.rivals: names no standing (the ids: guild)"),
+            (lambda st: st["ranks"].__setitem__("guild", []), "state.ranks.guild: a ladder needs at least one rank"),
+            (lambda st: st["ranks"].pop("guild"), "state.standing[0]: the standing 'guild' has no ladder"),
+            (lambda st: st["standing"].append({"who": "X", "value": "5", "known": {"kind": "inf"}, "goal_at": 0}),
+             "state.standing[1].goal_at: a goal needs the standing's id"),
+            # T069 B finding 4: a standing is a whole number of zero or more
+            (lambda st: st["standing"][0].__setitem__("value", "-50"), "state.standing[0].value: a standing is a whole number of zero or more"),
+            (lambda st: st["standing"][0].__setitem__("value", "about 120"), "state.standing[0].value: a standing is a whole number"),
+            (lambda st: st["standing"][0].__setitem__("value", "1,20"), "state.standing[0].value: a standing is a whole number"),
+            (lambda st: st["standing"][0].__setitem__("value", "0120"), "state.standing[0].value: a standing is a whole number"),
+            (lambda st: st["standing"][0].__setitem__("value", "1" * 10), "state.standing[0].value: a standing is a whole number"),
+            (lambda st: st["standing"][0].__setitem__("value", "120\n"), "state.standing[0].value: a standing is a whole number"),
+            (lambda st: st["standing"][0].__setitem__("value", "１２０"), "state.standing[0].value: a standing is a whole number"),
+            (lambda st: st["standing"][0].__setitem__("value", 120), 'state.standing[0].value: a number where text belongs (write "120")'),
         ]
         for change, words in cases:
             with self.subTest(words=words):
                 self.assertErr(change, words)
         self.assertEqual(gp.validate_state(self.state()), [])
+        for v in ("0", "1200", "1,200", "95,250", "999,999,999"):
+            with self.subTest(value=v):
+                self.assertEqual(self.errs(lambda st: st["standing"][0].__setitem__("value", v)), [])
 
 
 class TestPlanJson(Base):                             # what plan.json holds (T069 finding 6)
@@ -999,13 +1171,18 @@ class TestPortable(unittest.TestCase):
         seen = []
 
         def run(cmd, **kw):
-            seen.append(kw.get("creationflags"))
-            Path(cmd[3].split("=", 1)[1]).write_bytes(b"png")
+            seen.append((cmd[-1].split("?")[0].rsplit("/", 1)[-1], kw.get("creationflags"),
+                         next(a for a in cmd if a.startswith("--window-size="))))
+            if "--dump-dom" in cmd:                         # the measuring run: a copy of the page, never the page
+                return mock.Mock(stdout=b'<html data-gp-heights="{&quot;now&quot;:5000}">')
+            Path(next(a for a in cmd if a.startswith("--screenshot=")).split("=", 1)[1]).write_bytes(b"png")
         with tempfile.TemporaryDirectory() as d, mock.patch.object(gp, "find_browser", return_value="edge"), \
                 mock.patch.object(gp.subprocess, "run", side_effect=run):
-            rc = gp.shots(gp.Paths(page=page), d, ("00-top",), out=lambda line: None)
+            rc = gp.shots(gp.Paths(page=page), d, ("00-top", "01-now-1920"), out=lambda line: None)
         self.assertEqual(rc, 0)
-        self.assertEqual(set(seen), {(gp.BELOW_NORMAL | gp.NO_WINDOW) if os.name == "nt" else 0})
+        self.assertEqual({f for _, f, _ in seen}, {(gp.BELOW_NORMAL | gp.NO_WINDOW) if os.name == "nt" else 0})
+        self.assertEqual([u for u, _, _ in seen], ["measure.html", "measure.html", "page.html", "page.html", "page.html", "page.html"])
+        self.assertEqual(seen[-1][2], f"--window-size=1920,{5000 + gp.SHOT_PAD}")    # Now at its own measured height
 
 
 if __name__ == "__main__":

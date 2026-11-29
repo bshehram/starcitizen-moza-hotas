@@ -36,8 +36,9 @@
   ],
   "standing": [
     {"id": "guild", "who": "The Guild", "value": "100", "target": "500", "known": {"kind": "inf", "what": "counted"},
-     "note": "counted from the log, never read in the game"}
+     "note": "Counted from the log, never read in the game.", "goal_at": 500, "goal": "the part"}
   ],
+  "ranks": {"guild": [{"name": "Neutral", "at": 0}, {"name": "Trusted", "at": 500}, {"name": "Elite", "at": 2000}]},
   "recipes": {
     "part": {"title": "The part", "materials": [{"ore": "Ferrite", "need_scu": "0.40"}, {"ore": "Glimmer"}]},
     "haul": {"title": "The haul", "objective": "haul"}
