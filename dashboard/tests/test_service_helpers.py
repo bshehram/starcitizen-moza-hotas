@@ -431,6 +431,164 @@ class Instance:
                 raise AssertionError("could not remove %s" % self.dir)
 
 
+# ---------------------------------------------------------------------------- the game's stream (stage 6b-B)
+# A stream a test plays to an instance of its own (tests/test_readouts_service.py; the page's tests
+# of stage 6b-C use it too). Values a test looks for in files and logs are ones chance cannot
+# produce: a three-digit speed is in every time stamp. The speed is a 32-bit float on the wire, which
+# the decoder reads to 7 significant digits (telemetry_proto, "%.7g"), so it has 7: the brief's
+# 271,828,182 arrives as 271,828,200.
+STREAM_BALANCE = 918273645546
+STREAM_SPEED = 271828100
+STREAM_TAG = b"    [sc.game.telemetry.v1.GameTelemetryService]: 127.0.0.1:"
+
+
+def role_blobs():
+    """The fake's descriptors (build 4.10.201's names and numbers) plus `actor.state.crew_role`, as
+    the (name, bytes) pairs a program file holds: what tests/test_readouts.py's
+    `_schema_with_role()` builds its schema from, made through the fake's own helpers the same way."""
+    import test_telemetry_fake as fake
+    from unittest import mock
+    from scdash import telemetry_proto as proto
+    real_m, real_f = fake.mdesc, fake.file_desc
+
+    def mdesc(name, fields, *a, **k):
+        if name == "ActorState":
+            fields = list(fields) + [fake.fdesc("crew_role", 2, proto.T_ENUM, "ActorCrewRole")]
+        return real_m(name, fields, *a, **k)
+
+    def file_desc(name, messages=(), enums=(), *a, **k):
+        if name.endswith("types.proto"):
+            enums = list(enums) + [fake._enum("ActorCrewRole", "ACTOR_CREW_ROLE_",
+                                              ("UNSPECIFIED", "PILOT", "GUNNER", "CREW"))]
+        return real_f(name, messages, enums, *a, **k)
+
+    with mock.patch.object(fake, "mdesc", mdesc), mock.patch.object(fake, "file_desc", file_desc):
+        types = fake.types_proto()
+    return [("sc/game/telemetry/v1/api.proto", fake.api_proto()), ("sc/game/telemetry/v1/types.proto", types)]
+
+
+class PlayedStream:
+    """The game's stream for one test instance: a FakeServer on a free port in this process, a
+    synthetic program file where the instance looks for it (`<folder>/Bin64/<process>`, beside the
+    instance's log), and the log line that announces the port. Importing the fake also refuses any
+    connect to the game's port 2942 in this process.
+
+        stream = PlayedStream(inst.dir, game.name)   # `folder`: the folder the log is in; `process`: FakeGame.name
+        inst.write_log(stream.announce(log))          # the log with the announcement after its first line
+        stream.seat(speed=..., fuel=...)              # from now on: in a seat (test_readouts.ship_msg's keywords)
+        stream.foot(); stream.silent(); stream.resume(); stream.close(); stream.reopen()
+        stream.connections                            # how many connections the fake has accepted
+
+    `program=False` writes no program file (the instance's reader then has no layout). Nothing is
+    sent before `seat()`, `foot()` or `play()`: a connection stays open and silent."""
+
+    RATE = 15.0                       # messages a second, as the game sends them [seen 2026-11-27, recordings]
+
+    def __init__(self, folder, process, program=True, rate=RATE):
+        import test_telemetry_fake as fake           # noqa: F401 - also refuses port 2942 in this process
+        import test_readouts as rd
+        from test_telemetry_proto import synthetic_exe
+        from scdash import telemetry_proto as proto
+        self._fake, self._rd = fake, rd
+        blobs = role_blobs()
+        self.schema = proto.Schema.from_blobs(blobs)
+        self.exe = Path(folder) / "Bin64" / process
+        if program:
+            self.exe.parent.mkdir(parents=True, exist_ok=True)
+            self.exe.write_bytes(synthetic_exe(blobs))
+        self.rate = rate
+        self._messages = []
+        self._held = False
+        self._servers = []
+        self._server = fake.FakeServer([], rate=rate)
+        self._servers.append(self._server)
+        self.port = self._server.port
+        if self.port == fake.GAME_PORT:                # never: a free port is asked for; checked all the same
+            self.cleanup()
+            raise AssertionError("a played stream on the game's port")
+
+    # -- the log ----------------------------------------------------------
+
+    def line(self, t=None):
+        """The announcement line: `t` is a time stamp as the log writes it (`<...Z>`, bytes or
+        text), or None for now (UTC)."""
+        if t is None:
+            t = "<%s>" % time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime())
+        if isinstance(t, str):
+            t = t.encode("ascii")
+        return t + STREAM_TAG + b"%d [Insecure]\r\n" % self.port
+
+    def announce(self, log):
+        """`log` (bytes) with the announcement right after its first line, carrying that line's own
+        time stamp: inside the start-up block, where the game writes it."""
+        first, sep, rest = log.partition(b"\n")
+        m = service.TS_RE.match(first)
+        return first + sep + self.line(m.group(0) if m else None) + rest
+
+    # -- what is sent -----------------------------------------------------
+
+    def encode(self, obj):
+        """One message of the stream, from a dict by field name (test_readouts' builders)."""
+        return self._fake.encode(self.schema, self._fake.RESPONSE, obj)
+
+    def seated_message(self, balance=STREAM_BALANCE, role="PILOT", **readings):
+        obj = self._rd.seated(role=role, **readings)
+        obj["actor"]["state"]["uec_balance"] = balance
+        return self.encode(obj)
+
+    def play(self, messages):
+        """From now on the fake cycles `messages` at `rate` a second, on every connection."""
+        self._messages = list(messages)
+        self._server.play(self._messages)
+
+    def seat(self, balance=STREAM_BALANCE, role="PILOT", **readings):
+        """From now on: in a vehicle's seat. `readings`: test_readouts.ship_msg's keywords (cls,
+        speed, fuel, gear, vtol, coupled, limiter, esp, power, cm, entity)."""
+        self.play([self.seated_message(balance, role, **readings)])
+
+    def foot(self, balance=STREAM_BALANCE):
+        """From now on: on foot."""
+        self.play([self.encode({"actor": self._rd.actor("ON_FOOT", balance=balance)})])
+
+    def silent(self):
+        """Connected and sending nothing (every connection stays open)."""
+        self._held = True
+        self._server.hold(True)
+
+    def resume(self):
+        """Sending again."""
+        self._held = False
+        self._server.hold(False)
+
+    def close(self):
+        """The server gone: every connection closed, nothing listening on the port."""
+        self._server.close()
+
+    def reopen(self, seconds=10.0):
+        """Back on the same port, playing what it played and held as it was. A bind refused while
+        Windows still holds the port is tried again for up to `seconds`."""
+        end = time.monotonic() + seconds
+        while True:
+            try:
+                srv = self._fake.FakeServer(self._messages, rate=self.rate, port=self.port)
+                break
+            except OSError:
+                if time.monotonic() >= end:
+                    raise
+                time.sleep(0.1)
+        srv.hold(self._held)
+        self._server = srv
+        self._servers.append(srv)
+
+    @property
+    def connections(self):
+        return sum(s.connections for s in self._servers)
+
+    def cleanup(self):
+        for s in self._servers:
+            s.close()
+
+
 def state(port):
     status, raw = service.http_call(port, "GET", "/api/state")
     return json.loads(raw.decode("utf-8")) if status == 200 else None

@@ -71,6 +71,10 @@ DEFAULTS = {
     "log_max_bytes": 1_000_000,         # data/service.log, rotated at this size
     "log_backups": 1,                   # rotated copies kept (service.log.1)
     "sessions_keep": 500,               # session summaries kept in data/sessions/
+    # The game's own telemetry stream (stage 6b-B; PLAN §12 stage 6): read when the game has
+    # started it and its log announced it (the user's launcher variable, PLAN §15); false leaves
+    # the stream alone whatever the game does. The port comes from the game's log, never from here.
+    "telemetry": {"enabled": True},
     # The Claude terminal panel (stage 4b-B; dashboard/STATE.md, "The terminal"). Read once, when the
     # service starts. `enabled` stays false until stage 4b-D is reviewed and committed.
     "terminal": {"enabled": False, "program": None, "arguments": [], "brief": "SCBOT.md",
@@ -255,6 +259,35 @@ TERMINAL_RULES = {
 }
 
 
+# Stage 6b-B: the telemetry switch fails closed. The user's decision (2026-11-29, the review T077's C):
+# a `telemetry` value that is present but cannot be used, or a config.json that cannot be read or is
+# damaged at the start, means the stream is left alone. Every other setting takes its default then;
+# for this one the default (on) would read a stream the file may have meant to switch off.
+def telemetry_setting(kind, raw):
+    """The `telemetry` block from what `read_config` gave (`kind`, `raw`): {"enabled": bool}, and
+    "refused" (a few fixed words on why it is off) when the file's value could not be used. Off,
+    with "refused", for: a file that could not be read or is damaged; a `telemetry` that is not an
+    object; a key in it other than `enabled` (a misspelling such as "Enabled" or "enable"; keys
+    starting with "_" are comments); an `enabled` that is not true or false ("false", 0, null).
+    No `telemetry`, or one with no `enabled` key, is the default (on). The words name no value
+    and no key from the file: the service puts them in `status` and its log."""
+    if kind in ("unreadable", "damaged"):
+        return {"enabled": False, "refused": "%s could not be read at the start (%s); with the file unusable "
+                                             "the stream is left alone" % (CONFIG_NAME, raw)}
+    if kind != "object" or not isinstance(raw, dict) or "telemetry" not in raw:
+        return dict(DEFAULTS["telemetry"])
+    block = raw["telemetry"]
+    if not isinstance(block, dict):
+        why = "telemetry in %s is not an object" % CONFIG_NAME
+    elif any(not (isinstance(k, str) and (k == "enabled" or k.startswith("_"))) for k in block):
+        why = "telemetry in %s has a key other than enabled" % CONFIG_NAME
+    elif "enabled" in block and not isinstance(block["enabled"], bool):
+        why = "telemetry.enabled in %s is not true or false" % CONFIG_NAME
+    else:
+        return {"enabled": block.get("enabled", DEFAULTS["telemetry"]["enabled"])}
+    return {"enabled": False, "refused": why + "; a wrong value means off"}
+
+
 def _refused(key):
     return "setting %r has the wrong type or is out of range; using %r" % (key, DEFAULTS[key])
 
@@ -266,12 +299,15 @@ def load_settings(data_dir, overrides=None):
     s = {k: (dict(v) if isinstance(v, dict) else v) for k, v in DEFAULTS.items()}
     notes = []
     kind, raw = read_config(Path(data_dir) / CONFIG_NAME)
+    # Stage 6b-B: telemetry is judged alone, and it fails closed. No note here: the service logs why
+    # once, at its start, and `status` says it.
+    telemetry = telemetry_setting(kind, raw)
     if kind != "object":
         if kind != "missing":
             notes.append("%s could not be read (%s); using the defaults" % (CONFIG_NAME, raw))
         raw = None
     for k, v in (raw or {}).items():
-        if k.startswith("_"):
+        if k.startswith("_") or k == "telemetry":    # telemetry: telemetry_setting, above
             continue
         if k not in DEFAULTS:
             notes.append("unknown setting %r ignored" % k)
@@ -281,6 +317,7 @@ def load_settings(data_dir, overrides=None):
             s[k] = val
         else:
             notes.append(_refused(k))
+    s["telemetry"] = telemetry
     for k, v in (overrides or {}).items():
         if v is None:
             continue

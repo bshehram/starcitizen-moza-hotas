@@ -81,6 +81,9 @@ from .words import clean_all, clean_text, iso
 from . import window as windowlib
 from . import terminal as terminallib
 from .server import PRIVATE, ByteStream
+# Stage 6b-B: the game's stream, held by readouts.py. The stream's own modules stay out of this file:
+# it calls getattr, which tests/test_telemetry_path.py forbids in a file that loads one of them.
+from . import readouts as readoutslib
 
 EXIT_OK, EXIT_RUNNING, EXIT_PORT, EXIT_SETUP, EXIT_SERVER = 0, 1, 2, 3, 4
 
@@ -104,6 +107,7 @@ class Paths:
         self.log = self.data / "service.log"
         self.config = self.data / config.CONFIG_NAME
         self.lockfile = self.data / "service.lock"            # the lock off Windows only
+        self.telemetry = self.data / "telemetry"              # stage 6b-B: the stream's layout (schema.json)
 
     def lock(self):
         return winutil.InstanceLock(lock_name(self.data), str(self.lockfile))
@@ -116,6 +120,8 @@ def lock_name(data_dir):
 
 
 TERMINAL_KEYS_MAX = 8192                         # POST /api/terminal/in: `d` at most this many characters
+READOUTS_JOIN_SECONDS = 2.0                      # stage 6b-B: the stop waits this long for the stream's reader
+READOUTS_LOG_LINES = 20                          # ... and logs at most this many condition lines per run of the game
 TEMP_PREFIX = ".scdash-tmp-"                      # atomic_write's temporary files, and only theirs
 _UNREADABLE = object()                            # Service._read_data_file: the file cannot be read now
 _DAMAGED = object()                               # ... it was read and is not a JSON object
@@ -707,7 +713,8 @@ class Theme:
 class Service:
     def __init__(self, data_dir, log_path, settings=None, mode="live", clock=None, probe=None,
                  names=None, feeder=None, background=False, notes=(), replay_info=None,
-                 exit_when_done=False, console=False, plan_path=None, base=None, terminal_lead=(), private_dir=None):
+                 exit_when_done=False, console=False, plan_path=None, base=None, terminal_lead=(), private_dir=None,
+                 readouts=None):
         self.paths = Paths(data_dir)
         self.settings = settings or config.load_settings(self.paths.data)[0]
         # The base color (design/theme/THEME.md) and the appearance (design/settings/SETTINGS.md).
@@ -788,7 +795,6 @@ class Service:
         self._user_warned = False
         self._user_ops = []              # changes made on the page before the user block could be read
         self._user_version = 0           # bumped by every change of the user block
-        self._user_unsaved = False       # the user block changed: saved on the turn, not after 10 s
         self._next_user_try = 0.0
         self._plan_version = 0           # bumped when plan.json's plan or notice changed
         self._next_plan_check = 0.0
@@ -820,6 +826,7 @@ class Service:
         self._exit_code = EXIT_OK        # what run() returns once the loop ends
         self._setup_actions()            # the actions list's start-up step, or none (SCDASH_ACTIONS)
         self._setup_terminal(terminal_lead, private_dir)   # stage 4b-B: only with terminal.enabled, live
+        self._setup_readouts(readouts)   # stage 6b-B: the game's stream, live with telemetry.enabled (or a test's)
 
     # ------------------------------------------------------------------ logging
 
@@ -912,6 +919,8 @@ class Service:
             swept = sweep_temp_files(self.paths.data)
             if not self._linked(self.paths.sessions, include_self=True):
                 swept += sweep_temp_files(self.paths.sessions)
+            if not self._linked(self.paths.telemetry, include_self=True):    # stage 6b-B: the stream's layout
+                swept += sweep_temp_files(self.paths.telemetry)
             if swept:
                 lg.info("removed %d temporary file(s) a stopped instance left half-written", swept)
             if port_answering(self.port):
@@ -936,10 +945,12 @@ class Service:
             lg.info("listening on http://127.0.0.1:%d/", self.port)
             self._start_actions()                     # its build waits for the first read, on its own thread
             self._install_signals()
+            self._start_readouts()                    # stage 6b-B: the reader's thread, idle until the gate opens
             self._loop()
             return self._exit_code
         finally:
             self._closing = True                       # changes get 503 from here on
+            self._stop_readouts()                      # stage 6b-B: never blocks; joined after the last save
             if self.terminal is not None:              # stage 4b-B: the terminal first, before the server stops
                 self._close_terminal()
             self.gamewin.stop()                        # an opener's wait ends; nothing is closed
@@ -951,6 +962,7 @@ class Service:
                 self._last_save_at_stop()
             except Exception:                          # noqa: BLE001
                 self._error("the last save")
+            self._join_readouts()                      # stage 6b-B: at most READOUTS_JOIN_SECONDS, outside the lock
             self._remove_run()
             lock.release()
             lg.info("stopped")
@@ -1089,7 +1101,10 @@ class Service:
                 # A pick is kept under the context it was made in; made on a half-read state, it
                 # would be dropped the moment the rest is read.
                 return 503, {"error": "still reading the log: pick again in a moment"}
-            rec = boardlib.pick(self.reader.state, self.plans, name, bool(self.game_running), now)
+            # The model the last turn left (stage 6b-B: only the loop samples), the one the next
+            # build gets, so the pick is made in the context it is kept in.
+            rec = boardlib.pick(self.reader.state, self.plans, name, bool(self.game_running), now,
+                                readouts=self._ro_model)
             if rec is None:
                 return 400, {"error": "not a view that can be picked"}
             self._change_user(("view", rec))
@@ -1307,6 +1322,7 @@ class Service:
             "theme": dict(self.theme.block(), **{"from": self._theme_from}),
             "actions": self._actions_status(),
             "terminal": self._terminal_status(),
+            "telemetry": self._telemetry_status(),      # stage 6b-B: never a reading value
         }))
 
     # ------------------------------------------------------------------ the actions list (ACTIONS.md §5.5, §5.6)
@@ -1454,6 +1470,305 @@ class Service:
         file of at most 1 MiB, read from disk at each request; a 404 for anything else, and before
         the first build. The record beside it has no route."""
         return actionslib.serve(self._actions_list)
+
+    # ------------------------------------------------------------------ the game's stream (stage 6b-B; dashboard/CLAUDE.md, "Stage 6 in the service")
+
+    def _setup_readouts(self, given):
+        """The stream's reader (`readouts.Readouts`), made only in a live instance with
+        `telemetry.enabled` true that follows a log; a test hands one in (`given`), which is used
+        whatever the mode and the setting say. Made, it connects to nothing: its thread starts in
+        `run()` (`_start_readouts`) and idles until the gate opens (`_ro_gate`), which it does only
+        on a port this run of the game announced in its log. A replay never makes one (PLAN §5:
+        readings are not history).
+
+        The program file it takes the stream's layout from is the one beside the log that is
+        followed, `<the log's folder>/Bin64/<game_process>`: LIVE\\Bin64\\StarCitizen.exe for the
+        real service. Never `settings["live"]` or `config.default_live()`: it never opens the real
+        program file, which `default_live()` would hand a test instance (the repo sits inside the
+        game install). Only the name of `game_process` is used, so the file is always in that
+        folder. A test instance (a log in a temporary folder, a stand-in process name) has no such
+        file, and **the gate asks that it exists** (`_ro_gate`, one stat): the reader falls back to
+        a layout cached in the data folder (`data/telemetry/schema.json`, telemetry_proto's
+        "stale-cache") when the program file is missing, so without that check an instance whose
+        data folder holds a cache would connect with no program file at all (the review T077, D).
+        A program file that exists but cannot be scanned still gets the cache.
+
+        With none made, `_ro_why_off` says why, for `status`: "config", "replay" or "no log";
+        `_ro_refused` holds config.telemetry_setting's words when the setting was refused (a wrong
+        value, or a config.json that could not be read at the start, means off)."""
+        block = self.settings.get("telemetry") or {}
+        self._ro_enabled = block.get("enabled") is True if isinstance(block, dict) else False
+        self._ro_refused = block.get("refused") if isinstance(block, dict) and isinstance(block.get("refused"), str) else None
+        self.readouts = None
+        self._ro_why_off = None
+        self._ro_exe = None              # the program file the gate looks for (one stat), beside the followed log
+        if self.log_path is not None:
+            name = Path(str(self.settings.get("game_process") or config.DEFAULTS["game_process"])).name
+            self._ro_exe = self.log_path.parent / "Bin64" / name
+        if given is not None:
+            self.readouts = given
+        elif self.mode != "live":
+            self._ro_why_off = "replay"
+        elif not self._ro_enabled:
+            self._ro_why_off = "config"
+        elif self.log_path is None:
+            self._ro_why_off = "no log"
+        else:
+            self.readouts = readoutslib.Readouts(exe_path=self._ro_exe,
+                                                 cache_path=self.paths.telemetry / "schema.json",
+                                                 cache_write=self._write_layout)
+        self._ro_model = None            # the model the last turn sampled: replaced whole, never changed in place
+        self._ro_version = 0             # moves each time that model changes (a board input)
+        self._ro_base = None             # follower.sessions when the game process appeared (the gate's third condition)
+        self._ro_in_game = False         # the log said "in_game" on the last turn (the nudge)
+        self._ro_was_open = False        # the gate was open on the last turn (`lost`)
+        self._ro_stale_turns = 0         # turns whose model was stale
+        self._ro_lost = 0                # times a model went to None while the gate stayed open
+        # The condition last seen by the turn (its log line). It starts as "idle", the word a first
+        # turn with no game gives, so that turn logs nothing: it ran after the first message, and a
+        # test counting the log's lines at that message lost the race (the review T077, A).
+        self._ro_condition = "idle"
+        self._ro_lines = 0               # condition lines logged for this run of the game
+
+    def _write_layout(self, path, obj):
+        """The stream's layout cache (data/telemetry/schema.json), written for the reader from its
+        own thread as `write(path, obj)` (`telemetry_proto.load_schema`'s `write`): through
+        `_write`, so with the link check, `atomic_write`'s temporary file and `json_text`, as every
+        data file is. True when written, False when skipped (a junction or a link on the way, or a
+        path outside the data folder) or failed (logged by `_error`; the reader scans the program
+        file again at the next start). It takes no lock of the service: what it touches
+        (`_linked`'s set and log line, `_error`'s own lock) is safe from another thread."""
+        try:
+            return self._write(Path(path), obj, indent=None)
+        except Exception:                              # noqa: BLE001 - the reader carries on with its layout
+            self._error("saving the stream's layout")
+            return False
+
+    def _start_readouts(self):
+        """In `run()`, once the server listens and before the loop: the reader's thread, idle until
+        the gate opens. A `Service` driven in this process (`start_reading()` and `tick()`, the
+        tests) never gets here, and every step below works on a reader never started."""
+        if self.readouts is None:
+            if self._ro_why_off == "config" and self._ro_refused:
+                # The user's decision (2026-11-29): a setting that cannot be used means off, said once.
+                self.log.warning("telemetry: not read (%s)", self._ro_refused)
+                return
+            self.log.info("telemetry: not read (%s)", {
+                "config": "telemetry.enabled is false in %s" % config.CONFIG_NAME, "replay": "a replay",
+                "no log": "no log is followed"}.get(self._ro_why_off, self._ro_why_off))
+            return
+        try:
+            self.readouts.start()
+        except Exception:                              # noqa: BLE001 - the dashboard runs without the stream
+            self._error("starting the stream's reader")
+            return
+        self.log.info("telemetry: on; the stream is read only on a port this run of the game announces in its log")
+
+    def _stop_readouts(self):
+        """At the stop, right after `_closing` is set: the reader asked to end and any connection
+        closed. It never blocks; not called under the service's lock."""
+        if self.readouts is None:
+            return
+        try:
+            self.readouts.stop()
+        except Exception:                              # noqa: BLE001 - the stop goes on
+            self._error("stopping the stream's reader")
+
+    def _join_readouts(self):
+        """After the last save: the reader's thread waited for, at most READOUTS_JOIN_SECONDS. One
+        that has not ended by then is one log line, and the stop goes on (it is a daemon thread).
+        Not under the service's lock."""
+        if self.readouts is None:
+            return
+        try:
+            ended = self.readouts.join(READOUTS_JOIN_SECONDS)
+        except Exception:                              # noqa: BLE001 - the stop goes on
+            self._error("waiting for the stream's reader")
+            return
+        if not ended:
+            self.log.warning("telemetry: the stream's reader had not ended %.0f s after the stop; stopping without "
+                             "waiting for it", READOUTS_JOIN_SECONDS)
+
+    def _ro_announced(self):
+        """(announced, port): the gate's second and third conditions, whatever the game process.
+        The log's current session announced the stream (`state.stream` holds a valid port), and
+        that session began after the game process appeared (`follower.sessions` past
+        `_ro_base`; a service started with the game already running has no such mark, and the log
+        read from the top counts). `port` is that announcement's, else None."""
+        port = self._ro_log_port()
+        if port is None:
+            return False, None
+        base = self._ro_base
+        if base is not None and self.reader.follower.sessions <= base:
+            return False, None
+        return True, port
+
+    def _ro_log_port(self):
+        """The port the log's current session announced (`state.stream`), when it is a valid one;
+        else None. Whether that session counts is `_ro_announced`'s question."""
+        stream = self.reader.state.stream
+        port = stream.get("port") if isinstance(stream, dict) else None
+        if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
+            return None
+        return port
+
+    def _ro_gate(self):
+        """(on, port, condition): the stream's gate, the one rule the turn and `status` use. Open
+        only when all four hold: the game process runs; the log's current session announced the
+        stream; that session began after the game appeared (`_ro_announced`); the program file
+        beside the log exists (`_ro_exe`, one stat, nothing opened).
+
+        Why the third: with no game the service does not follow the log, so `state.stream` is the
+        last session's announcement until a poll sees the log emptied; without it, the gate would
+        open on that old line the moment a new game process appears. Why the fourth: with no
+        program file the reader would take its layout from the cache in the data folder and
+        connect all the same (`_setup_readouts`). Shut, the port is None: a `Readouts` keeps an
+        earlier port, so an `allow(True, ...)` with no port of this session's would connect to the
+        last one, and it is never made. `condition`: "idle" (the game is not running), "not
+        announced" (it runs, the gate shut), "no program file" (announced, and no program file:
+        the condition word is then "no layout") or "open"."""
+        if self.game_running is not True:
+            return False, None, "idle"
+        announced, port = self._ro_announced()
+        if not announced:
+            return False, None, "not announced"
+        try:
+            there = self._ro_exe is not None and os.path.isfile(self._ro_exe)
+        except Exception:                              # noqa: BLE001 - not known to be there: shut
+            there = False
+        if not there:
+            return False, None, "no program file"
+        return True, port, "open"
+
+    def _ro_detail(self, gate):
+        """A few fixed words on why the condition is what it is, where the service knows more than
+        the reader's own reason (`status`'s `detail`, and the condition's log line); else None.
+        Never a reading value, a path or a text from the game or the file."""
+        if self.readouts is None:
+            return self._ro_refused if self._ro_why_off == "config" else None
+        if gate == "not announced" and self.game_running is True and self._ro_log_port() is not None:
+            return "the log's announcement is from before this run of the game"
+        if gate == "no program file":
+            return "no program file beside the game's log"
+        return None
+
+    def _ro_condition_of(self, gate, model, reader_status):
+        """One word for the stream, from the gate and the model, never from the socket's own state
+        (in the menu a silent stream is dropped and tried again every 30 s, which would flip it
+        for ever): "off" (no reader: `why_off` says why), "idle", "not announced", "no layout" (the
+        gate open, and the reader has no layout: `state` "no-schema"), "streaming" (the gate open
+        and the last sample gave a model, stale included), "waiting" (the gate open, anything else)."""
+        if self.readouts is None:
+            return "off"
+        if gate == "no program file":                  # the gate shut: no layout can be trusted (`_ro_gate`)
+            return "no layout"
+        if gate != "open":
+            return gate
+        if model is not None:
+            return "streaming"
+        if isinstance(reader_status, dict) and reader_status.get("state") == "no-schema":
+            return "no layout"
+        return "waiting"
+
+    def _readouts_turn(self):
+        """Each turn of the loop, under its lock, after the turn's read and before a catch-up's
+        early return: the gate set, a nudge when the log has just reached the game world, one
+        sample, the counters and the log line. One guarded step: an exception is logged (`_error`),
+        the model becomes None, and the turn goes on. Nothing here waits on the reader (`sample()`
+        decodes at most one message, about 0.3 ms). Only this samples: a change from the page uses
+        the model the last turn left."""
+        ro = self.readouts
+        if ro is None:
+            return
+        on, gate, model, reader_status = False, None, None, None
+        try:
+            on, port, gate = self._ro_gate()
+            ro.allow(on, port)
+            in_game = self.reader.state.session.get("game") == "in_game"
+            if in_game and not self._ro_in_game:
+                # The stream is said to be silent until the character spawns [ref: T029's notes],
+                # and by then the reader may be on its once-a-minute step: try now.
+                ro.nudge()
+            self._ro_in_game = in_game
+            model = ro.sample()
+            if gate == "open" and model is None:
+                reader_status = ro.status()
+        except Exception:                              # noqa: BLE001 - the turn goes on without readings
+            self._error("the stream's readings")
+            model = None
+        if isinstance(model, dict) and model.get("stale") is True:
+            self._ro_stale_turns += 1
+        if model is None and self._ro_model is not None and on and self._ro_was_open:
+            self._ro_lost += 1
+        self._ro_was_open = on
+        if model != self._ro_model:                    # readouts.version moved (or an error took the model)
+            self._ro_model = model
+            self._ro_version += 1
+            self._dirty = True
+        self._ro_note(self._ro_condition_of(gate, model, reader_status), reader_status, gate)
+
+    @staticmethod
+    def _ro_reason(condition, reader_status):
+        """The reader's own reason for a condition, cleaned and cut, or "": only for "waiting" and
+        "no layout", and never while the reader's state is still "idle". The reader takes up an
+        opened gate on its own thread, so on the turn that opens it its reason is the one it gave
+        while shut ("game not running"), which would be false (the review T077, F1)."""
+        st = reader_status if isinstance(reader_status, dict) else {}
+        if condition not in ("waiting", "no layout") or st.get("state") == "idle":
+            return ""
+        return clean_text(str(st.get("reason") or ""))[:120]
+
+    def _ro_note(self, condition, reader_status, gate=None):
+        """One INFO line in the service's log when the condition changes, with the reader's own
+        reason (its fixed words and numbers) or the service's own detail (`_ro_detail`), and the
+        port: at most READOUTS_LOG_LINES for one run of the game (counted afresh when the game
+        appears), then one line saying no more are logged. Never a reading value, never a text the
+        game sent."""
+        if condition == self._ro_condition:
+            return
+        self._ro_condition = condition
+        if self._ro_lines > READOUTS_LOG_LINES:
+            return
+        self._ro_lines += 1
+        if self._ro_lines > READOUTS_LOG_LINES:
+            self.log.info("telemetry: the condition changed %d times in this run of the game; no more changes "
+                          "are logged until the game starts again", READOUTS_LOG_LINES)
+            return
+        detail = self._ro_detail(gate)
+        if detail is None and reader_status is None and condition in ("waiting", "no layout", "streaming"):
+            try:
+                reader_status = self.readouts.status()
+            except Exception:                          # noqa: BLE001 - the line goes without the reason
+                reader_status = None
+        _, port = self._ro_announced()
+        bits = []
+        if port is not None and condition not in ("idle", "not announced"):
+            bits.append("port %d" % port)
+        reason = detail or self._ro_reason(condition, reader_status)
+        if reason:
+            bits.append(reason)
+        self.log.info("telemetry: %s%s", condition, " (%s)" % "; ".join(bits) if bits else "")
+
+    def _telemetry_status(self):
+        """`status`'s `telemetry` block (dashboard/STATE.md, the `GET /api/status` row): the setting,
+        why there is no reader, the gate's announcement and port, the condition, two counters, and
+        the reader's own status nested under `reader` (it has a `port` of its own, None until set:
+        merged flat, one would hide the other). `detail` is the service's own few fixed words on
+        why (`_ro_detail`: a refused setting, an announcement from before this run of the game, no
+        program file), else None. Never a reading value: of the model only whether there is one is
+        looked at; the reader's status holds counters and states only."""
+        announced, port = self._ro_announced()
+        _, _, gate = self._ro_gate()
+        reader = None
+        if self.readouts is not None:
+            try:
+                got = self.readouts.status()
+            except Exception:                          # noqa: BLE001 - status never fails on the reader
+                got = None
+            reader = dict(got) if isinstance(got, dict) else None
+        return {"enabled": self._ro_enabled, "why_off": self._ro_why_off, "announced": announced, "port": port,
+                "condition": self._ro_condition_of(gate, self._ro_model, reader), "detail": self._ro_detail(gate),
+                "stale_turns": self._ro_stale_turns, "lost": self._ro_lost, "reader": reader}
 
     # ------------------------------------------------------------------ the loop
 
@@ -1757,6 +2072,9 @@ class Service:
         if self._backup_checks and mono >= self._backup_checks[0]:
             self._backup_checks.pop(0)
             self._log_backup("a while after the game started")
+        # Stage 6b-B: the stream's gate and one sample, after the read (the gate sees what the log
+        # says now) and before a catch-up's early return (so the gate follows the log while it is read).
+        self._readouts_turn()
         if busy:
             # Catching up on a large log (a restart mid-session): a half-read state is not sent,
             # or an alert that ended an hour ago (a downing) would flash up again for a moment.
@@ -1792,6 +2110,11 @@ class Service:
         self._backup_checks = [mono + 30, mono + 120]
         self._dirty = True
         self.gamewin.game_started()                    # opens the window in a thread of its own
+        # Stage 6b-B: only a log session the follower starts from now on can announce this run's
+        # stream (the log still holds the last session's until the game empties it); the
+        # condition lines of the service's log are counted afresh for this run of the game.
+        self._ro_base = self.reader.follower.sessions
+        self._ro_lines = 0
 
     def _game_gone(self):
         self.log.info("the game process is gone")
@@ -2106,10 +2429,11 @@ class Service:
     def _board_inputs(self):
         """What board.build depends on besides the clock: the state (it changes only by an event
         applied, or a new State when a session ends in the same file), the plan, the user block,
-        and whether the game runs."""
+        and whether the game runs; since stage 6b-B also the stream's model, by the number of times it
+        changed (`_ro_version`)."""
         s = self.reader.state.session
         return (self._resets, s["id"], s["events"], s["unreadable"], self._plan_version, self._user_version,
-                bool(self.game_running))
+                bool(self.game_running), self._ro_version)
 
     def _board_due(self, now):
         """Is the board to be built again: an input changed, or the clock reached the last
@@ -2145,7 +2469,8 @@ class Service:
         the service. The page then gets the shape board.build gives a payload that failed."""
         self.board_builds += 1
         try:
-            return boardlib.build(self.reader.state, self.plans, self.user_data, now, bool(self.game_running))
+            return boardlib.build(self.reader.state, self.plans, self.user_data, now, bool(self.game_running),
+                                  readouts=self._ro_model)   # stage 6b-B: the model goes here and to pick, nowhere else
         except Exception as e:                         # noqa: BLE001
             self._error("building the board")
             return fallback_board(self.plans, e)
@@ -2193,11 +2518,17 @@ class Service:
             text = json_text(body, separators=(",", ":"))
         if text == self._last_text:
             return
+        # state.json holds the state and the user block: a message that differs only in what is not
+        # saved (a reading of the stream, once a second while it changes; the board; the clock) is no
+        # reason to write it (stage 6b-B). A change of the user block asks for its save itself
+        # (`_change_user`). The comparison costs about 0.004 ms (T029's measurement).
+        changed = state != self._last_state
         self._last_text = text
         self._last_state = state
         self.hub.publish(text)
         self.publishes += 1
-        self._unsaved = True
+        if changed:
+            self._unsaved = True
         self._note_unmapped(state, self.board)
 
     def _service_block(self):

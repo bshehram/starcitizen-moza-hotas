@@ -2,7 +2,10 @@
 
 A small local dashboard for a second monitor: it will read Star Citizen's own log file while the
 game runs and show the current location, the next step of the plan, the numbers needed for the job
-in hand, timers and alerts. It only reads files. It never touches the game.
+in hand, timers and alerts. It reads the game's files and, when the game has switched it on, the
+game's own local data stream on this PC (127.0.0.1); it only asks the game for those readings and
+changes nothing in it. `"telemetry": {"enabled": false}` in `data/config.json` leaves the stream
+alone.
 
 **What exists now: the log reader (stage 1 of the plan), the background service (stage 2) and the
 page with its views and the rig reference (stage 3).** The log reader prints a short, readable
@@ -65,8 +68,11 @@ A replay never reads your own plan: it has none unless `--plan` names a file, wh
 its own temporary folder.
 
 Repeating a command is safe: a second `start` finds the running one, a second `stop` says it is not
-running. With no game running it only looks for the game every 10 seconds. It only reads the game's
-files, listens on this PC alone (127.0.0.1), and runs below normal priority. To change a setting
+running. With no game running it only looks for the game every 10 seconds. It reads the game's
+files, and connects to the game's own telemetry stream on 127.0.0.1 when the game's log announces
+it in that session, only to the port the log names and only while the game runs (see step 5 of the
+set-up list below; `telemetry.enabled` switches it off). It listens on this PC alone (127.0.0.1),
+and runs below normal priority. To change a setting
 (the port, for example), copy `config.example.json` to `data/config.json` and edit that copy; every
 setting is explained in the example. A `config.json` saved with a byte-order mark (as Windows
 PowerShell 5.1 saves) is read like any other.
@@ -235,11 +241,16 @@ Claude terminal. Every step is safe to repeat.
 4. **The window's shortcut:** `python dashboard/scdash.py shortcut --desktop`, then pin it to the
    taskbar as described in "The dashboard's own window" above. Microsoft Edge comes with Windows,
    so nothing else is needed.
-5. **Optional, for the telemetry readouts in a later stage:** the game only serves its local
+5. **Optional, for the telemetry readouts:** the game only serves its local
    telemetry stream when the RSI Launcher was started with one variable set. To set it for your
    Windows user, run `setx GRPC_CLIENT_SERVER_ENABLED true`, then quit the launcher completely
    and start it again. To undo it, run `reg delete HKCU\Environment /v GRPC_CLIENT_SERVER_ENABLED`
-   and restart the launcher. Nothing in the dashboard reads the stream yet.
+   and restart the launcher. With it set, the service connects to the stream on 127.0.0.1: only
+   to the port the game's log announces in that session, only while the game runs, and it only
+   reads. The page does not show the readings yet (a later stage); `status` has a `Telemetry`
+   line. To leave the stream alone, put `"telemetry": {"enabled": false}` in `data/config.json`
+   and restart the service. A `telemetry` value there that cannot be used, or a `config.json`
+   that cannot be read when the service starts, leaves it alone too, and `status` says why.
 6. **Starting at sign-in:** `python dashboard/scdash.py install`, as described in "Starting by
    itself at sign-in" above. It names the Python it was run with, so run it again after moving to
    a new Python (`status` says when that is needed).

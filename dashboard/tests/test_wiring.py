@@ -1942,7 +1942,12 @@ class ThemeSettings(unittest.TestCase):
                          (deep_obj, "nested too deep"), (b"[1, 2", "not JSON"), (b"\xff\xfe{}", "not UTF-8"),
                          (b"[1]", "not a JSON object")):
             s, notes = self.load(raw)
-            self.assertEqual(s, config.DEFAULTS, why)
+            # Every default but the telemetry stream's, which a damaged file turns off (the user's
+            # decision, 2026-11-29: tests/test_readouts_service.py, TheSwitch).
+            self.assertEqual({k: v for k, v in s.items() if k != "telemetry"},
+                             {k: v for k, v in config.DEFAULTS.items() if k != "telemetry"}, why)
+            self.assertIs(s["telemetry"]["enabled"], False, why)
+            self.assertIn(why, s["telemetry"]["refused"])
             self.assertEqual(len(notes), 1, (why, notes))
             self.assertIn(why, notes[0])
         exact = b" " * (config.MAX_CONFIG_BYTES - 14) + b'{"port":50001}'           # exactly 1 MB is read
@@ -1980,7 +1985,11 @@ class ThemeSettings(unittest.TestCase):
         with lib.TempDir() as d:
             (d / config.CONFIG_NAME).mkdir()
             s, notes = config.load_settings(d)
-            self.assertEqual(s, config.DEFAULTS)
+            # Every default but the telemetry stream's, which a file that cannot be read turns off
+            # (the user's decision, 2026-11-29: tests/test_readouts_service.py, TheSwitch).
+            self.assertEqual(s["telemetry"]["enabled"], False)
+            self.assertEqual({k: v for k, v in s.items() if k != "telemetry"},
+                             {k: v for k, v in config.DEFAULTS.items() if k != "telemetry"})
             self.assertEqual(len(notes), 1)
             self.assertIn("could not be read", notes[0])
 

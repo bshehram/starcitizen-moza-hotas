@@ -5,9 +5,9 @@ sixth (SCBOT-1, from about 5 AM on 2026-11-29) closed in the late morning with `
 `7531f5c` (actions C1). "Where the build stands" below is the account of what
 exists, what is open and what to do next, in order: start there.** **In flight in the seventh
 session** (SCBOT-1, from 11:31 AM on 2026-11-29, on this plan only): settings S2 (`T042`,
-worktree `.claude/worktrees/T042`), telemetry 6b-B (`T031`, worktree `.claude/worktrees/T031`)
-and the scan design's review (`T067`); each one's brief is in `.claude/scbot/queue/`, its notes in
-`.claude/scbot/notes/<id>/`. Written 2026-11-26, reviewed
+worktree `.claude/worktrees/T042`, fixed after its review `T076`, being confirmed); each one's
+brief is in `.claude/scbot/queue/`, its notes in `.claude/scbot/notes/<id>/`. Landed in it so
+far: the scan design's review (`T067`) and telemetry 6b-B (`T031`, reviewed by `T077`). Written 2026-11-26, reviewed
 2026-11-27 against the user's logs and this PC (corrections are marked **[seen 2026-11-27]**).
 
 ## Where the build stands
@@ -30,7 +30,8 @@ quotes.*
   opening and closing with the game, the logon task); the base-color theme (stage A) and, from
   the sixth session, **settings S1, the light look** (`5c904f4`); the actions list's builder and
   the service's start-up step for it (actions stages 0, A and B); the telemetry readings on the
-  board (6b-A and 6b-A2; the service does not run the reader yet); and the Claude terminal's
+  board (6b-A and 6b-A2) and, from the seventh session, **the reader run by the service, 6b-B**
+  (the page draws nothing of it until 6b-C); and the Claude terminal's
   program (4b-A) with, from the sixth session, **its service side, 4b-B** (`6f461dd`: the
   output stream, the four routes, the rules for starting and ending; `terminal.enabled` stays
   false outside tests until stage C); and, last, **actions C1, the game's actions inside Find**
@@ -47,8 +48,7 @@ quotes.*
   lists lacked lone rocks and pieces, which the user chose to show, §15), who folded the fixes
   into the design and retook the captures. Next: the build (`T063`), after S3 and C2.
 - **Not built:** settings S2 and S3, and the window taking a forced layout's shape (`T059`);
-  actions C2; the terminal's stages 4b-C and 4b-D; telemetry 6b-B and 6b-C; scan readings; the
-  knowledge base's stage C; and stage 7 (docs and routines). Stage 5 is a flown session and the
+  actions C2; the terminal's stages 4b-C and 4b-D; telemetry 6b-C; scan readings; and stage 7 (docs and routines). Stage 5 is a flown session and the
   user's verdict. The second-display checks wait for the side monitor, which is **not connected
   yet** **[seen at 10:58 AM: Windows lists one display, 3840x2160; `data/service.log` says "with_game
   is "side" with one display: the window was not opened" at each of today's game starts, the
@@ -100,7 +100,8 @@ name the crew's tasks; each one's notes are in `.claude/scbot/notes/T0nn/`.
 | The actions list (§4 item 20), stages 0, A and B | `gamedata.py` reads the activation mode in any letter case; `python tools/gamedata.py actions` writes `data/rig/actions.json` (769 named actions, 119 bound, 0.6 s, 83 MB); `scdash/actions.py`: at each start the service keeps the list when six input stats match its record, or runs the builder as a child after the log's first read; `GET /rig/actions.json`, `service.actions`, `SCDASH_ACTIONS` (off in every test). | `0a46c58` (the design's review), `8a8d241`, `9d880d0`, `5ac04a7` | The design reviewed (`T018`: none of its stages buildable as written; now five). Stages 0 and A reviewed (`T038`) with a fix round and a confirming run (44 mutations); stage B (`T003`) reviewed (`T047`), a fix round, 1,155 tests. **Not proven:** the user's three timings ("Only the user can do these"). |
 | The actions list in the page (stage C1) | Find's second list: a switch in Find's bar between Controls (the rig's 96) and Actions (`/rig/actions.json`, 769 on 4.10.201.48085), fetched only when wanted, tried once more after 600 ms when a fetch fails; a rail of the game's groups in three parts (the gamepad's folded at first); each row with the control's label, the game's label, the device and place, and its job's mark; an opened row with What, Press, Game default, Name, On the rig and, when nothing is bound, Room as the file has it (never "free"); typing on Controls shows up to eight matching actions with "Show in Actions". [`CLAUDE.md`](CLAUDE.md), "The page (stage 3)", the rig reference. | `7531f5c` | Built (`T004`, in a worktree), reviewed (`T064`: F1 to F6, 31 of 37 mutations uncaught), a fix round by a fresh builder (each fix taken out on a copy is caught, 22 of 22), and the reviewer's confirming round (37 of 37 mutations caught; the light look, markup and the 18 px floor probed; `.claude/scbot/notes/T064/NOTES.md`, round 2); merged onto S1 and 4b-B. 1,411 tests on the staged tree (the suite line in "In short"). Captures: `data/design/actions/c1/fix1/` (40 PNGs, `index.html`). **Not proven:** the user has not seen it; no real mouse. Left for C2 in its queue entry (queue item 4). |
 | Telemetry reader (stage 6, first half) | `scdash/telemetry.py`, `telemetry_h2.py`, `telemetry_proto.py`, `telemetry_readings.py`. | `56aca44`, `58e9c16` | 97 tests against a fake stream; reviewed twice; run against the real stream on 2026-11-27 (§3, "The first recording"). |
-| Telemetry on the board (6b-A, 6b-A2) | The stream's announcement in the log is an event with its port; `scdash/readouts.py` holds the reader behind a gate (a valid announced port and the game running) and cleans each snapshot into a whitelist model; `board.build(..., readouts=)` takes it beside the state. Since 6b-A2 the gate is asked again after the schema load and every second, and the stream's seat holds while the model is briefly stale. | `97a235a`, `1f0ba2e` | Briefed by `T029`. 6b-A built (`T010`), reviewed (`T036`: 5,760 payloads, no leak); 6b-A2 built (`T046`), reviewed (`T048`: 224 states, 10,752 payloads, no leak). The readings never enter `State`, and no text from the stream reaches the page. **Not wired in:** the service does not run the reader (6b-B), and the page draws nothing of it (6b-C). |
+| Telemetry on the board (6b-A, 6b-A2) | The stream's announcement in the log is an event with its port; `scdash/readouts.py` holds the reader behind a gate (a valid announced port and the game running) and cleans each snapshot into a whitelist model; `board.build(..., readouts=)` takes it beside the state. Since 6b-A2 the gate is asked again after the schema load and every second, and the stream's seat holds while the model is briefly stale. | `97a235a`, `1f0ba2e` | Briefed by `T029`. 6b-A built (`T010`), reviewed (`T036`: 5,760 payloads, no leak); 6b-A2 built (`T046`), reviewed (`T048`: 224 states, 10,752 payloads, no leak). The readings never enter `State`, and no text from the stream reaches the page. The page draws nothing of it yet (6b-C). |
+| Telemetry in the service (6b-B) | The service runs the reader behind its gate (a port the instance's own log announces, the game running, and since the fix round the program file present beside the log, `Bin64\<game_process>`), samples it once per loop turn outside the lock, passes the same model to `board.pick` and `board.build`, and never saves `state.json` for a reading; `telemetry.enabled` (a refused value or an unreadable `config.json` means off, the user's decision, §15); `status`'s `telemetry` block and `Telemetry` line, with `why_off` and `detail`. [`CLAUDE.md`](CLAUDE.md), "Stage 6 in the service". | this commit | Built (`T031`), reviewed (`T077`: a log line that broke a replay test under load, the README, a bad setting meaning on, a cached schema that opened the way with no program file, 16 of 30 mutations uncaught), a fix round by a fresh builder, and the reviewer's confirming round (12 of its 13 mattering mutations now caught, 8 of 8 on the round's own rules; 1,455 tests). Measured: a stream with a new speed in every message adds 0.41 to 0.48% of one core and 0.3 MB at most. **Not proven:** the real game's stream inside the service (the next game session; `status --json` shows the block); whether the game takes two clients at once. |
 | Stage 4: the window | `scdash.py open` and `shortcut` (`SC Dashboard.lnk`, git-ignored), `scdash/window.py`, `scdash.ico`. One opener for `open` and the service, with a per-profile mutex and a stale-lock rule; the service opens the window when it sees the game start (`window.with_game`: off, side, always; "side" opens only on a second display of the side monitor's size) and, `close_after_game_minutes` after the game exits, closes only a window it opened itself, with `WM_CLOSE`. A service that starts while the game already runs opens nothing (the user's choice, §15). | `b551f9e`, `b218e0c` | The first slice reviewed (`T019`); the rest built (`T007`), reviewed (`T037`), a fix round by a fresh builder (`T041`), a confirming run of 1,107 tests; no test shows a visible window, message box or console. The user saw the window on the main screen on 2026-11-28 (by the lead's report). With one display, "side" opened nothing at today's game starts, as it should **[seen in `data/service.log`]**. **Not proven:** anything on a second display (`T008`); `window.FRAME`; that `WM_CLOSE` closes the real app window; focus with the game in front ([`CLAUDE.md`](CLAUDE.md), "Unverified until checked by hand or with the side monitor"). |
 | Stage 4: the logon task | `scdash/task.py`; `install [--print]`, `uninstall`, `start` (and so `open`) through the task, the moved-interpreter check, `status`'s Autostart line. A task under the user's own account (by SID, not elevated), a Startup shortcut when the scheduler refuses the definition, and a task of our name that is not this checkout's left alone. | `a3365ba` | Built (`T022`), reviewed (`T051`), a fix round and a confirming run; no test reaches the real scheduler. **Registered for real at 8:08 PM on 2026-11-28.** Since then it brought the service back at the 5:00 AM sign-in, and both of today's restarts went through it ("In short") **[seen]**. **Not proven:** a `stop` still stopped ten minutes later, the priority the scheduler gives the task ([`CLAUDE.md`](CLAUDE.md), "Stage 4: the logon task", whose "no real task has been registered" is out of date). |
 | The terminal's program (stage 4b-A) | `scdash/terminal.py` and the terminal block of `winutil.py`: one program under a Windows pseudo-console, in a job object from birth with kill-on-close; three threads; `command()` with its best-effort refusals. | `fe0aded` | Briefed by `T020`, built (`T009`), reviewed (`T040`), a fix round and a confirming run; 71 tests, every program started a stand-in. **Not proven:** Claude Code itself in the pseudo-console; non-ASCII typed into it. |
@@ -157,8 +158,8 @@ worktrees, is in `.claude/scbot/notes/T044/NOTES.md`, "Stage order", and in the 
    pop-up and the endpoint** (`T043`), one after the other; then **`open` and the shortcut
    taking a forced layout's shape** (`T059`, after S3, which puts `page.orientation` in
    `config.json`).
-2. **Telemetry 6b-B, the reader in the service** (`T031`): free to start now (S1 and 4b-B are on
-   `main`, and the stages it waited for are done). Beside S2 it shares files after all:
+2. **Telemetry 6b-B, the reader in the service** (`T031`): **on `main` since the seventh
+   session.** Beside S2 it shared files after all:
    SETTINGS.md's S2 brief gives S2 `config.py`, `service.py`, `scdash.py`, `config.example.json`
    and the three docs for `page.orientation` (`T045`'s notes put S2 in the page chain only), so
    the two run in separate worktrees and the second to land is merged three ways. S3 waits for it
@@ -274,9 +275,10 @@ The items, by subject:
    - As chances come, the 16 checks at the end of [`SURVEY.md`](SURVEY.md): a hauling
      contract, a salvage contract, a bounty, and a contract allowed to fail.
 9. **Stage 6, second half, then stage 7.**
-   - **6b-A and 6b-A2 are on `main`.** Next: **6b-B** (`T031`: the reader's life in the
-     service, the gate, one sample per loop turn, a save rule, `status`, `telemetry.enabled`,
-     the budget), then **6b-C** (`T032`: the page's balance cell and ship band). The briefs are
+   - **6b-A, 6b-A2 and 6b-B are on `main`** (6b-B in the seventh session; left by its review: a
+     misspelled top-level key, `"Telemetry"`, is only an unknown setting, so the reader stays on;
+     no test pins that the reader's reason is cleaned and cut to 120 characters before it is
+     logged). Next: **6b-C** (`T032`: the page's balance cell and ship band). The briefs are
      in `.claude/scbot/notes/T029/briefs/`, revised by `T045`. The entries carry the reviews'
      notes for B (one connection attempt can slip out while the gate closes during the schema
      load; pass `readouts=` to both `board.pick` and `board.build`) and for C (at the main menu
@@ -1752,7 +1754,7 @@ Budgets to measure against, not promises. Record the measured figures in `dashbo
 | Reading a whole 5 MB log at startup | 1 second or less | About 0.04 seconds (120 MB a second). The 376 MB log took about 3 seconds. |
 | Dashboard window, whole browser process tree | 250 MB or less of *private working set*, the figure Task Manager shows as memory | Edge app window with its own profile, 1100x700: 11 processes, **108 MB** private working set, 292 MB committed, 0.6% of one core for an update a second. The summed working sets read 552 MB, because shared pages are counted in every process: don't use that figure. |
 | For comparison, a native window | none set | The same content drawn by Python's own `tkinter`: one process, **12 MB** private working set, 15 MB committed (§15) |
-| Telemetry reader, when the stream is on | 1% of one core or less, and no more than 5 MB added to the service | Not measured: the reader is built (stage 6, first half) and not wired into the service. One other tool's author reports about 59 MB and 1% of a core for a whole Node service doing this **[ref: SC Companion's README]**. |
+| Telemetry reader, when the stream is on | 1% of one core or less, and no more than 5 MB added to the service | Measured with a played stream (6b-B, 2026-11-29): a new speed in every message adds 0.41 to 0.48% of one core and 0.3 MB at most to the service with the setting off; the real game's stream is not measured yet. One other tool's author reports about 59 MB and 1% of a core for a whole Node service doing this **[ref: SC Companion's README]**. |
 | The Claude terminal: what it adds to the service and the window | 5 MB or less in the service; 40 MB or less in the window, with scrollback capped | not built |
 | The Claude Code process the terminal runs | None set: it is the user's choice to have it, and it is not the dashboard's own memory. Measure it and write it down. | About **200 MB** private working set each for the two Claude Code processes of a busy VS Code session (194 and 234 MB) **[seen 2026-11-27]**. A fresh one is not measured. |
 

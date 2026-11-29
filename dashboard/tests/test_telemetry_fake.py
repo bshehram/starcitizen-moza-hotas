@@ -392,11 +392,15 @@ class FakeServer:
     the next mode in `modes` (the last one repeats). From CSR tests/tlm_helpers.py lines 245-311
     (`StreamServer`): one plan per connection with the last repeating, the accept loop with a
     0.2 s timeout and a thread per connection. Changed: the modes below, the request read and
-    recorded, the client's frames drained and recorded, shutdown in order.
+    recorded, the client's frames drained and recorded, shutdown in order. This project's own
+    (stage 6b-B, for a stream a test plays to a service): `port` (bind that port, to come back on
+    the same one after `close()`), `play()` and `hold()`.
 
     blast    headers, then `messages` (cycled) back to back, as fast as the socket takes them
 
-    normal   headers, then `messages` (cycled) at `rate` a second until closed
+    normal   headers, then `messages` (cycled) at `rate` a second until closed; `play()` swaps
+             the list while it runs, and with an empty list, or while `hold(True)`, the
+             connection stays open and nothing is sent until there is something to send
     cut      headers, one message, half of the next, then the socket is closed
     garbage  random bytes after the request
     oversized  a gRPC message whose length is one over the client's cap
@@ -414,9 +418,10 @@ class FakeServer:
     """
 
     def __init__(self, messages=(), rate=18.0, modes=("normal",), max_message=h2.MAX_MESSAGE,
-                 record_global=True):
+                 record_global=True, port=0):
         self.record_global = record_global
-        self.messages = list(messages)
+        self.messages = list(messages)   # replaced whole by play(), never changed in place
+        self.held = False                # hold(True): every connection open and silent
         self.rate = rate
         self.modes = list(modes)
         self.max_message = max_message
@@ -428,7 +433,11 @@ class FakeServer:
         self._threads = []
         self._conns = []
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.sock.bind(("127.0.0.1", 0))
+        try:
+            self.sock.bind(("127.0.0.1", port))
+        except OSError:
+            self.sock.close()
+            raise
         self.sock.listen(8)
         self.sock.settimeout(0.2)
         self.port = self.sock.getsockname()[1]
@@ -440,6 +449,16 @@ class FakeServer:
 
     def __exit__(self, *exc):
         self.close()
+
+    def play(self, messages):
+        """From now on the normal mode cycles `messages` (on every open connection too). Safe while
+        it runs: the list is replaced whole, and each send reads it once. An empty list sends
+        nothing and keeps the connection open."""
+        self.messages = list(messages)
+
+    def hold(self, on=True):
+        """True: every connection stays open and nothing more is sent, until hold(False)."""
+        self.held = bool(on)
 
     def close(self):
         self._stop.set()
@@ -541,11 +560,12 @@ class FakeServer:
         gap = 1.0 / self.rate
         nxt = time.monotonic()
         k = 0
-        while not self._stop.is_set() and self.messages:
-            m = self.messages[k % len(self.messages)]
-            conn.sendall(data_frames(m))
-            self.sent += 1
-            k += 1
+        while not self._stop.is_set():
+            msgs = self.messages                     # read once: play() may replace it meanwhile
+            if msgs and not self.held:
+                conn.sendall(data_frames(msgs[k % len(msgs)]))
+                self.sent += 1
+                k += 1
             nxt += gap
             delay = nxt - time.monotonic()
             if delay > 0:

@@ -516,10 +516,61 @@ def cmd_status(args):
     w = s.get("window") or {}
     if w:
         print("  Window    %s" % _window_words(w, day_clock))
+    tl = s.get("telemetry") or {}
+    if tl:                                         # stage 6b-B: the game's stream
+        print("  Telemetry %s" % _telemetry_words(tl))
     print(auto)
     if out["stop_marker"]:
         print("  Note      a stop marker is present, though it runs (a manual `run`?)")
     return 0
+
+
+def _telemetry_words(t):
+    """`status`'s one line about the game's telemetry stream (the `telemetry` block, stage 6b-B):
+    the condition in words, the port the game's log announced, the reader's own reason when it
+    waits. No reading value is in the block, so none can be here."""
+    cond = t.get("condition")
+    reader = t.get("reader") if isinstance(t.get("reader"), dict) else {}
+    reason = reader.get("reason") if isinstance(reader.get("reason"), str) else ""
+    if reader.get("state") == "idle":
+        reason = ""                                # given while the gate was shut: not why it waits now (T077 F1)
+    detail = t.get("detail") if isinstance(t.get("detail"), str) else ""
+    port = t.get("port")
+    if cond == "off":
+        if t.get("why_off") == "config" and detail:
+            return "off: %s" % detail              # a setting that could not be used means off
+        return {"config": "off in config.json (telemetry.enabled is false)", "replay": "not in a replay",
+                "no log": "off: no log is followed"}.get(t.get("why_off"), "off")
+    if cond == "idle":
+        return "idle: the game is not running"
+    if cond == "not announced":
+        return "not announced by the game this session%s" % (": %s" % detail if detail else "")
+    if cond == "no layout":
+        why = detail or reason
+        return "no layout to read the stream with%s" % (": %s" % why if why else "")
+    if cond == "streaming":
+        text = "streaming on port %s%s" % (port, " (no new readings)" if reader.get("stale") else "")
+    elif cond == "waiting":
+        got = reader.get("snapshots")                # how many the reader has received, in all
+        got = got if isinstance(got, int) and not isinstance(got, bool) else None
+        if reason:
+            text = "waiting: %s" % reason
+        elif reader.get("connected") and got == 0:
+            text = "waiting on port %s: connected, nothing received yet" % port
+        elif reader.get("connected") and got:
+            text = "waiting on port %s: connected, %d message(s) received, none read yet" % (port, got)
+        elif reader.get("connected"):
+            text = "waiting on port %s: connected" % port
+        else:
+            text = "waiting on port %s" % port
+    else:
+        text = str(cond)
+    more = []
+    if t.get("stale_turns"):
+        more.append("stale on %d turn(s)" % t["stale_turns"])
+    if t.get("lost"):
+        more.append("lost %d time(s) while announced" % t["lost"])
+    return text + ("; %s" % ", ".join(more) if more else "")
 
 
 def _autostart_words(a, clock):
