@@ -19,11 +19,14 @@ starts the service first if needed), `shortcut` writes a `.lnk` that runs it thr
 for the taskbar, and the service can open the window when the game starts and close the one it
 opened itself after the game exits (`window.with_game`, off by default) ("Stage 4: the window"
 below). **The logon task is built** since 2026-11-28 (`install`, `uninstall`, `start` through the
-task, `status`'s autostart line: "Stage 4: the logon task" below), tested against a stand-in
-scheduler only; no real task has been registered on this PC.
+task, `status`'s autostart line: "Stage 4: the logon task" below). The tests use a stand-in
+scheduler only; the real task was registered on this PC at 8:08 PM on 2026-11-28, and the live
+service runs through it (started at each sign-in, and by `start`).
 **The Claude terminal's program exists** since 2026-11-28 (stage 4b-A, "Stage 4b-A" below: a
-pseudo-console, a job and the program in them, with no server and no page); its endpoints, key and
-panel (stages 4b-B to D) do not yet. A plain browser tab at `http://127.0.0.1:<port>/` is still a full client
+pseudo-console, a job and the program in them), and **its service side** since 2026-11-29
+(stage 4b-B, "Stage 4b-B" below: the output stream, keys, size, start and stop behind the request
+guard, the rules for when the program starts and ends); `terminal.enabled` stays false outside
+tests until stage 4b-C adds the window's key, and the panel in the page (4b-D) does not exist yet. A plain browser tab at `http://127.0.0.1:<port>/` is still a full client
 (see "A browser tab instead of the window" below).
 The human-facing page is [`README.md`](README.md).
 
@@ -1287,8 +1290,11 @@ browsers' documented behavior, not tried in a tab yet]:
 PLAN §6 "Starts by itself" and "One way in", §7, §14 item 1, §15 (the user agreed on 2026-11-27
 that Claude registers the task once it is built and tested, tells them, and shows them
 `uninstall`). `scdash/task.py` and four commands of `scdash.py`. Built and tested against a
-stand-in scheduler (T022); **no real task has been registered on this PC**, so everything below
-about what the real scheduler does is [ref] or [verify] until the first real `install`.
+stand-in scheduler (T022). **Registered for real on 2026-11-28 at 8:08 PM** ("SC Dashboard"): the
+service runs through it, and on 2026-11-29 it started the service 12 s after the 5:00 AM sign-in
+**[seen: the process table, parent `svchost.exe`]**. What the real scheduler does beyond that (the
+read-back of this definition, the priority it gives, a `stop` that stays stopped) is still [ref] or
+[verify] below unless marked.
 
 **What `install` registers** (`task.task_xml`, printed by `install --print`):
 
