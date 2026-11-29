@@ -28,8 +28,12 @@ For `open` and `shortcut` (stage 4, `window.py`):
   ShellLink object.
 
 No handle is ever opened to another program's process, the game's or any other. The calls that
-take a process handle use `GetCurrentProcess()`, a pseudo-handle for this process. Nothing here,
-or anywhere in scdash, ends or signals a process.
+take a process handle use `GetCurrentProcess()`, a pseudo-handle for this process, or the handle
+`CreateProcessW` returned for the terminal's own program. Nothing here, or anywhere in scdash, ends
+or signals another program's process; the one thing scdash ends is the terminal's job, the program
+it started itself and everything that program started (the block "the terminal (stage 4b)" at the
+end: `pseudo_console()`, `start_in_pseudo_console()`, `kill_on_close_job()`, `end_job()`, called from
+`terminal.py` only).
 """
 import os
 import socket
@@ -680,3 +684,413 @@ def read_shortcut(path):
             sl.link, buf, n, ctypes.byref(idx))                                  # GetIconLocation
         out["icon"] = (buf.value, idx.value)
         return out
+
+
+# ------------------------------------------------------------------------- the terminal (stage 4b)
+#
+# The Claude terminal's own calls (PLAN §8, stage 4b): a pseudo-console with its two pipes, a job
+# object that ends every process in it when its last handle closes, and one program started in
+# both from birth. Only `terminal.py` calls the functions that start or end anything here
+# (tests/test_service.py, NothingEndsAProcess). Each handle is returned to the caller, who closes
+# it exactly once; a call that fails leaves nothing open. Off Windows (or before Windows 10 1809)
+# `pseudo_console_available()` is false and the others raise OSError.
+
+PRIORITY_CLASSES = {"normal": 0x00000020, "below_normal": 0x00004000}
+
+if IS_WINDOWS:
+    class _COORD(ctypes.Structure):
+        _fields_ = [("X", wintypes.SHORT), ("Y", wintypes.SHORT)]
+
+    class _STARTUPINFOW(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("lpReserved", wintypes.LPWSTR), ("lpDesktop", wintypes.LPWSTR),
+                    ("lpTitle", wintypes.LPWSTR), ("dwX", wintypes.DWORD), ("dwY", wintypes.DWORD),
+                    ("dwXSize", wintypes.DWORD), ("dwYSize", wintypes.DWORD), ("dwXCountChars", wintypes.DWORD),
+                    ("dwYCountChars", wintypes.DWORD), ("dwFillAttribute", wintypes.DWORD),
+                    ("dwFlags", wintypes.DWORD), ("wShowWindow", wintypes.WORD), ("cbReserved2", wintypes.WORD),
+                    ("lpReserved2", ctypes.c_void_p), ("hStdInput", wintypes.HANDLE),
+                    ("hStdOutput", wintypes.HANDLE), ("hStdError", wintypes.HANDLE)]
+
+    class _STARTUPINFOEXW(ctypes.Structure):
+        _fields_ = [("StartupInfo", _STARTUPINFOW), ("lpAttributeList", ctypes.c_void_p)]
+
+    class _PROCESS_INFORMATION(ctypes.Structure):
+        _fields_ = [("hProcess", wintypes.HANDLE), ("hThread", wintypes.HANDLE),
+                    ("dwProcessId", wintypes.DWORD), ("dwThreadId", wintypes.DWORD)]
+
+    class _JOB_BASIC_LIMIT(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                    ("SchedulingClass", wintypes.DWORD)]
+
+    class _IO_COUNTERS(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_uint64) for n in ("ReadOperationCount", "WriteOperationCount",
+                                                    "OtherOperationCount", "ReadTransferCount",
+                                                    "WriteTransferCount", "OtherTransferCount")]
+
+    class _JOB_EXTENDED_LIMIT(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", _JOB_BASIC_LIMIT), ("IoInfo", _IO_COUNTERS),
+                    ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                    ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+    class _JOB_BASIC_ACCOUNTING(ctypes.Structure):
+        _fields_ = [("TotalUserTime", ctypes.c_int64), ("TotalKernelTime", ctypes.c_int64),
+                    ("ThisPeriodTotalUserTime", ctypes.c_int64), ("ThisPeriodTotalKernelTime", ctypes.c_int64),
+                    ("TotalPageFaultCount", wintypes.DWORD), ("TotalProcesses", wintypes.DWORD),
+                    ("ActiveProcesses", wintypes.DWORD), ("TotalTerminatedProcesses", wintypes.DWORD)]
+
+    _CreatePipe = _kernel32.CreatePipe
+    _CreatePipe.argtypes = [ctypes.POINTER(wintypes.HANDLE), ctypes.POINTER(wintypes.HANDLE), ctypes.c_void_p,
+                            wintypes.DWORD]
+    _CreatePipe.restype = wintypes.BOOL
+    try:                                          # Windows 10 1809 and later
+        _CreatePseudoConsole = _kernel32.CreatePseudoConsole
+        _CreatePseudoConsole.argtypes = [_COORD, wintypes.HANDLE, wintypes.HANDLE, wintypes.DWORD,
+                                         ctypes.POINTER(wintypes.HANDLE)]
+        _CreatePseudoConsole.restype = ctypes.c_long
+        _ResizePseudoConsole = _kernel32.ResizePseudoConsole
+        _ResizePseudoConsole.argtypes = [wintypes.HANDLE, _COORD]
+        _ResizePseudoConsole.restype = ctypes.c_long
+        _ClosePseudoConsole = _kernel32.ClosePseudoConsole
+        _ClosePseudoConsole.argtypes = [wintypes.HANDLE]
+        _ClosePseudoConsole.restype = None
+    except AttributeError:                        # pragma: no cover - an older Windows
+        _CreatePseudoConsole = _ResizePseudoConsole = _ClosePseudoConsole = None
+    _InitializeProcThreadAttributeList = _kernel32.InitializeProcThreadAttributeList
+    _InitializeProcThreadAttributeList.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD,
+                                                   ctypes.POINTER(ctypes.c_size_t)]
+    _InitializeProcThreadAttributeList.restype = wintypes.BOOL
+    _UpdateProcThreadAttribute = _kernel32.UpdateProcThreadAttribute
+    _UpdateProcThreadAttribute.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.c_size_t, ctypes.c_void_p,
+                                           ctypes.c_size_t, ctypes.c_void_p, ctypes.c_void_p]
+    _UpdateProcThreadAttribute.restype = wintypes.BOOL
+    _DeleteProcThreadAttributeList = _kernel32.DeleteProcThreadAttributeList
+    _DeleteProcThreadAttributeList.argtypes = [ctypes.c_void_p]
+    _DeleteProcThreadAttributeList.restype = None
+    _CreateProcessW = _kernel32.CreateProcessW
+    _CreateProcessW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, ctypes.c_void_p, ctypes.c_void_p,
+                                wintypes.BOOL, wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR,
+                                ctypes.c_void_p, ctypes.POINTER(_PROCESS_INFORMATION)]
+    _CreateProcessW.restype = wintypes.BOOL
+    _SetConsoleCtrlHandler = _kernel32.SetConsoleCtrlHandler
+    _SetConsoleCtrlHandler.argtypes = [ctypes.c_void_p, wintypes.BOOL]
+    _SetConsoleCtrlHandler.restype = wintypes.BOOL
+    _CreateJobObjectW = _kernel32.CreateJobObjectW
+    _CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    _CreateJobObjectW.restype = wintypes.HANDLE
+    _SetInformationJobObject = _kernel32.SetInformationJobObject
+    _SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    _SetInformationJobObject.restype = wintypes.BOOL
+    _QueryInformationJobObject = _kernel32.QueryInformationJobObject
+    _QueryInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                           ctypes.c_void_p]
+    _QueryInformationJobObject.restype = wintypes.BOOL
+    _TerminateJobObject = _kernel32.TerminateJobObject
+    _TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    _TerminateJobObject.restype = wintypes.BOOL
+    _IsProcessInJob = _kernel32.IsProcessInJob
+    _IsProcessInJob.argtypes = [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
+    _IsProcessInJob.restype = wintypes.BOOL
+    _WaitForSingleObject = _kernel32.WaitForSingleObject
+    _WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    _WaitForSingleObject.restype = wintypes.DWORD
+    _GetExitCodeProcess = _kernel32.GetExitCodeProcess
+    _GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    _GetExitCodeProcess.restype = wintypes.BOOL
+    _GetProcessHandleCount = _kernel32.GetProcessHandleCount
+    _GetProcessHandleCount.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    _GetProcessHandleCount.restype = wintypes.BOOL
+
+    _STARTF_USESTDHANDLES = 0x00000100
+    _EXTENDED_STARTUPINFO_PRESENT = 0x00080000
+    _CREATE_UNICODE_ENVIRONMENT = 0x00000400
+    _PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = 0x00020016
+    _PROC_THREAD_ATTRIBUTE_JOB_LIST = 0x0002000D
+    _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
+    _JOB_BASIC_ACCOUNTING_CLASS = 1
+    _JOB_EXTENDED_LIMIT_CLASS = 9
+    _WAIT_OBJECT_0 = 0
+    _WAIT_TIMEOUT = 0x102
+    _INFINITE = 0xFFFFFFFF
+else:
+    _CreatePseudoConsole = None
+
+
+def _windows_error(what):
+    """OSError for the last Windows error of the call `what`: its number and the system's words."""
+    err = ctypes.get_last_error()
+    return OSError("%s failed: %s (Windows error %d)" % (what, ctypes.FormatError(err).strip(), err))
+
+
+def _need_pseudo_console():
+    if not pseudo_console_available():
+        raise OSError("a pseudo-console needs Windows 10 1809 or later")
+
+
+def pseudo_console_available():
+    """Can this system make a pseudo-console (Windows 10 1809 and later)?"""
+    return IS_WINDOWS and _CreatePseudoConsole is not None
+
+
+def pseudo_console(cols, rows):
+    """A pseudo-console of `cols` x `rows` and the two pipes that are its keyboard and its screen.
+
+    Returns (console, input_fd, output_fd): the console's handle for the calls below, a descriptor
+    to write keys to and one to read the screen from (binary, blocking). The caller owns all three
+    and closes each once: the descriptors with os.close(), the console with
+    close_pseudo_console(). The console host keeps its own copies of the two pipe ends it uses, so
+    ours are closed here at once. A failure leaves nothing open."""
+    _need_pseudo_console()
+    in_read, in_write = wintypes.HANDLE(), wintypes.HANDLE()
+    out_read, out_write = wintypes.HANDLE(), wintypes.HANDLE()
+    console = wintypes.HANDLE()
+    mine = []
+    try:
+        if not _CreatePipe(ctypes.byref(in_read), ctypes.byref(in_write), None, 0):
+            raise _windows_error("CreatePipe")
+        mine += [in_read, in_write]
+        if not _CreatePipe(ctypes.byref(out_read), ctypes.byref(out_write), None, 0):
+            raise _windows_error("CreatePipe")
+        mine += [out_read, out_write]
+        hr = _CreatePseudoConsole(_COORD(int(cols), int(rows)), in_read, out_write, 0, ctypes.byref(console))
+        if hr != 0:
+            raise OSError("CreatePseudoConsole failed (HRESULT 0x%08X)" % (hr & 0xFFFFFFFF))
+    except BaseException:
+        for h in mine:
+            _CloseHandle(h)
+        raise
+    _CloseHandle(in_read)                         # the console host holds its own copies of these two
+    _CloseHandle(out_write)
+    in_fd = out_fd = None
+    try:
+        in_fd = msvcrt.open_osfhandle(in_write.value, os.O_WRONLY | os.O_BINARY)
+        out_fd = msvcrt.open_osfhandle(out_read.value, os.O_RDONLY | os.O_BINARY)
+    except BaseException:
+        if in_fd is None:
+            _CloseHandle(in_write)
+        else:
+            os.close(in_fd)
+        _CloseHandle(out_read)
+        # Our end of the screen pipe is closed first, so the close below cannot wait for a reader.
+        _ClosePseudoConsole(console)
+        raise
+    return console.value, in_fd, out_fd
+
+
+def resize_pseudo_console(console, cols, rows):
+    """Give the pseudo-console a new size; the program in it sees the change. Raises OSError."""
+    _need_pseudo_console()
+    hr = _ResizePseudoConsole(console, _COORD(int(cols), int(rows)))
+    if hr != 0:
+        raise OSError("ResizePseudoConsole failed (HRESULT 0x%08X)" % (hr & 0xFFFFFFFF))
+
+
+def close_pseudo_console(console):
+    """Close the pseudo-console: its host sends a close event to every program still attached and
+    ends. Never call it on the thread that reads the screen pipe: before Windows 11 24H2 it waits
+    until that pipe is drained [ref: Microsoft's page for ClosePseudoConsole]."""
+    _need_pseudo_console()
+    _ClosePseudoConsole(console)
+
+
+def kill_on_close_job():
+    """A new job object whose processes all end when its last handle is closed, the closing at this
+    process's own end included, however it ends. That is its only limit: no breakaway. What was seen
+    [2026-11-28]: a program in it that starts another, attached to its console or detached, has it
+    in the job too; a process started through the system's management service (WMI's
+    Win32_Process.Create) was not in the job and outlived it; a scheduled task or a service would
+    be the same [verify]. Returns the job's handle (not inheritable); the caller closes it once with
+    close_handle()."""
+    _need_pseudo_console()
+    job = _CreateJobObjectW(None, None)
+    if not job:
+        raise _windows_error("CreateJobObjectW")
+    info = _JOB_EXTENDED_LIMIT()
+    info.BasicLimitInformation.LimitFlags = _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if not _SetInformationJobObject(job, _JOB_EXTENDED_LIMIT_CLASS, ctypes.byref(info), ctypes.sizeof(info)):
+        err = _windows_error("SetInformationJobObject")
+        _CloseHandle(job)
+        raise err
+    return job
+
+
+def end_job(job, code=1):
+    """End every process in the job (the terminal's own program and all it started), giving each the
+    exit code `code`. Returns True when the call was taken; the processes are gone a moment later
+    (job_accounting()'s `processes` reaches 0)."""
+    _need_pseudo_console()
+    return bool(_TerminateJobObject(job, int(code)))
+
+
+def job_accounting(job):
+    """{"processes": the processes in the job now, "cpu_seconds": the user and kernel time of every
+    process that has been in it, "peak_memory": the most memory the job's processes committed at
+    once, in bytes}. Raises OSError."""
+    _need_pseudo_console()
+    acct = _JOB_BASIC_ACCOUNTING()
+    if not _QueryInformationJobObject(job, _JOB_BASIC_ACCOUNTING_CLASS, ctypes.byref(acct), ctypes.sizeof(acct),
+                                      None):
+        raise _windows_error("QueryInformationJobObject")
+    ext = _JOB_EXTENDED_LIMIT()
+    peak = None
+    if _QueryInformationJobObject(job, _JOB_EXTENDED_LIMIT_CLASS, ctypes.byref(ext), ctypes.sizeof(ext), None):
+        peak = int(ext.PeakJobMemoryUsed)
+    return {"processes": int(acct.ActiveProcesses),
+            "cpu_seconds": (acct.TotalUserTime + acct.TotalKernelTime) / 1e7,
+            "peak_memory": peak}
+
+
+def close_handle(handle):
+    """Close a handle these calls returned (a job or a process). Each one exactly once."""
+    _need_pseudo_console()
+    _CloseHandle(handle)
+
+
+def _environment_block(env):
+    """The Unicode environment block CreateProcessW takes: NAME=value, each ended by a NUL, sorted
+    by name without regard to case as Windows keeps it, and one more NUL at the end."""
+    pairs = []
+    for name, value in env.items():
+        name, value = str(name), str(value)
+        if not name or "=" in name[1:] or "\0" in name or "\0" in value:
+            raise ValueError("an environment variable has a name or a value that Windows cannot hold")
+        pairs.append((name.upper(), name, value))
+    pairs.sort()
+    text = "".join("%s=%s\0" % (name, value) for _, name, value in pairs) + "\0"
+    if len(pairs) == 0:
+        text += "\0"
+    return ctypes.create_unicode_buffer(text, len(text))
+
+
+def start_in_pseudo_console(program, arguments, cwd, env, priority, console, job):
+    """Start `program` (a full path) with `arguments` (a list) in the pseudo-console `console` and
+    inside `job` from its first instruction, in the folder `cwd`, with the environment `env` (a
+    dict; None: this process's own) at the priority `priority` ("normal" or "below_normal", the
+    class is set either way). Returns (process handle, process id); the caller closes the handle
+    once with close_handle(). Raises OSError; ValueError for a program that is not a full path, a NUL
+    in the program, an argument or the folder, or an environment Windows cannot hold.
+
+    Three things this has to get right [seen 2026-11-28, T020 research]:
+    - The job is in the start-up attribute list, so the program never runs outside it, and a
+      program it starts detached is in it too.
+    - STARTF_USESTDHANDLES with the three handle fields left null. Without it a parent whose own
+      standard handles are redirected (the service's are the null device) hands them to the
+      program, and its output never reaches the pseudo-console.
+    - This process stops ignoring Ctrl+C first (SetConsoleCtrlHandler(NULL, FALSE)). The service
+      is started with CREATE_NEW_PROCESS_GROUP, which makes it ignore Ctrl+C, and a program it
+      starts inherits that: a program reading its keys in the console's normal mode could then
+      never be interrupted. The service has no console of its own, so this changes nothing for it."""
+    _need_pseudo_console()
+    if priority not in PRIORITY_CLASSES:
+        raise ValueError("the priority must be one of %s" % ", ".join(sorted(PRIORITY_CLASSES)))
+    words = [str(program)] + [str(a) for a in arguments]
+    # Windows reads a command line up to its first NUL, and ctypes passes such a string on, cut,
+    # without an error [seen 2026-11-28, T040]: the dashboard's own options at the end would be lost.
+    if any("\0" in w for w in words) or (cwd is not None and "\0" in str(cwd)):
+        raise ValueError("the program, an argument or the folder holds a NUL character")
+    if not os.path.isabs(str(program)):
+        raise ValueError("the program must be given by its full path")
+    import subprocess
+    line = subprocess.list2cmdline(words)
+    if len(line) >= 32767:
+        raise OSError("the command line is longer than Windows allows")
+    command_line = ctypes.create_unicode_buffer(line)
+    block = _environment_block(env) if env is not None else None
+    _SetConsoleCtrlHandler(None, False)
+
+    size = ctypes.c_size_t(0)
+    _InitializeProcThreadAttributeList(None, 2, 0, ctypes.byref(size))
+    buffer = ctypes.create_string_buffer(size.value)
+    attributes = ctypes.cast(buffer, ctypes.c_void_p)
+    if not _InitializeProcThreadAttributeList(attributes, 2, 0, ctypes.byref(size)):
+        raise _windows_error("InitializeProcThreadAttributeList")
+    try:
+        # For the pseudo-console the value is the handle itself, not a pointer to it.
+        if not _UpdateProcThreadAttribute(attributes, 0, _PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
+                                          ctypes.c_void_p(console), ctypes.sizeof(wintypes.HANDLE), None, None):
+            raise _windows_error("UpdateProcThreadAttribute (pseudo-console)")
+        jobs = (wintypes.HANDLE * 1)(job)
+        if not _UpdateProcThreadAttribute(attributes, 0, _PROC_THREAD_ATTRIBUTE_JOB_LIST, ctypes.byref(jobs),
+                                          ctypes.sizeof(jobs), None, None):
+            raise _windows_error("UpdateProcThreadAttribute (job list)")
+        info = _STARTUPINFOEXW()
+        info.StartupInfo.cb = ctypes.sizeof(_STARTUPINFOEXW)
+        info.StartupInfo.dwFlags = _STARTF_USESTDHANDLES          # with the three handles left null
+        info.lpAttributeList = attributes
+        flags = _EXTENDED_STARTUPINFO_PRESENT | _CREATE_UNICODE_ENVIRONMENT | PRIORITY_CLASSES[priority]
+        proc = _PROCESS_INFORMATION()
+        if not _CreateProcessW(str(program), command_line, None, None, False, flags,
+                               ctypes.cast(block, ctypes.c_void_p) if block is not None else None,
+                               str(cwd) if cwd is not None else None, ctypes.byref(info), ctypes.byref(proc)):
+            raise _windows_error("CreateProcessW")
+    finally:
+        _DeleteProcThreadAttributeList(attributes)
+    _CloseHandle(proc.hThread)
+    return proc.hProcess, proc.dwProcessId
+
+
+def wait_for_process(process, seconds=None):
+    """Wait until the process behind this handle (one start_in_pseudo_console() returned) has ended,
+    at most `seconds` (None: no limit). True when it has. Raises OSError when the wait fails."""
+    _need_pseudo_console()
+    ms = _INFINITE if seconds is None else max(0, min(int(seconds * 1000), _INFINITE - 1))
+    r = _WaitForSingleObject(process, ms)
+    if r == _WAIT_OBJECT_0:
+        return True
+    if r == _WAIT_TIMEOUT:
+        return False
+    raise _windows_error("WaitForSingleObject")
+
+
+def process_exit_code(process):
+    """The exit code of the ended process behind this handle, or None when it cannot be read."""
+    _need_pseudo_console()
+    code = wintypes.DWORD()
+    if not _GetExitCodeProcess(process, ctypes.byref(code)):
+        return None
+    return int(code.value)
+
+
+def process_in_job(process, job):
+    """Is the process behind this handle in this job?"""
+    _need_pseudo_console()
+    result = wintypes.BOOL()
+    if not _IsProcessInJob(process, job, ctypes.byref(result)):
+        raise _windows_error("IsProcessInJob")
+    return bool(result.value)
+
+
+def handle_count():
+    """How many handles this process holds now (for the tests' leak check). None off Windows."""
+    if not IS_WINDOWS:
+        return None
+    n = wintypes.DWORD()
+    if not _GetProcessHandleCount(_GetCurrentProcess(), ctypes.byref(n)):
+        return None
+    return int(n.value)
+
+
+def stored_environment_names():
+    """The names (not the values) of the environment variables stored for the user and for the
+    system, as Windows keeps them in the registry: what a new terminal would get, before any program
+    adds its own. Upper case. Empty off Windows."""
+    if not IS_WINDOWS:
+        return set()
+    import winreg
+    names = set()
+    for hive, key in ((winreg.HKEY_CURRENT_USER, r"Environment"),
+                      (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")):
+        try:
+            with winreg.OpenKey(hive, key) as k:
+                i = 0
+                while True:
+                    try:
+                        name = winreg.EnumValue(k, i)[0]      # the value itself is not kept
+                    except OSError:
+                        break
+                    names.add(str(name).upper())
+                    i += 1
+        except OSError:
+            continue
+    return names

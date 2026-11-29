@@ -16,8 +16,10 @@ way back to Live, quick timers, and the "Live / Rig reference" switcher with the
 section ("The page (stage 3)" below).
 **Stage 4's window half exists** since 2026-11-28: `open` shows the page in Edge's app mode (and
 starts the service first if needed), and `shortcut` writes a `.lnk` that runs it through
-`pythonw` for the taskbar ("Stage 4: the window" below). There is no autostart (the logon task)
-and no terminal yet. A plain browser tab at `http://127.0.0.1:<port>/` is still a full client
+`pythonw` for the taskbar ("Stage 4: the window" below). There is no autostart (the logon task).
+**The Claude terminal's program exists** since 2026-11-28 (stage 4b-A, "Stage 4b-A" below: a
+pseudo-console, a job and the program in them, with no server and no page); its endpoints, key and
+panel (stages 4b-B to D) do not yet. A plain browser tab at `http://127.0.0.1:<port>/` is still a full client
 (see "A browser tab instead of the window" below).
 The human-facing page is [`README.md`](README.md).
 
@@ -38,8 +40,9 @@ Three rules that hold for everything in this folder:
 | `scdash.py` | Command line, run from the project root: `run`, `start`, `stop`, `status`, `replay`, `timeline`, `open`, `shortcut`; `install`, `uninstall` are stage 4 stubs that do nothing. `start` and `open` share `_ensure_running()`. `HAS_CONSOLE` is read at import, before `__main__` points missing streams at the null device; `_Out` sends `open`'s messages to the console, or (none, under pythonw) to a message box and `data/service.log`. |
 | `scdash/theme.py` | The base color (`design/theme/THEME.md`): `parse_base` (what `theme.base` and `--base` accept), `derive(base, look=DARK)` (the 13 derived color tokens: luminance fixed per token, hue and saturation from the base, a pale accent near a status color), `sheet(tokens)` (the text of `/theme.css` and its revision). THEME.md's reference module as it is; pure. |
 | `scdash/config.py` | Paths (LIVE found from the repo's place, or `SCDASH_LIVE`), read sizes, caps, the expected joysticks; the service settings `DEFAULTS` (with `window.browser` and `window.profile` for `open`, and `theme.base`) and `load_settings(data_dir, overrides)`; the one reader of `config.json` (`read_config`, with `config_signature` and `theme_setting` for the live look); stage 3's service constants (plan look, catch-up, the lock waits of a change and of the last save, the last save's write, user ops, the user block's other keys, the largest data file read, the damaged copies kept, error repeats, rig file bounds). |
-| `scdash/winutil.py` | Windows-only calls, each with a fallback: `open_shared()`, `InstanceLock` (named mutex), `process_list()`/`process_table()` (pid, name and creation time from one `NtQuerySystemInformation` call, no handle to any process; Toolhelp as the fallback), `process_created()`, `below_normal_priority()`, `exclusive_address()`, `own_memory()`; for stage 4 `monitors()` (bounds, work area, primary, scale, in physical pixels, read on a per-monitor-DPI-aware thread), `app_path()` (App Paths in the registry), `message_box()`, `desktop_folder()`, `write_shortcut()` / `read_shortcut()` (the shell's ShellLink COM object through ctypes, no PowerShell). |
+| `scdash/winutil.py` | Windows-only calls, each with a fallback: `open_shared()`, `InstanceLock` (named mutex), `process_list()`/`process_table()` (pid, name and creation time from one `NtQuerySystemInformation` call, no handle to any process; Toolhelp as the fallback), `process_created()`, `below_normal_priority()`, `exclusive_address()`, `own_memory()`; for stage 4 `monitors()` (bounds, work area, primary, scale, in physical pixels, read on a per-monitor-DPI-aware thread), `app_path()` (App Paths in the registry), `message_box()`, `desktop_folder()`, `write_shortcut()` / `read_shortcut()` (the shell's ShellLink COM object through ctypes, no PowerShell); for stage 4b, in a block of its own at the end ("the terminal"): `pseudo_console_available()`, `pseudo_console()` (the console and its two pipes as descriptors), `resize_pseudo_console()`, `close_pseudo_console()`, `kill_on_close_job()` (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and nothing else), `end_job()` (`TerminateJobObject`), `job_accounting()`, `start_in_pseudo_console()` (`CreateProcessW` with the console and the job in the start-up attribute list), `wait_for_process()`, `process_exit_code()`, `process_in_job()`, `close_handle()`, `handle_count()`, `stored_environment_names()` (registry value names only), `PRIORITY_CLASSES`. Only `terminal.py` calls the functions that start or end anything (`test_service.NothingEndsAProcess`). |
 | `scdash/window.py` | Stage 4's window: `find_browser()` (a named one, else Edge, then Chrome: App Paths, install folder, PATH), `profile_dir()`, `profile_in_use()` (Chromium's `lockfile` in the profile folder), `placement(monitors, portrait, main)` (pure: a centered window on the main screen, or a point inside the second display and full screen), `command()` (the exact command line), `launch()` (below normal, out of the caller's job, no console window), `describe()`. |
+| `scdash/terminal.py` | Stage 4b-A, the Claude terminal's program (no server, no page, no setting read): `find_program()` (`claude.exe` in the PATH's absolute folders, never the working folder, or a full path from the setting; `.exe` only, any case), `compose_brief()` (the note, an empty line, the brief: a plain file inside the root reached through no link, one name, at most 256 KB, UTF-8, no NUL), `DEFAULT_NOTE`, `command()` (CONTRACT's command line, with `lead` words for the tests; a best-effort refusal of approvals-off, other kinds of run and the options the dashboard sets itself; the settings are trusted as the user's own), `child_environment()` (pure: no `CLAUDE*`, `MCP_*`, `VSCODE_*` unless stored in the registry; `TERM`, `COLORTERM`), `persistent_environment_names()`, and `Session`: one run of one program in a pseudo-console and a job, with a reader, a writer and a finisher thread ("Stage 4b-A" below). |
 | `make_icon.py`, `scdash.ico` | The shortcut's icon and its generator (Pillow, which only this script imports): the ink-blue ground, the panes' corner brackets and a cyan segmented meter, each size drawn on its own pixel grid. |
 | `scdash/server.py` | The web server: `Server` (its file table `files`: the page's three `FILES` plus `rig_files()`, built once; registered routes), the request guard (`READ`, `CHANGE`, `PRIVATE`), `Hub` (one event stream, with its own cap), `json_text()` / `encodable()` / `scrub()` (JSON that always encodes and parses; `scrub` and `_finite` stop at `MAX_DEPTH` = 64 levels, deeper becomes null, so neither can raise `RecursionError`), `json_depth_over()` (a depth check without recursion, for values read from a file), `_plain()` (no junction, link or other reparse point, and a file with a single name), `error_key()` / `remember()` (a repeating fault logged once). |
 | `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the four changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`), `user_block_from_file()` (the block as stored, bounded), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). |
@@ -68,7 +71,7 @@ Three rules that hold for everything in this folder:
 | `scdash/pipeline.py` | `LogReader`: follower -> records -> events -> state. What the stage 2 service drives. `read_whole()`. |
 | `scdash/timeline.py` | The `timeline` text and JSON, and the session list (`--list`). |
 | `THIRD_PARTY_NOTICES` | CSR's MIT license and what was adapted where. `tests/test_credit.py` keeps it honest: a file with a "From CSR" mark must be listed, and a listed file must carry the copyright line. |
-| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests; on import it puts the run in its job object, see "Stage 2" below); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started). The base color's are `test_theme.py` (pure: what a base may be, the vectors, a sweep of 723 bases against every contrast and distance floor, and the module the same text as THEME.md's), the `Theme*` classes at the end of `test_wiring.py` (the one reader, `/theme.css`, the live look's every case, the first look before the server answers, a file held then let go, a start that could not use the file, `--base` on `run`, `start` and `replay`), `BaseColor` in `test_page_static.py` (also which rule takes each new token), `ThemeInTheBrowser` in `test_page_browser.py` (colors read through a probe element's computed `color`, never `getPropertyValue`, which returns a later `light-dark()` as text; requests counted through the Network domain, a load held with the Fetch domain; each test closes its tab, since from the fifth the service refuses the stream) and the two mask tests in `test_page_rig.py`. `EdgeHarness` in `test_page_browser.py` tests the harness with no browser: the port file read while Edge holds it, and a launch that fails after `Popen` leaving no process and no profile. Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes). The two browser files skip without Edge (`SCDASH_EDGE` names it). |
+| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests; on import it puts the run in its job object, see "Stage 2" below); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started). Stage 4b-A's is `test_terminal.py` (71 tests, about 15 s): every program it starts is `terminal_standin.py` (a stand-in for Claude Code that prints its arguments, environment names, terminal state, size and priority as JSON, a color line and a non-ASCII line, then echoes keys, floods, starts two children or exits by mode; stages B and D start it too), never the real `claude`; the first six checks and the priority run twice, in the test process and in a helper parent started the way the service is (this file run as a script under pythonw). The base color's are `test_theme.py` (pure: what a base may be, the vectors, a sweep of 723 bases against every contrast and distance floor, and the module the same text as THEME.md's), the `Theme*` classes at the end of `test_wiring.py` (the one reader, `/theme.css`, the live look's every case, the first look before the server answers, a file held then let go, a start that could not use the file, `--base` on `run`, `start` and `replay`), `BaseColor` in `test_page_static.py` (also which rule takes each new token), `ThemeInTheBrowser` in `test_page_browser.py` (colors read through a probe element's computed `color`, never `getPropertyValue`, which returns a later `light-dark()` as text; requests counted through the Network domain, a load held with the Fetch domain; each test closes its tab, since from the fifth the service refuses the stream) and the two mask tests in `test_page_rig.py`. `EdgeHarness` in `test_page_browser.py` tests the harness with no browser: the port file read while Edge holds it, and a launch that fails after `Popen` leaving no process and no profile. Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes). The two browser files skip without Edge (`SCDASH_EDGE` names it). |
 
 `scdash.py` sits beside the package folder `scdash/`. With `dashboard/` on `sys.path`, `import
 scdash` finds the package because a package directory wins over a module file of the same name;
@@ -90,7 +93,7 @@ python dashboard/scdash.py timeline --list --since 2026-11-26   # sessions: loca
 its first line looks like a session's. `tests/test_reference.py` belongs to the agent that builds
 `reference/`.
 
-The suite is 865 tests (counted in the base color's fix round, T039, 2026-11-28, on `main` at 8a8d241) and took 6 to 9 min with the
+The suite is 955 tests (counted with stage 4b-A applied to `main` at ddb0aad, 2026-11-28: 447 s, four skips, the game running) and took 6 to 9 min with the
 browser tests (seen 2026-11-28: 406 s with the game closed, 373 to 409 s with it running, other test runs going;
 488 s for 804 and 495 s for the 865, each with the game running and another whole suite going); `-p "test_page*.py"`
 runs the page's 62 alone. Stage 1's part is about 10 s
@@ -1032,6 +1035,143 @@ browsers' documented behavior, not tried in a tab yet]:
   The page's builders captured it at tab sizes too (1920x950, 2560x1300, 1280x720, 820x1000 and
   a 4K tab, headless), and a window of 3000x1700 or more is zoomed 1.5 as a whole ("The page
   (stage 3)" below).
+
+## Stage 4b-A: the terminal's program (2026-11-28)
+
+`scdash/terminal.py` and the "terminal" block at the end of `scdash/winutil.py`. Nothing here reads
+a setting, opens a socket or knows about the page; stage B decides what to start and calls:
+
+```python
+program, why = terminal.find_program(setting)          # (None, why) when there is none
+text = terminal.compose_brief(root, brief, note)        # B writes it to its private folder
+argv = terminal.command(program, brief_file, session_id, resume, arguments)
+run = terminal.Session(argv[0], argv[1:], root, terminal.child_environment(os.environ,
+                       terminal.persistent_environment_names()), cols, rows, priority, on_output, on_exit)
+run.start(); run.write(b"..."); run.resize(100, 30); run.stats(); run.stop()
+```
+
+**What a `Session` does.**
+
+- `start()` makes a job (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, no breakaway), a pseudo-console of
+  the size asked for and the program, in one `CreateProcessW` whose start-up attribute list holds
+  the console and the job: the program is in the job from its first instruction. What it starts
+  itself, attached to its console or detached, was in the job too [seen]; a process started through
+  the system's management service (WMI's `Win32_Process.Create`) was not, and outlived `stop()`
+  [seen, T040]; a scheduled task or a service would be the same [verify]. It raises
+  `TerminalError` with a reason that names the program's file only; then nothing is left open. The
+  program must be a full path, and a NUL in it, an argument or the folder is refused (Windows cuts
+  the command line at a NUL, and the dashboard's own options would be lost [seen, T040]). It
+  takes 15 to 94 ms (below).
+- Three threads. The **reader** owns the screen pipe: `on_output(data)` gets every piece it reads
+  (at most 64 KB; about 4 KB in practice, the pipe's size), in order, on that thread, and closes the
+  pipe when it ends. The **writer** owns the keyboard pipe: `write()` only appends to a queue of at
+  most 1 MB and returns False when it is full or nothing runs, so it never blocks; the writer also
+  applies the newest size `resize()` asked for. The **finisher** waits on the process handle.
+- **Sizes.** `resize()` is held to 20..400 by 5..200, records the size and returns at once; the
+  writer applies the newest one (a storm is one call). `ResizePseudoConsole` can block while the
+  console host cannot deliver output [seen, T040: a reader held in `on_output` and about 700
+  resizes], so it runs under the console handle's own lock only, never one `stop()` needs. A size
+  asked for before or during `start()` is applied once the program runs (it was lost before,
+  T040 finding 3). The finisher takes the handle out under that lock before closing it; a resize
+  blocked inside Windows for longer than 3 s does not hold the close up.
+- **The end.** When the program ends, the finisher waits until the console host has been quiet for
+  50 ms (at most 200 ms), ends the job (whatever the program left behind), closes the console on
+  its own thread, waits for the reader's last piece, then calls `on_exit(code, seconds)` once.
+  Within half a second of the end, after the last output.
+- `stop()` ends the job at once and returns when the tree is gone (at most 5 s), from any thread
+  and any number of times. Called from `on_output` it does not wait for the finisher (which
+  waits for the reader to drain): it waits for the job to be empty instead. Elsewhere it returns
+  once `on_exit` has returned, or, when the finisher is held up past the timeout (a callback that
+  does not return), as soon as the job is empty. `stopped` says that `stop()` ended the run; the
+  processes then get exit code 1. A `stop()` that lands while `start()` runs ends the run once
+  `start()` has it.
+- `stats()` is the job's process count, CPU seconds and peak committed memory, the last figures
+  once the run has ended.
+- **The settings are trusted** (the user's decision, 2026-11-28, about 3:50 PM, relayed by the
+  lead): `terminal.program`, `arguments` and `brief` stay in `config.json`, with no private
+  settings file and no allow-list, and are taken as the user's own. `command()`'s refusal is a
+  best-effort guard against a mistake in them, not a boundary: it refuses a NUL, a first argument
+  that is not an option, `--`, the words bypassPermissions and dangerously-skip-permissions in any
+  spelling, the options in `REFUSED_OPTIONS` (`--settings`, `--allowedTools`, `--permission-mode`
+  with any value, `--mcp-config`, `--bg`, `--exec`, `--remote-control`, `--bare` and the rest of
+  T040's list, with the aliases `--background`, `--remote` and `--from-pr` its reviewer found
+  afterwards) and those the dashboard sets itself; an option it does not know passes. Its `lead`
+  argument (words right after the program, never from a setting) is how the tests put the
+  stand-in's path and mode first. **That changes `CONTRACT.md`, "The command line":** stage B's
+  tests pass the stand-in through a constructor argument of the service, not through
+  `terminal.arguments`.
+- Nothing typed or shown reaches a log line or an exception: sizes, counts and type names only.
+
+**Rules the code keeps, with the test that fails without each** [seen 2026-11-28: each taken out
+in a copy of the folder, and the test failed]:
+
+| Rule | Where | Fails without it |
+| --- | --- | --- |
+| `STARTF_USESTDHANDLES` with the three handles null | `start_in_pseudo_console` | `ThroughTheServicesParent` tests 1 to 6 (and `InThisProcess` when the run's stdout is a pipe) |
+| `SetConsoleCtrlHandler(NULL, FALSE)` before the start | `start_in_pseudo_console` | `ThroughTheServicesParent.test_5_ctrl_c` |
+| The job from birth (`PROC_THREAD_ATTRIBUTE_JOB_LIST`) | `start_in_pseudo_console` | `TheTree` tests 7 and 8 |
+| The end from the process handle, not the pipe | `Session._wind_up` | test 6 in both classes |
+| The console never closed on the reader's thread | `Session.stop`, `_wind_up` | `TheReaderThread.test_stop_from_on_output` |
+| The quiet wait after the end | `Session._wind_up` | test 6 in both classes, in 6 of 8 runs: the last output can come after the process has ended |
+| Nothing typed or shown in a log | `Session` | `NothingTypedOrShownIsLogged` (the reader, `write()` and a callback's exception text) |
+| No breakaway; the finisher ends what is left | `kill_on_close_job`, `_wind_up` | `TheTree.test_the_job_allows_no_breakaway`, `test_what_the_program_leaves_behind_ends_with_it` |
+| `stop()` during `start()`; a thread that cannot be made | `start`, `_abort_start` | `StartFaults` |
+| No handle inherited; NUL and a short path refused | `start_in_pseudo_console` | `StartFaults` |
+| Sizes on the writer, kept across the start, the close after a resize in flight | `resize`, `_apply_size`, `_wind_up` | `Resizing` (the storm with a stalled reader among them) |
+| The brief changed between the check and the read | `compose_brief` | `ComposeBrief.test_a_file_swapped_between_the_check_and_the_read` |
+
+Two of T040's mutations are equivalent: `CreateProcessW` without the program as its first argument
+(with a full, quoted path Windows starts the same file; a short path is now refused before the
+call), and a call through `getattr()` with a computed name (no reading of the source can see it).
+
+A job assigned after the start instead of at birth would pass tests 7 and 8 (the stand-in starts
+its children later); `NothingEndsAProcess` keeps `AssignProcessToJobObject` out of everything but
+`winutil.py`, and nothing uses it.
+
+**`NothingEndsAProcess` now** (`test_service.py`): still nothing signals, suspends or ends another
+program's process, and `OpenProcess` appears nowhere. New: `TerminateJobObject`, `CreateProcessW`,
+`CreatePseudoConsole` and `AssignProcessToJobObject` appear in `winutil.py` only, and the winutil
+functions that reach them (found with `ast`, through module-level aliases and through each other)
+are referenced from `terminal.py` only.
+
+**Learned on this PC** (Windows 11 build 26300, Python 3.12.10, 2026-11-28) [seen]:
+
+- **Typed non-ASCII arrives intact, but not always as a plain key.** "é" comes as one key-down
+  record with its character. "☃" comes as Alt down, two numpad keys without a character, and the
+  Alt key-up record carrying U+2603; an emoji as two such sequences, carrying its two UTF-16
+  halves. A program that reads only key-down records loses them. The stand-in reads the Alt
+  key-up too, as libuv's Windows console reader does [ref: libuv's `src/win/tty.c`, from memory,
+  not re-read]. Whether Claude Code reads them is not shown: only typing into the real panel can.
+  If it does not, the console host's own offer of win32-input-mode (`ESC[?9001h` at the start) is
+  a way to send exact key records; a decision for stages B and D.
+- **The console host rewrites the colors it passes on** (`ESC[31mRED ESC[0m` arrives as
+  `ESC[31mRED ` with the reset merged into the next sequence, and a 24-bit foreground and ground
+  as two sequences); the text bytes, box-drawing characters and the emoji arrive as written.
+- **The last output can come after the process has ended**: with no quiet wait, `on_exit` came
+  before the stand-in's last line.
+- **Handle counts swing with the garbage collector.** CPython 3.12 on Windows backs each lock with
+  a kernel semaphore, and a test's wrapper and its Session point at each other: without
+  `gc.collect()` 30 runs moved the count by +44, -55, -11; with it 190 before and 190 after, every
+  handle type equal. The first failed start in a process keeps about 11 handles for good (a
+  registry key, a mutex, ETW registrations); later ones keep none.
+- `shutil.which("claude")` looks in the working folder first unless
+  `NoDefaultCurrentDirectoryInExePath` is set: the agents' shells set it, a start from the desktop
+  shortcut does not [seen, T040], and the service's working folder is the repo root. So
+  `find_program()` walks the PATH's absolute folders for `claude.exe` itself, never the working
+  folder, and a `claude.cmd` earlier on the PATH does not hide a `claude.exe` further on.
+
+**Measured** (2:48 PM, the game running, in the test process, 20 starts of the stand-in):
+
+| What | Measured |
+| --- | --- |
+| `Session.start()` (job, console, `CreateProcessW`, threads) | median 47 ms, 31 to 94 ms (15 to 16 ms in two runs earlier, game not running) |
+| From `start()` to the first output byte | median 73 ms (Python's own start included up to `READY`: 123 ms) |
+| The console host (`conhost.exe`, a child of the parent), private working set | 1,004 to 1,016 KB, median 1,008 KB (5 readings, 1 s after the start) |
+
+**Not proven here:** Claude Code itself in the pseudo-console (the research's §3 ran it once,
+outside the repo); typed non-ASCII into Claude Code (above); Windows before 11 24H2, where
+`ClosePseudoConsole` waits for the screen pipe (the code never closes it on the reader's thread,
+but no such Windows was at hand).
 
 ## The base color (2026-11-28)
 

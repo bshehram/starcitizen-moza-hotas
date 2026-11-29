@@ -215,17 +215,24 @@ what; this plan says what is to be built.
      `T008`): placement, full screen in both orientations, a rotation made while the window is
      open, focus while the game is in front, the window's real memory, what still goes online.
      The PC had one display, 3840x2160, at 11:28 AM **[seen]**.
-7. **Stage 4b: the Claude terminal in the page** (§4 item 17, §8, §11, §12; `T009`, blocked on
-   the question below).
-   - Not started. The user asked about it again on 2026-11-28 (by the lead's report).
-   - **Before any building, put §8's token decision to the user with a recommendation:** three
-     options in rising order of effort, at "To decide with the user before 4b is built".
-   - Also wanted first: the user's check, on the ground, of whether the game still takes stick
-     and throttle input while another window has the keyboard (§11, §14).
-   - It is probably more than one Worker's context **[verify]**: split the service side
-     (`terminal.py`, the pseudo-console calls, the stream and its guard) from the page side
-     (xterm.js and the panel in both layouts) when the briefs are written. The request guard
-     for it is in `server.py` and the page has the reader for its stream, both from stage 2.
+7. **Stage 4b: the Claude terminal in the page** (§4 item 17, §8, §11, §12).
+   - **The user's decisions (2026-11-28, §15):** only the dashboard's own window may reach the
+     terminal (about 2:15 PM); its settings stay in `config.json`, with no private settings file
+     and no allow-list, and the argument refusal is best effort (about 3:50 PM).
+   - **Briefed by an Architect (`T020`):** four stages, in `.claude/scbot/notes/T020/briefs/`
+     with `CONTRACT.md` and `RESEARCH.md` (a ctypes pseudo-console, the job object and Claude
+     Code's first screen were all run on this PC).
+   - **4b-A, the program under a pseudo-console, is on `main`** (`T009`, reviewed by `T040` with
+     a fix round and a confirming run): `scdash/terminal.py`, the job from birth, three threads,
+     `command()` with its refusals. Next: **4b-B** (`T026`, the service side), **4b-C** (`T027`,
+     the window key), **4b-D** (`T028`, the panel with xterm.js). Notes for B: `stop()` can return
+     True before `on_exit` when the finisher is held past its timeout; while the console host
+     cannot deliver output, the writer can stay stuck in a resize and keys queue behind it
+     (`scratchpad\T040b\probe11.py` is the test); `on_output` must return fast; `command()` takes
+     the stand-in through `lead=`. For D: typed snowman and emoji arrive on Alt's release; a person
+     must type them in the real panel.
+   - Still the user's, on the ground: whether the game keeps taking stick and throttle input
+     while another window has the keyboard (§11, §14).
 8. **Stage 5: a flown session with the dashboard, and the user's verdict** (§12).
    - First figures at the pace of real play, by the lead's report from the user's sessions of
      2026-11-28: the service at 26 MB and about a second of CPU in 14 minutes with the game

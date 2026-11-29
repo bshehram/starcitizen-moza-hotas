@@ -881,8 +881,15 @@ class Bounds(unittest.TestCase):
 
 
 class NothingEndsAProcess(unittest.TestCase):
-    """Nothing in scdash signals, suspends or ends a process; the one process handle it opens is
-    query-only, to one of our own Python processes (PLAN §8)."""
+    """Nothing in scdash signals, suspends or ends another program's process, and no handle is
+    ever opened to one (PLAN §8). The one thing scdash ends is the Claude terminal's job: the
+    program it started itself in a pseudo-console, and everything that program started (stage 4b).
+    The calls that start and end it (CreateProcessW, CreatePseudoConsole, TerminateJobObject; and
+    AssignProcessToJobObject, which nothing uses: the job holds the program from birth) are in
+    winutil.py alone, and the winutil functions that use them are called from terminal.py alone.
+    The one process handle scdash holds is the one CreateProcessW returned for that program."""
+
+    TERMINAL_CALLS = ("TerminateJobObject", "CreateProcessW", "CreatePseudoConsole", "AssignProcessToJobObject")
 
     FORBIDDEN = re.compile(r"os\.kill|killpg|TerminateProcess|NtSuspend|SuspendThread|\.terminate\(|\.kill\(|"
                            r"send_signal|taskkill|raise_signal|DebugActiveProcess|CreateRemoteThread|"
@@ -901,6 +908,64 @@ class NothingEndsAProcess(unittest.TestCase):
     def test_no_process_handle_is_ever_opened(self):
         for f in sorted((lib.DASHBOARD / "scdash").glob("*.py")) + [lib.DASHBOARD / "scdash.py"]:
             self.assertNotIn("OpenProcess", f.read_text(encoding="utf-8"), f.name)
+
+    def test_the_terminal_alone_starts_and_ends_its_tree(self):
+        import ast
+        files = sorted((lib.DASHBOARD / "scdash").glob("*.py")) + [lib.DASHBOARD / "scdash.py"]
+        for f in files:
+            if f.name == "winutil.py":
+                continue
+            text = f.read_text(encoding="utf-8")
+            for name in self.TERMINAL_CALLS:
+                self.assertNotIn(name, text, "%s names %s: it belongs in winutil.py" % (f.name, name))
+        # The winutil functions that reach one of the calls, directly, through a module-level alias
+        # (`_TerminateJobObject = _kernel32.TerminateJobObject`) or through another such function.
+        tree = ast.parse((lib.DASHBOARD / "scdash" / "winutil.py").read_text(encoding="utf-8"))
+        aliases = set(self.TERMINAL_CALLS)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Attribute) \
+                    and node.value.attr in self.TERMINAL_CALLS:
+                aliases.update(t.id for t in node.targets if isinstance(t, ast.Name))
+        functions = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+
+        def names_in(node):
+            return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)} | \
+                   {n.attr for n in ast.walk(node) if isinstance(n, ast.Attribute)}
+        users = set()
+        while True:
+            more = {name for name, fn in functions.items() if names_in(fn) & (aliases | users)} - users
+            if not more:
+                break
+            users |= more
+        self.assertTrue({"pseudo_console", "start_in_pseudo_console", "end_job"} <= users, users)
+
+        def references(path):
+            """Every attribute and name a module uses that is named like one of those functions,
+            whatever it hangs on (`winutil.end_job`, `wu.end_job`, `terminal.winutil.end_job`, an
+            imported name), and every import of winutil under another name. A call through
+            getattr() with a computed name cannot be seen by reading the source (T040)."""
+            found, renamed = set(), []
+            for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if isinstance(n, ast.Attribute):
+                    found.add(n.attr)
+                elif isinstance(n, ast.Name):
+                    found.add(n.id)
+                elif isinstance(n, (ast.Import, ast.ImportFrom)):
+                    for a in n.names:
+                        found.add(a.name.split(".")[-1])
+                        if a.name.split(".")[-1] == "winutil" and a.asname not in (None, "winutil"):
+                            renamed.append(a.asname)
+            return found & users, renamed
+        for f in files:
+            if f.name in ("winutil.py", "terminal.py"):
+                continue
+            used, renamed = references(f)
+            self.assertEqual(used, set(), "%s uses the terminal's winutil functions: only terminal.py may" % f.name)
+            self.assertEqual(renamed, [], "%s imports winutil under another name" % f.name)
+        self.assertTrue({"pseudo_console", "start_in_pseudo_console", "end_job"}
+                        <= references(lib.DASHBOARD / "scdash" / "terminal.py")[0])
+        for f in files:                          # a console signal to a process group is a signal too
+            self.assertNotIn("GenerateConsoleCtrlEvent", f.read_text(encoding="utf-8"), f.name)
 
     def test_creation_times_come_from_the_table(self):
         if not service.winutil.IS_WINDOWS:
