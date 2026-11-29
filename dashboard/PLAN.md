@@ -142,8 +142,10 @@ worktrees, is in `.claude/scbot/notes/T044/NOTES.md`, "Stage order", and in the 
 5. **Actions C1 and C2, the page inside Find** (`T004`, `T024`): they share `app.js` and
    `style.css` with S2 and S3, so one after the other with those, or in worktrees with a merge.
 6. **The second-display checks** (`T008`), once the user has connected the side monitor.
-   **Scan readings on Mining and Salvage** (`T062` design, then `T063` build after S3 and
-   actions C2; the user's choice of 2026-11-29, §15).
+   **Scan readings on Mining and Salvage** ([`design/scan/SCAN.md`](design/scan/SCAN.md), designed
+   by `T062`; a review of the design, then `T063`'s build after S3 and actions C2; the user's
+   choices of 2026-11-29, §15). It adds a reference table, `reference/salvage.json`, made by
+   `build_reference.py` from the salvage groups the ore presets already carry.
 7. **Loose ends** (`T012`, `T013`), then **docs and routines** (`T011`), last.
 
 Outside the dashboard, on files of their own: **the game plan knowledge base** (`T055`, open:
@@ -2398,6 +2400,7 @@ at `f5450ec` and never run; the notes are in `.claude/scbot/notes/T060/`, the ve
 
 | Decision | Their answer | What was turned down |
 | --- | --- | --- |
+| The scan lists' room on Mining with two target ores ([`design/scan/SCAN.md`](design/scan/SCAN.md), asked at about 6:38 AM) | **The readings list stays and the Goal and Refine pair drops** (in portrait with the terminal on, the controls strip too). | The list drops first, so the view stays as today with two or more targets. |
 | What to take from sc-signature | **Ideas only, from the game's own data:** the hull-debris and panel scan readings on the Salvage view, and a sorted list of every reading the current mining spot can give on the Mining view. No code borrowed, nothing of it run. Designed by `T062`, built by `T063` after S3 and actions C2. | Also running the app itself (screen reading four times a second, an overlay on the game, key presses, a listener on the home network); taking nothing. |
 
 What "permanent" means, so nobody is surprised later: while the game runs, any program on this PC
