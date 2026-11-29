@@ -103,7 +103,7 @@ blue, each 0 to 255, written the way MOZA Cockpit shows an LED color. `"0,0,255"
 is the blue of the rig's lights; `"0,255,0"` is green. Only the color's hue and saturation are
 used: how light each part of the page is stays as designed, so every text keeps its contrast,
 and red, amber and green keep their meanings under every base. A base with no color (white, any
-gray, black) gives a gray page with the look's own cyan. `"rgb(0, 255, 0)"`, `"#00FF00"` and
+gray, black) gives a gray page with the look's own accent. `"rgb(0, 255, 0)"`, `"#00FF00"` and
 `[0, 255, 0]` are accepted too; anything else is refused with a note in `data/service.log`, and
 the page takes the default.
 
@@ -111,12 +111,30 @@ the page takes the default.
 "theme": { "base": "0,255,0" }
 ```
 
-Unlike the other settings, this one is picked up while the service runs: an open page recolors
+**Dark, light or system.** A second key beside it, `theme.appearance`, picks the look: `"dark"`
+(the default, the page as it has always been), `"light"` (a light page: the same layout and the
+same contrast between every pair of colors, the ground light and the text dark), or `"system"`,
+which follows the browser's light or dark setting, and so Windows' app mode in the dashboard's own
+window. Alerts, the failed preflight and the "no connection" banner look the same in every look:
+red, amber and green on their own dark fills. On the light page the small status marks (the
+joystick check's PASS, a red line in the event list, a gain or a loss) take a deeper shade of the
+same color, so they can be read on a light ground. A word other than these three is refused with a
+note, and the page takes the dark look; a refused `base` leaves the appearance as it is, and the other way
+round.
+
+```json
+"theme": { "base": "0,255,0", "appearance": "light" }
+```
+
+The light look needs Microsoft Edge or Google Chrome 123 or later (Firefox 120, Safari 17.5): an
+older browser cannot read the stylesheet's two-look colors (current versions are far newer).
+
+Unlike the other settings, these two are picked up while the service runs: an open page recolors
 itself, with no reload, within a second or two while the game runs and within about ten seconds
 when it does not. `start --base 0,255,0` (and `run`, `replay`) uses a color for that run alone, and
-the file's is then not read. While the service already runs, `start --base` starts nothing and
-says the color was not applied: stop the service first. `status` shows the base in use and where
-it came from.
+the file's base color is then not read (its appearance still is). While the service already runs,
+`start --base` starts nothing and says the color was not applied: stop the service first. `status`
+shows the base in use, where it came from, and the appearance.
 
 ## The dashboard's own window
 

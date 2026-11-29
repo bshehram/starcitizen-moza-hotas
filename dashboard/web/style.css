@@ -8,7 +8,8 @@
 
    A well-made instrument panel: Bahnschrift (a DIN face) in its condensed and normal widths, 1px
    line work, corner-bracketed panes, labelled data blocks. One accent, taken from the base color;
-   amber, red and green only for states, always with a shape and a word.
+   amber, red and green only for states, always with a shape and a word. Two looks, dark and
+   light, from the same tokens (light-dark() pairs in /theme.css); alerts keep the dark one.
 
    The page, chosen by the window's shape (PLAN §11):
      landscape (1920x1080)  the strip runs the full width; alerts across the top of the view; the
@@ -32,11 +33,14 @@
   --w-semi: semi-condensed;
 
   /* color. The 13 derived colors are theme.derive((0, 0, 255)) in scdash/theme.py, the default
-     base. /theme.css, linked after this sheet, sets them again for the base in data/config.json
-     (design/theme/THEME.md), so these values show only when that sheet did not load. A test
-     compares them with the module: change them by running it, not by hand. Every text color is
-     7:1 or better on --c-bg, --c-pane and --c-pane-2 under every base. The revision of the
+     base, in the dark look. /theme.css, linked after this sheet, sets them again for the base and
+     the appearance in data/config.json (design/theme/THEME.md, design/settings/SETTINGS.md): each
+     as light-dark(<light look>, <dark look>), with the color-scheme of the appearance on :root, so
+     these values and this color-scheme show only when that sheet did not load. A test compares
+     them with the module: change them by running it, not by hand. Every text color is 7:1 or
+     better on --c-bg, --c-pane and --c-pane-2 under every base, in both looks. The revision of the
      applied colors, --theme-rev, is set by /theme.css alone. */
+  color-scheme: dark;
   --c-bg: #070A0F;
   --c-pane: #0C1017;
   --c-pane-2: #11161E;
@@ -51,10 +55,15 @@
   --c-accent: #83ABFF;        /* the accent, taken from the base color */
   --c-accent-dim: #3E4E6F;
   /* fixed: no base moves these (all-clear, attention, alarm and their fills, the failed-preflight
-     screen, the brand mark, the shadows); a light look would give each its own value */
-  --c-ok: #4FDB8F;
-  --c-warn: #FFB23E;
-  --c-bad: #FF8578;
+     screen, the brand mark, the shadows). Red, amber and green are pairs: on the light look's
+     ground a status mark takes its ink, the fixed color's own hue made dark enough to read (4.6:1,
+     the user's pick of 2026-11-28; theme.LIGHT.status); the dark half is the fixed color. A signal
+     surface (below, "signal surfaces") keeps the dark look, so an alert shows the exact colors on
+     its own fill in both looks. The fills and the failed-preflight screen's colors have one value:
+     they are used only on a signal surface. */
+  --c-ok: light-dark(#007845, #4FDB8F);
+  --c-warn: light-dark(#905E00, #FFB23E);
+  --c-bad: light-dark(#D30013, #FF8578);
   --c-warn-tint: #241B0B;
   --c-bad-tint: #241010;
   --c-bad-hatch: #2E1212;
@@ -64,7 +73,8 @@
   --c-fail-line: #3A1A18;       /* and its rules */
   --c-on-bad: #1A0505;          /* text on the alarm red */
   --c-claude: #D97757;          /* a brand mark, not the instrument's color */
-  --c-shadow: rgba(0, 0, 0, .55);
+  --c-shadow: light-dark(rgba(24, 32, 48, .22), rgba(0, 0, 0, .55));   /* a black shadow at 55 % is a smudge on a light page */
+  --c-scrim: light-dark(rgba(36, 44, 60, .34), rgba(0, 0, 0, .52));    /* behind a modal: light enough to see the page */
 
   /* type scale: nothing below 18 px on this page */
   --t-cap: 18px;
@@ -335,7 +345,7 @@ button, input { font: inherit; color: inherit; }
              text-transform: uppercase; letter-spacing: .04em; font-stretch: var(--w-semi); }
 .alert--ok { --b: var(--c-ok); --fill: var(--c-pane-2); border-left-color: var(--c-ok); }
 .alert--ok .alert__icon, .alert--ok .alert__kind, .alert--ok .alert__do { color: var(--c-ok); }
-.alert--bad { --b: var(--c-bad); border-left-width: 8px; border-left-color: var(--c-bad); padding: var(--s-5);
+:where(.alert).alert--bad { --b: var(--c-bad); border-left-width: 8px; border-left-color: var(--c-bad); padding: var(--s-5);
                --fill: repeating-linear-gradient(135deg, var(--c-bad-hatch) 0 14px, var(--c-bad-hatch-2) 14px 28px);
                box-shadow: inset 0 0 0 2px var(--c-bad); }
 .alert--bad .alert__icon, .alert--bad .alert__kind, .alert--bad .alert__do { color: var(--c-bad); }
@@ -354,6 +364,19 @@ button, input { font: inherit; color: inherit; }
   .alert__do { grid-column: 2; text-align: left; max-width: none; }
   .alert--line { grid-template-columns: auto auto minmax(0, 1fr); }
 }
+
+/* ------------------------------------------------------------- signal surfaces
+   A part of the page drawn on one of the fixed fills: an alert of any tone (the "no connection"
+   banner is one), the refused-change toast, the strip's red cell, the failed-preflight view and its
+   feed. They keep the dark look in both looks (design/settings/SETTINGS.md): inside them every
+   token resolves to its dark half, so red, amber and green, their fills and the text are exactly
+   the dark look's, to the pixel. A fixed fill (--c-warn-tint, --c-bad-tint, the hatching, the
+   failed-preflight colors, --c-on-bad) belongs only inside one of these: a static test says so.
+   The second rule says the text color again, because `color` is inherited already resolved: an
+   alert's title would otherwise take the light look's dark ink from <body>. A surface added to the
+   first rule that does not set a color of its own goes in the second too (a static test checks). */
+.alert, .toast, .si--bad, .app.is-fail .view, .app.is-fail .feed { color-scheme: dark; }
+.alert, .app.is-fail .view, .app.is-fail .feed { color: var(--c-text); }
 
 /* a view picked by hand: a quiet bar, with the way back */
 .pickbar { display: flex; align-items: center; gap: var(--s-4); padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4);
@@ -816,7 +839,9 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .sr .sr__price { font: 500 var(--t-xl)/1 var(--f-ui); color: var(--c-text); }
 
 /* PREFLIGHT -------------------------------------------------------------------
-   The loudest state when it fails: the view is hatched red. */
+   The loudest state when it fails: the view is hatched red. A failure's own fills are written
+   under :where(.app.is-fail .view), which adds no specificity: they are drawn only on that signal
+   surface (app.js sets is-fail with a failing verdict), and so the stylesheet says it. */
 .app.is-fail .view {
   background: repeating-linear-gradient(135deg, var(--c-bad-hatch) 0 14px, var(--c-bad-hatch-2) 14px 28px);
   box-shadow: inset 0 0 0 3px var(--c-bad);
@@ -825,7 +850,8 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .v--preflight { justify-content: center; gap: var(--s-5); }
 .fail__head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-5); align-items: center;
               padding: var(--s-5); background: var(--c-pane); border: 1px solid var(--c-line-2); }
-.fail__head--fail { background: var(--c-fail-pane); border-color: var(--c-bad); animation: arrive var(--ease) both; }
+.fail__head--fail { border-color: var(--c-bad); animation: arrive var(--ease) both; }
+:where(.app.is-fail .view) .fail__head--fail { background: var(--c-fail-pane); }   /* a fixed fill: only on the signal surface */
 .fail__head--pass { border-color: var(--c-ok); }
 .fail__icon { font-size: 96px; color: var(--c-text-3); stroke-width: 1.5; stroke-linejoin: round; }
 .fail__head--fail .fail__icon { color: var(--c-bad); }
@@ -841,11 +867,11 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .pfnote > p { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
 .pfnote .i { font-size: 22px; color: var(--c-ok); }
 .devs { --fill: var(--c-pane); padding: var(--s-2) var(--s-5); }
-.devs--fail { --fill: var(--c-fail-pane); --b: var(--c-bad); }
+:where(.app.is-fail .view) .devs--fail { --fill: var(--c-fail-pane); --b: var(--c-bad); }
 .dev { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: var(--s-5); align-items: center;
        padding: var(--s-3) 0; font-stretch: var(--w-semi); }
 .dev + .dev { border-top: var(--hair); }
-.devs--fail .dev + .dev { border-top-color: var(--c-fail-line); }
+:where(.app.is-fail .view) .devs--fail .dev + .dev { border-top-color: var(--c-fail-line); }
 .dev__slot { font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .16em; text-transform: uppercase;
              color: var(--c-text-3); }
 .dev__name { display: grid; min-width: 0; }
@@ -857,7 +883,8 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .dev--bad .dev__mark { color: var(--c-bad); }
 .dev--ok .dev__mark { color: var(--c-ok); }
 .dev__mark--info { color: var(--c-text-3); border-style: dashed; }
-.do { display: grid; gap: var(--s-2); padding: var(--s-5); background: var(--c-bad); color: var(--c-on-bad); }
+.do { display: grid; gap: var(--s-2); padding: var(--s-5); }
+:where(.app.is-fail .view) .do { background: var(--c-bad); color: var(--c-on-bad); }
 .do__k { font: 700 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .2em; text-transform: uppercase; }
 .do__text { font: 600 var(--t-xl)/1.15 var(--f-ui); font-stretch: var(--w-semi); }
 .pfnotes { display: grid; gap: var(--s-3); }
@@ -981,6 +1008,12 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .dn--off { background: var(--c-pane); color: var(--c-text-3); outline: 1px dashed var(--c-br); outline-offset: -1px; }
 .dn.is-hot, .dn.is-sel { z-index: 3; box-shadow: 0 0 0 2px var(--c-pane), 0 0 0 5px var(--c-accent); }
 .dn.is-sel:not(.dn--em) { background: var(--c-text); color: var(--c-bg); outline: 0; }
+/* A number whose job changes in the chosen mode also gets a ring, 2 px of the accent 2 px off the
+   disc: a cue that is not a color, so the mark holds on a rig near a status color and in both looks
+   (the user's yes, 2026-11-28; design/settings/SETTINGS.md, "The rest of the light look"). Pointed
+   at or opened, its ring is 4 px, a step wider than a plain number's 3 px. An axis word keeps its box. */
+.dn--em:not(.dn--axis) { box-shadow: 0 0 0 2px var(--c-pane), 0 0 0 4px var(--c-accent); }
+.dn--em.is-hot:not(.dn--axis), .dn--em.is-sel:not(.dn--axis) { box-shadow: 0 0 0 2px var(--c-pane), 0 0 0 6px var(--c-accent); }
 /* an axis has no number: its word in the art gets a box when its row is pointed at or belongs to the mode */
 .dn--axis { border-radius: 0; background: transparent; }
 .dn--axis.dn--em { background: transparent; box-shadow: inset 0 0 0 2px var(--c-accent); }

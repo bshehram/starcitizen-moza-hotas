@@ -20,6 +20,11 @@ policy and its type floor, proven from the source.
   shadows included: `--c-shadow`), the stylesheet never sets `--theme-rev`, app.js holds no token
   name, sets an `href` only for an icon or the theme sheet with a checked revision, and builds the
   diagram's mask address from `p.image` alone.
+- The light look (design/settings/SETTINGS.md, stage S1): red, amber and green, the shadow and the
+  scrim are light-dark() pairs whose halves are the module's (the dark halves unchanged), the
+  :root block falls back to the dark scheme, one rule makes the signal surfaces dark and a second
+  says their text color again, every fixed fill is used only inside a signal surface, and a changed
+  number on the rig diagram has its ring.
 
 test_page_browser.py measures the same floor in the browser, in every view."""
 import re
@@ -319,12 +324,113 @@ class TypeFloor(unittest.TestCase):
 
 DERIVED = ("--c-bg", "--c-pane", "--c-pane-2", "--c-term", "--c-line", "--c-line-2", "--c-br", "--c-text",
            "--c-term-text", "--c-text-2", "--c-text-3", "--c-accent", "--c-accent-dim")
-# "What the base does not move", and --c-shadow (the two shadows, a token since the settings review).
+# "What the base does not move", --c-shadow (the two shadows) and --c-scrim (the settings design):
+# the dark look's value, which for a pair is its dark half. Do not change a dark half.
 FIXED = {"--c-ok": "#4FDB8F", "--c-warn": "#FFB23E", "--c-bad": "#FF8578",
          "--c-warn-tint": "#241B0B", "--c-bad-tint": "#241010", "--c-bad-hatch": "#2E1212",
          "--c-bad-hatch-2": "#1A0B0B", "--c-fail-feed": "#160909", "--c-fail-pane": "#120707",
          "--c-fail-line": "#3A1A18", "--c-on-bad": "#1A0505", "--c-claude": "#D97757",
-         "--c-shadow": "rgba(0, 0, 0, .55)"}
+         "--c-shadow": "rgba(0, 0, 0, .55)", "--c-scrim": "rgba(0, 0, 0, .52)"}
+# The fixed tokens that are light-dark() pairs (design/settings/SETTINGS.md, "Appearance"), and
+# their light halves: the status inks (theme.LIGHT.status, the user's 4.6:1 pick), the shadow and
+# the scrim. Every other fixed token has one value: it is used only on a signal surface.
+LIGHT_HALVES = {"--c-ok": "#007845", "--c-warn": "#905E00", "--c-bad": "#D30013",
+                "--c-shadow": "rgba(24, 32, 48, .22)", "--c-scrim": "rgba(36, 44, 60, .34)"}
+# The fills used only on a signal surface (they are dark in both looks).
+FIXED_FILL = re.compile(r"var\(\s*--c-(?:warn-tint|bad-tint|bad-hatch(?:-2)?|fail-[\w-]+|on-bad)\s*[,)]")
+# What the signal-surface rule must name (SETTINGS.md, "Signal surfaces keep the dark look").
+SURFACES = (".alert", ".toast", ".si--bad", ".app.is-fail .view", ".app.is-fail .feed")
+
+
+def halves(value):
+    """(light, dark) of a `light-dark(<light>, <dark>)` value, split at its top-level comma;
+    (None, value) for any other value."""
+    value = value.strip()
+    m = re.fullmatch(r"light-dark\((.*)\)", value, re.S)
+    if not m:
+        return None, value
+    inner, depth = m.group(1), 0
+    for i, c in enumerate(inner):
+        depth += c == "("
+        depth -= c == ")"
+        if c == "," and depth == 0:
+            return inner[:i].strip(), inner[i + 1:].strip()
+    raise ValueError(value)
+
+
+def rules(css):
+    """(selectors, body) for every rule of a comment-free stylesheet, an @media's inner rules
+    included; selectors as a list, each with its white space folded."""
+    return [([" ".join(s.split()) for s in sel.split(",")], body)
+            for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if not sel.strip().startswith("@")]
+
+
+def ancestry(selector):
+    """The compound parts of a selector that are the element it selects or one of its ancestors,
+    outermost first, each the set of its classes: `:where(X)` unwrapped (it adds no specificity,
+    and what it scopes still counts), `:not(...)` dropped (a class under it is one the element
+    does not have). A part followed by `+` or `~` is a sibling, not an ancestor, and is left out;
+    the parts before it still are ancestors (siblings share a parent): `.alert .x + .y` is inside
+    `.alert`, `.alert + .y` is not (the review T049's F2: a split at `+` and `~` as at a space took
+    the sibling for an ancestor)."""
+    sel = re.sub(r":not\([^()]*\)", "", selector)
+    sel = re.sub(r":where\(([^()]*)\)", r"\1", sel)
+    toks = re.split(r"\s*([>+~])\s*|\s+", sel.strip())
+    parts, joins = toks[0::2], [j or " " for j in toks[1::2]] + [""]
+    return [set(re.findall(r"\.([\w-]+)", c)) for c, j in zip(parts, joins) if c and j not in ("+", "~")]
+
+
+def within(selector, surface):
+    """Does `selector` name `surface` as itself or as an ancestor part (each of the surface's
+    compounds found, in order, among the selector's own line of ancestors)?"""
+    want, i = ancestry(surface), 0
+    for comp in ancestry(selector):
+        if i < len(want) and want[i] <= comp:
+            i += 1
+    return i == len(want)
+
+
+def surface_rules(css):
+    """(the selectors of the rule that sets `color-scheme: dark`, those of the rule that says the
+    text color again) of a comment-free stylesheet without its :root block."""
+    first = [sels for sels, body in rules(css) if re.search(r"(?<![\w-])color-scheme\s*:", body)]
+    second = [sels for sels, body in rules(css)
+              if re.fullmatch(r"\s*color\s*:\s*var\(--c-text\)\s*;?\s*", body)
+              and first and set(sels) <= set(first[0])]
+    return first, second
+
+
+# A `color` value that is not a color of the rule's own: it takes the inherited, already resolved
+# color (or the initial one), which is the fault the second rule exists for (the review T049's F5).
+NOT_OWN_COLOR = re.compile(r"(?:inherit|unset|initial|revert|revert-layer|currentcolor)(?:\s*!\s*important)?", re.I)
+
+
+def without_own_color(css, surfaces, second):
+    """The surfaces that set no color of their own (no rule but the second one has that selector
+    in its list and declares `color:` with a value that is not `NOT_OWN_COLOR`) and are missing
+    from the second rule, and those that a rule gives a `NOT_OWN_COLOR` value, in the second rule
+    or not: placed after it, such a rule undoes it (T050's mutation run: the review's own case,
+    `.app.is-fail .view { color: inherit; }` after the second rule, passed a check of the first
+    kind alone)."""
+    own, undone = set(), set()
+    for sels, body in rules(css):
+        values = [m.group(1) for m in (re.fullmatch(r"\s*color\s*:\s*(.*?)\s*", d, re.S) for d in body.split(";")) if m]
+        if any(not NOT_OWN_COLOR.fullmatch(v) for v in values) and sels != list(second):
+            own |= set(sels)
+        if any(NOT_OWN_COLOR.fullmatch(v) for v in values):
+            undone |= set(sels)
+    return [s for s in surfaces if (s not in own and s not in second) or s in undone]
+
+
+def fills_outside(css, surfaces):
+    """Every (selector, declaration) that uses a fixed fill and does not name a signal surface as
+    itself or as an ancestor part."""
+    out = []
+    for sels, body in rules(css):
+        for decl in body.split(";"):
+            if FIXED_FILL.search(decl):
+                out += [(s, decl.strip()) for s in sels if not any(within(s, f) for f in surfaces)]
+    return out
 # A color written out: hex, a color function, or a named color. `transparent` and `currentColor`
 # are not colors a look picks, and the mask's fallback needs `transparent`.
 COLOR_NAMES = ("black|white|red|green|blue|yellow|orange|gray|grey|silver|navy|teal|aqua|cyan|magenta|fuchsia|"
@@ -370,11 +476,13 @@ def token_uses(css, token):
 TOKEN_USES = {
     "--c-term": {(".term", "--fill")},
     "--c-term-text": {(".term", "color")},
-    "--c-bad-hatch-2": {(".alert--bad", "--fill"), (".app.is-fail .view", "background")},
+    # the failed preflight's fills are scoped to their signal surface (stage S1 of the settings design)
+    "--c-bad-hatch-2": {(":where(.alert).alert--bad", "--fill"), (".app.is-fail .view", "background")},
     "--c-fail-feed": {(".app.is-fail .feed", "background")},
-    "--c-fail-pane": {(".fail__head--fail", "background"), (".devs--fail", "--fill")},
-    "--c-fail-line": {(".devs--fail .dev + .dev", "border-top-color")},
-    "--c-on-bad": {(".do", "color")},
+    "--c-fail-pane": {(":where(.app.is-fail .view) .fail__head--fail", "background"),
+                      (":where(.app.is-fail .view) .devs--fail", "--fill")},
+    "--c-fail-line": {(":where(.app.is-fail .view) .devs--fail .dev + .dev", "border-top-color")},
+    "--c-on-bad": {(":where(.app.is-fail .view) .do", "color")},
 }
 
 
@@ -400,10 +508,105 @@ class BaseColor(unittest.TestCase):
         self.assertEqual({k: self.root.get(k, "").upper() for k in DERIVED}, want)
 
     def test_every_fixed_token_is_in_the_root_block_with_its_value(self):
+        """The dark look's value of each, which for a pair is its dark half; the light halves of
+        the five pairs; and no other fixed token is a pair."""
         for name, value in FIXED.items():
-            self.assertEqual(self.root.get(name, "").lower(), value.lower(), name)
+            light, dark = halves(self.root.get(name, ""))
+            self.assertEqual(dark.lower(), value.lower(), name)
+            self.assertEqual((light or "").lower(), LIGHT_HALVES.get(name, "").lower(), name)
         self.assertEqual({k for k in self.root if k.startswith("--c-")}, set(DERIVED) | set(FIXED),
                          "every color token is a derived one or a fixed one")
+        self.assertEqual(halves("light-dark(rgba(1, 2, 3, .5), #FFF)"), ("rgba(1, 2, 3, .5)", "#FFF"))
+        self.assertEqual(halves("#4FDB8F"), (None, "#4FDB8F"))
+
+    def test_the_status_tokens_are_pairs_of_the_module_s_colors(self):
+        """--c-ok, --c-warn, --c-bad: the dark halves are theme.DARK's status, the light halves
+        theme.LIGHT's (SETTINGS.md, S1's static tests)."""
+        for key, token in (("ok", "--c-ok"), ("warn", "--c-warn"), ("bad", "--c-bad")):
+            light, dark = halves(self.root[token])
+            self.assertEqual(dark.upper(), self.theme.DARK.status[key], token)
+            self.assertEqual(light.upper(), self.theme.LIGHT.status[key], token)
+
+    def test_the_root_block_sets_the_dark_scheme_as_the_fallback(self):
+        """The derived tokens here are the dark look's alone, so the page they color when
+        /theme.css did not load is the dark one, its native parts included."""
+        m = re.search(r"(?m)^:root\s*\{([^}]*)\}", strip_css_comments(self.css))
+        self.assertRegex(m.group(1), r"(?<![\w-])color-scheme\s*:\s*dark\s*;")
+        for k in DERIVED:
+            self.assertEqual(halves(self.root[k])[0], None, "%s: the light look comes from /theme.css alone" % k)
+
+    def test_the_signal_surface_rules(self):
+        """One rule gives the signal surfaces `color-scheme: dark`; it names the five and nothing
+        else, in this order (the review T049's F1: a page part added to it passed; stage S3 extends
+        the list on purpose, here and in the stylesheet); every one of them that does not set a
+        color of its own says the text color again in the second rule (`color` is inherited
+        already resolved; `color: inherit` and the like are no color of its own, F5). Checked
+        first on stylesheets that break it."""
+        bad = ".a, .b { color-scheme: dark; } .a, .b { color: var(--c-text); } .b { padding: 0; }"
+        first, second = surface_rules(bad)
+        self.assertEqual(without_own_color(bad, first[0], second[0]), [])
+        bad = ".a, .b { color-scheme: dark; } .a { color: var(--c-text); } .b { padding: 0; }"
+        first, second = surface_rules(bad)
+        self.assertEqual(without_own_color(bad, first[0], second[0]), [".b"], "a surface with no color, not in the second")
+        for value in ("inherit", "unset", "currentColor", "INHERIT !important", "revert-layer"):
+            bad = ".a, .b { color-scheme: dark; } .a { color: var(--c-text); } .b { margin: 0; color: %s; }" % value
+            first, second = surface_rules(bad)
+            self.assertEqual(without_own_color(bad, first[0], second[0]), [".b"], "color: %s is no color of its own" % value)
+        bad = ".a, .b { color-scheme: dark; } .a, .b { color: var(--c-text); } .b { color: inherit; }"
+        first, second = surface_rules(bad)
+        self.assertEqual(without_own_color(bad, first[0], second[0]), [".b"], "a later rule that undoes the second")
+        good =".a, .b { color-scheme: dark; } .a { color: var(--c-text); } .b { color: red; }"
+        self.assertEqual(without_own_color(good, *[x[0] for x in surface_rules(good)]), [])
+        good = ".a, .b { color-scheme: dark; } .a { color: var(--c-text); } .b { background-color: red; color: var(--c-bad) !important; }"
+        self.assertEqual(without_own_color(good, *[x[0] for x in surface_rules(good)]), [])
+        first, second = surface_rules(self.rest)
+        self.assertEqual(len(first), 1, "exactly one rule sets color-scheme outside :root: %s" % first)
+        self.assertEqual(len(second), 1, second)
+        self.assertEqual([b for s, b in rules(self.rest) if s == first[0]], [" color-scheme: dark; "])
+        self.assertEqual(first[0], list(SURFACES), "the dark rule names exactly the signal surfaces")
+        self.assertEqual(without_own_color(self.rest, first[0], second[0]), [])
+        self.assertEqual(set(second[0]), {".alert", ".app.is-fail .view", ".app.is-fail .feed"})
+
+    def test_a_fixed_fill_belongs_inside_a_signal_surface(self):
+        """Every rule that uses --c-warn-tint, --c-bad-tint, the hatching, a --c-fail- token or
+        --c-on-bad names a signal surface as itself or as an ancestor part, in each of its
+        selectors: used anywhere else, a fill that is dark in both looks would carry the light
+        look's dark ink. Checked first with made-up rules that break it; a part joined by `+` or
+        `~` is a sibling, not an ancestor (the review T049's F2)."""
+        surfaces = list(SURFACES)
+        made_up = (".pane { background: var(--c-bad-tint); }"
+                   ".view .x { --fill: var(--c-fail-pane); }"
+                   ".alertish, .alert .y { border-color: var(--c-fail-line); }"
+                   ".z:not(.alert) { color: var(--c-on-bad); }"
+                   "@media (x) { .w { background: var(--c-warn-tint, #000); } }"
+                   ".alert + .pickbar { background: var(--c-warn-tint); }"
+                   ".toast~.p { background: var(--c-bad-tint); }"
+                   ".app.is-fail .view + .q { --fill: var(--c-fail-pane); }")
+        self.assertEqual([s for s, _ in fills_outside(made_up, surfaces)],
+                         [".pane", ".view .x", ".alertish", ".z:not(.alert)", ".w", ".alert + .pickbar", ".toast~.p",
+                          ".app.is-fail .view + .q"])
+        fine = (":where(.app.is-fail .view) .x { --fill: var(--c-fail-pane); } .alert .y { color: var(--c-on-bad); }"
+                ":where(.alert).alert--bad { --fill: var(--c-bad-hatch-2); } .q .si--bad { background: var(--c-bad-tint); }"
+                ".toast { background: var(--c-warn-tint); } .c-bad-tint { color: var(--c-bad); }"
+                ".alert .x + .y { background: var(--c-warn-tint); } .alert > .x ~ .y { color: var(--c-on-bad); }"
+                ".r + .alert .s { background: var(--c-bad-tint); }")
+        self.assertEqual(fills_outside(fine, surfaces), [])
+        first = surface_rules(self.rest)[0][0]
+        self.assertEqual(fills_outside(self.rest, first), [])
+        used = sum(1 for _, body in rules(self.rest) if FIXED_FILL.search(body))
+        self.assertGreaterEqual(used, 8, "the check sees the stylesheet's fills")
+
+    def test_the_ring_on_a_changed_number(self):
+        """The user's yes (2026-11-28): a number whose job changes in the chosen mode gets a 2 px
+        ring of the accent 2 px off the disc, 4 px when pointed at or opened; an axis keeps its box."""
+        found = {tuple(s): body.strip() for s, body in rules(self.rest) if any(".dn--em" in x for x in s)}
+        self.assertEqual(found.get((".dn--em:not(.dn--axis)",)),
+                         "box-shadow: 0 0 0 2px var(--c-pane), 0 0 0 4px var(--c-accent);")
+        self.assertEqual(found.get((".dn--em.is-hot:not(.dn--axis)", ".dn--em.is-sel:not(.dn--axis)")),
+                         "box-shadow: 0 0 0 2px var(--c-pane), 0 0 0 6px var(--c-accent);")
+        css = strip_css_comments(self.css)
+        self.assertLess(css.index(".dn.is-hot, .dn.is-sel {"), css.index(".dn--em.is-hot:not(.dn--axis)"),
+                        "after the plain number's hot ring, which it widens")
 
     def test_no_color_literal_outside_the_root_block(self):
         found = [(p, v) for p, v in declarations(self.rest) if COLOR_LITERAL.search(v)]

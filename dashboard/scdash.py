@@ -161,7 +161,8 @@ def _base_arg(text):
 def _base_args(p):
     p.add_argument("--base", type=_base_arg, metavar="R,G,B",
                    help="the base color for this run, as MOZA Cockpit writes an LED color "
-                        "(default: theme.base in data/config.json, else 0,0,255); the file's theme is then not read")
+                        "(default: theme.base in data/config.json, else 0,0,255); the file's theme.base is then not "
+                        "read, its theme.appearance still is")
 
 
 def _instance_args(p):
@@ -493,7 +494,8 @@ def cmd_status(args):
         s.get("pages"), s.get("publishes"), s.get("errors")))
     th = s.get("theme") or {}
     if th.get("base"):
-        print("  Theme     %s (%s)" % (th["base"], th.get("from")))
+        print("  Theme     %s (%s)%s" % (th["base"], th.get("from"),
+                                        ", %s" % th["appearance"] if th.get("appearance") else ""))
     b = s.get("board") or {}
     if b.get("view"):
         how = "picked by hand; the rules would show %s" % b.get("auto") if b.get("picked") else "rule %s" % b.get("rule")

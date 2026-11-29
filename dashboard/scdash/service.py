@@ -591,24 +591,32 @@ class _Reader(LogReader):
 
 
 class Theme:
-    """The page's colors for one base color (`theme.derive`), with the text GET /theme.css
-    answers (`theme.sheet`) and its revision. Made whole and never changed afterwards: the loop
-    replaces the service's one while a worker thread may be serving it (design/theme/THEME.md)."""
-    __slots__ = ("base", "text", "tokens", "rev", "css", "accent", "pale")
+    """The page's colors for one base color and one appearance: the dark and the light look's
+    tokens (`theme.derive` with each record), the text GET /theme.css answers (`theme.sheet`: both
+    looks as light-dark() pairs, and the appearance as color-scheme) and its revision. Made whole and
+    never changed afterwards: the loop replaces the service's one while a worker thread may be
+    serving it (design/theme/THEME.md, design/settings/SETTINGS.md)."""
+    __slots__ = ("base", "text", "appearance", "tokens", "tokens_light", "rev", "css", "accent", "pale",
+                 "pale_light")
 
-    def __init__(self, base):
+    def __init__(self, base, appearance="dark"):
         d = themelib.derive(base)
+        light = themelib.derive(base, themelib.LIGHT)
         self.base = tuple(base)
         self.text = d["base"]                          # canonical "r,g,b"
+        self.appearance = appearance                   # "dark", "light" or "system"
         self.tokens = dict(d["tokens"])
-        self.rev, sheet = themelib.sheet(self.tokens)
+        self.tokens_light = dict(light["tokens"])
+        self.rev, sheet = themelib.sheet(self.tokens, self.tokens_light, appearance)
         self.css = sheet.encode("ascii")
-        self.accent = "look" if d["hue"] is None else "base"   # a base with no color keeps the look's cyan
+        self.accent = "look" if d["hue"] is None else "base"   # a base with no color keeps the look's own accent
         self.pale = d["pale"]
+        self.pale_light = light["pale"]
 
     def block(self):
         """`service.theme` in every message: which sheet is current, and no token."""
-        return {"base": self.text, "rev": self.rev, "accent": self.accent, "pale": self.pale}
+        return {"base": self.text, "rev": self.rev, "accent": self.accent, "pale": self.pale,
+                "pale_light": self.pale_light, "appearance": self.appearance}
 
 
 class Service:
@@ -617,12 +625,14 @@ class Service:
                  exit_when_done=False, console=False, plan_path=None, base=None):
         self.paths = Paths(data_dir)
         self.settings = settings or config.load_settings(self.paths.data)[0]
-        # The base color (design/theme/THEME.md). `base` is the --base flag, already checked by
-        # the command line: with it the file's `theme` is not read for this run.
+        # The base color (design/theme/THEME.md) and the appearance (design/settings/SETTINGS.md).
+        # `base` is the --base flag, already checked by the command line: with it the file's
+        # theme.base is not read for this run; theme.appearance still is.
         self.theme_flag = themelib.parse_base(base) if base is not None else None
-        start = self.theme_flag or themelib.parse_base(
-            (self.settings.get("theme") or {}).get("base") or "") or themelib.DEFAULT_BASE
-        self.theme = Theme(start)        # replaced whole, never changed in place: /theme.css reads it from a worker
+        th = self.settings.get("theme") or {}
+        start = self.theme_flag or themelib.parse_base(th.get("base") or "") or themelib.DEFAULT_BASE
+        look = th.get("appearance") if th.get("appearance") in themelib.APPEARANCES else "dark"
+        self.theme = Theme(start, look)  # replaced whole, never changed in place: /theme.css reads it from a worker
         self._theme_from = "flag" if self.theme_flag else (
             "default" if start == themelib.DEFAULT_BASE else "config.json")   # the first look settles it
         self._theme_sig = None           # config.json's signature, recorded once its content was judged
@@ -1802,14 +1812,13 @@ class Service:
             self.log.info("%s read", config.PLAN_NAME)
 
     def _refresh_theme(self):
-        """theme.base in data/config.json, looked at live where plan.json is: at most every
-        PLAN_CHECK_SECONDS, on a loop turn that runs anyway (no wake-up of its own). So a change
-        shows within a second or two while a game process runs, and within one turn, about 10 s,
-        while none does (design/theme/THEME.md, "How a change takes effect"). With --base the
-        file's theme is not read. A look that fails is logged and the current theme stays: it
+        """theme.base and theme.appearance in data/config.json, looked at live where plan.json is:
+        at most every PLAN_CHECK_SECONDS, on a loop turn that runs anyway (no wake-up of its own).
+        So a change shows within a second or two while a game process runs, and within one turn,
+        about 10 s, while none does (design/theme/THEME.md, "How a change takes effect"). With
+        --base the file's theme.base is not read, and its theme.appearance still is
+        (design/settings/SETTINGS.md). A look that fails is logged and the current theme stays: it
         never ends the loop."""
-        if self.theme_flag is not None:
-            return
         mono = self.mono()
         if mono < self._next_theme_check:
             return
@@ -1847,20 +1856,31 @@ class Service:
             self._started_on_defaults()
             self.log.warning("%s %s: the theme stays %s", name, value, self.theme.text)
             return
+        flag = "%d,%d,%d" % self.theme_flag if self.theme_flag is not None else None
         if kind == "missing":
-            base, given, note, keys = themelib.DEFAULT_BASE, False, None, {}
+            vals, given, notes = config.theme_setting({}, flag)
+            keys = {}
             if self._theme_file_seen:
-                self.log.info("%s is gone: the theme takes the default base", name)
+                if flag is None:
+                    self.log.info("%s is gone: the theme takes its defaults, base %s and the %s look",
+                                  name, vals["base"], vals["appearance"])
+                else:                                  # the flag's base stays (the review T049's F7)
+                    self.log.info("%s is gone: the theme takes the default look, %s; the base stays %s (--base)",
+                                  name, vals["appearance"], flag)
             self._theme_file_seen = False
         else:
-            text, given, note = config.theme_setting(value)
-            base, keys = themelib.parse_base(text), self._setting_digests(value)
+            # With the flag the file's theme.base is not read: theme_setting drops it before judging.
+            vals, given, notes = config.theme_setting(value, flag)
+            keys = self._setting_digests(value)
             self._theme_file_seen = True
+        base = self.theme_flag or themelib.parse_base(vals["base"])
+        look = vals["appearance"]
         # Made before anything is recorded: if it raised, the file would count as judged and its
-        # base would be lost until the file changed again.
-        new = Theme(base) if base != self.theme.base else None
-        if note and not first:                         # at the start, load_settings' notes were logged already
-            self.log.warning("config: %s", note)
+        # theme would be lost until the file changed again.
+        new = Theme(base, look) if (base, look) != (self.theme.base, self.theme.appearance) else None
+        if not first:                                  # at the start, load_settings' notes were logged already
+            for note in notes:
+                self.log.warning("config: %s", note)
         if not first:
             changed = sorted(k for k in set(keys) | set(self._theme_keys) if keys.get(k) != self._theme_keys.get(k))
             if changed:
@@ -1868,9 +1888,13 @@ class Service:
                               "service runs)", name, ", ".join(changed), "that" if len(changed) == 1 else "those")
         self._theme_keys = keys
         self._theme_sig = sig
-        self._theme_from = "config.json" if given else "default"
+        if self.theme_flag is None:
+            self._theme_from = "config.json" if given else "default"
         if new is not None:
-            self.log.info("theme base %s (was %s)", new.text, self.theme.text)
+            if new.base != self.theme.base:
+                self.log.info("theme base %s (was %s)", new.text, self.theme.text)
+            if new.appearance != self.theme.appearance:
+                self.log.info("theme appearance %s (was %s)", new.appearance, self.theme.appearance)
             self.theme = new
             self._dirty = True                         # the theme is no board input: this makes the turn publish
 

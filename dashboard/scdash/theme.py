@@ -37,6 +37,43 @@ DARK = Look(
     own_accent="#46D3E6", own_accent_dim="#1D5560",        # the look's own cyan, used when the base has no color
 )
 
+# The light look (design/settings/SETTINGS.md, "Appearance"): the dark look mirrored in contrast
+# around the ground, (Y' + 0.05) * (Y + 0.05) = K, so every pair of tokens has the same contrast
+# ratio in both looks. Chosen, not mirrored: the ground (0.90), the accent's chroma (0.25), one
+# accent luminance for every hue (the mirror of the dark accent_y_min), the status inks and the
+# look's own ink blue.
+MIRROR_K = (0.90 + 0.05) * (0.0029 + 0.05)                  # 0.050255
+INK_Y, INK_C = 0.1390, 0.25            # the status inks: fit(INK_Y, INK_C, the fixed color's hue), 4.6:1 on the darkest light ground
+
+LIGHT = Look(
+    body=(
+        ("--c-bg",        0.9000, 0.012),
+        ("--c-pane",      0.8637, 0.017),
+        ("--c-pane-2",    0.8195, 0.019),
+        ("--c-term",      0.8841, 0.014),
+        ("--c-line",      0.7196, 0.025),
+        ("--c-line-2",    0.5562, 0.034),
+        ("--c-br",        0.2581, 0.044),
+        ("--c-text",      0.0072, 0.012),
+        ("--c-term-text", 0.0164, 0.015),
+        ("--c-text-2",    0.0470, 0.026),
+        ("--c-text-3",    0.0723, 0.031),
+    ),
+    accent_c=0.250,                    # a dark color can carry more chroma than a light one
+    accent_y_max=0.0617,               # the lightest an accent may be as text, for every hue
+    accent_y_min=0.0617,
+    pale_y=0.0120, pale_c=0.060, pale_steps=32,             # the quiet end is toward the text: darker
+    accent_dim_y=0.3488, accent_dim_c=0.060,
+    # What stands beside the accent on a light ground: the status inks (the user's pick, 2026-11-28).
+    status={"ok": "#007845", "warn": "#905E00", "bad": "#D30013"},
+    floor={"ok": 0.110, "warn": 0.130, "bad": 0.170},
+    own_accent="#00458B", own_accent_dim="#87A2C5",        # the look's ink blue, used when the base has no color
+)
+
+# theme.appearance -> the color-scheme /theme.css sets on :root. "system" is resolved by each browser.
+SCHEMES = {"dark": "dark", "light": "light", "system": "light dark"}
+APPEARANCES = tuple(SCHEMES)
+
 
 def parse_base(value):
     """The setting's value -> (r, g, b), or None when it is refused."""
@@ -196,9 +233,14 @@ def derive(base, look=DARK):
             "pale": round(pale, 3), "tokens": tokens}
 
 
-def sheet(tokens):
-    """(rev, text): what GET /theme.css answers for these tokens, and its revision, which the text carries
-    as --theme-rev. The revision is "r" and 12 hex digits of the SHA-256 of the declarations."""
-    body = "".join("%s:%s;" % (name, value) for name, value in tokens.items())
+def sheet(dark, light, appearance):
+    """(rev, text): what GET /theme.css answers for the dark and the light tokens of one base under an
+    appearance ("dark", "light" or "system"), and its revision, which the text carries as --theme-rev.
+    The declarations are color-scheme and then every token, in the dark record's order, as
+    light-dark(<light>,<dark>): each element resolves it from its own color-scheme, so the signal
+    surfaces (color-scheme: dark in style.css) keep the dark look inside a light page. The revision is
+    "r" and 12 hex digits of the SHA-256 of the declarations."""
+    body = "color-scheme:%s;" % SCHEMES[appearance] + "".join(
+        "%s:light-dark(%s,%s);" % (name, light[name], value) for name, value in dark.items())
     rev = "r" + hashlib.sha256(body.encode("ascii")).hexdigest()[:12]
     return rev, ":root{--theme-rev:%s;%s}\n" % (rev, body)

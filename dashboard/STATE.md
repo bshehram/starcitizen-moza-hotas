@@ -784,7 +784,8 @@ on `GET /api/state`:
 ```json
 {"service": {"mode": "live", "pid": 4242, "started": "2026-11-26T23:05:00.000Z", "game_running": true,
              "game_since": "2026-11-26T23:11:20.000Z", "log_found": true, "replay": null, "terminal": false,
-             "theme": {"base": "0,0,255", "rev": "r555fe09dd6ba", "accent": "base", "pale": 0.0},
+             "theme": {"base": "0,0,255", "rev": "r0f89c01b895e", "accent": "base", "pale": 0.0,
+                       "pale_light": 0.0, "appearance": "dark"},
              "actions": {"state": "ready", "rev": 1, "has_list": true, "build": "4.10.201.48085",
                          "generated": "2026-11-28", "reason": null}},
  "clock": {"rate": 1.0, "real": 0, "virtual": 0, "session_end": null},
@@ -816,18 +817,34 @@ on `GET /api/state`:
   `missing` lists the missing devices' names. The strip's Pass or Fail comes from `ok`; the red
   alert and the Preflight view come from `board`.
 
-**`service.theme`** (since the base color, `design/theme/THEME.md`): `{"base", "rev", "accent",
-"pale"}`. `base` is the canonical `"r,g,b"` of the base color in use; `rev` names the current
-`/theme.css` (`"r"` and 12 hex digits of the SHA-256 of its declarations); `accent` is `"base"`,
-or `"look"` when the base has no color and the accent is the look's own cyan; `pale` (0 to 1) is
-how far the accent was moved toward its pale end to keep away from the status colors. **It
-carries no color:** the 13 derived tokens reach the page only in `/theme.css`. The page compares
+**`service.theme`** (since the base color, `design/theme/THEME.md`, and the light look,
+`design/settings/SETTINGS.md`): `{"base", "rev", "accent", "pale", "pale_light", "appearance"}`.
+`base` is the canonical `"r,g,b"` of the base color in use; `appearance` is `"dark"`, `"light"` or
+`"system"` (the browser chooses, from its own light or dark setting); `rev` names the current
+`/theme.css` (`"r"` and 12 hex digits of the SHA-256 of its declarations), and changes with the base
+or the appearance; `accent` is `"base"`, or `"look"` when the base has no color and the accent is
+the look's own (cyan in the dark look, ink blue in the light one); `pale` and `pale_light` (0 to 1)
+are how far the dark and the light look's accent were moved toward their quiet end to keep away
+from the status colors (the dark look's fixed colors, the light look's inks). **It carries no
+color:** the 13 derived tokens of both looks reach the page only in `/theme.css`. The page compares
 `rev` (used only when it matches `^r[0-9a-f]{12}$`) with the `--theme-rev` its applied sheet
 carries, and when they differ adds a `<link>` to `/theme.css?v=<rev>` after the current one,
 removing the old link once the new one has loaded (on an error it removes the new one and tries
 again 5 s later). The base is looked at live, where `plan.json` is: a change of `theme.base` in
 `config.json` goes out with the next message, within a second or two while the game runs and
-within one loop turn (about 10 s) while it does not. With `--base` the file's `theme` is not read.
+within one loop turn (about 10 s) while it does not; `theme.appearance` the same way. Each key is
+judged alone: a refused one takes its default (`0,0,255`, `"dark"`) and leaves the other. With
+`--base` the file's `theme.base` is not read, and its `theme.appearance` still is.
+
+**The two looks** come from the same tokens. In `/theme.css` each derived token is
+`light-dark(<light>,<dark>)`, and `:root`'s `color-scheme` is the appearance's (`dark`, `light`, or
+`light dark` for `"system"`); `style.css` adds the same pairs for `--c-ok`, `--c-warn`, `--c-bad`
+(the light look's status inks, `theme.LIGHT.status`), `--c-shadow` and `--c-scrim`. Each element
+resolves a pair from its own `color-scheme`. The **signal surfaces** (an alert of any tone, the
+"no connection" banner among them, the refused-change toast, the strip's red cell, the failed
+preflight's view and feed) are `color-scheme: dark` in `style.css`, so they look the same in both
+looks, to the pixel. Under `"system"` the page follows a change of the browser's scheme by itself,
+with no message and no new revision.
 
 **`service.actions`** (since the actions view's stage B, `design/actions/ACTIONS.md` §5.5; read
 from the code and checked by `tests/test_actions_step.py`): the list of the game's actions
@@ -896,12 +913,12 @@ JSON object with exactly the listed fields (an unknown or a missing one is a 400
 | Method and path | Body | Answer (200) |
 | --- | --- | --- |
 | `GET /`, `/app.js`, `/style.css` | - | The page; the HTML carries the token and the Content-Security-Policy below. |
-| `GET /theme.css` | - | The base color's 13 derived tokens as one rule, `text/css; charset=utf-8`: `:root{--theme-rev:<rev>;--c-bg:#070A0F;...}` and a line feed (`theme.sheet`). `--theme-rev` equals the message's `service.theme.rev`. A query string changes nothing (`?v=<rev>` is only the page's way to name a new sheet). |
+| `GET /theme.css` | - | The base color's 13 derived tokens of both looks as one rule, `text/css; charset=utf-8`: `:root{--theme-rev:<rev>;color-scheme:<scheme>;--c-bg:light-dark(#EFF4FC,#070A0F);...}` and a line feed (`theme.sheet(dark, light, appearance)`; `<scheme>` is `dark`, `light` or `light dark`). `--theme-rev` equals the message's `service.theme.rev`. A query string changes nothing (`?v=<rev>` is only the page's way to name a new sheet). |
 | `GET /rig/rig.json` | - | The rig reference's data (`application/json`), written by `tools/regen_cards.py`. |
 | `GET /rig/<name>.png` | - | A diagram, for each view's `image` in `rig.json`. Take the names from `rig.json`; do not write them into the page. |
 | `GET /rig/actions.json` | - | The game's actions list (`application/json; charset=utf-8`), from the data folder (`data/rig/actions.json`, git-ignored, written by `tools/gamedata.py actions`), read from disk at each request, so a list built after the start is served with no restart. A 404 when there is none yet, and for a folder or a file that is a junction, a link or a hard link, or a file over 1 MiB: the rules of `rig.json`. In a replay: the default data folder's list, read-only (above). `actions.state.json` beside it has no route. |
 | `GET /api/health` | - | `{"program": "scdash", "pid", "started"}` and nothing else. |
-| `GET /api/status` | - | The instance's figures (what `scdash.py status --json` prints under `status`), with `session` `{id, game, last_event, events, unreadable, withheld, withheld_tips}` (`withheld`: notices and objectives of a shape that may name a player, not read; `withheld_tips`: tip-shaped ones, never shown), `board` `{view, auto, rule, why, picked, builds, next_change, problems, problem_list}`, `plan` `{path, loaded, notice, updated, run}`, `user` `{read, quick_timers, pick}`, `reference_tables`, (stage 4) `window` `{with_game, close_after_game_minutes, follows_game, opening, own, own_open, close_due, last, last_at}`: the window following the game, where `own` is `{pid, name, opened}` of the browser the service started itself (null when it owns none), `own_open` whether that process is still the one it recorded, `close_due` when it asks it to close, and `last` its last decision in words, `theme` `{base, rev, accent, pale, from}` (`from`: `"flag"` with `--base`, `"config.json"` when the file judged last held an accepted `theme.base`, else `"default"`) and `actions`: the `service.actions` block with the record's `result` (`built`, `kept-game`, `failed`), `code` (the builder's exit code, null when none ran to its end) and `took_ms` (the last check's time; for a list kept at this start, those of the build it was made by), or null without a step. Every path in it (`data_dir`, `python`, `log.path`, `plan.path`) shows the user's profile folder as `%USERPROFILE%`, which keeps the Windows user name out, and so does `window.last` wherever a folder under it stands in the words (`window.hide_home`). |
+| `GET /api/status` | - | The instance's figures (what `scdash.py status --json` prints under `status`), with `session` `{id, game, last_event, events, unreadable, withheld, withheld_tips}` (`withheld`: notices and objectives of a shape that may name a player, not read; `withheld_tips`: tip-shaped ones, never shown), `board` `{view, auto, rule, why, picked, builds, next_change, problems, problem_list}`, `plan` `{path, loaded, notice, updated, run}`, `user` `{read, quick_timers, pick}`, `reference_tables`, (stage 4) `window` `{with_game, close_after_game_minutes, follows_game, opening, own, own_open, close_due, last, last_at}`: the window following the game, where `own` is `{pid, name, opened}` of the browser the service started itself (null when it owns none), `own_open` whether that process is still the one it recorded, `close_due` when it asks it to close, and `last` its last decision in words, `theme` `{base, rev, accent, pale, pale_light, appearance, from}` (`from`: `"flag"` with `--base`, `"config.json"` when the file judged last held an accepted `theme.base`, else `"default"`) and `actions`: the `service.actions` block with the record's `result` (`built`, `kept-game`, `failed`), `code` (the builder's exit code, null when none ran to its end) and `took_ms` (the last check's time; for a list kept at this start, those of the build it was made by), or null without a step. Every path in it (`data_dir`, `python`, `log.path`, `plan.path`) shows the user's profile folder as `%USERPROFILE%`, which keeps the Windows user name out, and so does `window.last` wherever a folder under it stands in the words (`window.hide_home`). |
 | `GET /api/state` | - | The last message, or 503 `{"error": "no state yet"}` before the first one. |
 | `GET /api/stream` | - | The event stream above. |
 | `POST /api/view` | `{"view": "<name>"}`, one of `now`, `travel`, `mining`, `salvage`, `combat`, `cargo`, `mission`, `refinery`, `selling`, `preflight`, `idle`, `reference` | `{"ok": true, "view": {"name", "auto", "picked"}}`. Any other name is a 400 that lists the twelve. **503** `{"error": "still reading the log: pick again in a moment"}` while the service is catching up on a large log: a pick is kept under the context it was made in, and on a half-read state it would be dropped at once. |

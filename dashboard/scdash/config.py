@@ -79,20 +79,17 @@ DEFAULTS = {
     # asked to close `close_after_game_minutes` after the game exits (0: never).
     "window": {"browser": None, "profile": None, "with_game": "off", "close_after_game_minutes": 5.0},
     # The color the page takes its colors from (design/theme/THEME.md): red, green, blue as MOZA
-    # Cockpit writes an LED color. Checked by theme.parse_base and stored as "r,g,b". Unlike the
-    # other settings it is also looked at while the service runs (Service._refresh_theme).
-    "theme": {"base": "0,0,255"},
+    # Cockpit writes an LED color. Checked by theme.parse_base and stored as "r,g,b". The look
+    # (design/settings/SETTINGS.md): "dark", "light", or "system", which each browser resolves.
+    # Unlike the other settings both are also looked at while the service runs (Service._refresh_theme).
+    "theme": {"base": "0,0,255", "appearance": "dark"},
 }
 
 # Settings that take one of a few words. Anything else takes the default, with a note.
 CHOICES = {
     "window.with_game": ("off", "side", "always"),
+    "theme.appearance": _theme.APPEARANCES,
 }
-
-# Blocks where a key that is wrong refuses the whole block, with the block named in the note, as
-# before T007: the theme, so the note at the start and the service's live look (`theme_setting`,
-# which judges strictly) say the same thing. In any other block that key alone takes its default.
-WHOLE_BLOCK = {"theme"}
 
 # Every number's allowed range, both ends included. A value outside it is a mistake in the file:
 # it takes the default, with a note in the log. (A tiny poll would spin the loop; a zero log size
@@ -209,18 +206,31 @@ def read_config(path):
     return "object", obj
 
 
-def theme_setting(obj):
-    """What a config.json object (read by `read_config`) says the base color is, judged by the
-    rules `load_settings` uses: (canonical "r,g,b", given, note). `given` is True when the file
-    holds an accepted theme.base; `note` is load_settings' note for a refused `theme`, else None.
-    An absent `theme` or `base` is the default."""
-    default = DEFAULTS["theme"]["base"]
+def theme_setting(obj, flag_base=None):
+    """What a config.json object (read by `read_config`) says the theme is, judged by the rules
+    `load_settings` uses: (theme, given, notes). `theme` is {"base": canonical "r,g,b",
+    "appearance": word}, each key judged alone (a refused one takes its default); `given` is True
+    when the file holds an accepted theme.base; `notes` are load_settings' notes for what was
+    refused (a `theme` that is not an object, or one of its keys), else []. An absent `theme` or
+    key is the default.
+
+    `flag_base` is the --base flag's canonical "r,g,b", when the run has one: the file's
+    theme.base is then not read (dropped before it is judged, so it is not noted either), the
+    base is the flag's, and a refused `theme` says so (the review T049's F7: it named 0,0,255)."""
+    default = dict(DEFAULTS["theme"])
+    if flag_base is not None:
+        default["base"] = flag_base
     if "theme" not in obj:
-        return default, False, None
-    ok, val = _check("theme", DEFAULTS["theme"], obj["theme"])
+        return default, False, []
+    th = obj["theme"]
+    if flag_base is not None and isinstance(th, dict):
+        th = {k: v for k, v in th.items() if k != "base"}
+    notes = []
+    ok, val = _check("theme", default, th, notes)
     if not ok:
-        return default, False, _refused("theme")
-    return val["base"], "base" in obj["theme"], None
+        return default, False, ["setting %r has the wrong type or is out of range; using %r" % ("theme", default)]
+    given = flag_base is None and "base" in th and _theme.parse_base(th["base"]) is not None
+    return val, given, notes
 
 
 def _refused(key):
@@ -264,8 +274,8 @@ def _check(key, default, value, notes=None):
     key that is wrong takes its own default with a note, and the rest of the block is kept (a bad
     close delay must not drop the browser setting beside it), and a key the block does not have is
     ignored with a note; without `notes`, the whole block is refused, and an unknown key is ignored
-    silently. A block in `WHOLE_BLOCK` (the theme) is refused whole either way, so the note at the
-    start names it as the live look does."""
+    silently. The theme is judged the same way (a bad theme.base does not reset theme.appearance):
+    `theme_setting` gives its notes to the live look."""
     if key == "theme.base":                          # the one setting with its own parser: stored as "r,g,b"
         rgb = _theme.parse_base(value)
         return rgb is not None, ("%d,%d,%d" % rgb if rgb is not None else None)
@@ -281,7 +291,7 @@ def _check(key, default, value, notes=None):
                 ok, val = _check(name, default[k], v, notes)
                 if ok:
                     out[k] = val
-                elif notes is None or key in WHOLE_BLOCK:
+                elif notes is None:
                     return False, None
                 elif name in CHOICES:
                     notes.append("setting %r must be one of %s; using %r"

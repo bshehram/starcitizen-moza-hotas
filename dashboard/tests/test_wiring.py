@@ -1821,6 +1821,20 @@ def css_rev(css):
     return m.group(1) if m else None
 
 
+def sheet_of(base, appearance="dark"):
+    """(rev, text) of /theme.css for a base ("r,g,b") under an appearance: both looks' tokens."""
+    rgb = theme.parse_base(base)
+    return theme.sheet(theme.derive(rgb)["tokens"], theme.derive(rgb, theme.LIGHT)["tokens"], appearance)
+
+
+def block_of(base, appearance="dark"):
+    """service.theme in the message for a base and an appearance."""
+    rgb = theme.parse_base(base)
+    d, lt = theme.derive(rgb), theme.derive(rgb, theme.LIGHT)
+    return {"base": base, "rev": sheet_of(base, appearance)[0], "accent": "look" if d["hue"] is None else "base",
+            "pale": d["pale"], "pale_light": lt["pale"], "appearance": appearance}
+
+
 class ThemeSettings(unittest.TestCase):
     """load_settings and its one reader of config.json."""
 
@@ -1837,13 +1851,80 @@ class ThemeSettings(unittest.TestCase):
             self.assertEqual(notes, [], value)
 
     def test_a_refused_one_gives_the_default_and_a_note(self):
-        for theme_value in ({"base": "blue"}, {"base": [0, 0, 255.0]}, {"base": "256,0,0"}, {"base": 5},
-                            {"base": None}, {"base": "0,0,255,0"}, "0,255,0", [0, 255, 0], None):
+        """A refused theme.base names itself; a `theme` that is not an object names the group."""
+        for theme_value, named in (({"base": "blue"}, "theme.base"), ({"base": [0, 0, 255.0]}, "theme.base"),
+                                   ({"base": "256,0,0"}, "theme.base"), ({"base": 5}, "theme.base"),
+                                   ({"base": None}, "theme.base"), ({"base": "0,0,255,0"}, "theme.base"),
+                                   ("0,255,0", "theme"), ([0, 255, 0], "theme"), (None, "theme")):
             s, notes = self.load({"theme": theme_value, "port": 50001})
             self.assertEqual(s["theme"]["base"], BLUE, theme_value)
+            self.assertEqual(s["theme"]["appearance"], "dark", theme_value)
             self.assertEqual(s["port"], 50001, "the other settings are still read")
             self.assertEqual(len(notes), 1, (theme_value, notes))
-            self.assertIn("'theme'", notes[0])
+            self.assertIn("setting '%s' has the wrong type" % named, notes[0])
+
+    def test_the_appearance_in_its_three_words(self):
+        for word in ("dark", "light", "system"):
+            s, notes = self.load({"theme": {"base": GREEN, "appearance": word}})
+            self.assertEqual(s["theme"], {"base": GREEN, "appearance": word})
+            self.assertEqual(notes, [], word)
+        s, notes = self.load({"theme": {"base": GREEN}})
+        self.assertEqual(s["theme"], {"base": GREEN, "appearance": "dark"}, "absent: the default")
+        self.assertEqual(config.DEFAULTS["theme"], {"base": BLUE, "appearance": "dark"})
+
+    def test_a_refused_appearance_is_dark_and_leaves_the_base(self):
+        """Each key of a group is judged alone (SETTINGS.md, "Where each setting lives")."""
+        for bad in ("Light", "LIGHT", " light", "light ", "auto", "", None, 1, True, ["light"], {"light": 1}, "dark light"):
+            s, notes = self.load({"theme": {"base": GREEN, "appearance": bad}})
+            self.assertEqual(s["theme"], {"base": GREEN, "appearance": "dark"}, repr(bad))
+            self.assertEqual(notes, ["setting 'theme.appearance' must be one of 'dark', 'light', 'system'; using 'dark'"],
+                             repr(bad))
+
+    def test_a_refused_base_leaves_the_appearance(self):
+        s, notes = self.load({"theme": {"base": "blue", "appearance": "light"}})
+        self.assertEqual(s["theme"], {"base": BLUE, "appearance": "light"})
+        self.assertEqual(notes, ["setting 'theme.base' has the wrong type or is out of range; using '0,0,255'"])
+        s, notes = self.load({"theme": {"base": "blue", "appearance": "nope"}})
+        self.assertEqual(s["theme"], {"base": BLUE, "appearance": "dark"})
+        self.assertEqual(len(notes), 2, "one note for each key")
+
+    def test_every_group_is_judged_key_by_key(self):
+        """Not only the theme: a bad key of the window group takes its own default and leaves the
+        other (THEME.md, "Room for a light look": the whole group was refused before)."""
+        s, notes = self.load({"window": {"browser": "msedge", "profile": 5}, "terminal": {"enabled": "yes"}})
+        self.assertEqual(s["window"], dict(config.DEFAULTS["window"], browser="msedge"))
+        self.assertEqual(s["terminal"], {"enabled": False})
+        self.assertEqual(sorted(notes), ["setting 'terminal.enabled' has the wrong type or is out of range; using False",
+                                         "setting 'window.profile' has the wrong type or is out of range; using None"])
+
+    def test_theme_setting_judges_each_key_alone(self):
+        default = {"base": BLUE, "appearance": "dark"}
+        self.assertEqual(config.theme_setting({}), (default, False, []))
+        self.assertEqual(config.theme_setting({"theme": {"appearance": "light"}}),
+                         ({"base": BLUE, "appearance": "light"}, False, []))
+        self.assertEqual(config.theme_setting({"theme": {"base": "#00FF00", "appearance": "system"}}),
+                         ({"base": GREEN, "appearance": "system"}, True, []))
+        vals, given, notes = config.theme_setting({"theme": {"base": "blue", "appearance": "light"}})
+        self.assertEqual((vals, given, len(notes)), ({"base": BLUE, "appearance": "light"}, False, 1))
+        vals, given, notes = config.theme_setting({"theme": {"base": GREEN, "appearance": 0}})
+        self.assertEqual((vals, given, len(notes)), ({"base": GREEN, "appearance": "dark"}, True, 1))
+        self.assertEqual(config.theme_setting({"theme": "light"}), (default, False, [
+            "setting 'theme' has the wrong type or is out of range; using {'base': '0,0,255', 'appearance': 'dark'}"]))
+
+    def test_theme_setting_under_the_flag(self):
+        """With --base the file's base is neither read nor judged, the base is the flag's, and a
+        refused theme names the flag's base (the review T049's F7)."""
+        flagged = {"base": RED, "appearance": "dark"}
+        self.assertEqual(config.theme_setting({}, RED), (flagged, False, []))
+        self.assertEqual(config.theme_setting({"theme": {"base": "blue", "appearance": "light"}}, RED),
+                         ({"base": RED, "appearance": "light"}, False, []), "the file's base is not judged")
+        self.assertEqual(config.theme_setting({"theme": {"base": GREEN}}, RED), (flagged, False, []))
+        vals, given, notes = config.theme_setting({"theme": {"appearance": "auto"}}, RED)
+        self.assertEqual((vals, given), (flagged, False))
+        self.assertEqual(notes, ["setting 'theme.appearance' must be one of 'dark', 'light', 'system'; using 'dark'"])
+        self.assertEqual(config.theme_setting({"theme": ["light"]}, RED), (flagged, False, [
+            "setting 'theme' has the wrong type or is out of range; using {'base': '255,0,0', 'appearance': 'dark'}"]))
+        self.assertEqual(config.DEFAULTS["theme"], {"base": BLUE, "appearance": "dark"}, "the defaults untouched")
 
     def test_a_file_with_a_byte_order_mark_is_read(self):
         s, notes = self.load(b"\xef\xbb\xbf" + json.dumps({"port": 50001, "theme": {"base": GREEN}}).encode("utf-8"))
@@ -1929,11 +2010,11 @@ class ThemeSheet(WiringCase):
             self.assertEqual(status, 200)
             self.assertEqual(headers["content-type"], "text/css; charset=utf-8")
             self.assertEqual(headers["cache-control"], "no-store")
-            want = theme.sheet(theme.derive((0, 255, 0))["tokens"])
+            want = sheet_of(GREEN)
             self.assertEqual(body.decode("ascii"), want[1])
             self.assertEqual(css_rev(body.decode("ascii")), answers(port)["service"]["theme"]["rev"])
-            self.assertEqual(answers(port)["service"]["theme"], {"base": GREEN, "rev": want[0], "accent": "base",
-                                                                  "pale": theme.derive((0, 255, 0))["pale"]})
+            self.assertEqual(answers(port)["service"]["theme"], block_of(GREEN))
+            self.assertEqual(answers(port)["service"]["theme"]["pale_light"], 0.0, "green's light accent is not quiet")
             for q in ("?v=anything", "?v=" + want[0], "?v=r000000000000&x=1", "?"):
                 self.assertEqual(h.request(port, "GET", "/theme.css" + q)[2], body, q)
             for site in ("cross-site", "same-site"):
@@ -1945,6 +2026,39 @@ class ThemeSheet(WiringCase):
             svc.request_stop()
             t.join(15)
         self.assertEqual(out.get("code"), service.EXIT_OK)
+
+    def test_the_appearance_changed_under_a_running_instance(self):
+        """SETTINGS.md, S1's service tests: the appearance changed in config.json arrives in the
+        next message with a new revision, and /theme.css carries the new color-scheme."""
+        write_config(self.inst.data, {"theme": {"base": GREEN}})
+        self.inst.write_log(RUN_A)
+        svc = self.make(running=False, theme={"base": GREEN, "appearance": "dark"})
+        t, out = run_in_thread(svc)
+        try:
+            run = h.wait_until(lambda: service.read_json(svc.paths.run), 10)
+            port = run["port"]
+            self.assertTrue(h.wait_until(lambda: answers(port), 10))
+            self.assertIn(";color-scheme:dark;", h.request(port, "GET", "/theme.css")[2].decode("ascii"))
+            dark = answers(port)["service"]["theme"]["rev"]
+            for word, scheme in (("light", "light"), ("system", "light dark"), ("dark", "dark")):
+                write_config(self.inst.data, {"theme": {"base": GREEN, "appearance": word}})
+                self.assertTrue(h.wait_until(lambda: answers(port)["service"]["theme"]["appearance"] == word, 15), word)
+                sent = answers(port)["service"]["theme"]
+                self.assertEqual(sent, block_of(GREEN, word))
+                body = h.request(port, "GET", "/theme.css")[2].decode("ascii")
+                self.assertEqual(body, sheet_of(GREEN, word)[1])
+                self.assertIn(";color-scheme:%s;" % scheme, body)
+                self.assertEqual(css_rev(body), sent["rev"])
+                self.assertEqual(svc.status()["theme"]["appearance"], word)
+                self.assertEqual(sent["rev"] == dark, word == "dark", "a new revision with each appearance")
+        finally:
+            svc.request_stop()
+            t.join(15)
+        self.assertEqual(out.get("code"), service.EXIT_OK)
+        log = svc.paths.log.read_text(encoding="utf-8")
+        self.assertIn("theme appearance light (was dark)", log)
+        self.assertIn("theme appearance system (was light)", log)
+        self.assertNotIn("theme base", log, "the base did not change")
 
 
 class ThemeLive(WiringCase):
@@ -1965,13 +2079,68 @@ class ThemeLive(WiringCase):
         write_config(self.inst.data, {"theme": {"base": GREEN}})
         self.look(svc)
         self.assertEqual(sent_theme(svc)["base"], GREEN)
-        self.assertEqual(sent_theme(svc)["rev"], theme.sheet(theme.derive((0, 255, 0))["tokens"])[0])
+        self.assertEqual(sent_theme(svc)["rev"], sheet_of(GREEN)[0])
         self.assertEqual(svc.publishes, sent + 1, "sent on that turn")
         self.assertIn("theme base 0,255,0 (was 0,0,255)", self.logged(svc))
-        self.assertEqual(svc.theme.css, theme.sheet(theme.derive((0, 255, 0))["tokens"])[1].encode("ascii"))
+        self.assertNotIn("theme appearance", self.logged(svc), "the appearance did not change")
+        self.assertEqual(svc.theme.css, sheet_of(GREEN)[1].encode("ascii"))
         self.assertEqual(svc.status()["theme"], dict(sent_theme(svc), **{"from": "config.json"}))
         self.look(svc)
         self.assertEqual(svc.publishes, sent + 1, "nothing changed: nothing sent")
+
+    def test_a_new_appearance_reaches_the_next_message_with_a_new_rev(self):
+        write_config(self.inst.data, {"theme": {"base": GREEN}})
+        svc = self.started(RUN_A, running=False, theme={"base": GREEN, "appearance": "dark"})
+        dark = sent_theme(svc)
+        self.assertEqual(dark, block_of(GREEN, "dark"))
+        for word, scheme in (("light", "light"), ("system", "light dark")):
+            sent = svc.publishes
+            write_config(self.inst.data, {"theme": {"base": GREEN, "appearance": word}})
+            self.look(svc)
+            self.assertEqual(sent_theme(svc), block_of(GREEN, word))
+            self.assertNotEqual(sent_theme(svc)["rev"], dark["rev"])
+            self.assertEqual(svc.publishes, sent + 1, "sent on that turn")
+            self.assertIn(b";color-scheme:%s;" % scheme.encode(), svc.theme.css)
+            self.assertEqual(svc.status()["theme"]["appearance"], word)
+            self.assertEqual(svc.status()["theme"]["from"], "config.json")
+        self.assertIn("theme appearance light (was dark)", self.logged(svc))
+        self.assertIn("theme appearance system (was light)", self.logged(svc))
+        self.assertNotIn("theme base", self.logged(svc))
+
+    def test_a_refused_appearance_is_dark_and_leaves_the_base(self):
+        write_config(self.inst.data, {"theme": {"base": GREEN, "appearance": "light"}})
+        svc = self.started(RUN_A, running=False, theme={"base": GREEN, "appearance": "light"})
+        self.assertEqual(sent_theme(svc)["appearance"], "light")
+        write_config(self.inst.data, {"theme": {"base": GREEN, "appearance": "Light"}})
+        self.look(svc)
+        self.assertEqual(sent_theme(svc), block_of(GREEN, "dark"))
+        self.assertEqual(self.logged(svc).count("config: setting 'theme.appearance' must be one of"), 1)
+        write_config(self.inst.data, {"theme": {"base": "blue", "appearance": "system"}})
+        self.look(svc)
+        self.assertEqual(sent_theme(svc), block_of(BLUE, "system"), "a refused base leaves the appearance")
+        self.assertEqual(svc.status()["theme"]["from"], "default")
+        self.assertEqual(self.logged(svc).count("config: setting 'theme.base' has the wrong type"), 1)
+        write_config(self.inst.data, {"theme": "light"})
+        self.look(svc)
+        self.assertEqual(sent_theme(svc), block_of(BLUE, "dark"), "a theme that is not an object: both defaults")
+
+    def test_the_start_takes_the_appearance_from_the_settings(self):
+        """Before any look, the theme is the start's: load_settings' base and appearance."""
+        svc = self.make(running=False, theme={"base": GREEN, "appearance": "light"})
+        self.assertEqual((svc.theme.text, svc.theme.appearance), (GREEN, "light"))
+        self.assertEqual(svc.theme.css, sheet_of(GREEN, "light")[1].encode("ascii"))
+        for bad in ("Light", None, 3):
+            svc = self.make(running=False, theme={"base": GREEN, "appearance": bad})
+            self.assertEqual(svc.theme.appearance, "dark", repr(bad))
+
+    def test_the_light_tokens_are_the_light_record_s(self):
+        write_config(self.inst.data, {"theme": {"base": RED, "appearance": "light"}})
+        svc = self.started(RUN_A, running=False, theme={"base": RED, "appearance": "light"})
+        self.assertEqual(svc.theme.tokens, theme.derive((255, 0, 0))["tokens"])
+        self.assertEqual(svc.theme.tokens_light, theme.derive((255, 0, 0), theme.LIGHT)["tokens"])
+        self.assertEqual(sent_theme(svc)["pale_light"], 0.219)
+        self.assertEqual(sent_theme(svc)["pale"], 0.812)
+        self.assertEqual(svc.theme.css, sheet_of(RED, "light")[1].encode("ascii"))
 
     def test_never_there_is_the_default_and_nothing_logged(self):
         svc = self.started(RUN_A, running=False)
@@ -1984,17 +2153,30 @@ class ThemeLive(WiringCase):
         self.assertNotIn("config.json", log)
         self.assertNotIn("theme", log)
 
-    def test_gone_is_the_default_logged_once(self):
-        write_config(self.inst.data, {"theme": {"base": GREEN}})
-        svc = self.started(RUN_A, running=False, theme={"base": GREEN})
-        self.assertEqual(sent_theme(svc)["base"], GREEN)
+    def gone_from(self, appearance):
+        """The file gone from under a page in `appearance`: the theme's defaults, both keys."""
+        write_config(self.inst.data, {"theme": {"base": GREEN, "appearance": appearance}})
+        svc = self.started(RUN_A, running=False, theme={"base": GREEN, "appearance": appearance})
+        self.assertEqual(sent_theme(svc), block_of(GREEN, appearance))
         self.assertNotIn("theme base", self.logged(svc), "the first look finds the base the service started with")
         (self.inst.data / config.CONFIG_NAME).unlink()
         for _ in range(3):
             self.look(svc)
-        self.assertEqual(sent_theme(svc)["base"], BLUE)
+        self.assertEqual(sent_theme(svc), block_of(BLUE, "dark"))
+        self.assertEqual((svc.theme.text, svc.theme.appearance), (BLUE, "dark"))
+        self.assertEqual(svc.theme.css, sheet_of(BLUE, "dark")[1].encode("ascii"))
         self.assertEqual(self.logged(svc).count("config.json is gone"), 1)
+        self.assertIn("config.json is gone: the theme takes its defaults, base 0,0,255 and the dark look", self.logged(svc))
         self.assertEqual(svc.status()["theme"]["from"], "default")
+        self.assertEqual(svc.status()["theme"]["appearance"], "dark")
+
+    def test_gone_is_the_default_logged_once(self):
+        self.gone_from("dark")
+
+    def test_gone_from_the_light_look_is_the_dark_look(self):
+        """The file gone takes the default appearance too, not the last one (the review T049's F3:
+        stage A's test started dark, so a look that kept the appearance passed)."""
+        self.gone_from("light")
 
     def test_refused_is_the_default_and_the_note(self):
         write_config(self.inst.data, {"theme": {"base": GREEN}})
@@ -2002,7 +2184,7 @@ class ThemeLive(WiringCase):
         write_config(self.inst.data, {"theme": {"base": "blue"}})
         self.look(svc)
         self.assertEqual(sent_theme(svc)["base"], BLUE)
-        self.assertIn("setting 'theme' has the wrong type", self.logged(svc))
+        self.assertIn("setting 'theme.base' has the wrong type", self.logged(svc))
         self.assertEqual(svc.status()["theme"]["from"], "default")
 
     def test_absent_is_the_default_and_other_keys_need_a_restart(self):
@@ -2016,10 +2198,11 @@ class ThemeLive(WiringCase):
         self.assertNotIn("_note", log)
         self.assertEqual(svc.port, 0, "the running settings are untouched")
 
-    def test_a_damaged_file_keeps_the_theme_and_the_loop_turns(self):
-        write_config(self.inst.data, {"theme": {"base": GREEN}})
+    def damaged_from(self, appearance):
+        """Damaged files under a page in `appearance`: the theme stays, both keys."""
+        write_config(self.inst.data, {"theme": {"base": GREEN, "appearance": appearance}})
         svc = self.started(RUN_A, running=False)
-        self.assertEqual(sent_theme(svc)["base"], GREEN)
+        self.assertEqual(sent_theme(svc), block_of(GREEN, appearance))
         damaged = ((b'{"theme": {"base": "255,0,0"}, "_pad": "' + b"x" * config.MAX_CONFIG_BYTES + b'"}', "larger than"),
                    (b'{"theme": ' + b"[" * 100_000 + b"]" * 100_000 + b"}", "nested too deep"),
                    (b'{"theme": {"base": "255,0,0"', "not JSON"), (b"\xff\xfe\x00", "not UTF-8"),
@@ -2029,13 +2212,26 @@ class ThemeLive(WiringCase):
             turns = svc.publishes
             self.look(svc)
             self.look(svc)
-            self.assertEqual(sent_theme(svc)["base"], GREEN, why)
+            self.assertEqual(sent_theme(svc), block_of(GREEN, appearance), why)
+            # The theme held, not only the last message: a change made without a publish would
+            # still serve its sheet at /theme.css and show in status (T050's mutation run).
+            self.assertEqual((svc.theme.text, svc.theme.appearance), (GREEN, appearance), why)
+            self.assertEqual(svc.theme.css, sheet_of(GREEN, appearance)[1].encode("ascii"), why)
+            self.assertEqual(svc.status()["theme"]["appearance"], appearance, why)
             self.assertEqual(self.logged(svc).count(why), 1, why)
             self.assertEqual(svc.errors, 0, why)
             self.assertGreaterEqual(svc.publishes, turns)
-        write_config(self.inst.data, b"\xef\xbb\xbf" + json.dumps({"theme": {"base": RED}}).encode("utf-8"))
+        write_config(self.inst.data, b"\xef\xbb\xbf" + json.dumps({"theme": {"base": RED, "appearance": appearance}}).encode("utf-8"))
         self.look(svc)
-        self.assertEqual(sent_theme(svc)["base"], RED, "a byte-order mark is read live too")
+        self.assertEqual(sent_theme(svc), block_of(RED, appearance), "a byte-order mark is read live too")
+
+    def test_a_damaged_file_keeps_the_theme_and_the_loop_turns(self):
+        self.damaged_from("dark")
+
+    def test_a_damaged_file_keeps_the_light_look(self):
+        """A damaged file keeps the appearance as well as the base (the review T049's F3: stage A's
+        test started dark, so a look that put a light page back to dark passed)."""
+        self.damaged_from("light")
 
     def test_a_folder_in_its_place_keeps_the_theme_and_is_tried_again(self):
         write_config(self.inst.data, {"theme": {"base": GREEN}})
@@ -2097,13 +2293,13 @@ class ThemeLive(WiringCase):
         self.assertNotIn("has the wrong type", self.logged(svc))
         write_config(self.inst.data, {"theme": {"base": [0, 0]}})
         self.look(svc)
-        self.assertEqual(self.logged(svc).count("config: setting 'theme' has the wrong type"), 1)
+        self.assertEqual(self.logged(svc).count("config: setting 'theme.base' has the wrong type"), 1)
 
     def test_an_empty_theme_is_the_default_from_the_default(self):
         """`{"theme": {}}` names no base: the default, and `status` says it came from the default
         (the review: "from" counted the theme block, not its base)."""
-        self.assertEqual(config.theme_setting({"theme": {}}), (BLUE, False, None))
-        self.assertEqual(config.theme_setting({"theme": {"base": RED}}), (RED, True, None))
+        self.assertEqual(config.theme_setting({"theme": {}}), ({"base": BLUE, "appearance": "dark"}, False, []))
+        self.assertEqual(config.theme_setting({"theme": {"base": RED}}), ({"base": RED, "appearance": "dark"}, True, []))
         write_config(self.inst.data, {"theme": {"base": GREEN}})
         svc = self.started(RUN_A, running=False)
         self.assertEqual(svc.status()["theme"]["from"], "config.json")
@@ -2159,7 +2355,7 @@ class ThemeFirstLook(WiringCase):
             self.assertTrue(run, "run.json is written before the first read")
             status, _, body = h.request(run["port"], "GET", "/theme.css")
             self.assertEqual(status, 200)
-            self.assertEqual(css_rev(body.decode("ascii")), theme.sheet(theme.derive((0, 255, 0))["tokens"])[0])
+            self.assertEqual(css_rev(body.decode("ascii")), sheet_of(GREEN)[0])
             self.assertEqual(svc.status()["theme"]["base"], GREEN)
             self.assertEqual(svc.status()["theme"]["from"], "config.json")
             self.assertFalse(gate.is_set(), "and the first read has not run yet")
@@ -2233,7 +2429,63 @@ class ThemeHeld(WiringCase):
 
 
 class ThemeFlag(WiringCase):
-    """--base on run, start and replay; the file is not read for that run."""
+    """--base on run, start and replay; the file's theme.base is not read for that run, and its
+    theme.appearance still is (SETTINGS.md, "Where each setting lives")."""
+
+    def flagged(self, base, **kw):
+        self.inst.write_log(RUN_A)
+        svc = Service(self.inst.data, self.inst.log, settings(**kw), probe=Probe(False), names=lib.NAMES,
+                      clock=Clock(time.time()), base=base)
+        self.services.append(svc)
+        svc.start_reading()
+        self.drain(svc)
+        return svc
+
+    def test_the_flag_fixes_the_base_and_the_file_still_sets_the_appearance(self):
+        write_config(self.inst.data, {"theme": {"base": RED, "appearance": "light"}})
+        svc = self.flagged(GREEN, theme={"base": RED, "appearance": "light"})
+        self.assertEqual(sent_theme(svc), block_of(GREEN, "light"), "the start: the flag's base, the file's appearance")
+        self.assertEqual(svc.status()["theme"]["from"], "flag")
+        for conf, want in (({"theme": {"base": BLUE, "appearance": "system"}}, "system"),
+                           ({"theme": {"base": "blue", "appearance": "dark"}}, "dark"),
+                           ({"theme": {"appearance": "light"}}, "light"), ({}, "dark")):
+            write_config(self.inst.data, conf)
+            svc._next_theme_check = 0.0
+            svc.tick()
+            self.assertEqual(sent_theme(svc), block_of(GREEN, want), conf)
+            self.assertEqual(svc.status()["theme"]["from"], "flag", conf)
+        log = svc.paths.log.read_text(encoding="utf-8")
+        self.assertNotIn("theme base", log, "the base never moved")
+        self.assertNotIn("'theme.base'", log, "the file's base is not read, so it is not judged either")
+        self.assertIn("theme appearance system (was light)", log)
+
+    def test_the_gone_and_the_refused_lines_name_the_flag_s_base(self):
+        """Under the flag the live look still logs a refused `theme` and a file gone, and each line
+        names the base in use, the flag's, which stays (the review T049's F7: they said "takes the
+        default base" and "using {'base': '0,0,255', ...}")."""
+        write_config(self.inst.data, {"theme": {"appearance": "light"}})
+        svc = self.flagged(GREEN, theme={"base": RED, "appearance": "light"})
+
+        def look(conf):
+            if conf is None:
+                (self.inst.data / config.CONFIG_NAME).unlink()
+            else:
+                write_config(self.inst.data, conf)
+            svc._next_theme_check = 0.0
+            svc.tick()
+            return svc.paths.log.read_text(encoding="utf-8")
+
+        log = look({"theme": "light"})
+        self.assertEqual(sent_theme(svc), block_of(GREEN, "dark"))
+        self.assertIn("config: setting 'theme' has the wrong type or is out of range; using "
+                      "{'base': '0,255,0', 'appearance': 'dark'}", log)
+        log = look({"theme": {"base": RED, "appearance": "light"}})
+        self.assertEqual(sent_theme(svc), block_of(GREEN, "light"))
+        log = look(None)
+        self.assertEqual(sent_theme(svc), block_of(GREEN, "dark"))
+        self.assertEqual(svc.status()["theme"]["from"], "flag")
+        self.assertIn("config.json is gone: the theme takes the default look, dark; the base stays 0,255,0 (--base)", log)
+        self.assertNotIn("0,0,255", log, "the default base is named nowhere: it is not the one in use")
 
     def test_run_takes_the_flag_and_ignores_the_file(self):
         write_config(self.inst.data, {"theme": {"base": RED}})
@@ -2250,7 +2502,7 @@ class ThemeFlag(WiringCase):
         time.sleep(1.5)
         self.assertEqual(answers(self.inst.port)["service"]["theme"]["base"], GREEN, "the file is not read")
         r = h.cli("status", "--data", self.inst.data)
-        self.assertRegex(r.stdout, r"Theme +0,255,0 \(flag\)")
+        self.assertRegex(r.stdout, r"Theme +0,255,0 \(flag\), dark\n")
         self.assertEqual(h.status(self.inst.port)["theme"]["from"], "flag")
 
     def test_start_hands_the_flag_to_the_background_instance(self):
@@ -2306,11 +2558,13 @@ class ThemeFlag(WiringCase):
         r = h.cli("start", *self.inst.args())
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         try:
-            self.assertRegex(h.cli("status", "--data", self.inst.data).stdout, r"Theme +0,0,255 \(default\)")
-            write_config(self.inst.data, {"theme": {"base": "0 255 0"}})
+            self.assertRegex(h.cli("status", "--data", self.inst.data).stdout, r"Theme +0,0,255 \(default\), dark\n")
+            write_config(self.inst.data, {"theme": {"base": "0 255 0", "appearance": "light"}})
             self.assertTrue(h.wait_until(lambda: answers(self.inst.port)["service"]["theme"]["base"] == GREEN, 20),
                             "picked up within a loop turn, with no game process")
-            self.assertRegex(h.cli("status", "--data", self.inst.data).stdout, r"Theme +0,255,0 \(config.json\)")
+            st = h.cli("status", "--data", self.inst.data)
+            self.assertRegex(st.stdout, r"Theme +0,255,0 \(config.json\), light\n")
+            self.assertEqual(h.status(self.inst.port)["theme"]["appearance"], "light")
         finally:
             h.end_instance(self.inst.data)
 

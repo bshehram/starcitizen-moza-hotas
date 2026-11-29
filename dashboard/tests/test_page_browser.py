@@ -1061,8 +1061,10 @@ class ThemeInTheBrowser(unittest.TestCase):
                                            "!document.getElementById('view-wait')", 20), "the page drew nothing")
         return self.page
 
-    def rev_of(self, base):
-        return self.theme.sheet(self.theme.derive(self.theme.parse_base(base))["tokens"])[0]
+    def rev_of(self, base, appearance="dark"):
+        rgb = self.theme.parse_base(base)
+        return self.theme.sheet(self.theme.derive(rgb)["tokens"], self.theme.derive(rgb, self.theme.LIGHT)["tokens"],
+                                appearance)[0]
 
     def want(self, base):
         return {k: css_color(v) for k, v in self.theme.derive(self.theme.parse_base(base))["tokens"].items()}
@@ -1246,17 +1248,887 @@ class ThemeInTheBrowser(unittest.TestCase):
         self.set_base("255,0,0")
         p = self.open()
         self.assertTrue(p.wait("%s === %s" % (APPLIED, json.dumps(self.rev_of("255,0,0"))), 10))
+        import test_page_static as S
         root = stylesheet_root()
         fixed = [k for k in root if k.startswith("--c-") and k not in self.want("0,0,255")]
-        self.assertEqual(len(fixed), 13)
+        self.assertEqual(len(fixed), 14)
         got = self.colors(fixed)
-        self.assertEqual(got, {k: css_color(root[k]) for k in fixed})
+        self.assertEqual(got, {k: css_color(S.halves(root[k])[1]) for k in fixed}, "the dark look: a pair's dark half")
         self.assertEqual(self.colors(list(self.want("255,0,0"))), self.want("255,0,0"))
+
+
+# ---------------------------------------------------------------- the light look (design/settings/SETTINGS.md, S1)
+
+# The page's EventSource with every state message passed through window.__edit (a function of the
+# parsed message, or null) before the page sees it: a test puts an alert of a tone, a passing
+# joystick list or a red feed line on the page that the sample log does not have.
+EDIT = r"""
+(() => {
+  const Real = window.EventSource;
+  window.__edit = null;
+  const W = function (url) {
+    const es = new Real(url);
+    const add = es.addEventListener.bind(es);
+    es.addEventListener = (type, fn, opt) => add(type, (e) => {
+      if (type !== "state" || !window.__edit) return fn(e);
+      fn({ data: JSON.stringify(window.__edit(JSON.parse(e.data))) });
+    }, opt);
+    return es;
+  };
+  W.CLOSED = Real.CLOSED; W.OPEN = Real.OPEN; W.CONNECTING = Real.CONNECTING;
+  window.EventSource = W;
+})();
+"""
+
+# The box one pixel inside an element's edge, in whole pixels: a box on a half pixel blends its
+# edge with the page's ground, which differs between the looks.
+INNER_BOX = r"""
+((sel) => {
+  const e = document.querySelector(sel);
+  if (!e || !e.getClientRects().length) return null;
+  const r = e.getBoundingClientRect();
+  const x = Math.ceil(r.left) + 1, y = Math.ceil(r.top) + 1;
+  return { x: x, y: y, width: Math.floor(r.right) - 1 - x, height: Math.floor(r.bottom) - 1 - y };
+})(%s)
+"""
+
+# The computed colors of the page's ground, a pane and a label.
+GROUNDS = r"""
+(() => {
+  const cs = (sel) => getComputedStyle(document.querySelector(sel));
+  return { body_bg: cs("body").backgroundColor, body: cs("body").color, pane: cs(".strip").backgroundColor,
+           label: cs(".si--loc .si__k").color };
+})()
+"""
+
+# Every drawn element of the page, with each color it computes (the review T049's probe p_page.py,
+# made a test for its F1): its path (tag, id or classes, four levels), whether it is inside a
+# signal surface (the selector list given, the design's, not read from the stylesheet), whether it
+# holds text of its own, its color, ground, background image, border colors, shadow, an SVG's
+# stroke and fill, outline, color-scheme, the first ground under it (and whether an image lies on
+# the way), whether it is masked, and its ::before and ::after colors when they draw.
+WALK = r"""
+((SURF) => {
+  const out = [];
+  const path = (el) => { const p = []; for (let e = el; e && e !== document.documentElement && p.length < 4; e = e.parentElement) {
+      let s = e.tagName.toLowerCase(); if (e.id) s += "#" + e.id;
+      else if (typeof e.className === "string" && e.className.trim()) s += "." + e.className.trim().split(/\s+/).join(".");
+      p.unshift(s); } return p.join(">"); };
+  const clear = (c) => c === "rgba(0, 0, 0, 0)" || c === "transparent";
+  const ground = (el) => { let img = false; for (let e = el; e; e = e.parentElement) { const cs = getComputedStyle(e);
+      if (cs.backgroundImage !== "none") img = true; if (!clear(cs.backgroundColor)) return [cs.backgroundColor, img]; }
+      return ["none", img]; };
+  for (const el of document.querySelectorAll("body, body *")) {
+    if (!el.getClientRects().length) continue;
+    const cs = getComputedStyle(el);
+    if (cs.visibility === "hidden") continue;
+    const own = Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim());
+    const g = ground(el);
+    const b = (side) => parseFloat(cs["border" + side + "Width"]) > 0 && cs["border" + side + "Style"] !== "none" ? cs["border" + side + "Color"] : "";
+    const svg = !!el.closest("svg");
+    const rec = { p: path(el), s: !!el.closest(SURF), own: own, c: cs.color, bg: cs.backgroundColor,
+                  bi: cs.backgroundImage === "none" ? "" : cs.backgroundImage,
+                  bd: [b("Top"), b("Right"), b("Bottom"), b("Left")].join("|"), sh: cs.boxShadow === "none" ? "" : cs.boxShadow,
+                  st: svg ? cs.stroke : "", fi: svg ? cs.fill : "", ol: cs.outlineStyle !== "none" ? cs.outlineColor : "",
+                  sc: cs.colorScheme, g: g[0], gi: g[1], tx: own ? el.textContent.trim().slice(0, 30) : "",
+                  mk: cs.maskImage && cs.maskImage !== "none" ? 1 : 0 };
+    for (const pse of ["::before", "::after"]) {
+      const ps = getComputedStyle(el, pse);
+      if (ps.content && ps.content !== "none" && ps.content !== "normal")
+        rec[pse] = [ps.color, ps.backgroundColor, ps.backgroundImage === "none" ? "" : ps.backgroundImage].join("|");
+    }
+    out.push(rec);
+  }
+  return out;
+})(%s)
+"""
+WALK_COLORS = ("c", "bg", "bi", "bd", "sh", "st", "fi", "ol", "::before", "::after")
+
+
+def rgb_of(value):
+    """(r, g, b) of a computed rgb() or rgba() color, else None (alpha left out, as the probe did)."""
+    m = re.fullmatch(r"rgba?\(([^)]*)\)", value or "")
+    if not m:
+        return None
+    v = [float(x) for x in m.group(1).replace("/", ",").split(",")]
+    return int(v[0]), int(v[1]), int(v[2])
+
+
+def png_pixels(data):
+    """A screenshot PNG decoded with the standard library: (width, height, the pixels' bytes as
+    RGBA). Only what the browser writes: 8-bit RGB or RGBA, not interlaced."""
+    import struct
+    import zlib
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a PNG"
+    pos, idat, head = 8, [], None
+    while pos < len(data):
+        n, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + n]
+        if kind == b"IHDR":
+            head = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            idat.append(body)
+        pos += 12 + n
+    w, h, depth, ctype, _, _, interlace = head
+    assert depth == 8 and ctype in (2, 6) and not interlace, head
+    bpp = 4 if ctype == 6 else 3
+    raw, stride, prev, out = zlib.decompress(b"".join(idat)), w * bpp, bytearray(w * bpp), bytearray()
+    for y in range(h):
+        f, cur = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = cur[i - bpp] if i >= bpp else 0
+            b, c = prev[i], (prev[i - bpp] if i >= bpp else 0)
+            if f == 1:
+                cur[i] = (cur[i] + a) & 255
+            elif f == 2:
+                cur[i] = (cur[i] + b) & 255
+            elif f == 3:
+                cur[i] = (cur[i] + (a + b) // 2) & 255
+            elif f == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                cur[i] = (cur[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        out += cur if bpp == 4 else bytes(v for k in range(w) for v in (*cur[k * 3:k * 3 + 3], 255))
+        prev = cur
+    return w, h, bytes(out)
+
+
+# How far a channel may differ between two paints of the same pixels and still count as the same:
+# the red hatching's repeating gradient is rasterized a little differently from one paint to the
+# next, by 1 of 255 on a lattice along its stripes [seen 2026-11-28: the review T049 once on the
+# failed preflight's view, 20,396 pixels; the lead twice on the red alert, 12,784 of 1838x127, every
+# one off by exactly 1 on #2E1212 or #1A0B0B, text, icon and border equal]. A look difference is
+# tens of units (the light ink on a dark fill, a light ground through a surface).
+PIXEL_NOISE = 1
+
+# The time the test's own alerts carry, one fixed instant for every look (the red feed line's `t`).
+# The page writes an alert's `t_ms` beside its kind as a clock time (app.js `timeText`), so a time
+# read from the clock for each look changed that text when a minute ended between the dark and the
+# light shot [seen 2026-11-28, T050: the amber alert differed on 69 pixels, all in its kind and time
+# line]. `LightLookHarness` checks it with no browser.
+ALERT_T_MS = int(datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc).timestamp() * 1000)
+
+# The strip's text, read just before and just after each shot of the pixel test. The strip's clock
+# has proportional digits, so its block changes width each minute and every block after it moves by
+# a fraction of a pixel [seen 2026-11-29, T050's probe: the clock's block 277.22, 277.53, 277.72 and
+# 275.61 px wide at 5:23 to 5:26 AM; the joystick cell 146 px wide after the rounding of
+# `INNER_BOX`, then 147]. A pair whose shots were not taken under the same strip text is taken
+# again, both shots back to back, at most RETAKES times.
+STRIP_TEXT = "document.querySelector('.strip').textContent"
+RETAKES = 3
+
+# How many more pairs a surface that differs gets (the lead's choice, 2026-11-29): the renderer
+# paints a small icon's edge in one of two states, either look in either [seen 2026-11-29, T050: the
+# failed preflight feed's first icon, four corner pixels 13 units apart, and once both pairs
+# mismatched with the states swapped]. The surface passes when any dark shot of it matches any
+# light shot; a look difference is the same at every paint and never matches.
+DIFF_PAIRS = 3
+
+
+def differing(a, b, tolerance=0):
+    """How many pixels of two decoded screenshots of one size differ ((w, h, rgba, ...) each) by
+    more than `tolerance` in a channel."""
+    assert a[:2] == b[:2], (a[:2], b[:2])
+    pa, pb = a[2], b[2]
+    if not tolerance:
+        return sum(1 for i in range(0, len(pa), 4) if pa[i:i + 4] != pb[i:i + 4])
+    return sum(1 for i in range(0, len(pa), 4) if pa[i:i + 4] != pb[i:i + 4]
+               and max(abs(pa[i + k] - pb[i + k]) for k in range(4)) > tolerance)
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class LightLookInTheBrowser(unittest.TestCase):
+    """theme.appearance on the page (SETTINGS.md, S1's browser tests): the look's tokens on the
+    ground, a pane and a label for each appearance under each emulated scheme; the signal surfaces
+    the same in both looks to the pixel; a status mark on the ground takes the ink and keeps the
+    fixed color inside an alert; "system" follows the scheme with no message; no type under 18 px
+    in the light look; every drawn element of every view walked in both looks (the light page
+    outside the surfaces, the dark look inside them); and the ring on a changed number of the rig
+    diagram, in both looks.
+
+    One service on samples/preflight_fail.log (the stick base missing: the failed preflight, the
+    strip's red cell and the red alert are real), with a stand-in game so the live look runs once a
+    second; alerts of the other tones, a passing joystick list and a red feed line are put on the
+    page by EDIT."""
+
+    BASE = "0,0,255"
+
+    @classmethod
+    def setUpClass(cls):
+        from scdash import theme
+        cls.theme = theme
+        cls.scene = Scene("preflight_fail.log", plan=RUN_A_PLAN, settings={"theme": {"base": cls.BASE}})
+        cls.addClassCleanup(cls.scene.stop)
+        cls.scene.start()
+        cls.edge = Edge(find_edge())
+        cls.addClassCleanup(cls.edge.close)
+        cls.page = cls.edge.new_page(cls.scene.url, before=(EDIT, HUSH))
+        cls.addClassCleanup(cls.page.close)
+        if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
+            raise AssertionError("the page drew nothing")
+
+    def tearDown(self):
+        p = self.page
+        p.js("window.__edit = null; window.__es.hush = null;"
+             " if (!document.getElementById('toast').hidden) document.getElementById('toast').click();"
+             " if (!document.getElementById('panel').hidden) document.getElementById('sw-more').click();")
+        p.call("Emulation.setEmulatedMedia", {"features": []})
+        p.call("Fetch.disable")
+        p.size(1920, 1080)
+        p.js("document.documentElement.dataset.terminal = 'off'")
+        self.appearance("dark")
+        self.post("/api/view/live", {})
+
+    # helpers
+    def post(self, path, body):
+        return self.page.js("window.scdash.post(%s, %s)" % (json.dumps(path), json.dumps(body)))
+
+    def rev(self, appearance):
+        rgb = self.theme.parse_base(self.BASE)
+        return self.theme.sheet(self.theme.derive(rgb)["tokens"], self.theme.derive(rgb, self.theme.LIGHT)["tokens"],
+                                appearance)[0]
+
+    def appearance(self, word):
+        """config.json's theme.appearance set, and the page waited for until it applied the sheet."""
+        conf = {"terminal": {"enabled": False}, "theme": {"base": self.BASE, "appearance": word}}
+        (self.scene.inst.data / "config.json").write_text(json.dumps(conf), encoding="utf-8")
+        self.assertTrue(self.page.wait("%s === %s" % (APPLIED, json.dumps(self.rev(word))), 15),
+                        "the page did not take %s" % word)
+
+    def scheme(self, value):
+        self.page.call("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-color-scheme", "value": value}]})
+        time.sleep(0.1)
+
+    def look(self, light):
+        rgb = self.theme.parse_base(self.BASE)
+        return {k: css_color(v) for k, v in self.theme.derive(rgb, self.theme.LIGHT if light else self.theme.DARK)["tokens"].items()}
+
+    def redraw(self):
+        """A change, so a message goes out (and passes through EDIT); then it is undone."""
+        a = self.post("/api/timers/add", {"label": "Redraw", "minutes": 30})
+        self.assertTrue(a.get("ok"), a)
+        self.post("/api/timers/remove", {"id": a["timer"]["id"]})
+        time.sleep(0.4)
+
+    def pick(self, name):
+        a = self.post("/api/view", {"view": name})
+        self.assertTrue(a.get("ok"), a)
+        self.assertTrue(self.page.wait("document.getElementById('view-host').className === 'v v--%s'" % name, 10), name)
+        time.sleep(0.3)
+
+    def shot(self, selector):
+        """The element's inner box, once no animation runs (the failed preflight's head fades in
+        when it is drawn again, reduced motion or not)."""
+        self.assertTrue(self.page.wait("document.getAnimations().every((a) => a.playState !== 'running')", 5))
+        box = self.page.js(INNER_BOX % json.dumps(selector))
+        self.assertTrue(box and box["width"] > 4 and box["height"] > 4, "nothing drawn at %s: %s" % (selector, box))
+        data = base64.b64decode(self.page.call("Page.captureScreenshot", {"format": "png", "clip": dict(box, scale=1)},
+                                               timeout=60)["data"])
+        return png_pixels(data) + (data,)
+
+    def show_alert(self, level):
+        alert = {"id": "test-" + level, "level": level, "kind": "Test " + level, "title": "A %s alert" % level,
+                 "text": "Its text, in the secondary color", "do": "Do this now", "t_ms": ALERT_T_MS}
+        self.page.js("window.__edit = (p) => { p.board.alerts = [%s]; return p; }" % json.dumps(alert))
+        self.redraw()
+        self.assertTrue(self.page.wait("!!document.querySelector('#alerts .alert--%s:not(.alert--line)')" % level, 5))
+
+    def show_toast(self):
+        p = self.page
+        p.call("Fetch.enable", {"patterns": [{"urlPattern": "*/api/view*", "requestStage": "Request"}]})
+        p.click("#sw-more")
+        p.wait("!document.getElementById('panel').hidden", 5)
+        p.click('#picks .pick[data-view="combat"]')
+        end, rid = time.monotonic() + 10, None
+        while rid is None and time.monotonic() < end:
+            p.pump(0.1)
+            ev = p.take_events("Fetch.requestPaused")
+            rid = ev[0]["params"]["requestId"] if ev else None
+        self.assertIsNotNone(rid, "the pick was not sent")
+        body = base64.b64encode(b'{"error": "still reading the log: pick again in a moment"}').decode()
+        p.call("Fetch.fulfillRequest", {"requestId": rid, "responseCode": 503, "body": body,
+                                        "responseHeaders": [{"name": "Content-Type", "value": "application/json"}]})
+        p.call("Fetch.disable")
+        self.assertTrue(p.wait("!document.getElementById('toast').hidden", 5))
+        time.sleep(0.3)                                # the toast is above the panel (z-index 30 over 20)
+
+    def hide_toast_and_panel(self):
+        p = self.page
+        p.js("if (!document.getElementById('toast').hidden) document.getElementById('toast').click();"
+             " if (!document.getElementById('panel').hidden) document.getElementById('sw-more').click();")
+        self.assertTrue(p.wait("document.getElementById('toast').hidden && document.getElementById('panel').hidden", 5))
+        time.sleep(SETTLE)
+
+    # the checks
+    def test_each_appearance_under_each_scheme_colors_the_ground_a_pane_and_a_label(self):
+        p = self.page
+        for word in ("dark", "light", "system"):
+            self.appearance(word)
+            for scheme in ("dark", "light"):
+                self.scheme(scheme)
+                light = word == "light" or (word == "system" and scheme == "light")
+                want = self.look(light)
+                got = p.js(GROUNDS)
+                self.assertEqual(got, {"body_bg": want["--c-bg"], "body": want["--c-text"], "pane": want["--c-pane"],
+                                       "label": want["--c-text-3"]}, "%s under a %s scheme" % (word, scheme))
+                self.assertEqual(p.js("getComputedStyle(document.documentElement).colorScheme"),
+                                 {"dark": "dark", "light": "light", "system": "light dark"}[word])
+
+    def test_system_follows_the_scheme_with_no_reload_and_no_message(self):
+        p = self.page
+        self.appearance("system")
+        self.scheme("dark")
+        p.js("window.__marker = 'kept'; window.__es.hush = 'all'")    # from here on no message reaches the page
+        dark = p.js(GROUNDS)["body_bg"]
+        self.scheme("light")
+        self.assertEqual(p.js(GROUNDS)["body_bg"], self.look(True)["--c-bg"])
+        self.assertNotEqual(dark, self.look(True)["--c-bg"])
+        self.scheme("dark")
+        self.assertEqual(p.js(GROUNDS)["body_bg"], dark)
+        self.assertEqual(p.js("window.__marker"), "kept", "no reload")
+        p.js("window.__es.hush = null")
+
+    def capture(self, word, view, extra, sel):
+        """One surface in the look `word` (already applied): its shot, and the strip's text around
+        it, or None when the strip changed during the shot."""
+        p = self.page
+        p.js("window.__edit = null")
+        self.pick(view) if view != "preflight" else self.post("/api/view/live", {})
+        if view == "preflight":
+            self.assertTrue(p.wait("document.getElementById('app').classList.contains('is-fail')", 10))
+        if extra in ("warn", "ok", "bad"):
+            self.show_alert(extra)
+        elif extra == "toast":
+            self.show_toast()
+        before = p.js(STRIP_TEXT)
+        shot = self.shot(sel)
+        after = p.js(STRIP_TEXT)
+        if extra == "toast":
+            self.hide_toast_and_panel()
+        return shot, (before if before == after else None)
+
+    def test_a_signal_surface_is_the_same_in_both_looks_to_the_pixel(self):
+        """Each surface captured one pixel inside its box under dark and under light: the failed
+        preflight's view and feed, a warn, a bad and an ok alert, the strip's red cell, the toast.
+        A capture of the page's own ground is taken too: it must differ, or the check proves nothing.
+        A pair is compared only when both shots were taken under the same strip text: the strip's
+        clock changes width each minute and moves the blocks after it by a fraction of a pixel, so
+        a pair the clock moved between is taken again, back to back (`RETAKES`). A surface that
+        differs gets up to `DIFF_PAIRS` more pairs, each back to back, and passes when any dark
+        shot matches any light shot: the renderer paints a small icon's edge in one of two states
+        from one paint to the next, while a look difference is the same at every paint. Every
+        differing pair is written to stderr with its shots."""
+        cases = (("preflight", None, "#view"), ("preflight", None, ".feed"), ("now", None, "#alerts .alert--bad"),
+                 ("now", "warn", "#alerts .alert--warn"), ("now", "ok", "#alerts .alert--ok"),
+                 ("now", "bad", "#alerts .alert--bad"), ("now", None, "#b-sticks"), ("now", "toast", "#toast"),
+                 ("now", None, ".si--loc"))
+        shots = {}
+        for word in ("dark", "light"):
+            self.appearance(word)
+            for view, extra, sel in cases:
+                shots[(word, sel, extra)] = self.capture(word, view, extra, sel)
+
+        def again():
+            for word in ("dark", "light"):
+                self.appearance(word)
+                shots[(word, sel, extra)] = self.capture(word, view, extra, sel)
+
+        def pair():
+            """The pair of this case, taken under one strip text."""
+            for retake in range(RETAKES + 1):
+                (a, ta), (b, tb) = shots[("dark", sel, extra)], shots[("light", sel, extra)]
+                if ta is not None and ta == tb:
+                    return a, b
+                if retake == RETAKES:
+                    self.fail("%s (%s): the strip changed between the shots of every pair (%r, %r)" % (sel, extra, ta, tb))
+                again()
+
+        def kept(a, b, prefix):
+            where = Path(tempfile.mkdtemp(prefix=prefix))
+            for word, s in (("dark", a), ("light", b)):
+                (where / ("%s_%s.png" % (re.sub(r"\W+", "_", sel).strip("_"), word))).write_bytes(s[3])
+            return where
+
+        def count(a, b):
+            return differing(a, b, PIXEL_NOISE) if a[:2] == b[:2] else a[0] * a[1]
+
+        for view, extra, sel in cases:
+            a, b = pair()
+            n = count(a, b)
+            if sel == ".si--loc":
+                self.assertGreater(n, 1000, "the page's own ground changes with the look")
+                continue
+            darks, lights = [a], [b]
+            while n:
+                sys.stderr.write("\n%s (%s) differed on %d pixels between the looks in pair %d (%sx%s and %sx%s), both"
+                                 " in %s\n" % (sel, extra, count(a, b), len(darks), a[0], a[1], b[0], b[1],
+                                                kept(a, b, "scdash-shots-first-")))
+                if len(darks) > DIFF_PAIRS:
+                    self.fail("%s (%s) differs on %d pixels between the looks in every one of %d pairs, no dark shot"
+                              " matching a light one; the last pair is in %s"
+                              % (sel, extra, n, len(darks), kept(a, b, "scdash-shots-")))
+                again()
+                a, b = pair()
+                darks.append(a)
+                lights.append(b)
+                n = min(count(d, l) for d in darks for l in lights)
+
+    def test_a_status_mark_takes_the_ink_on_the_ground_and_the_fixed_color_in_an_alert(self):
+        p = self.page
+        self.appearance("light")
+        self.pick("now")
+        line = {"id": "red-line", "rev": 1, "t": "2026-11-28T12:00:00.000Z", "session": "x", "offset": 0,
+                "kind": "test", "level": "alert", "text": "A red feed line"}
+        p.js("window.__edit = (p) => { p.state.preflight = Object.assign({}, p.state.preflight, {ok: true, order: 'usual', missing: []});"
+             " p.state.feed = (p.state.feed || []).concat([%s]); p.board.alerts = [%s]; return p; }"
+             % (json.dumps(line), json.dumps({"id": "w", "level": "warn", "kind": "Test", "title": "Amber"})))
+        self.redraw()
+        self.assertTrue(p.wait("document.getElementById('s-sticks').classList.contains('sticks--ok')", 5))
+        got = p.js("({pass: getComputedStyle(document.getElementById('s-sticks')).color,"
+                   " line: getComputedStyle(document.querySelector('.feed .ev--bad')).color,"
+                   " kind: getComputedStyle(document.querySelector('#alerts .alert--warn .alert__kind')).color,"
+                   " title: getComputedStyle(document.querySelector('#alerts .alert--warn .alert__title')).color})")
+        ink = {k: css_color(v) for k, v in self.theme.LIGHT.status.items()}
+        fixed = {k: css_color(v) for k, v in self.theme.DARK.status.items()}
+        self.assertEqual(got["pass"], ink["ok"], "the strip's PASS on the light ground: the ink")
+        self.assertEqual(got["line"], ink["bad"], "a red feed line on the light ground: the ink")
+        self.assertEqual(got["kind"], fixed["warn"], "inside an alert: the fixed amber")
+        self.assertEqual(got["title"], self.look(False)["--c-text"], "an alert's title in the dark look's text")
+
+    def test_no_text_under_18_px_in_the_light_look(self):
+        p = self.page
+        self.appearance("light")
+        problems = []
+        p.js("document.getElementById('sw-more').click()")
+        for name in view_names():
+            self.pick(name)
+            for w, h in TARGETS:
+                for term in ("on", "off"):
+                    p.size(w, h)
+                    p.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
+                    time.sleep(0.1)
+                    problems += ["%s %dx%d terminal %s: %s" % (name, w, h, term, x) for x in p.js(SMALL_TYPE)]
+        p.js("document.getElementById('sw-more').click()")
+        self.assertEqual(problems, [])
+
+    def stage(self, view, extra=None, failing=True):
+        """A view drawn for the walk, with `extra` on it: three alerts and a red feed line, the desk
+        panel, the "no connection" banner, or the rig reference under Salvage. `failing`: the
+        scene's Live view is the failed preflight (this class's own scene)."""
+        p = self.page
+        p.js("window.__edit = null")
+        if view == "preflight" and failing:
+            self.post("/api/view/live", {})
+            self.assertTrue(p.wait("document.getElementById('app').classList.contains('is-fail')", 10))
+        else:
+            self.pick(view)
+        if view == "reference":                        # the same page in both looks
+            self.assertTrue(p.wait("!!document.querySelector('.rig .tab[data-page=\"grip_front\"]')", 10), "rig.json drawn")
+            time.sleep(SETTLE)
+            p.click('.rig .tab[data-page="grip_front"]')
+            self.assertTrue(p.wait("window.scdash.rig().state.page === 'grip_front'", 5))
+        if extra == "alerts":
+            alerts = [{"id": "t-" + lv, "level": lv, "kind": "Test " + lv, "title": "A %s alert" % lv,
+                       "text": "Its text, in the secondary color", "do": "Do this now", "t_ms": ALERT_T_MS}
+                      for lv in ("bad", "warn", "ok")]
+            line = {"id": "red-line", "rev": 1, "t": "2026-11-28T12:00:00.000Z", "session": "x", "offset": 0,
+                    "kind": "test", "level": "alert", "text": "A red feed line"}
+            p.js("window.__edit = (p) => { p.board.alerts = %s; p.state.feed = (p.state.feed || []).concat([%s]); return p; }"
+                 % (json.dumps(alerts), json.dumps(line)))
+            self.redraw()
+            self.assertTrue(p.wait("document.querySelectorAll('#alerts .alert').length >= 3", 5))
+        elif extra == "panel":
+            p.click("#sw-more")
+            self.assertTrue(p.wait("!document.getElementById('panel').hidden", 5))
+            time.sleep(0.3)
+        elif extra == "offline":
+            p.js("document.body.classList.add('is-offline'); document.getElementById('offline').hidden = false")
+        elif extra == "salvage":
+            self.assertTrue(p.wait("!!document.querySelector('.rig .mode[data-mode=\"salvage\"]')", 10))
+            time.sleep(SETTLE)
+            if p.js("window.scdash.rig().state.mode") != "salvage":
+                p.click('.rig .mode[data-mode="salvage"]')
+            self.assertTrue(p.wait("window.scdash.rig().state.mode === 'salvage'", 5))
+            time.sleep(SETTLE)
+        # The pointer away from everything that lights when pointed at (a number, a row, a button).
+        p.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 5, "y": 5, "button": "none", "buttons": 0})
+        time.sleep(0.1)
+        self.assertTrue(p.wait("document.getAnimations().every((a) => a.playState !== 'running')", 5))
+
+    def unstage(self, extra):
+        p = self.page
+        if extra == "panel":
+            p.js("if (!document.getElementById('panel').hidden) document.getElementById('sw-more').click()")
+            self.assertTrue(p.wait("document.getElementById('panel').hidden", 5))
+            time.sleep(0.3)
+        elif extra == "offline":
+            p.js("document.body.classList.remove('is-offline'); document.getElementById('offline').hidden = true")
+
+    def walk_both_looks(self, scenes, failing, surfaces):
+        """{(look, size, view, extra): the walk} for each scene in the dark and the light look."""
+        p, walks = self.page, {}
+        for word in ("dark", "light"):
+            self.appearance(word)
+            for size in TARGETS:
+                p.size(*size)
+                for view, extra in scenes:
+                    self.stage(view, extra, failing)
+                    walks[(word, size, view, extra)] = p.js(WALK % json.dumps(surfaces), timeout=120)
+                    self.unstage(extra)
+        p.size(1920, 1080)
+        return walks
+
+    def test_every_drawn_element_in_the_light_look(self):
+        """Every drawn element of every view, both ways up, with three alerts and a red feed line,
+        the desk panel, the "no connection" banner and the rig reference under Salvage, walked in
+        the dark look and in the light one, on this class's scene (the failed preflight) and on a
+        second one with data, so that the views draw their figures, tables and lists (the whole of
+        samples/run_a.log with its plan, in a second tab of the same browser: its Cargo and Salvage
+        views draw a figure with a unit, which the first scene and run_a stopped at MIC-L2 draw in no
+        view; T050's probe). The review T049's F1: the browser tests read a few colors, so a
+        page part wrongly given `color-scheme: dark` passed. In the light look:
+        - outside a signal surface, `color-scheme` is light, no color is one the dark look alone
+          has (a derived token, a status color, a fixed fill, the shadow and the scrim), and text of
+          its own is 4.5:1 or better on the first ground under it (not where an image lies on the
+          way or the element is masked: a diagram's numbers, the hatching);
+        - inside one (the design's five, not the stylesheet's list), every color equals the dark
+          look's, and `color-scheme` is dark.
+        The page draws the same elements in both looks, or the comparison would mean nothing."""
+        import test_page_static as S
+        rgb = self.theme.parse_base(self.BASE)
+        dark = [css_color(v) for v in self.theme.derive(rgb)["tokens"].values()]
+        light = [css_color(v) for v in self.theme.derive(rgb, self.theme.LIGHT)["tokens"].values()]
+        dark += [css_color(v) for v in self.theme.DARK.status.values()]
+        light += [css_color(v) for v in self.theme.LIGHT.status.values()]
+        for name, value in stylesheet_root().items():
+            lt, dk = S.halves(value)
+            if lt is not None:                         # a pair: the status colors, the shadow, the scrim
+                dark.append(css_color(dk))
+                light.append(css_color(lt))
+            elif S.FIXED_FILL.search("var(%s)" % name):
+                dark.append(css_color(dk))
+        dark_only = sorted(set(dark) - set(light))
+        self.assertGreaterEqual(len(dark_only), 20, dark_only)
+        surfaces = ", ".join(S.SURFACES)
+        scenes = [(v, None) for v in view_names()] + [("now", "alerts"), ("now", "panel"), ("now", "offline"),
+                                                      ("reference", "salvage")]
+        walks = {("preflight_fail",) + k: w for k, w in self.walk_both_looks(scenes, True, surfaces).items()}
+        scene = Scene("run_a.log", plan=RUN_A_PLAN, settings={"theme": {"base": self.BASE}})
+        self.addCleanup(scene.stop)
+        scene.start()
+        page = self.edge.new_page(scene.url, before=(EDIT, HUSH))
+        try:
+            self.assertTrue(page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20))
+            self.page, self.scene = page, scene            # the helpers on the second scene, until the walk is done
+            try:
+                walks.update({("run_a",) + k: w for k, w in
+                              self.walk_both_looks([(v, None) for v in view_names()], False, surfaces).items()})
+            finally:
+                del self.page, self.scene                  # the class's own again, for tearDown
+        finally:
+            # The tab closed, not only its connection, and the class's tab brought back to the
+            # front: a tab opened later takes the foreground, and one left behind it gets no pointer
+            # hit-testing (the ring test's hover failed after this test in the whole suite).
+            page.close()
+            self.edge.browser.call("Target.closeTarget", {"targetId": page.target_id})
+            self.page.call("Page.bringToFront")
+            self.assertTrue(self.page.wait("document.visibilityState === 'visible'", 5), "the class's tab in front again")
+        figures = sum(1 for k, w in walks.items() if k[0] == "run_a" for e in w if "fig__unit" in e["p"])
+        self.assertGreater(figures, 0, "the second scene drew no figure's unit: the walk would miss them")
+        problems, inside, outside = [], 0, 0
+        for (where_from, word, size, view, extra), w in walks.items():
+            if word != "light":
+                continue
+            where = "%s: %s%s %dx%d" % (where_from, view, " " + extra if extra else "", size[0], size[1])
+            d = walks[(where_from, "dark", size, view, extra)]
+            self.assertEqual([e["p"] for e in w], [e["p"] for e in d], "%s: the looks drew other elements" % where)
+            for a, b in zip(d, w):
+                if b["s"]:
+                    inside += 1
+                    diff = [k for k in WALK_COLORS if a.get(k) != b.get(k)]
+                    if diff or b["sc"] != "dark":
+                        problems.append("%s %s: inside a signal surface, %s differs from the dark look (%s); scheme %s"
+                                        % (where, b["p"], diff, [(a.get(k), b.get(k)) for k in diff][:2], b["sc"]))
+                    continue
+                outside += 1
+                if b["sc"] != "light":
+                    problems.append("%s %s: color-scheme %s outside a signal surface" % (where, b["p"], b["sc"]))
+                for k in WALK_COLORS:
+                    hit = [c for c in dark_only if c in (b.get(k) or "")]
+                    if hit:
+                        problems.append("%s %s: %s holds the dark look's %s" % (where, b["p"], k, hit))
+                fg, ground = rgb_of(b["c"]), rgb_of(b["g"])
+                if b["own"] and not b["mk"] and not b["gi"] and fg and ground:
+                    ratio = self.theme.contrast(fg, ground)
+                    if ratio < 4.5:
+                        problems.append("%s %s: %r at %.2f:1 (%s on %s)" % (where, b["p"], b["tx"], ratio, b["c"], b["g"]))
+        self.assertGreater(inside, 100, "the walk saw the signal surfaces")
+        self.assertGreater(outside, 1000, "the walk saw the page")
+        self.assertEqual(problems[:25], [], "%d problems in all" % len(problems))
+
+    def test_the_ring_on_a_changed_number_in_both_looks(self):
+        """A number whose job changes in the chosen mode has a 2 px ring of the accent, 2 px off the
+        disc, and 4 px pointed at; a plain number has none, and pointed at its 3 px; an axis word
+        keeps its box. The user's yes, 2026-11-28 (both looks)."""
+        p = self.page
+        for word in ("dark", "light"):
+            self.appearance(word)
+            self.pick("reference")
+            self.assertTrue(p.wait("!!document.querySelector('.rig .tab[data-page=\"grip_front\"]')", 10), "rig.json drawn")
+            time.sleep(SETTLE)
+            p.click('.rig .tab[data-page="grip_front"]')
+            self.assertTrue(p.wait("window.scdash.rig().state.page === 'grip_front'", 5))
+            time.sleep(SETTLE)
+            if p.js("window.scdash.rig().state.mode") != "salvage":
+                p.click('.rig .mode[data-mode="salvage"]')
+            self.assertTrue(p.wait("window.scdash.rig().state.mode === 'salvage'", 5))
+            time.sleep(SETTLE)
+            want = self.look(word == "light")
+            pane, accent = want["--c-pane"], want["--c-accent"]
+            shadow = "(el) => getComputedStyle(el).boxShadow"
+            p.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 5, "y": 5, "button": "none", "buttons": 0})
+            time.sleep(0.1)
+            em = p.js("[...document.querySelectorAll('.rig .dn.dn--em:not(.dn--axis):not(.is-hot):not(.is-sel)')].map(%s)" % shadow)
+            self.assertTrue(em, "no changed number on the grip's front page under Salvage")
+            ring = "%s 0px 0px 0px 2px, %s 0px 0px 0px 4px" % (pane, accent)
+            self.assertEqual(set(em), {ring}, word)
+            plain = p.js("[...document.querySelectorAll('.rig .dn:not(.dn--em):not(.dn--quiet):not(.dn--axis):not(.is-hot):not(.is-sel)')].map(%s)" % shadow)
+            self.assertTrue(plain)
+            self.assertEqual(set(plain), {"none"}, word)
+            key = p.js("document.querySelector('.rig .dn.dn--em:not(.dn--axis)').dataset.key")
+            x, y = p.center('.rig .dn[data-key="%s"]' % key)
+            p.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y, "button": "none", "buttons": 0})
+            self.assertTrue(p.wait("document.querySelector('.rig .dn[data-key=\"%s\"]').classList.contains('is-hot')" % key, 5))
+            self.assertEqual(p.js("getComputedStyle(document.querySelector('.rig .dn[data-key=\"%s\"]')).boxShadow" % key),
+                             "%s 0px 0px 0px 2px, %s 0px 0px 0px 6px" % (pane, accent), "pointed at: 4 px")
+            key = p.js("document.querySelector('.rig .dn:not(.dn--em):not(.dn--quiet):not(.dn--axis):not(.dn--off)').dataset.key")
+            x, y = p.center('.rig .dn[data-key="%s"]' % key)
+            p.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y, "button": "none", "buttons": 0})
+            self.assertTrue(p.wait("document.querySelector('.rig .dn[data-key=\"%s\"]').classList.contains('is-hot')" % key, 5))
+            self.assertEqual(p.js("getComputedStyle(document.querySelector('.rig .dn[data-key=\"%s\"]')).boxShadow" % key),
+                             "%s 0px 0px 0px 2px, %s 0px 0px 0px 5px" % (pane, accent), "a plain number: 3 px, as before")
+            p.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 5, "y": 5, "button": "none", "buttons": 0})
+            # An axis word keeps its box: on the levers page, where one changes job under Salvage
+            # ("Dial", the SPEEDBRAKE axis); the grip's front page has none, and the check passed
+            # on an empty list there (the review T049's F4).
+            p.click('.rig .tab[data-page="levers"]')
+            self.assertTrue(p.wait("window.scdash.rig().state.page === 'levers'", 5))
+            self.assertTrue(p.wait("window.scdash.rig().state.mode === 'salvage'", 5))
+            time.sleep(SETTLE)
+            p.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 5, "y": 5, "button": "none", "buttons": 0})
+            time.sleep(0.1)
+            axis = p.js("[...document.querySelectorAll('.rig .dn--axis.dn--em:not(.is-hot):not(.is-sel)')].map(%s)" % shadow)
+            self.assertTrue(axis, "no axis word changes job on the levers page under Salvage: the check would prove nothing")
+            self.assertEqual(set(axis), {"%s 0px 0px 0px 2px inset" % accent}, (word, axis))
 
 
 # ---------------------------------------------------------------- the harness itself, with no browser
 
-PORT_TEXT = "9333\n/devtools/browser/0b7c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
+class _Recorder:
+    """A page that records the scripts it is given and says yes to every wait."""
+
+    def __init__(self):
+        self.scripts = []
+
+    def js(self, script, timeout=None):
+        self.scripts.append(script)
+
+    def wait(self, script, seconds=None):
+        return True
+
+    def call(self, method, params=None, timeout=None):
+        return {}
+
+
+class LightLookHarness(unittest.TestCase):
+    """The three things that make `LightLookInTheBrowser`'s pixel test hold from one paint to the
+    next, with no browser: the comparison lets a channel move by `PIXEL_NOISE` (1 of 255, the
+    hatching's raster) and no further; the test's own alerts carry one time in both looks
+    (`ALERT_T_MS`), so a minute that ends between the dark and the light shot changes nothing
+    (`show_alert` and `stage()` themselves are run, on a page that records their scripts); and a
+    pair is compared only when both shots were taken under the same strip text, else taken again
+    (`RETAKES`; the test method itself is run, with its `capture` scripted), while a difference
+    under one strip text still fails."""
+
+    @staticmethod
+    def pixels(w, h, rgba=(0x2E, 0x12, 0x12, 255)):
+        return [w, h, bytearray(bytes(rgba) * (w * h))]
+
+    def test_a_lattice_off_by_one_is_the_same_and_two_is_not(self):
+        a = self.pixels(4, 4)
+        b = self.pixels(4, 4)
+        for i in range(0, 16, 2):                      # every other pixel: #2E1212 painted as #2F1313
+            b[2][i * 4] += 1
+            b[2][i * 4 + 1] += 1
+        self.assertEqual(differing(a, b), 8, "the lattice is there")
+        self.assertEqual(differing(a, b, PIXEL_NOISE), 0, "a raster's 1 of 255 is the same pixel")
+        c = self.pixels(4, 4)
+        c[2][5 * 4 + 2] += 2                           # one channel of one pixel moved by 2
+        self.assertEqual(differing(a, c, PIXEL_NOISE), 1, "2 of 255 counts")
+        d = self.pixels(4, 4)
+        d[2][0:4] = bytes((0x5E, 0x42, 0x42, 255))     # a look difference: tens of units
+        self.assertEqual(differing(a, d, PIXEL_NOISE), 1)
+
+    def scripts_at(self, clock, run):
+        """The alert scripts `run(fake self)` gives the page with the clock reading `clock`."""
+        from types import SimpleNamespace
+        page = _Recorder()
+        me = SimpleNamespace(page=page, redraw=lambda: None, pick=lambda view: None, assertTrue=self.assertTrue)
+        with mock.patch.object(time, "time", return_value=clock):
+            run(me)
+        scripts = [s for s in page.scripts if "p.board.alerts" in s]
+        self.assertEqual(len(scripts), 1, page.scripts)
+        return scripts[0]
+
+    def test_the_tests_own_alerts_carry_one_time_across_a_minute(self):
+        """A dark shot just before a minute ends and a light one just after: the same alerts,
+        to the byte, each with `ALERT_T_MS` (T050: the amber alert's time line differed)."""
+        edge = (time.time() // 60 + 1) * 60
+        for name, run in (("show_alert", lambda me: LightLookInTheBrowser.show_alert(me, "warn")),
+                          ("stage", lambda me: LightLookInTheBrowser.stage(me, "now", "alerts"))):
+            before, after = self.scripts_at(edge - 0.5, run), self.scripts_at(edge + 0.5, run)
+            self.assertEqual(before, after, "%s: the alerts changed with the clock" % name)
+            times = re.findall(r'"t_ms": (\d+)', before)
+            self.assertTrue(times, name)
+            self.assertEqual(set(times), {str(ALERT_T_MS)}, name)
+
+    @staticmethod
+    def shot(w, h, rgba=(0x2E, 0x12, 0x12, 255)):
+        return (w, h, bytes(rgba) * (w * h), b"")
+
+    def pixel_test(self, script):
+        """`LightLookInTheBrowser`'s pixel test run with `capture` replaced: `script(word, sel, n)`
+        gives the n-th shot of `sel` in the look `word` and the strip text around it. Returns how
+        many shots each (look, selector, extra) took, also kept as `self.counts` (with what went to
+        stderr as `self.err`) for a test that expects a failure; the shots kept go to a folder
+        removed after."""
+        import contextlib
+        import io
+        from types import SimpleNamespace
+        counts, err = {}, io.StringIO()
+        self.counts, self.err = counts, err
+
+        def capture(word, view, extra, sel):
+            key = (word, sel, extra)
+            counts[key] = counts.get(key, 0) + 1
+            return script(word, sel, counts[key])
+
+        me = SimpleNamespace(appearance=lambda word: None, capture=capture, assertGreater=self.assertGreater,
+                             fail=self.fail)
+        where = tempfile.TemporaryDirectory()
+        self.addCleanup(where.cleanup)
+        with mock.patch.object(tempfile, "mkdtemp", return_value=where.name), contextlib.redirect_stderr(err):
+            LightLookInTheBrowser.test_a_signal_surface_is_the_same_in_both_looks_to_the_pixel(me)
+        return counts
+
+    def ground(self, word):
+        """The page's own ground, which must differ between the looks."""
+        return self.shot(40, 30, (0x10, 0x14, 0x24, 255) if word == "dark" else (0xF0, 0xF2, 0xF8, 255))
+
+    def test_a_pair_the_strip_moved_between_is_taken_again(self):
+        """The joystick cell shot at 5:19 in the dark look and at 5:20 in the light one (one pixel
+        wider, as seen); the view with the strip changing during its dark shot; the toast with the
+        strip changing during every shot of its first two pairs, each pair unlike (so a pair shot
+        while the strip changed, if compared, fails even after the one retake a difference gets).
+        Each pair is taken again until the strip holds, and the retakes match."""
+        def script(word, sel, n):
+            if sel == ".si--loc":
+                return self.ground(word), "5:19 AM"
+            if n == 1 and sel == "#b-sticks":
+                return (self.shot(146, 81), "5:19 AM") if word == "dark" else (self.shot(147, 81), "5:20 AM")
+            if n == 1 and sel == "#view" and word == "dark":
+                return self.shot(4, 4, (0, 0, 0, 255)), None
+            if n <= 2 and sel == "#toast":
+                return (self.shot(5, 5) if word == "dark" else self.shot(4, 4)), None
+            return self.shot(4, 4), "5:20 AM"
+        counts = self.pixel_test(script)
+        for sel, times in (("#b-sticks", 2), ("#view", 2), ("#toast", 3)):
+            extra = "toast" if sel == "#toast" else None
+            self.assertEqual((counts[("dark", sel, extra)], counts[("light", sel, extra)]), (times, times), sel)
+        self.assertEqual(self.err.getvalue(), "", "no pair differed once the strip held")
+        self.assertEqual(counts[("dark", ".feed", None)], 1, "a pair under one strip text is not taken again")
+
+    def test_a_difference_under_one_strip_text_still_fails(self):
+        def script(word, sel, n):
+            if sel == ".si--loc":
+                return self.ground(word), "5:19 AM"
+            if sel == "#b-sticks" and word == "light":
+                return self.shot(4, 4, (0x30, 0x12, 0x12, 255)), "5:19 AM"
+            return self.shot(4, 4), "5:19 AM"
+        with self.assertRaisesRegex(AssertionError, r"#b-sticks \(None\) differs on 16 pixels between the looks in"
+                                                    r" every one of 4 pairs"):
+            self.pixel_test(script)
+        self.assertEqual((self.counts[("dark", "#b-sticks", None)], self.counts[("light", "#b-sticks", None)]),
+                         (DIFF_PAIRS + 1, DIFF_PAIRS + 1), "every pair taken, both looks")
+        self.assertEqual(self.err.getvalue().count("#b-sticks (None) differed on 16 pixels"), DIFF_PAIRS + 1,
+                         "every difference is said")
+
+    def test_two_states_swapped_pass_by_a_cross_match(self):
+        """The feed icon's two states, A and B: dark A with light B, then dark B with light A (as
+        seen). No pair matches, but a dark shot matches a light one: two pairs, and a pass."""
+        a_state, b_state = (0x7D, 0x83, 0x93, 255), (0x73, 0x78, 0x86, 255)
+
+        def script(word, sel, n):
+            if sel == ".si--loc":
+                return self.ground(word), "5:19 AM"
+            if sel == ".feed":
+                first = (word == "dark") == (n % 2 == 1)
+                return self.shot(4, 4, a_state if first else b_state), "5:19 AM"
+            return self.shot(4, 4), "5:19 AM"
+        counts = self.pixel_test(script)
+        self.assertEqual((counts[("dark", ".feed", None)], counts[("light", ".feed", None)]), (2, 2))
+
+    def test_a_difference_for_two_pairs_passes_on_the_third(self):
+        def script(word, sel, n):
+            if sel == ".si--loc":
+                return self.ground(word), "5:19 AM"
+            if sel == ".feed" and word == "light" and n <= 2:
+                return self.shot(4, 4, (0x73, 0x78, 0x86, 255)), "5:19 AM"
+            return self.shot(4, 4), "5:19 AM"
+        counts = self.pixel_test(script)
+        self.assertEqual((counts[("dark", ".feed", None)], counts[("light", ".feed", None)]), (3, 3))
+        self.assertEqual(self.err.getvalue().count(".feed (None) differed"), 2)
+
+    def test_a_difference_once_is_taken_again_and_passes(self):
+        """The light shot of the feed differs once (a repaint's edge), the retake matches."""
+        def script(word, sel, n):
+            if sel == ".si--loc":
+                return self.ground(word), "5:19 AM"
+            if sel == ".feed" and word == "light" and n == 1:
+                return self.shot(4, 4, (0x73, 0x78, 0x86, 255)), "5:19 AM"
+            return self.shot(4, 4), "5:19 AM"
+        counts = self.pixel_test(script)
+        self.assertEqual((counts[("dark", ".feed", None)], counts[("light", ".feed", None)]), (2, 2))
+        self.assertEqual(counts[("dark", "#view", None)], 1, "a pair that matches is not taken again")
+        self.assertIn(".feed (None) differed on 16 pixels", self.err.getvalue())
+
+    def test_capture_says_when_the_strip_changed_during_its_shot(self):
+        """`capture` itself, on a page whose strip reads "5:19 AM" until the shot and "5:20 AM"
+        from the shot on (a minute ending during it), and on one that holds still."""
+        from types import SimpleNamespace
+        for during, want in (("5:20 AM", None), ("5:19 AM", "5:19 AM")):
+            strip = {"text": "5:19 AM"}
+            page = _Recorder()
+            page.js = lambda script, timeout=None: strip["text"] if script == STRIP_TEXT else None
+
+            def shot(sel):
+                strip["text"] = during
+                return "the shot"
+            noop = lambda *a, **k: None                 # noqa: E731
+            me = SimpleNamespace(page=page, pick=noop, post=noop, show_alert=noop, show_toast=noop,
+                                 hide_toast_and_panel=noop, shot=shot, assertTrue=self.assertTrue)
+            for view, extra in (("now", None), ("preflight", None), ("now", "toast"), ("now", "warn")):
+                strip["text"] = "5:19 AM"
+                self.assertEqual(LightLookInTheBrowser.capture(me, "dark", view, extra, "#b-sticks"),
+                                 ("the shot", want), (during, view, extra))
+
+    def test_a_strip_that_never_holds_still_fails(self):
+        def script(word, sel, n):
+            return self.shot(4, 4), "%s %d" % (word, n)
+        with self.assertRaisesRegex(AssertionError, r"#view \(None\): the strip changed between the shots of every pair"):
+            self.pixel_test(script)
+
+
+PORT_TEXT ="9333\n/devtools/browser/0b7c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
 
 
 class EdgeHarness(unittest.TestCase):

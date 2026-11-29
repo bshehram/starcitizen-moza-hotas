@@ -53,8 +53,9 @@
     "close_after_game_minutes": 5.0
   },
 
-  "_theme": "The color the page takes its colors from. base: red, green, blue, each 0 to 255, written as MOZA Cockpit shows an LED color, so the screen matches the rig's lights. \"0,0,255\" is blue; \"0,255,0\" green. The hue and the saturation are used; how bright each part of the page is belongs to the design, and red, amber and green keep their meanings. A base with no color (white, gray, black) gives a gray page with the look's own cyan accent. Also accepted: \"rgb(0,0,255)\", \"#0000FF\" and [0, 0, 255]. Unlike the other settings this one is picked up while the service runs: within a second with the game running, within about ten seconds without.",
+  "_theme": "The page's colors. base: the color the page takes its colors from: red, green, blue, each 0 to 255, written as MOZA Cockpit shows an LED color, so the screen matches the rig's lights. \"0,0,255\" is blue; \"0,255,0\" green. The hue and the saturation are used; how bright each part of the page is belongs to the design, and red, amber and green keep their meanings. A base with no color (white, gray, black) gives a gray page with the look's own accent. Also accepted: \"rgb(0,0,255)\", \"#0000FF\" and [0, 0, 255]. appearance: \"dark\" (the default), \"light\" or \"system\", which follows Windows' app mode through the browser (a plain browser tab follows the browser's own light or dark setting). Alerts and the failed preflight look the same in all three. Each key is judged alone: a refused one takes its default and leaves the other. Unlike the other settings these two are picked up while the service runs: within a second with the game running, within about ten seconds without.",
   "theme": {
-    "base": "0,0,255"
+    "base": "0,0,255",
+    "appearance": "dark"
   }
 }
