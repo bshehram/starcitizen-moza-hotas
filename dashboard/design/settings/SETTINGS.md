@@ -336,8 +336,9 @@ message shows it.
 **While it is open,** a message that carries other settings (a change made in another window, or
 in the file) updates the controls, except a color field the user has typed in and not applied.
 
-**Not in it,** by this design: the terminal's switch (stage 4b's, and it needs a restart today);
-a reset button (three settings, each one click from its default, and the help line names the
+**Not in it,** by this design: the terminal's switch (the user asked for it on 2026-11-30; it is
+stage S4, designed in [`S4-terminal-switch.md`](S4-terminal-switch.md), a fourth setting live in
+this pop-up); a reset button (three settings, each one click from its default, and the help line names the
 rig's blue); presets; any other key of `config.json`.
 
 ### Appearance: Dark, Light, System
