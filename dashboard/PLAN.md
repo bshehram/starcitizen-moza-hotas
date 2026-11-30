@@ -3,15 +3,30 @@
 **Status: being built, stage by stage. Six sessions so far (2026-11-27 to 2026-11-29); the
 sixth (SCBOT-1, from about 5 AM on 2026-11-29) closed in the late morning with `main` at
 `7531f5c` (actions C1). "Where the build stands" below is the account of what
-exists, what is open and what to do next, in order: start there.** **In flight in the seventh
-session** (SCBOT-1, from 11:31 AM on 2026-11-29, on this plan only): terminal 4b-C (`T027`,
-worktree `.claude/worktrees/T027`, fixed after its conformance review `T083`, being confirmed;
-merged onto S3 by the lead before its commit); each task's brief is in `.claude/scbot/queue/`,
-its notes in `.claude/scbot/notes/<id>/`. Landed in it so far: the scan design's review (`T067`),
-telemetry 6b-B (`T031`, reviewed by `T077`), settings S2 (`T042`, reviewed by `T076`) and
-settings S3 (`T043`, reviewed by `T081`, confirmed by `T093`); outside this folder, the crew's
-switch to Opus 5.5 only (`3d48fdf`, `902bcd6`, the guard reinstalled at 6:50 PM). Written 2026-11-26, reviewed
+exists, what is open and what to do next, in order: start there.** The seventh session
+(2026-11-29) landed the scan design's review (`T067`), telemetry 6b-B and settings S2, and
+confirmed S3 and 4b-C; outside this folder, the crew's switch to Opus 5.5 only (`3d48fdf`,
+`902bcd6`). **The eighth session** (SCBOT-1, from 8:07 AM on 2026-11-30) found **the side
+monitor connected** (below), landed settings S3 (`6d66d85`), a test fix (`b976a8f`) and terminal
+4b-C (`201559f`, merged onto S3 by a Worker), and ran the second-display checks (`T008`). **In
+flight at 9:30 AM:** the side-screen fix (`T098`, worktree `.claude/worktrees/T098`), telemetry
+6b-C (`T032`, `.claude/worktrees/T032`) and terminal 4b-D (`T028`, `.claude/worktrees/T028`),
+the last two side by side on the page files, to be merged by the lead; each task's brief is in
+`.claude/scbot/queue/`, its notes in `.claude/scbot/notes/<id>/`. Written 2026-11-26, reviewed
 2026-11-27 against the user's logs and this PC (corrections are marked **[seen 2026-11-27]**).
+
+**The side monitor, 2026-11-30 [seen at 8:11 AM in `winutil.monitors()`]:** to the left of the
+main 4K screen, in portrait, 1080x1920, bottom edges aligned (Windows bounds -1080,240 to
+0,2160). Windows put it at 150 % by default; the user set it to 100 % at about 8:10 AM, as
+planned (§15), so the page gets the 1080x1920 its portrait layout was designed for, and both
+readings of a window position (physical and scaled) agree on this PC. **First finding:** `open`
+said "full screen on the second display", and Edge put the window full screen on the main screen
+(the user moved it by hand). Cause, shown by `T008`: `--window-position` is the window's
+top-left, and with no `--window-size` Edge gave the window the main screen's default size
+(1905x2092), so most of it lay on the main screen, where full screen went. Position and size
+together (the side display inset 100 px) land full screen on the side from a fresh profile and
+from every remembered placement tried; the fix is `T098`. The user asked for the window to start
+on the side screen.
 
 ## Where the build stands
 
@@ -36,9 +51,11 @@ quotes.*
   board (6b-A and 6b-A2) and, from the seventh session, **the reader run by the service, 6b-B**
   (the page draws nothing of it until 6b-C); and the Claude terminal's
   program (4b-A) with, from the sixth session, **its service side, 4b-B** (`6f461dd`: the
-  output stream, the four routes, the rules for starting and ending; `terminal.enabled` stays
-  false outside tests until stage C); and, last, **actions C1, the game's actions inside Find**
-  (`7531f5c`, `T004`, reviewed by `T064`, a fix round, the reviewer's confirming round).
+  output stream, the four routes, the rules for starting and ending) and, from the eighth,
+  **4b-C, the window key** (`201559f`; `terminal.enabled` stays false outside tests until the
+  panel, 4b-D); **actions C1, the game's actions inside Find** (`7531f5c`, `T004`, reviewed by
+  `T064`, a fix round, the reviewer's confirming round); and **settings S2, the frame**
+  (`c4ea03d`, seventh session) and **S3, the gear and the pop-up** (`6d66d85`, eighth).
 - **Outside this folder, on `main` from the sixth session:** the game plan knowledge base's tool,
   `tools/gameplan.py`, stages A and B (`bfd7c95`, `961b23c`). Its `build` writes `data/plan.json`
   whole from `gameplan/data/state.json`, so the board's plan comes from it now: **never edit
@@ -50,37 +67,41 @@ quotes.*
   2026-11-29 (§15). Reviewed by `T067` in the seventh session (buildable after its fixes; the
   lists lacked lone rocks and pieces, which the user chose to show, §15), who folded the fixes
   into the design and retook the captures. Next: the build (`T063`), after S3 and C2.
-- **Not built:** the window taking a forced layout's shape (`T059`);
-  actions C2; the terminal's stages 4b-C and 4b-D; telemetry 6b-C; scan readings; and stage 7 (docs and routines). Stage 5 is a flown session and the
-  user's verdict. The second-display checks wait for the side monitor, which is **not connected
-  yet** **[seen at 10:58 AM: Windows lists one display, 3840x2160; `data/service.log` says "with_game
-  is "side" with one display: the window was not opened" at each of today's game starts, the
-  last at 10:29 AM]**.
-- **The live service runs through the logon task** and was restarted twice today for new service
-  code: after S1 (stopped at 8:11:04 AM, up again at 8:11:06) and after 4b-B (stopped at
-  10:20:01 AM; the instance now running, `pythonw.exe` pid 29684, was created at 10:20:03 AM
-  with `svchost.exe` as its parent) **[seen in `data/service.log` and the process table at about
-  11:00 AM]**. It answers on port 47826 from the repo's own `dashboard/data`, with the default
-  base color in the dark look, `window.with_game` = "side" and the actions list current **[seen
-  at 10:58 AM in `status`]**. The task also brought the service back at this morning's sign-in
-  ("Only the user can do these"). The game has been running since 10:29 AM.
-- **The suite passes on `7531f5c`:** 1,411 tests, OK, in 1,182 s, on the staged tree before the
-  commit (by the lead's report). C1's fixer had the same count in 1,239 s, 12 skipped, the game
-  running, on an export of `6f461dd` with the patch (`.claude/scbot/notes/T004/fix1/HANDOFF.md`).
-  C1 also fixed the race in `test_page_rig`'s `RigInTheBrowser.setUpClass` that failed once in
-  4b-B's run (its commit message). Not run again for this text. The
-  guard's installed copy matches its source (`python tools/scbot.py check`: "all good" **[seen
-  at 10:58 AM]**).
+- **Not built:** the window opening on the side screen (`T098`, being built); the window taking a
+  forced layout's shape (`T059`, after `T098`: the same file); telemetry 6b-C and terminal 4b-D
+  (being built); actions C2; scan readings; and stage 7 (docs and routines). Stage 5 is a flown
+  session and the user's verdict.
+- **The second-display checks** (`T008`, 2026-11-30, the game not running; figures in
+  `.claude/scbot/notes/T008/NOTES.md`) **[seen]**: with position and size, full screen on the side
+  monitor gives the page exactly 1080x1920; `window.FRAME` = (16, 39) is exact (`--main`: window
+  1936x1119, page 1920x1080; `--portrait`: 1096x1959, page 1080x1920); `close_windows` closed 18
+  real windows, each browser gone within 0.5 s with its lock file, so `--disable-background-mode`
+  is not needed; the whole window's private working set 117 MB on Now, 130 to 140 MB on the rig
+  reference and in the user's own window (budget 250 MB); a fresh profile held connections to four
+  Microsoft and CDN addresses on port 443 for its first two minutes, the user's profile none in
+  335 s; **every launch took the foreground**, even with a no-activate start-up state, and a plain
+  Tk window started the same way did too, so whether the window takes the focus from the game is
+  still the user's check, as is a rotation made while it is open. When Edge already runs from the
+  profile, it takes the launch and drops the placement switches; `T098` keeps the launch and says
+  so in `open`'s output (the lead's choice; refusing it was the other way).
+- **The live service runs through the logon task.** Restarted this morning on S3's code (8:11 AM,
+  because the service reads `web/` from disk on each request, so S3's page files in the tree
+  needed S3's service) and on 4b-C's (9:22 AM, pid 10128) **[seen in `status`]**. At about 8:10
+  AM, before those, the instance from this morning's sign-in had been up about 7 minutes.
+- **The suite passes on `201559f`:** 1,605 tests, OK, in 1,679 s, 13 skipped (the usual 12, and
+  `test_open`'s shortcut check, which needs a git checkout and passes in the main tree), on an
+  export of exactly that tree (the merge Worker's run, 8:52 to 9:20 AM; the lead checked that
+  `main` with the two patches gives the same tree, `31e5669`). S3 alone: 1,541 OK in 1,614 s on
+  the lead's export of `6d66d85`'s tree. Its gear test passed or failed by the time of day (a long
+  place name 0 to 4 px over its box at 1554 px, the first one-row width); fixed in the test
+  (`b976a8f`); the same zero slack was at the old edge, 1500 px, before S3 ("Left open").
 - **Loaded, not yet flown:** the same two binding changes as at the fifth close (the wing swap,
   and pin on a tap of the COM hat press); no binding, card or rig file changed today **[seen:
   `git diff --stat 1858d1f` over `MOZA.xml`, `web/rig/` and `tools/regen_cards.py`]**, so the rig
   reference still marks 14 rows flown and 20 unverified.
-- **Nothing uncommitted but this text.** `main` equals `origin/main` at `7531f5c`, and nothing
-  else is staged **[seen at 11:16 AM]**. The three worktrees of the day (`T004`, `T006`, `T026`)
-  and their branches are removed, with the user's OK, after the lead checked that each one's
-  changes equal its commit (`7531f5c`, `5c904f4`, `6f461dd`; by the lead's report): `git
-  worktree list` shows the main tree only, and `main` is the only local branch **[seen at
-  11:16 AM]**.
+- **Worktrees.** The seventh session's `T043`, `T027` and `merge-trial2`, and this session's merge
+  copy `T027m`, are removed with their branches, with the user's OK (about 9:30 AM, after the lead
+  checked each one's change against `main`). In use: `T098`, `T032`, `T028`, each from `201559f`.
 - **Start at "The work queue" below: "Next, in order", then the item it names.**
 
 ### What exists on `main`
@@ -111,6 +132,7 @@ name the crew's tasks; each one's notes are in `.claude/scbot/notes/T0nn/`.
 | Stage 4: the logon task | `scdash/task.py`; `install [--print]`, `uninstall`, `start` (and so `open`) through the task, the moved-interpreter check, `status`'s Autostart line. A task under the user's own account (by SID, not elevated), a Startup shortcut when the scheduler refuses the definition, and a task of our name that is not this checkout's left alone. | `a3365ba` | Built (`T022`), reviewed (`T051`), a fix round and a confirming run; no test reaches the real scheduler. **Registered for real at 8:08 PM on 2026-11-28.** Since then it brought the service back at the 5:00 AM sign-in, and both of today's restarts went through it ("In short") **[seen]**. **Not proven:** a `stop` still stopped ten minutes later, the priority the scheduler gives the task ([`CLAUDE.md`](CLAUDE.md), "Stage 4: the logon task", whose "no real task has been registered" is out of date). |
 | The terminal's program (stage 4b-A) | `scdash/terminal.py` and the terminal block of `winutil.py`: one program under a Windows pseudo-console, in a job object from birth with kill-on-close; three threads; `command()` with its best-effort refusals. | `fe0aded` | Briefed by `T020`, built (`T009`), reviewed (`T040`), a fix round and a confirming run; 71 tests, every program started a stand-in. **Not proven:** Claude Code itself in the pseudo-console; non-ASCII typed into it. |
 | The terminal in the service (stage 4b-B) | `server.ByteStream` (the program's output in order, every byte once across reconnects, a reset only when unread output was really dropped, small pieces joined so the memory bound holds); `terminal.key_bytes()` and `terminal.Terminal` (when the program starts and ends: a reader gone for the set time, the service stopping or dying through the job, a waiting Claude after a restart); four `CHANGE` routes (keys, size, start, stop) and the output stream behind `PRIVATE`, the request guard unchanged; the program and its arguments only from the settings; a private folder outside the repo; `status`'s `terminal` block. [`STATE.md`](STATE.md), "The terminal", has it as built. | `6f461dd` | Built (`T026`, in a worktree) from the `T020` / `T044` briefs and `CONTRACT.md`; reviewed (`T065`: a silent output loss, three races, a memory bound, an unfenced `claude`; 19 of 71 mutations uncaught); a fix round by a fresh builder, confirmed by the reviewer's runs (2,520 boundary cases, 36 stress trials, 80 of 80 mutations); one more attach race fixed after; merged onto S1 (one conflict in `config.CHOICES`, both kept). The test library drops every PATH folder holding a `claude.exe`, so no test can reach the real one. **Off outside tests:** `terminal.enabled` stays false until stage C puts the window's key in front of it. **Not proven:** Claude Code itself behind it. |
+| The window key (stage 4b-C) | Only the dashboard's own window reaches the terminal (the user's token option 1, §15): the opener hands the window it starts a one-time ticket, which the service turns into the window's key (`scdash/windowkey.py`, `window.json` in the private folder); the terminal's routes and output stream require it, the request guard otherwise unchanged; the page policy's nonce (one meta line in `index.html`); a window kept open by a busy terminal is held past the game's exit (`window.held` in `status`). [`STATE.md`](STATE.md), "The window's key". | `201559f` | Built (`T027`, in a worktree, beside S3), conformance-reviewed (`T083`), a fix round by a fresh builder, the reviewer's confirming round (1,560 tests on its base), merged onto S3 by a fresh Worker (one conflict, both kept), 1,605 tests. **Not proven:** the real window from the real shortcut carrying its ticket; a window held by a busy terminal (with the user, the game closed). `terminal.enabled` stays false until 4b-D. |
 | The survey | [`SURVEY.md`](SURVEY.md): what salvage, hauling, combat and missions leave in the log, with 16 checks for new sessions. | `bc4108f` | Rebuilt without the old logs, from this plan's record, the game's files and five other tools' parsers. |
 | The look (§11) | Direction B, "Avionics", tracked in `design/avionics/`. | `7c23588` | The user picked it from captures of every screen in both orientations. |
 | The working docs | [`CLAUDE.md`](CLAUDE.md), [`STATE.md`](STATE.md), [`RIG.md`](RIG.md), [`README.md`](README.md). | `fe1ecbc`, and with each stage. This plan: `1858d1f` (this section at the fifth session's close), `3425cec` (the user's settings answers of 2026-11-29), `48507df` (the scan readings choice), and this section at the sixth's close (committed by the lead after `7531f5c`) | Merged from the builders' notes; where a note and the code disagreed, the code won. The doc text still owed is under "Left open". |
@@ -158,21 +180,17 @@ is to be built. The items keep the numbers the queue's titles cite ("PLAN queue 
 **Next, in order** (from each entry's own after-list; which stages may run side by side, in
 worktrees, is in `.claude/scbot/notes/T044/NOTES.md`, "Stage order", and in the T045 briefs):
 
-1. **Settings S2, the frame** (`T042`) and **S3, the gear, the pop-up and the endpoint**
-   (`T043`) are on `main` since the seventh session; next **`open` and the shortcut
-   taking a forced layout's shape** (`T059`, after S3, which puts `page.orientation` in
-   `config.json`).
-2. **Telemetry 6b-B, the reader in the service** (`T031`): **on `main` since the seventh
-   session.** Beside S2 it shared files after all:
-   SETTINGS.md's S2 brief gives S2 `config.py`, `service.py`, `scdash.py`, `config.example.json`
-   and the three docs for `page.orientation` (`T045`'s notes put S2 in the page chain only), so
-   the two run in separate worktrees and the second to land is merged three ways. S3 waits for it
-   (`T045`'s notes, "Stage order, by file": S3 holds the files of both the service chain and the
-   page chain), and so does 4b-C (the same notes: the service chain runs one stage at a time;
-   `T044`'s notes would allow 4b-C beside it in a worktree with one merge). Then **6b-C, the ship
-   band and balance cell** (`T032`, after 6b-B and S1 to S3).
-3. **Terminal 4b-C, the window key** (`T027`, after 4b-B, not beside S2), then **4b-D, the panel**
-   (`T028`, after B, C, S1 and S2). D's first commit closes the risk `T026` found: the browser
+1. **Settings S2** (`T042`, seventh session) and **S3** (`T043`, `6d66d85`, eighth) are on
+   `main`. Next, **the window opening on the side screen** (`T098`, being built from `T008`'s fix,
+   then an Architect's review), then **`open` and the shortcut taking a forced layout's shape**
+   (`T059`: the same file, `window.py`).
+2. **Telemetry 6b-B** (`T031`) is on `main` since the seventh session. **6b-C, the ship band and
+   balance cell** (`T032`), is being built in worktree `T032`, beside 4b-D, from `201559f`.
+3. **Terminal 4b-C, the window key** (`T027`), is on `main` (`201559f`, eighth session, merged
+   onto S3 by a fresh Worker). **4b-D, the panel** (`T028`), is being built in worktree `T028`,
+   beside 6b-C; the two are merged by the lead before their reviews' commits. The user's checks for
+   4b-C wait for the window to open where it should: the real window from the real shortcut
+   carrying its ticket, and a window held by a busy terminal. D's first commit closes the risk `T026` found: the browser
    tests' scenes turn `terminal.enabled` on with no program set, so once the page reads the
    output stream they could start the real `claude`. 4b-B's fix round has since fenced the PATH in
    the test library (`TheRealClaudeIsFenced`); whether that covers the scenes too is for D's
@@ -404,9 +422,17 @@ blocked a commit.
 
 **The page** (`T012`):
 
-- **Never seen:** the 15.6 inch panel; the Salvage view with real data (no log of a salvage
-  session exists); the 4K tab by eye.
+- **Never seen:** the views on the 15.6 inch panel by the user (it is connected since
+  2026-11-30; only the first window was seen there, moved by hand); the Salvage view with real
+  data (no log of a salvage session exists); the 4K tab by eye.
 - A view picked by hand cuts objectives without saying how many it cut.
+- **The strip's one-row edge has no slack** (found by the 4b-C merge, 2026-11-30 **[seen]**): at
+  1554 px, the first width where the strip is one row, a long place name ("MIC-L2 Long Forest
+  Station") runs 0 to 4 px over its box, by the clock's digits and the weekday, up to about
+  1560 px; the old edge, 1500 px, had the same before S3. The gear test skips the names-whole check
+  at 1554 only (`b976a8f`). Moving the two-row line up a few px would buy slack for this one name
+  only; left as it is by the lead (no window of the user's is that wide: the side monitor is 1080
+  px, the main screen 3840).
 - Fields `STATE.md` promises that the page does not draw: `strip.where.icon`,
   `strip.ship.icon`, `service.log_found`, `mining.spot_known`; `view.why` is only a tooltip.
   Draw them or take them out of the message.
