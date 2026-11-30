@@ -345,11 +345,15 @@ In a ship or at the rig (root [`../CLAUDE.md`](../CLAUDE.md) has each item's his
 For the dashboard:
 
 - The side monitor (connected 2026-11-30; the window from the shortcut lands full screen on it,
-  confirmed by the user at about 11:24 AM): turn it to landscape once while the window is open,
-  and say whether the window follows and the page lays itself out again (`where_is.py`, read only,
-  before and after); and launch the game without touching mouse or keyboard while `fg_log.py`
-  (read only, no window) logs which program has the foreground, then check keys, stick and
-  throttle on the ground. Both scripts and their steps are in `.claude/scbot/notes/T008/`.
+  confirmed by the user at about 11:24 AM): launch the game without touching mouse or keyboard
+  while `fg_log.py` (read only, no window; steps in `.claude/scbot/notes/T008/`) logs which program
+  has the foreground, then check keys, stick and throttle on the ground. **A rotation while the
+  window is open is not checked, by the user's choice** (2026-11-30, about 11:28 AM: setting
+  portrait just right took a while, and they don't want to change it); don't ask for it.
+- **One session with the game running**, once telemetry 6b-C, the terminal (4b-D) and its switch
+  (S4) are on `main` (the user: "no rush"): the readouts against the cockpit (the ten steps in
+  `.claude/scbot/notes/T029/briefs/6b-C.brief.md`), the focus check above, and typing into the
+  real terminal panel (a question, a snowman and an emoji).
 - Look at what they have not seen: the rig reference in portrait; the theme's captures
   (`data/design/theme/`, `index.html` lists them); the light look (`"appearance": "light"` or
   `"system"` in the `theme` block of `data/config.json`, picked up live until S3 gives it a
