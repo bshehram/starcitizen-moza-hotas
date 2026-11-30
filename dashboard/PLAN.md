@@ -2057,15 +2057,20 @@ files, all local, all bounded.
 
 ```
 msedge.exe --user-data-dir=<%LOCALAPPDATA%\scdash\browser> --app=http://127.0.0.1:<port>/
-           --window-position=<x>,<y> --start-fullscreen --no-first-run
-           --no-default-browser-check --disable-background-networking
+           --window-position=<x>,<y> --window-size=<w>,<h> --start-fullscreen
+           --no-first-run --no-default-browser-check --disable-background-networking
            --disable-component-update --disable-sync
 ```
 
 - The separate profile folder is required. Without it the launch is handed to the browser that is
-  already running, and the placement switches are dropped.
-- `<x>,<y>` is any point well inside the side monitor. Full screen then fills that monitor. F11
-  leaves full screen and Alt+F4 closes the window.
+  already running, and the placement switches are dropped. The same holds for the profile's own
+  browser when it is already running: the new window opens where that browser's own start-up line
+  puts windows **[seen 2026-11-30, T008]**, and `open` says so.
+- `<x>,<y>` and `<w>,<h>` are a window lying wholly on the side monitor (the monitor inset by a
+  margin). Full screen fills the display the window overlaps most, so a point inside the monitor
+  with no size is not enough: Edge took the point as the window's top-left, gave the window the
+  size it would have on the main screen, and full screen went to the main screen **[seen
+  2026-11-30, T008]**. F11 leaves full screen and Alt+F4 closes the window.
 - Take the side monitor's bounds from Windows each time the window is opened, never from a
   stored size: a monitor turned to portrait reports 1080x1920 and can sit at a different place on
   the desktop. Whether a full-screen window follows a rotation made while it is open, without
@@ -2086,7 +2091,12 @@ msedge.exe --user-data-dir=<%LOCALAPPDATA%\scdash\browser> --app=http://127.0.0.
 - Opening the window did not take focus in one test: a background process started the Edge app
   window while another program was in front, and that program was still in front 3 and 25
   seconds later **[seen 2026-11-27; the game was not running]**. Stage 4 repeats it with the game
-  in front.
+  in front. On 2026-11-30 it took the foreground every time, from another Edge window and from a
+  plain Tk window, also when started with a "show, do not activate" start-up state
+  (`SW_SHOWNOACTIVATE`). The probe ran from the crew's shell, whose processes may set the
+  foreground (the Tk window took it too), so the service under the Task Scheduler is not shown
+  **[seen 2026-11-30, T008; the game was not running]**. The case with the game in front is the
+  user's check.
 - A service that restarts mid-session opens no window by itself: only a game start the service
   sees opens one (`window.OPEN_AT_SERVICE_START`, off since T041, on T037's recommendation;
   put to the user). Whether a window opened then takes the focus from the game has not been

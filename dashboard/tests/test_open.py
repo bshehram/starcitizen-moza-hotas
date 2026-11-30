@@ -627,11 +627,11 @@ class FakeClock:
 
 
 class FakeProc:
-    def __init__(self, pid=999999, alive=True):
-        self.pid, self.alive = pid, alive
+    def __init__(self, pid=999999, alive=True, code=0):
+        self.pid, self.alive, self.code = pid, alive, code
 
     def poll(self):
-        return None if self.alive else 0
+        return None if self.alive else self.code
 
 
 class Opener(unittest.TestCase):
@@ -731,6 +731,57 @@ class Opener(unittest.TestCase):
         res, _, _ = self.run_opener(lambda: 0, retry_ms=500, launcher=lambda cmd: FakeProc(os.getpid()))
         self.assertEqual(res["outcome"], "opened")
         self.assertFalse(res["owned"], "a launch handed to the browser already running is not the service's")
+
+    def test_a_launch_handed_to_the_running_browser_is_named(self):
+        """T098: Edge drops a handed-over launch's switches and places the window itself [seen
+        2026-11-30, T008], so `open` must be able to say so: `handed` is the profile in use, the
+        started process ended, and no fresh lock file of its own."""
+        lf = window.lock_file(self.profile)
+        lf.write_bytes(b"")                                   # in use: a browser runs from the profile
+        res, launched, _ = self.run_opener(lambda: 0, retry_ms=500,
+                                           launcher=lambda cmd: FakeProc(os.getpid(), alive=False))
+        self.assertEqual((res["outcome"], res["owned"], res["handed"]), ("opened", False, True), res)
+        res, _, _ = self.run_opener(lambda: 0, retry_ms=500, launcher=lambda cmd: FakeProc(os.getpid()))
+        self.assertFalse(res["handed"], "still running with no fresh lock file: slow, not handed over")
+        lf.unlink()
+        res, _, _ = self.run_opener(lambda: 0, launcher=lambda cmd: FakeProc(os.getpid(), alive=False))
+        self.assertFalse(res["handed"], "not in use: a browser that ended is not a running one")
+
+        def browser_that_locks(cmd):
+            lf.write_bytes(b"")
+            return FakeProc(os.getpid())
+        res, _, _ = self.run_opener(lambda: 0, launcher=browser_that_locks)
+        self.assertEqual((res["owned"], res["handed"]), (True, False))
+
+    def test_a_browser_that_ends_at_start_with_another_code_is_not_handed(self):
+        """T099: a handed-over launch ends with exit code 0 [seen 2026-11-30, T008]; one that ends at
+        start with another code is a browser that failed: not handed, and `ended_at_start`."""
+        window.lock_file(self.profile).write_bytes(b"")
+        res, _, _ = self.run_opener(lambda: 0, retry_ms=500,
+                                    launcher=lambda cmd: FakeProc(os.getpid(), alive=False, code=5))
+        self.assertEqual((res["outcome"], res["handed"], res["exit_code"]), ("opened", False, 5), res)
+        self.assertTrue(window.ended_at_start(res))
+        window.lock_file(self.profile).unlink()
+        res, _, _ = self.run_opener(lambda: 0, launcher=lambda cmd: FakeProc(os.getpid(), alive=False, code=5))
+        self.assertTrue(window.ended_at_start(res), "not in use either")
+        res, _, _ = self.run_opener(lambda: 0, launcher=lambda cmd: FakeProc(os.getpid()))
+        self.assertIsNone(res["exit_code"], "still running: no exit code")
+
+    def test_in_use_with_a_fresh_lock_file_of_its_own_is_not_handed(self):
+        """T099's surviving mutant M20: the profile in use at the decision, then a fresh lock file
+        of the started browser's own. That browser started, so the launch was not handed over,
+        whether it still runs or ended."""
+        lf = window.lock_file(self.profile)
+        lf.write_bytes(b"")
+        for alive in (False, True):
+            os.utime(lf, (time.time() - 30, time.time() - 30))   # in use: younger than the Windows start
+
+            def browser_that_locks(cmd, alive=alive):
+                lf.write_bytes(b"")
+                return FakeProc(os.getpid(), alive=alive)
+            res, _, _ = self.run_opener(lambda: 0, retry_ms=500, launcher=browser_that_locks)
+            self.assertFalse(res["handed"], (alive, res))
+            self.assertEqual(res["owned"], alive)
 
     def test_a_second_opener_waits_for_the_first(self):
         lock = window.OpenerLock(self.profile)
@@ -915,20 +966,64 @@ class Placement(unittest.TestCase):
         p = window.placement([mon(0, 0, 3840, 2160, scale=1.5, primary=True), side], portrait=True)
         self.assertEqual(p["where"], "side")
         self.assertTrue(p["fullscreen"])
-        self.assertIsNone(p["size"])
         self.assertEqual(p["display"], (1920, 1080))
-        x, y = p["position"]
-        # Inside the display whether read in physical pixels (3840-5760) or scaled ones (2560-4480).
-        self.assertTrue(3840 + window.INSIDE_MARGIN <= x <= 4480 - window.INSIDE_MARGIN, x)
-        self.assertTrue(window.INSIDE_MARGIN <= y <= 1080 - window.INSIDE_MARGIN, y)
+        (x, y), (w, h) = p["position"], p["size"]
+        # The whole window inside the display whether read in physical pixels (3840-5760) or scaled
+        # ones (2560-4480): full screen goes to the display the window overlaps most.
+        self.assertTrue(3840 + window.INSIDE_MARGIN <= x and x + w <= 4480 - window.INSIDE_MARGIN, (x, w))
+        self.assertTrue(window.INSIDE_MARGIN <= y and y + h <= 1080 - window.INSIDE_MARGIN, (y, h))
 
     def test_a_display_to_the_left_or_turned_to_portrait(self):
         p = window.placement([mon(0, 0, 1920, 1080, primary=True), mon(-1920, 0, 1920, 1080)])
-        self.assertEqual(p["position"], (-960, 540))
+        self.assertEqual((p["position"], p["size"]), ((-1820, 100), (1720, 880)))
         q = window.placement([mon(0, 0, 2560, 1440, primary=True), mon(2560, -300, 1080, 1920)])
         self.assertEqual(q["display"], (1080, 1920))
-        x, y = q["position"]
-        self.assertTrue(2560 < x < 3640 and -300 < y < 1620, q["position"])
+        (x, y), (w, h) = q["position"], q["size"]
+        self.assertTrue(2560 < x and x + w < 3640 and -300 < y and y + h < 1620, (q["position"], q["size"]))
+
+    def test_this_pcs_side_monitor_left_of_the_main_screen_in_portrait(self):
+        """The layout of 2026-11-30 [seen, T008]: the side monitor left of the 4K main screen,
+        portrait, both at 100 %. Until T008 the window's top-left went to the side display's center
+        with no size; Edge gave it its default size (1905x2092), which lay mostly on the main
+        screen, and full screen went there. The window must lie on the side display."""
+        mons = [mon(0, 0, 3840, 2160, primary=True, taskbar=48), mon(-1080, 240, 1080, 1920)]
+        p = window.placement(mons)
+        self.assertEqual(p["where"], "side")
+        self.assertEqual((p["position"], p["size"]), ((-980, 340), (880, 1720)))
+        cmd = window.command("msedge.exe", "p", "http://127.0.0.1:1/", p)
+        self.assertEqual(cmd[3:6], ["--window-position=-980,340", "--window-size=880,1720", "--start-fullscreen"])
+
+    def test_the_window_lies_on_the_display_under_both_readings(self):
+        """Made-up pairs (a main display at 100 to 250 %, a second one of the side monitor's size
+        beside, above or below it at 100 to 200 %): the whole window lies inside the second display
+        in the browser's scaled units, and also in physical pixels wherever the two readings overlap
+        by more than the margin each way; it never touches the main display's scaled rectangle."""
+        import random
+        rnd = random.Random(8)
+        M = window.INSIDE_MARGIN
+        for _ in range(3000):
+            ps = rnd.choice((1.0, 1.25, 1.5, 1.75, 2.0, 2.5))
+            pw, ph = rnd.choice(((3840, 2160), (2560, 1440), (1920, 1080), (1080, 1920)))
+            sw, sh = rnd.choice(((1920, 1080), (1080, 1920)))
+            side = rnd.choice("lrtb")
+            off = rnd.randint(-sh // 2, ph // 2) if side in "lr" else rnd.randint(-sw // 2, pw // 2)
+            l, t = {"l": (-sw, off), "r": (pw, off), "t": (off, -sh), "b": (off, ph)}[side]
+            prim = mon(0, 0, pw, ph, scale=ps, primary=True, taskbar=48)
+            sec = mon(l, t, sw, sh, scale=rnd.choice((1.0, 1.25, 1.5, 2.0)))
+            p = window.placement([prim, sec])
+            (x, y), (w, h) = p["position"], p["size"]
+            win = (x, y, x + w, y + h)
+
+            def inside(r):
+                return r[0] <= win[0] and r[1] <= win[1] and win[2] <= r[2] and win[3] <= r[3]
+
+            phys, dip, pdip = sec["bounds"], window._scaled_rect(sec, prim), window._scaled_rect(prim, prim)
+            self.assertTrue(w > 0 and h > 0 and inside(dip), (p, sec, prim))
+            both = (max(phys[0], dip[0]), max(phys[1], dip[1]), min(phys[2], dip[2]), min(phys[3], dip[3]))
+            if both[2] - both[0] > 2 * M + 2 and both[3] - both[1] > 2 * M + 2:    # + rounding
+                self.assertTrue(inside(phys), (p, sec, prim))
+            self.assertFalse(win[0] < pdip[2] and pdip[0] < win[2] and win[1] < pdip[3] and pdip[1] < win[3],
+                             (p, sec, prim))
 
     def test_a_display_above_or_below_the_primary(self):
         """A main display at 150 %: the scaled reading of a display beyond its top or bottom edge
@@ -975,9 +1070,10 @@ class Placement(unittest.TestCase):
         self.assertEqual(cmd[5:], list(window.QUIET))
         side = window.placement([mon(0, 0, 1920, 1080, primary=True), mon(1920, 0, 1920, 1080)])
         cmd = window.command("msedge.exe", "p", "http://127.0.0.1:1/", side)
-        self.assertIn("--start-fullscreen", cmd)
-        self.assertIn("--window-position=2880,540", cmd)
-        self.assertFalse([a for a in cmd if a.startswith(("--window-size", "--kiosk"))])
+        # The display inset by the margin as position and size, then full screen [seen 2026-11-30, T008].
+        self.assertEqual(cmd[3:6], ["--window-position=2020,100", "--window-size=1720,880", "--start-fullscreen"])
+        self.assertEqual(cmd[6:], list(window.QUIET))
+        self.assertFalse([a for a in cmd if a.startswith("--kiosk")])
         self.assertEqual(set(window.QUIET), {"--no-first-run", "--no-default-browser-check",
                                              "--disable-background-networking", "--disable-component-update",
                                              "--disable-sync"})
@@ -1298,6 +1394,86 @@ class NoConsole(unittest.TestCase):
         info, err = (c.args[3] for c in mb.call_args_list)
         self.assertEqual(info & 0xF0, 0x40, "MB_ICONINFORMATION")
         self.assertEqual(err & 0xF0, 0x10, "MB_ICONERROR")
+
+
+class HandedOverLine(unittest.TestCase):
+    """T098: when the launch went to a browser already running from the profile, `open` says that
+    this browser placed the window itself, how to move it, and not where `placement` meant it to
+    go (the lead's decision of 2026-11-30: say so; no refusal, no moving the window)."""
+
+    def run_open(self, handed, console=True, exit_code=None):
+        cli = load_cli()
+        res = {"outcome": "opened", "text": "", "pid": 4242, "created": 1.0, "name": "msedge.exe", "owned": False,
+               "handed": handed, "exit_code": exit_code, "ticket": False, "place": None, "cmd": None, "pages": 0, "waited": 0.0, "tab": False}
+        with lib.TempDir() as d:
+            data = d / "data"
+            with mock.patch.object(cli, "_ensure_running", return_value=(0, {"healthy": True, "port": 1})), \
+                    mock.patch.object(cli, "HAS_CONSOLE", console), \
+                    mock.patch.object(service, "instance_status", return_value={}), \
+                    mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")), \
+                    mock.patch.object(window, "profile_dir", return_value=d / "profile"), \
+                    mock.patch.object(winutil, "monitors", return_value=[mon(0, 0, 3840, 2160, primary=True)]), \
+                    mock.patch.object(window, "open_window", return_value=res) as ow, \
+                    mock.patch.object(winutil, "message_box") as box:
+                self.log_at_box = []
+                log_file = data / "service.log"
+                box.side_effect = lambda *a, **k: self.log_at_box.append(
+                    log_file.exists() and " open: started " in log_file.read_text(encoding="utf-8"))
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    code = cli.main(["open", "--data", str(data)])
+            log = (data / "service.log").read_text(encoding="utf-8")
+        self.assertEqual(code, 0)
+        self.assertEqual(ow.call_count, 1)
+        if console:
+            self.assertEqual(box.call_count, 0)
+            return buf.getvalue(), log
+        self.assertEqual(buf.getvalue(), "", "nothing printed without a console")
+        return box.call_args_list, log
+
+    def test_from_the_shortcut_the_handed_over_line_is_a_box(self):
+        """The lead's decision (2026-11-30): with no console (pythonw, the shortcut) the line is an
+        information box, as "already open" is; the log line stays."""
+        cli = load_cli()
+        boxes, log = self.run_open(handed=True, console=False)
+        self.assertEqual(boxes, [mock.call(cli.TITLE, window.HANDED_TEXT % ("Edge", "Edge"), error=False)])
+        self.assertEqual(self.log_at_box, [True], "the log line is written before the box, which waits")
+        self.assertIn("was already running", log)
+        boxes, log = self.run_open(handed=False, console=False)
+        self.assertEqual(boxes, [], "a window of its own needs no box: the window appearing is the news")
+        self.assertIn("Opened the dashboard window (Edge) on the main screen", log)
+
+    def test_a_handed_over_launch_says_the_running_browser_placed_it(self):
+        out, log = self.run_open(handed=True)
+        self.assertIn(window.HANDED_TEXT % ("Edge", "Edge"), out)
+        self.assertIn("close the dashboard window (Alt+F4) and open it again", out)
+        self.assertNotIn("Opened the dashboard window (Edge) on the main screen", out, "not where it meant to go")
+        self.assertIn("was already running", log)
+
+    def test_a_browser_that_ended_at_start_is_said(self):
+        """T099: ended at once with a code other than 0: no window may have opened, and `open` says
+        so, in a box from the shortcut, after the log line."""
+        cli = load_cli()
+        out, log = self.run_open(handed=False, exit_code=5)
+        self.assertIn(window.ENDED_TEXT % ("Edge", 5), out)
+        self.assertNotIn("Opened the dashboard window", out)
+        self.assertIn("ended at once with exit code 5", log)
+        boxes, _ = self.run_open(handed=False, exit_code=5, console=False)
+        self.assertEqual(boxes, [mock.call(cli.TITLE, window.ENDED_TEXT % ("Edge", 5), error=False)])
+        self.assertEqual(self.log_at_box, [True])
+        out, _ = self.run_open(handed=False, exit_code=0)
+        self.assertIn("Opened the dashboard window (Edge) on the main screen", out, "0 and not handed: as before")
+
+    def test_a_window_of_its_own_says_where_it_went(self):
+        out, log = self.run_open(handed=False)
+        self.assertIn("Opened the dashboard window (Edge) on the main screen", out)
+        self.assertNotIn("already running", out)
+
+    def test_the_text_alone(self):
+        place = window.placement([mon(0, 0, 3840, 2160, primary=True)])
+        self.assertEqual(window.opened_text(place, "Edge", {"handed": False}), window.describe(place, "Edge"))
+        self.assertEqual(window.opened_text(place, "Edge", {}), window.describe(place, "Edge"))
+        self.assertEqual(window.opened_text(place, "Chrome", {"handed": True}), window.HANDED_TEXT % ("Chrome", "Chrome"))
 
 
 # ---------------------------------------------------------------------------- shortcut, icon

@@ -208,8 +208,11 @@ so the window still opens beside it.
   monitor's own size, or as much as the screen has room for. Move it and resize it as you like.
 - **With a second screen connected**, it fills that screen, in whichever way the screen stands
   (F11 leaves full screen, Alt+F4 closes the window). `--main` keeps it a window on the main
-  screen instead. This part has not been tried yet: the side monitor was not connected when it
-  was written.
+  screen instead. It was tried on 2026-11-30 with the side monitor standing in portrait: the
+  window filled it and the page got the whole 1080x1920. Landscape, and turning the monitor
+  while the window is open, have not been tried yet. If the dashboard's browser was already
+  running, the new window opens where that browser puts it, and `open` says so: close the
+  dashboard window and open it again to move it.
 - **Another browser:** `--browser chrome.exe` (or the full path to the program), or set it once
   in `data/config.json` under `"window"` (see `config.example.json`); `--browser` wins over the
   setting. It has to be a Chromium browser. A name without a folder is looked up where Windows

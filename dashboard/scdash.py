@@ -847,9 +847,12 @@ def _open(args):
         return out.tell(res["text"])
     if res["outcome"] != "opened":
         return out.fail(res["text"])
-    text = window.describe(place, window.browser_label(browser))
-    say(text)
-    _log_line(paths, "INFO", "started %s (pid %d). %s" % (browser.name, res["pid"], text))
+    text = window.opened_text(place, window.browser_label(browser), res)   # handed over, or ended at start: said
+    _log_line(paths, "INFO", "started %s (pid %d). %s" % (browser.name, res["pid"], text))   # before a box: it waits
+    if window.needs_telling(res):
+        out.tell(text)          # T098: the user must see it, from the shortcut too (a box, as "already open")
+    else:
+        say(text)
     return 0
 
 

@@ -10,13 +10,15 @@ keep a new profile from going online by itself apply to it alone.
 - **One display** (the case until the side monitor is connected): a normal window centered on the
   primary display, sized so that the page inside gets 1920x1080 CSS pixels (1080x1920 with
   `portrait`), or as much as the display's work area allows. What the window's own frame adds
-  around the page (`FRAME`) is an estimate [unverified: check `innerWidth` and `innerHeight` in
-  the window, PLAN §14].
-- **A second display:** a point well inside it and `--start-fullscreen`, so the window fills it in
-  whichever way it stands; its bounds are read from Windows each time, never stored. Whether
-  Chromium reads `--window-position` in physical or in scaled pixels is not known (PLAN §14 item
-  2), so the point is chosen to lie inside the display under both readings when it can
-  [unverified: no second display yet].
+  around the page (`FRAME`) is exact for Edge on this PC [seen 2026-11-30, T008: the page got
+  1920x1080 and 1080x1920].
+- **A second display:** a window lying wholly on it (the display inset by a margin, as
+  `--window-position` and `--window-size`) and `--start-fullscreen`, so the window fills it in
+  whichever way it stands; its bounds are read from Windows each time, never stored. Full screen
+  goes to the display the window overlaps most, so a position alone is not enough [seen
+  2026-11-30, T008]. Whether Chromium reads the switches in physical or in scaled pixels is not
+  known (PLAN §14 item 2; both displays were at 100 % when it was seen), so the window is chosen
+  to lie inside the display under both readings when it can.
 
 **One way to open it** (`open_window`), used by the command and by the service alike, so the two
 can never disagree about whether a window is open:
@@ -58,10 +60,10 @@ from .words import iso
 LANDSCAPE = (1920, 1080)          # the side monitor's pixel size (PLAN §11)
 PORTRAIT = (1080, 1920)
 # What the app window adds around its page, in CSS pixels: the left and right borders, and the
-# title bar plus the bottom border. An estimate for Edge on Windows 11 [unverified].
+# title bar plus the bottom border. Exact for Edge on Windows 11 here [seen 2026-11-30, T008].
 FRAME = (16, 39)
 SIDE_SIZES = {(1920, 1080), (1080, 1920)}   # a second display of this size is taken for the side monitor
-INSIDE_MARGIN = 100               # "well inside": the point is at least this far from the display's edges
+INSIDE_MARGIN = 100               # a window opened for full screen stays this far from its display's edges
 
 # Every launch: no first-run pages, and nothing that goes online by itself (PLAN §8, §11).
 QUIET = ("--no-first-run", "--no-default-browser-check", "--disable-background-networking",
@@ -370,26 +372,39 @@ def _scaled_rect(m, prim):
     return (x0, y0, x0 + w, y0 + h)
 
 
-def inside_point(m, prim):
-    """A point well inside display `m` whether the browser reads it in physical pixels or in its
-    scaled units: the middle of the overlap of the two readings when they overlap by more than
-    the margin each way, else the middle of the scaled one (Chromium is DPI-aware) [unverified]."""
+def side_rect(m, prim):
+    """The window to open on display `m` before it goes full screen, as (left, top, width,
+    height) in the browser's units: the display's rectangle under both readings (physical pixels
+    and the scaled ones) where they overlap by more than the margin each way, else the scaled
+    reading alone, inset by `INSIDE_MARGIN` on every side (less on a display too small for it).
+
+    The whole window has to lie on the display, not only start inside it: Edge takes
+    `--window-position` as the window's top-left, gives a window with no `--window-size` the
+    size it would have on the main screen, and full screen then fills the display the window
+    overlaps most [seen 2026-11-30, T008: the side display's center as the top-left and no size
+    gave a 1905x2092 window, 1365x960 px of it on the main screen and 540x960 on the side, and
+    full screen went to the main screen]. Its size is also the window's after F11."""
     phys = m["bounds"]
-    dip = _scaled_rect(m, prim)
+    dl, dt, dr, db = _scaled_rect(m, prim)
+    dip = (math.ceil(dl), math.ceil(dt), math.floor(dr), math.floor(db))      # rounded inwards
     l, t = max(phys[0], dip[0]), max(phys[1], dip[1])
     r, b = min(phys[2], dip[2]), min(phys[3], dip[3])
     if r - l > 2 * INSIDE_MARGIN and b - t > 2 * INSIDE_MARGIN:
-        return (int((l + r) / 2), int((t + b) / 2))
-    return (int((dip[0] + dip[2]) / 2), int((dip[1] + dip[3]) / 2))
+        margin = INSIDE_MARGIN
+    else:
+        l, t, r, b = dip
+        margin = max(0, min(INSIDE_MARGIN, (r - l) // 4, (b - t) // 4))
+    return (l + margin, t + margin, r - l - 2 * margin, b - t - 2 * margin)
 
 
 def placement(monitors, portrait=False, main=False):
     """Where and how the window opens, from the displays `winutil.monitors()` reports:
 
-    {"where": "side" or "main", "position": (x, y) or None, "size": (w, h) or None (the window,
-    frame included), "fullscreen": bool, "page": (w, h) the page should get or None, "capped":
-    True when the main display's work area is smaller than the window wanted, "display": the
-    display's (w, h) in physical pixels or None, "scale": its scale}.
+    {"where": "side" or "main", "position": (x, y) or None (the window's top-left), "size": (w, h)
+    or None (the window, frame included; on a second display the window before full screen,
+    `side_rect`), "fullscreen": bool, "page": (w, h) the page should get or None, "capped": True
+    when the main display's work area is smaller than the window wanted, "display": the display's
+    (w, h) in physical pixels or None, "scale": its scale}.
 
     A second display is used unless `main` is set; `portrait` then means nothing, because full
     screen takes the display's own shape."""
@@ -397,7 +412,8 @@ def placement(monitors, portrait=False, main=False):
     others = [m for m in monitors if m is not prim]
     if others and not main:
         m = _pick_side(others)
-        return {"where": "side", "position": inside_point(m, prim), "size": None, "fullscreen": True,
+        x, y, w, h = side_rect(m, prim)
+        return {"where": "side", "position": (x, y), "size": (w, h), "fullscreen": True,
                 "page": None, "capped": False, "display": _size(m["bounds"]), "scale": m["scale"]}
     want = PORTRAIT if portrait else LANDSCAPE
     win = (want[0] + FRAME[0], want[1] + FRAME[1])
@@ -416,14 +432,15 @@ def placement(monitors, portrait=False, main=False):
 def command(browser, profile, url, place):
     """The browser's command line (PLAN §11): its own profile, app mode at `url`, the placement,
     and the switches that keep the profile quiet. Never `--kiosk`: it ignores placement and is
-    awkward to leave."""
+    awkward to leave. Full screen keeps the size: without it the window has the size it would
+    have on the main screen, and can lie mostly there (`side_rect`)."""
     cmd = [str(browser), "--user-data-dir=%s" % profile, "--app=%s" % url]
     if place.get("position") is not None:
         cmd.append("--window-position=%d,%d" % tuple(place["position"]))
+    if place.get("size"):
+        cmd.append("--window-size=%d,%d" % tuple(place["size"]))
     if place.get("fullscreen"):
         cmd.append("--start-fullscreen")
-    elif place.get("size"):
-        cmd.append("--window-size=%d,%d" % tuple(place["size"]))
     return cmd + list(QUIET)
 
 
@@ -482,6 +499,41 @@ def describe(place, label):
     if place["capped"]:
         text += " The screen has no room for more."
     return text
+
+
+HANDED_TEXT = ("The dashboard's browser (%s) was already running, so the new window opened in it, and %s placed "
+               "it itself, the way that browser was started: it may not be where this command would put it. To move "
+               "it, close the dashboard window (Alt+F4) and open it again.")
+
+
+def opened_text(place, label, res):
+    """The line `open` gives for a window it opened: `describe()`, or, when `open_window` says the
+    launch was handed to a browser already running from the profile (`res["handed"]`), that this
+    browser placed the window itself. Edge drops a handed-over launch's switches and puts the new
+    window where its own start-up line puts windows [seen 2026-11-30, T008: at a `--main`
+    browser's rectangle, not full screen]. The lead's decision (2026-11-30, T098): say so, and
+    neither refuse the launch nor move the window."""
+    if res.get("handed"):
+        return HANDED_TEXT % (label, label)
+    if ended_at_start(res):
+        return ENDED_TEXT % (label, res["exit_code"])
+    return describe(place, label)
+
+
+ENDED_TEXT = ("The browser (%s) ended at once with exit code %s, so no dashboard window may have opened. Try "
+              "`open` again; if it ends the same way, start the browser by hand to see why.")
+
+
+def ended_at_start(res):
+    """The started browser ended within the wait with an exit code other than 0 (a launch handed
+    over ends with 0): no window may have opened (T099)."""
+    return res.get("exit_code") not in (None, 0) and not res.get("handed")
+
+
+def needs_telling(res):
+    """`open` shows this line in a box when there is no console: the window is not where the
+    command put it, or there may be none."""
+    return bool(res.get("handed") or ended_at_start(res))
 
 
 # ---------------------------------------------------------------------------- one way to open it
@@ -555,7 +607,8 @@ def open_window(browser, profile, url, pages, retry_ms, place, say=None, max_pag
     spent waiting for a page, "tab": a page was connected though the profile was not in use,
     "place": the placement used, "cmd": the command line started, and for "opened": "pid",
     "created", "name" (from the process table, None when the process had already ended) and
-    "owned" (the window is the started process's own)}. Never shows anything and never raises
+    "owned" (the window is the started process's own), "handed" (the launch went to a browser
+    already running from the profile, which placed the window itself)}. Never shows anything and never raises
     for a refusal.
 
     Stage 4b-C: `ticket` (or None) is a function that gives the terminal's one-time ticket, or None
@@ -570,7 +623,7 @@ def open_window(browser, profile, url, pages, retry_ms, place, say=None, max_pag
     sleep = sleep or time.sleep
     launcher = launcher or launch
     res = {"outcome": None, "text": "", "pages": 0, "waited": 0.0, "tab": False, "place": None, "cmd": None,
-           "pid": None, "created": None, "name": None, "owned": False, "ticket": False}
+           "pid": None, "created": None, "name": None, "owned": False, "ticket": False, "handed": False}
 
     def done(outcome, text):
         res.update(outcome=outcome, text=text)
@@ -649,10 +702,12 @@ def open_window(browser, profile, url, pages, retry_ms, place, say=None, max_pag
         res.update(pid=proc.pid, created=created, name=name or Path(str(cmd[0])).name)
         since = (created if created is not None else t_launch) - FRESH_SLACK
         end = clock() + LOCKFILE_WAIT
+        fresh = False
         while True:
             alive = proc.poll() is None
             t = _lock_time(profile)
             if t is not None and t >= since and t != before:
+                fresh = True
                 # A fresh lock file: the window is ours if the process we started still runs (a
                 # launch handed to a browser already running from the profile ends instead).
                 res["owned"] = bool(alive and created is not None)
@@ -660,6 +715,12 @@ def open_window(browser, profile, url, pages, retry_ms, place, say=None, max_pag
             if not alive or clock() >= end:
                 break
             sleep(POLL_SECONDS / 2)
+        # Handed to a browser already running from the profile: the started process ended with exit
+        # code 0 and no fresh lock file of its own [seen 2026-11-30, T008: exit 0 within 0.1 s].
+        # The window is that browser's, placed where its own start-up line puts windows: this
+        # launch's placement switches are dropped. Another code is a browser that ended at start.
+        res["exit_code"] = None if alive else proc.poll()
+        res["handed"] = bool(in_use and not fresh and not alive and res["exit_code"] == 0)
         return done("opened", "")
     finally:
         lock.release()

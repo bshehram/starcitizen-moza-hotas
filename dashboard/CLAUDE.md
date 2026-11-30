@@ -52,7 +52,7 @@ Three rules that hold for everything in this folder:
 | `scdash/theme.py` | The base color (`design/theme/THEME.md`) and the light look (`design/settings/SETTINGS.md`, stage S1): `parse_base` (what `theme.base` and `--base` accept), `derive(base, look=DARK)` (the 13 derived color tokens: luminance fixed per token, hue and saturation from the base, a pale accent near a status color), the light look's record `LIGHT` (the dark one mirrored in contrast, `MIRROR_K`; its status inks are `fit(INK_Y, INK_C, hue)`), `SCHEMES` / `APPEARANCES`, `sheet(dark, light, appearance)` (the text of `/theme.css`: every token a `light-dark()` pair under the appearance's `color-scheme`, and its revision). THEME.md's reference module but for the light look's additions and `sheet()` (`test_theme.TheReferenceModule` checks the rest word for word); pure. |
 | `scdash/config.py` | Paths (LIVE found from the repo's place, or `SCDASH_LIVE`), read sizes, caps, the expected joysticks; the service settings `DEFAULTS` (with `window.browser` and `window.profile` for `open`, `window.with_game` and `window.close_after_game_minutes` for the service, and `theme.base` and `theme.appearance`, `page.orientation` (stage S2: `ORIENTATIONS`, `page_setting`), and the twelve `terminal` settings (stage 4b-B; `TERMINAL_RULES` for its list, its path-or-null and its bounded text); `CHOICES` for settings that take one of a few words) and `load_settings(data_dir, overrides)`, which judges a block key by key, the theme too (a refused key takes its default with a note and leaves the others; an unknown key inside a block is noted); the one reader of `config.json` (`read_config`, with `config_signature` and `theme_setting` for the live look; its `doubled=` list, settings stage S3, gets every key written twice); stage 3's service constants (plan look, catch-up, the lock waits of a change and of the last save, the last save's write, user ops, the user block's other keys, the largest data file read, the damaged copies kept, error repeats, rig file bounds). |
 | `scdash/winutil.py` | Windows-only calls, each with a fallback: `open_shared()`, `InstanceLock` (named mutex), `process_list()`/`process_table()` (pid, name and creation time from one `NtQuerySystemInformation` call, no handle to any process; Toolhelp as the fallback), `process_created()`, `below_normal_priority()`, `exclusive_address()`, `own_memory()`; for stage 4 `monitors()` (bounds, work area, primary, scale, in physical pixels, read on a per-monitor-DPI-aware thread), `app_path()` (App Paths in the registry), `message_box()`, `close_windows()` (`WM_CLOSE` to one process's visible top-level windows: the service's close of the window it opened), `boot_time()`, `desktop_folder()` (`SCDASH_TEST_DESKTOP` first), `startup_folder()` (`SCDASH_TEST_STARTUP` first; the logon task's fallback), `write_shortcut()` / `read_shortcut()` (the shell's ShellLink COM object through ctypes, no PowerShell), `current_user_sid()` (from this process's own token, through its pseudo-handle) and `account_sid(name)`; for stage 4b, in a block of its own at the end ("the terminal"): `pseudo_console_available()`, `pseudo_console()` (the console and its two pipes as descriptors), `resize_pseudo_console()`, `close_pseudo_console()`, `kill_on_close_job()` (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and nothing else), `end_job()` (`TerminateJobObject`), `job_accounting()`, `start_in_pseudo_console()` (`CreateProcessW` with the console and the job in the start-up attribute list), `wait_for_process()`, `process_exit_code()`, `process_in_job()`, `close_handle()`, `handle_count()`, `stored_environment_names()` (registry value names only), `PRIORITY_CLASSES`. Only `terminal.py` calls the functions that start or end anything (`test_service.NothingEndsAProcess`). |
-| `scdash/window.py` | Stage 4's window: `find_browser()` (a named one, else Edge, then Chrome: App Paths, install folder, PATH; a bare name never in the current folder, a drive-relative `C:name.exe` not at all), `profile_dir()` (refuses a relative folder, one in the repo or the game folder, a browser's own profile; a `\\?\` prefix taken off first), `profile_in_use()` (Chromium's `lockfile`, not older than the Windows start), `placement(monitors, portrait, main)` (pure: a centered window on the main screen, or a point inside the second display and full screen), `command()` (the exact command line), `batch_problem()`, `launch()` (below normal, out of the caller's job, no console window), `describe()`; `open_window()` (the one way to open it: the opener lock, the decision, the launch, ownership; stage 4b-C: `ticket=`, asked for under the lock only when a launch follows, the address then `<url>#t=<ticket>`, `res["ticket"]` a yes or no), and `GameWindow` (the service's half: open with the game, close the window it opened; stage 4b-C, through its constructor: `ticket` handed on to `open_window`, `drop_ticket` for a ticket no launch carried, `hold` keeps a due close while the terminal is in use, `HOLD_SECONDS`, `status()`'s `held`). |
+| `scdash/window.py` | Stage 4's window: `find_browser()` (a named one, else Edge, then Chrome: App Paths, install folder, PATH; a bare name never in the current folder, a drive-relative `C:name.exe` not at all), `profile_dir()` (refuses a relative folder, one in the repo or the game folder, a browser's own profile; a `\\?\` prefix taken off first), `profile_in_use()` (Chromium's `lockfile`, not older than the Windows start), `placement(monitors, portrait, main)` (pure: a centered window on the main screen, or a window lying wholly on the second display, `side_rect()`, and full screen), `command()` (the exact command line), `batch_problem()`, `launch()` (below normal, out of the caller's job, no console window), `describe()`, `opened_text()` (`describe()`, or `HANDED_TEXT` for a launch handed to a running browser, T098); `open_window()` (the one way to open it: the opener lock, the decision, the launch, ownership, `handed`; stage 4b-C: `ticket=`, asked for under the lock only when a launch follows, the address then `<url>#t=<ticket>`, `res["ticket"]` a yes or no), and `GameWindow` (the service's half: open with the game, close the window it opened; stage 4b-C, through its constructor: `ticket` handed on to `open_window`, `drop_ticket` for a ticket no launch carried, `hold` keeps a due close while the terminal is in use, `HOLD_SECONDS`, `status()`'s `held`). |
 | `scdash/task.py` | Stage 4's logon task, for the commands only (the service never imports it): `task_name()`, `action()` and `task_xml()` (pure: the definition), `intended()`, `fields()`, `compare()`, `verify()` (the read-back, by value), `run()` (the one place `schtasks` is started; `SCDASH_SCHTASKS` is its seam), `exists()`, `create()`, `query_xml()`, `delete()`, `run_task()`, `left_alone()` and `another_checkout()` (which existing task of our name may be touched), data/task.json (`read_info`, `write_info`, `make_info`) and `autostart()` (`status`'s block) ("Stage 4: the logon task" below). |
 | `scdash/terminal.py` | Stage 4b-A, the Claude terminal's program (no server, no page, no setting read): `find_program()` (`claude.exe` in the PATH's absolute folders, never the working folder, or a full path from the setting; `.exe` only, any case), `compose_brief()` (the note, an empty line, the brief: a plain file inside the root reached through no link, one name, at most 256 KB, UTF-8, no NUL), `DEFAULT_NOTE`, `command()` (CONTRACT's command line, with `lead` words for the tests; a best-effort refusal of approvals-off, other kinds of run and the options the dashboard sets itself; the settings are trusted as the user's own), `child_environment()` (pure: no `CLAUDE*`, `MCP_*`, `VSCODE_*` unless stored in the registry; `TERM`, `COLORTERM`), `persistent_environment_names()`, and `Session`: one run of one program in a pseudo-console and a job, with a reader, a writer and a finisher thread ("Stage 4b-A" below); stage 4b-B, in a block of its own at the end: `key_bytes()` (pure: a typed text as UTF-8, or with `"key_records"` each UTF-16 unit at or above 0x80 as `ESC[0;0;<unit>;1;0;1_`; a lone surrogate refused) and `Terminal`, the part that decides (one per service, its own lock and a timer thread: the stream's status, at most one Session, when the program starts and ends, `terminal.json`, `busy()`) ("Stage 4b-B" below). |
 | `scdash/windowkey.py` | Stage 4b-C, the terminal's window key (standard library only): `write_ticket()` and `remove_ticket()` (`open`'s ticket: its hash and the time in `ticket.json`; removed when nothing was opened, only if the file is still its ticket), `WindowKey` (the service's half: `attach(server, stream)` reads `window.json` at the start, `make_ticket()` for a window the service opens itself, kept in memory, and `drop_ticket()` when that window's launch failed; `enter(ticket)` the route's answer: one lock from the read of a ticket to its use, a good one used up first, a new key whose hash goes to `window.json` (or, when that cannot be written, the old file removed; when neither, a 503 and no key: `_keep`) and to the server's guard, the old key's stream readers ended; five refused in a row drop both tickets), `cookie_name()`, `READ_FAULTS`. Its other halves: in `server.py` the guards `WINDOW_PRIVATE` and `WINDOW_CHANGE`, `window_ok()` (the cookie `scdash_term_<port>` once, its SHA-256 against `window_key_sha256`; fails closed), `ByteStream`'s `admit` and `end_readers()`, `serve_xterm()` and `page_csp(nonce)`; in `service.py`, in a block of its own after the terminal's routes, `_setup_window_key`, `_register_window_key`, `_terminal_enter`, and `PrivateFiles.remove` ("Stage 4b-C" below). |
@@ -107,9 +107,9 @@ python dashboard/scdash.py timeline --list --since 2026-11-26   # sessions: loca
 its first line looks like a session's. `tests/test_reference.py` belongs to the agent that builds
 `reference/`.
 
-The suite is 1605 tests (counted with stage 4b-C's merge onto settings S3, T027, on an export of its staged tree on c185945, 2026-11-30) and took 6 to 31 min with the
+The suite is 1615 tests (counted, not run, with T098's second fix round on its tree on 201559f, 2026-11-30; its last whole run was 1611 in 1681 s) and took 6 to 31 min with the
 browser tests (seen 2026-11-28: 406 s with the game closed, 373 to 409 s with it running, other test runs going;
-488 s for 804 and 495 s for the 865, each with the game running and another whole suite going; 955 in 447 s, four skips, with 4b-A on ddb0aad; 1035 in 688 s, T041 on 30c841c; 1107 in 654 s with the game running, T041 on fe0aded; 1169 in 764 s, four skips, T022 on b218e0c; 1236 in 759 s, four skips, T022's fix round on 5ac04a7; 1285 in 965 s, 12 skips, the game closed at the start and running at the end, T050 on 2b6189f; 1363 in 1088 s, 12 skips (four of them `test_actions` 11 to 14: `Data.p4k` is not found from a worktree), the game running, T026 with its fix round in its worktree on bfd7c95; 1333 in 1269 s, 12 skips, the game running, T004's fix round on 5c904f4; 1411 in 1239 s, 12 skips, the game running, T004 on 6f461dd; 1438 in 1196 s, the same 12 skips, the game not running at the end, T031 in its worktree on 2109eb8; 1455 in 1216 s, the same 12 skips, the game not running, T031's fix round in its worktree on 2109eb8; 1441 in 1411 s, 12 skips, the game running, T042 (settings S2) in its worktree on 2109eb8; 1452 in 1457 s, 12 skips, the game running, T042's fix round in its worktree on 2109eb8; 1496 in 1527 s, the same 12 skips, the game not running, T042's merge onto c4975b2 with its fix round 2, in its worktree; 1531 in 1852 s, the same 12 skips, the game running at the end, T043 (settings S3) in its worktree on b0d3d11; 1541 in 1633 s, the same 12 skips, the game not running, T043's fix round 1 in its worktree on b0d3d11; 1560 in 1612 s, the same 12 skips, the game not running, T027 (stage 4b-C) with its fix round 1 in its worktree on b0d3d11; 1605 in 1679 s, 13 skips (the 12 and `test_open`'s shortcut test, which skips outside a git checkout), the game not running, T027's merge onto c185945 with the gear test's fix, on an export of its staged tree); `-p "test_page*.py"`
+488 s for 804 and 495 s for the 865, each with the game running and another whole suite going; 955 in 447 s, four skips, with 4b-A on ddb0aad; 1035 in 688 s, T041 on 30c841c; 1107 in 654 s with the game running, T041 on fe0aded; 1169 in 764 s, four skips, T022 on b218e0c; 1236 in 759 s, four skips, T022's fix round on 5ac04a7; 1285 in 965 s, 12 skips, the game closed at the start and running at the end, T050 on 2b6189f; 1363 in 1088 s, 12 skips (four of them `test_actions` 11 to 14: `Data.p4k` is not found from a worktree), the game running, T026 with its fix round in its worktree on bfd7c95; 1333 in 1269 s, 12 skips, the game running, T004's fix round on 5c904f4; 1411 in 1239 s, 12 skips, the game running, T004 on 6f461dd; 1438 in 1196 s, the same 12 skips, the game not running at the end, T031 in its worktree on 2109eb8; 1455 in 1216 s, the same 12 skips, the game not running, T031's fix round in its worktree on 2109eb8; 1441 in 1411 s, 12 skips, the game running, T042 (settings S2) in its worktree on 2109eb8; 1452 in 1457 s, 12 skips, the game running, T042's fix round in its worktree on 2109eb8; 1496 in 1527 s, the same 12 skips, the game not running, T042's merge onto c4975b2 with its fix round 2, in its worktree; 1531 in 1852 s, the same 12 skips, the game running at the end, T043 (settings S3) in its worktree on b0d3d11; 1541 in 1633 s, the same 12 skips, the game not running, T043's fix round 1 in its worktree on b0d3d11; 1560 in 1612 s, the same 12 skips, the game not running, T027 (stage 4b-C) with its fix round 1 in its worktree on b0d3d11; 1605 in 1679 s, 13 skips (the 12 and `test_open`'s shortcut test, which skips outside a git checkout), the game not running, T027's merge onto c185945 with the gear test's fix, on an export of its staged tree; 1611 in 1681 s, the same 13 skips, the game not running, T098 on an export of its staged tree on 201559f); `-p "test_page*.py"`
 runs the page's 131 alone (547 s with T004 on 5c904f4, 566 s on 6f461dd; `LightLookInTheBrowser` about 135 s of them, its walk of every element about 70 s). Stage 1's part is about 10 s
 (the 100 MB flood test, which `SCDASH_FLOOD_MB` makes smaller, and the privacy test, which learns
 names and ids from the newest local logs for up to 4 s); stage 2's process tests start and stop
@@ -1033,7 +1033,18 @@ the two cannot disagree about whether a window is open.
    - In use and no page: it waits `reconnect_wait(retry_ms)` = `retry_ms` / 1000 + 5 s (`app.js`'s
      own retry) + 1 s, 9 s at the default, whatever the service's age, and stops waiting when the
      page comes or the lock file goes. Then already open, or it opens (a launch then goes to the
-     running browser, whose placement switches are dropped). Before, the wait happened only while
+     running browser, whose placement switches are dropped). **[seen 2026-11-30, T008: the
+     handed-over process ends in 0.1 s with exit code 0, and the new window opens where the running
+     browser's own start-up line puts windows: at a `--main` browser's rectangle, not full screen;
+     full screen on the main screen for a browser started with the line from before T008; full
+     screen on the side, the page 1080x1919 (a pixel short), for one started with T008's line.]**
+     `open_window` then says `handed` (the profile in use, the started process ended with exit
+     code 0, no fresh lock file of its own: T099), and `open` gives `HANDED_TEXT` (printed, or without a console an
+     information box, as "already open"; the log line either way) instead of where the window went: the
+     running browser placed it itself, and to move it, close the dashboard window and open it
+     again (the lead's decision, 2026-11-30: no refusal, the window not moved). A started browser
+     that ended at once with another code is not handed: `open` gives `ENDED_TEXT` (no window may
+     have opened) the same way. The log line is written before the box, which waits (T099). Before, the wait happened only while
      the service was younger than 8 s, so an `open` while the first window was still loading
      started a second one at once (probe E).
    - Not in use: it opens. A connected page is a tab elsewhere: said, with the `max_pages` warning.
@@ -1110,20 +1121,34 @@ msedge.exe --user-data-dir=%LOCALAPPDATA%\scdash\browser --app=http://127.0.0.1:
 ```
 
 (the profile path is passed expanded). With `--portrait`: `--window-position=1372,76
---window-size=1096,1959`. With a second display: `--window-position=<a point inside it>
---start-fullscreen` and no size. Never `--kiosk`.
+--window-size=1096,1959`. With a second display: `--window-position=<x>,<y> --window-size=<w>,<h>
+--start-fullscreen`, the display inset by `INSIDE_MARGIN` (`side_rect`; on this PC, the side
+monitor left of the main screen in portrait: `--window-position=-980,340 --window-size=880,1720`)
+**[seen 2026-11-30, T008]**. Never `--kiosk`.
 
 - **One display:** the window is the page's size plus `window.FRAME` = (16, 39), centered in the
   primary's work area, in the browser's scaled units (physical / scale). When the work area is
-  smaller, the window is capped to it and the output says so. `FRAME` is an estimate of Edge's
-  app-window borders and title bar on Windows 11 **[unverified]**.
+  smaller, the window is capped to it and the output says so. `FRAME` is exact for Edge on this PC
+  **[seen 2026-11-30, T008: `--main` gave a 1936x1119 window and a 1920x1080 page, `--main
+  --portrait` 1096x1959 and 1080x1920, and a 1905x2092 window a 1889x2053 page; Windows 11 build
+  26300, 100 %]**.
 - **A second display:** a non-primary display of 1920x1080 or 1080x1920 if there is one, else the
-  first (for `open`; the service's "side" takes only the first kind, see below). Whether Chromium reads `--window-position` in physical or scaled pixels is still open
-  (PLAN §14 item 2), so `inside_point()` takes the middle of the overlap of both readings (the
-  scaled one estimated by placing the display against the primary's edge at its own scale), and
-  the scaled one alone when they do not overlap. With a main screen at 100 %, as on this PC,
-  both readings are the same. `--main` keeps a window on the main screen. **[unverified: no
-  second display until the side monitor is connected]**
+  first (for `open`; the service's "side" takes only the first kind, see below). The window has to
+  lie wholly on the display, not only start inside it: Edge takes `--window-position` as the
+  window's top-left, gives a window without `--window-size` the size it would have on the main
+  screen, and full screen fills the display the window overlaps most **[seen 2026-11-30, T008: the
+  line before T008 (the side display's center, no size) gave a 1905x2092 window, 1365x960 px of it
+  on the main screen and 540x960 on the side, and full screen went to the main screen, from a fresh
+  profile and from one remembering the real profile's placement]**. So `side_rect()` gives the
+  overlap of both readings (the scaled one estimated by placing the display against the primary's
+  edge at its own scale), or the scaled one alone when they do not overlap, inset by
+  `INSIDE_MARGIN`, as position and size; it is also the window's size after F11. With it the window
+  went full screen on the side display and the page got 1080x1920, from a fresh profile and from
+  profiles remembering a window on the main screen (normal or maximized) or the real profile's
+  placement **[seen 2026-11-30, T008]**. Whether Chromium reads the switches in physical or scaled
+  pixels is still open (PLAN §14 item 2): both displays were at 100 %, where the two readings
+  agree. `--main` keeps a window on the main screen. `inside_point()`, the point it used before,
+  was removed (T098).
 - **Priority:** the browser is started below normal priority, out of the caller's job (falling
   back without breakaway when a job refuses it), with `CREATE_NO_WINDOW`, working folder the home
   folder, and not waited for. Below normal is the browser's own process only: Chromium sets the
@@ -1233,7 +1258,10 @@ the process's creation), so a left-over file does not spoil ownership.
 **The tests.** `test_open.py`: `open` through the CLI with a stand-in browser behind a `.cmd` (it
 records its command line; `behave()` makes it hold the profile's lock file delete-on-close, as
 Chromium does, connect one page and stay until released), the opener on its own with a fake
-clock, placement, the browser lookup, the refusals, the net and the boxes (patched).
+clock, placement (since T098 the whole window on the display under both readings, over 3,000
+made-up pairs of displays), the browser lookup, the refusals, the net and the boxes (patched), and
+the line for a launch handed to a running browser (`HandedOverLine`: `open` with every outside
+call patched).
 `test_window_game.py`: the service in this process with the game check replaced, its displays
 and launcher given, and a stand-in browser started directly (so the window belongs to the process
 the service started), one pixel, off every display, `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`,
@@ -1263,29 +1291,41 @@ test above); the reconnect wait; the window below normal priority; `--main`; the
 rather than Edge's (`make_icon.py`); "already open" from the shortcut is a message box, not
 bringing the window to the front (that would need finding the window by its title; not done).
 
+**Checked with the side monitor** (T008, 2026-11-30, the game not running; its notes and scripts
+are in `.claude/scbot/notes/T008/`):
+
+- **Closing [seen]:** `winutil.close_windows(pid)` on real app windows of scratch profiles (22
+  closes in T008's results, 5 of them a browser holding two windows) posted 1 to 3 `WM_CLOSE`; each browser ended within 0.25
+  to 0.5 s, its lock file was gone within 0.5 s, and no process with the profile in its command
+  line was left. `--disable-background-mode` was not needed. The user's profile has no
+  background-mode setting either; its own window was not closed in the test.
+- **Memory [seen]:** the window's whole tree (8 processes) had 117 MB private working set on Now
+  and 130 to 132 MB on the rig reference (a scratch profile's window, full screen on the side,
+  150 s each), the user's own window 130 to 140 MB over 335 s; private bytes 294 to 338 MB.
+  PLAN §9's budget is 250 MB.
+- **Online [seen]:** a fresh profile held TCP 443 connections to four outside addresses (listed
+  in T008's notes; not in Windows' DNS cache, so their names were not read) from about 10 s to
+  2 min after its start, and none later; the user's long-used profile had none over 335 s (only
+  127.0.0.1:47826). Both bound UDP 5353 (mDNS).
+
 **Unverified until checked by hand or with the side monitor:**
 
-- `FRAME`: whether the page gets exactly 1920x1080 (check `innerWidth`, `innerHeight` with F12 in
-  the window and adjust `window.FRAME`).
-- That `WM_CLOSE` closes the real app window and the profile's lock file is gone within 30 s. If
-  Edge stays in the background, the switch to try is `--disable-background-mode` [ref:
-  Chromium's switch list; not tried].
 - With the game in front: that the window the service opens takes neither focus nor stick input
-  (PLAN §12 stage 4). Nothing in `launch()` is about focus (no start-up show state). If it does,
-  the thing to try is starting the browser with a "show, do not activate" start-up state. The
-  harder case, a service started mid-flight, opens nothing by itself since T041
+  (PLAN §12 stage 4). Nothing in `launch()` is about focus (no start-up show state). **[seen
+  2026-11-30, T008, the game not running: started from the crew's shell, every window took the
+  foreground, from another Edge window and from a plain Tk window, also with a `SW_SHOWNOACTIVATE`
+  start-up state, so that is not the remedy. The Tk window, started the same way, took it too:
+  that shell's processes may set the foreground, and nothing is shown about the service under
+  the Task Scheduler.]** The case with the game in front is the user's check (its steps are in
+  T008's notes). The harder case, a service started mid-flight, opens nothing by itself since T041
   (`OPEN_AT_SERVICE_START`): check that case before switching it on.
-- Everything about the second display (`T008`): placement, full screen in both orientations, and
-  whether a full-screen window follows a rotation made while it is open (PLAN §11). If Chromium
-  read `--window-position` in physical pixels, the point `inside_point` gives would lie on the
-  main display whenever the main display is scaled to about 200 %, and the window would go full
-  screen over the game [ran by T019: 5,217 of 20,000 made-up display pairs]. This PC's main
-  display is at 100 %, where both readings agree.
-- The window's real memory (PLAN §9); what still goes online with the window open (PLAN §8).
+- The second display: full screen in landscape (the side monitor stood in portrait, where it was
+  seen), and whether a full-screen window follows a rotation made while it is open (PLAN §11): the
+  user's check. Whether Chromium reads the switches in physical or scaled pixels (above).
 - Pinning the shortcut to the taskbar, and the message box under pythonw (the tests patch it).
 
-**Left in stage 4:** the second-display checks above, and the logon task's first real `install`
-with the user's OK ("Stage 4: the logon task" below).
+**Left in stage 4:** the user's checks above (the game in front, a rotation). The logon task was
+installed for real on 2026-11-28 ("Stage 4: the logon task" below).
 
 ### A browser tab instead of the window
 
