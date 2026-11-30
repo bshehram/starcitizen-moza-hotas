@@ -32,7 +32,8 @@ vendored, every state of the terminal in both layouts); `terminal.enabled` stays
 until the lead turns it on with the user after the review.
 **The service reads the game's telemetry stream** since 2026-11-29 (stage 6b-B, "Stage 6 in the
 service" below): only on the port this run of the game announced in its log, sampled once a turn
-and sent in `board.readouts`; the page does not draw the readings yet (stage 6b-C). A plain browser tab at `http://127.0.0.1:<port>/` is still a full client
+and sent in `board.readouts`; the page draws them since stage 6b-C (the ship band and the
+balance: "The page (stage 3)" below). A plain browser tab at `http://127.0.0.1:<port>/` is still a full client
 (see "A browser tab instead of the window" below).
 The human-facing page is [`README.md`](README.md).
 
@@ -860,6 +861,33 @@ section's counts and state, both for the tests and changing nothing.
 intervals and this, 33 s at the default; the interval is read from each keepalive's data), and
 `FAR_TIMER_HOURS` (3).
 
+**The ship band and the balance** (stage 6b-C, 2026-11-30; `renderReadouts` in `app.js`, after the
+strip's block; the stylesheet's section of the same name). `board.readouts` ([`STATE.md`](STATE.md),
+"`readouts`" and "How the page draws `readouts`") is drawn guarded, after the strip and before the
+view, so the view's fit measures the region with the band in it; the view region's
+`ResizeObserver` fits it again when the band wraps on a resize (`test_the_band_takes_its_room_from_the_view`).
+The balance is a cell of the strip (`#b-bal`, "aUEC"); the band (`#band`) is a row of its own in the
+shell's grid between the strip and the alerts, across the terminal's column in landscape, with
+its cells made once (`makeBand`) and kept: a message whose block is the same JSON as the last one
+drawn changes nothing, and a new one sets only the texts and classes that differ, so a speed that
+changes every second rebuilds no node. Nothing of it runs on the tick. A value that is not of the
+form the payload sends (`RO_FIGURE`, `RO_PERCENT`, a word of at most `RO_WORD_MAX` = 24
+characters) is a dimmed dash, and a block that is not an object is no block. With `view.rule`
+"no_game" or "menu" nothing of the block is drawn (`RO_OFF_RULES`: the block is left-over data
+there, review T048). Stale: the band and the balance at opacity .45 and the key's words
+`RO_KEY_STALE` ("No new readings") with the triangle; otherwise, until the readings are checked,
+`RO_KEY_UNCHECKED` ("Not yet checked in a ship") with the ring. The band goes under the "no
+connection" banner (`body.is-offline .band`) and stays with the rig reference open. Layout: one
+line of 52 px at 1920 wide, two of 48 px at 1080 (the longest values, both measured by the tests);
+cells wrap whole; the key gives up its words before it would wrap. With the balance shown the
+place takes the room that is left (`flex-basis: 0`, only then) and the strip takes its two rows
+below 1800 px instead of 1554 (a block of its own, held equal to the two-row rules by
+`test_page_static.ShipBand`): at 1554 with a 15-digit balance the place had no room and its
+label ran into the balance's. An `<svg>` has no `hidden` property, so the band's icons are shown
+and hidden through the attribute (`roShow`). The tests are `ReadoutsWithoutAStream`,
+`ReadoutsInTheBrowser` and `ReadoutsOnCombat` in `test_page_browser.py` (on `Scene(stream=True)`,
+stage 6b-B's `PlayedStream`) and `ShipBand` in `test_page_static.py`.
+
 **The rig reference** (`app.js`, after the views and before `RENDERERS`; schema in
 [`RIG.md`](RIG.md)). `vReference` returns one block whose node is made once and kept, so the
 page, the filter and the open row survive a trip to Live. `rigModel(json)` reads `rig.json`
@@ -964,6 +992,26 @@ and nothing else until the reference is opened.
 - The first page's image is fetched after `window.scdash.rig()` answers, when its page is drawn,
   so a resource list read at once can lack it on a slow answer: `RigInTheBrowser.setUpClass`
   waits up to 10 s for the `/rig/grip_front.png` entry, then `SETTLE`, then reads (review T064, round 2).
+
+### Measured (the ship band, stage 6b-C, 2026-11-30, 9:48 to 9:53 AM, the game not running) [seen]
+
+By the stage's builder (T032): headless Edge on the Now view of a real instance that follows
+`samples/run_a.log` moved to now, with a played stream (`Scene(stream=True)`) cycling 14 messages
+at 15 a second, so the service's one sample a turn finds a new speed every second and the page
+redraws the band once a second (59 and 60 redraws counted in the two windows); then the same page
+with the stream silent past its hold (no band, no balance). 60 s each, two runs each, the whole
+Edge process tree read with psutil (user plus system CPU, private working set as its USS), another
+builder's tests running beside it:
+
+| Page | CPU | Private working set, whole tree (private bytes) | Budget (PLAN §9) |
+| --- | --- | --- | --- |
+| Now, the band changing once a second | 0.77 s = 1.28%, then 0.55 s = 0.91% of one core | 135 MB, 139 MB (344, 347 MB) | 250 MB |
+| Now, no readings | 0.23 s = 0.39%, then 0.36 s = 0.60% | 140 MB, 140 MB (352, 351 MB) | 250 MB |
+
+The difference is a message a second rather than the band: each message is drawn whole (the
+strip, the alerts, the feed, the view's blocks compared as JSON, and the view's fit), and with a
+stream whose speed changes that is one a second. The script is in T032's notes
+(`.claude/scbot/notes/T032/`).
 
 ### Replayed with the page open (2026-11-28) [seen]
 

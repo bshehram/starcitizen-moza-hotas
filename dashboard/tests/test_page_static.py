@@ -1238,5 +1238,82 @@ class ActionsList(unittest.TestCase):
         self.assertIn("opacity: .55", block)                      # a dimmed rail entry (ACTIONS.md §6.2)
 
 
+
+class ShipBand(unittest.TestCase):
+    """Stage 6b-C, the ship band and the balance (board.readouts), read as text. What the page
+    enforces everywhere (no font under 18 px, no inline style, no color literal outside the root
+    block, no token name in app.js) is tested above for every rule and holds here too."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.html = read("index.html")
+        cls.js = strip_js_comments(read("app.js"))
+        cls.css = strip_css_comments(read("style.css"))
+
+    def test_the_markup_holds_the_band_and_the_balance_cell_hidden(self):
+        self.assertRegex(self.html, r'<div class="band" id="band"[^>]*\bhidden></div>')
+        self.assertRegex(self.html, r'<span class="si si--bal" id="b-bal" hidden><span class="si__k">aUEC</span><b class="num" id="s-bal">')
+        strip = self.html[self.html.index('<header class="strip"'):self.html.index("</header>")]
+        self.assertLess(strip.index('id="s-loc"'), strip.index('id="b-bal"'), "the balance after the place")
+        self.assertLess(strip.index('id="b-bal"'), strip.index('id="s-ship"'), "and before the ship")
+        self.assertGreater(self.html.index('id="band"'), self.html.index("</header>"), "the band is not in the strip")
+
+    def test_the_renderer_is_called_through_guarded_before_the_view(self):
+        render = self.js[self.js.index("function render(p)"):self.js.index("function tick0(")]
+        self.assertIn('guarded("readouts", () => renderReadouts(b));', render)
+        self.assertLess(render.index("renderReadouts(b)"), render.index("renderView(b)"), "drawn before the view is fitted")
+        self.assertEqual(self.js.count("renderReadouts("), 2, "defined once and called once, never on the tick")
+        tick = self.js[self.js.index("function tick()"):self.js.index("function quiet()")]
+        self.assertNotIn("Readouts", tick)
+        self.assertNotIn("drawBand", tick)
+
+    def test_the_shell_has_the_band_s_row_in_every_layout(self):
+        grids = [body for sel, body in rules(self.css) if any(s.endswith(".app") for s in sel) and "grid-template-areas" in body]
+        self.assertEqual(len(grids), 4, "landscape and portrait, the terminal on and off")
+        for body in grids:
+            areas = re.search(r'grid-template-areas:\s*([^;]+);', body).group(1)
+            rows = re.findall(r'"([^"]+)"', areas)
+            self.assertEqual(rows[1].split()[0], "band", "the band's row is second, under the strip: %s" % rows)
+            self.assertEqual(len(set(rows[1].split())), 1, "the band spans the row (the terminal's column too)")
+        self.assertIn(".band { grid-area: band;", self.css)
+
+    def test_the_band_goes_under_the_banner_and_takes_no_motion_when_asked(self):
+        self.assertIn("body.is-offline .band { display: none; }", self.css)
+        reduced = [body for kind, cond, body in at_rules(self.css) if cond == "(prefers-reduced-motion: reduce)"]
+        self.assertTrue(any(".band { transition: none; }" in b for b in reduced))
+
+    def test_the_balance_s_own_two_row_block_is_the_strip_s_with_its_prefix(self):
+        """With the balance shown the strip takes its two rows below 1800 px: that block must be the
+        strip's two-row rules (and the balance's), prefixed, or the two layouts drift apart."""
+        blocks = {cond: body for kind, cond, body in at_rules(self.css) if kind == "container"}
+        two = "page ((orientation: portrait) or (max-width: 1553px))"
+        wide = "page (orientation: landscape) and (min-width: 1554px) and (max-width: 1799px)"
+        self.assertIn(wide, blocks)
+        prefix = ".strip:has(> .si--bal:not([hidden]))"
+
+        def decls(body):
+            return {sel[0]: " ".join(b.split()) for sel, b in rules(body)}
+        orig = {}
+        for kind, cond, body in at_rules(self.css):
+            if cond == two:
+                orig.update({k: v for k, v in decls(body).items() if k.startswith((".strip", ".si--"))})
+        want = {}
+        for sel, body in orig.items():
+            if sel.startswith(".strip >"):
+                want[prefix + sel[len(".strip"):]] = body
+            elif sel == ".strip":
+                want[prefix] = body
+            elif sel.startswith(".strip::"):
+                want[prefix + sel[len(".strip"):]] = body
+            elif sel.startswith(".si--"):
+                want[prefix + " > " + sel] = body
+            else:
+                want[sel] = body
+        # in order: the two-row rules prefixed (the balance's last of them), then the place's leftover room
+        # (every rule compared, the first .si--loc one included: review T100's M13)
+        got = [(sel[0], " ".join(body.split())) for sel, body in rules(blocks[wide])]
+        self.assertEqual(got, list(want.items()) + [(prefix + " > .si--loc", "flex-basis: 0;")])
+
+
 if __name__ == "__main__":
     unittest.main()

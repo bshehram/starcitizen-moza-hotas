@@ -186,6 +186,32 @@ does not make the service save `state.json`.
   "Ship"; on foot, "On foot". The stream's class is never worded. Taking a seat makes no line in
   the event feed.
 
+### How the page draws `readouts` (stage 6b-C)
+
+*Added 2026-11-30.* `web/app.js` (`renderReadouts`) draws the block, guarded, on every message
+whose block differs from the last one drawn:
+
+- **Nothing of it outside the game world:** with `view.rule` "no_game" or "menu" (no game, the game
+  starting, the main menu) the block is left-over data, and neither the balance nor the band is
+  drawn (review T048). Under the "no connection" banner the band is hidden; with the rig reference
+  open it stays.
+- **The balance:** a cell of the strip labelled "aUEC", whenever `balance` is not null (on foot
+  too). One row: between the place and the ship; two rows (portrait, or under 1554 px, or under
+  1800 px while it is shown): in row two after the session; three rows (under 1000 px): before the
+  ship.
+- **The band:** only while `ship` is an object. Its cells, in order: H2 (the meter from
+  `fuel.fill`, `fuel.text`), Speed (`speed.text` and `speed.unit`), Gear, VTOL (only when `vtol` is
+  not null), Flight (with the triangle when its tone is "warn"), Pwr (the four `power` lamps by their
+  `label`, lit when `on` is true), Decoy, Noise, and the key. A `tone` of "warn" is amber, "bad"
+  red, on the value (and the meter's lit segments). Words are drawn upper case by the stylesheet.
+- **What the page takes as a value:** a figure is digits in groups of three with commas (at most
+  18 digits), a fuel text is one to three digits and "%", a word is a text of 1 to 24 characters;
+  `power` must be a list of four objects with such a `label`. Anything else is a dimmed dash, and
+  a block or a `ship` that is not an object (an array included) is no block.
+- **The key:** "No new readings" with the triangle while `stale` is true; else "Not yet checked in
+  a ship" with the ring while `verified` is not true; none when verified and fresh. While stale
+  the band and the balance are dimmed and keep their values.
+
 ### Alert
 
 ```json

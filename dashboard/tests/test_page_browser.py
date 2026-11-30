@@ -402,15 +402,24 @@ RUN_A_PLAN = {
 class Scene:
     """A real service instance (`run --background`) following a sample log moved to just before
     now, with a plan and settings of its own and a stand-in game process. Stopped through its
-    shutdown endpoint; its folder removed."""
+    shutdown endpoint; its folder removed.
+
+    `stream=True` (stage 6b-C) gives it the game's telemetry stream as stage 6b-B's tests play it:
+    a `test_service_helpers.PlayedStream` beside the instance's log, announced in the log's start-up
+    block, offered as `scene.stream` (`seat()`, `foot()`, `silent()`, ...). It sends nothing until
+    told to, and only to the instance: the fake refuses the game's port 2942 in this process."""
 
     def __init__(self, sample, until=None, plan=None, terminal=False, append=b"", lead=20.0, game=True, settings=None,
-                 term_settings=None, env=None):
+                 term_settings=None, env=None, stream=False):
         self.with_game = game
         self.inst = H.Instance()
         self.inst.data.mkdir(parents=True)
         raw = lib.sample_bytes(sample) if isinstance(sample, str) else sample
         log, self.delta = shift_log(raw, time.time() - lead, until, append)
+        self.game = H.FakeGame(self.inst.dir)           # first: a stream's program file is named after it
+        self.stream = H.PlayedStream(self.inst.dir, self.game.name) if stream else None
+        if self.stream is not None:
+            log = self.stream.announce(log)
         self.inst.write_log(log)
         if plan is not None:
             (self.inst.data / "plan.json").write_text(json.dumps(shift_plan(plan, self.delta)), encoding="utf-8")
@@ -428,7 +437,6 @@ class Scene:
         self.env = dict(env or {})
         conf = dict(settings or {}, terminal=block)
         (self.inst.data / "config.json").write_text(json.dumps(conf), encoding="utf-8")
-        self.game = H.FakeGame(self.inst.dir)
 
     def start(self):
         if self.with_game:
@@ -449,6 +457,8 @@ class Scene:
         try:
             H.end_instance(self.inst.data, self.inst.procs)
         finally:
+            if self.stream is not None:
+                self.stream.cleanup()
             if self.with_game:
                 self.game.stop()                       # its program file is in the folder
             if not H.remove_tree(self.inst.dir):
@@ -3395,6 +3405,613 @@ class SettingsWithoutTheService(unittest.TestCase):
         self.assertEqual(s["fixed"], "This service was started with --base 0,255,0: the color is fixed until it is started "
                                      "without it.")
         self.assertEqual({r[2] for r in s["app"] + s["lay"]}, {False}, "the other two can still be changed")
+
+
+
+# ---------------------------------------------------------------- the ship band and the balance (stage 6b-C)
+
+# What the page shows of board.readouts: the band (null when it has no box) cell by cell, the
+# balance cell, the key, and the strip's ship. A cell, a value or an icon counts only with a box.
+READ_BAND = r"""
+(() => {
+  const box = (n) => !!n && n.getClientRects().length > 0;
+  const bal = document.getElementById('b-bal'), band = document.getElementById('band');
+  const out = { bal: box(bal) ? { text: document.getElementById('s-bal').textContent, stale: bal.classList.contains('is-stale'),
+                                  none: document.getElementById('s-bal').classList.contains('rd__v--none') } : null,
+                ship: document.getElementById('s-ship').textContent, band: null };
+  if (!box(band)) return out;
+  const r = band.getBoundingClientRect();
+  const cells = {}, order = [];
+  let key = null;
+  for (const c of band.children) {
+    if (!box(c)) continue;
+    if (c.classList.contains('rd--key')) {
+      const ic = Array.from(c.querySelectorAll('svg')).filter(box).map((s) => s.querySelector('use').getAttribute('href'));
+      key = { text: c.querySelector('.rd__k').textContent, icons: ic, cut: c.querySelector('.rd__k').scrollWidth > c.querySelector('.rd__k').clientWidth + 1,
+              ell: getComputedStyle(c.querySelector('.rd__k')).textOverflow };
+      continue;
+    }
+    const k = c.querySelector('.rd__k').textContent;
+    order.push(k);
+    const v = Array.from(c.querySelectorAll('.rd__v')).filter(box)[0] || null;
+    const d = { cls: c.className, none: !!v && v.classList.contains('rd__v--none'),
+                icon: !!v && Array.from(v.querySelectorAll('svg')).some(box), cut: c.scrollWidth > c.clientWidth + 1 };
+    const n = c.querySelector('.rd__n'), u = c.querySelector('.rd__u');
+    if (n) { d.v = n.textContent; d.unit = box(u) ? u.textContent : null; }
+    else if (v) d.v = (v.querySelector('.rd__t') || v).textContent;
+    const m = c.querySelector('.meter');
+    if (m) d.fill = m.style.getPropertyValue('--v');
+    const lamps = Array.from(c.querySelectorAll('.lamp')).filter(box);
+    if (c.classList.contains('rd--pwr')) d.lamps = lamps.map((l) => [l.textContent, l.className]);
+    cells[k] = d;
+  }
+  out.band = { height: r.height, stale: band.classList.contains('is-stale'),
+               order: order, cells: cells, key: key, children: band.children.length };
+  return out;
+})()
+"""
+
+# The strip's cells in the order they are drawn, row by row (top, then left), each by its class.
+STRIP_ORDER = r"""
+(() => Array.from(document.querySelectorAll('.strip > *')).filter((n) => n.getClientRects().length)
+  .map((n) => { const r = n.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.left), n.className.split(' ').filter((c) => c !== 'si')[0]]; })
+  .sort((a, b) => a[0] - b[0] || a[1] - b[1]))()
+"""
+
+# The order of the strip's cells on the page as it was before stage 6b-C (recorded from that page,
+# run_a.log at the arrival at MIC-L2, 2026-11-30): rows of cells.
+STRIP_BEFORE = {
+    (1920, 1080): [["strip__time", "si--state", "si--sticks", "si--session", "si--loc", "si--ship", "sw"]],
+    (1080, 1920): [["strip__time", "si--state", "si--sticks", "sw"], ["si--loc", "si--session", "si--ship"]],
+}
+
+# The strip's faults as drawn: "cut" (a value or label of a cell other than the place cut short),
+# "paint" (text wider than its box and not clipped: it is drawn over the next cell; or a label whose
+# box leaves its cell) and "overlap" (two cells' boxes).
+STRIP_FAULTS = r"""
+(() => {
+  const cells = Array.from(document.querySelectorAll('.strip > .si')).filter((n) => n.getClientRects().length);
+  const out = [];
+  for (const c of cells) {
+    const cr = c.getBoundingClientRect();
+    for (const t of c.querySelectorAll('.si__k, b')) {
+      if (!(t.scrollWidth > t.clientWidth + 1)) continue;
+      if (getComputedStyle(t).overflowX === 'visible') out.push('paint ' + c.className + ': ' + t.textContent);
+      else if (!c.classList.contains('si--loc')) out.push('cut ' + c.className + ': ' + t.textContent);
+    }
+    const k = c.querySelector('.si__k');
+    if (k && k.getBoundingClientRect().right > cr.right + 1) out.push('paint label out of its cell ' + c.className);
+  }
+  for (let i = 0; i < cells.length; i++) for (let j = i + 1; j < cells.length; j++) {
+    const a = cells[i].getBoundingClientRect(), b = cells[j].getBoundingClientRect();
+    if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) out.push('overlap ' + cells[i].className + ' / ' + cells[j].className);
+  }
+  return out;
+})()
+"""
+
+# The strip's order with the balance shown (stage 6b-C): one row from 1800 px, two below it (and in
+# portrait), three under 1000 px; the balance between the place (or the session) and the ship.
+STRIP_WITH_BALANCE = {
+    (1920, 1080): [["strip__time", "si--state", "si--sticks", "si--session", "si--loc", "si--bal", "si--ship", "sw"]],
+    (1700, 900): [["strip__time", "si--state", "si--sticks", "sw"], ["si--loc", "si--session", "si--bal", "si--ship"]],
+    (1080, 1920): [["strip__time", "si--state", "si--sticks", "sw"], ["si--loc", "si--session", "si--bal", "si--ship"]],
+    (980, 1300): [["strip__time", "sw"], ["si--state", "si--sticks", "si--session"], ["si--loc", "si--bal", "si--ship"]],
+}
+
+# The effective contrast of the band's key against the band: its text color with every opacity on the
+# way up to the page applied, over the band's own ground (WCAG's formula).
+KEY_CONTRAST = r"""
+(() => {
+  const k = document.querySelector('#band .rd--key .rd__k');
+  const rgb = (c) => c.match(/[\d.]+/g).map(Number);
+  const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const lum = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+  let a = 1;
+  for (let n = k; n && n !== document.documentElement; n = n.parentElement) a *= parseFloat(getComputedStyle(n).opacity);
+  const fg = rgb(getComputedStyle(k).color), bg = rgb(getComputedStyle(document.getElementById('band')).backgroundColor);
+  a *= fg.length > 3 ? fg[3] : 1;
+  const eff = [0, 1, 2].map((i) => bg[i] + (fg[i] - bg[i]) * a);
+  const l1 = lum(eff), l2 = lum(bg);
+  return { ratio: (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05), alpha: a };
+})()
+"""
+
+LONGEST = dict(balance=999999999999, cls="DRAK_Ironclad_Assault", entity="TEST_Ironclad_9", speed=1236.0, fuel=1.0,
+               gear="RETRACTING", vtol="RETRACTING", coupled=False, cm=(120, 120))
+FOUR_SHAPES = ((1920, 1080, "on"), (1920, 1080, "off"), (1080, 1920, "on"), (1080, 1920, "off"))
+
+
+def _power_all():
+    import test_readouts as rd
+    return rd.POWER_ALL
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class ReadoutsWithoutAStream(unittest.TestCase):
+    """No stream: the band and the balance cell have no box, and the strip's cells are in the order
+    they had before stage 6b-C, in the four shapes."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=RUN_A_PLAN, terminal=True)
+        cls.addClassCleanup(cls.scene.stop)
+        cls.scene.start()
+        cls.edge = Edge(find_edge())
+        cls.addClassCleanup(cls.edge.close)
+        cls.page = cls.edge.new_page(cls.scene.url)
+        cls.addClassCleanup(cls.page.close)
+        if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
+            raise AssertionError("the page drew nothing")
+
+    def test_no_band_no_balance_and_the_strip_as_it_was(self):
+        p = self.page
+        for w, h, term in FOUR_SHAPES:
+            p.size(w, h)
+            p.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
+            time.sleep(0.3)
+            got = p.js(READ_BAND)
+            self.assertIsNone(got["band"], "%dx%d %s" % (w, h, term))
+            self.assertIsNone(got["bal"], "%dx%d %s" % (w, h, term))
+            rows = p.js(STRIP_ORDER)
+            tops = sorted({r[0] for r in rows})
+            self.assertEqual([[r[2] for r in rows if r[0] == t] for t in tops], STRIP_BEFORE[(w, h)], "%dx%d %s" % (w, h, term))
+
+
+class _StreamPage:
+    """The helpers of the classes with a played stream."""
+
+    def band(self):
+        return self.page.js(READ_BAND)
+
+    def until(self, expr, what, seconds=20):
+        self.assertTrue(self.page.wait(expr, seconds), "%s: the page shows %s" % (what, self.band()))
+
+    def seat_until(self, speed, **kw):
+        """In a seat with `speed` (whole m/s, unique to the call), and the page showing it."""
+        kw.setdefault("power", _power_all())
+        self.scene.stream.seat(speed=float(speed), **kw)
+        self.until("(() => { const n = document.querySelector('#band .rd__n'); return !!n && n.textContent === %s"
+                   " && document.getElementById('band').getClientRects().length > 0; })()" % json.dumps("{:,}".format(speed)),
+                   "speed %d" % speed)
+        return self.band()
+
+    def shape(self, w, h, term):
+        self.page.size(w, h)
+        self.page.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
+        time.sleep(0.3)
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
+    """board.readouts on the page (stage 6b-C): one service on run_a.log at the arrival at MIC-L2
+    with a played stream (`Scene(stream=True)`), keepalives every 2 s (so the banner comes within
+    7 s), the markup guard, EDIT (a message rewritten before the page sees it) and HUSH. Each test
+    plays the state it needs and waits for the page to show it, never for a fixed time."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=RUN_A_PLAN, terminal=True, stream=True,
+                          settings={"keepalive_seconds": 2})
+        cls.addClassCleanup(cls.scene.stop)
+        cls.scene.start()
+        cls.edge = Edge(find_edge())
+        cls.addClassCleanup(cls.edge.close)
+        cls.page = cls.edge.new_page(cls.scene.url, before=(GUARD, EDIT, HUSH))
+        cls.addClassCleanup(cls.page.close)
+        if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
+            raise AssertionError("the page drew nothing")
+
+    def tearDown(self):
+        self.page.js("window.__edit = null; window.__es.hush = null")
+        self.scene.stream.resume()
+        self.page.size(1920, 1080)
+        self.page.js("document.documentElement.dataset.terminal = 'on'")
+        self.page.js("window.scdash.post('/api/view/live', {})")
+
+    def pick(self, name):
+        a = self.page.js("window.scdash.post('/api/view', %s)" % json.dumps({"view": name}))
+        self.assertTrue(a.get("ok"), a)
+        self.until("document.getElementById('view-host').className === 'v v--%s'" % name, "the %s view" % name, 10)
+        time.sleep(0.3)
+
+    def flowing(self, base):
+        """A stream whose speed changes every few messages, so the service sends a message each
+        second: a rewrite (EDIT) then reaches the page within about a second."""
+        st = self.scene.stream
+        # 14 at 15 a second: the service's one sample a turn moves one message on each second (15 did not:
+        # the sample kept landing on the same speed, review T100)
+        st.play([st.seated_message(speed=float(base + i % 3), fuel=0.9964, gear="RETRACTED", power=_power_all())
+                 for i in range(14)])
+        self.until("(() => { const n = document.querySelector('#band .rd__n'); return !!n && [%s].includes(n.textContent); })()"
+                   % ", ".join(json.dumps("{:,}".format(base + i)) for i in range(3)), "a flowing stream")
+
+    def edited(self, js_fn, expr, what):
+        self.page.js("window.__edit = %s" % js_fn)
+        self.until(expr, what, 5)
+
+    # 3. seated
+    def test_seated_every_cell_with_the_played_value(self):
+        b = self.seat_until(187, fuel=0.9964, gear="RETRACTED")
+        self.assertEqual(b["bal"], {"text": "918,273,645,546", "stale": False, "none": False})
+        self.assertEqual(b["ship"], "Drake Golem")
+        band = b["band"]
+        self.assertEqual(band["order"], ["H2", "Speed", "Gear", "Flight", "Pwr", "Decoy", "Noise"], "no VTOL cell before it moved")
+        c = band["cells"]
+        self.assertEqual((c["H2"]["v"], c["H2"]["fill"], c["H2"]["cls"]), ("99%", "0.9964", "rd rd--h2"))
+        self.assertEqual((c["Speed"]["v"], c["Speed"]["unit"], c["Speed"]["none"]), ("187", "m/s", False))
+        self.assertEqual((c["Gear"]["v"], c["Gear"]["cls"], c["Gear"]["icon"]), ("Up", "rd rd--gear", False))
+        self.assertEqual((c["Flight"]["v"], c["Flight"]["cls"], c["Flight"]["icon"]), ("Coupled", "rd rd--flight", False))
+        self.assertEqual(c["Pwr"]["lamps"], [["Main", "lamp"], ["Wpn", "lamp"], ["Thr", "lamp"], ["Shd", "lamp"]])
+        self.assertEqual((c["Decoy"]["v"], c["Noise"]["v"]), ("48", "5"))
+        self.assertEqual(band["key"], {"text": "Not yet checked in a ship", "icons": ["#i-ring"], "cut": False, "ell": "ellipsis"})
+        self.assertFalse(band["stale"])
+        # the shield toggle off (generators and emitters off), the rest on
+        b = self.seat_until(188, fuel=0.9964, gear="RETRACTED", power=("powerplants", "engines", "weapons"))
+        self.assertEqual(b["band"]["cells"]["Pwr"]["lamps"], [["Main", "lamp"], ["Wpn", "lamp"], ["Thr", "lamp"], ["Shd", "lamp lamp--off"]])
+
+    # 4. each state
+    def test_unpowered_an_empty_meter_and_dashes(self):
+        b = self.seat_until(1, fuel=None, power=())
+        c = b["band"]["cells"]
+        self.assertEqual((c["H2"]["v"], c["H2"]["none"], c["H2"]["fill"]), ("–", True, "0"))
+        self.assertEqual([lamp[1] for lamp in c["Pwr"]["lamps"]], ["lamp lamp--off"] * 4)
+
+    def test_a_jump_a_dash_for_speed_and_no_unit(self):
+        self.seat_until(203)
+        self.scene.stream.seat(speed=204.0, limiter=True, esp=False, power=_power_all())
+        self.until("document.querySelector('#band .rd__n').textContent === '–'", "the jump")
+        c = self.band()["band"]["cells"]["Speed"]
+        self.assertEqual((c["v"], c["unit"], c["none"]), ("–", None, True))
+
+    def test_decoupled_and_gear_moving_amber_the_flight_with_the_triangle(self):
+        c = self.seat_until(279, coupled=False, gear="RETRACTING")["band"]["cells"]
+        self.assertEqual((c["Flight"]["v"], c["Flight"]["cls"], c["Flight"]["icon"]), ("Decoupled", "rd rd--flight rd--warn", True))
+        self.assertEqual((c["Gear"]["v"], c["Gear"]["cls"], c["Gear"]["icon"]), ("Moving", "rd rd--gear rd--warn", False))
+
+    def test_low_fuel_amber_then_red(self):
+        c = self.seat_until(321, fuel=0.15)["band"]["cells"]["H2"]
+        self.assertEqual((c["v"], c["cls"], c["fill"]), ("15%", "rd rd--h2 rd--warn", "0.15"))
+        c = self.seat_until(322, fuel=0.08)["band"]["cells"]["H2"]
+        self.assertEqual((c["v"], c["cls"], c["fill"]), ("8%", "rd rd--h2 rd--bad", "0.08"))
+
+    def test_vtol_absent_until_it_moved_then_it_stays(self):
+        e = "TEST_Golem_vtol_%d" % int(time.time())
+        b = self.seat_until(12, entity=e, vtol="DEPLOYED", gear="DEPLOYED")
+        self.assertNotIn("VTOL", b["band"]["order"])
+        b = self.seat_until(13, entity=e, vtol="RETRACTING", gear="DEPLOYED")
+        self.assertEqual(b["band"]["order"], ["H2", "Speed", "Gear", "VTOL", "Flight", "Pwr", "Decoy", "Noise"])
+        self.assertEqual((b["band"]["cells"]["VTOL"]["v"], b["band"]["cells"]["VTOL"]["cls"]), ("Moving", "rd rd--vtol rd--warn"))
+        b = self.seat_until(14, entity=e, vtol="DEPLOYED", gear="DEPLOYED")
+        self.assertEqual((b["band"]["cells"]["VTOL"]["v"], b["band"]["cells"]["VTOL"]["cls"]), ("Out", "rd rd--vtol"))
+
+    def test_stale_dimmed_with_its_words_then_gone(self):
+        self.seat_until(431)
+        self.scene.stream.silent()
+        self.until("document.getElementById('band').classList.contains('is-stale')", "stale", 10)
+        b = self.band()
+        self.assertTrue(b["band"]["stale"])
+        self.assertEqual(b["band"]["key"]["text"], "No new readings")
+        self.assertEqual(b["band"]["key"]["icons"], ["#i-warn"])
+        self.assertEqual(b["band"]["cells"]["Speed"]["v"], "431", "the values stay")
+        self.assertTrue(b["bal"]["stale"])
+        self.assertTrue(self.page.wait("getComputedStyle(document.querySelector('#band .rd--speed')).opacity === '0.45'", 2),
+                        "the readings dimmed as the page dims under the banner (reduced motion: no fade)")
+        self.assertEqual(self.page.js("getComputedStyle(document.getElementById('b-bal')).opacity"), "0.45", "the balance dimmed too")
+        k = self.page.js(KEY_CONTRAST)
+        self.assertEqual(k["alpha"], 1, "the key's words are not dimmed: %s" % k)
+        self.assertGreaterEqual(k["ratio"], 3, "the key's words readable: %s" % k)
+        self.until("document.getElementById('band').getClientRects().length === 0 && document.getElementById('b-bal').getClientRects().length === 0",
+                   "gone", 16)
+        self.scene.stream.resume()
+        self.until("document.getElementById('band').getClientRects().length > 0", "back", 10)
+
+    # 2. on foot
+    def test_on_foot_the_balance_no_band(self):
+        self.seat_until(52)
+        self.scene.stream.foot()
+        self.until("document.getElementById('band').getClientRects().length === 0", "on foot", 10)
+        b = self.band()
+        self.assertEqual(b["bal"]["text"], "918,273,645,546")
+        self.assertEqual(b["ship"], "On foot")
+
+    # 6. the longest values: one line at 1920 wide, at most two at 1080
+    def test_the_longest_values_one_line_at_1920_two_at_1080_nothing_cut(self):
+        self.seat_until(1236, **{k: v for k, v in LONGEST.items() if k != "speed"})
+        b = self.band()
+        self.assertEqual(b["bal"]["text"], "999,999,999,999")
+        self.assertEqual(b["ship"], "Drake Ironclad Assault")
+        self.assertEqual(b["band"]["order"], ["H2", "Speed", "Gear", "VTOL", "Flight", "Pwr", "Decoy", "Noise"])
+        for w, h, term in FOUR_SHAPES:
+            self.shape(w, h, term)
+            b = self.band()["band"]
+            lines = 1 if w == 1920 else 2
+            self.assertLessEqual(b["height"], lines * (52 if w == 1920 else 48) + 1.5, "%dx%d %s: %s" % (w, h, term, b["height"]))
+            self.assertEqual([k for k, c in b["cells"].items() if c["cut"]], [], "%dx%d %s" % (w, h, term))
+            if w == 1080:
+                self.assertFalse(b["key"]["cut"], "the key whole on the second line at 1080")
+            else:
+                self.assertEqual((b["key"]["cut"], b["key"]["ell"]), (True, "ellipsis"), "at 1920 the key gives up its words with an ellipsis")
+            rows = self.page.js(STRIP_ORDER)
+            tops = sorted({r[0] for r in rows})
+            self.assertEqual([[r[2] for r in rows if r[0] == t] for t in tops], STRIP_WITH_BALANCE[(w, h)], "%dx%d %s" % (w, h, term))
+            self.assertEqual(self.page.js(STRIP_FAULTS), [], "%dx%d %s" % (w, h, term))
+        for w, h, term in ((1554, 900, "off"), (1700, 900, "off"), (1799, 900, "off"), (1800, 900, "off"), (1919, 900, "off"),
+                           (1280, 720, "on"), (980, 1300, "off")):
+            self.shape(w, h, term)
+            self.assertEqual(self.page.js(STRIP_FAULTS), [], "%dx%d %s" % (w, h, term))
+            if (w, h) in STRIP_WITH_BALANCE:
+                rows = self.page.js(STRIP_ORDER)
+                tops = sorted({r[0] for r in rows})
+                self.assertEqual([[r[2] for r in rows if r[0] == t] for t in tops], STRIP_WITH_BALANCE[(w, h)], "%dx%d %s" % (w, h, term))
+        # the service's largest balance (16 digits): at 1800 to 1840 px the fixed cells overflow; nothing is
+        # drawn over another cell and the balance is never cut (review T100)
+        self.seat_until(1237, **dict({k: v for k, v in LONGEST.items() if k != "speed"}, balance=10 ** 15))
+        self.assertEqual(self.band()["bal"]["text"], "1,000,000,000,000,000")
+        for w in range(1800, 1841, 10):
+            self.shape(w, 900, "off")
+            faults = self.page.js(STRIP_FAULTS)
+            self.assertEqual([f for f in faults if not f.startswith("cut si si--state") and not f.startswith("cut si si--session")
+                              and not f.startswith("cut si si--ship")], [], "%d wide: %s" % (w, faults))
+
+    # 5. nothing under 18 px with the band shown
+    def test_nothing_under_18_px_with_the_band(self):
+        self.seat_until(1236, **{k: v for k, v in LONGEST.items() if k != "speed"})
+        problems = []
+        for w, h, term in FOUR_SHAPES + ((1280, 720, "on"), (1280, 720, "off"), (980, 1300, "on"), (980, 1300, "off")):
+            self.shape(w, h, term)
+            problems += ["%dx%d %s: %s" % (w, h, term, x) for x in self.page.js(SMALL_TYPE)]
+        self.assertEqual(problems, [])
+        self.assertGreater(self.page.js("document.querySelectorAll('#band .rd').length"), 8, "the walk saw the band")
+
+    # 8. the views still fit with the band
+    def test_mining_combat_and_now_still_fit_with_the_band(self):
+        self.seat_until(1236, **{k: v for k, v in LONGEST.items() if k != "speed"})
+        for name in ("mining", "combat", "now"):
+            self.pick(name)
+            for w, h, term in FOUR_SHAPES:
+                self.shape(w, h, term)
+                over = self.page.js("(() => { const v = document.getElementById('view'); return [v.classList.contains('is-over'),"
+                                    " v.scrollHeight - v.clientHeight, v.scrollWidth - v.clientWidth]; })()")
+                self.assertEqual(over[0], False, "%s %dx%d %s: is-over" % (name, w, h, term))
+                self.assertLessEqual(max(over[1:]), 1, "%s %dx%d %s overflows: %s" % (name, w, h, term, over))
+
+    def test_the_band_takes_its_room_from_the_view(self):
+        """The band appearing and going changes the view region's height by the band's (the region's
+        ResizeObserver then fits it again), and the alerts' place and the feed stay where they are."""
+        self.seat_until(611)
+        view_h = "document.getElementById('view').getBoundingClientRect().height"
+        with_band = self.page.js(view_h)
+        band_h = self.band()["band"]["height"]
+        self.scene.stream.foot()
+        self.until("document.getElementById('band').getClientRects().length === 0", "on foot", 10)
+        time.sleep(0.3)
+        without = self.page.js(view_h)
+        self.assertAlmostEqual(without - with_band, band_h, delta=1.5)
+
+    # 9. both looks
+    def test_each_color_is_its_token_s_in_both_looks(self):
+        from scdash import theme
+        self.seat_until(733, fuel=0.08, coupled=False, power=("powerplants",))
+        colors = r"""(() => {
+          const c = (sel, pse) => getComputedStyle(document.querySelector(sel), pse || null);
+          return { label: c('#band .rd--speed .rd__k').color, value: c('#band .rd--speed .rd__v').color,
+                   amber: c('#band .rd--flight .rd__v').color, red: c('#band .rd--h2 .rd__v').color,
+                   lamp: c('#band .lamp:not(.lamp--off)', '::before').backgroundColor,
+                   off: c('#band .lamp--off', '::before').backgroundColor }; })()"""
+        tokens = {"label": "--c-text-3", "value": "--c-text", "amber": "--c-warn", "red": "--c-bad", "lamp": "--c-accent"}
+        seen = {}
+        try:
+            for look in ("dark", "light"):
+                conf = {"keepalive_seconds": 2, "terminal": {"enabled": True}, "theme": {"base": "0,0,255", "appearance": look}}
+                (self.scene.inst.data / "config.json").write_text(json.dumps(conf), encoding="utf-8")
+                rgb = theme.parse_base("0,0,255")
+                rev = theme.sheet(theme.derive(rgb)["tokens"], theme.derive(rgb, theme.LIGHT)["tokens"], look)[0]
+                self.until("%s === %s" % (APPLIED, json.dumps(rev)), "the %s look" % look, 15)
+                time.sleep(0.2)
+                got = self.page.js(colors)
+                want = self.page.js(PROBE % json.dumps(sorted(set(tokens.values()))))
+                for part, tok in tokens.items():
+                    self.assertEqual(got[part], want[tok], "%s look: %s is not %s" % (look, part, tok))
+                self.assertEqual(got["off"], "rgba(0, 0, 0, 0)", "an off lamp's square is empty")
+                seen[look] = got
+                # stale: the key's words keep at least 3:1 against the band (review T100: 2.35 and 2.11 when dimmed)
+                self.scene.stream.silent()
+                self.until("document.getElementById('band').classList.contains('is-stale')", "stale in the %s look" % look, 10)
+                k = self.page.js(KEY_CONTRAST)
+                self.assertGreaterEqual(k["ratio"], 3, "%s look: the stale key's contrast %s" % (look, k))
+                self.scene.stream.resume()
+                self.until("!document.getElementById('band').classList.contains('is-stale')", "fresh again", 10)
+        finally:
+            conf = {"keepalive_seconds": 2, "terminal": {"enabled": True}}
+            (self.scene.inst.data / "config.json").write_text(json.dumps(conf), encoding="utf-8")
+        for part in tokens:
+            self.assertNotEqual(seen["dark"][part], seen["light"][part], "%s is the same in both looks" % part)
+
+    # 10. a speed that changes every second: the same nodes, the row not rebuilt
+    def test_a_speed_that_changes_every_second_rebuilds_nothing(self):
+        self.seat_until(901)
+        self.page.js(r"""(() => {
+          const band = document.getElementById('band');
+          window.__marks = Array.from(band.querySelectorAll('*')).filter((n) => !(n instanceof SVGElement && n.tagName !== 'svg'));
+          window.__marks.forEach((n) => { n.__mark = 1; });
+          window.__speeds = new Set();
+          window.__rows = 0;
+          new MutationObserver((rs) => { window.__rows += rs.reduce((k, r) => k + r.addedNodes.length + r.removedNodes.length, 0); })
+            .observe(band, { childList: true });
+          window.__speedWatch = setInterval(() => window.__speeds.add(document.querySelector('#band .rd__n').textContent), 100);
+        })()""")
+        st = self.scene.stream
+        t0 = time.monotonic()
+        k = 0
+        while time.monotonic() - t0 < 5:
+            st.seat(speed=float(910 + k), power=_power_all())
+            k += 1
+            time.sleep(1.0)
+        time.sleep(1.5)
+        got = self.page.js("(() => { clearInterval(window.__speedWatch); const band = document.getElementById('band');"
+                           " const now = Array.from(band.querySelectorAll('*')).filter((n) => !(n instanceof SVGElement && n.tagName !== 'svg'));"
+                           " return { speeds: window.__speeds.size, rows: window.__rows, kept: window.__marks.every((n) => n.__mark === 1 && band.contains(n)),"
+                           " same: now.length === window.__marks.length && now.every((n) => n.__mark === 1) }; })()")
+        self.assertGreaterEqual(got["speeds"], 4, "the speed changed on the page: %s" % got)
+        self.assertEqual(got["rows"], 0, "cells added or removed: %s" % got)
+        self.assertTrue(got["kept"] and got["same"], "the band's nodes were replaced: %s" % got)
+
+    # 11. the banner and the rig reference
+    def test_the_banner_hides_the_band_and_the_rig_reference_keeps_it(self):
+        self.seat_until(1101)
+        self.page.js("window.__es.hush = 'all'")
+        self.until("!document.getElementById('offline').hidden", "the banner", 15)
+        self.assertEqual(self.page.js("document.getElementById('band').getClientRects().length"), 0, "the band under the banner")
+        self.page.js("window.__es.hush = null")
+        self.until("document.getElementById('offline').hidden && document.getElementById('band').getClientRects().length > 0",
+                   "the banner down", 20)
+        self.pick("reference")
+        self.assertIsNotNone(self.band()["band"], "the band with the rig reference open")
+
+    # 12. a block the service would never send
+    def test_a_block_the_service_would_never_send(self):
+        self.flowing(1201)
+        # back: the band drawn again with a fresh speed (a case that hid it must not leave the next case
+        # passing on its state before the edited message arrives)
+        fresh = ("(() => { const n = document.querySelector('#band .rd__n'); return !!n && /^1,20[123]$/.test(n.textContent)"
+                 " && document.getElementById('band').getClientRects().length > 0 && !document.querySelector('#band .rd--pwr .rd__v--none:not([hidden])'); })()")
+        cases = [
+            ("a string", "(p) => { p.board.readouts = 'x'; return p; }", "no band", None),
+            ("an array", "(p) => { p.board.readouts = [1, 2]; return p; }", "no band", None),
+            ("ship a number", "(p) => { p.board.readouts = Object.assign({}, p.board.readouts, { ship: 5 }); return p; }", "no band", "918,273,645,546"),
+            ("ship an array", "(p) => { p.board.readouts.ship = [p.board.readouts.ship]; return p; }", "no band", "918,273,645,546"),
+            ("no balance", "(p) => { p.board.readouts.balance = null; return p; }", "band", None),
+            ("a balance of 2,000 characters", "(p) => { p.board.readouts.balance = '9'.repeat(2000); return p; }", "band", "–"),
+            ("a balance that is a number", "(p) => { p.board.readouts.balance = 5; return p; }", "band", "–"),
+        ]
+        for what, fn, band, bal in cases:
+            self.page.js("window.__edit = %s" % fn)
+            want_band = "> 0" if band == "band" else "=== 0"
+            want_bal = ("document.getElementById('b-bal').getClientRects().length === 0" if bal is None else
+                        "document.getElementById('s-bal').textContent === %s" % json.dumps(bal))
+            self.until("document.getElementById('band').getClientRects().length %s && %s" % (want_band, want_bal), what, 5)
+            self.assertTrue(self.page.js("document.querySelectorAll('#view-host > .blk').length > 0"), "%s: the view" % what)
+            self.assertEqual(self.page.js("document.getElementById('s-state').textContent"), "In game", "%s: the strip" % what)
+            self.page.js("window.__edit = null")
+            self.until(fresh + " && document.getElementById('s-bal').textContent === '918,273,645,546'", "back from %s" % what, 5)
+        # inside the ship part: fuel.fill a text, power an object, a figure that is not one, a word too long, VTOL a number
+        self.edited("(p) => { const s = p.board.readouts.ship; s.fuel = { text: '99%', fill: '0.5', tone: null }; s.power = { main: true };"
+                    " s.decoys = '<b>9</b>'; s.noise = 7; s.gear = { text: 'x'.repeat(400), tone: 'warn' }; s.vtol = 3;"
+                    " s.speed = { text: '1236', unit: 'm/s' }; s.flight = 'Coupled'; return p; }",
+                    "document.querySelector('#band .rd--pwr .rd__v--none') && document.querySelector('#band .rd--pwr .rd__v--none').getClientRects().length > 0",
+                    "a ship part the service would never send")
+        c = self.band()["band"]["cells"]
+        self.assertEqual(c["H2"]["fill"], "0", "a fill that is a text")
+        self.assertEqual(c["H2"]["v"], "99%")
+        self.assertEqual(c["Pwr"]["lamps"], [], "power an object: no lamps")
+        self.assertEqual(c["Pwr"]["v"], "–")
+        self.assertEqual((c["Decoy"]["v"], c["Noise"]["v"], c["Gear"]["v"], c["Flight"]["v"]), ("–", "–", "–", "–"))
+        self.assertEqual((c["Gear"]["cls"], c["VTOL"]["v"]), ("rd rd--gear", "–"))
+        self.assertEqual(c["Speed"]["v"], "–", "a figure without its separator is not the payload's")
+        # no fuel text: an empty meter whatever the fill, and no tone
+        self.edited("(p) => { p.board.readouts.ship.fuel = { text: null, fill: 0.7, tone: 'bad' }; return p; }",
+                    "document.querySelector('#band .rd--h2 .rd__v').textContent === '–'", "a fill with no fuel text")
+        c = self.band()["band"]["cells"]["H2"]
+        self.assertEqual((c["fill"], c["cls"], c["none"]), ("0", "rd rd--h2", True))
+        # a fill over 1 is held to 1; a power list of five is not four lamps
+        self.edited("(p) => { const s = p.board.readouts.ship; s.fuel = { text: '99%', fill: 7, tone: null };"
+                    " s.power = s.power.concat([{ label: 'Aux', on: true }]); return p; }",
+                    "document.querySelector('#band .rd--h2 .meter').style.getPropertyValue('--v') === '1'", "a fill of 7")
+        c = self.band()["band"]["cells"]
+        self.assertEqual((c["Pwr"]["lamps"], c["Pwr"]["v"]), ([], "–"), "five lamps: a dash")
+        self.assertEqual(self.page.js("window.__guard"), {"markup": [], "csp": []})
+
+    def test_no_strip_cell_paints_over_another(self):
+        """The reference table's longest name (43 characters), with "Quantum travel" and "other order" put
+        in by EDIT: the fixed cells take the place's room at 1920 px, and its label is cut, not drawn
+        over the balance's (review T100). Cells cut short here were cut before the balance too, and the
+        session's label, squeezed with them, is drawn past its cell at 1920 (seen 2026-11-30, T032's fix
+        round; not this fix's: the lead's)."""
+        st = self.scene.stream
+        st.play([st.seated_message(balance=10 ** 15, speed=float(1501 + i % 3), cls="DRAK_Caterpillar_ShipShowdown", entity="TEST_Cat_1", fuel=0.9964,
+                                   power=_power_all()) for i in range(14)])
+        self.until("document.getElementById('s-ship').textContent === 'Drake Caterpillar 2949 Best In Show Edition'"
+                   " && document.getElementById('band').getClientRects().length > 0", "the long name")
+        self.edited("(p) => { p.board.strip.state = 'Quantum travel'; p.board.strip.tone = 'quantum';"
+                    " if (p.state.preflight) p.state.preflight.order = 'differs'; return p; }",
+                    "document.getElementById('s-state').textContent === 'Quantum travel'"
+                    " && !document.getElementById('s-sticks-note').hidden", "Quantum travel, other order")
+        for w, h, term in ((1920, 1080, "off"), (1920, 1080, "on"), (1840, 900, "off"), (1800, 900, "off")):
+            self.shape(w, h, term)
+            faults = self.page.js(STRIP_FAULTS)
+            mine = [f for f in faults if f.startswith(("paint si si--loc", "paint label out of its cell si si--loc", "cut si si--bal", "overlap"))]
+            self.assertEqual(mine, [], "%dx%d %s: %s" % (w, h, term, faults))
+
+    def test_the_key_goes_when_checked_and_fresh(self):
+        self.flowing(1301)
+        self.edited("(p) => { p.board.readouts.verified = true; return p; }",
+                    "!!document.querySelector('#band .rd--key') && document.querySelector('#band .rd--key').getClientRects().length === 0",
+                    "verified and fresh")
+        self.assertIsNone(self.band()["band"]["key"])
+        self.edited("(p) => { p.board.readouts.verified = true; p.board.readouts.stale = true; return p; }",
+                    "document.getElementById('band').classList.contains('is-stale')", "verified and stale")
+        self.assertEqual(self.band()["band"]["key"]["text"], "No new readings")
+
+    def test_nothing_drawn_outside_the_game_world(self):
+        """At the main menu and while the game starts (view.rule "menu") and with no game (no_game)
+        the block is left-over data (review T048): neither the band nor the balance."""
+        self.flowing(1401)
+        for rule in ("menu", "no_game"):
+            self.edited("(p) => { p.board.view.rule = %s; return p; }" % json.dumps(rule),
+                        "document.getElementById('band').getClientRects().length === 0"
+                        " && document.getElementById('b-bal').getClientRects().length === 0", rule)
+            self.page.js("window.__edit = null")
+            self.until("document.getElementById('band').getClientRects().length > 0", "back from %s" % rule, 5)
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class ReadoutsOnCombat(_StreamPage, unittest.TestCase):
+    """7. samples/built_bounty.log (Combat with a bounty contract) with a played stream: with the band
+    shown the hero holds the figures it holds without one, and no caption is cut, in the four shapes."""
+
+    HERO = r"""Array.from(document.querySelectorAll('#view-host .act__hero .fig')).filter((f) => f.getClientRects().length)
+      .map((f) => { const c = f.querySelector('.cap'); return [c ? c.textContent : null, (f.querySelector('.fig__num, .fig__name') || {}).textContent || null,
+                    !!c && c.scrollWidth > c.clientWidth + 1]; })"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scene = Scene("built_bounty.log", terminal=True, stream=True)
+        cls.addClassCleanup(cls.scene.stop)
+        cls.scene.start()
+        cls.edge = Edge(find_edge())
+        cls.addClassCleanup(cls.edge.close)
+        cls.page = cls.edge.new_page(cls.scene.url)
+        cls.addClassCleanup(cls.page.close)
+        if not cls.page.wait("document.getElementById('view-host').className === 'v v--combat'", 20):
+            raise AssertionError("not the Combat view")
+
+    def test_the_hero_keeps_its_figures_and_no_caption_is_cut(self):
+        """In portrait with the terminal's region on, the band's 97 px are the room the tally needs:
+        the fit drops it (data-cut 4, before the controls' 3, the view's own order under a
+        contract) and the view fits. A question for the user (T032's report); pinned here so that
+        any other change shows."""
+        self.assertIsNone(self.band()["band"], "no readings yet: the stream is silent")
+        before = {}
+        for w, h, term in FOUR_SHAPES:
+            self.shape(w, h, term)
+            before[(w, h, term)] = self.page.js(self.HERO)
+        self.page.size(1920, 1080)
+        self.seat_until(214, cls="ORIG_m80", entity="TEST_M80_1")
+        self.assertEqual(self.page.js("document.getElementById('view-host').className"), "v v--combat")
+        for w, h, term in FOUR_SHAPES:
+            self.shape(w, h, term)
+            got = self.page.js(self.HERO)
+            if (w, h, term) == (1080, 1920, "on"):
+                self.assertEqual(self.page.js("(() => { const n = document.querySelector('#view-host > .act__hero');"
+                                              " return [n.classList.contains('is-cut'), n.dataset.cut,"
+                                              " document.getElementById('view').classList.contains('is-over')]; })()"),
+                                 [True, "4", False], "portrait, terminal on: the tally is the block the fit drops")
+                continue
+            self.assertTrue(got, "%dx%d %s: no hero" % (w, h, term))
+            self.assertEqual([g[:2] for g in got], [g[:2] for g in before[(w, h, term)]], "%dx%d %s" % (w, h, term))
+            self.assertEqual([g[0] for g in got if g[2]], [], "%dx%d %s: captions cut" % (w, h, term))
+            self.assertNotIn("Decoys", [g[0] for g in got], "Combat draws no countermeasure figures")
 
 
 if __name__ == "__main__":

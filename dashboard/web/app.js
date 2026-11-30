@@ -404,6 +404,7 @@
     guarded("page", () => applyPage(svc && svc.page));
     guarded("settings", () => renderSettings(svc));   // the pop-up's controls (settings stage S3)
     guarded("strip", () => renderStrip(Object.assign({}, p, { state: st, service: svc || {} }), b));
+    guarded("readouts", () => renderReadouts(b));   // the balance and the ship band (stage 6b-C), before the view's fit
     guarded("switcher", () => renderSwitcher(b));
     guarded("alerts", () => renderAlerts(b));
     guarded("feed", () => renderFeed(Array.isArray(st.feed) ? st.feed : []));   // before the view: it is fitted to what is left
@@ -471,6 +472,157 @@
       else { ui.sticks.append("–"); }
       setClass(ui.sticks, "sticks" + (ok === true ? " sticks--ok" : ok === false ? "" : " sticks--none"));
       setClass(ui.sticksBox, "si si--sticks" + (ok === false ? " si--bad" : ""));
+    }
+  }
+
+  // ---------------------------------------------------------------- the ship band and the balance (stage 6b-C)
+
+  /* board.readouts (dashboard/STATE.md, "`readouts`"): the game's telemetry stream, worded by the
+     service. The balance is one more cell of the strip; the band is a row of its own under the
+     strip, there only while readouts.ship is an object. Everything is drawn from the block's own
+     strings and formatted nothing again: a value that is not of the form STATE.md gives is a dash,
+     a block that is not an object is no block. Outside the game world (view.rule "no_game" or
+     "menu": no game, the game starting, the main menu) the block is left-over data and nothing of
+     it is drawn (review T048; a session the log has ended is "no_game" too, rules.py). The block is
+     redrawn only when it differs from the last one drawn (compared as JSON), cell by cell with the nodes kept, so a speed that changes every second does
+     not rebuild the row; nothing here runs on the tick. The band is drawn before the view, whose
+     fit then measures the region with it, and the view region's ResizeObserver fits the view again
+     when the band wraps. The stylesheet hides the band under the "no connection" banner. */
+  const RO_OFF_RULES = new Set(["no_game", "menu"]);
+  const RO_FIGURE = /^\d{1,3}(?:,\d{3}){0,5}$/;       // "48", "1,236", "999,999,999,999"
+  const RO_PERCENT = /^\d{1,3}%$/;                     // "99%"
+  const RO_WORD_MAX = 24;                              // the block's words ("Decoupled", "m/s", "Main") are short
+  const RO_KEY_UNCHECKED = "Not yet checked in a ship";
+  const RO_KEY_STALE = "No new readings";
+  const RO_DASH = "–";
+  const roUi = { bal: $("b-bal"), balV: $("s-bal"), band: $("band") };
+  let roDrawn;                                         // the JSON of the block last drawn (none yet: undefined)
+  let roCells = null;                                  // the band's cells, made once and kept
+
+  function roObj(v) {
+    return !!v && typeof v === "object" && !Array.isArray(v);
+  }
+  function roWord(v) {
+    return typeof v === "string" && v.length > 0 && v.length <= RO_WORD_MAX ? v : null;
+  }
+  function roForm(v, form) {
+    return typeof v === "string" && form.test(v) ? v : null;
+  }
+  function roTone(tone) {
+    return tone === "warn" ? " rd--warn" : tone === "bad" ? " rd--bad" : "";
+  }
+  /* An icon shown or not: an <svg> has no `hidden` property, so the attribute itself. */
+  function roShow(el, on) {
+    if (el.hasAttribute("hidden") === on) el.toggleAttribute("hidden", !on);
+  }
+  /* A value's text, or a dimmed dash. */
+  function roValue(box, node, text) {
+    setText(node, text || RO_DASH);
+    box.classList.toggle("rd__v--none", !text);
+  }
+
+  function renderReadouts(b) {
+    const v = b && roObj(b.view) ? b.view : null;
+    const block = b && roObj(b.readouts) && !(v && RO_OFF_RULES.has(v.rule)) ? b.readouts : null;
+    const json = JSON.stringify(block);
+    if (json === roDrawn) return;
+    const stale = !!block && block.stale === true;
+    const hasBal = !!block && block.balance !== null && block.balance !== undefined;
+    if (hasBal) roValue(roUi.balV, roUi.balV, roForm(block.balance, RO_FIGURE));
+    roUi.bal.classList.toggle("is-stale", hasBal && stale);
+    show(roUi.bal, hasBal);
+    const ship = block && roObj(block.ship) ? block.ship : null;
+    if (ship) drawBand(ship, block, stale);
+    roUi.band.classList.toggle("is-stale", !!ship && stale);
+    show(roUi.band, !!ship);
+    roDrawn = json;                                    // last: a draw that throws is tried again with the next message
+  }
+
+  function makeBand() {
+    const cell = (cls, key, ...kids) => h("span", "rd " + cls, h("span", "rd__k", key), ...kids);
+    const word = (cls, key) => {
+      const c = { icon: icon("warn"), t: h("span", "rd__t") };
+      c.v = h("b", "rd__v", c.icon, c.t);
+      c.cell = cell(cls, key, c.v);
+      return c;
+    };
+    const figure = (cls, key) => {
+      const c = { v: h("b", "rd__v rd__v--num") };
+      c.t = c.v;
+      c.cell = cell(cls, key, c.v);
+      return c;
+    };
+    const c = {};
+    c.fuel = { meter: meter(0, "meter--live"), v: h("b", "rd__v rd__v--num") };
+    c.fuel.cell = cell("rd--h2", "H2", c.fuel.meter, c.fuel.v);
+    c.speed = { n: h("span", "rd__n"), u: h("span", "rd__u") };
+    c.speed.v = h("b", "rd__v rd__v--num", c.speed.n, c.speed.u);
+    c.speed.cell = cell("rd--speed", "Speed", c.speed.v);
+    c.gear = word("rd--gear", "Gear");
+    c.vtol = word("rd--vtol", "VTOL");
+    c.flight = word("rd--flight", "Flight");
+    c.pwr = { lamp: [0, 1, 2, 3].map(() => h("span", "lamp lamp--off")), dash: h("b", "rd__v rd__v--none", RO_DASH) };
+    c.pwr.lamps = h("span", "lamps", c.pwr.lamp);
+    c.pwr.cell = cell("rd--pwr", "Pwr", c.pwr.lamps, c.pwr.dash);
+    c.decoys = figure("rd--decoys", "Decoy");
+    c.noise = figure("rd--noise", "Noise");
+    c.key = { ring: icon("ring"), warn: icon("warn"), t: h("span", "rd__k") };
+    c.key.cell = h("span", "rd rd--key", c.key.ring, c.key.warn, c.key.t);
+    roUi.band.append(c.fuel.cell, c.speed.cell, c.gear.cell, c.vtol.cell, c.flight.cell, c.pwr.cell,
+                     c.decoys.cell, c.noise.cell, c.key.cell);
+    return c;
+  }
+
+  function drawWord(c, base, o, mark) {
+    const text = roObj(o) ? roWord(o.text) : null;
+    setClass(c.cell, "rd " + base + (text ? roTone(o.tone) : ""));
+    roShow(c.icon, !!text && mark && o.tone === "warn");
+    roValue(c.v, c.t, text);
+  }
+
+  function drawBand(sh, block, stale) {
+    if (!roCells) roCells = makeBand();
+    const c = roCells;
+    // H2: the segmented meter and the percentage, amber or red on both
+    const fuel = roObj(sh.fuel) ? sh.fuel : {};
+    const ftext = roForm(fuel.text, RO_PERCENT);
+    setClass(c.fuel.cell, "rd rd--h2" + (ftext ? roTone(fuel.tone) : ""));
+    const fill = String(ftext && num(fuel.fill) ? Math.max(0, Math.min(1, fuel.fill)) : 0);
+    if (c.fuel.meter.style.getPropertyValue("--v") !== fill) c.fuel.meter.style.setProperty("--v", fill);
+    roValue(c.fuel.v, c.fuel.v, ftext);
+    // Speed and its unit, smaller; a dash and no unit when not known (a quantum jump)
+    const sp = roObj(sh.speed) ? sh.speed : {};
+    const stext = roForm(sp.text, RO_FIGURE);
+    const unit = stext ? roWord(sp.unit) : null;
+    roValue(c.speed.v, c.speed.n, stext);
+    setText(c.speed.u, unit || "");
+    show(c.speed.u, !!unit);
+    // Gear, VTOL (no cell when the block has none), Flight (the triangle when amber)
+    drawWord(c.gear, "rd--gear", sh.gear, false);
+    show(c.vtol.cell, sh.vtol !== null && sh.vtol !== undefined);
+    drawWord(c.vtol, "rd--vtol", sh.vtol, false);
+    drawWord(c.flight, "rd--flight", sh.flight, true);
+    // Power: four lamps, or a dash when the list is not four lamps
+    const pw = sh.power;
+    const lamps = Array.isArray(pw) && pw.length === 4 && pw.every((x) => roObj(x) && roWord(x.label));
+    show(c.pwr.lamps, lamps);
+    show(c.pwr.dash, !lamps);
+    if (lamps) {
+      pw.forEach((x, i) => {
+        setText(c.pwr.lamp[i], x.label);
+        setClass(c.pwr.lamp[i], x.on === true ? "lamp" : "lamp lamp--off");
+      });
+    }
+    roValue(c.decoys.v, c.decoys.t, roForm(sh.decoys, RO_FIGURE));
+    roValue(c.noise.v, c.noise.t, roForm(sh.noise, RO_FIGURE));
+    // The key: stale wins over unchecked; none when checked and fresh
+    const key = stale ? RO_KEY_STALE : block.verified === true ? null : RO_KEY_UNCHECKED;
+    show(c.key.cell, !!key);
+    if (key) {
+      setText(c.key.t, key);
+      if (c.key.cell.title !== key) c.key.cell.title = key;
+      roShow(c.key.ring, !stale);
+      roShow(c.key.warn, stale);
     }
   }
 

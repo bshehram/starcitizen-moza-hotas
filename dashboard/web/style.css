@@ -202,17 +202,17 @@ body { position: relative; }
 .app { display: grid; width: 100%; height: 100%; transition: opacity var(--ease); }
 @container page (orientation: landscape) {
   .app { grid-template-columns: minmax(0, 1fr) var(--term-w);
-         grid-template-rows: auto auto minmax(0, 1fr) auto;
-         grid-template-areas: "strip strip" "alerts term" "view term" "feed term"; }
+         grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+         grid-template-areas: "strip strip" "band band" "alerts term" "view term" "feed term"; }
   :root[data-terminal="off"] .app { grid-template-columns: minmax(0, 1fr);
-         grid-template-areas: "strip" "alerts" "view" "feed"; }
+         grid-template-areas: "strip" "band" "alerts" "view" "feed"; }
 }
 @container page (orientation: portrait) {
   .app { grid-template-columns: 100%;
-         grid-template-rows: auto auto minmax(0, 1fr) auto var(--term-h);
-         grid-template-areas: "strip" "alerts" "view" "feed" "term"; }
-  :root[data-terminal="off"] .app { grid-template-rows: auto auto minmax(0, 1fr) auto;
-         grid-template-areas: "strip" "alerts" "view" "feed"; }
+         grid-template-rows: auto auto auto minmax(0, 1fr) auto var(--term-h);
+         grid-template-areas: "strip" "band" "alerts" "view" "feed" "term"; }
+  :root[data-terminal="off"] .app { grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+         grid-template-areas: "strip" "band" "alerts" "view" "feed"; }
 }
 .strip { grid-area: strip; }
 .tops { grid-area: alerts; min-width: 0; }
@@ -316,6 +316,88 @@ body { position: relative; }
   .sw__rig { padding: 0 10px; }
   .strip > .sw { padding: 0 var(--s-3); }
 }
+
+/* ------------------------------------------- the ship band and the balance (stage 6b-C)
+   board.readouts (STATE.md, "`readouts`"), drawn by app.js's renderReadouts. Both are part of the
+   strip and take the look the page has: neither is a signal surface, so in the light look amber
+   and red are the inks --c-warn and --c-bad resolve to there, and a lit lamp's square is the light
+   accent. Stale readings are dimmed as the page dims under the "no connection" banner, and the
+   band's key says so in words. */
+
+/* The balance, one more cell of the strip. One row: between the place and the ship (the same
+   order as the ship, earlier in the markup). Two rows: in row two, after the session (the same
+   order as the session, later in the markup), before the ship. Three rows: the two-row order
+   holds, so in the last row, after the place and before the ship. It never shrinks; the place takes the room that is left, from nothing up (so it is the
+   cell that ends in an ellipsis), but only while the balance is shown: without it the strip is
+   what it was before this stage. */
+.si--bal { order: 6; flex: none; }
+/* the place's label is cut, never painted over the next cell, when the fixed cells take its room */
+.si--loc .si__k { overflow: hidden; text-overflow: ellipsis; }
+.strip:has(> .si--bal:not([hidden])) > .si--loc { flex-basis: 0; }
+@container page ((orientation: portrait) or (max-width: 1553px)) {
+  .si--bal { order: 7; border-top: var(--hair); }
+}
+/* With the balance shown the strip's other cells need about 1,560 px at their longest (a 15-digit
+   balance, "Drake Ironclad Assault"), so it takes its two rows below 1800 px instead of 1554: at
+   1554 the place had no room left and its label ran into the balance's. These are the two-row
+   rules above (the strip's and the balance's) for that case alone; test_page_static holds them
+   equal to the originals. */
+@container page (orientation: landscape) and (min-width: 1554px) and (max-width: 1799px) {
+  .strip:has(> .si--bal:not([hidden])) { flex-wrap: wrap; }
+  .strip:has(> .si--bal:not([hidden])) > * { min-height: 76px; }
+  .strip:has(> .si--bal:not([hidden])) > .strip__time { flex: 1 1 150px; }
+  .strip:has(> .si--bal:not([hidden])) > .sw { order: 4; padding-right: var(--pad); }
+  .strip:has(> .si--bal:not([hidden])) > .si--loc { order: 6; flex: 1 1 40%; border-top: var(--hair); padding-left: var(--pad); }
+  .strip:has(> .si--bal:not([hidden])) > .si--session { order: 7; border-top: var(--hair); }
+  .strip:has(> .si--bal:not([hidden])) > .si--ship { order: 8; flex: 0 1 auto; border-top: var(--hair); border-right: 0; padding-right: var(--pad); }
+  .strip:has(> .si--bal:not([hidden]))::after { content: ""; order: 5; flex-basis: 100%; height: 0; padding: 0; border: 0; min-height: 0; }
+  .strip:has(> .si--bal:not([hidden])) > .si--bal { order: 7; border-top: var(--hair); }
+  .strip:has(> .si--bal:not([hidden])) > .si--loc { flex-basis: 0; }
+}
+
+/* The band: a row of its own in the shell's grid between the strip and the alerts, across the
+   terminal's column too in landscape. Hidden, it takes no room (its grid row is empty). One line
+   of 52 px at 1920 wide; on two lines of 48 px at 1080 wide, cells wrap whole. */
+.band { grid-area: band; display: flex; flex-wrap: wrap; align-items: stretch; min-width: 0;
+        padding: 0 calc(var(--pad) - var(--s-5)); border-bottom: var(--hair-2); background: var(--c-pane);
+        font-stretch: var(--w-semi); transition: opacity var(--ease); }
+.rd { display: flex; align-items: center; gap: var(--s-3); min-height: 52px; padding: 0 var(--s-5);
+      border-right: var(--hair); white-space: nowrap; }
+.rd__k { font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .16em;
+         text-transform: uppercase; color: var(--c-text-3); }
+.rd__v { display: flex; align-items: center; gap: var(--s-2); font: 600 var(--t-m)/1 var(--f-ui);
+         font-stretch: var(--w-semi); letter-spacing: .04em; text-transform: uppercase; color: var(--c-text); }
+.rd__v--num { font-weight: 500; letter-spacing: .01em; text-transform: none; }
+.rd__u { font: 400 var(--t-s)/1 var(--f-ui); color: var(--c-text-2); letter-spacing: 0; text-transform: none; }
+.rd__v--none { color: var(--c-text-3); }
+.rd .meter { width: 96px; height: 10px; flex: none; }
+.rd--warn .rd__v { color: var(--c-warn); }
+.rd--warn .meter > i { background: repeating-linear-gradient(90deg, var(--c-warn) 0 var(--seg), transparent var(--seg) calc(var(--seg) + var(--gap))); }
+.rd--bad .rd__v { color: var(--c-bad); }
+.rd--bad .meter > i { background: repeating-linear-gradient(90deg, var(--c-bad) 0 var(--seg), transparent var(--seg) calc(var(--seg) + var(--gap))); }
+.rd .i { font-size: 20px; }
+/* a power lamp: lit is the text color with a filled square in the accent; off is dim with an
+   empty one. Never red: the shields are off in NAV mode by design. */
+.lamps { display: flex; align-items: center; gap: var(--s-4); }
+.lamp { display: flex; align-items: center; gap: 6px; font: 600 var(--t-cap)/1 var(--f-ui);
+        font-stretch: var(--w-cond); letter-spacing: .12em; text-transform: uppercase; color: var(--c-text); }
+.lamp::before { content: ""; width: 10px; height: 10px; flex: none; background: var(--c-accent);
+                box-shadow: 0 0 0 1px var(--c-accent); }
+.lamp--off { color: var(--c-text-3); }
+.lamp--off::before { background: transparent; box-shadow: 0 0 0 1px var(--c-br); }
+/* the key takes the room left on its line and gives up its words (an ellipsis, then the icon
+   alone) before it would wrap to a line of its own */
+.rd--key { flex: 1 1 44px; min-width: 0; justify-content: flex-end; border-right: 0; color: var(--c-text-3); overflow: hidden; }
+.rd--key .i { font-size: 18px; }
+.rd--key .rd__k { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* stale: the readings dimmed; the key's words, the one sign of it that is not a shade, are not */
+.band.is-stale > .rd:not(.rd--key), .si--bal.is-stale { opacity: .45; }
+@container page ((orientation: portrait) or (max-width: 1553px)) {
+  .rd { min-height: 48px; }
+}
+/* the "no connection" banner up: the band goes with the strip it belongs to */
+body.is-offline .band { display: none; }
+@media (prefers-reduced-motion: reduce) { .band { transition: none; } }
 
 /* ------------------------------------------------------- the desk panel and the toast */
 .panel { position: fixed; z-index: 20; top: var(--top, 90px); right: var(--right, 40px);

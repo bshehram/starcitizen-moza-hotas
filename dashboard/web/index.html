@@ -72,6 +72,8 @@
     <span class="si si--sticks" id="b-sticks"><span class="si__k">Joysticks</span><span class="sticks-line"><b class="sticks sticks--none" id="s-sticks">–</b><span class="sticks__note" id="s-sticks-note" hidden>other order</span></span></span>
     <span class="si si--session"><span class="si__k" id="s-session-k">Session</span><b class="num" id="s-session">–</b></span>
     <span class="si si--loc"><span class="si__k">Location</span><b id="s-loc">–</b></span>
+    <!-- The balance (stage 6b-C): board.readouts.balance, hidden without one. -->
+    <span class="si si--bal" id="b-bal" hidden><span class="si__k">aUEC</span><b class="num" id="s-bal">–</b></span>
     <span class="si si--ship"><span class="si__k" id="s-ship-k">Ship</span><b id="s-ship">–</b></span>
     <!-- The strip's last cell: the switcher, Live (the rules choose the view), a menu to pick a view
          by hand or add a quick timer, and the rig reference (aria-pressed marks the active side); then,
@@ -86,6 +88,10 @@
       <button class="sw__b sw__gear" type="button" id="sw-gear" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings" aria-label="Settings" title="Settings"><svg class="i"><use href="#i-gear"/></svg></button>
     </div>
   </header>
+
+  <!-- The ship band (stage 6b-C): one line under the strip while board.readouts.ship is an object,
+       hidden (no room) otherwise. Its cells are made by app.js (renderReadouts) and kept. -->
+  <div class="band" id="band" role="group" aria-label="Ship readouts" hidden></div>
 
   <!-- The desk panel, opened from the switcher: a view picked by hand, quick timers. -->
   <div class="panel" id="panel" role="dialog" aria-label="Views and timers" hidden>

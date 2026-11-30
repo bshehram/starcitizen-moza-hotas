@@ -326,8 +326,10 @@ The dashboard is not finished, so this list is short. Every step is safe to repe
    and start it again. To undo it, run `reg delete HKCU\Environment /v GRPC_CLIENT_SERVER_ENABLED`
    and restart the launcher. With it set, the service connects to the stream on 127.0.0.1: only
    to the port the game's log announces in that session, only while the game runs, and it only
-   reads. The page does not show the readings yet (a later stage); `status` has a `Telemetry`
-   line. To leave the stream alone, put `"telemetry": {"enabled": false}` in `data/config.json`
+   reads. The page shows the readings in a band under the status strip while you sit in a
+   ship's seat (fuel, speed, gear, flight mode, the power toggles, decoys and noise), and your
+   aUEC balance in the strip, marked "Not yet checked in a ship" until they have been compared
+   with the cockpit; `status` has a `Telemetry` line. To leave the stream alone, put `"telemetry": {"enabled": false}` in `data/config.json`
    and restart the service. A `telemetry` value there that cannot be used, or a `config.json`
    that cannot be read when the service starts, leaves it alone too, and `status` says why.
 6. **Starting at sign-in:** `python dashboard/scdash.py install`, as described in "Starting by
