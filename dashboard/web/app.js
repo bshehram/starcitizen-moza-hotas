@@ -59,7 +59,8 @@
 
   const $ = (id) => document.getElementById(id);
   const ui = {
-    app: $("app"), body: document.body,
+    app: $("app"), body: document.body, frame: $("stage"),
+    fitK: $("fitnote-k"), fitPct: $("fitnote-pct"),
     offline: $("offline"), offlineDetail: $("offline-detail"),
     clock: $("s-clock"), date: $("s-date"), replay: $("s-replay"),
     stateBox: $("b-state"), state: $("s-state"),
@@ -297,6 +298,34 @@
     setText(ui.date, DATE.format(d));
   }
 
+  // ---------------------------------------------------------------- the frame
+
+  /* The page's layout, page.orientation (design/settings/SETTINGS.md, "Layout", stage S2). The
+     stylesheet lays the page out in the frame (.stage) and fits a layout forced on a window of the
+     other shape by itself, from data-orient on <html>, which the served page already carries: so
+     the first paint is fitted, and a fault here cannot leave the page blank. The script only sets
+     data-orient from a message (one of the three words, else nothing), writes the note's words
+     (when it starts, on a resize of the window and when the setting changes), and divides what it
+     measures on the screen by drawnScale(). Nothing here runs on the tick. */
+  const ORIENTS = new Set(["auto", "landscape", "portrait"]);
+  function applyPage(pg) {
+    const want = pg && typeof pg === "object" ? pg.orientation : null;
+    if (typeof want !== "string" || !ORIENTS.has(want)) return;
+    if (document.documentElement.dataset.orient === want) return;
+    document.documentElement.dataset.orient = want;
+    writeFitNote();
+    // the desk panel and the toast were placed in the old layout: the panel is put under its button
+    // again, and the toast, about a change made in that layout, goes (review T076, F3)
+    if (!ui.panel.hidden) openPanel();
+    hideToast();
+  }
+  function writeFitNote() {           // the stylesheet shows the note only beside a frame drawn to fit
+    const want = document.documentElement.dataset.orient;
+    if (want !== "landscape" && want !== "portrait") return;
+    setText(ui.fitK, (want === "portrait" ? "Portrait" : "Landscape") + " layout");
+    setText(ui.fitPct, Math.round(100 * drawnScale() / zoom()) + " %");
+  }
+
   // ---------------------------------------------------------------- the stream
 
   function connect() {
@@ -364,6 +393,7 @@
     const now = nowMs();
     const st = p.state && typeof p.state === "object" ? p.state : {};
     guarded("theme", () => applyTheme(svc && svc.theme));
+    guarded("page", () => applyPage(svc && svc.page));
     guarded("strip", () => renderStrip(Object.assign({}, p, { state: st, service: svc || {} }), b));
     guarded("switcher", () => renderSwitcher(b));
     guarded("alerts", () => renderAlerts(b));
@@ -2375,7 +2405,7 @@
       rail.dataset.cur = cur || "";
       rail.dataset.fold = String(!!st.fold);
       let a = null;
-      const z = zoom(), b = rail.getBoundingClientRect();
+      const z = drawnScale(), b = rail.getBoundingClientRect();
       const chosen = rail.querySelector('[aria-current="true"]');
       const line = rail.querySelector(".rail__more");
       if (was !== rail.dataset.cur && chosen) {
@@ -2562,7 +2592,7 @@
       const open = st.asel && body.querySelector(".ar.rr--sel");
       const sc = open && open.closest(".rows__scroll");
       if (sc) {                              // the opened row in sight, without moving the page
-        const z = zoom(), a = open.getBoundingClientRect(), b = sc.getBoundingClientRect();
+        const z = drawnScale(), a = open.getBoundingClientRect(), b = sc.getBoundingClientRect();
         if (a.bottom > b.bottom) sc.scrollTop += Math.min(a.bottom - b.bottom, a.top - b.top) / z;
         else if (a.top < b.top) sc.scrollTop -= (b.top - a.top) / z;
       }
@@ -2589,7 +2619,7 @@
       if (sel) {                                       // the opened row in sight, without moving the page
         const sc = sel.closest(".rows__scroll");
         if (sc) {
-          const z = zoom(), a = sel.getBoundingClientRect(), b = sc.getBoundingClientRect();
+          const z = drawnScale(), a = sel.getBoundingClientRect(), b = sc.getBoundingClientRect();
           if (a.bottom > b.bottom) sc.scrollTop += Math.min(a.bottom - b.bottom, a.top - b.top) / z;
           else if (a.top < b.top) sc.scrollTop -= (b.top - a.top) / z;
         }
@@ -2747,17 +2777,25 @@
     show(ui.qnone, quick.length === 0);
   }
 
-  /* The page's own zoom (style.css zooms a very large window): positions measured on the screen
-     are divided by it before they are set as lengths. */
+  /* The page's own zoom (style.css zooms a very large window). */
   function zoom() {
     const z = parseFloat(getComputedStyle(document.documentElement).zoom);
     return z > 0 ? z : 1;
   }
-  function openPanel() {
-    const r = ui.swMore.getBoundingClientRect(), z = zoom();
-    const vw = document.documentElement.clientWidth;
-    ui.panel.style.setProperty("--top", Math.round(r.bottom / z + 6) + "px");
-    ui.panel.style.setProperty("--right", Math.max(8, Math.round((vw - r.right) / z)) + "px");
+  /* Screen pixels per layout pixel inside the frame (design/settings/SETTINGS.md, "The frame"):
+     the root's zoom times the frame's own scale, which is 1 unless a layout forced on a window of
+     the other shape is drawn smaller (or larger). Every position measured on the screen is divided
+     by it before it is set as a length; a static test holds every getBoundingClientRect to that. */
+  function drawnScale() {
+    const f = ui.frame;
+    if (!f || getComputedStyle(f).transform === "none") return zoom();   // the frame is the window: exactly the zoom
+    const w = f.offsetWidth;               // a forced frame is 1920 or 1080 wide: no rounding in it
+    return w ? f.getBoundingClientRect().width / w : zoom();
+  }
+  function openPanel() {                 // under its button, inside the frame: lengths from the frame's own box
+    const r = ui.swMore.getBoundingClientRect(), f = ui.frame.getBoundingClientRect(), k = drawnScale();
+    ui.panel.style.setProperty("--top", Math.round((r.bottom - f.top) / k + 6) + "px");
+    ui.panel.style.setProperty("--right", Math.max(8, Math.round((f.right - r.right) / k)) + "px");
     show(ui.panel, true);
     ui.swMore.setAttribute("aria-expanded", "true");
   }
@@ -2767,8 +2805,8 @@
   }
 
   function toast(text) {
-    const r = ui.swMore.getBoundingClientRect(), z = zoom();
-    ui.toast.style.setProperty("--right", Math.max(8, Math.round((document.documentElement.clientWidth - r.right) / z)) + "px");
+    const r = ui.swMore.getBoundingClientRect(), f = ui.frame.getBoundingClientRect(), k = drawnScale();
+    ui.toast.style.setProperty("--right", Math.max(8, Math.round((f.right - r.right) / k)) + "px");
     ui.toast.textContent = "";
     ui.toast.append(icon("warn"), h("span", "", text));
     show(ui.toast, true);
@@ -2944,6 +2982,8 @@
                                   rig: () => (rig.api ? rig.api.summary() : null) });
 
   wire();
+  guarded("page", writeFitNote);            // the served data-orient's words, before any message
+  window.addEventListener("resize", () => guarded("page", writeFitNote));
   connect();
   tick();
 })();

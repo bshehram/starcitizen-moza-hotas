@@ -2590,5 +2590,163 @@ class ThemeFlag(WiringCase):
         self.assertFalse(service.Paths(self.inst.data).run.exists(), "nothing was started")
 
 
+# ---------------------------------------------------------------------------- the page's layout
+# page.orientation (design/settings/SETTINGS.md, "Layout" and "Where each setting lives", stage S2):
+# set in config.json, judged alone, looked at live with the theme, sent as service.page, served as
+# data-orient.
+
+class PageLayoutSettings(unittest.TestCase):
+    """load_settings and config.page_setting for page.orientation."""
+
+    def load(self, content):
+        with lib.TempDir() as d:
+            write_config(d, content)
+            return config.load_settings(d)
+
+    def test_its_three_words_and_its_default(self):
+        self.assertEqual(config.DEFAULTS["page"], {"orientation": "auto"})
+        self.assertEqual(config.ORIENTATIONS, ("auto", "landscape", "portrait"))
+        for word in config.ORIENTATIONS:
+            s, notes = self.load({"page": {"orientation": word}})
+            self.assertEqual(s["page"], {"orientation": word})
+            self.assertEqual(notes, [], word)
+        s, notes = self.load({"page": {}})
+        self.assertEqual((s["page"], notes), ({"orientation": "auto"}, []), "absent: the default")
+        s, notes = self.load({})
+        self.assertEqual((s["page"], notes), ({"orientation": "auto"}, []))
+
+    def test_any_other_value_is_auto_with_a_note_and_leaves_the_theme(self):
+        for bad in ("Portrait", "PORTRAIT", " portrait", "follow", "", None, 1, True, ["portrait"], {"portrait": 1}):
+            s, notes = self.load({"page": {"orientation": bad}, "theme": {"base": GREEN, "appearance": "light"}})
+            self.assertEqual(s["page"], {"orientation": "auto"}, repr(bad))
+            self.assertEqual(s["theme"], {"base": GREEN, "appearance": "light"}, repr(bad))
+            self.assertEqual(notes, ["setting 'page.orientation' must be one of 'auto', 'landscape', 'portrait'; using 'auto'"],
+                             repr(bad))
+        s, notes = self.load({"page": "portrait", "theme": {"base": GREEN}})
+        self.assertEqual((s["page"], s["theme"]["base"]), ({"orientation": "auto"}, GREEN), "a page that is not an object")
+        self.assertEqual(notes, ["setting 'page' has the wrong type or is out of range; using {'orientation': 'auto'}"])
+        s, notes = self.load({"page": {"orientation": "portrait", "rotate": True}})
+        self.assertEqual(s["page"], {"orientation": "portrait"})
+        self.assertEqual(notes, ["unknown setting 'page.rotate' ignored"])
+
+    def test_a_refused_theme_leaves_the_layout(self):
+        s, notes = self.load({"page": {"orientation": "landscape"}, "theme": {"base": "blue", "appearance": "nope"}})
+        self.assertEqual(s["page"], {"orientation": "landscape"})
+        self.assertEqual(len(notes), 2)
+
+    def test_page_setting_judges_it_alone(self):
+        auto = {"orientation": "auto"}
+        self.assertEqual(config.page_setting({}), (auto, False, []))
+        self.assertEqual(config.page_setting({"page": {"orientation": "portrait"}}), ({"orientation": "portrait"}, True, []))
+        self.assertEqual(config.page_setting({"page": {"orientation": "auto"}}), (auto, True, []))
+        self.assertEqual(config.page_setting({"page": {"orientation": "sideways"}, "theme": {"base": GREEN}}),
+                         (auto, False, ["setting 'page.orientation' must be one of 'auto', 'landscape', 'portrait'; using 'auto'"]))
+        self.assertEqual(config.page_setting({"page": [1]}),
+                         (auto, False, ["setting 'page' has the wrong type or is out of range; using {'orientation': 'auto'}"]))
+        self.assertEqual(config.page_setting({"theme": "nonsense"}), (auto, False, []), "the theme is not its business")
+
+
+class PageLayoutLive(WiringCase):
+    """page.orientation looked at live with the theme (one stat, one read), sent as service.page,
+    and served as data-orient to a page opened afterwards (the server's page_vars replaced whole)."""
+
+    def look(self, svc):
+        svc._next_theme_check = 0.0
+        svc.tick()
+
+    def logged(self, svc):
+        return svc.paths.log.read_text(encoding="utf-8")
+
+    @staticmethod
+    def sent_page(svc):
+        return json.loads(svc.hub.latest)["service"]["page"]
+
+    def test_the_start_takes_it_from_the_settings(self):
+        for word in config.ORIENTATIONS:
+            svc = self.make(running=False, page={"orientation": word})
+            self.assertEqual(svc.page_orientation, word)
+            self.assertEqual(svc._page_vars()["orient"], word)
+        for bad in ("Portrait", None, 3, ["portrait"]):
+            svc = self.make(running=False, page={"orientation": bad})
+            self.assertEqual(svc.page_orientation, "auto", repr(bad))
+
+    def test_a_change_in_the_file_reaches_the_next_message_and_the_served_page(self):
+        svc = self.started(RUN_A, running=False)
+        self.assertEqual(self.sent_page(svc), {"orientation": "auto"})
+        self.assertEqual(svc.status()["page"], {"orientation": "auto", "from": "default"})
+        svc.server = mock.Mock(page_vars=svc._page_vars())            # what a running server holds
+        before = svc.server.page_vars
+        theme_rev = sent_theme(svc)["rev"]
+        for word in ("portrait", "landscape", "auto"):
+            sent = svc.publishes
+            write_config(self.inst.data, {"page": {"orientation": word}})
+            self.look(svc)
+            self.assertEqual(self.sent_page(svc), {"orientation": word})
+            self.assertEqual(svc.publishes, sent + 1, "sent on that turn")
+            self.assertEqual(svc.server.page_vars["orient"], word, "a page opened afterwards is served it")
+            self.assertIsNot(svc.server.page_vars, before, "replaced whole, never changed in place")
+            before = svc.server.page_vars
+            self.assertEqual(svc.status()["page"], {"orientation": word, "from": "config.json"})
+            self.assertEqual(sent_theme(svc)["rev"], theme_rev, "the theme did not change")
+        self.assertIn("page orientation portrait (was auto)", self.logged(svc))
+        self.assertIn("page orientation auto (was landscape)", self.logged(svc))
+        self.assertNotIn("a restart is needed", self.logged(svc), "it is read live: no restart")
+        sent = svc.publishes
+        self.look(svc)
+        self.assertEqual(svc.publishes, sent, "nothing changed: nothing sent")
+
+    def test_judged_alone_beside_the_theme(self):
+        write_config(self.inst.data, {"page": {"orientation": "portrait"}, "theme": {"base": GREEN}})
+        svc = self.started(RUN_A, running=False, page={"orientation": "portrait"}, theme={"base": GREEN, "appearance": "dark"})
+        self.assertEqual(self.sent_page(svc), {"orientation": "portrait"})
+        write_config(self.inst.data, {"page": {"orientation": "portrait"}, "theme": {"base": "blue"}})
+        self.look(svc)
+        self.assertEqual(self.sent_page(svc), {"orientation": "portrait"}, "a refused base leaves the layout")
+        self.assertEqual(sent_theme(svc)["base"], BLUE)
+        write_config(self.inst.data, {"page": {"orientation": "Portrait"}, "theme": {"base": RED}})
+        self.look(svc)
+        self.assertEqual(self.sent_page(svc), {"orientation": "auto"}, "a refused word is auto")
+        self.assertEqual(sent_theme(svc)["base"], RED, "and leaves the theme")
+        self.assertEqual(svc.status()["page"]["from"], "default")
+        self.assertEqual(self.logged(svc).count("config: setting 'page.orientation' must be one of"), 1)
+
+    def test_a_damaged_or_held_file_keeps_it_and_a_gone_one_is_auto(self):
+        write_config(self.inst.data, {"page": {"orientation": "landscape"}})
+        svc = self.started(RUN_A, running=False, page={"orientation": "landscape"})
+        write_config(self.inst.data, b'{"page": {"orientation": "portrait"')
+        self.look(svc)
+        self.assertEqual(svc.page_orientation, "landscape", "a file halfway through a save is not judged")
+        self.assertRegex(self.logged(svc), r"config\.json .*: the theme stays .* and the layout landscape\n",
+                         "the warning names the layout that stays too (review T076, nits)")
+        path = self.inst.data / config.CONFIG_NAME
+        path.unlink()
+        path.mkdir()
+        self.look(svc)
+        self.assertEqual(svc.page_orientation, "landscape", "a file that cannot be read now keeps it")
+        self.assertRegex(self.logged(svc), r"config\.json .*: the theme stays .* and the layout landscape; looked at again")
+        path.rmdir()
+        self.look(svc)
+        self.assertEqual(self.sent_page(svc), {"orientation": "auto"}, "no file: the default")
+        self.assertEqual(svc.status()["page"], {"orientation": "auto", "from": "default"})
+
+    def test_the_first_look_logs_nothing_for_the_layout_it_started_with(self):
+        write_config(self.inst.data, {"page": {"orientation": "portrait"}})
+        svc = self.started(RUN_A, running=False, page={"orientation": "portrait"})
+        self.assertNotIn("page orientation", self.logged(svc))
+        self.assertEqual(svc.status()["page"], {"orientation": "portrait", "from": "config.json"})
+
+    def test_a_file_that_says_auto_is_where_auto_comes_from(self):
+        """`from` is "config.json" when the file holds page.orientation "auto" when the service
+        starts: the word is the default's, so the layout does not change, but the file said it
+        (review T076, nit s4: `from` was set only when the word changed)."""
+        write_config(self.inst.data, {"page": {"orientation": "auto"}})
+        svc = self.started(RUN_A, running=False, page={"orientation": "auto"})
+        self.assertEqual(svc.status()["page"], {"orientation": "auto", "from": "config.json"})
+        write_config(self.inst.data, {"page": {}, "theme": {"base": GREEN}})
+        self.look(svc)
+        self.assertEqual(svc.status()["page"], {"orientation": "auto", "from": "default"}, "the key gone: the default's")
+        self.assertNotIn("page orientation", self.logged(svc), "the layout never changed")
+
+
 if __name__ == "__main__":
     unittest.main()

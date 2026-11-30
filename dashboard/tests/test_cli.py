@@ -429,6 +429,26 @@ class StatusText(CliCase):
         self.assertEqual([x for x in strings(st) if UNSAFE.search(x)], [])
 
 
+class StatusLayout(CliCase):
+    """The page's layout in `status` (design/settings/SETTINGS.md, stage S2): `page` in --json, with
+    where it came from, and the `Layout` line of the text, the setting in words."""
+
+    def test_the_layout_line_and_the_page_block(self):
+        service.write_json(self.inst.data / "config.json", dict(FAST, port=self.inst.port, page={"orientation": "portrait"}))
+        self.inst.write_log(h.log_bytes())
+        self.assertEqual(self.start().returncode, 0)
+        self.first_message()
+        st = json.loads(self.cli("status", "--data", self.inst.data, "--json").stdout)
+        self.assertEqual(st["status"]["page"], {"orientation": "portrait", "from": "config.json"})
+        text = self.cli("status", "--data", self.inst.data).stdout
+        self.assertIn("\n  Layout    portrait (config.json)\n", text)
+        # the file changed under the running instance: the next look takes it, and status says so
+        service.write_json(self.inst.data / "config.json", dict(FAST, port=self.inst.port))
+        self.assertTrue(h.wait_until(lambda: (h.status(self.inst.port) or {}).get("page", {}).get("from") == "default", 30))
+        text = self.cli("status", "--data", self.inst.data).stdout
+        self.assertIn("\n  Layout    follow the window (default)\n", text)
+
+
 class HeadFlood(CliCase):
     def test_huge_request_heads_cost_little_and_leave_no_memory_behind(self):
         """Review round 2: two local clients without the token sending the largest heads the

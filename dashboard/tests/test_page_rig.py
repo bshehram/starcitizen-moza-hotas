@@ -608,6 +608,155 @@ class RigInTheBrowser(unittest.TestCase):
             self.assertEqual(r["worst"], 0, (rect, r))
 
 
+# ---- the rig reference in a frame drawn smaller (design/settings/SETTINGS.md, "Layout", stage S2)
+
+@unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class RigInAFrame(unittest.TestCase):
+    """The rig reference under a layout forced on a window of the other shape: the same page,
+    smaller, box for box (the diagram's floor, the rows' room and the head are decided in the
+    frame's own sizes); a row and its number light each other under real pointer events at the drawn
+    places; a row opened from Find is brought into sight in its own list (its scroll divided by the
+    drawn scale). The setting is changed in the instance's config.json, as the user changes it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scene = T.Scene("run_a.log", until=UNTIL_MINING, plan=T.RUN_A_PLAN, terminal=True).start()
+        cls.edge = None
+        try:
+            cls.edge = T.Edge(T.find_edge())
+            cls.page = cls.edge.new_page(cls.scene.url, before=(T.FREEZE,))
+            if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
+                raise AssertionError("the page drew nothing")
+            cls.page.click("#sw-rig")
+            if not cls.page.wait("window.scdash.rig() !== null", 20):
+                raise AssertionError("the reference did not load")
+            time.sleep(T.SETTLE)
+        except Exception:
+            cls.tearDownClass()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            if getattr(cls, "page", None):
+                cls.page.close()
+            if cls.edge:
+                cls.edge.close()
+        finally:
+            cls.scene.stop()
+
+    def tearDown(self):
+        self.page.js("window.__freezeAt = null")
+        self.orient("auto")
+        self.at(1920, 1080, "on")
+
+    def orient(self, word):
+        path = self.scene.inst.data / "config.json"
+        tmp = path.with_name("config.json.edit")
+        tmp.write_text(json.dumps({"terminal": {"enabled": True}, "page": {"orientation": word}}), encoding="utf-8")
+        os.replace(tmp, path)
+        self.assertTrue(self.page.wait("document.documentElement.dataset.orient === %s" % json.dumps(word), 15), word)
+        time.sleep(0.3)
+
+    def at(self, w, h, term):
+        self.page.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
+        self.page.size(w, h)
+        time.sleep(0.6)
+
+    def go(self, page_id):
+        if self.page.js("window.scdash.rig().state.page") != page_id:
+            self.page.click('.rig .tab[data-page="%s"]' % page_id)
+            self.assertTrue(self.page.wait("window.scdash.rig().state.page === %s" % json.dumps(page_id), 5))
+        time.sleep(T.SETTLE)
+
+    def hover(self, selector):
+        x, y = self.page.center(selector)
+        self.page.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y, "button": "none", "buttons": 0})
+        time.sleep(0.05)
+
+    def test_the_same_page_smaller(self):
+        for page_id in ("grip_front", "find"):
+            self.go(page_id)
+            for term in ("on", "off"):
+                for forced, small, full in (("portrait", (1920, 1080), (1080, 1920)), ("landscape", (1080, 1920), (1920, 1080))):
+                    for attempt in range(T.RETAKES):
+                        self.page.js("window.__freezeAt = Math.floor(Date.now() / 1000) * 1000 + 300")
+                        self.orient("auto")
+                        self.at(*full, term=term)
+                        self.page.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 1, "y": 1, "button": "none", "buttons": 0})
+                        time.sleep(1.2)                      # the pointer off the rows; a tick draws the frozen time
+                        s0, a = self.page.js(T.STRIP_TEXT), self.page.js(T.BOXES)
+                        self.orient(forced)
+                        self.at(*small, term=term)
+                        self.page.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 1, "y": 1, "button": "none", "buttons": 0})
+                        time.sleep(0.2)
+                        s1, b, f = self.page.js(T.STRIP_TEXT), self.page.js(T.BOXES), self.page.js(T.FRAME)
+                        self.page.js("window.__freezeAt = null")
+                        if s0 == s1:
+                            break
+                    self.assertEqual(s0, s1)
+                    k = f["w"] / f["lw"]
+                    self.assertLess(k, 0.99)
+                    self.assertEqual([x[0] for x in a], [x[0] for x in b], (page_id, forced, term))
+                    moved = ["%s by %.2f" % (x[0], max(abs(p - q) for p, q in zip(
+                        x[1:], ((y[1] - f["x"]) / k, (y[2] - f["y"]) / k, y[3] / k, y[4] / k))))
+                        for x, y in zip(a, b)
+                        if max(abs(p - q) for p, q in zip(x[1:], ((y[1] - f["x"]) / k, (y[2] - f["y"]) / k, y[3] / k, y[4] / k))) > 0.5]
+                    self.assertEqual(moved, [], "%s under %s, terminal %s" % (page_id, forced, term))
+
+    def test_a_row_and_its_number_light_each_other_at_the_drawn_places(self):
+        p = self.page
+        for word, w, h in (("portrait", 1920, 1080), ("landscape", 1080, 1920)):
+            self.orient(word)
+            self.at(w, h, "off")
+            self.go("grip_front")
+            self.assertLess(p.js(T.FRAME)["w"], p.js(T.FRAME)["lw"] - 1, "drawn smaller")
+            self.hover('.rig .rr[data-key="js1-12"]')
+            self.assertTrue(p.js("document.querySelector('.rig .dn[data-key=\"js1-12\"]').classList.contains('is-hot')"), word)
+            self.hover('.rig .dn[data-key="js1-13"]')
+            self.assertTrue(p.js("document.querySelector('.rig .rr[data-key=\"js1-13\"]').classList.contains('is-hot')"), word)
+            self.assertFalse(p.js("document.querySelector('.rig .dn[data-key=\"js1-12\"]').classList.contains('is-hot')"), word)
+            p.click('.rig .dn[data-key="js1-12"]')
+            self.assertTrue(p.wait("!!document.querySelector('.rig .rr--sel[data-key=\"js1-12\"]')", 5), word)
+            time.sleep(T.SETTLE)
+            p.click('.rig .rr[data-key="js1-12"]')
+            self.assertTrue(p.wait("!document.querySelector('.rig .rr--sel')", 5), word)
+            time.sleep(T.SETTLE)
+
+    def test_a_row_opened_from_find_is_in_sight_in_its_list(self):
+        """Find's result for a row low on its page opens that page with the row in its list's sight
+        (draw() scrolls by the box difference over drawnScale()); in a frame drawn smaller, and
+        drawn larger, as at full size."""
+        p = self.page
+        lows = [r for r in RIG["views"][0]["rows"]][-3:]     # the last rows of the grip's front page
+        for word, w, h, term in (("auto", 1920, 1080, "on"), ("portrait", 1920, 1080, "on"),
+                                 ("landscape", 1080, 1920, "on"), ("landscape", 2160, 3840, "on")):
+            self.orient(word)
+            self.at(w, h, term)
+            for rid in lows:
+                self.go("find")
+                p.click(".rig .find__in")
+                p.call("Input.dispatchKeyEvent", {"type": "keyDown", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
+                p.call("Input.dispatchKeyEvent", {"type": "keyUp", "key": "Escape", "code": "Escape", "windowsVirtualKeyCode": 27})
+                time.sleep(T.SETTLE)
+                sel = '.rig .find .rr[data-key="%s"]' % rid
+                p.js("document.querySelector(%s).scrollIntoView({block: 'center'})" % json.dumps(sel))
+                time.sleep(0.2)
+                p.click(sel)
+                self.assertTrue(p.wait("!!document.querySelector('.rig .rr--sel[data-key=\"%s\"]')" % rid, 5), (word, rid))
+                time.sleep(0.3)
+                box = p.js("(() => { const r = document.querySelector('.rig .rr--sel').getBoundingClientRect(),"
+                           " s = document.querySelector('.rig .rr--sel').closest('.rows__scroll');"
+                           " if (!s) return null; const b = s.getBoundingClientRect();"
+                           " return [r.top - b.top, b.bottom - r.bottom]; })()")
+                if box is not None:
+                    self.assertGreaterEqual(box[0], -1, "the opened row's top is in sight: %s %s %s" % (word, rid, box))
+                    self.assertGreaterEqual(box[1], -1, "the opened row's bottom is in sight: %s %s %s" % (word, rid, box))
+                p.click('.rig .rr--sel')
+                self.assertTrue(p.wait("!document.querySelector('.rig .rr--sel')", 5))
+                time.sleep(T.SETTLE)
+
+
 # ---- the game's actions in Find (design/actions/ACTIONS.md §6, §10 "The page, the lists": stage C1)
 # The list the page reads here is built from the invented game part of the builder's own tests
 # (samples/actions_game.json, as build B of its patch path, so one action is new, plus a few actions
@@ -1933,6 +2082,179 @@ class ActionsInTheBrowser(unittest.TestCase):
                 target.write_bytes(saved)
             page.close()
             self.edge.browser.call("Target.closeTarget", {"targetId": page.target_id})
+
+
+# ---- the Actions list in a frame drawn smaller or larger (design/settings/SETTINGS.md, stage S2;
+# the review T076, F2, whose probe p3_rail.py these steps are)
+
+# Where box b is in box a, in the frame's own lengths: [b's top below a's top, b's bottom above a's
+# bottom] (negative: out of sight).
+ACT_INSIDE = ("(() => { const a = document.querySelector(%s).getBoundingClientRect(), b = document.querySelector(%s).getBoundingClientRect(),"
+              " s = document.getElementById('stage'), k = s.getBoundingClientRect().width / s.offsetWidth;"
+              " return [(b.top - a.top) / k, (a.bottom - b.bottom) / k]; })()")
+
+
+@unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class ActionsInAFrame(unittest.TestCase):
+    """The rail of the game's groups and an opened action's row, in frames drawn smaller and larger:
+    each scroll into sight divides what it measured on the screen by drawnScale() (drawRail and
+    actClick), so the result is the one at full size. A rail of 97 groups (40 more in a ship, 16 more
+    on the gamepad) and a ship group of 67 actions, so both scroll. Checked: the fold line clicked
+    with the rail at its end stays in sight with the first group it showed; an entry half out of sight
+    at the rail's foot, clicked, is brought just into sight; a row half out of sight at the list's
+    foot, opened, likewise (its bottom on the list's: a scroll by the screen's difference alone falls
+    short in a frame drawn smaller and goes too far in one drawn larger)."""
+
+    @classmethod
+    def setUpClass(cls):
+        big = copy.deepcopy(act_load())
+        at_ = next(i for i, g in enumerate(big["groups"]) if g["scope"] != "ship")
+        for i in range(40):
+            g = copy.deepcopy(GROUPS["spaceship_hud"])
+            g.update(id="zz_ship_%02d" % i, name="Ship Group %02d" % i)
+            big["groups"].insert(at_, g)
+        for i in range(16):
+            g = copy.deepcopy(GROUPS["player_emotes"])
+            g.update(id="zz_off_%02d" % i, name="Gamepad Group %02d" % i)
+            big["groups"].append(g)
+        cls.scene = ActScene(big).start()
+        cls.edge = None
+        try:
+            cls.edge = T.Edge(T.find_edge())
+            cls.page = cls.edge.new_page(cls.scene.url)
+            p = cls.page
+            if not p.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
+                raise AssertionError("the page drew nothing")
+            p.click("#sw-rig")
+            if not p.wait("window.scdash.rig() !== null", 20):
+                raise AssertionError("the reference did not load")
+            time.sleep(T.SETTLE)
+            p.click('.rig .tab[data-page="find"]')
+            if not p.wait("window.scdash.rig().state.page === 'find'", 5):
+                raise AssertionError("Find did not open")
+            time.sleep(T.SETTLE)
+            p.click('.rig .seg__b[data-list="actions"]')
+            if not p.wait("!!document.querySelector('.rig .act__list')", 15):
+                raise AssertionError("the Actions list did not open")
+            time.sleep(T.SETTLE)
+        except Exception:
+            cls.tearDownClass()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            if getattr(cls, "page", None):
+                cls.page.close()
+            if cls.edge:
+                cls.edge.close()
+        finally:
+            cls.scene.stop()
+
+    def tearDown(self):
+        self.orient("auto")
+        self.page.size(1920, 1080)
+        time.sleep(T.SETTLE)
+
+    def orient(self, word):
+        path = self.scene.inst.data / "config.json"
+        conf = json.loads(path.read_text(encoding="utf-8"))           # its `live` and `terminal` kept
+        conf["page"] = {"orientation": word}
+        tmp = path.with_name("config.json.edit")
+        tmp.write_text(json.dumps(conf), encoding="utf-8")
+        os.replace(tmp, path)
+        self.assertTrue(self.page.wait("document.documentElement.dataset.orient === %s" % json.dumps(word), 15), word)
+        time.sleep(0.3)
+
+    def state(self):
+        return self.page.js("window.scdash.rig().state")
+
+    def press(self, x, y):
+        for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
+            self.page.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left",
+                                                        "buttons": 1 if kind == "mousePressed" else 0, "clickCount": 1})
+
+    def inside(self, outer, inner):
+        return self.page.js(ACT_INSIDE % (json.dumps(outer), json.dumps(inner)))
+
+    def test_the_rail_and_an_opened_row_come_into_sight_as_at_full_size(self):
+        p = self.page
+        for word, w, h in (("portrait", 1920, 1080), ("landscape", 2160, 3840), ("portrait", 3840, 2000)):
+            where = "%s %dx%d" % (word, w, h)
+            self.orient(word)
+            p.size(w, h)
+            time.sleep(0.6)
+            f = p.js(T.FRAME)
+            k = f["w"] / f["lw"]
+            self.assertGreater(abs(k - 1), 0.03, "drawn smaller or larger: " + where)
+            p.js("document.querySelector('.rig .rail').scrollTop = 0")
+            if self.state()["fold"]:                 # part 3 folded, as the list opens
+                p.js("document.querySelector('.rig .rail__more').scrollIntoView({block: 'nearest'})")
+                time.sleep(0.2)
+                p.click(".rig .rail__more")
+                self.assertTrue(p.wait("window.scdash.rig().state.fold === false", 5))
+                time.sleep(T.SETTLE)
+                p.js("document.querySelector('.rig .rail').scrollTop = 0")
+            if self.state()["grp"] != "ship":
+                p.click('.rig .rail__b[data-entry="ship"]')
+                time.sleep(T.SETTLE)
+            self.assertGreater(p.js("(() => { const r = document.querySelector('.rig .rail'); return r.scrollHeight - r.clientHeight; })()"),
+                               600, "the rail scrolls: " + where)
+            # 1: the rail at its end, the fold line clicked: the line and the first group it showed in sight
+            p.js("(() => { const r = document.querySelector('.rig .rail'); r.scrollTop = r.scrollHeight; })()")
+            time.sleep(0.2)
+            p.click(".rig .rail__more")
+            self.assertTrue(p.wait("window.scdash.rig().state.fold === true", 5))
+            time.sleep(T.SETTLE)
+            for sel in (".rig .rail__more", '.rig .rail__b[data-entry="g:player"]'):
+                top, bottom = self.inside(".rig .rail", sel)
+                self.assertGreaterEqual(top, -1, "%s's top in sight: %s" % (sel, where))
+                self.assertGreaterEqual(bottom, -1, "%s's bottom in sight: %s" % (sel, where))
+            # 2: an entry half out of sight at the rail's foot, clicked on its visible half: just in sight
+            entry = '.rig .rail__b[data-entry="g:zz_off_07"]'
+            p.js("(() => { const r = document.querySelector('.rig .rail'), e = document.querySelector(%s);"
+                 " const er = e.getBoundingClientRect(), rr = r.getBoundingClientRect();"
+                 " r.scrollTop += ((er.top + er.height / 2) - rr.bottom) / %r; })()" % (json.dumps(entry), k))
+            time.sleep(0.2)
+            self.assertLess(self.inside(".rig .rail", entry)[1], -5, "half out of sight first: " + where)
+            x, y = p.js("(() => { const e = document.querySelector(%s).getBoundingClientRect(),"
+                        " r = document.querySelector('.rig .rail').getBoundingClientRect(); return [e.x + e.width / 2, (e.top + r.bottom) / 2 - 1]; })()"
+                        % json.dumps(entry))
+            self.press(x, y)
+            self.assertTrue(p.wait("window.scdash.rig().state.grp === 'g:zz_off_07'", 5), where)
+            time.sleep(T.SETTLE)
+            top, bottom = self.inside(".rig .rail", entry)
+            self.assertAlmostEqual(bottom, 0, delta=1, msg="the entry's foot on the rail's: %s (%s, %s)" % (where, top, bottom))
+            # 3: a row half out of sight at the list's foot, opened: just in sight
+            p.js("document.querySelector('.rig .rail').scrollTop = 0")
+            p.click('.rig .rail__b[data-entry="ship"]')
+            self.assertTrue(p.wait("window.scdash.rig().state.grp === 'ship'", 5))
+            time.sleep(T.SETTLE)
+            p.js("(() => { const all = document.querySelectorAll('.rig .act__list .ar'), e = all[Math.min(all.length - 1, 30)]; e.id = 't042row';"
+                 " const sc = e.closest('.rows__scroll'), er = e.getBoundingClientRect(), rr = sc.getBoundingClientRect();"
+                 " sc.scrollTop += ((er.top + er.height / 2) - rr.bottom) / %r; })()" % k)
+            time.sleep(0.2)
+            key = p.js("document.getElementById('t042row').dataset.act")
+            row = '.rig .ar[data-act="%s"]' % key
+            self.assertLess(self.row_gap(row)[1], -5, "half out of sight first: " + where)
+            x, y = p.js("(() => { const e = document.querySelector('#t042row .rr__n').getBoundingClientRect(),"
+                        " sc = document.getElementById('t042row').closest('.rows__scroll').getBoundingClientRect();"
+                        " return [e.x + e.width / 2, Math.min(e.top + e.height / 2, sc.bottom - 2)]; })()")
+            self.press(x, y)
+            self.assertTrue(p.wait("!!document.querySelector('.rig .ar.rr--sel')", 5), where)
+            time.sleep(T.SETTLE)
+            top, bottom = self.row_gap('.rig .ar.rr--sel')
+            self.assertGreaterEqual(top, -1, "the opened row's top in sight: %s (%s, %s)" % (where, top, bottom))
+            self.assertAlmostEqual(bottom, 0, delta=1, msg="its foot on the list's: %s (%s, %s)" % (where, top, bottom))
+            p.js("document.querySelector('.rig .ar.rr--sel').click()")
+            time.sleep(T.SETTLE)
+
+    def row_gap(self, row):
+        """ACT_INSIDE of a row in its own scrolling list."""
+        return self.page.js("(() => { const e = document.querySelector(%s), sc = e.closest('.rows__scroll'),"
+                            " a = sc.getBoundingClientRect(), b = e.getBoundingClientRect(), s = document.getElementById('stage'),"
+                            " k = s.getBoundingClientRect().width / s.offsetWidth; return [(b.top - a.top) / k, (a.bottom - b.bottom) / k]; })()"
+                            % json.dumps(row))
 
 
 if __name__ == "__main__":

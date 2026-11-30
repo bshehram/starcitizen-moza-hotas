@@ -142,6 +142,29 @@ the file's base color is then not read (its appearance still is). While the serv
 `start --base` starts nothing and says the color was not applied: stop the service first. `status`
 shows the base in use, where it came from, and the appearance.
 
+## Landscape or portrait
+
+The page has a landscape and a portrait layout. By default it takes the one that fits the shape of
+its window. `page.orientation` in `data/config.json` can choose one instead: `"auto"` (the
+default, follow the window), `"landscape"` or `"portrait"`.
+
+```json
+"page": { "orientation": "portrait" }
+```
+
+In a window of that shape the page fills it as usual. In a window of the other shape (portrait in a
+landscape window) the page is drawn as it would be on the side monitor turned that way, 1080 x 1920
+or 1920 x 1080, made smaller to fit and centered, with a note beside it giving the layout and the
+size: a portrait page in a 1920 x 1080 window is drawn at 56 %. Its text is then smaller than the
+page's usual 18-pixel minimum. The picture is never turned on its side: for a monitor stood on end,
+turn the display in Windows' display settings, and the page follows the window by itself. A word
+other than these three is refused with a note in `data/service.log`, and the page follows the
+window.
+
+Like the theme, it is picked up while the service runs: every open page changes its layout with no
+reload, within a second or two while the game runs and within about ten seconds when it does not.
+`status` prints it on its `Layout` line.
+
 ## The dashboard's own window
 
 ```sh

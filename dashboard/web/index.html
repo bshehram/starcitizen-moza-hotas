@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en-US" data-terminal="__SCDASH_TERMINAL__" data-mode="__SCDASH_MODE__">
+<html lang="en-US" data-terminal="__SCDASH_TERMINAL__" data-mode="__SCDASH_MODE__" data-orient="__SCDASH_ORIENT__">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -49,7 +49,10 @@
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10Z"/></symbol>
 </svg>
 
-<div class="app" id="app" data-view="none">
+<!-- The frame: the page is laid out in it and asks it, not the window, for its shape. It is the
+     window, or with a layout forced on a window of the other shape (data-orient, page.orientation)
+     the side monitor's page that way up, drawn as large as fits (style.css, "The frame"). -->
+<div class="stage" id="stage"><div class="app" id="app" data-view="none">
   <!-- Regions: strip, alerts, view, feed, terminal; their places in each layout are in style.css.
        The banner for a lost connection takes the strip's place (its figures are stale then) and
        covers nothing else. The views are built by app.js into #view-host from the board. -->
@@ -127,6 +130,9 @@
       <p class="t-dim">The Claude terminal comes in a later stage. This region is where it will run.</p>
     </div>
   </section>
-</div>
+</div></div>
+<!-- Beside a frame drawn smaller, at full size and outside it: which layout, and at what size.
+     app.js writes the words; the stylesheet shows it only then. -->
+<aside class="fitnote" id="fitnote"><span class="cap" id="fitnote-k"></span><b id="fitnote-pct"></b><span id="fitnote-t">of full size, to fit this window</span></aside>
 </body>
 </html>

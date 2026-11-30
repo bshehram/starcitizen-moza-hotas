@@ -103,6 +103,14 @@ CHOICES = {
     "terminal.non_ascii_keys": ("utf8", "key_records"),
 }
 
+# The page's layout (design/settings/SETTINGS.md, "Layout", stage S2): "auto" (the default: the
+# layout follows the shape of its window), "landscape" or "portrait" (that layout whatever the
+# window's shape, drawn smaller and whole in a window of the other shape). Like the theme it is
+# looked at while the service runs (Service._refresh_theme), and every open page follows it.
+ORIENTATIONS = ("auto", "landscape", "portrait")
+DEFAULTS["page"] = {"orientation": "auto"}
+CHOICES["page.orientation"] = ORIENTATIONS
+
 # Every number's allowed range, both ends included. A value outside it is a mistake in the file:
 # it takes the default, with a note in the log. (A tiny poll would spin the loop; a zero log size
 # or zero backups would stop the log from ever rotating.)
@@ -245,6 +253,23 @@ def theme_setting(obj, flag_base=None):
     if not ok:
         return default, False, ["setting %r has the wrong type or is out of range; using %r" % ("theme", default)]
     given = flag_base is None and "base" in th and _theme.parse_base(th["base"]) is not None
+    return val, given, notes
+
+
+def page_setting(obj):
+    """What a config.json object says the page's layout is, by load_settings' rules: (page, given,
+    notes). `page` is {"orientation": word}; `given` is True when the file holds an accepted
+    page.orientation; `notes` say what was refused (a `page` that is not an object, a word that is
+    not one of ORIENTATIONS, a key `page` does not have). An absent `page` or key is the default.
+    Judged alone: nothing in it touches the theme, and nothing in the theme touches it."""
+    default = dict(DEFAULTS["page"])
+    if "page" not in obj:
+        return default, False, []
+    notes = []
+    ok, val = _check("page", default, obj["page"], notes)
+    if not ok:
+        return default, False, [_refused("page")]
+    given = isinstance(obj["page"], dict) and obj["page"].get("orientation", None) in ORIENTATIONS
     return val, given, notes
 
 

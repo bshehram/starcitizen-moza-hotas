@@ -4,10 +4,10 @@
 sixth (SCBOT-1, from about 5 AM on 2026-11-29) closed in the late morning with `main` at
 `7531f5c` (actions C1). "Where the build stands" below is the account of what
 exists, what is open and what to do next, in order: start there.** **In flight in the seventh
-session** (SCBOT-1, from 11:31 AM on 2026-11-29, on this plan only): settings S2 (`T042`,
-worktree `.claude/worktrees/T042`, fixed after its review `T076`, being confirmed); each one's
-brief is in `.claude/scbot/queue/`, its notes in `.claude/scbot/notes/<id>/`. Landed in it so
-far: the scan design's review (`T067`) and telemetry 6b-B (`T031`, reviewed by `T077`). Written 2026-11-26, reviewed
+session** (SCBOT-1, from 11:31 AM on 2026-11-29, on this plan only): nothing at S2's commit;
+each task's brief is in `.claude/scbot/queue/`, its notes in `.claude/scbot/notes/<id>/`.
+Landed in it so far: the scan design's review (`T067`), telemetry 6b-B (`T031`, reviewed by
+`T077`) and settings S2 (`T042`, reviewed by `T076`). Written 2026-11-26, reviewed
 2026-11-27 against the user's logs and this PC (corrections are marked **[seen 2026-11-27]**).
 
 ## Where the build stands
@@ -47,7 +47,7 @@ quotes.*
   2026-11-29 (§15). Reviewed by `T067` in the seventh session (buildable after its fixes; the
   lists lacked lone rocks and pieces, which the user chose to show, §15), who folded the fixes
   into the design and retook the captures. Next: the build (`T063`), after S3 and C2.
-- **Not built:** settings S2 and S3, and the window taking a forced layout's shape (`T059`);
+- **Not built:** settings S3, and the window taking a forced layout's shape (`T059`);
   actions C2; the terminal's stages 4b-C and 4b-D; telemetry 6b-C; scan readings; and stage 7 (docs and routines). Stage 5 is a flown session and the
   user's verdict. The second-display checks wait for the side monitor, which is **not connected
   yet** **[seen at 10:58 AM: Windows lists one display, 3840x2160; `data/service.log` says "with_game
@@ -97,6 +97,7 @@ name the crew's tasks; each one's notes are in `.claude/scbot/notes/T0nn/`.
 | Rig reference data (§4 item 18) | `tools/regen_cards.py` also writes `web/rig/`: `rig.json`, schema 2 (96 rows in 8 views) and eight diagram images; [`RIG.md`](RIG.md); `tests/test_rig.py`. | `34c482d`, `1b0d305`, `0e7bd17`, `9e548cf`, regenerated in `ddb0aad` | Two reviews and two fix rounds; all 109 marks read against the art. Since `8a8d241` the 7 rows with bound salvage actions carry their activation mode (it was null). |
 | The base color (§4 item 19, §11) | `scdash/theme.py`; `theme.base` in `data/config.json` (default `0,0,255`), read by one bounded reader at the start and looked at live; `/theme.css?rev`, the only carrier of the page's colors, swapped by the page with no reload; the rig diagrams drawn as masks; `--base` on `start`, `run` and `replay`. | `260a213` (the design's review), `30c841c` | Designed, reviewed (`T017`), built (`T001`), reviewed (`T034`: no product fault, 12 of 24 mutations missed), a fix round for the tests and the harness (`T039`), a confirming run of 957 tests. **Not proven:** the page beside the lit rig; the side monitor. The user has not seen the theme's captures. |
 | Settings S1: the light look ([`design/settings/SETTINGS.md`](design/settings/SETTINGS.md), stage S1) | `theme.appearance` in `data/config.json` (dark, the default; light; system, which follows Windows' app mode through the browser) beside `theme.base`, both picked up while the service runs. The light look mirrors each derived color's luminance around the ground; small status marks on the light ground use the 4.6:1 shades; alerts, the failed preflight and the no-connection banner keep their exact colors on their dark fills in every look; a ring marks the rig diagram's changed numbers in both looks. Nothing on the page sets it yet: the gear and the pop-up are S3. | `5c904f4` | Built (`T006`, in a worktree), reviewed (`T049`), brought onto `main` with the review's F1 to F5 and F7 fixed by a fresh builder over three rounds (`T050`), and confirmed by a separate run (each fix's test seen to fail without it). The pixel test that failed twice on `main` on 2026-11-28 had four causes, all in the test's own captures, not in the page (`.claude/scbot/notes/T050/HANDOFF.md`): raster noise off by exactly one, an alert time stamped per look, the strip clock's digits changing width, and a feed icon's antialiasing with two states. It now compares a pair only under the same strip text, gives a differing surface up to three more pairs, and passes when any dark shot matches any light shot within one unit, with a fixed alert time. 1,285 tests on the staged tree (by the commit message). **Not done:** F6, the toast's shadow in the light look, a look the user decides ("Questions waiting"); THEME.md's own item 2 (`TheReferenceModule` still compares up to `sheet()`). **Not seen by the user.** |
+| Settings S2: the frame ([`design/settings/SETTINGS.md`](design/settings/SETTINGS.md), stage S2) | `page.orientation` in `data/config.json` (follow the window, the default; landscape; portrait), picked up live, sent as `service.page`, put in the page's HTML as one of the three words, and in `status` (`Layout` line). The page lays itself out inside a frame: every page-level query is `@container page`, window lengths are frame lengths, and a forced layout in a window of the other shape is drawn smaller and whole, never turned, with a note giving the percentage (the user's answers of 2026-11-29). Every on-screen measurement is divided by `drawnScale()`; the frame's edge is a one-pixel line outside the transform. [`CLAUDE.md`](CLAUDE.md), "The frame". Nothing on the page sets it yet: that is S3. | this commit | Built (`T042`, in a worktree, beside 6b-B), reviewed (`T076`: "follow the window" unchanged over 458 old/new pairs, F1 to F7, 14 of 29 mutations uncaught), a fix round by a fresh builder, the reviewer's confirming round (all 14 now caught; the edge partly under the frame in some shapes), a second round with the merge onto 6b-B by another fresh builder (`z-index`, an edge test walking every row), the reviewer's edge probe at 100% on every edge of 14 shapes. 1,496 tests. Left: the 400x300 note breaks inside words; one false pass in the static measure check (a name reused on a later line); "auto" at 400x300 overflows as it did before S2, by the reviewer's judgment right. **Not proven:** the side monitor, a real pointer, any browser but Edge 158. **Not seen by the user.** |
 | The actions list (§4 item 20), stages 0, A and B | `gamedata.py` reads the activation mode in any letter case; `python tools/gamedata.py actions` writes `data/rig/actions.json` (769 named actions, 119 bound, 0.6 s, 83 MB); `scdash/actions.py`: at each start the service keeps the list when six input stats match its record, or runs the builder as a child after the log's first read; `GET /rig/actions.json`, `service.actions`, `SCDASH_ACTIONS` (off in every test). | `0a46c58` (the design's review), `8a8d241`, `9d880d0`, `5ac04a7` | The design reviewed (`T018`: none of its stages buildable as written; now five). Stages 0 and A reviewed (`T038`) with a fix round and a confirming run (44 mutations); stage B (`T003`) reviewed (`T047`), a fix round, 1,155 tests. **Not proven:** the user's three timings ("Only the user can do these"). |
 | The actions list in the page (stage C1) | Find's second list: a switch in Find's bar between Controls (the rig's 96) and Actions (`/rig/actions.json`, 769 on 4.10.201.48085), fetched only when wanted, tried once more after 600 ms when a fetch fails; a rail of the game's groups in three parts (the gamepad's folded at first); each row with the control's label, the game's label, the device and place, and its job's mark; an opened row with What, Press, Game default, Name, On the rig and, when nothing is bound, Room as the file has it (never "free"); typing on Controls shows up to eight matching actions with "Show in Actions". [`CLAUDE.md`](CLAUDE.md), "The page (stage 3)", the rig reference. | `7531f5c` | Built (`T004`, in a worktree), reviewed (`T064`: F1 to F6, 31 of 37 mutations uncaught), a fix round by a fresh builder (each fix taken out on a copy is caught, 22 of 22), and the reviewer's confirming round (37 of 37 mutations caught; the light look, markup and the 18 px floor probed; `.claude/scbot/notes/T064/NOTES.md`, round 2); merged onto S1 and 4b-B. 1,411 tests on the staged tree (the suite line in "In short"). Captures: `data/design/actions/c1/fix1/` (40 PNGs, `index.html`). **Not proven:** the user has not seen it; no real mouse. Left for C2 in its queue entry (queue item 4). |
 | Telemetry reader (stage 6, first half) | `scdash/telemetry.py`, `telemetry_h2.py`, `telemetry_proto.py`, `telemetry_readings.py`. | `56aca44`, `58e9c16` | 97 tests against a fake stream; reviewed twice; run against the real stream on 2026-11-27 (§3, "The first recording"). |
@@ -153,9 +154,9 @@ is to be built. The items keep the numbers the queue's titles cite ("PLAN queue 
 **Next, in order** (from each entry's own after-list; which stages may run side by side, in
 worktrees, is in `.claude/scbot/notes/T044/NOTES.md`, "Stage order", and in the T045 briefs):
 
-1. **Settings S2, the frame** (`T042`; its questions answered on 2026-11-29; its entry also
-   carries three low points in S1's tests from `T050`'s confirming run), then **S3, the gear, the
-   pop-up and the endpoint** (`T043`), one after the other; then **`open` and the shortcut
+1. **Settings S2, the frame** (`T042`) is on `main` since the seventh session; next **S3, the
+   gear, the pop-up and the endpoint** (`T043`; its entry carries what S2's review left for it);
+   then **`open` and the shortcut
    taking a forced layout's shape** (`T059`, after S3, which puts `page.orientation` in
    `config.json`).
 2. **Telemetry 6b-B, the reader in the service** (`T031`): **on `main` since the seventh
@@ -230,8 +231,8 @@ The items, by subject:
      landscape mode and maybe even a light/dark/system mode as well".
    - **S1, the light look, is on `main`** (`5c904f4`, the row above). Not done in S1: THEME.md's
      own item 2, and the review's F6, a look, which is the user's call ("Questions waiting").
-   - **S2** (`T042`) and **S3** (`T043`) next, then `T059`. SETTINGS.md's five questions are all
-     answered (§15), each as recommended.
+   - **S2, the frame, is on `main`** (the row above). **S3** (`T043`) next, then `T059`.
+     SETTINGS.md's five questions are all answered (§15), each as recommended.
 6. **The rest of stage 4** (§12 stage 4 with §6, §8, §11 and §15; [`CLAUDE.md`](CLAUDE.md),
    "Stage 4: the window" and "Stage 4: the logon task").
    - Parts 1 and 2 are on `main`, and the task is registered and in use ("In short").

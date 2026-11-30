@@ -49,18 +49,18 @@ Three rules that hold for everything in this folder:
 | --- | --- |
 | `scdash.py` | Command line, run from the project root: `run`, `start`, `stop`, `status`, `replay`, `timeline`, `open`, `shortcut`, `install`, `uninstall` (the logon task, with `scdash/task.py`). `start` and `open` share `_ensure_running()`, which asks the scheduler to start the instance when the task is installed (`_through_the_task`). `HAS_CONSOLE` is read at import, before `__main__` points missing streams at the null device; `_Out` sends `open`'s messages to the console, or (none, under pythonw) to a message box and `data/service.log`. |
 | `scdash/theme.py` | The base color (`design/theme/THEME.md`) and the light look (`design/settings/SETTINGS.md`, stage S1): `parse_base` (what `theme.base` and `--base` accept), `derive(base, look=DARK)` (the 13 derived color tokens: luminance fixed per token, hue and saturation from the base, a pale accent near a status color), the light look's record `LIGHT` (the dark one mirrored in contrast, `MIRROR_K`; its status inks are `fit(INK_Y, INK_C, hue)`), `SCHEMES` / `APPEARANCES`, `sheet(dark, light, appearance)` (the text of `/theme.css`: every token a `light-dark()` pair under the appearance's `color-scheme`, and its revision). THEME.md's reference module but for the light look's additions and `sheet()` (`test_theme.TheReferenceModule` checks the rest word for word); pure. |
-| `scdash/config.py` | Paths (LIVE found from the repo's place, or `SCDASH_LIVE`), read sizes, caps, the expected joysticks; the service settings `DEFAULTS` (with `window.browser` and `window.profile` for `open`, `window.with_game` and `window.close_after_game_minutes` for the service, and `theme.base` and `theme.appearance`, and the twelve `terminal` settings (stage 4b-B; `TERMINAL_RULES` for its list, its path-or-null and its bounded text); `CHOICES` for settings that take one of a few words) and `load_settings(data_dir, overrides)`, which judges a block key by key, the theme too (a refused key takes its default with a note and leaves the others; an unknown key inside a block is noted); the one reader of `config.json` (`read_config`, with `config_signature` and `theme_setting` for the live look); stage 3's service constants (plan look, catch-up, the lock waits of a change and of the last save, the last save's write, user ops, the user block's other keys, the largest data file read, the damaged copies kept, error repeats, rig file bounds). |
+| `scdash/config.py` | Paths (LIVE found from the repo's place, or `SCDASH_LIVE`), read sizes, caps, the expected joysticks; the service settings `DEFAULTS` (with `window.browser` and `window.profile` for `open`, `window.with_game` and `window.close_after_game_minutes` for the service, and `theme.base` and `theme.appearance`, `page.orientation` (stage S2: `ORIENTATIONS`, `page_setting`), and the twelve `terminal` settings (stage 4b-B; `TERMINAL_RULES` for its list, its path-or-null and its bounded text); `CHOICES` for settings that take one of a few words) and `load_settings(data_dir, overrides)`, which judges a block key by key, the theme too (a refused key takes its default with a note and leaves the others; an unknown key inside a block is noted); the one reader of `config.json` (`read_config`, with `config_signature` and `theme_setting` for the live look); stage 3's service constants (plan look, catch-up, the lock waits of a change and of the last save, the last save's write, user ops, the user block's other keys, the largest data file read, the damaged copies kept, error repeats, rig file bounds). |
 | `scdash/winutil.py` | Windows-only calls, each with a fallback: `open_shared()`, `InstanceLock` (named mutex), `process_list()`/`process_table()` (pid, name and creation time from one `NtQuerySystemInformation` call, no handle to any process; Toolhelp as the fallback), `process_created()`, `below_normal_priority()`, `exclusive_address()`, `own_memory()`; for stage 4 `monitors()` (bounds, work area, primary, scale, in physical pixels, read on a per-monitor-DPI-aware thread), `app_path()` (App Paths in the registry), `message_box()`, `close_windows()` (`WM_CLOSE` to one process's visible top-level windows: the service's close of the window it opened), `boot_time()`, `desktop_folder()` (`SCDASH_TEST_DESKTOP` first), `startup_folder()` (`SCDASH_TEST_STARTUP` first; the logon task's fallback), `write_shortcut()` / `read_shortcut()` (the shell's ShellLink COM object through ctypes, no PowerShell), `current_user_sid()` (from this process's own token, through its pseudo-handle) and `account_sid(name)`; for stage 4b, in a block of its own at the end ("the terminal"): `pseudo_console_available()`, `pseudo_console()` (the console and its two pipes as descriptors), `resize_pseudo_console()`, `close_pseudo_console()`, `kill_on_close_job()` (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and nothing else), `end_job()` (`TerminateJobObject`), `job_accounting()`, `start_in_pseudo_console()` (`CreateProcessW` with the console and the job in the start-up attribute list), `wait_for_process()`, `process_exit_code()`, `process_in_job()`, `close_handle()`, `handle_count()`, `stored_environment_names()` (registry value names only), `PRIORITY_CLASSES`. Only `terminal.py` calls the functions that start or end anything (`test_service.NothingEndsAProcess`). |
 | `scdash/window.py` | Stage 4's window: `find_browser()` (a named one, else Edge, then Chrome: App Paths, install folder, PATH; a bare name never in the current folder, a drive-relative `C:name.exe` not at all), `profile_dir()` (refuses a relative folder, one in the repo or the game folder, a browser's own profile; a `\\?\` prefix taken off first), `profile_in_use()` (Chromium's `lockfile`, not older than the Windows start), `placement(monitors, portrait, main)` (pure: a centered window on the main screen, or a point inside the second display and full screen), `command()` (the exact command line), `batch_problem()`, `launch()` (below normal, out of the caller's job, no console window), `describe()`; `open_window()` (the one way to open it: the opener lock, the decision, the launch, ownership), and `GameWindow` (the service's half: open with the game, close the window it opened). |
 | `scdash/task.py` | Stage 4's logon task, for the commands only (the service never imports it): `task_name()`, `action()` and `task_xml()` (pure: the definition), `intended()`, `fields()`, `compare()`, `verify()` (the read-back, by value), `run()` (the one place `schtasks` is started; `SCDASH_SCHTASKS` is its seam), `exists()`, `create()`, `query_xml()`, `delete()`, `run_task()`, `left_alone()` and `another_checkout()` (which existing task of our name may be touched), data/task.json (`read_info`, `write_info`, `make_info`) and `autostart()` (`status`'s block) ("Stage 4: the logon task" below). |
 | `scdash/terminal.py` | Stage 4b-A, the Claude terminal's program (no server, no page, no setting read): `find_program()` (`claude.exe` in the PATH's absolute folders, never the working folder, or a full path from the setting; `.exe` only, any case), `compose_brief()` (the note, an empty line, the brief: a plain file inside the root reached through no link, one name, at most 256 KB, UTF-8, no NUL), `DEFAULT_NOTE`, `command()` (CONTRACT's command line, with `lead` words for the tests; a best-effort refusal of approvals-off, other kinds of run and the options the dashboard sets itself; the settings are trusted as the user's own), `child_environment()` (pure: no `CLAUDE*`, `MCP_*`, `VSCODE_*` unless stored in the registry; `TERM`, `COLORTERM`), `persistent_environment_names()`, and `Session`: one run of one program in a pseudo-console and a job, with a reader, a writer and a finisher thread ("Stage 4b-A" below); stage 4b-B, in a block of its own at the end: `key_bytes()` (pure: a typed text as UTF-8, or with `"key_records"` each UTF-16 unit at or above 0x80 as `ESC[0;0;<unit>;1;0;1_`; a lone surrogate refused) and `Terminal`, the part that decides (one per service, its own lock and a timer thread: the stream's status, at most one Session, when the program starts and ends, `terminal.json`, `busy()`) ("Stage 4b-B" below). |
 | `make_icon.py`, `scdash.ico` | The shortcut's icon and its generator (Pillow, which only this script imports): the ink-blue ground, the panes' corner brackets and a cyan segmented meter, each size drawn on its own pixel grid. |
 | `scdash/server.py` | The web server: `Server` (its file table `files`: the page's three `FILES` plus `rig_files()`, built once; registered routes), the request guard (`READ`, `CHANGE`, `PRIVATE`), `Hub` (one event stream, with its own cap), `ByteStream` (stage 4b-B: a `Hub` subclass with its own `serve()`, the terminal's output in order: the first 16 KB and the last `replay_kb` kept, pieces under 4 KB joined so the bound holds in memory, one reader, `reset` / `out` / `live` / `taken`, the status beside the bytes), `json_text()` / `encodable()` / `scrub()` (JSON that always encodes and parses; `scrub` and `_finite` stop at `MAX_DEPTH` = 64 levels, deeper becomes null, so neither can raise `RecursionError`), `json_depth_over()` (a depth check without recursion, for values read from a file), `_plain()` (no junction, link or other reparse point, and a file with a single name), `error_key()` / `remember()` (a repeating fault logged once). |
-| `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the four changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`; stage 4b-B: the terminal's settings, stream, deciding object and four routes, made only with `terminal.enabled` in a live instance (`_setup_terminal`), `status`'s `terminal` block, the terminal ended first at the stop; stage 6b-B, in a block of its own: the game's stream, `readouts.Readouts` made only in a live instance with `telemetry.enabled` (`_setup_readouts`, its program file beside the followed log), the gate (`_ro_gate`), one sample a turn (`_readouts_turn`), the layout writer (`_write_layout`), `status`'s `telemetry` block, and `state.json` saved only when the state or the user block changed), `user_block_from_file()` (the block as stored, bounded), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), `private_folder()` and `PrivateFiles` (the terminal's own folder, `SCDASH_PRIVATE` or `%LOCALAPPDATA%\scdash\instances\<hex>`, never through a link), clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). |
+| `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the four changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`; the page's layout: `page_orientation`, `_take_page` (in the live look), `orient` in `_page_vars`, `service.page`; stage 4b-B: the terminal's settings, stream, deciding object and four routes, made only with `terminal.enabled` in a live instance (`_setup_terminal`), `status`'s `terminal` block, the terminal ended first at the stop; stage 6b-B, in a block of its own: the game's stream, `readouts.Readouts` made only in a live instance with `telemetry.enabled` (`_setup_readouts`, its program file beside the followed log), the gate (`_ro_gate`), one sample a turn (`_readouts_turn`), the layout writer (`_write_layout`), `status`'s `telemetry` block, and `state.json` saved only when the state or the user block changed), `user_block_from_file()` (the block as stored, bounded), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), `private_folder()` and `PrivateFiles` (the terminal's own folder, `SCDASH_PRIVATE` or `%LOCALAPPDATA%\scdash\instances\<hex>`, never through a link), clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). |
 | `scdash/telemetry*.py` | Stage 6's telemetry reader, written by another agent. Held for the service by `readouts.py` (stage 6b-A); the service runs it since stage 6b-B ("Stage 6 in the service" below). |
 | `scdash/actions.py` | The actions list's start-up step (`design/actions/ACTIONS.md` §5.5, §5.6): `switch()` (`SCDASH_ACTIONS`, read once), `Step` (the record's rule, the builder run as a child on the `scdash-actions` thread, its exit code turned into the page's reason word, the record written), `serve()` (the route `GET /rig/actions.json`, rig.json's rules), `list_facts()` (the three facts taken from a list), `replay_block()`. Standard library only; the game's files are read in the child. "The actions list's start-up step" below. |
 | `scdash/readouts.py` | The stream held for the service: `Readouts` (the gate: a valid announced port and the game running; `sample()` once a second; `status()`) and `clean()`, the whitelist model. The only non-telemetry file that imports a telemetry module. The stream's text never reaches the page: a ship's name comes from the reference table, the log, or the fixed word "Ship". |
-| `web/` | The page: `index.html` (the regions, the icon sprite, the switcher and the desk panel; it links `/theme.css` after `/style.css`), `app.js` (the stream, the one-second timer, the strip, the alerts, one renderer per view in `RENDERERS`, the fit, the rig reference section, the desk panel, `request()` / `window.scdash.post()`, `applyTheme`), `style.css` (the design system, every view's arrangement and the rig section's; its `:root` colors are the default base's and the fixed tokens). No framework, nothing from outside. |
+| `web/` | The page: `index.html` (the frame `.stage` around `.app`, the regions, the icon sprite, the switcher and the desk panel, the fit note outside the frame; it links `/theme.css` after `/style.css`), `app.js` (the stream, the one-second timer, the strip, the alerts, one renderer per view in `RENDERERS`, the fit, the rig reference section, the desk panel, `request()` / `window.scdash.post()`, `applyTheme`, the frame's `applyPage`, `writeFitNote` and `drawnScale()`), `style.css` (the design system, every view's arrangement and the rig section's, every page-level query a container query on the frame `page`, and the fit of a forced layout; its `:root` colors are the default base's and the fixed tokens). No framework, nothing from outside. |
 | `config.example.json` | Every setting with its default and an explanation; copied to `data/config.json` to change one. |
 | `scdash/tail.py` | `Follower`: each poll opens the log, compares its first line, reads past the saved offset in pieces of at most 1 MB, closes it. Holds a partial last line; cuts lines over 64 KB. Part adapted from CSR. |
 | `scdash/records.py` | Line to `Record`: fixed-width time, level part, tag; joins continuation pieces; the one cheap table lookup that drops most lines. Part adapted from CSR. |
@@ -105,9 +105,9 @@ python dashboard/scdash.py timeline --list --since 2026-11-26   # sessions: loca
 its first line looks like a session's. `tests/test_reference.py` belongs to the agent that builds
 `reference/`.
 
-The suite is 1455 tests (counted with the telemetry stage 6b-B's fix round, T031, in its worktree on 2109eb8, 2026-11-29) and took 6 to 21 min with the
+The suite is 1496 tests (counted with settings S2, T042, merged onto 6b-B at c4975b2, 2026-11-29) and took 6 to 21 min with the
 browser tests (seen 2026-11-28: 406 s with the game closed, 373 to 409 s with it running, other test runs going;
-488 s for 804 and 495 s for the 865, each with the game running and another whole suite going; 955 in 447 s, four skips, with 4b-A on ddb0aad; 1035 in 688 s, T041 on 30c841c; 1107 in 654 s with the game running, T041 on fe0aded; 1169 in 764 s, four skips, T022 on b218e0c; 1236 in 759 s, four skips, T022's fix round on 5ac04a7; 1285 in 965 s, 12 skips, the game closed at the start and running at the end, T050 on 2b6189f; 1363 in 1088 s, 12 skips (four of them `test_actions` 11 to 14: `Data.p4k` is not found from a worktree), the game running, T026 with its fix round in its worktree on bfd7c95; 1333 in 1269 s, 12 skips, the game running, T004's fix round on 5c904f4; 1411 in 1239 s, 12 skips, the game running, T004 on 6f461dd; 1438 in 1196 s, the same 12 skips, the game not running at the end, T031 in its worktree on 2109eb8; 1455 in 1216 s, the same 12 skips, the game not running, T031's fix round in its worktree on 2109eb8); `-p "test_page*.py"`
+488 s for 804 and 495 s for the 865, each with the game running and another whole suite going; 955 in 447 s, four skips, with 4b-A on ddb0aad; 1035 in 688 s, T041 on 30c841c; 1107 in 654 s with the game running, T041 on fe0aded; 1169 in 764 s, four skips, T022 on b218e0c; 1236 in 759 s, four skips, T022's fix round on 5ac04a7; 1285 in 965 s, 12 skips, the game closed at the start and running at the end, T050 on 2b6189f; 1363 in 1088 s, 12 skips (four of them `test_actions` 11 to 14: `Data.p4k` is not found from a worktree), the game running, T026 with its fix round in its worktree on bfd7c95; 1333 in 1269 s, 12 skips, the game running, T004's fix round on 5c904f4; 1411 in 1239 s, 12 skips, the game running, T004 on 6f461dd; 1438 in 1196 s, the same 12 skips, the game not running at the end, T031 in its worktree on 2109eb8; 1455 in 1216 s, the same 12 skips, the game not running, T031's fix round in its worktree on 2109eb8; 1441 in 1411 s, 12 skips, the game running, T042 (settings S2) in its worktree on 2109eb8; 1452 in 1457 s, 12 skips, the game running, T042's fix round in its worktree on 2109eb8; 1496 in 1527 s, the same 12 skips, the game not running, T042's merge onto c4975b2 with its fix round 2, in its worktree); `-p "test_page*.py"`
 runs the page's 131 alone (547 s with T004 on 5c904f4, 566 s on 6f461dd; `LightLookInTheBrowser` about 135 s of them, its walk of every element about 70 s). Stage 1's part is about 10 s
 (the 100 MB flood test, which `SCDASH_FLOOD_MB` makes smaller, and the privacy test, which learns
 names and ids from the newest local logs for up to 4 s); stage 2's process tests start and stop
@@ -784,7 +784,8 @@ view with a failure does not repeat the "Preflight failed" alert above itself
 (`HIDE_ALERT_THE_VIEW_SHOWS`).
 
 **The arrangements.** The page layout (strip, alerts, view, feed, terminal) is chosen by
-orientation as in stage 2. The view region is a size container named `view`, and its arrangement
+orientation as in stage 2: since settings stage S2, the frame's orientation ("The frame" below),
+which is the window's unless `page.orientation` forces a layout. The view region is a size container named `view`, and its arrangement
 follows its own shape: *square* (terminal on, either way up; the mockup's), *wide* (aspect 1.7 or
 more: terminal off in landscape, three control columns, larger figures), *tall* (aspect 0.85 or
 less: terminal off in portrait, the view's type tokens a step larger, blocks one after another from
@@ -1268,7 +1269,8 @@ with the user's OK ("Stage 4: the logon task" below).
 The user uses a plain tab on the main screen until the side monitor arrives (2026-11-28). Nothing
 in the server or the page assumes the app window: a typed address or a bookmark sends
 `Sec-Fetch-Site: none`, which every route accepts, and the page sizes itself from the viewport
-(`100vw` by `100vh`, orientation media queries). What differs [read from the code and the
+(the frame is `100vw` by `100vh` unless a layout is forced on a window of the other shape: "The
+frame" below). What differs [read from the code and the
 browsers' documented behavior, not tried in a tab yet]:
 
 - **A link to the dashboard clicked on another site** (an artifact page, a document) sends
@@ -2270,6 +2272,132 @@ timer list long enough to scroll, only in its two native scroll bars, which are 
 (`prefers-color-scheme: dark`; Windows' app mode is dark): headless Edge follows the system
 setting, not the light look SETTINGS.md expected. Not seen: the real app window (not opened
 while the game ran), the side monitor, a change of Windows' app mode.
+
+## The frame (2026-11-29, settings stage S2)
+
+Built from [`design/settings/SETTINGS.md`](design/settings/SETTINGS.md), "Layout" and stage S2, to
+the user's answers of 2026-11-29 (PLAN §15): a layout forced on a window of the other shape is
+drawn smaller and whole, with a note giving the percentage (question 2), and "Portrait" never turns
+the picture (question 3). One more key, `page.orientation` in `data/config.json`: `"auto"` (the
+default), `"landscape"` or `"portrait"`. The pop-up that will set it is stage S3; today it is set
+in the file. [`STATE.md`](STATE.md), `service.page`, has what the page gets.
+
+- **The frame.** `index.html` wraps `.app` in `<div class="stage" id="stage">`, the query
+  container `page` (`container: page / size`), and carries `data-orient="__SCDASH_ORIENT__"` on
+  `<html>`. Every page-level query of `style.css` became a container query on `page`, by rule
+  (the notes' `rewrite_css.py`): on `2109eb8` they were 17, not the 13 of SETTINGS.md's table (12
+  `orientation` queries, one of them the portrait `--pad` and `--t-hero`, which moved from `:root`
+  to `.app` because a container query cannot style its container or anything above it; two
+  `portrait, max-width`; one `portrait and max-height`; two `max-width`). The window's lengths
+  became the frame's (`41cqw`, `37.5cqh`, `100cqw`, `100cqh`); `.app` is `100%` of the frame, and
+  the frame `var(--win-w)` by `var(--win-h)`, which are `100vw` and `100vh`, divided by 1.5 in the
+  very large window's block, whose `zoom: 1.5` stays on `:root`. Only `prefers-reduced-motion`,
+  the very large window's query and the fit's two blocks still ask the window.
+- **The fit is the stylesheet's**, as the design's review chose: in a landscape window under
+  `portrait` (and the other way round) the frame is exactly 1080 x 1920 (1920 x 1080), scaled by
+  `--fs: min(tan(atan2(var(--win-w), var(--fw))), tan(atan2(var(--win-h), var(--fh))))` and
+  centered; `.fitnote`, outside the frame, shows the layout's name and the percentage. The script's
+  fallback (`layoutFrame()`) was not needed and is not built. **The frame's transform** makes it
+  the containing block of the desk panel and the toast (`position: fixed`), so they stay inside a
+  frame drawn smaller; a forced frame always has one, even at scale 1. `container-type: size` does
+  not (Edge 158: computed `contain: none`; a fixed child ignores a moved frame under "auto": the
+  review T076's F5; this line said it did).
+- **The frame's edge** is the design's 1-pixel `--c-line-2` line at any scale: `body::before` in
+  each fit block, `position: fixed`, a 1 px border just around the frame's drawn box, outside the
+  transform, so the engine puts it on whole pixels (review T076, F4), and `z-index: 1`, above the
+  frame. Without the `z-index` the frame's panes are painted over the line wherever its pixel is
+  also the frame's last one (at some drawn sizes, the right edge at 1053.125 px at 1600 x 900, and
+  in the very large window's zoom, where the 1 px offset is 1.5 device pixels). Found by the
+  review's round 2; without it there was no full line pixel on 1099 of the 1999 rows of the right
+  edge at 3840 x 2000, on 496 of 900 at 1600 x 900 with the terminal on and on 158 of 900 with it
+  off. The first fix round's reading, "one full pixel each side" at 37.5 % to 68 %, was taken on
+  one row in the view, where the frame was clear, and held only there. [seen 2026-11-29, headless
+  Edge 158: on every row (column) of both edges inside the window, a full (42,51,69) pixel just
+  outside the frame and the ground beyond it, at 37.5 %, 47 %, 56 %, 68 % and drawn larger (104 %
+  in the zoomed 3840 x 2000, 112.5 %), the terminal off and on;
+  `FrameInTheBrowser.test_the_frame_s_edge_is_one_full_pixel_at_any_scale`, which fails without
+  the `z-index`.] Where a pane's line-colored border or head meets the edge, the frame's own last
+  pixel is that color too (with the terminal on, 16 rows of the left edge at 1920 x 1080), so the
+  line reads a pixel thicker there. Tried first: the frame's own `outline`, scaled with it (two
+  faint pixels each side, (15,20,27) and (11,15,21) on a ground of (7,10,15) at 56 %, next to
+  invisible at 37 %; `outline-width: calc(1px / var(--fs))` is snapped down to 1 px by the engine);
+  `box-shadow: 0 0 0 calc(1px / var(--fs))` with `--fx` rounded (the left a full pixel, the right
+  split wherever the drawn width is not whole: one (22,28,38) pixel at 56 %). A pseudo-element is not
+  matched by `*`, so its box is content-box: its width is the drawn width, not 2 px more. Fixed, so
+  a line outside the window (a frame touching both sides) never gives the page something to scroll.
+- **A window too small for the note** (400 x 300, 300 x 400): it wraps (`overflow-wrap: anywhere`),
+  then is cut (`max-width`, `max-height`, `overflow: hidden`) inside the window, so a focus can no
+  longer move the page by its overflow (it went 8 px past at 400 x 300). Under "auto" such a window
+  still overflows as on `2109eb8` (at 400 x 300 the strip alone is 356 px tall): that is "Follow the
+  window" itself, which S2 leaves as it was.
+- **`app.js`** sets `data-orient` from `service.page.orientation` (one of the three words, else
+  nothing), writes the note's words when it starts, on `resize` and when the setting changes
+  (`writeFitNote`, never on the tick); on a change it also puts an open desk panel under its button
+  again and hides the toast, both placed in the old layout (review T076, F3: the panel stayed 4 px
+  off at the side monitor's sizes, 36 px at 700 x 900); and it divides every box it measures on the screen by
+  `drawnScale()`: the root's zoom times the frame's scale, exactly `zoom()` while the frame has no
+  transform. Five places measure today (the desk panel and the toast, now from the frame's own box;
+  the rig reference's two scrolls into sight; the actions rail, stage C1's, which SETTINGS.md did
+  not know of). `zoom()` is read only by `drawnScale()` and the note.
+- **The service** holds `page_orientation`, judged by `config.page_setting()` in the same live look
+  as the theme (`_look_at_theme`, then `_take_page`; not renamed `_refresh_settings`, to keep the
+  merge with the telemetry stage small): sent as `service.page`, served as `orient` in
+  `_page_vars()` (the server's `page_vars` replaced whole on a change), in `status` as `page`
+  `{orientation, from}`, and on the text's `Layout` line (`follow the window (default)`). The
+  "restart needed" line leaves `page` out.
+
+**The proof that "Follow the window" did not change** (S2's first "done when", taken before the
+setting was read; the notes' `proof.py`, results in the git-ignored `.claude/scbot/notes/T042/proof/`)
+[seen 2026-11-29, about 11:50 AM to 12:05 PM, headless Edge 158, the game running]: one instance of `2109eb8`'s page, and for
+each screen two shots in the same second with the page's `Date.now` frozen: the old stylesheet, and
+the new one (served through the DevTools Fetch domain) with `.app` wrapped in the frame and
+`data-orient="auto"`. Every view the service can send, the desk panel open, the alerts and the failed
+preflight, at 1920 x 1080, 1080 x 1920, 2560 x 1300, 1280 x 720, 820 x 1000 and 3840 x 2000 (zoomed),
+terminal on and off: 180 pairs, no element's box moved (every element of `.app`, to 0.01 px), and at
+most 4 pixels of a screen differed by more than 1 of 255 (worst 8 of 255, all at 3840 x 2000; up to
+181 pixels by exactly 1).
+
+**Tests** (each shown to fail without what it checks: 22 mutations, 15 read as text and 7 in the browser, all caught; the notes' `mutate.py`; the review T076's fix round, 30 more, each against the test made for it, 29 caught: the one missed, the portrait note's `max-width` floor of 200 px put back, is equivalent at the sizes tested, since the wrap alone keeps the note inside the window; the notes' `fix1/tools/mut.py`):
+`test_page_static.TheFrame` (no `@media` but the window's own and the fit's two, in which every rule
+begins `:root[data-orient=` the other shape; `vw` and `vh` only in `--win-w` and `--win-h`; no
+container query without a known name; no `page` query that styles the frame or what is above it;
+the fit's rules as designed; each box measured on the screen (`getBoundingClientRect(`,
+`getClientRects(`) reaching a division by a name given `drawnScale()` in its function, measure by
+measure (`unscaled_measures()`, with `function_at()` and `_bound_name()`: the review T076's F6, the
+check was per function); no window size asked anywhere (`innerWidth`, `outerHeight`,
+`visualViewport`, `screen.*`, `documentElement.clientWidth`) and no layout length (`offset*`) read
+beside a screen box outside `drawnScale()`; no `cqw` or `cqh` inside the view region, written or
+through a token (`frame_lengths()`, `view_frame_lengths()`), and the seven declarations that take
+the frame's lengths pinned; `writeFitNote()` only at the start, on `resize` and in `applyPage()`,
+which only `render()` calls, never the tick; `zoom()` only in `drawnScale()` and the
+note; `.stage` the only parent of `.app`, the note outside it, `data-orient` on `<html>`; each check
+first run on made-up text); in `BaseColor`, S1's three low points from T050's confirming run: a class
+inside `:has()` is not the element's own (`ancestry()`), every `var()` names a token something sets
+(`unset_tokens`), and F5 shown on the page's own stylesheet with the second rule's selectors as they
+are; `PageLayoutSettings` and `PageLayoutLive` in `test_wiring.py`; the placeholder in
+`test_server.FilesAndToken`; `test_cli.StatusLayout`; `FrameInTheBrowser` in `test_page_browser.py`
+(a forced layout that fits is the window; one that does not is the side monitor's page drawn smaller,
+centered, touching two opposite edges, with the note; the same page smaller box for box, Mining both
+ways, terminal on and off; the desk panel under its button and inside the frame in seven shapes; the
+refused change's toast inside the frame; the floor in the layout's own sizes, every view
+(`SMALL_LAYOUT`); the very large window; no first frame at full size over ten loads; a change of
+`config.json` re-fits the open page with no reload and is served to the next; and, from the review
+T076's fix round: a page opened in a forced layout gives the layout's name and percentage with no
+resize in it (F1); a change with the panel open puts it under its button again and takes the toast
+(F3); one full pixel of the edge each side at six scales (F4); a word the page does not know, put in
+a message through `EDIT`, changes nothing; the toast's right edge is the menu button's; the page's
+own breakpoints and lengths pinned at seven window sizes and layouts (the terminal's column 780 at
+1920 x 1080, 525 at 1280 x 720, 369 at 900 x 700, its band 720 and 488, the portrait padding 36,
+the strip's rows, the feed's lines, the terminal's border side, the desk panel's room the frame's
+height: F7, which the six changes made together passed before); the note inside the window and
+nothing to scroll at 400 x 300 and 300 x 400); `RigInAFrame` in `test_page_rig.py` (the same page
+smaller for grip front and Find; a row and its number lighting each other at the drawn places; a row
+opened from Find in sight in its list, drawn smaller and larger); and `ActionsInAFrame` there (F2:
+a rail of 97 groups and a ship group of 67 actions; the fold line, an entry half out of sight and a
+row half out of sight brought into sight with their foot exactly on the list's, at 56 %, 112.5 %
+and the very large window's 104 %). In `test_wiring.py`, `from` is `config.json` when the file says
+"auto" at the start, and both held-file warnings name the layout too. `COLOR_LITERAL` no longer
+takes `tan(` for the color tan.
 
 ## Measured (stage 1, game not running, 2026-11-27)
 

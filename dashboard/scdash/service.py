@@ -734,6 +734,12 @@ class Service:
         self._theme_unread = None        # why the last look could not read the file (logged once per state)
         self._theme_file_seen = False    # the last judged look found a file
         self._next_theme_check = 0.0
+        # The page's layout (design/settings/SETTINGS.md, stage S2): page.orientation, looked at live
+        # with the theme (one read of config.json), served as data-orient and sent as service.page.
+        po = (self.settings.get("page") or {}).get("orientation")
+        self.page_orientation = po if po in config.ORIENTATIONS else "auto"
+        # "config.json" when the judged file holds an accepted page.orientation; the first look settles it
+        self._page_from = "default" if self.page_orientation == "auto" else "config.json"
         self.notes = list(notes)
         self.mode = mode
         self.log_path = Path(log_path) if log_path else None
@@ -1061,7 +1067,8 @@ class Service:
         and start), so it can tell from the first stream message on whether the service it talks
         to was restarted and its token is dead."""
         return {"terminal": "on" if self.settings["terminal"]["enabled"] else "off", "mode": self.mode,
-                "instance": "%d/%s" % (os.getpid(), self.started_iso)}
+                "instance": "%d/%s" % (os.getpid(), self.started_iso),
+                "orient": self.page_orientation}            # data-orient: the first paint is already the layout chosen
 
     def _register(self, srv):
         """Every endpoint, behind its guard. Stage 3's four changes to the user block are CHANGE
@@ -1320,6 +1327,7 @@ class Service:
             "reference_tables": list(refdata.shared().loaded),
             "window": self.gamewin.status(),
             "theme": dict(self.theme.block(), **{"from": self._theme_from}),
+            "page": {"orientation": self.page_orientation, "from": self._page_from},
             "actions": self._actions_status(),
             "terminal": self._terminal_status(),
             "telemetry": self._telemetry_status(),      # stage 6b-B: never a reading value
@@ -2347,7 +2355,8 @@ class Service:
         if kind == "damaged":                          # an editor may be halfway through saving: kept
             self._theme_sig = sig
             self._started_on_defaults()
-            self.log.warning("%s %s: the theme stays %s", name, value, self.theme.text)
+            self.log.warning("%s %s: the theme stays %s and the layout %s", name, value, self.theme.text,
+                             self.page_orientation)                  # the layout too (review T076, nits)
             return
         flag = "%d,%d,%d" % self.theme_flag if self.theme_flag is not None else None
         if kind == "missing":
@@ -2361,11 +2370,14 @@ class Service:
                     self.log.info("%s is gone: the theme takes the default look, %s; the base stays %s (--base)",
                                   name, vals["appearance"], flag)
             self._theme_file_seen = False
+            page, page_given, page_notes = config.page_setting({})
         else:
             # With the flag the file's theme.base is not read: theme_setting drops it before judging.
             vals, given, notes = config.theme_setting(value, flag)
             keys = self._setting_digests(value)
             self._theme_file_seen = True
+            page, page_given, page_notes = config.page_setting(value)   # judged alone (SETTINGS.md, S2)
+        notes = list(notes) + list(page_notes)
         base = self.theme_flag or themelib.parse_base(vals["base"])
         look = vals["appearance"]
         # Made before anything is recorded: if it raised, the file would count as judged and its
@@ -2377,8 +2389,8 @@ class Service:
         if not first:
             changed = sorted(k for k in set(keys) | set(self._theme_keys) if keys.get(k) != self._theme_keys.get(k))
             if changed:
-                self.log.info("%s changed %s: a restart is needed for %s (only the theme is read while the "
-                              "service runs)", name, ", ".join(changed), "that" if len(changed) == 1 else "those")
+                self.log.info("%s changed %s: a restart is needed for %s (only the theme and the page's "
+                              "layout are read while the service runs)", name, ", ".join(changed), "that" if len(changed) == 1 else "those")
         self._theme_keys = keys
         self._theme_sig = sig
         if self.theme_flag is None:
@@ -2390,6 +2402,22 @@ class Service:
                 self.log.info("theme appearance %s (was %s)", new.appearance, self.theme.appearance)
             self.theme = new
             self._dirty = True                         # the theme is no board input: this makes the turn publish
+        self._take_page(page, page_given)
+
+    def _take_page(self, page, given):
+        """page.orientation from a judged look (SETTINGS.md, stage S2): held, sent as service.page
+        with the next message, and served as data-orient to a page opened afterwards. The server's
+        page_vars is replaced whole (a worker thread reads it for each page it serves)."""
+        self._page_from = "config.json" if given else "default"
+        word = page.get("orientation") if isinstance(page, dict) else None
+        word = word if word in config.ORIENTATIONS else "auto"
+        if word == self.page_orientation:
+            return
+        self.log.info("page orientation %s (was %s)", word, self.page_orientation)
+        self.page_orientation = word
+        if self.server is not None:
+            self.server.page_vars = dict(self._page_vars())
+        self._dirty = True                             # not a board input either: the turn publishes
 
     def _started_on_defaults(self):
         """A look that could not use the file before any look had judged one: the start's read, a
@@ -2408,7 +2436,8 @@ class Service:
         self._started_on_defaults()
         if why != self._theme_unread:
             self._theme_unread = why
-            self.log.warning("%s %s: the theme stays %s; looked at again", config.CONFIG_NAME, why, self.theme.text)
+            self.log.warning("%s %s: the theme stays %s and the layout %s; looked at again", config.CONFIG_NAME, why,
+                             self.theme.text, self.page_orientation)
 
     @staticmethod
     def _setting_digests(obj):
@@ -2417,7 +2446,7 @@ class Service:
         rather than the values, which a 1 MB file can make large."""
         out = {}
         for k in config.DEFAULTS:
-            if k == "theme" or k not in obj:
+            if k in ("theme", "page") or k not in obj:  # both are read live (SETTINGS.md): no restart
                 continue
             try:
                 text = json.dumps(obj[k], sort_keys=True, separators=(",", ":"))
@@ -2536,7 +2565,8 @@ class Service:
                "game_running": bool(self.game_running), "game_since": iso(self.game_since),
                "log_found": self.log_status not in ("missing", None),
                "replay": self._replay_block(), "terminal": bool(self.settings["terminal"]["enabled"]),
-               "theme": self.theme.block()}
+               "theme": self.theme.block(),
+               "page": {"orientation": self.page_orientation}}
         if self._actions_block is not None:           # absent with SCDASH_ACTIONS=off (ACTIONS.md §5.5)
             out["actions"] = dict(self._actions_block)
         return out

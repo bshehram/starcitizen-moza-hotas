@@ -73,5 +73,10 @@
   "theme": {
     "base": "0,0,255",
     "appearance": "dark"
+  },
+
+  "_page": "The page's layout. orientation: \"auto\" (the default: the layout follows the shape of its window), \"landscape\" or \"portrait\": that layout whatever the window's shape. In a window of the other shape it is the side monitor's page that way up (1920 x 1080 or 1080 x 1920), drawn smaller and whole to fit, with a note giving the percentage beside it; its text is then smaller than the page's 18-pixel floor. Like theme, it is picked up while the service runs, and every open page follows it.",
+  "page": {
+    "orientation": "auto"
   }
 }

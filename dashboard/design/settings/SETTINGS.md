@@ -661,8 +661,12 @@ element, `.stage`, around `.app`, which is the query container `page`.
   `@media (prefers-reduced-motion)` and the very large window's `@media (min-width: 3000px) and
   (min-height: 1700px)` stay media queries: they are about the real window. So are the two
   blocks of the fit, below.
-- `container-type: size` makes the frame the containing block of the desk panel and the toast
-  (`position: fixed`), so they stay inside it. The pop-up and the note are outside it.
+- The frame's transform makes it the containing block of the desk panel and the toast
+  (`position: fixed`), so they stay inside a frame drawn smaller; a forced frame always has one,
+  even at scale 1. `container-type: size` does not (Edge 158: computed `contain: none`, and a fixed
+  child ignores a moved frame under "auto"). The pop-up and the note are outside it. *(Corrected by
+  T042's fix round, 2026-11-29, from the review T076's F5; this sentence said `container-type: size`
+  did it.)*
 
 **What the frame is.**
 

@@ -25,6 +25,7 @@ holds. Skipped when Edge is not installed (the repo is public; set SCDASH_EDGE t
 The helpers here (`Edge`, `shift_log`, `Scene`) are also what the page's capture scripts use."""
 import base64
 import json
+import math
 import os
 import re
 import shutil
@@ -1930,6 +1931,565 @@ class LightLookInTheBrowser(unittest.TestCase):
 
 
 # ---------------------------------------------------------------- the harness itself, with no browser
+
+# ---------------------------------------------------------------- the frame (SETTINGS.md, stage S2)
+
+# The page's Date.now, frozen while `window.__freezeAt` holds a time (the proof of S2's first "done
+# when" froze it the same way): the clock's texts and the countdowns stay put between two shots, so
+# two layouts of one page can be compared box for box.
+FREEZE = r"""
+(() => {
+  const real = Date.now.bind(Date);
+  window.__freezeAt = null;
+  Date.now = () => (window.__freezeAt === null ? real() : window.__freezeAt);
+})();
+"""
+
+# The frame: its box on the screen, its layout size, its transform, the window, the zoom, the note.
+FRAME = r"""
+(() => {
+  const f = document.getElementById("stage"), r = f.getBoundingClientRect(), n = document.getElementById("fitnote");
+  const nr = n.getBoundingClientRect(), shown = getComputedStyle(n).display !== "none";
+  return { x: r.x, y: r.y, w: r.width, h: r.height, lw: f.offsetWidth, lh: f.offsetHeight,
+           transform: getComputedStyle(f).transform, iw: innerWidth, ih: innerHeight,
+           zoom: parseFloat(getComputedStyle(document.documentElement).zoom) || 1,
+           orient: document.documentElement.dataset.orient,
+           note: shown ? { x: nr.x, y: nr.y, w: nr.width, h: nr.height, text: n.textContent } : null };
+})()
+"""
+
+# Every element drawn in the page's regions, in document order, with its box on the screen.
+BOXES = r"""
+(() => [...document.querySelectorAll("#app, #app *")].filter((e) => e.getClientRects().length).map((e) => {
+  const r = e.getBoundingClientRect();
+  return [e.id || String(e.className.baseVal !== undefined ? e.className.baseVal : e.className) || e.tagName, r.x, r.y, r.width, r.height];
+}))()
+"""
+
+# SMALL_TYPE in the frame's own layout: the size an element would be drawn at with the frame at its
+# full size. Inside the frame an element's box on the screen is first divided by the frame's scale,
+# then read as SMALL_TYPE reads it (a gap of half a pixel against offsetWidth is its rounding);
+# outside the frame (the note) it is the drawn size itself.
+SMALL_LAYOUT = SMALL_TYPE.replace(
+    "  for (const el of document.querySelectorAll(\"body *\")) {",
+    "  const frame = document.getElementById(\"stage\");\n"
+    "  const fk = frame.getBoundingClientRect().width / frame.offsetWidth / (parseFloat(getComputedStyle(document.documentElement).zoom) || 1);\n"
+    "  const drawnIn = (el) => {\n"
+    "    if (!frame.contains(el)) return drawn(el);\n"
+    "    const r = el.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;\n"
+    "    if (!(w > 0 || h > 0)) return 1;\n"
+    "    const [a, n] = w >= h ? [r.width / fk, w] : [r.height / fk, h];\n"
+    "    if (Math.abs(a - n) <= 0.51) return 1;\n"
+    "    const k = a / n;\n"
+    "    return Math.abs(k - 1) < 0.02 ? 1 : k;\n"
+    "  };\n"
+    "  for (const el of document.querySelectorAll(\"body *\")) {").replace("* drawn(el)", "* drawnIn(el)")
+
+
+def inside(a, b, slack=0.5):
+    """Is box a = (x, y, w, h) inside box b, to `slack` px?"""
+    return (a[0] >= b[0] - slack and a[1] >= b[1] - slack and a[0] + a[2] <= b[0] + b[2] + slack
+            and a[1] + a[3] <= b[1] + b[3] + slack)
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class FrameInTheBrowser(unittest.TestCase):
+    """page.orientation on the page (SETTINGS.md, "Layout", S2's browser tests): a forced layout
+    that fits is the window; one that does not is the side monitor's page that way up, drawn as large
+    as fits and centered, and is the same page smaller, box for box; the desk panel and the toast stay
+    inside the frame, under real pointer events at the drawn places; the floor holds in the layout's
+    own sizes and the note gives the percentage; the very large window's zoom is counted; no first
+    frame is drawn at full size; and a change of config.json re-fits an open page with no reload and
+    is served to a page opened afterwards. The setting is changed the user's way: config.json, read
+    live by the running instance (its stand-in game makes the loop turn every second)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.settings = {}
+        cls.scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=RUN_A_PLAN, terminal=True).start()
+        cls.edge = None
+        try:
+            cls.edge = Edge(find_edge())
+            cls.page = cls.edge.new_page(cls.scene.url, before=(FREEZE, EDIT))
+            if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
+                raise AssertionError("the page drew nothing")
+        except Exception:
+            cls.tearDownClass()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            if getattr(cls, "page", None):
+                cls.page.close()
+            if cls.edge:
+                cls.edge.close()
+        finally:
+            cls.scene.stop()
+
+    def tearDown(self):
+        self.page.call("Fetch.disable")
+        self.page.js("window.__freezeAt = null; window.__edit = null")
+        self.page.js("(() => { if (!document.getElementById('toast').hidden) document.getElementById('toast').click(); })()")
+        self.page.js("(() => { if (!document.getElementById('panel').hidden) document.getElementById('sw-more').click(); })()")
+        self.page.js("document.documentElement.dataset.terminal = 'on'")
+        self.orient("auto")
+        self.page.size(1920, 1080)
+        time.sleep(SETTLE)
+
+    # helpers
+    def orient(self, word):
+        """page.orientation in the instance's config.json, and the page following it."""
+        conf = {"terminal": {"enabled": True}, "page": {"orientation": word}}
+        path = self.scene.inst.data / "config.json"
+        tmp = path.with_name("config.json.edit")
+        tmp.write_text(json.dumps(conf), encoding="utf-8")
+        os.replace(tmp, path)                          # whole, as an editor saves it: no half-written look
+        self.assertTrue(self.page.wait("document.documentElement.dataset.orient === %s" % json.dumps(word), 15),
+                        "the page did not take page.orientation %s" % word)
+        time.sleep(0.3)
+
+    def at(self, w, h, term="on"):
+        self.page.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
+        self.page.size(w, h)
+        time.sleep(0.5)                                # the view region's ResizeObserver, the fit
+
+    def pick(self, name):
+        a = self.page.js("window.scdash.post('/api/view', %s)" % json.dumps({"view": name}))
+        self.assertTrue(a.get("ok"), a)
+        self.assertTrue(self.page.wait("document.getElementById('view-host').className === 'v v--%s'" % name, 10))
+        time.sleep(SETTLE)
+
+    def frame(self):
+        return self.page.js(FRAME)
+
+    # the checks
+    def test_a_forced_layout_that_fits_is_the_window(self):
+        for word, (w, h) in (("landscape", (1920, 1080)), ("portrait", (1080, 1920)), ("portrait", (1080, 1080))):
+            self.orient(word)
+            self.at(w, h)
+            f = self.frame()
+            self.assertEqual((f["x"], f["y"], f["w"], f["h"]), (0, 0, w, h), (word, w, h))
+            self.assertEqual((f["lw"], f["lh"]), (w, h))
+            self.assertEqual(f["transform"], "none", "no transform when it fits")
+            self.assertIsNone(f["note"], "no note")
+
+    def test_a_forced_layout_that_does_not_fit_is_the_side_monitor_s_page_drawn_smaller(self):
+        cases = (("portrait", 1920, 1080, 56), ("landscape", 1080, 1920, 56), ("portrait", 2560, 1300, 68),
+                 ("landscape", 1280, 1281, 67), ("landscape", 820, 1000, 43))
+        for word, w, h, pct in cases:
+            self.orient(word)
+            self.at(w, h)
+            f = self.frame()
+            fw, fh = (1080, 1920) if word == "portrait" else (1920, 1080)
+            self.assertEqual((f["lw"], f["lh"]), (fw, fh), "exactly the side monitor's size: %s %dx%d" % (word, w, h))
+            s = min(w / fw, h / fh)
+            self.assertAlmostEqual(f["w"], fw * s, delta=0.5)
+            self.assertAlmostEqual(f["h"], fh * s, delta=0.5)
+            self.assertTrue(inside((f["x"], f["y"], f["w"], f["h"]), (0, 0, w, h)), f)
+            self.assertAlmostEqual(f["x"], (w - f["w"]) / 2, delta=0.5, msg="centered")
+            self.assertAlmostEqual(f["y"], (h - f["h"]) / 2, delta=0.5, msg="centered")
+            touches = (abs(f["y"]) <= 0.5 and abs(f["y"] + f["h"] - h) <= 0.5) or (abs(f["x"]) <= 0.5 and abs(f["x"] + f["w"] - w) <= 0.5)
+            self.assertTrue(touches, "touches two opposite edges: %s" % f)
+            self.assertRegex(f["transform"], r"^matrix\(")
+            n = f["note"]
+            self.assertIsNotNone(n, "the note is drawn")
+            self.assertIn("%s layout" % word.capitalize(), n["text"])
+            self.assertIn("%d %%" % pct, n["text"])
+            self.assertIn("of full size, to fit this window", n["text"])
+            self.assertTrue(inside((n["x"], n["y"], n["w"], n["h"]), (0, 0, w, h)), "the note is in the window: %s" % n)
+            fx0, fy0, fx1, fy1 = f["x"], f["y"], f["x"] + f["w"], f["y"] + f["h"]
+            over = not (n["x"] >= fx1 - 0.5 or n["x"] + n["w"] <= fx0 + 0.5 or n["y"] >= fy1 - 0.5 or n["y"] + n["h"] <= fy0 + 0.5)
+            self.assertFalse(over, "the note never goes over the frame: %s %s" % (n, f))
+
+    def same_page_smaller(self, view, forced, small, full, term):
+        """The boxes of every element under `forced` in a window of size `small`, moved to the
+        frame's corner and divided by its scale, against those in a window of size `full` under
+        `auto`: equal to half a pixel. Both shots under one frozen time; taken again when the strip
+        changed between them (a message came)."""
+        for attempt in range(RETAKES):
+            self.page.js("window.__freezeAt = Math.floor(Date.now() / 1000) * 1000 + 300")
+            self.orient("auto")
+            self.at(*full, term=term)
+            self.page.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 1, "y": 1, "button": "none", "buttons": 0})
+            time.sleep(1.2)                                   # nothing pointed at; a tick draws the frozen time
+            s0, a = self.page.js(STRIP_TEXT), self.page.js(BOXES)
+            self.orient(forced)
+            self.at(*small, term=term)
+            self.page.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 1, "y": 1, "button": "none", "buttons": 0})
+            time.sleep(0.6)
+            s1, b, f = self.page.js(STRIP_TEXT), self.page.js(BOXES), self.frame()
+            self.page.js("window.__freezeAt = null")
+            if s0 == s1:
+                break
+        self.assertEqual(s0, s1, "the strip changed on every try")
+        k = f["w"] / f["lw"]
+        self.assertLess(k, 0.99, "drawn smaller")
+        self.assertEqual([x[0] for x in a], [x[0] for x in b], "the same elements are drawn (%s, %s)" % (view, term))
+        moved = []
+        for x, y in zip(a, b):
+            mapped = ((y[1] - f["x"]) / k, (y[2] - f["y"]) / k, y[3] / k, y[4] / k)
+            d = max(abs(p - q) for p, q in zip(x[1:], mapped))
+            if d > 0.5:
+                moved.append("%s by %.2f" % (x[0], d))
+        self.assertEqual(moved, [], "%s under %s, terminal %s: boxes that are not the same page smaller" % (view, forced, term))
+        return len(a)
+
+    def test_the_same_page_smaller(self):
+        self.pick("mining")
+        for term in ("on", "off"):
+            n = self.same_page_smaller("mining", "portrait", (1920, 1080), (1080, 1920), term)
+            self.assertGreater(n, 100, "the check sees the page's elements")
+            self.same_page_smaller("mining", "landscape", (1080, 1920), (1920, 1080), term)
+        self.post_live()
+
+    def post_live(self):
+        self.page.js("window.scdash.post('/api/view/live', {})")
+        time.sleep(SETTLE)
+
+    def btn_and_panel(self):
+        return self.page.js("(() => { const b = document.getElementById('sw-more').getBoundingClientRect(),"
+                            " p = document.getElementById('panel').getBoundingClientRect(),"
+                            " f = document.getElementById('stage').getBoundingClientRect();"
+                            " return [[b.x, b.y, b.width, b.height], [p.x, p.y, p.width, p.height], [f.x, f.y, f.width, f.height]]; })()")
+
+    def test_the_desk_panel_opens_under_its_button_inside_the_frame(self):
+        """With real pointer events at the drawn places, in every shape: under auto (the very large
+        window's zoom included) and under a forced layout drawn smaller or larger."""
+        p = self.page
+        for word, w, h in (("auto", 1920, 1080), ("auto", 3840, 2000), ("auto", 1280, 720), ("portrait", 1920, 1080),
+                           ("landscape", 1080, 1920), ("portrait", 3840, 2000), ("landscape", 2160, 3840)):
+            self.orient(word)
+            self.at(w, h)
+            p.click("#sw-more")
+            self.assertTrue(p.wait("!document.getElementById('panel').hidden", 5), (word, w, h))
+            time.sleep(0.2)
+            b, pn, f = self.btn_and_panel()
+            k = f[2] / p.js("document.getElementById('stage').offsetWidth")
+            self.assertTrue(inside(pn, f, 1), "the panel is inside the frame: %s %dx%d %s %s" % (word, w, h, pn, f))
+            self.assertAlmostEqual(pn[1], b[1] + b[3] + 6 * k, delta=1.5 * max(k, 1), msg="under its button: %s %dx%d" % (word, w, h))
+            self.assertAlmostEqual(pn[0] + pn[2], b[0] + b[2], delta=1.5 * max(k, 1), msg="its right edge is the button's: %s %dx%d" % (word, w, h))
+            p.click("#sw-more")
+            self.assertTrue(p.wait("document.getElementById('panel').hidden", 5))
+            time.sleep(SETTLE)
+
+    def test_a_refused_change_s_toast_is_inside_the_frame(self):
+        p = self.page
+        self.orient("portrait")
+        self.at(1920, 1080)
+        self.refused_pick()
+        t, f = p.js("(() => { const t = document.getElementById('toast').getBoundingClientRect(),"
+                    " f = document.getElementById('stage').getBoundingClientRect();"
+                    " return [[t.x, t.y, t.width, t.height], [f.x, f.y, f.width, f.height]]; })()")
+        self.assertTrue(inside(t, f, 1), "the toast is inside the frame: %s %s" % (t, f))
+        self.assertLess(t[0] + t[2], f[0] + f[2] - 1, "and not at the window's edge")
+        b, k = p.js("(() => { const b = document.getElementById('sw-more').getBoundingClientRect(), s = document.getElementById('stage');"
+                    " return [[b.x, b.y, b.width, b.height], s.getBoundingClientRect().width / s.offsetWidth]; })()")
+        self.assertLess(k, 0.99, "drawn smaller")
+        self.assertAlmostEqual(t[0] + t[2], b[0] + b[2], delta=1.5 * max(k, 1),
+                               msg="its right edge is the menu button's, as at full size (review T076, nit j5)")
+        p.click("#toast")
+        self.assertTrue(p.wait("document.getElementById('toast').hidden", 5))
+
+    def refused_pick(self):
+        """The desk panel opened and a pick of Combat sent, which the service is made to refuse (a
+        503 put in through the Fetch domain): the toast is shown and the panel left open."""
+        p = self.page
+        p.call("Fetch.enable", {"patterns": [{"urlPattern": "*/api/view*", "requestStage": "Request"}]})
+        if p.js("document.getElementById('panel').hidden"):
+            p.click("#sw-more")
+        p.wait("!document.getElementById('panel').hidden", 5)
+        time.sleep(0.2)
+        p.click('#picks .pick[data-view="combat"]')
+        paused = None
+        end = time.monotonic() + 10
+        while paused is None and time.monotonic() < end:
+            p.pump(0.1)
+            got = p.take_events("Fetch.requestPaused")
+            paused = got[0]["params"]["requestId"] if got else None
+        self.assertIsNotNone(paused, "the pick was sent")
+        body = base64.b64encode(b'{"error": "still reading the log: pick again in a moment"}').decode()
+        p.call("Fetch.fulfillRequest", {"requestId": paused, "responseCode": 503, "body": body,
+                                        "responseHeaders": [{"name": "Content-Type", "value": "application/json"}]})
+        self.assertTrue(p.wait("!document.getElementById('toast').hidden", 5))
+        p.call("Fetch.disable")
+        self.assertTrue(p.wait("!document.querySelector('#panel [aria-busy]')", 5), "the controls are free again")
+        time.sleep(SETTLE)
+
+    def test_the_floor_in_the_layout_s_own_sizes(self):
+        """Under a forced layout that fits, no drawn type under 18 px (the existing check); under one
+        that does not, the layout's own sizes are all 18 or more, every view, and the note says by
+        how much the page is drawn smaller."""
+        problems = []
+        for word, w, h, check in (("landscape", 1920, 1080, SMALL_TYPE), ("portrait", 1080, 1920, SMALL_TYPE),
+                                  ("portrait", 1920, 1080, SMALL_LAYOUT), ("landscape", 1080, 1920, SMALL_LAYOUT)):
+            self.orient(word)
+            self.at(w, h)
+            for name in view_names():
+                self.pick(name)
+                problems += ["%s %s %dx%d: %s" % (name, word, w, h, x) for x in self.page.js(check)]
+        self.post_live()
+        self.assertEqual(problems, [])
+        self.orient("portrait")
+        self.at(1920, 1080)
+        self.assertIn("56 %", self.frame()["note"]["text"])
+        # the layout check sees a size under the floor inside the frame drawn smaller
+        self.page.js("(() => { const s = document.createElement('span'); s.id = 'probe16'; s.textContent = 'probe';"
+                     " s.style.setProperty('font-size', '16px'); document.getElementById('view-host').append(s); })()")
+        try:
+            self.assertTrue([x for x in self.page.js(SMALL_LAYOUT) if "probe" in x], "a 16 px text in the frame")
+        finally:
+            self.page.js("document.getElementById('probe16').remove()")
+        self.assertTrue(self.page.js(SMALL_TYPE), "drawn smaller, the page's type is under the floor on the screen")
+
+    def test_the_very_large_window_s_zoom_is_counted(self):
+        self.orient("portrait")
+        self.at(3840, 2000)
+        f = self.frame()
+        self.assertEqual(f["zoom"], 1.5)
+        self.assertEqual((f["lw"], f["lh"]), (1080, 1920))
+        self.assertAlmostEqual(f["h"], 2000, delta=0.5, msg="its drawn height is the window's")
+        self.assertAlmostEqual(f["x"], (3840 - f["w"]) / 2, delta=0.5)
+        self.assertTrue(inside((f["x"], f["y"], f["w"], f["h"]), (0, 0, 3840, 2000)))
+        self.assertIn("69 %", f["note"]["text"], "2000 / 1.5 / 1920 of full size")
+
+    def test_no_first_frame_at_full_size(self):
+        """Ten loads under portrait in a 1920 x 1080 window: the frame's box at the first animation
+        frame in which it exists is the fitted box every time (the fit is the stylesheet's)."""
+        first = r"""
+        (() => {
+          const go = () => { const s = document.getElementById("stage");
+            if (!s) { requestAnimationFrame(go); return; }
+            const r = s.getBoundingClientRect(); window.__first = [r.x, r.y, r.width, r.height]; };
+          requestAnimationFrame(go);
+        })();
+        """
+        self.orient("portrait")
+        page = self.edge.new_page(self.scene.url, before=(first,))
+        try:
+            page.size(1920, 1080)
+            seen = []
+            for _ in range(10):
+                page.call("Page.reload", {"ignoreCache": True})
+                self.assertTrue(page.wait("Array.isArray(window.__first)", 15))
+                seen.append([round(v, 1) for v in page.js("window.__first")])
+            want = [round(v, 1) for v in ((1920 - 1080 * 1080 / 1920) / 2, 0, 1080 * 1080 / 1920, 1080)]
+            self.assertEqual(seen, [want] * 10)
+        finally:
+            self.edge.browser.call("Target.closeTarget", {"targetId": page.target_id})
+            page.close()
+
+    def test_a_change_of_the_file_refits_the_open_page_and_is_served_to_the_next(self):
+        p = self.page
+        self.at(1920, 1080)
+        p.js("window.__mark = 'still the same page'")
+        self.orient("portrait")
+        f = self.frame()
+        self.assertEqual((f["lw"], f["lh"]), (1080, 1920))
+        self.assertEqual(p.js("window.__mark"), "still the same page", "no reload")
+        served = p.js("fetch('/', { cache: 'no-store' }).then((r) => r.text()).then((t) => (t.match(/data-orient=\"([a-z]*)\"/) || [])[1])")
+        self.assertEqual(served, "portrait", "a page opened afterwards starts in the layout")
+        self.orient("auto")
+        f = self.frame()
+        self.assertEqual((f["x"], f["y"], f["w"], f["h"], f["transform"]), (0, 0, 1920, 1080, "none"))
+        self.assertEqual(p.js("window.__mark"), "still the same page")
+
+    # ---- the review T076's fix round
+
+    def test_a_page_opened_in_a_forced_layout_says_so_before_any_resize(self):
+        """A page opened while the file already forces a layout (served as data-orient, so no message
+        changes it) gives the layout's name and the percentage at once, with no resize in it: the
+        words are written when the script starts (review T076, F1: without that the note read only
+        "of full size, to fit this window" until the window was resized)."""
+        count = "(() => { window.__resized = 0; window.addEventListener('resize', () => { window.__resized += 1; }); })();"
+        self.orient("portrait")
+        page = self.edge.new_page(self.scene.url, before=(count,))      # 1920 x 1080 before it loads
+        try:
+            self.assertTrue(page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20))
+            time.sleep(0.5)
+            n = page.js(FRAME)["note"]
+            self.assertIsNotNone(n, "the note is drawn")
+            self.assertIn("Portrait layout", n["text"])
+            self.assertIn("56 %", n["text"])
+            self.assertEqual(page.js("window.__resized"), 0, "no resize wrote them")
+        finally:
+            self.edge.browser.call("Target.closeTarget", {"targetId": page.target_id})
+            page.close()
+
+    def test_a_change_of_the_setting_puts_the_open_panel_under_its_button_and_takes_the_toast(self):
+        """The desk panel left open across a change of page.orientation is put under its button in
+        the new layout, inside the frame, and a toast about a change made in the old layout goes
+        (review T076, F3: the panel kept the old layout's place, 4 px off at the side monitor's sizes
+        and 36 px at 700 x 900)."""
+        p = self.page
+        for w, h, before, after in ((1920, 1080, "auto", "portrait"), (700, 900, "auto", "landscape"),
+                                    (1920, 1080, "portrait", "auto"), (1080, 1920, "landscape", "auto")):
+            self.orient(before)
+            self.at(w, h)
+            self.refused_pick()
+            self.orient(after)
+            time.sleep(0.2)
+            self.assertFalse(p.js("document.getElementById('panel').hidden"), "still open: %s -> %s" % (before, after))
+            self.assertTrue(p.js("document.getElementById('toast').hidden"), "the toast went: %s -> %s" % (before, after))
+            b, pn, f = self.btn_and_panel()
+            k = f[2] / p.js("document.getElementById('stage').offsetWidth")
+            where = "%dx%d %s -> %s" % (w, h, before, after)
+            self.assertTrue(inside(pn, f, 1), "the panel is inside the frame: %s %s %s" % (where, pn, f))
+            self.assertAlmostEqual(pn[1], b[1] + b[3] + 6 * k, delta=1.5 * max(k, 1), msg="under its button: " + where)
+            self.assertAlmostEqual(pn[0] + pn[2], b[0] + b[2], delta=1.5 * max(k, 1), msg="its right edge is the button's: " + where)
+            p.click("#sw-more")
+            self.assertTrue(p.wait("document.getElementById('panel').hidden", 5))
+            time.sleep(SETTLE)
+
+    def test_the_frame_s_edge_is_one_full_pixel_at_any_scale(self):
+        """Along the whole of each edge of a frame drawn smaller or larger that lies inside the
+        window, every row (or column) has one whole pixel of --c-line-2 just outside the frame, with
+        the ground beyond it: at 56 %, 37.5 %, 47 %, 68 %, drawn larger, with the terminal on, and in
+        the very large window's zoom (review T076, F4: an outline of the frame was scaled with it:
+        (15,20,27) on a ground of (7,10,15) at 56 %, next to invisible at 37 %. Its round 2: the
+        frame's panes were painted over the line wherever its pixel was also the frame's last one:
+        no full line pixel on 1099 of the 1999 rows of the right edge at 3840 x 2000 and 496 of 900
+        at 1600 x 900 with the terminal on, 158 of 900 with it off; this test looked at one row in
+        the view, where the frame was clear, and passed). The frame's own last pixel is not checked row by row: where a
+        pane's line-colored border or head meets the edge it is the line's color too (the
+        terminal's, 16 rows at 1920 x 1080); off the line on most of the edge, the line is not two
+        pixels thick."""
+        p = self.page
+        line = rgb_of(p.js("(() => { const d = document.createElement('div'); d.style.setProperty('color', 'var(--c-line-2)');"
+                           " document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; })()"))
+        off = lambda px: max(abs(a - b) for a, b in zip(px, line))
+
+        def spans(points):
+            out = []
+            for q in points:
+                if out and q == out[-1][1] + 1:
+                    out[-1][1] = q
+                else:
+                    out.append([q, q])
+            return ", ".join("%d-%d" % (a, b) if a != b else "%d" % a for a, b in out[:8]) + (" ..." if len(out) > 8 else "")
+
+        for word, w, h, term in (("portrait", 1920, 1080, "off"), ("portrait", 1280, 720, "off"), ("portrait", 1600, 900, "off"),
+                                 ("portrait", 2560, 1300, "off"), ("landscape", 1080, 1920, "off"), ("landscape", 2160, 3840, "off"),
+                                 ("portrait", 1600, 900, "on"), ("portrait", 3840, 2000, "on")):
+            self.orient(word)
+            self.at(w, h, term=term)
+            f = self.frame()
+            where = "%s %dx%d, terminal %s" % (word, w, h, term)
+            if w >= 3000:
+                self.assertGreater(f["zoom"], 1, "the very large window's zoom is on: " + where)
+            shot = Path(self.scene.inst.dir) / "edge.png"
+            p.screenshot(shot)
+            pw, ph, px = png_pixels(shot.read_bytes())
+            at = lambda x, y: tuple(px[(y * pw + x) * 4:(y * pw + x) * 4 + 3])
+            sides = []                                   # the sides whose line is inside the window
+            if f["x"] >= 1 and f["x"] + f["w"] + 1 <= pw:
+                rows = range(max(0, math.ceil(f["y"])), min(ph, math.floor(f["y"] + f["h"])))
+                sides += [("left", f["x"], rows, lambda i, q: at(i, q)), ("right", f["x"] + f["w"], rows, lambda i, q: at(i, q))]
+            if f["y"] >= 1 and f["y"] + f["h"] + 1 <= ph:
+                cols = range(max(0, math.ceil(f["x"])), min(pw, math.floor(f["x"] + f["w"])))
+                sides += [("top", f["y"], cols, lambda i, q: at(q, i)), ("bottom", f["y"] + f["h"], cols, lambda i, q: at(q, i))]
+            self.assertEqual(len(sides), 2, "a frame drawn smaller has two edges inside the window: %s %s" % (where, f))
+            for side, edge, points, get in sides:
+                outward = -1 if side in ("left", "top") else 1
+                across = range(int(edge) - 3, int(edge) + 4)
+                count = {i: sum(1 for q in points if off(get(i, q)) <= 3) for i in across}
+                i = max(across, key=lambda k: count[k])  # the line's own column (row)
+                self.assertLessEqual(abs(i + 0.5 - (edge + 0.5 * outward)), 1.0,
+                                     "the line just outside the %s edge (%s), %s: %s" % (side, edge, where, count))
+                missing = [q for q in points if off(get(i, q)) > 3]
+                self.assertEqual(missing, [], "the %s edge has no full line pixel at %d of %d points (%s), %s"
+                                 % (side, len(missing), len(points), spans(missing), where))
+                spilt = [q for q in points if off(get(i + outward, q)) <= 12]
+                self.assertEqual(spilt, [], "the ground beyond the %s edge's line, %s: the line at %s" % (side, where, spans(spilt)))
+                inner = sum(1 for q in points if off(get(i - outward, q)) <= 12)
+                self.assertLess(inner, len(points) / 2, "a line one pixel thick at the %s edge, %s" % (side, where))
+
+    def nudge(self):
+        """A new message, through a quick timer added and removed."""
+        n = self.page.js("window.__n || 0")
+        a = self.page.js("window.scdash.post('/api/timers/add', {label: 'Redraw', minutes: 30})")
+        self.page.js("window.scdash.post('/api/timers/remove', %s)" % json.dumps({"id": a["timer"]["id"]}))
+        self.assertTrue(self.page.wait("(window.__n || 0) > %d" % n, 10), "a message came")
+        time.sleep(0.3)
+
+    def test_a_word_the_page_does_not_know_changes_nothing(self):
+        """service.page.orientation is taken only when it is one of the three words: anything else in
+        a message (the service never sends one) leaves the layout as it is (review T076, nit j6)."""
+        p = self.page
+        self.orient("portrait")
+        self.at(1920, 1080)
+        for bad in ('"sideways"', '"Landscape"', '"auto "', '""', "null", "3", '["landscape"]', '{"orientation": "landscape"}'):
+            p.js("window.__edit = (m) => { window.__n = (window.__n || 0) + 1; m.service.page = { orientation: %s }; return m; }" % bad)
+            self.nudge()
+            self.assertEqual(p.js("document.documentElement.dataset.orient"), "portrait", bad)
+            self.assertIn("56 %", self.frame()["note"]["text"])
+        p.js("window.__edit = (m) => { window.__n = (window.__n || 0) + 1; m.service.page = { orientation: 'landscape' }; return m; }")
+        self.nudge()
+        self.assertEqual(p.js("document.documentElement.dataset.orient"), "landscape", "a word it knows is taken")
+        p.js("window.__edit = null")
+
+    LENGTHS = r"""
+    (() => {
+      const q = (s) => document.querySelector(s), cs = (e) => getComputedStyle(e), term = q('#terminal');
+      const strip = q('.strip'), panel = q('#panel');
+      const tops = new Set([...strip.children].filter((e) => e.getClientRects().length).map((e) => Math.round(e.offsetTop)));
+      return { term_w: term.offsetWidth, term_h: term.offsetHeight, pad: cs(q('#app')).getPropertyValue('--pad').trim(),
+               strip_rows: tops.size, feed: [...document.querySelectorAll('#feed-list .ev')].filter((e) => cs(e).display !== 'none').length,
+               term_left: cs(term).borderLeftWidth, term_top: cs(term).borderTopWidth,
+               panel_w: panel.offsetWidth, panel_room: parseFloat(cs(panel).maxHeight) + parseFloat(cs(panel).getPropertyValue('--top')) + 8,
+               frame: [q('#stage').offsetWidth, q('#stage').offsetHeight] };
+    })()
+    """
+
+    def test_the_page_s_own_breakpoints_and_lengths(self):
+        """The page's layout at a few window sizes, read in the frame's own lengths, pinned to what it
+        was before S2 (the proofs' old page): the terminal's column (780 of 1920, 41 % of a narrower
+        frame) and band (720), the portrait padding, the strip's rows, the feed's lines, which side of
+        the terminal has its border, and the desk panel's room, which is the frame's height. Under a
+        forced layout the frame's size decides, not the window's (review T076, F7: six changes made
+        together passed the whole suite)."""
+        p = self.page
+        self.pick("mining")                                # an activity view: 3 lines in landscape, 6 in portrait
+        landscape = {"term_left": "1px", "term_top": "0px", "pad": "40px"}
+        portrait = {"term_left": "0px", "term_top": "1px", "pad": "36px", "term_h": 720}
+        cases = (("auto", 1920, 1080, dict(landscape, term_w=780, strip_rows=1, feed=3, panel_w=620, panel_room=1080)),
+                 ("auto", 1280, 720, dict(landscape, term_w=525, strip_rows=2, feed=3, panel_w=620, panel_room=720)),
+                 ("auto", 900, 700, dict(landscape, term_w=369, strip_rows=3, feed=3, panel_w=620, panel_room=700)),
+                 ("auto", 1080, 1920, dict(portrait, strip_rows=2, feed=6, panel_w=620, panel_room=1920)),
+                 ("auto", 1080, 1300, dict(portrait, term_h=488, strip_rows=2, feed=3, panel_w=620, panel_room=1300)),
+                 ("portrait", 1920, 1080, dict(portrait, strip_rows=2, feed=6, panel_w=620, panel_room=1920)),
+                 ("landscape", 1080, 1920, dict(landscape, term_w=780, strip_rows=1, feed=3, panel_w=620, panel_room=1080)))
+        seen = []
+        for word, w, h, want in cases:
+            self.orient(word)
+            self.at(w, h)
+            p.click("#sw-more")
+            self.assertTrue(p.wait("!document.getElementById('panel').hidden", 5))
+            time.sleep(0.2)
+            got = p.js(self.LENGTHS)
+            p.click("#sw-more")
+            self.assertTrue(p.wait("document.getElementById('panel').hidden", 5))
+            time.sleep(SETTLE)
+            seen.append((word, w, h, {k: got[k] for k in want}, got["frame"]))
+        self.post_live()
+        self.assertEqual([s[:4] for s in seen], [(word, w, h, want) for word, w, h, want in cases], seen)
+
+    def test_in_a_tiny_window_the_note_stays_inside_it_and_nothing_scrolls(self):
+        """With no room beside or below the frame for the note (400 x 300, 300 x 400) the note wraps,
+        then is cut, inside the window, so the page has nothing to scroll by (review T076, nits: it went
+        8 px past the window, and a focus could move the page by that)."""
+        p = self.page
+        for word, w, h in (("portrait", 400, 300), ("landscape", 300, 400), ("portrait", 600, 599), ("landscape", 820, 1000)):
+            self.orient(word)
+            self.at(w, h)
+            n = self.frame()["note"]
+            self.assertIsNotNone(n, (word, w, h))
+            self.assertTrue(inside((n["x"], n["y"], n["w"], n["h"]), (0, 0, w, h)), "the note is in the window: %s %dx%d %s" % (word, w, h, n))
+            moved = p.js("(() => { const out = []; for (const e of [document.scrollingElement, document.body]) {"
+                         " e.scrollLeft = 500; e.scrollTop = 500; out.push([e.scrollLeft, e.scrollTop]); e.scrollLeft = 0; e.scrollTop = 0; }"
+                         " return out; })()")
+            self.assertEqual(moved, [[0, 0], [0, 0]], "nothing to scroll: %s %dx%d" % (word, w, h))
+
 
 class _Recorder:
     """A page that records the scripts it is given and says yes to every wait."""

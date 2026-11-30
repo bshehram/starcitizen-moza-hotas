@@ -365,6 +365,21 @@ def rules(css):
             for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if not sel.strip().startswith("@")]
 
 
+def _drop_pseudo(selector, name):
+    """The selector without every `:<name>(...)`, its parentheses matched however deep they nest."""
+    out, i, key = [], 0, ":%s(" % name
+    while True:
+        j = selector.find(key, i)
+        if j < 0:
+            return "".join(out) + selector[i:]
+        out.append(selector[i:j])
+        k, depth = j + len(key), 1
+        while k < len(selector) and depth:
+            depth += {"(": 1, ")": -1}.get(selector[k], 0)
+            k += 1
+        i = k
+
+
 def ancestry(selector):
     """The compound parts of a selector that are the element it selects or one of its ancestors,
     outermost first, each the set of its classes: `:where(X)` unwrapped (it adds no specificity,
@@ -372,8 +387,10 @@ def ancestry(selector):
     does not have). A part followed by `+` or `~` is a sibling, not an ancestor, and is left out;
     the parts before it still are ancestors (siblings share a parent): `.alert .x + .y` is inside
     `.alert`, `.alert + .y` is not (the review T049's F2: a split at `+` and `~` as at a space took
-    the sibling for an ancestor)."""
-    sel = re.sub(r":not\([^()]*\)", "", selector)
+    the sibling for an ancestor). `:has(...)` is dropped with all it holds, nested parentheses
+    included: what it names is a descendant or a sibling, never the element or an ancestor (T050's
+    confirming run: `.strip:has(.si--bad)` was read as the surface itself)."""
+    sel = _drop_pseudo(_drop_pseudo(selector, "has"), "not")
     sel = re.sub(r":where\(([^()]*)\)", r"\1", sel)
     toks = re.split(r"\s*([>+~])\s*|\s+", sel.strip())
     parts, joins = toks[0::2], [j or " " for j in toks[1::2]] + [""]
@@ -437,7 +454,7 @@ COLOR_NAMES = ("black|white|red|green|blue|yellow|orange|gray|grey|silver|navy|t
                "purple|maroon|olive|lime|pink|brown|gold|indigo|violet|coral|salmon|crimson|tomato|khaki|beige|"
                "ivory|lavender|orchid|plum|tan|turquoise|wheat|snow|linen|azure")
 COLOR_LITERAL = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\s*\("
-                           r"|(?<![\w-])(?:%s)(?![\w-])" % COLOR_NAMES, re.I)
+                           r"|(?<![\w-])(?:%s)(?![\w-]|\s*\()" % COLOR_NAMES, re.I)   # tan( is the function, not the color
 
 
 def root_split(css):
@@ -467,6 +484,18 @@ def token_uses(css, token):
         for p, v in re.findall(r"([\w-]+)\s*:\s*([^;]+)", body):
             if use.search(v):
                 out |= {(" ".join(s.split()), p.strip()) for s in sel.split(",")}
+    return out
+
+
+def unset_tokens(css, js):
+    """The custom properties a var() of `css` names that nothing sets: not declared anywhere in the
+    stylesheet, and not set by a literal setProperty("--name", ...) in `js`, in order."""
+    css = strip_css_comments(css)
+    have = set(re.findall(r"(--[\w-]+)\s*:", css)) | set(re.findall(r"setProperty\(\s*[\"'](--[\w-]+)[\"']", js))
+    out = []
+    for name in re.findall(r"var\(\s*(--[\w-]+)", css):
+        if name not in have and name not in out:
+            out.append(name)
     return out
 
 
@@ -581,10 +610,16 @@ class BaseColor(unittest.TestCase):
                    "@media (x) { .w { background: var(--c-warn-tint, #000); } }"
                    ".alert + .pickbar { background: var(--c-warn-tint); }"
                    ".toast~.p { background: var(--c-bad-tint); }"
-                   ".app.is-fail .view + .q { --fill: var(--c-fail-pane); }")
+                   ".app.is-fail .view + .q { --fill: var(--c-fail-pane); }"
+                   # a class inside :has() is a descendant's, not the element's (T050's confirming run)
+                   ".pickbar:has(.alert) { background: var(--c-warn-tint); }"
+                   ".strip:has(.si--bad) { background: var(--c-bad-tint); }"
+                   ".m:has(.alert:not(.x)) .n { background: var(--c-bad-hatch); }")
         self.assertEqual([s for s, _ in fills_outside(made_up, surfaces)],
                          [".pane", ".view .x", ".alertish", ".z:not(.alert)", ".w", ".alert + .pickbar", ".toast~.p",
-                          ".app.is-fail .view + .q"])
+                          ".app.is-fail .view + .q", ".pickbar:has(.alert)", ".strip:has(.si--bad)",
+                          ".m:has(.alert:not(.x)) .n"])
+        self.assertEqual(ancestry(".alert:has(.x:not(.y)) .z"), [{"alert"}, {"z"}], "the element keeps its own class")
         fine = (":where(.app.is-fail .view) .x { --fill: var(--c-fail-pane); } .alert .y { color: var(--c-on-bad); }"
                 ":where(.alert).alert--bad { --fill: var(--c-bad-hatch-2); } .q .si--bad { background: var(--c-bad-tint); }"
                 ".toast { background: var(--c-warn-tint); } .c-bad-tint { color: var(--c-bad); }"
@@ -614,6 +649,31 @@ class BaseColor(unittest.TestCase):
         self.assertTrue(COLOR_LITERAL.search("0 18px 48px rgba(0, 0, 0, .55)"), "the check sees a shadow")
         self.assertTrue(COLOR_LITERAL.search("1px solid #3A1A18") and COLOR_LITERAL.search("white"))
         self.assertFalse(COLOR_LITERAL.search("var(--c-bad-hatch-2) 14px 28px"))
+
+    def test_every_token_used_is_one_that_is_set(self):
+        """Every var() of the stylesheet names a custom property the stylesheet sets somewhere, or
+        one app.js sets with setProperty: a misspelled token (`var(--c-txet)`) is an unset one, and
+        a `color` that holds it inherits what the parent resolved, the light look's ink on a signal
+        surface (T050's confirming run: only the pixel test saw it). Checked first on made-up text."""
+        self.assertEqual(unset_tokens(".a { color: var(--c-txet); --c-text: #fff; } .b { color: var(--c-text, red); }", ""),
+                         ["--c-txet"])
+        self.assertEqual(unset_tokens(".a { top: var(--top, 4px); }", 'x.style.setProperty("--top", "1px")'), [])
+        self.assertEqual(unset_tokens(".a { top: var(--top); }", 'x.style.setProperty("--tpo", "1px")'), ["--top"])
+        self.assertEqual(unset_tokens(self.css, read("app.js")), [])
+
+    def test_a_color_that_is_not_its_own_on_a_surface_of_the_page_s_stylesheet(self):
+        """F5 on the page's own stylesheet, with the second rule's selectors as they are: a later
+        `color: unset` (or inherit, currentColor) on a surface is found, and a later color of its
+        own is not. (T050's confirming run: the builder's mutation that showed F5 also took .alert
+        out of the second rule, which the pin of that rule's selectors catches by itself.)"""
+        first, second = surface_rules(self.rest)
+        for value in ("unset", "inherit", "currentColor"):
+            for surface in (".alert", ".app.is-fail .view"):
+                css = self.rest + "\n%s { color: %s; }" % (surface, value)
+                self.assertEqual(surface_rules(css)[1], second, "the second rule is unchanged")
+                self.assertEqual(without_own_color(css, first[0], second[0]), [surface], "%s: color %s" % (surface, value))
+        css = self.rest + "\n.alert { color: var(--c-text-2); }"
+        self.assertEqual(without_own_color(css, first[0], second[0]), [])
 
     def test_each_new_token_is_taken_by_its_rules(self):
         """The terminal's two tokens and the five fixed ones that replaced literals, each in exactly
@@ -652,6 +712,390 @@ class BaseColor(unittest.TestCase):
         joined = re.findall(r"'url\(\"/rig/'\s*\+\s*([\w.]+)\s*\+", self.js)
         self.assertEqual(joined, ["p.image"])
         self.assertIn("RIG_IMAGE.test(", self.js)
+
+
+# ---------------------------------------------------------------- the frame (SETTINGS.md, stage S2)
+
+def at_rules(css):
+    """(kind, condition, body) of every @media and @container block of a comment-free stylesheet,
+    its braces matched; the condition with its white space folded."""
+    out = []
+    for m in re.finditer(r"@(media|container)\b([^{]*)\{", css):
+        i, depth = m.end(), 1
+        while i < len(css) and depth:
+            depth += {"{": 1, "}": -1}.get(css[i], 0)
+            i += 1
+        out.append((m.group(1), " ".join(m.group(2).split()), css[m.end():i - 1]))
+    return out
+
+
+# What the page may still ask the window itself: the motion setting, the very large window's step,
+# and the fit's two blocks, in which every rule is about a layout forced on the other shape.
+WINDOW_MEDIA = ("(prefers-reduced-motion: reduce)", "(min-width: 3000px) and (min-height: 1700px)")
+FIT_MEDIA = {"(orientation: landscape)": "portrait", "(orientation: portrait)": "landscape"}
+# A length of the window: vw, vh and their kin (vi, vb, vmin, vmax, the d-, s- and l- forms).
+WINDOW_UNIT = re.compile(r"(?<![\w.#-])-?(?:\d+\.?\d*|\.\d+)[dsl]?v(?:w|h|i|b|min|max)(?![\w-])", re.I)
+# What a container query on the frame cannot style: the frame itself and everything above it.
+ABOVE_THE_FRAME = re.compile(r"^(?::root|html|body|\.stage|#stage|\.fitnote|#fitnote)(?![\w-])")
+
+
+def frame_problems(css):
+    """What breaks the frame's rules in a stylesheet (SETTINGS.md, S2's static test): a @media but
+    the window's own and the fit's two, a fit block with a rule that is not `:root[data-orient=` the
+    other shape, a window length outside the declarations of --win-w and --win-h, a container query
+    with no name or an unknown one, and a rule in a `page` query that styles the frame or what is
+    above it. In order, each a short text."""
+    css = strip_css_comments(css)
+    out = []
+    for kind, cond, body in at_rules(css):
+        if kind == "media":
+            if cond in WINDOW_MEDIA:
+                continue
+            want = FIT_MEDIA.get(cond)
+            if want is None:
+                out.append("@media %s" % cond)
+                continue
+            for sels, _ in rules(body):
+                out += ["fit block %s: %s" % (cond, s) for s in sels if not s.startswith(':root[data-orient="%s"]' % want)]
+        else:
+            name = re.match(r"([a-z][\w-]*)\s*\(", cond)
+            if not name or name.group(1) not in ("page", "view", "actlist"):
+                out.append("@container %s" % cond)
+            elif name.group(1) == "page":
+                for sels, _ in rules(body):
+                    out += ["page query styles %s" % s for s in sels if ABOVE_THE_FRAME.match(s.split()[-1])]
+    for prop, value in declarations(css):
+        if WINDOW_UNIT.search(value) and prop not in ("--win-w", "--win-h"):
+            out.append("window length in %s: %s" % (prop, value))
+    return out
+
+
+def function_at(js, pos):
+    """(name, text) of the innermost function whose text holds `pos`, read from app.js's layout: a
+    function starts on a line `<indent>function name(` (async too) or `<indent>const|let name = `
+    with `=>` or `function` on that line, and ends at the first later line that starts with
+    `<indent>}`. (None, "") outside every function. Braces inside strings and regular expressions
+    cannot fool it, because nothing here counts braces."""
+    starts = [(m.start(), m.group(1), m.group(2) or m.group(3)) for m in re.finditer(
+        r"(?m)^( *)(?:(?:async\s+)?function\s+([\w$]+)\s*\(|(?:const|let)\s+([\w$]+)\s*=\s*(?=[^\n]*(?:=>|function)))", js)]
+    best = (None, "")
+    for start, indent, name in starts:
+        if start > pos:
+            break
+        end = re.compile(r"(?m)^%s\}" % indent).search(js, start + 1)
+        stop = end.end() if end else len(js)
+        if pos < stop:
+            best = (name, js[start:stop])
+    return best
+
+
+# A box measured on the screen: drawn smaller (or larger) with the frame, and zoomed with the root.
+SCREEN_BOX = re.compile(r"\b(?:getBoundingClientRect|getClientRects)\s*\(")
+# The window's own size: inside a forced frame the window is not the page, so the page never asks it
+# (the frame's box, or a length of the layout, is what to take).
+WINDOW_LENGTH = re.compile(r"\b(?:innerWidth|innerHeight|outerWidth|outerHeight|visualViewport)\b"
+                           r"|\bscreen\.(?:avail)?(?:[Ww]idth|[Hh]eight)\b|\bdocumentElement\.client(?:Width|Height)\b")
+# A length of the layout (or an event's offset in its target): not drawn smaller, so it never meets
+# a box measured on the screen but in drawnScale(), the one place that compares the two.
+LAYOUT_LENGTH = re.compile(r"\.offset(?:Width|Height|Left|Top|X|Y)\b")
+
+
+def _bound_name(line, col):
+    """The name the value at `col` of a line is given (`const b = el.getBoundingClientRect()` gives
+    `b`, `a = { top: x.getBoundingClientRect().top }` gives `a`, `el.scrollTop += ...` gives
+    `scrollTop`), or None: read backwards to the first `=` that is an assignment, past brackets
+    closed on the way and out of those the value is inside."""
+    depth, i = 0, col - 1
+    while i >= 0:
+        c = line[i]
+        if c in ")]}":
+            depth += 1
+        elif c in "([{":
+            depth = max(0, depth - 1)
+        elif c == ";" and depth == 0:
+            return None
+        elif c == "=" and depth == 0:
+            prev, nxt = line[i - 1] if i else "", line[i + 1] if i + 1 < len(line) else ""
+            if nxt not in "=>" and prev not in "=!<>":
+                m = re.search(r"([\w$]+)\s*[-+*/%]?$", line[:i])
+                return m.group(1) if m else None
+        i -= 1
+    return None
+
+
+def unscaled_measures(js):
+    """Each box measured on the screen (getBoundingClientRect, getClientRects) whose value never
+    reaches a division by the drawn scale in its function: its line divides by a name given
+    drawnScale() there (or by drawnScale() itself), or the name the box is given is used in a later
+    line of the function that does. One entry per measure (review T076, F6: the check was per
+    function, so an undivided measure passed in a function that called drawnScale() elsewhere): the
+    function's name, `None` outside a function. drawnScale() itself measures the frame to make the
+    scale."""
+    out = []
+    for m in SCREEN_BOX.finditer(js):
+        name, text = function_at(js, m.start())
+        if name == "drawnScale":
+            continue
+        scales = re.findall(r"([\w$]+)\s*=\s*drawnScale\s*\(\s*\)", text)
+        div = re.compile(r"/\s*(?:drawnScale\s*\(%s)" % "".join(r"|%s\b" % re.escape(s) for s in scales))
+        ls = js.rfind("\n", 0, m.start()) + 1
+        le = js.find("\n", m.start())
+        line = js[ls:le if le >= 0 else len(js)]
+        if div.search(line):
+            continue
+        bound = _bound_name(line, m.start() - ls)
+        tail = js[le:js.find(text) + len(text)] if text and le >= 0 else ""     # the function after this line
+        if bound and any(re.search(r"(?<![\w$.])%s\b" % re.escape(bound), ln) and div.search(ln) for ln in tail.splitlines()):
+            continue
+        out.append(name)
+    return out
+
+
+def window_lengths(js):
+    """The places that ask the window for its size: (function, text)."""
+    return [(function_at(js, m.start())[0], m.group()) for m in WINDOW_LENGTH.finditer(js)]
+
+
+def mixed_lengths(js):
+    """Layout lengths read in a function that also measures a box on the screen, outside
+    drawnScale(): (function, text)."""
+    screen = {function_at(js, m.start())[0] for m in SCREEN_BOX.finditer(js)}
+    out = []
+    for m in LAYOUT_LENGTH.finditer(js):
+        name = function_at(js, m.start())[0]
+        if name in screen and name != "drawnScale":
+            out.append((name, m.group()))
+    return out
+
+
+# A length of a query container: the nearest container's, which is the frame only outside the view.
+CQ_UNIT = re.compile(r"(?<![\w.#-])-?(?:\d+\.?\d*|\.\d+)cq(?:w|h|i|b|min|max)(?![\w-])", re.I)
+# What lies inside the view region (a size container of its own, `view`, and `actlist` inside it).
+IN_THE_VIEW = re.compile(r"(?:^|[\s>+~(,])(?:\.(?:view|v|rig|act)(?:[_-][\w-]*)?|#view(?:-host)?)(?![\w-])")
+
+
+def innermost_rules(css):
+    """(the at-rule headers around it, selector, body) of every rule of a comment-free stylesheet,
+    in order: braces matched, a statement such as `@import ...;` before a rule left out."""
+    out, stack, start = [], [], 0
+    for m in re.finditer(r"[{}]", css):
+        if m.group() == "{":
+            stack.append((css[start:m.start()].rsplit(";", 1)[-1].strip(), m.end()))
+        elif stack:
+            head, body_at = stack.pop()
+            if not head.startswith("@"):
+                out.append((tuple(h for h, _ in stack), head, css[body_at:m.start()]))
+        start = m.end()
+    return out
+
+
+def frame_lengths(css):
+    """Every declaration that takes a length of a query container, written there or through a
+    custom property that holds one (however many steps away): (at-rule headers, selector, property),
+    in order."""
+    css = strip_css_comments(css)
+    decls = [(ctx, sel, p.strip(), v) for ctx, sel, body in innermost_rules(css)
+             for p, v in re.findall(r"(--[\w-]+|[a-z-]+)\s*:\s*([^;]*)", body)]
+    holders = {p for _, _, p, v in decls if p.startswith("--") and CQ_UNIT.search(v)}
+    while True:
+        more = {p for _, _, p, v in decls if p.startswith("--") and p not in holders
+                and any(n in holders for n in re.findall(r"var\(\s*(--[\w-]+)", v))}
+        if not more:
+            break
+        holders |= more
+    return [(ctx, sel, p) for ctx, sel, p, v in decls
+            if CQ_UNIT.search(v) or any(n in holders for n in re.findall(r"var\(\s*(--[\w-]+)", v))]
+
+
+def view_frame_lengths(css):
+    """The declarations of frame_lengths() inside the view region, where a `cqw` or `cqh` is the
+    view's length, not the frame's: in a `@container view` or `actlist` block, or in a rule whose
+    selector names the view or what it holds. Selectors, each once."""
+    out = []
+    for ctx, sel, prop in frame_lengths(css):
+        inside = any(re.match(r"@container\s+(?:view|actlist)\b", h) for h in ctx) or \
+            any(IN_THE_VIEW.search(" " + s.strip()) for s in sel.split(","))
+        if inside and sel not in out:
+            out.append(sel)
+    return out
+
+
+class TheFrame(unittest.TestCase):
+    """The frame (design/settings/SETTINGS.md, "Layout", stage S2), read as text: the stylesheet
+    asks the frame, never the window, for the page's shape; app.js divides every box it measures on
+    the screen by drawnScale(); index.html has the frame around .app and data-orient on <html>.
+    Each check is run first on made-up text that breaks it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.css = read("style.css")
+        cls.js = strip_js_comments(read("app.js"))
+        cls.html = read("index.html")
+
+    def test_the_stylesheet_asks_the_frame_not_the_window(self):
+        bad = ("@media (orientation: portrait) { .x { a: b; } }"
+               "@media (max-width: 999px) { .y { a: b; } }"
+               "@media (orientation: landscape) { :root[data-orient=\"portrait\"] .stage { a: b; } .z { a: b; } }"
+               "@media (orientation: portrait) { :root[data-orient=\"portrait\"] .stage { a: b; } }"
+               ".panel { width: calc(100vw - 16px); } .q { height: 37.5dvh; } :root { --win-w: 100vw; --term-w: 41vw; }"
+               "@container (width < 9px) { .r { a: b; } }"
+               "@container page (orientation: portrait) { :root { --pad: 1px; } body { a: b; } .app { --pad: 2px; } }"
+               "@media (prefers-reduced-motion: reduce) { .s { animation: none; } }")
+        self.assertEqual(frame_problems(bad), [
+            "fit block (orientation: portrait): .x", "@media (max-width: 999px)",
+            "fit block (orientation: landscape): .z",
+            'fit block (orientation: portrait): :root[data-orient="portrait"] .stage',
+            "@container (width < 9px)", "page query styles :root", "page query styles body",
+            "window length in width: calc(100vw - 16px)", "window length in height: 37.5dvh",
+            "window length in --term-w: 41vw"])
+        self.assertEqual(frame_problems(".a { width: 41cqw; height: 100cqh; background: #1vw; }"), [])
+        self.assertEqual(frame_problems(self.css), [])
+
+    def test_the_fit_and_the_very_large_window_are_in_the_stylesheet(self):
+        """The frame's own rules as SETTINGS.md gives them: the query container `page`, the window's
+        size in --win-w / --win-h (divided by the zoom in the very large window, whose zoom stays on
+        :root), the side monitor's size for a forced frame, and its scale from the ratio of two lengths."""
+        css = " ".join(strip_css_comments(self.css).split())
+        self.assertIn(":root { --win-w: 100vw; --win-h: 100vh; }", css)
+        self.assertRegex(css, r"\.stage \{ position: absolute; left: 0; top: 0; width: var\(--win-w\); "
+                              r"height: var\(--win-h\); container: page / size; \}")
+        self.assertIn(":root { zoom: 1.5; --win-w: calc(100vw / 1.5); --win-h: calc(100vh / 1.5); }", css)
+        self.assertIn('.app { display: grid; width: 100%; height: 100%;', css)
+        fits = {c: b for k, c, b in at_rules(strip_css_comments(self.css)) if k == "media" and c in FIT_MEDIA}
+        self.assertEqual(set(fits), set(FIT_MEDIA))
+        for cond, want in FIT_MEDIA.items():
+            body = " ".join(fits[cond].split())
+            w, h = ("1080px", "1920px") if want == "portrait" else ("1920px", "1080px")
+            self.assertIn(':root[data-orient="%s"] { --fw: %s; --fh: %s;' % (want, w, h), body)
+            self.assertIn("--fs: min(tan(atan2(var(--win-w), var(--fw))), tan(atan2(var(--win-h), var(--fh))));", body)
+            self.assertRegex(body, r':root\[data-orient="%s"\] \.stage \{ left: var\(--fx\); top: var\(--fy\); '
+                                   r'width: var\(--fw\); height: var\(--fh\); transform-origin: 0 0; '
+                                   r'transform: scale\(var\(--fs\)\);' % want)
+
+    def test_every_box_measured_on_the_screen_is_divided_by_the_drawn_scale(self):
+        made_up = ("  function good() {\n    const k = drawnScale(), r = el.getBoundingClientRect();\n"
+                   "    el.style.top = r.top / k + \"px\";\n  }\n"
+                   "  function bad() {\n    const r = el.getBoundingClientRect(), z = zoom();\n"
+                   "    if (/^a{2}$/.test(x)) { y(); }\n  }\n"
+                   "  function drawnScale() {\n    return el.getBoundingClientRect().width;\n  }\n"
+                   "  const arrow = (e) => {\n    return e.getBoundingClientRect();\n  };\n"
+                   "  function outer() {\n    drawnScale();\n    function inner() {\n      return a.getBoundingClientRect();\n    }\n  }\n"
+                   "a.getBoundingClientRect();\n")
+        self.assertEqual(unscaled_measures(made_up), ["bad", "arrow", "inner", None])
+        # per measure, not per function (review T076, F6): an undivided box beside divided ones
+        rail = ("  function rail() {\n    const z = drawnScale(), b = r.getBoundingClientRect();\n"
+                "    const a = { top: c.getBoundingClientRect().top, bottom: d.getBoundingClientRect().bottom };\n"
+                "    if (a.bottom > b.bottom) r.scrollTop += (a.bottom - b.bottom) / z;\n"
+                "    const e = q.getBoundingClientRect(), f = q.getClientRects()[0];\n"
+                "    q.style.setProperty(\"--x\", e.left - f.left + \"px\");\n"
+                "    r.scrollTop -= (q.getBoundingClientRect().top - b.top) / drawnScale();\n"
+                "    const g = q.getClientRects(), zz = 2;\n    p.style.left = g[0].left / zz + \"px\";\n  }\n")
+        self.assertEqual(unscaled_measures(rail), ["rail", "rail", "rail"], "e, f and g; a, b and the inline one pass")
+        self.assertEqual(unscaled_measures(self.js), [])
+        self.assertGreaterEqual(len(SCREEN_BOX.findall(self.js)), 10, "the check sees the page's measures")
+
+    def test_the_window_s_size_is_never_asked_and_no_layout_length_meets_a_screen_box(self):
+        """Inside a forced frame the window is not the page: no innerWidth, outerHeight,
+        visualViewport, screen size or documentElement.clientWidth (the desk panel's old `vw - r.right`
+        read the window). A length of the layout (offsetWidth, offsetTop, an event's offsetX) is not
+        drawn smaller, so it is read beside a box measured on the screen only in drawnScale(), which
+        compares the two to make the scale (review T076, F6)."""
+        made_up = ("  function a() {\n    const w = document.documentElement.clientWidth, h = innerHeight;\n  }\n"
+                   "  function b() {\n    const r = el.getBoundingClientRect(), z = drawnScale();\n"
+                   "    el.style.left = (r.left / z - el.offsetLeft) + \"px\";\n  }\n"
+                   "  function c() {\n    return el.offsetWidth + screen.availWidth + visualViewport.width;\n  }\n"
+                   "  function drawnScale() {\n    return f.getBoundingClientRect().width / f.offsetWidth;\n  }\n")
+        self.assertEqual(window_lengths(made_up), [("a", "documentElement.clientWidth"), ("a", "innerHeight"),
+                                                   ("c", "screen.availWidth"), ("c", "visualViewport")])
+        self.assertEqual(mixed_lengths(made_up), [("b", ".offsetLeft")])
+        self.assertEqual(window_lengths(self.js), [])
+        self.assertEqual(mixed_lengths(self.js), [])
+
+    def test_no_length_of_the_frame_inside_the_view(self):
+        """`cqw` and `cqh` are the frame's lengths only outside the view region: inside it the nearest
+        query container is the view itself (or the actions list). So none sits in a rule of the view,
+        written or through a token that holds one; and the rules that take the frame's lengths are
+        pinned (review T076, F6)."""
+        made_up = (":root { --w: 41cqw; --w2: calc(var(--w) - 1px); }"
+                   "@container view (width < 860px) { .x { width: 10cqw; } }"
+                   ".view .y { height: var(--w2); } .app { width: var(--w); } .v--mining .z, .q { left: 2cqh; }"
+                   ".panel { width: calc(100cqw - 16px); } .rig__body { gap: 1cqmin; }")
+        self.assertEqual(view_frame_lengths(made_up), [".x", ".view .y", ".v--mining .z, .q", ".rig__body"])
+        self.assertEqual([s for _, s, _ in frame_lengths(made_up)],
+                         [":root", ":root", ".x", ".view .y", ".app", ".v--mining .z, .q", ".panel", ".rig__body"])
+        self.assertEqual(view_frame_lengths(self.css), [])
+        self.assertEqual([(ctx[-1] if ctx else "", s, p) for ctx, s, p in frame_lengths(self.css)], [
+            ("", ":root", "--term-w"), ("", ":root", "--term-h"),
+            ("@container page (orientation: landscape)", ".app", "grid-template-columns"),
+            ("@container page (orientation: portrait)", ".app", "grid-template-rows"),
+            ("", ".panel", "width"), ("", ".panel", "max-height"), ("", ".toast", "max-width")])
+
+    def test_the_note_is_written_at_the_start_on_a_resize_and_on_a_change_never_on_the_tick(self):
+        """writeFitNote() runs once at the start, on `resize` and from applyPage() (a change of the
+        setting); applyPage() only from render(), a message. The tick, which runs every second, calls
+        neither (review T076, nit j11)."""
+        refs = [m for m in re.finditer(r"\bwriteFitNote\b", self.js) if not self.js[:m.start()].endswith("function ")]
+        self.assertEqual([function_at(self.js, m.start())[0] for m in refs], ["applyPage", None, None])
+        tops = [self.js[self.js.rfind("\n", 0, m.start()) + 1:self.js.find("\n", m.start())].strip() for m in refs[1:]]
+        self.assertEqual(tops, ['guarded("page", writeFitNote);', 'window.addEventListener("resize", () => guarded("page", writeFitNote));'])
+        calls = [function_at(self.js, m.start())[0] for m in re.finditer(r"\bapplyPage\s*\(", self.js)
+                 if not self.js[:m.start()].endswith("function ")]
+        self.assertEqual(calls, ["render"])
+        for name in ("tick", "tick0"):
+            body = next(t for n, t in (function_at(self.js, m.start()) for m in re.finditer(r"function %s\(" % name, self.js)) if n == name)
+            self.assertNotRegex(body, r"\b(?:writeFitNote|applyPage|render)\b", name)
+
+    def test_the_zoom_alone_divides_nothing(self):
+        """zoom() is read only by drawnScale() and by the note's percentage: a length divided by the
+        zoom alone is wrong inside a frame drawn smaller."""
+        users = {function_at(self.js, m.start())[0] for m in re.finditer(r"(?<!function )\bzoom\(\)", self.js)}
+        self.assertEqual(users, {"drawnScale", "writeFitNote"})
+
+    def test_the_page_has_the_frame_around_the_app_and_its_layout_on_html(self):
+        from html.parser import HTMLParser
+
+        class Tree(HTMLParser):
+            VOID = {"meta", "link", "input", "br", "img", "use", "path", "circle"}
+
+            def __init__(self):
+                super().__init__()
+                self.stack, self.found, self.root = [], {}, None
+
+            def handle_starttag(self, tag, attrs):
+                a = dict(attrs)
+                node = {"tag": tag, "attrs": a, "kids": []}
+                if self.stack:
+                    self.stack[-1]["kids"].append(node)
+                if tag == "html":
+                    self.root = node
+                for c in (a.get("class") or "").split():
+                    self.found.setdefault(c, []).append((node, self.stack[-1] if self.stack else None))
+                if tag not in self.VOID:
+                    self.stack.append(node)
+
+            def handle_startendtag(self, tag, attrs):        # <path .../>: nothing inside it
+                self.VOID = self.VOID | {tag}
+                self.handle_starttag(tag, attrs)
+
+            def handle_endtag(self, tag):
+                if tag in self.VOID or not any(n["tag"] == tag for n in self.stack):
+                    return
+                while self.stack[-1]["tag"] != tag:
+                    self.stack.pop()
+                self.stack.pop()
+
+        t = Tree()
+        t.feed(self.html)
+        self.assertEqual(t.root["attrs"].get("data-orient"), "__SCDASH_ORIENT__")
+        (app, parent), = t.found["app"]
+        self.assertEqual(parent["attrs"].get("class"), "stage")
+        self.assertEqual(parent["attrs"].get("id"), "stage")
+        self.assertEqual([k["attrs"].get("id") for k in parent["kids"]], ["app"], "the frame holds .app alone")
+        (stage, body), = t.found["stage"]
+        self.assertEqual(body["tag"], "body")
+        (note, where), = t.found["fitnote"]
+        self.assertIs(where, body, "the note is outside the frame")
+        self.assertEqual(note["attrs"].get("id"), "fitnote")
 
 
 class ActionsList(unittest.TestCase):

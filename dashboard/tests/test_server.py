@@ -30,7 +30,8 @@ TOKEN = "test-token-not-secret-0123456789abcdef"
 class ServerCase(unittest.TestCase):
     def setUp(self):
         self.hub = Hub("state", min_interval=0.5, keepalive=0.4, retry_ms=1234, max_clients=2)
-        self.srv = Server(h.free_port(), TOKEN, page_vars={"terminal": "off", "mode": "live", "instance": "1/x"}, poll_interval=0.05)
+        self.srv = Server(h.free_port(), TOKEN, page_vars={"terminal": "off", "mode": "live", "instance": "1/x", "orient": "auto"},
+                          poll_interval=0.05)
         self.calls = []
         self.srv.route("GET", "/api/health", lambda r: (200, {"program": "scdash", "pid": 1, "started": "x"}), READ)
         self.srv.route("POST", "/api/shutdown", self._change, CHANGE)
@@ -504,6 +505,19 @@ class FilesAndToken(ServerCase):
         self.srv.page_vars["mode"] = '"><script>x</script>'
         _, _, body = h.request(self.port, "GET", "/")
         self.assertNotIn(b"<script>x</script>", body)
+
+    def test_the_layout_is_served_on_html_and_follows_page_vars_replaced_whole(self):
+        """data-orient (SETTINGS.md, stage S2): the first paint is already the layout chosen; the
+        service replaces page_vars whole when page.orientation changes, and the next page served
+        carries the new word."""
+        _, _, body = h.request(self.port, "GET", "/")
+        self.assertRegex(body, rb'<html lang="en-US" [^>]*data-orient="auto"[^>]*>')
+        for word in ("portrait", "landscape"):
+            self.srv.page_vars = dict(self.srv.page_vars, orient=word)
+            _, _, body = h.request(self.port, "GET", "/")
+            self.assertIn(b'data-orient="%s"' % word.encode(), body)
+            self.assertEqual(body.count(b"data-orient="), 1)
+            self.assertNotIn(b"__SCDASH_", body)
 
 
 class RigFiles(ServerCase):

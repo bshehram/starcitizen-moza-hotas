@@ -425,6 +425,10 @@ def cmd_stop(args):
     return 0
 
 
+# status's Layout line: page.orientation in words (design/settings/SETTINGS.md, stage S2)
+LAYOUT_WORDS = {"auto": "follow the window", "landscape": "landscape", "portrait": "portrait"}
+
+
 def cmd_status(args):
     from scdash import service, task
     from scdash.words import clean_all, clock, day_clock, duration
@@ -496,6 +500,9 @@ def cmd_status(args):
     if th.get("base"):
         print("  Theme     %s (%s)%s" % (th["base"], th.get("from"),
                                         ", %s" % th["appearance"] if th.get("appearance") else ""))
+    pg = s.get("page") or {}                          # the page's layout (SETTINGS.md, stage S2)
+    if pg.get("orientation"):
+        print("  Layout    %s (%s)" % (LAYOUT_WORDS.get(pg["orientation"], pg["orientation"]), pg.get("from")))
     b = s.get("board") or {}
     if b.get("view"):
         how = "picked by hand; the rules would show %s" % b.get("auto") if b.get("picked") else "rule %s" % b.get("rule")

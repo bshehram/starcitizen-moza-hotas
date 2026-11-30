@@ -11,7 +11,8 @@
    amber, red and green only for states, always with a shape and a word. Two looks, dark and
    light, from the same tokens (light-dark() pairs in /theme.css); alerts keep the dark one.
 
-   The page, chosen by the window's shape (PLAN §11):
+   The page, chosen by the frame's shape (PLAN §11; the frame is the window unless page.orientation
+   forces a layout on a window of the other shape: "The frame" below):
      landscape (1920x1080)  the strip runs the full width; alerts across the top of the view; the
                             view; the feed at the bottom. Terminal on: a 780 px column down the
                             right, below the strip.
@@ -100,14 +101,14 @@
   /* shell */
   --pad: 40px;
   --strip-h: 84px;
-  --term-w: min(780px, 41vw);   /* the terminal's column in landscape (780 of 1920) */
-  --term-h: min(720px, 37.5vh); /* its band in portrait (720 of 1920) */
+  --term-w: min(780px, 41cqw);  /* the terminal's column in landscape (780 of 1920) */
+  --term-h: min(720px, 37.5cqh);/* its band in portrait (720 of 1920) */
   --hair: 1px solid var(--c-line);
   --hair-2: 1px solid var(--c-line-2);
   --ease: 160ms ease-out;
 }
-@media (orientation: portrait) {
-  :root { --pad: 36px; --t-hero: 112px; }
+@container page (orientation: portrait) {
+  .app { --pad: 36px; --t-hero: 112px; }
 }
 
 /* corner brackets: four L marks drawn with gradients, no extra markup */
@@ -168,15 +169,25 @@ button, input { font: inherit; color: inherit; }
 }
 
 /* ------------------------------------------------------------------- shell */
-.app { display: grid; width: 100vw; height: 100vh; transition: opacity var(--ease); }
-@media (orientation: landscape) {
+/* The frame (design/settings/SETTINGS.md, "Layout"). The page is laid out in ".stage", the query
+   container "page": every page-level query below asks the frame, never the window, for its shape,
+   and lengths that follow the window are lengths of the frame (cqw, cqh). Normally the frame is the
+   window. With a layout forced on a window of the other shape it is the side monitor's page that
+   way up, drawn as large as fits (the fit's two blocks, after the very large window's). --win-w
+   and --win-h are the window, already divided by the root's zoom in the very large window; they
+   are the only lengths here taken from the window itself (a static test says so). */
+:root { --win-w: 100vw; --win-h: 100vh; }
+body { position: relative; }
+.stage { position: absolute; left: 0; top: 0; width: var(--win-w); height: var(--win-h); container: page / size; }
+.app { display: grid; width: 100%; height: 100%; transition: opacity var(--ease); }
+@container page (orientation: landscape) {
   .app { grid-template-columns: minmax(0, 1fr) var(--term-w);
          grid-template-rows: auto auto minmax(0, 1fr) auto;
          grid-template-areas: "strip strip" "alerts term" "view term" "feed term"; }
   :root[data-terminal="off"] .app { grid-template-columns: minmax(0, 1fr);
          grid-template-areas: "strip" "alerts" "view" "feed"; }
 }
-@media (orientation: portrait) {
+@container page (orientation: portrait) {
   .app { grid-template-columns: 100%;
          grid-template-rows: auto auto minmax(0, 1fr) auto var(--term-h);
          grid-template-areas: "strip" "alerts" "view" "feed" "term"; }
@@ -247,7 +258,7 @@ button, input { font: inherit; color: inherit; }
 
 /* Two rows: portrait, and a landscape window too narrow for one. Row one: the clock, the state,
    the joysticks and the switcher; row two: where, the session, the ship. */
-@media (orientation: portrait), (max-width: 1499px) {
+@container page ((orientation: portrait) or (max-width: 1499px)) {
   .strip { flex-wrap: wrap; }
   .strip > * { min-height: 76px; }
   .strip > .strip__time { flex: 1 1 150px; }
@@ -258,7 +269,7 @@ button, input { font: inherit; color: inherit; }
   .strip::after { content: ""; order: 5; flex-basis: 100%; height: 0; padding: 0; border: 0; min-height: 0; }
 }
 /* A narrow window: the clock and the switcher on a row of their own. */
-@media (max-width: 999px) {
+@container page (max-width: 999px) {
   .strip > .strip__time { flex: 1 1 auto; min-height: 64px; border-bottom: var(--hair); }
   .strip > .sw { order: 2; border-bottom: var(--hair); min-height: 64px; }
   .strip::before { content: ""; order: 3; flex-basis: 100%; height: 0; padding: 0; border: 0; min-height: 0; }
@@ -268,14 +279,14 @@ button, input { font: inherit; color: inherit; }
   .si--loc { order: 6; flex: 1 1 50%; }
   .si--ship { order: 8; flex: 1 1 auto; }
 }
-@media (max-width: 759px) {
+@container page (max-width: 759px) {
   .sw__rig { padding: 0 10px; }
   .strip > .sw { padding: 0 var(--s-3); }
 }
 
 /* ------------------------------------------------------- the desk panel and the toast */
 .panel { position: fixed; z-index: 20; top: var(--top, 90px); right: var(--right, 40px);
-         width: min(620px, calc(100vw - 16px)); max-height: calc(100vh - var(--top, 90px) - 8px); overflow: auto;
+         width: min(620px, calc(100cqw - 16px)); max-height: calc(100cqh - var(--top, 90px) - 8px); overflow: auto;
          display: grid; gap: var(--s-5); padding: var(--s-5); background: var(--c-pane-2);
          border: 1px solid var(--c-line-2); box-shadow: 0 18px 48px var(--c-shadow), inset 0 2px 0 var(--c-accent-dim); }
 .panel__part { display: grid; gap: var(--s-3); }
@@ -313,7 +324,7 @@ button, input { font: inherit; color: inherit; }
 .qmins { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; }
 .qmin { justify-content: center; }
 
-.toast { position: fixed; z-index: 30; bottom: 24px; right: var(--right, 40px); max-width: min(620px, calc(100vw - 16px));
+.toast { position: fixed; z-index: 30; bottom: 24px; right: var(--right, 40px); max-width: min(620px, calc(100cqw - 16px));
          display: flex; align-items: flex-start; gap: var(--s-3); margin: 0; padding: var(--s-4) var(--s-5);
          background: var(--c-warn-tint); border: 1px solid var(--c-warn); border-left-width: 4px; color: var(--c-text);
          font-size: var(--t-s); font-stretch: var(--w-semi); box-shadow: 0 18px 48px var(--c-shadow); cursor: pointer;
@@ -359,7 +370,7 @@ button, input { font: inherit; color: inherit; }
 .alert--line .alert__title, .alert--line.alert--bad .alert__title { font-size: var(--t-m); }
 @keyframes arrive { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .alert, .app, .toast { animation: none; transition: none; } }
-@media (orientation: portrait), (max-width: 1099px) {
+@container page ((orientation: portrait) or (max-width: 1099px)) {
   .alert { grid-template-columns: auto minmax(0, 1fr); }
   .alert__do { grid-column: 2; text-align: left; max-width: none; }
   .alert--line { grid-template-columns: auto auto minmax(0, 1fr); }
@@ -403,11 +414,11 @@ button, input { font: inherit; color: inherit; }
 .ev--bad .i { color: var(--c-bad); }
 .ev:nth-child(n + 5) { display: none; }                    /* landscape: 4 lines on Now */
 .feed--short .ev:nth-child(n + 4) { display: none; }       /* 3 on the other views */
-@media (orientation: portrait) {
+@container page (orientation: portrait) {
   .ev:nth-child(n + 5), .feed--short .ev:nth-child(n + 4) { display: grid; }
   .ev:nth-child(n + 7), .feed--short .ev:nth-child(n + 7) { display: none; }
 }
-@media (orientation: portrait) and (max-height: 1400px) {             /* a short portrait window: 3 lines */
+@container page (orientation: portrait) and (max-height: 1400px) {             /* a short portrait window: 3 lines */
   .ev:nth-child(n + 4), .feed--short .ev:nth-child(n + 4) { display: none; }
 }
 /* under the rig reference the feed keeps the lines app.js's RIG_FEED_LINES says ("all": the usual) */
@@ -1113,12 +1124,12 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .fg .rr:hover { background: var(--c-pane-2); }
 .find__none { padding: var(--s-5) 10px; color: var(--c-text-2); font-size: var(--t-l); font-stretch: var(--w-semi); }
 
-@media (orientation: portrait) {                                      /* portrait, terminal on: a little narrower */
+@container page (orientation: portrait) {                                      /* portrait, terminal on: a little narrower */
   .rig { --rows-w: 450px; }
   .tab { padding: 0 8px; letter-spacing: .06em; }
   .tabs { gap: 8px; }
 }
-@media (orientation: landscape) {                                     /* landscape, terminal off: wide and short */
+@container page (orientation: landscape) {                                     /* landscape, terminal off: wide and short */
   :root[data-terminal="off"] .rig { --rr-f: var(--t-l); --rr-h: var(--t-m); --rr-n: 24px; --bw: 54px; --bh: 34px; --rr-pad: 5px; --dg-max: 2; }
   /* one row when the tabs, the key and the filter all fit; else the key and the filter wrap to a
      row of their own, together and to the right. Nothing shrinks, so nothing can sit on top. */
@@ -1136,7 +1147,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
   :root[data-terminal="off"] .rr-list--wide .rr { grid-template-columns: 90px minmax(0, 1fr) auto; }
   :root[data-terminal="off"] .fg .rr-list { columns: 3; }
 }
-@media (orientation: portrait) {                                      /* portrait, terminal off: narrow and tall */
+@container page (orientation: portrait) {                                      /* portrait, terminal off: narrow and tall */
   :root[data-terminal="off"] .rig { --rr-f: var(--t-l); --rr-h: var(--t-s); --rr-n: 24px; --bw: 50px; --bh: 34px; --rr-pad: 5px; --dg-max: 2; gap: var(--s-4); }
   :root[data-terminal="off"] .rig__body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
   :root[data-terminal="off"] .rig__body--bare { grid-template-rows: minmax(0, 1fr); }
@@ -1304,17 +1315,17 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .rr__chips--col .rchip__dev { margin: 4px 0 0; }
 .rr__chips--col .rchip__dev:first-child { margin-top: 0; }
 
-@media (orientation: portrait) {
+@container page (orientation: portrait) {
   .act__cols { --rail-w: 330px; gap: var(--s-3); }
   .seg__b { padding: 0 14px; }
   .akey { padding: 0 10px; letter-spacing: .05em; }
 }
-@media (orientation: landscape) {
+@container page (orientation: landscape) {
   :root[data-terminal="off"] .act__cols { --rail-w: 420px; gap: var(--s-5); }
   :root[data-terminal="off"] .rail { --rail-h: 34px; }
   :root[data-terminal="off"] .rail__b { font-size: var(--t-m); }
 }
-@media (orientation: portrait) {
+@container page (orientation: portrait) {
   :root[data-terminal="off"] .act__cols { --rail-w: 380px; }
   :root[data-terminal="off"] .rail { --rail-h: 36px; }
   :root[data-terminal="off"] .rail__b { font-size: var(--t-m); }
@@ -1500,16 +1511,59 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
    half times, so it reads like the same screen at 150%. One step, not a scale that follows the
    window: every smaller window keeps the sizes above. */
 @media (min-width: 3000px) and (min-height: 1700px) {
-  :root { zoom: 1.5; }
-  .app { width: calc(100vw / 1.5); height: calc(100vh / 1.5); }   /* viewport units are zoomed too */
+  :root { zoom: 1.5; --win-w: calc(100vw / 1.5); --win-h: calc(100vh / 1.5); }   /* viewport units are zoomed too */
+}
+
+/* A layout forced on a window of the other shape (page.orientation, set in data-orient by the
+   service and the message): the frame is the side monitor's page that way up, 1920 x 1080 or
+   1080 x 1920, laid out exactly as there and drawn as large as fits, centered. The fit is the
+   stylesheet's: tan(atan2(a, b)) is the ratio of two lengths (Chromium 111), so the first paint is
+   already fitted and a fault in the script cannot leave the page blank. The exact square counts
+   as portrait, as the orientation query has it. The note sits in the empty part, at full size.
+   The frame's edge is the design's 1-pixel --c-line-2 line at any scale: a box drawn outside the
+   transform (body::before, a 1 px border just around the frame's drawn box, which the engine puts
+   on whole pixels; fixed, so a line outside the window never makes the page scroll; z-index 1, above
+   the frame, whose panes otherwise cover the line wherever its pixel is also the frame's last one:
+   review T076, round 2), not an outline of the frame, which was scaled with it (0.56 px at 56 %, next to
+   invisible at 37 %: review T076, F4). In a window too small for the note beside the frame (400 x
+   300), the note wraps, then is cut, inside the window: it never makes the page scroll. */
+.fitnote { position: absolute; z-index: 5; display: none; gap: var(--s-3); max-width: 360px; overflow: hidden; overflow-wrap: anywhere;
+           color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.fitnote b { font: 500 var(--t-2xl)/1 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text); }
+.fitnote .pbtn { justify-self: start; }
+@media (orientation: landscape) {                                     /* Portrait chosen, a landscape window */
+  :root[data-orient="portrait"] { --fw: 1080px; --fh: 1920px;
+    --fs: min(tan(atan2(var(--win-w), var(--fw))), tan(atan2(var(--win-h), var(--fh))));
+    --fx: calc((var(--win-w) - var(--fw) * var(--fs)) / 2); --fy: calc((var(--win-h) - var(--fh) * var(--fs)) / 2); }
+  :root[data-orient="portrait"] .stage { left: var(--fx); top: var(--fy); width: var(--fw); height: var(--fh);
+    transform-origin: 0 0; transform: scale(var(--fs)); }
+  :root[data-orient="portrait"] body::before { content: ""; position: fixed; left: calc(var(--fx) - 1px); top: calc(var(--fy) - 1px);
+    width: calc(var(--fw) * var(--fs)); height: calc(var(--fh) * var(--fs)); border: 1px solid var(--c-line-2); pointer-events: none;
+    z-index: 1; }
+  :root[data-orient="portrait"] .fitnote { display: grid; justify-items: start;
+    left: calc(var(--fx) + var(--fw) * var(--fs) + 32px); top: calc(var(--fy) + 32px);
+    max-width: max(0px, min(max(200px, calc(var(--fx) - 64px)), calc(var(--fx) - 48px))); max-height: max(0px, calc(var(--win-h) - var(--fy) - 40px)); }
+}
+@media (orientation: portrait) {                                      /* Landscape chosen, a portrait window */
+  :root[data-orient="landscape"] { --fw: 1920px; --fh: 1080px;
+    --fs: min(tan(atan2(var(--win-w), var(--fw))), tan(atan2(var(--win-h), var(--fh))));
+    --fx: calc((var(--win-w) - var(--fw) * var(--fs)) / 2); --fy: calc((var(--win-h) - var(--fh) * var(--fs)) / 2); }
+  :root[data-orient="landscape"] .stage { left: var(--fx); top: var(--fy); width: var(--fw); height: var(--fh);
+    transform-origin: 0 0; transform: scale(var(--fs)); }
+  :root[data-orient="landscape"] body::before { content: ""; position: fixed; left: calc(var(--fx) - 1px); top: calc(var(--fy) - 1px);
+    width: calc(var(--fw) * var(--fs)); height: calc(var(--fh) * var(--fs)); border: 1px solid var(--c-line-2); pointer-events: none;
+    z-index: 1; }
+  :root[data-orient="landscape"] .fitnote { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-3) var(--s-5);
+    max-width: calc(var(--win-w) - 72px); max-height: max(0px, calc(var(--fy) - 36px));
+    left: 36px; top: calc(var(--fy) + var(--fh) * var(--fs) + 28px); }
 }
 
 /* ----------------------------------------------------------- Claude terminal
    A placeholder in this stage; stage 4b puts the real terminal in this region. */
 .term { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; --fill: var(--c-term);
         font: 400 var(--t-term)/1.55 var(--f-mono); color: var(--c-term-text); }
-@media (orientation: landscape) { .term { border-left: var(--hair-2); } }
-@media (orientation: portrait)  { .term { border-top: var(--hair-2); } }
+@container page (orientation: landscape) { .term { border-left: var(--hair-2); } }
+@container page (orientation: portrait)  { .term { border-top: var(--hair-2); } }
 .term__bar { display: flex; align-items: center; gap: var(--s-3); height: 52px; flex: none; padding: 0 var(--s-6);
              border-bottom: var(--hair); font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond);
              letter-spacing: .16em; text-transform: uppercase; color: var(--c-text-3); }
