@@ -410,6 +410,7 @@
     guarded("plan note", () => renderPlanNote(b));
     guarded("view", () => renderView(b));
     guarded("panel", () => renderPanel(b));
+    guarded("terminal", termHint);     // stage 4b-D: the caution follows the game and the ship
     guarded("clock", () => renderClock(now));
     tick0(now);
     afterRedraw();
@@ -3254,16 +3255,22 @@
      EventSource cannot. The response is close-delimited HTTP/1.0 in the event-stream format;
      each `data:` line goes to onData(text, event), the service's keepalives excepted.
      Reconnects by itself after `retryMs` (or the
-     server's `retry:`) until the returned function is called. */
-  function openPrivateStream(path, onData, retryMs) {
+     server's `retry:`) until the returned function is called. Stage 4b-D: `opts.answer(status)`, when
+     given, hears each answer's HTTP status first and may return the wait before the next try in ms
+     (a number), or false to ask no more; `opts.lost()` hears each connection's end. */
+  function openPrivateStream(path, onData, retryMs, opts) {
     let stopped = false, controller = null, retry = retryMs || 3000;
+    const o = opts || {};
     async function run() {
       while (!stopped) {
         controller = new AbortController();
+        let wait = null;
         try {
           const r = await fetch(path, { headers: { "X-SCDash-Token": TOKEN }, cache: "no-store",
                                         signal: controller.signal });
-          if (r.ok && r.body) {
+          if (o.answer) wait = o.answer(r.status);
+          if (!r.ok && r.body) r.body.cancel().catch(() => {});
+          if (r.ok && r.body && wait !== false) {
             const reader = r.body.getReader(), dec = new TextDecoder();
             let buf = "";
             for (;;) {
@@ -3286,17 +3293,540 @@
             }
           }
         } catch (err) { /* dropped or aborted: try again below */ }
-        if (!stopped) await new Promise((res) => setTimeout(res, retry));
+        if (wait === false) stopped = true;
+        if (o.lost && !stopped) o.lost();
+        if (!stopped) await new Promise((res) => setTimeout(res, typeof wait === "number" ? wait : retry));
       }
     }
     run();
     return function stop() { stopped = true; if (controller) controller.abort(); };
   }
 
+  // ---------------------------------------------------------------- the Claude terminal (stage 4b-D)
+
+  /* xterm.js (web/vendor/xterm/, 6.0.0, never edited) in the terminal region, on the program the service
+     runs (dashboard/STATE.md, "The terminal"). Only when the page was served with the terminal on, in
+     live mode: otherwise nothing of it loads, no wrapper is installed and no terminal request is made
+     (a replay with the region says so in words). In order: the window's one-time ticket is taken from
+     the address (and the fragment removed) and posted to /api/terminal/enter; two wrappers go in, once;
+     xterm.css, xterm.js and addon-fit.js load as files of their own; the terminal is made and fitted,
+     its size posted, and only then is the stream opened, which may start the program.
+     - Output is bytes: each `out` is base64 to bytes to term.write (a piece can end inside a character).
+       `reset` is a full reset (ESC c, which calls term.reset()) written in the output's own order. From a
+       reset until the replay up to `live` is drawn, nothing xterm.js
+       emits is sent: kept output holds the program's old questions, which xterm.js would answer.
+     - Input is onData's text and nothing else (onBinary is never forwarded): one request at a time,
+       what is typed meanwhile joined and sent next, in pieces that never split a surrogate pair.
+     - Nothing typed or shown is kept here beyond xterm.js's own scrollback: no storage, no log, and the
+       keys waiting are dropped whenever no program runs.
+     - The page never takes the focus: no window.focus(), no dialog, no window. The terminal takes the
+       keyboard when the window is given the focus and nothing else on the page holds it, or on a click. */
+  const TERM_ON = document.documentElement.dataset.terminal === "on";
+  const TERM_LIVE = document.documentElement.dataset.mode === "live";
+  const TERM_PIECE = 8192;            // UTF-16 units in one key request at most (the service takes 8,192 characters)
+  const TERM_FAILS = 5;               // key requests failed in a row that drop what is waiting
+  const TERM_FIT_MS = 100;            // the fit runs at most once in this long
+  const TERM_LOCKED_MS = 30000;       // a page that is not the window asks again at most this often
+  const TERM_RETRY_MS = 3000;         // the stream's wait before a new try, until the server's retry: says
+  const TERM_LINE_HEIGHT = 1;         // box-drawing lines join at 1 (the captures)
+  const TERM_COLS = [20, 400], TERM_ROWS = [5, 200];   // the sizes the service takes
+  const TERM_RIS = new Uint8Array([0x1b, 0x63]);        // ESC c, a full reset, written in the output's own order
+  // The words of each state (the stage brief's table; the user's to change), and the choices: [key, words, act].
+  const TERM_WORDS = {
+    loading: "Loading the terminal…",
+    broken: "The terminal's files could not be loaded.",
+    replay: "No terminal in a replay.",
+    locked: "The Claude terminal runs only in the dashboard's own window. Open it with the SC Dashboard shortcut. If this is that window, close it and open it again.",
+    keyless: "This window's key to the Claude terminal could not be kept. Close the window and open it again with the SC Dashboard shortcut.",
+    taken: "The Claude terminal is open in another dashboard window.",
+    idle: "Claude is not running.",
+    interrupted: "The dashboard service restarted, so the Claude session ended.",
+    starting: "Starting Claude…",
+    failed: "Claude could not be started.",
+    missing: "Claude Code was not found on this PC.",
+  };
+  const TERM_CHOICES = {
+    broken: [["Enter", "try again", "files"]],
+    taken: [["Enter", "use it here", "take"]],
+    idle: [["Enter", "start Claude", "new"]],
+    interrupted: [["Enter", "continue it", "resume"], ["N", "start a new one", "new"]],
+    exited: [["Enter", "start again", "new"], ["R", "continue the last conversation", "resume"]],
+    failed: [["Enter", "try again", "new"]],
+    missing: [["Enter", "look again", "new"]],
+  };
+  const tm = {
+    el: $("terminal"), screen: $("term-screen"), mark: $("term-mark"), hint: $("term-hint"), caution: $("term-caution"),
+    end: $("term-end"), strip: $("term-state"), words: $("term-words"), why: $("term-why"), install: $("term-install"),
+    choices: $("term-choices"), probes: $("term-probes"),
+    phase: "off",                     // off, replay, loading, broken, locked, keyless, taken, or "status" (the stream's)
+    status: null,                     // the stream's last status object
+    term: null, fit: null, stop: null,
+    gen: 0, replaying: false, cut: false,
+    queue: "", sending: false, seq: 0, seqRun: null, fails: 0,
+    posted: null, sizing: false, sizeAgain: false, fitTimer: null, fitAt: 0,
+    keyless: false, acting: false, drawn: "", wrapped: false,
+  };
+
+  /* The window's ticket: `#t=<ticket>` is taken, and the fragment leaves the address at once, whatever
+     the post does; the ticket lives in this call and the post alone. */
+  function termTakeTicket() {
+    const url = new URL(document.URL);
+    if (!url.hash.startsWith("#t=")) return null;
+    history.replaceState(null, "", url.pathname + url.search);
+    const m = /^#t=([A-Za-z0-9_-]{1,256})$/.exec(url.hash);
+    return m ? m[1] : null;
+  }
+
+  /* xterm.js styles itself in two ways a policy without 'unsafe-inline' blocks: <style> elements it
+     makes (they get the nonce the server put in the page's meta line) and style attributes set as a
+     string (each becomes the style object's text, which the policy allows). Installed once, only with
+     the terminal on; nothing else is wrapped. */
+  function termWrap() {
+    if (tm.wrapped) return;
+    tm.wrapped = true;
+    const meta = document.querySelector('meta[name="scdash-style-nonce"]');
+    const nonce = meta ? meta.getAttribute("content") : "";
+    const make = Document.prototype.createElement;
+    Document.prototype.createElement = function (name, options) {
+      const el = make.call(this, name, options);
+      if (nonce && String(name).toLowerCase() === "style") el.setAttribute("nonce", nonce);
+      return el;
+    };
+    const set = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function (name, value) {
+      if (String(name).toLowerCase() === "style" && this.style) { this.style.cssText = String(value); return undefined; }
+      return set.call(this, name, value);
+    };
+  }
+
+  function termLoadOne(el) {          // resolves when the element's file loaded, rejects when it failed
+    return new Promise((res, rej) => {
+      el.addEventListener("load", () => res(el));
+      el.addEventListener("error", () => { el.remove(); rej(new Error("not loaded")); });
+    });
+  }
+  /* The three files, each an element of its own (the two scripts end in a comment with no line break:
+     joined, the second's first line would be swallowed). The stylesheet goes before the page's own. */
+  async function termFiles() {
+    if (!document.querySelector("link.term-vendor")) {
+      const link = document.createElement("link");
+      link.className = "term-vendor";
+      link.setAttribute("rel", "stylesheet");
+      const done = termLoadOne(link);
+      link.setAttribute("href", "/vendor/xterm/xterm.css");
+      const own = document.querySelector('link[rel="stylesheet"]');
+      if (own) own.before(link); else document.head.appendChild(link);
+      await done;
+    }
+    if (typeof window.Terminal !== "function") {
+      const s = document.createElement("script");
+      s.async = false;
+      const done = termLoadOne(s);
+      s.setAttribute("src", "/vendor/xterm/xterm.js");
+      document.head.appendChild(s);
+      await done;
+    }
+    if (!window.FitAddon || typeof window.FitAddon.FitAddon !== "function") {
+      const s = document.createElement("script");
+      s.async = false;
+      const done = termLoadOne(s);
+      s.setAttribute("src", "/vendor/xterm/addon-fit.js");
+      document.head.appendChild(s);
+      await done;
+    }
+    if (typeof window.Terminal !== "function" || !window.FitAddon) throw new Error("not loaded");
+  }
+
+  async function termStart() {
+    const ticket = termTakeTicket();
+    if (!TERM_ON) return;
+    if (!TERM_LIVE) { termPhase("replay"); return; }
+    termPhase("loading");
+    if (ticket !== null) {
+      try {
+        const r = await request("/api/terminal/enter", { ticket: ticket });
+        tm.keyless = r.status === 503;
+      } catch (err) { /* no answer: the stream says what this window may do */ }
+    }
+    termWrap();
+    termBoot();
+  }
+  async function termBoot() {
+    termPhase("loading");
+    try {
+      await termFiles();
+      // The terminal is made and measured on the running layout: the screen shown, the words' strip gone.
+      tm.el.classList.remove("is-bare");
+      show(tm.strip, false);
+      if (!tm.term) {
+        // the cells are measured once the type is there (measured in a fallback font, the first size
+        // was two rows short [seen 2026-11-30])
+        const cs = getComputedStyle(tm.el);
+        try { await document.fonts.load(cs.fontSize + " " + cs.fontFamily); } catch (err) { /* measured as it is */ }
+        termMake();
+      }
+    } catch (err) {
+      termPhase("broken");
+      return;
+    }
+    // The size posted is the running layout's, where the words' strip is gone: so the fit is measured
+    // without it, and the program starts at the size it then keeps (before, each start was one row short
+    // and resized a moment later [seen 2026-11-30]).
+    termFit(true);
+    termDraw();
+    await termPostSize();
+    termOpen();
+  }
+
+  function termMake() {
+    const cs = getComputedStyle(tm.el);
+    const term = new window.Terminal({
+      fontFamily: cs.fontFamily, fontSize: parseFloat(cs.fontSize) || 18, lineHeight: TERM_LINE_HEIGHT,
+      cursorBlink: false, scrollback: 5000, theme: termTheme(),
+      linkHandler: { activate: () => {}, allowNonHttpProtocols: false },   // a link is never opened
+    });
+    const fit = new window.FitAddon.FitAddon();
+    term.loadAddon(fit);
+    term.open(tm.screen);
+    term.attachCustomKeyEventHandler(termKey);
+    term.onData(termData);              // onBinary is never forwarded: the program's keyboard takes text
+    tm.term = term;
+    tm.fit = fit;
+    new ResizeObserver(() => termFitSoon()).observe(tm.screen);
+  }
+
+  // ---- colors: tokens, read through the probes' computed color (never getPropertyValue)
+  function termHex(css) {
+    const m = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:\s*[,/]\s*([\d.]+)(%?))?\s*\)$/.exec(css || "");
+    if (!m) return null;
+    const two = (n) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+    const a = m[4] === undefined ? 1 : parseFloat(m[4]) / (m[5] ? 100 : 1);
+    return "#" + two(+m[1]) + two(+m[2]) + two(+m[3]) + (a < 1 ? two(a * 255) : "");
+  }
+  function termTheme() {
+    const theme = {};
+    for (const p of tm.probes.children) {
+      const c = termHex(getComputedStyle(p).color);
+      if (c && p.dataset.c) theme[p.dataset.c] = c;
+    }
+    return theme;
+  }
+  function termRecolor() {
+    if (tm.term) tm.term.options.theme = termTheme();
+  }
+
+  // ---- the fit: the region's size in cells, posted when it changed; a hidden region posts nothing
+  function termFitSoon() {
+    if (tm.fitTimer !== null) return;
+    tm.fitTimer = setTimeout(() => { tm.fitTimer = null; termFit(false); }, Math.max(0, tm.fitAt + TERM_FIT_MS - Date.now()));
+  }
+  function termFit(first) {
+    tm.fitAt = Date.now();
+    if (!tm.term || !tm.fit || tm.screen.clientWidth === 0 || tm.screen.clientHeight === 0) return;
+    const d = tm.fit.proposeDimensions();
+    if (!d || !num(d.cols) || !num(d.rows)) return;
+    const cols = Math.max(TERM_COLS[0], Math.min(TERM_COLS[1], d.cols));
+    const rows = Math.max(TERM_ROWS[0], Math.min(TERM_ROWS[1], d.rows));
+    if (cols !== tm.term.cols || rows !== tm.term.rows) tm.term.resize(cols, rows);
+    if (!first && termState() === "running") termPostSize();   // outside "running" the strip takes rows: not the program's size
+  }
+  function termMayAsk() {             // a page that is locked out, or was told "taken", asks nothing by itself
+    return tm.phase === "loading" || tm.phase === "status";
+  }
+  async function termPostSize() {
+    if (!tm.term || !termMayAsk()) return;
+    if (tm.sizing) { tm.sizeAgain = true; return; }
+    const want = [tm.term.cols, tm.term.rows];
+    if (tm.posted && tm.posted[0] === want[0] && tm.posted[1] === want[1]) return;
+    tm.sizing = true;
+    try {
+      const r = await request("/api/terminal/size", { cols: want[0], rows: want[1] });
+      if (r.status === 200) tm.posted = want;
+    } catch (err) { /* no answer: the next fit posts again */ }
+    tm.sizing = false;
+    if (tm.sizeAgain) { tm.sizeAgain = false; termPostSize(); }
+  }
+
+  // ---- the stream
+  function termOpen() {
+    if (tm.stop) tm.stop();
+    tm.stop = openPrivateStream("/api/terminal/out", termEvent, TERM_RETRY_MS, { answer: termAnswer, lost: termLost });
+  }
+  function termAnswer(status) {
+    if (status === 403) {               // not the dashboard's window (or its key is gone): asked again now and then
+      termPhase(tm.keyless ? "keyless" : "locked");
+      return TERM_LOCKED_MS;
+    }
+    return null;
+  }
+  function termLost() {               // the connection ended: what was waiting is not sent into a new run
+    termDrop();
+  }
+  function termDrop() {               // what was waiting is not sent, and the next keys start a new count of failures
+    tm.queue = "";
+    tm.fails = 0;
+  }
+  function termEvent(data, event) {
+    if (event === "status") {
+      let s = null;
+      try { s = JSON.parse(data); } catch (err) { return; }
+      if (s && typeof s === "object") termStatus(s);
+    } else if (event === "reset") {
+      let r = null;
+      try { r = JSON.parse(data); } catch (err) { r = null; }
+      tm.gen += 1;
+      tm.replaying = true;
+      tm.cut = !!(r && r.cut === true);
+      termDrop();
+      // The reset goes in the stream's own order: bytes written before it may still wait in xterm.js's
+      // write queue, and term.reset() at once (it leaves that queue) let them draw after the reset, over the
+      // replay [seen 2026-11-30, test_page_terminal.NewRun.test_f5]. ESC c, a full reset, is read where it stands
+      // and calls the same reset(): the screen, the scrollback and every mode.
+      if (tm.term) tm.term.write(TERM_RIS);
+    } else if (event === "out") {
+      if (!tm.term) return;
+      let bin = "";
+      try { bin = atob(data); } catch (err) { return; }
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      tm.term.write(bytes);
+    } else if (event === "live") {
+      const gen = tm.gen, cut = tm.cut;
+      const drawn = () => {
+        if (gen !== tm.gen) return;      // a newer reset came first: its own live ends its replay
+        tm.replaying = false;
+        tm.cut = false;
+        if (cut && tm.status && tm.status.state === "running") termData("\x0c");   // Claude Code redraws its screen
+      };
+      if (tm.term) tm.term.write(new Uint8Array(0), drawn); else drawn();
+    } else if (event === "taken") {
+      if (tm.stop) tm.stop();
+      tm.stop = null;
+      termDrop();
+      tm.posted = null;                 // the other page posted its own size: taken back, this one posts again
+      termPhase("taken");
+    }
+  }
+  function termStatus(s) {
+    tm.status = s;
+    if (tm.term && num(s.scrollback) && s.scrollback >= 0 && tm.term.options.scrollback !== s.scrollback) {
+      tm.term.options.scrollback = Math.min(100000, Math.round(s.scrollback));
+    }
+    // Where the service stands in the keys' numbers. The stream carries a status behind the program's output,
+    // and each key's answer comes on a request of its own, so a status can be older than the last answer.
+    // Within one run the number only goes up: taken back by one, the next key would carry the number the
+    // service took last, which it answers 200 and does not write (review T103, F1 [seen]). A new run (a
+    // running state with another since_ms) starts from the status's number, 0 at each start.
+    if (num(s.in_seq) && s.in_seq >= 0) {
+      const run = s.state === "running" && num(s.since_ms) ? s.since_ms : null;
+      if (run !== null && run !== tm.seqRun) { tm.seqRun = run; tm.seq = s.in_seq; }
+      else if (!tm.sending && s.in_seq > tm.seq) tm.seq = s.in_seq;
+    }
+    if (s.state !== "running" && s.state !== "starting") termDrop();
+    termPhase("status");
+    if (s.state === "running") { termFit(false); termPump(); }
+  }
+
+  // ---- input: onData's text, one request at a time, in order
+  function termData(d) {
+    if (tm.replaying || tm.phase !== "status" || !tm.status) return;    // a replay types nothing
+    if (tm.status.state !== "running" && tm.status.state !== "starting") return;
+    tm.queue += d;
+    termPump();
+  }
+  function termPiece() {
+    let n = Math.min(tm.queue.length, TERM_PIECE);
+    if (n < tm.queue.length) {
+      const c = tm.queue.charCodeAt(n - 1);
+      if (c >= 0xD800 && c <= 0xDBFF) n -= 1;    // never split a surrogate pair
+    }
+    const piece = tm.queue.slice(0, n);
+    tm.queue = tm.queue.slice(n);
+    return typeof piece.toWellFormed === "function" ? piece.toWellFormed() : piece;
+  }
+  async function termPump() {
+    if (tm.sending || !tm.queue || tm.replaying || !tm.status || tm.status.state !== "running") return;
+    tm.sending = true;
+    const piece = termPiece();
+    const run = tm.seqRun;              // the run the piece was typed for
+    let seq = tm.seq + 1;
+    for (;;) {
+      let res = null;
+      try { res = await request("/api/terminal/in", { seq: seq, d: piece }); } catch (err) { res = null; }
+      const a = res && res.answer;
+      if (tm.seqRun !== run) { tm.fails = 0; break; }   // a new run began meanwhile: its numbers are its own, and the piece is not typed into it
+      if (res && res.status === 200 && a && a.ok === true) { tm.seq = seq; tm.fails = 0; break; }
+      tm.fails += 1;
+      if (res && res.status === 409 && a && num(a.expected) && a.expected >= 1) seq = a.expected;
+      if (tm.fails >= TERM_FAILS) {
+        tm.fails = 0;
+        tm.queue = "";
+        toast("Not typed: the dashboard service did not take the keys. What was waiting was dropped.");
+        break;
+      }
+      if (!tm.status || tm.status.state !== "running") { termDrop(); break; }   // the program is gone: drop it
+      await new Promise((ok) => setTimeout(ok, res && res.status === 409 ? 0 : 150 * tm.fails));
+    }
+    tm.sending = false;
+    termPump();
+  }
+
+  // ---- keys
+  const plainKey = (e) => !e.ctrlKey && !e.altKey && !e.metaKey;
+  function termKey(e) {               // xterm.js asks before it handles a key: false leaves the key alone
+    if (e.key === "Enter" && e.shiftKey && plainKey(e)) {
+      if (e.type === "keydown") { e.preventDefault(); termData("\n"); }   // a new line, what Ctrl+J sends
+      return false;
+    }
+    if (e.key === "F11") return false;                                    // the window's own
+    const ctrlOnly = e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey;
+    if (ctrlOnly && (e.key === "c" || e.key === "C")) return !tm.term.hasSelection();   // a selection: the browser copies
+    if (ctrlOnly && (e.key === "v" || e.key === "V")) return false;      // the browser's own paste event
+    return true;
+  }
+  function termChoiceKey(e) {         // outside "running" each choice is a key too (the region holds the keyboard)
+    if (e.type !== "keydown" || !plainKey(e) || e.shiftKey && e.key === "Enter") return;
+    const key = e.key === "Enter" ? "Enter" : e.key.length === 1 ? e.key.toUpperCase() : null;
+    const c = termChoices().find((x) => x[0] === key);
+    if (!c) return;
+    e.preventDefault();
+    e.stopPropagation();
+    termAct(c[2]);
+  }
+  async function termAct(what) {
+    if (tm.acting) return;
+    tm.acting = true;
+    try {
+      if (what === "files") await termBoot();
+      else if (what === "take") await termBoot();   // as at the start: the size posted (forgotten at `taken`), then the stream
+      else if (what === "new" || what === "resume") {
+        const r = await request("/api/terminal/start", { resume: what === "resume" });
+        if (r.status !== 200 && r.status !== 409) toast("Not taken (" + r.status + "): Claude was not started.");
+      }
+    } catch (err) {
+      toast("Not taken: the dashboard service did not answer.");
+    } finally {
+      tm.acting = false;
+    }
+  }
+
+  // ---- the panel's face
+  function termState() {              // the row of the states table the panel is in
+    if (tm.phase !== "status") return tm.phase;
+    const s = tm.status, st = s && s.state;
+    if (st === "idle") return s.interrupted === true ? "interrupted" : "idle";
+    return ["starting", "running", "exited", "failed", "missing"].includes(st) ? st : "idle";
+  }
+  function termChoices() {
+    const k = termState();
+    const list = TERM_CHOICES[k] || [];
+    return k === "exited" && !(tm.status && tm.status.resumable === true) ? list.slice(0, 1) : list;
+  }
+  function termPhase(p) {
+    tm.phase = p;
+    guarded("terminal", termDraw);
+  }
+  function termDraw() {
+    const k = termState(), s = tm.status || {};
+    const running = k === "running";
+    const mark = running ? "check" : "dot";
+    if (tm.mark.dataset.icon !== mark) {
+      tm.mark.dataset.icon = mark;
+      tm.mark.replaceChildren(icon(mark));
+      tm.mark.classList.toggle("is-on", running);
+    }
+    show(tm.end, k === "running" || k === "starting");
+    tm.el.classList.toggle("is-idle", !running);
+    tm.el.classList.toggle("is-bare", ["loading", "broken", "replay", "locked", "keyless"].includes(k));
+    show(tm.strip, !running);
+    let words = TERM_WORDS[k] || "";
+    if (k === "exited") words = "Claude ended (code " + (num(s.exit_code) ? s.exit_code : "?") + ").";
+    setText(tm.words, words);
+    const why = (k === "failed" || k === "missing") && typeof s.why === "string" ? s.why : "";
+    setText(tm.why, why);
+    show(tm.why, !!why);
+    show(tm.install, k === "missing");
+    const choices = termChoices();
+    const sig = JSON.stringify(choices);
+    if (sig !== tm.drawn) {
+      tm.drawn = sig;
+      tm.choices.replaceChildren(...choices.map((c) => {
+        const b = h("button", "pbtn term__choice", h("span", "term__key", c[0]), ": " + c[1]);
+        b.type = "button";
+        b.addEventListener("click", (e) => { if (e.detail <= 1) termAct(c[2]); });
+        return b;
+      }));
+    }
+    termHint();
+  }
+  /* Where the keyboard is, and the caution: the window holds it, the status says `caution`, the game
+     runs and the strip names a ship (whether the game reads the stick without the focus is not known
+     for 4.10: PLAN §11, §14). */
+  function termHint() {
+    if (!TERM_ON) return;
+    const win = document.hasFocus();
+    const here = win && tm.el.contains(document.activeElement);
+    setText(tm.hint, here ? "Typing here" : win ? "Click to type" : "Alt+Tab here to type");
+    const p = payload || {}, svc = p.service || {};
+    const strip = p.board && p.board.strip, ship = strip && strip.ship;
+    const shipNamed = !!(ship && ship.icon === "ship" && typeof ship.text === "string" && ship.text && ship.text !== "No ship");
+    const caution = win && !!tm.status && tm.status.caution === true && svc.game_running === true && shipNamed;
+    show(tm.caution, caution);
+    tm.caution.parentNode.classList.toggle("is-caution", caution);
+  }
+  function termFree() {               // nothing else on the page holds the keyboard (the name box, the settings pop-up)
+    const a = document.activeElement;
+    return (!a || a === document.body || a === document.documentElement) && !(sp.dlg && sp.dlg.open);
+  }
+  function termFocus() {
+    if (tm.term && tm.phase === "status") tm.term.focus();
+    else tm.el.focus({ preventScroll: true });
+  }
+  function termWire() {
+    if (!TERM_ON) return;
+    tm.el.addEventListener("keydown", termChoiceKey, true);
+    /* xterm.js maps the pointer in screen pixels onto cells in layout pixels, so in a frame not drawn at
+       full size (a 4K tab's zoom of 1.5, a forced layout drawn smaller) a drag selects other text than
+       the text under it [seen 2026-11-30: "GRA" for "READY" at 0.5625, nothing at 1.5]. A wrong
+       selection is worse than none: there the pointer selects nothing, and a press only gives the
+       terminal the keyboard. (A design question for the lead: the stage brief, test 13.) */
+    tm.screen.addEventListener("mousedown", (e) => {
+      if (Math.abs(drawnScale() - 1) < 0.01) return;
+      e.preventDefault();
+      e.stopPropagation();
+      termFocus();
+    }, true);
+    tm.el.addEventListener("click", (e) => {
+      if (e.target.closest && e.target.closest("button")) return;
+      if (!tm.el.contains(document.activeElement) || document.activeElement === tm.el) termFocus();
+    });
+    tm.end.addEventListener("click", async (e) => {
+      if (e.detail > 1) return;
+      try { await request("/api/terminal/stop", {}); } catch (err) { toast("Not taken: the dashboard service did not answer."); }
+    });
+    window.addEventListener("focus", () => { if (termFree()) termFocus(); termHint(); });
+    window.addEventListener("blur", termHint);
+    document.addEventListener("focusin", termHint);
+    document.addEventListener("focusout", () => setTimeout(termHint, 0));
+    // the looks: a new /theme.css loaded (a new revision), and the scheme under "System"
+    document.addEventListener("load", (e) => {
+      const t = e.target;
+      if (t && t.tagName === "LINK" && (t.getAttribute("href") || "").startsWith("/theme.css")) setTimeout(() => guarded("terminal", termRecolor), 0);
+    }, true);
+    const scheme = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    if (scheme && scheme.addEventListener) scheme.addEventListener("change", () => guarded("terminal", termRecolor));
+  }
+  function termSummary() {            // for the page's own tests: no text typed or shown
+    return { phase: tm.phase, state: termState(), cols: tm.term ? tm.term.cols : null, rows: tm.term ? tm.term.rows : null,
+             posted: tm.posted ? tm.posted.slice() : null, seq: tm.seq, replaying: tm.replaying, sending: tm.sending };
+  }
+
   // For the page's own tests: the names it can draw. Not a way in: nothing here changes anything.
   window.scdash = Object.freeze({ post: post, openPrivateStream: openPrivateStream, views: Object.freeze(Object.keys(RENDERERS)),
-                                  rig: () => (rig.api ? rig.api.summary() : null) });
+                                  rig: () => (rig.api ? rig.api.summary() : null), term: termSummary });
 
+  guarded("terminal", termWire);            // stage 4b-D: before the first message, the ticket first of all
+  guarded("terminal", () => { termStart().catch((err) => guarded("terminal", () => { throw err; })); });
   wire();
   guarded("page", writeFitNote);            // the served data-orient's words, before any message
   window.addEventListener("resize", () => guarded("page", writeFitNote));

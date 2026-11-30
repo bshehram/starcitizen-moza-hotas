@@ -1066,7 +1066,7 @@ STYLE_JS = r"""(() => {
   a.id = 'nonce-probe-a'; b.id = 'nonce-probe-b';
   document.body.append(a, b);
   const s1 = document.createElement('style'); s1.nonce = n; s1.textContent = '#nonce-probe-a{width:123px}';
-  const s2 = document.createElement('style'); s2.textContent = '#nonce-probe-b{width:77px}';
+  const s2 = document.createElement('style'); s2.removeAttribute('nonce'); s2.textContent = '#nonce-probe-b{width:77px}';
   document.head.append(s1, s2);
   return [n.length, getComputedStyle(a).width, getComputedStyle(b).width]; })()"""
 
@@ -1097,7 +1097,11 @@ class InTheBrowser(KeyCase):
         edge = self.edge()
         page = self.page(edge, "http://127.0.0.1:%d/#t=%s" % (svc.port, ticket))
         self.assertTrue(page.wait("document.readyState === 'complete' && !!document.querySelector('meta[name=\"scdash-token\"]')"))
-        self.assertEqual(page.js(ENTER_JS), 200)
+        # since stage 4b-D the page posts its own ticket and takes it off the address (app.js, termTakeTicket)
+        self.assertTrue(h.wait_until(lambda: any(c["name"].startswith("scdash_term_")
+                                                 for c in edge.browser.call("Storage.getCookies")["cookies"]), 15),
+                        "the page entered by itself")
+        self.assertNotIn("#", page.js("document.URL"), "and the ticket left the address")
         self.assertEqual(page.js(READ_JS), "status", "the window reads the stream")
         self.assertNotIn("scdash_term", page.js("document.cookie"), "script cannot read the key")
         cookies = [c for c in edge.browser.call("Storage.getCookies")["cookies"] if c["name"].startswith("scdash_term_")]
@@ -1106,7 +1110,7 @@ class InTheBrowser(KeyCase):
         self.assertEqual((c["name"], c["path"], c["httpOnly"], c["secure"], c["sameSite"], c["session"]),
                          ("scdash_term_%d" % svc.port, "/api/terminal", True, False, "Strict", True))
         self.assertEqual(sha(c["value"]), svc.server.window_key_sha256, "the browser holds the key the service gave")
-        self.assertEqual(page.js(ENTER_JS), 403, "the ticket in the address is used up")
+        self.assertEqual(page.js(ENTER_JS), 403, "no ticket left in the address, and the one given is used up")
         page.call("Page.reload")
         time.sleep(0.5)
         self.assertTrue(page.wait("document.readyState === 'complete' && !!document.querySelector('meta[name=\"scdash-token\"]')"))

@@ -1361,3 +1361,45 @@ job, its last figures once it has ended). No conversation id, no path.
   service stops; one that can be neither written nor removed refuses the `enter` with a 503 `{"error":
   "the window's key could not be kept"}`, an answer CONTRACT does not have (it names 200 and 403
   only). Each logged once. (The lead's decision after review T083: fail closed.)
+
+### The page's side (stage 4b-D)
+
+*Added 2026-11-30 with stage 4b-D (`web/app.js`'s terminal block; `tests/test_page_terminal.py`).*
+What the page does with the above, and what each answer looks like in the terminal region:
+
+| The page meets | It shows | Choices (each a button and a key) |
+| --- | --- | --- |
+| the files loading | Loading the terminal… | - |
+| a file that did not load | The terminal's files could not be loaded. | Enter: try again |
+| `data-mode` replay | No terminal in a replay. (no file, no request) | - |
+| `out` 403 | The Claude terminal runs only in the dashboard's own window. Open it with the SC Dashboard shortcut. If this is that window, close it and open it again. Asked again every 30 s. | - |
+| `out` 403 after `enter` gave 503 | This window's key to the Claude terminal could not be kept. Close the window and open it again with the SC Dashboard shortcut. Asked again every 30 s. | - |
+| `taken` | The Claude terminal is open in another dashboard window. No request until a choice. | Enter: use it here |
+| `idle` | Claude is not running. | Enter: start Claude (`start {"resume": false}`) |
+| `idle` with `interrupted` | The dashboard service restarted, so the Claude session ended. | Enter: continue it (`resume` true). N: start a new one |
+| `starting` | Starting Claude… | - |
+| `running` | the terminal; the bar's mark a green check, and End (`stop`, mouse only) | - |
+| `exited` | Claude ended (code N). | Enter: start again. R: continue the last conversation (only when `resumable`) |
+| `failed` | Claude could not be started. Then `why`, as text. | Enter: try again |
+| `missing` | Claude Code was not found on this PC. Then `why`, and the winget line. | Enter: look again |
+| the state stream gone | the page's banner; the region dims with the rest; the terminal's stream comes back by itself | - |
+
+- **The order:** the ticket (`#t=`) off the address, `enter`; the files; the terminal; `size`; the
+  stream. The size posted is the running layout's (the fit is measured without the strip of words),
+  and later fits post a size only while the state is `running`.
+- **`in`:** `seq` = the last number + 1. The number is the status's `in_seq` when a new run is seen (a
+  `running` status with another `since_ms`), and within a run only a higher `in_seq` (taken while no
+  key request is in flight) replaces it, or a 200's own `seq`: a status comes behind the program's
+  output, so it can be older than the last answer (review T103, F1). One request at a time, at most
+  8,192 UTF-16 units, a 409's `expected` taken and the piece sent again; five failures in a row drop
+  what waits (the toast says so). An answer that comes after a new run began sets nothing, and its
+  piece is not sent into the new run. Keys typed while nothing runs or starts are dropped, and so is
+  what waits when the program is gone; while `starting` they wait for `running`.
+- **`reset`** is written into the terminal as `ESC c` in the output's own order (it calls
+  `term.reset()` when it is read), so bytes that came before it are drawn before it.
+- **After `taken`,** Enter posts the size again, then opens the stream.
+- **A replay types nothing:** from a `reset` until `term.write` has drawn up to the next `live`,
+  nothing the terminal emits is sent. After a `reset` with `cut` true, one 0x0C goes once the replay
+  is drawn and a program runs.
+- **Not drawn by the page:** `since_ms` (read only to tell one run from the next), `program`, `cols`
+  and `rows` (the page has its own), and a `why` outside `failed` and `missing`.

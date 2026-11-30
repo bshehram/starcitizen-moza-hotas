@@ -404,7 +404,8 @@ class Scene:
     now, with a plan and settings of its own and a stand-in game process. Stopped through its
     shutdown endpoint; its folder removed."""
 
-    def __init__(self, sample, until=None, plan=None, terminal=False, append=b"", lead=20.0, game=True, settings=None):
+    def __init__(self, sample, until=None, plan=None, terminal=False, append=b"", lead=20.0, game=True, settings=None,
+                 term_settings=None, env=None):
         self.with_game = game
         self.inst = H.Instance()
         self.inst.data.mkdir(parents=True)
@@ -413,14 +414,26 @@ class Scene:
         self.inst.write_log(log)
         if plan is not None:
             (self.inst.data / "plan.json").write_text(json.dumps(shift_plan(plan, self.delta)), encoding="utf-8")
-        conf = dict(settings or {}, terminal={"enabled": bool(terminal)})
+        # Stage 4b-D: a scene with the terminal on runs the stand-in for Claude Code (terminal_standin.py,
+        # given to the service as the terminal's lead through terminal_host.py), never a program found on
+        # the PATH: `terminal` is True (the stand-in's `raw` mode), a mode, or (mode, code), and `program`
+        # is the running Python. `term_settings` adds other keys of the block, `env` variables for the
+        # instance (and so for the stand-in). A test that writes its own config.json with the terminal on
+        # and no program is held by scdash_testlib's PATH fence (test_page_terminal.TheScenesAreFenced).
+        self.term_lead = None
+        block = {"enabled": False}
+        if terminal:
+            self.term_lead = "raw" if terminal is True else terminal
+            block = dict({"enabled": True, "program": sys.executable}, **(term_settings or {}))
+        self.env = dict(env or {})
+        conf = dict(settings or {}, terminal=block)
         (self.inst.data / "config.json").write_text(json.dumps(conf), encoding="utf-8")
         self.game = H.FakeGame(self.inst.dir)
 
     def start(self):
         if self.with_game:
             self.game.start()
-        self.inst.spawn(process=self.game.name)
+        self.proc = self.inst.spawn(process=self.game.name, terminal=self.term_lead, env=self.env)
         H.wait_until(lambda: H.state(self.inst.port) is not None, 20)
         return self
 
@@ -1005,7 +1018,8 @@ PROBE = r"""
 })(%s)
 """
 APPLIED = "getComputedStyle(document.documentElement).getPropertyValue('--theme-rev').trim()"
-THEME_LINKS = "[...document.querySelectorAll('link[rel=stylesheet]')].map((l) => l.getAttribute('href'))"
+# (stage 4b-D: with the terminal on, xterm.js's own stylesheet is linked too, before the page's; not a theme link)
+THEME_LINKS = "[...document.querySelectorAll('link[rel=stylesheet]:not(.term-vendor)')].map((l) => l.getAttribute('href'))"
 # The custom properties named --c-* set inline on <html>: none, since the colors come from
 # /theme.css alone (a later stage may set others there, such as --fw).
 INLINE_COLORS = "[...document.documentElement.style].filter((n) => n.startsWith('--c-'))"
@@ -1260,7 +1274,7 @@ class ThemeInTheBrowser(unittest.TestCase):
         import test_page_static as S
         root = stylesheet_root()
         fixed = [k for k in root if k.startswith("--c-") and k not in self.want("0,0,255")]
-        self.assertEqual(len(fixed), 14)
+        self.assertEqual(len(fixed), 30, "14, and the terminal's sixteen named colors (stage 4b-D)")
         got = self.colors(fixed)
         self.assertEqual(got, {k: css_color(S.halves(root[k])[1]) for k in fixed}, "the dark look: a pair's dark half")
         self.assertEqual(self.colors(list(self.want("255,0,0"))), self.want("255,0,0"))

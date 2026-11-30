@@ -76,6 +76,26 @@
   --c-claude: #D97757;          /* a brand mark, not the instrument's color */
   --c-shadow: light-dark(rgba(24, 32, 48, .22), rgba(0, 0, 0, .55));   /* a black shadow at 55 % is a smudge on a light page */
   --c-scrim: light-dark(rgba(36, 44, 60, .34), rgba(0, 0, 0, .52));    /* behind a modal: light enough to see the page */
+  /* The terminal's sixteen named colors (stage 4b-D), fixed, each a pair: 4.5:1 or better on --c-term
+     in its look under every base (--c-term's luminance is fixed per look; tests/test_page_terminal.py
+     checks a sweep of bases), except the ground's own kind: black in the dark look, white and bright
+     white in the light one. app.js reads them through the probes of .term__probes and names none. */
+  --c-ansi-black: light-dark(#24292F, #3B4252);
+  --c-ansi-red: light-dark(#B42318, #F07178);
+  --c-ansi-green: light-dark(#116329, #8FD694);
+  --c-ansi-yellow: light-dark(#7A4D00, #E5C07B);
+  --c-ansi-blue: light-dark(#0B57D0, #61AFEF);
+  --c-ansi-magenta: light-dark(#8A2BB0, #D38AEA);
+  --c-ansi-cyan: light-dark(#0B6977, #56C1CE);
+  --c-ansi-white: light-dark(#D0D5DD, #B6BDC9);
+  --c-ansi-bright-black: light-dark(#57606A, #8A919D);
+  --c-ansi-bright-red: light-dark(#A1261C, #FF9191);
+  --c-ansi-bright-green: light-dark(#1A7335, #B5EBB0);
+  --c-ansi-bright-yellow: light-dark(#6B4500, #F7D79A);
+  --c-ansi-bright-blue: light-dark(#1F4FB8, #8EC6FF);
+  --c-ansi-bright-magenta: light-dark(#7B2AA0, #E3AEF2);
+  --c-ansi-bright-cyan: light-dark(#0A6270, #8EE0EA);
+  --c-ansi-bright-white: light-dark(#EEF1F5, #EEF1F5);
 
   /* type scale: nothing below 18 px on this page */
   --t-cap: 18px;
@@ -1658,21 +1678,76 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 }
 
 /* ----------------------------------------------------------- Claude terminal
-   A placeholder in this stage; stage 4b puts the real terminal in this region. */
+   Stage 4b-D: xterm.js in #term-screen (its own styles come from /vendor/xterm/xterm.css, linked before
+   this sheet, and from <style> elements it makes with the page's nonce); the bar's mark, hint, caution
+   and End; outside "running" the last screen dimmed, with the words and the choices under it. The
+   terminal's own text is --t-term (app.js gives xterm.js this element's computed size and family). */
 .term { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; --fill: var(--c-term);
         font: 400 var(--t-term)/1.55 var(--f-mono); color: var(--c-term-text); }
+.term:focus { outline: none; }
 @container page (orientation: landscape) { .term { border-left: var(--hair-2); } }
 @container page (orientation: portrait)  { .term { border-top: var(--hair-2); } }
-.term__bar { display: flex; align-items: center; gap: var(--s-3); height: 52px; flex: none; padding: 0 var(--s-6);
-             border-bottom: var(--hair); font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond);
-             letter-spacing: .16em; text-transform: uppercase; color: var(--c-text-3); }
-.term__dot { width: 8px; height: 8px; background: var(--c-text-3); }
+/* One line of one height whatever it shows: a bar that grew with the caution (which comes and goes with
+   the window's focus) would resize Claude at each focus change [seen 2026-11-30]. While the caution
+   shows, the folder steps aside for it. */
+.term__bar { display: flex; align-items: center; flex-wrap: nowrap; gap: var(--s-3); height: 52px; flex: none;
+             padding: 0 var(--s-6); border-bottom: var(--hair); font: 600 var(--t-cap)/1 var(--f-ui); white-space: nowrap;
+             font-stretch: var(--w-cond); letter-spacing: .16em; text-transform: uppercase; color: var(--c-text-3); }
+.term__bar.is-caution .term__cwd { display: none; }
+.term__mark { display: inline-flex; color: var(--c-text-3); font-size: 22px; }
+.term__mark.is-on { color: var(--c-ok); }
 .term__name { color: var(--c-accent); }
 .term__cwd { letter-spacing: .06em; text-transform: none; font-stretch: var(--w-semi); font-size: var(--t-s); }
-.term__hint { margin-left: auto; }
-.term__body { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: center;
-              gap: var(--s-3); padding: var(--s-4) var(--s-6); }
-.t-dim { color: var(--c-text-3); }
+.term__hint { margin-left: auto; letter-spacing: .08em; }
+.term__caution { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--c-warn); letter-spacing: .02em;
+                 text-transform: none; font-stretch: var(--w-semi); }
+.term__caution[hidden] { display: none; }
+.term__caution .i { font-size: 22px; }
+.term__end { min-height: 36px; padding: 0 var(--s-4); font-size: var(--t-s); letter-spacing: .08em; }
+.term__end[hidden] { display: none; }
+.term__body { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column;
+              gap: var(--s-3); padding: var(--s-4) var(--s-5) var(--s-4) var(--s-6); }
+.term__screen { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: hidden; }
+.term__screen .xterm { height: 100%; }
+/* xterm.css paints its viewport black, and the theme does not reach it: below the last row it showed as
+   a black band [seen 2026-11-30]. The pane's own ground shows instead (the theme's ground is the same token). */
+.term__screen .xterm .xterm-viewport { background-color: transparent; }
+.term.is-idle .term__screen { opacity: .4; }
+.term.is-bare .term__screen { display: none; }   /* no screen to show yet (loading, broken, replay, locked): the words lead */
+.term.is-bare .term__state { border-top: 0; padding-top: 0; }
+.term__state { flex: none; display: flex; flex-direction: column; gap: var(--s-2); padding-top: var(--s-3);
+               border-top: var(--hair); font: 400 var(--t-s)/1.35 var(--f-ui); color: var(--c-text-2); }
+.term__state[hidden] { display: none; }
+.term__words { margin: 0; color: var(--c-text); font: 600 var(--t-m)/1.25 var(--f-ui); font-stretch: var(--w-semi); }
+.term__why { margin: 0; overflow-wrap: anywhere; unicode-bidi: isolate; }
+.term__install { margin: 0; overflow-wrap: anywhere; }
+.term__install code { font: 400 var(--t-s)/1.35 var(--f-mono); color: var(--c-text); }
+.term__why[hidden], .term__install[hidden] { display: none; }
+.term__choices { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
+.term__choices:empty { display: none; }
+.term__choice { min-height: 44px; padding: 0 var(--s-4); gap: 0; font-size: var(--t-m); }
+.term__key { font-weight: 700; color: var(--c-accent); }
+.term__probes { display: none; }
+.term__probes [data-c="background"], .term__probes [data-c="cursorAccent"] { color: var(--c-term); }
+.term__probes [data-c="foreground"] { color: var(--c-term-text); }
+.term__probes [data-c="cursor"] { color: var(--c-accent); }
+.term__probes [data-c="selectionBackground"] { color: var(--c-accent-dim); }
+.term__probes [data-c="black"] { color: var(--c-ansi-black); }
+.term__probes [data-c="red"] { color: var(--c-ansi-red); }
+.term__probes [data-c="green"] { color: var(--c-ansi-green); }
+.term__probes [data-c="yellow"] { color: var(--c-ansi-yellow); }
+.term__probes [data-c="blue"] { color: var(--c-ansi-blue); }
+.term__probes [data-c="magenta"] { color: var(--c-ansi-magenta); }
+.term__probes [data-c="cyan"] { color: var(--c-ansi-cyan); }
+.term__probes [data-c="white"] { color: var(--c-ansi-white); }
+.term__probes [data-c="brightBlack"] { color: var(--c-ansi-bright-black); }
+.term__probes [data-c="brightRed"] { color: var(--c-ansi-bright-red); }
+.term__probes [data-c="brightGreen"] { color: var(--c-ansi-bright-green); }
+.term__probes [data-c="brightYellow"] { color: var(--c-ansi-bright-yellow); }
+.term__probes [data-c="brightBlue"] { color: var(--c-ansi-bright-blue); }
+.term__probes [data-c="brightMagenta"] { color: var(--c-ansi-bright-magenta); }
+.term__probes [data-c="brightCyan"] { color: var(--c-ansi-bright-cyan); }
+.term__probes [data-c="brightWhite"] { color: var(--c-ansi-bright-white); }
 
 /* ------------------------------------------------------- connection lost
    In the strip's own place (its figures are stale then), in the red alert's style, with the rest

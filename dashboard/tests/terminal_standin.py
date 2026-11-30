@@ -28,6 +28,14 @@ Every mode prints "READY" when it starts waiting, except:
 - `silent` (stage 4b-B): prints nothing at all, reads nothing, and sleeps until it is ended.
 With SCDASH_STANDIN_REPORTS (stage 4b-B), the first line's JSON is also appended to that file, one
 line per start, so a test sees every start of a service's terminal, not only the last.
+
+Stage 4b-D (the page) adds, in `raw` mode: "Q" asks the terminal a question (the palette query
+`ESC ] 4 ; 1 ; ? BEL`, which this PC's console host passes on to the terminal and xterm.js answers
+[seen 2026-11-30]) and prints "ASKED"; "B" switches bracketed paste on (`ESC [ ? 2004 h`) and prints
+"BRACKETED"; its fix round adds "L", which prints the word "LINKHERE" as a link to an https address
+(OSC 8, `ESC ] 8 ; ; <address> ST`) and then " LINKED". With SCDASH_STANDIN_KEYS naming a file, every character read (the commands too) is
+appended to it as its UTF-8 in hex, one line each, so a test can compare 50,000 keys without
+reading them off the screen.
 """
 import ctypes
 import json
@@ -166,8 +174,29 @@ def raw(code):
                 command(ch, code)
 
 
+KEYS_FD = None                       # stage 4b-D: SCDASH_STANDIN_KEYS, opened on the first key
+LINK = "https://example.invalid/scdash-test-link"   # stage 4b-D's fix round: the "L" key's link (a reserved name)
+
+
+def log_key(ch):
+    global KEYS_FD
+    path = os.environ.get("SCDASH_STANDIN_KEYS")
+    if not path:
+        return
+    if KEYS_FD is None:
+        KEYS_FD = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0))
+    os.write(KEYS_FD, (ch.encode("utf-8", "surrogatepass").hex() + "\n").encode("ascii"))
+
+
 def command(ch, code):
-    if ch == "F":
+    log_key(ch)
+    if ch == "Q":                                  # stage 4b-D: a question to the terminal
+        say("\x1b]4;1;?\x07ASKED")
+    elif ch == "B":                                # stage 4b-D: bracketed paste on
+        say("\x1b[?2004hBRACKETED")
+    elif ch == "L":                                # stage 4b-D's fix round: a link (OSC 8) to an https address
+        say("\x1b]8;;%s\x1b\\LINKHERE\x1b]8;;\x1b\\ LINKED" % LINK)
+    elif ch == "F":
         for i in range(5000):
             say("\x1b[3%dmline %05d\x1b[0m %s" % (i % 7 + 1, i, "x" * 50))
         say("FLOODDONE")

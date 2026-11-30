@@ -38,6 +38,17 @@ FLOOR_PX = 18
 SVG_NS = "http://www.w3.org/2000/svg"
 
 
+def without_the_terminal_s_wrapper(js):
+    """app.js with the body of termWrap() taken out (stage 4b-D): the one place a style attribute set as a
+    string becomes the style object's text, for xterm.js, which colors its cells that way.
+    test_page_terminal.StaticRules holds the wrapper to that."""
+    at = js.find("function termWrap(")
+    if at < 0:
+        return js
+    _, body = function_at(js, at)
+    return js.replace(body, "", 1)
+
+
 def read(name):
     return (WEB / name).read_text(encoding="utf-8")
 
@@ -187,7 +198,7 @@ class ContentPolicy(unittest.TestCase):
         self.assertIsNone(re.search(r"javascript:", html, re.I), "a javascript: address")
 
     def test_no_style_set_as_a_string_from_script(self):
-        js = strip_js_comments(read("app.js"))
+        js = without_the_terminal_s_wrapper(strip_js_comments(read("app.js")))
         self.assertIsNone(re.search(r"setAttribute\(\s*['\"]style['\"]", js), "a style attribute set from script")
         self.assertIsNone(re.search(r"\.cssText\b", js), "cssText")
         self.assertIsNone(re.search(r"setAttribute\(\s*['\"]on", js), "an event-handler attribute set from script")
@@ -306,7 +317,7 @@ class TypeFloor(unittest.TestCase):
             for v in re.findall(r"(?i)\bscale[xyz3d]*\(\s*([^),]+)", body) + re.findall(r"(?i)(?<![\w-])scale\s*:\s*([\d.]+)", body):
                 if float(re.sub(r"[^\d.]", "", v) or 1) < 1:
                     self.assertEqual(sel.strip(), ".leg__dot", "%s scales down by %s" % (sel.strip(), v))
-        js = strip_js_comments(read("app.js"))
+        js = without_the_terminal_s_wrapper(strip_js_comments(read("app.js")))
         for bad in (r"\.style\.(zoom|transform|scale|fontSizeAdjust|font|fontStretch)\b\s*=",
                     r"\.style\[", r"setProperty\(\s*[\"'](font|zoom|transform|scale)", r"\.style\s*=", r"\.cssText"):
             self.assertIsNone(re.search(bad, js), "app.js sets a size another way: %s" % bad)
@@ -331,11 +342,22 @@ FIXED = {"--c-ok": "#4FDB8F", "--c-warn": "#FFB23E", "--c-bad": "#FF8578",
          "--c-bad-hatch-2": "#1A0B0B", "--c-fail-feed": "#160909", "--c-fail-pane": "#120707",
          "--c-fail-line": "#3A1A18", "--c-on-bad": "#1A0505", "--c-claude": "#D97757",
          "--c-shadow": "rgba(0, 0, 0, .55)", "--c-scrim": "rgba(0, 0, 0, .52)"}
+# Stage 4b-D: the terminal's sixteen named colors, fixed, each a pair: (light half, dark half).
+ANSI = {"--c-ansi-black": ("#24292F", "#3B4252"), "--c-ansi-red": ("#B42318", "#F07178"),
+        "--c-ansi-green": ("#116329", "#8FD694"), "--c-ansi-yellow": ("#7A4D00", "#E5C07B"),
+        "--c-ansi-blue": ("#0B57D0", "#61AFEF"), "--c-ansi-magenta": ("#8A2BB0", "#D38AEA"),
+        "--c-ansi-cyan": ("#0B6977", "#56C1CE"), "--c-ansi-white": ("#D0D5DD", "#B6BDC9"),
+        "--c-ansi-bright-black": ("#57606A", "#8A919D"), "--c-ansi-bright-red": ("#A1261C", "#FF9191"),
+        "--c-ansi-bright-green": ("#1A7335", "#B5EBB0"), "--c-ansi-bright-yellow": ("#6B4500", "#F7D79A"),
+        "--c-ansi-bright-blue": ("#1F4FB8", "#8EC6FF"), "--c-ansi-bright-magenta": ("#7B2AA0", "#E3AEF2"),
+        "--c-ansi-bright-cyan": ("#0A6270", "#8EE0EA"), "--c-ansi-bright-white": ("#EEF1F5", "#EEF1F5")}
+FIXED.update({k: v[1] for k, v in ANSI.items()})
 # The fixed tokens that are light-dark() pairs (design/settings/SETTINGS.md, "Appearance"), and
 # their light halves: the status inks (theme.LIGHT.status, the user's 4.6:1 pick), the shadow and
 # the scrim. Every other fixed token has one value: it is used only on a signal surface.
 LIGHT_HALVES = {"--c-ok": "#007845", "--c-warn": "#905E00", "--c-bad": "#D30013",
                 "--c-shadow": "rgba(24, 32, 48, .22)", "--c-scrim": "rgba(36, 44, 60, .34)"}
+LIGHT_HALVES.update({k: v[0] for k, v in ANSI.items()})
 # The fills used only on a signal surface (they are dark in both looks).
 FIXED_FILL = re.compile(r"var\(\s*--c-(?:warn-tint|bad-tint|bad-hatch(?:-2)?|fail-[\w-]+|on-bad)\s*[,)]")
 # What the signal-surface rule must name (SETTINGS.md, "Signal surfaces keep the dark look"); the
@@ -504,8 +526,9 @@ def unset_tokens(css, js):
 # file": style.css (1) and (2)). A token swapped for another in one of these rules is a color
 # that no longer follows the design, and nothing else would notice: the value is still a token.
 TOKEN_USES = {
-    "--c-term": {(".term", "--fill")},
-    "--c-term-text": {(".term", "color")},
+    "--c-term": {(".term", "--fill"), ('.term__probes [data-c="background"]', "color"),
+                 ('.term__probes [data-c="cursorAccent"]', "color")},
+    "--c-term-text": {(".term", "color"), ('.term__probes [data-c="foreground"]', "color")},
     # the failed preflight's fills are scoped to their signal surface (stage S1 of the settings design)
     "--c-bad-hatch-2": {(":where(.alert).alert--bad", "--fill"), (".app.is-fail .view", "background")},
     "--c-fail-feed": {(".app.is-fail .feed", "background")},
@@ -701,7 +724,8 @@ class BaseColor(unittest.TestCase):
         sets = [m.group(1).strip() for m in re.finditer(r"\.setAttribute\(\s*[\"']href[\"']\s*,\s*([^)]*)\)", self.js)]
         self.assertTrue(sets)
         for arg in sets:
-            self.assertIn(arg, ('"#i-" + name', '"/theme.css?v=" + rev'), "an href other than an icon or the theme sheet")
+            self.assertIn(arg, ('"#i-" + name', '"/theme.css?v=" + rev', '"/vendor/xterm/xterm.css"'),
+                          "an href other than an icon, the theme sheet or xterm.js's stylesheet (stage 4b-D)")
         self.assertIn('"/theme.css?v=" + rev', sets)
         self.assertIn("/^r[0-9a-f]{12}$/", self.js, "the revision is checked by its pattern")
 

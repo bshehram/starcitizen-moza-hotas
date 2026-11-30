@@ -126,15 +126,29 @@
     <p class="feed__empty" id="feed-empty">No events yet</p>
   </section>
 
-  <section class="term" id="terminal" aria-label="Claude terminal">
+  <!-- The Claude terminal (stage 4b-D): app.js fills it only when the page was served with the terminal
+       on, in live mode. The bar: the mark (a green check while Claude runs), the folder, where the
+       keyboard is, the caution, and End (for the mouse only). The body: xterm.js in #term-screen, and,
+       outside "running", the words and the choices under the last screen. The probes carry the
+       terminal's colors as their computed `color` (style.css, "Claude terminal"); they draw nothing. -->
+  <section class="term" id="terminal" aria-label="Claude terminal" tabindex="-1">
     <header class="term__bar">
-      <span class="term__dot"></span>
+      <span class="term__mark" id="term-mark"><svg class="i"><use href="#i-dot"/></svg></span>
       <span class="term__name">Claude</span>
       <span class="term__cwd">controls\mappings</span>
-      <span class="term__hint">Later stage</span>
+      <span class="term__caution" id="term-caution" hidden><svg class="i"><use href="#i-warn"/></svg>Keyboard is here, not in the game</span>
+      <span class="term__hint" id="term-hint">Alt+Tab here to type</span>
+      <button class="pbtn term__end" type="button" id="term-end" tabindex="-1" hidden>End</button>
     </header>
     <div class="term__body">
-      <p class="t-dim">The Claude terminal comes in a later stage. This region is where it will run.</p>
+      <div class="term__screen" id="term-screen"></div>
+      <div class="term__state" id="term-state" hidden>
+        <p class="term__words" id="term-words"></p>
+        <p class="term__why" id="term-why" hidden></p>
+        <p class="term__install" id="term-install" hidden>Install it with <code>winget install --id Anthropic.ClaudeCode -e --source winget --scope user</code></p>
+        <div class="term__choices" id="term-choices"></div>
+      </div>
+      <div class="term__probes" id="term-probes" aria-hidden="true"><i data-c="background"></i><i data-c="foreground"></i><i data-c="cursor"></i><i data-c="cursorAccent"></i><i data-c="selectionBackground"></i><i data-c="black"></i><i data-c="red"></i><i data-c="green"></i><i data-c="yellow"></i><i data-c="blue"></i><i data-c="magenta"></i><i data-c="cyan"></i><i data-c="white"></i><i data-c="brightBlack"></i><i data-c="brightRed"></i><i data-c="brightGreen"></i><i data-c="brightYellow"></i><i data-c="brightBlue"></i><i data-c="brightMagenta"></i><i data-c="brightCyan"></i><i data-c="brightWhite"></i></div>
     </div>
   </section>
 </div></div>

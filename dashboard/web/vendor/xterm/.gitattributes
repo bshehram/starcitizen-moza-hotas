@@ -1,0 +1,2 @@
+# The vendored release files are kept byte for byte (tests/test_vendor.py checks their SHA-256).
+* -text

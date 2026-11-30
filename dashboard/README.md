@@ -274,10 +274,40 @@ Two settings in `data/config.json`, under `"window"`, make the service follow th
 The service reads them when it starts, so run `stop` and `start` after a change. `status` shows
 a "Window" line with what it decided last.
 
+## The Claude terminal
+
+The terminal region beside the views (below them in portrait) can run Claude Code in the repo's
+folder, with your session brief. It is **off** until you turn it on: put
+`"terminal": {"enabled": true}` in `data/config.json` and restart the service (`stop`, `start`).
+It needs Claude Code itself:
+`winget install --id Anthropic.ClaudeCode -e --source winget --scope user`.
+
+- **Only in the dashboard's own window** (the one the shortcut opens, or the one that opens with the
+  game). A plain browser tab still shows every view, and its terminal region says where the
+  terminal runs. If the window itself says that, close it and open it again with the shortcut.
+- **The keyboard.** The bar says where your keys go: "Typing here", "Click to type", or "Alt+Tab
+  here to type". The dashboard never takes the focus by itself. While the window has the keyboard,
+  the game is running and you are in a ship, the bar also says "Keyboard is here, not in the
+  game". Whether the game still reads the stick and throttle then is something to try once on the
+  ground; if it does, `"caution": false` in the same `terminal` block hides that line.
+- **Keys** work as in a normal terminal, with a few exceptions. Shift+Enter makes a new line, Ctrl+C
+  copies when text is selected (otherwise it interrupts), Ctrl+V pastes, and F11 is the window's full
+  screen. Ctrl+W, Ctrl+N and Ctrl+T belong to the browser, not to Claude: Ctrl+W (deleting a word in
+  many terminals) closes the window, and Claude ends a minute later. Links in Claude's output are
+  not opened by a click. Selecting
+  with the mouse works when the page is shown at full size. In a layout forced on a window of the
+  other shape, or in a 4K browser tab, it is switched off, because it would select the wrong text there.
+- **When Claude is not running** the last screen stays, dimmed, with what happened and what you
+  can do, each choice a button and a key: start it, continue the last conversation, or start a new
+  one after the service restarted. The small "End" button in the bar ends a Claude that no longer
+  answers its own keys.
+- The panel is drawn by **xterm.js** 6.0.0 and its fit add-on 0.11.0, kept unchanged in
+  `web/vendor/xterm/` with their MIT licenses (`THIRD_PARTY_NOTICES`). Nothing is fetched from the
+  internet.
+
 ## Setting up on a fresh Windows install
 
-The dashboard is not finished, so this list is short. It will grow as a later stage adds the
-Claude terminal. Every step is safe to repeat.
+The dashboard is not finished, so this list is short. Every step is safe to repeat.
 
 1. **Python 3.12 or newer**, with `python` on your PATH. The dashboard needs nothing else: it
    uses the standard library only. (The other tools in this repo need
@@ -304,7 +334,9 @@ Claude terminal. Every step is safe to repeat.
    itself at sign-in" above. It names the Python it was run with, so run it again after moving to
    a new Python (`status` says when that is needed).
 
-Not needed yet, because that stage is not built: installing Claude Code for the terminal panel.
+Only for the Claude terminal, which is off until you turn it on: Claude Code itself, with
+`winget install --id Anthropic.ClaudeCode -e --source winget --scope user` ("The Claude terminal"
+above).
 
 `timeline` finds the game folder from where this repo sits inside it. In a copy of the repo
 somewhere else, add `--live <path to the LIVE folder>` or give the log file's path.
@@ -316,7 +348,7 @@ overwritten before it has been read: if another program holds it, the dashboard 
 is damaged, the dashboard renames it to `state.damaged.json` and starts afresh, so your timers can
 still be recovered from that copy. A later damaged file goes to `state.damaged-2.json` and so on:
 the first copy is never replaced. A file saved with a byte-order mark (as Windows PowerShell
-does) is read normally. The code that came from another open-source project is
-credited in `THIRD_PARTY_NOTICES`. The design for the whole dashboard is `PLAN.md` in this folder.
+does) is read normally. The code that came from other open-source projects (CSR, and
+xterm.js for the terminal) is credited in `THIRD_PARTY_NOTICES`. The design for the whole dashboard is `PLAN.md` in this folder.
 
 Back to the [project README](../README.md).
