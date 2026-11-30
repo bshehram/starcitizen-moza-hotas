@@ -65,7 +65,9 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   fence, the report's length) in the brief by hand. It is stated in `../SCBOT.md` (*Which
   model*, *How I work*, *Running a crew*, *Until the guard is installed*), both role prompts,
   both definitions (frontmatter and description), the guide, root `../CLAUDE.md` (*Crew
-  prompts*) and `CREW_ROLES` in `../tools/scbot.py`: change them together.
+  prompts*) and `CREW_ROLES` in `../tools/scbot.py`: change them together. `python
+  tools/scbot.py check` fails when a definition's `model:` line, source or installed copy,
+  differs from `CREW_ROLES` (since 2026-11-29).
 - **A crew member never commits, pushes or stages; a stand-alone lead commits and pushes.**
   For a crew member the role prompt wins over the lead-only habits in `../SCBOT.md`.
 - **Dated state lives in two places:** the guide's *What is tested, and what is only

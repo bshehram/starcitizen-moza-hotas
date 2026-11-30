@@ -238,7 +238,9 @@ no guard, a session that fills up simply stops.
    ```
    python tools/scbot.py check
    ```
-   Besides the copies and the settings, it runs each hook exactly as the settings write it, to
+   Besides the copies and the settings, it checks that each sub-agent definition, the one in
+   `prompts/agents/` and its installed copy, names the model the guard holds its role to, and
+   names both models when they differ. It runs each hook exactly as the settings write it, to
    prove the Python there works, and it ends with every value that can be set, its default
    and its current value.
 5. Start a new session. The sub-agent limits are environment values, which a session reads

@@ -12,6 +12,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -2092,6 +2093,189 @@ class Install(Sandbox):
         run = subprocess.run([hook["command"]] + hook["args"], input=payload,
                              capture_output=True, env=self.env)
         self.assertEqual((run.returncode, run.stdout), (0, b""))
+
+
+# ============================================================================================
+class CrewModels(Sandbox):
+    """`check` holds the model: line of each sub-agent definition, the source and the installed
+    copy, to CREW_ROLES (2026-11-29). Until then a definition could name one model and the
+    guard's table another, and check passed."""
+
+    def setUp(self):
+        super().setUp()
+        (self.home / ".claude").mkdir()
+        (self.root / ".claude").mkdir()
+        self.where = ["--root", str(self.root), "--home", str(self.home)]
+        # A copy of the repo's sources, which install and check take as their own: the real
+        # prompts/agents/ is never edited.
+        self.src = Path(self.tmp.name) / "source"
+        real = SCRIPT.parents[1]
+        for pattern in ("tools/scbot.py", "prompts/agents/scbot-*.md", "prompts/settings/*.json"):
+            for path in real.glob(pattern):
+                copy = self.src / path.relative_to(real)
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                copy.write_bytes(path.read_bytes())
+        self.assertTrue(list((self.src / "prompts/agents").glob("scbot-*.md")))
+        real_paths = scbot.install_paths
+
+        def paths(args):
+            root, home, _ = real_paths(args)
+            return root, home, self.src
+        scbot.install_paths = paths
+        self.addCleanup(setattr, scbot, "install_paths", real_paths)
+
+    def source(self, name):
+        return self.src / "prompts/agents" / name
+
+    def installed(self, name):
+        return self.root / ".claude/agents" / name
+
+    # Bytes in and out, so that a file's line endings and byte order mark are the test's own
+    # (read_text and write_text translate line endings on Windows).
+    @staticmethod
+    def read(path):
+        return path.read_bytes().decode("utf-8")
+
+    @staticmethod
+    def write(path, text):
+        path.write_bytes(text.encode("utf-8"))
+
+    def set_model(self, path, model):
+        self.write(path, re.sub(r"(?m)^model:[^\r\n]*", "model: " + model, self.read(path),
+                                count=1))
+
+    def check(self):
+        code, out = self.cli("check", *self.where)
+        return code, out, [x for x in out.splitlines() if "model of " in x]
+
+    @staticmethod
+    def passed(label, kind):
+        return "PASS  model of %s/%s.md is %s, as CREW_ROLES gives type %s" % (
+            label, kind, scbot.CREW_ROLES[kind][0], kind)
+
+    def test_each_definition_names_its_roles_model_in_the_source_and_once_installed(self):
+        code, out, lines = self.check()                     # nothing installed yet
+        self.assertEqual(code, 1)
+        self.assertEqual(lines, [self.passed("prompts/agents", k)
+                                 for k in sorted(scbot.CREW_ROLES)])
+        self.assertEqual(self.cli("install", "--scope", "all", *self.where)[0], 0)
+        code, out, lines = self.check()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(lines, [self.passed(label, k) for k in sorted(scbot.CREW_ROLES)
+                                 for label in ("prompts/agents", ".claude/agents")])
+
+    def test_an_installed_copy_on_another_model_fails_and_names_both_models(self):
+        self.cli("install", "--scope", "all", *self.where)
+        self.set_model(self.installed("scbot-architect.md"), FABLE)
+        code, out, lines = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL  model of .claude/agents/scbot-architect.md is %s, but CREW_ROLES "
+                      "gives type scbot-architect %s" % (FABLE, OPUS), lines)
+        self.assertIn(self.passed("prompts/agents", "scbot-architect"), lines)
+        self.assertIn(self.passed(".claude/agents", "scbot-worker"), lines)
+
+    def test_a_source_on_another_model_fails_and_names_both_models(self):
+        self.cli("install", "--scope", "all", *self.where)
+        self.set_model(self.source("scbot-worker.md"), "opus")
+        code, out, lines = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL  model of prompts/agents/scbot-worker.md is opus, but CREW_ROLES "
+                      "gives type scbot-worker %s" % OPUS, lines)
+        self.assertIn(self.passed(".claude/agents", "scbot-worker"), lines)
+
+    def test_a_definition_and_its_copy_that_agree_on_another_model_fail_check(self):
+        # The case the check was added for: copies current, settings right, model wrong.
+        self.set_model(self.source("scbot-architect.md"), FABLE)
+        self.assertEqual(self.cli("install", "--scope", "all", *self.where)[0], 0)
+        code, out, lines = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("PASS  sub-agent definition scbot-architect.md is installed and current",
+                      out)
+        failed = [x for x in out.splitlines() if x.startswith("FAIL")]
+        self.assertEqual(failed, [
+            "FAIL  model of %s/scbot-architect.md is %s, but CREW_ROLES gives type "
+            "scbot-architect %s" % (label, FABLE, OPUS)
+            for label in ("prompts/agents", ".claude/agents")])
+
+    def test_no_model_line_fails_and_a_line_of_the_description_is_not_one(self):
+        path = self.source("scbot-worker.md")
+        text = re.sub(r"(?m)^model:.*\n", "", self.read(path))
+        text = text.replace("description: >-\n", "description: >-\n  model: %s\n" % OPUS, 1)
+        self.assertIn("\n  model: %s\n" % OPUS, text)
+        self.write(path, text)
+        code, out, lines = self.check()
+        self.assertIn("FAIL  model of prompts/agents/scbot-worker.md: no model: line, and "
+                      "CREW_ROLES gives type scbot-worker %s" % OPUS, lines)
+
+    def test_crlf_and_a_byte_order_mark_are_read(self):
+        self.cli("install", "--scope", "all", *self.where)
+        for path, bom in ((self.installed("scbot-architect.md"), b""),
+                          (self.installed("scbot-worker.md"), b"\xef\xbb\xbf"),
+                          (self.source("scbot-worker.md"), b"")):
+            data = path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+            path.write_bytes(bom + data)
+        code, out, lines = self.check()
+        self.assertEqual(lines, [self.passed(label, k) for k in sorted(scbot.CREW_ROLES)
+                                 for label in ("prompts/agents", ".claude/agents")])
+        self.set_model(self.installed("scbot-worker.md"), FABLE)    # keeps the CRLF and the mark
+        self.assertTrue(self.installed("scbot-worker.md").read_bytes().startswith(b"\xef\xbb\xbf"))
+        code, out, lines = self.check()
+        self.assertIn("FAIL  model of .claude/agents/scbot-worker.md is %s, but CREW_ROLES "
+                      "gives type scbot-worker %s" % (FABLE, OPUS), lines)
+
+    def test_the_type_is_the_name_line_and_one_crew_roles_lacks_fails(self):
+        worker = self.read(self.source("scbot-worker.md"))
+        self.write(self.source("scbot-reviewer.md"),
+                   worker.replace("name: scbot-worker", "name: scbot-reviewer"))
+        self.write(self.source("scbot-other.md"), worker)              # names scbot-worker
+        architect = self.read(self.source("scbot-architect.md"))       # no name: the file's
+        self.assertIn("\nname: scbot-architect\n", architect)
+        self.write(self.source("scbot-architect.md"), re.sub(r"(?m)^name:.*\n", "", architect))
+        code, out, lines = self.check()
+        self.assertIn("FAIL  model of prompts/agents/scbot-reviewer.md is %s, but CREW_ROLES "
+                      "has no type scbot-reviewer" % OPUS, lines)
+        self.assertIn("PASS  model of prompts/agents/scbot-other.md is %s, as CREW_ROLES gives "
+                      "type scbot-worker" % OPUS, lines)
+        self.assertIn(self.passed("prompts/agents", "scbot-architect"), lines)
+
+    def test_several_model_lines_or_no_frontmatter_fail(self):
+        path = self.source("scbot-worker.md")
+        self.write(path, self.read(path).replace(
+            "model: %s\n" % OPUS, "model: %s\nmodel: %s\n" % (OPUS, FABLE), 1))
+        architect = self.source("scbot-architect.md")
+        self.assertTrue(self.read(architect).startswith("---\n"))
+        self.write(architect, self.read(architect).split("\n", 1)[1])
+        code, out, lines = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL  model of prompts/agents/scbot-worker.md: 2 model: lines (%s, %s), "
+                      "and CREW_ROLES gives type scbot-worker %s" % (OPUS, FABLE, OPUS), lines)
+        self.assertIn("FAIL  model of prompts/agents/scbot-architect.md: the file does not start "
+                      "with a --- line, so it has no frontmatter", lines)
+
+    def test_frontmatter_values_lose_quotes_and_comments_and_stop_at_the_closing_line(self):
+        path = self.src / "def.md"
+        self.write(path, "---\nname: \"scbot-worker\"\nmodel: 'claude-opus-5-5' # the role's\n"
+                         "effort: xhigh # high\nempty:\nnote: # only a comment\n"
+                         "description: >-\n  model: indented\n---\nbody\nmodel: after\n")
+        keys, problem = scbot.frontmatter(path)
+        self.assertEqual((keys, problem), ({"name": ["scbot-worker"], "model": [OPUS],
+                                            "effort": ["xhigh"], "empty": [""], "note": [""],
+                                            "description": [">-"]}, ""))
+        self.assertEqual(scbot.model_line(path, "def.md"), (
+            True, "model of def.md is %s, as CREW_ROLES gives type scbot-worker" % OPUS))
+        self.write(path, "---\rname: scbot-worker\rmodel: %s\r---\r" % OPUS)      # CR alone
+        self.assertEqual(scbot.frontmatter(path),
+                         ({"name": ["scbot-worker"], "model": [OPUS]}, ""))
+        for data, said in ((b"---\nmodel: x\n", "has no closing --- line"),
+                           (b"---\nmodel: \xff\n---\n", "is not UTF-8"),
+                           (b"", "does not start with a --- line")):
+            path.write_bytes(data)
+            self.assertEqual(scbot.frontmatter(path)[0], None)
+            self.assertIn(said, scbot.frontmatter(path)[1])
+        self.assertIn("cannot be read", scbot.frontmatter(self.src / "missing.md")[1])
+        self.write(path, "---\nname: scbot-worker\nmodel:\n---\n")
+        self.assertEqual(scbot.model_line(path, "def.md"), (
+            False, "model of def.md is empty, but CREW_ROLES gives type scbot-worker %s" % OPUS))
 
 
 if __name__ == "__main__":

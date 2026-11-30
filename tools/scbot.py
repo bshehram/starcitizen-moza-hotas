@@ -44,7 +44,10 @@ USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_t
 # carries, so role_mismatch refuses any other model for a crew role either way: Fable then runs
 # as the general-purpose type with the model named in the call (prompts/CLAUDE.md, *The crew
 # model*). table_window still knows Fable's window, for that and for a session the user starts
-# on it.
+# on it. `check` holds the model: line of each sub-agent definition, the source in
+# prompts/agents/ and the installed copy, to this table (model_line), since 2026-11-29: before,
+# a definition could name one model and this table another, as one did that day, and nothing
+# said so.
 CREW_ROLES = {
     "scbot-architect": ("claude-opus-5-5", "opus"),
     "scbot-worker": ("claude-opus-5-5", "opus"),
@@ -2789,6 +2792,64 @@ def cmd_uninstall(args):
     return 1 if failed else 0
 
 
+def frontmatter(path):
+    """(keys, problem): the top-level keys of a sub-agent definition's frontmatter, the block
+    between its first two --- lines, as {key: [each value given]}. A byte order mark and CRLF
+    or CR line endings are read as nothing. Only a line that starts at its first column is a
+    key: the lines of a folded description are indented. A value loses its quotes, or a ` #`
+    comment. keys is None, and problem says why, when there is no such block to read."""
+    try:
+        text = Path(path).read_bytes().decode("utf-8-sig")
+    except OSError as error:
+        return None, "cannot be read (%s)" % error
+    except UnicodeDecodeError:
+        return None, "is not UTF-8"
+    lines = re.split(r"\r\n?|\n", text)
+    if lines[0].rstrip() != "---":
+        return None, "does not start with a --- line, so it has no frontmatter"
+    keys = {}
+    for text_line in lines[1:]:
+        if text_line.rstrip() == "---":
+            return keys, ""
+        found = re.match(r"([A-Za-z_][\w-]*)[ \t]*:(.*)$", text_line)
+        if not found:
+            continue
+        value = found.group(2).strip()
+        quoted = re.match(r"([\"'])(.*?)\1(?:[ \t]+#.*)?$", value)
+        if quoted:
+            value = quoted.group(2)
+        else:
+            value = re.split(r"(?:^|[ \t])#", value, maxsplit=1)[0].strip()
+        keys.setdefault(found.group(1), []).append(value)
+    return None, "has no closing --- line after its frontmatter"
+
+
+def model_line(path, shown):
+    """(good, text) for `check`: whether a sub-agent definition's model: line names the model
+    CREW_ROLES holds its type to. The type is the definition's name: (the agent type Claude Code
+    puts in the hook input, which the guard reads a role from), or the file's name without .md
+    when it has none. shown is the path to print."""
+    keys, problem = frontmatter(path)
+    if keys is None:
+        return False, "model of %s: the file %s" % (shown, problem)
+    kind = (keys.get("name") or [Path(path).stem])[0]
+    models = keys.get("model") or []
+    want = CREW_ROLES.get(kind, ("",))[0]
+    if not want:
+        return False, "model of %s is %s, but CREW_ROLES has no type %s" % (
+            shown, ", ".join(models) or "not set", kind)
+    if not models:
+        return False, "model of %s: no model: line, and CREW_ROLES gives type %s %s" % (
+            shown, kind, want)
+    if len(models) > 1:
+        return False, "model of %s: %d model: lines (%s), and CREW_ROLES gives type %s %s" % (
+            shown, len(models), ", ".join(models), kind, want)
+    if models[0] != want:
+        return False, "model of %s is %s, but CREW_ROLES gives type %s %s" % (
+            shown, models[0] or "empty", kind, want)
+    return True, "model of %s is %s, as CREW_ROLES gives type %s" % (shown, want, kind)
+
+
 def cmd_check(args):
     import subprocess
     root, home, source = install_paths(args)
@@ -2803,8 +2864,14 @@ def cmd_check(args):
     line(sha_text(base / "bin" / "scbot.py") == sha_text(source / "tools" / "scbot.py"),
          "installed guard matches tools/scbot.py")
     for src in sorted((source / "prompts" / "agents").glob("scbot-*.md")):
-        line(sha_text(root / ".claude" / "agents" / src.name) == sha_text(src),
+        installed = root / ".claude" / "agents" / src.name
+        line(sha_text(installed) == sha_text(src),
              "sub-agent definition %s is installed and current" % src.name)
+        # CREW_ROLES is this script's own table; the first line says whether the installed
+        # guard is this script.
+        line(*model_line(src, "prompts/agents/" + src.name))
+        if installed.is_file():
+            line(*model_line(installed, ".claude/agents/" + src.name))
     files = {"project local": root / ".claude" / "settings.local.json",
              "project": root / ".claude" / "settings.json",
              "user": home / ".claude" / "settings.json"}
@@ -2889,7 +2956,8 @@ USAGE = """usage: python tools/scbot.py <command>
   install [--scope project|user|all] [--dry-run] [--yes] [--python PATH]
                                         see prompts/SCBOT-README.md first
   uninstall [--scope project|user|all]
-  check                                 is everything installed and current; every setting
+  check                                 is everything installed and current, does each sub-agent
+                                        definition name its role's model; every setting
   hook                                  (called by Claude Code, JSON on stdin)
 """
 
