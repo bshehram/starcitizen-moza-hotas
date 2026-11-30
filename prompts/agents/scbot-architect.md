@@ -1,13 +1,13 @@
 ---
 name: scbot-architect
 description: >-
-  SCBOT crew, the Architect (Fable 5.2 at xhigh, and only that). Deep research, reviews of
+  SCBOT crew, the Architect (Opus 5.5 at xhigh, and only that). Deep research, reviews of
   plans, designs and builds, architecture, application design, and UI and visual design. Its
   output is plan files, changes to plan files, design files, mockups and review reports, never
   the implementation. Start it with a written brief (goal, read-first list, what it owns, a
   "done when" that can fail, the shape of the report). Leave `model` and `effort` out of the
   call.
-model: claude-fable-5-2
+model: claude-opus-5-5
 effort: xhigh
 disallowedTools: Agent
 color: purple

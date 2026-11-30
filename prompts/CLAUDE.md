@@ -58,6 +58,14 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
 - **Who reviews:** the Architect by default, a Worker for a pass that is mostly running
   things. It is stated in `../SCBOT.md` (*Running a crew*), both role prompts, both
   definitions' descriptions and the guide. Until 2026-11-28 Workers ran every review here.
+- **The crew model:** Opus 5.5 at xhigh for both roles, the user's rule since 2026-11-29 (the
+  Architect ran on Fable 5.2 until then). Fable 5.2 runs only when the user asks for it by
+  name, as the general-purpose type with the model named in the call, because the guard holds
+  the two crew types to their model; the lead then puts the type-based rules (the Architect's
+  fence, the report's length) in the brief by hand. It is stated in `../SCBOT.md` (*Which
+  model*, *How I work*, *Running a crew*, *Until the guard is installed*), both role prompts,
+  both definitions (frontmatter and description), the guide, root `../CLAUDE.md` (*Crew
+  prompts*) and `CREW_ROLES` in `../tools/scbot.py`: change them together.
 - **A crew member never commits, pushes or stages; a stand-alone lead commits and pushes.**
   For a crew member the role prompt wins over the lead-only habits in `../SCBOT.md`.
 - **Dated state lives in two places:** the guide's *What is tested, and what is only

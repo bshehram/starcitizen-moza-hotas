@@ -39,8 +39,14 @@ USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_t
               "output_tokens")
 # The two crew roles: sub-agent type -> (the model the role is written for, the alias the Agent
 # tool takes). A role is only ever read from the agent type Claude Code puts in the hook input.
+# Both run on Opus 5.5 since 2026-11-29, the user's rule; the Architect ran on Fable 5.2 until
+# then. The user may still ask for Fable by name, but an Agent call cannot show whose request it
+# carries, so role_mismatch refuses any other model for a crew role either way: Fable then runs
+# as the general-purpose type with the model named in the call (prompts/CLAUDE.md, *The crew
+# model*). table_window still knows Fable's window, for that and for a session the user starts
+# on it.
 CREW_ROLES = {
-    "scbot-architect": ("claude-fable-5-2", "fable"),
+    "scbot-architect": ("claude-opus-5-5", "opus"),
     "scbot-worker": ("claude-opus-5-5", "opus"),
 }
 # The documented way to start a lead is to type one of these first (prompts/SCBOT-README.md).

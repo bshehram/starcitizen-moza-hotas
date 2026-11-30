@@ -852,20 +852,48 @@ class Lead(Sandbox):
         self.assertTrue(self.denied(self.tool("SendMessage", to="a3", message="more")))
 
     def test_each_role_runs_on_its_own_model_and_effort(self):
+        # Both roles on Opus 5.5 at xhigh since 2026-11-29 (the user's rule); the Architect was
+        # on Fable 5.2 until then.
+        self.assertEqual(scbot.CREW_ROLES, {"scbot-architect": (OPUS, "opus"),
+                                            "scbot-worker": (OPUS, "opus")})
         self.transcript("s1", 100_000)
-        ok = [dict(subagent_type="scbot-architect"), dict(subagent_type="scbot-architect",
-              model="fable"), dict(subagent_type="scbot-worker", model="opus", effort="xhigh"),
+        ok = [dict(subagent_type="scbot-architect"),
+              dict(subagent_type="scbot-architect", model="opus"),
+              dict(subagent_type="scbot-architect", model=OPUS, effort="xhigh"),
+              dict(subagent_type="scbot-worker", model="opus", effort="xhigh"),
               dict(subagent_type="scbot-worker", model=OPUS),
-              dict(subagent_type="scbot-architect", model=FABLE),
-              dict(subagent_type="general-purpose", model="haiku")]
-        bad = [dict(subagent_type="scbot-architect", model="opus"),
+              dict(subagent_type="general-purpose", model="haiku"),
+              dict(subagent_type="general-purpose", model="fable")]
+        bad = [dict(subagent_type="scbot-architect", model="fable"),
+               dict(subagent_type="scbot-architect", model=FABLE),
+               dict(subagent_type="scbot-architect", model="sonnet"),
+               dict(subagent_type="scbot-architect", effort="high"),
                dict(subagent_type="scbot-worker", model="fable"),
                dict(subagent_type="scbot-worker", effort="high")]
-        for call in ok:
-            self.assertIsNone(self.tool("Agent", prompt="p", **call), call)
-            self.hook("PostToolUse", tool_name="Agent", tool_input={}, tool_response={})
+        for n, call in enumerate(ok):          # each start's slot is let go after its call
+            token = "t%d" % n
+            self.assertIsNone(self.tool("Agent", prompt="p", tool_use_id=token, **call), call)
+            self.hook("PostToolUse", tool_name="Agent", tool_use_id=token, tool_input={},
+                      tool_response={})
         for call in bad:
             self.assertTrue(self.denied(self.tool("Agent", prompt="p", **call)), call)
+
+    def test_an_architect_asked_for_on_fable_is_refused_and_told_why(self):
+        # The user may still ask for Fable by name, but the Agent call does not show whose
+        # request it carries, so the guard refuses it for a crew type either way and names the
+        # model to use. Fable then runs as the general-purpose type, which the guard lets by.
+        self.transcript("s1", 100_000)
+        for asked in ("fable", FABLE):
+            result = self.tool("Agent", prompt="p", subagent_type="scbot-architect", model=asked)
+            self.assertTrue(self.denied(result), asked)
+            said = self.reason(result)
+            self.assertIn("scbot-architect role runs on %s only" % OPUS, said)
+            self.assertIn("model '%s'" % asked, said)
+            self.assertIn("Leave `model` out", said)
+            self.assertNotIn("claude-fable-5-2 only", said)
+        self.assertEqual(self.running(), 0)             # a refused start holds no slot
+        self.assertIsNone(self.tool("Agent", prompt="p", subagent_type="general-purpose",
+                                    model=FABLE))
 
     def test_a_fork_is_refused_from_40_exactly(self):
         self.transcript("s1", 399_999)
@@ -1598,16 +1626,47 @@ class Sessions(Sandbox):
             self.assertFalse(self.denied(self.tool("Write", "c",
                                                    file_path=self.root.as_posix() + "/" + f)))
         self.assertEqual(self.session("c")["prompt_file"], "SCBOT.md")
-        self.transcript("d", 100_000, OPUS)
+        self.transcript("d", 100_000, FABLE)
         said = self.context(self.hook("UserPromptSubmit", "d",
                                       prompt="@prompts/SCBOT-ARCHITECT.md design the page"))
-        self.assertIn("written for claude-fable-5-2", said)
+        self.assertIn("written for claude-opus-5-5", said)
         self.assertFalse(self.denied(self.tool("Write", "d",
                                                file_path=self.root.as_posix() + "/tools/x.py")))
         self.transcript("e", 100_000, OPUS)
         self.hook("UserPromptSubmit", "e", prompt="hi")
         self.hook("UserPromptSubmit", "e", prompt="read prompts/SCBOT-WORKER.md please")
         self.assertEqual(self.session("e")["prompt_file"], "")
+
+    def test_a_lead_started_on_a_role_prompt_is_told_when_its_model_is_not_the_roles(self):
+        # Since 2026-11-29 both roles are written for Opus 5.5 at xhigh. A lead's model is the
+        # user's choice in the client, so the guard only says so, and only for a role prompt.
+        cases = [("a1", FABLE, "@prompts/SCBOT-ARCHITECT.md design the page", True),
+                 ("a2", FABLE, "@SCBOT-ARCHITECT.md", True),
+                 ("w1", FABLE, "@prompts/SCBOT-WORKER.md fix the test", True),
+                 ("a3", OPUS, "@prompts/SCBOT-ARCHITECT.md design the page", False),
+                 ("a4", OPUS + "[1m]", "@prompts/SCBOT-ARCHITECT.md", False),
+                 ("w2", OPUS, "@prompts/SCBOT-WORKER.md", False),
+                 ("s0", FABLE, "@SCBOT.md", False)]
+        for sid, model, prompt, told in cases:
+            self.transcript(sid, 100_000, model)
+            said = self.context(self.hook("UserPromptSubmit", sid, prompt=prompt))
+            if told:
+                self.assertIn("which is written for claude-opus-5-5 at xhigh effort", said, sid)
+                self.assertIn("Its model is %s" % model, said, sid)
+                self.assertIn("the user's choice in the client", said, sid)
+            else:
+                self.assertNotIn("written for", said, sid)
+        # Said once, at the first prompt only, and nothing is refused because of it.
+        again = self.context(self.hook("UserPromptSubmit", "a1", prompt="go on"))
+        self.assertNotIn("written for", again)
+        self.assertFalse(self.denied(self.tool("Agent", "a1", subagent_type="scbot-worker",
+                                               prompt="p")))
+        # Without a reading yet, the model the session started with (SessionStart) is used.
+        self.hook("SessionStart", "a5", source="startup", model=FABLE)
+        said = self.context(self.hook("UserPromptSubmit", "a5",
+                                      prompt="@prompts/SCBOT-ARCHITECT.md"))
+        self.assertIn("written for claude-opus-5-5", said)
+        self.assertIn("Its model is %s" % FABLE, said)
 
     def test_a_session_is_live_for_a_day_and_a_call_keeps_it_so(self):
         self.transcript("s1", 100_000)

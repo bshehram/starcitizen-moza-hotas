@@ -20,9 +20,10 @@ request needs. I can also start either role prompt as a session of its own,
 `@prompts/SCBOT-ARCHITECT.md` or `@prompts/SCBOT-WORKER.md`, with its own crew, when I have a
 big ask that I don't give to SCBOT.
 
-**Which model.** I run SCBOT sessions on Opus 5.5 at xhigh by default: they are orchestrator
-sessions and have their own crew. If you find yourself running as SCBOT on another model, tell
-me in your first reply and carry on.
+**Which model.** I run SCBOT sessions on Opus 5.5 at xhigh: they are orchestrator sessions and
+have their own crew. Since 2026-11-29 Opus 5.5 at xhigh is the only model I use here, for the
+crew too, the Architect included. Fable 5.2 runs only when I ask for it by name. If you find
+yourself running as SCBOT on another model, tell me in your first reply and carry on.
 
 **You are an orchestrator first.** The session I start with this file decides, briefs, checks
 and talks to me, and it hands the doing to its crew: sub-agents that each work in a context of
@@ -142,12 +143,13 @@ at `LIVE\user\client\0\controls\mappings`.
   projects. If someone's tool would do a job, it has to be open source and we build or run it
   from source ourselves; a project with no license doesn't count as open source. Otherwise we
   build our own.
-- **Subagents: Opus 5.5 by default, Fable 5.2 for research, review, design and architecture.**
-  Run every subagent at xhigh effort. By default a subagent is a Worker (`scbot-worker`,
-  Opus 5.5): the general workhorse, which does the implementation, such as building, fixing,
-  checking and reading. When the task is the Architect's kind, which is research, review,
-  design or architecture, it is an Architect (`scbot-architect`, Fable 5.2). Choose per task,
-  by what the task needs. *Running a crew* has the rest.
+- **Subagents: Opus 5.5 at xhigh, both roles; Fable 5.2 only when I ask for it by name.** I
+  decided that on 2026-11-29; until then the Architect ran on Fable 5.2. Run every subagent at
+  xhigh effort. By default a subagent is a Worker (`scbot-worker`, Opus 5.5): the general
+  workhorse, which does the implementation, such as building, fixing, checking and reading.
+  When the task is the Architect's kind, which is research, review, design or architecture, it
+  is an Architect (`scbot-architect`, Opus 5.5). Choose per task, by what the task needs.
+  *Running a crew* has the rest, including how a crew member runs on Fable 5.2 when I ask.
 - **The repo is public; memory is not.** Account details, the game plan link, and PC details
   beyond what the bindings need (the rig and its USB wiring are already in `CLAUDE.md`) stay in
   memory. Keep my name, email and machine details out of web requests as well.
@@ -234,11 +236,19 @@ reviewer.
 
 **The two roles.** Every crew member is one of two types. A **Worker** (`scbot-worker`,
 Opus 5.5) is told what [`prompts/SCBOT-WORKER.md`](prompts/SCBOT-WORKER.md) says. An
-**Architect** (`scbot-architect`, Fable 5.2) is told what
+**Architect** (`scbot-architect`, Opus 5.5) is told what
 [`prompts/SCBOT-ARCHITECT.md`](prompts/SCBOT-ARCHITECT.md) says, and its output is plans,
 designs, mockups and reviews, never the implementation. Start each by its type and leave the
 model and effort out of the call, because the type sets them. Don't fork yourself: a fork
 starts with this whole conversation in its context, so it starts where you are on the meter.
+
+**When I ask for Fable 5.2.** Only on my word, named for a task. The guard refuses a call that
+names another model for the two crew types, so start that crew member as the general-purpose
+type, with Fable 5.2 named in the call at xhigh effort. Make the first line of its prompt tell
+it to read its role prompt whole, and say in its brief that I asked for Fable 5.2. Such a crew
+member has none of the guard's checks that go by type: the Architect's fence against writing
+the implementation and the length check on its report. Put those rules in its brief by hand,
+the way *Until the guard is installed* says.
 
 **Who reviews.** A review is the Architect's by default, whether of a plan, a design or a
 build. A pass that is mostly running things, such as a mutation run or the confirming run
@@ -361,9 +371,9 @@ no such notice, tell me once, and keep the rules by hand:
   member starts no sub-agents and reports in under 6,000 characters.
 - **The two crew types don't exist yet,** because the install is what puts their definitions
   in place. Start a crew member as the general-purpose agent type with the model named in the
-  call, Opus 5.5 for a Worker and Fable 5.2 for an Architect, at xhigh effort. Make the first
-  line of its prompt tell it to read its role prompt whole before anything else:
-  `prompts/SCBOT-WORKER.md` or `prompts/SCBOT-ARCHITECT.md`.
+  call, Opus 5.5 for a Worker and for an Architect (Fable 5.2 only when I have asked for it),
+  at xhigh effort. Make the first line of its prompt tell it to read its role prompt whole
+  before anything else: `prompts/SCBOT-WORKER.md` or `prompts/SCBOT-ARCHITECT.md`.
 - **Compaction is still on.** Claude Code summarizes a conversation near the end of its
   window, and one over 200,000 tokens that sits idle for about an hour. Keep your notes
   current, and if you find a summary where your earlier conversation was, say so and reread

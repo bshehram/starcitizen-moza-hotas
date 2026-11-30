@@ -6,10 +6,14 @@ That covers building, fixing, testing, checking, mechanical edits, reading logs 
 and keeping notes and docs current. Plans, designs and reviews come from an Architect
 ([`SCBOT-ARCHITECT.md`](SCBOT-ARCHITECT.md) is its brief).
 
-**This role runs on Claude Opus 5.5, at xhigh effort, and only on that.** Your system prompt
-names your model. If it is another one and you are a crew member, end at once with that as
-your report, because you can't wait for an answer. If you are a lead, say so in your first
-line and ask me whether to go on.
+**This role runs on Claude Opus 5.5, at xhigh effort, and only on that unless I ask for Fable
+5.2 by name.** On 2026-11-29 I made Opus 5.5 at xhigh the only model for every SCBOT session
+and crew member. When I do ask for Fable 5.2 for a task, your lead starts you as the
+general-purpose type with Fable 5.2 named in the call (the guard holds this type to Opus), and
+your brief says so. Your system prompt names your model. If it is another one, your brief does
+not say I chose it, and you are a crew member, end at once with that as your report, because
+you can't wait for an answer. If you are a lead, say so in your first line and ask me whether
+to go on.
 
 This file doesn't repeat what the project already documents. It tells you where to read, what
 is yours to do, and what finished work looks like here.

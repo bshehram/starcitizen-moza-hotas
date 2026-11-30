@@ -31,11 +31,15 @@ context needs it:
 | Role | Model | What it does | Its prompt |
 | --- | --- | --- | --- |
 | Orchestrator | Whatever the session is set to | The usual lead: any request, my gameplay and repo routines, and running a crew | `SCBOT.md` in the repo root |
-| Architect | Claude Fable 5.2, xhigh effort | Deep research, reviews of plans, designs and builds, architecture, application design, UI and visual design. Writes plans, designs, mockups and review reports. Never the implementation | `SCBOT-ARCHITECT.md` in this folder |
+| Architect | Claude Opus 5.5, xhigh effort | Deep research, reviews of plans, designs and builds, architecture, application design, UI and visual design. Writes plans, designs, mockups and review reports. Never the implementation | `SCBOT-ARCHITECT.md` in this folder |
 | Worker | Claude Opus 5.5, xhigh effort | The workhorse: builds from a plan, fixes, tests, checks, reads logs and data, does mechanical edits, and takes review passes that are mostly running things | `SCBOT-WORKER.md` in this folder |
 
 Each role prompt covers two cases: the role as a crew member of some lead, and the role as a
 lead of its own.
+
+**One model, since 2026-11-29.** Opus 5.5 at xhigh is the only model for both roles. Until
+then the Architect ran on Fable 5.2. Fable 5.2 runs now only when I ask for it by name, and
+then the lead names it in the call (see *Starting each kind of session*).
 
 **Who reviews is a change from before.** Until 2026-11-28 every review in this project was run
 by a Worker (Opus 5.5). The prompts now give reviews to the Architect by default, because my
@@ -51,7 +55,7 @@ Open a new session and type the file, alone or followed by the request.
 | I want | Type | Model to pick first |
 | --- | --- | --- |
 | The orchestrator | `@SCBOT.md` | My usual choice |
-| An Architect as lead, with its own crew | `@prompts/SCBOT-ARCHITECT.md` | Fable 5.2 (`/model fable`, or the model picker) |
+| An Architect as lead, with its own crew | `@prompts/SCBOT-ARCHITECT.md` | Opus 5.5 (`/model opus`, or the model picker) |
 | A Worker as lead, with its own crew | `@prompts/SCBOT-WORKER.md` | Opus 5.5 (`/model opus`, or the model picker) |
 
 The model of a session I start is my choice in the client. Nothing switches it for me. If I
@@ -60,6 +64,13 @@ the guard, once installed, tells it too.
 
 A lead starts a crew member by its type, `scbot-architect` or `scbot-worker`. The type's
 definition sets the model and the effort level, so a crew member is always on the right one.
+
+When I ask for Fable 5.2 for a task, the lead starts that crew member as the general-purpose
+type instead, with Fable 5.2 named in the call at xhigh effort, a first line that sends it to
+its role prompt, and a brief that says I asked for Fable. The guard refuses another model for
+the two crew types, which is why it goes on the general-purpose type. The cost: the guard's
+checks that go by type (the Architect's fence against writing the implementation, the length
+check on the report) do not apply to it, so the lead puts those rules in its brief by hand.
 
 Starting a role with `claude --agent scbot-worker` is not the way to do it. That flag replaces
 Claude Code's whole system prompt with the definition, and the definition takes the sub-agent
@@ -81,7 +92,7 @@ only.
 | A sub-agent hands over at 80 percent of its context | Guard: tells it at 60, 75 and 80 percent, and at 80 refuses reading and searching while leaving writing, commands, messaging and reporting open. It may still read its own notes folder, its report files and the files it changed itself in that run; a write call that failed, and so changed nothing, opens nothing. Instruction: at 60 it plans the rest of the task to fit, at 75 it wraps up (finishes the step in hand, leaves no half-edited file, and can say exactly which tests pass and which fail), at 80 only the handoff note and the report are left | A fresh sub-agent continues from the handoff note. The guard sees tool calls only: a `cat` through the shell still reads a file, and a `claude` started from the shell is not counted. So the cap on reading is a prompt to wrap up, not a wall |
 | At most six sub-agents running at once per session | Claude Code: `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=6`. Guard: counts the running ones itself, for the sub-agent tool and the `Workflow` tool alike, and also refuses a message that would restart a finished sub-agent while six run. Each start it lets through holds a slot until the sub-agent is seen starting, so several starts in one message cannot all pass the count | When one finishes, the next may start. There is no limit on how many a session starts over its life. The count mends itself: a sub-agent whose transcript has been silent for 30 minutes, or whose session ended, no longer counts, and counts again as soon as it acts again. `python tools/scbot.py crew --session SCBOT-1` lists them, and `crew clear --session SCBOT-1 <id>` frees the slot of one that has really ended (one active in the last five minutes only with `--force`). The guard cannot stop a workflow from starting several agents at once: it counts each one and refuses the next start while six or more run |
 | A sub-agent does not start sub-agents | Instruction: it is a rule in both role prompts, because a lead's six count only what it started and a nested agent's report would never reach the lead. Claude Code: `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` withholds the tool, and the two definitions remove it. Guard: refuses the call if one ever gets through | Three locks behind the rule, any one of which is enough |
-| Architect on Fable 5.2 only, Worker on Opus 5.5 only, both at xhigh | Claude Code: each definition names its model and effort. Guard: refuses a call that asks for another model or effort for those two types | For a session I start myself, the model is my own choice |
+| Architect and Worker on Opus 5.5 only, both at xhigh | Claude Code: each definition names its model and effort. Guard: refuses a call that asks for another model or effort for those two types | For a session I start myself, the model is my own choice. A crew member on Fable 5.2, which runs only when I ask for it, is started as the general-purpose type, which the guard does not hold to a model and does not fence by type |
 | The Architect does not write the implementation | Guard: refuses a `scbot-architect` sub-agent's file edits to the profile, the tools, the dashboard's code, page and tests, and the generated folders. Instruction: the rest, and all of it for a session I start with the Architect's prompt, which the guard treats as a lead like any other | It can still run commands, so this is a fence, not a wall |
 | A question for me reaches me | Claude Code: a lead has the question tool, a sub-agent does not. Instruction: a sub-agent sends its question to its lead and keeps working on what does not depend on it. The lead asks me and passes my answer back | A sub-agent with nothing else to do ends with the question at the top of its report, and the lead resumes it with the answer |
 | A crew member's final report is at most 6,000 characters | Guard: sends a longer one back from a `scbot-architect` or `scbot-worker`, saves the full text to a file, and asks for a summary that names the file. It sends one back at most twice, so it can never loop. Other sub-agent types have no length rule | Every final report is also saved under `.claude/scbot/reports/`, so it survives a lead that has closed |
@@ -146,8 +157,8 @@ Until the install has been run, none of the guard's behavior exists, and this is
   work. `add`, `list`, `note` and `done` do.
 - **The two sub-agent types do not exist yet,** because the install puts their definitions in
   place. Until then a lead starts a crew member as the general-purpose type, with the model
-  named in the call (Opus 5.5 for a Worker, Fable 5.2 for an Architect) at xhigh effort, and a
-  first line that tells it to read its role prompt.
+  named in the call (Opus 5.5 for either role, Fable 5.2 only when I have asked for it) at
+  xhigh effort, and a first line that tells it to read its role prompt.
 - **The meter can be read by hand.** This prints how full the current session's context is,
   and each of its sub-agents', in percent, using the same code the guard uses:
   ```
