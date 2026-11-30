@@ -710,6 +710,147 @@ class Theme:
                 "pale_light": self.pale_light, "appearance": self.appearance}
 
 
+# ---------------------------------------------------------------------------- the settings pop-up's write
+# Settings stage S3 (design/settings/SETTINGS.md, "The endpoint"): POST /api/settings changes one key
+# of data/config.json, the user's own file. Refuse, never repair: a file the service cannot write back
+# exactly as it is but for that key is not written at all. Every other key, every "_" comment and the
+# order of the keys stay; the file's signature is looked at again before each try of the rename, so a
+# save by the user's editor meanwhile is never replaced by the older copy with one key changed.
+
+SETTING_KEYS = ("theme.base", "theme.appearance", "page.orientation")
+SETTING_VALUE_MAX = 32                  # characters of a value the endpoint takes
+CONFIG_DEPTH_MAX = 32                   # a config.json nested deeper is not changed
+CONFIG_SHOWN = "data/config.json"       # how the answers name the file: never by its path
+
+
+class SettingRefused(Exception):
+    """The settings write was not made: the answer's status and its `error`."""
+
+    def __init__(self, status, error):
+        super().__init__(error)
+        self.status, self.error = status, error
+
+
+def not_a_settings_file(why):
+    """409: a config.json the service will not change, and why (`why` names the key where it can)."""
+    return SettingRefused(409, "%s is not a settings file the service can change (%s): fix or remove it"
+                          % (CONFIG_SHOWN, why))
+
+
+def setting_value(key, value):
+    """The text a setting is stored as (`theme.base` canonical "r,g,b"), or BadRequest with the
+    endpoint's reason. Judged before the lock: no file is read for it."""
+    if not isinstance(key, str) or key not in SETTING_KEYS:
+        raise BadRequest("key must be one of: %s" % ", ".join(SETTING_KEYS))
+    if key == "theme.base":
+        rgb = themelib.parse_base(value) if isinstance(value, str) and len(value) <= SETTING_VALUE_MAX else None
+        if rgb is None:
+            raise BadRequest("three whole numbers from 0 to 255, like 0,0,255")
+        return "%d,%d,%d" % tuple(rgb)
+    words = themelib.APPEARANCES if key == "theme.appearance" else config.ORIENTATIONS
+    if not isinstance(value, str) or value not in words:
+        raise BadRequest("%s must be one of: %s" % (key.split(".")[1], ", ".join(words)))
+    return value
+
+
+def _shown_key(path):
+    """A key's dotted path as an answer names it: quoted, control and bidi characters out, cut."""
+    return '"%s"' % clean_text(path)[:80]
+
+
+def unwritable(obj, path=""):
+    """The first value of a config.json object (by its dotted path) that would not come back
+    unchanged once written as UTF-8 JSON: a number that is not finite (`NaN`, `1E400`, which JSON
+    cannot write and json_text would turn into null), or a text or a key holding a lone surrogate
+    (UTF-8 cannot hold one). (path, what), or None. The object nests at most CONFIG_DEPTH_MAX deep
+    (looked at before), so the walk cannot recurse too far."""
+    if isinstance(obj, float) and not math.isfinite(obj):
+        return path, "a number JSON cannot write (NaN or infinity)"
+    if isinstance(obj, str):
+        return (path, "a text UTF-8 cannot hold (a lone surrogate)") if SURROGATES.search(obj) else None
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            p = k if not path else "%s.%s" % (path, k)
+            if SURROGATES.search(k):
+                return p, "a key UTF-8 cannot hold (a lone surrogate)"
+            found = unwritable(v, p)
+            if found:
+                return found
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            found = unwritable(v, "%s[%d]" % (path, i))
+            if found:
+                return found
+    return None
+
+
+def settings_text(obj, crlf):
+    """The bytes of config.json holding `obj`: json.dumps at an indent of 2, the file's own line ends
+    (CRLF when the bytes read held one), one line end after the last brace, UTF-8 with no byte-order
+    mark. Not json_text, which would mend a NaN: here the file is refused (SettingRefused 409) when a
+    value would not come back unchanged, when the text does not parse back equal to `obj`, and when
+    the text would be over config.MAX_CONFIG_BYTES: the indent can make a compact file under the
+    limit several times larger (a one-line array of 400 KB came out at 2.6 MB, review T081 F1), and
+    the service's own reader refuses such a file, so every setting would take its default at the
+    next start."""
+    found = unwritable(obj)
+    if found:
+        raise not_a_settings_file("%s holds %s" % (_shown_key(found[0]), found[1]))
+    try:
+        text = json.dumps(obj, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+        data = (text.replace("\n", "\r\n") if crlf else text).encode("utf-8")
+        if len(data) > config.MAX_CONFIG_BYTES:
+            raise not_a_settings_file("written again it would be larger than %d KB, the most the service reads"
+                                      % (config.MAX_CONFIG_BYTES // 1024))
+        same = json.loads(data.decode("utf-8")) == obj
+    except (ValueError, RecursionError) as e:              # UnicodeError is a ValueError
+        raise not_a_settings_file("it holds a value that would not come back unchanged (%s)" % e.__class__.__name__)
+    if not same:
+        raise not_a_settings_file("it holds a value that would not come back unchanged")
+    return data
+
+
+def replace_if_unchanged(path, data, signature):
+    """atomic_write's temporary file and rename, with one addition: the file's signature
+    (config.config_signature: size and st_mtime_ns, or "missing") is looked at again immediately
+    before each try of the rename, and when it is not `signature` nothing is written and
+    SettingRefused(503) is raised. The rename is retried for up to 2 s while another program holds
+    the file, as atomic_write's is; a write by that program meanwhile changes the signature. The
+    temporary file is removed whatever happens.
+
+    A known limit, accepted by the user (2026-11-29, review T081 F5): an editor's save that lands
+    between the last look and the end of the rename, the rename itself included, is replaced by
+    this older copy with one key changed, and the editor sees no error. Measured: 38 of 600 saves
+    made 0 to 3 ms after a request started were lost; the rename takes about 0.3 ms. So only a save
+    within a few milliseconds of a click in the pop-up can be hit, which a person is not expected
+    to do (a script or an auto-save could). No lock is shared with other programs, and holding the
+    old file open against writers is no cure: os.replace over a file held that way is refused."""
+    path = Path(path)
+    tmp = path.with_name("%s%d-%s-%s.tmp" % (TEMP_PREFIX, os.getpid(), secrets.token_hex(4), path.name))
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        for attempt in range(40):
+            if config.config_signature(path) != signature:
+                raise SettingRefused(503, "%s changed while it was being written: nothing was changed, try again"
+                                     % CONFIG_SHOWN)
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == 39 or os.path.isdir(path):     # a folder in its place never goes away by waiting
+                    raise
+                time.sleep(0.05)
+    finally:
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+
+
 class Service:
     def __init__(self, data_dir, log_path, settings=None, mode="live", clock=None, probe=None,
                  names=None, feeder=None, background=False, notes=(), replay_info=None,
@@ -1084,6 +1225,7 @@ class Service:
         srv.route("POST", "/api/view/live", self._api_live, CHANGE)
         srv.route("POST", "/api/timers/add", self._api_timer_add, CHANGE)
         srv.route("POST", "/api/timers/remove", self._api_timer_remove, CHANGE)
+        srv.route("POST", "/api/settings", self._api_settings, CHANGE)   # settings stage S3: one key of config.json
         srv.route("GET", "/rig/actions.json", self._rig_actions, READ)   # from the data folder (ACTIONS.md §5.6)
         if self.terminal is not None:                  # stage 4b-B (dashboard/STATE.md, "The terminal")
             srv.stream("/api/terminal/out", self.terminal_stream, PRIVATE)
@@ -1251,6 +1393,110 @@ class Service:
         except Exception:                              # noqa: BLE001 - the change itself is made
             self._error("a change from the page")
 
+    # ------------------------------------------------------------------ the settings pop-up (stage S3)
+
+    def _api_settings(self, req):
+        """POST /api/settings, {"key": "<name>", "value": "<text>"} (design/settings/SETTINGS.md, "The
+        endpoint"): one of theme.base, theme.appearance, page.orientation written into config.json,
+        then read back through the live look, which is the one way a setting takes effect. Not
+        written means not applied: nothing is set from the request itself. The write runs under the
+        main lock like the other rare writes (a file held by another program costs up to 2 s)."""
+        try:
+            body = body_fields(req.json, ("key", "value"))
+            key = body["key"]
+            value = setting_value(key, body["value"])
+        except BadRequest as e:
+            return 400, {"error": str(e)}
+
+        def do(now):
+            if key == "theme.base" and self.theme_flag is not None:
+                return 409, {"error": "the base color is fixed for this run: the service was started with --base"}
+            try:
+                changed = self._write_setting(key, value)
+            except SettingRefused as e:
+                return e.status, {"error": e.error}
+            except OSError as e:                       # the write itself: held past 2 s, a full disk
+                return 503, {"error": "%s could not be written (%s): nothing was changed"
+                                      % (CONFIG_SHOWN, e.__class__.__name__)}
+            self._look_now()
+            return 200, {"ok": True, "value": value, "changed": changed, "applied": self._running_setting(key) == value,
+                         "settings": self._settings_in_force(), "theme": self._theme_block(),
+                         "page": {"orientation": self.page_orientation}}
+        return self._locked_change(do)
+
+    def _write_setting(self, key, value):
+        """Set `key` to `value` in config.json (under the lock): True when the file was written,
+        False when it held that value already (compared after parsing: "#0000FF" holds 0,0,255),
+        and then nothing is written. A missing file is made holding only the key's group. Raises
+        SettingRefused with the answer for a file it will not change, or OSError from the write."""
+        path = self.paths.config
+        if self._linked(path, include_self=True):
+            raise not_a_settings_file("it is a link, or a link is on the way to it")
+        sig = config.config_signature(path)
+        if sig is None:                                # a folder in its place, or the stat failed
+            raise SettingRefused(503, "%s cannot be read right now: try again in a moment" % CONFIG_SHOWN)
+        crlf, doubled = False, []
+        if sig == "missing":
+            obj = {}
+        else:
+            kind, obj = config.read_config(path, doubled=doubled)
+            if kind == "missing":                      # gone between the stat and the read
+                raise SettingRefused(503, "%s changed while it was being written: nothing was changed, try again"
+                                     % CONFIG_SHOWN)
+            if kind == "unreadable":
+                raise SettingRefused(503, "%s cannot be read right now: try again in a moment" % CONFIG_SHOWN)
+            if kind == "damaged":                      # an empty file is worded as one, not as "not JSON"
+                raise not_a_settings_file("it is empty" if sig[0] == 0 else obj)
+            try:                                       # its own line ends: the reader hands on the object only
+                with open(path, "rb") as f:
+                    crlf = b"\r\n" in f.read(config.MAX_CONFIG_BYTES + 1)
+            except OSError:
+                raise SettingRefused(503, "%s cannot be read right now: try again in a moment" % CONFIG_SHOWN)
+        if doubled:
+            raise not_a_settings_file("it holds the key %s twice" % _shown_key(doubled[0]))
+        if json_depth_over(obj, CONFIG_DEPTH_MAX):
+            raise not_a_settings_file("nested deeper than %d" % CONFIG_DEPTH_MAX)
+        group, name = key.split(".")
+        if group in obj and not isinstance(obj[group], dict):
+            raise not_a_settings_file("%s is there and is not an object" % _shown_key(group))
+        held = obj[group].get(name) if group in obj else None
+        if key == "theme.base":
+            parsed = themelib.parse_base(held) if held is not None else None
+            same = parsed is not None and "%d,%d,%d" % tuple(parsed) == value
+        else:
+            same = isinstance(held, str) and held == value
+        if same:
+            settings_text(obj, crlf)                   # refused as any other change would be (step 4 before 5)
+            return False
+        obj.setdefault(group, {})[name] = value        # a new key or group goes last; every other key stays
+        data = settings_text(obj, crlf)
+        replace_if_unchanged(path, data, sig)
+        self.log.info("%s: %s set to %s from the page", config.CONFIG_NAME, key, value)
+        return True
+
+    def _look_now(self):
+        """The live look on the file just written, at once and whatever its signature (two writes of
+        one size within about 1 ms can share one, THEME.md), so what the service runs with is what
+        the file says, read back through the one reader. A look that cannot read it records nothing,
+        and the loop's next look picks it up."""
+        self._theme_sig = None
+        try:
+            self._look_at_theme()
+        except Exception:                              # noqa: BLE001 - derive and the reader never raise; guarded anyway
+            self._error("looking at the theme in %s" % config.CONFIG_NAME)
+
+    def _running_setting(self, key):
+        return self._settings_in_force()[key]
+
+    def _settings_in_force(self):
+        """The three settings the service runs with now (the answer's `settings`)."""
+        return {"theme.base": self.theme.text, "theme.appearance": self.theme.appearance,
+                "page.orientation": self.page_orientation}
+
+    def _theme_block(self):
+        """`service.theme`: the theme's own block and `fixed`, true when --base fixes the base."""
+        return dict(self.theme.block(), fixed=self.theme_flag is not None)
+
     # ------------------------------------------------------------------ endpoints
 
     def _api_health(self, req):
@@ -1326,7 +1572,7 @@ class Service:
                      "pick": pick.get("view") if pick else None},
             "reference_tables": list(refdata.shared().loaded),
             "window": self.gamewin.status(),
-            "theme": dict(self.theme.block(), **{"from": self._theme_from}),
+            "theme": dict(self._theme_block(), **{"from": self._theme_from}),   # `fixed` too (stage S3)
             "page": {"orientation": self.page_orientation, "from": self._page_from},
             "actions": self._actions_status(),
             "terminal": self._terminal_status(),
@@ -2565,7 +2811,7 @@ class Service:
                "game_running": bool(self.game_running), "game_since": iso(self.game_since),
                "log_found": self.log_status not in ("missing", None),
                "replay": self._replay_block(), "terminal": bool(self.settings["terminal"]["enabled"]),
-               "theme": self.theme.block(),
+               "theme": self._theme_block(),            # with `fixed` (settings stage S3)
                "page": {"orientation": self.page_orientation}}
         if self._actions_block is not None:           # absent with SCDASH_ACTIONS=off (ACTIONS.md §5.5)
             out["actions"] = dict(self._actions_block)

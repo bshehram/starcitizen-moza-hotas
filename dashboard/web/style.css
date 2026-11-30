@@ -255,10 +255,23 @@ body { position: relative; }
 .sw__b[aria-busy="true"], .pick[aria-busy="true"], .qmin[aria-busy="true"], .qdel[aria-busy="true"], .pbtn[aria-busy="true"] { opacity: .55; cursor: progress; }
 .sw__b:focus-visible, .pick:focus-visible, .qmin:focus-visible, .qdel:focus-visible, .pbtn:focus-visible, .qinput:focus-visible {
   outline: 2px solid var(--c-accent); outline-offset: 2px; }
+/* The settings gear (design/settings/SETTINGS.md, "The gear", stage S3): the last thing in the strip,
+   after the switcher and 10 px apart from it, since it is not a view. The strip's cell stays .sw (a
+   <div> now); the <nav> of views inside it takes no box, so every rule above for .sw holds, and the
+   gear's previous sibling is the <nav>, so .sw__b + .sw__b does not join it to the switcher. Quiet
+   until hovered, accent-colored while the pop-up is open. It never shrinks (flex: none): it was the
+   one thing in the strip's last cell that could, and a long place or ship squeezed it to 24 px
+   (review T081 F2); its 54 px (44 and the 10 apart) are why the strip takes two rows below 1554 px. */
+.sw__nav { display: contents; }
+.sw__gear { flex: none; margin-left: 10px; width: 44px; padding: 0; justify-content: center; }
+.sw__gear .i { font-size: 22px; stroke-width: 1.6; stroke-linejoin: round; }
+.sw__gear[aria-expanded="true"] { color: var(--c-accent); border-color: var(--c-accent-dim); z-index: 1; }
 
 /* Two rows: portrait, and a landscape window too narrow for one. Row one: the clock, the state,
-   the joysticks and the switcher; row two: where, the session, the ship. */
-@container page ((orientation: portrait) or (max-width: 1499px)) {
+   the joysticks and the switcher; row two: where, the session, the ship. Below 1500 px until the
+   settings gear (stage S3) took 54 px of the row: from 1500 to 1553 px it cut the place and the
+   ship that fit without it (review T081 F2), so the line is 54 px higher. */
+@container page ((orientation: portrait) or (max-width: 1553px)) {
   .strip { flex-wrap: wrap; }
   .strip > * { min-height: 76px; }
   .strip > .strip__time { flex: 1 1 150px; }
@@ -331,6 +344,90 @@ body { position: relative; }
          animation: arrive var(--ease) both; }
 .toast .i { font-size: 24px; color: var(--c-warn); stroke-linejoin: round; margin-top: 1px; }
 
+/* ------------------------------------------------------- the settings pop-up
+   design/settings/SETTINGS.md, "The pop-up" (stage S3; settings.css part 4 there is the reference).
+   A modal <dialog> outside the frame: always drawn at full size, in the middle of the window, so it
+   is sized by the window, through --win-w and --win-h (the window, divided by the very large
+   window's zoom, which the pop-up is drawn at as the rest of the page is). The desk panel's surface
+   (--c-pane-2, a 1-pixel border, the accent line along the top), 48-pixel fields and cells, nothing
+   under 18 pixels. Its content is one box (.set__box) that scrolls in a short window, so the dialog
+   itself is only its border and the dimmed page around it. */
+.set { width: min(680px, calc(var(--win-w) - 32px)); max-width: none; max-height: none; margin: auto; padding: 0;
+       overflow: visible; border: 1px solid var(--c-line-2); border-radius: 0; background: var(--c-pane-2); color: var(--c-text);
+       font: 400 var(--t-m)/1.3 var(--f-ui); font-variant-numeric: tabular-nums;
+       box-shadow: 0 18px 48px var(--c-shadow), inset 0 2px 0 var(--c-accent-dim); }
+.set::backdrop { background: var(--c-scrim); }
+.set__box { max-height: calc(var(--win-h) - 34px); overflow: auto; }
+.set__head { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-4) var(--s-4) var(--s-5);
+             border-bottom: var(--hair-2); }
+.set__h { display: flex; align-items: center; gap: var(--s-3); flex: 1 1 auto; margin: 0; outline: 0;
+          font: 600 var(--t-l)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .14em; text-transform: uppercase; }
+.set__h .i { font-size: 26px; color: var(--c-accent); stroke-width: 1.6; stroke-linejoin: round; }
+.set__x { display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; margin: 0; padding: 0;
+          border: 1px solid var(--c-line-2); border-radius: 0; background: transparent; color: var(--c-text-3); cursor: pointer; }
+.set__x .i { font-size: 24px; stroke-width: 2; }
+.set__x:hover { color: var(--c-text); border-color: var(--c-br); }
+.set__part { display: grid; gap: var(--s-3); padding: var(--s-5); }
+.set__part + .set__part { border-top: var(--hair-2); }
+.set__help { margin: 0; color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); line-height: 1.35; }
+.set__help b { font-weight: 600; color: var(--c-text); }
+/* the base color: what was typed (its own color), the field, Apply */
+.set__base { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; gap: var(--s-3); align-items: stretch; }
+.set__sw { border: 1px solid var(--c-line-2); background: var(--typed, transparent); }
+.set__sw--none { background: repeating-linear-gradient(135deg, var(--c-line) 0 6px, transparent 6px 12px); }
+.set__in { width: 100%; min-height: 48px; margin: 0; padding: 0 var(--s-3); border: 1px solid var(--c-line-2); border-radius: 0;
+           background: var(--c-bg); color: var(--c-text); font: 500 var(--t-l)/1 var(--f-ui); font-stretch: var(--w-semi);
+           letter-spacing: .04em; }
+.set__in[aria-invalid="true"] { border-color: var(--c-bad); box-shadow: inset 3px 0 0 var(--c-bad); }
+.set__in:disabled { color: var(--c-text-3); background: var(--c-pane); }
+.set .pbtn { min-height: 48px; padding: 0 var(--s-5); justify-content: center; text-transform: uppercase;
+             font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .14em; }
+.set .pbtn[disabled] { color: var(--c-text-3); border-color: var(--c-line-2); cursor: default; }
+.set__msg { display: flex; align-items: flex-start; gap: var(--s-3); margin: 0; color: var(--c-bad); font-size: var(--t-s);
+            font-stretch: var(--w-semi); font-weight: 600; line-height: 1.35; }
+.set__msg .i { font-size: 22px; margin-top: 1px; stroke-linejoin: round; }
+.set__msg--warn { color: var(--c-warn); }
+.set__msg > span, .set__gone > span { unicode-bidi: isolate; }     /* a reason the service gave: kept apart */
+/* what the service made of it: the accent, and the three that never move */
+.set__made { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-5); padding-top: var(--s-2);
+             font-size: var(--t-s); font-stretch: var(--w-semi); color: var(--c-text-2); }
+.set__made > span { display: inline-flex; align-items: center; gap: var(--s-2); }
+.set__chip { width: 34px; height: 18px; background: var(--c-accent); }
+.set__fixed .i { font-size: 20px; stroke-width: 2; stroke-linejoin: round; }
+.set__fixed .i--bad { color: var(--c-bad); }
+.set__fixed .i--warn { color: var(--c-warn); }
+.set__fixed .i--ok { color: var(--c-ok); }
+/* a choice of three: native radio buttons drawn as joined cells, like the switcher's */
+.seg { display: flex; flex-wrap: wrap; }
+.seg__b { position: relative; display: flex; align-items: center; justify-content: center; flex: 1 1 auto; min-height: 48px;
+          margin: 0 -1px 0 0; padding: 0 var(--s-4); border: 1px solid var(--c-line-2); background: var(--c-pane);
+          color: var(--c-text-3); font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .14em;
+          text-transform: uppercase; white-space: nowrap; cursor: pointer; }
+.seg__b input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.seg__b:hover { color: var(--c-text); border-color: var(--c-br); z-index: 1; }
+.seg__b:has(input:checked) { color: var(--c-text); background: var(--c-bg); box-shadow: inset 0 -3px 0 var(--c-accent);
+                             cursor: default; z-index: 1; }
+.seg__b:has(input:focus-visible), .set__x:focus-visible, .set__in:focus-visible, .set .pbtn:focus-visible {
+  outline: 2px solid var(--c-accent); outline-offset: 2px; z-index: 2; }
+.seg__b:has(input:disabled) { color: var(--c-text-3); cursor: default; opacity: .6; }
+.seg__b[aria-busy="true"] { opacity: .55; cursor: progress; }
+/* no connection, or no message yet: a signal surface (its scheme is in the rule below), every control disabled */
+.set__gone { display: flex; align-items: flex-start; gap: var(--s-3); margin: 0; padding: var(--s-4) var(--s-5);
+             background: var(--c-bad-tint); border-bottom: 1px solid var(--c-bad); border-left: 8px solid var(--c-bad);
+             color: var(--c-text); font-size: var(--t-s); font-stretch: var(--w-semi); font-weight: 600; }
+.set__gone .i { font-size: 30px; color: var(--c-bad); stroke-linejoin: round; }
+.set__foot { display: flex; align-items: center; gap: var(--s-5); padding: var(--s-4) var(--s-5); border-top: var(--hair-2);
+             background: var(--c-pane); }
+.set__where { flex: 1 1 auto; margin: 0; color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); line-height: 1.3; }
+/* a short window (a small browser tab): the parts sit closer, so the whole pop-up is in sight at 720 px;
+   under about 690 px it scrolls inside itself */
+@media (max-height: 800px) {
+  .set__part { padding: var(--s-4) var(--s-5); gap: var(--s-2); }
+  .set__head { padding: var(--s-2) var(--s-4) var(--s-2) var(--s-5); }
+  .set__foot { padding: var(--s-3) var(--s-5); }
+  .set__made { padding-top: 0; }
+}
+
 /* ------------------------------------------------------------------ alerts */
 .tops { display: grid; gap: var(--s-3); padding: var(--s-5) var(--pad) 0; }
 .tops:not(:has(> :not([hidden]):not(:empty))) { display: none; }
@@ -385,8 +482,9 @@ body { position: relative; }
    failed-preflight colors, --c-on-bad) belongs only inside one of these: a static test says so.
    The second rule says the text color again, because `color` is inherited already resolved: an
    alert's title would otherwise take the light look's dark ink from <body>. A surface added to the
-   first rule that does not set a color of its own goes in the second too (a static test checks). */
-.alert, .toast, .si--bad, .app.is-fail .view, .app.is-fail .feed { color-scheme: dark; }
+   first rule that does not set a color of its own goes in the second too (a static test checks).
+   The settings pop-up's notice (no connection) is one since stage S3; it sets its own color. */
+.alert, .toast, .si--bad, .app.is-fail .view, .app.is-fail .feed, .set__gone { color-scheme: dark; }
 .alert, .app.is-fail .view, .app.is-fail .feed { color: var(--c-text); }
 
 /* a view picked by hand: a quiet bar, with the way back */
@@ -1531,6 +1629,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
            color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
 .fitnote b { font: 500 var(--t-2xl)/1 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text); }
 .fitnote .pbtn { justify-self: start; }
+.fitnote .pbtn:focus-visible { outline-offset: -5px; }       /* inside the button: the note's overflow would cut a ring outside it */
 @media (orientation: landscape) {                                     /* Portrait chosen, a landscape window */
   :root[data-orient="portrait"] { --fw: 1080px; --fh: 1920px;
     --fs: min(tan(atan2(var(--win-w), var(--fw))), tan(atan2(var(--win-h), var(--fh))));

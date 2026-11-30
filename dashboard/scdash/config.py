@@ -188,7 +188,7 @@ def config_signature(path):
     return (st.st_size, st.st_mtime_ns)
 
 
-def read_config(path):
+def read_config(path, doubled=None):
     """The one reader of config.json, used at the start (`load_settings`) and by the service's
     live look (`Service._refresh_theme`), so one file never means two things. Returns
     (kind, value), and never raises:
@@ -203,7 +203,14 @@ def read_config(path):
     At most MAX_CONFIG_BYTES and one byte are read, from a binary handle; the text is decoded as
     utf-8-sig (Windows PowerShell 5.1 saves with a byte-order mark, which gave every setting its
     default before), and parsed with ValueError and RecursionError caught (a file nested 100,000
-    deep raised out of load_settings)."""
+    deep raised out of load_settings).
+
+    `doubled` (settings stage S3, design/settings/SETTINGS.md, "The endpoint"): a list, when given,
+    gets every key written twice in one object of the file, anywhere in it, once per repeat, in the
+    order the parser meets them (an inner object before the one around it). JSON keeps the last
+    of the two, so the settings pop-up's write, which writes the whole file again, would lose the
+    first: the endpoint refuses such a file. Without the list the file is parsed as before and
+    nothing else changes: the value returned is the same either way."""
     import json
     try:
         with open(path, "rb") as f:
@@ -218,8 +225,17 @@ def read_config(path):
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
         return "damaged", "not UTF-8"
+    hook = None
+    if doubled is not None:
+        def hook(pairs):                               # json's own object, the last of a key written twice kept
+            obj = {}
+            for k, v in pairs:
+                if k in obj:
+                    doubled.append(k)
+                obj[k] = v
+            return obj
     try:
-        obj = json.loads(text)
+        obj = json.loads(text, object_pairs_hook=hook)
     except RecursionError:
         return "damaged", "nested too deep"
     except ValueError:

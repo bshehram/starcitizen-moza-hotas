@@ -2833,5 +2833,548 @@ class EdgeHarness(unittest.TestCase):
                           inspect.getsource(c).split("\n", 1)[0], c.__name__)
 
 
+# ---------------------------------------------------------------- the settings pop-up (stage S3)
+
+KEYS = {"Tab": 9, "Escape": 27, "Enter": 13, "ArrowRight": 39, "ArrowLeft": 37}
+# The pop-up's state, read in one go.
+SET_STATE = r"""
+(() => {
+  const d = document.getElementById("settings"), a = document.activeElement;
+  const radios = (n) => [...d.querySelectorAll('input[name="' + n + '"]')].map((r) => [r.value, r.checked, r.disabled]);
+  const line = (id) => { const e = document.getElementById(id); return e.hidden ? null : e.textContent; };
+  return { open: d.open, focus: a ? a.id || a.tagName : null, inside: d.contains(a), w: d.offsetWidth,
+           field: document.getElementById("set-base").value, invalid: document.getElementById("set-base").getAttribute("aria-invalid"),
+           fieldOff: document.getElementById("set-base").disabled, applyOff: document.getElementById("set-apply").disabled,
+           app: radios("appearance"), lay: radios("orientation"),
+           busy: [...d.querySelectorAll("[aria-busy=true]")].map((e) => e.id || e.textContent.trim()),
+           gone: line("set-gone"), base: line("set-base-msg"), appMsg: line("set-app-msg"), layErr: line("set-lay-err"),
+           layMsg: line("set-lay-msg"), layHelp: document.getElementById("set-lay-help").textContent,
+           appHelp: document.getElementById("set-app-help").textContent, made: document.getElementById("set-made-t").textContent,
+           fixed: line("set-base-fixed"), expanded: document.getElementById("sw-gear").getAttribute("aria-expanded") };
+})()
+"""
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class SettingsInTheBrowser(unittest.TestCase):
+    """The gear and the settings pop-up (design/settings/SETTINGS.md, "The gear", "The pop-up", S3's
+    browser tests), on a real instance whose config.json the pop-up writes: opened by a real pointer
+    click, a real modal (Tab stays inside, Escape and the dimmed page close it, the focus goes back),
+    each of the three settings changed from it and found in the file and on the page, a refusal
+    worded in it as text, a change on its way and one saved and not read back, a second page
+    following, and the 18 px floor inside it. Every test leaves config.json as it found it."""
+
+    BASE_CONF = {"terminal": {"enabled": True}}
+
+    @classmethod
+    def setUpClass(cls):
+        from scdash import theme
+        cls.theme = theme
+        cls.scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=RUN_A_PLAN, terminal=True).start()
+        cls.edge = None
+        try:
+            cls.edge = Edge(find_edge())
+            cls.page = cls.edge.new_page(cls.scene.url, before=(FREEZE,))
+            if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
+                raise AssertionError("the page drew nothing")
+        except Exception:
+            cls.tearDownClass()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            if getattr(cls, "page", None):
+                cls.page.close()
+            if cls.edge:
+                cls.edge.close()
+        finally:
+            cls.scene.stop()
+
+    def tearDown(self):
+        self.page.call("Fetch.disable")
+        self.page.js("(() => { const d = document.getElementById('settings'); if (d.open) d.close(); })()")
+        self.page.size(1920, 1080)
+        self.write_conf(self.BASE_CONF)
+        self.wait_settings(BLUE_DARK_AUTO)
+        time.sleep(SETTLE)
+
+    # helpers
+    @property
+    def conf_path(self):
+        return self.scene.inst.data / "config.json"
+
+    def conf(self):
+        return json.loads(self.conf_path.read_text(encoding="utf-8"))
+
+    def write_conf(self, obj):
+        tmp = self.conf_path.with_name("config.json.edit")
+        tmp.write_text(json.dumps(obj), encoding="utf-8")
+        os.replace(tmp, self.conf_path)
+
+    def wait_settings(self, want, timeout=15):
+        """Until the last message says the service runs with `want` (base, appearance, orientation)."""
+        def now():
+            s = (H.state(self.scene.port) or {}).get("service") or {}
+            return (s.get("theme", {}).get("base"), s.get("theme", {}).get("appearance"), s.get("page", {}).get("orientation"))
+        ok = H.wait_until(lambda: now() == want, timeout)
+        self.assertTrue(ok, "the service runs with %r, not %r" % (now(), want))
+        self.assertTrue(self.page.wait("document.documentElement.dataset.orient === %s" % json.dumps(want[2]), 10))
+
+    def state(self):
+        return self.page.js(SET_STATE)
+
+    def key(self, name, target=None, shift=False):
+        for kind in ("rawKeyDown", "keyUp"):
+            self.page.call("Input.dispatchKeyEvent", {"type": kind, "key": name, "code": name, "modifiers": 8 if shift else 0,
+                                                      "windowsVirtualKeyCode": KEYS[name]})
+            if kind == "rawKeyDown" and name == "Enter":
+                self.page.call("Input.dispatchKeyEvent", {"type": "char", "text": "\r", "key": "Enter"})
+
+    def mouse_at(self, x, y, kinds=("mouseMoved", "mousePressed", "mouseReleased")):
+        for kind in kinds:
+            self.page.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left",
+                                                        "buttons": 1 if kind == "mousePressed" else 0, "clickCount": 1})
+
+    def open_by_gear(self):
+        self.page.click("#sw-gear")
+        self.assertTrue(self.page.wait("document.getElementById('settings').open", 5), "the gear opened nothing")
+        time.sleep(0.2)
+
+    def accent(self):
+        return self.page.js(PROBE % json.dumps(["--c-accent"]))["--c-accent"]
+
+    def accent_of(self, base):
+        return css_color(self.theme.derive(self.theme.parse_base(base))["tokens"]["--c-accent"])
+
+    def type_base(self, text):
+        self.page.click("#set-base")
+        self.page.js("document.getElementById('set-base').select()")
+        self.page.type_text(text)
+        self.key("Enter")
+
+    # the checks
+    def test_the_gear_opens_a_real_modal(self):
+        self.assertEqual(self.state()["expanded"], "false")
+        self.open_by_gear()
+        s = self.state()
+        self.assertTrue(s["inside"], "the focus starts inside the pop-up: %s" % s["focus"])
+        self.assertEqual(s["focus"], "set-h", "on its heading, so a stray key changes nothing")
+        self.assertEqual(s["expanded"], "true")
+        seen = []
+        for _ in range(12):
+            self.key("Tab")
+            s = self.state()
+            self.assertTrue(s["inside"], "Tab left the pop-up for %s" % s["focus"])
+            seen.append(s["focus"])
+        self.assertEqual(seen[:2], ["set-x", "set-base"], "Close first, then the color field")
+        self.key("Escape")
+        self.assertTrue(self.page.wait("!document.getElementById('settings').open", 3), "Escape did not close it")
+        self.page.wait("document.getElementById('sw-gear').getAttribute('aria-expanded') === 'false'", 2)   # the close event's task
+        s = self.state()
+        self.assertEqual((s["focus"], s["expanded"]), ("sw-gear", "false"), "the focus is back on the gear")
+        self.open_by_gear()
+        self.mouse_at(30, 30)                                       # the dimmed page, around the pop-up
+        self.assertTrue(self.page.wait("!document.getElementById('settings').open", 3), "a click on the dimmed page")
+        self.open_by_gear()
+        self.page.click("#set-done")
+        self.assertFalse(self.state()["open"])
+        self.open_by_gear()
+        self.page.click("#set-x")
+        self.assertFalse(self.state()["open"])
+
+    def test_the_desk_panel_closes_and_the_page_behind_is_inert(self):
+        self.page.click("#sw-more")
+        self.assertTrue(self.page.wait("!document.getElementById('panel').hidden", 3))
+        # from the keyboard (a pointer press outside the panel would close it anyway)
+        self.page.js("document.getElementById('sw-gear').focus()")
+        self.key("Enter")
+        self.assertTrue(self.page.wait("document.getElementById('settings').open", 5), "Enter on the gear opened nothing")
+        self.assertTrue(self.page.js("document.getElementById('panel').hidden"), "opening it closes the desk panel")
+        self.assertEqual(self.page.js("document.getElementById('sw-more').getAttribute('aria-expanded')"), "false")
+        self.mouse_at(*self.page.center("#sw-rig"))                 # under the dimmed page: closes it, picks nothing
+        time.sleep(SETTLE)
+        self.assertEqual(H.state(self.scene.port)["board"]["view"]["name"] != "reference", True)
+
+    def test_a_new_base_typed_and_enter(self):
+        self.open_by_gear()
+        before = self.accent()
+        self.assertEqual(before, self.accent_of("0,0,255"))
+        self.type_base("rgb(0, 255, 0)")
+        self.assertTrue(self.page.wait("getComputedStyle(document.querySelector('.set__chip')).backgroundColor === %s"
+                                       % json.dumps(self.accent_of("0,255,0")), 10), self.state())
+        self.assertEqual(self.accent(), self.accent_of("0,255,0"), "the page's accent")
+        s = self.state()
+        self.assertTrue(s["open"], "the pop-up stays open")
+        self.assertEqual(s["field"], "0,255,0", "the field shows the base in use, canonical")
+        self.assertIsNone(s["base"])
+        self.assertEqual(self.conf(), {"terminal": {"enabled": True}, "theme": {"base": "0,255,0"}}, "the file holds it")
+        self.assertTrue(s["applyOff"], "Apply is disabled while the field holds the color in use")
+
+    def test_a_color_that_is_not_one(self):
+        self.open_by_gear()
+        before = self.accent()
+        self.type_base("0,300,0")
+        self.assertTrue(self.page.wait("!document.getElementById('set-base-msg').hidden", 10), self.state())
+        s = self.state()
+        self.assertEqual(s["base"], "Not taken: three whole numbers from 0 to 255, like 0,0,255. The color is unchanged.")
+        self.assertEqual(s["invalid"], "true")
+        self.assertTrue(self.page.js("document.getElementById('set-sw').classList.contains('set__sw--none')"), "hatched")
+        self.assertEqual(self.accent(), before)
+        self.assertEqual(self.conf(), self.BASE_CONF, "the file unchanged")
+        self.assertEqual(s["busy"], [], "the controls are free again")
+
+    def test_light_and_portrait_from_the_pop_up(self):
+        self.open_by_gear()
+        light = css_color(self.theme.derive(self.theme.parse_base("0,0,255"), self.theme.LIGHT)["tokens"]["--c-bg"])
+        self.page.click('label.seg__b:has(input[value="light"])')
+        self.assertTrue(self.page.wait("getComputedStyle(document.body).backgroundColor === %s" % json.dumps(light), 10),
+                        self.state())
+        self.page.click('label.seg__b:has(input[value="portrait"])')
+        self.assertTrue(self.page.wait("document.documentElement.dataset.orient === 'portrait'", 10), self.state())
+        time.sleep(0.5)
+        fr = self.page.js(FRAME)
+        self.assertEqual((fr["lw"], fr["lh"]), (1080, 1920), "the frame's layout size")
+        self.assertIsNotNone(fr["note"], "the note is drawn")
+        s = self.state()
+        self.assertEqual(s["w"], 680, "the pop-up's own size does not follow the frame")
+        self.assertTrue(s["open"])
+        self.assertEqual(s["layMsg"], "This window is landscape (1920 x 1080): the portrait layout is drawn at 56 % "
+                                      "to fit it, so its text is smaller than usual.")
+        self.assertEqual(s["layHelp"], "Follow the window draws the layout that fits this window at full size.")
+        self.assertIn("56 %", fr["note"]["text"], "the same percentage as the note's")
+        self.assertEqual(self.conf(), {"terminal": {"enabled": True}, "theme": {"appearance": "light"},
+                                       "page": {"orientation": "portrait"}})
+        self.assertEqual([r for r in s["app"] if r[1]], [["light", True, False]])
+        self.assertEqual([r for r in s["lay"] if r[1]], [["portrait", True, False]])
+
+    def test_the_note_s_button_opens_it(self):
+        self.write_conf(dict(self.BASE_CONF, page={"orientation": "portrait"}))
+        self.wait_settings(("0,0,255", "dark", "portrait"))
+        time.sleep(0.5)
+        self.page.click("#fitnote-set")
+        self.assertTrue(self.page.wait("document.getElementById('settings').open", 5), "the note's button opened nothing")
+        self.assertEqual(self.state()["expanded"], "true")
+        self.key("Escape")
+        self.assertTrue(self.page.wait("document.activeElement.id === 'fitnote-set'", 3), "the focus back on the button")
+
+    def test_a_press_in_the_field_let_go_outside_is_a_selection(self):
+        self.open_by_gear()
+        x, y = self.page.center("#set-base")
+        self.mouse_at(x, y, ("mouseMoved", "mousePressed"))
+        for step in range(1, 6):
+            self.page.call("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x - 120 * step, "y": y - 80 * step,
+                                                        "button": "left", "buttons": 1})
+        self.mouse_at(max(5, x - 600), max(5, y - 400), ("mouseReleased",))
+        time.sleep(0.3)
+        self.assertTrue(self.state()["open"], "a press in the field let go on the dimmed page leaves it open")
+        self.mouse_at(30, 30)
+        self.assertTrue(self.page.wait("!document.getElementById('settings').open", 3))
+
+    def held(self, seconds=10):
+        end = time.monotonic() + seconds
+        while True:
+            self.page.pump(0.1)
+            got = self.page.take_events("Fetch.requestPaused")
+            if got or time.monotonic() >= end:
+                return got
+
+    def test_a_change_on_its_way_and_one_saved_not_picked_up(self):
+        self.open_by_gear()
+        self.page.call("Fetch.enable", {"patterns": [{"urlPattern": "*/api/settings*"}]})
+        self.page.click('label.seg__b:has(input[value="light"])')
+        got = self.held()
+        self.assertEqual(len(got), 1)
+        s = self.state()
+        self.assertEqual([r[2] for r in s["app"]], [True, True, True], "the group's radio buttons are disabled")
+        self.assertEqual(s["busy"], ["Light"], "the clicked cell is busy")
+        self.page.js("document.querySelector('input[value=light]').focus()")
+        self.key("ArrowRight")
+        time.sleep(0.3)
+        self.assertEqual(self.page.take_events("Fetch.requestPaused"), [], "an arrow key sends nothing")
+        self.assertEqual([r for r in self.state()["app"] if r[1]], [["light", True, True]], "and changes nothing")
+        # answered: saved, and not read back yet
+        body = {"ok": True, "value": "light", "changed": True, "applied": False,
+                "settings": {"theme.base": "0,0,255", "theme.appearance": "dark", "page.orientation": "auto"},
+                "theme": {}, "page": {}, "view": {}}
+        import base64 as b64
+        self.page.call("Fetch.fulfillRequest", {"requestId": got[0]["params"]["requestId"], "responseCode": 200,
+                                                "responseHeaders": [{"name": "Content-Type", "value": "application/json"}],
+                                                "body": b64.b64encode(json.dumps(body).encode()).decode()})
+        self.assertTrue(self.page.wait("!document.getElementById('set-app-msg').hidden", 5))
+        time.sleep(1.5)                                             # messages that do not carry it come and go
+        s = self.state()
+        self.assertEqual(s["appMsg"], "Saved. The service has not picked it up yet.")
+        self.assertEqual(s["busy"], ["Light"], "still busy until a message carries the value")
+        self.assertEqual(self.page.js("document.getElementById('set-app-msg').className"), "set__msg set__msg--warn")
+        self.write_conf(dict(self.BASE_CONF, theme={"appearance": "light"}))   # the service picks it up
+        self.assertTrue(self.page.wait("document.querySelectorAll('#settings [aria-busy=true]').length === 0", 10), self.state())
+        s = self.state()
+        self.assertIsNone(s["appMsg"], "the line goes with the message that carries it")
+        self.assertEqual([r for r in s["app"] if r[1]], [["light", True, False]], "free again")
+
+    def test_a_reason_from_the_service_is_text(self):
+        self.open_by_gear()
+        self.page.call("Fetch.enable", {"patterns": [{"urlPattern": "*/api/settings*"}]})
+        self.page.click('label.seg__b:has(input[value="system"])')
+        got = self.held()
+        reason = 'data/config.json is <b id="x">not</b> <img src=x onerror="window.__pwned=1">'
+        import base64 as b64
+        self.page.call("Fetch.fulfillRequest", {"requestId": got[0]["params"]["requestId"], "responseCode": 409,
+                                                "responseHeaders": [{"name": "Content-Type", "value": "application/json"}],
+                                                "body": b64.b64encode(json.dumps({"error": reason}).encode()).decode()})
+        self.assertTrue(self.page.wait("!document.getElementById('set-app-msg').hidden", 5))
+        s = self.state()
+        self.assertEqual(s["appMsg"], "Not saved: " + reason + ".")
+        self.assertEqual(self.page.js("document.querySelectorAll('#set-app-msg b, #set-app-msg img').length"), 0)
+        self.assertIsNone(self.page.js("window.__pwned || null"))
+        self.assertEqual([r for r in s["app"] if r[1]], [["dark", True, False]], "the refused choice is put back")
+        self.assertEqual(self.conf(), self.BASE_CONF)
+
+    def test_a_second_page_follows(self):
+        other = self.edge.new_page(self.scene.url, before=(FREEZE,))
+        try:
+            self.assertTrue(other.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20))
+            other.click("#sw-gear")
+            self.assertTrue(other.wait("document.getElementById('settings').open", 5))
+            self.open_by_gear()
+            self.page.click('label.seg__b:has(input[value="landscape"])')
+            self.assertTrue(other.wait("document.querySelector('#settings input[value=landscape]').checked", 10),
+                            "the other page's open pop-up follows")
+            self.assertEqual(other.js("document.documentElement.dataset.orient"), "landscape")
+        finally:
+            self.edge.browser.call("Target.closeTarget", {"targetId": other.target_id})
+            other.close()
+
+    def test_no_text_under_18_px_inside_it(self):
+        problems = []
+        self.open_by_gear()
+        for w, h in ((1920, 1080), (1080, 1920), (1280, 720)):
+            self.page.size(w, h)
+            time.sleep(0.3)
+            for x in self.page.js(SMALL_TYPE):
+                problems.append("%dx%d: %s" % (w, h, x))
+        self.assertEqual(problems, [])
+        self.assertGreater(self.page.js("document.querySelectorAll('#settings *').length"), 40, "the walk sees the pop-up")
+
+    # the fix round of review T081 (F2 to F4, and its uncaught mutations)
+    def fulfill(self, request, status, body):
+        import base64 as b64
+        self.page.call("Fetch.fulfillRequest", {"requestId": request["params"]["requestId"], "responseCode": status,
+                                                "responseHeaders": [{"name": "Content-Type", "value": "application/json"}],
+                                                "body": b64.b64encode(json.dumps(body).encode()).decode()})
+
+    def test_the_gear_keeps_its_size_and_the_names_stay_whole(self):
+        # F2: the gear was the one thing in the strip's last cell that shrank (to 24 px), and from 1500
+        # to 1553 px its 54 px cut the place and the ship that fit without it
+        gear = """(() => { const g = document.getElementById('sw-gear').getBoundingClientRect(),
+            r = document.getElementById('sw-rig').getBoundingClientRect(), sw = document.querySelector('.strip > .sw').getBoundingClientRect(),
+            l = document.getElementById('s-loc'), s = document.getElementById('s-ship');
+          return { w: Math.round(g.width * 10) / 10, h: Math.round(g.height * 10) / 10, gap: Math.round((g.left - r.right) * 10) / 10,
+                   loc: l.textContent, ship: s.textContent, loc_cut: l.scrollWidth > l.clientWidth + 1,
+                   ship_cut: s.scrollWidth > s.clientWidth + 1, two_rows: l.getBoundingClientRect().top >= sw.bottom - 1 }; })()"""
+        seen = {}
+        for w, two_rows in ((1500, True), (1530, True), (1553, True), (1554, False), (1600, False), (1920, False)):
+            self.page.size(w, 900)
+            time.sleep(0.4)
+            g = seen[w] = self.page.js(gear)
+            self.assertEqual((g["w"], g["h"], g["gap"]), (44, 44, 10), (w, g))
+            self.assertEqual(g["two_rows"], two_rows, (w, g))
+            self.assertFalse(g["loc_cut"] or g["ship_cut"], "the place and the ship whole at %d: %s" % (w, g))
+        self.assertNotEqual(seen[1500]["loc"], "–", "the scene names a place")
+        self.page.size(1920, 1080)
+        time.sleep(0.3)
+        self.page.js("""(() => { document.getElementById('s-loc').textContent = 'Rayari Deltana Research Outpost, microTech, Stanton';
+                          document.getElementById('s-ship').textContent = 'Anvil Liberator carrying a Drake Golem OX'; })()""")
+        time.sleep(0.3)
+        g = self.page.js(gear)
+        self.assertEqual((g["w"], g["gap"]), (44, 10), "with a long place and ship at 1920 x 1080: %s" % g)
+        self.assertTrue(g["loc_cut"], "the long place is the one cut: %s" % g)
+
+    def test_shift_tab_stays_inside(self):
+        # the trap (its mutation was uncaught), and F4: from the <dialog> after a click on its text,
+        # and from <body>, Shift+Tab left the pop-up
+        self.open_by_gear()
+        self.key("Tab", shift=True)
+        self.assertEqual(self.state()["focus"], "set-done", "from the heading, where the focus starts")
+        self.page.js("document.getElementById('set-x').focus()")
+        self.key("Tab", shift=True)
+        self.assertEqual(self.state()["focus"], "set-done", "from Close")
+        self.mouse_at(*self.page.center("#set-app-help"))
+        self.assertEqual(self.state()["focus"], "settings", "a click on a help line puts the focus on the <dialog>")
+        self.key("Tab", shift=True)
+        self.assertEqual(self.state()["focus"], "set-done", "from the <dialog> itself")
+        self.page.js("document.activeElement.blur()")
+        self.assertEqual(self.state()["focus"], "BODY")
+        self.key("Tab", shift=True)
+        s = self.state()
+        self.assertEqual((s["focus"], s["open"]), ("set-done", True), "from <body>")
+
+    def test_the_focus_goes_back_after_a_choice(self):
+        # F4: the group's radios are disabled while its choice is on its way, which dropped the focus to
+        # <body>, so a second arrow key did nothing
+        self.open_by_gear()
+        self.page.js("document.querySelector('#settings input[name=appearance]:checked').focus()")
+        for want in ("light", "system"):
+            self.key("ArrowRight")
+            self.wait_settings(("0,0,255", want, "auto"))
+            self.assertTrue(self.page.wait("document.querySelectorAll('#settings [aria-busy=true]').length === 0", 5))
+            self.assertTrue(self.page.wait("document.activeElement.name === 'appearance' && document.activeElement.checked", 3),
+                            self.state())
+            self.assertEqual(self.page.js("document.activeElement.value"), want)
+        self.assertEqual(self.conf(), dict(self.BASE_CONF, theme={"appearance": "system"}))
+
+    def test_a_refusal_after_the_pop_up_closed_is_in_the_toast(self):
+        # F3: the line was written into the closed pop-up and nothing said it; reopened, old lines go
+        self.open_by_gear()
+        self.page.call("Fetch.enable", {"patterns": [{"urlPattern": "*/api/settings*"}]})
+        self.page.click('label.seg__b:has(input[value="light"])')
+        got = self.held()
+        self.assertEqual(len(got), 1)
+        self.page.click("#set-done")
+        self.assertFalse(self.state()["open"])
+        reason = "data/config.json changed while it was being written: nothing was changed, try again"
+        self.fulfill(got[0], 503, {"error": reason})
+        self.assertTrue(self.page.wait("!document.getElementById('toast').hidden", 5), "the refusal is said in the toast")
+        self.assertEqual(self.page.js("document.getElementById('toast').textContent"),
+                         "Settings, appearance: Not saved: " + reason + ".")
+        self.assertEqual(self.page.js(SMALL_TYPE), [], "the toast keeps the floor")
+        self.open_by_gear()
+        s = self.state()
+        self.assertIsNone(s["appMsg"], "opened again: the old line is gone")
+        self.assertEqual([r for r in s["app"] if r[1]], [["dark", True, False]])
+        self.assertEqual(self.conf(), self.BASE_CONF)
+
+    def test_no_answer_a_403_and_a_timeout_are_worded(self):
+        self.open_by_gear()
+        self.page.call("Fetch.enable", {"patterns": [{"urlPattern": "*/api/settings*"}]})
+        for how, want in (("403", "This page is out of date. Reload it."),
+                          ("failed", "The dashboard service did not answer. Nothing was changed."),
+                          ("held", "The dashboard service did not answer within 8 s, so whether it was saved is not "
+                                   "known. What is shown is what the service runs with.")):
+            self.page.click('label.seg__b:has(input[value="light"])')
+            got = self.held()
+            self.assertEqual(len(got), 1, how)
+            if how == "403":
+                self.fulfill(got[0], 403, {"error": "forbidden"})
+            elif how == "failed":
+                self.page.call("Fetch.failRequest", {"requestId": got[0]["params"]["requestId"], "errorReason": "ConnectionRefused"})
+            self.assertTrue(self.page.wait("!document.getElementById('set-app-msg').hidden", 12), how)
+            s = self.state()
+            self.assertEqual(s["appMsg"], want, how)
+            self.assertEqual(([r for r in s["app"] if r[1]], s["busy"]), ([["dark", True, False]], []), how)
+        self.assertEqual(self.conf(), self.BASE_CONF)
+
+    def test_a_second_change_while_one_is_on_its_way(self):
+        self.open_by_gear()
+        self.page.call("Fetch.enable", {"patterns": [{"urlPattern": "*/api/settings*"}]})
+        self.page.click('label.seg__b:has(input[value="light"])')
+        got = self.held()
+        self.assertEqual(len(got), 1)
+        self.page.click('label.seg__b:has(input[value="portrait"])')
+        self.type_base("0,255,0")
+        self.assertEqual(self.held(1), [], "neither the layout nor the color went out")
+        s = self.state()
+        held = "Not sent: another setting is still on its way. Try again in a moment."
+        self.assertEqual((s["layErr"], s["base"]), (held, held), "each says why")
+        self.assertEqual([r for r in s["lay"] if r[1]], [["auto", True, False]], "the layout shows what is in force")
+        self.fulfill(got[0], 409, {"error": "no"})
+        self.assertTrue(self.page.wait("!document.getElementById('set-app-msg').hidden", 5))
+        s = self.state()
+        self.assertEqual((s["layErr"], s["base"], s["busy"]), (None, None, []), "free again: the lines go")
+        self.assertEqual(self.conf(), self.BASE_CONF)
+
+    def test_a_forced_layout_that_matches_the_window_is_not_drawn_to_fit(self):
+        for w, h, want in ((1080, 1920, "portrait"), (1920, 1080, "landscape")):
+            self.page.size(w, h)
+            self.write_conf(dict(self.BASE_CONF, page={"orientation": want}))
+            self.wait_settings(("0,0,255", "dark", want))
+            self.open_by_gear()
+            s = self.state()
+            self.assertIsNone(s["layMsg"], want)
+            self.assertEqual(s["layHelp"], "Always %s. This window is %s (%d x %d), so the layout is at full size."
+                             % (want, want, w, h))
+            self.page.click("#set-done")
+
+    def test_short_and_narrow_windows_and_the_page_behind(self):
+        box = """(() => { const d = document.getElementById('settings'), b = d.querySelector('.set__box'), r = d.getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: d.offsetWidth, iw: innerWidth, ih: innerHeight,
+                   scrolls: b.scrollHeight > b.clientHeight + 1, overflow: getComputedStyle(b).overflowY,
+                   backdrop: getComputedStyle(d, '::backdrop').backgroundColor }; })()"""
+        self.open_by_gear()
+        scrim = self.page.js(PROBE % json.dumps(["--c-scrim"]))["--c-scrim"]
+        g = self.page.js(box)
+        self.assertEqual(g["backdrop"], scrim, "the page behind is dimmed with the scrim")
+        self.assertNotIn(g["backdrop"], ("rgba(0, 0, 0, 0)", "transparent"))
+        self.page.size(1280, 480)
+        time.sleep(0.3)
+        g = self.page.js(box)
+        self.assertTrue(g["scrolls"] and g["overflow"] == "auto", "its box scrolls in a short window: %s" % g)
+        self.assertTrue(g["top"] >= 0 and g["bottom"] <= g["ih"], "inside the window: %s" % g)
+        self.page.size(600, 900)
+        time.sleep(0.3)
+        g = self.page.js(box)
+        self.assertEqual(g["w"], g["iw"] - 32, "16 px from each side of a narrow window: %s" % g)
+        self.assertTrue(g["left"] >= 0 and g["right"] <= g["iw"], g)
+
+
+BLUE_DARK_AUTO = ("0,0,255", "dark", "auto")
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class SettingsWithoutTheService(unittest.TestCase):
+    """The pop-up with the service stopped: its notice, and every setting's control disabled; and
+    with --base, the base fixed in it."""
+
+    def test_the_service_stopped(self):
+        scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=RUN_A_PLAN).start()
+        self.addCleanup(scene.stop)
+        edge = Edge(find_edge())
+        self.addCleanup(edge.close)
+        page = edge.new_page(scene.url, before=(FREEZE,))
+        self.assertTrue(page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20))
+        page.click("#sw-gear")
+        self.assertTrue(page.wait("document.getElementById('settings').open", 5))
+        self.assertTrue(page.js("document.getElementById('set-gone').hidden"), "connected: no notice")
+        H.end_instance(scene.inst.data, scene.inst.procs)
+        self.assertTrue(page.wait("!document.getElementById('set-gone').hidden", 15), "the notice")
+        s = page.js(SET_STATE)
+        self.assertEqual(s["gone"], "No connection: the dashboard service is not answering. Settings cannot be "
+                                    "changed until it is back.")
+        self.assertTrue(s["fieldOff"] and s["applyOff"])
+        self.assertEqual({r[2] for r in s["app"] + s["lay"]}, {True}, "every radio disabled")
+        self.assertTrue(s["open"])
+        page.click("#set-done")
+        self.assertFalse(page.js("document.getElementById('settings').open"), "Done still closes it")
+
+    def test_the_base_fixed_by_the_flag(self):
+        scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=RUN_A_PLAN)
+        self.addCleanup(scene.stop)
+        if scene.with_game:
+            scene.game.start()
+        cmd = [sys.executable, str(H.SCRIPT), "run", "--background", "--base", "0,255,0"] + \
+            [str(a) for a in scene.inst.args(process=scene.game.name)]
+        proc = subprocess.Popen(cmd, cwd=str(H.REPO), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
+                                env=dict(os.environ, **{H.ACTIONS_ENV: "off"}))
+        scene.inst.procs.append(proc)
+        paths = H.service.Paths(scene.inst.data)
+        self.assertTrue(H.wait_until(lambda: proc.poll() is not None or H.service.instance_info(paths, scene.inst.port)["healthy"], 20))
+        self.assertIsNone(proc.poll(), "the instance with --base came up")
+        self.assertTrue(H.wait_until(lambda: H.state(scene.inst.port) is not None, 20))
+        edge = Edge(find_edge())
+        self.addCleanup(edge.close)
+        page = edge.new_page(scene.url, before=(FREEZE,))
+        self.assertTrue(page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20))
+        page.click("#sw-gear")
+        self.assertTrue(page.wait("document.getElementById('settings').open", 5))
+        s = page.js(SET_STATE)
+        self.assertTrue(s["fieldOff"] and s["applyOff"], s)
+        self.assertEqual(s["field"], "0,255,0")
+        self.assertEqual(s["fixed"], "This service was started with --base 0,255,0: the color is fixed until it is started "
+                                     "without it.")
+        self.assertEqual({r[2] for r in s["app"] + s["lay"]}, {False}, "the other two can still be changed")
+
+
 if __name__ == "__main__":
     unittest.main()

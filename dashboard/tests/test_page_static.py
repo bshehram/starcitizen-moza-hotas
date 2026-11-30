@@ -338,8 +338,9 @@ LIGHT_HALVES = {"--c-ok": "#007845", "--c-warn": "#905E00", "--c-bad": "#D30013"
                 "--c-shadow": "rgba(24, 32, 48, .22)", "--c-scrim": "rgba(36, 44, 60, .34)"}
 # The fills used only on a signal surface (they are dark in both looks).
 FIXED_FILL = re.compile(r"var\(\s*--c-(?:warn-tint|bad-tint|bad-hatch(?:-2)?|fail-[\w-]+|on-bad)\s*[,)]")
-# What the signal-surface rule must name (SETTINGS.md, "Signal surfaces keep the dark look").
-SURFACES = (".alert", ".toast", ".si--bad", ".app.is-fail .view", ".app.is-fail .feed")
+# What the signal-surface rule must name (SETTINGS.md, "Signal surfaces keep the dark look"); the
+# settings pop-up's notice of no connection since stage S3 ("Its states").
+SURFACES = (".alert", ".toast", ".si--bad", ".app.is-fail .view", ".app.is-fail .feed", ".set__gone")
 
 
 def halves(value):
@@ -735,6 +736,8 @@ WINDOW_MEDIA = ("(prefers-reduced-motion: reduce)", "(min-width: 3000px) and (mi
 FIT_MEDIA = {"(orientation: landscape)": "portrait", "(orientation: portrait)": "landscape"}
 # A length of the window: vw, vh and their kin (vi, vb, vmin, vmax, the d-, s- and l- forms).
 WINDOW_UNIT = re.compile(r"(?<![\w.#-])-?(?:\d+\.?\d*|\.\d+)[dsl]?v(?:w|h|i|b|min|max)(?![\w-])", re.I)
+# A rule of the settings pop-up (`.set`, `.set__part`, `.set::backdrop`), and nothing else (`.settings`).
+SET_RULE = re.compile(r"^\.set(?:__[\w-]+)?(?![\w-])")
 # What a container query on the frame cannot style: the frame itself and everything above it.
 ABOVE_THE_FRAME = re.compile(r"^(?::root|html|body|\.stage|#stage|\.fitnote|#fitnote)(?![\w-])")
 
@@ -753,7 +756,11 @@ def frame_problems(css):
                 continue
             want = FIT_MEDIA.get(cond)
             if want is None:
-                out.append("@media %s" % cond)
+                # the settings pop-up is outside the frame and sized by the window (stage S3): a block
+                # of the window's own whose every rule is the pop-up's
+                sels = [s for ss, _ in rules(body) for s in ss]
+                if not (sels and all(SET_RULE.match(s) for s in sels)):
+                    out.append("@media %s" % cond)
                 continue
             for sels, _ in rules(body):
                 out += ["fit block %s: %s" % (cond, s) for s in sels if not s.startswith(':root[data-orient="%s"]' % want)]
@@ -940,14 +947,24 @@ class TheFrame(unittest.TestCase):
                ".panel { width: calc(100vw - 16px); } .q { height: 37.5dvh; } :root { --win-w: 100vw; --term-w: 41vw; }"
                "@container (width < 9px) { .r { a: b; } }"
                "@container page (orientation: portrait) { :root { --pad: 1px; } body { a: b; } .app { --pad: 2px; } }"
-               "@media (prefers-reduced-motion: reduce) { .s { animation: none; } }")
+               "@media (prefers-reduced-motion: reduce) { .s { animation: none; } }"
+               # the settings pop-up's own (stage S3): a block whose every rule is the pop-up's passes
+               "@media (max-height: 800px) { .set__part { a: b; } .set::backdrop { a: b; } .set { a: b; } }"
+               "@media (max-height: 700px) { .set__part { a: b; } .pane { a: b; } }"
+               "@media (max-height: 600px) { .settings { a: b; } }"
+               "@media (max-width: 500px) { .set__x, .strip .set__y { a: b; } }"
+               "@media (max-width: 400px) { }")
         self.assertEqual(frame_problems(bad), [
             "fit block (orientation: portrait): .x", "@media (max-width: 999px)",
             "fit block (orientation: landscape): .z",
             'fit block (orientation: portrait): :root[data-orient="portrait"] .stage',
             "@container (width < 9px)", "page query styles :root", "page query styles body",
+            "@media (max-height: 700px)", "@media (max-height: 600px)", "@media (max-width: 500px)",
+            "@media (max-width: 400px)",
             "window length in width: calc(100vw - 16px)", "window length in height: 37.5dvh",
             "window length in --term-w: 41vw"])
+        self.assertIn("@media (max-height: 800px)", [("@media " + c) for k, c, _ in at_rules(strip_css_comments(self.css))
+                                                     if k == "media"], "the pop-up's own block is there")
         self.assertEqual(frame_problems(".a { width: 41cqw; height: 100cqh; background: #1vw; }"), [])
         self.assertEqual(frame_problems(self.css), [])
 
@@ -1008,7 +1025,16 @@ class TheFrame(unittest.TestCase):
         self.assertEqual(window_lengths(made_up), [("a", "documentElement.clientWidth"), ("a", "innerHeight"),
                                                    ("c", "screen.availWidth"), ("c", "visualViewport")])
         self.assertEqual(mixed_lengths(made_up), [("b", ".offsetLeft")])
-        self.assertEqual(window_lengths(self.js), [])
+        # One place asks: the settings pop-up's layout line names the window's size in words ("This
+        # window is landscape (1920 x 1080)", stage S3). It measures nothing, and only the line's
+        # writer calls it.
+        self.assertEqual(window_lengths(self.js), [("windowWords", "innerWidth"), ("windowWords", "innerHeight")])
+        _, words = function_at(self.js, self.js.index("function windowWords("))
+        self.assertIsNone(SCREEN_BOX.search(words))
+        self.assertIsNone(LAYOUT_LENGTH.search(words))
+        callers = [function_at(self.js, m.start())[0] for m in re.finditer(r"\bwindowWords\s*\(", self.js)
+                   if not self.js[:m.start()].endswith("function ")]
+        self.assertEqual(callers, ["writeSetLayout"])
         self.assertEqual(mixed_lengths(self.js), [])
 
     def test_no_length_of_the_frame_inside_the_view(self):
@@ -1044,6 +1070,13 @@ class TheFrame(unittest.TestCase):
         for name in ("tick", "tick0"):
             body = next(t for n, t in (function_at(self.js, m.start()) for m in re.finditer(r"function %s\(" % name, self.js)) if n == name)
             self.assertNotRegex(body, r"\b(?:writeFitNote|applyPage|render)\b", name)
+            # nor the settings pop-up's (stage S3)
+            self.assertNotRegex(body, r"\b(?:renderSettings|fillSettings|writeSetHelp|writeSetLayout|writeSwatch|windowWords)\b", name)
+        # The tick calls showOffline every second while the stream is lost: it fills the pop-up only
+        # when the banner changes.
+        _, off = function_at(self.js, self.js.index("function showOffline("))
+        calls = [ln.strip() for ln in off.splitlines() if "fillSettings" in ln]
+        self.assertEqual(calls, ['if (was !== on && sp.dlg.open) guarded("settings", fillSettings);'])
 
     def test_the_zoom_alone_divides_nothing(self):
         """zoom() is read only by drawnScale() and by the note's percentage: a length divided by the
@@ -1096,6 +1129,21 @@ class TheFrame(unittest.TestCase):
         (note, where), = t.found["fitnote"]
         self.assertIs(where, body, "the note is outside the frame")
         self.assertEqual(note["attrs"].get("id"), "fitnote")
+        # Settings stage S3: the pop-up is a <dialog> outside the frame, as the note is; the note has
+        # its Settings button; the strip's last cell is still .sw, a <div> now, with the <nav> of views
+        # and then the gear in it (SETTINGS.md, "The gear").
+        (dlg, where), = t.found["set"]
+        self.assertIs(where, body, "the pop-up is a child of <body>, outside the frame")
+        self.assertEqual((dlg["tag"], dlg["attrs"].get("id")), ("dialog", "settings"))
+        self.assertEqual([k["attrs"].get("id") for k in note["kids"] if k["tag"] == "button"], ["fitnote-set"])
+        (cell, _), = t.found["sw"]
+        self.assertEqual((cell["tag"], cell["attrs"].get("id")), ("div", "sw"))
+        self.assertEqual([(k["tag"], k["attrs"].get("class")) for k in cell["kids"]],
+                         [("nav", "sw__nav"), ("button", "sw__b sw__gear")], "the gear after the <nav>, not in it")
+        gear = cell["kids"][1]["attrs"]
+        self.assertEqual((gear.get("aria-label"), gear.get("aria-haspopup"), gear.get("aria-expanded")),
+                         ("Settings", "dialog", "false"))
+        self.assertEqual([k["attrs"].get("id") for k in cell["kids"][0]["kids"]], ["sw-live", "sw-more", "sw-rig"])
 
 
 class ActionsList(unittest.TestCase):

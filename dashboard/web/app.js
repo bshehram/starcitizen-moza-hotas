@@ -321,9 +321,14 @@
   }
   function writeFitNote() {           // the stylesheet shows the note only beside a frame drawn to fit
     const want = document.documentElement.dataset.orient;
-    if (want !== "landscape" && want !== "portrait") return;
-    setText(ui.fitK, (want === "portrait" ? "Portrait" : "Landscape") + " layout");
-    setText(ui.fitPct, Math.round(100 * drawnScale() / zoom()) + " %");
+    if (want === "landscape" || want === "portrait") {
+      setPct = Math.round(100 * drawnScale() / zoom());
+      setText(ui.fitK, (want === "portrait" ? "Portrait" : "Landscape") + " layout");
+      setText(ui.fitPct, setPct + " %");
+    } else {
+      setPct = null;
+    }
+    guarded("settings", writeSetLayout);   // the settings pop-up's layout line names the same percentage
   }
 
   // ---------------------------------------------------------------- the stream
@@ -362,8 +367,11 @@
         ? "Last update " + TIME.format(new Date(lastMessageAt)) + ". Retrying by itself"
         : "Nothing has arrived yet. Retrying by itself");
     }
+    const was = !ui.offline.hidden;
     show(ui.offline, on);
     ui.body.classList.toggle("is-offline", on);
+    // the settings pop-up says so too, and disables its controls: only when it changes, not every tick
+    if (was !== on && sp.dlg.open) guarded("settings", fillSettings);
   }
 
   // ---------------------------------------------------------------- rendering
@@ -394,6 +402,7 @@
     const st = p.state && typeof p.state === "object" ? p.state : {};
     guarded("theme", () => applyTheme(svc && svc.theme));
     guarded("page", () => applyPage(svc && svc.page));
+    guarded("settings", () => renderSettings(svc));   // the pop-up's controls (settings stage S3)
     guarded("strip", () => renderStrip(Object.assign({}, p, { state: st, service: svc || {} }), b));
     guarded("switcher", () => renderSwitcher(b));
     guarded("alerts", () => renderAlerts(b));
@@ -2817,6 +2826,312 @@
     show(ui.toast, false);
   }
 
+  // ---------------------------------------------------------------- the settings pop-up
+
+  /* The settings pop-up (design/settings/SETTINGS.md, "The pop-up", stage S3): a modal <dialog>
+     outside the frame, drawn at full size whatever the layout setting does to the page, opened by
+     the gear and by the note's Settings button. Its three settings are the service's
+     (data/config.json): a choice goes out with POST /api/settings, and the controls show what the
+     message says the service runs with, never only what was clicked. A choice on its way keeps its
+     control busy until a message carries it (SET_HOLD_MS at most); one that was refused goes back,
+     with the reason under the control (the toast is on the page, behind the modal), and in the
+     toast too when the pop-up was closed meanwhile. One change at a time, the desk panel's `busy`:
+     a choice made while another is on its way is not sent, and its line says so. Nothing here runs
+     on the tick or measures a box: its help lines
+     are written when it opens, with each message, when the window is resized or the layout changes
+     (writeFitNote hands on the frame's percentage) and when the browser's scheme changes. */
+  const SET_HOLD_MS = 15000;           // a choice saved and not picked up yet keeps its control busy at most this long
+  const SET_GROUPS = { appearance: "theme.appearance", orientation: "page.orientation" };   // radio name -> key
+  const SET_BASE = /^\d{1,3},\d{1,3},\d{1,3}$/;
+  // The page's own reading of the color field, for the swatch alone: Apply always sends what was
+  // typed, and the service decides (theme.parse_base).
+  const SET_TRIPLE = /^\s*(\d{1,3})\s*(?:,\s*|\s+)(\d{1,3})\s*(?:,\s*|\s+)(\d{1,3})\s*$/;
+  const SET_RGB = /^\s*rgb\(\s*(\d{1,3})\s*(?:,\s*|\s+)(\d{1,3})\s*(?:,\s*|\s+)(\d{1,3})\s*\)\s*$/i;
+  const SET_HEX = /^\s*#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})\s*$/i;
+  const SCHEME_DARK = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  const sp = {
+    dlg: $("settings"), gear: $("sw-gear"), noteBtn: $("fitnote-set"), x: $("set-x"), done: $("set-done"),
+    gone: $("set-gone"), goneT: $("set-gone-t"), swatch: $("set-sw"), field: $("set-base"), apply: $("set-apply"),
+    baseMsg: $("set-base-msg"), baseHelp: $("set-base-help"), baseFixed: $("set-base-fixed"), madeT: $("set-made-t"),
+    appMsg: $("set-app-msg"), appHelp: $("set-app-help"),
+    layErr: $("set-lay-err"), layMsg: $("set-lay-msg"), layMsgT: $("set-lay-msg-t"), layHelp: $("set-lay-help"),
+  };
+  let setNow = null;                  // what the last message says the service runs with (settingsOf), or null
+  let setTyped = false;               // the color field holds text typed and not applied
+  let setWait = null;                 // {key, value, line, el, timer}: a change answered, waiting for the message that carries it
+  let setSaved = null;                // {key, value, line}: saved and not picked up yet, said under its control until it is
+  let setDownOn = null;               // the target of the last press in the pop-up (a press in the field let go outside selects)
+  let setPct = null;                  // the frame's drawn size in % (writeFitNote): the note's figure
+  let setOpener = null;               // the control that opened it, to have the focus back
+  let setRefocus = null;              // a radio group's name: its choice went out, so the focus goes back to it once it is enabled
+  let setHeldLines = [];              // the lines saying a choice was not sent because another was on its way
+  const SET_NAMES = { "theme.base": "base color", "theme.appearance": "appearance", "page.orientation": "layout" };   // in the toast
+
+  function settingsOf(svc) {          // the three settings and what the service made of the base, from a message
+    const th = svc && svc.theme, pg = svc && svc.page;
+    if (!th || typeof th !== "object" || !pg || typeof pg !== "object") return null;
+    if (typeof th.base !== "string" || !SET_BASE.test(th.base)) return null;
+    if (!["dark", "light", "system"].includes(th.appearance) || !ORIENTS.has(pg.orientation)) return null;
+    return { base: th.base, appearance: th.appearance, orientation: pg.orientation, fixed: th.fixed === true,
+             look: th.accent === "look", pale: num(th.pale) ? th.pale : 0, paleLight: num(th.pale_light) ? th.pale_light : 0 };
+  }
+  function typedColor(text) {         // [r, g, b] the field's text reads as, or null
+    let m = SET_TRIPLE.exec(text) || SET_RGB.exec(text);
+    if (m) {
+      const rgb = m.slice(1, 4).map(Number);
+      return rgb.every((v) => v <= 255) ? rgb : null;
+    }
+    m = SET_HEX.exec(text);
+    return m ? m.slice(1, 4).map((x) => parseInt(x, 16)) : null;
+  }
+  function say(el, tone, text) {      // a line under a control: "bad" (the octagon), "warn" (the triangle), or hidden
+    if (!tone) { show(el, false); return; }
+    setClass(el, "set__msg" + (tone === "warn" ? " set__msg--warn" : ""));
+    el.textContent = "";
+    el.append(icon(tone === "warn" ? "warn" : "stop"), h("span", "", text));
+    show(el, true);
+  }
+  function lineOf(key) {
+    return key === "theme.base" ? sp.baseMsg : key === "theme.appearance" ? sp.appMsg : sp.layErr;
+  }
+  function settingNow(key) {
+    return !setNow ? null : key === "theme.base" ? setNow.base : key === "theme.appearance" ? setNow.appearance : setNow.orientation;
+  }
+  function radios(name) {
+    return Array.from(sp.dlg.querySelectorAll('input[type="radio"][name="' + name + '"]'));
+  }
+  function windowWords() {            // the window as the layout's help line names it: its shape and its size
+    const portrait = window.matchMedia && window.matchMedia("(orientation: portrait)").matches;   // the square counts as portrait, as in the stylesheet
+    return { shape: portrait ? "portrait" : "landscape", size: "(" + innerWidth + " x " + innerHeight + ")" };
+  }
+
+  function renderSettings(svc) {      // a message: what the service runs with now
+    setNow = settingsOf(svc);
+    if (setNow && setWait && settingNow(setWait.key) === setWait.value) releaseSetting();
+    if (setNow && setSaved && settingNow(setSaved.key) === setSaved.value) { say(setSaved.line, null); setSaved = null; }
+    if (sp.dlg.open) fillSettings();
+  }
+  /* The controls from what the service runs with, except a color field typed in and not applied,
+     and a group whose choice is on its way. With no connection, or no message yet, the notice and
+     every setting's control disabled (Close and Done stay). */
+  function fillSettings() {
+    const lost = setNow === null || !ui.offline.hidden;
+    show(sp.gone, lost);
+    if (lost) setText(sp.goneT, setNow === null && lastMessageAt === null
+      ? "Connecting to the dashboard service."
+      : "No connection: the dashboard service is not answering. Settings cannot be changed until it is back.");
+    const waiting = setWait ? setWait.key : null;
+    for (const name of Object.keys(SET_GROUPS)) {
+      const key = SET_GROUPS[name];
+      for (const r of radios(name)) {
+        if (waiting !== key && setNow) r.checked = r.value === settingNow(key);
+        r.disabled = lost || waiting === key;
+      }
+      if (setRefocus === name && waiting !== key) refocusGroup();
+    }
+    if (setNow && !setTyped) sp.field.value = setNow.base;
+    sp.field.disabled = lost || (!!setNow && setNow.fixed);
+    show(sp.baseHelp, !(setNow && setNow.fixed));
+    show(sp.baseFixed, !!(setNow && setNow.fixed));
+    if (setNow && setNow.fixed) setText(sp.baseFixed, "This service was started with --base " + setNow.base +
+      ": the color is fixed until it is started without it.");
+    writeSwatch();
+    writeSetHelp();
+  }
+  /* A group's radio buttons are disabled while its choice is on its way, which drops the focus to
+     <body>: once they are enabled again it goes back to the checked one, so the arrow keys keep
+     working (review T081 F4). Not when the focus has moved on meanwhile, or the pop-up closed. */
+  function refocusGroup() {
+    const name = setRefocus;
+    setRefocus = null;
+    const a = document.activeElement;
+    if (!sp.dlg.open || (a && a !== document.body && a !== sp.dlg)) return;
+    const live = radios(name).filter((r) => !r.disabled);
+    const r = live.find((x) => x.checked) || live[0];
+    if (r) r.focus();
+  }
+  function writeSwatch() {            // the typed color itself, or hatched when it is not one; Apply only for another color
+    const rgb = typedColor(sp.field.value);
+    if (rgb) sp.swatch.style.setProperty("--typed", "rgb(" + rgb.join(",") + ")");
+    sp.swatch.classList.toggle("set__sw--none", !rgb);
+    sp.apply.disabled = sp.field.disabled || !setNow || (!!rgb && rgb.join(",") === setNow.base);
+  }
+  function writeSetHelp() {           // the help lines: what the service made of the base, the scheme now, the window
+    if (setNow) {
+      const dark = SCHEME_DARK ? SCHEME_DARK.matches : true;
+      const shown = setNow.appearance === "light" || (setNow.appearance === "system" && !dark) ? setNow.paleLight : setNow.pale;
+      setText(sp.madeT, setNow.look ? "No color in this base: a gray page, the look's own accent"
+        : shown > 0 ? "Accent: this hue, quieter, because it is close to a status color" : "Accent: this hue at full strength");
+      setText(sp.appHelp, "System follows this browser's light or dark setting, which is " + (dark ? "dark" : "light") +
+        " now. By default that is Windows' app mode.");
+    }
+    writeSetLayout();
+  }
+  function writeSetLayout() {         // the layout's help line, and the amber note when the frame is drawn to fit
+    if (!setNow) return;
+    const w = windowWords(), want = setNow.orientation;
+    const fitted = want !== "auto" && want !== w.shape;
+    if (fitted) {
+      const how = setPct === null ? "drawn smaller or larger to fit it" : "drawn at " + setPct + " % to fit it";
+      const text = setPct === null ? "" : setPct < 100 ? ", so its text is smaller than usual" : setPct > 100 ? ", so its text is larger than usual" : "";
+      setText(sp.layMsgT, "This window is " + w.shape + " " + w.size + ": the " + want + " layout is " + how + text + ".");
+      setText(sp.layHelp, "Follow the window draws the layout that fits this window at full size.");
+    } else if (want === "auto") {
+      setText(sp.layHelp, "This window is " + w.shape + " " + w.size + ", and so is the layout. Turn the display in Windows and the layout follows.");
+    } else {
+      setText(sp.layHelp, "Always " + want + ". This window is " + w.shape + " " + w.size + ", so the layout is at full size.");
+    }
+    show(sp.layMsg, fitted);
+  }
+
+  function openSettings(e) {
+    if (sp.dlg.open || (e && e.detail > 1)) return;
+    closePanel();
+    setOpener = e && e.currentTarget ? e.currentTarget : sp.gear;
+    setTyped = false;
+    sp.field.removeAttribute("aria-invalid");
+    for (const el of [sp.baseMsg, sp.appMsg, sp.layErr]) if (!setSaved || el !== setSaved.line) say(el, null);
+    fillSettings();
+    sp.dlg.showModal();
+    sp.gear.setAttribute("aria-expanded", "true");
+  }
+  function closedSettings() {         // the dialog's own close (X, Done, Escape, the dimmed page)
+    sp.gear.setAttribute("aria-expanded", "false");
+    setTyped = false;
+    setDownOn = null;
+    setRefocus = null;
+    const back = setOpener;
+    setOpener = null;
+    if (back && back.isConnected && (document.activeElement === document.body || !document.activeElement)) back.focus();
+  }
+
+  /* One setting sent. `el` is the control marked busy (Apply, or a cell's label); `line` the line
+     under it for what comes back. A change that was taken waits for the message that carries it;
+     one saved and not read back yet says so in the amber line's style; a refusal is worded here. */
+  async function sendSetting(key, value, el, line) {
+    busy = true;
+    el.setAttribute("aria-busy", "true");
+    say(line, null);
+    if (setSaved && setSaved.key === key) setSaved = null;   // a new choice for it: the old line goes
+    let res = null, timedOut = false;
+    try {
+      res = await request("/api/settings", { key: key, value: value });
+    } catch (err) {
+      res = null;
+      timedOut = !!err && err.name === "TimeoutError";   // then the write may have been made
+    }
+    const a = res && res.answer;
+    if (res && res.status === 200 && a && a.ok === true && typeof a.value === "string") {
+      if (a.applied === false) {
+        setSaved = { key: key, value: a.value, line: line };
+        say(line, "warn", "Saved. The service has not picked it up yet.");
+      }
+      if (key === "theme.base") setTyped = false;
+      if (settingNow(key) === a.value) {           // the message came first
+        releaseControl(el);
+        if (sp.dlg.open) fillSettings();
+        return;
+      }
+      setWait = { key: key, value: a.value, line: line, el: el,
+                  timer: setTimeout(() => guarded("settings", releaseSetting), SET_HOLD_MS) };
+      if (sp.dlg.open) fillSettings();
+      return;
+    }
+    releaseControl(el);
+    if (key === "theme.base" && res && res.status === 400) sp.field.setAttribute("aria-invalid", "true");
+    const text = settingRefusal(res, key, timedOut);
+    say(line, "bad", text);
+    if (sp.dlg.open) fillSettings();               // a refused choice goes back to what the service runs with
+    else toast("Settings, " + SET_NAMES[key] + ": " + text);   // closed meanwhile: its line is out of sight (T081 F3)
+  }
+  function settingRefusal(res, key, timedOut) {
+    const why = res && res.answer && typeof res.answer.error === "string" ? res.answer.error : "";
+    if (!res && timedOut) return "The dashboard service did not answer within " + REQUEST_SECONDS +
+      " s, so whether it was saved is not known. What is shown is what the service runs with.";
+    if (!res) return "The dashboard service did not answer. Nothing was changed.";
+    if (res.status === 403) return "This page is out of date. Reload it.";
+    if (res.status === 400) return "Not taken: " + (why || "the service refused it") + "." +
+      (key === "theme.base" ? " The color is unchanged." : " Nothing was changed.");
+    return "Not saved: " + (why || "the service answered " + res.status) + ".";
+  }
+  function releaseControl(el) {
+    busy = false;
+    el.removeAttribute("aria-busy");
+    for (const line of setHeldLines) say(line, null);   // free again: "not sent" no longer holds
+    setHeldLines = [];
+  }
+  function heldBack(line) {           // a choice dropped while another is on its way says so under its control
+    if (!busy && !setWait) return;
+    say(line, "warn", "Not sent: another setting is still on its way. Try again in a moment.");
+    if (!setHeldLines.includes(line)) setHeldLines.push(line);
+  }
+  function releaseSetting() {         // the message carried the change, or SET_HOLD_MS passed: the controls are free
+    const w = setWait;
+    if (!w) return;
+    setWait = null;
+    clearTimeout(w.timer);
+    releaseControl(w.el);
+    // "Saved, not picked up yet" goes too: after SET_HOLD_MS the pop-up shows only what the service runs with
+    if (setSaved && setSaved.key === w.key) { say(setSaved.line, null); setSaved = null; }
+    if (sp.dlg.open) fillSettings();
+  }
+
+  function applyBase() {
+    if (sp.apply.disabled || !setNow) return;
+    if (busy) { if (sp.apply.getAttribute("aria-busy") !== "true") heldBack(sp.baseMsg); return; }   // its own: busy shows it
+    sp.field.removeAttribute("aria-invalid");
+    sendSetting("theme.base", sp.field.value, sp.apply, sp.baseMsg);
+  }
+  function chooseSetting(e) {         // a radio's change: sent at once, its group disabled until the message carries it
+    const r = e.target;
+    const key = SET_GROUPS[r.name];
+    if (!key) return;
+    if (busy || !setNow || setWait) {   // not now: the cells show what is in force again, and the line says why
+      fillSettings();
+      if (setNow) heldBack(lineOf(key));
+      return;
+    }
+    setRefocus = r.name;
+    for (const other of radios(r.name)) other.disabled = true;
+    sendSetting(key, r.value, r.closest(".seg__b") || r, lineOf(key));
+  }
+
+  function wireSettings() {
+    sp.gear.addEventListener("click", openSettings);
+    sp.noteBtn.addEventListener("click", openSettings);
+    sp.x.addEventListener("click", () => sp.dlg.close());
+    sp.done.addEventListener("click", () => sp.dlg.close());
+    sp.dlg.addEventListener("close", () => guarded("settings", closedSettings));
+    // a press and a release both on the <dialog> itself are on the dimmed page (its content is one
+    // box, which scrolls): a press in the color field let go out there is a selection, and stays open
+    sp.dlg.addEventListener("pointerdown", (e) => { setDownOn = e.target; });
+    sp.dlg.addEventListener("click", (e) => {
+      const down = setDownOn;
+      setDownOn = null;
+      if (e.target === sp.dlg && down === sp.dlg) sp.dlg.close();
+    });
+    // Tab stays inside: Chromium's modal lets the focus go on past its last control (to the window
+    // itself, seen in headless Edge 158), so Tab on Done goes to Close and Shift+Tab on Close to
+    // Done; both are always there and never disabled. Shift+Tab from where the focus starts does
+    // the same: the heading, the <dialog> itself (a click on its text) and <body> (where a control
+    // that went disabled drops it; review T081 F4). The listener is on the document, since a key
+    // pressed with the focus on <body> never reaches the dialog.
+    document.addEventListener("keydown", (e) => {
+      if (!sp.dlg.open || e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return;
+      const a = document.activeElement;
+      const start = !a || a === document.body || a === sp.dlg || a === $("set-h");
+      if (!e.shiftKey && a === sp.done) { e.preventDefault(); sp.x.focus(); }
+      else if (e.shiftKey && (a === sp.x || start)) { e.preventDefault(); sp.done.focus(); }
+    });
+    sp.field.addEventListener("input", () => { setTyped = true; guarded("settings", writeSwatch); });
+    sp.field.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); applyBase(); } });
+    sp.apply.addEventListener("click", applyBase);
+    sp.dlg.addEventListener("change", (e) => { if (e.target.type === "radio") guarded("settings", () => chooseSetting(e)); });
+    if (SCHEME_DARK && SCHEME_DARK.addEventListener) {
+      SCHEME_DARK.addEventListener("change", () => { if (sp.dlg.open) guarded("settings", writeSetHelp); });
+    }
+  }
+
   /* A change through the service. Nothing on the page changes until the next message carries
      it; a refusal, or no answer at all, is said in the toast. The controls stay busy until a
      message has redrawn what the change moved (CHANGE_HOLD_MS at most), so a second click lands
@@ -2889,6 +3204,7 @@
 
   function wire() {
     buildPanel();
+    wireSettings();                   // the gear and the settings pop-up (stage S3)
     ui.app.dataset.rigFeed = RIG_FEED_LINES;
     ui.swLive.addEventListener("click", (e) => {
       if (ui.swLive.getAttribute("aria-pressed") === "true") return;

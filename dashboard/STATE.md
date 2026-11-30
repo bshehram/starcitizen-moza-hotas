@@ -793,7 +793,7 @@ on `GET /api/state`:
 {"service": {"mode": "live", "pid": 4242, "started": "2026-11-26T23:05:00.000Z", "game_running": true,
              "game_since": "2026-11-26T23:11:20.000Z", "log_found": true, "replay": null, "terminal": false,
              "theme": {"base": "0,0,255", "rev": "r0f89c01b895e", "accent": "base", "pale": 0.0,
-                       "pale_light": 0.0, "appearance": "dark"},
+                       "pale_light": 0.0, "appearance": "dark", "fixed": false},
              "page": {"orientation": "auto"},
              "actions": {"state": "ready", "rev": 1, "has_list": true, "build": "4.10.201.48085",
                          "generated": "2026-11-28", "reason": null}},
@@ -827,7 +827,8 @@ on `GET /api/state`:
   alert and the Preflight view come from `board`.
 
 **`service.theme`** (since the base color, `design/theme/THEME.md`, and the light look,
-`design/settings/SETTINGS.md`): `{"base", "rev", "accent", "pale", "pale_light", "appearance"}`.
+`design/settings/SETTINGS.md`): `{"base", "rev", "accent", "pale", "pale_light", "appearance",
+"fixed"}`.
 `base` is the canonical `"r,g,b"` of the base color in use; `appearance` is `"dark"`, `"light"` or
 `"system"` (the browser chooses, from its own light or dark setting); `rev` names the current
 `/theme.css` (`"r"` and 12 hex digits of the SHA-256 of its declarations), and changes with the base
@@ -843,7 +844,8 @@ again 5 s later). The base is looked at live, where `plan.json` is: a change of 
 `config.json` goes out with the next message, within a second or two while the game runs and
 within one loop turn (about 10 s) while it does not; `theme.appearance` the same way. Each key is
 judged alone: a refused one takes its default (`0,0,255`, `"dark"`) and leaves the other. With
-`--base` the file's `theme.base` is not read, and its `theme.appearance` still is.
+`--base` the file's `theme.base` is not read, and its `theme.appearance` still is; `fixed` is
+true then (since settings stage S3: the pop-up disables its base color field and says why).
 
 **The two looks** come from the same tokens. In `/theme.css` each derived token is
 `light-dark(<light>,<dark>)`, and `:root`'s `color-scheme` is the appearance's (`dark`, `light`, or
@@ -949,13 +951,14 @@ JSON object with exactly the listed fields (an unknown or a missing one is a 400
 | `GET /rig/<name>.png` | - | A diagram, for each view's `image` in `rig.json`. Take the names from `rig.json`; do not write them into the page. |
 | `GET /rig/actions.json` | - | The game's actions list (`application/json; charset=utf-8`), from the data folder (`data/rig/actions.json`, git-ignored, written by `tools/gamedata.py actions`), read from disk at each request, so a list built after the start is served with no restart. A 404 when there is none yet, and for a folder or a file that is a junction, a link or a hard link, or a file over 1 MiB: the rules of `rig.json`. In a replay: the default data folder's list, read-only (above). `actions.state.json` beside it has no route. |
 | `GET /api/health` | - | `{"program": "scdash", "pid", "started"}` and nothing else. |
-| `GET /api/status` | - | The instance's figures (what `scdash.py status --json` prints under `status`), with `session` `{id, game, last_event, events, unreadable, withheld, withheld_tips}` (`withheld`: notices and objectives of a shape that may name a player, not read; `withheld_tips`: tip-shaped ones, never shown), `board` `{view, auto, rule, why, picked, builds, next_change, problems, problem_list}`, `plan` `{path, loaded, notice, updated, run}`, `user` `{read, quick_timers, pick}`, `reference_tables`, (stage 4) `window` `{with_game, close_after_game_minutes, follows_game, opening, own, own_open, close_due, last, last_at}`: the window following the game, where `own` is `{pid, name, opened}` of the browser the service started itself (null when it owns none), `own_open` whether that process is still the one it recorded, `close_due` when it asks it to close, and `last` its last decision in words, `theme` `{base, rev, accent, pale, pale_light, appearance, from}` (`from`: `"flag"` with `--base`, `"config.json"` when the file judged last held an accepted `theme.base`, else `"default"`), `page` `{orientation, from}` (`from`: `"config.json"` when the file judged last held an accepted `page.orientation`, else `"default"`; `status`'s text prints it as `Layout    follow the window (default)`) and `actions`: the `service.actions` block with the record's `result` (`built`, `kept-game`, `failed`), `code` (the builder's exit code, null when none ran to its end) and `took_ms` (the last check's time; for a list kept at this start, those of the build it was made by), or null without a step, and (stage 6b-B) `telemetry` `{enabled, why_off, announced, port, condition, detail, stale_turns, lost, reader}`: the setting (false too when the file's value could not be used or `config.json` could not be read at the start); why no reader was made (`"config"`, `"replay"`, `"no log"`, else null); whether this session's log announced the stream after the game process appeared, and the port it named (null without one); `condition`, one of `off`, `idle` (no game), `not announced`, `no layout` (no program file beside the log, or none of its descriptors), `streaming` (a model, stale included), `waiting`, from the gate and the model, not the socket; `detail`, the service's own fixed words on why, else null (a setting that could not be used; an announcement from before this run of the game; no program file); the turns whose model was stale and the times a model went while the gate stayed open; and `reader`, the reader's own status nested whole (its state, reason, counters and its own `port`; null with no reader). No reading value is in it. Every path in it (`data_dir`, `python`, `log.path`, `plan.path`) shows the user's profile folder as `%USERPROFILE%`, which keeps the Windows user name out, and so does `window.last` wherever a folder under it stands in the words (`window.hide_home`). |
+| `GET /api/status` | - | The instance's figures (what `scdash.py status --json` prints under `status`), with `session` `{id, game, last_event, events, unreadable, withheld, withheld_tips}` (`withheld`: notices and objectives of a shape that may name a player, not read; `withheld_tips`: tip-shaped ones, never shown), `board` `{view, auto, rule, why, picked, builds, next_change, problems, problem_list}`, `plan` `{path, loaded, notice, updated, run}`, `user` `{read, quick_timers, pick}`, `reference_tables`, (stage 4) `window` `{with_game, close_after_game_minutes, follows_game, opening, own, own_open, close_due, last, last_at}`: the window following the game, where `own` is `{pid, name, opened}` of the browser the service started itself (null when it owns none), `own_open` whether that process is still the one it recorded, `close_due` when it asks it to close, and `last` its last decision in words, `theme` `{base, rev, accent, pale, pale_light, appearance, fixed, from}` (`from`: `"flag"` with `--base`, `"config.json"` when the file judged last held an accepted `theme.base`, else `"default"`), `page` `{orientation, from}` (`from`: `"config.json"` when the file judged last held an accepted `page.orientation`, else `"default"`; `status`'s text prints it as `Layout    follow the window (default)`) and `actions`: the `service.actions` block with the record's `result` (`built`, `kept-game`, `failed`), `code` (the builder's exit code, null when none ran to its end) and `took_ms` (the last check's time; for a list kept at this start, those of the build it was made by), or null without a step, and (stage 6b-B) `telemetry` `{enabled, why_off, announced, port, condition, detail, stale_turns, lost, reader}`: the setting (false too when the file's value could not be used or `config.json` could not be read at the start); why no reader was made (`"config"`, `"replay"`, `"no log"`, else null); whether this session's log announced the stream after the game process appeared, and the port it named (null without one); `condition`, one of `off`, `idle` (no game), `not announced`, `no layout` (no program file beside the log, or none of its descriptors), `streaming` (a model, stale included), `waiting`, from the gate and the model, not the socket; `detail`, the service's own fixed words on why, else null (a setting that could not be used; an announcement from before this run of the game; no program file); the turns whose model was stale and the times a model went while the gate stayed open; and `reader`, the reader's own status nested whole (its state, reason, counters and its own `port`; null with no reader). No reading value is in it. Every path in it (`data_dir`, `python`, `log.path`, `plan.path`) shows the user's profile folder as `%USERPROFILE%`, which keeps the Windows user name out, and so does `window.last` wherever a folder under it stands in the words (`window.hide_home`). |
 | `GET /api/state` | - | The last message, or 503 `{"error": "no state yet"}` before the first one. |
 | `GET /api/stream` | - | The event stream above. |
 | `POST /api/view` | `{"view": "<name>"}`, one of `now`, `travel`, `mining`, `salvage`, `combat`, `cargo`, `mission`, `refinery`, `selling`, `preflight`, `idle`, `reference` | `{"ok": true, "view": {"name", "auto", "picked"}}`. Any other name is a 400 that lists the twelve. **503** `{"error": "still reading the log: pick again in a moment"}` while the service is catching up on a large log: a pick is kept under the context it was made in, and on a half-read state it would be dropped at once. |
 | `POST /api/view/live` | `{}` | `{"ok": true, "had_pick": <bool>, "view": {...}}`: the hand pick (the reference cards included) is forgotten and the rules choose again. `had_pick` says whether the user block held now had a pick; while `state.json` is unread, the change is recorded anyway and applies to the file's pick once it is read, so `false` then does not mean nothing will be dropped. |
 | `POST /api/timers/add` | `{"label": "<1 to 60 characters>", "minutes": <0.5 to 1440>}` (a number; `true` is not one) | `{"ok": true, "timer": {"id", "label", "ready_at"}, "view": {...}}`. The `id` is `quick:q<ms>`, or `quick:q<ms>-<n>` when that one is taken: keep the one the answer or the payload gives. Lone surrogates are taken out of the label, and control and bidi characters too (the answer's `label` is the cleaned one). 400 `"label must be a text of 1 to 60 characters"` for one longer, empty or only spaces (before or after the surrogates go); 400 `"label must have at least one visible character"` for one with no letter, digit, punctuation or symbol (only zero-width characters, a soft hyphen, tag characters or a combining mark alone, for example). At most 10 quick timers: the oldest goes. |
 | `POST /api/timers/remove` | `{"id": "quick:<id>"}`, the `id` the payload's timer carries (`quick:` and 1 to 48 of `A-Z a-z 0-9 _ . : -`, else a 400) | `{"ok": true, "removed": <bool>, "view": {...}}`. Removing one that is not there is no error. `removed` says whether the user block held now had it; while `state.json` is unread, the removal is recorded anyway and applies to the file's timers once it is read. |
+| `POST /api/settings` | `{"key": "<name>", "value": "<text>"}`: `key` is `theme.base`, `theme.appearance` or `page.orientation`; `value` a text of at most 32 characters (since settings stage S3, the pop-up's one change: "The settings write" below) | `{"ok": true, "value": "0,255,0", "changed": <bool>, "applied": <bool>, "settings": {"theme.base", "theme.appearance", "page.orientation"}, "theme": {...}, "page": {...}, "view": {...}}`. `value` is the text stored (`theme.base` canonical: `"#00ff00"` is stored as `0,255,0`); `settings` what the service runs with now; `theme` and `page` the message's blocks; `changed` false when the file held that value already (compared after parsing), and then nothing was written; `applied` false only when the file was written and could not be read back yet (the loop's next look applies it). |
 | `POST /api/shutdown` | `{"reason": "<text>"}` (optional) | `{"ok": true, "pid"}`; the service stops. For the commands, not the page. |
 
 **The four changing routes can also answer 503**, each as `{"error": "<reason>"}`, and each means
@@ -975,6 +978,50 @@ outside the main loop's lock, so a slow save of `state.json` delays answers and 
 another change's turn under the lock. Rarer writes still run under the lock (`unmapped.json` when
 something new is first seen, a session summary): a change can wait behind one (2.7 s behind a
 mocked 3 s write, the review's second round), and past 5 s it gets the "busy" 503.
+
+**The settings write** (`POST /api/settings`, `design/settings/SETTINGS.md`, "The endpoint"; read
+from the code and checked by `tests/test_wiring.py`, `SettingsEndpoint` and `SettingsOverHTTP`).
+`data/config.json` is the user's file, and the service now writes one key of it, only on this
+request: refuse, never repair. Under the main lock, after the three 503s above: `theme.base` on a
+service started with `--base` is a 409; the file's signature is taken and the file read through
+the one reader (`config.read_config`, which also reports a key written twice); it is refused with a
+409, its bytes untouched, when it is a link (or a link is on the way to it), over 1 MB, empty, not
+UTF-8, not JSON, nested deeper than 32, not an object, holds a key written twice anywhere in it, holds the
+key's group as something other than an object (`"theme": "0,255,0"`), or holds a value that would
+not come back unchanged (a `NaN`, `1E400`, a lone surrogate: the reason names the key), and also when
+the text to be written would be over 1 MB, for the value already in the file too (the indent can make
+a compact file several times larger: a one-line array of 400 KB came out at 2.6 MB, which the
+service's own reader then refused, review T081). A missing file is made holding only the group. Otherwise the key is set in the object read (a new key or
+group goes last; every other key, every `_` comment and their order stay), written as
+`json.dumps(indent=2, ensure_ascii=False)` and one line end, with the file's own line ends (CRLF
+when it held one), UTF-8 with no byte-order mark, through a temporary file and a rename; the
+signature is looked at again before each try of the rename (retried for up to 2 s while another
+program holds the file), and if it changed nothing is written. **A known limit, accepted by the user
+(2026-11-29):** an editor's save that lands between that last look and the end of the rename, the
+rename itself included, is replaced by the older copy with the one key changed, and the editor sees
+no error (review T081 measured 38 of 600 saves made 0 to 3 ms after a request started); only a save
+within a few milliseconds of a click can be hit, which a person is not expected to do. Blank lines go, a group written on
+one line is spread over several, a number may come back spelled another way (`1.50` as `1.5`);
+`config.example.json` has no blank lines, so a copy of it comes back byte for byte but for the
+key's line. Then the live look runs at once on the file just written (its signature not trusted:
+two writes within about 1 ms can share one), so what the service runs with is what the file says,
+and the message goes out before the answer. Nothing is set from the request itself. It answers:
+
+| Status | `error` | When |
+| --- | --- | --- |
+| 400 | `key must be one of: theme.base, theme.appearance, page.orientation` | another key, or one that is not a text |
+| 400 | `three whole numbers from 0 to 255, like 0,0,255` | `theme.base`: a value `theme.parse_base` refuses, one that is not a text, or over 32 characters |
+| 400 | `appearance must be one of: dark, light, system` / `orientation must be one of: auto, landscape, portrait` | any other value for those two keys |
+| 400 | `unexpected field 'x'` / `missing field 'value'` | a body that is not exactly the two fields |
+| 409 | `the base color is fixed for this run: the service was started with --base` | `theme.base` on such a service |
+| 409 | `data/config.json is not a settings file the service can change (<why>): fix or remove it` | each refusal above; `<why>` says which (`not JSON`, `it is empty`, `written again it would be larger than 1024 KB, the most the service reads`, `it holds the key "theme" twice`, `"theme" is there and is not an object`, `"poll_seconds" holds a number JSON cannot write (NaN or infinity)`, ...) |
+| 503 | `data/config.json cannot be read right now: try again in a moment` | the open failed (held without sharing, a folder in its place) |
+| 503 | `data/config.json could not be written (<type>): nothing was changed` | the write failed (the rename refused for 2 s while another program has the file open, a full disk) |
+| 503 | `data/config.json changed while it was being written: nothing was changed, try again` | its signature was not the one read when the rename was about to be tried |
+
+A settings change leaves the `user` block of `state.json` alone, and its answer waits for no
+write of `state.json`. The log gets `config.json: <key> set to <value> from the page` and the live
+look's own line (`theme appearance light (was dark)`).
 
 **A 200 does not always mean on disk.** It means the change was made: it is kept in memory and
 in the next message, and it is written when a save next succeeds. Three cases where it is not on
@@ -997,6 +1044,7 @@ disk yet when the answer goes out:
 | Status | When |
 | --- | --- |
 | 400 | A bad target; a body cut short, not JSON, nested too deeply, not an object; a field missing, unknown or out of range (the reason names it); a timer label with no visible character. |
+| 409 | `POST /api/settings` only: the base fixed by `--base`, or a `config.json` the service will not change (the table above). |
 | 403 | A wrong or doubled `Host`; a `Sec-Fetch-Site` from another site; a wrong, doubled or (on a change) missing `Origin`; the token missing, doubled or wrong. |
 | 404 | No such path (a request path is only looked up in a fixed table: no file outside it can be reached). |
 | 405 | A method the path does not take (`HEAD` included). |

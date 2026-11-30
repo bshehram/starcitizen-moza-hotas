@@ -49,18 +49,18 @@ Three rules that hold for everything in this folder:
 | --- | --- |
 | `scdash.py` | Command line, run from the project root: `run`, `start`, `stop`, `status`, `replay`, `timeline`, `open`, `shortcut`, `install`, `uninstall` (the logon task, with `scdash/task.py`). `start` and `open` share `_ensure_running()`, which asks the scheduler to start the instance when the task is installed (`_through_the_task`). `HAS_CONSOLE` is read at import, before `__main__` points missing streams at the null device; `_Out` sends `open`'s messages to the console, or (none, under pythonw) to a message box and `data/service.log`. |
 | `scdash/theme.py` | The base color (`design/theme/THEME.md`) and the light look (`design/settings/SETTINGS.md`, stage S1): `parse_base` (what `theme.base` and `--base` accept), `derive(base, look=DARK)` (the 13 derived color tokens: luminance fixed per token, hue and saturation from the base, a pale accent near a status color), the light look's record `LIGHT` (the dark one mirrored in contrast, `MIRROR_K`; its status inks are `fit(INK_Y, INK_C, hue)`), `SCHEMES` / `APPEARANCES`, `sheet(dark, light, appearance)` (the text of `/theme.css`: every token a `light-dark()` pair under the appearance's `color-scheme`, and its revision). THEME.md's reference module but for the light look's additions and `sheet()` (`test_theme.TheReferenceModule` checks the rest word for word); pure. |
-| `scdash/config.py` | Paths (LIVE found from the repo's place, or `SCDASH_LIVE`), read sizes, caps, the expected joysticks; the service settings `DEFAULTS` (with `window.browser` and `window.profile` for `open`, `window.with_game` and `window.close_after_game_minutes` for the service, and `theme.base` and `theme.appearance`, `page.orientation` (stage S2: `ORIENTATIONS`, `page_setting`), and the twelve `terminal` settings (stage 4b-B; `TERMINAL_RULES` for its list, its path-or-null and its bounded text); `CHOICES` for settings that take one of a few words) and `load_settings(data_dir, overrides)`, which judges a block key by key, the theme too (a refused key takes its default with a note and leaves the others; an unknown key inside a block is noted); the one reader of `config.json` (`read_config`, with `config_signature` and `theme_setting` for the live look); stage 3's service constants (plan look, catch-up, the lock waits of a change and of the last save, the last save's write, user ops, the user block's other keys, the largest data file read, the damaged copies kept, error repeats, rig file bounds). |
+| `scdash/config.py` | Paths (LIVE found from the repo's place, or `SCDASH_LIVE`), read sizes, caps, the expected joysticks; the service settings `DEFAULTS` (with `window.browser` and `window.profile` for `open`, `window.with_game` and `window.close_after_game_minutes` for the service, and `theme.base` and `theme.appearance`, `page.orientation` (stage S2: `ORIENTATIONS`, `page_setting`), and the twelve `terminal` settings (stage 4b-B; `TERMINAL_RULES` for its list, its path-or-null and its bounded text); `CHOICES` for settings that take one of a few words) and `load_settings(data_dir, overrides)`, which judges a block key by key, the theme too (a refused key takes its default with a note and leaves the others; an unknown key inside a block is noted); the one reader of `config.json` (`read_config`, with `config_signature` and `theme_setting` for the live look; its `doubled=` list, settings stage S3, gets every key written twice); stage 3's service constants (plan look, catch-up, the lock waits of a change and of the last save, the last save's write, user ops, the user block's other keys, the largest data file read, the damaged copies kept, error repeats, rig file bounds). |
 | `scdash/winutil.py` | Windows-only calls, each with a fallback: `open_shared()`, `InstanceLock` (named mutex), `process_list()`/`process_table()` (pid, name and creation time from one `NtQuerySystemInformation` call, no handle to any process; Toolhelp as the fallback), `process_created()`, `below_normal_priority()`, `exclusive_address()`, `own_memory()`; for stage 4 `monitors()` (bounds, work area, primary, scale, in physical pixels, read on a per-monitor-DPI-aware thread), `app_path()` (App Paths in the registry), `message_box()`, `close_windows()` (`WM_CLOSE` to one process's visible top-level windows: the service's close of the window it opened), `boot_time()`, `desktop_folder()` (`SCDASH_TEST_DESKTOP` first), `startup_folder()` (`SCDASH_TEST_STARTUP` first; the logon task's fallback), `write_shortcut()` / `read_shortcut()` (the shell's ShellLink COM object through ctypes, no PowerShell), `current_user_sid()` (from this process's own token, through its pseudo-handle) and `account_sid(name)`; for stage 4b, in a block of its own at the end ("the terminal"): `pseudo_console_available()`, `pseudo_console()` (the console and its two pipes as descriptors), `resize_pseudo_console()`, `close_pseudo_console()`, `kill_on_close_job()` (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and nothing else), `end_job()` (`TerminateJobObject`), `job_accounting()`, `start_in_pseudo_console()` (`CreateProcessW` with the console and the job in the start-up attribute list), `wait_for_process()`, `process_exit_code()`, `process_in_job()`, `close_handle()`, `handle_count()`, `stored_environment_names()` (registry value names only), `PRIORITY_CLASSES`. Only `terminal.py` calls the functions that start or end anything (`test_service.NothingEndsAProcess`). |
 | `scdash/window.py` | Stage 4's window: `find_browser()` (a named one, else Edge, then Chrome: App Paths, install folder, PATH; a bare name never in the current folder, a drive-relative `C:name.exe` not at all), `profile_dir()` (refuses a relative folder, one in the repo or the game folder, a browser's own profile; a `\\?\` prefix taken off first), `profile_in_use()` (Chromium's `lockfile`, not older than the Windows start), `placement(monitors, portrait, main)` (pure: a centered window on the main screen, or a point inside the second display and full screen), `command()` (the exact command line), `batch_problem()`, `launch()` (below normal, out of the caller's job, no console window), `describe()`; `open_window()` (the one way to open it: the opener lock, the decision, the launch, ownership), and `GameWindow` (the service's half: open with the game, close the window it opened). |
 | `scdash/task.py` | Stage 4's logon task, for the commands only (the service never imports it): `task_name()`, `action()` and `task_xml()` (pure: the definition), `intended()`, `fields()`, `compare()`, `verify()` (the read-back, by value), `run()` (the one place `schtasks` is started; `SCDASH_SCHTASKS` is its seam), `exists()`, `create()`, `query_xml()`, `delete()`, `run_task()`, `left_alone()` and `another_checkout()` (which existing task of our name may be touched), data/task.json (`read_info`, `write_info`, `make_info`) and `autostart()` (`status`'s block) ("Stage 4: the logon task" below). |
 | `scdash/terminal.py` | Stage 4b-A, the Claude terminal's program (no server, no page, no setting read): `find_program()` (`claude.exe` in the PATH's absolute folders, never the working folder, or a full path from the setting; `.exe` only, any case), `compose_brief()` (the note, an empty line, the brief: a plain file inside the root reached through no link, one name, at most 256 KB, UTF-8, no NUL), `DEFAULT_NOTE`, `command()` (CONTRACT's command line, with `lead` words for the tests; a best-effort refusal of approvals-off, other kinds of run and the options the dashboard sets itself; the settings are trusted as the user's own), `child_environment()` (pure: no `CLAUDE*`, `MCP_*`, `VSCODE_*` unless stored in the registry; `TERM`, `COLORTERM`), `persistent_environment_names()`, and `Session`: one run of one program in a pseudo-console and a job, with a reader, a writer and a finisher thread ("Stage 4b-A" below); stage 4b-B, in a block of its own at the end: `key_bytes()` (pure: a typed text as UTF-8, or with `"key_records"` each UTF-16 unit at or above 0x80 as `ESC[0;0;<unit>;1;0;1_`; a lone surrogate refused) and `Terminal`, the part that decides (one per service, its own lock and a timer thread: the stream's status, at most one Session, when the program starts and ends, `terminal.json`, `busy()`) ("Stage 4b-B" below). |
 | `make_icon.py`, `scdash.ico` | The shortcut's icon and its generator (Pillow, which only this script imports): the ink-blue ground, the panes' corner brackets and a cyan segmented meter, each size drawn on its own pixel grid. |
 | `scdash/server.py` | The web server: `Server` (its file table `files`: the page's three `FILES` plus `rig_files()`, built once; registered routes), the request guard (`READ`, `CHANGE`, `PRIVATE`), `Hub` (one event stream, with its own cap), `ByteStream` (stage 4b-B: a `Hub` subclass with its own `serve()`, the terminal's output in order: the first 16 KB and the last `replay_kb` kept, pieces under 4 KB joined so the bound holds in memory, one reader, `reset` / `out` / `live` / `taken`, the status beside the bytes), `json_text()` / `encodable()` / `scrub()` (JSON that always encodes and parses; `scrub` and `_finite` stop at `MAX_DEPTH` = 64 levels, deeper becomes null, so neither can raise `RecursionError`), `json_depth_over()` (a depth check without recursion, for values read from a file), `_plain()` (no junction, link or other reparse point, and a file with a single name), `error_key()` / `remember()` (a repeating fault logged once). |
-| `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the four changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`; the page's layout: `page_orientation`, `_take_page` (in the live look), `orient` in `_page_vars`, `service.page`; stage 4b-B: the terminal's settings, stream, deciding object and four routes, made only with `terminal.enabled` in a live instance (`_setup_terminal`), `status`'s `terminal` block, the terminal ended first at the stop; stage 6b-B, in a block of its own: the game's stream, `readouts.Readouts` made only in a live instance with `telemetry.enabled` (`_setup_readouts`, its program file beside the followed log), the gate (`_ro_gate`), one sample a turn (`_readouts_turn`), the layout writer (`_write_layout`), `status`'s `telemetry` block, and `state.json` saved only when the state or the user block changed), `user_block_from_file()` (the block as stored, bounded), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), `private_folder()` and `PrivateFiles` (the terminal's own folder, `SCDASH_PRIVATE` or `%LOCALAPPDATA%\scdash\instances\<hex>`, never through a link), clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). |
+| `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the four changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`; the page's layout: `page_orientation`, `_take_page` (in the live look), `orient` in `_page_vars`, `service.page`; stage 4b-B: the terminal's settings, stream, deciding object and four routes, made only with `terminal.enabled` in a live instance (`_setup_terminal`), `status`'s `terminal` block, the terminal ended first at the stop; stage 6b-B, in a block of its own: the game's stream, `readouts.Readouts` made only in a live instance with `telemetry.enabled` (`_setup_readouts`, its program file beside the followed log), the gate (`_ro_gate`), one sample a turn (`_readouts_turn`), the layout writer (`_write_layout`), `status`'s `telemetry` block, and `state.json` saved only when the state or the user block changed), `user_block_from_file()` (the block as stored, bounded), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), `private_folder()` and `PrivateFiles` (the terminal's own folder, `SCDASH_PRIVATE` or `%LOCALAPPDATA%\scdash\instances\<hex>`, never through a link); settings stage S3, in blocks of their own: the settings pop-up's write (`setting_value`, `unwritable`, `settings_text`, `replace_if_unchanged` before `Service`; `_api_settings`, `_write_setting`, `_look_now`, `_theme_block` with `fixed` in it); clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). |
 | `scdash/telemetry*.py` | Stage 6's telemetry reader, written by another agent. Held for the service by `readouts.py` (stage 6b-A); the service runs it since stage 6b-B ("Stage 6 in the service" below). |
 | `scdash/actions.py` | The actions list's start-up step (`design/actions/ACTIONS.md` §5.5, §5.6): `switch()` (`SCDASH_ACTIONS`, read once), `Step` (the record's rule, the builder run as a child on the `scdash-actions` thread, its exit code turned into the page's reason word, the record written), `serve()` (the route `GET /rig/actions.json`, rig.json's rules), `list_facts()` (the three facts taken from a list), `replay_block()`. Standard library only; the game's files are read in the child. "The actions list's start-up step" below. |
 | `scdash/readouts.py` | The stream held for the service: `Readouts` (the gate: a valid announced port and the game running; `sample()` once a second; `status()`) and `clean()`, the whitelist model. The only non-telemetry file that imports a telemetry module. The stream's text never reaches the page: a ship's name comes from the reference table, the log, or the fixed word "Ship". |
-| `web/` | The page: `index.html` (the frame `.stage` around `.app`, the regions, the icon sprite, the switcher and the desk panel, the fit note outside the frame; it links `/theme.css` after `/style.css`), `app.js` (the stream, the one-second timer, the strip, the alerts, one renderer per view in `RENDERERS`, the fit, the rig reference section, the desk panel, `request()` / `window.scdash.post()`, `applyTheme`, the frame's `applyPage`, `writeFitNote` and `drawnScale()`), `style.css` (the design system, every view's arrangement and the rig section's, every page-level query a container query on the frame `page`, and the fit of a forced layout; its `:root` colors are the default base's and the fixed tokens). No framework, nothing from outside. |
+| `web/` | The page: `index.html` (the frame `.stage` around `.app`, the regions, the icon sprite, the switcher and the settings gear in the strip's last cell, the desk panel, the fit note and the settings `<dialog>` outside the frame; it links `/theme.css` after `/style.css`), `app.js` (the stream, the one-second timer, the strip, the alerts, one renderer per view in `RENDERERS`, the fit, the rig reference section, the desk panel, `request()` / `window.scdash.post()`, `applyTheme`, the frame's `applyPage`, `writeFitNote` and `drawnScale()`, the settings pop-up's block: `openSettings`, `renderSettings`, `fillSettings`, `sendSetting`, `windowWords`), `style.css` (the design system, every view's arrangement and the rig section's, every page-level query a container query on the frame `page`, and the fit of a forced layout; its `:root` colors are the default base's and the fixed tokens). No framework, nothing from outside. |
 | `config.example.json` | Every setting with its default and an explanation; copied to `data/config.json` to change one. |
 | `scdash/tail.py` | `Follower`: each poll opens the log, compares its first line, reads past the saved offset in pieces of at most 1 MB, closes it. Holds a partial last line; cuts lines over 64 KB. Part adapted from CSR. |
 | `scdash/records.py` | Line to `Record`: fixed-width time, level part, tag; joins continuation pieces; the one cheap table lookup that drops most lines. Part adapted from CSR. |
@@ -105,9 +105,9 @@ python dashboard/scdash.py timeline --list --since 2026-11-26   # sessions: loca
 its first line looks like a session's. `tests/test_reference.py` belongs to the agent that builds
 `reference/`.
 
-The suite is 1496 tests (counted with settings S2, T042, merged onto 6b-B at c4975b2, 2026-11-29) and took 6 to 21 min with the
+The suite is 1541 tests (counted with settings S3's fix round 1, T043, in its worktree on b0d3d11, 2026-11-29) and took 6 to 21 min with the
 browser tests (seen 2026-11-28: 406 s with the game closed, 373 to 409 s with it running, other test runs going;
-488 s for 804 and 495 s for the 865, each with the game running and another whole suite going; 955 in 447 s, four skips, with 4b-A on ddb0aad; 1035 in 688 s, T041 on 30c841c; 1107 in 654 s with the game running, T041 on fe0aded; 1169 in 764 s, four skips, T022 on b218e0c; 1236 in 759 s, four skips, T022's fix round on 5ac04a7; 1285 in 965 s, 12 skips, the game closed at the start and running at the end, T050 on 2b6189f; 1363 in 1088 s, 12 skips (four of them `test_actions` 11 to 14: `Data.p4k` is not found from a worktree), the game running, T026 with its fix round in its worktree on bfd7c95; 1333 in 1269 s, 12 skips, the game running, T004's fix round on 5c904f4; 1411 in 1239 s, 12 skips, the game running, T004 on 6f461dd; 1438 in 1196 s, the same 12 skips, the game not running at the end, T031 in its worktree on 2109eb8; 1455 in 1216 s, the same 12 skips, the game not running, T031's fix round in its worktree on 2109eb8; 1441 in 1411 s, 12 skips, the game running, T042 (settings S2) in its worktree on 2109eb8; 1452 in 1457 s, 12 skips, the game running, T042's fix round in its worktree on 2109eb8; 1496 in 1527 s, the same 12 skips, the game not running, T042's merge onto c4975b2 with its fix round 2, in its worktree); `-p "test_page*.py"`
+488 s for 804 and 495 s for the 865, each with the game running and another whole suite going; 955 in 447 s, four skips, with 4b-A on ddb0aad; 1035 in 688 s, T041 on 30c841c; 1107 in 654 s with the game running, T041 on fe0aded; 1169 in 764 s, four skips, T022 on b218e0c; 1236 in 759 s, four skips, T022's fix round on 5ac04a7; 1285 in 965 s, 12 skips, the game closed at the start and running at the end, T050 on 2b6189f; 1363 in 1088 s, 12 skips (four of them `test_actions` 11 to 14: `Data.p4k` is not found from a worktree), the game running, T026 with its fix round in its worktree on bfd7c95; 1333 in 1269 s, 12 skips, the game running, T004's fix round on 5c904f4; 1411 in 1239 s, 12 skips, the game running, T004 on 6f461dd; 1438 in 1196 s, the same 12 skips, the game not running at the end, T031 in its worktree on 2109eb8; 1455 in 1216 s, the same 12 skips, the game not running, T031's fix round in its worktree on 2109eb8; 1441 in 1411 s, 12 skips, the game running, T042 (settings S2) in its worktree on 2109eb8; 1452 in 1457 s, 12 skips, the game running, T042's fix round in its worktree on 2109eb8; 1496 in 1527 s, the same 12 skips, the game not running, T042's merge onto c4975b2 with its fix round 2, in its worktree; 1531 in 1852 s, the same 12 skips, the game running at the end, T043 (settings S3) in its worktree on b0d3d11; 1541 in 1633 s, the same 12 skips, the game not running, T043's fix round 1 in its worktree on b0d3d11); `-p "test_page*.py"`
 runs the page's 131 alone (547 s with T004 on 5c904f4, 566 s on 6f461dd; `LightLookInTheBrowser` about 135 s of them, its walk of every element about 70 s). Stage 1's part is about 10 s
 (the 100 MB flood test, which `SCDASH_FLOOD_MB` makes smaller, and the privacy test, which learns
 names and ids from the newest local logs for up to 4 s); stage 2's process tests start and stop
@@ -309,7 +309,8 @@ both merged across sessions, the oldest first seen going first), `state.damaged.
 `unmapped.damaged.json` (a damaged file moved aside; later ones `state.damaged-2.json` to `-5`,
 the first copy never replaced),
 `sessions/<start>_<build>.json` (newest 500 kept; an undated `session-<hash>` name counts by its
-file time), `service.log` (1 MB, one rotated copy), `config.json` (the user's, read only),
+file time), `service.log` (1 MB, one rotated copy), `config.json` (the user's: read, and since
+settings stage S3 one key of it written on `POST /api/settings`, "The settings pop-up" below),
 `plan.json` (Claude's, read only, PLAN §10). Every JSON file goes through `server.json_text()`,
 so no text it holds can make it unsaveable (a lone surrogate becomes U+FFFD, a NaN null).
 
@@ -354,8 +355,8 @@ WARNING: the first in full, then at most one line a minute with a count. The `re
 Endpoints: `GET /` (`/app.js`, `/style.css`), `GET /theme.css` (the base color), `GET
 /rig/rig.json` and `/rig/<name>.png` (stage 3), `GET /rig/actions.json` (the actions list, from the
 data folder: "The actions list's start-up step" below), `GET /api/health`, `GET /api/status`, `GET /api/state` (the last payload), `GET /api/stream`,
-`POST /api/shutdown`, and stage 3's four `CHANGE` routes `POST /api/view`, `/api/view/live`,
-`/api/timers/add`, `/api/timers/remove`. [`STATE.md`](STATE.md)'s last section has each one's
+`POST /api/shutdown`, stage 3's four `CHANGE` routes `POST /api/view`, `/api/view/live`,
+`/api/timers/add`, `/api/timers/remove`, and settings stage S3's `POST /api/settings`. [`STATE.md`](STATE.md)'s last section has each one's
 body, answer and error codes. At most 16 requests at once (once their head is in), 64
 connections waiting for a head, 5 s to send one. The shutdown reason is logged through `repr()`,
 cut at 80 characters.
@@ -800,7 +801,8 @@ are a step up in a wide region 700 px high or more, and a step down in a short o
 beside its contract, and under 600 px high the leading objective steps down in every view. On Now
 a running countdown more than `FAR_TIMER_HOURS` (3) away steps back and the next step leads; the
 tick flips it once when it comes within 3 h, and the view is fitted again. The strip takes
-two rows in portrait and in landscape windows under 1500 px, three under 1000 px. A window of
+two rows in portrait and in landscape windows under 1554 px (1500 until the settings gear of stage
+S3 took 54 px of the row), three under 1000 px. A window of
 3000 x 1700 and more (a 4K screen at 100 %) is zoomed 1.5 as a whole: the same layout as 2560 x
 1300; every smaller window keeps its sizes. The feed is 3 lines in landscape on an activity view
 (`SHORT_FEED`), 4 on Now, 6 in portrait, 3 in a portrait window 1400 px high or less, and 1 under
@@ -2398,6 +2400,87 @@ row half out of sight brought into sight with their foot exactly on the list's, 
 and the very large window's 104 %). In `test_wiring.py`, `from` is `config.json` when the file says
 "auto" at the start, and both held-file warnings name the layout too. `COLOR_LITERAL` no longer
 takes `tan(` for the color tan.
+
+## The settings pop-up (2026-11-29, settings stage S3)
+
+Built from [`design/settings/SETTINGS.md`](design/settings/SETTINGS.md), "The gear", "The pop-up",
+"The endpoint" and stage S3: a gear at the end of the status strip opens a modal pop-up with the
+three settings of `config.json` (`theme.base`, `theme.appearance`, `page.orientation`), and the
+service writes each through one `CHANGE` route, `POST /api/settings` ([`STATE.md`](STATE.md), "The
+settings write", has its answers). The user has seen none of it.
+
+- **The gear** is the strip's last thing, 10 px after the switcher: the cell stays `.sw` (a `<div>`
+  now) holding the `<nav class="sw__nav">` of views (`display: contents`, so every rule for `.sw`
+  holds) and then `#sw-gear`, which never shrinks (`flex: none`: it was squeezed to 24 px by a long
+  place and ship, review T081 F2). Its 54 px (44 and the 10 apart) cut the place and the ship from
+  1500 to 1553 px that fit without it, so the strip's two-row line moved from 1500 to 1554 px. The
+  note beside a forced layout has a Settings button too; its focus ring is drawn inside it (the
+  note is `overflow: hidden`, S2's review point 1).
+- **The pop-up** is a `<dialog id="settings">`, a child of `<body>` outside the frame, opened with
+  `showModal()`: always at full size, 680 px wide (less below 712), sized by `--win-w` and
+  `--win-h` (the window over the very large window's zoom; no `vw` or `vh`, so S2's rule needs no
+  exception), its one `@media (max-height: 800px)` block holding only `.set` rules (S2's static
+  test takes such a block and nothing else). Its content is one box, `.set__box`, which scrolls in
+  a short window, so a press and a release that both land on the `<dialog>` itself are on the
+  dimmed page and close it; a press in the color field let go out there is a selection and does
+  not. **Chromium's modal does not keep Tab inside** [seen 2026-11-29, headless Edge 158: Tab past
+  Done went to the document]: Tab on Done goes to Close, and Shift+Tab on Close, on the heading, on
+  the `<dialog>` itself (where a click on its text puts the focus) or on `<body>` to Done. The
+  listener is on the document: a key pressed with the focus on `<body>` never reaches the dialog
+  (review T081 F4). The focus starts on the heading and goes back to the opener on close (the
+  `close` event is a task: `aria-expanded` turns false a moment after `close()`).
+- **A choice** goes out with `request()` under the desk panel's `busy`: the clicked control is busy
+  and a radio group disabled until a message carries the answer's `value` (`SET_HOLD_MS`, 15 s, at
+  most); `"applied": false` adds "Saved. The service has not picked it up yet." in the amber line's
+  style, which goes with that message or the 15 s. A refusal goes back to what the service runs with
+  and is worded under its control ("Not taken: " for a 400, "Not saved: " otherwise, a 403 as "This
+  page is out of date. Reload it.", no answer as "The dashboard service did not answer. Nothing was
+  changed.", and no answer within `REQUEST_SECONDS`, when the write may have been made, as "... did
+  not answer within 8 s, so whether it was saved is not known. ..."); one that arrives after the
+  pop-up was closed is also said in the toast, "Settings, <setting>: <the line>" (review T081 F3).
+  Once a group's radios are enabled again, the focus goes back to its checked one when it had
+  dropped to `<body>` (disabling them drops it), so the arrow keys keep working (`refocusGroup`,
+  F4). While a change is on its way (and up to `SET_HOLD_MS` after "Saved. The service has not
+  picked it up yet."), a choice in another group, or Apply, is not sent, and its line says "Not
+  sent: another setting is still on its way. Try again in a moment." until the controls are free.
+  The page's own changes (the switcher, the desk panel) share `busy`, so a click on them in that
+  time is dropped as before, without a word. With no connection, or no message yet, a red notice
+  (`.set__gone`, a sixth signal surface in the stylesheet and in `test_page_static.SURFACES`) and
+  every setting's control disabled; `fixed` (`--base`) disables the color field and Apply and says
+  so.
+- **Its help lines** are written when it opens, with each message, when the browser's scheme changes,
+  and from `writeFitNote` (start, resize, a layout change), which hands on the frame's percentage, so
+  the pins on `zoom()`'s users and on `writeFitNote`'s callers did not move. The layout line names the
+  window's size: `windowWords()` is the one place the page reads `innerWidth` and `innerHeight` (words
+  only, no measure; pinned in `TheFrame`). Nothing of it runs on the tick; `showOffline` (called each
+  second while the stream is lost) fills the pop-up only when the banner changes.
+- **The write** (`service.py`): refuse, never repair, one key, the rest of the file byte for byte as
+  `json.dumps(indent=2)` writes it (so `config.example.json` lost its blank lines and comes back byte
+  for byte but for the key's line); the signature looked at before each try of the rename; then the
+  live look on the file just written, its recorded signature dropped first. A key written twice
+  anywhere is refused, not only at the top or in the key's group as SETTINGS.md has it: the whole
+  file is written again, so json's choice of the last would drop the first. A text to be written
+  over `config.MAX_CONFIG_BYTES` is refused too (409), for the value already held as well: the
+  indent made a one-line file of 400 KB 2.6 MB, which `read_config` then refused, so every setting
+  took its default at the next start (review T081 F1). An empty file is worded "it is empty".
+  **Accepted limit** (the user, 2026-11-29, F5): an editor's save landing between the last look
+  and the end of the rename, the rename included, is replaced, with no error for the editor
+  (review T081: 38 of 600 saves 0 to 3 ms after a request); `replace_if_unchanged`'s docstring
+  has the measurement, and why holding the old file open is no cure.
+
+**Tests:** `SettingsReader`, `SettingsEndpoint`, `SettingsOverHTTP` and the settings route in
+`Endpoints` (`test_wiring.py`); in `test_page_static.py` the `.set` media block, `windowWords`, the
+tick and `showOffline` pins, the dialog outside the frame and the gear after the `<nav>`, and
+`.set__gone` in `SURFACES`; `SettingsInTheBrowser` and `SettingsWithoutTheService`
+(`test_page_browser.py`, real pointer and key events: the modal, Escape, the dimmed page, a base
+typed and Enter, `0,300,0`, Light and Portrait from the pop-up, the note's button, a press let go
+outside, a change held with the Fetch domain and an answer with `"applied": false`, markup in a
+reason, a second page, the floor at 1920 x 1080, 1080 x 1920 and 1280 x 720, the service stopped,
+`--base`; since the fix round of review T081: the gear's size and gap and the strip's names from
+1500 to 1920 px, Shift+Tab from each starting place, the focus back after a choice, a refusal after
+the close in the toast, a 403, no answer and a timeout worded, a second change held, a forced
+layout that matches the window, a short and a narrow window and the dimmed page). The captures
+(29, with contact sheets) are in the git-ignored `.claude/scbot/notes/T043/captures/`.
 
 ## Measured (stage 1, game not running, 2026-11-27)
 

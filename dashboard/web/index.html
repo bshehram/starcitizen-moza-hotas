@@ -47,6 +47,7 @@
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-sell" viewBox="0 0 24 24"><path d="M3.5 12.5 12 4h8v8l-8.5 8.5Z"/><circle cx="16" cy="8" r="1.4"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10Z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M10.17 4.93L10.57 2.41L13.43 2.41L13.83 4.93L15.71 5.71L17.77 4.20L19.80 6.23L18.29 8.29L19.07 10.17L21.59 10.57L21.59 13.43L19.07 13.83L18.29 15.71L19.80 17.77L17.77 19.80L15.71 18.29L13.83 19.07L13.43 21.59L10.57 21.59L10.17 19.07L8.29 18.29L6.23 19.80L4.20 17.77L5.71 15.71L4.93 13.83L2.41 13.43L2.41 10.57L4.93 10.17L5.71 8.29L4.20 6.23L6.23 4.20L8.29 5.71Z"/><circle cx="12" cy="12" r="3.1"/></symbol>
 </svg>
 
 <!-- The frame: the page is laid out in it and asks it, not the window, for its shape. It is the
@@ -71,13 +72,18 @@
     <span class="si si--session"><span class="si__k" id="s-session-k">Session</span><b class="num" id="s-session">–</b></span>
     <span class="si si--loc"><span class="si__k">Location</span><b id="s-loc">–</b></span>
     <span class="si si--ship"><span class="si__k" id="s-ship-k">Ship</span><b id="s-ship">–</b></span>
-    <!-- The switcher: Live (the rules choose the view), a menu to pick a view by hand or add a
-         quick timer, and the rig reference. aria-pressed marks the active side. -->
-    <nav class="sw" id="sw" aria-label="View">
-      <button class="sw__b sw__live" type="button" id="sw-live" aria-pressed="true"><svg class="i"><use href="#i-live"/></svg><span id="sw-live-t">Live</span></button>
-      <button class="sw__b sw__more" type="button" id="sw-more" aria-haspopup="true" aria-expanded="false" aria-controls="panel" title="Pick a view, add a timer"><svg class="i"><use href="#i-down"/></svg><span class="sw__sr">Views and timers</span></button>
-      <button class="sw__b sw__rig" type="button" id="sw-rig" aria-pressed="false"><svg class="i"><use href="#i-stick"/></svg>Rig reference</button>
-    </nav>
+    <!-- The strip's last cell: the switcher, Live (the rules choose the view), a menu to pick a view
+         by hand or add a quick timer, and the rig reference (aria-pressed marks the active side); then,
+         apart from it, the settings gear (settings stage S3: not a view, so not in the <nav>, which
+         takes no box of its own, so the strip's rules for .sw hold). -->
+    <div class="sw" id="sw">
+      <nav class="sw__nav" aria-label="View">
+        <button class="sw__b sw__live" type="button" id="sw-live" aria-pressed="true"><svg class="i"><use href="#i-live"/></svg><span id="sw-live-t">Live</span></button>
+        <button class="sw__b sw__more" type="button" id="sw-more" aria-haspopup="true" aria-expanded="false" aria-controls="panel" title="Pick a view, add a timer"><svg class="i"><use href="#i-down"/></svg><span class="sw__sr">Views and timers</span></button>
+        <button class="sw__b sw__rig" type="button" id="sw-rig" aria-pressed="false"><svg class="i"><use href="#i-stick"/></svg>Rig reference</button>
+      </nav>
+      <button class="sw__b sw__gear" type="button" id="sw-gear" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings" aria-label="Settings" title="Settings"><svg class="i"><use href="#i-gear"/></svg></button>
+    </div>
   </header>
 
   <!-- The desk panel, opened from the switcher: a view picked by hand, quick timers. -->
@@ -133,6 +139,63 @@
 </div></div>
 <!-- Beside a frame drawn smaller, at full size and outside it: which layout, and at what size.
      app.js writes the words; the stylesheet shows it only then. -->
-<aside class="fitnote" id="fitnote"><span class="cap" id="fitnote-k"></span><b id="fitnote-pct"></b><span id="fitnote-t">of full size, to fit this window</span></aside>
+<aside class="fitnote" id="fitnote"><span class="cap" id="fitnote-k"></span><b id="fitnote-pct"></b><span id="fitnote-t">of full size, to fit this window</span><button class="pbtn" type="button" id="fitnote-set" aria-haspopup="dialog" aria-controls="settings"><svg class="i"><use href="#i-gear"/></svg>Settings</button></aside>
+
+<!-- The settings pop-up (design/settings/SETTINGS.md, "The pop-up", stage S3): a modal <dialog> outside
+     the frame, so it is always drawn at full size in the middle of the window. Each choice goes to the
+     service, which writes data/config.json and reads it back; nothing here changes until a message
+     carries the change. app.js fills it from the message and writes its help lines. Its content is in
+     one box that scrolls in a short window, so a press and a release on the <dialog> itself are on the
+     dimmed page around it, never on a scroll bar. -->
+<dialog class="set" id="settings" aria-labelledby="set-h">
+  <div class="set__box">
+    <header class="set__head">
+      <h2 class="set__h" id="set-h" tabindex="-1" autofocus><svg class="i"><use href="#i-gear"/></svg>Settings</h2>
+      <button class="set__x" type="button" id="set-x" aria-label="Close" title="Close (Esc)"><svg class="i"><use href="#i-x"/></svg></button>
+    </header>
+    <p class="set__gone" id="set-gone" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg><span id="set-gone-t"></span></p>
+    <section class="set__part" aria-labelledby="set-base-h">
+      <h3 class="cap" id="set-base-h">Base color</h3>
+      <div class="set__base">
+        <span class="set__sw" id="set-sw" aria-hidden="true"></span>
+        <input class="set__in" id="set-base" type="text" maxlength="32" autocomplete="off" spellcheck="false"
+               aria-labelledby="set-base-h" aria-describedby="set-base-msg set-base-help">
+        <button class="pbtn" type="button" id="set-apply">Apply</button>
+      </div>
+      <p class="set__msg" id="set-base-msg" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg><span id="set-base-msg-t"></span></p>
+      <p class="set__help" id="set-base-help">Red, green, blue, each 0 to 255, as MOZA Cockpit shows an LED color. The rig's blue is <b>0,0,255</b>. The hue and the saturation are used, not the brightness.</p>
+      <p class="set__help" id="set-base-fixed" hidden></p>
+      <div class="set__made">
+        <span><i class="set__chip"></i><span id="set-made-t"></span></span>
+        <span class="set__fixed"><svg class="i i--bad"><use href="#i-stop"/></svg><svg class="i i--warn"><use href="#i-tri"/></svg><svg class="i i--ok"><use href="#i-check"/></svg>Red, amber and green keep their meanings</span>
+      </div>
+    </section>
+    <section class="set__part" aria-labelledby="set-app-h">
+      <h3 class="cap" id="set-app-h">Appearance</h3>
+      <div class="seg" role="radiogroup" aria-labelledby="set-app-h">
+        <label class="seg__b"><input type="radio" name="appearance" value="dark"><span>Dark</span></label>
+        <label class="seg__b"><input type="radio" name="appearance" value="light"><span>Light</span></label>
+        <label class="seg__b"><input type="radio" name="appearance" value="system"><span>System</span></label>
+      </div>
+      <p class="set__msg" id="set-app-msg" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg><span id="set-app-msg-t"></span></p>
+      <p class="set__help" id="set-app-help"></p>
+    </section>
+    <section class="set__part" aria-labelledby="set-lay-h">
+      <h3 class="cap" id="set-lay-h">Layout</h3>
+      <div class="seg" role="radiogroup" aria-labelledby="set-lay-h">
+        <label class="seg__b"><input type="radio" name="orientation" value="auto"><span>Follow the window</span></label>
+        <label class="seg__b"><input type="radio" name="orientation" value="landscape"><span>Landscape</span></label>
+        <label class="seg__b"><input type="radio" name="orientation" value="portrait"><span>Portrait</span></label>
+      </div>
+      <p class="set__msg" id="set-lay-err" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg><span id="set-lay-err-t"></span></p>
+      <p class="set__msg set__msg--warn" id="set-lay-msg" hidden><svg class="i"><use href="#i-warn"/></svg><span id="set-lay-msg-t"></span></p>
+      <p class="set__help" id="set-lay-help"></p>
+    </section>
+    <footer class="set__foot">
+      <p class="set__where">Kept by the dashboard service in data/config.json. Every open dashboard window follows.</p>
+      <button class="pbtn" type="button" id="set-done">Done</button>
+    </footer>
+  </div>
+</dialog>
 </body>
 </html>

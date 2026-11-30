@@ -165,6 +165,29 @@ Like the theme, it is picked up while the service runs: every open page changes 
 reload, within a second or two while the game runs and within about ten seconds when it does not.
 `status` prints it on its `Layout` line.
 
+## The settings pop-up
+
+The gear at the end of the status strip (and the Settings button of the note beside a layout
+drawn smaller) opens a pop-up with the three settings above: the base color (type it and press
+Apply or Enter), Dark, Light or System, and Follow the window, Landscape or Portrait. Each choice
+goes to the dashboard service, which writes that one key into `data/config.json` (making the file
+if there is none) and reads it back; every open dashboard window then follows. Nothing on the page
+changes until the service has it, and a choice it refuses is put back, with the reason under it.
+
+The service writes the whole file again: every value, every comment key and the order of the keys
+stay, but blank lines go, a group written on one line is spread over several, and a number may come
+back spelled another way (`1.50` as `1.5`). A file it cannot write back exactly is left alone, and
+the pop-up says why: one that is empty or not JSON, holds a key written twice or a `NaN`, has
+`"theme"` as something other than a group, or is over 1 MB, or would be once written out again
+(the indent makes a file written on one line larger). Fix or remove it, then try again. A service
+started with `--base` keeps its base color fixed, and the pop-up says so; the other two still change.
+
+One choice goes out at a time: a click on another setting while one is on its way is not sent, and
+the pop-up says so under it. A refusal that arrives after the pop-up was closed is said at the
+bottom right of the page. If you save `config.json` in an editor in the same few milliseconds as a
+click in the pop-up, your save can be replaced by the service's copy with the one setting changed;
+a save made a moment apart from a click is never lost.
+
 ## The dashboard's own window
 
 ```sh

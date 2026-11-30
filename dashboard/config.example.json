@@ -1,50 +1,35 @@
 {
-  "_about": "The dashboard's local settings. Copy this file to dashboard/data/config.json (git-ignored) and change only what you need: a key left out takes the value shown here, and keys starting with _ are comments. The service reads the file when it starts, so run `stop` and `start` after a change.",
-
+  "_about": "The dashboard's local settings. Copy this file to dashboard/data/config.json (git-ignored) and change only what you need: a key left out takes the value shown here, and keys starting with _ are comments. The service reads the file when it starts, so run `stop` and `start` after a change; theme and page are the exceptions (below). The settings pop-up, the gear at the end of the page's status strip, writes three keys of this file: theme.base, theme.appearance and page.orientation, one at a time.",
   "_port": "The port of the local web server. It listens on 127.0.0.1 only, and the page is http://127.0.0.1:<port>/. `replay` uses 47827 unless told otherwise. Allowed: 1,024 to 65,535.",
   "port": 47826,
-
   "_live": "The game's LIVE folder, holding Game.log and logbackups. null: found from where this repo sits inside the game install (four folders up from the repo root).",
   "live": null,
-
   "_game_process": "The program whose presence in the process list means the game is running. Only its name is looked for; the process is never opened.",
   "game_process": "StarCitizen.exe",
-
   "_poll_seconds": "While the game runs, how often the log is read for new lines. Allowed: 0.25 to 10.",
   "poll_seconds": 1.0,
-
   "_process_check_seconds": "How often the process list is read to see whether the game has started or ended. Each look takes about 5 ms. Allowed: 2 to 300.",
   "process_check_seconds": 10.0,
-
   "_state_save_seconds": "data/state.json is written at most this often, and only when the state changed. Allowed: 2 to 3600.",
   "state_save_seconds": 10.0,
-
   "_push_min_seconds": "The shortest time between two state sends to one page: bursts are merged into their last state (0.5 = at most two a second). Allowed: 0.1 to 10.",
   "push_min_seconds": 0.5,
-
   "_keepalive_seconds": "A keepalive event is sent on each event stream when nothing else was for this long, so a closed page is noticed and the page can tell a hung service from a quiet one (it waits two of these plus 3 s). Allowed: 2 to 120.",
   "keepalive_seconds": 15.0,
-
   "_retry_ms": "How soon a page reconnects after the stream drops, in milliseconds. Allowed: 500 to 60,000.",
   "retry_ms": 3000,
-
   "_max_pages": "How many pages may hold the event stream at once. A browser allows six connections to one address, so keep this below six. Allowed: 1 to 5.",
   "max_pages": 4,
-
   "_log_max_bytes": "data/service.log is rotated to service.log.1 when it reaches this size. Allowed: 50,000 to 50,000,000.",
   "log_max_bytes": 1000000,
-
   "_log_backups": "How many rotated copies of service.log are kept. Allowed: 1 to 10.",
   "log_backups": 1,
-
   "_sessions_keep": "How many session summaries data/sessions/ keeps; the oldest go first. Allowed: 10 to 100,000.",
   "sessions_keep": 500,
-
   "_telemetry": "The game's own local data stream (its telemetry: the aUEC balance, and in a ship's seat the speed, fuel, gear, power and countermeasures), shown on the page. enabled: true reads it when the game has started it (the launcher variable that switches it on) and the game's log has announced it in this session; the dashboard then connects only to the port that log names, on 127.0.0.1, and only while the game runs. false leaves the stream alone whatever the game does. Nothing else is set here: the port comes from the game's log. A value that cannot be used also leaves it alone: enabled other than true or false, a key other than enabled (a misspelling), telemetry not an object, or a config.json that cannot be read when the service starts; `status` and the service's log then say why. Read when the service starts, so run `stop` and `start` after a change. A replay never reads it.",
   "telemetry": {
     "enabled": true
   },
-
   "_terminal": "The Claude terminal panel: Claude Code running in the dashboard's window. Read when the service starts, so run `stop` and `start` after a change (the service's log names a changed key). A wrong value takes its own default with a note in the log and keeps the rest. enabled: false leaves the page without a terminal region and the service without any of the terminal's endpoints; keep it false until the panel is finished (stage 4b-D). program: null looks for claude.exe in the PATH's folders (full-path folders only, never the current folder) each time Claude starts; otherwise the full path of a .exe. arguments: extra arguments for Claude, put before the dashboard's own, at most 16 texts of at most 200 characters; the first must be an option (starting with -), and the ones that turn approvals off, bring settings, hooks or commands of their own, start another kind of run, or that the dashboard sets itself are refused (best effort: an option it does not know passes). brief: the session brief, a path relative to the repo root and inside it, given to Claude with its note in front (brief_note, at most 600 characters); null gives none. autostart: start Claude when the dashboard's window connects, once per visit. linger_seconds: end Claude this long after the window that showed it is gone. Allowed: 10 to 3,600. priority: \"below_normal\" or \"normal\". scrollback: lines the page keeps. Allowed: 500 to 20,000. replay_kb: recent output the service keeps in memory, besides the first 16 KB, to redraw a page that reloads. Allowed: 16 to 2,048. caution: the panel's line \"Keyboard is here, not in the game\". non_ascii_keys: how a typed character outside ASCII reaches Claude: \"utf8\" as text, or \"key_records\" as one key record each, for a program that loses some characters as text.",
   "terminal": {
     "enabled": false,
@@ -60,7 +45,6 @@
     "caution": true,
     "non_ascii_keys": "utf8"
   },
-
   "_window": "The dashboard's own window, which `scdash.py open` (and the shortcut) starts, and which the service can open when the game starts. browser: the program that shows it; null finds Microsoft Edge, then Google Chrome, where Windows records installed programs (App Paths); otherwise a full path to the program, or a program name such as \"chrome.exe\", looked up under App Paths and then in the folders of PATH (never in the current folder; \"C:name.exe\", with no folder after the drive, is not taken). Only Chromium browsers take the switches `open` passes. profile: the window's own browser profile folder, a full path; null is %LOCALAPPDATA%\\scdash\\browser. A folder inside the repo or the game folder, or a browser's own everyday profile (its User Data folder), is refused. with_game: \"off\" leaves the window to `open`; \"side\" opens it when the game starts, only on a display besides the main one that has the side monitor's size (1920x1080 either way up), so never over the game; \"always\" also opens it on the main screen when there is one display. Anything else is \"off\". close_after_game_minutes: this long after the game exits, the service asks the window it opened itself to close (as Alt+F4 does; a window opened with `open` or the shortcut is never closed by the service), and the game coming back in the meantime keeps it; 0 is never. Allowed: 0 to 240. A wrong value takes its own default and keeps the rest. `open` reads browser and profile each time; the service reads all four when it starts, so run `stop` and `start` after changing with_game or the delay. A service that starts while the game is already running opens no window by itself: only a game start it sees does.",
   "window": {
     "browser": null,
@@ -68,14 +52,12 @@
     "with_game": "off",
     "close_after_game_minutes": 5.0
   },
-
-  "_theme": "The page's colors. base: the color the page takes its colors from: red, green, blue, each 0 to 255, written as MOZA Cockpit shows an LED color, so the screen matches the rig's lights. \"0,0,255\" is blue; \"0,255,0\" green. The hue and the saturation are used; how bright each part of the page is belongs to the design, and red, amber and green keep their meanings. A base with no color (white, gray, black) gives a gray page with the look's own accent. Also accepted: \"rgb(0,0,255)\", \"#0000FF\" and [0, 0, 255]. appearance: \"dark\" (the default), \"light\" or \"system\", which follows Windows' app mode through the browser (a plain browser tab follows the browser's own light or dark setting). Alerts and the failed preflight look the same in all three. Each key is judged alone: a refused one takes its default and leaves the other. Unlike the other settings these two are picked up while the service runs: within a second with the game running, within about ten seconds without.",
+  "_theme": "The page's colors. base: the color the page takes its colors from: red, green, blue, each 0 to 255, written as MOZA Cockpit shows an LED color, so the screen matches the rig's lights. \"0,0,255\" is blue; \"0,255,0\" green. The hue and the saturation are used; how bright each part of the page is belongs to the design, and red, amber and green keep their meanings. A base with no color (white, gray, black) gives a gray page with the look's own accent. Also accepted: \"rgb(0,0,255)\", \"#0000FF\" and [0, 0, 255]. appearance: \"dark\" (the default), \"light\" or \"system\", which follows Windows' app mode through the browser (a plain browser tab follows the browser's own light or dark setting). Alerts and the failed preflight look the same in all three. Each key is judged alone: a refused one takes its default and leaves the other. Unlike the other settings these two are picked up while the service runs: within a second with the game running, within about ten seconds without. The settings pop-up sets them too: it writes this whole file again, keeping every value, every comment and the order of the keys, but not its layout: blank lines go, a group written on one line is spread over several, and a number may come back spelled another way (1.50 as 1.5). A file it cannot write back exactly (a key written twice, a NaN) is left alone, and the pop-up says why.",
   "theme": {
     "base": "0,0,255",
     "appearance": "dark"
   },
-
-  "_page": "The page's layout. orientation: \"auto\" (the default: the layout follows the shape of its window), \"landscape\" or \"portrait\": that layout whatever the window's shape. In a window of the other shape it is the side monitor's page that way up (1920 x 1080 or 1080 x 1920), drawn smaller and whole to fit, with a note giving the percentage beside it; its text is then smaller than the page's 18-pixel floor. Like theme, it is picked up while the service runs, and every open page follows it.",
+  "_page": "The page's layout. orientation: \"auto\" (the default: the layout follows the shape of its window), \"landscape\" or \"portrait\": that layout whatever the window's shape. In a window of the other shape it is the side monitor's page that way up (1920 x 1080 or 1080 x 1920), drawn smaller and whole to fit, with a note giving the percentage beside it; its text is then smaller than the page's 18-pixel floor. Like theme, it is picked up while the service runs, every open page follows it, and the settings pop-up writes it.",
   "page": {
     "orientation": "auto"
   }

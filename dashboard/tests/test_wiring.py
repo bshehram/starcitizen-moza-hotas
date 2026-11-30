@@ -133,8 +133,11 @@ class Endpoints(WiringCase):
 
     ROUTES = (("/api/view", {"view": "mining"}), ("/api/view/live", {}),
               ("/api/timers/add", {"label": "Tea", "minutes": 5}),
-              ("/api/timers/remove", {"id": "quick:q1"}))
-    BAD = {"/api/view": [{"view": "nope"}, {"view": 3}, {}, {"view": "mining", "extra": 1}, {"view": "MINING"},
+              ("/api/timers/remove", {"id": "quick:q1"}),
+              ("/api/settings", {"key": "theme.appearance", "value": "dark"}))    # settings stage S3
+    BAD = {"/api/settings": [{"key": "theme.appearance"}, {"key": "x", "value": "dark"}, {"key": "theme.base", "value": [0, 0, 255]},
+                             {"key": "theme.appearance", "value": "dark", "x": 1}, {"key": "page.orientation", "value": "up"}],
+"/api/view": [{"view": "nope"}, {"view": 3}, {}, {"view": "mining", "extra": 1}, {"view": "MINING"},
                          {"view": "live"}],
            "/api/view/live": [{"view": "now"}, {"x": None}],
            "/api/timers/add": [{"label": "Tea"}, {"minutes": 5}, {"label": "", "minutes": 5},
@@ -1827,12 +1830,13 @@ def sheet_of(base, appearance="dark"):
     return theme.sheet(theme.derive(rgb)["tokens"], theme.derive(rgb, theme.LIGHT)["tokens"], appearance)
 
 
-def block_of(base, appearance="dark"):
-    """service.theme in the message for a base and an appearance."""
+def block_of(base, appearance="dark", fixed=False):
+    """service.theme in the message for a base and an appearance; `fixed` is true under --base
+    (settings stage S3)."""
     rgb = theme.parse_base(base)
     d, lt = theme.derive(rgb), theme.derive(rgb, theme.LIGHT)
     return {"base": base, "rev": sheet_of(base, appearance)[0], "accent": "look" if d["hue"] is None else "base",
-            "pale": d["pale"], "pale_light": lt["pale"], "appearance": appearance}
+            "pale": d["pale"], "pale_light": lt["pale"], "appearance": appearance, "fixed": fixed}
 
 
 class ThemeSettings(unittest.TestCase):
@@ -2453,7 +2457,7 @@ class ThemeFlag(WiringCase):
     def test_the_flag_fixes_the_base_and_the_file_still_sets_the_appearance(self):
         write_config(self.inst.data, {"theme": {"base": RED, "appearance": "light"}})
         svc = self.flagged(GREEN, theme={"base": RED, "appearance": "light"})
-        self.assertEqual(sent_theme(svc), block_of(GREEN, "light"), "the start: the flag's base, the file's appearance")
+        self.assertEqual(sent_theme(svc), block_of(GREEN, "light", fixed=True), "the start: the flag's base, the file's appearance")
         self.assertEqual(svc.status()["theme"]["from"], "flag")
         for conf, want in (({"theme": {"base": BLUE, "appearance": "system"}}, "system"),
                            ({"theme": {"base": "blue", "appearance": "dark"}}, "dark"),
@@ -2461,7 +2465,7 @@ class ThemeFlag(WiringCase):
             write_config(self.inst.data, conf)
             svc._next_theme_check = 0.0
             svc.tick()
-            self.assertEqual(sent_theme(svc), block_of(GREEN, want), conf)
+            self.assertEqual(sent_theme(svc), block_of(GREEN, want, fixed=True), conf)
             self.assertEqual(svc.status()["theme"]["from"], "flag", conf)
         log = svc.paths.log.read_text(encoding="utf-8")
         self.assertNotIn("theme base", log, "the base never moved")
@@ -2485,13 +2489,13 @@ class ThemeFlag(WiringCase):
             return svc.paths.log.read_text(encoding="utf-8")
 
         log = look({"theme": "light"})
-        self.assertEqual(sent_theme(svc), block_of(GREEN, "dark"))
+        self.assertEqual(sent_theme(svc), block_of(GREEN, "dark", fixed=True))
         self.assertIn("config: setting 'theme' has the wrong type or is out of range; using "
                       "{'base': '0,255,0', 'appearance': 'dark'}", log)
         log = look({"theme": {"base": RED, "appearance": "light"}})
-        self.assertEqual(sent_theme(svc), block_of(GREEN, "light"))
+        self.assertEqual(sent_theme(svc), block_of(GREEN, "light", fixed=True))
         log = look(None)
-        self.assertEqual(sent_theme(svc), block_of(GREEN, "dark"))
+        self.assertEqual(sent_theme(svc), block_of(GREEN, "dark", fixed=True))
         self.assertEqual(svc.status()["theme"]["from"], "flag")
         self.assertIn("config.json is gone: the theme takes the default look, dark; the base stays 0,255,0 (--base)", log)
         self.assertNotIn("0,0,255", log, "the default base is named nowhere: it is not the one in use")
@@ -2746,6 +2750,514 @@ class PageLayoutLive(WiringCase):
         self.look(svc)
         self.assertEqual(svc.status()["page"], {"orientation": "auto", "from": "default"}, "the key gone: the default's")
         self.assertNotIn("page orientation", self.logged(svc), "the layout never changed")
+
+
+# ---------------------------------------------------------------------------- the settings pop-up's endpoint
+# POST /api/settings (design/settings/SETTINGS.md, "The endpoint", stage S3): one key of the user's
+# config.json written, the rest of the file as it was; refused, never repaired; then read back
+# through the live look.
+
+ACCEPTED = (("theme.base", "0,255,0", "0,255,0"), ("theme.base", "rgb(255, 0, 0)", "255,0,0"),
+            ("theme.base", " #0000ff ", "0,0,255"), ("theme.base", "128 128 128", "128,128,128"),
+            ("theme.appearance", "light", "light"), ("theme.appearance", "system", "system"),
+            ("theme.appearance", "dark", "dark"), ("page.orientation", "portrait", "portrait"),
+            ("page.orientation", "landscape", "landscape"), ("page.orientation", "auto", "auto"))
+# A hand-written file: comment keys, keys the service does not know, groups in an odd order, a key
+# of the group the change goes into beside it.
+HAND_WRITTEN = ('{\n  "_about": "mine",\n  "page": {"_note": "kept", "orientation": "auto"},\n  "port": 47826,\n'
+                '  "unknown": [1, 2.5, {"a": null}],\n  "_theme": "the comment",\n'
+                '  "theme": {"appearance": "dark", "base": "0,0,255", "extra": true},\n  "window": {"with_game": "off"}\n}\n')
+
+
+def config_bytes(data_dir):
+    return (data_dir / config.CONFIG_NAME).read_bytes()
+
+
+def without(obj, key):
+    """`obj` (a config.json object) with `key` ("group.name") taken out, for comparing the rest."""
+    out = json.loads(json.dumps(obj))
+    group, name = key.split(".")
+    if isinstance(out.get(group), dict):
+        out[group].pop(name, None)
+    return out
+
+
+def key_order(obj, prefix=""):
+    """Every key's dotted path in the order the file has them."""
+    out = []
+    for k, v in obj.items():
+        out.append(prefix + k)
+        if isinstance(v, dict):
+            out += key_order(v, prefix + k + ".")
+    return out
+
+
+class SettingsReader(unittest.TestCase):
+    """The one reader's doubled-key report (SETTINGS.md: the only change stage S3 makes to config.py)."""
+
+    def read(self, raw, doubled):
+        with lib.TempDir() as d:
+            path = write_config(d, raw)
+            return config.read_config(path, doubled=doubled)
+
+    def test_a_key_written_twice_is_reported_anywhere_in_the_file(self):
+        for raw, want in ((b'{"theme": {"base": "1,1,1"}, "theme": {"base": "0,255,0"}}', ["theme"]),
+                          (b'{"theme": {"base": "1,1,1", "base": "0,255,0"}}', ["base"]),
+                          (b'{"w": [{"a": 1, "a": 2}], "x": 1, "x": 2}', ["a", "x"]),
+                          (b'{"a": 1, "a": 2, "a": 3}', ["a", "a"]),
+                          (b'{"Theme": {}, "theme": {}}', [])):            # keys differ in case: two keys
+            doubled = []
+            kind, obj = self.read(raw, doubled)
+            self.assertEqual(kind, "object", raw)
+            self.assertEqual(doubled, want, raw)
+            self.assertEqual(obj, json.loads(raw), "the same object as json's: the last of two kept, in the first's place")
+            self.assertEqual(list(obj), list(json.loads(raw)), raw)
+
+    def test_without_the_list_nothing_changes(self):
+        raw = b'{"theme": {"base": "1,1,1"}, "theme": {"base": "0,255,0", "base": "255,0,0"}}'
+        self.assertEqual(self.read(raw, None), ("object", json.loads(raw)))
+        with lib.TempDir() as d:
+            write_config(d, raw)
+            s, notes = config.load_settings(d)
+        self.assertEqual((s["theme"]["base"], notes), (RED, []), "load_settings reads such a file as before")
+        for raw, kind in ((b"[1]", "damaged"), (b"\xff", "damaged"), (b"{", "damaged"), (b"[" * 100000, "damaged")):
+            doubled = []
+            self.assertEqual(self.read(raw, doubled)[0], kind, raw[:10])
+            self.assertEqual(doubled, [])
+
+
+class SettingsEndpoint(WiringCase):
+    """POST /api/settings on a service in this process (its handler called directly; the guard and
+    the timing are in SettingsOverHTTP)."""
+
+    def setUp(self):
+        super().setUp()
+        self.path = self.inst.data / config.CONFIG_NAME
+
+    def ask(self, svc, key, value):
+        return svc._api_settings(Req({"key": key, "value": value}))
+
+    def running(self, **kw):
+        return self.started(RUN_A, running=False, **kw)
+
+    def test_each_key_with_each_accepted_value_and_the_rest_of_the_file_as_it_was(self):
+        write_config(self.inst.data, HAND_WRITTEN.encode("utf-8"))
+        svc = self.running()
+        for key, value, canon in ACCEPTED:
+            before = json.loads(config_bytes(self.inst.data))
+            status, answer = self.ask(svc, key, value)
+            self.assertEqual(status, 200, (key, value, answer))
+            self.assertTrue(answer["ok"])
+            after = json.loads(config_bytes(self.inst.data))
+            group, name = key.split(".")
+            self.assertEqual(after[group][name], canon, (key, value))
+            self.assertEqual(without(after, key), without(before, key), "every other key and comment as it was")
+            self.assertEqual(key_order(after), key_order(before), "in the same order")
+            self.assertEqual(answer["applied"], True, key)
+            self.assertEqual(answer["value"], canon, "what was stored")
+            self.assertEqual(answer["settings"][key], canon)
+            self.assertEqual(sorted(answer["settings"]), sorted(service.SETTING_KEYS))
+            msg = json.loads(svc.hub.latest)["service"]
+            self.assertEqual(answer["theme"], msg["theme"])
+            self.assertEqual(answer["page"], msg["page"])
+            self.assertEqual({"theme.base": msg["theme"]["base"], "theme.appearance": msg["theme"]["appearance"],
+                              "page.orientation": msg["page"]["orientation"]}, answer["settings"], "the next message")
+            self.assertIn("view", answer, "the view, as every change's answer carries it")
+        self.assertFalse(json.loads(svc.hub.latest)["service"]["theme"]["fixed"])
+        self.assertEqual(config_bytes(self.inst.data).count(b"\r\n"), 0, "a file with LF line ends keeps them")
+
+    def test_a_file_with_a_byte_order_mark_is_written_without_one(self):
+        write_config(self.inst.data, b"\xef\xbb\xbf" + json.dumps({"theme": {"base": BLUE}}).encode("utf-8"))
+        svc = self.running()
+        self.assertEqual(self.ask(svc, "theme.base", GREEN)[0], 200)
+        raw = config_bytes(self.inst.data)
+        self.assertFalse(raw.startswith(b"\xef\xbb\xbf"))
+        self.assertEqual(json.loads(raw), {"theme": {"base": GREEN}})
+
+    def test_no_file_one_is_made_holding_only_the_group(self):
+        svc = self.running()
+        self.assertFalse(self.path.exists())
+        status, answer = self.ask(svc, "theme.appearance", "light")
+        self.assertEqual((status, answer["changed"], answer["applied"]), (200, True, True))
+        self.assertEqual(config_bytes(self.inst.data), b'{\n  "theme": {\n    "appearance": "light"\n  }\n}\n')
+        self.assertEqual(svc.theme.appearance, "light")
+        self.assertEqual(svc.status()["theme"]["base"], BLUE, "the base the default still")
+        status, answer = self.ask(svc, "page.orientation", "portrait")
+        self.assertEqual(config_bytes(self.inst.data),                # bytes: a dict compare misses the order (T081)
+                         b'{\n  "theme": {\n    "appearance": "light"\n  },\n  "page": {\n    "orientation": "portrait"\n  }\n}\n',
+                         "a new group goes last")
+
+    def test_text_outside_ascii_is_written_as_it_was(self):
+        # a comment in another language comes back as its own characters, not as \u escapes (T081)
+        raw = json.dumps({"_note": "Café ü, 日本, ✓", "theme": {"appearance": "dark"}},
+                         indent=2, ensure_ascii=False).encode("utf-8") + b"\n"
+        write_config(self.inst.data, raw)
+        svc = self.running()
+        self.assertEqual(self.ask(svc, "theme.appearance", "light")[0], 200)
+        self.assertEqual(config_bytes(self.inst.data), raw.replace(b'"dark"', b'"light"'))
+
+    def test_the_value_already_in_the_file_is_not_written(self):
+        for held, asked in ((BLUE, BLUE), ("#0000FF", BLUE), ("rgb(0, 0, 255)", "0 0 255")):
+            write_config(self.inst.data, {"theme": {"base": held, "appearance": "dark"}, "page": {"orientation": "auto"}})
+            svc = self.running()
+            before = os.stat(self.path).st_mtime_ns, config_bytes(self.inst.data)
+            for key, value in (("theme.base", asked), ("theme.appearance", "dark"), ("page.orientation", "auto")):
+                status, answer = self.ask(svc, key, value)
+                self.assertEqual((status, answer["changed"], answer["applied"]), (200, False, True), (held, key))
+                self.assertEqual((os.stat(self.path).st_mtime_ns, config_bytes(self.inst.data)), before, (held, key))
+
+    def test_a_copy_of_the_example_changes_only_in_the_key_s_line(self):
+        example = (lib.DASHBOARD / "config.example.json").read_bytes()
+        for crlf in (True, False):
+            text = example.replace(b"\r\n", b"\n")
+            raw = text.replace(b"\n", b"\r\n") if crlf else text
+            write_config(self.inst.data, raw)
+            svc = self.running()
+            for key, value, line in (("theme.base", GREEN, b'    "base": "0,255,0",'),
+                                     ("theme.appearance", "light", b'    "appearance": "light"'),
+                                     ("page.orientation", "portrait", b'    "orientation": "portrait"')):
+                old = config_bytes(self.inst.data)
+                status, answer = self.ask(svc, key, value)
+                self.assertEqual((status, answer["changed"]), (200, True), (key, answer))
+                new = config_bytes(self.inst.data)
+                eol = b"\r\n" if crlf else b"\n"
+                self.assertEqual(new.count(b"\r\n"), new.count(b"\n") if crlf else 0, "the file's own line ends")
+                a, b = old.split(eol), new.split(eol)
+                self.assertEqual(len(a), len(b), key)
+                changed = [i for i in range(len(a)) if a[i] != b[i]]
+                self.assertEqual(len(changed), 1, (key, [(a[i], b[i]) for i in changed]))
+                self.assertEqual(b[changed[0]], line)
+            final = json.loads(config_bytes(self.inst.data))
+            self.assertEqual(without(without(without(final, "theme.base"), "theme.appearance"), "page.orientation"),
+                             without(without(without(json.loads(example), "theme.base"), "theme.appearance"),
+                                     "page.orientation"))
+
+    def refused(self, svc, raw, key="theme.appearance", value="light", status=409, reason=None):
+        """`raw` written as config.json; the change refused with `status` and `reason` in the error,
+        the file's bytes unchanged, the running settings unchanged."""
+        if raw is not None:
+            write_config(self.inst.data, raw)
+        before = config_bytes(self.inst.data) if self.path.is_file() else None
+        running = svc._settings_in_force()
+        got, answer = self.ask(svc, key, value)
+        self.assertEqual(got, status, (raw[:60] if isinstance(raw, bytes) else raw, answer))
+        self.assertIn("error", answer)
+        if reason:
+            self.assertIn(reason, answer["error"])
+        if before is not None:
+            self.assertEqual(config_bytes(self.inst.data), before, "the file's bytes unchanged")
+        self.assertEqual(svc._settings_in_force(), running, "nothing applied that the file does not hold")
+        self.assertEqual([p.name for p in self.inst.data.glob(".scdash-tmp-*")], [], "no temporary file left")
+        return answer["error"]
+
+    def test_refused_never_repaired(self):
+        svc = self.running()
+        lead = "data/config.json is not a settings file the service can change ("
+        cases = (
+            (b'{"theme": {"base": "0,0,255"}, "theme": {"base": "0,255,0"}}', 'it holds the key "theme" twice'),
+            (b'{"theme": {"base": "0,0,255", "base": "0,255,0"}}', 'it holds the key "base" twice'),
+            (b'{"window": {"browser": "a", "browser": "b"}}', 'it holds the key "browser" twice'),
+            (b'{"theme": "0,255,0"}', '"theme" is there and is not an object'),
+            (b'{"theme": ["0,255,0"]}', '"theme" is there and is not an object'),
+            (b'{"theme": null}', '"theme" is there and is not an object'),
+            (('{"x": ' + "[" * 2000 + "]" * 2000 + "}").encode(), "nested deeper than 32"),
+            (b'{"poll_seconds": NaN, "theme": {}}', '"poll_seconds" holds a number JSON cannot write'),
+            (b'{"window": {"close_after_game_minutes": 1E400}}', '"window.close_after_game_minutes" holds a number'),
+            (b'{"terminal": {"arguments": ["a", -Infinity]}}', '"terminal.arguments[1]" holds a number'),
+            (b'{"live": "\\ud800"}', '"live" holds a text UTF-8 cannot hold'),
+            (b'{"\\udc00": 1}', 'holds a key UTF-8 cannot hold'),
+            (b"[1]", "(not a JSON object)"), (b'"theme"', "(not a JSON object)"),
+            (b"{" + b" " * (1 << 20) + b"}", "(larger than 1024 KB)"),
+            (b"[" * 100000, "(nested too deep)"), (b"\xff\xfe{}", "(not UTF-8)"), (b'{"theme": ', "(not JSON)"),
+            (b"", "(it is empty)"))
+        for raw, reason in cases:
+            error = self.refused(svc, raw, reason=reason)
+            self.assertTrue(error.startswith(lead) and error.endswith("): fix or remove it"), error)
+        for key, value in (("theme.base", GREEN), ("page.orientation", "portrait")):
+            self.refused(svc, b'{"theme": "0,255,0", "page": {}}' if key == "theme.base" else b'{"page": 1}',
+                         key=key, value=value, reason="is there and is not an object")
+        log = svc.paths.log.read_text(encoding="utf-8")
+        self.assertNotIn("Traceback", log)
+        self.assertNotIn("set to", log, "nothing was written")
+        # the value the file already holds is refused the same way: nothing is written, but the
+        # answer does not say "taken" for a file the pop-up could not change (step 4 before 5)
+        self.refused(svc, b'{"poll_seconds": NaN, "theme": {"appearance": "light"}}', reason='"poll_seconds" holds')
+
+    def test_a_file_the_write_would_make_too_large_for_the_reader(self):
+        # review T081 F1: written at an indent of 2, a compact file under the reader's limit came out
+        # over it, after which read_config refused it and every setting took its default
+        svc = self.running()
+        limit = config.MAX_CONFIG_BYTES
+        reason = "(written again it would be larger than 1024 KB, the most the service reads)"
+        one_line = ('{"theme":{"base":"0,0,255","appearance":"dark"},"_big":{"a":{"b":{"c":[%s]}}}}'
+                    % ",".join(["1"] * 200000)).encode("utf-8")              # about 400 KB, 2.6 MB indented
+        self.assertLess(len(one_line), limit)
+
+        def near(n):
+            return json.dumps({"_c": "x" * n, "theme": {"base": "0,0,255"}}).encode("utf-8")
+        n = limit - 20 - len(near(0))
+        twenty_under = near(n)                                              # the key added and the indent: over
+        self.assertEqual(len(twenty_under), limit - 20)
+        for raw, value in ((one_line, "light"), (one_line, "dark"), (twenty_under, "light")):   # "dark": held already
+            error = self.refused(svc, raw, value=value, reason=reason)
+            self.assertTrue(error.endswith("): fix or remove it"), error)
+            self.assertEqual(config.read_config(self.path)[0], "object", "the reader still takes the file")
+        # the edge: a file the change makes exactly as large as the reader takes is written
+        written_empty = json.dumps({"_c": "", "theme": {"base": "0,0,255", "appearance": "light"}}, indent=2) + "\n"
+        write_config(self.inst.data, near(limit - len(written_empty.encode("utf-8"))))
+        status, answer = self.ask(svc, "theme.appearance", "light")
+        self.assertEqual((status, answer.get("changed")), (200, True), answer)
+        self.assertEqual(len(config_bytes(self.inst.data)), limit)
+        self.assertEqual(config.read_config(self.path)[0], "object")
+
+    def test_a_link_is_not_followed(self):
+        svc = self.running()
+        target = self.inst.dir / "elsewhere"
+        target.mkdir()
+        (target / "a").write_text("x")
+        if not test_service_make_junction(self.path, target):
+            self.fail("no junction could be made")
+        try:
+            self.refused(svc, None, reason="(it is a link, or a link is on the way to it)")
+            self.assertEqual(sorted(p.name for p in target.iterdir()), ["a"], "nothing written through it")
+        finally:
+            os.rmdir(self.path)
+
+    def test_a_file_that_cannot_be_opened_now_and_then_can(self):
+        write_config(self.inst.data, {"theme": {"base": BLUE}})
+        svc = self.running()
+        before = config_bytes(self.inst.data)
+        let_go = ThemeHeld.hold(self, self.path)
+        status, answer = self.ask(svc, "theme.appearance", "light")
+        error = answer["error"]
+        self.assertEqual((status, error), (503, "data/config.json cannot be read right now: try again in a moment"))
+        self.assertEqual(svc.theme.appearance, "dark")
+        let_go()
+        self.assertEqual(config_bytes(self.inst.data), before, "unchanged")
+        status, answer = self.ask(svc, "theme.appearance", "light")
+        self.assertEqual((status, answer["applied"]), (200, True), answer)
+        self.assertEqual(json.loads(config_bytes(self.inst.data)), {"theme": {"base": BLUE, "appearance": "light"}})
+        self.path.unlink()
+        self.path.mkdir()
+        try:
+            self.assertEqual(self.refused(svc, None, status=503), error, "a folder in its place")
+        finally:
+            self.path.rmdir()
+
+    def test_the_file_changed_while_the_rename_waits(self):
+        """The rename held up (the test holds the file open) and the file's bytes changed from a
+        second thread meanwhile: 503, and what the second thread wrote is what the file holds."""
+        write_config(self.inst.data, {"theme": {"base": BLUE}})
+        svc = self.running()
+        f = open(self.path, "r+b")
+        theirs = b'{"theme": {"base": "255,0,0"}, "_mine": "saved by an editor"}\n'
+
+        def editor():
+            time.sleep(0.4)
+            f.seek(0)
+            f.write(theirs)
+            f.truncate()
+            f.flush()
+            os.fsync(f.fileno())
+        t = threading.Thread(target=editor)
+        t.start()
+        t0 = time.monotonic()
+        try:
+            status, answer = self.ask(svc, "theme.appearance", "light")
+        finally:
+            t.join(5)
+            f.close()
+        self.assertEqual(status, 503, answer)
+        self.assertEqual(answer["error"], "data/config.json changed while it was being written: nothing was changed, try again")
+        self.assertLess(time.monotonic() - t0, 2.5)
+        self.assertEqual(config_bytes(self.inst.data), theirs)
+        self.assertEqual(svc.theme.appearance, "dark")
+        self.assertEqual([p.name for p in self.inst.data.glob(".scdash-tmp-*")], [])
+
+    def test_held_for_good_is_a_503_after_the_retries(self):
+        write_config(self.inst.data, {"theme": {"base": BLUE}})
+        svc = self.running()
+        before = config_bytes(self.inst.data)
+        with open(self.path, "rb"):
+            t0 = time.monotonic()
+            status, answer = self.ask(svc, "theme.appearance", "light")
+            took = time.monotonic() - t0
+        self.assertEqual(status, 503, answer)
+        self.assertEqual(answer["error"], "data/config.json could not be written (PermissionError): nothing was changed")
+        self.assertGreater(took, 1.5, "the rename was retried for about 2 s")
+        self.assertEqual(config_bytes(self.inst.data), before)
+        self.assertEqual(svc.theme.appearance, "dark")
+
+    def test_the_read_back_fails_once(self):
+        write_config(self.inst.data, {"theme": {"base": BLUE}})
+        svc = self.running()
+        real, calls = config.read_config, []
+
+        def flaky(path, doubled=None):
+            calls.append(doubled is not None)
+            if len(calls) == 2:                        # the look's read of the file just written
+                return "unreadable", "could not be opened (PermissionError)"
+            return real(path, doubled=doubled)
+        with mock.patch.object(service.config, "read_config", side_effect=flaky):
+            status, answer = self.ask(svc, "theme.appearance", "light")
+        self.assertEqual(calls, [True, False], "the write's read reports doubled keys; the look's does not")
+        self.assertEqual((status, answer["changed"], answer["applied"]), (200, True, False), answer)
+        self.assertEqual(answer["settings"]["theme.appearance"], "dark", "what the service runs with: not yet")
+        self.assertEqual(json.loads(config_bytes(self.inst.data))["theme"]["appearance"], "light", "the file holds it")
+        svc._next_theme_check = 0.0
+        svc.tick()
+        self.assertEqual(sent_theme(svc)["appearance"], "light", "the loop's next look applies it")
+
+    def test_the_look_after_the_write_does_not_trust_the_signature(self):
+        """Two writes of one size within about 1 ms can share a signature (THEME.md, the build's
+        review): the look the write runs reads the file whatever its signature says. Here every
+        signature is the same: a look that trusted it would read nothing and apply nothing."""
+        write_config(self.inst.data, {"theme": {"base": BLUE}})
+        svc = self.running()
+        with mock.patch.object(service.config, "config_signature", return_value=(7, 7)):
+            svc._theme_sig = (7, 7)                    # what the last look recorded
+            status, answer = self.ask(svc, "theme.appearance", "light")
+        self.assertEqual((status, answer["changed"], answer["applied"]), (200, True, True), answer)
+        self.assertEqual(sent_theme(svc)["appearance"], "light")
+
+    def test_each_400(self):
+        svc = self.running()
+        write_config(self.inst.data, {"theme": {"base": BLUE}})
+        before = config_bytes(self.inst.data)
+        keys = "key must be one of: theme.base, theme.appearance, page.orientation"
+        base = "three whole numbers from 0 to 255, like 0,0,255"
+        cases = [({"key": k, "value": "light"}, keys) for k in ("theme", "theme.colour", "THEME.BASE", 5, None, ["theme.base"])]
+        cases += [({"key": "theme.base", "value": v}, base)
+                  for v in ("0,300,0", "blue", "0,0,255,0", "0.5,0,255", " 0,0,25" + "5" + " " * 25, [0, 255, 0], 5, None,
+                            "0,0,255\n", "#0f0")]
+        cases += [({"key": "theme.appearance", "value": v}, "appearance must be one of: dark, light, system")
+                  for v in ("Light", "auto", "", ["dark"], True)]
+        cases += [({"key": "page.orientation", "value": v}, "orientation must be one of: auto, landscape, portrait")
+                  for v in ("Portrait", "follow", None, {"a": 1})]
+        cases += [({"key": "theme.base", "value": GREEN, "extra": 1}, "unexpected field 'extra'"),
+                  ({"key": "theme.base"}, "missing field 'value'"), ({"value": GREEN}, "missing field 'key'"),
+                  ({}, "missing field 'key'")]
+        self.assertEqual(len(" 0,0,25" + "5" + " " * 25), 33, "one over 32 characters, though parse_base would take it trimmed")
+        for body, error in cases:
+            status, answer = svc._api_settings(Req(body))
+            self.assertEqual((status, answer), (400, {"error": error}), body)
+        self.assertEqual(svc._api_settings(Req([1]))[0], 400, "a body that is not an object")
+        self.assertEqual(config_bytes(self.inst.data), before)
+
+    def test_a_service_started_with_base(self):
+        write_config(self.inst.data, {"theme": {"base": RED}})
+        self.inst.write_log(RUN_A)
+        svc = Service(self.inst.data, self.inst.log, settings(), probe=Probe(False), names=lib.NAMES,
+                      clock=Clock(time.time()), base=GREEN)
+        self.services.append(svc)
+        svc.start_reading()
+        self.drain(svc)
+        self.assertTrue(sent_theme(svc)["fixed"])
+        before = config_bytes(self.inst.data)
+        status, answer = self.ask(svc, "theme.base", BLUE)
+        self.assertEqual((status, answer), (409, {"error": "the base color is fixed for this run: the service was started with --base"}))
+        self.assertEqual(config_bytes(self.inst.data), before)
+        for key, value in (("theme.appearance", "light"), ("page.orientation", "landscape")):
+            status, answer = self.ask(svc, key, value)
+            self.assertEqual((status, answer["applied"]), (200, True), (key, answer))
+            self.assertEqual(answer["settings"]["theme.base"], GREEN, "the flag's base stays")
+            self.assertTrue(answer["theme"]["fixed"])
+        self.assertEqual(json.loads(config_bytes(self.inst.data)),
+                         {"theme": {"base": RED, "appearance": "light"}, "page": {"orientation": "landscape"}})
+
+    def test_before_the_first_read_and_at_a_stop(self):
+        svc = self.make(running=False)
+        status, answer = self.ask(svc, "theme.appearance", "light")
+        self.assertEqual((status, answer["error"]), (503, "still reading the log: try again in a moment"))
+        self.assertFalse(self.path.exists(), "nothing written before the first read")
+        svc = self.running()
+        svc._closing = True
+        self.assertEqual(self.ask(svc, "theme.appearance", "light")[0], 503)
+        self.assertFalse(self.path.exists())
+
+    def test_the_user_block_is_left_alone_and_no_save_is_waited_for(self):
+        svc = self.running()
+        self.assertEqual(svc._api_timer_add(Req({"label": "Tea", "minutes": 5}))[0], 200)
+        user = self.saved_user()
+        self.assertEqual(len(user["timers"]), 1)
+        with mock.patch.object(Service, "_write_snapshot", side_effect=AssertionError("a save of state.json")):
+            for key, value in (("theme.base", GREEN), ("theme.appearance", "light"), ("page.orientation", "portrait")):
+                self.assertEqual(self.ask(svc, key, value)[0], 200, key)
+        self.assertEqual(self.saved_user(), user)
+        self.assertEqual(svc.user_data["timers"], user["timers"])
+
+    def test_the_restart_line_is_not_written_for_the_pop_up_s_own_change(self):
+        write_config(self.inst.data, HAND_WRITTEN.encode("utf-8"))
+        svc = self.running()
+        for key, value, _ in ACCEPTED:
+            self.ask(svc, key, value)
+        log = svc.paths.log.read_text(encoding="utf-8")
+        self.assertNotIn("a restart is needed", log)
+        self.assertIn("config.json: theme.appearance set to light from the page", log)
+        self.assertIn("theme appearance light (was dark)", log, "applied through the live look")
+
+
+def test_service_make_junction(link, target):
+    from test_service import make_junction
+    return make_junction(link, target)
+
+
+class SettingsOverHTTP(WiringCase):
+    """POST /api/settings through the server: the guard, two changes at once, and the message."""
+
+    def serve(self, **kw):
+        self.inst.write_log(RUN_A)
+        svc = self.make(running=False, **kw)
+        t, out = run_in_thread(svc)
+        self.addCleanup(lambda: (svc.request_stop(), t.join(15)))
+        run = h.wait_until(lambda: service.read_json(svc.paths.run), 10)
+        self.assertTrue(h.wait_until(lambda: answers(run["port"]), 5))
+        return svc, run["port"], run["token"]
+
+    def test_two_changes_at_once_are_both_in_the_file(self):
+        svc, port, token = self.serve()
+        results = {}
+
+        def send(key, value):
+            results[key] = post(port, token, "/api/settings", {"key": key, "value": value})[0]
+        for _ in range(3):
+            pairs = (("theme.appearance", random.choice(("light", "system"))),
+                     ("page.orientation", random.choice(("portrait", "landscape"))),
+                     ("theme.base", random.choice((GREEN, RED))))
+            threads = [threading.Thread(target=send, args=p) for p in pairs]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join(10)
+            self.assertEqual(results, {k: 200 for k, _ in pairs})
+            obj = json.loads(config_bytes(self.inst.data))
+            self.assertEqual({k: obj[k.split(".")[0]][k.split(".")[1]] for k, _ in pairs}, dict(pairs))
+
+    def test_the_message_comes_with_the_answer_with_no_game(self):
+        svc, port, token = self.serve(process_check_seconds=10.0)
+        for key, value, field in (("theme.base", GREEN, ("theme", "base")), ("page.orientation", "portrait", ("page", "orientation")),
+                                  ("theme.appearance", "light", ("theme", "appearance"))):
+            t0 = time.monotonic()
+            status, _, raw = post(port, token, "/api/settings", {"key": key, "value": value})
+            self.assertEqual(status, 200, raw)
+            st = answers(port)
+            self.assertEqual(st["service"][field[0]][field[1]], value, "the message after the answer has it")
+            self.assertLess(time.monotonic() - t0, 1.0, "not the loop's next look, 10 s away")
+        self.assertIn('data-orient="portrait"', h.request(port, "GET", "/")[2].decode("utf-8"), "a page opened afterwards")
+
+    def test_the_guard(self):
+        svc, port, token = self.serve()
+        body = {"key": "theme.appearance", "value": "light"}
+        cases = (({"Content-Type": "application/json", "Origin": "http://127.0.0.1:%d" % port}, 403),
+                 ({"Content-Type": "application/json", server.TOKEN_HEADER: "wrong", "Origin": "http://127.0.0.1:%d" % port}, 403),
+                 ({"Content-Type": "application/json", server.TOKEN_HEADER: token, "Origin": "http://evil.example"}, 403),
+                 ({"Content-Type": "text/plain", server.TOKEN_HEADER: token, "Origin": "http://127.0.0.1:%d" % port}, 415))
+        for hdr, want in cases:
+            self.assertEqual(h.request(port, "POST", "/api/settings", hdr, body)[0], want, hdr)
+        self.assertEqual(h.request(port, "GET", "/api/settings")[0], 405)
+        self.assertFalse((self.inst.data / config.CONFIG_NAME).exists(), "nothing refused wrote anything")
+        self.assertEqual(post(port, token, "/api/settings", body)[0], 200)
+        self.assertTrue((self.inst.data / config.CONFIG_NAME).exists())
 
 
 if __name__ == "__main__":
