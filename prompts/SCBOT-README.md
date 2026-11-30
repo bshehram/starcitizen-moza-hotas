@@ -58,6 +58,9 @@ Open a new session and type the file, alone or followed by the request.
 | An Architect as lead, with its own crew | `@prompts/SCBOT-ARCHITECT.md` | Opus 5.5 (`/model opus`, or the model picker) |
 | A Worker as lead, with its own crew | `@prompts/SCBOT-WORKER.md` | Opus 5.5 (`/model opus`, or the model picker) |
 
+The dashboard's terminal panel needs no typing: it starts a session of its own with
+`SCBOT-DASHBOARD.md` from this folder already loaded, for quick questions while I play.
+
 The model of a session I start is my choice in the client. Nothing switches it for me. If I
 start a role on the wrong model, the role prompt tells the session to say so and ask me, and
 the guard, once installed, tells it too.

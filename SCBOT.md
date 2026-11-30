@@ -99,7 +99,7 @@ at `LIVE\user\client\0\controls\mappings`.
 | The installed build | `LIVE\build_manifest.id` | Compare it with the build `CLAUDE.md` names to see whether a patch has landed. |
 | The bindings the game holds | `LIVE\user\client\0\Profiles\default\actionmaps.xml` | Rewritten when I load the profile and quit, so while the game runs it shows my previous session. `tools/validate_actionmaps.py` compares it with `MOZA.xml`. |
 | Community data: missions, recipes, prices, ship stats | Memory `sc-community-tools` | Says which sources can be scripted and which forbid it. |
-| The crew's role prompts | `prompts/SCBOT-ARCHITECT.md`, `prompts/SCBOT-WORKER.md` | What each crew member is told. `prompts/CLAUDE.md` has the working notes for the setup, and `prompts/SCBOT-README.md` is my own guide to it. |
+| The crew's role prompts | `prompts/SCBOT-ARCHITECT.md`, `prompts/SCBOT-WORKER.md` | What each crew member is told. `prompts/SCBOT-DASHBOARD.md` is the brief the dashboard's terminal session starts with. `prompts/CLAUDE.md` has the working notes for the setup, and `prompts/SCBOT-README.md` is my own guide to it. |
 | Crew briefs, notes, reports and the work queue | `.claude/scbot/` | Git-ignored. `python tools/scbot.py status` and `python tools/scbot.py queue list` read it. |
 
 ## How I work
@@ -388,8 +388,8 @@ no such notice, tell me once, and keep the rules by hand:
 
 ## Other sessions
 
-Other SCBOT sessions may be running here: SCBOT-1, SCBOT-2 and so on, or a stand-alone
-Architect or Worker. When installed, the guard tells you your label at the start. Each session
+Other SCBOT sessions may be running here: SCBOT-1, SCBOT-2 and so on, a stand-alone
+Architect or Worker, or the dashboard's terminal session. When installed, the guard tells you your label at the start. Each session
 has its own crew of up to six, and they all share one working tree, one git index, one `main`,
 one memory and one game plan page.
 
@@ -425,8 +425,10 @@ Both role prompts send their reader to this section.
 what is new since the page's latest *Recent* entry, in `Game.log`, `logbackups` and the
 screenshot folders. Tell me what happened: where I went, which ships I used, the notices that
 matter (refinery orders, blueprints, deliveries), any death or crash, and whether the joysticks
-came up in the right order. Say what the evidence can't show. Then update memory and the page in
-the same turn. Start from the repo's own reader instead of writing a scratch parser:
+came up in the right order. Say what the evidence can't show. Read the dashboard's play notes too,
+`.claude/scbot/notes/dashboard/play-notes.md`: its lines dated after the page's latest *Recent*
+entry are what I told the dashboard's Claude in play, each counted as told by me. Then update
+memory and the page in the same turn. Start from the repo's own reader instead of writing a scratch parser:
 `python dashboard/scdash.py timeline --list --since <date>` lists the sessions with their local
 start, length and how each ended, and `python dashboard/scdash.py timeline <part of a backup's
 name>` prints one session's timeline. It shows what its parser knows; go to the raw log for

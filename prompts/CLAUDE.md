@@ -10,6 +10,7 @@ whoever edits the folder.
 | File | Read by | Notes |
 | --- | --- | --- |
 | [`SCBOT-ARCHITECT.md`](SCBOT-ARCHITECT.md), [`SCBOT-WORKER.md`](SCBOT-WORKER.md) | Claude: a crew member of that role, or a lead the user starts with `@prompts/<file>` | Claude docs, like [`../SCBOT.md`](../SCBOT.md): they may link to `CLAUDE.md` files and to each other. Written in the user's voice. |
+| [`SCBOT-DASHBOARD.md`](SCBOT-DASHBOARD.md) | Claude: the session the dashboard's terminal panel starts, with the file appended to its system prompt (`terminal.brief`) | A Claude doc in the user's voice, read fresh at each start. Not a crew role: the guard sees no prompt file for that session, since nothing is typed. |
 | [`SCBOT-README.md`](SCBOT-README.md), [`README.md`](README.md) | The user | Human docs: they follow the README rule and link only to README files. They name the Claude docs without linking to them. |
 | [`agents/scbot-architect.md`](agents/scbot-architect.md), [`agents/scbot-worker.md`](agents/scbot-worker.md) | Claude Code, once installed | Sub-agent definitions. Sources only: the installed copies are in `.claude/agents/`. |
 | `settings/scbot.project-settings.json`, `settings/scbot.user-settings.json` | Claude Code, once merged | Settings fragments. The `_about` key is left out at install. |
@@ -51,6 +52,8 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   the complete result, whose decision a layout is, nothing personal in a tracked file, source
   and license for community code, and the profile-copy rule. Their home is `../SCBOT.md`,
   *How I work*. When one changes there, change it in both role prompts in the same commit.
+  `SCBOT-DASHBOARD.md` restates the ones a quick answer runs into (*What I prefer, in short*):
+  change it there too.
 - **Say what the guard does as "when installed".** Until the user has run the install, every
   limit is an instruction. `../SCBOT.md` and both role prompts each have an *Until the guard
   is installed* part, and the guide has *Before the install*: keep the four in step, and

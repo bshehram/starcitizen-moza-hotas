@@ -7,6 +7,8 @@ checks, and a crew of sub-agents that does the work.
   context may get and what enforces each one, the work queue, how to start each kind of
   session, and how to install or remove the settings behind it. Start there.
 - `SCBOT-ARCHITECT.md` and `SCBOT-WORKER.md` are the two role prompts, written for Claude.
+- `SCBOT-DASHBOARD.md` is the prompt my dashboard's terminal panel starts its Claude with, so it
+  is ready for quick questions while I play.
 - `agents/` and `settings/` hold the sources of the sub-agent definitions and the Claude Code
   settings. They do nothing here: the install step in the guide copies them into place.
 
