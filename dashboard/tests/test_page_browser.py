@@ -4014,5 +4014,59 @@ class ReadoutsOnCombat(_StreamPage, unittest.TestCase):
             self.assertNotIn("Decoys", [g[0] for g in got], "Combat draws no countermeasure figures")
 
 
+# Installed before the page's script: whenever the view region's scrollHeight is read (the fit reads
+# it), every element in the view that has no child and no text yet is noted. One that holds text a
+# moment later was written after the view was fitted.
+FIT_WATCH = r"""
+(() => {
+  const seen = window.__fitEmpty = new Set();
+  const d = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight");
+  Object.defineProperty(Element.prototype, "scrollHeight", { configurable: true, get() {
+    if (this.id === "view") {
+      const host = document.getElementById("view-host");
+      if (host) for (const n of host.querySelectorAll("*")) if (!n.children.length && !n.textContent && !(n instanceof SVGElement)) seen.add(n);
+    }
+    return d.get.call(this);
+  } });
+})();
+"""
+LATE_TEXT = """Array.from(window.__fitEmpty).filter((n) => n.isConnected && n.textContent.trim()).map((n) => n.className)"""
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class LiveTextsBeforeTheFit(unittest.TestCase):
+    """A view's live texts (countdowns, count-ups) are written before the view is fitted. Travel's
+    count-up figure was written after the fit, so the view could overflow by 15 px with nothing to fit
+    it again: PageInTheBrowser's every-view check failed now and then, on main too (T032, 2026-11-30).
+    This sees the order itself, so it fails at any time of day."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=RUN_A_PLAN, terminal=True)
+        cls.addClassCleanup(cls.scene.stop)
+        cls.scene.start()
+        cls.edge = Edge(find_edge())
+        cls.addClassCleanup(cls.edge.close)
+        cls.page = cls.edge.new_page(cls.scene.url, before=(FIT_WATCH,))
+        cls.addClassCleanup(cls.page.close)
+        if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
+            raise AssertionError("the page drew nothing")
+
+    def test_no_live_text_is_written_after_the_fit(self):
+        p = self.page
+        late = {}
+        for name in [v for v in view_names() if v != "reference"] + ["travel", "now", "travel"]:
+            p.js("window.__fitEmpty.clear()")
+            a = p.js("window.scdash.post('/api/view', %s)" % json.dumps({"view": name}))
+            self.assertTrue(a.get("ok"), a)
+            self.assertTrue(p.wait("document.getElementById('view-host').className === 'v v--%s'" % name, 10), name)
+            time.sleep(1.2)
+            got = p.js(LATE_TEXT)
+            if got:
+                late[name] = got
+        p.js("window.scdash.post('/api/view/live', {})")
+        self.assertEqual(late, {}, "texts written after the view was fitted")
+
+
 if __name__ == "__main__":
     unittest.main()

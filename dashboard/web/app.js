@@ -739,6 +739,12 @@
     const wait = document.getElementById("view-wait");
     if (wait) wait.remove();
     ui.app.classList.toggle("is-fail", name === "preflight" && m.verdict === "fail");
+    // The live texts (countdowns, count-ups) of the blocks just built are written before the fit: a
+    // block is built with them empty, and Travel's count-up figure written after the fit made the view
+    // 15 px taller than the fit had measured, with nothing to refit it (seen 2026-11-30, T032; on main
+    // too, now and then, as the region's size did or did not change in the same frame).
+    const now = nowMs();
+    for (const blk of host.blocks.values()) for (const f of blk.live) guarded("tick", () => f(now));
     fit();
   }
 
