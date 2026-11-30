@@ -951,7 +951,7 @@ JSON object with exactly the listed fields (an unknown or a missing one is a 400
 | `GET /rig/<name>.png` | - | A diagram, for each view's `image` in `rig.json`. Take the names from `rig.json`; do not write them into the page. |
 | `GET /rig/actions.json` | - | The game's actions list (`application/json; charset=utf-8`), from the data folder (`data/rig/actions.json`, git-ignored, written by `tools/gamedata.py actions`), read from disk at each request, so a list built after the start is served with no restart. A 404 when there is none yet, and for a folder or a file that is a junction, a link or a hard link, or a file over 1 MiB: the rules of `rig.json`. In a replay: the default data folder's list, read-only (above). `actions.state.json` beside it has no route. |
 | `GET /api/health` | - | `{"program": "scdash", "pid", "started"}` and nothing else. |
-| `GET /api/status` | - | The instance's figures (what `scdash.py status --json` prints under `status`), with `session` `{id, game, last_event, events, unreadable, withheld, withheld_tips}` (`withheld`: notices and objectives of a shape that may name a player, not read; `withheld_tips`: tip-shaped ones, never shown), `board` `{view, auto, rule, why, picked, builds, next_change, problems, problem_list}`, `plan` `{path, loaded, notice, updated, run}`, `user` `{read, quick_timers, pick}`, `reference_tables`, (stage 4) `window` `{with_game, close_after_game_minutes, follows_game, opening, own, own_open, close_due, last, last_at}`: the window following the game, where `own` is `{pid, name, opened}` of the browser the service started itself (null when it owns none), `own_open` whether that process is still the one it recorded, `close_due` when it asks it to close, and `last` its last decision in words, `theme` `{base, rev, accent, pale, pale_light, appearance, fixed, from}` (`from`: `"flag"` with `--base`, `"config.json"` when the file judged last held an accepted `theme.base`, else `"default"`), `page` `{orientation, from}` (`from`: `"config.json"` when the file judged last held an accepted `page.orientation`, else `"default"`; `status`'s text prints it as `Layout    follow the window (default)`) and `actions`: the `service.actions` block with the record's `result` (`built`, `kept-game`, `failed`), `code` (the builder's exit code, null when none ran to its end) and `took_ms` (the last check's time; for a list kept at this start, those of the build it was made by), or null without a step, and (stage 6b-B) `telemetry` `{enabled, why_off, announced, port, condition, detail, stale_turns, lost, reader}`: the setting (false too when the file's value could not be used or `config.json` could not be read at the start); why no reader was made (`"config"`, `"replay"`, `"no log"`, else null); whether this session's log announced the stream after the game process appeared, and the port it named (null without one); `condition`, one of `off`, `idle` (no game), `not announced`, `no layout` (no program file beside the log, or none of its descriptors), `streaming` (a model, stale included), `waiting`, from the gate and the model, not the socket; `detail`, the service's own fixed words on why, else null (a setting that could not be used; an announcement from before this run of the game; no program file); the turns whose model was stale and the times a model went while the gate stayed open; and `reader`, the reader's own status nested whole (its state, reason, counters and its own `port`; null with no reader). No reading value is in it. Every path in it (`data_dir`, `python`, `log.path`, `plan.path`) shows the user's profile folder as `%USERPROFILE%`, which keeps the Windows user name out, and so does `window.last` wherever a folder under it stands in the words (`window.hide_home`). |
+| `GET /api/status` | - | The instance's figures (what `scdash.py status --json` prints under `status`), with `session` `{id, game, last_event, events, unreadable, withheld, withheld_tips}` (`withheld`: notices and objectives of a shape that may name a player, not read; `withheld_tips`: tip-shaped ones, never shown), `board` `{view, auto, rule, why, picked, builds, next_change, problems, problem_list}`, `plan` `{path, loaded, notice, updated, run}`, `user` `{read, quick_timers, pick}`, `reference_tables`, (stage 4) `window` `{with_game, close_after_game_minutes, follows_game, opening, own, own_open, close_due, last, last_at, held}`: the window following the game, where `own` is `{pid, name, opened}` of the browser the service started itself (null when it owns none), `own_open` whether that process is still the one it recorded, `close_due` when it asks it to close, `last` its last decision in words, and `held` (stage 4b-C) whether a close that is due waits because the terminal is in use, `theme` `{base, rev, accent, pale, pale_light, appearance, fixed, from}` (`from`: `"flag"` with `--base`, `"config.json"` when the file judged last held an accepted `theme.base`, else `"default"`), `page` `{orientation, from}` (`from`: `"config.json"` when the file judged last held an accepted `page.orientation`, else `"default"`; `status`'s text prints it as `Layout    follow the window (default)`) and `actions`: the `service.actions` block with the record's `result` (`built`, `kept-game`, `failed`), `code` (the builder's exit code, null when none ran to its end) and `took_ms` (the last check's time; for a list kept at this start, those of the build it was made by), or null without a step, and (stage 6b-B) `telemetry` `{enabled, why_off, announced, port, condition, detail, stale_turns, lost, reader}`: the setting (false too when the file's value could not be used or `config.json` could not be read at the start); why no reader was made (`"config"`, `"replay"`, `"no log"`, else null); whether this session's log announced the stream after the game process appeared, and the port it named (null without one); `condition`, one of `off`, `idle` (no game), `not announced`, `no layout` (no program file beside the log, or none of its descriptors), `streaming` (a model, stale included), `waiting`, from the gate and the model, not the socket; `detail`, the service's own fixed words on why, else null (a setting that could not be used; an announcement from before this run of the game; no program file); the turns whose model was stale and the times a model went while the gate stayed open; and `reader`, the reader's own status nested whole (its state, reason, counters and its own `port`; null with no reader). No reading value is in it. Every path in it (`data_dir`, `python`, `log.path`, `plan.path`) shows the user's profile folder as `%USERPROFILE%`, which keeps the Windows user name out, and so does `window.last` wherever a folder under it stands in the words (`window.hide_home`). |
 | `GET /api/state` | - | The last message, or 503 `{"error": "no state yet"}` before the first one. |
 | `GET /api/stream` | - | The event stream above. |
 | `POST /api/view` | `{"view": "<name>"}`, one of `now`, `travel`, `mining`, `salvage`, `combat`, `cargo`, `mission`, `refinery`, `selling`, `preflight`, `idle`, `reference` | `{"ok": true, "view": {"name", "auto", "picked"}}`. Any other name is a 400 that lists the twelve. **503** `{"error": "still reading the log: pick again in a moment"}` while the service is catching up on a large log: a pick is kept under the context it was made in, and on a half-read state it would be dropped at once. |
@@ -1072,6 +1072,14 @@ itself, and nothing from anywhere else; no inline script or `style` attribute (s
 images loaded, `rig.json` fetched, and an image and a fetch from another origin were blocked
 with a policy violation each.
 
+With the terminal on, in live mode (stage 4b-C), each page served gets a fresh nonce (18 random
+bytes as base64, 24 characters): the policy's `style-src` becomes `'self' 'nonce-<value>'`, and the
+page carries it in `<meta name="scdash-style-nonce" content="...">`, so stage D can stamp it on the
+`<style>` elements xterm.js makes from script. Nothing else changes, and there is no
+`'unsafe-inline'`. Otherwise the policy is the string above and the meta line's content is empty.
+Proved in headless Edge on 2026-11-29: a `<style>` element with the nonce was applied, one without
+was not (`test_window_key.InTheBrowser`).
+
 **The rig files** are the ones in `web/rig/` when the service started: `rig.json`, and each
 image named in lower-case ASCII letters, digits and underscores with `.png`, a plain file of at
 most 1 MB (64 images at most). A plain file is not a junction, a symbolic link or any other
@@ -1084,10 +1092,12 @@ served only after the service is restarted (`stop`, then `start`).
 *Added 2026-11-29 with stage 4b-B (`scdash/server.py` `ByteStream`, `scdash/terminal.py`
 `Terminal` and `key_bytes`, `scdash/service.py`), read from the code and checked by
 `tests/test_terminal_service.py` and `tests/test_terminal.py` (`KeyBytes`, `TheStuckWriter`). It
-replaces the copy in the stage briefs' CONTRACT.md. Stage 4b-C puts the window's own key in front
-of every endpoint below; until then they are guarded as the four changing routes are. **None of it
-exists with `terminal.enabled` false, nor in a replay** (`replay --terminal` only lays the page out
-with the region): every endpoint is then a 404 and every other answer is as before. The message on
+replaces the copy in the stage briefs' CONTRACT.md. Since stage 4b-C (`scdash/windowkey.py`, the
+guard's `window_ok`; `tests/test_window_key.py`) every endpoint below also needs the window's own
+key, which only the dashboard's window gets ("The window's key" below). **None of it exists with
+`terminal.enabled` false, nor in a replay** (`replay --terminal` only lays the page out with the
+region): every endpoint is then a 404, `enter` too, the page's policy is today's string, and every
+other answer is as before. The message on
 `/api/stream` keeps `service.terminal` as the true or false of the setting, and nothing else about
 the terminal goes on it.*
 
@@ -1118,11 +1128,12 @@ against a mistake, not a boundary.
 
 | Endpoint | Guard | Body | Answers |
 | --- | --- | --- | --- |
-| `GET /api/terminal/out` | private (the token header, `Sec-Fetch-Site: same-origin` present) | - | The stream below. 503 once the service is stopping, or with 4 connections held. |
-| `POST /api/terminal/in` | change | `{"seq": n, "d": "<text>"}` | 200 `{"ok": true, "seq": n}`. 400: `seq` not a whole number of 0 or more (`true` is not one); `d` not a text of 1 to 8,192 characters (code points), or holding a lone surrogate; a field missing or unknown (`b` included). 409 `{"error": "out of order", "expected": m}`. 503 `{"error": "not running"}` (no program runs: also while one is being started, before its `Session` runs), `{"error": "input is backed up"}` (the `Session`'s queue holds 1 MB), `{"error": "shutting down"}`. |
-| `POST /api/terminal/size` | change | `{"cols": 20..400, "rows": 5..200}` (whole numbers) | 200 `{"ok": true}`: kept for the next start, applied now when a program runs. 400 out of range. |
-| `POST /api/terminal/start` | change | `{"resume": true or false}` | 200 `{"ok": true}`; 409 `{"error": "already running"}` while `starting` or `running`. What happened next is in the stream's status. |
-| `POST /api/terminal/stop` | change | `{}` | 200 `{"ok": true}`, answered once the program and everything it started are gone (at most 5 s). With nothing running (`idle`, `exited`, `failed`, `missing`) at once, and nothing changes: the state, its `why` and `interrupted` stay. |
+| `POST /api/terminal/enter` (stage 4b-C) | change | `{"ticket": "<text>"}` | 200 `{"ok": true}` with the key as a cookie; 403 `{"error": "ticket not valid"}`; 503 `{"error": "the window's key could not be kept"}` (below). |
+| `GET /api/terminal/out` | private (the token header, `Sec-Fetch-Site: same-origin` present) and the window's key | - | The stream below. 503 once the service is stopping, or with 4 connections held. |
+| `POST /api/terminal/in` | change and the window's key | `{"seq": n, "d": "<text>"}` | 200 `{"ok": true, "seq": n}`. 400: `seq` not a whole number of 0 or more (`true` is not one); `d` not a text of 1 to 8,192 characters (code points), or holding a lone surrogate; a field missing or unknown (`b` included). 409 `{"error": "out of order", "expected": m}`. 503 `{"error": "not running"}` (no program runs: also while one is being started, before its `Session` runs), `{"error": "input is backed up"}` (the `Session`'s queue holds 1 MB), `{"error": "shutting down"}`. |
+| `POST /api/terminal/size` | change and the window's key | `{"cols": 20..400, "rows": 5..200}` (whole numbers) | 200 `{"ok": true}`: kept for the next start, applied now when a program runs. 400 out of range. |
+| `POST /api/terminal/start` | change and the window's key | `{"resume": true or false}` | 200 `{"ok": true}`; 409 `{"error": "already running"}` while `starting` or `running`. What happened next is in the stream's status. |
+| `POST /api/terminal/stop` | change and the window's key | `{}` | 200 `{"ok": true}`, answered once the program and everything it started are gone (at most 5 s). With nothing running (`idle`, `exited`, `failed`, `missing`) at once, and nothing changes: the state, its `why` and `interrupted` stay. |
 
 Every body is checked exactly (`body_fields`): an unknown or missing field is a 400. No field,
 header or query of any request is ever read as a program, a path, an argument, a folder or an
@@ -1139,6 +1150,85 @@ the `Session` refuses ("input is backed up") does not move `in_seq`.
 unit of `d` at or above 0x80 as `ESC[0;0;<unit>;1;0;1_` (an emoji is two). Both deliver "é ☃ 😀"
 to the stand-in as those three characters [seen 2026-11-29, test 18]; whether Claude Code reads
 them in either form is stage D's check by a person.
+
+### The window's key (stage 4b-C)
+
+Only the dashboard's own window may reach the terminal (the user's decision, PLAN §15): the page's
+token keeps other web pages out, but anything that can load the page gets the token. So every
+terminal route but `enter` also needs a cookie that only the window's own browser profile holds.
+
+**What a page must do to enter.** The window is started at `http://127.0.0.1:<port>/#t=<ticket>`
+(`open` when the instance's terminal is on, or the service when it opens the window with the game;
+a plain tab never has a ticket). The fragment is never sent to the server. The page (stage D builds
+its part) reads it and posts `{"ticket": "<ticket>"}` to `POST /api/terminal/enter` as every change
+is posted (the token header, the origin, a JSON body). A good ticket gives 200 `{"ok": true}`
+and one header:
+
+```
+Set-Cookie: scdash_term_<port>=<key>; Path=/api/terminal; HttpOnly; SameSite=Strict
+```
+
+No `Max-Age`, `Expires`, `Domain` or `Secure` (the page is plain http on 127.0.0.1): a cookie for
+the browser's session, which script cannot read (`document.cookie` never shows it) and which the
+browser sends only to `/api/terminal/...` of this host. From then on the page's terminal requests
+carry it by themselves (`fetch` sends it to the same origin). A reload keeps it; a closed and
+reopened window starts with a new ticket.
+
+**A ticket** is 32 random bytes as text (43 characters, `secrets.token_urlsafe(32)`), good once and
+for 120 seconds from when it was made, and never when dated in the future. `open` writes its SHA-256
+and the time to `ticket.json` in the instance's private folder just before the launch, and only
+for a launch ("already open", "busy", a refused placement or a cancelled wait make none; a launch
+that fails has its file removed); the service keeps the hash and the time of one it makes for a
+window it opens itself in memory, the newest only, and forgets it at once when that window's launch
+fails or is refused (it is on no command line started). The ticket itself goes only into the browser's
+command line: not into what the opener returns, a log line, `status`, a message box, or any file.
+(The window's own browser history may keep the address; by then the ticket is used up or too old.)
+
+**The key** is 32 random bytes as text, made at each good `enter`. Its SHA-256 and the time go into
+`window.json` in the private folder and to the server's guard; the key itself only into that one
+`Set-Cookie`. The key exists in three places only: that header, the browser's cookie store, and the
+`Cookie` header of terminal requests. A new key replaces the old one at once: the old cookie gets
+403 from then on, and a reader of the stream let in with it is ended within the moment (its stream
+closes with no last event; the page reconnects and meets the 403). The stream also looks at the key
+again when a reader attaches, so a request let in with the old key a moment before cannot become a
+reader. When the service starts it reads `window.json` (4 KB at most, never through a link), so a
+window that is still open keeps its terminal across a restart of the service; none, or one that
+cannot be read or used (not JSON, not such a record, over 4 KB, a link, a time that is not a
+finite number or is too large for one), is no key, and every terminal request is refused until a
+window enters.
+
+**A key replaced never comes back.** When `window.json` cannot be written at an `enter`, the old
+file is removed instead: the new key works until the service stops, and after a restart no window
+has a key until one enters again (the window's terminal requests get the 403 below until it is
+opened again with a new ticket). When the old file cannot be removed either, the `enter` is refused with
+the 503 below: the window gets no key, and the key it would have replaced stays, both now and
+after a restart. Saying so in the window's terminal region is stage 4b-D's job: 4b-C draws no
+region. Each case is logged once. The ticket is used up either way.
+
+**What each refusal means.**
+
+| Answer | When |
+| --- | --- |
+| 403 `{"error": "not the dashboard window"}` | A terminal route without the key: no cookie `scdash_term_<port>`, one whose value is not the key, the name twice (in one `Cookie` header or over several; a pair with no `=` counts), no key yet (no window has entered since `window.json` was last usable), or a fault while checking. The key anywhere else (another header, the address, the body) is not looked at. A plain browser tab always gets this: it means "open the dashboard's window". |
+| 403 `{"error": "ticket not valid"}` | `enter` with a ticket that is wrong, used, older than 120 s, dated ahead, not text, or one whose `ticket.json` is missing, a link, over 4 KB, not such a record (a time too large for a number included), or cannot be removed (a ticket that cannot be used up is not good). After five in a row, both tickets waiting are dropped (the service's own and `ticket.json`); a good one counts again from 0. |
+| 503 `{"error": "the window's key could not be kept"}` | `enter` with a good ticket, but `window.json` could be neither written nor removed (above): no key is given and the old one stays. The ticket is used up, so the window must be opened again; it does not count toward the five in a row. |
+| 403 `{"error": "token missing, doubled or wrong"}`, `"wrong origin"`, ... | The page's own guard, in front of the key, as for every change and private read. |
+| 400 | `enter`'s body is not exactly `{"ticket": ...}`. |
+| 404 | The terminal is off, or a replay: no `enter` and no terminal route. |
+
+Of two posts of one ticket at once, exactly one gets the key: one lock is held from the read of a
+ticket to its use (`windowkey.WindowKey`).
+
+**What it does not stop** [verify: reasoned, not tried]:
+
+- A cookie belongs to a host, not to a port. Another page served from 127.0.0.1 in the same
+  browser could set a cookie of this name. That can only lock the terminal out in that browser (a
+  wrong or doubled cookie is refused); it cannot get in. The window's own profile loads nothing but
+  the dashboard.
+- A program running as the user can read the window's browser profile (the cookie) and the
+  private folder. No option stops that (PLAN §8).
+- Whoever holds the page's token can post tickets that are wrong: five in a row drop the tickets
+  waiting, so a window opened in that moment starts locked and is opened again. It cannot get a key.
 
 ### The stream (`GET /api/terminal/out`)
 
@@ -1221,11 +1311,16 @@ program that prints nothing.
 | A start meets an exception nobody foresaw (not one of the reasons above) | `failed`, `The program could not be started (<type>).`, logged by its type; a `Session` it made is stopped. Never left in `starting`. |
 | The service stops | The tree ended first, before the server stops (at most 5 s); `terminal.json` keeps `running` true on purpose. Killed: the job ends the tree (stage A); the same. |
 
-`busy()` (for stage C's window close): a key within 30 minutes, or output within 60 seconds.
+`busy()`: a key within 30 minutes, or output within 60 seconds. Since stage 4b-C it holds the
+close of the window the service opened with the game: a close that is due while `busy()` says yes
+is not made, and is looked at again a minute later, with one note in the log when the hold begins
+("the game has exited, but the terminal is in use: the window stays open") and `window.held` true
+in `status`; the first look that finds the terminal free closes the window as usual. The game
+coming back drops the close. A `busy()` that raises counts as yes (logged once).
 
 ### The private folder
 
-`service.private_folder(data_dir)`, the one function the service uses and `open` will (stage C):
+`service.private_folder(data_dir)`, the one function the service and `open` use:
 `Service(private_dir=...)` when given; else `<SCDASH_PRIVATE>\instances\<hex>`; else
 `%LOCALAPPDATA%\scdash\instances\<hex>`, where `<hex>` is the 24 hex digits of
 `service.lock_name(data folder)`; off Windows or with no `LOCALAPPDATA`, `~/.scdash` in place of
@@ -1234,8 +1329,12 @@ program that prints nothing.
 the base down is looked at with lstat, and a junction or a link there refuses the write. Files:
 `brief.md` (the note, an empty line and the brief, written at each start) and `terminal.json`
 (`{"session": "<uuid>", "running": true or false}`, read at the start with a 4 KB bound, written
-through a temporary file and a rename). Nothing typed into the terminal and nothing it shows is
-written to any file, at any log level.
+through a temporary file and a rename); since stage 4b-C `ticket.json` (`{"sha256": "<hex>",
+"made": <unix time>}`, written by `open`, read once and removed by `enter`) and `window.json`
+(`{"key_sha256": "<hex>", "issued": <unix time>}`, written at each `enter`, read at the start),
+both with the same bound and the same writing, and never a ticket or a key, only their hashes. A
+`window.json` or `ticket.json` in `dashboard/data/` is never read: every account can write there.
+Nothing typed into the terminal and nothing it shows is written to any file, at any log level.
 
 ### `status`
 
@@ -1254,3 +1353,11 @@ job, its last figures once it has ended). No conversation id, no path.
 - `terminal.json` is written once the program runs, not before the `Session` starts, so an id is
   kept only for a conversation that started.
 - The 503 `not running` also covers the moment between `start` and the `Session` running.
+- Stage 4b-C: a stream reader dropped because a new key was issued ends with no last event (CONTRACT
+  names `taken` only for a reader displaced by a newer one); the page meets the 403 when it comes
+  back. The stream also looks at the key again when a reader attaches.
+- Stage 4b-C: a ticket whose `ticket.json` cannot be removed is refused (it could not be used up).
+  A `window.json` that cannot be written at an `enter` is removed, and the key then lasts until the
+  service stops; one that can be neither written nor removed refuses the `enter` with a 503 `{"error":
+  "the window's key could not be kept"}`, an answer CONTRACT does not have (it names 200 and 403
+  only). Each logged once. (The lead's decision after review T083: fail closed.)

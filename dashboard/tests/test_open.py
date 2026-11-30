@@ -12,11 +12,13 @@ own dashboard window is never looked at. Every `open` passes --main, so the test
 on how many displays are connected; the second display's placement is tested on made-up display
 lists. No message box is ever shown (`winutil.message_box` is patched wherever one could be)."""
 import contextlib
+import hashlib
 import http.server
 import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -36,7 +38,7 @@ LAND = "--window-size=%d,%d" % (1920 + window.FRAME[0], 1080 + window.FRAME[1])
 PORT_ = "--window-size=%d,%d" % (1080 + window.FRAME[0], 1920 + window.FRAME[1])
 
 FAKE_BROWSER = r'''
-import ctypes, json, os, socket, sys, time
+import ctypes, json, os, socket, sys, time, urllib.parse
 here = os.path.dirname(os.path.abspath(__file__))
 try:
     with open(os.path.join(here, "behave.json"), encoding="utf-8") as f:
@@ -68,7 +70,7 @@ try:
         flags = os.O_CREAT | os.O_RDWR | os.O_TRUNC | getattr(os, "O_TEMPORARY", 0)
         lock = os.open(os.path.join(prof, "lockfile" if os.name == "nt" else "SingletonLock"), flags)
     if behave.get("page") and opts.get("app"):
-        port = int(opts["app"].rstrip("/").rsplit(":", 1)[1])
+        port = urllib.parse.urlsplit(opts["app"]).port      # stage 4b-C: the address may end in #t=<ticket>
         sock = socket.create_connection(("127.0.0.1", port), timeout=5)
         sock.sendall(("GET /api/stream HTTP/1.0\r\nHost: 127.0.0.1:%d\r\n\r\n" % port).encode())
     end = time.monotonic() + float(behave.get("linger", 30))
@@ -478,6 +480,116 @@ class Refusals(OpenCase):
         self.assertEqual(self.fake.calls(), [], "the stand-in was not started")
 
 
+PYTHON_EXE = str(Path(sys.executable).with_name("python.exe")) if winutil.IS_WINDOWS else sys.executable
+TERMINAL_ON = {"terminal": {"enabled": True, "program": PYTHON_EXE, "brief": None, "autostart": False}}
+
+
+class TicketThroughOpen(OpenCase):
+    """Stage 4b-C, the brief's test 8: `open` hands the window a one-time ticket in its address
+    when the instance's terminal is on, writes its hash to ticket.json in the instance's private
+    folder, and nothing else of the dashboard's keeps it. (No program starts: `autostart` is off
+    and no page reads the terminal.)"""
+
+    def ticket_json(self):
+        return service.PrivateFiles(self.inst.data).folder() / "ticket.json"
+
+    def everything_written(self, r):
+        """What `open` printed, and every file under the instance's folder (data/ included)."""
+        blobs = {"stdout": r.stdout.encode(), "stderr": r.stderr.encode()}
+        for p in self.inst.dir.rglob("*"):
+            if p.is_file() and "fakebrowser" not in p.parts:
+                blobs[str(p.relative_to(self.inst.dir))] = p.read_bytes()
+        return blobs
+
+    def test_with_the_terminal_on_the_address_carries_a_ticket_open_alone_keeps_its_hash(self):
+        self.write_config(TERMINAL_ON, profile=str(self.profile))
+        r = self.open()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        argv = self.fake.wait_calls(1)[0]["argv"]
+        m = re.fullmatch(r"--app=http://127\.0\.0\.1:%d/#t=([A-Za-z0-9_-]{43})" % self.inst.port, argv[1])
+        self.assertTrue(m, argv[1][:40])
+        ticket = m.group(1)
+        rec = json.loads(self.ticket_json().read_text(encoding="utf-8"))
+        self.assertEqual(rec["sha256"], hashlib.sha256(ticket.encode()).hexdigest())
+        self.assertLess(abs(rec["made"] - time.time()), 60)
+        for where, blob in self.everything_written(r).items():
+            if ticket.encode() in blob:
+                self.fail("the ticket is in %s" % where)
+        self.assertIn("INFO open: started", self.service_log())
+        # The address's ticket is the window's way in, once.
+        run = self.info()["run"]
+        hd = {"Origin": "http://127.0.0.1:%d" % self.inst.port, "Sec-Fetch-Site": "same-origin",
+              "Content-Type": "application/json", "X-SCDash-Token": run["token"]}
+        st, hdr, _ = h.request(self.inst.port, "POST", "/api/terminal/enter", hd, {"ticket": ticket})
+        self.assertEqual(st, 200)
+        self.assertTrue(hdr["set-cookie"].startswith("scdash_term_%d=" % self.inst.port))
+        self.assertFalse(self.ticket_json().exists())
+        self.assertEqual(h.request(self.inst.port, "POST", "/api/terminal/enter", hd, {"ticket": ticket})[0], 403)
+
+    def test_with_the_terminal_off_no_fragment_and_no_file(self):
+        r = self.open()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        argv = self.fake.wait_calls(1)[0]["argv"]
+        self.assertEqual(argv[1], "--app=http://127.0.0.1:%d/" % self.inst.port)
+        self.assertFalse(self.ticket_json().exists())
+        self.assertFalse(service.PrivateFiles(self.inst.data).folder().exists(), "nothing was made there")
+
+    def test_already_open_writes_none(self):
+        self.write_config(TERMINAL_ON, profile=str(self.profile))
+        self.start()
+        self.hold_profile()
+        self.connect_page()
+        r = self.open()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("already open", r.stdout)
+        self.assertFalse(self.ticket_json().exists())
+        self.assertEqual(self.fake.calls(), [])
+
+    def test_a_browser_that_cannot_be_started_leaves_no_ticket(self):
+        self.write_config(TERMINAL_ON, profile=str(self.profile))
+        bad = self.inst.dir / "notabrowser.exe"
+        bad.write_bytes(b"this is not a program")
+        r = self.open("--browser", str(bad), browser=False)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("Could not start the browser", r.stdout)
+        self.assertTrue(self.info()["healthy"], "the instance is up: a ticket was asked for")
+        self.assertFalse(self.ticket_json().exists(), "the ticket of a launch that failed is removed")
+
+    def test_without_a_console_the_ticket_is_in_no_box_and_no_log_line(self):
+        """`open` from the shortcut (pythonw): problems go to a box and service.log."""
+        self.write_config(TERMINAL_ON, profile=str(self.profile))
+        self.start()
+        cli = load_cli()
+        made = []
+        real = __import__("scdash.windowkey", fromlist=["write_ticket"]).write_ticket
+
+        def write_ticket(files, *a, **k):
+            made.append(real(files, *a, **k))
+            return made[-1]
+        args = ["open", "--data", str(self.inst.data), "--port", str(self.inst.port), "--log", str(self.inst.log),
+                "--browser", str(self.fake.program), "--main"]
+        from scdash import windowkey
+        for how, launch in (("failed", mock.Mock(side_effect=OSError(193, "not a program"))),
+                            ("opened", mock.Mock(return_value=FakeProc(os.getpid())))):
+            with mock.patch.object(windowkey, "write_ticket", side_effect=write_ticket), \
+                    mock.patch.object(window, "launch", launch), mock.patch.object(cli, "HAS_CONSOLE", False), \
+                    mock.patch.object(winutil, "message_box") as box:
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                    code = cli.main(args)
+            self.assertEqual(code, 1 if how == "failed" else 0, how)
+            self.assertEqual(launch.call_count, 1, how)
+            self.assertTrue(made, how)
+            self.assertIn("#t=" + made[-1], " ".join(launch.call_args.args[0]), how)
+            texts = [c.args[1] for c in box.call_args_list] + [buf.getvalue(), self.service_log()]
+            self.assertEqual(len(box.call_args_list), 1 if how == "failed" else 0, how)
+            for t in made:
+                for text in texts:
+                    self.assertFalse(t in text, "%s: the ticket is in a box or the log" % how)
+            if how == "failed":
+                self.assertFalse(self.ticket_json().exists(), "removed after the failed launch")
+
+
 class ForeignServer:
     """Something on the port that is not the dashboard: answers 404 to everything."""
 
@@ -656,6 +768,115 @@ class Opener(unittest.TestCase):
         res, launched, _ = self.run_opener(lambda: 0, cancel=ev)
         self.assertEqual(res["outcome"], "cancelled")
         self.assertEqual(launched, [])
+
+
+class OpenerTicket(unittest.TestCase):
+    """Stage 4b-C, the brief's test 9: the terminal's ticket through the one opener. It is asked
+    for under the opener lock, after the placement, only when a launch follows; only the command
+    line started carries it; nothing returned or said names it."""
+
+    T = "Tt0-_" * 8 + "abc"                                 # 43 characters, the shape of secrets.token_urlsafe(32)
+    BROWSER = Path("C:/b/msedge.exe")
+    URL = "http://127.0.0.1:1/"
+
+    def setUp(self):
+        self._td = lib.TempDir()
+        self.d = self._td.__enter__()
+        self.addCleanup(self._td.__exit__, None, None, None)
+        self.profile = self.d / "profile"
+        self.profile.mkdir()
+        self.place = window.placement([])
+        self.calls = []
+
+    def ticket(self):
+        self.calls.append(1)
+        return self.T
+
+    def run_opener(self, pages, ticket=None, launcher=None, browser=None, profile=None, **kw):
+        clock = FakeClock()
+        launched, said = [], []
+
+        def launch(cmd):
+            launched.append(cmd)
+            return FakeProc()
+        res = window.open_window(browser or self.BROWSER, profile or self.profile, self.URL, pages, 500,
+                                 kw.pop("place", self.place), say=said.append, launcher=launcher or launch,
+                                 clock=clock, sleep=clock.sleep, ticket=ticket or self.ticket, **kw)
+        return res, launched, said
+
+    def free_of_it(self, res, said):
+        self.assertNotIn(self.T, json.dumps(res, default=str), "what the opener returns names no ticket")
+        self.assertNotIn(self.T, "\n".join(said), "nor does a line it says")
+
+    def test_called_once_for_a_launch_and_only_the_command_line_started_carries_it(self):
+        res, launched, said = self.run_opener(lambda: 0)
+        self.assertEqual(res["outcome"], "opened")
+        self.assertEqual(self.calls, [1])
+        self.assertEqual(launched, [window.command(self.BROWSER, self.profile, self.URL + "#t=" + self.T, self.place)])
+        self.assertEqual(res["cmd"], window.command(self.BROWSER, self.profile, self.URL, self.place))
+        self.assertIs(res["ticket"], True)
+        self.free_of_it(res, said)
+
+    def test_never_asked_for_without_a_launch(self):
+        window.lock_file(self.profile).write_bytes(b"")
+        res, launched, said = self.run_opener(lambda: 1)
+        self.assertEqual((res["outcome"], self.calls, launched), ("already_open", [], []))
+        self.assertIs(res["ticket"], False)
+        ev = threading.Event()
+        ev.set()
+        res, launched, said = self.run_opener(lambda: 0, cancel=ev)
+        self.assertEqual((res["outcome"], self.calls, launched), ("cancelled", [], []))
+        window.lock_file(self.profile).unlink()
+        lock = window.OpenerLock(self.profile)
+        self.assertTrue(lock.acquire())
+        try:
+            res, launched, said = self.run_opener(lambda: 0)
+        finally:
+            lock.release()
+        self.assertEqual((res["outcome"], self.calls, launched), ("busy", [], []))
+
+        def refused_place():
+            raise window.Refused('with_game is "side" with one display')
+        res, launched, said = self.run_opener(lambda: 0, place=refused_place)
+        self.assertEqual((res["outcome"], self.calls, launched), ("refused", [], []))
+        bad = self.d / "a&b"
+        bad.mkdir()
+        res, launched, said = self.run_opener(lambda: 0, browser=Path("C:/b/browser.cmd"), profile=bad)
+        self.assertEqual((res["outcome"], self.calls, launched), ("refused", [], []), "a refused batch file")
+
+    def test_a_failed_start_asks_once_and_hands_nothing_over(self):
+        def boom(cmd):
+            raise OSError(2, "not found")
+        res, launched, said = self.run_opener(lambda: 0, launcher=boom)
+        self.assertEqual((res["outcome"], self.calls), ("failed", [1]), "the launch was tried")
+        self.assertIs(res["ticket"], False)
+        self.free_of_it(res, said)
+
+    def test_a_ticket_that_raises_or_is_not_one_opens_the_window_without_a_fragment(self):
+        plain = window.command(self.BROWSER, self.profile, self.URL, self.place)
+        for why, fn in (("raises", lambda: (_ for _ in ()).throw(RuntimeError("no key here"))),
+                        ("not text", lambda: 12345), ("a character the address cannot carry", lambda: "a&b#c"),
+                        ("empty", lambda: ""), ("too long", lambda: "a" * 129)):
+            res, launched, said = self.run_opener(lambda: 0, ticket=fn)
+            self.assertEqual(res["outcome"], "opened", why)
+            self.assertEqual(launched, [plain], why)
+            self.assertIs(res["ticket"], False, why)
+            lines = [s for s in said if "terminal's key" in s]
+            self.assertEqual(len(lines), 1, (why, said))
+            self.assertIn("could not be made (%s)" % ("RuntimeError" if why == "raises" else "ValueError"), lines[0])
+            self.assertIn("the window opens with its terminal locked", lines[0])
+
+    def test_no_function_or_none_from_it_changes_nothing(self):
+        plain = window.command(self.BROWSER, self.profile, self.URL, self.place)
+        res0, launched0, said0 = self.run_opener(lambda: 0, ticket=lambda: None)
+        clock = FakeClock()
+        launched = []
+        res = window.open_window(self.BROWSER, self.profile, self.URL, lambda: 0, 500, self.place, say=None,
+                                 launcher=lambda cmd: launched.append(cmd) or FakeProc(), clock=clock, sleep=clock.sleep)
+        self.assertEqual((launched0, launched), ([plain], [plain]))
+        self.assertEqual(said0, [])
+        self.assertIs(res["ticket"], False)
+        self.assertEqual(res0["cmd"], res["cmd"])
 
 
 # ---------------------------------------------------------------------------- placement, no processes

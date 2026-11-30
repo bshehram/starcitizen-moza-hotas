@@ -37,6 +37,10 @@ own, so the main loop never waits on a browser) and, `close_after_game_minutes` 
 gone, asks the window it opened itself to close: `WM_CLOSE` posted to that process's visible
 top-level windows, the request Alt+F4 makes (`winutil.close_windows`). It never ends a process,
 and a process whose id, creation time or name no longer match the record is left alone.
+
+Stage 4b-C (the terminal's window key, dashboard/STATE.md "The terminal"): a launch can carry a
+one-time ticket in the address's fragment (`open_window(ticket=)`), and a close that is due waits
+while the terminal is in use (`GameWindow(hold=)`).
 """
 import hashlib
 import math
@@ -533,8 +537,11 @@ def _plural(n, word="page"):
     return "%d %s%s" % (n, word, "" if n == 1 else "s")
 
 
+TICKET_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")   # stage 4b-C: what a terminal ticket may be, in the fragment
+
+
 def open_window(browser, profile, url, pages, retry_ms, place, say=None, max_pages=None, launcher=None,
-                cancel=None, clock=None, sleep=None):
+                cancel=None, clock=None, sleep=None, ticket=None):
     """Open the dashboard window unless it is open already: the command's and the service's one way
     to do it (the module docstring has the steps). `pages()` counts the pages connected to the
     service now; `place` is `placement()`'s answer, or a function that gives it, called under the
@@ -549,13 +556,21 @@ def open_window(browser, profile, url, pages, retry_ms, place, say=None, max_pag
     "place": the placement used, "cmd": the command line started, and for "opened": "pid",
     "created", "name" (from the process table, None when the process had already ended) and
     "owned" (the window is the started process's own)}. Never shows anything and never raises
-    for a refusal."""
+    for a refusal.
+
+    Stage 4b-C: `ticket` (or None) is a function that gives the terminal's one-time ticket, or None
+    for none. It is called under the opener lock, after `place`, only when a launch follows, and
+    the address started is then `<url>#t=<ticket>`. Nothing it returns names the ticket: "cmd" is
+    the command line without the fragment, "ticket" says only whether one went on the command line
+    started, and no `say` line holds it. A ticket function that raises (or gives something that is
+    not a ticket) does not stop the window: it is started with no fragment, and one `say` line
+    names the fault's kind."""
     say = say or (lambda text: None)
     clock = clock or time.monotonic
     sleep = sleep or time.sleep
     launcher = launcher or launch
     res = {"outcome": None, "text": "", "pages": 0, "waited": 0.0, "tab": False, "place": None, "cmd": None,
-           "pid": None, "created": None, "name": None, "owned": False}
+           "pid": None, "created": None, "name": None, "owned": False, "ticket": False}
 
     def done(outcome, text):
         res.update(outcome=outcome, text=text)
@@ -609,14 +624,27 @@ def open_window(browser, profile, url, pages, retry_ms, place, say=None, max_pag
         problem = batch_problem(cmd)
         if problem:
             return done("refused", problem)
+        started = cmd
+        if ticket is not None:                         # stage 4b-C: the terminal's ticket, at the last moment
+            try:
+                text = ticket()
+                if text is not None:
+                    if not isinstance(text, str) or not TICKET_RE.fullmatch(text):
+                        raise ValueError("not a ticket")
+                    started = command(browser, profile, "%s#t=%s" % (url, text), place)
+            except Exception as e:                     # noqa: BLE001 - the window opens all the same
+                started = cmd
+                say("The terminal's key could not be made (%s): the window opens with its terminal locked."
+                    % e.__class__.__name__)
         before = _lock_time(profile)
         t_launch = time.time()
         try:
-            proc = launcher(cmd)
+            proc = launcher(started)
         except Refused as e:
             return done("refused", str(e))
         except OSError as e:
             return done("failed", "Could not start the browser %s (%s)." % (browser, e.strerror or e.__class__.__name__))
+        res["ticket"] = started is not cmd
         name, created = _entry(proc.pid)
         res.update(pid=proc.pid, created=created, name=name or Path(str(cmd[0])).name)
         since = (created if created is not None else t_launch) - FRESH_SLACK
@@ -694,11 +722,22 @@ class GameWindow:
       is a line in the log and the `last` field of `status()`.
 
     Seams for the tests: `launcher` (starts the command line), `monitors` (the displays),
-    `mono` (the interval clock), `CLOSE_CHECK_SECONDS`."""
+    `mono` (the interval clock), `CLOSE_CHECK_SECONDS`, `HOLD_SECONDS`.
+
+    Stage 4b-C, all three None with the terminal off (then nothing here changes): `ticket`, a
+    function that gives the terminal's ticket for a window it opens (handed on to `open_window`);
+    `drop_ticket`, a function given a ticket that went on no command line started (a launch that
+    failed or was refused), which forgets it at once instead of letting it stand for its two
+    minutes (review T083); `hold`, a function that says whether the terminal is in use (the
+    terminal's `busy()`, which returns at once). A close that is due while `hold()` says yes is not
+    made: it is looked at again HOLD_SECONDS later, with one note when the hold begins, and made on
+    the first look that finds the terminal free. A `hold()` that raises counts as yes, logged once.
+    The service passes the three to the constructor, made after the terminal (`Service.__init__`)."""
 
     CLOSE_CHECK_SECONDS = 15.0
+    HOLD_SECONDS = 60.0                    # stage 4b-C: a held close is looked at again this much later
 
-    def __init__(self, settings, live, port, pages, log, mono=None):
+    def __init__(self, settings, live, port, pages, log, mono=None, ticket=None, hold=None, drop_ticket=None):
         w = settings.get("window") if isinstance(settings.get("window"), dict) else {}
         self.with_game = w.get("with_game") if w.get("with_game") in WITH_GAME else "off"
         try:
@@ -731,6 +770,11 @@ class GameWindow:
         self._close_due_wall = None
         self._last = "nothing yet" if self.enabled else "not in a replay"
         self._last_at = None
+        self.ticket = ticket             # stage 4b-C: the terminal's ticket for a window it opens, or None
+        self.drop_ticket = drop_ticket   # stage 4b-C: forgets a ticket no launch carried, or None
+        self.hold = hold                 # stage 4b-C: is the terminal in use (a due close waits), or None
+        self._held_due = None            # the _close_due a hold set: held while _close_due is still this
+        self._hold_fault_said = False
 
     # -------------------------------------------------------------- what the service calls
 
@@ -773,8 +817,10 @@ class GameWindow:
         mono = self.mono()
         with self._lk:
             close = self._close_due is not None and mono >= self._close_due and not self._game
+            held = False
             if close:
-                self._close_due = self._close_due_wall = None
+                held = self._held_due is not None and self._close_due == self._held_due   # a hold that goes on
+                self._close_due = self._close_due_wall = self._held_due = None
             look = None
             if self._check_due is not None and mono >= self._check_due:
                 # The look is for the window the close went to, whatever is recorded now: a new
@@ -786,7 +832,26 @@ class GameWindow:
             with self._lk:
                 rec = dict(self._own) if self._own else None
             if rec:
+                if self.hold is not None and self._in_use():   # stage 4b-C: not under a conversation
+                    with self._lk:
+                        if not self._game and self._close_due is None:
+                            self._close_due = self._held_due = mono + self.HOLD_SECONDS
+                            self._close_due_wall = time.time() + self.HOLD_SECONDS
+                            if not held:
+                                self._note("the game has exited, but the terminal is in use: the window stays open")
+                    return
                 self._close(rec)
+
+    def _in_use(self):
+        """Stage 4b-C: `hold()`, a fault counting as yes (a window left open harms nothing; one
+        closed under a conversation does), logged once."""
+        try:
+            return bool(self.hold())
+        except Exception:                              # noqa: BLE001 - see above
+            if not self._hold_fault_said:
+                self._hold_fault_said = True
+                self.log.exception("window: the terminal's busy check failed: the window is kept open")
+            return True
 
     def next_due(self):
         """(mono) the next moment `tick()` has something to do, or None."""
@@ -805,6 +870,7 @@ class GameWindow:
             opening = self._opening
             close_due = self._close_due_wall
             last, last_at = self._last, self._last_at
+            held = self._held_due is not None and self._close_due == self._held_due    # stage 4b-C
         alive = False
         if own:
             try:
@@ -815,7 +881,7 @@ class GameWindow:
                 "follows_game": self.enabled and self.with_game != "off", "opening": opening,
                 "own": ({"pid": own["pid"], "name": own["name"], "opened": iso(own["opened"])} if own else None),
                 "own_open": alive, "close_due": iso(close_due) if close_due else None,
-                "last": hide_home(last), "last_at": iso(last_at) if last_at else None}
+                "last": hide_home(last), "last_at": iso(last_at) if last_at else None, "held": held}
 
     # -------------------------------------------------------------- inside
 
@@ -890,9 +956,20 @@ class GameWindow:
             with self._lk:
                 self._note("the window was not opened: %s" % e)
             return
+        made, ticket = [], None
+        if self.ticket is not None:                    # stage 4b-C: remember the ticket made, to drop it below
+
+            def ticket():
+                made.append(self.ticket())
+                return made[-1]
         res = open_window(browser, profile, "http://127.0.0.1:%d/" % self.port(), self.pages, self.retry_ms,
                           self._where_for_game, say=lambda text: self.log.info("window: %s", text),
-                          max_pages=self.max_pages, launcher=self.launcher, cancel=self._cancel)
+                          max_pages=self.max_pages, launcher=self.launcher, cancel=self._cancel, ticket=ticket)
+        if made and not res["ticket"] and self.drop_ticket is not None:
+            try:
+                self.drop_ticket(made[-1])             # on no command line started: gone now, not in two minutes
+            except Exception:                          # noqa: BLE001 - it expires all the same
+                self.log.exception("window: the terminal's ticket could not be dropped")
         place = res.get("place") or first
         label = browser_label(browser)
         with self._lk:

@@ -825,8 +825,24 @@ def _open(args):
 
     def pages():
         return (service.instance_status(info) or {}).get("pages") or 0
+    # Stage 4b-C: with the instance's terminal on, the window gets a one-time ticket in its address
+    # (written to ticket.json in the instance's private folder just before the launch, and only for
+    # one); never printed, logged or put in a box. With it off: no ticket, nothing changed.
+    ticket, made = None, []
+    if ((service.instance_status(info) or {}).get("terminal") or {}).get("enabled") is True:
+        from scdash import windowkey
+        files = service.PrivateFiles(paths.data)
+
+        def ticket():
+            made.append(windowkey.write_ticket(files))
+            return made[-1]
     res = window.open_window(browser, profile, "http://127.0.0.1:%d/" % info["port"], pages, settings["retry_ms"],
-                             place, say=say, max_pages=settings["max_pages"])
+                             place, say=say, max_pages=settings["max_pages"], ticket=ticket)
+    if made and res["outcome"] != "opened":
+        try:
+            windowkey.remove_ticket(files, made[-1])       # nothing was opened: its ticket goes
+        except windowkey.READ_FAULTS:
+            pass                                           # it expires within two minutes all the same
     if res["outcome"] == "already_open":
         return out.tell(res["text"])
     if res["outcome"] != "opened":

@@ -37,6 +37,10 @@ The guard runs before anything else, for every request:
 - **Private reads** (`PRIVATE`, for stage 4b's terminal output) need the token header and a
   `Sec-Fetch-Site: same-origin` that must be present. The page reads such a stream with `fetch()`
   (`openPrivateStream()` in app.js), since an EventSource cannot send headers.
+- **The window's key** (`WINDOW_PRIVATE`, `WINDOW_CHANGE`, stage 4b-C; dashboard/STATE.md, "The
+  terminal"): the terminal's routes also need the cookie `scdash_term_<port>` exactly once, whose
+  SHA-256 is the key hash the service gave the server (`window_key_sha256`). It fails closed: no
+  hash, the cookie absent or doubled, or any fault while checking, is a 403.
 
 Every registration names its guard; there is no default. A later stage adds an endpoint with one
 call, and the guard comes with it:
@@ -55,6 +59,7 @@ Ideas taken (not code) from sc-log-tracker's server (PLAN §5): the Host check o
 a custom header on writes, no address reuse on Windows, and peeking at a page's socket.
 """
 import base64
+import hashlib
 import hmac
 import html
 import http.client
@@ -64,6 +69,7 @@ import json
 import os
 import re
 import math
+import secrets
 import select
 import selectors
 import socket
@@ -100,6 +106,19 @@ RIG_DIR = "rig"
 RIG_DATA = "rig.json"
 RIG_IMAGE_RE = re.compile(r"[a-z0-9_]{1,48}\.png")
 RIG_SCAN_MAX = 10000                         # entries looked at in web/rig/: a bounded scan
+
+# xterm.js for stage 4b-D's terminal panel, in web/vendor/xterm/ (stage D adds the files): in the
+# table only when the service asks for them (`Server.serve_xterm()`: the terminal on, in live mode),
+# served by the rig files' rule (a plain file with one name, reached through no link, at most
+# MAX_VENDOR_FILE_BYTES, looked at again at each request); a file not there is a 404.
+VENDOR_DIR = "vendor/xterm"
+VENDOR_FILES = {
+    "/vendor/xterm/xterm.js": ("vendor/xterm/xterm.js", "text/javascript; charset=utf-8"),
+    "/vendor/xterm/xterm.css": ("vendor/xterm/xterm.css", "text/css; charset=utf-8"),
+    "/vendor/xterm/addon-fit.js": ("vendor/xterm/addon-fit.js", "text/javascript; charset=utf-8"),
+}
+MAX_VENDOR_FILE_BYTES = 1024 * 1024
+WINDOW_COOKIE = "scdash_term_%d"             # the window's key (stage 4b-C), named after the port
 SURROGATES = re.compile("[\ud800-\udfff]")   # a lone surrogate: a code point UTF-8 cannot encode
 
 COMMON_HEADERS = (
@@ -111,6 +130,17 @@ COMMON_HEADERS = (
 )
 PAGE_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
             "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+def page_csp(nonce=None):
+    """The page's policy: PAGE_CSP as it is, or with `nonce` (stage 4b-C, the terminal on) also
+    allowing the `<style>` elements that carry it, which xterm.js makes from script (stage D stamps
+    the nonce on them). Never 'unsafe-inline'."""
+    if not nonce:
+        return PAGE_CSP
+    return PAGE_CSP.replace("style-src 'self';", "style-src 'self' 'nonce-%s';" % nonce, 1)
+
+
 METHODS = ("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
 FETCH_SITES = ("same-origin", "none")        # the only Sec-Fetch-Site values any route accepts
 LENGTH_RE = re.compile(r"[0-9]{1,9}")        # ASCII digits only: str.isdigit() takes "²" too
@@ -125,12 +155,13 @@ class Guard:
     """What a route asks of a request beyond the checks every request gets (Host, Sec-Fetch-Site,
     the deadline)."""
 
-    def __init__(self, name, token_header=False, same_origin=False, origin=False, json_body=False):
+    def __init__(self, name, token_header=False, same_origin=False, origin=False, json_body=False, window=False):
         self.name = name
         self.token_header = token_header      # the token in the X-SCDash-Token header
         self.same_origin = same_origin        # Sec-Fetch-Site: same-origin must be present
         self.origin = origin                  # Origin must be this server
         self.json_body = json_body            # a JSON object body, application/json
+        self.window = window                  # the window's key as a cookie (stage 4b-C, `Server.window_ok`)
 
     def __repr__(self):
         return "Guard(%s)" % self.name
@@ -139,6 +170,9 @@ class Guard:
 READ = Guard("read")
 CHANGE = Guard("change", token_header=True, origin=True, json_body=True)
 PRIVATE = Guard("private read", token_header=True, same_origin=True)
+# Stage 4b-C: the terminal's routes, which only the dashboard's own window may reach.
+WINDOW_PRIVATE = Guard("private read, window", token_header=True, same_origin=True, window=True)
+WINDOW_CHANGE = Guard("change, window", token_header=True, origin=True, json_body=True, window=True)
 
 
 def encodable(text):
@@ -484,7 +518,11 @@ class ByteStream(Hub):
     newest one has gone (the ones it displaced do not count), both from the reader's thread and
     outside the lock, so two readers' calls can come in either order: an owner that must know
     asks `attached`. An exception in one is passed over (it must not end the stream), logged by
-    its type once per callback when `log` is given. `close()` ends every reader."""
+    its type once per callback when `log` is given. `close()` ends every reader.
+
+    Stage 4b-C (the window's key): `admit(handler)`, when set, is asked again at the attach, under
+    the lock, so a request let in with a key that was replaced meanwhile never becomes a reader;
+    `end_readers()` ends every reader attached now, with no last event, and the stream goes on."""
 
     HEAD_BYTES = 16 * 1024
     PIECE_BYTES = 48 * 1024
@@ -507,6 +545,19 @@ class ByteStream(Hub):
         self._status_v = 0
         self._reader = 0                       # the newest reader's number; 0 when none is attached
         self._readers = 0                      # numbers handed out
+        # Stage 4b-C: `admit(handler)` is asked again when a reader attaches, under the lock (the
+        # window's key, which may have been replaced since the guard let the request in); a no or a
+        # fault ends that request before it is a reader. `end_readers()` bumps `_ends`.
+        self.admit = None
+        self._ends = 0
+
+    def end_readers(self):
+        """Stage 4b-C: every reader attached now ends at once, with no last event (a window entered
+        and its key replaced the one they were let in with). The stream goes on; `on_idle` is told
+        as for a reader that went."""
+        with self._cond:
+            self._ends += 1
+            self._cond.notify_all()
 
     def publish(self, text):
         raise TypeError("a ByteStream is fed with feed() and set_status(), not publish()")
@@ -640,8 +691,16 @@ class ByteStream(Hub):
             w.write(b"retry: %d\n\n" % self.retry_ms + self.keepalive_event())
             w.flush()
             with self._cond:
+                if self.admit is not None:          # stage 4b-C: the key it came in with is still the one
+                    try:
+                        admitted = bool(self.admit(handler))
+                    except Exception:               # noqa: BLE001 - a fault while checking is a no
+                        admitted = False
+                    if not admitted:
+                        return
                 self._readers += 1
                 me = self._reader = self._readers
+                ends = self._ends                  # stage 4b-C: end_readers() since then ends this reader
                 self._cond.notify_all()           # the reader it displaces sends `taken` on its next turn
             self._call(self.on_attach, "attach")
             sock = handler.connection
@@ -651,7 +710,7 @@ class ByteStream(Hub):
                 out = []
                 with self._cond:
                     while True:
-                        if self._closed or self._reader != me:
+                        if self._closed or self._reader != me or self._ends != ends:
                             break
                         behind = self._tail_start() > len(self._head) and pos < self._tail_start()
                         if run != self._run or behind or pos < self._end or status_v != self._status_v:
@@ -662,7 +721,7 @@ class ByteStream(Hub):
                         self._cond.wait(min(1.0, left))
                         if _peer_closed(sock):
                             return
-                    if self._closed:
+                    if self._closed or self._ends != ends:   # closed, or ended by end_readers() (stage 4b-C)
                         return
                     if self._reader != me:
                         out.append(self._event(b"taken", b"{}"))
@@ -1170,6 +1229,10 @@ class Server:
         self.deadlines = None
         self._httpd = None                # the front end; `.socket` is the listening socket
         self._allowed_hosts = set()
+        # Stage 4b-C: the SHA-256 (hex) of the window's key, given by the service (window.json at
+        # its start, then each `enter`); None: no key, and every WINDOW_* route refuses.
+        self.window_key_sha256 = None
+        self.style_nonce = False          # stage 4b-C: a fresh style nonce for each page (serve_xterm)
         # The files served: fixed from here on (a request path is only ever looked up in it).
         rig, left_out = rig_files(web_dir)
         self.files = dict(FILES, **rig)
@@ -1201,6 +1264,15 @@ class Server:
             raise TypeError("a stream needs a Hub")
         self.route("GET", path, hub, guard)
         self.hubs.append(hub)
+
+    def serve_xterm(self):
+        """Stage 4b-C, for stage D's terminal panel, asked for by the service only with the terminal
+        on, in live mode (otherwise the server answers as before, byte for byte): xterm.js's three
+        files (`VENDOR_FILES`, behind READ) and a fresh style nonce in each page served."""
+        self.style_nonce = True
+        for path, entry in VENDOR_FILES.items():
+            self.files[path] = entry
+            self.route("GET", path, self._file, READ)
 
     # Life -----------------------------------------------------------------------------------
 
@@ -1271,6 +1343,8 @@ class Server:
             tokens = h.headers.get_all(TOKEN_HEADER) or []
             if len(tokens) != 1 or not self._token_ok(tokens[0]):
                 raise Refused(403, "token missing, doubled or wrong")
+        if guard.window and not self.window_ok(h):         # stage 4b-C
+            raise Refused(403, "not the dashboard window")
         if guard.same_origin and (h.headers.get("Sec-Fetch-Site") or "").strip().lower() != "same-origin":
             raise Refused(403, "not same-origin")
         if guard.origin:
@@ -1309,6 +1383,29 @@ class Server:
             return False
         return hmac.compare_digest(given.strip().encode("utf-8"), self.token.encode("utf-8"))
 
+    def window_ok(self, h):
+        """Stage 4b-C: does the request carry the window's key? The cookie `scdash_term_<port>`
+        exactly once, over every `Cookie` header, and the SHA-256 of its value equal to
+        `window_key_sha256`. Fails closed: no hash, an empty one, the name absent or twice (a pair
+        with no `=` counts), or any fault while checking is a no."""
+        try:
+            want = self.window_key_sha256
+            if not isinstance(want, str) or not want:
+                return False
+            name = WINDOW_COOKIE % self.port
+            values = []
+            for header in h.headers.get_all("Cookie") or []:
+                for pair in header.split(";"):
+                    k, _, v = pair.partition("=")
+                    if k.strip() == name:
+                        values.append(v.strip())
+            if len(values) != 1:
+                return False
+            got = hashlib.sha256(values[0].encode("utf-8")).hexdigest()
+            return hmac.compare_digest(got.encode("ascii"), want.encode("ascii"))
+        except Exception:                                # noqa: BLE001 - a fault while checking is a refusal
+            return False
+
     # The page -------------------------------------------------------------------------------
 
     def _file(self, req):
@@ -1322,6 +1419,13 @@ class Server:
             if not (_plain(os.path.join(str(self.web_dir), RIG_DIR), folder=True) and _plain(path)):
                 raise Refused(404, "not found")
             limit = config.MAX_RIG_FILE_BYTES
+        elif name.startswith(VENDOR_DIR + "/"):
+            # Stage 4b-C: the same rule for xterm.js's files, every folder on the way looked at.
+            web = str(self.web_dir)
+            if not (_plain(os.path.join(web, "vendor"), folder=True) and _plain(os.path.join(web, VENDOR_DIR), folder=True)
+                    and _plain(path)):
+                raise Refused(404, "not found")
+            limit = MAX_VENDOR_FILE_BYTES
         try:
             with open(path, "rb") as f:
                 data = f.read() if limit is None else f.read(limit + 1)
@@ -1332,11 +1436,14 @@ class Server:
         extra = ()
         if name == "index.html":
             text = data.decode("utf-8")
-            values = dict(self.page_vars, TOKEN=self.token)
+            # Stage 4b-C: a fresh nonce for each page with the terminal on (serve_xterm), in the
+            # policy and in the page's meta line; otherwise that line is filled with nothing.
+            nonce = base64.b64encode(secrets.token_bytes(18)).decode("ascii") if self.style_nonce else ""
+            values = dict(self.page_vars, TOKEN=self.token, STYLE_NONCE=nonce)
             for key, val in values.items():
                 text = text.replace("__SCDASH_%s__" % key.upper(), html.escape(str(val), quote=True))
             data = text.encode("utf-8")
-            extra = (("Content-Security-Policy", PAGE_CSP),)
+            extra = (("Content-Security-Policy", page_csp(nonce)),)
         return 200, (data, ctype, extra)
 
     def log_debug(self, msg, exc=False):

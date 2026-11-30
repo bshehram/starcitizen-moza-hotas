@@ -8,6 +8,9 @@ Python as `terminal.program`, its path and mode given as the service's lead: in 
 through `Service(terminal_lead=)`, in an instance of its own through `terminal_host.py`. Each
 instance has a temporary data folder and a free port; its private folder is under the run's
 temporary SCDASH_PRIVATE (scdash_testlib). Every instance and stream is stopped in tearDown.
+Since stage 4b-C every terminal request carries the window's key, got the way a window gets it
+(`TermCase.cookie`, `test_service_helpers.window_cookie`); the key's own tests are in
+test_window_key.py.
 
 Which test fails with each of the brief's rules taken out (each seen failing, 2026-11-29; the
 notes of T026 have the runs): rule 1 (no request chooses the program) `TheProgramIsTheConfiguredOne`;
@@ -178,6 +181,17 @@ class TermCase(unittest.TestCase):
         self.env = mock.patch.dict(os.environ, {"SCDASH_STANDIN_REPORTS": str(self.reports)})
         self.env.start()
         self.svcs, self.threads, self.streams = [], [], []
+        self._cookies = {}
+
+    def cookie(self, svc):
+        """Stage 4b-C: the window's key for `svc` (test_service_helpers.window_cookie), got once per
+        instance, as a window gets it; None while the instance has no terminal."""
+        if svc.terminal is None:
+            return None
+        key = (svc.port, svc.token)
+        if key not in self._cookies:
+            self._cookies[key] = h.window_cookie(svc.port, svc.token, svc.paths.data, svc.private.given)
+        return self._cookies[key]
 
     def tearDown(self):
         try:
@@ -225,6 +239,9 @@ class TermCase(unittest.TestCase):
     def post(self, svc, path, body, token=None, raw=None, headers=None):
         hdr = {"Origin": "http://127.0.0.1:%d" % svc.port, "Sec-Fetch-Site": "same-origin",
                "Content-Type": "application/json", server.TOKEN_HEADER: svc.token if token is None else token}
+        cookie = self.cookie(svc)
+        if cookie:
+            hdr["Cookie"] = cookie
         hdr.update(headers or {})
         status, _, body_out = h.request(svc.port, "POST", path, hdr, raw if raw is not None else body)
         try:
@@ -233,6 +250,8 @@ class TermCase(unittest.TestCase):
             return status, None
 
     def stream(self, svc, **kw):
+        cookie = self.cookie(svc)
+        kw["extra"] = tuple(kw.get("extra", ())) + (("Cookie: %s" % cookie,) if cookie else ())
         e = Events(svc.port, token=svc.token, **kw)
         self.streams.append(e)
         return e
@@ -563,8 +582,9 @@ class TheGuard(TermCase):
         svc = self.start(autostart=False)
         port, tok = svc.port, svc.token
         origin = "http://127.0.0.1:%d" % port
+        cookie = self.cookie(svc)        # stage 4b-C: each case is refused for its own reason, not for the key
         base = {"Origin": origin, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json",
-                server.TOKEN_HEADER: tok}
+                server.TOKEN_HEADER: tok, "Cookie": cookie}
         cases = [("no token", {server.TOKEN_HEADER: None}, None), ("wrong token", {server.TOKEN_HEADER: "x" * 43}, None),
                  ("token in the address", {server.TOKEN_HEADER: None}, "?%s=%s&token=%s" % (server.TOKEN_HEADER, tok, tok)),
                  ("foreign Host", {}, None), ("foreign Origin", {"Origin": "http://evil.example"}, None),
@@ -583,7 +603,7 @@ class TheGuard(TermCase):
             for ctype in ("text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x"):
                 st, _, _ = h.request(port, "POST", path, dict(base, **{"Content-Type": ctype}), GOOD[path])
                 self.assertEqual(st, 415, (path, ctype))
-        get = {server.TOKEN_HEADER: tok, "Sec-Fetch-Site": "same-origin"}
+        get = {server.TOKEN_HEADER: tok, "Sec-Fetch-Site": "same-origin", "Cookie": cookie}
         for name, change, query in cases + [("no Sec-Fetch-Site", {"Sec-Fetch-Site": None}, None)]:
             hdr = {k: v for k, v in dict(get, **change).items() if v is not None}
             if name == "foreign Origin":
@@ -848,7 +868,8 @@ class OwnProcess(unittest.TestCase):
         return proc, run
 
     def reader(self, run):
-        e = Events(run["port"], token=run["token"])
+        run.setdefault("cookie", h.window_cookie(run["port"], run["token"], self.inst.data))   # stage 4b-C
+        e = Events(run["port"], token=run["token"], extra=("Cookie: %s" % run["cookie"],))
         self.streams.append(e)
         return e
 
@@ -862,7 +883,7 @@ class OwnProcess(unittest.TestCase):
         self.assertTrue(e.wait(lambda: b"READY" in e.output(), 15), e.kinds())
         self.assertEqual(h.request(run["port"], "POST", "/api/terminal/in", {
             "Origin": "http://127.0.0.1:%d" % run["port"], "Content-Type": "application/json",
-            server.TOKEN_HEADER: run["token"]}, {"seq": 1, "d": "K"})[0], 200)
+            server.TOKEN_HEADER: run["token"], "Cookie": run["cookie"]}, {"seq": 1, "d": "K"})[0], 200)
         self.assertTrue(e.wait(lambda: re.search(rb"KIDS (\d+) (\d+)", e.text()), 10))
         kids = [int(x) for x in re.search(rb"KIDS (\d+) (\d+)", e.text()).groups()]
         return identities([self.lines()[-1]["pid"]] + kids)
@@ -905,7 +926,8 @@ class OwnProcess(unittest.TestCase):
                 self.assertEqual((st["interrupted"], st["resumable"]), (False, True))
                 self.assertIs(json.loads(svc.private.read(terminal.STATE_FILE, 4096))["running"], False)
                 self.assertTrue(h.wait_until(lambda: h.status(svc.port) is not None, 10))
-                e3 = Events(svc.port, token=svc.token)
+                e3 = Events(svc.port, token=svc.token, extra=("Cookie: %s" % h.window_cookie(svc.port, svc.token,
+                                                                                             self.inst.data),))
                 self.streams.append(e3)
                 self.assertTrue(h.wait_until(lambda: len(self.lines()) == 2, 15), "no autostart after the 120 s")
             finally:

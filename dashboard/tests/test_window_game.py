@@ -15,6 +15,7 @@ end, and the instance is stopped through `request_stop`. The settings name the s
 import ast
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -29,11 +30,11 @@ import scdash_testlib as lib
 import test_open as to
 import test_service as ts
 import test_service_helpers as h
-from scdash import config, service, window, winutil
+from scdash import config, service, window, windowkey, winutil
 from scdash.service import Service
 
 STAND_IN = r'''
-import ctypes, json, os, socket, sys, threading, time
+import ctypes, json, os, socket, sys, threading, time, urllib.parse
 from ctypes import wintypes
 opts = dict(a[2:].split("=", 1) for a in sys.argv[1:] if a.startswith("--") and "=" in a)
 with open(opts["fake"], encoding="utf-8") as f:
@@ -61,7 +62,7 @@ sock = []
 
 
 def page():
-    port = int(opts["app"].rstrip("/").rsplit(":", 1)[1])
+    port = urllib.parse.urlsplit(opts["app"]).port          # stage 4b-C: the address may end in #t=<ticket>
     time.sleep(float(behave.get("page_delay", 0)))
     while time.monotonic() < end and not os.path.exists(release):
         try:
@@ -161,6 +162,7 @@ finally:
 
 FLAGS = subprocess.CREATE_NO_WINDOW if winutil.IS_WINDOWS else 0
 TITLE_PREFIX = "scdash-stand-in-"
+PYTHON = str(Path(sys.executable).with_name("python.exe")) if winutil.IS_WINDOWS else sys.executable
 
 
 def mon(left, top, w, h, primary=False):
@@ -245,13 +247,18 @@ class GameCase(unittest.TestCase):
         self.addCleanup(self.fake.cleanup)
         self.profile = self.inst.dir / "profile"
 
-    def service(self, with_game="side", close=0.02, running=False, mode="live", displays=2, retry_ms=500, check=0.2):
+    def service(self, with_game="side", close=0.02, running=False, mode="live", displays=2, retry_ms=500, check=0.2,
+                terminal=False):
         s = ts.settings(process_check_seconds=check, poll_seconds=0.25, port=self.inst.port, retry_ms=retry_ms,
                         state_save_seconds=2.0)
         s["window"] = {"browser": str(self.fake.program), "profile": str(self.profile), "with_game": with_game,
                        "close_after_game_minutes": close}
+        lead = ()
+        if terminal:            # stage 4b-C: the terminal on, the stand-in its program (autostart off: it never starts)
+            s["terminal"] = dict(config.DEFAULTS["terminal"], enabled=True, program=PYTHON, brief=None, autostart=False)
+            lead = [str(lib.TESTS / "terminal_standin.py"), "raw"]
         probe = ts.Probe(running)
-        svc = Service(self.inst.data, self.inst.log, s, mode=mode, probe=probe, names=lib.NAMES)
+        svc = Service(self.inst.data, self.inst.log, s, mode=mode, probe=probe, names=lib.NAMES, terminal_lead=lead)
         svc.gamewin.launcher = self.fake.launcher
         svc.gamewin.monitors = lambda: DISPLAYS[displays]
         svc.gamewin.CLOSE_CHECK_SECONDS = 1.5
@@ -498,6 +505,266 @@ class Closing(GameCase):
         time.sleep(2.0)
         self.assertIsNone(self.win(svc)["close_due"])
         self.assertFalse(self.fake.has(proc, "closed"))
+
+
+def enter(svc, ticket):
+    """POST /api/terminal/enter as the window's page sends it: (status, the Set-Cookie header)."""
+    st, hdr, _ = h.request(svc.port, "POST", "/api/terminal/enter", {
+        "Origin": "http://127.0.0.1:%d" % svc.port, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json",
+        "X-SCDash-Token": svc.token}, {"ticket": ticket})
+    return st, hdr.get("set-cookie")
+
+
+class TicketWithTheGame(GameCase):
+    """Stage 4b-C, the brief's test 10: the window the service opens with the game is started with a
+    ticket in its address, the service's own (kept in memory), which `enter` takes once."""
+
+    def test_the_window_opened_with_the_game_carries_a_ticket_that_enter_takes_once(self):
+        svc, probe = self.service(terminal=True)
+        self.assertEqual((svc.gamewin.ticket, svc.gamewin.hold, svc.gamewin.drop_ticket),
+                         (svc.window_key.make_ticket, svc.terminal.busy, svc.window_key.drop_ticket))
+        probe.on = True
+        proc = self.owned(svc)
+        self.assertEqual(len(self.fake.launched), 1)
+        cmd = self.fake.launched[0]
+        url = "http://127.0.0.1:%d/" % self.inst.port
+        app = [a for a in cmd if a.startswith("--app=")]
+        m = re.fullmatch(r"--app=%s#t=([A-Za-z0-9_-]{43})" % re.escape(url), app[0])
+        self.assertTrue(m, app[0][:40])
+        ticket = m.group(1)
+        self.assertEqual(cmd, window.command(self.fake.program, self.profile.resolve(), url + "#t=" + ticket,
+                                             window.placement(DISPLAYS[2])))
+        self.fake.wait(proc, "page")                       # its page connects, the fragment notwithstanding
+        for where, text in (("status", json.dumps(self.win(svc))), ("/api/status", json.dumps(h.status(self.inst.port))),
+                            ("the log", self.log())):
+            if ticket in text:
+                self.fail("the ticket is in %s" % where)
+        self.assertIn("the game started: opened the window", self.win(svc)["last"])
+        st, cookie = enter(svc, ticket)
+        self.assertEqual(st, 200)
+        self.assertTrue(cookie.startswith("scdash_term_%d=" % self.inst.port))
+        self.assertEqual(enter(svc, ticket), (403, None), "once")
+        # The service's own ticket on its own: good once, then not; not after 120 s.
+        t = svc.window_key.make_ticket()
+        self.assertEqual(enter(svc, t)[0], 200)
+        self.assertEqual(enter(svc, t)[0], 403)
+        t = svc.window_key.make_ticket()
+        with mock.patch.object(svc.window_key, "wall", lambda: time.time() + 121):
+            self.assertEqual(enter(svc, t)[0], 403)
+
+    def test_a_launch_that_fails_drops_the_services_own_ticket_at_once(self):
+        """Review T083's nit: the ticket made for a window that could not be started stood for 120 s."""
+        svc, probe = self.service(terminal=True)
+        made = []
+        real_make = svc.window_key.make_ticket
+
+        def make():
+            made.append(real_make())
+            return made[-1]
+        svc.gamewin.ticket = make
+
+        def fails(cmd):
+            raise OSError(2, "the browser could not be started")
+        svc.gamewin.launcher = fails
+        probe.on = True
+        self.assertTrue(h.wait_until(lambda: "the window was not opened (failed)" in self.win(svc)["last"], 15),
+                        self.win(svc))
+        self.assertEqual(len(made), 1)
+        self.assertIsNone(svc.window_key._mem, "the service's own ticket is dropped at once")
+        self.assertEqual(enter(svc, made[0]), (403, None))
+
+    def test_with_the_terminal_off_the_window_carries_none(self):
+        svc, probe = self.service()
+        self.assertEqual((svc.gamewin.ticket, svc.gamewin.hold, svc.gamewin.drop_ticket), (None, None, None))
+        probe.on = True
+        self.owned(svc)
+        self.assertNotIn("#t=", " ".join(self.fake.launched[0]))
+
+
+class HeldWithTheGame(GameCase):
+    """Stage 4b-C, the brief's test 11 with the stand-in window: a busy terminal keeps the window the
+    service opened open after the game exits, and it is closed once the terminal is free."""
+
+    def test_a_busy_terminal_keeps_the_window_open_then_it_closes(self):
+        svc, probe = self.service(close=0.02, terminal=True)          # the close is due 1.2 s after the game
+        svc.gamewin.HOLD_SECONDS = 0.5
+        busy = [True]
+        svc.gamewin.hold = lambda: busy[0]
+        probe.on = True
+        proc = self.owned(svc)
+        probe.on = False
+        self.assertTrue(h.wait_until(lambda: self.win(svc)["held"], 15), self.win(svc))
+        time.sleep(2.5)                                                 # several looks, each held
+        self.assertFalse(self.fake.has(proc, "closed"), "no WM_CLOSE while the terminal is in use")
+        self.assertIsNone(proc.poll())
+        self.assertTrue(self.win(svc)["held"])
+        self.assertEqual(self.log().count("the terminal is in use: the window stays open"), 1)
+        busy[0] = False
+        self.fake.wait(proc, "closed", 10)
+        self.assertTrue(h.wait_until(lambda: not self.win(svc)["held"], 5))
+        self.assertIn("asked the window it opened", self.log())
+
+
+@unittest.skipUnless(winutil.IS_WINDOWS, "Windows")
+class Hold(unittest.TestCase):
+    """Stage 4b-C, the brief's test 11 with nothing reaching Windows: the hold on a due close."""
+
+    def setUp(self):
+        self.mono = Mono()
+        self.gw = game_window(self.mono, with_game="off")    # the game's return opens nothing: only the close is looked at
+        self.gw._own = dict(REC)
+        self.busy = [True]
+        self.asked = []
+        self.gw.hold = self.hold
+        for p in (mock.patch.object(winutil, "process_table", return_value=[(424242, "msedge.exe", 50.0)]),
+                  mock.patch.object(winutil, "close_windows", return_value=1)):
+            m = p.start()
+            self.addCleanup(p.stop)
+        self.close = m
+        self.gw.game_ended()
+
+    def hold(self):
+        self.asked.append(self.mono.t)
+        return self.busy[0]
+
+    def due(self):
+        self.mono.t = self.gw.next_due()
+        self.gw.tick()
+
+    def notes(self):
+        return [ln for ln in self.gw.log.lines if "the terminal is in use" in ln]
+
+    def test_a_due_close_waits_while_the_terminal_is_in_use_and_goes_ahead_once_it_is_free(self):
+        self.mono.t += 30
+        self.gw.tick()
+        self.assertEqual(self.asked, [], "nothing is asked before the close is due")
+        self.due()
+        self.assertEqual(self.close.call_count, 0)
+        self.assertTrue(self.gw.status()["held"])
+        self.assertEqual(self.gw.next_due(), self.mono.t + window.GameWindow.HOLD_SECONDS, "looked at again in 60 s")
+        self.assertIsNotNone(self.gw.status()["close_due"])
+        for _ in range(10):
+            self.due()
+        self.assertEqual(self.close.call_count, 0)
+        self.assertEqual(len(self.notes()), 1, "one note when the hold begins")
+        self.assertIn("the game has exited, but the terminal is in use: the window stays open", self.notes()[0])
+        self.busy[0] = False
+        self.due()
+        self.assertEqual(self.close.call_count, 1, "closed on the turn that finds it free")
+        self.assertFalse(self.gw.status()["held"])
+        self.assertIn("asked the window it opened", self.gw.status()["last"])
+
+    def test_the_game_back_during_a_hold_drops_the_close(self):
+        self.due()
+        self.assertTrue(self.gw.status()["held"])
+        self.gw.game_started()
+        self.assertIsNone(self.gw.next_due())
+        self.assertFalse(self.gw.status()["held"])
+        self.assertIn("the game is back", self.gw.status()["last"])
+        self.mono.t += 3600
+        self.gw.tick()
+        self.assertEqual(self.close.call_count, 0)
+        self.gw.game_ended()
+        self.due()
+        self.assertTrue(self.gw.status()["held"])
+        self.assertEqual(len(self.notes()), 2, "a new hold is a new note")
+        self.assertEqual(self.close.call_count, 0)
+
+    def test_a_hold_that_raises_holds_and_is_logged_once(self):
+        def boom():
+            raise RuntimeError("the terminal cannot tell")
+        self.gw.hold = boom
+        for _ in range(3):
+            self.due()
+        self.assertEqual(self.close.call_count, 0)
+        self.assertTrue(self.gw.status()["held"])
+        self.assertEqual(len([ln for ln in self.gw.log.lines if "busy check failed" in ln]), 1)
+
+    def test_with_no_hold_the_close_goes_ahead_as_before(self):
+        self.gw.hold = None
+        self.due()
+        self.assertEqual(self.close.call_count, 1)
+        self.assertFalse(self.gw.status()["held"])
+        self.assertEqual(self.notes(), [])
+
+    def test_a_due_close_with_no_window_of_its_own_asks_nothing(self):
+        self.gw._own = None
+        self.due()
+        self.assertEqual((self.asked, self.close.call_count), ([], 0))
+
+    def test_a_held_close_is_looked_at_again_60_s_later(self):
+        """Review T083 (its mutation M33): the 60 s the brief fixes, as a number. The tests above
+        read HOLD_SECONDS, so another value passed them."""
+        self.assertEqual(window.GameWindow.HOLD_SECONDS, 60.0)
+        self.due()
+        held_at = self.mono.t
+        self.assertEqual(self.asked, [held_at])
+        self.assertEqual(self.gw.next_due(), held_at + 60.0)
+        self.mono.t = held_at + 59.9
+        self.gw.tick()
+        self.assertEqual(self.asked, [held_at], "not asked again before 60 s")
+        self.mono.t = held_at + 60.0
+        self.gw.tick()
+        self.assertEqual(self.asked, [held_at, held_at + 60.0], "asked again at 60 s")
+        self.assertEqual(self.close.call_count, 0)
+
+
+@unittest.skipUnless(winutil.IS_WINDOWS, "Windows")
+class OwnTicketOfAFailedLaunch(unittest.TestCase):
+    """Review T083's nit, with nothing reaching Windows: a ticket the service made for a launch that
+    went on no command line started is dropped at once (`GameWindow(drop_ticket=)`); one that went
+    on the command line is kept for the window's page."""
+
+    def opener(self, launcher, drop=True):
+        made, dropped = [], []
+        with lib.TempDir() as d:
+            gw = game_window(Mono(), profile=str(d / "profile"))
+            gw.monitors = lambda: DISPLAYS[2]
+            gw.launcher = launcher
+            gw.ticket = lambda: made.append(windowkey.new_secret()) or made[-1]
+            gw.drop_ticket = dropped.append if drop else None
+            with mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")):
+                gw._open_for_game_inner(False)
+        return gw, made, dropped
+
+    def test_a_launch_that_fails_or_is_refused_drops_its_ticket(self):
+        def fails(cmd):
+            raise OSError(2, "no such file")
+
+        def refused(cmd):
+            raise window.Refused("a batch file with an ampersand")
+        for launcher, outcome in ((fails, "failed"), (refused, "refused")):
+            gw, made, dropped = self.opener(launcher)
+            self.assertEqual(len(made), 1, outcome)
+            self.assertEqual(dropped, made, outcome)
+            self.assertIn("the window was not opened (%s)" % outcome, gw.status()["last"])
+
+    def test_a_launch_that_starts_keeps_its_ticket(self):
+        launched = []
+        gw, made, dropped = self.opener(lambda cmd: launched.append(cmd) or Ended())
+        self.assertEqual(len(made), 1)
+        self.assertEqual(dropped, [])
+        self.assertTrue(any(a.endswith("#t=" + made[0]) for a in launched[0]), "it went on the command line")
+
+    def test_no_drop_function_and_a_drop_that_raises_change_nothing_else(self):
+        def fails(cmd):
+            raise OSError(2, "no such file")
+        gw, made, dropped = self.opener(fails, drop=False)
+        self.assertEqual((len(made), dropped), (1, []))
+        self.assertIn("the window was not opened (failed)", gw.status()["last"])
+        with lib.TempDir() as d:
+            gw = game_window(Mono(), profile=str(d / "profile"))
+            gw.monitors = lambda: DISPLAYS[2]
+            gw.launcher = fails
+            gw.ticket = windowkey.new_secret
+
+            def boom(ticket):
+                raise RuntimeError("cannot drop")
+            gw.drop_ticket = boom
+            with mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")):
+                gw._open_for_game_inner(False)
+        self.assertIn("the window was not opened (failed)", gw.status()["last"])
+        self.assertIn("window: the terminal's ticket could not be dropped", gw.log.lines)
 
 
 class Race(GameCase):

@@ -80,7 +80,9 @@ from .state import clock_facts
 from .words import clean_all, clean_text, iso
 from . import window as windowlib
 from . import terminal as terminallib
-from .server import PRIVATE, ByteStream
+from .server import ByteStream
+from . import windowkey as windowkeylib                     # stage 4b-C: the window's key
+from .server import WINDOW_CHANGE, WINDOW_PRIVATE
 # Stage 6b-B: the game's stream, held by readouts.py. The stream's own modules stay out of this file:
 # it calls getattr, which tests/test_telemetry_path.py forbids in a file that loads one of them.
 from . import readouts as readoutslib
@@ -614,6 +616,15 @@ class PrivateFiles:
         atomic_write(path, data)
         return path
 
+    def remove(self, name):
+        """Stage 4b-C (a ticket used up): the file removed. The folder is looked at as for a read;
+        a link in the file's place is removed itself, never what it points at. OSError when it
+        cannot be removed; nothing there is fine."""
+        try:
+            os.unlink(self.folder() / name)
+        except FileNotFoundError:
+            pass
+
 
 class BadRequest(Exception):
     """A changing request whose body does not fit: 400 with the reason."""
@@ -898,10 +909,6 @@ class Service:
         s = self.settings
         self.hub = Hub("state", min_interval=s["push_min_seconds"], keepalive=s["keepalive_seconds"],
                        retry_ms=s["retry_ms"], max_clients=s["max_pages"])
-        # Stage 4: the window follows the game (`window.with_game`), in live mode only. It opens in
-        # a thread of its own and is closed from the loop's turn (window.GameWindow).
-        self.gamewin = windowlib.GameWindow(s, live=(mode == "live"), port=lambda: self.port,
-                                            pages=lambda: self.hub.clients, log=self.log, mono=lambda: self.mono())
         self.server = None
         self.token = None
         self.started = time.time()
@@ -973,6 +980,16 @@ class Service:
         self._exit_code = EXIT_OK        # what run() returns once the loop ends
         self._setup_actions()            # the actions list's start-up step, or none (SCDASH_ACTIONS)
         self._setup_terminal(terminal_lead, private_dir)   # stage 4b-B: only with terminal.enabled, live
+        # Stage 4: the window follows the game (`window.with_game`), in live mode only. It opens in
+        # a thread of its own and is closed from the loop's turn (window.GameWindow). Made after the
+        # terminal (stage 4b-C): with the terminal on it gets the window key's ticket, the drop of a
+        # ticket no launch carried, and the hold on its close while the terminal is in use.
+        wk = self.window_key
+        self.gamewin = windowlib.GameWindow(s, live=(mode == "live"), port=lambda: self.port,
+                                            pages=lambda: self.hub.clients, log=self.log, mono=lambda: self.mono(),
+                                            ticket=wk.make_ticket if wk else None,
+                                            hold=self.terminal.busy if wk else None,
+                                            drop_ticket=wk.drop_ticket if wk else None)
         self._setup_readouts(readouts)   # stage 6b-B: the game's stream, live with telemetry.enabled (or a test's)
 
     # ------------------------------------------------------------------ logging
@@ -1214,7 +1231,8 @@ class Service:
     def _register(self, srv):
         """Every endpoint, behind its guard. Stage 3's four changes to the user block are CHANGE
         routes (dashboard/STATE.md, "The message and the endpoints"); stage 4b adds the terminal
-        (CHANGE for keystrokes, a Hub of its own behind PRIVATE for its output)."""
+        (CHANGE for keystrokes, a Hub of its own behind PRIVATE for its output, both with the
+        window's key since stage 4b-C: WINDOW_CHANGE, WINDOW_PRIVATE; `enter` is CHANGE)."""
         srv.route("GET", "/theme.css", self._theme_css, READ)
         srv.route("GET", "/api/health", self._api_health, READ)
         srv.route("GET", "/api/status", self._api_status, READ)
@@ -1228,11 +1246,13 @@ class Service:
         srv.route("POST", "/api/settings", self._api_settings, CHANGE)   # settings stage S3: one key of config.json
         srv.route("GET", "/rig/actions.json", self._rig_actions, READ)   # from the data folder (ACTIONS.md §5.6)
         if self.terminal is not None:                  # stage 4b-B (dashboard/STATE.md, "The terminal")
-            srv.stream("/api/terminal/out", self.terminal_stream, PRIVATE)
-            srv.route("POST", "/api/terminal/in", self._terminal_in, CHANGE)
-            srv.route("POST", "/api/terminal/size", self._terminal_size, CHANGE)
-            srv.route("POST", "/api/terminal/start", self._terminal_start, CHANGE)
-            srv.route("POST", "/api/terminal/stop", self._terminal_stop, CHANGE)
+            # Stage 4b-C: behind the window's key, and `enter`, where a window trades its ticket for it.
+            srv.stream("/api/terminal/out", self.terminal_stream, WINDOW_PRIVATE)
+            srv.route("POST", "/api/terminal/in", self._terminal_in, WINDOW_CHANGE)
+            srv.route("POST", "/api/terminal/size", self._terminal_size, WINDOW_CHANGE)
+            srv.route("POST", "/api/terminal/start", self._terminal_start, WINDOW_CHANGE)
+            srv.route("POST", "/api/terminal/stop", self._terminal_stop, WINDOW_CHANGE)
+            self._register_window_key(srv)
 
     # ------------------------------------------------------------------ changes from the page
 
@@ -1654,6 +1674,7 @@ class Service:
         The block is read here, once; a change needs a restart. `lead` is code's (the tests'
         stand-in): no setting, environment variable, request or option gives it."""
         self.terminal = self.terminal_stream = None
+        self.window_key = None                         # stage 4b-C: made with the terminal (_setup_window_key)
         self.private = PrivateFiles(self.paths.data, private_dir)
         block = dict(config.DEFAULTS["terminal"], **(self.settings.get("terminal") or {}))
         if self.mode != "live" or block.get("enabled") is not True:
@@ -1663,6 +1684,7 @@ class Service:
                                           log=self.log)
         self.terminal = terminallib.Terminal(block, config.REPO_ROOT, self.private, self.terminal_stream,
                                              lead=lead, log=self.log, clock=lambda: self.mono())
+        self._setup_window_key()                       # stage 4b-C
 
     def _close_terminal(self):
         """At the stop: the program and its tree end before the server stops (at most 5 s)."""
@@ -1718,6 +1740,29 @@ class Service:
 
     def _terminal_stop(self, req):
         return self._terminal_route(req, (), lambda body: self.terminal.stop())
+
+    # ------------------------------------------------------------------ the window's key (stage 4b-C; dashboard/STATE.md, "The terminal")
+
+    def _setup_window_key(self):
+        """With the terminal: the key's keeper (windowkey.WindowKey, in the private folder). The
+        window with the game, made after the terminal, gets its ticket (`make_ticket`), the drop of a
+        ticket no launch carried (`drop_ticket`) and the hold on its close (`self.terminal.busy`)
+        through its constructor (`__init__`); with the terminal off it has none of them."""
+        self.window_key = windowkeylib.WindowKey(self.private, self.log)
+
+    def _register_window_key(self, srv):
+        """At the start, before the server answers: window.json's hash to the guard, `enter`, the
+        stream's second look at the key when a reader attaches, and what stage D's xterm.js needs
+        (its three files and the style nonce)."""
+        srv.route("POST", "/api/terminal/enter", self._terminal_enter, CHANGE)
+        self.window_key.attach(srv, self.terminal_stream)
+        self.terminal_stream.admit = srv.window_ok
+        srv.serve_xterm()
+
+    def _terminal_enter(self, req):
+        """POST /api/terminal/enter `{"ticket": "<text>"}`: the page token and the origin, as every
+        change (never a read, never from the address)."""
+        return self._terminal_route(req, ("ticket",), lambda body: self.window_key.enter(body["ticket"]))
 
     def _rig_actions(self, req):
         """GET /rig/actions.json, from the data folder, by rig.json's rules: a plain folder and a plain

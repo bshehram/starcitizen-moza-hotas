@@ -257,6 +257,22 @@ def request(port, method, path, headers=None, body=None, host=None):
     return raw_request(port, ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + data)
 
 
+def window_cookie(port, token, data_dir, private_dir=None):
+    """Stage 4b-C: the terminal's window key, got the way the dashboard's window gets it: a ticket
+    written where `open` writes it (windowkey.write_ticket, in the instance's private folder:
+    `private_dir` when the instance was given one), posted to POST /api/terminal/enter with the
+    page's token and origin. Returns the `Cookie` header's value, `scdash_term_<port>=<key>`.
+    Each call is a new key, which ends the stream readers on the instance's last one."""
+    from scdash import windowkey
+    ticket = windowkey.write_ticket(service.PrivateFiles(Path(data_dir), private_dir))
+    status, headers, body = request(port, "POST", "/api/terminal/enter", {
+        "Origin": "http://127.0.0.1:%d" % port, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/json",
+        "X-SCDash-Token": token}, {"ticket": ticket})
+    if status != 200 or "set-cookie" not in headers:
+        raise AssertionError("the window could not enter: %s %r" % (status, body[:200]))
+    return headers["set-cookie"].split(";", 1)[0]
+
+
 def cli(*args, timeout=60, actions="off"):
     """Run `python dashboard/scdash.py <args>` from the repo root, with SCDASH_ACTIONS `actions`
     (`off`: no actions step in an instance it starts; a path: that stand-in)."""
