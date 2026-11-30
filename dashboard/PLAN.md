@@ -25,8 +25,9 @@ said "full screen on the second display", and Edge put the window full screen on
 top-left, and with no `--window-size` Edge gave the window the main screen's default size
 (1905x2092), so most of it lay on the main screen, where full screen went. Position and size
 together (the side display inset 100 px) land full screen on the side from a fresh profile and
-from every remembered placement tried; the fix is `T098`. The user asked for the window to start
-on the side screen.
+from every remembered placement tried. The user asked for the window to start on the side screen:
+the fix is on `main` (`23fbc0f`, `T098`, reviewed by `T099`), and **the user confirmed it at
+about 11:24 AM**: the window from the shortcut opens full screen on the side monitor.
 
 ## Where the build stands
 
@@ -67,9 +68,8 @@ quotes.*
   2026-11-29 (§15). Reviewed by `T067` in the seventh session (buildable after its fixes; the
   lists lacked lone rocks and pieces, which the user chose to show, §15), who folded the fixes
   into the design and retook the captures. Next: the build (`T063`), after S3 and C2.
-- **Not built:** the window opening on the side screen (`T098`, being built); the window taking a
-  forced layout's shape (`T059`, after `T098`: the same file); telemetry 6b-C and terminal 4b-D
-  (being built); actions C2; scan readings; and stage 7 (docs and routines). Stage 5 is a flown
+- **Not built:** the window taking a forced layout's shape (`T059`); telemetry 6b-C (built, in
+  review, `T100`) and terminal 4b-D (being built); actions C2; scan readings; and stage 7 (docs and routines). Stage 5 is a flown
   session and the user's verdict.
 - **The second-display checks** (`T008`, 2026-11-30, the game not running; figures in
   `.claude/scbot/notes/T008/NOTES.md`) **[seen]**: with position and size, full screen on the side
@@ -181,9 +181,8 @@ is to be built. The items keep the numbers the queue's titles cite ("PLAN queue 
 worktrees, is in `.claude/scbot/notes/T044/NOTES.md`, "Stage order", and in the T045 briefs):
 
 1. **Settings S2** (`T042`, seventh session) and **S3** (`T043`, `6d66d85`, eighth) are on
-   `main`. Next, **the window opening on the side screen** (`T098`, being built from `T008`'s fix,
-   then an Architect's review), then **`open` and the shortcut taking a forced layout's shape**
-   (`T059`: the same file, `window.py`).
+   `main`, and so is **the window opening on the side screen** (`T098`, `23fbc0f`, confirmed by the
+   user). Next, **`open` and the shortcut taking a forced layout's shape** (`T059`, `window.py`).
 2. **Telemetry 6b-B** (`T031`) is on `main` since the seventh session. **6b-C, the ship band and
    balance cell** (`T032`), is being built in worktree `T032`, beside 4b-D, from `201559f`.
 3. **Terminal 4b-C, the window key** (`T027`), is on `main` (`201559f`, eighth session, merged
@@ -345,8 +344,12 @@ In a ship or at the rig (root [`../CLAUDE.md`](../CLAUDE.md) has each item's his
 
 For the dashboard:
 
-- Connect the side monitor (expected 2026-11-29, not connected at 10:58 AM) and try it in both
-  orientations (`T008`).
+- The side monitor (connected 2026-11-30; the window from the shortcut lands full screen on it,
+  confirmed by the user at about 11:24 AM): turn it to landscape once while the window is open,
+  and say whether the window follows and the page lays itself out again (`where_is.py`, read only,
+  before and after); and launch the game without touching mouse or keyboard while `fg_log.py`
+  (read only, no window) logs which program has the foreground, then check keys, stick and
+  throttle on the ground. Both scripts and their steps are in `.claude/scbot/notes/T008/`.
 - Look at what they have not seen: the rig reference in portrait; the theme's captures
   (`data/design/theme/`, `index.html` lists them); the light look (`"appearance": "light"` or
   `"system"` in the `theme` block of `data/config.json`, picked up live until S3 gives it a
@@ -465,6 +468,21 @@ blocked a commit.
   "Unverified until checked by hand or with the side monitor" (queue item 6). One case left by
   reasoning: between the last look at the process table and `WM_CLOSE`, the window's process
   could end and its id go to a new process with a window of the same handle value.
+- **Displays at other scales** (the side-screen fix's review, `T099`, findings 6 and 7, left open
+  by the lead: both of the user's displays are at 100 %). `_scaled_rect` places another display
+  against the primary's near edge; Chromium's own rule [ref: `ui/display/win/scaling_util.cc`,
+  fetched 2026-11-30] keeps a display lined up by its far edge when the far edges meet and keeps
+  the offset as a share of the edge. Under the code's estimate the window lies on the side in all
+  6,432 made-up layouts the reviewer ran; under Chromium's rule 6,414, with 18 ties (main 100 %,
+  side 200 %, ends lined up) that a nearest-display tie-break could send to the main screen; with
+  the main at 125 to 200 %, full screen still lands on the side but the window after F11 runs off
+  the side's bottom. Were the switches read in physical pixels, 1,440 layouts would go full screen
+  on the main screen (§14 item 2, still open). If the user ever changes a display's scale: make
+  `_scaled_rect` follow Chromium's rule, and check on the real displays.
+- Nits from `T099`'s confirming round: `open_window`'s docstring and its first `res` do not list
+  `exit_code`; `CLAUDE.md`'s `window.py` row does not name `ended_at_start`, `needs_telling` or
+  `ENDED_TEXT`; `ENDED_TEXT` says "at once" for a browser that ended anywhere in the 5 s wait, and
+  its backticks show as plain characters in the box.
 - The task's accepted limits (`T051`): a data folder or Python path with a letter outside the
   console's code page fails `install`'s own read-back (this PC's paths are ASCII); the repo
   folder is writable by every account on the PC, so the script the task runs at sign-in can be
