@@ -4,8 +4,10 @@
 sixth (SCBOT-1, from about 5 AM on 2026-11-29) closed in the late morning with `main` at
 `7531f5c` (actions C1). "Where the build stands" below is the account of what
 exists, what is open and what to do next, in order: start there.** **In flight in the seventh
-session** (SCBOT-1, from 11:31 AM on 2026-11-29, on this plan only): nothing at S2's commit;
-each task's brief is in `.claude/scbot/queue/`, its notes in `.claude/scbot/notes/<id>/`.
+session** (SCBOT-1, from 11:31 AM on 2026-11-29, on this plan only): settings S3 (`T043`,
+worktree `.claude/worktrees/T043`) and terminal 4b-C (`T027`, worktree `.claude/worktrees/T027`),
+side by side from 4:51 PM, to be merged by the lead; each task's brief is in
+`.claude/scbot/queue/`, its notes in `.claude/scbot/notes/<id>/`.
 Landed in it so far: the scan design's review (`T067`), telemetry 6b-B (`T031`, reviewed by
 `T077`) and settings S2 (`T042`, reviewed by `T076`). Written 2026-11-26, reviewed
 2026-11-27 against the user's logs and this PC (corrections are marked **[seen 2026-11-27]**).
