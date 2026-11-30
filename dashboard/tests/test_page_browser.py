@@ -2370,7 +2370,10 @@ class FrameInTheBrowser(unittest.TestCase):
 
         for word, w, h, term in (("portrait", 1920, 1080, "off"), ("portrait", 1280, 720, "off"), ("portrait", 1600, 900, "off"),
                                  ("portrait", 2560, 1300, "off"), ("landscape", 1080, 1920, "off"), ("landscape", 2160, 3840, "off"),
-                                 ("portrait", 1600, 900, "on"), ("portrait", 3840, 2000, "on")):
+                                 ("portrait", 1600, 900, "on"), ("portrait", 3840, 2000, "on"),
+                                 # T076 round 3: the one landscape shape whose bottom edge was half under
+                                 # the frame without the landscape rule's z-index (0 / 100 / 0).
+                                 ("landscape", 3000, 3300, "on")):
             self.orient(word)
             self.at(w, h, term=term)
             f = self.frame()
