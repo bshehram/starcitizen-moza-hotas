@@ -8,11 +8,17 @@ exists, what is open and what to do next, in order: start there.** The seventh s
 confirmed S3 and 4b-C; outside this folder, the crew's switch to Opus 5.5 only (`3d48fdf`,
 `902bcd6`). **The eighth session** (SCBOT-1, from 8:07 AM on 2026-11-30) found **the side
 monitor connected** (below), landed settings S3 (`6d66d85`), a test fix (`b976a8f`) and terminal
-4b-C (`201559f`, merged onto S3 by a Worker), and ran the second-display checks (`T008`). **In
-flight at 9:30 AM:** the side-screen fix (`T098`, worktree `.claude/worktrees/T098`), telemetry
-6b-C (`T032`, `.claude/worktrees/T032`) and terminal 4b-D (`T028`, `.claude/worktrees/T028`),
-the last two side by side on the page files, to be merged by the lead; each task's brief is in
-`.claude/scbot/queue/`, its notes in `.claude/scbot/notes/<id>/`. Written 2026-11-26, reviewed
+4b-C (`201559f`, merged onto S3 by a Worker), and ran the second-display checks (`T008`); then
+the side-screen fix (`23fbc0f`), the dashboard Claude's prompt (`c9d29b0`), the S4 design
+(`c4bd616`), **terminal 4b-D, the panel** (`6e396f5`), **telemetry 6b-C, the ship band and the
+balance** (`93230e5`) and a page timing fix (`48f769a`). **The terminal is on in the live
+settings** since 2:56 PM (`terminal.enabled`, `terminal.brief` = `prompts/SCBOT-DASHBOARD.md` and
+its note, in `dashboard/data/config.json`, until S4-A makes those the defaults), and the user saw
+Claude running in the panel at 2:58 PM. **In flight at 3:35 PM:** S4-A, the switch's service side
+(`T106`, worktree `.claude/worktrees/T106`), the move of root `CLAUDE.md` §6 to
+`reference/ISSUES.md` (`T109`), and the terminal region at 25 % in portrait (`T108`); queued after
+them: S4-B, quieter Claude start-up (`T110`), the guard's DASH label (`T105`). Each task's brief is
+in `.claude/scbot/queue/`, its notes in `.claude/scbot/notes/<id>/`. Written 2026-11-26, reviewed
 2026-11-27 against the user's logs and this PC (corrections are marked **[seen 2026-11-27]**).
 
 **The side monitor, 2026-11-30 [seen at 8:11 AM in `winutil.monitors()`]:** to the left of the
@@ -68,8 +74,14 @@ quotes.*
   2026-11-29 (§15). Reviewed by `T067` in the seventh session (buildable after its fixes; the
   lists lacked lone rocks and pieces, which the user chose to show, §15), who folded the fixes
   into the design and retook the captures. Next: the build (`T063`), after S3 and C2.
-- **Not built:** the window taking a forced layout's shape (`T059`); telemetry 6b-C (built, in
-  review, `T100`) and terminal 4b-D (being built); actions C2; scan readings; and stage 7 (docs and routines). Stage 5 is a flown
+- **Built today and on `main`:** terminal 4b-D, the panel (`6e396f5`: xterm.js 6.0.0 vendored
+  byte-exact; reviewed by `T102` with its brief in `T103.brief.md`, a fix round for keys lost while
+  the stream lagged and four more, confirmed; 1,665 tests) and telemetry 6b-C (`93230e5`: reviewed
+  by `T100`, a fix round, confirmed; with the fit fix `48f769a`, found on the way: a view's live
+  texts were written after its fit, so the every-view test failed now and then on `main` too;
+  1,692 tests).
+- **Not built:** the window taking a forced layout's shape (`T059`); S4, the terminal's switch
+  (S4-A building, S4-B after it); actions C2; scan readings; and stage 7 (docs and routines). Stage 5 is a flown
   session and the user's verdict.
 - **The second-display checks** (`T008`, 2026-11-30, the game not running; figures in
   `.claude/scbot/notes/T008/NOTES.md`) **[seen]**: with position and size, full screen on the side
@@ -440,6 +452,15 @@ blocked a commit.
   at 1554 only (`b976a8f`). Moving the two-row line up a few px would buy slack for this one name
   only; left as it is by the lead (no window of the user's is that wide: the side monitor is 1080
   px, the main screen 3840).
+- **Left by 6b-C's review** (`T100`, 2026-11-30 **[seen]**, none in this fleet's usual strip):
+  the session's label paints past its cell at 1800 to 1890 px with a 43-character place name, and
+  at 1920 with a 53-character one, with or without the balance; at 1048 px the clock cell
+  overflows with "Quantum travel" and "other order" (row one, with or without the balance; a
+  12:xx PM clock is wider than an 11:16 AM one); with three alerts and a hand pick, Idle (1080x1920,
+  terminal on) scrolls by 11 px and Preflight (1920x1080, terminal on) by 4 px.
+- **Left by the fit fix** (`48f769a`, `T100`'s round 3): a later tick that makes a live text wider
+  (a count-up gaining a digit) changes the view's content but not its region, so nothing fits it
+  again until the next message or resize; rare.
 - Fields `STATE.md` promises that the page does not draw: `strip.where.icon`,
   `strip.ship.icon`, `service.log_found`, `mining.spot_known`; `view.why` is only a tooltip.
   Draw them or take them out of the message.
@@ -2558,6 +2579,20 @@ at `f5450ec` and never run; the notes are in `.claude/scbot/notes/T060/`, the ve
 | An editor's save racing a click in the settings pop-up (`T081`'s F5, asked shortly before 6:42 PM) | **Accepted and documented:** a save that lands within a few milliseconds of a click (during the rename) can be replaced by the pop-up's write; a person is not expected to hit it. | A Windows-only locked rename through ctypes, a round of its own. |
 | The strip in windows 1500 to 1553 px wide (`T093`, answered shortly before 7:57 PM) | **Two rows, the names whole:** the gear keeps 44 px and the place and ship are not cut; the view there is about 69 px shorter, and some views scroll in windows 760 to 1080 px high. | One row down to 1500 px, long names cut. |
 | The side monitor's display scaling | **100 %** (1920x1080), the user's plan (answered shortly before 7:57 PM). The page's layouts were designed for that size; the 1500 to 1553 px band does not reach it. | 125 % or more (1536x864 at 125 %). |
+
+**2026-11-30** (eighth session; each asked with AskUserQuestion unless quoted):
+
+| Decision | Their answer | What was turned down |
+| --- | --- | --- |
+| The side monitor's place and scale | **Left of the main screen, portrait, 100 %** (set by the user at about 8:10 AM; Windows' default for it was 150 %). | - |
+| Where the window opens | "can we make it so when it starts up it starts on the side screen?": built (`23fbc0f`), confirmed by the user at about 11:24 AM. | - |
+| A rotation of the side monitor while the window is open | **Not checked, by the user's choice** (about 11:28 AM): setting portrait just right took a while, and they don't want to change it. Don't ask. | - |
+| The strip's rows with a balance shown (6b-C, about 11 AM) | **Two rows below 1800 px wide**, so the place, ship and balance stay whole. | One row from 1554 px, the place cut with an ellipsis. |
+| Combat in portrait with the terminal's region and a contract (6b-C, about 11 AM) | **Accepted for now:** the band takes the tally's room and the view drops the tally; look again with 4b-D. | Drop the controls first; a thinner band on Combat. |
+| The Claude terminal on in the live settings | "yes you are cleared tgo turn the terminal on in live settings just make sure i have a toggle for it in the settings area" (about 11:26 AM): on once 4b-D is reviewed and on `main`; the switch is S4. | - |
+| The terminal's switch (S4, shortly before 11:59 AM) | **On starts a new conversation; off ends it at once, with no confirmation** (the help line says the conversation stays in Claude Code's `/resume` list); **closer spacing below 1200 px high** in the pop-up. | Ask "continue or new" at On; a confirmation before Off (the designer's recommendation). |
+| A prompt of its own for the dashboard's Claude | Asked for by the user ("we should probably craft a specific prompt for the dashboard-terminal-claude so it just uses that when it comes up and is ready to go"); `prompts/SCBOT-DASHBOARD.md` (`c9d29b0`). Its three questions: **writes memory and the game plan page when asked**, through the queue's claims; **keeps play notes**; **the guard learns its own label (DASH-N)**, after the panel is on (`T105`). | Answers only; no play notes; the guard as it is. |
+| Timing of the in-game checks | "no rush, we can tgest with game running once telemetry and terminal is done and anythijng else": one session once 6b-C, 4b-D and S4 are on `main`. | - |
 
 What "permanent" means, so nobody is surprised later: while the game runs, any program on this PC
 can read the stream, not only the dashboard. To undo it, delete the variable
