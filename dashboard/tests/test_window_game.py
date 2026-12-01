@@ -265,6 +265,9 @@ class GameCase(unittest.TestCase):
         t, out = ts.run_in_thread(svc)
         self.addCleanup(self.stop, svc, t)
         self.assertTrue(h.wait_until(lambda: service.port_answering(self.inst.port), 15), "the service answers")
+        # The server answers before start_reading has looked for the game: a test that starts the
+        # game now could be seen as a game already running (seen under load, T113).
+        self.assertTrue(h.wait_until(lambda: probe.calls >= 1, 15), "the service has looked for the game")
         return svc, probe
 
     def open_at_service_start(self):
