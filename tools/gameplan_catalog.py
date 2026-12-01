@@ -25,7 +25,8 @@ Options: --p4k PATH (Data.p4k elsewhere), --out FILE, --ores FILE, --scmdb FILE 
 --fixture FILE (an invented record set instead of the game; the tests use it).
 
 A run that changes nothing keeps the old `generated` date, so two runs on one build give identical
-bytes. Every file is written through a temporary file beside it and a rename. Needs the game
+bytes. Every file is written through a temporary file beside it and a rename; a run sweeps only the
+temporary files of runs that have ended, so two runs at once do not break each other. Needs the game
 installed for `build` and `scmdb` (or --fixture), and a zstd decoder (Python 3.14+, or
 `python -m pip install zstandard`); run it with plain `python`, not `python -I`.
 """
@@ -1072,13 +1073,85 @@ def write_atomic(path, text):
             time.sleep(0.1)
 
 
+def process_ids():
+    """Every running process id, as a set, from one Toolhelp snapshot of the process table on
+    Windows. The snapshot opens no process, so the game's is never touched (no OpenProcess). None
+    off Windows, or when the snapshot cannot be taken."""
+    if os.name != 'nt':
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class Entry(ctypes.Structure):                       # PROCESSENTRY32W
+            _fields_ = [('dwSize', wintypes.DWORD), ('cntUsage', wintypes.DWORD),
+                        ('th32ProcessID', wintypes.DWORD), ('th32DefaultHeapID', ctypes.c_size_t),
+                        ('th32ModuleID', wintypes.DWORD), ('cntThreads', wintypes.DWORD),
+                        ('th32ParentProcessID', wintypes.DWORD), ('pcPriClassBase', ctypes.c_long),
+                        ('dwFlags', wintypes.DWORD), ('szExeFile', ctypes.c_wchar * 260)]
+        k32 = ctypes.WinDLL('kernel32', use_last_error=True)  # a private instance: no other ctypes user is disturbed
+        snapshot = k32.CreateToolhelp32Snapshot
+        snapshot.argtypes, snapshot.restype = [wintypes.DWORD, wintypes.DWORD], wintypes.HANDLE
+        first, nxt, close = k32.Process32FirstW, k32.Process32NextW, k32.CloseHandle
+        first.argtypes = nxt.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+        first.restype = nxt.restype = close.restype = wintypes.BOOL
+        close.argtypes = [wintypes.HANDLE]
+        snap = snapshot(0x2, 0)                               # TH32CS_SNAPPROCESS
+        if not snap or snap == wintypes.HANDLE(-1).value:
+            return None
+        try:
+            e = Entry()
+            e.dwSize = ctypes.sizeof(Entry)
+            ids, ok = set(), first(snap, ctypes.byref(e))
+            while ok:
+                ids.add(e.th32ProcessID)
+                ok = nxt(snap, ctypes.byref(e))
+        finally:
+            close(snap)
+        return ids or None
+    except (OSError, AttributeError, ImportError, ValueError):
+        return None
+
+
+def pid_running(pid, ids=None):
+    """Whether a process with this id is running. On Windows: whether it is in `ids`, a snapshot from
+    process_ids() (never os.kill there: signal 0 is CTRL_C_EVENT on Windows). Elsewhere
+    os.kill(pid, 0), which sends no signal. When it cannot be told, it counts as running."""
+    if pid == os.getpid():
+        return True
+    if os.name == 'nt':
+        return ids is None or pid in ids
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:                       # PermissionError: it runs, as another user
+        return True
+    return True
+
+
 def sweep_temps(path):
-    """Remove the temporary files a killed run left beside an output (.<name>.<pid>.tmp). Runs are one
-    at a time, so any such file is a leftover."""
+    """Remove the temporary files that runs which have ended left beside an output: a run killed
+    mid-write leaves its .<name>.<pid>.tmp. A file whose pid is a running process is left alone, since
+    it may be another run's write in progress (two runs at once, say a service and a run by hand); a
+    file of an ended run whose id a new process has taken waits for a later sweep. A name write_atomic
+    does not make is never touched. The files are listed before the processes are, so a run that
+    starts during the sweep has no file in the list."""
     path = Path(path)
     if not path.parent.is_dir():
         return
+    pat = re.compile(r'\.%s\.([1-9][0-9]{0,9})\.tmp' % re.escape(path.name))
+    found = []
     for p in path.parent.glob('.%s.*.tmp' % path.name):
+        m = pat.fullmatch(p.name)
+        if m:
+            found.append((p, int(m.group(1))))
+    if not found:
+        return
+    ids = process_ids()
+    for p, pid in found:
+        if pid_running(pid, ids):
+            continue
         try:
             p.unlink()
         except OSError:

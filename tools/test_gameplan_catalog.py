@@ -4,13 +4,16 @@
 
 Run from the project root:  python -m unittest discover -s tools -p "test_gameplan_catalog.py"
 """
+import ast
 import contextlib
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -318,6 +321,19 @@ class MoreShapes(unittest.TestCase):
     def test_broker_title(self):
         self.assertEqual(self.award('Pool_Broker')['title'], 'Broker job')
 
+    def test_location_requirement(self):
+        """A ContractPrerequisite_Location is a `location` entry in `requires`, with its place's name and
+        level, and adds its place's system (review T120: no test held the entry)."""
+        d = fixture_doc()
+        self.assertEqual((self.award('Pool_Broker')['requires'], self.award('Pool_Broker')['systems']), ([], []))
+        d['labels']['loc_planety'] = 'Planet Y'
+        find(d, 'StarMapObject.PlanetY')['name'] = '@loc_planety'
+        self.contracts_of(d, 'TestGen2')['Test_Broker']['additionalPrerequisites'] = [{'_type': 'ContractPrerequisite_Location',
+                                         'locationAvailable': 'StarMapObject.PlanetY'}]
+        a = build(d)['pools']['Pool_Broker']['awards'][0]
+        self.assertEqual(a['requires'], [{'kind': 'location', 'location': 'PlanetY', 'name': 'Planet Y', 'at': 'contract'}])
+        self.assertEqual(a['systems'], ['Beta'])
+
     def test_missing_title_is_null(self):
         d = fixture_doc()
         gen = find(d, 'ContractGenerator.TestGen')
@@ -403,6 +419,36 @@ class ScmdbMerge(unittest.TestCase):
         self.assertTrue(doc['blueprints']['BP_CRAFT_PoolOnly']['source_ref'])
         self.assertNotIn('source_ref', doc['blueprints']['BP_CRAFT_Widget'])
 
+    DIFFER = re.compile(r'awarding contracts differ: (\S+): game-only released (\[.*?\]); '
+                        r'game-only not released (\[.*?\]); SCMDB-only (\[.*?\])$')
+
+    def test_compare_sorts_game_only_contracts_by_the_release_rule(self):
+        """`compare` files a contract SCMDB does not name as released or not by award_open's rule: a
+        flagged template, max_instances 0 and a work-in-progress handler are not released (review T120:
+        the old rule looked at not_for_release alone, and no test held it)."""
+        game = build()
+        scmdb = {'Pool_Main': [{'contract': 'Test_Main'}],          # matched: no line
+                 'Pool_Broker': [{'contract': 'Test_Broker_2'}],    # a sub-contract, folded into its parent
+                 'Pool_Empty': [{'contract': 'Scm_Only'}]}
+        lines = gc.compare(game, {}, None, scmdb)
+        got = {}
+        for ln in lines:
+            m = self.DIFFER.match(ln)
+            if m:
+                got[m.group(1)] = tuple(ast.literal_eval(g) for g in m.groups()[1:])
+        self.assertEqual(got, {
+            'Pool_EvContract': (['Test_Main'], [], []),
+            'Pool_Gated': (['Test_Gated'], [], []),                 # gated is still released
+            'Pool_Weighted': (['Test_Intro'], [], []),
+            'Pool_Nfr': ([], ['Test_Nfr'], []),
+            'Pool_Hnfr': ([], ['Test_HNfr'], []),
+            'Pool_Hwip': ([], ['Test_HWip'], []),
+            'Pool_Tflag': ([], ['Test_TFlag'], []),
+            'Pool_Zero': ([], ['Test_Zero'], []),
+            'Pool_Empty': ([], [], ['Scm_Only'])})
+        self.assertIn('awarding contracts compared per pool (sub-contracts folded into their parent): %d pools, '
+                      'differing: 9' % len(game['pools']), lines)
+
 
 class Cli(unittest.TestCase):
     def setUp(self):
@@ -463,10 +509,49 @@ class Cli(unittest.TestCase):
         run(self.args)
         left = self.out.parent / ('.%s.99999.tmp' % self.out.name)
         left.write_text('half', encoding='utf-8')
+        odd = self.out.parent / ('.%s.x1.tmp' % self.out.name)
+        odd.write_text('not a name write_atomic makes', encoding='utf-8')
         run(self.args + ['--check'])
         self.assertTrue(left.exists())                 # --check writes and removes nothing
         run(self.args)
         self.assertFalse(left.exists())
+        self.assertTrue(odd.exists())
+
+    def test_a_live_runs_temporary_file_survives_another_runs_sweep(self):
+        """Two runs at once (review T120): a temporary file whose pid is a running process may be that
+        run's write in progress, so another run's sweep leaves it; once that process has ended it goes."""
+        run(self.args)
+        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+        try:
+            live = self.out.parent / ('.%s.%d.tmp' % (self.out.name, child.pid))
+            live.write_text('a write in progress', encoding='utf-8')
+            run(self.args)
+            self.assertTrue(live.exists())
+        finally:
+            child.kill()                               # the test's own child, through its own handle
+            child.wait(30)
+        run(self.args)
+        self.assertFalse(live.exists())
+
+    def test_a_process_table_that_cannot_be_read_sweeps_nothing(self):
+        if os.name == 'nt':
+            run(self.args)
+            left = self.out.parent / ('.%s.99999.tmp' % self.out.name)
+            left.write_text('half', encoding='utf-8')
+            with mock.patch.object(gc, 'process_ids', return_value=None):
+                run(self.args)
+            self.assertTrue(left.exists())
+        with mock.patch.object(gc.os, 'name', 'nt'):
+            self.assertTrue(gc.pid_running(99999, None))
+            self.assertFalse(gc.pid_running(99999, {4, 8}))
+            self.assertTrue(gc.pid_running(8, {4, 8}))
+
+    def test_pid_running_off_windows_asks_with_signal_0(self):
+        with mock.patch.object(gc.os, 'name', 'posix'):
+            for effect, alive in ((ProcessLookupError, False), (PermissionError, True), (None, True)):
+                with mock.patch.object(gc.os, 'kill', side_effect=effect) as kill:
+                    self.assertIs(gc.pid_running(99999), alive, effect)
+                    kill.assert_called_once_with(99999, 0)
 
     def test_write_keeps_the_old_file_when_the_rename_fails(self):
         self.out.parent.mkdir(parents=True)

@@ -239,9 +239,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     Python 3.8 or later: no f-string may hold a backslash or its own quote inside the braces (a test
     reads the file's tokens for that on 3.12; only 3.12 was run here).
 - **`gameplan_catalog.py` writes the blueprint table for the game plan page** (since 2026-11-30, T116):
-  `gameplan/data/ref/blueprints.json`, git-ignored. Its shape, field by field, is in the
-  `.claude/scbot/notes/T116/SCHEMA.md` the work left (copy it next to the page's design when the page is
-  built); the script's docstring says what it reads.
+  `gameplan/data/ref/blueprints.json`, git-ignored. Its shape, field by field, is in `.claude/scbot/notes/T116/SCHEMA.md` (draft 4 since T121, with every requirement kind's fields), copied beside the table as `gameplan/data/ref/SCHEMA.md` (git-ignored; copy it next to the page's design when the page is built); the script's docstring says what it reads.
   - **Reads** `Data\Game2.dcb` and `global.ini` through the DataCore reader of
     `dashboard/reference/build_reference.py` (imported, never changed), `dashboard/reference/ores.json`
     (only to name each resource's ore the way the ore cards do), and `gameplan/data/ref/scmdb.json` when
@@ -251,8 +249,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - **Writes** deterministically: `_meta` indented, then one line per entry of every map, sorted; a run
     that changes nothing keeps the old `generated` date, so two runs give identical bytes. Written through a
     temporary file and a rename, retried for two seconds while a reader holds the old file. `--check` exits
-    0 when current and 1 when the file would change or is missing. The run lowers its own priority
-    (below normal on Windows, nice elsewhere), so it may run while the game is up, one run at a time.
+    0 when current and 1 when the file would change or is missing. The run lowers its own priority (below normal on Windows, nice elsewhere), so it may run while the game is up. Two runs at once do not break each other: a run sweeps only the temporary files of runs that have ended (the pid in the name is not running: one Toolhelp snapshot of the process table on Windows, which opens no process, and `os.kill(pid, 0)` elsewhere; when that cannot be read, nothing is swept). Each run still reads `Data.p4k`, so run one at a time.
   - **Facts it rests on [game, 4.10.3]:** a slot is a `CraftingCost_Select` under
     `tiers[].recipe.costs.mandatoryCost.options[]`; a `CraftingCost_Resource` stores SCU
     (`SStandardCargoUnit.standardCargoUnits`), a `CraftingCost_Item` a count (hand-mined gems, Saldynium
@@ -268,9 +265,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - **`source`** (default / contract / event / temporary / gated / pool-only / none) is worked out: a
     scenario with `schedule.enabled` false counts as a closed gate, which says nothing about what CIG runs
     on the live servers (`ContentUnBlocker_Scenario` is off in the files and may be on in the game). Two more readings, not game facts: an award whose contract template is marked not for release or work in progress, or whose contract has `maxInstances` 0, counts as not released (review T120, 2026-11-30: 10 awards and the Siege of Orison contract `SOO2`); the reward flags `on` are named by the file's `EMissionResult` enum on the assumption that index order is that enum's.
-  - **Tests:** `python -m unittest discover -s tools -p "test_gameplan_catalog.py"` (53 tests, under a
+  - **Tests:** `python -m unittest discover -s tools -p "test_gameplan_catalog.py"` (58 tests, under a
     second) on the invented `gameplan_catalog_fixture/` (no real item, place, contract or player: keep it
-    that way). Each rule was taken out once: the review's 49 mutations plus 25 of the fix round: all caught but one equivalent (2026-11-30).
+    that way). Each rule was taken out once: the review's 49 mutations plus 25 of the fix round: all caught but one equivalent; T121's 20 (the location requirement, the `scmdb` comparison's unreleased set, the sweep): 20 of 20 caught (2026-11-30).
 
 ## Where the detail lives
 
