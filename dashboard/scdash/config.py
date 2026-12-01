@@ -76,8 +76,9 @@ DEFAULTS = {
     # the stream alone whatever the game does. The port comes from the game's log, never from here.
     "telemetry": {"enabled": True},
     # The Claude terminal panel (stage 4b-B; dashboard/STATE.md, "The terminal"). Read once, when the
-    # service starts. `enabled` stays false until stage 4b-D is reviewed and committed.
-    "terminal": {"enabled": False, "program": None, "arguments": [], "brief": "SCBOT.md",
+    # service starts, but for `enabled`, which since stage S4 is also looked at while the service runs
+    # (`terminal_switch`, Service._take_terminal) and written by the settings pop-up. Off by default.
+    "terminal": {"enabled": False, "program": None, "arguments": [], "brief": "prompts/SCBOT-DASHBOARD.md",
                  "brief_note": _TERMINAL_NOTE, "autostart": True, "linger_seconds": 60,
                  "priority": "below_normal", "scrollback": 5000, "replay_kb": 256, "caution": True,
                  "non_ascii_keys": "utf8"},
@@ -287,6 +288,32 @@ def page_setting(obj):
         return default, False, [_refused("page")]
     given = isinstance(obj["page"], dict) and obj["page"].get("orientation", None) in ORIENTATIONS
     return val, given, notes
+
+
+# Stage S4 (design/settings/S4-terminal-switch.md): the terminal's switch, judged while the service
+# runs by the start's rule, and failing closed as the telemetry switch does.
+TERMINAL_NOT_AN_OBJECT = "setting 'terminal' is not an object; the terminal is off"
+TERMINAL_NOT_A_SWITCH = "setting 'terminal.enabled' must be true or false; the terminal is off"
+
+
+def terminal_switch(obj):
+    """What a config.json object (read by `read_config`) says the terminal's switch is: (on, from,
+    refused). `from` is "config.json" when the file holds `true` or `false` in `terminal.enabled`,
+    "default" when it holds no `terminal` or no such key (off), and "refused" when it holds a value
+    the switch cannot use (a `terminal` that is not an object, an `enabled` of "true", 1, null...):
+    then the terminal is off and `refused` is a few fixed words that name no value from the file
+    (for the log and `status`); otherwise it is None. Only `true` is on."""
+    if not isinstance(obj, dict) or "terminal" not in obj:
+        return False, "default", None
+    block = obj["terminal"]
+    if not isinstance(block, dict):
+        return False, "refused", TERMINAL_NOT_AN_OBJECT
+    if "enabled" not in block:
+        return False, "default", None
+    value = block["enabled"]
+    if value is True or value is False:
+        return value, "config.json", None
+    return False, "refused", TERMINAL_NOT_A_SWITCH
 
 
 # Stage 4b-B: the terminal's settings that are not a plain number, word or switch (dashboard/STATE.md,

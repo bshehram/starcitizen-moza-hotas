@@ -30,9 +30,10 @@ from unittest import mock
 
 import scdash_testlib as lib  # noqa: F401
 import test_service_helpers as h
-from scdash import service, window, winutil
+from scdash import config, service, window, winutil
 from test_load import junk_block
 from test_service import FIRST, UNSAFE, strings
+from test_terminal_switch import ON_WINDOWS, SwitchCase   # stage S4-A, test 13
 
 FAST = {"process_check_seconds": 2.0, "poll_seconds": 0.25, "state_save_seconds": 2.0}   # the lowest allowed
 # The run's job object is expected on Windows unless the opt-out is set; then it must be on.
@@ -682,6 +683,79 @@ class JobOptOut(unittest.TestCase):
                 out = subprocess.run([sys.executable, "-c", code], cwd=str(lib.TESTS), env=e, capture_output=True,
                                      text=True, timeout=60)
                 self.assertEqual(out.stdout.split()[-1:], [want], out.stdout + out.stderr)
+
+
+
+# ---------------------------------------------------------------------------------- stage S4-A, test 13: status's Terminal line
+# (design/settings/S4-terminal-switch.md, decision 5): the formatter given a made-up block for each of the
+# five forms, and real instances (in this process, as test_terminal_switch's) for on, off and a replay.
+
+class TerminalLine(unittest.TestCase):
+    """The formatter of `status`'s Terminal line, each of decision 5's forms from a made-up block."""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("scdash_cli_switch_test", str(h.SCRIPT))
+        cls.cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.cli)
+
+    def words(self, block, mode="live"):
+        return self.cli._terminal_words(block, mode)
+
+    def test_13_the_five_forms(self):
+        on = {"enabled": True, "from": "config.json", "window_key": True, "state": "running", "seconds": 720,
+              "reader": True, "processes": 1}
+        self.assertEqual(self.words(on), "on (config.json); Claude running for 12 min 00 s, the window attached")
+        self.assertEqual(self.words({"enabled": False, "from": "default", "window_key": True, "state": "idle",
+                                     "processes": 0}), "off (default)")
+        self.assertEqual(self.words({"enabled": False, "from": "config.json", "window_key": True, "state": "idle",
+                                     "processes": 3}), "off (config.json); Claude is being ended (3 processes)")
+        self.assertEqual(self.words({"enabled": False, "from": "refused", "refused": config.TERMINAL_NOT_A_SWITCH,
+                                     "window_key": True, "state": "idle", "processes": 0}),
+                         "off (config.json holds a value the switch cannot use)")
+        self.assertEqual(self.words({"enabled": False}, "replay"), "none in a replay")
+
+    def test_13_the_other_states_while_on(self):
+        base = {"enabled": True, "from": "default", "window_key": True, "seconds": 5, "reader": False, "processes": 0}
+        for state, text in (("idle", "Claude not running"), ("starting", "Claude starting"),
+                            ("exited", "Claude has exited"), ("failed", "Claude could not be started"),
+                            ("missing", "Claude Code was not found")):
+            self.assertEqual(self.words(dict(base, state=state)), "on (default); %s" % text)
+        self.assertEqual(self.words(dict(base, state="running")),
+                         "on (default); Claude running for 5 s, no window attached")
+
+
+@unittest.skipUnless(ON_WINDOWS, "the pseudo-console is Windows only")
+class StatusOfInstances(SwitchCase):
+    """`status --json` and the text line from real instances: on, off and a replay."""
+
+    def status_cli(self, svc):
+        p = h.cli("status", "--data", self.inst.data, "--port", svc.port)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        line = [ln for ln in p.stdout.splitlines() if ln.startswith("  Terminal  ")]
+        pj = h.cli("status", "--data", self.inst.data, "--port", svc.port, "--json")
+        return line, json.loads(pj.stdout)["status"]["terminal"], p.stdout
+
+    def test_13_on_off_and_a_replay(self):
+        svc = self.start(True)
+        self.running(svc)
+        line, block, text = self.status_cli(svc)
+        self.assertEqual(len(line), 1, text)
+        self.assertRegex(line[0], r"^  Terminal  on \(config\.json\); Claude running for \d+ s, the window attached$")
+        self.assertEqual((block["enabled"], block["from"], block["window_key"], block["state"]),
+                         (True, "config.json", True, "running"))
+        self.assertNotIn("session", json.dumps(block), "no conversation id")
+        self.assertEqual(self.setting(svc, "off")[0], 200)
+        self.assertTrue(h.wait_until(lambda: svc.terminal.info()["processes"] == 0, 6))
+        line, block, text = self.status_cli(svc)
+        self.assertEqual(line, ["  Terminal  off (config.json)"], text)
+        self.assertEqual((block["enabled"], block["from"], block["processes"]), (False, "config.json", 0))
+        self.stop(svc)
+        rep = self.start(True, mode_of_service="replay")
+        line, block, text = self.status_cli(rep)
+        self.assertEqual(line, ["  Terminal  none in a replay"], text)
+        self.assertEqual(block, {"enabled": False})
 
 
 if __name__ == "__main__":

@@ -277,11 +277,21 @@ a "Window" line with what it decided last.
 ## The Claude terminal
 
 The terminal region beside the views (below them in portrait) can run Claude Code in the repo's
-folder, with your session brief. It is **off** until you turn it on: put
-`"terminal": {"enabled": true}` in `data/config.json` and restart the service (`stop`, `start`).
-It needs Claude Code itself:
+folder, with the dashboard's own brief (`prompts/SCBOT-DASHBOARD.md`). It is **off** until you turn
+it on: put `"terminal": {"enabled": true}` in `data/config.json`. The service takes the switch
+while it runs, with no restart (within about ten seconds; a second or two while the game runs) (the settings pop-up gets an Off / On switch
+for it in the next stage). It needs Claude Code itself:
 `winget install --id Anthropic.ClaudeCode -e --source winget --scope user`.
 
+- **Turning it on or off** while the service runs. On: Claude starts in the dashboard's window with
+  a new conversation. Off: Claude ends at once, nothing asks first, and its conversation stays in
+  Claude Code's own `/resume` list (named "Dashboard"); the views take the terminal's room. Only
+  `true` turns it on: any other value is off, and the service's log says why. The terminal's other
+  settings (the program, its arguments, the brief) are still read when the service starts, so
+  change those with `stop` and `start`. Until the pop-up's switch arrives (the next stage, which
+  also makes every open page reload itself), reload the dashboard's pages yourself after changing
+  the file, and a window opened while the terminal was off needs closing and opening again with the
+  shortcut, once.
 - **Only in the dashboard's own window** (the one the shortcut opens, or the one that opens with the
   game). A plain browser tab still shows every view, and its terminal region says where the
   terminal runs. If the window itself says that, close it and open it again with the shortcut.

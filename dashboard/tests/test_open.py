@@ -235,7 +235,8 @@ class Opening(OpenCase):
         self.assertEqual(len(calls), 1, r.stdout)
         argv = calls[0]["argv"]
         self.assertEqual(argv[0], "--user-data-dir=%s" % (lad / "scdash" / "browser"))
-        self.assertEqual(argv[1], "--app=http://127.0.0.1:%d/" % self.inst.port)
+        # Stage S4: every window carries a ticket now (changed on purpose: the address before it is the same).
+        self.assertEqual(argv[1].split("#t=", 1)[0], "--app=http://127.0.0.1:%d/" % self.inst.port)
         for switch in window.QUIET:
             self.assertIn(switch, argv)
         self.assertNotIn("--start-fullscreen", argv)
@@ -419,7 +420,8 @@ class Opening(OpenCase):
         r = self.open(port=False)                            # the settings say `other`
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         argv = self.fake.wait_calls(1)[0]["argv"]
-        self.assertEqual(argv[1], "--app=http://127.0.0.1:%d/" % self.inst.port)
+        # Stage S4: every window carries a ticket now (changed on purpose: the address before it is the same).
+        self.assertEqual(argv[1].split("#t=", 1)[0], "--app=http://127.0.0.1:%d/" % self.inst.port)
 
     def test_a_stop_marker_is_removed_when_open_starts_the_service(self):
         (self.inst.data / "stopped.json").write_text("{}", encoding="utf-8")
@@ -526,13 +528,25 @@ class TicketThroughOpen(OpenCase):
         self.assertFalse(self.ticket_json().exists())
         self.assertEqual(h.request(self.inst.port, "POST", "/api/terminal/enter", hd, {"ticket": ticket})[0], 403)
 
-    def test_with_the_terminal_off_no_fragment_and_no_file(self):
+    def test_with_the_terminal_off_the_address_carries_a_ticket_all_the_same(self):
+        """Changed on purpose by stage S4 (design/settings/S4-terminal-switch.md, "The window's key,
+        whatever the switch"; T083's P2 stops holding): `open` writes a ticket whenever the instance
+        keeps a window key, the switch off included, and the ticket is good at `enter` while it is
+        off, so the window works the moment the terminal is turned on."""
         r = self.open()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         argv = self.fake.wait_calls(1)[0]["argv"]
-        self.assertEqual(argv[1], "--app=http://127.0.0.1:%d/" % self.inst.port)
-        self.assertFalse(self.ticket_json().exists())
-        self.assertFalse(service.PrivateFiles(self.inst.data).folder().exists(), "nothing was made there")
+        m = re.fullmatch(r"--app=http://127\.0\.0\.1:%d/#t=([A-Za-z0-9_-]{43})" % self.inst.port, argv[1])
+        self.assertTrue(m, argv[1][:40])
+        self.assertIs(service.instance_status(self.info())["terminal"]["enabled"], False, "the switch is off")
+        rec = json.loads(self.ticket_json().read_text(encoding="utf-8"))
+        self.assertEqual(rec["sha256"], hashlib.sha256(m.group(1).encode()).hexdigest())
+        run = self.info()["run"]
+        hd = {"Origin": "http://127.0.0.1:%d" % self.inst.port, "Sec-Fetch-Site": "same-origin",
+              "Content-Type": "application/json", "X-SCDash-Token": run["token"]}
+        st, hdr, _ = h.request(self.inst.port, "POST", "/api/terminal/enter", hd, {"ticket": m.group(1)})
+        self.assertEqual(st, 200, "enter works with the switch off")
+        self.assertTrue(hdr["set-cookie"].startswith("scdash_term_%d=" % self.inst.port))
 
     def test_already_open_writes_none(self):
         self.write_config(TERMINAL_ON, profile=str(self.profile))

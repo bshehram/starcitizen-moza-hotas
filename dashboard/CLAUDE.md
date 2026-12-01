@@ -61,7 +61,7 @@ Three rules that hold for everything in this folder:
 | `scdash/windowkey.py` | Stage 4b-C, the terminal's window key (standard library only): `write_ticket()` and `remove_ticket()` (`open`'s ticket: its hash and the time in `ticket.json`; removed when nothing was opened, only if the file is still its ticket), `WindowKey` (the service's half: `attach(server, stream)` reads `window.json` at the start, `make_ticket()` for a window the service opens itself, kept in memory, and `drop_ticket()` when that window's launch failed; `enter(ticket)` the route's answer: one lock from the read of a ticket to its use, a good one used up first, a new key whose hash goes to `window.json` (or, when that cannot be written, the old file removed; when neither, a 503 and no key: `_keep`) and to the server's guard, the old key's stream readers ended; five refused in a row drop both tickets), `cookie_name()`, `READ_FAULTS`. Its other halves: in `server.py` the guards `WINDOW_PRIVATE` and `WINDOW_CHANGE`, `window_ok()` (the cookie `scdash_term_<port>` once, its SHA-256 against `window_key_sha256`; fails closed), `ByteStream`'s `admit` and `end_readers()`, `serve_xterm()` and `page_csp(nonce)`; in `service.py`, in a block of its own after the terminal's routes, `_setup_window_key`, `_register_window_key`, `_terminal_enter`, and `PrivateFiles.remove` ("Stage 4b-C" below). |
 | `make_icon.py`, `scdash.ico` | The shortcut's icon and its generator (Pillow, which only this script imports): the ink-blue ground, the panes' corner brackets and a cyan segmented meter, each size drawn on its own pixel grid. |
 | `scdash/server.py` | The web server: `Server` (its file table `files`: the page's three `FILES` plus `rig_files()`, built once; registered routes), the request guard (`READ`, `CHANGE`, `PRIVATE`; stage 4b-C's `WINDOW_PRIVATE`, `WINDOW_CHANGE` and `window_ok()`: the window's key as the cookie `scdash_term_<port>`, its SHA-256 against `window_key_sha256`, failing closed), `Hub` (one event stream, with its own cap), `ByteStream` (stage 4b-B: a `Hub` subclass with its own `serve()`, the terminal's output in order: the first 16 KB and the last `replay_kb` kept, pieces under 4 KB joined so the bound holds in memory, one reader, `reset` / `out` / `live` / `taken`, the status beside the bytes; stage 4b-C: `admit`, the key looked at again when a reader attaches, and `end_readers()`), `serve_xterm()` and `page_csp(nonce)` (stage 4b-C, only with the terminal on: `VENDOR_FILES` in the table and a fresh style nonce in each page), `json_text()` / `encodable()` / `scrub()` (JSON that always encodes and parses; `scrub` and `_finite` stop at `MAX_DEPTH` = 64 levels, deeper becomes null, so neither can raise `RecursionError`), `json_depth_over()` (a depth check without recursion, for values read from a file), `_plain()` (no junction, link or other reparse point, and a file with a single name), `error_key()` / `remember()` (a repeating fault logged once). |
-| `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the four changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`; the page's layout: `page_orientation`, `_take_page` (in the live look), `orient` in `_page_vars`, `service.page`; stage 4b-B: the terminal's settings, stream, deciding object and four routes, made only with `terminal.enabled` in a live instance (`_setup_terminal`), `status`'s `terminal` block, the terminal ended first at the stop; stage 4b-C, in a block of its own after the terminal's routes: the window's key (`_setup_window_key`, the `WindowKey`; `_register_window_key`: `enter`, `window.json` read, the stream's `admit`, `serve_xterm`), and `GameWindow` made after the terminal so that it gets the key's `ticket` and `drop_ticket` and the terminal's `busy` as `hold` through its constructor, `PrivateFiles.remove`; stage 6b-B, in a block of its own: the game's stream, `readouts.Readouts` made only in a live instance with `telemetry.enabled` (`_setup_readouts`, its program file beside the followed log), the gate (`_ro_gate`), one sample a turn (`_readouts_turn`), the layout writer (`_write_layout`), `status`'s `telemetry` block, and `state.json` saved only when the state or the user block changed), `user_block_from_file()` (the block as stored, bounded), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), `private_folder()` and `PrivateFiles` (the terminal's own folder, `SCDASH_PRIVATE` or `%LOCALAPPDATA%\scdash\instances\<hex>`, never through a link); settings stage S3, in blocks of their own: the settings pop-up's write (`setting_value`, `unwritable`, `settings_text`, `replace_if_unchanged` before `Service`; `_api_settings`, `_write_setting`, `_look_now`, `_theme_block` with `fixed` in it); clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). |
+| `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the four changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`; the page's layout: `page_orientation`, `_take_page` (in the live look), `orient` in `_page_vars`, `service.page`; stage 4b-B: the terminal's settings, stream, deciding object and four routes, made in every live instance since stage S4-A (`_setup_terminal`; before, only with `terminal.enabled`), the switch `term_on` and `_take_terminal` ("Stage S4-A" below), `status`'s `terminal` block, the terminal ended first at the stop; stage 4b-C, in a block of its own after the terminal's routes: the window's key (`_setup_window_key`, the `WindowKey`; `_register_window_key`: `enter`, `window.json` read, the stream's `admit`, `serve_xterm`), and `GameWindow` made after the terminal so that it gets the key's `ticket` and `drop_ticket` and the terminal's `busy` as `hold` through its constructor, `PrivateFiles.remove`; stage 6b-B, in a block of its own: the game's stream, `readouts.Readouts` made only in a live instance with `telemetry.enabled` (`_setup_readouts`, its program file beside the followed log), the gate (`_ro_gate`), one sample a turn (`_readouts_turn`), the layout writer (`_write_layout`), `status`'s `telemetry` block, and `state.json` saved only when the state or the user block changed), `user_block_from_file()` (the block as stored, bounded), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), `private_folder()` and `PrivateFiles` (the terminal's own folder, `SCDASH_PRIVATE` or `%LOCALAPPDATA%\scdash\instances\<hex>`, never through a link); settings stage S3, in blocks of their own: the settings pop-up's write (`setting_value`, `unwritable`, `settings_text`, `replace_if_unchanged` before `Service`; `_api_settings`, `_write_setting`, `_look_now`, `_theme_block` with `fixed` in it); clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). |
 | `scdash/telemetry*.py` | Stage 6's telemetry reader, written by another agent. Held for the service by `readouts.py` (stage 6b-A); the service runs it since stage 6b-B ("Stage 6 in the service" below). |
 | `scdash/actions.py` | The actions list's start-up step (`design/actions/ACTIONS.md` §5.5, §5.6): `switch()` (`SCDASH_ACTIONS`, read once), `Step` (the record's rule, the builder run as a child on the `scdash-actions` thread, its exit code turned into the page's reason word, the record written), `serve()` (the route `GET /rig/actions.json`, rig.json's rules), `list_facts()` (the three facts taken from a list), `replay_block()`. Standard library only; the game's files are read in the child. "The actions list's start-up step" below. |
 | `scdash/readouts.py` | The stream held for the service: `Readouts` (the gate: a valid announced port and the game running; `sample()` once a second; `status()`) and `clean()`, the whitelist model. The only non-telemetry file that imports a telemetry module. The stream's text never reaches the page: a ship's name comes from the reference table, the log, or the fixed word "Ship". |
@@ -1708,8 +1708,9 @@ but in tests until stage D is committed.
 
 **Who runs where.**
 
-- `Service.__init__` makes the stream and the `Terminal` only when the mode is live and
-  `terminal.enabled` is true; the block is filled from `config.DEFAULTS` and read once.
+- `Service.__init__` makes the stream and the `Terminal` when the mode is live (until stage S4-A,
+  only with `terminal.enabled` true: "Stage S4-A" below); the block is filled from `config.DEFAULTS`
+  and read once, but for `enabled`, which is live since S4-A.
   `Service(terminal_lead=(), private_dir=None)`: the lead goes to `terminal.command()` and
   nowhere else, and only code gives it (the tests through the constructor, or `terminal_host.py`).
   Since stage 4b-C every terminal route also needs the window's key ("Stage 4b-C" below); the
@@ -1763,7 +1764,7 @@ the runs are in T026's notes]:
 | --- | --- | --- |
 | 1. No request chooses the program | the routes take any body (`dict(req.json)`) | `TheProgramIsTheConfiguredOne` |
 | 2. Nothing typed or shown is written | `_output` logs the bytes at DEBUG; `keys` logs the text at DEBUG | `NothingKept` (both) |
-| 3. Off means absent | the terminal made whatever `enabled` and the mode say | `Off` (2 tests) |
+| 3. Off means absent (until stage S4-A; since then off means refused after the guard: "Stage S4-A" below) | the terminal made whatever `enabled` and the mode say | `Off` (2 tests) |
 | 5. The reader's thread only feeds the stream | `_output` takes the `Terminal`'s lock | `ReaderThreadTakesNoLock` |
 | 6. A slow page cannot stall the program | the stream's write under its lock | `StreamAlone.test_a_held_reader_is_reset_and_the_feed_never_waits` (feed waited 5.0 s) |
 | Stage A: `stop()` looks at the job after its wait | `return False` instead of `_wait_empty(0)` | `test_terminal.TheStuckWriter` |
@@ -1842,8 +1843,8 @@ settings S3, reviewed (T083: conformance, tests and mutations) and fixed the sam
 - `Service._setup_terminal` ends with `_setup_window_key()`: a `windowkey.WindowKey` over the same
   `PrivateFiles` as the terminal. `Service.__init__` makes the window with the game (`GameWindow`)
   after the terminal, and gives it, through its constructor, `ticket=window_key.make_ticket`,
-  `drop_ticket=window_key.drop_ticket` and `hold=terminal.busy`; with the terminal off all three
-  are None. (Until the fix round the window was made first and the two were set on it afterwards.)
+  `drop_ticket=window_key.drop_ticket` and `hold=terminal.busy`; in a replay all three are None
+  (and, until stage S4-A, with the terminal off). (Until the fix round the window was made first and the two were set on it afterwards.)
 - `_register` puts the four routes behind `WINDOW_CHANGE` and the stream behind `WINDOW_PRIVATE`,
   then `_register_window_key(srv)`: `enter` behind `CHANGE` (through `_terminal_route`: 503 at the
   stop, the body exact), `window_key.attach(srv, stream)` (window.json's hash to
@@ -2088,6 +2089,132 @@ answer held back or made up as a 503; `DIALOGS`; `served_instead`), never by a c
 the real Claude Code in the panel, its first-run set-up, "☃" and "😀" typed (the console host hands
 them over on Alt's release), Claude's own colors under the light look, a turned monitor, and whether
 the game reads the stick while the dashboard has the keyboard.
+
+## Stage S4-A: the terminal's switch, the service's side (2026-11-30)
+
+`terminal.enabled` is live (design: [`design/settings/S4-terminal-switch.md`](design/settings/S4-terminal-switch.md),
+"The design" and "The brief for S4-A"; what a page gets is in [`STATE.md`](STATE.md), "The terminal",
+"The switch"). Built in a worktree (T106) from `main` at `6e396f5`. The page's half (the pop-up's
+fourth part, the reload rule, the ticket posted whatever the switch) is stage S4-B.
+
+**Who runs where.**
+
+- `Service.term_on` is the switch in force: `terminal.enabled` at the start, then the live look.
+  `_page_vars()`, `_service_block()`, `_terminal_route()` and `_settings_in_force()` read it, never
+  `self.settings`. `_setup_terminal` makes the stream, the `Terminal` (`enabled=term_on`) and the
+  `WindowKey` in every live instance; `_register` registers every terminal route, `enter` and
+  `serve_xterm()` at the start, then tells the server the switch (`Server.set_terminal`). The window
+  with the game gets the ticket, the drop and the hold whenever the key exists (every live instance).
+  A replay makes none of it, as before.
+- The live look: `_look_at_theme` judges `config.terminal_switch(obj)` (only `true` is on; a value
+  it cannot use is off with `refused`, fixed words, logged as a `config:` note except at the first
+  look, where `load_settings`' own note stood for it) and calls `_take_terminal(on, from, refused)`
+  after `_take_page`. A missing file gives no judgment (`term` None: the switch stays, said on the
+  theme's own "is gone" line); a damaged or unreadable file returns before it. The first look runs
+  before the server and `begin()`: `_take_terminal` then sets only `term_on` and the terminal's and
+  the stream's switch, and `_register` does the rest from `term_on`.
+- `_take_terminal`, when the value differs, in this order both ways: `terminal.switch(on)`, the
+  stream's gate (`ByteStream.set_gate`), `term_on`, then `server.set_terminal` and `page_vars`
+  replaced whole, the log line (`terminal on (was off)`), `_dirty`. `Server._file` takes one copy of
+  `page_vars` and fills `data-terminal` and the nonce from it (a nonce only with `style_nonce` and
+  that copy saying `on`); a vendor file is a 404 while `terminal_on` is false (False until told).
+- `Terminal.switch(False)`: under its lock `_off`, then `_end_run(WHY_OFF, linger=True)` whatever the
+  state, then `stream.new_run()`; a `scdash-terminal-off` thread, started under the lock, runs
+  `_finish_end(rec)` (terminal.json with `running` false, then the tree). `switch(True)`: `_off`
+  false, `interrupted` dropped (and, when it was pending, `running` false recorded, as the 120 s do),
+  `_visit_used` false, published. A switch to the position it is in does nothing; before `begin()`
+  only the flags are set. `start`, `stop`, `keys`, `size` answer 503 "the terminal is off" under the
+  lock, `_attached` starts nothing, `busy()` says no. `close()` joins every off thread still alive,
+  within its one `timeout` (T104's confirming read: quick flips leave more than one).
+- `ByteStream.set_gate(open)` writes the flag before it takes the lock (an attach on another thread,
+  holding the lock while `admit` runs, then sees it), and closing ends the readers attached now
+  (`_ends`). `_join` refuses with 503 while it is closed, and the attach looks at it again after
+  `admit`.
+- The endpoint: `terminal.enabled` is the fourth `SETTING_KEYS` entry; `setting_value` takes `"on"`
+  and `"off"` (400 `enabled must be one of: on, off` otherwise); `_write_setting` stores `True` or
+  `False` and compares with `is`; 409 `a replay has no terminal` before any write.
+- `_setting_digests` digests the `terminal` group without `enabled`, and skips it when nothing else
+  is left, so neither a flip nor the pop-up making a group that holds only the switch logs "a restart
+  is needed".
+- `status`: `_terminal_status` gives `enabled` (the switch), `from`, `window_key` and `refused` (when
+  `from` is "refused") in front of `Terminal.info()`; `scdash.py`'s `_terminal_words` is the one
+  formatter of the `Terminal` line. `open` passes a ticket function whenever the instance's status
+  says `terminal.window_key` true.
+- The brief's defaults: `terminal.brief` `"prompts/SCBOT-DASHBOARD.md"`, `terminal.DEFAULT_NOTE`
+  naming it (`config.example.json` too).
+
+**Decisions made in the build** (none of them changes what the design says a user sees):
+`Terminal(enabled=)`; `switch(True)` also writes `running` false when it drops a pending
+`interrupted` (otherwise a service started off with a cut-off run, then turned on, kept
+`running` true on disk until a run started); `settings["terminal.enabled"]` in the answer is `"on"`
+only in a live instance (a replay runs no terminal, whatever `--terminal` lays out); the missing
+file's line is the theme's own "is gone" line with "; the terminal stays on" (or off) at its end, so
+one line says it (`test_wiring.ThemeLive` counts those lines); the off thread is started under the
+terminal's lock (the design: outside it), so `close()` never meets one it cannot join, and it
+writes nothing until the lock is let go; the tests' instances run in this process (real server,
+real stand-in in a pseudo-console) rather than through `terminal_host.py` processes, so a test can
+read `term_on`, the terminal's state and the log directly. T104's second optional point (off
+before `begin()` clears `interrupted`, and `begin()` sets it again) needs nothing here: before
+`begin()` nothing is read yet, so there is nothing to clear; `begin()` sets it from the file and an
+On drops it.
+
+**The tests.** `tests/test_terminal_switch.py` (the design's 1 to 13b but 13, which is
+`test_cli.TerminalLine` and `test_cli.StatusOfInstances`; instances in this process
+with a config.json the test writes, the stand-in as the program; the rules alone with
+`test_terminal_service.FakeSession`; `SlowSession` stops in 3 s; `StreamGate` holds a request inside
+`admit`). Changed on purpose: `test_terminal_service.Off.test_off_every_endpoint_refuses_after_the_guard`
+(was `..._is_absent`: 403 without the key, 503 with it); `test_window_key.OffAndReplay.test_13_off`
+(T083's M46, W1, R10: the key, ticket, drop and hold exist, vendor routes registered, 404 and no
+nonce while off; the replay test unchanged) and `VendorFiles.server` (`set_terminal(True)`);
+`test_open.TicketThroughOpen.test_with_the_terminal_off_the_address_carries_a_ticket_all_the_same`
+(T083's P2) and the two `Opening` tests that pinned the command line (the address before `#t=`);
+`test_window_game.TicketWithTheGame.test_with_the_terminal_off_the_window_carries_one_all_the_same`
+(W1) and `Opening`'s command-line test (the same); `test_wiring.SettingsEndpoint` (the 400's key list
+and the answer's fourth setting).
+
+**Rules the code keeps, with the test that fails without each** [seen 2026-11-30: each rule taken
+out of a scratch copy of the worktree and the tests run there; `.claude/scbot/notes/T106/mutate.py`
+and `mutations.txt`]:
+
+| Rule | Taken out | Fails |
+| --- | --- | --- |
+| The look takes the switch (test 1) | `_take_terminal` not called | `OnAndOff.test_1` |
+| No program running while off (test 2) | `switch(False)` leaves the run; the stream's gate not closed; the vendor files served; the nonce from `style_nonce` alone | `OnAndOff.test_2` (each) |
+| A new conversation after off, on (test 3) | no `_visit_used` reset; off ends only a current run (`exited`, `failed` left); On keeps `interrupted` | `test_3_off_then_on...`; `test_3_from_a_standin_that_exited...`, `test_3_from_a_failed_start`; `test_3_on_lets_a_cut_off_run_go...` |
+| Off writes `running` false first (test 4) | the off thread only ends the tree | `test_4`, `test_2` |
+| The gate inside the terminal's lock (test 5) | `start`, `keys` not refused; the autostart while off | `TerminalAlone.test_5_off_refuses...`, `test_5_keys...` |
+| Never ended under the caller's lock (test 5) | `switch` joins its off thread | `test_5_off_returns_at_once...`, `SlowStop` |
+| `close()` joins every off thread (test 5) | no join; only the newest joined | `test_5_close_joins...`, `SlowStop`; `test_5_close_joins...` |
+| The gate at the attach (test 6) | not looked at after `admit`; not refused at `_join` | `StreamGate` (one each) |
+| `busy()` no while off (test 7) | `_off` ignored | `test_7_busy...`, `HoldWhileOff` |
+| The same value by `is` (test 8) | `==` (a stored `1` is `true`) | `Endpoint.test_8_a_value_that_is_not_true_or_false...` |
+| 409 in a replay (test 9) | not refused | `Endpoint.test_9_a_replay...` |
+| The order in `_take_terminal` (test 10) | `page_vars` before `term_on` | `test_10_the_live_look_by_hand`, `test_10_the_endpoint_each_way...` |
+| A missing file changes nothing; a refused value is off (test 10) | missing turns it off; a refused value on | `test_10_a_damaged_or_deleted...`; `test_10_the_live_look_by_hand` |
+| The first look before the server (test 10) | `_take_terminal` needs the server | `test_10_a_start_with_enabled_true...` (run 1 missed it: the exception at the first look is caught by the look and logged, and `_register` then sets the same server state from `term_on`; the test now asserts no "error in" in the log) |
+| The restart notice (test 11) | `enabled` digested; an empty remainder digested | both `test_11`; `test_11_the_endpoint_making_a_group...` |
+| `enter` whatever the switch (test 12) | `enter` gated; `open`'s ticket only with the switch on; the hold not given while off | `test_12`; `test_open.TicketThroughOpen`; `test_window_key.OffAndReplay.test_13_off` |
+| The `Terminal` line (test 13) | the processes clause dropped | `test_cli.TerminalLine` |
+| The brief's defaults (13b) | `brief` back to `SCBOT.md` | `BriefDefaults` (both) |
+
+Deliberately not caught alone: the route's own check (`_terminal_route` while off), since the
+terminal's check under its lock gives the same 503 (the design: "this one only saves the work").
+Run 1: 32 mutations, 30 caught as expected, one wrongly expected redundant (the terminal's own key
+check: `TerminalAlone` calls `keys` directly, so it is caught), one not caught (M25, above). Run 2 (the three again, after the test's fix and with test 13 moved to `test_cli.py`): all three caught; the control (no change) passed both times.
+
+**Measured** (test 14) [seen 2026-11-30]: live instances with the terminal off, `main` at `6e396f5` beside this
+tree, each started with `scdash.py run` on a temporary data folder and an empty log, one page reading
+`/api/stream`, figures from `/api/status` 20 s after the start and 300 s later, the game not running
+(`.claude/scbot/notes/T106/idle.py`). Three of each side at once: private working set 26.28, 26.36,
+26.45 MB before and 26.65, 26.64, 26.56 MB after (+0.26 MB on average, within the design's 1 MB);
+CPU over the 300 s 0.15, 0.15, 0.11 s before and 0.12, 0.08, 0.06 s after, so the terminal's timer
+thread, asleep with nothing due, adds nothing measurable. A first run with one of each read 28.81
+against 30.06 MB (+1.25 MB), both sides about 2.5 MB above the three-each run: two single processes
+differ by that much on their own, as stage 4b-B's measurement found.
+
+**Not proven here:** the page's reload and the pop-up (S4-B); the real window and the real Claude
+Code (the user's checks in the design); whether a conversation in which nothing was typed is listed
+in Claude Code's `/resume`.
 
 ## Stage 6 in the service (stage 6b-B, 2026-11-29)
 

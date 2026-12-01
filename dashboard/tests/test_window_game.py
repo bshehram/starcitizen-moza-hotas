@@ -303,7 +303,12 @@ class Opening(GameCase):
         proc = self.owned(svc)
         expected = window.command(self.fake.program, self.profile.resolve(), "http://127.0.0.1:%d/" % self.inst.port,
                                   window.placement(DISPLAYS[2]))
-        self.assertEqual(self.fake.launched, [expected])
+        # Stage S4, on purpose: the window carries a ticket whatever the switch; the address before it is the same.
+        self.assertEqual(len(self.fake.launched), 1)
+        got = list(self.fake.launched[0])
+        self.assertTrue(re.fullmatch(re.escape(expected[2]) + "#t=[A-Za-z0-9_-]{43}", got[2]), got[2][:40])
+        got[2] = got[2].split("#t=", 1)[0]
+        self.assertEqual(got, expected)
         self.assertIn("--start-fullscreen", expected)
         st = self.win(svc)
         self.assertEqual(st["with_game"], "side")
@@ -573,12 +578,20 @@ class TicketWithTheGame(GameCase):
         self.assertIsNone(svc.window_key._mem, "the service's own ticket is dropped at once")
         self.assertEqual(enter(svc, made[0]), (403, None))
 
-    def test_with_the_terminal_off_the_window_carries_none(self):
+    def test_with_the_terminal_off_the_window_carries_one_all_the_same(self):
+        """Changed on purpose by stage S4 (design/settings/S4-terminal-switch.md, "The window's key,
+        whatever the switch"; T083's W1 stops holding): with the switch off the window gets the
+        ticket, the drop and the hold, and enter takes the ticket."""
         svc, probe = self.service()
-        self.assertEqual((svc.gamewin.ticket, svc.gamewin.hold, svc.gamewin.drop_ticket), (None, None, None))
+        self.assertFalse(svc.term_on)
+        wk = svc.window_key
+        self.assertEqual((svc.gamewin.ticket, svc.gamewin.hold, svc.gamewin.drop_ticket),
+                         (wk.make_ticket, svc.terminal.busy, wk.drop_ticket))
         probe.on = True
         self.owned(svc)
-        self.assertNotIn("#t=", " ".join(self.fake.launched[0]))
+        m = re.search(r"#t=([A-Za-z0-9_-]{43})", " ".join(self.fake.launched[0]))
+        self.assertTrue(m, "the window carries a ticket")
+        self.assertEqual(enter(svc, m.group(1))[0], 200)
 
 
 class HeldWithTheGame(GameCase):

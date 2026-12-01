@@ -899,11 +899,8 @@ class WindowKeyAlone(unittest.TestCase):
 # ---------------------------------------------------------------------------- 13, 14, 15: off, the nonce, the vendor files
 
 class OffAndReplay(KeyCase):
-    def check_today(self, svc):
-        self.assertIsNone(svc.window_key)
-        self.assertIsNone(svc.gamewin.ticket)
-        self.assertIsNone(svc.gamewin.hold)
-        self.assertIsNone(svc.gamewin.drop_ticket)
+    def check_page(self, svc):
+        """The page as today's: the policy's string, an empty nonce line, no nonce anywhere."""
         st, hdr, body = h.request(svc.port, "GET", "/")
         self.assertEqual(st, 200)
         self.assertEqual(hdr["content-security-policy"], TODAY_CSP, "the policy is today's string")
@@ -911,15 +908,38 @@ class OffAndReplay(KeyCase):
         self.assertIn(b'<meta name="scdash-style-nonce" content="">', body)
         self.assertNotIn(b"__SCDASH_", body)
         self.assertNotIn(b"nonce-", body)
+        for path in server.VENDOR_FILES:
+            self.assertEqual(h.request(svc.port, "GET", path)[0], 404, path)
+
+    def check_today(self, svc):
+        """A replay: none of the terminal or the key exists (4b-C's rule, unchanged by S4)."""
+        self.assertIsNone(svc.window_key)
+        self.assertIsNone(svc.gamewin.ticket)
+        self.assertIsNone(svc.gamewin.hold)
+        self.assertIsNone(svc.gamewin.drop_ticket)
+        self.check_page(svc)
         st, _, _ = h.request(svc.port, "POST", "/api/terminal/enter", change_headers(svc), {"ticket": "x" * 43})
         self.assertEqual(st, 404, "no enter")
         for path in server.VENDOR_FILES:
-            self.assertEqual(h.request(svc.port, "GET", path)[0], 404, path)
             self.assertNotIn(path, svc.server.files)
         self.assertFalse(svc.server.style_nonce)
 
     def test_13_off(self):
-        self.check_today(self.start(enabled=False))
+        """Changed on purpose by stage S4 (design/settings/S4-terminal-switch.md; T083's M46, W1 and
+        R10 stop holding): with the switch off the key, the window's ticket, drop and hold exist and
+        the vendor routes are registered, but the vendor files are 404s and no page has a nonce,
+        and the hold says no."""
+        svc = self.start(enabled=False)
+        self.assertIsNotNone(svc.window_key)
+        self.assertEqual(svc.gamewin.ticket, svc.window_key.make_ticket)
+        self.assertEqual(svc.gamewin.drop_ticket, svc.window_key.drop_ticket)
+        self.assertEqual(svc.gamewin.hold, svc.terminal.busy)
+        self.assertFalse(svc.gamewin.hold(), "the hold says no while the switch is off")
+        self.check_page(svc)
+        for path in server.VENDOR_FILES:
+            self.assertIn(path, svc.server.files, "registered at the start, whatever the switch")
+        self.assertTrue(svc.server.style_nonce)
+        self.assertFalse(svc.server.terminal_on)
 
     def test_13_a_replay_with_the_terminal(self):
         svc = self.start(mode_of_service="replay")
@@ -973,6 +993,7 @@ class VendorFiles(unittest.TestCase):
         srv = Server(h.free_port(), "tok", web_dir=self.web, poll_interval=0.05)
         if xterm:
             srv.serve_xterm()
+            srv.set_terminal(True)                     # stage S4, on purpose: a server not told is off
         srv.start()
         self.addCleanup(srv.stop)
         return srv

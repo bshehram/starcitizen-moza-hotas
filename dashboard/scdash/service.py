@@ -728,7 +728,8 @@ class Theme:
 # order of the keys stay; the file's signature is looked at again before each try of the rename, so a
 # save by the user's editor meanwhile is never replaced by the older copy with one key changed.
 
-SETTING_KEYS = ("theme.base", "theme.appearance", "page.orientation")
+SETTING_KEYS = ("theme.base", "theme.appearance", "page.orientation", "terminal.enabled")   # the last: stage S4
+SWITCH_WORDS = ("on", "off")            # terminal.enabled on the wire; the file holds true or false
 SETTING_VALUE_MAX = 32                  # characters of a value the endpoint takes
 CONFIG_DEPTH_MAX = 32                   # a config.json nested deeper is not changed
 CONFIG_SHOWN = "data/config.json"       # how the answers name the file: never by its path
@@ -758,6 +759,10 @@ def setting_value(key, value):
         if rgb is None:
             raise BadRequest("three whole numbers from 0 to 255, like 0,0,255")
         return "%d,%d,%d" % tuple(rgb)
+    if key == "terminal.enabled":                       # stage S4: a text on the wire, true or false in the file
+        if not isinstance(value, str) or value not in SWITCH_WORDS:
+            raise BadRequest("enabled must be one of: %s" % ", ".join(SWITCH_WORDS))
+        return value
     words = themelib.APPEARANCES if key == "theme.appearance" else config.ORIENTATIONS
     if not isinstance(value, str) or value not in words:
         raise BadRequest("%s must be one of: %s" % (key.split(".")[1], ", ".join(words)))
@@ -979,11 +984,18 @@ class Service:
         self._links_logged = set()       # junctions and links already reported
         self._exit_code = EXIT_OK        # what run() returns once the loop ends
         self._setup_actions()            # the actions list's start-up step, or none (SCDASH_ACTIONS)
-        self._setup_terminal(terminal_lead, private_dir)   # stage 4b-B: only with terminal.enabled, live
+        # Stage S4 (design/settings/S4-terminal-switch.md): the terminal's switch in force, from
+        # terminal.enabled at the start (load_settings' judgment), then from the live look in a live
+        # instance (`_take_terminal`). In a replay it only lays the page out (`replay --terminal`).
+        self.term_on = (self.settings.get("terminal") or {}).get("enabled") is True
+        self._term_from = "config.json" if self.term_on else "default"   # the first look settles it
+        self._term_refused = None        # the fixed words of a value the switch could not use
+        self._setup_terminal(terminal_lead, private_dir)   # stage 4b-B; since S4 in every live instance
         # Stage 4: the window follows the game (`window.with_game`), in live mode only. It opens in
         # a thread of its own and is closed from the loop's turn (window.GameWindow). Made after the
-        # terminal (stage 4b-C): with the terminal on it gets the window key's ticket, the drop of a
-        # ticket no launch carried, and the hold on its close while the terminal is in use.
+        # terminal (stage 4b-C): it gets the window key's ticket, the drop of a ticket no launch
+        # carried, and the hold on its close while the terminal is in use; since stage S4 in every
+        # live instance, the switch on or off (the hold says no while it is off).
         wk = self.window_key
         self.gamewin = windowlib.GameWindow(s, live=(mode == "live"), port=lambda: self.port,
                                             pages=lambda: self.hub.clients, log=self.log, mono=lambda: self.mono(),
@@ -1224,7 +1236,7 @@ class Service:
         """What the page is served with: its layout, its mode, and which instance served it (pid
         and start), so it can tell from the first stream message on whether the service it talks
         to was restarted and its token is dead."""
-        return {"terminal": "on" if self.settings["terminal"]["enabled"] else "off", "mode": self.mode,
+        return {"terminal": "on" if self.term_on else "off", "mode": self.mode,   # the switch in force (S4)
                 "instance": "%d/%s" % (os.getpid(), self.started_iso),
                 "orient": self.page_orientation}            # data-orient: the first paint is already the layout chosen
 
@@ -1247,12 +1259,15 @@ class Service:
         srv.route("GET", "/rig/actions.json", self._rig_actions, READ)   # from the data folder (ACTIONS.md §5.6)
         if self.terminal is not None:                  # stage 4b-B (dashboard/STATE.md, "The terminal")
             # Stage 4b-C: behind the window's key, and `enter`, where a window trades its ticket for it.
+            # Stage S4: registered in every live instance, the switch on or off: while it is off each
+            # answers its refusal after its guard has run (`_terminal_route`, the stream's gate).
             srv.stream("/api/terminal/out", self.terminal_stream, WINDOW_PRIVATE)
             srv.route("POST", "/api/terminal/in", self._terminal_in, WINDOW_CHANGE)
             srv.route("POST", "/api/terminal/size", self._terminal_size, WINDOW_CHANGE)
             srv.route("POST", "/api/terminal/start", self._terminal_start, WINDOW_CHANGE)
             srv.route("POST", "/api/terminal/stop", self._terminal_stop, WINDOW_CHANGE)
             self._register_window_key(srv)
+            srv.set_terminal(self.term_on)             # stage S4: the vendor files and the nonce follow it
 
     # ------------------------------------------------------------------ changes from the page
 
@@ -1417,7 +1432,9 @@ class Service:
 
     def _api_settings(self, req):
         """POST /api/settings, {"key": "<name>", "value": "<text>"} (design/settings/SETTINGS.md, "The
-        endpoint"): one of theme.base, theme.appearance, page.orientation written into config.json,
+        endpoint"): one of theme.base, theme.appearance, page.orientation and (stage S4,
+        design/settings/S4-terminal-switch.md) terminal.enabled, "on" or "off" on the wire and true
+        or false in the file (409 in a replay), written into config.json,
         then read back through the live look, which is the one way a setting takes effect. Not
         written means not applied: nothing is set from the request itself. The write runs under the
         main lock like the other rare writes (a file held by another program costs up to 2 s)."""
@@ -1431,6 +1448,8 @@ class Service:
         def do(now):
             if key == "theme.base" and self.theme_flag is not None:
                 return 409, {"error": "the base color is fixed for this run: the service was started with --base"}
+            if key == "terminal.enabled" and self.terminal is None:   # stage S4: a replay's config.json is a temporary one
+                return 409, {"error": "a replay has no terminal"}
             try:
                 changed = self._write_setting(key, value)
             except SettingRefused as e:
@@ -1480,18 +1499,23 @@ class Service:
         if group in obj and not isinstance(obj[group], dict):
             raise not_a_settings_file("%s is there and is not an object" % _shown_key(group))
         held = obj[group].get(name) if group in obj else None
+        stored = value
         if key == "theme.base":
             parsed = themelib.parse_base(held) if held is not None else None
             same = parsed is not None and "%d,%d,%d" % tuple(parsed) == value
+        elif key == "terminal.enabled":                # stage S4: JSON true or false; a 1 or "true" is another value
+            stored = value == "on"
+            same = held is stored
         else:
             same = isinstance(held, str) and held == value
         if same:
             settings_text(obj, crlf)                   # refused as any other change would be (step 4 before 5)
             return False
-        obj.setdefault(group, {})[name] = value        # a new key or group goes last; every other key stays
+        obj.setdefault(group, {})[name] = stored       # a new key or group goes last; every other key stays
         data = settings_text(obj, crlf)
         replace_if_unchanged(path, data, sig)
-        self.log.info("%s: %s set to %s from the page", config.CONFIG_NAME, key, value)
+        self.log.info("%s: %s set to %s from the page", config.CONFIG_NAME, key,
+                      json.dumps(stored) if isinstance(stored, bool) else stored)   # as the file holds it
         return True
 
     def _look_now(self):
@@ -1509,9 +1533,12 @@ class Service:
         return self._settings_in_force()[key]
 
     def _settings_in_force(self):
-        """The three settings the service runs with now (the answer's `settings`)."""
+        """The four settings the service runs with now (the answer's `settings`). The terminal's
+        switch as its word on the wire: "on" only in a live instance with it on (a replay runs no
+        terminal, whatever `--terminal` lays out)."""
         return {"theme.base": self.theme.text, "theme.appearance": self.theme.appearance,
-                "page.orientation": self.page_orientation}
+                "page.orientation": self.page_orientation,
+                "terminal.enabled": "on" if self.term_on and self.terminal is not None else "off"}
 
     def _theme_block(self):
         """`service.theme`: the theme's own block and `fixed`, true when --base fixes the base."""
@@ -1669,42 +1696,60 @@ class Service:
     # ------------------------------------------------------------------ the terminal (stage 4b-B; dashboard/STATE.md, "The terminal")
 
     def _setup_terminal(self, lead, private_dir):
-        """The terminal's stream and its deciding object, made only with `terminal.enabled` true in a
-        live instance: otherwise none of it exists (a replay with --terminal only lays the page out).
-        The block is read here, once; a change needs a restart. `lead` is code's (the tests'
-        stand-in): no setting, environment variable, request or option gives it."""
+        """The terminal's stream and its deciding object, made in every live instance since stage S4
+        (before, only with `terminal.enabled` true): the switch (`term_on`) is a gate in front of
+        them, opened and closed while the service runs (`_take_terminal`). A replay has none of it
+        (`--terminal` only lays the page out). The block's other keys are read here, once; a change
+        of them needs a restart. `lead` is code's (the tests' stand-in): no setting, environment
+        variable, request or option gives it."""
         self.terminal = self.terminal_stream = None
         self.window_key = None                         # stage 4b-C: made with the terminal (_setup_window_key)
         self.private = PrivateFiles(self.paths.data, private_dir)
         block = dict(config.DEFAULTS["terminal"], **(self.settings.get("terminal") or {}))
-        if self.mode != "live" or block.get("enabled") is not True:
+        if self.mode != "live":
             return
         self.terminal_stream = ByteStream(replay_bytes=int(block["replay_kb"]) * 1024,
                                           keepalive=self.settings["keepalive_seconds"], retry_ms=self.settings["retry_ms"],
                                           log=self.log)
+        self.terminal_stream.set_gate(self.term_on)    # stage S4: closed while the switch is off
         self.terminal = terminallib.Terminal(block, config.REPO_ROOT, self.private, self.terminal_stream,
-                                             lead=lead, log=self.log, clock=lambda: self.mono())
+                                             lead=lead, log=self.log, clock=lambda: self.mono(),
+                                             enabled=self.term_on)
         self._setup_window_key()                       # stage 4b-C
 
     def _close_terminal(self):
-        """At the stop: the program and its tree end before the server stops (at most 5 s)."""
+        """At the stop: the program and its tree end before the server stops (at most 5 s), a run
+        being ended by a switch-off included (stage S4: `Terminal.close` joins its thread)."""
         try:
             self.terminal.close(terminallib.STOP_SECONDS)
         except Exception:                              # noqa: BLE001 - the stop goes on
             self._error("stopping the terminal")
 
     def _terminal_status(self):
-        """`status`'s `terminal` block: no conversation id, no path."""
+        """`status`'s `terminal` block: no conversation id, no path. Stage S4: in a live instance
+        `enabled` is the switch in force, `from` where it came from ("config.json", "default", or
+        "refused" with `refused` beside it: fixed words, no value from the file), `window_key`
+        true, and the rest of the block (`Terminal.info()`) whether it is on or off. In a replay
+        `{"enabled": false}`."""
         if self.terminal is None:
             return {"enabled": False}
-        return self.terminal.info()
+        out = {"enabled": bool(self.term_on), "from": self._term_from, "window_key": self.window_key is not None}
+        if self._term_from == "refused":
+            out["refused"] = self._term_refused
+        out.update((k, v) for k, v in self.terminal.info().items() if k != "enabled")
+        return out
 
-    def _terminal_route(self, req, required, check):
+    def _terminal_route(self, req, required, check, gated=True):
         """A terminal route's body checked exactly (`body_fields`), then `check(body)` -> (status,
-        answer). 503 from the moment a stop is asked for. Not through `_locked_change()`: a key must
-        never wait for the main loop's lock, which a long log read holds."""
+        answer). 503 from the moment a stop is asked for, and (stage S4) while the switch is off,
+        but for `enter` (`gated` false: the window's key, whatever the switch). The guard has run
+        before this. The terminal's own check, under its lock, is the one that closes the race;
+        this one saves the work. Not through `_locked_change()`: a key must never wait for the main
+        loop's lock, which a long log read holds."""
         if self._closing:
             return 503, {"error": "shutting down"}
+        if gated and not self.term_on:
+            return 503, {"error": terminallib.OFF_ERROR}
         try:
             return check(body_fields(req.json, required))
         except BadRequest as e:
@@ -1761,8 +1806,9 @@ class Service:
 
     def _terminal_enter(self, req):
         """POST /api/terminal/enter `{"ticket": "<text>"}`: the page token and the origin, as every
-        change (never a read, never from the address)."""
-        return self._terminal_route(req, ("ticket",), lambda body: self.window_key.enter(body["ticket"]))
+        change (never a read, never from the address). Stage S4: the switch on or off, so a window
+        opened while it is off has its key when it is turned on."""
+        return self._terminal_route(req, ("ticket",), lambda body: self.window_key.enter(body["ticket"]), gated=False)
 
     def _rig_actions(self, req):
         """GET /rig/actions.json, from the data folder, by rig.json's rules: a plain folder and a plain
@@ -2654,21 +2700,28 @@ class Service:
             vals, given, notes = config.theme_setting({}, flag)
             keys = {}
             if self._theme_file_seen:
+                # Stage S4: a missing file changes nothing for the switch, said on the same line.
+                term_words = ("; the terminal stays %s" % ("on" if self.term_on else "off")
+                              if self.terminal is not None else "")
                 if flag is None:
-                    self.log.info("%s is gone: the theme takes its defaults, base %s and the %s look",
-                                  name, vals["base"], vals["appearance"])
+                    self.log.info("%s is gone: the theme takes its defaults, base %s and the %s look%s",
+                                  name, vals["base"], vals["appearance"], term_words)
                 else:                                  # the flag's base stays (the review T049's F7)
-                    self.log.info("%s is gone: the theme takes the default look, %s; the base stays %s (--base)",
-                                  name, vals["appearance"], flag)
+                    self.log.info("%s is gone: the theme takes the default look, %s; the base stays %s (--base)%s",
+                                  name, vals["appearance"], flag, term_words)
             self._theme_file_seen = False
             page, page_given, page_notes = config.page_setting({})
+            term = None                                # stage S4: the switch goes off only from a judged file
         else:
             # With the flag the file's theme.base is not read: theme_setting drops it before judging.
             vals, given, notes = config.theme_setting(value, flag)
             keys = self._setting_digests(value)
             self._theme_file_seen = True
             page, page_given, page_notes = config.page_setting(value)   # judged alone (SETTINGS.md, S2)
+            term = config.terminal_switch(value)       # stage S4: (on, from, refused), judged alone
         notes = list(notes) + list(page_notes)
+        if term is not None and term[2] and self.terminal is not None:
+            notes.append(term[2])                      # at the start, load_settings' own note stood for it
         base = self.theme_flag or themelib.parse_base(vals["base"])
         look = vals["appearance"]
         # Made before anything is recorded: if it raised, the file would count as judged and its
@@ -2680,8 +2733,9 @@ class Service:
         if not first:
             changed = sorted(k for k in set(keys) | set(self._theme_keys) if keys.get(k) != self._theme_keys.get(k))
             if changed:
-                self.log.info("%s changed %s: a restart is needed for %s (only the theme and the page's "
-                              "layout are read while the service runs)", name, ", ".join(changed), "that" if len(changed) == 1 else "those")
+                self.log.info("%s changed %s: a restart is needed for %s (only the theme, the page's "
+                              "layout and terminal.enabled are read while the service runs)", name, ", ".join(changed),
+                              "that" if len(changed) == 1 else "those")
         self._theme_keys = keys
         self._theme_sig = sig
         if self.theme_flag is None:
@@ -2694,6 +2748,35 @@ class Service:
             self.theme = new
             self._dirty = True                         # the theme is no board input: this makes the turn publish
         self._take_page(page, page_given)
+        if term is not None:
+            self._take_terminal(*term)
+
+    def _take_terminal(self, on, given, refused=None):
+        """Stage S4 (design/settings/S4-terminal-switch.md, "The service"): terminal.enabled from a
+        judged look, in a live instance only (a replay has no terminal). Runs under the main lock
+        where the look runs, and also at the first look, before the server exists and before
+        `terminal.begin()`: then only `term_on` and the terminal's and the stream's switch are set,
+        and `_register` tells the server and builds page_vars from `term_on`.
+
+        The order, both ways: the terminal (its gate under its own lock, and on off the run ended on
+        a thread of its own, never under this lock) and the stream's gate first, then `term_on`,
+        then the page-facing parts last (the server's switch, page_vars replaced whole: a worker
+        thread reads it for each page it serves), all before the message that carries the change
+        goes out (`_dirty`: later in this turn, or by `_after_change` after the endpoint's look)."""
+        if self.terminal is None:
+            return
+        self._term_from, self._term_refused = given, refused
+        on = bool(on)
+        if on == self.term_on:
+            return
+        self.terminal.switch(on)
+        self.terminal_stream.set_gate(on)
+        self.term_on = on
+        if self.server is not None:
+            self.server.set_terminal(on)
+            self.server.page_vars = dict(self._page_vars())
+        self.log.info("terminal %s (was %s)", "on" if on else "off", "off" if on else "on")
+        self._dirty = True                             # not a board input either: the turn publishes
 
     def _take_page(self, page, given):
         """page.orientation from a judged look (SETTINGS.md, stage S2): held, sent as service.page
@@ -2734,13 +2817,21 @@ class Service:
     def _setting_digests(obj):
         """The file's other settings, one short digest each, for the restart notice: only the
         settings the service knows (an unknown key does nothing at a restart either), and digests
-        rather than the values, which a 1 MB file can make large."""
+        rather than the values, which a 1 MB file can make large. Stage S4: the `terminal` group
+        without its `enabled` key, which is read live; a group with nothing else counts as no group
+        (so the pop-up making a group that holds only the switch says nothing), and one that is not
+        an object is digested whole, as before."""
         out = {}
         for k in config.DEFAULTS:
             if k in ("theme", "page") or k not in obj:  # both are read live (SETTINGS.md): no restart
                 continue
+            val = obj[k]
+            if k == "terminal" and isinstance(val, dict):
+                val = {name: v for name, v in val.items() if name != "enabled"}
+                if not val:
+                    continue
             try:
-                text = json.dumps(obj[k], sort_keys=True, separators=(",", ":"))
+                text = json.dumps(val, sort_keys=True, separators=(",", ":"))
             except Exception:                          # noqa: BLE001 - nested too deep to write: counts as changed
                 text = "\0%d" % id(obj[k])
             out[k] = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:16]
@@ -2855,7 +2946,7 @@ class Service:
         out = {"mode": self.mode, "pid": os.getpid(), "started": self.started_iso,
                "game_running": bool(self.game_running), "game_since": iso(self.game_since),
                "log_found": self.log_status not in ("missing", None),
-               "replay": self._replay_block(), "terminal": bool(self.settings["terminal"]["enabled"]),
+               "replay": self._replay_block(), "terminal": bool(self.term_on),   # the switch in force (S4)
                "theme": self._theme_block(),            # with `fixed` (settings stage S3)
                "page": {"orientation": self.page_orientation}}
         if self._actions_block is not None:           # absent with SCDASH_ACTIONS=off (ACTIONS.md §5.5)

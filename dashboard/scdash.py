@@ -526,6 +526,9 @@ def cmd_status(args):
     tl = s.get("telemetry") or {}
     if tl:                                         # stage 6b-B: the game's stream
         print("  Telemetry %s" % _telemetry_words(tl))
+    tm = s.get("terminal")
+    if isinstance(tm, dict):                       # stage S4: the Claude terminal's switch
+        print("  Terminal  %s" % _terminal_words(tm, s.get("mode")))
     print(auto)
     if out["stop_marker"]:
         print("  Note      a stop marker is present, though it runs (a manual `run`?)")
@@ -578,6 +581,43 @@ def _telemetry_words(t):
     if t.get("lost"):
         more.append("lost %d time(s) while announced" % t["lost"])
     return text + ("; %s" % ", ".join(more) if more else "")
+
+
+TERMINAL_STATE_WORDS = {"idle": "Claude not running", "starting": "Claude starting",
+                        "exited": "Claude has exited", "failed": "Claude could not be started",
+                        "missing": "Claude Code was not found"}
+
+
+def _terminal_words(t, mode=None):
+    """`status`'s one line about the Claude terminal (the `terminal` block; stage S4,
+    design/settings/S4-terminal-switch.md, decision 5): the switch, where it came from, and what
+    runs. The one formatter of the line, for every form:
+
+        on (config.json); Claude running for 12 min 00 s, the window attached
+        off (default)
+        off (config.json); Claude is being ended (3 processes)
+        off (config.json holds a value the switch cannot use)
+        none in a replay"""
+    from scdash.words import duration
+    if mode == "replay":
+        return "none in a replay"
+    if t.get("from") == "refused":
+        return "off (config.json holds a value the switch cannot use)"
+    origin = t.get("from") if t.get("from") in ("config.json", "default") else "?"
+    procs = t.get("processes")
+    procs = procs if isinstance(procs, int) and not isinstance(procs, bool) else 0
+    if t.get("enabled") is not True:
+        text = "off (%s)" % origin
+        if procs > 0:
+            text += "; Claude is being ended (%d process%s)" % (procs, "" if procs == 1 else "es")
+        return text
+    state = t.get("state")
+    if state == "running":
+        what = "Claude running for %s, %s" % (duration(t.get("seconds")),
+                                               "the window attached" if t.get("reader") else "no window attached")
+    else:
+        what = TERMINAL_STATE_WORDS.get(state, "Claude %s" % state)
+    return "on (%s); %s" % (origin, what)
 
 
 def _autostart_words(a, clock):
@@ -825,11 +865,13 @@ def _open(args):
 
     def pages():
         return (service.instance_status(info) or {}).get("pages") or 0
-    # Stage 4b-C: with the instance's terminal on, the window gets a one-time ticket in its address
-    # (written to ticket.json in the instance's private folder just before the launch, and only for
-    # one); never printed, logged or put in a box. With it off: no ticket, nothing changed.
+    # Stage 4b-C: the window gets a one-time ticket in its address (written to ticket.json in the
+    # instance's private folder just before the launch, and only for one); never printed, logged or
+    # put in a box. Stage S4: whenever the instance keeps a window key (`terminal.window_key`, every
+    # live instance), the terminal's switch on or off, so a window opened while it is off works when
+    # it is turned on. An instance from before S4 does not say it: no ticket, as before.
     ticket, made = None, []
-    if ((service.instance_status(info) or {}).get("terminal") or {}).get("enabled") is True:
+    if ((service.instance_status(info) or {}).get("terminal") or {}).get("window_key") is True:
         from scdash import windowkey
         files = service.PrivateFiles(paths.data)
 

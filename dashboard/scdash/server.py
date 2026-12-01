@@ -522,7 +522,13 @@ class ByteStream(Hub):
 
     Stage 4b-C (the window's key): `admit(handler)`, when set, is asked again at the attach, under
     the lock, so a request let in with a key that was replaced meanwhile never becomes a reader;
-    `end_readers()` ends every reader attached now, with no last event, and the stream goes on."""
+    `end_readers()` ends every reader attached now, with no last event, and the stream goes on.
+
+    Stage S4 (the terminal's switch): `set_gate(False)` closes the stream: a new request is refused
+    with 503 "the terminal is off" before any header (`_join`), the gate is looked at again under
+    the lock when a reader attaches (beside `admit`, so a request that joined just before it closed
+    never becomes a reader), and the readers attached now end, with no last event. Open is the
+    default, so a stream made alone behaves as before."""
 
     HEAD_BYTES = 16 * 1024
     PIECE_BYTES = 48 * 1024
@@ -550,6 +556,28 @@ class ByteStream(Hub):
         # fault ends that request before it is a reader. `end_readers()` bumps `_ends`.
         self.admit = None
         self._ends = 0
+        self._gate = True                      # stage S4: closed while the terminal's switch is off
+
+    def set_gate(self, open_):
+        """Stage S4: open or close the stream. The flag is written before the lock is taken, so an
+        attach under way on another thread (holding the lock while `admit` runs) sees it when it
+        looks; closing then ends the readers attached now, as `end_readers()` does."""
+        self._gate = bool(open_)
+        with self._cond:
+            if not self._gate:
+                self._ends += 1
+            self._cond.notify_all()
+
+    @property
+    def gate(self):
+        return self._gate
+
+    def _join(self):
+        """Hub's join, and the gate (stage S4): refused before any header while it is closed."""
+        with self._cond:                       # a Condition's lock is reentrant: Hub._join takes it again
+            if not self._closed and not self._gate:
+                raise Refused(503, "the terminal is off")
+            super()._join()
 
     def end_readers(self):
         """Stage 4b-C: every reader attached now ends at once, with no last event (a window entered
@@ -698,6 +726,8 @@ class ByteStream(Hub):
                         admitted = False
                     if not admitted:
                         return
+                if not self._gate:                  # stage S4: switched off since this request joined
+                    return
                 self._readers += 1
                 me = self._reader = self._readers
                 ends = self._ends                  # stage 4b-C: end_readers() since then ends this reader
@@ -1233,6 +1263,9 @@ class Server:
         # its start, then each `enter`); None: no key, and every WINDOW_* route refuses.
         self.window_key_sha256 = None
         self.style_nonce = False          # stage 4b-C: a fresh style nonce for each page (serve_xterm)
+        # Stage S4: the terminal's switch as the service last said it. False until told (fails
+        # closed): a vendor file is a 404 while it is false, and the service says it at the start.
+        self.terminal_on = False
         # The files served: fixed from here on (a request path is only ever looked up in it).
         rig, left_out = rig_files(web_dir)
         self.files = dict(FILES, **rig)
@@ -1266,13 +1299,19 @@ class Server:
         self.hubs.append(hub)
 
     def serve_xterm(self):
-        """Stage 4b-C, for stage D's terminal panel, asked for by the service only with the terminal
-        on, in live mode (otherwise the server answers as before, byte for byte): xterm.js's three
-        files (`VENDOR_FILES`, behind READ) and a fresh style nonce in each page served."""
+        """Stage 4b-C, for stage D's terminal panel, asked for by the service in a live instance (a
+        replay never: the server then answers as before, byte for byte): xterm.js's three files
+        (`VENDOR_FILES`, behind READ) and a fresh style nonce in each page served. Since stage S4
+        both also need the terminal's switch on (`set_terminal`): the routes are registered at the
+        start whatever the switch says, and a vendor file answers 404 while it is off."""
         self.style_nonce = True
         for path, entry in VENDOR_FILES.items():
             self.files[path] = entry
             self.route("GET", path, self._file, READ)
+
+    def set_terminal(self, on):
+        """Stage S4: the terminal's switch, told by the service at the start and at each change."""
+        self.terminal_on = bool(on)
 
     # Life -----------------------------------------------------------------------------------
 
@@ -1421,6 +1460,9 @@ class Server:
             limit = config.MAX_RIG_FILE_BYTES
         elif name.startswith(VENDOR_DIR + "/"):
             # Stage 4b-C: the same rule for xterm.js's files, every folder on the way looked at.
+            # Stage S4: none while the terminal's switch is off.
+            if not self.terminal_on:
+                raise Refused(404, "not found")
             web = str(self.web_dir)
             if not (_plain(os.path.join(web, "vendor"), folder=True) and _plain(os.path.join(web, VENDOR_DIR), folder=True)
                     and _plain(path)):
@@ -1438,8 +1480,13 @@ class Server:
             text = data.decode("utf-8")
             # Stage 4b-C: a fresh nonce for each page with the terminal on (serve_xterm), in the
             # policy and in the page's meta line; otherwise that line is filled with nothing.
-            nonce = base64.b64encode(secrets.token_bytes(18)).decode("ascii") if self.style_nonce else ""
-            values = dict(self.page_vars, TOKEN=self.token, STYLE_NONCE=nonce)
+            # Stage S4: the nonce and data-terminal come from one copy of page_vars (the service
+            # replaces it whole when the switch changes), so no page is served "on" without a nonce
+            # or "off" with one.
+            pv = self.page_vars
+            on = self.style_nonce and pv.get("terminal") == "on"
+            nonce = base64.b64encode(secrets.token_bytes(18)).decode("ascii") if on else ""
+            values = dict(pv, TOKEN=self.token, STYLE_NONCE=nonce)
             for key, val in values.items():
                 text = text.replace("__SCDASH_%s__" % key.upper(), html.escape(str(val), quote=True))
             data = text.encode("utf-8")

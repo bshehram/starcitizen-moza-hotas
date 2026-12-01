@@ -14,7 +14,8 @@ test_window_key.py.
 
 Which test fails with each of the brief's rules taken out (each seen failing, 2026-11-29; the
 notes of T026 have the runs): rule 1 (no request chooses the program) `TheProgramIsTheConfiguredOne`;
-rule 2 (nothing typed or shown is written) `NothingKept`; rule 3 (off means absent) `Off`;
+rule 2 (nothing typed or shown is written) `NothingKept`; rule 3 (off means absent; since stage S4-A off means refused after the guard, `Off` and
+test_terminal_switch.py) `Off`;
 rule 5 (the reader's thread only feeds the stream) `ReaderThreadTakesNoLock`; rule 6 (a slow page
 cannot stall the program) `StreamAlone.test_a_held_reader_is_reset_and_the_feed_never_waits`."""
 import base64
@@ -546,12 +547,30 @@ class Off(TermCase):
         for path in ROUTES:
             self.assertEqual(self.post(svc, path, GOOD[path])[0], 404, path)
 
-    def test_off_every_endpoint_is_absent(self):
+    def test_off_every_endpoint_refuses_after_the_guard(self):
+        """Changed on purpose by stage S4 (design/settings/S4-terminal-switch.md): with the switch off
+        the terminal exists and every route is registered behind its guard; without the window's key
+        each is a 403 (the guard first), with it a 503 "the terminal is off". Nothing is made in the
+        private folder until a window enters (`enter` works whatever the switch)."""
         svc = self.start(enabled=False)
-        self.assertIsNone(svc.terminal)
-        self.check_absent(svc)
-        self.assertEqual(svc.status()["terminal"], {"enabled": False})
+        self.assertIsNotNone(svc.terminal)
+        self.assertFalse(svc.term_on)
         self.assertFalse(os.path.exists(svc.private.folder()), "nothing was made in the private folder")
+        port = svc.port
+        st, _, _ = h.request(port, "GET", "/api/terminal/out",
+                             {server.TOKEN_HEADER: svc.token, "Sec-Fetch-Site": "same-origin"})
+        self.assertEqual(st, 403, "no key: the guard first")
+        for path in ROUTES:
+            hdr = {"Origin": "http://127.0.0.1:%d" % port, "Sec-Fetch-Site": "same-origin",
+                   "Content-Type": "application/json", server.TOKEN_HEADER: svc.token}
+            self.assertEqual(h.request(port, "POST", path, hdr, GOOD[path])[0], 403, path)
+        e = self.stream(svc)
+        self.assertTrue(e.wait(lambda: e.status is not None and e.closed, 10))
+        self.assertEqual(e.status, 503)
+        for path in ROUTES:
+            self.assertEqual(self.post(svc, path, GOOD[path]), (503, {"error": "the terminal is off"}), path)
+        block = svc.status()["terminal"]
+        self.assertEqual((block["enabled"], block["from"], block["window_key"]), (False, "default", True))
 
     def test_the_answers_to_the_other_endpoints_are_as_before(self):
         off = self.start(enabled=False)

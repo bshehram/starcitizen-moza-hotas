@@ -831,7 +831,7 @@ on `GET /api/state`:
 
 | Key | What it is |
 | --- | --- |
-| `service` | `mode` (`live` or `replay`), `pid` and `started` (which instance sent it: the page reloads itself when they change, because a restarted service has a new token), `game_running`, `game_since`, `log_found`, `replay` (null live; in a replay `{"source", "speed", "from", "to", "done"}`), `terminal` (the terminal region is laid out), `theme` (below), `page` (below), `actions` (below; absent when the service runs no actions step). |
+| `service` | `mode` (`live` or `replay`), `pid` and `started` (which instance sent it: the page reloads itself when they change, because a restarted service has a new token), `game_running`, `game_since`, `log_found`, `replay` (null live; in a replay `{"source", "speed", "from", "to", "done"}`), `terminal` (the terminal region is laid out: since stage S4 the terminal's switch in force, which can change while the service runs; a page served with the other `data-terminal` reloads itself, stage S4-B), `theme` (below), `page` (below), `actions` (below; absent when the service runs no actions step). |
 | `clock` | The page's "now" is `virtual + (Date.now() - real) * rate`: the system clock live (`rate` 1, `real` and `virtual` 0), the replay's clock in a replay (`rate` 0 once the replay is over). `session_end`: milliseconds, once the game is not running, else null. |
 | `flags` | Facts that need the clock and are not in the board: `hangar_stuck`. |
 | `state` | `State.to_dict(private=False)`: the stage 2 state, with the stage 3 additions above. The page reads two parts of it, below. |
@@ -984,7 +984,7 @@ JSON object with exactly the listed fields (an unknown or a missing one is a 400
 | `POST /api/view/live` | `{}` | `{"ok": true, "had_pick": <bool>, "view": {...}}`: the hand pick (the reference cards included) is forgotten and the rules choose again. `had_pick` says whether the user block held now had a pick; while `state.json` is unread, the change is recorded anyway and applies to the file's pick once it is read, so `false` then does not mean nothing will be dropped. |
 | `POST /api/timers/add` | `{"label": "<1 to 60 characters>", "minutes": <0.5 to 1440>}` (a number; `true` is not one) | `{"ok": true, "timer": {"id", "label", "ready_at"}, "view": {...}}`. The `id` is `quick:q<ms>`, or `quick:q<ms>-<n>` when that one is taken: keep the one the answer or the payload gives. Lone surrogates are taken out of the label, and control and bidi characters too (the answer's `label` is the cleaned one). 400 `"label must be a text of 1 to 60 characters"` for one longer, empty or only spaces (before or after the surrogates go); 400 `"label must have at least one visible character"` for one with no letter, digit, punctuation or symbol (only zero-width characters, a soft hyphen, tag characters or a combining mark alone, for example). At most 10 quick timers: the oldest goes. |
 | `POST /api/timers/remove` | `{"id": "quick:<id>"}`, the `id` the payload's timer carries (`quick:` and 1 to 48 of `A-Z a-z 0-9 _ . : -`, else a 400) | `{"ok": true, "removed": <bool>, "view": {...}}`. Removing one that is not there is no error. `removed` says whether the user block held now had it; while `state.json` is unread, the removal is recorded anyway and applies to the file's timers once it is read. |
-| `POST /api/settings` | `{"key": "<name>", "value": "<text>"}`: `key` is `theme.base`, `theme.appearance` or `page.orientation`; `value` a text of at most 32 characters (since settings stage S3, the pop-up's one change: "The settings write" below) | `{"ok": true, "value": "0,255,0", "changed": <bool>, "applied": <bool>, "settings": {"theme.base", "theme.appearance", "page.orientation"}, "theme": {...}, "page": {...}, "view": {...}}`. `value` is the text stored (`theme.base` canonical: `"#00ff00"` is stored as `0,255,0`); `settings` what the service runs with now; `theme` and `page` the message's blocks; `changed` false when the file held that value already (compared after parsing), and then nothing was written; `applied` false only when the file was written and could not be read back yet (the loop's next look applies it). |
+| `POST /api/settings` | `{"key": "<name>", "value": "<text>"}`: `key` is `theme.base`, `theme.appearance`, `page.orientation` or (stage S4) `terminal.enabled` (`"on"` or `"off"`, stored as JSON `true` or `false`); `value` a text of at most 32 characters (since settings stage S3, the pop-up's one change: "The settings write" below) | `{"ok": true, "value": "0,255,0", "changed": <bool>, "applied": <bool>, "settings": {"theme.base", "theme.appearance", "page.orientation", "terminal.enabled"}, "theme": {...}, "page": {...}, "view": {...}}`. `value` is the text stored (`theme.base` canonical: `"#00ff00"` is stored as `0,255,0`); `settings` what the service runs with now; `theme` and `page` the message's blocks; `changed` false when the file held that value already (compared after parsing), and then nothing was written; `applied` false only when the file was written and could not be read back yet (the loop's next look applies it). |
 | `POST /api/shutdown` | `{"reason": "<text>"}` (optional) | `{"ok": true, "pid"}`; the service stops. For the commands, not the page. |
 
 **The four changing routes can also answer 503**, each as `{"error": "<reason>"}`, and each means
@@ -1035,15 +1035,25 @@ and the message goes out before the answer. Nothing is set from the request itse
 
 | Status | `error` | When |
 | --- | --- | --- |
-| 400 | `key must be one of: theme.base, theme.appearance, page.orientation` | another key, or one that is not a text |
+| 400 | `key must be one of: theme.base, theme.appearance, page.orientation, terminal.enabled` | another key, or one that is not a text |
 | 400 | `three whole numbers from 0 to 255, like 0,0,255` | `theme.base`: a value `theme.parse_base` refuses, one that is not a text, or over 32 characters |
 | 400 | `appearance must be one of: dark, light, system` / `orientation must be one of: auto, landscape, portrait` | any other value for those two keys |
 | 400 | `unexpected field 'x'` / `missing field 'value'` | a body that is not exactly the two fields |
+| 400 | `enabled must be one of: on, off` | `terminal.enabled`: any other value, JSON `true` and a text over 32 characters included (stage S4) |
 | 409 | `the base color is fixed for this run: the service was started with --base` | `theme.base` on such a service |
+| 409 | `a replay has no terminal` | `terminal.enabled` in a replay (its `config.json` is a temporary one), before any write (stage S4) |
 | 409 | `data/config.json is not a settings file the service can change (<why>): fix or remove it` | each refusal above; `<why>` says which (`not JSON`, `it is empty`, `written again it would be larger than 1024 KB, the most the service reads`, `it holds the key "theme" twice`, `"theme" is there and is not an object`, `"poll_seconds" holds a number JSON cannot write (NaN or infinity)`, ...) |
 | 503 | `data/config.json cannot be read right now: try again in a moment` | the open failed (held without sharing, a folder in its place) |
 | 503 | `data/config.json could not be written (<type>): nothing was changed` | the write failed (the rename refused for 2 s while another program has the file open, a full disk) |
 | 503 | `data/config.json changed while it was being written: nothing was changed, try again` | its signature was not the one read when the rename was about to be tried |
+
+**`terminal.enabled`** (stage S4): the value on the wire is `"on"` or `"off"`, the file holds
+`true` or `false`. The file already holding `true` for `"on"` (or `false` for `"off"`) writes nothing
+and answers `changed` false; a file holding `"true"`, `1`, `null` or no such key does not hold the
+value and is written (a missing `terminal` group is made, holding only the key). The log line names
+the value as the file holds it (`config.json: terminal.enabled set to true from the page`), then the
+live look's own (`terminal on (was off)`). `applied` and `settings["terminal.enabled"]` are the switch
+in force after the look: `"on"` only in a live instance with it on.
 
 A settings change leaves the `user` block of `state.json` alone, and its answer waits for no
 write of `state.json`. The log gets `config.json: <key> set to <value> from the page` and the live
@@ -1070,7 +1080,7 @@ disk yet when the answer goes out:
 | Status | When |
 | --- | --- |
 | 400 | A bad target; a body cut short, not JSON, nested too deeply, not an object; a field missing, unknown or out of range (the reason names it); a timer label with no visible character. |
-| 409 | `POST /api/settings` only: the base fixed by `--base`, or a `config.json` the service will not change (the table above). |
+| 409 | `POST /api/settings` only: the base fixed by `--base`, `terminal.enabled` in a replay, or a `config.json` the service will not change (the table above). |
 | 403 | A wrong or doubled `Host`; a `Sec-Fetch-Site` from another site; a wrong, doubled or (on a change) missing `Origin`; the token missing, doubled or wrong. |
 | 404 | No such path (a request path is only looked up in a fixed table: no file outside it can be reached). |
 | 405 | A method the path does not take (`HEAD` included). |
@@ -1120,28 +1130,69 @@ served only after the service is restarted (`stop`, then `start`).
 `tests/test_terminal_service.py` and `tests/test_terminal.py` (`KeyBytes`, `TheStuckWriter`). It
 replaces the copy in the stage briefs' CONTRACT.md. Since stage 4b-C (`scdash/windowkey.py`, the
 guard's `window_ok`; `tests/test_window_key.py`) every endpoint below also needs the window's own
-key, which only the dashboard's window gets ("The window's key" below). **None of it exists with
-`terminal.enabled` false, nor in a replay** (`replay --terminal` only lays the page out with the
-region): every endpoint is then a 404, `enter` too, the page's policy is today's string, and every
-other answer is as before. The message on
-`/api/stream` keeps `service.terminal` as the true or false of the setting, and nothing else about
-the terminal goes on it.*
+key, which only the dashboard's window gets ("The window's key" below).*
+
+**The switch (stage S4, `design/settings/S4-terminal-switch.md`; checked by
+`tests/test_terminal_switch.py`).** `terminal.enabled` is live: the settings pop-up writes it
+(`POST /api/settings`, "The settings write" above), and the service's look at `config.json` takes a
+hand edit as it takes the theme (within a second or two while the game runs, one loop turn, about
+10 s, while it does not). Every live instance makes the terminal's parts at its start, and the switch
+is a gate in front of them:
+
+| Part | On | Off |
+| --- | --- | --- |
+| The terminal, its stream, the window's key | made at the start in every live instance | the same objects, made at the start |
+| `POST /api/terminal/in`, `size`, `start`, `stop` | as below | after the guard (no key: 403 first), 503 `{"error": "the terminal is off"}` |
+| `GET /api/terminal/out` | as below | after the guard, 503 `{"error": "the terminal is off"}` before any header; readers attached at the switch are ended, with no last event |
+| `POST /api/terminal/enter` | as below | as below: the window's key, whatever the switch |
+| `/vendor/xterm/*` | served | 404 |
+| The page's policy | a fresh style nonce in each page | no nonce (today's string) |
+| `data-terminal` on a page served now | `on` | `off` |
+| `service.terminal` in the message | true | false |
+| The window with the game: ticket, drop, hold | given | given; the hold (`busy()`) says no |
+| `status`'s `terminal` | `enabled` true and the run's figures | `enabled` false and the figures of the last run (its processes falling to 0) |
+
+- **Off ends Claude at once**, with no confirmation (the user's answer, 2026-11-30): the gate is
+  closed inside the terminal's lock (a start, a key or an attach that got past a route's check a
+  moment earlier is refused there), the state is `idle` with "The terminal was switched off."
+  whatever it was (`exited`, `failed` and `missing` too, the exit code cleared, `interrupted`
+  dropped), the stream starts a new run (nothing of the ended screen is kept or replayed), and on a
+  thread of its own `terminal.json` is written with `running` false, then the tree ended (at most
+  5 s). So the next start does not ask "continue or start new". The service's stop joins that
+  thread, so the terminal is still ended first at a stop that comes during an off.
+- **On** opens the gate, drops `interrupted` (a cut-off run the service found is let go, as after the
+  120 s, and `terminal.json` says `running` false) and makes an autostart due: the window's page,
+  reloaded, attaches and Claude starts with a **new conversation** (the user's answer, 2026-11-30).
+  Nothing starts while no window's page is attached.
+- **Judged by the start's rule:** only `true` is on; `false`, no key and no `terminal` are off; any
+  other value (`"true"`, `1`, `null`, a `terminal` that is not an object) is off, with a note in the
+  log and `status`'s `from` `"refused"`. A damaged or unreadable file changes nothing; **a missing
+  file changes nothing either** (one log line), so a tool that deletes and writes the file again
+  cannot end a conversation; the next start reads a missing file as off.
+- **Only `enabled` is live.** The other eleven keys are the ones the service started with; a change
+  of them still logs "a restart is needed", and flipping `enabled` logs none.
+- **A replay** makes none of it: every terminal route is a 404, `data-terminal` comes from
+  `--terminal` (layout only), and the replay's own `terminal.enabled` is not read while it runs.
+
+The message on `/api/stream` carries `service.terminal` as the switch in force (it changes while
+the service runs), and nothing else about the terminal goes on it.
 
 ### The settings (`config.json`, the `terminal` block)
 
-Read once, when the service starts; a change needs a restart, and the service's look at
-`config.json` logs that `terminal` changed. A key that is wrong takes its own default with a note
+Read once, when the service starts, but for `enabled` (live since stage S4, above); a change of
+another key needs a restart, and the service's look at `config.json` logs that `terminal`
+changed. A key that is wrong takes its own default with a note
 in the log and the block's other keys are kept. They are trusted as the user's own (the user's
 decision, 2026-11-28): `terminal.command()`'s refusal of some arguments is a best-effort guard
 against a mistake, not a boundary.
 
 | Key | Default | Bounds | Meaning |
 | --- | --- | --- | --- |
-| `enabled` | `false` | true or false | Off: no terminal region, none of the endpoints. Stays false until stage 4b-D is committed. |
+| `enabled` | `false` | true or false | The switch, live (stage S4): off, no terminal region, the endpoints refusing and no Claude; any value but `true` is off. Written by the settings pop-up. |
 | `program` | `null` | a text or null | `null`: `claude.exe` in the PATH's full-path folders, looked for at each start (never the working folder). Otherwise the full path of a `.exe`. |
 | `arguments` | `[]` | at most 16 texts of at most 200 characters | Put before the dashboard's own. |
-| `brief` | `"SCBOT.md"` | a non-empty text or null | Relative to the repo root, inside it. `null`: no brief. |
-| `brief_note` | `terminal.DEFAULT_NOTE` | at most 600 characters | Put in front of the brief, with an empty line. |
+| `brief` | `"prompts/SCBOT-DASHBOARD.md"` (since stage S4; was `"SCBOT.md"`) | a non-empty text or null | Relative to the repo root, inside it. `null`: no brief. |
+| `brief_note` | `terminal.DEFAULT_NOTE` ("This session was started by the dashboard's terminal panel, not typed by the user. Its brief is prompts/SCBOT-DASHBOARD.md, below, and it applies to every message in this conversation.", since stage S4) | at most 600 characters | Put in front of the brief, with an empty line. |
 | `autostart` | `true` | true or false | Start Claude when a reader attaches (below). |
 | `linger_seconds` | `60` | 10 to 3600 (a whole number) | End Claude this long after its last reader is gone. |
 | `priority` | `"below_normal"` | or `"normal"` | Claude's priority class. |
@@ -1160,6 +1211,10 @@ against a mistake, not a boundary.
 | `POST /api/terminal/size` | change and the window's key | `{"cols": 20..400, "rows": 5..200}` (whole numbers) | 200 `{"ok": true}`: kept for the next start, applied now when a program runs. 400 out of range. |
 | `POST /api/terminal/start` | change and the window's key | `{"resume": true or false}` | 200 `{"ok": true}`; 409 `{"error": "already running"}` while `starting` or `running`. What happened next is in the stream's status. |
 | `POST /api/terminal/stop` | change and the window's key | `{}` | 200 `{"ok": true}`, answered once the program and everything it started are gone (at most 5 s). With nothing running (`idle`, `exited`, `failed`, `missing`) at once, and nothing changes: the state, its `why` and `interrupted` stay. |
+
+**While the switch is off** (stage S4): `in`, `size`, `start`, `stop` and the stream answer 503
+`{"error": "the terminal is off"}`, each after its guard (without the window's key, the 403 comes
+first), and `enter` answers as above.
 
 Every body is checked exactly (`body_fields`): an unknown or missing field is a 400. No field,
 header or query of any request is ever read as a program, a path, an argument, a folder or an
@@ -1336,8 +1391,11 @@ program that prints nothing.
 | No reader for `linger_seconds` while `starting` or `running` (counted from the last reader's going, or the start when it came later) | `idle`, `Ended after the dashboard window was closed.`; `running` false, then the tree ended; the next reader gets an autostart. A reader back in time keeps the run. |
 | A start meets an exception nobody foresaw (not one of the reasons above) | `failed`, `The program could not be started (<type>).`, logged by its type; a `Session` it made is stopped. Never left in `starting`. |
 | The service stops | The tree ended first, before the server stops (at most 5 s); `terminal.json` keeps `running` true on purpose. Killed: the job ends the tree (stage A); the same. |
+| The switch turned off (stage S4) | Refused from that moment: `start`, `stop`, keys, size and the autostart. `idle`, `The terminal was switched off.`, whatever the state; `running` false, then the tree ended on a thread of its own (the service's stop waits for it); the stream's readers ended. |
+| The switch turned on (stage S4) | `interrupted` dropped (`running` false), the autostart due: the next reader starts a new conversation. |
 
-`busy()`: a key within 30 minutes, or output within 60 seconds. Since stage 4b-C it holds the
+`busy()`: a key within 30 minutes, or output within 60 seconds; no while the switch is off (stage
+S4), so a switched-off terminal never holds the window open. Since stage 4b-C it holds the
 close of the window the service opened with the game: a close that is due while `busy()` says yes
 is not made, and is looked at again a minute later, with one note in the log when the hold begins
 ("the game has exited, but the terminal is in use: the window stays open") and `window.held` true
@@ -1364,11 +1422,22 @@ Nothing typed into the terminal and nothing it shows is written to any file, at 
 
 ### `status`
 
-`/api/status` (and `status --json`) has a `terminal` block: `{"enabled": false}` when the
-terminal does not exist; otherwise `{"enabled": true, "state", "seconds" (in the state, whole),
-"reader" (a reader attached), "program" (file name), "since_key_s", "since_output_s" (whole
-seconds, null before the first), "processes", "cpu_seconds", "peak_memory"}` (the newest run's
-job, its last figures once it has ended). No conversation id, no path.
+`/api/status` (and `status --json`) has a `terminal` block: `{"enabled": false}` in a replay (the
+terminal does not exist); in a live instance (stage S4) `{"enabled" (the switch in force), "from"
+("config.json", "default", or "refused" with "refused" beside it: fixed words that name no value from
+the file), "window_key" (true), "state", "seconds" (in the state, whole), "reader" (a reader
+attached), "program" (file name), "since_key_s", "since_output_s" (whole seconds, null before the
+first), "processes", "cpu_seconds", "peak_memory"}` (the newest run's job, its last figures once it
+has ended), the switch on or off. No conversation id, no path. The text form has one line, made by
+one formatter (`scdash.py`'s `_terminal_words`):
+
+```
+  Terminal  on (config.json); Claude running for 12 min 00 s, the window attached
+  Terminal  off (default)
+  Terminal  off (config.json); Claude is being ended (3 processes)
+  Terminal  off (config.json holds a value the switch cannot use)
+  Terminal  none in a replay
+```
 
 ### Where this leaves CONTRACT.md
 

@@ -2861,7 +2861,9 @@ class SettingsEndpoint(WiringCase):
             self.assertEqual(answer["theme"], msg["theme"])
             self.assertEqual(answer["page"], msg["page"])
             self.assertEqual({"theme.base": msg["theme"]["base"], "theme.appearance": msg["theme"]["appearance"],
-                              "page.orientation": msg["page"]["orientation"]}, answer["settings"], "the next message")
+                              "page.orientation": msg["page"]["orientation"],
+                              "terminal.enabled": "on" if msg["terminal"] else "off"},     # stage S4: the fourth key
+                             answer["settings"], "the next message")
             self.assertIn("view", answer, "the view, as every change's answer carries it")
         self.assertFalse(json.loads(svc.hub.latest)["service"]["theme"]["fixed"])
         self.assertEqual(config_bytes(self.inst.data).count(b"\r\n"), 0, "a file with LF line ends keeps them")
@@ -3124,7 +3126,7 @@ class SettingsEndpoint(WiringCase):
         svc = self.running()
         write_config(self.inst.data, {"theme": {"base": BLUE}})
         before = config_bytes(self.inst.data)
-        keys = "key must be one of: theme.base, theme.appearance, page.orientation"
+        keys = "key must be one of: theme.base, theme.appearance, page.orientation, terminal.enabled"   # S4: the fourth
         base = "three whole numbers from 0 to 255, like 0,0,255"
         cases = [({"key": k, "value": "light"}, keys) for k in ("theme", "theme.colour", "THEME.BASE", 5, None, ["theme.base"])]
         cases += [({"key": "theme.base", "value": v}, base)

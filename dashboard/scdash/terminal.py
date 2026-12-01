@@ -51,8 +51,8 @@ from pathlib import Path
 
 from . import winutil
 
-DEFAULT_NOTE = ("This session was started by the dashboard's terminal panel. The brief below applies to "
-                "every message. Do not run its ramp-up unless the user asks for one.")
+DEFAULT_NOTE = ("This session was started by the dashboard's terminal panel, not typed by the user. Its brief is "
+                "prompts/SCBOT-DASHBOARD.md, below, and it applies to every message in this conversation.")
 SESSION_NAME = "Dashboard"
 BRIEF_MAX_BYTES = 256 * 1024
 READ_PIECE = 64 * 1024                   # the most one on_output() call is given
@@ -744,6 +744,8 @@ STATE_FILE_MAX = 4096
 WHY_STOPPED = "Stopped."
 WHY_LINGER = "Ended after the dashboard window was closed."
 WHY_RESUME_FAILED = "The last conversation could not be continued, so this is a new one."
+WHY_OFF = "The terminal was switched off."   # stage S4 (design/settings/S4-terminal-switch.md)
+OFF_ERROR = "the terminal is off"            # the routes' 503 while the switch is off
 
 
 def _shown(text):
@@ -786,10 +788,16 @@ class Terminal:
     lock of this object's or the service's); the finisher runs `_exited`. One thread of this
     object's (`scdash-terminal`) sleeps until the next moment something is due (the two seconds of
     `starting`, the linger, the 120 s of `interrupted`) or it is poked; nothing polls. This
-    object's lock is never held while a Session is started or stopped, or a file written."""
+    object's lock is never held while a Session is started or stopped, or a file written.
+
+    Stage S4 (design/settings/S4-terminal-switch.md): `enabled` is the switch at the start, and
+    `switch(on)` the one way to change it while the service runs. Off is a gate inside this
+    object's lock: a start, a stop, a key, a size and the autostart are refused while it is closed,
+    and `busy()` says no. Turning it off ends the run on a thread of its own
+    (`scdash-terminal-off`), never under the caller's lock."""
 
     def __init__(self, settings, root, files, stream, lead=(), log=None, clock=time.monotonic, wall=time.time,
-                 environ=None, session_class=None):
+                 environ=None, session_class=None, enabled=True):
         self.settings = dict(settings)
         self.root = Path(root)
         self.files = files
@@ -828,6 +836,8 @@ class Terminal:
         self._last_output = None
         self._poke = threading.Event()
         self._timer = None
+        self._off = not enabled                  # stage S4: the switch, read under the lock
+        self._off_threads = []                   # the `scdash-terminal-off` threads still ending a run
         stream.on_attach = self._attached
         stream.on_idle = self._idle
 
@@ -852,25 +862,93 @@ class Terminal:
 
     def close(self, timeout=STOP_SECONDS):
         """At the service's stop: the program and its tree ended (at most `timeout` seconds), the
-        timer thread ended. terminal.json is left as it is, `running` true on purpose."""
+        timer thread ended. terminal.json is left as it is, `running` true on purpose. Stage S4:
+        every `scdash-terminal-off` thread still ending a run is joined too, within the same
+        `timeout` (two quick flips can leave two), so the terminal is still ended first at a stop
+        that comes during an off."""
+        end = time.monotonic() + timeout
         with self._lock:
             self._closing = True
             rec, self._run = self._run, None
             self._token += 1
             if rec is not None:
                 rec.stopped = True
+            offs = list(self._off_threads)
         self._poke.set()
         if rec is not None and rec.session is not None:
             if not rec.session.stop(timeout):
                 self.log.warning("terminal: the program's tree was not gone within %.0f s of the stop", timeout)
+        for t in offs:
+            t.join(max(0.0, end - time.monotonic()))
+            if t.is_alive():
+                self.log.warning("terminal: a run switched off was not ended within %.0f s of the stop", timeout)
         if self._timer is not None:
             self._timer.join(1.0)
 
     def busy(self):
         """True when a key came within 30 minutes or output within 60 seconds (PLAN §12: the window
-        must not close under a conversation). Reads two times and never waits."""
+        must not close under a conversation). Reads two times and never waits. Stage S4: no while
+        the switch is off, so a switched-off terminal never holds the window open."""
+        if self._off:
+            return False
         now, key, out = self.clock(), self._last_key, self._last_output
         return (key is not None and now - key < BUSY_KEY_SECONDS) or (out is not None and now - out < BUSY_OUTPUT_SECONDS)
+
+    # ------------------------------------------------------------------ the switch (stage S4)
+
+    @property
+    def enabled(self):
+        return not self._off
+
+    def switch(self, on):
+        """Stage S4 (design/settings/S4-terminal-switch.md, "The terminal"): the one way to turn the
+        terminal off or on while the service runs. Returns at once, whatever runs.
+
+        Off: under the lock the gate is closed first (`_off`), so a start, a key or an attach that
+        got past the route's check a moment earlier is refused here; then the run is ended as the
+        linger ends one, whatever the state (`idle`, WHY_OFF, the exit code cleared, `interrupted`
+        and `running` false, the autostart due again), and the stream starts a new run (none of the
+        ended conversation's screen stays in memory or is replayed after an On). Outside the lock,
+        on a thread of its own, terminal.json is written with `running` false, then the tree ended
+        (`_finish_end`, at most 5 s). On: the gate opened, `interrupted` dropped and the autostart
+        due, so the next reader starts a new conversation.
+
+        Before `begin()` only the flags are set: no thread, no file, and `begin()` publishes the
+        first status. A switch to the position it is in changes nothing."""
+        on = bool(on)
+        record = False
+        with self._lock:
+            if self._closing or self._off == (not on):
+                return
+            if self._began is None:                  # the service's first look, before begin()
+                self._off = not on
+                if on:
+                    self._interrupted = False
+                    self._visit_used = False
+                else:
+                    self._why = WHY_OFF
+                return
+            if not on:
+                self._off = True
+                rec = self._end_run(WHY_OFF, linger=True)
+                self.stream.new_run()
+                # Started here, so `close()` never finds one it cannot join; it waits for this lock
+                # in `_record` before it writes anything.
+                t = threading.Thread(target=self._finish_end, args=(rec,), name="scdash-terminal-off", daemon=True)
+                t.start()
+                self._off_threads = [x for x in self._off_threads if x.is_alive()] + [t]
+            else:
+                self._off = False
+                if self._interrupted:                # a cut-off run is let go, as after the 120 s
+                    self._interrupted = False
+                    self._running_flag = False
+                    record = True
+                self._visit_used = False
+                self._publish()
+        self.log.info("terminal: switched %s", "on" if on else "off")
+        if record:
+            self._record()
+        self._poke.set()
 
     # ------------------------------------------------------------------ the routes (bodies checked by the service)
 
@@ -878,6 +956,8 @@ class Terminal:
         with self._lock:
             if self._closing:
                 return 503, {"error": "shutting down"}
+            if self._off:
+                return 503, {"error": OFF_ERROR}
             if self._state in ("starting", "running"):
                 return 409, {"error": "already running"}
             token = self._claim("")
@@ -888,6 +968,8 @@ class Terminal:
         with self._lock:
             if self._closing:
                 return 503, {"error": "shutting down"}
+            if self._off:
+                return 503, {"error": OFF_ERROR}
             if self._run is None and self._state not in ("starting", "running"):
                 return 200, {"ok": True}                # nothing runs: the state, its reason and `interrupted` stay
             rec = self._end_run(WHY_STOPPED)
@@ -902,6 +984,8 @@ class Terminal:
         with self._lock:
             if self._closing:
                 return 503, {"error": "shutting down"}
+            if self._off:
+                return 503, {"error": OFF_ERROR}
             rec = self._run
             if rec is None or rec.session is None or rec.started is None or not rec.session.running:
                 return 503, {"error": "not running"}
@@ -920,6 +1004,8 @@ class Terminal:
         with self._lock:
             if self._closing:
                 return 503, {"error": "shutting down"}
+            if self._off:
+                return 503, {"error": OFF_ERROR}
             self._cols, self._rows = clamp_size(cols, rows)
             rec = self._run
             self._publish()
@@ -1142,7 +1228,7 @@ class Terminal:
                 return
             self._reader_on = True
             self._no_reader_since = None
-            if (not self._closing and self.settings.get("autostart") and self._state == "idle"
+            if (not self._closing and not self._off and self.settings.get("autostart") and self._state == "idle"
                     and not self._interrupted and not self._visit_used):
                 token = self._claim("")
         if token is not None:
