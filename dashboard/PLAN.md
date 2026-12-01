@@ -25,24 +25,29 @@ switch in the settings pop-up (`ab9d76e`, `T107`, reviewed by `T125`); **`T110`*
 start-up (`c619531`); and **`T105`**, the guard's own label for the dashboard's terminal session,
 `DASH-N` (`91d0819`, reviewed by `T128`; **the guard was reinstalled with the user's OK at 5:03 AM
 on 2026-12-01**, `check` all good, and the three stale records of the day's panel visits, SCBOT-2, 3
-and 5, closed). The whole suite: 1,797 tests, OK, on the last frozen copy. The live service runs
-`91d0819` (restarted at 5:02 AM). No worktree is left.
+and 5, closed). **The panel's Claude came up as `DASH-1`** at 5:07 AM **[seen in `scbot.py status`]**.
+Later that morning: **`T131`** (`0b5e8ca`: the terminal helper test's silent deaths were a rename
+racing the test's reads, WinError 5, 2 of 100 idle runs; and `CrewModels` on both line endings;
+reviewed by `T132`) and **actions C2** (`63efb98`, `T024`, reviewed by `T133`; the rail's dimmed
+entries at 70 %, the user's choice). The whole suite: 1,831 tests, OK, on C2's final tree. The live
+service runs `63efb98` (restarted at 8:57 AM). No worktree is left but `T024`'s (its change is on
+`main`; remove it with the user's OK).
+
+**The user, about 7:50 AM on 2026-12-01:** they have been opening the dashboard as it grows ("so
+far so good"), and **the final test session, stage 5, comes once every feature is built.**
 
 **Next session, in order** (the queue, `python tools/scbot.py queue list`, has each with its notes):
-1. **The user's checks, when convenient** (nothing waits on them but the record): the S4 switch's
-   six (`design/settings/S4-terminal-switch.md`, "The user's checks after the build": off ends
-   Claude at once with no `claude.exe` left, on starts it with the dashboard's prompt, `/resume`
-   lists the old conversation, a plain tab, the pop-up at the side monitor); the panel's Claude
-   starting with no working folder and no prompt suggestions (`T110`) and labeled `DASH-1`
-   (`T105`); `open --main` with Layout set to Portrait, then Landscape (`T059`; with the side
-   monitor connected the plain shortcut still goes full screen there).
-2. **Actions C2, the page's second half** (`T024`): its entry carries what C1's confirming round
-   left. The page's three files are free now.
-3. **Scan readings** (`T063`, after C2: it shares `app.js` and `style.css`).
-4. **Loose ends** (`T012`): two found this session are in its log (a terminal helper test that gave
-   no result once under load, `test_terminal.ThroughTheServicesParent`; three `test_scbot`
-   `CrewModels` tests that fail on a fresh CRLF checkout of `main`). Then `T013` (the rig
-   reference's rough spots, a design pass) and docs and routines (`T011`), last.
+1. **Scan readings** (`T063`): the last feature. SCAN.md's "Build brief" names what its builder
+   must know.
+2. **Loose ends** (`T012`), then `T013` (the rig reference's rough spots, a design pass) and docs
+   and routines (`T011`).
+3. **The user's final test session** (stage 5), with the checks gathered so far: the S4 switch's six
+   (`design/settings/S4-terminal-switch.md`, "The user's checks after the build"), the panel's
+   Claude with no working folder and no prompt suggestions (`T110`), a second panel conversation
+   closing the first (`T105`), `open --main` with Layout forced each way (`T059`), and the in-game
+   ones (focus with the game in front, the ship band against the cockpit, a window held by a busy
+   terminal).
+4. (Moved: C2 is on `main`.)
 5. With `terminal.brief` now defaulting to the dashboard prompt (S4-A), the two brief keys in the
    live `config.json` are redundant: harmless, remove them when convenient. The parallel runner's
    review left two small faults (an unchecked value in its timing record; a Ctrl+C outside the
@@ -706,7 +711,11 @@ has met.
 - **The live service runs the code that is on disk, and it runs through the logon task.**
   After a commit that changes the service, `python dashboard/scdash.py stop`, then `start`,
   which goes through the task (seen twice on 2026-11-29, "In short"); the open page reloads
-  itself. While the tree holds an unfinished `service.py`, run it from an export of `main` in a
+  itself. **Before a restart, read `status` on its own and look at the `Terminal` line: when it
+  says Claude is running, ask the user first,** because a stop ends the panel's conversation (it
+  stays in `/resume`, and the page offers it again). On 2026-12-01 at 8:57 AM the lead chained the
+  stop after the status read and ended a 35-minute conversation the user was typing in. A change
+  to page files only (`web/`) needs no restart: the service reads them from disk on each request. While the tree holds an unfinished `service.py`, run it from an export of `main` in a
   scratch folder (`scdash.py start --data <repo>/dashboard/data --live <LIVE>` from there, which
   starts it directly); it holds the data folder's lock, so the task's relaunch every five
   minutes should exit at once (the life cycle in [`CLAUDE.md`](CLAUDE.md), step 2) **[verify:
