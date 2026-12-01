@@ -792,7 +792,12 @@ view with a failure does not repeat the "Preflight failed" alert above itself
 
 **The arrangements.** The page layout (strip, alerts, view, feed, terminal) is chosen by
 orientation as in stage 2: since settings stage S2, the frame's orientation ("The frame" below),
-which is the window's unless `page.orientation` forces a layout. The view region is a size container named `view`, and its arrangement
+which is the window's unless `page.orientation` forces a layout. With the terminal on, its region is a
+column down the right in landscape (`--term-w`: 41 % of the frame's width, at most 780 px) and a band
+across the bottom in portrait, a quarter of the frame's height (`--term-h: 25cqh`, the one value to
+change for another share: 480 of 1920, which leaves the view region 1080 x 1017, still *square*). The
+band was 720 px (37.5 %) until T108 (2026-11-30): the user found it too large and asked for 20 to 25 %.
+The view region is a size container named `view`, and its arrangement
 follows its own shape: *square* (terminal on, either way up; the mockup's), *wide* (aspect 1.7 or
 more: terminal off in landscape, three control columns, larger figures), *tall* (aspect 0.85 or
 less: terminal off in portrait, the view's type tokens a step larger, blocks one after another from
@@ -2054,11 +2059,16 @@ stand-in; scratch scripts in the T028 notes) [seen]:
 | The Edge tree's private working set, the Idle view, terminal off | 123.3 MB (8 processes) | - |
 | The same, terminal on and quiet | 139.5 MB: **+16 MB** | 40 MB added |
 | The same, the scrollback full (two floods of 5,000 lines, `scrollback` 5000) | 164.4 MB: **+41 MB** | 40 MB added: at the line |
-| Columns x rows: landscape 1920x1080 / portrait 1080x1920 / a 4K tab 3840x2160 | 67x43 / 95x30 / 67x60 | - |
-| A layout forced on a window of the other shape | the forced layout's own size (95x30, 67x43) | - |
+| Columns x rows: landscape 1920x1080 / portrait 1080x1920 / a 4K tab 3840x2160 | 67x43 / 95x18 / 67x60 | - |
+| A layout forced on a window of the other shape | the forced layout's own size (95x18, 67x43) | - |
 
 Each figure is the second of two readings 10 s apart (Windows' `Win32_PerfFormattedData_PerfProc_Process`
 by the tree's pids); the first, taken while Edge still had 12 processes, read 159 / 175 / 254 MB.
+**The portrait figures are T108's** (2026-11-30, about 3:40 PM, the game not running, the same way: the band
+a quarter of the frame's height, 480 px; with the band of 720 px it was 95x30, and a forced portrait
+layout 95x30 too). With the strip of words under the screen (an exit, missing) the portrait screen keeps
+10 to 13 rows; in a portrait window 1300 px high the band is 325 px and the terminal 95x11
+(`.claude/scbot/notes/T108/NOTES.md`). `test_page_terminal.PortraitBand` pins 95x18 and 67x43.
 
 **The tests.** `test_page_terminal.py` (the stage brief's 15, by number; about 6 minutes, skipped
 without Edge but for `TheScenesAreFenced`, `StaticRules` and `Palette`), `test_vendor.py`; and

@@ -907,9 +907,12 @@ class CombatInTheBrowser(unittest.TestCase):
             self.assertLess(order.index("main"), order.index("hero"), "the contract comes before the tally: %s" % order)
 
     def test_the_controls_key_shows_only_with_a_marked_row_on_screen(self):
+        """The marked rows here are all past the first six controls. A portrait window 1300 px high with
+        the terminal on cuts them all; until T108 (2026-11-30) 1080 x 1920 did too, with the terminal's band
+        720 px high, and since the band is a quarter of the page every control fits there."""
         p = self.page
         seen = set()
-        for w, h, term in self.SHAPES:
+        for w, h, term in self.SHAPES + ((1080, 1300, "on"),):
             p.size(w, h)
             p.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
             time.sleep(0.25)
@@ -2471,19 +2474,20 @@ class FrameInTheBrowser(unittest.TestCase):
     def test_the_page_s_own_breakpoints_and_lengths(self):
         """The page's layout at a few window sizes, read in the frame's own lengths, pinned to what it
         was before S2 (the proofs' old page): the terminal's column (780 of 1920, 41 % of a narrower
-        frame) and band (720), the portrait padding, the strip's rows, the feed's lines, which side of
+        frame) and band (a quarter of the frame's height since T108, 2026-11-30: 480 of 1920; it was
+        720, 37.5 %), the portrait padding, the strip's rows, the feed's lines, which side of
         the terminal has its border, and the desk panel's room, which is the frame's height. Under a
         forced layout the frame's size decides, not the window's (review T076, F7: six changes made
         together passed the whole suite)."""
         p = self.page
         self.pick("mining")                                # an activity view: 3 lines in landscape, 6 in portrait
         landscape = {"term_left": "1px", "term_top": "0px", "pad": "40px"}
-        portrait = {"term_left": "0px", "term_top": "1px", "pad": "36px", "term_h": 720}
+        portrait = {"term_left": "0px", "term_top": "1px", "pad": "36px", "term_h": 480}
         cases = (("auto", 1920, 1080, dict(landscape, term_w=780, strip_rows=1, feed=3, panel_w=620, panel_room=1080)),
                  ("auto", 1280, 720, dict(landscape, term_w=525, strip_rows=2, feed=3, panel_w=620, panel_room=720)),
                  ("auto", 900, 700, dict(landscape, term_w=369, strip_rows=3, feed=3, panel_w=620, panel_room=700)),
                  ("auto", 1080, 1920, dict(portrait, strip_rows=2, feed=6, panel_w=620, panel_room=1920)),
-                 ("auto", 1080, 1300, dict(portrait, term_h=488, strip_rows=2, feed=3, panel_w=620, panel_room=1300)),
+                 ("auto", 1080, 1300, dict(portrait, term_h=325, strip_rows=2, feed=3, panel_w=620, panel_room=1300)),
                  ("portrait", 1920, 1080, dict(portrait, strip_rows=2, feed=6, panel_w=620, panel_room=1920)),
                  ("landscape", 1080, 1920, dict(landscape, term_w=780, strip_rows=1, feed=3, panel_w=620, panel_room=1080)))
         seen = []
@@ -3987,10 +3991,11 @@ class ReadoutsOnCombat(_StreamPage, unittest.TestCase):
             raise AssertionError("not the Combat view")
 
     def test_the_hero_keeps_its_figures_and_no_caption_is_cut(self):
-        """In portrait with the terminal's region on, the band's 97 px are the room the tally needs:
-        the fit drops it (data-cut 4, before the controls' 3, the view's own order under a
-        contract) and the view fits. A question for the user (T032's report); pinned here so that
-        any other change shows."""
+        """In all four shapes. Until T108 (2026-11-30), in portrait with the terminal's region on (a band
+        720 px high then), the ship band's 97 px were the room the tally needed: the fit dropped it
+        (data-cut 4, before the controls' 3, the view's own order under a contract), a question for the
+        user in T032's report. With the terminal's band a quarter of the page the tally keeps its place
+        there too, and the view does not scroll."""
         self.assertIsNone(self.band()["band"], "no readings yet: the stream is silent")
         before = {}
         for w, h, term in FOUR_SHAPES:
@@ -4002,12 +4007,10 @@ class ReadoutsOnCombat(_StreamPage, unittest.TestCase):
         for w, h, term in FOUR_SHAPES:
             self.shape(w, h, term)
             got = self.page.js(self.HERO)
-            if (w, h, term) == (1080, 1920, "on"):
-                self.assertEqual(self.page.js("(() => { const n = document.querySelector('#view-host > .act__hero');"
-                                              " return [n.classList.contains('is-cut'), n.dataset.cut,"
-                                              " document.getElementById('view').classList.contains('is-over')]; })()"),
-                                 [True, "4", False], "portrait, terminal on: the tally is the block the fit drops")
-                continue
+            self.assertEqual(self.page.js("(() => { const n = document.querySelector('#view-host > .act__hero');"
+                                          " return [n.classList.contains('is-cut'), n.dataset.cut,"
+                                          " document.getElementById('view').classList.contains('is-over')]; })()"),
+                             [False, "4", False], "%dx%d %s: the tally is kept and the view fits" % (w, h, term))
             self.assertTrue(got, "%dx%d %s: no hero" % (w, h, term))
             self.assertEqual([g[:2] for g in got], [g[:2] for g in before[(w, h, term)]], "%dx%d %s" % (w, h, term))
             self.assertEqual([g[0] for g in got if g[2]], [], "%dx%d %s: captions cut" % (w, h, term))

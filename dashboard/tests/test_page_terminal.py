@@ -13,7 +13,9 @@ findings: a late stream loses no key and a 409 is sent again with the number it 
 the output opens nothing (L: `Links`); a new run starts on a reset terminal, keys typed while none
 ran or waiting when it ended reach nothing, and a reset is drawn where it stands in the stream (G, I,
 J, F5: `NewRun`); a pair at a piece's edge and a lone half (D, E: `Pieces`); five failures, and a
-count of failures that ends with its program (H, F6: `Failures`).
+count of failures that ends with its program (H, F6: `Failures`). T108 (2026-11-30): the region in
+portrait is a quarter of the frame's height, from one value of the stylesheet, and landscape is as it
+was (`StaticRules.test_the_portrait_band_is_one_share_of_the_frame_s_height`, `PortraitBand`).
 
 Every instance is a real service started through `terminal_host.py`, so the program is the running
 Python and the stand-in (`terminal_standin.py`) is its lead: no test starts the real `claude`, shows a
@@ -64,6 +66,10 @@ WATCH = r"""(() => {
 })();"""
 SCREEN = "[...document.querySelectorAll('#term-screen .xterm-rows > div')].map((d) => d.textContent).join('\\n')"
 SUMMARY = "window.scdash && window.scdash.term ? window.scdash.term() : null"
+# The terminal's band in portrait, in percent of the frame's height (T108: the user, 2026-11-30, "maybe
+# 20-25%" of the page, where it took 37.5 %; the lead chose 25). The stylesheet holds it once, in --term-h:
+# another share is that value and this one.
+PORTRAIT_SHARE = 25
 # modifiers of Input.dispatchKeyEvent
 ALT, CTRL, SHIFT = 1, 2, 8
 
@@ -318,6 +324,20 @@ class StaticRules(unittest.TestCase):
             self.assertIn(want, bar)
         self.assertNotIn("min-height", bar)
         self.assertIn(".term__bar.is-caution .term__cwd { display: none; }", css)
+
+    def test_the_portrait_band_is_one_share_of_the_frame_s_height(self):
+        """T108: the band is --term-h, declared once, on :root, as a share of the frame's height (cqh, with no
+        clamp in pixels: it was min(720px, 37.5cqh)), and used once, as the last row of the portrait grid
+        with the terminal on. So another share is one value to change."""
+        import test_page_static as S
+        css = S.strip_css_comments(read("style.css"))
+        rules = S.innermost_rules(css)
+        declared = [(ctx, sel, v.strip()) for ctx, sel, body in rules
+                    for p, v in re.findall(r"(--[\w-]+)\s*:\s*([^;]*)", body) if p == "--term-h"]
+        self.assertEqual(declared, [((), ":root", "%dcqh" % PORTRAIT_SHARE)])
+        used = [(ctx, sel, p) for ctx, sel, body in rules
+                for p, v in re.findall(r"(--[\w-]+|[a-z-]+)\s*:\s*([^;]*)", body) if re.search(r"var\(\s*--term-h\s*[,)]", v)]
+        self.assertEqual(used, [(("@container page (orientation: portrait)",), ".app", "grid-template-rows")])
 
 
 class Palette(unittest.TestCase):
@@ -1423,6 +1443,71 @@ class Failures(BrowserCase):
         time.sleep(0.5)
         self.assertEqual(since(sc, n), b"z")
         self.assertEqual(page.js(TOAST), "")
+
+
+# ---------------------------------------------------------------- T108: the region's size in each layout
+
+# The terminal region in the frame's own lengths (offsets are from the frame, .stage, the region's offset
+# parent), the frame's size, and the region's height as drawn on the screen; `above` is the bottom of the
+# rows that span the whole width in landscape (the strip, and the ship band when it has a box).
+REGION = r"""(() => {
+  const t = document.getElementById('terminal'), st = document.getElementById('stage');
+  const above = Math.max(...[...document.querySelectorAll('.strip, #band')].filter((e) => e.getClientRects().length)
+                         .map((e) => e.offsetTop + e.offsetHeight));
+  return { w: t.offsetWidth, h: t.offsetHeight, left: t.offsetLeft, top: t.offsetTop, above: above,
+           frame: [st.offsetWidth, st.offsetHeight], drawn_h: t.getBoundingClientRect().height,
+           drawn_frame_h: st.getBoundingClientRect().height };
+})()"""
+
+
+class PortraitBand(BrowserCase):
+    """T108 (2026-11-30): with the terminal on, its region in portrait is PORTRAIT_SHARE % of the frame's
+    height, across the frame's whole width at its bottom, in every portrait frame, a forced one drawn smaller
+    included (there it is drawn at the frame's scale); in landscape it is the column it was (41 % of the
+    frame's width, at most 780 px, from under the strip to the bottom). The terminal takes its region's size:
+    95x18 at 1080x1920 (95x30 with the band of 720 px it had), 67x43 at 1920x1080, Cascadia Mono at 18 px
+    [seen 2026-11-30]."""
+
+    PINNED = {(1080, 1920): [95, 18], (1920, 1080): [67, 43]}
+
+    def settle(self, page, where):
+        time.sleep(0.6)                                 # past the ResizeObserver and TERM_FIT_MS
+        ok = page.wait("(() => { const t = %s; return !!t && t.state === 'running' && !!t.posted"
+                       " && t.posted[0] === t.cols && t.posted[1] === t.rows; })()" % SUMMARY, 10)
+        self.assertTrue(ok, "%s: the size posted is not the terminal's own: %r" % (where, self.summary(page)))
+        return page.js(REGION), self.summary(page)
+
+    def check(self, page, where):
+        r, s = self.settle(page, where)
+        fw, fh = r["frame"]
+        if fh > fw:
+            self.assertAlmostEqual(r["h"], fh * PORTRAIT_SHARE / 100, delta=1,
+                                   msg="%s: the band is %d %% of the frame's height %d: %r" % (where, PORTRAIT_SHARE, fh, r))
+            self.assertEqual((r["left"], r["w"], r["top"] + r["h"]), (0, fw, fh), "%s: across the bottom: %r" % (where, r))
+        else:
+            self.assertAlmostEqual(r["w"], min(780, fw * 0.41), delta=1, msg="%s: the column as it was: %r" % (where, r))
+            self.assertEqual((r["left"] + r["w"], r["top"], r["top"] + r["h"]), (fw, r["above"], fh),
+                             "%s: down the right, from under the strip: %r" % (where, r))
+        if (fw, fh) in self.PINNED:
+            self.assertEqual([s["cols"], s["rows"]], self.PINNED[(fw, fh)], "%s: the terminal's size" % where)
+        return r
+
+    def test_the_band_is_a_share_of_the_frame_s_height_and_the_column_is_as_it_was(self):
+        sc = self.scene()
+        page = self.running(sc, width=1080, height=1920)
+        for w, h in ((1080, 1920), (1920, 1080), (1080, 1300), (900, 1400), (1280, 720), (1080, 1920)):
+            page.size(w, h)
+            r = self.check(page, "%dx%d" % (w, h))
+            self.assertEqual(r["frame"], [w, h], "the frame is the window")
+        portrait = self.scene(settings={"page": {"orientation": "portrait"}})
+        ppage = self.running(portrait, width=1920, height=1080)
+        r = self.check(ppage, "portrait forced on 1920x1080")
+        k = r["drawn_frame_h"] / r["frame"][1]
+        self.assertLess(k, 0.9, "the portrait frame is drawn smaller in a landscape window")
+        self.assertAlmostEqual(r["drawn_h"], r["h"] * k, delta=1, msg="the band is drawn at the frame's scale: %r" % r)
+        landscape = self.scene(settings={"page": {"orientation": "landscape"}})
+        lpage = self.running(landscape, width=1080, height=1920)
+        self.check(lpage, "landscape forced on 1080x1920")
 
 
 def tempfile_dir():

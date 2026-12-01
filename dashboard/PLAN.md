@@ -2081,7 +2081,7 @@ files, all local, all bounded.
   landscape, 780 pixels wide (41%, about 70 columns of 18-pixel type: the stylesheet's terminal
   token `--t-term` is 18 px, and `tests/test_page_static.py` fails on any type token under 18
   **[seen 2026-11-28; the 70 is arithmetic from 81 columns at 16 px in a spike, verify]**), and
-  a band across the bottom in portrait, 720 pixels tall (37.5%, about 27 lines). The views are laid out in what remains and stay fully visible
+  a band across the bottom in portrait, a quarter of the page's height (480 pixels at 1920, about 18 lines; 720 until T108, 2026-11-30, the user: "maybe 20-25% of the page"). The views are laid out in what remains and stay fully visible
   while the terminal is in use. With the terminal switched off, the views take the whole screen.
   The terminal's type is sized for someone sitting at the keyboard; the views' type is still
   sized for the pilot's seat.

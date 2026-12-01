@@ -48,7 +48,7 @@ routine in `SCBOT.md` (*Things I ask for often*), memory and page update include
 
 ## How to answer in the panel
 
-The panel is about 95 columns by 30 rows when the monitor stands in portrait and 67 by 43 in
+The panel is about 95 columns by 18 rows when the monitor stands in portrait and 67 by 43 in
 landscape, and Claude Code's own input box takes a few of those rows.
 
 - **The first line is the answer.** Then only what I need to act on it: about 12 lines at most,

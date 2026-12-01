@@ -17,9 +17,10 @@
                             view; the feed at the bottom. Terminal on: a 780 px column down the
                             right, below the strip.
      portrait (1080x1920)   the strip in two rows, alerts, the view, the feed. Terminal on: a
-                            720 px band across the bottom.
+                            band across the bottom, a quarter of the frame's height (--term-h:
+                            480 px of 1920).
    The view region is a size container ("view"). Its arrangement follows its own shape:
-     square  (terminal on, either way up; about 1060 x 820)  the mockup's arrangement
+     square  (terminal on, either way up; about 1060 x 820, 1010 x 970 in portrait)  the mockup's arrangement
      wide    (terminal off in landscape; about 1840 x 820)   panes side by side, larger figures
      tall    (terminal off in portrait; about 1000 x 1540)   panes stacked, larger figures
      narrow  (under 860 px wide: a small tab)                one column
@@ -122,7 +123,10 @@
   --pad: 40px;
   --strip-h: 84px;
   --term-w: min(780px, 41cqw);  /* the terminal's column in landscape (780 of 1920) */
-  --term-h: min(720px, 37.5cqh);/* its band in portrait (720 of 1920) */
+  /* Its band in portrait: a share of the frame's height, and the one value to change for another share.
+     A quarter since 2026-11-30 (480 of 1920; the user asked for "maybe 20-25%" of the page; it was
+     min(720px, 37.5cqh)). */
+  --term-h: 25cqh;
   --hair: 1px solid var(--c-line);
   --hair-2: 1px solid var(--c-line-2);
   --ease: 160ms ease-out;
