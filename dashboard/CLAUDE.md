@@ -137,9 +137,15 @@ T113):
 - **Found under load:** `test_window_game.TicketWithTheGame` failed once in 9 parallel runs (and once
   in a serial run beside another suite): `GameCase.service` returned when the port answered, before
   `start_reading` had looked for the game. It now also waits for that first look (`probe.calls >= 1`).
-- **The test browsers leave dead "SC Dashboard" entries in Windows' Alt+Tab** (a force-ended Edge
-  never unregisters its tabs; an Explorer restart clears them, seen 2026-11-30): `T114` fixes it in
-  the tests; until then many runs at high `-j` add many such entries.
+- **The test browsers kept out of Alt+Tab** (T114, 2026-11-30): Edge hands its tabs to Windows'
+  Alt+Tab list (`Windows.UI.Shell.WindowTabManager`), headless Edge included, and now and then a
+  registration outlives its browser: Explorer then shows a dead "SC Dashboard" entry until it is
+  restarted. The user's counts after an Explorer restart [seen]: a page run of the old harness added
+  1, a run with 13 units cut at their limit added 1 more, and with the switch two page runs and two
+  such cuts (28 browsers killed) added 0. Every test Edge starts with
+  `--disable-features=msWindowTabManagerPublic` (`test_page_browser.Edge.NO_SHELL_TABS`) and
+  registers nothing; `EdgeTabsStayOutOfAltTab` reads Edge's own log for it. `tools/gameplan.py`'s
+  screenshots start headless Edge without the switch (another session's file; noted to it).
 
 `--list` reads only each file's first 4 KB and last 64 KB (`<SystemQuit>` was always in the last
 714 bytes), so it lists all 409 backups in about 0.2 s. A `PSOCacheGen ...log` is skipped by name:

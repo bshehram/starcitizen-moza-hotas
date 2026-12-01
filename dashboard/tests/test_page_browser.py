@@ -20,7 +20,9 @@ The instance is the real service (`scdash.py run --background`) with a temporary
 free port, a stand-in game process (test_service_helpers.FakeGame) and a sample log whose times
 are moved to just before now, so the board sees a session in progress. Edge runs with a profile
 folder of its own and is closed through the DevTools protocol, then through the handle this test
-holds. Skipped when Edge is not installed (the repo is public; set SCDASH_EDGE to its path).
+holds; its feature that hands tabs to Windows' Alt+Tab list is off, so it registers none there
+and no ending, a kill included, can leave one (T114, `Edge.NO_SHELL_TABS`). Skipped when Edge is
+not installed (the repo is public; set SCDASH_EDGE to its path).
 
 The helpers here (`Edge`, `shift_log`, `Scene`) are also what the page's capture scripts use."""
 import base64
@@ -235,16 +237,44 @@ class Edge:
     the handle we hold. Only ever one at a time. If anything fails after the launch (the port
     file never comes, the protocol does not answer), that Edge is ended through the same handle
     and its profile removed before the error goes on: a headless Edge left running holds its
-    profile and, outside the run's job object, outlives the run (seen 2026-11-28, T034)."""
+    profile and, outside the run's job object, outlives the run (seen 2026-11-28, T034).
+
+    It never shows in Windows' Alt+Tab (T114): see NO_SHELL_TABS."""
 
     PORT_WAIT = 30.0                   # s for the DevToolsActivePort file
+    # Edge hands its tabs to Windows' Alt+Tab list through the shell's tab manager
+    # (Windows.UI.Shell.WindowTabManager), and headless Edge registers its pages there too, under
+    # the page's title [seen in Edge 158's own log, 2026-11-30]. Now and then a registration outlives
+    # its browser, and Explorer shows a dead "SC Dashboard" entry until it is restarted. The user's
+    # counts after an Explorer restart (T114, 2026-11-30) [seen]: a page run without this switch (253
+    # tests, every browser closed through Browser.close) added 1; a run with 13 units killed at their
+    # limit, Edge open, added 1 more; with the switch, two page runs and two such cuts (28 browsers
+    # killed) added 0. So it is neither every kill nor never a clean close: a race in Edge's
+    # unregistering, likely [verify]. With this feature off, Edge logs "msWindowTabManagerPublic is
+    # not enabled." and registers nothing, so no ending can leave one. EdgeTabsStayOutOfAltTab checks
+    # the log.
+    NO_SHELL_TABS = "msWindowTabManagerPublic"
+
+    @classmethod
+    def command(cls, edge, prof, extra=()):
+        """Edge's command line. A `--disable-features=` in `extra` is merged into the one this
+        class passes: Chromium keeps only the last copy of a switch, so a second one would turn
+        NO_SHELL_TABS back on."""
+        off, rest = [cls.NO_SHELL_TABS], []
+        for a in extra:
+            if a.startswith("--disable-features="):
+                off += [f for f in a.split("=", 1)[1].split(",") if f and f not in off]
+            else:
+                rest.append(a)
+        return [edge, "--headless=new", "--remote-debugging-port=0", "--user-data-dir=%s" % prof,
+                "--no-first-run", "--no-default-browser-check", "--disable-extensions",
+                "--disable-background-networking", "--disable-component-update", "--disable-sync",
+                "--force-prefers-reduced-motion", "--hide-scrollbars", "--window-size=1920,1080",
+                "--disable-features=%s" % ",".join(off)] + rest + ["about:blank"]
 
     def __init__(self, edge, extra=()):
         self.prof = Path(tempfile.mkdtemp(prefix="scdash-edge-"))
-        args = [edge, "--headless=new", "--remote-debugging-port=0", "--user-data-dir=%s" % self.prof,
-                "--no-first-run", "--no-default-browser-check", "--disable-extensions",
-                "--disable-background-networking", "--disable-component-update", "--disable-sync",
-                "--force-prefers-reduced-motion", "--hide-scrollbars", "--window-size=1920,1080"] + list(extra) + ["about:blank"]
+        args = self.command(edge, self.prof, extra)
         try:
             self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except BaseException:
@@ -2738,11 +2768,12 @@ class EdgeHarness(unittest.TestCase):
     running)."""
 
     def setUp(self):
-        self.procs, self.profs, self.urls = [], [], []
+        self.procs, self.profs, self.urls, self.args = [], [], [], []
         self.write = None                              # writes the port file at the launch, or not
         real = subprocess.Popen
 
         def popen(args, **kw):
+            self.args.append(list(args))
             prof = Path(next(a for a in args if a.startswith("--user-data-dir=")).split("=", 1)[1])
             self.profs.append(prof)
             if self.write:
@@ -2850,15 +2881,84 @@ class EdgeHarness(unittest.TestCase):
         self.assertLess(time.monotonic() - t0, 1.0)
         self.assertTrue(t.events, "what came in that time is kept")
 
+    def switches(self, name):
+        """Every `name=` switch on the one command line the stand-in was started with."""
+        self.assertEqual(len(self.args), 1)
+        return [a for a in self.args[0] if a.startswith(name + "=")]
+
+    def test_every_test_edge_keeps_its_tabs_out_of_alt_tab(self):
+        """T114: the feature that registers Edge's tabs with Windows' tab manager (the Alt+Tab list)
+        is switched off on the command line, so a killed Edge leaves no dead entry there."""
+        self.write = PORT_TEXT
+        edge = Edge("msedge.exe")
+        edge.close()
+        self.assertEqual(self.switches("--disable-features"), ["--disable-features=msWindowTabManagerPublic"])
+        self.assertEqual(self.args[0][-1], "about:blank")
+        self.assertNothingLeft()
+
+    def test_a_disable_features_of_the_caller_is_merged_not_doubled(self):
+        """Chromium keeps only the last copy of a switch: a second --disable-features from `extra`
+        would turn the tab manager back on, so the caller's features join the one switch."""
+        self.write = PORT_TEXT
+        edge = Edge("msedge.exe", extra=("--mute-audio", "--disable-features=Foo,,Bar,msWindowTabManagerPublic"))
+        edge.close()
+        offs = self.switches("--disable-features")
+        self.assertEqual(len(offs), 1, offs)
+        self.assertEqual(offs[0].split("=", 1)[1].split(","), ["msWindowTabManagerPublic", "Foo", "Bar"])
+        self.assertIn("--mute-audio", self.args[0], "the caller's other switches are kept")
+        self.assertEqual(self.args[0][-1], "about:blank")
+        self.assertNothingLeft()
+
     def test_every_class_that_starts_an_edge_skips_without_one(self):
         """The repo is public: on a PC with no Edge the browser classes skip, never error."""
         import inspect
         starts = [c for c in globals().values() if isinstance(c, type) and issubclass(c, unittest.TestCase)
-                  and c is not EdgeHarness and "Edge(find_edge())" in inspect.getsource(c)]
+                  and c is not EdgeHarness and "Edge(find_edge()" in inspect.getsource(c)]
         self.assertGreaterEqual(len(starts), 5)
         for c in starts:
             self.assertIn('@unittest.skipUnless(find_edge() and sys.platform == "win32"',
                           inspect.getsource(c).split("\n", 1)[0], c.__name__)
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class EdgeTabsStayOutOfAltTab(unittest.TestCase):
+    """T114: a test Edge registers no tab with Windows' tab manager, the list Alt+Tab shows, so no
+    way it ends, a kill included, can leave a dead entry there. Read from Edge's own verbose log of
+    the files that register them (`browser_collection_observer`, `wtm_*`): with Edge.NO_SHELL_TABS
+    off the log says so and nothing follows; without it the same log shows the tab manager made and
+    the page's tab tracked under its title [seen, Edge 158, 2026-11-30]. Skipped when this Edge build
+    writes none of those lines, since then the log cannot tell."""
+
+    LOGGED = "WTM BrowserCollectionObserver::MaybeInitialize start"
+    OFF = "msWindowTabManagerPublic is not enabled."
+    ON = ("WTMInterfaceImpl ctr start", "StartTrackingTab start", "CreateWindowTabManager start")
+    TITLE = "T114 tab probe"
+
+    def test_a_test_edge_registers_no_tab_with_windows(self):
+        d = Path(tempfile.mkdtemp(prefix="scdash-test-"))
+        self.addCleanup(H.remove_tree, d)                # an Edge child may hold the log a moment longer
+        log = d / "edge.log"
+        edge = Edge(find_edge(), extra=("--enable-logging", "--v=0", "--vmodule=browser_collection_observer=5,wtm_*=5",
+                                        "--log-file=%s" % log))
+        try:
+            page = edge.new_page("data:text/html,<title>%s</title>" % self.TITLE.replace(" ", "%20"))
+            try:
+                self.assertTrue(page.wait("document.title === %s" % json.dumps(self.TITLE)), "the page loaded")
+                time.sleep(1.5)                          # Edge registers a tab 500 ms after it changes
+            finally:
+                edge.browser.call("Target.closeTarget", {"targetId": page.target_id})
+                page.close()
+        finally:
+            edge.close()
+            edge.browser.close()                         # the protocol's socket
+        text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+        if self.LOGGED not in text:
+            self.skipTest("this Edge build logs nothing of its tab manager (%d bytes of log), so whether it "
+                          "registers tabs cannot be read here" % len(text))
+        on = [line for line in self.ON if line in text]
+        self.assertTrue(self.OFF in text and not on, "the test Edge's tab manager is on, so its tabs go to Windows' "
+                        "Alt+Tab list: its log %s %r and shows %s" % ("has" if self.OFF in text else "lacks", self.OFF,
+                                                                    on or "none of the tab manager's start lines"))
 
 
 # ---------------------------------------------------------------- the settings pop-up (stage S3)
