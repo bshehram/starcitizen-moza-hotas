@@ -1702,7 +1702,9 @@ The program's environment (`child_environment()`, pure) is the service's without
 `TERM`, `COLORTERM`, and since T110 (the user's ask, 2026-11-30) `CLAUDE_CODE_HIDE_CWD=1` and
 `CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false` (no working folder in Claude Code's start-up logo, no
 prompt suggestions [ref: code.claude.com/docs/en/env-vars]) unless a stored name already gives one
-its value. That the real Claude Code honors them is not seen yet: the user's look at the panel.
+its value. The docs say prompt suggestions need Claude Code 2.1.238 or later; the `claude.exe` the
+panel starts reports 2.1.332 **[seen 2026-11-30, `claude --version`]**. That the real Claude Code
+honors them is not seen yet: the user's look at the panel.
 Since T105 it also always carries `SCBOT_SESSION_KIND=dashboard`, every other spelling of the name
 removed (never through `ENV_DEFAULTS`, which would keep an inherited value): the SCBOT guard's
 hooks inherit it and label this session DASH-N (`tools/scbot.py`, `DASHBOARD_KIND`). Everything

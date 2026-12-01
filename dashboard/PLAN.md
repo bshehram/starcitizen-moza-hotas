@@ -17,26 +17,36 @@ balance** (`93230e5`), a page timing fix (`48f769a`), the move of root `CLAUDE.m
 live settings** since 2:56 PM, and the user saw Claude running in the panel at 2:58 PM; the live
 service runs `65f4607` (restarted at about 4:58 PM).
 
+**The ninth session** (SCBOT-1, from 6:46 PM on 2026-11-30 to about 5 AM on 2026-12-01) landed,
+each built, reviewed by a second agent, fixed and confirmed by running: **`T059`**, `open` and the
+shortcut take a forced layout's shape (`b3243ec`, reviewed by `T124`); **`T114`**, the test browsers
+kept out of Windows' Alt+Tab (`cc85f35`, proven by the user's Alt+Tab counts); **S4-B**, the terminal
+switch in the settings pop-up (`ab9d76e`, `T107`, reviewed by `T125`); **`T110`**, a quieter Claude
+start-up (`c619531`); and **`T105`**, the guard's own label for the dashboard's terminal session,
+`DASH-N` (`91d0819`, reviewed by `T128`; **the guard was reinstalled with the user's OK at 5:03 AM
+on 2026-12-01**, `check` all good, and the three stale records of the day's panel visits, SCBOT-2, 3
+and 5, closed). The whole suite: 1,797 tests, OK, on the last frozen copy. The live service runs
+`91d0819` (restarted at 5:02 AM). No worktree is left.
+
 **Next session, in order** (the queue, `python tools/scbot.py queue list`, has each with its notes):
-1. **`T114`, the dead Alt+Tab entries:** test browsers ended by force leave Edge tabs registered
-   with Windows; the user counted 30+ "SC Dashboard" entries, and an Explorer restart cleared them
-   (confirmed). Fix in the tests (the user's choice), proven with the user's count. **Before the
-   parallel runner is used at high `-j`.**
-2. **The parallel runner is on `main`** (`f639df5`, `T113`, reviewed): `python
-   dashboard/tests/run_parallel.py`, the whole suite in about 4 minutes at -j 10 (serial: 36),
-   the same counts. **The routine the user set:** for a small change, the test files it touches;
-   the whole suite, through the runner, before any stage or fix round goes onto `main`
-   ([`CLAUDE.md`](CLAUDE.md), "Running"). Left by its review: an unchecked value in the timing
-   record crashes it until `%TEMP%\scdash-tests\timings.json` is deleted, and a Ctrl+C outside the
-   running units escapes as a traceback. The window test's race is fixed (`06ff7da`, was `T115`).
-3. **S4-B, the switch in the pop-up** (`T107`; the design's S4-B brief, `design/settings/S4-terminal-switch.md`;
-   its queue note carries what S4-A's review left: the untested rule that off clears the kept
-   output, and the README's "/resume named Dashboard" stated as fact).
-4. **`T110`**, quieter Claude start-up (two documented variables in the child's environment), then
-   **`T105`**, the guard's DASH label (a reinstall: the user's OK).
-5. Then the queue as before: `T059`, actions C2 (`T024`), scan readings (`T063`), loose ends.
-   With `terminal.brief` now defaulting to the dashboard prompt (S4-A), the two brief keys in the
-   live `config.json` are redundant: harmless, remove them when convenient.
+1. **The user's checks, when convenient** (nothing waits on them but the record): the S4 switch's
+   six (`design/settings/S4-terminal-switch.md`, "The user's checks after the build": off ends
+   Claude at once with no `claude.exe` left, on starts it with the dashboard's prompt, `/resume`
+   lists the old conversation, a plain tab, the pop-up at the side monitor); the panel's Claude
+   starting with no working folder and no prompt suggestions (`T110`) and labeled `DASH-1`
+   (`T105`); `open --main` with Layout set to Portrait, then Landscape (`T059`; with the side
+   monitor connected the plain shortcut still goes full screen there).
+2. **Actions C2, the page's second half** (`T024`): its entry carries what C1's confirming round
+   left. The page's three files are free now.
+3. **Scan readings** (`T063`, after C2: it shares `app.js` and `style.css`).
+4. **Loose ends** (`T012`): two found this session are in its log (a terminal helper test that gave
+   no result once under load, `test_terminal.ThroughTheServicesParent`; three `test_scbot`
+   `CrewModels` tests that fail on a fresh CRLF checkout of `main`). Then `T013` (the rig
+   reference's rough spots, a design pass) and docs and routines (`T011`), last.
+5. With `terminal.brief` now defaulting to the dashboard prompt (S4-A), the two brief keys in the
+   live `config.json` are redundant: harmless, remove them when convenient. The parallel runner's
+   review left two small faults (an unchecked value in its timing record; a Ctrl+C outside the
+   running units escaping as a traceback) and takes one `-p` per run.
 
 Each task's brief is in `.claude/scbot/queue/`, its notes in `.claude/scbot/notes/<id>/`. Written
 2026-11-26, reviewed 2026-11-27 against the user's logs and this PC (corrections are marked
@@ -101,9 +111,9 @@ quotes.*
   by `T100`, a fix round, confirmed; with the fit fix `48f769a`, found on the way: a view's live
   texts were written after its fit, so the every-view test failed now and then on `main` too;
   1,692 tests).
-- **Not built:** the window taking a forced layout's shape (`T059`); S4, the terminal's switch
-  (S4-A building, S4-B after it); actions C2; scan readings; and stage 7 (docs and routines). Stage 5 is a flown
-  session and the user's verdict.
+- **Not built:** actions C2; scan readings; and stage 7 (docs and routines). Since the ninth session
+  `T059` (the window takes a forced layout's shape) and S4 (A and B, the terminal's switch) are on
+  `main`. Stage 5 is a flown session and the user's verdict.
 - **The second-display checks** (`T008`, 2026-11-30, the game not running; figures in
   `.claude/scbot/notes/T008/NOTES.md`) **[seen]**: with position and size, full screen on the side
   monitor gives the page exactly 1080x1920; `window.FRAME` = (16, 39) is exact (`--main`: window
@@ -215,22 +225,15 @@ is to be built. The items keep the numbers the queue's titles cite ("PLAN queue 
 **Next, in order** (from each entry's own after-list; which stages may run side by side, in
 worktrees, is in `.claude/scbot/notes/T044/NOTES.md`, "Stage order", and in the T045 briefs):
 
-1. **Settings S2** (`T042`, seventh session) and **S3** (`T043`, `6d66d85`, eighth) are on
-   `main`, and so is **the window opening on the side screen** (`T098`, `23fbc0f`, confirmed by the
-   user). Next, **`open` and the shortcut taking a forced layout's shape** (`T059`, `window.py`).
-2. **Telemetry 6b-B** (`T031`) is on `main` since the seventh session. **6b-C, the ship band and
-   balance cell** (`T032`), is being built in worktree `T032`, beside 4b-D, from `201559f`.
-3. **Terminal 4b-C, the window key** (`T027`), is on `main` (`201559f`, eighth session, merged
-   onto S3 by a fresh Worker). **4b-D, the panel** (`T028`), is being built in worktree `T028`,
-   beside 6b-C; the two are merged by the lead before their reviews' commits. The user's checks for
-   4b-C wait for the window to open where it should: the real window from the real shortcut
-   carrying its ticket, and a window held by a busy terminal. D's first commit closes the risk `T026` found: the browser
-   tests' scenes turn `terminal.enabled` on with no program set, so once the page reads the
-   output stream they could start the real `claude`. 4b-B's fix round has since fenced the PATH in
-   the test library (`TheRealClaudeIsFenced`); whether that covers the scenes too is for D's
-   builder to show, with the test the entry asks for.
-4. **Actions C2, the page's second half** (`T024`): the same files as S2 and S3, so one after the
-   other with those, or a worktree and a merge. Its entry carries what C1's confirming round left.
+1. **On `main`:** settings S1 to S4 (S4-B `ab9d76e`, ninth session), the window on the side screen
+   (`T098`) and a forced layout's shape (`T059`, `b3243ec`), telemetry 6b-A to 6b-C, terminal 4b-A
+   to 4b-D with `T110` and the guard's `DASH-N` (`T105`, `91d0819`). The user's checks for 4b-C (the
+   real window from the real shortcut carrying its ticket, a window held by a busy terminal) and S4
+   are listed at the top ("Next session, in order", item 1).
+2. Done: telemetry 6b-C (`93230e5`, eighth session).
+3. Done: terminal 4b-C and 4b-D (`201559f`, `6e396f5`, eighth session).
+4. **Actions C2, the page's second half** (`T024`): the page's three files are free now. Its entry
+   carries what C1's confirming round left.
 5. **Scan readings:** the design is reviewed (`T067`, done); the build (`T063`, after S3 and C2:
    it shares `app.js` and `style.css`, adds `reference/salvage.json` and two keys to
    `reference/ores.json` through `build_reference.py`; SCAN.md's "Build brief" names what its
