@@ -393,7 +393,9 @@ Examples are invented or from the sanitized samples; lists are cut where marked 
 | `ores_from` | `"plan"` (the run's targets), `"spot"` (no plan names targets: the most common ores at this spot, with no take or skip figures), or null (no ores to show). |
 | `ores` | One per target ore: `name`, `known` (false: not in the ore table), `tier_text` (`"Uncommon · 28% of rocks here"`, `"Rare · not in this spot's rock mix"`, or null for an ore the table does not know at a spot it does not know), `take` (`"600+"`) and `skip` (`"600"`), either null, and `reads`: `{"rocks", "rocks_text", "scan", "chance", "chance_text", "top"}` per cluster size, the most likely first (`top`). The scan figures are the largest type on the screen. |
 | `goal` | A materials block for the target ores, or null. |
-| `alike` | One sentence about look-alikes at this spot, or null. |
+| `alike` | One sentence about look-alikes at this spot, or null. The page draws it only when `scan` and `scan_note` are both null (a model from an older service has neither). |
+| `scan` | The scan readings list (design/scan/SCAN.md): `{"title", "groups", "more", "foot"}`, or null when the spot is not in the ore table or has no ship rocks. `title` is `"Readings at CRU L5"` (at most 80 characters). `groups`: at most 4 `{"label", "rows"}`; `label` is null, or `"Surface"` and `"Asteroids"` at a spot that is two places (Yela, Terminus). A row is `{"scan": "7,080", "name": "Beryl", "count": "×2", "target", "near"}`, one per ore and cluster size, ascending by number, with a `×1` row for a rock that does not always cluster (`alone` in ores.json); `target`: the view shows plan targets (`ores_from` "plan") and the row's ore is one (in any letter case); `near`: not a target, and a target row of the same group lists this reading as a look-alike here (a target row is never `near`). `pairs`: two plan targets that read within 1% of each other in a group, as `"Gold, Bexalite"` (the lower reading first; at most 3; `[]` on Salvage): both keep the target's mark and the page's key says "Gold, Bexalite within 1%" in place of "none within 1%" (the user's choice, 2026-12-01). At most `MAX_SCAN_ROWS` = 40 rows over all groups, the first in the list's order; `more` counts the rest. `foot`: what else reads here and is not a ship rock (`"Not ship rocks: salvage reads in 2,000s (…), 1,700 a derelict."`, from salvage.json and the spot's hand and ROC rocks), or null; at most 240 characters, cut at a whole part. The list, its foot and `salvage.scan` are each made in a guard of their own: a fault costs that part, not the view. |
+| `scan_note` | `"Spot not in the ore table: no list of readings, and look-alikes are unknown."` when the spot is not known and the view has ores to show, or `"The ore table is missing: no list of readings, and look-alikes are unknown."` when ores.json is missing or not JSON (the plan's targets still show); the page writes the caption "Readings here" before it. Else null. |
 | `refine` | `{"method", "rows": [{"ore", "at", "bonus", "positive", "date"}]}`, or null. The bonus is crowd-reported: show its date. |
 | `contract` | A mining contract, or null. |
 | `controls` | Mining mode. |
@@ -408,6 +410,12 @@ Examples are invented or from the sanitized samples; lists are cut where marked 
           {"name": "Beryl", "known": true, "tier_text": "Rare · 18% of rocks here", "take": "700+", "skip": "700", "reads": ["…"]}],
  "goal": {"asof": "held as of Nov 26, 5:30 PM", "items": ["…"], "first": "Agricium first: it is 3.62 SCU short."},
  "alike": "None within 1% at CRU L5.",
+ "scan": {"title": "Readings at CRU L5",
+          "groups": [{"label": null, "rows": [{"scan": "7,080", "name": "Beryl", "count": "×2", "target": true, "near": false},
+                                              {"scan": "16,960", "name": "Copper", "count": "×4", "target": false, "near": false}, "…"]}],
+          "more": 0, "pairs": [],
+          "foot": "Not ship rocks: salvage reads in 2,000s (2,000, 4,000 or 6,000 is 1, 2 or 3 hull pieces, up to 30,000 a scrap field), 1,700 a derelict."},
+ "scan_note": null,
  "refine": {"method": "Pyrometric Chromalysis",
             "rows": [{"ore": "Agricium", "at": "MIC-L1 Shallow Frontier Station", "bonus": "+8%", "positive": true, "date": "2026-10-19"},
                      {"ore": "Beryl", "at": "CRU-L1 Ambitious Dream Station", "bonus": "+7%", "positive": true, "date": "2026-11-17"}]},
@@ -424,6 +432,7 @@ Examples are invented or from the sanitized samples; lists are cut where marked 
 | `goal` | `{"title": "RMC for repairs", "held", "need", "unit", "fill", "sub"}` from the run's salvage goal, or null. The log cannot see what is scraped: held is the plan's. |
 | `hold` | `{"title": "RSI Salvation hold", "scu", "sub"}` from the ship's cargo grid, or null (no ship, or no grid figure). |
 | `next` | The plan's next step for the salvage, or null. |
+| `scan` | The salvage readings list, in the Mining list's shape (`{"title", "groups", "more", "foot"}`, one group with a null label; `target` and `near` false on every row), from salvage.json at the spot found as Mining finds its own: `"Scan readings at ARC L4"` (or `"Scan readings here"` when the table gives the spot no name) with what the records place there, or `"Scan readings · any field"` with every preset's (no spot, or one with no salvage placed). Rows: `"Derelict · 890"` with no count; `"Hull piece"` `"×1"`; `"Hull pieces"` `"×2"`; `"6,000+"` `"Scrap field, up to 30,000"` `"×3 to ×15"`. Two rows of one number: the derelict first. `foot`: `"Every hull piece and scrap piece reads 2,000: reading ÷ 2,000 = pieces."` when they share one value, and `"A lone 1,700 can also be a cargo container."` when the table has the containers' value. Null when salvage.json is missing, not JSON, of another shape, or holds no reading. |
 | `contract` | A salvage contract, or null. |
 | `sell` | `{"title", "rows": [{"what", "note", "price"}], "foot"}`, or null without a sell point. `price` is null without `prices.json`; `foot` names the source and date, null when no price was found. |
 | `controls` | Salvage mode. |
@@ -433,7 +442,12 @@ Examples are invented or from the sanitized samples; lists are cut where marked 
  "goal": {"title": "RMC for repairs", "held": "4.5", "need": "12", "unit": "SCU", "fill": 0.375,
           "sub": "Held as of Nov 26, 5:30 PM · 7.5 SCU to go"},
  "hold": {"title": "RSI Salvation hold", "scu": "6", "sub": "About 2 full holds to go"},
- "next": "Scrape the hull, then use the fracture field.", "contract": null,
+ "next": "Scrape the hull, then use the fracture field.",
+ "scan": {"title": "Scan readings at CRU L4",
+          "groups": [{"label": null, "rows": [{"scan": "2,000", "name": "Derelict · Redeemer", "count": null, "target": false, "near": false},
+                                              {"scan": "2,000", "name": "Hull piece", "count": "×1", "target": false, "near": false}, "…"]}],
+          "more": 0, "foot": "Every hull piece and scrap piece reads 2,000: reading ÷ 2,000 = pieces. A lone 1,700 can also be a cargo container."},
+ "contract": null,
  "sell": {"title": "Sell at CRU-L1 Ambitious Dream Station",
           "rows": [{"what": "RMC", "note": "keep for repairs", "price": "9,750"},
                    {"what": "Construction Materials", "note": "sell", "price": "2,480"}],

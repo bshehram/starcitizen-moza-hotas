@@ -1790,6 +1790,69 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
     left: 36px; top: calc(var(--fy) + var(--fh) * var(--fs) + 28px); }
 }
 
+/* ----------------------------------------------------------- the scan readings list
+   design/scan/SCAN.md, the stylesheet design/scan/scan.css as it is: one block, used on the Mining
+   view and on the Salvage view. A sorted list in columns: the number, what it is, how many. It uses
+   the page's tokens only (no color or size of its own), and nothing in it is under 18 px. */
+
+.scan { padding: var(--s-3) var(--s-5) var(--s-4); --fill: var(--c-pane); min-width: 0; }
+.scan__title { display: flex; align-items: baseline; gap: var(--s-4); margin-bottom: var(--s-2); min-width: 0; }
+/* the title keeps its own width (up to 60% of the pane); a long key (up to three pairs of targets
+   that read alike, and "and N more") wraps onto more lines at the right, inside its pane (T134) */
+.scan__name { color: var(--c-accent); flex: 0 0 auto; max-width: 60%; min-width: 0; overflow: hidden;
+              text-overflow: ellipsis; white-space: nowrap; }
+.scan__key { margin-left: auto; flex: 0 1 auto; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end;
+             align-items: baseline; gap: 0 var(--s-5); color: var(--c-text-3); letter-spacing: .08em; }
+.scan__k { display: flex; align-items: baseline; gap: var(--s-2); }
+.scan__k--target { color: var(--c-accent); }
+
+/* the rows run down each column, then on to the next one: a sorted list, not a grid */
+.scan__list { list-style: none; margin: 0; padding: 0; columns: 216px auto; column-gap: var(--s-4); column-rule: var(--hair); }
+.scan__row { display: grid; grid-template-columns: 10px 3.3em minmax(0, 1fr) auto; column-gap: 5px; align-items: baseline;
+             break-inside: avoid; font: 400 var(--t-m)/1.5 var(--f-ui); font-stretch: var(--w-cond); color: var(--c-text-2); }
+/* a spot with two places (a moon's surface and its belt): a small caption opens each place's rows
+   inside the one list, and never ends a column */
+.scan__sub { display: block; break-inside: avoid; break-after: avoid; padding-left: 15px;
+             line-height: calc(var(--t-m) * 1.5); color: var(--c-text-3); }
+.scan__n { font: 500 var(--t-l)/1.2 var(--f-ui); font-stretch: var(--w-cond); color: var(--c-text); text-align: right; }
+.scan__what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scan__x { color: var(--c-text-3); }
+
+/* the two marks: a plan target (a filled diamond, the accent) and a reading within 1% of a
+   target's (the sign for "about equal"); each has its words in the title's key */
+.scan__m { align-self: center; justify-self: center; font-style: normal; line-height: 1; }
+.scan__row--target, .scan__row--target .scan__n { color: var(--c-accent); }
+.scan__row--target .scan__m::before, .scan__k--target .scan__m::before {
+  content: ""; display: block; width: 9px; height: 9px; background: currentColor; transform: rotate(45deg); }
+.scan__row--near .scan__m::before, .scan__k--near .scan__m::before { content: "\2248"; font: 600 var(--t-m)/1 var(--f-ui); color: var(--c-text); }
+.scan__row--near .scan__what { color: var(--c-text); }
+
+.scan__foot { margin-top: var(--s-2); padding-top: var(--s-2); border-top: var(--hair);
+              color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
+
+/* Salvage: a few rows with longer words ("Scrap field, up to 30,000") */
+.scan--words .scan__list { columns: 400px auto; }
+/* ...and a wider number column: a Pyro scrap field's "10,000+" is 3 to 4 px wider than 3.3em (T134) */
+.scan--words .scan__row { grid-template-columns: 10px 3.8em minmax(0, 1fr) auto; }
+
+/* no list: one quiet line in its place (the spot is not in the ore table) */
+.scan--none { padding: var(--s-1) 0; }
+.scan--none > p { display: flex; align-items: baseline; gap: var(--s-4); min-width: 0; color: var(--c-text-2);
+                  font-size: var(--t-m); font-stretch: var(--w-semi); }
+.scan--none .cap { flex: none; }
+
+@container view (aspect-ratio <= .85) {           /* tall: the type tokens are a step larger */
+  .scan__list { columns: 250px auto; }
+  .scan--words .scan__list { columns: 440px auto; }
+}
+@container view (width < 1100px) {                /* a portrait screen: 16 px at the sides, so four columns hold "Hephaestanite" */
+  .scan { padding-left: var(--s-4); padding-right: var(--s-4); }
+}
+@container view (width < 860px) {                 /* narrow: the key under the title */
+  .scan__title { flex-wrap: wrap; }
+  .scan__key { margin-left: 0; }
+}
+
 /* ----------------------------------------------------------- Claude terminal
    Stage 4b-D: xterm.js in #term-screen (its own styles come from /vendor/xterm/xterm.css, linked before
    this sheet, and from <style> elements it makes with the page's nonce); the bar's mark, hint, caution

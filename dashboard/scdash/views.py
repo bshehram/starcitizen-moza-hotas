@@ -521,6 +521,169 @@ def _current_leg(ctx):
     return ctx.run["legs"][i] if i is not None else None
 
 
+# The scan readings list on the Mining and Salvage views (design/scan/SCAN.md, "The data").
+MAX_SCAN_ROWS = 40            # rows over all groups; past it the first in the list's order stay
+MAX_SCAN_GROUPS = 4
+MAX_SCAN_NAME = 40
+MAX_SCAN_TITLE = 80
+MAX_SCAN_FOOT = 240
+MAX_SCAN_PAIRS = 3            # pairs of plan targets that read within 1% of each other, named in the key
+TIMES = "×"              # the sign before a count: "×3"
+SCAN_NOTE = "Spot not in the ore table: no list of readings, and look-alikes are unknown."
+SCAN_NOTE_NO_TABLE = "The ore table is missing: no list of readings, and look-alikes are unknown."
+SALVAGE_KIND_WORDS = {"hull piece": ("Hull piece", "Hull pieces"), "scrap": ("Scrap piece", "Scrap field")}
+
+
+def _cut(text, n):
+    text = text if isinstance(text, str) else ""
+    return text if len(text) <= n else text[:n - 1].rstrip() + "…"
+
+
+def _or_words(items):
+    """['a', 'b', 'c'] -> 'a, b or c'."""
+    items = list(items)
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " or " + items[-1]
+
+
+def _bounded(groups):
+    """At most MAX_SCAN_ROWS rows over the groups, the first in the list's own order; a group left
+    with no row is not sent. (groups, how many rows were left out)."""
+    left, more, out = MAX_SCAN_ROWS, 0, []
+    for g in groups[:MAX_SCAN_GROUPS]:
+        keep = g["rows"][:max(0, left)]
+        more += len(g["rows"]) - len(keep)
+        left -= len(keep)
+        if keep:
+            out.append({"label": g["label"], "rows": keep})
+    for g in groups[MAX_SCAN_GROUPS:]:
+        more += len(g["rows"])
+    return out, more
+
+
+def _scan_block(title, groups, foot=None):
+    groups, more = _bounded(groups)
+    if not groups:
+        return None
+    return {"title": _cut(title, MAX_SCAN_TITLE), "groups": groups, "more": more, "foot": foot}
+
+
+def _mining_scan(ctx, spot, targets):
+    """The Mining view's list: every reading of the spot's ship rocks, the targets (`targets`, the
+    ore names the view shows as plan targets; empty for a spot's own ores) marked, and the readings
+    a target row lists as its look-alikes here marked `near` within the same group."""
+    s = ctx.ref.spot_scan(spot)
+    if not s["spot_known"]:
+        return None
+    tset = {norm(o) for o in targets}
+    groups, pairs = [], []
+    for g in s["groups"]:
+        alike = set()
+        for r in g["rows"]:
+            if norm(r["ore"]) in tset:
+                alike.update((norm(a[0]), a[1]) for a in r["alike"])
+        rows = []
+        for r in g["rows"]:
+            target = norm(r["ore"]) in tset
+            rows.append({"scan": number(r["scan"]), "name": _cut(r["ore"], MAX_SCAN_NAME),
+                         "count": "%s%d" % (TIMES, r["rocks"]), "target": target,
+                         "near": not target and (norm(r["ore"]), r["scan"]) in alike})
+            # Two targets that read alike: both keep the target's mark (a target row is never
+            # `near`), and the key names the pair (the user's choice, 2026-12-01).
+            if target and (norm(r["ore"]), r["scan"]) in alike:
+                for t in g["rows"]:
+                    if norm(t["ore"]) in tset and norm(t["ore"]) != norm(r["ore"]) and \
+                            (norm(r["ore"]), r["scan"]) in {(norm(a[0]), a[1]) for a in t["alike"]}:
+                        pair = "%s, %s" % tuple(_cut(x, MAX_SCAN_NAME) for x in sorted(
+                            (t["ore"], r["ore"]), key=lambda o: next(i for i, x in enumerate(g["rows"]) if x["ore"] == o)))
+                        if pair not in pairs:
+                            pairs.append(pair)
+        groups.append({"label": g["label"], "rows": rows})
+    out = _scan_block("Readings at %s" % (s["name"] or spot), groups)
+    if out:
+        out["pairs"] = pairs[:MAX_SCAN_PAIRS]
+    return out
+
+
+def _salvage_signature(readings):
+    """The one signature every hull piece and scrap row shares, or None."""
+    sigs = {r["signature"] for r in readings if r["kind"] in ("hull piece", "scrap")}
+    return next(iter(sigs)) if len(sigs) == 1 else None
+
+
+def _mining_foot(ctx, spot):
+    """What else reads at the spot and is not a ship rock: salvage (from salvage.json, the spot's own
+    rows only) and the hand and ROC rocks' per-rock values. Null when no part applies; cut at a
+    whole part."""
+    parts = []
+    sv = ctx.ref.salvage_scan(spot)
+    if sv and sv["here"]:
+        rows = sv["readings"]
+        sig = _salvage_signature(rows)
+        if sig:
+            bits = []
+            hull = sorted({(r["scan_min"], r["min"]) for r in rows if r["kind"] == "hull piece" and r["min"] == r["max"]})
+            if hull:
+                bits.append("%s is %s hull piece%s" % (_or_words(number(x[0]) for x in hull),
+                                                       _or_words(str(x[1]) for x in hull),
+                                                       "" if [x[1] for x in hull] == [1] else "s"))
+            scrap = [r["scan_max"] for r in rows if r["kind"] == "scrap"]
+            if scrap:
+                bits.append("up to %s a scrap field" % number(max(scrap)))
+            if bits:
+                parts.append("salvage reads in %ss (%s)" % (number(sig), ", ".join(bits)))
+        der = sorted({r["signature"] for r in rows if r["kind"] == "derelict"})
+        if der:
+            parts.append("%s a derelict" % _or_words(number(x) for x in der))
+    s = ctx.ref.spot_scan(spot)
+    if s["hand"]:
+        parts.append("%s each hand deposit" % _or_words(number(x) for x in s["hand"]))
+    if s["vehicle"]:
+        parts.append("%s each ROC deposit" % _or_words(number(x) for x in s["vehicle"]))
+    while parts:
+        text = "Not ship rocks: %s." % ", ".join(parts)
+        if len(text) <= MAX_SCAN_FOOT:
+            return text
+        parts.pop()
+    return None
+
+
+def _salvage_row(r):
+    n, lo, hi = r["scan_min"], r["min"], r["max"]
+    if r["kind"] == "derelict":
+        return {"scan": number(n), "name": _cut("Derelict · %s" % (r["name"] or "unnamed"), MAX_SCAN_NAME),
+                "count": None, "target": False, "near": False}
+    word = _cut(r["kind"].capitalize(), MAX_SCAN_NAME)
+    one, many = SALVAGE_KIND_WORDS.get(r["kind"], (word, word))
+    if lo == hi:
+        return {"scan": number(n), "name": one if lo == 1 else many, "count": "%s%d" % (TIMES, lo),
+                "target": False, "near": False}
+    return {"scan": "%s+" % number(n), "name": _cut("%s, up to %s" % (many, number(r["scan_max"])), MAX_SCAN_NAME),
+            "count": "%s%d to %s%d" % (TIMES, lo, TIMES, hi), "target": False, "near": False}
+
+
+def _salvage_scan(ctx, spot):
+    """The Salvage view's list: what the records place at the spot, or at any field when the table
+    does not have it. Null when the table is missing or holds no reading."""
+    sv = ctx.ref.salvage_scan(spot)
+    if not sv or not sv["readings"]:
+        return None
+    title = ("Scan readings at %s" % sv["name"] if sv["name"] else "Scan readings here") if sv["here"] \
+        else "Scan readings · any field"
+    foot = []
+    sig = _salvage_signature(sv["readings"])
+    if sig:
+        foot.append("Every hull piece and scrap piece reads %s: reading ÷ %s = pieces." % (number(sig), number(sig)))
+    if sv["cargo"]:
+        foot.append("A lone %s can also be a cargo container." % number(sv["cargo"]))
+    while foot and len(" ".join(foot)) > MAX_SCAN_FOOT:          # cut at a whole sentence
+        foot.pop()
+    out = _scan_block(title, [{"label": None, "rows": [_salvage_row(r) for r in sv["readings"]]}],
+                      " ".join(foot) or None)
+    if out:
+        out["pairs"] = []
+    return out
+
+
 def mining_view(ctx):
     leg = _current_leg(ctx)
     targets = _targets(ctx)
@@ -564,6 +727,20 @@ def mining_view(ctx):
         alike_text = "None within 1%% at %s." % spot_name
     else:
         alike_text = "Spot not in the ore table: look-alikes unknown."
+    # The scan readings list, its foot and its note, each made in a guard of its own: a fault in
+    # one costs that part only, not the view (board replaces a model that raises).
+    scan = scan_note = None
+    try:
+        scan = _mining_scan(ctx, spot, [o["name"] for o in ores] if planned else [])
+    except Exception:
+        scan = None
+    if scan:
+        try:
+            scan["foot"] = _mining_foot(ctx, spot)
+        except Exception:
+            scan["foot"] = None
+    elif ores and not ref["spot_known"]:
+        scan_note = SCAN_NOTE if ctx.ref.has_ores() else SCAN_NOTE_NO_TABLE
     body = None
     if leg:
         e = {}
@@ -582,6 +759,8 @@ def mining_view(ctx):
             "ores": ores,
             "goal": materials_block(ctx, [t["ore"] for t in targets]) if planned else materials_block(ctx),
             "alike": alike_text,
+            "scan": scan,
+            "scan_note": scan_note,
             "refine": _refine_rows(ctx, [o["name"] for o in ores]),
             "contract": _contract_of_view(ctx, "mining"),
             "controls": controls(ctx, "mining")}
@@ -669,10 +848,15 @@ def salvage_view(ctx):
         sell = {"title": "Sell at %s" % (ctx.names.place_name(place) if place else sv["sell_at"]), "rows": rows,
                 "foot": "aUEC per SCU · UEX, %s" % _date_words(max(dates)) if dates else None}
     leg = _current_leg(ctx)
+    try:                                       # its own guard: a fault here costs the list only
+        scan = _salvage_scan(ctx, _spot(ctx, leg))
+    except Exception:
+        scan = None
     return {"view": "salvage",
             "where": (leg or {}).get("to") or _here_name(ctx),
             "goal": g, "hold": hold,
             "next": sv.get("next") or (leg or {}).get("do"),
+            "scan": scan,
             "contract": _contract_of_view(ctx, "salvage"),
             "sell": sell,
             "controls": controls(ctx, "salvage")}

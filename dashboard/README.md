@@ -26,7 +26,11 @@ at the main menu (red when the stick base or the throttle is missing), Travel du
 jump, Mining, Salvage, Combat, Cargo or Mission by the contract, the run's leg or the ship,
 Refinery and Selling at the plan's places, Now otherwise, and Idle when no game runs. Alerts run
 across the top of the view (at most three, the rest counted on one line); timers are inside the
-views; the latest events are at the bottom.
+views; the latest events are at the bottom. Mining and Salvage also list every scan reading the
+place can give, from the game's own records, sorted so a number on the scanner can be looked up
+at a glance: on Mining each ore's rocks at each cluster size, with your targets and anything
+within 1% of them marked; on Salvage the hull pieces, scrap fields and derelicts. The dashboard
+cannot read the scanner itself.
 
 **With the mouse, at the desk.** The cells at the right end of the status strip: *Live* (the
 dashboard chooses), the menu button, and *Rig reference*. The menu picks a view by hand (it stays

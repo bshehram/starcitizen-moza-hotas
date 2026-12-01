@@ -464,5 +464,352 @@ class ReferenceViewsTest(unittest.TestCase):
         self.assertEqual(rows[0]["value"], "218,400")
 
 
+BUILD = ("4.10.201.48085", "13220821")      # the build the pinned counts below were read from
+
+
+def raw_table(name):
+    return json.loads((lib.DASHBOARD / "reference" / name).read_text(encoding="utf-8"))
+
+
+def raw_groups(ores, sp):
+    """The Mining list's rows of a spot, computed here from the raw ores.json and nothing of
+    refdata or views: per rock mix, each ship row's rock and its own cluster preset (the one the
+    row names), signature times each size, one more at 1 where the entry has `alone`; one row per
+    (ore, rocks); ascending. One unlabeled group unless every mix is of one setting and the
+    settings all differ. [(label, [(scan, ore, rocks)])]"""
+    per, sett = {}, {}
+    for r in sp["rocks"].get("ship") or []:
+        rk = ores[r["ore"]]["rocks"][r["rock"]]
+        sett.setdefault(r["mix"], set()).add(rk["setting"])
+        for c in rk["clusters"]:
+            if c["preset"] != r.get("cluster"):
+                continue
+            for z in c["sizes"]:
+                per.setdefault(r["mix"], set()).add((rk["signature"] * z["rocks"], r["ore"], z["rocks"]))
+            if "alone" in c:
+                per.setdefault(r["mix"], set()).add((rk["signature"], r["ore"], 1))
+    mixes = [m for m in sp["mixes"] if m in per]
+    labels = [{"surface": "Surface", "asteroid": "Asteroids"}.get(next(iter(sett[m]))) if len(sett[m]) == 1 else None
+              for m in mixes]
+    if len(mixes) > 1 and None not in labels and len(set(labels)) == len(labels):
+        out = [(lab, sorted(per[m])) for lab, m in zip(labels, mixes)]
+        return sorted(out, key=lambda g: g[0] != "Surface")
+    return [(None, sorted(set().union(*(per[m] for m in mixes))))] if mixes else []
+
+
+class ScanReadingsTest(unittest.TestCase):
+    """The scan readings list on the Mining and Salvage views (design/scan/SCAN.md, "Done when" 3
+    to 5): the rows against the raw table, the marks, the bounds, and a fault costing only its part."""
+
+    @classmethod
+    def setUpClass(cls):
+        from types import SimpleNamespace
+        from scdash import views
+        cls.views = views
+        cls.ores = raw_table("ores.json")
+        cls.ref = RefData()
+        cls.ctx = SimpleNamespace(ref=cls.ref)
+        cls.this_build = (cls.ores["_meta"]["build"], cls.ores["_meta"]["change"]) == BUILD
+
+    def model_rows(self, scan):
+        return [(g["label"], [(int(r["scan"].replace(",", "")), r["name"], int(r["count"].lstrip("×")))
+                              for r in g["rows"]]) for g in scan["groups"]]
+
+    def test_every_spot_against_the_raw_table(self):
+        counts, lone = {}, []
+        for sid, sp in self.ores["spots"].items():
+            with self.subTest(spot=sid):
+                want = raw_groups(self.ores["ores"], sp)
+                scan = self.views._mining_scan(self.ctx, sid, [])
+                if not want:
+                    self.assertIsNone(scan)
+                    continue
+                got = self.model_rows(scan)
+                self.assertEqual(got, want)
+                for _label, rows in got:
+                    self.assertEqual([r[0] for r in rows], sorted(r[0] for r in rows), "sorted as numbers")
+                    self.assertEqual(len(rows), len({(r[1], r[2]) for r in rows}), "one row per ore and size")
+                counts[sid] = [(g[0], len(g[1])) for g in got]
+                if any(r[2] == 1 for g in got for r in g[1]):
+                    lone.append(sid)
+        if not self.this_build:
+            self.skipTest("the counts are of build %s" % BUILD[0])
+        one = {k: v[0][1] for k, v in counts.items() if len(v) == 1}
+        self.assertEqual(len(one), 77)
+        self.assertEqual((min(one.values()), max(one.values())), (11, 26))
+        self.assertEqual(counts["yela"], [("Surface", 14), ("Asteroids", 15)])
+        self.assertEqual(counts["terminus"], [("Surface", 20), ("Asteroids", 15)])
+        self.assertEqual(counts["pyr1-l1-field"], [(None, 12)])
+        self.assertEqual(len(lone), 31)
+        self.assertNotIn("arc-l4-field", lone)
+
+    def near(self, sid, target):
+        scan = self.views._mining_scan(self.ctx, sid, [target])
+        return [(g["label"], r["name"], int(r["scan"].replace(",", ""))) for g in scan["groups"] for r in g["rows"]
+                if r["near"]]
+
+    def test_near_is_the_tables_look_alikes_and_plain_arithmetic(self):
+        for sid, sp in self.ores["spots"].items():
+            ship = sorted({r["ore"] for r in sp["rocks"].get("ship") or []})
+            for ore in ship:
+                with self.subTest(spot=sid, target=ore):
+                    scan = self.views._mining_scan(self.ctx, sid, [ore])
+                    got = {(g["label"], r["name"], int(r["scan"].replace(",", ""))) for g in scan["groups"]
+                           for r in g["rows"] if r["near"]}
+                    arith = set()
+                    for g in scan["groups"]:
+                        t = [int(r["scan"].replace(",", "")) for r in g["rows"] if r["name"] == ore]
+                        for r in g["rows"]:
+                            n = int(r["scan"].replace(",", ""))
+                            if r["name"] != ore and any(abs(n - x) <= 0.01 * x for x in t):
+                                arith.add((g["label"], r["name"], n))
+                    self.assertEqual(got, arith)
+                    self.assertTrue(all(r["target"] == (r["name"] == ore) for g in scan["groups"] for r in g["rows"]))
+                    if len(scan["groups"]) == 1:
+                        m = self.ref.mining([ore], sid)["ores"][0]
+                        self.assertEqual({(n, s) for _l, n, s in got},
+                                         {(a["ore"], a["scan"]) for r in m["reads"] for a in r["alike_here"]})
+        if not self.this_build:
+            self.skipTest("the cases are of build %s" % BUILD[0])
+        bases = self.near("stanton-asteroid-mining-bases", "Aluminum")
+        self.assertEqual(sorted(n for _l, n, _s in bases), ["Ice"] * 3 + ["Iron"] * 3 + ["Silicon"] * 3)
+        self.assertEqual({n for _l, n, _s in self.near("fairo", "Gold")}, {"Bexalite"})
+        self.assertEqual(len(self.near("fairo", "Gold")), 3)
+        self.assertEqual(self.near("yela", "Agricium"), [])
+        t = self.near("terminus", "Agricium")
+        self.assertEqual([(lab, n) for lab, n, _s in t], [("Surface", "Titanium")] * 3)
+
+    def test_marks_with_letter_case_and_a_target_elsewhere(self):
+        scan = self.views._mining_scan(self.ctx, "cru-l5-field", ["beryl", "AGRICIUM", "Quantainium"])
+        rows = [r for g in scan["groups"] for r in g["rows"]]
+        self.assertEqual({r["name"] for r in rows if r["target"]}, {"Beryl", "Agricium"})
+        self.assertNotIn("Quantainium", {r["name"] for r in rows})
+        self.assertEqual(scan["title"], "Readings at CRU L5")
+        none = self.views._mining_scan(self.ctx, "cru-l5-field", [])
+        self.assertFalse(any(r["target"] or r["near"] for g in none["groups"] for r in g["rows"]))
+
+    def test_two_targets_that_read_alike_are_named_as_a_pair(self):
+        """The user's choice (2026-12-01, review T134): both keep the target's mark, no target row is
+        ever `near`, and the key names the pair."""
+        for spot, targets, pair in (("fairo", ["Gold", "Bexalite"], "Gold, Bexalite"),
+                                    ("terminus", ["Agricium", "Titanium"], "Titanium, Agricium")):
+            with self.subTest(spot=spot):
+                scan = self.views._mining_scan(self.ctx, spot, targets)
+                rows = [r for g in scan["groups"] for r in g["rows"]]
+                self.assertEqual(scan["pairs"], [pair])
+                self.assertFalse([r for r in rows if r["target"] and r["near"]], "a target row is never near")
+                self.assertEqual({r["name"] for r in rows if r["target"]}, set(targets))
+        self.assertEqual(self.views._mining_scan(self.ctx, "terminus", ["Agricium"])["pairs"], [])
+        # a pair is two targets: Copper and Silicon read like Iron at the bases but are not targets
+        # (review T134's mutant F1d made ["Copper, Iron", "Silicon, Iron", "Iron, Aluminum"])
+        self.assertEqual(self.views._mining_scan(self.ctx, "stanton-asteroid-mining-bases", ["Aluminum", "Iron"])["pairs"],
+                         ["Iron, Aluminum"])
+        self.assertEqual(self.views._mining_scan(self.ctx, "fairo", ["gold", "BEXALITE"])["pairs"], ["Gold, Bexalite"])
+
+    def test_the_rules_todays_data_cannot_show(self):
+        """A made-up table for what no spot of today's shows (review T134's data-neutral survivors):
+        a rock's own cluster preset, not all of them; "Surface" first; three mixes with two of one
+        setting are one group; a look-alike counts only where `same_spots` has the spot; and a spot
+        whose readings are all of another shape reads as any field."""
+        size = lambda n, scan, looks=(): {"rocks": n, "chance": 1.0, "scan": scan, "lookalikes": list(looks)}
+        ores = {"ores": {
+            "A": {"rocks": {
+                "RA_S": {"mode": "ship", "setting": "surface", "signature": 1000, "clusters": [
+                    {"preset": "P1", "clustering": 100, "sizes": [size(2, 2000, [
+                        {"ore": "B", "rocks": 2, "scan": 2010, "diff": 10, "same_spots": ["elsewhere"]}])]},
+                    {"preset": "P2", "clustering": 100, "sizes": [size(5, 5000)]}]},
+                "RA_A": {"mode": "ship", "setting": "asteroid", "signature": 1100, "clusters": [
+                    {"preset": "P1", "clustering": 100, "sizes": [size(2, 2200)]}]}}},
+            "B": {"rocks": {"RB_S": {"mode": "ship", "setting": "surface", "signature": 1005, "clusters": [
+                {"preset": "P1", "clustering": 100, "sizes": [size(2, 2010)]}]}}}},
+            "spots": {
+                "two": {"name": "Two", "mixes": ["MA", "MS"], "rocks": {"ship": [
+                    {"ore": "A", "rock": "RA_A", "share": 0.5, "mix": "MA", "cluster": "P1"},
+                    {"ore": "A", "rock": "RA_S", "share": 0.5, "mix": "MS", "cluster": "P1"}]}},
+                "three": {"name": "Three", "mixes": ["M1", "M2", "M3"], "rocks": {"ship": [
+                    {"ore": "A", "rock": "RA_S", "share": 0.3, "mix": "M1", "cluster": "P1"},
+                    {"ore": "B", "rock": "RB_S", "share": 0.3, "mix": "M2", "cluster": "P1"},
+                    {"ore": "A", "rock": "RA_A", "share": 0.3, "mix": "M3", "cluster": "P1"}]}}}}
+        good = {"kind": "hull piece", "signature": 2000, "min": 2, "max": 2, "scan_min": 4000, "scan_max": 4000}
+        salvage = {"spots": {"odd": {"name": "Odd", "readings": [dict(good, min="two")]}},
+                   "any": {"readings": [good]}, "others": {}}
+        from types import SimpleNamespace
+        with lib.TempDir() as d:
+            (d / "ores.json").write_text(json.dumps(ores), encoding="utf-8")
+            (d / "salvage.json").write_text(json.dumps(salvage), encoding="utf-8")
+            ctx = SimpleNamespace(ref=RefData(folder=d))
+            two = self.views._mining_scan(ctx, "two", [])
+            self.assertEqual(self.model_rows(two), [("Surface", [(2000, "A", 2)]), ("Asteroids", [(2200, "A", 2)])],
+                             "the row's own preset (P1, not P2's 5,000), and Surface first")
+            three = self.views._mining_scan(ctx, "three", ["A"])
+            self.assertEqual([g["label"] for g in three["groups"]], [None], "two mixes of one setting: one group")
+            self.assertFalse(any(r["near"] for g in three["groups"] for r in g["rows"]),
+                             "B 2,010 is within 1% of A 2,000, but the table pairs them only elsewhere")
+            odd = self.views._salvage_scan(ctx, "odd")
+            self.assertEqual(odd["title"], "Scan readings · any field")
+        bare = SimpleNamespace(salvage_scan=lambda spot: {"here": True, "name": None, "cargo": None, "readings": [
+            good, {"kind": "a very long kind of thing nobody has named yet " * 2, "name": None, "signature": 5,
+                   "min": 1, "max": 1, "scan_min": 5, "scan_max": 5}]},
+            spot_scan=lambda spot: {"hand": list(range(1000, 61000, 1000)), "vehicle": []})
+        s = self.views._salvage_scan(SimpleNamespace(ref=bare), "x")
+        self.assertEqual(s["title"], "Scan readings here", "a spot with readings and no name is not 'any field'")
+        self.assertLessEqual(max(len(r["name"]) for r in s["groups"][0]["rows"]), self.views.MAX_SCAN_NAME)
+        foot = self.views._mining_foot(SimpleNamespace(ref=bare), "x")
+        self.assertEqual(foot, "Not ship rocks: salvage reads in 2,000s (4,000 is 2 hull pieces).",
+                         "past 240 characters the last part goes whole")
+
+    def test_mining_foot(self):
+        foot = self.views._mining_foot(self.ctx, "arc-l4-field")
+        self.assertEqual(foot, "Not ship rocks: salvage reads in 2,000s (2,000, 4,000 or 6,000 is 1, 2 or 3 hull "
+                               "pieces, up to 30,000 a scrap field), 3,000 a derelict.")
+        yela = self.views._mining_foot(self.ctx, "yela")
+        self.assertTrue(yela.endswith("1,700 or 1,850 a derelict, 3,000 each hand deposit, 4,000 each ROC deposit."), yela)
+        moon = next(s for s in self.ores["spots"] if s not in raw_table("salvage.json")["spots"])
+        self.assertNotIn("salvage", self.views._mining_foot(self.ctx, moon))
+        from types import SimpleNamespace
+        bare = SimpleNamespace(salvage_scan=lambda spot: None, spot_scan=lambda spot: {"hand": [], "vehicle": []})
+        self.assertIsNone(self.views._mining_foot(SimpleNamespace(ref=bare), "x"), "no part applies: no foot")
+
+    def test_salvage_lists(self):
+        here = self.views._salvage_scan(self.ctx, "arc-l4-field")
+        self.assertEqual(here["title"], "Scan readings at ARC L4")
+        self.assertEqual([(r["scan"], r["name"], r["count"]) for r in here["groups"][0]["rows"]],
+                         [("2,000", "Hull piece", "×1"), ("3,000", "Derelict · 890", None),
+                          ("4,000", "Hull pieces", "×2"), ("6,000", "Hull pieces", "×3"),
+                          ("6,000+", "Scrap field, up to 30,000", "×3 to ×15")])
+        self.assertEqual(here["foot"], "Every hull piece and scrap piece reads 2,000: reading ÷ 2,000 = pieces. "
+                                       "A lone 1,700 can also be a cargo container.")
+        anyf = self.views._salvage_scan(self.ctx, None)
+        self.assertEqual(anyf["title"], "Scan readings · any field")
+        rows = [(r["scan"], r["name"]) for r in anyf["groups"][0]["rows"]]
+        self.assertEqual(len(rows), 9)
+        self.assertEqual(rows[2:4], [("2,000", "Derelict · Redeemer"), ("2,000", "Hull piece")])
+        self.assertTrue(all(not r["target"] and not r["near"] for r in anyf["groups"][0]["rows"]))
+        moon = next(s for s in self.ores["spots"] if s not in raw_table("salvage.json")["spots"])
+        self.assertEqual(self.views._salvage_scan(self.ctx, moon)["title"], "Scan readings · any field")
+
+    def test_bounds_keep_the_first_rows_in_order(self):
+        from types import SimpleNamespace
+        g = [{"label": lab, "rows": [{"scan": 1000 + i * 10 + k, "ore": "Ore%02d" % i, "rocks": 2, "alike": []}
+                                     for i in range(30)]} for k, lab in enumerate(("Surface", "Asteroids"))]
+        fake = SimpleNamespace(spot_scan=lambda spot: {"spot_known": True, "name": "X", "groups": g, "hand": [],
+                                                       "vehicle": []})
+        scan = self.views._mining_scan(SimpleNamespace(ref=fake), "x", [])
+        self.assertEqual(scan["more"], 20)
+        self.assertEqual([len(x["rows"]) for x in scan["groups"]], [30, 10])
+        self.assertEqual([r["name"] for x in scan["groups"] for r in x["rows"]],
+                         ["Ore%02d" % i for i in range(30)] + ["Ore%02d" % i for i in range(10)])
+        many = [{"label": "G%d" % i, "rows": [{"scan": 5, "ore": "A", "rocks": 1, "alike": []}]} for i in range(6)]
+        fake = SimpleNamespace(spot_scan=lambda spot: {"spot_known": True, "name": "<img src=x>" * 20, "groups": many,
+                                                       "hand": [], "vehicle": []})
+        scan = self.views._mining_scan(SimpleNamespace(ref=fake), "x", [])
+        self.assertEqual((len(scan["groups"]), scan["more"]), (4, 2))
+        self.assertLessEqual(len(scan["title"]), self.views.MAX_SCAN_TITLE)
+
+    def mining_at(self, code, ref=None, plan=True):
+        st = ReferenceViewsTest().state_at(code, ref)
+        return board.build(st, ReferenceViewsTest().example() if plan else None, {}, 1.8e9 + 61)
+
+    def test_unknown_spot_gives_the_note(self):
+        from scdash import views
+        raw = (lib.DASHBOARD / "plan.example.json").read_text(encoding="utf-8").replace('"cru-l5-field"', '"no-such-spot"')
+        st = ReferenceViewsTest().state_at("LOC_RR_S2_L5")
+        p = board.build(st, plan_of(json.loads(raw)), {}, 1.8e9 + 61)
+        m = p["model"]
+        self.assertEqual(m["spot"], "no-such-spot")
+        self.assertEqual(p["view"]["name"], "mining")
+        self.assertIsNone(m["scan"])
+        self.assertEqual(m["scan_note"], views.SCAN_NOTE)
+        self.assertTrue(m["ores"])
+        # no ores to show (no targets, a spot the table lacks): no note, the view's empty block
+        raw = json.loads(raw)
+        for run in raw["runs"]:
+            run["targets"] = []
+        for o in raw["objectives"]:
+            o.pop("materials", None)
+        p = board.build(ReferenceViewsTest().state_at("LOC_RR_S2_L5"), plan_of(raw), {}, 1.8e9 + 61)
+        self.assertEqual((p["view"]["name"], p["model"]["ores"], p["model"]["scan"], p["model"]["scan_note"]),
+                         ("mining", [], None, None))
+
+    def test_a_missing_ore_table_is_said_as_such(self):
+        """With ores.json missing the plan's targets still show, and the note blames the table, not
+        the spot (review T134)."""
+        from scdash import views
+        import shutil
+        with lib.TempDir() as d:
+            for f in ("contracts.json", "ships.json", "refineries.json", "controls.json", "shops.json",
+                      "resources.json", "salvage.json"):
+                shutil.copy(lib.DASHBOARD / "reference" / f, d / f)
+            ref = RefData(folder=d)
+            p = self.mining_at("LOC_RR_S2_L5", ref)
+        m = p["model"]
+        self.assertEqual(p["problems"], [])
+        self.assertTrue(m["ores"])
+        self.assertIsNone(m["scan"])
+        self.assertEqual(m["scan_note"], views.SCAN_NOTE_NO_TABLE)
+        self.assertIn("ores (missing)", ref.loaded)
+
+    def test_a_missing_or_odd_salvage_table_costs_only_its_part(self):
+        import shutil
+        with lib.TempDir() as d:
+            for f in ("ores.json", "contracts.json", "ships.json", "refineries.json", "controls.json", "shops.json",
+                      "resources.json"):
+                shutil.copy(lib.DASHBOARD / "reference" / f, d / f)
+            p = self.mining_at("LOC_RR_S2_L5", RefData(folder=d))
+            self.assertEqual(p["problems"], [])
+            self.assertTrue(p["model"]["scan"]["groups"])
+            self.assertNotIn("salvage", p["model"]["scan"]["foot"] or "")
+            ref = RefData(folder=d)
+            st = ReferenceViewsTest().state_at("RR_CRU_L4", ref, how="inventory")
+            p = board.build(st, ReferenceViewsTest().example("rmc"), {"view": None}, 1.8e9 + 61)
+            self.assertEqual((p["view"]["name"], p["model"]["scan"]), ("salvage", None))
+            self.assertIn("salvage (missing)", ref.loaded)
+            for odd in ('{"spots": [1, 2], "any": "x", "others": 5}', '{"spots": {"cru-l4-field": {"readings": '
+                        '[{"kind": "hull piece", "scan_min": "x", "scan_max": 2}]}}}', '[]', '{'):
+                with self.subTest(table=odd):
+                    (d / "salvage.json").write_text(odd, encoding="utf-8")
+                    ref = RefData(folder=d)
+                    st = ReferenceViewsTest().state_at("RR_CRU_L4", ref, how="inventory")
+                    p = board.build(st, ReferenceViewsTest().example("rmc"), {"view": None}, 1.8e9 + 61)
+                    self.assertEqual(p["problems"], [])
+                    self.assertIsNone(p["model"]["scan"])
+                    self.assertTrue(p["model"]["goal"])
+
+    def test_a_fault_costs_only_its_part(self):
+        boom = mock.Mock(side_effect=RuntimeError("broken"))
+        with mock.patch.object(RefData, "salvage_scan", boom):
+            p = self.mining_at("LOC_RR_S2_L5", RefData())
+            m = p["model"]
+            self.assertEqual(p["problems"], [])
+            self.assertTrue(m["scan"]["groups"])
+            self.assertIsNone(m["scan"]["foot"], "the foot alone is lost")
+            st = ReferenceViewsTest().state_at("RR_CRU_L4", RefData(), how="inventory")
+            p = board.build(st, ReferenceViewsTest().example("rmc"), {"view": None}, 1.8e9 + 61)
+            self.assertEqual((p["problems"], p["model"]["scan"]), ([], None))
+            self.assertTrue(p["model"]["goal"])
+        with mock.patch.object(RefData, "spot_scan", boom):
+            p = self.mining_at("LOC_RR_S2_L5", RefData())
+            m = p["model"]
+            self.assertEqual(p["problems"], [])
+            self.assertIsNone(m["scan"])
+            self.assertIsNone(m["scan_note"], "a fault at a known spot is no note")
+            self.assertIn("None within 1%", m["alike"])
+            self.assertTrue(m["ores"])
+
+    def test_the_model_on_the_views(self):
+        m = self.mining_at("LOC_RR_S2_L5")["model"]
+        self.assertEqual(m["scan"]["title"], "Readings at CRU L5")
+        self.assertEqual(len(m["scan"]["groups"][0]["rows"]), 15)
+        self.assertEqual([r["name"] for r in m["scan"]["groups"][0]["rows"] if r["target"]], ["Beryl"] * 2 + ["Agricium", "Beryl", "Agricium", "Agricium"])
+        self.assertIsNone(m["scan_note"])
+        self.assertIn("None within 1%", m["alike"], "the sentence stays in the model")
+        from scdash import events as E
+        st = ReferenceViewsTest().state_at("LOC_RR_S3_L4")
+        st.apply(E.ChannelJoined("s", 5, 1.8e9 + 70, "Drake Golem", "Pilot_Example"))
+        m = board.build(st, None, {}, 1.8e9 + 71)["model"]
+        self.assertEqual(m["ores_from"], "spot")
+        self.assertFalse(any(r["target"] or r["near"] for g in m["scan"]["groups"] for r in g["rows"]), "no marks")
+
+
 if __name__ == "__main__":
     unittest.main()

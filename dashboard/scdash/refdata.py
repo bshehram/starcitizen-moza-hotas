@@ -8,7 +8,8 @@ keeping only the fields the views use: the full table never exists in memory. Me
 2026-11-27: contracts 0.7 MB this way.
 
 Each table is read on first use and kept: contracts when the first contract appears, ships when
-the first ship does, prices only when a view shows a price, ores only for the Mining view. A
+the first ship does, prices only when a view shows a price, ores for the Mining view (and for
+the Salvage view, to find its spot), salvage for the two views' scan readings lists. A
 missing or unreadable file gives an empty table and the answers say so ("no table"); nothing
 here raises.
 
@@ -162,11 +163,33 @@ def _ores_hook(d):
     if "rocks" in d and "chance" in d and "scan" in d:
         return ("Z", d.get("rocks"), d.get("chance"), d.get("scan"),
                 tuple(x for x in d.get("lookalikes") or () if isinstance(x, tuple)))
+    if "scan" in d and "lookalikes" in d and "rocks" not in d:               # a rock alone (`alone`)
+        return ("A", d.get("scan"), tuple(x for x in d.get("lookalikes") or () if isinstance(x, tuple)))
     if "ore" in d and "rock" in d and "share" in d:                           # a spot's rock row
-        return ("M", _s(d.get("ore")), _s(d.get("rock")), d.get("share"))
+        return ("M", _s(d.get("ore")), _s(d.get("rock")), d.get("share"), _s(d.get("mix")), _s(d.get("cluster")))
     if "resistance" in d and "instability" in d:                              # element figures
         return None
     return d
+
+
+def _salvage_hook(d):
+    # Keep each spot's readings and the cargo containers' value; drop the pieces and the cluster
+    # presets (the record of where the readings come from: no lookup needs them).
+    if "scan_min" in d and "scan_max" in d and "kind" in d:                  # a reading
+        return ("R", _s(d.get("kind")), _s(d.get("name")), d.get("signature"), d.get("min"), d.get("max"),
+                d.get("scan_min"), d.get("scan_max"))
+    if "kind" in d and "signature" in d and "src" in d:                       # a piece
+        return None
+    if "sizes" in d and "clustering" in d:                                    # a cluster preset
+        return None
+    return d
+
+
+def _int(x):
+    return x if isinstance(x, int) and not isinstance(x, bool) else None
+
+
+SETTING_LABEL = {"surface": "Surface", "asteroid": "Asteroids"}
 
 
 def _num(x):
@@ -191,9 +214,10 @@ class RefData:
         self._prices = None
         self._prices_lower = None
         self._ores = None
+        self._salvage = None
         self._words = None
         self._words_for = None
-        self._cache = {"contract": {}, "ship": {}, "mining": {}}
+        self._cache = {"contract": {}, "ship": {}, "mining": {}, "spot_scan": {}, "salvage_scan": {}}
         self.loaded = []                  # which tables were read, in order (for status and tests)
 
     def _note(self, name, ok):
@@ -611,6 +635,135 @@ class RefData:
         result = {"spot": spot, "spot_name": sp.get("name") if isinstance(sp, dict) else None,
                   "spot_known": isinstance(sp, dict), "ores": out}
         return _remember(self._cache["mining"], key, result)
+
+    def has_ores(self):
+        """Was ores.json read? (False: missing or not JSON; "ores (missing)" in `loaded`.)"""
+        self._ore_table()
+        return "ores" in self.loaded
+
+    def spot_scan(self, spot):
+        """Every reading a ship's scanner can get from the ship rocks at a spot (design/scan/SCAN.md):
+        {"spot_known", "name", "groups": [{"label", "rows": [{"scan", "ore", "rocks", "alike"}]}],
+        "hand": [signature, ...], "vehicle": [...]}. A row is one (ore, rocks) of a group: each cluster
+        size of the rock the spot's row names (its own cluster preset), and the rock alone at 1 where
+        the table gives it `alone`; ascending by scan, then ore. `alike` is that reading's look-alikes
+        whose `same_spots` holds this spot, as (ore, scan). One group with no label, unless the spot
+        has several rock mixes, each of one setting, the settings all different: then one group per
+        mix, "Surface" before "Asteroids". `hand` and `vehicle` are the distinct per-rock signatures
+        of the spot's hand-mined and ROC rocks. A row naming a rock the table lacks, or one with no
+        signature or no cluster, is skipped. Cached per spot."""
+        hit = self._cache["spot_scan"].get(spot)
+        if hit is not None:
+            return hit
+        t = self._ore_table()
+        sp = t["spots"].get(spot) if spot else None
+        if not isinstance(sp, dict):
+            return _remember(self._cache["spot_scan"], spot,
+                             {"spot_known": False, "name": None, "groups": [], "hand": [], "vehicle": []})
+        rows_of = sp.get("rocks") if isinstance(sp.get("rocks"), dict) else {}
+
+        def rock(ore, code):
+            o = t["ores"].get(ore)
+            rk = (o.get("rocks") or {}).get(code) if isinstance(o, dict) and isinstance(o.get("rocks"), dict) else None
+            return rk if isinstance(rk, dict) else None
+
+        by_mix, settings = {}, {}
+        for r in rows_of.get("ship") or []:
+            if not (isinstance(r, tuple) and r[0] == "M" and len(r) >= 6):
+                continue
+            ore, code, mix, preset = r[1], r[2], r[4], r[5]
+            rk = rock(ore, code)
+            sig = _int(rk.get("signature")) if rk else None
+            cls = [c for c in rk.get("clusters") or [] if isinstance(c, dict)] if rk else []
+            if not sig or not cls:
+                continue
+            own = [c for c in cls if c.get("preset") == preset] or cls
+            reads = by_mix.setdefault(mix, {})
+            settings.setdefault(mix, set()).add(rk.get("setting"))
+            for c in own:
+                found = [(z[1], z[3], z[4]) for z in c.get("sizes") or () if isinstance(z, tuple) and z[0] == "Z"]
+                a = c.get("alone")
+                if isinstance(a, tuple) and a[0] == "A":
+                    found.append((1, a[1], a[2]))
+                for n, scan, looks in found:
+                    if not (_int(n) and _int(scan)):
+                        continue
+                    alike = [(x[1], x[2]) for x in looks
+                             if isinstance(x, tuple) and len(x) == 4 and x[0] == "L" and spot in x[3] and _int(x[2])]
+                    key = (ore, n, scan)
+                    if key in reads:
+                        reads[key] = reads[key] + [x for x in alike if x not in reads[key]]
+                    else:
+                        reads[key] = alike
+        mixes = [m for m in (sp.get("mixes") or []) if m in by_mix] + sorted(
+            (m for m in by_mix if m not in (sp.get("mixes") or [])), key=lambda m: str(m))
+
+        def group(label, keys):
+            rows = {}
+            for m in keys:
+                for k, alike in by_mix[m].items():
+                    rows[k] = rows[k] + [x for x in alike if x not in rows[k]] if k in rows else list(alike)
+            return {"label": label, "rows": [{"scan": k[2], "ore": k[0], "rocks": k[1], "alike": v}
+                                             for k, v in sorted(rows.items(), key=lambda kv: (kv[0][2], kv[0][0], kv[0][1]))]}
+        labels = [SETTING_LABEL.get(next(iter(settings[m]))) if len(settings[m]) == 1 else None for m in mixes]
+        if len(mixes) > 1 and None not in labels and len(set(labels)) == len(labels):
+            groups = [group(lab, [m]) for lab, m in zip(labels, mixes)]
+            groups.sort(key=lambda g: g["label"] != "Surface")
+        else:
+            groups = [group(None, mixes)] if mixes else []
+
+        def sigs(mode):
+            out = set()
+            for r in rows_of.get(mode) or []:
+                if isinstance(r, tuple) and r[0] == "M":
+                    rk = rock(r[1], r[2])
+                    if rk and _int(rk.get("signature")):
+                        out.add(rk["signature"])
+            return sorted(out)
+        result = {"spot_known": True, "name": sp.get("name") if isinstance(sp.get("name"), str) else None,
+                  "groups": groups, "hand": sigs("hand"), "vehicle": sigs("vehicle")}
+        return _remember(self._cache["spot_scan"], spot, result)
+
+    def _salvage_table(self):
+        if self._salvage is None:                  # read once; False: missing or not JSON
+            data = _load(self.folder / "salvage.json", _salvage_hook)
+            self._salvage = data if isinstance(data, dict) else False
+            self._note("salvage", self._salvage is not False)
+        return self._salvage or None
+
+    def salvage_scan(self, spot):
+        """The salvage readings a ship's scanner can get at a spot, from salvage.json: {"here",
+        "name", "readings", "cargo"}: the spot's own readings with `here` true, or those of every
+        preset (`any`) with `here` false when the table does not have the spot. A reading is
+        {"kind", "name", "signature", "min", "max", "scan_min", "scan_max"}; `cargo` is the cargo
+        containers' one value, or None. None when the table is missing or not JSON. Rows of
+        another shape are skipped; a table of another shape raises nothing and gives no rows."""
+        hit = self._cache["salvage_scan"].get(spot)
+        if hit is not None:
+            return hit or None
+        data = self._salvage_table()
+        if data is None:
+            return None
+
+        def reads(rows):
+            out = []
+            for r in rows if isinstance(rows, list) else ():
+                if isinstance(r, tuple) and r[0] == "R" and isinstance(r[1], str) and all(_int(x) for x in r[3:]):
+                    out.append({"kind": r[1], "name": r[2] if isinstance(r[2], str) else None, "signature": r[3],
+                                "min": r[4], "max": r[5], "scan_min": r[6], "scan_max": r[7]})
+            return out
+        spots = data.get("spots") if isinstance(data.get("spots"), dict) else {}
+        sp = spots.get(spot) if spot else None
+        here = isinstance(sp, dict) and bool(reads(sp.get("readings")))
+        if here:
+            name, rows = sp.get("name") if isinstance(sp.get("name"), str) else None, reads(sp.get("readings"))
+        else:
+            anyr = data.get("any") if isinstance(data.get("any"), dict) else {}
+            name, rows = None, reads(anyr.get("readings"))
+        others = data.get("others") if isinstance(data.get("others"), dict) else {}
+        cc = others.get("cargo_container") if isinstance(others.get("cargo_container"), dict) else {}
+        result = {"here": here, "name": name, "readings": rows, "cargo": _int(cc.get("signature")) or None}
+        return _remember(self._cache["salvage_scan"], spot, result)
 
     def spot_ores(self, spot, n=4):
         """The ship-mineable ores at a spot, the most common first (for a Mining view with no

@@ -4180,5 +4180,338 @@ class LiveTextsBeforeTheFit(unittest.TestCase):
         self.assertEqual(late, {}, "texts written after the view was fitted")
 
 
+# ---------------------------------------------------------------- the scan readings list (T063)
+SCAN_UNTIL = "2026-11-26T23:23:00.000Z"      # run_a.log: arrived at ARC-L4 in the Golem
+
+
+def scan_plan(targets, spot=None, name="Scan A"):
+    """RUN_A_PLAN with its targets (ore, min quality) and, when given, the mining leg's spot; the
+    run's name tells the scenes apart on the page ("plan: <name>" in the head)."""
+    p = json.loads(json.dumps(RUN_A_PLAN))
+    run = p["runs"][0]
+    run["name"] = name
+    run["targets"] = [{"ore": o, "min_quality": q} for o, q in targets]
+    p["objectives"][0]["materials"] = [{"name": o, "need_scu": 2.22, "held_scu": 0.4 + 0.3 * i, "min_quality": q}
+                                       for i, (o, q) in enumerate(targets)]
+    if spot:
+        run["legs"][0]["spot"] = spot
+    return p
+
+
+def scan_salvage_plan(to, spot=None):
+    """A salvage run whose first leg is `to`, at `spot` when given (a key the tables lack: the
+    any-field list; else the leg's place, ARC-L4)."""
+    p = json.loads(json.dumps(RUN_A_PLAN))
+    run = p["runs"][0]
+    run.update(name="Scrap run", kind="salvage", targets=[])
+    run["salvage"] = {"goal": {"name": "RMC", "for": "repairs", "need_scu": 12, "held_scu": 4.5},
+                      "next": "Scrape the hull pieces, then tractor the scrap.", "sell_at": "MIC-L2",
+                      "keep": ["RMC"], "sell": ["Construction Materials"]}
+    run["legs"][0].update(to=to, view="salvage", do="Find hull pieces")
+    if spot:
+        run["legs"][0]["spot"] = spot
+    return p
+
+
+SCAN_SCENES = {
+    "m1": scan_plan([("Tungsten", 600)], name="Scan one"),
+    "m2": scan_plan([("Tungsten", 600), ("Taranite", 700)], name="Scan two"),
+    "m3": scan_plan([("Tungsten", 600), ("Taranite", 700), ("Corundum", 500)], name="Scan three"),
+    "yela": scan_plan([("Agricium", 600)], spot="yela", name="Scan Yela"),
+    "bases": scan_plan([("Aluminum", 500)], spot="stanton-asteroid-mining-bases", name="Scan bases"),
+    "terminus": scan_plan([("Agricium", 600)], spot="terminus", name="Scan Terminus"),
+    "unknown": scan_plan([("Tungsten", 600)], spot="an-unlisted-rock", name="Scan nowhere"),
+    "fairo2": scan_plan([("Gold", 600), ("Bexalite", 600)], spot="fairo", name="Scan Fairo two"),
+    "terminus2": scan_plan([("Agricium", 600), ("Titanium", 600)], spot="terminus", name="Scan Terminus two"),
+    "s_pyro": scan_salvage_plan("A Pyro field", spot="pyr1-l1-field"),
+    "s_here": scan_salvage_plan("ARC-L4 field"),
+    "s_any": scan_salvage_plan("A wreck off nowhere", spot="an-unlisted-wreck"),
+}
+SCAN_TOKEN = {k: (v["runs"][0]["legs"][0]["to"] if k.startswith("s_") else "plan: " + v["runs"][0]["name"])
+              for k, v in SCAN_SCENES.items()}
+
+# The model as it arrives, changed on the way when a test asks: `__scanName` replaces the first
+# row's name, `__scanMore` sets `more`, `__scanDrop` takes `scan` and `scan_note` out (a model from
+# an older service).
+SCAN_REWRITE = r"""
+(() => {
+  const Real = window.EventSource;
+  window.__scanName = null; window.__scanMore = null; window.__scanDrop = false; window.__scanSeen = 0;
+  const W = function (url) {
+    const es = new Real(url);
+    const add = es.addEventListener.bind(es);
+    es.addEventListener = (type, fn, opt) => add(type, (e) => {
+      if (type === "state") window.__scanSeen++;
+      if (type !== "state" || (window.__scanName === null && window.__scanMore === null && !window.__scanDrop
+                               && !window.__scanPairs)) return fn(e);
+      const p = JSON.parse(e.data);
+      const m = (p.board && p.board.model) || {};
+      if (window.__scanDrop) { delete m.scan; delete m.scan_note; }
+      else if (m.scan && m.scan.groups && m.scan.groups.length) {
+        if (window.__scanName !== null) m.scan.groups[0].rows[0].name = window.__scanName;
+        if (window.__scanMore !== null) m.scan.more = window.__scanMore;
+        if (window.__scanPairs) m.scan.pairs = window.__scanPairs;
+      }
+      fn({ data: JSON.stringify(p) });
+    }, opt);
+    return es;
+  };
+  W.CLOSED = Real.CLOSED; W.OPEN = Real.OPEN; W.CONNECTING = Real.CONNECTING;
+  window.EventSource = W;
+})();
+"""
+
+# What the scan block shows and what the fit dropped.
+SCAN_INFO = r"""
+(() => {
+  const host = document.getElementById("view-host");
+  const blk = host.querySelector(":scope > .blk.scan, :scope > .blk.scan--none");
+  const rows = blk ? Array.from(blk.querySelectorAll(".scan__row")) : [];
+  return {
+    block: blk ? blk.className : null, cut: blk ? blk.dataset.cut || null : null,
+    shown: !!(blk && !blk.classList.contains("is-cut") && blk.getClientRects().length),
+    rows: rows.length, targets: rows.filter((r) => r.classList.contains("scan__row--target")).length,
+    near: rows.filter((r) => r.classList.contains("scan__row--near")).length,
+    ones: rows.filter((r) => (r.querySelector(".scan__x") || {}).textContent === "×1").length,
+    numbers: rows.map((r) => r.querySelector(".scan__n").textContent),
+    names: rows.map((r) => r.querySelector(".scan__what").textContent),
+    subs: blk ? Array.from(blk.querySelectorAll(".scan__list > .scan__sub")).map((n) => n.textContent) : [],
+    lists: blk ? blk.querySelectorAll(".scan__list").length : 0,
+    key: blk ? Array.from(blk.querySelectorAll(".scan__key > .scan__k")).map((n) => n.textContent) : [],
+    foot: blk ? (blk.querySelector(".scan__foot") || {}).textContent || null : null,
+    footCut: blk && blk.querySelector(".scan__foot") ? blk.querySelector(".scan__foot").dataset.cut || null : null,
+    clipped: rows.map((r) => r.querySelector(".scan__what")).filter((n) => n.getClientRects().length && n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent),
+    alikePane: Array.from(host.querySelectorAll(".cap")).some((n) => n.textContent === "Look-alikes here"),
+    mainCut: !!host.querySelector(':scope > .blk[data-key="main"].is-cut'),
+    oresCut: Array.from(host.querySelectorAll(".ores .ore")).map((n) => n.classList.contains("is-cut")),
+    anyCut: Array.from(host.querySelectorAll(".is-cut")).map((n) => n.dataset.key || n.className.replace(" is-cut", "")),
+    over: document.getElementById("view").classList.contains("is-over"),
+  };
+})()
+"""
+SHAPES = ((1920, 1080, "on"), (1920, 1080, "off"), (1080, 1920, "on"), (1080, 1920, "off"))
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class ScanReadingsInTheBrowser(unittest.TestCase):
+    """The scan readings list on the Mining and Salvage views (design/scan/SCAN.md, "Done when" 6):
+    one service following run_a.log to the arrival at ARC-L4, one browser, and the plan.json
+    rewritten for each scene (the service rereads it), as the design's mockup drew them."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scene = Scene("run_a.log", until=SCAN_UNTIL, plan=SCAN_SCENES["m1"], terminal=True)
+        cls.addClassCleanup(cls.scene.stop)
+        cls.scene.start()
+        cls.edge = Edge(find_edge())
+        cls.addClassCleanup(cls.edge.close)
+        cls.page = cls.edge.new_page(cls.scene.url, before=(GUARD, SCAN_REWRITE))
+        cls.addClassCleanup(cls.page.close)
+        if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
+            raise AssertionError("the page drew nothing")
+        cls.at = "m1"
+
+    def tearDown(self):
+        self.page.js("window.__scanName = null; window.__scanMore = null; window.__scanDrop = false; window.__scanPairs = null")
+        self.page.js("document.documentElement.dataset.terminal = 'on'")
+        self.page.size(1920, 1080)
+
+    def load(self, name, force=False):
+        """Write the scene's plan and wait until the page draws it."""
+        if name != self.at or force:
+            plan = SCAN_SCENES[name]
+            if force:                         # the same scene again, its goal moved: a new model, so a new message
+                plan = json.loads(json.dumps(plan))
+                plan["objectives"][0]["materials"][0]["held_scu"] = round(0.1 + (time.time() % 1), 3)
+            path = self.scene.inst.data / "plan.json"
+            tmp = path.with_name("plan.json.tmp")
+            tmp.write_text(json.dumps(shift_plan(plan, self.scene.delta)), encoding="utf-8")
+            os.replace(tmp, path)
+            type(self).at = name
+        tok = SCAN_TOKEN[name]
+        view = "salvage" if name.startswith("s_") else "mining"
+        self.assertTrue(self.page.wait("document.getElementById('view-host').className === 'v v--%s' && "
+                                       "document.getElementById('view-host').textContent.includes(%s)"
+                                       % (view, json.dumps(tok)), 20), "the page did not draw scene %s" % name)
+
+    def shape(self, w, h, term):
+        self.page.size(w, h)
+        self.page.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
+        time.sleep(0.4)
+        return self.page.js(SCAN_INFO)
+
+    def test_two_targets_keep_the_list_and_drop_the_pair(self):
+        self.load("m2")
+        i = self.shape(1920, 1080, "on")
+        self.assertEqual((i["rows"], i["targets"], i["lists"]), (15, 6, 1), i)
+        self.assertEqual(i["block"], "blk scan frame")
+        self.assertEqual(i["cut"], "2")
+        self.assertEqual(i["footCut"], "5")
+        self.assertTrue(i["shown"], i)
+        self.assertEqual(i["clipped"], [])
+        self.assertFalse(i["alikePane"], "the list replaces the look-alike sentence")
+        self.assertTrue(i["mainCut"], "with two targets the Goal and Refine pair goes first: %s" % i)
+        self.assertEqual(i["oresCut"], [False, False])
+        self.assertEqual(i["key"], ["plan target", "none within 1%"])
+        nums = [int(x.replace(",", "")) for x in i["numbers"]]
+        self.assertEqual(nums, sorted(nums), "ascending as numbers")
+        self.assertFalse(i["over"])
+        i = self.shape(1080, 1920, "off")
+        self.assertEqual(i["anyCut"], [], "the tall shape holds everything: %s" % i)
+        self.assertFalse(i["over"])
+
+    def test_three_targets_cut_the_list_and_no_ore(self):
+        self.load("m3")
+        i = self.shape(1920, 1080, "on")
+        self.assertEqual(i["oresCut"], [False, False, False], i)
+        self.assertFalse(i["shown"], "the list goes before any ore: %s" % i)
+        self.assertTrue(i["mainCut"], i)
+        self.assertFalse(i["over"])
+
+    def test_a_spot_of_two_places_has_two_captions_in_one_list(self):
+        self.load("yela")
+        i = self.shape(1920, 1080, "off")
+        self.assertEqual((i["subs"], i["lists"], i["rows"]), (["Surface", "Asteroids"], 1, 29), i)
+        self.assertTrue(i["shown"])
+        self.load("terminus")
+        i = self.shape(1920, 1080, "off")
+        self.assertEqual((i["rows"], i["subs"], i["ones"]), (35, ["Surface", "Asteroids"], 3), i)
+        self.assertEqual(i["clipped"], [])
+        self.assertTrue(i["shown"], i)
+        # a caption never ends a column: the row after it starts at the same left edge
+        bad = self.page.js("""Array.from(document.querySelectorAll('.scan__sub')).filter((s) => {
+            const n = s.nextElementSibling; return !n || Math.round(n.getBoundingClientRect().left) !== Math.round(s.getBoundingClientRect().left);
+          }).map((s) => s.textContent)""")
+        self.assertEqual(bad, [])
+
+    def test_look_alikes_are_marked_and_keyed(self):
+        self.load("bases")
+        i = self.shape(1920, 1080, "off")
+        self.assertEqual((i["targets"], i["near"]), (3, 9), i)
+        self.assertEqual(i["key"], ["plan target", "within 1% of a target"])
+
+    def test_salvage_any_field_lists_nine_rows(self):
+        self.load("s_any")
+        i = self.shape(1920, 1080, "on")
+        self.assertEqual(i["block"], "blk scan frame scan--words")
+        self.assertEqual(i["cut"], "3")
+        self.assertEqual(i["rows"], 9, i)
+        self.assertEqual(i["numbers"].count("2,000"), 2)
+        k = i["numbers"].index("2,000")
+        self.assertEqual(i["names"][k:k + 2], ["Derelict · Redeemer", "Hull piece"])
+        self.assertEqual(i["key"], [], "no target, no rows left out: no key")
+        self.assertIn("reading ÷ 2,000 = pieces", i["foot"] or "")
+        self.assertFalse(i["over"])
+        self.load("s_here")
+        i = self.shape(1920, 1080, "on")
+        self.assertEqual((i["rows"], i["numbers"]), (5, ["2,000", "3,000", "4,000", "6,000", "6,000+"]), i)
+        self.assertEqual(self.page.js("document.querySelector('.scan__name').textContent"), "Scan readings at ARC L4")
+
+    def test_spot_not_in_the_table_gives_one_line(self):
+        self.load("unknown")
+        i = self.shape(1920, 1080, "on")
+        self.assertEqual(i["block"], "blk scan--none", i)
+        self.assertFalse(i["alikePane"])
+        text = self.page.js("document.querySelector('.blk.scan--none').textContent")
+        self.assertTrue(text.startswith("Readings here") and "Spot not in the ore table" in text, text)
+
+    def test_a_hostile_name_is_text_and_the_key_counts_what_was_left_out(self):
+        self.load("m1")
+        self.page.js("window.__scanName = '<img src=x id=pwnscan onerror=\"document.title=1\">'; window.__scanMore = 6")
+        self.load("m1", force=True)
+        self.assertTrue(self.page.wait("(document.querySelector('.scan__what') || {}).textContent === '<img src=x id=pwnscan onerror=\"document.title=1\">'", 10))
+        self.assertIsNone(self.page.js("document.getElementById('pwnscan') && 'img'"))
+        i = self.page.js(SCAN_INFO)
+        self.assertEqual(i["key"][-1], "and 6 more", i)
+        self.assertEqual(self.page.js("window.__guard"), {"markup": [], "csp": []})
+
+    def test_a_model_from_an_older_service_draws_the_view_as_before(self):
+        self.load("m1")
+        self.page.js("window.__scanDrop = true")
+        self.load("m1", force=True)
+        self.assertTrue(self.page.wait("!document.querySelector('#view-host > .blk.scan')", 10))
+        self.page.size(1920, 1080)
+        self.page.js("document.documentElement.dataset.terminal = 'off'")
+        time.sleep(0.4)
+        self.assertTrue(self.page.js(SCAN_INFO)["alikePane"], "the look-alike pane is back")
+
+    def test_the_list_is_not_rebuilt_on_the_tick(self):
+        self.load("m1")
+        self.shape(1920, 1080, "off")
+        self.page.js("document.querySelector('#view-host > .blk.scan').__mark = 7")
+        time.sleep(2.5)
+        self.assertEqual(self.page.js("(document.querySelector('#view-host > .blk.scan') || {}).__mark || null"), 7)
+
+    def test_the_list_is_not_rebuilt_by_a_message_that_leaves_it_alone(self):
+        """A new message (the goal moved) redraws what changed, not the list (review T134's W4)."""
+        self.load("m1")
+        self.shape(1920, 1080, "off")
+        self.page.js("document.querySelector('#view-host > .blk.scan').__mark = 8")
+        for _ in range(2):
+            seen = self.page.js("window.__scanSeen")
+            self.load("m1", force=True)
+            self.assertTrue(self.page.wait("window.__scanSeen > %d" % seen, 10), "no new message came")
+            time.sleep(0.3)
+            self.assertEqual(self.page.js("(document.querySelector('#view-host > .blk.scan') || {}).__mark || null"), 8)
+
+    def test_two_targets_that_read_alike_keep_their_marks_and_the_key_names_them(self):
+        """The user's choice (2026-12-01): both diamonds stay, and the key names the pair."""
+        for name, key, n in (("fairo2", "Gold, Bexalite within 1%", 6), ("terminus2", "Titanium, Agricium within 1%", 9)):
+            self.load(name)
+            i = self.shape(1920, 1080, "off")
+            self.assertEqual(i["key"], ["plan target", key], i)
+            self.assertEqual((i["targets"], i["near"]), (n, 0), i)
+            both = self.page.js("document.querySelectorAll('.scan__row--target.scan__row--near').length")
+            self.assertEqual(both, 0)
+
+    def test_a_full_key_wraps_inside_its_pane_and_the_title_keeps_its_width(self):
+        """Six key entries (a target, a look-alike, three pairs, "and 6 more": not reachable with
+        today's data) stay inside the list's pane, and the title is not squeezed (review T134: the
+        key never wrapped, ran 223 px past its pane and took the title's width)."""
+        self.load("bases")
+        self.page.js("window.__scanMore = 6; window.__scanPairs = ['Silicon, Iron', 'Silicon, Aluminum', 'Ice, Iron']")
+        self.load("bases", force=True)
+        self.assertTrue(self.page.wait("document.querySelectorAll('.blk.scan .scan__key > .scan__k').length === 6", 10))
+        probe = """(() => { const b = document.querySelector('#view-host > .blk.scan'), k = b.querySelector('.scan__key'),
+            n = b.querySelector('.scan__name'), bb = b.getBoundingClientRect(), kb = k.getBoundingClientRect(), nb = n.getBoundingClientRect();
+            return {keyOut: Math.round(kb.right - bb.right), overlap: Math.round(nb.right - kb.left),
+                    nameW: Math.round(nb.width), clipped: n.scrollWidth > n.clientWidth + 1,
+                    out: Array.from(k.children).filter((c) => c.getBoundingClientRect().right > bb.right + 0.5).length}; })()"""
+        for w, h, term in SHAPES:
+            self.shape(w, h, term)
+            p = self.page.js(probe)
+            with self.subTest(shape="%dx%d %s" % (w, h, term)):
+                self.assertLessEqual(p["keyOut"], 0, p)
+                self.assertEqual(p["out"], 0, p)
+                self.assertLessEqual(p["overlap"], 0, p)
+                self.assertFalse(p["clipped"], "the title keeps its width: %s" % p)
+                self.assertGreater(p["nameW"], 200, p)
+
+    def test_a_pyro_scrap_number_stays_in_its_column(self):
+        """"10,000+" on a Pyro field fits the Salvage list's number column in every shape (review
+        T134: it was 3 to 4 px wider than 3.3em and ran into its name)."""
+        self.load("s_pyro")
+        for w, h, term in SHAPES:
+            i = self.shape(w, h, term)
+            self.assertIn("10,000+", i["numbers"], i)
+            wide = self.page.js("Array.from(document.querySelectorAll('.blk.scan .scan__n')).filter((n) => "
+                                "n.getClientRects().length && (n.scrollWidth > n.clientWidth || "
+                                "n.getBoundingClientRect().right > n.nextElementSibling.getBoundingClientRect().left + 0.5))"
+                                ".map((n) => n.textContent)")
+            self.assertEqual(wide, [], "%dx%d %s" % (w, h, term))
+
+    def test_no_small_type_on_either_view_in_the_four_shapes(self):
+        problems = []
+        for name in ("m2", "bases", "terminus", "s_any", "s_here", "unknown"):
+            self.load(name)
+            for w, h, term in SHAPES:
+                self.shape(w, h, term)
+                problems += ["%s %dx%d %s: %s" % (name, w, h, term, x) for x in self.page.js(SMALL_TYPE)]
+                over = self.page.js("document.getElementById('view').classList.contains('is-over')")
+                if over:
+                    problems.append("%s %dx%d %s: the view overflows" % (name, w, h, term))
+        self.assertEqual(problems, [])
+
+
 if __name__ == "__main__":
     unittest.main()

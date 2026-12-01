@@ -358,7 +358,7 @@ as above; each other table changes only in `_meta.generator` and `_meta.generate
 
 | View | Key | Rule |
 | --- | --- | --- |
-| mining | `scan` | Null when the spot is not known or has no ship rows. `groups` as `spot_scan` gives them (a label is null, "Surface" or "Asteroids"). `target`: the view shows plan targets (`ores_from` is "plan") and the row's ore is one. `near`: not a target, and some target row **of the same group** lists this (ore, reading) in its `alike`. At a one-place spot those are exactly the pairs today's sentence names. |
+| mining | `scan` | Null when the spot is not known or has no ship rows. `groups` as `spot_scan` gives them (a label is null, "Surface" or "Asteroids"). `target`: the view shows plan targets (`ores_from` is "plan") and the row's ore is one. `near`: not a target, and some target row **of the same group** lists this (ore, reading) in its `alike`. At a one-place spot those are exactly the pairs today's sentence names, except that two **targets** that read alike are not marked near: they are named in the key instead ("Gold, Bexalite within 1%", `scan.pairs`; the user's choice of 2026-12-01, after `T134` found the key said "none within 1%"). |
 | mining | `scan_note` | When `spot_known` is false and the view has ores to show, the sentence without its caption: "Spot not in the ore table: no list of readings, and look-alikes are unknown." (the page writes the caption "Readings here" before it: T067, from the mockup). Else null. |
 | mining | `alike` | Unchanged in the model. The page draws it only when `scan` and `scan_note` are both null. |
 | salvage | `scan` | From `salvage_scan(spot)`, the spot found as Mining finds its own (`_spot`). `{"title", "here", "groups", "more", "foot"}` with one group and a null label; null when the table is missing. Rows: a derelict is "Derelict · 890" with no count; a lone hull piece "Hull piece", "×1"; hull pieces "Hull pieces", "×2"; scrap "6,000+", "Scrap field, up to 30,000", "×3 to ×15". `target` and `near` are false on every Salvage row. |
@@ -425,7 +425,7 @@ on Salvage) from `drawBlocks`; `h()` and `t()` are the page's own:
 | Case | Result |
 | --- | --- |
 | `salvage.json` missing or not JSON | `salvage.scan` null, no block; the Mining foot has no salvage part. `RefData.loaded` says "salvage (missing)". |
-| `ores.json` missing | As today: no ores, the view's empty block; `scan` and `scan_note` null. |
+| `ores.json` missing | The plan's target ores still show, each marked not in the ore table; `scan` is null and `scan_note` is "The ore table is missing: no list of readings, and look-alikes are unknown." (the page writes "Readings here" before it). With no plan targets: no ores and the view's empty block, as before. (Corrected after the build's review, `T134`, 2026-12-01: the row said there would be no ores.) |
 | A spot row names a rock the table lacks, or a rock with no signature or no cluster | That row is skipped; the others are listed. |
 | A model from an older service (no `scan` key) | The page draws the view as today, the look-alike pane included. |
 | More than 40 rows | The first 40 drawn, "and N more" last in the title's key ("Bounds"). Drawn in the mockup with the limit mocked at 20: `sheets/more.png`. |

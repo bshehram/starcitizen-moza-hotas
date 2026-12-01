@@ -8,6 +8,8 @@ Writes these files next to this script:
   resources.json    the resource id in a commodity sale or purchase line -> the commodity's name
   ores.json         per ore: scan value per rock and per cluster size, look-alikes, rarity tier,
                     fixed quality values, where it spawns; plus `spots` (what spawns at each place)
+  salvage.json      what the same placement presets put out for salvage (hull pieces, scrap fields,
+                    derelicts): each one's scan value, and the readings a scan can give at each spot
   refineries.json   refining methods (from the game), the places with a refinery (from the game) and
                     yield bonus by station and ore (player-reported, from refineries.hand.json)
   controls.json     the controls strip per operator mode, worded from tools/regen_cards.py
@@ -77,9 +79,11 @@ DCB_ENTRY = 'Data\\Game2.dcb'
 SYSTEM_ROOTS = ('Data\\ObjectContainers\\PU\\system\\stanton\\stantonsystem.socpak',
                 'Data\\ObjectContainers\\PU\\system\\pyro\\pyrosystem.socpak',
                 'Data\\ObjectContainers\\PU\\system\\nyx\\nyxsystem.socpak')
-OUTPUTS = ('locations', 'resources', 'ores', 'refineries', 'controls', 'ships', 'contracts', 'shops', 'prices')
-MAIN_MAP = {'locations': 'locations', 'resources': 'resources', 'ores': 'ores', 'refineries': 'stations',
-            'controls': 'modes', 'ships': 'ships', 'contracts': 'contracts', 'shops': 'shops', 'prices': 'commodities'}
+OUTPUTS = ('locations', 'resources', 'ores', 'salvage', 'refineries', 'controls', 'ships', 'contracts', 'shops',
+           'prices')
+MAIN_MAP = {'locations': 'locations', 'resources': 'resources', 'ores': 'ores', 'salvage': 'pieces',
+            'refineries': 'stations', 'controls': 'modes', 'ships': 'ships', 'contracts': 'contracts', 'shops': 'shops',
+            'prices': 'commodities'}
 SOURCES = {
     'game': 'Read from the installed game files for this build: Data\\Game2.dcb records, '
             'Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) '
@@ -988,13 +992,16 @@ def build_ores(game, locs, ents, presets_by_pak):
     # ---- provider presets: what spawns where, and the cluster sizes used
     preset_info = {}
     harvest_to_rock = {}
+    harvest_to_class = {}               # HarvestablePreset -> the entity class's full record name
     for r in dc.records:
         if r['struct'] == 'HarvestablePreset':
             d = dc.record(r, 0)
             if d.get('entityClass'):
                 harvest_to_rock[r['name']] = short_record(d['entityClass'])
+                harvest_to_class[r['name']] = d['entityClass']
     cluster_cache = {}
     cluster_defs = {}
+    clustering = {}                     # cluster preset -> probabilityOfClustering, as the record gives it
 
     def cluster_preset(name):
         if name not in cluster_cache:
@@ -1004,7 +1011,22 @@ def build_ores(game, locs, ents, presets_by_pak):
             cluster_cache[name] = [{'min': p['minSize'], 'max': p['maxSize'],
                                     'chance': r3(p['relativeProbability'] / tot)}
                                    for p in sorted(ps, key=lambda p: (p['minSize'], p['maxSize']))]
+            clustering[short_record(name)] = d.get('probabilityOfClustering')
         return cluster_cache[name]
+
+    # Salvage, placed by the same presets in groups of its own (SCAN.md, "The data"): per preset the
+    # (group, entity class, cluster preset or None) of every harvestable with a weight above zero.
+    salvage = defaultdict(list)
+    salvage_clusters = {}
+
+    def salvage_cluster(name):
+        sn = short_record(name)
+        if sn not in salvage_clusters:
+            d = dc.record(name, 2) or {}
+            salvage_clusters[sn] = {'sizes': sorted([p['minSize'], p['maxSize']]
+                                                    for p in d.get('clusterParamsArray') or []),
+                                    'clustering': d.get('probabilityOfClustering')}
+        return sn
 
     GROUPS = {'SpaceShip_Mineables': 'ship', 'GroundVehicle_Mineables': 'vehicle', 'FPS_Mineables': 'hand'}
     for r in dc.records:
@@ -1013,7 +1035,16 @@ def build_ores(game, locs, ents, presets_by_pak):
         d = dc.record(r, 4)
         mix = {}
         for grp in d.get('harvestableGroups') or []:
-            mode = GROUPS.get(grp.get('groupName'))
+            gname = grp.get('groupName') or ''
+            if gname.startswith('Salvage_'):
+                for h in grp.get('harvestables') or []:
+                    cls = harvest_to_class.get(h.get('harvestable')) or h.get('harvestableEntityClass')
+                    if not cls or not h.get('relativeProbability') or h['relativeProbability'] <= 0:
+                        continue
+                    cl = h.get('clustering')
+                    salvage[short_record(r['name'])].append((gname, cls, salvage_cluster(cl) if cl else None))
+                continue
+            mode = GROUPS.get(gname)
             if not mode:
                 continue
             items = []
@@ -1069,12 +1100,23 @@ def build_ores(game, locs, ents, presets_by_pak):
                 spot_members[code].update(presets)
             else:
                 unplaced.append((pak, presets))
-    return elements, rocks, preset_info, cluster_defs, spot_members, unplaced
+    extra = {'clustering': clustering, 'salvage': dict(salvage), 'salvage_clusters': salvage_clusters}
+    return elements, rocks, preset_info, cluster_defs, spot_members, unplaced, extra
 
 
-def assemble_ores(game, locs, rocks, preset_info, cluster_defs, spot_members, hand_spots):
-    """Spots (grouping asteroid bases), found-lists, look-alikes and quality per ore."""
+def not_always(value):
+    """A cluster preset's probabilityOfClustering under 100: the rock does not always come in a
+    cluster, so it can stand alone. The one test made of the value: its scale is not known for every
+    preset (25 and 40 on the Legendary and Epic presets, 0.1 to 0.8 on the hull pieces' [verify]),
+    so it is never read as a chance."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value < 100
+
+
+def assemble_ores(game, locs, rocks, preset_info, cluster_defs, spot_members, hand_spots, clustering=None):
+    """Spots (grouping asteroid bases), found-lists, look-alikes and quality per ore. `clustering`
+    maps a cluster preset to its probabilityOfClustering as the record gives it."""
     dc = game.dc
+    clustering = clustering or {}
     places = locs.places
     spots = {}
     groups = defaultdict(list)
@@ -1113,15 +1155,34 @@ def assemble_ores(game, locs, rocks, preset_info, cluster_defs, spot_members, ha
                                          'rock': it['rock'], 'src': s['src']})
     # Scan readings and look-alikes, for ship rocks only: "reading = signature x rocks in the cluster"
     # is attested for a ship's scanner [ref]; for ROC and hand rocks it is not, so none is computed.
+    # A rock whose cluster preset does not always cluster also reads alone: its bare signature, at 1.
     readings = []
     for code, rk in sorted(rocks.items()):
         if not rk['signature'] or rk['mode'] != 'ship':
             continue
-        for _cp, sizes in sorted(rk['clusters'].items()):
+        for cp, sizes in sorted(rk['clusters'].items()):
             for sz in sizes:
                 if sz['min'] == sz['max']:
                     readings.append((rk['mode'], rk['ore'], sz['min'], rk['signature'] * sz['min'], code))
+            if not_always(clustering.get(cp)):
+                readings.append((rk['mode'], rk['ore'], 1, rk['signature'], code))
     readings = sorted(set(readings))
+
+    def lookalikes(code, rk, ore, scan):
+        dedup = {}
+        for (m2, o2, n2, s2, code2) in readings:
+            if m2 == rk['mode'] and o2 != ore and abs(s2 - scan) <= LOOKALIKE_FRACTION * scan:
+                # a shared spot counts only for the same setting (a moon's surface and
+                # the belt around it are both one spot, but not one scan)
+                shared = (rock_spots.get(code, set()) & rock_spots.get(code2, set())
+                          if rocks[code2]['setting'] == rk['setting'] else set())
+                k = (o2, n2, s2)
+                if k in dedup:
+                    dedup[k]['same_spots'] = sorted(set(dedup[k]['same_spots']) | shared)
+                else:
+                    dedup[k] = {'ore': o2, 'rocks': n2, 'scan': s2, 'diff': s2 - scan,
+                                'same_spots': sorted(shared)}
+        return sorted(dedup.values(), key=lambda x: (abs(x['diff']), x['ore'], x['rocks']))
     ores = {}
     by_ore = defaultdict(list)
     for code, rk in sorted(rocks.items()):
@@ -1142,22 +1203,15 @@ def assemble_ores(game, locs, rocks, preset_info, cluster_defs, spot_members, ha
                     if rk['signature'] and rk['mode'] == 'ship':
                         scan = rk['signature'] * n
                         c['scan'] = scan
-                        dedup = {}
-                        for (m2, o2, n2, s2, code2) in readings:
-                            if m2 == rk['mode'] and o2 != ore and abs(s2 - scan) <= LOOKALIKE_FRACTION * scan:
-                                # a shared spot counts only for the same setting (a moon's surface and
-                                # the belt around it are both one spot, but not one scan)
-                                shared = (rock_spots.get(code, set()) & rock_spots.get(code2, set())
-                                          if rocks[code2]['setting'] == rk['setting'] else set())
-                                k = (o2, n2, s2)
-                                if k in dedup:
-                                    dedup[k]['same_spots'] = sorted(set(dedup[k]['same_spots']) | shared)
-                                else:
-                                    dedup[k] = {'ore': o2, 'rocks': n2, 'scan': s2, 'diff': s2 - scan,
-                                                'same_spots': sorted(shared)}
-                        c['lookalikes'] = sorted(dedup.values(), key=lambda x: (abs(x['diff']), x['ore'], x['rocks']))
+                        c['lookalikes'] = lookalikes(code, rk, ore, scan)
                     out_sizes.append(c)
-                clusters.append({'preset': cp, 'sizes': out_sizes})
+                entry = {'preset': cp, 'sizes': out_sizes, 'clustering': clustering.get(cp)}
+                # The lone rock is not a size: an entry in sizes[] would reach the hero with a share
+                # nobody knows, so it has a key of its own.
+                if rk['signature'] and rk['mode'] == 'ship' and not_always(clustering.get(cp)):
+                    entry['alone'] = {'scan': rk['signature'],
+                                      'lookalikes': lookalikes(code, rk, ore, rk['signature'])}
+                clusters.append(entry)
             rk_out[code] = {'mode': rk['mode'], 'setting': rk['setting'], 'tier': rk['tier'],
                             'signature': rk['signature'], 'clusters': clusters, 'composition': rk['composition']}
         traces = []
@@ -1235,6 +1289,118 @@ def assemble_ores(game, locs, rocks, preset_info, cluster_defs, spot_members, ha
         for mode in s['rocks']:
             s['rocks'][mode].sort(key=lambda x: (-x['share'], x['ore'], x['rock'], x['mix']))
     return ores, spots
+
+
+# =========================================================================== salvage
+SALVAGE_KINDS = {'Salvage_FreshDerelicts': None,         # a derelict alone, scrap when it clusters
+                 'Salvage_BrokenShips_Poor': 'hull piece', 'Salvage_BrokenShips_Normal': 'hull piece',
+                 'Salvage_BrokenShips_Elite': 'hull piece'}
+CARGO_FOLDER = 'libs/foundry/records/entities/scitem/carryables/tractorbeamonly/'
+
+
+def slot4(dc, name, depth=3):
+    """Slot 4 of an entity class's radar signatures (the scan value), or None."""
+    d = dc.record(name, depth) or {}
+    for c in d.get('Components') or []:
+        if c and c.get('_type') == 'SSCSignatureSystemParams':
+            try:
+                v = c['radarProperties']['baseSignatureParams']['signatures'][4]
+            except (KeyError, IndexError, TypeError):
+                return None
+            return v if isinstance(v, (int, float)) and v > 0 else None
+    return None
+
+
+def derelict_name(cls):
+    """'SalvageableDebris_AresInferno' -> 'Ares Inferno': the class name after its first '_', split
+    at each lower-to-upper step. No ship table is consulted."""
+    tail = cls.split('_', 1)[1] if '_' in cls else cls
+    return re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', tail).replace('_', ' ')
+
+
+def build_salvage(game, salvage, clusters, ore_spots):
+    """reference/salvage.json (SCAN.md, "The data"): what the mining presets' salvage groups place,
+    the readings a ship's scanner can get from them at each ore spot and anywhere, and the cargo
+    containers' one value. `salvage` maps a preset to its (group, entity class, cluster preset)
+    rows; `clusters` a cluster preset to its size pairs and probabilityOfClustering."""
+    dc = game.dc
+    pieces, unknown, no_sig = {}, set(), set()
+    rows = {}                                     # preset -> [(kind, class short name, cluster)]
+    for preset, items in sorted(salvage.items()):
+        for gname, cls, cl in items:
+            kind = SALVAGE_KINDS.get(gname, 'unknown')
+            if kind == 'unknown':
+                unknown.add(gname)
+                continue
+            if kind is None:
+                kind = 'scrap' if cl else 'derelict'
+            short = short_record(cls)
+            if short not in pieces and short not in no_sig:
+                sig = slot4(dc, cls)
+                if sig is None:
+                    no_sig.add(short)
+                    continue
+                pieces[short] = {'kind': kind, 'name': derelict_name(short) if kind == 'derelict' else None,
+                                 'signature': int(sig), 'src': 'game'}
+            if short in no_sig:
+                continue
+            if pieces[short]['kind'] != kind:            # not on this build: kept as placed, and said
+                print('  salvage: %s is a %s in %s and a %s elsewhere' % (short, kind, preset, pieces[short]['kind']))
+            rows.setdefault(preset, []).append((kind, short, cl))
+    for g in sorted(unknown):
+        print('  salvage: group %r is none of %s: left out of the readings' % (g, ', '.join(SALVAGE_KINDS)))
+
+    def readings(presets):
+        derelicts, hull, scrap = {}, set(), {}
+        for p in presets:
+            for kind, short, cl in rows.get(p, ()):
+                sig = pieces[short]['signature']
+                c = clusters.get(cl) if cl else None
+                sizes = (c or {}).get('sizes') or []
+                lone = c is None or not sizes or not_always(c.get('clustering'))
+                if kind == 'derelict':
+                    derelicts[short] = sig
+                elif kind == 'hull piece':
+                    for a, b in sizes:
+                        hull.add((sig, a, b))
+                    if lone:
+                        hull.add((sig, 1, 1))
+                else:
+                    lo = 1 if lone else min(a for a, _ in sizes)
+                    hi = max([b for _, b in sizes] or [1])
+                    old = scrap.get(short)
+                    scrap[short] = (sig, min(lo, old[1]) if old else lo, max(hi, old[2]) if old else hi)
+        out = [{'kind': 'derelict', 'piece': k, 'name': derelict_name(k), 'signature': s, 'min': 1, 'max': 1,
+                'scan_min': s, 'scan_max': s} for k, s in derelicts.items()]
+        out += [{'kind': 'hull piece', 'signature': s, 'min': a, 'max': b, 'scan_min': s * a, 'scan_max': s * b}
+                for s, a, b in hull]
+        out += [{'kind': 'scrap', 'signature': s, 'min': a, 'max': b, 'scan_min': s * a, 'scan_max': s * b}
+                for s, a, b in scrap.values()]
+        return sorted(out, key=lambda x: (x['scan_min'], x['scan_max'], x['kind'], x.get('name') or ''))
+
+    spots = {}
+    for sid, s in sorted(ore_spots.items()):
+        r = readings(s.get('mixes') or [])
+        if r:
+            spots[sid] = {'name': s.get('name'), 'mixes': list(s.get('mixes') or []), 'src': s.get('src', 'game'),
+                          'readings': r}
+    used = {cl for items in rows.values() for _k, _s, cl in items if cl}
+    others = {}
+    vals = defaultdict(int)
+    for r in dc.records:
+        if r['struct'] == 'EntityClassDefinition' and CARGO_FOLDER in (r['file'] or '').replace('\\', '/').lower():
+            v = slot4(dc, r['name'])
+            if v is not None:
+                vals[int(v)] += 1
+    if len(vals) == 1:
+        (v, n), = vals.items()
+        others['cargo_container'] = {'signature': v, 'classes': n, 'src': 'game'}
+    out = {'pieces': sort_map(pieces),
+           'clusters': {k: {'sizes': clusters[k]['sizes'], 'clustering': clusters[k]['clustering']}
+                        for k in sorted(used)},
+           'spots': spots, 'any': {'readings': readings(sorted(rows))}, 'others': others}
+    counts = {'pieces': len(pieces), 'presets': len(rows), 'spots': len(spots), 'no_signature': len(no_sig)}
+    return out, sorted(unknown), counts
 
 
 # =========================================================================== refining methods
@@ -2325,7 +2491,8 @@ def main(argv=None):
     spot_members = build_ores(game, locs, ents, presets_by_pak)[4]
     locs.spot_codes = set(spot_members)
     loc_entries, patterns, _notes = locs.build()
-    _elements, rocks, preset_info, cluster_defs, spot_members, unplaced = build_ores(game, locs, ents, presets_by_pak)
+    _elements, rocks, preset_info, cluster_defs, spot_members, unplaced, ore_extra = build_ores(
+        game, locs, ents, presets_by_pak)
 
     hand = {n: load_hand(n) for n in OUTPUTS}
     hand_keys = {}
@@ -2370,7 +2537,8 @@ def main(argv=None):
     # ---- ores
     ho = hand['ores']
     hand_spots = ho.get('spots') or {}
-    ores, spots = assemble_ores(game, locs, rocks, preset_info, cluster_defs, spot_members, hand_spots)
+    ores, spots = assemble_ores(game, locs, rocks, preset_info, cluster_defs, spot_members, hand_spots,
+                                ore_extra['clustering'])
     for k, v in (ho.get('ores') or {}).items():
         ores.setdefault(k, {}).update(v)          # field-level: hand fields replace generated ones
     hand_keys['ores'] = set((ho.get('ores') or {}).keys())
@@ -2385,9 +2553,38 @@ def main(argv=None):
                   'draw is a normal distribution clipped at `min`..`max`, applied to the composition parts with '
                   'quality_scale 1.0 and scaled down for the others. `found` lists the spots where the ore has its '
                   'own rock, with that rock\'s share of the spawns there; `traces` lists other ores\' rocks that '
-                  'contain it. `spots` (below) gives the full rock mix of each place.' % int(LOOKALIKE_FRACTION * 100),
+                  'contain it. `spots` (below) gives the full rock mix of each place. Each clusters[] entry '
+                  'also has `clustering`, the cluster preset\'s probabilityOfClustering as the record gives it '
+                  '(its scale is not stated); a ship rock whose value is under 100 does not always come in a '
+                  'cluster, and then `alone` gives the reading of the rock on its own (`scan` = signature) '
+                  'with its `lookalikes`, in the shape of the sizes\' [game; not yet seen in a ship]. A lone '
+                  'rock is not in `sizes`, which hold only the cluster sizes and their chances.'
+                  % int(LOOKALIKE_FRACTION * 100),
         'counts': {'ores': len(ores), 'spots': len(spots)}}),
         'ores': sort_map(ores), 'spots': sort_map(spots)}
+
+    # ---- salvage: what the same presets place for salvage, and its readings per spot
+    salvage, unknown_groups, salvage_counts = build_salvage(game, ore_extra['salvage'], ore_extra['salvage_clusters'],
+                                                            ore_doc['spots'])
+    salvage_doc = {'_meta': meta(game, 'salvage', {
+        'lookup': 'pieces.<entity class> is one thing the mining placement presets put out for salvage, with '
+                  'its scan value (`signature`, slot 4 of the class\'s radar signatures) [game]. `kind` comes '
+                  'from the game\'s group names: Salvage_BrokenShips_* is a hull piece; Salvage_FreshDerelicts '
+                  'is a scrap field when it clusters, else a derelict (`name` is its class name in words). '
+                  'spots.<ores.json spot key>.readings lists what a ship\'s scanner can read there, ascending: '
+                  'one row per derelict class, per hull-piece cluster size and per scrap class, with '
+                  '`scan_min`..`scan_max` = signature x `min`..`max` pieces. That a group reads the sum of its '
+                  'pieces is community knowledge [ref], not seen by this project. A hull piece or scrap whose '
+                  'cluster preset\'s `clustering` (probabilityOfClustering as the record gives it, in '
+                  '`clusters`; its scale is not stated) is under 100 also has a row at 1, the piece alone. '
+                  'A spot with no salvage is not listed. `any` is the readings of every preset, for a place '
+                  'with none. others.cargo_container: the one scan value every cargo container class carries '
+                  '(entities under %s) and how many classes carry it.' % CARGO_FOLDER,
+        'generated_by': 'dashboard/reference/build_reference.py (do not edit by hand; this table is all the '
+                        'game\'s and has no hand file)',
+        'unknown_groups': unknown_groups, 'counts': salvage_counts}),
+        'pieces': salvage['pieces'], 'clusters': salvage['clusters'], 'spots': salvage['spots'],
+        'any': salvage['any'], 'others': salvage['others']}
 
     # ---- refineries
     hf = hand['refineries']
@@ -2514,7 +2711,7 @@ def main(argv=None):
                   'to 6; the selection is in controls.hand.json.',
         'cards': 'tools/regen_cards.py', 'counts': {'modes': len(ctl_modes)}}), 'modes': ctl_modes}
 
-    docs = {'locations': loc_doc, 'resources': res_doc, 'ores': ore_doc, 'refineries': ref_doc,
+    docs = {'locations': loc_doc, 'resources': res_doc, 'ores': ore_doc, 'salvage': salvage_doc, 'refineries': ref_doc,
             'controls': ctl_doc, 'ships': ship_doc, 'contracts': con_doc, 'shops': shop_doc}
     if price_doc is not None:
         docs['prices'] = price_doc
@@ -2525,6 +2722,8 @@ def main(argv=None):
           % (len(loc_entries), len(locs.skipped_ambiguous), len(patterns)))
     print('  resources: %d   ores: %d   spots: %d   refinery stations: %d'
           % (len(res), len(ores), len(spots), len(stations)))
+    print('  salvage: %(pieces)d pieces from %(presets)d presets, readings at %(spots)d spots, '
+          '%(no_signature)d without a scan value' % salvage_counts)
     if unplaced:
         print('  preset containers not placed in this build\'s hierarchy: %s'
               % ', '.join('%s (%s)' % (p.rsplit('\\', 1)[-1], '/'.join(v)) for p, v in unplaced))

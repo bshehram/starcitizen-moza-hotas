@@ -27,7 +27,8 @@ ROOT = REF.parent.parent
 SAMPLES = Path(__file__).resolve().parent / 'samples'
 PRICES = REF.parent / 'data' / 'reference' / 'prices.json'
 CARDS = ROOT / 'tools' / 'regen_cards.py'
-TABLES = ('locations', 'resources', 'ores', 'refineries', 'controls', 'ships', 'contracts', 'shops')
+TABLES = ('locations', 'resources', 'ores', 'salvage', 'refineries', 'controls', 'ships', 'contracts', 'shops')
+BUILD = ('4.10.201.48085', '13220821')     # the build the pinned counts below were read from
 VIEWS = ('combat', 'cargo', 'salvage', 'mining', 'mission')
 SETTINGS = ('foot', 'ship', 'vehicle', None)
 SRC = {'game', 'ref', 'seen', 'user'}
@@ -248,6 +249,37 @@ class ReferenceTables(unittest.TestCase):
                 for mode, items in s['rocks'].items():
                     for it in items:
                         self.assertIn(it['ore'], ores)
+
+    def test_clustering_and_the_lone_rock(self):
+        """Every clusters[] entry carries `clustering` (the record's probabilityOfClustering as it
+        stands); `alone` is on exactly the ship rocks with a signature whose value is under 100, with
+        `scan` the rock's own signature and look-alikes in the sizes' shape; and a lone rock never
+        reaches `sizes[]` (the hero reads every entry there) (SCAN.md, "Done when" 1)."""
+        ores = self.t['ores']['ores']
+        with_alone = []
+        for ore, o in ores.items():
+            for code, r in o['rocks'].items():
+                for c in r['clusters']:
+                    with self.subTest(ore=ore, rock=code, preset=c['preset']):
+                        self.assertIn('clustering', c)
+                        v = c['clustering']
+                        self.assertTrue(v is None or (isinstance(v, (int, float)) and not isinstance(v, bool)))
+                        under = isinstance(v, (int, float)) and v < 100
+                        want = r['mode'] == 'ship' and bool(r['signature']) and under
+                        self.assertEqual('alone' in c, want)
+                        if want:
+                            with_alone.append(code)
+                            self.assertEqual(c['alone']['scan'], r['signature'])
+                            for lk in c['alone']['lookalikes']:
+                                self.assertEqual(set(lk), {'ore', 'rocks', 'scan', 'diff', 'same_spots'})
+                                self.assertNotEqual(lk['ore'], ore)
+                                self.assertLessEqual(abs(lk['diff']), 0.01 * r['signature'])
+                        self.assertFalse(any(s.get('rocks') == 1 for s in c['sizes']) and want,
+                                         'a lone rock went into sizes[]')
+        if (self.t['ores']['_meta']['build'], self.t['ores']['_meta']['change']) == BUILD:
+            self.assertEqual(len(with_alone), 10)
+            self.assertEqual({ores_of for ores_of, o in ores.items() for code in with_alone if code in o['rocks']},
+                             {'Quantainium', 'Stileron', 'Savrilium', 'Ouratite', 'Riccite', 'Lindinium'})
 
     def test_ores_the_user_works_on(self):
         ores = self.t['ores']['ores']
@@ -625,6 +657,185 @@ class Shops(unittest.TestCase):
         self.assertIn('mic-l2', ore['places'])
         self.assertEqual(self.shops['SCShop_Refinery_Rentals']['kind'], 'rental')
         self.assertGreater(len(self.shops['SCShop_Admin_lt_base_g']['places']), 10, 'a chain template is shared')
+
+
+# ====================================================================== salvage
+READING_KEYS = {'kind', 'signature', 'min', 'max', 'scan_min', 'scan_max'}
+
+
+class Salvage(unittest.TestCase):
+    """reference/salvage.json (design/scan/SCAN.md, "The data"): its shape on any build, and the
+    figures of build 4.10.201.48085 ("Done when" 2), which skip on another."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = load('salvage.json')
+        cls.ore_spots = load('ores.json')['spots']
+        m = cls.doc['_meta']
+        cls.this_build = (m['build'], m['change']) == BUILD
+
+    def check_readings(self, rows):
+        self.assertTrue(rows)
+        for r in rows:
+            self.assertIn(r['kind'], ('derelict', 'hull piece', 'scrap'))
+            self.assertTrue(READING_KEYS <= set(r))
+            self.assertTrue(isinstance(r['signature'], int) and r['signature'] > 0)
+            self.assertLessEqual(1, r['min'])
+            self.assertLessEqual(r['min'], r['max'])
+            self.assertEqual((r['scan_min'], r['scan_max']), (r['signature'] * r['min'], r['signature'] * r['max']))
+            if r['kind'] == 'derelict':
+                self.assertEqual((r['min'], r['max']), (1, 1))
+                self.assertIn(r['piece'], self.doc['pieces'])
+                self.assertEqual(r['name'], self.doc['pieces'][r['piece']]['name'])
+        keys = [(r['scan_min'], r['scan_max'], r['kind'], r.get('name') or '') for r in rows]
+        self.assertEqual(keys, sorted(keys), 'sorted by scan_min, scan_max, kind, name (numbers, not text)')
+
+    def test_shape(self):
+        d = self.doc
+        self.assertEqual(set(d), {'_meta', 'pieces', 'clusters', 'spots', 'any', 'others'})
+        for k, p in d['pieces'].items():
+            with self.subTest(piece=k):
+                self.assertIn(p['kind'], ('derelict', 'hull piece', 'scrap'))
+                self.assertTrue(isinstance(p['signature'], int) and p['signature'] > 0)
+                self.assertEqual(p['src'], 'game')
+                self.assertEqual(p['name'] is not None, p['kind'] == 'derelict')
+        for sid, s in d['spots'].items():
+            with self.subTest(spot=sid):
+                self.assertIn(sid, self.ore_spots)
+                self.assertEqual(s['mixes'], self.ore_spots[sid]['mixes'])
+                self.assertEqual(s['src'], self.ore_spots[sid]['src'])
+                self.assertEqual(s['name'], self.ore_spots[sid]['name'])
+                self.check_readings(s['readings'])
+        self.check_readings(d['any']['readings'])
+        for k, c in d['clusters'].items():
+            self.assertEqual(c['sizes'], sorted(c['sizes']))
+            self.assertIn('clustering', c)
+        m = d['_meta']
+        self.assertEqual(m['counts']['pieces'], len(d['pieces']))
+        self.assertEqual(m['counts']['spots'], len(d['spots']))
+
+    def test_lone_rows_follow_the_chance_of_clustering(self):
+        """A hull piece whose cluster preset is under 100 has its row at 1 (SCAN.md: the one test is
+        "under 100"): the `any` list holds a hull piece at 1 exactly when some hull cluster is."""
+        d = self.doc
+        hull_presets = [k for k in d['clusters'] if k.startswith('Salvage_Cluster_')]
+        lone = any(d['clusters'][k]['clustering'] < 100 for k in hull_presets)
+        rows = [(r['min'], r['max']) for r in d['any']['readings'] if r['kind'] == 'hull piece']
+        self.assertEqual((1, 1) in rows, lone)
+
+    def test_this_build(self):
+        if not self.this_build:
+            self.skipTest('the figures are of build %s' % BUILD[0])
+        d = self.doc
+        self.assertEqual(len(d['spots']), 56)
+        self.assertEqual(d['_meta']['unknown_groups'], [])
+        self.assertEqual(d['_meta']['counts'], {'pieces': 25, 'presets': 22, 'spots': 56, 'no_signature': 0})
+        sigs = set()
+        for sid, s in d['spots'].items():
+            with self.subTest(spot=sid):
+                hull = {(r['min'], r['max']) for r in s['readings'] if r['kind'] == 'hull piece'}
+                self.assertEqual(hull, {(1, 1), (2, 2), (3, 3)})
+                sigs |= {r['signature'] for r in s['readings'] if r['kind'] == 'derelict'}
+                self.assertEqual(len([r for r in s['readings'] if r['kind'] == 'scrap']), 1)
+        any_der = {r['signature'] for r in d['any']['readings'] if r['kind'] == 'derelict'}
+        self.assertEqual(any_der, {1700, 1850, 2000, 2400, 3000})
+        self.assertLessEqual(sigs, any_der)
+        scrap = {sid: [(r['min'], r['max']) for r in s['readings'] if r['kind'] == 'scrap'][0]
+                 for sid, s in d['spots'].items()}
+        self.assertEqual(scrap['arc-l4-field'], (3, 15))
+        self.assertEqual(scrap['pyr1-l1-field'], (5, 15))
+        hull_cl = {k: c['clustering'] for k, c in d['clusters'].items() if k.startswith('Salvage_Cluster_')}
+        self.assertEqual(len(hull_cl), 9)
+        self.assertTrue(all(0.1 <= v <= 0.8 for v in hull_cl.values()), hull_cl)
+        self.assertEqual({k: c['clustering'] for k, c in d['clusters'].items() if k.startswith('SalvageScrap')},
+                         {'SalvageScrap': 100.0, 'SalvageScrap_Pyro': 100.0})
+        self.assertEqual(d['others']['cargo_container'], {'signature': 1700, 'classes': 1357, 'src': 'game'})
+        self.assertEqual([(r['scan_min'], r['kind'], r.get('name')) for r in d['any']['readings']],
+                         [(1700, 'derelict', 'Avenger Titan'), (1850, 'derelict', 'Ares Inferno'),
+                          (2000, 'derelict', 'Redeemer'), (2000, 'hull piece', None), (2400, 'derelict', 'C2'),
+                          (3000, 'derelict', '890'), (4000, 'hull piece', None), (6000, 'hull piece', None),
+                          (6000, 'scrap', None)])
+        self.assertEqual(len([s for s in self.ore_spots if s not in d['spots']]), 23)
+
+
+class _FakeDC:
+    """Just enough of the generator's DataCore for build_salvage: records and slot 4."""
+
+    def __init__(self, sigs, files=()):
+        self.sigs = sigs
+        self.records = [{'name': n, 'struct': 'EntityClassDefinition', 'file': f} for n, f in files]
+
+    def record(self, name, depth=8):
+        v = self.sigs.get(name)
+        if v is None:
+            return {'Components': []}
+        return {'Components': [{'_type': 'SSCSignatureSystemParams', 'radarProperties': {
+            'baseSignatureParams': {'signatures': [0.0, 0.0, 0.0, 0.0, float(v), 0.0, 0.0, 0.0]}}}]}
+
+
+class SalvageGenerator(unittest.TestCase):
+    """build_salvage on made-up records: the kinds, an unknown group, the lone rows, the order."""
+
+    def build(self, salvage, clusters, spots, sigs, files=()):
+        br = import_generator()
+        game = mock.Mock()
+        game.dc = _FakeDC(sigs, files)
+        with mock.patch('builtins.print') as p:
+            out = br.build_salvage(game, salvage, clusters, spots)
+        return out, p
+
+    def test_kinds_unknown_groups_and_lone_rows(self):
+        E = 'EntityClassDefinition.'
+        salvage = {'P1': [('Salvage_BrokenShips_Poor', E + 'Hull_A', 'HC'),
+                          ('Salvage_FreshDerelicts', E + 'SalvageableDebris_AresInferno', None),
+                          ('Salvage_FreshDerelicts', E + 'Scrap_X', 'SC'),
+                          ('Salvage_Mystery', E + 'Thing', None),
+                          ('Salvage_BrokenShips_Elite', E + 'Hull_NoValue', 'HC')],
+                   'P2': [('Salvage_FreshDerelicts', E + 'SalvageableDebris_Redeemer', None),
+                          ('Salvage_BrokenShips_Normal', E + 'Hull_A', 'HC100')]}
+        clusters = {'HC': {'sizes': [[2, 2]], 'clustering': 0.5}, 'HC100': {'sizes': [[3, 3]], 'clustering': 100.0},
+                    'SC': {'sizes': [[3, 15], [3, 5]], 'clustering': 40.0}}
+        spots = {'a': {'name': 'A', 'mixes': ['P1'], 'src': 'game'}, 'b': {'name': 'B', 'mixes': ['P2'], 'src': 'ref'},
+                 'c': {'name': 'C', 'mixes': ['P9'], 'src': 'game'}}
+        sigs = {E + 'Hull_A': 2000, E + 'SalvageableDebris_AresInferno': 1850, E + 'Scrap_X': 2000,
+                E + 'Thing': 999, E + 'SalvageableDebris_Redeemer': 2000}
+        files = [(E + 'Box1', 'libs/foundry/records/entities/scitem/carryables/tractorbeamonly/box1.xml'),
+                 (E + 'Box2', 'Libs\\Foundry\\Records\\Entities\\SCItem\\Carryables\\TractorBeamOnly\\box2.xml')]
+        sigs.update({E + 'Box1': 1700, E + 'Box2': 1700})
+        (out, unknown, counts), printed = self.build(salvage, clusters, spots, sigs, files)
+        self.assertEqual(unknown, ['Salvage_Mystery'])
+        self.assertTrue(any('Salvage_Mystery' in str(c) for c in printed.call_args_list), 'an unknown group is printed')
+        self.assertEqual(counts, {'pieces': 4, 'presets': 2, 'spots': 2, 'no_signature': 1})
+        self.assertEqual(out['pieces']['SalvageableDebris_AresInferno']['name'], 'Ares Inferno')
+        self.assertEqual(out['pieces']['Scrap_X']['kind'], 'scrap')
+        self.assertNotIn('Thing', out['pieces'])
+        a = [(r['kind'], r['min'], r['max'], r['scan_min']) for r in out['spots']['a']['readings']]
+        # the hull piece's preset is under 100 (0.5): a row at 1; the scrap's (40) is under 100 too: its min is 1
+        self.assertEqual(a, [('derelict', 1, 1, 1850), ('hull piece', 1, 1, 2000), ('scrap', 1, 15, 2000),
+                             ('hull piece', 2, 2, 4000)])
+        b = [(r['kind'], r.get('name'), r['min']) for r in out['spots']['b']['readings']]
+        self.assertEqual(b, [('derelict', 'Redeemer', 1), ('hull piece', None, 3)], 'at 100 no lone row')
+        self.assertEqual(out['spots']['b']['src'], 'ref')
+        self.assertNotIn('c', out['spots'], 'a spot with no salvage is left out')
+        self.assertEqual(out['others'], {'cargo_container': {'signature': 1700, 'classes': 2, 'src': 'game'}})
+        self.assertEqual(sorted(out['clusters']), ['HC', 'HC100', 'SC'])
+        anyr = [(r['scan_min'], r['kind']) for r in out['any']['readings']]
+        self.assertEqual(anyr[:3], [(1850, 'derelict'), (2000, 'derelict'), (2000, 'hull piece')],
+                         'two rows at 2,000: the derelict first (kind, then name)')
+
+    def test_cargo_containers_of_two_values_give_no_key(self):
+        E = 'EntityClassDefinition.'
+        files = [(E + 'Box1', 'libs/foundry/records/entities/scitem/carryables/tractorbeamonly/a.xml'),
+                 (E + 'Box2', 'libs/foundry/records/entities/scitem/carryables/tractorbeamonly/b.xml')]
+        (out, _u, _c), _p = self.build({}, {}, {}, {E + 'Box1': 1700, E + 'Box2': 1800}, files)
+        self.assertEqual(out['others'], {})
+
+    def test_not_always_is_the_one_test(self):
+        br = import_generator()
+        for v, want in ((0.1, True), (0.8, True), (25.0, True), (99.9, True), (100.0, False), (100, False),
+                        (None, False), (True, False), ('25', False)):
+            with self.subTest(value=v):
+                self.assertEqual(br.not_always(v), want)
 
 
 # ====================================================================== prices, and staying offline

@@ -1157,10 +1157,17 @@
     } else {
       out.push(emptyBlock("No ores to show", "The plan names no target ores, and this spot is not in the ore table."));
     }
+    // The scan readings list (or, at a spot the ore table lacks, its one-line note) stands under the
+    // hero and replaces the look-alike sentence: its marks say the same, in place. A model from an
+    // older service has neither key, and the view is drawn as it was.
+    const listed = !!(m.scan && Array.isArray(m.scan.groups) && m.scan.groups.length);
+    if (listed) out.push(scanBlock(m.scan, 2, false));
+    else if (m.scan_note) out.push(scanNote(m.scan_note, 2));
+    const alike = listed || m.scan_note ? null : m.alike;
     const left = m.goal || m.contract;
-    const right = m.alike || m.refine;
+    const right = alike || m.refine;
     if (left || right) {
-      out.push(B("main", "act__main", { goal: m.goal, contract: m.contract, alike: m.alike, refine: m.refine }, (d) => {
+      out.push(B("main", "act__main", { goal: m.goal, contract: m.contract, alike: alike, refine: m.refine }, (d) => {
         const row = h("div", "");
         if (d.goal) {
           row.appendChild(h("div", "goal frame",
@@ -1179,6 +1186,41 @@
     }
     if (m.controls) out.push(controlsBlock(m.controls, 3));
     return out;
+  }
+
+  /* The scan readings list (design/scan/SCAN.md), one block for the Mining and the Salvage view: a
+     title with its key on the right, the rows as a sorted list that runs down each column and on to
+     the next (number, what it is, how many), a caption opening each place's rows where a spot is
+     two places, and a quiet foot the fit drops first. A key explains each mark on screen; it is
+     drawn when a row is a plan target or rows were left out ("and N more", last). */
+  function scanBlock(s, prio, wordy) {
+    return B("scan", "scan frame" + (wordy ? " scan--words" : ""), s, (d) => {
+      const groups = (d.groups || []).filter((g) => g && Array.isArray(g.rows) && g.rows.length);
+      const all = groups.flatMap((g) => g.rows);
+      const anyT = all.some((r) => r.target), anyN = all.some((r) => r.near);
+      const more = num(d.more) && d.more > 0 ? h("span", "scan__k", "and " + d.more + " more") : null;
+      // Two targets that read alike keep their diamonds; the key names the pair ("Gold, Bexalite
+      // within 1%"), so it never says "none within 1%" while two of them do.
+      const pairs = anyT && Array.isArray(d.pairs) ? d.pairs.filter((x) => typeof x === "string" && x).slice(0, 3) : [];
+      const key = anyT || more ? h("span", "scan__key",
+        anyT ? h("span", "scan__k scan__k--target", h("i", "scan__m"), "plan target") : null,
+        anyN ? h("span", "scan__k scan__k--near", h("i", "scan__m"), "within 1% of a target") : null,
+        pairs.map((x) => h("span", "scan__k scan__k--pair", x + " within 1%")),
+        anyT && !anyN && !pairs.length ? h("span", "scan__k", "none within 1%") : null,
+        more) : null;
+      const n = h("section", "",
+        h("h2", "scan__title cap", t("span", "scan__name", d.title), key),
+        h("ol", "scan__list", groups.map((g) => [g.label ? h("li", "scan__sub cap", g.label) : null,
+          g.rows.map((r) => h("li", "scan__row" + (r.target ? " scan__row--target" : r.near ? " scan__row--near" : ""),
+            h("i", "scan__m"), h("b", "scan__n num", r.scan), t("span", "scan__what", r.name),
+            r.count ? h("span", "scan__x num", r.count) : null))])),
+        d.foot ? cut(t("p", "scan__foot", d.foot, 2), 5) : null);
+      return cut(n, prio);
+    });
+  }
+  /* In the list's place where the spot is not in the ore table: one quiet line. */
+  function scanNote(text, prio) {
+    return B("scan", "scan--none", text, (d) => cut(h("div", "", h("p", "", h("span", "cap", "Readings here"), t("span", "", d, 2))), prio));
   }
 
   function refinePane(r) {
@@ -1201,6 +1243,9 @@
       }));
     }
     if (m.next) out.push(B("next", "act__next", m.next, (d) => h("p", "", h("span", "cap", "Next"), t("span", "", d, 2))));
+    // The salvage readings: under "Next", above the contract and the sell pane; the sell pane (4)
+    // and the controls (3, later) go before it, the contract and the goal figures after it.
+    if (m.scan && Array.isArray(m.scan.groups) && m.scan.groups.length) out.push(scanBlock(m.scan, 3, true));
     if (m.contract || m.sell) {
       out.push(B("main", "act__main", { contract: m.contract, sell: m.sell }, (d) => {
         const row = h("div", "");
