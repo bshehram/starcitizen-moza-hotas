@@ -7,7 +7,7 @@
     python dashboard/scdash.py replay "26 Nov 26 (15 11 12)"   # a past log, at speed, on port 47827
     python dashboard/scdash.py replay <log> --plan dashboard/plan.example.json   # with a plan of its own
     python dashboard/scdash.py timeline [log] [--json] [--list --since 2026-11-26]
-    python dashboard/scdash.py open [--portrait]        # the dashboard's own window; starts the service if needed
+    python dashboard/scdash.py open [--portrait | --landscape]   # the dashboard's own window; starts the service if needed
     python dashboard/scdash.py shortcut [--desktop]     # writes dashboard/SC Dashboard.lnk, which runs `open`
     python dashboard/scdash.py install [--print]        # the logon task: the service starts at sign-in
     python dashboard/scdash.py uninstall                # removes it again (a running service keeps running)
@@ -112,8 +112,13 @@ def main(argv=None):
     op = sub.add_parser("open", help="open the dashboard in its own window, starting the service if it is not running")
     _instance_args(op)
     op.add_argument("--wait", type=float, default=15.0, help="seconds to wait for a service it starts (default 15)")
-    op.add_argument("--portrait", action="store_true",
-                    help="on the main screen, a window for 1080x1920 instead of 1920x1080")
+    # T059: without either, a window on the main screen takes the shape of the page's Layout setting
+    # when it is Landscape or Portrait, and is landscape with "Follow the window".
+    shape = op.add_mutually_exclusive_group()
+    shape.add_argument("--portrait", action="store_true",
+                       help="on the main screen, a window for 1080x1920, whatever the Layout setting says")
+    shape.add_argument("--landscape", action="store_true",
+                       help="on the main screen, a window for 1920x1080, whatever the Layout setting says")
     op.add_argument("--main", action="store_true",
                     help="a window on the main screen even when there is a second display")
     op.add_argument("--browser", help="the browser program: a path, or a name such as chrome.exe "
@@ -830,10 +835,23 @@ def cmd_open(args):
         return 1
 
 
+def layout_of(status):
+    """The page's Layout setting (`page.orientation`) as the running instance holds it now, from
+    its /api/status (`page`, design/settings/SETTINGS.md): the live value, the one the page in a
+    new window is drawn with. "auto" ("Follow the window", today's window) when it cannot be read:
+    no status, an instance from before the setting, a block or a word that is not one of
+    config.ORIENTATIONS. Never an error (T059)."""
+    page = status.get("page") if isinstance(status, dict) else None
+    word = page.get("orientation") if isinstance(page, dict) else None
+    return word if isinstance(word, str) and word in config.ORIENTATIONS else "auto"
+
+
 def _open(args):
     """`open`: the browser and the profile first (nothing is started when there is nothing to show
     it in), then the service (`_ensure_running`, the code `start` uses; nothing is opened unless the
-    instance is healthy), then `window.open_window` at the running instance's own port."""
+    instance is healthy), then `window.open_window` at the running instance's own port. On the
+    main screen the window takes the shape of the page's Layout setting when it is forced, read
+    live from that instance (`layout_of`), unless --portrait or --landscape says otherwise (T059)."""
     from scdash import service, window, winutil
     paths, settings, notes, log = _resolve(args)
     out = _Out(paths, HAS_CONSOLE)
@@ -859,9 +877,14 @@ def _open(args):
     if code != 0 or not info or not info["healthy"]:
         return out.fail("The dashboard service is not running, so there is nothing to show.",
                         code or 1, detail=said[-1] if said else None)
-    place = window.placement(winutil.monitors(), portrait=args.portrait, main=args.main)
-    if place["where"] == "side" and args.portrait:
-        say("--portrait is for the main screen: on the second display the window takes the display's own shape.")
+    status = service.instance_status(info)
+    status = status if isinstance(status, dict) else {}
+    landscape = getattr(args, "landscape", False)
+    place = window.placement(winutil.monitors(), portrait=args.portrait, main=args.main, landscape=landscape,
+                             layout=layout_of(status))
+    if place["where"] == "side" and (args.portrait or landscape):
+        say("--%s is for the main screen: on the second display the window takes the display's own shape."
+            % ("portrait" if args.portrait else "landscape"))
 
     def pages():
         return (service.instance_status(info) or {}).get("pages") or 0
@@ -871,7 +894,7 @@ def _open(args):
     # live instance), the terminal's switch on or off, so a window opened while it is off works when
     # it is turned on. An instance from before S4 does not say it: no ticket, as before.
     ticket, made = None, []
-    if ((service.instance_status(info) or {}).get("terminal") or {}).get("window_key") is True:
+    if (status.get("terminal") or {}).get("window_key") is True:
         from scdash import windowkey
         files = service.PrivateFiles(paths.data)
 
@@ -891,8 +914,10 @@ def _open(args):
         return out.fail(res["text"])
     text = window.opened_text(place, window.browser_label(browser), res)   # handed over, or ended at start: said
     _log_line(paths, "INFO", "started %s (pid %d). %s" % (browser.name, res["pid"], text))   # before a box: it waits
-    if window.needs_telling(res):
-        out.tell(text)          # T098: the user must see it, from the shortcut too (a box, as "already open")
+    if window.needs_telling(res, place):
+        # T098: the user must see it, from the shortcut too (a box, as "already open"); T059: so must a
+        # page drawn smaller because a flag shaped the window against the Layout setting.
+        out.tell(text)
     else:
         say(text)
     return 0

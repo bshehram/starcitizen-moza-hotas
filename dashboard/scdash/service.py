@@ -1001,7 +1001,8 @@ class Service:
                                             pages=lambda: self.hub.clients, log=self.log, mono=lambda: self.mono(),
                                             ticket=wk.make_ticket if wk else None,
                                             hold=self.terminal.busy if wk else None,
-                                            drop_ticket=wk.drop_ticket if wk else None)
+                                            drop_ticket=wk.drop_ticket if wk else None,
+                                            orientation=lambda: self.page_orientation)   # T059: the live Layout setting
         self._setup_readouts(readouts)   # stage 6b-B: the game's stream, live with telemetry.enabled (or a test's)
 
     # ------------------------------------------------------------------ logging

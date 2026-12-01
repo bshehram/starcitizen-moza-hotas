@@ -193,6 +193,7 @@ a save made a moment apart from a click is never lost.
 ```sh
 python dashboard/scdash.py open              # starts the service if needed, then opens the window
 python dashboard/scdash.py open --portrait   # the same, shaped for a monitor stood on its end
+python dashboard/scdash.py open --landscape  # the same, shaped for a monitor lying flat
 python dashboard/scdash.py shortcut          # writes dashboard/SC Dashboard.lnk, which runs `open`
 python dashboard/scdash.py shortcut --desktop   # ... and puts a copy on your Desktop
 ```
@@ -204,11 +205,22 @@ already open, it says so and opens nothing; a page open in an ordinary browser t
 so the window still opens beside it.
 
 - **With one screen** (until the side monitor is connected), the window opens in the middle of
-  the main screen, sized so the page gets 1920x1080 (1080x1920 with `--portrait`), the side
-  monitor's own size, or as much as the screen has room for. Move it and resize it as you like.
+  the main screen, sized so the page gets 1920x1080, the side monitor's own size, or as much as
+  the screen has room for. Move it and resize it as you like. With the layout set to Landscape or
+  Portrait (see *Landscape or portrait* above, or the settings pop-up), the window takes that
+  shape, so the page fills it at full size: 1080x1920 for Portrait. `--portrait` (1080x1920) and
+  `--landscape` (1920x1080) shape the window whatever the layout says; when that is the other
+  shape, `open` says the page is drawn smaller in it, and how much (in a message box when it runs
+  without a console, as from a shortcut you gave the flag; the usual shortcut passes none). On a
+  screen with no room for the layout's shape (Portrait on a 1920x1080 screen) the window is as
+  large as fits, the page is drawn smaller in it, and `open` prints that with no message box: the
+  page shows its own note. With "Follow the window" the window is 1920x1080 unless `--portrait`
+  is given, as before.
 - **With a second screen connected**, it fills that screen, in whichever way the screen stands
-  (F11 leaves full screen, Alt+F4 closes the window). `--main` keeps it a window on the main
-  screen instead. It was tried on 2026-11-30 with the side monitor standing in portrait: the
+  (F11 leaves full screen, Alt+F4 closes the window), whatever the layout says: the layout only
+  picks how the page is drawn there, and "Follow the window" is the one that fits the screen.
+  `--portrait` and `--landscape` mean nothing there. `--main` keeps it a window on the main
+  screen instead, shaped as with one screen. It was tried on 2026-11-30 with the side monitor standing in portrait: the
   window filled it and the page got the whole 1080x1920. Landscape, and turning the monitor
   while the window is open, have not been tried yet. If the dashboard's browser was already
   running, the new window opens where that browser puts it, and `open` says so: close the
@@ -259,7 +271,8 @@ Two settings in `data/config.json`, under `"window"`, make the service follow th
 - `"with_game"`: `"off"` (the default: only `open` and the shortcut open the window), `"side"`
   (open it when the game starts, but only on a second screen of the side monitor's size,
   1920x1080 either way up, beside the main one; with any other screens it opens nothing, so it
-  never goes full screen over the game) or `"always"` (with one screen too, on the main screen).
+  never goes full screen over the game) or `"always"` (with one screen too, on the main screen,
+  shaped by the layout setting as `open` shapes it).
   The service does nothing to bring the window to the front, but whether the game keeps the
   focus and the stick input when the window opens has not been tried in a session yet.
 - Only a game start the service sees opens the window. A service that starts while the game is

@@ -269,6 +269,43 @@ class Opening(OpenCase):
             self.assertIn(PORT_, argv)
         self.assertNotIn(LAND, argv)
 
+    def open_here(self, *extra):
+        """`open` in this process against the real instance (its /api/status, its port), with the
+        stand-in browser started for real and the displays given (this PC's 4K main screen alone),
+        so what it checks does not depend on the screens of the PC the tests run on (review T124,
+        F5). Its own data folder, port and log, never the defaults; no message box."""
+        cli = load_cli()
+        args = ["open", "--data", str(self.inst.data), "--log", str(self.inst.log), "--process",
+                "nosuchgame_%d.exe" % os.getpid(), "--port", str(self.inst.port), "--browser", str(self.fake.program),
+                "--main"] + list(extra)
+        buf = io.StringIO()
+        with mock.patch.object(winutil, "monitors", return_value=FOUR_K), mock.patch.object(cli, "HAS_CONSOLE", True), \
+                mock.patch.object(winutil, "message_box") as box, contextlib.redirect_stdout(buf):
+            code = cli.main(args)
+        self.assertEqual(box.call_count, 0)
+        return code, buf.getvalue()
+
+    def test_a_forced_portrait_layout_opens_a_portrait_window(self):
+        """T059: the setting read from the running instance (its /api/status), end to end."""
+        self.write_config({"page": {"orientation": "portrait"}}, profile=str(self.profile))
+        self.start()
+        self.assertEqual((h.status(self.inst.port) or {}).get("page", {}).get("orientation"), "portrait")
+        code, out = self.open_here()
+        self.assertEqual(code, 0, out)
+        argv = self.fake.wait_calls(1)[0]["argv"]
+        self.assertEqual([a for a in argv if a.startswith("--window-")], PORT_AT)
+        self.assertIn("The window is portrait because the Layout setting is Portrait.", out)
+
+    def test_a_flag_against_the_layout_says_the_page_is_drawn_smaller(self):
+        self.write_config({"page": {"orientation": "landscape"}}, profile=str(self.profile))
+        self.start()
+        code, out = self.open_here("--portrait")
+        self.assertEqual(code, 0, out)
+        argv = self.fake.wait_calls(1)[0]["argv"]
+        self.assertEqual([a for a in argv if a.startswith("--window-")], PORT_AT)
+        self.assertIn("The Layout setting is Landscape, so the page is drawn smaller in this portrait window: "
+                      "about 56 % of full size. Without --portrait the window would be landscape.", out)
+
     def test_a_second_open_with_the_window_open_opens_nothing(self):
         self.start()
         self.hold_profile()
@@ -401,7 +438,8 @@ class Opening(OpenCase):
     def test_the_window_browser_setting_is_used(self):
         self.write_config(profile=str(self.profile), browser=str(self.fake.program))
         self.start()
-        r = subprocess.run([sys.executable, str(h.SCRIPT), "open", "--data", str(self.inst.data), "--main"],
+        r = subprocess.run([sys.executable, str(h.SCRIPT), "open", "--data", str(self.inst.data),
+                            "--port", str(self.inst.port), "--main"],
                            cwd=str(h.REPO), capture_output=True, text=True, encoding="utf-8", timeout=60, env=open_env())
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(len(self.fake.wait_calls(1)), 1)
@@ -1093,6 +1131,427 @@ class Placement(unittest.TestCase):
                                              "--disable-sync"})
 
 
+# ---------------------------------------------------------------------------- T059: the Layout setting
+
+# Today's command lines: the sha256 of every line `layout_lines` makes, computed with the code before
+# T059 (fcc5d2a, 2026-11-30; `.claude/scbot/notes/T059/golden.py` makes it). With the Layout setting
+# at its default the lines must be these, byte for byte (the brief's rule).
+TODAYS_LINES = "4342eb994875f91c3dd34dd261ae7dd12537c94e60c9a01d250e1ccbab6eedc4"
+FLAG_PAIRS = ((False, False), (True, False), (False, True), (True, True))     # (portrait, main)
+# What `open` may get for page.orientation that is not a forced layout: each means "Follow the window".
+NOT_FORCED = (None, "auto", "", "Portrait", "sideways", 7, True, ["portrait"], {"orientation": "portrait"})
+FOUR_K = [mon(0, 0, 3840, 2160, primary=True, taskbar=48)]            # this PC's main screen, at 100 %
+THIS_PC = FOUR_K + [mon(-1080, 551, 1080, 1920)]                      # and the side monitor, as seen 2026-11-30
+LAND_AT = ["--window-position=952,496", "--window-size=1936,1119"]    # CLAUDE.md's exact command line
+PORT_AT = ["--window-position=1372,76", "--window-size=1096,1959"]    # and its --portrait one
+SIDE_AT = ["--window-position=-980,651", "--window-size=880,1720", "--start-fullscreen"]
+
+
+def layout_arrangements(n=2000, seed=59):
+    """Made-up arrangements of none to three displays: a main display of six sizes at 100 to 250 %
+    with four taskbar heights, and others of three sizes at 100 to 200 % beside, above or below it,
+    listed in any order. The same list golden.py made for TODAYS_LINES: change neither alone."""
+    import random
+    rnd = random.Random(seed)
+    out = []
+    for _ in range(n):
+        k = rnd.choice((0, 1, 1, 2, 2, 3))
+        ps = rnd.choice((1.0, 1.25, 1.5, 1.75, 2.0, 2.5))
+        pw, ph = rnd.choice(((3840, 2160), (2560, 1440), (1920, 1080), (1080, 1920), (1366, 768), (2160, 3840)))
+        mons = [] if k == 0 else [mon(0, 0, pw, ph, scale=ps, primary=True, taskbar=rnd.choice((0, 40, 48, 72)))]
+        for _ in range(k - 1):
+            sw, sh = rnd.choice(((1920, 1080), (1080, 1920), (2560, 1440)))
+            side = rnd.choice("lrtb")
+            off = rnd.randint(-sh // 2, ph // 2) if side in "lr" else rnd.randint(-sw // 2, pw // 2)
+            l, t = {"l": (-sw, off), "r": (pw, off), "t": (off, -sh), "b": (off, ph)}[side]
+            mons.insert(rnd.randint(0, len(mons)), mon(l, t, sw, sh, scale=rnd.choice((1.0, 1.25, 1.5, 2.0))))
+        out.append(mons)
+    return out
+
+
+def line_of(place):
+    return "\x1f".join(window.command("msedge.exe", "C:\\p", "http://127.0.0.1:47826/", place))
+
+
+def lines_digest(place_for):
+    """The sha256 of the command lines `place_for(monitors, portrait, main)` gives for every
+    arrangement and pair of flags, in order."""
+    lines = [line_of(place_for(mons, portrait, main)) for mons in layout_arrangements() for portrait, main in FLAG_PAIRS]
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
+
+
+def at(place):
+    """The placement switches of a command line: position and size, and full screen if it is there."""
+    return [a for a in window.command("msedge.exe", "C:\\p", "http://127.0.0.1:1/", place)
+            if a.startswith(("--window-", "--start-fullscreen"))]
+
+
+class LayoutSetting(unittest.TestCase):
+    """T059 (SETTINGS.md question 4, answered yes by the user on 2026-11-29): with the Layout
+    setting forced to Landscape or Portrait, a window on the main screen takes that shape; the
+    flags shape it whatever the setting says, and the page is then said to be drawn smaller; a
+    second display is unchanged; anything else is today's window, byte for byte."""
+
+    def test_the_default_starts_todays_command_line_byte_for_byte(self):
+        self.assertEqual(lines_digest(lambda m, p, mn: window.placement(m, portrait=p, main=mn)), TODAYS_LINES,
+                         "no layout given: every caller before T059")
+        for layout in NOT_FORCED:
+            self.assertEqual(lines_digest(lambda m, p, mn: window.placement(m, portrait=p, main=mn, layout=layout)),
+                             TODAYS_LINES, layout)
+        self.assertEqual(lines_digest(lambda m, p, mn: window.placement(m, portrait=p, main=mn, landscape=not p,
+                                                                        layout="auto")),
+                         TODAYS_LINES, "--landscape with Follow the window is today's window without a flag")
+        # And the words: the line `open` prints is today's too.
+        self.assertEqual(window.describe(window.placement(FOUR_K, layout="auto"), "Edge"),
+                         "Opened the dashboard window (Edge) on the main screen: a 1936x1119 window at 952,496, so "
+                         "the page gets about 1920x1080.")
+        self.assertEqual(window.describe(window.placement(FOUR_K, portrait=True, layout="auto"), "Edge"),
+                         "Opened the dashboard window (Edge) on the main screen: a 1096x1959 window at 1372,76, so "
+                         "the page gets about 1080x1920.")
+        for layout in NOT_FORCED:
+            p = window.placement(FOUR_K, layout=layout)
+            self.assertEqual((p["layout"], p["flag"], p["smaller"]), (None, None, None), layout)
+            self.assertFalse(window.needs_telling({}, p))
+
+    def test_the_setting_shapes_the_window_on_one_display(self):
+        land = window.placement(FOUR_K, layout="landscape")
+        port = window.placement(FOUR_K, layout="portrait")
+        self.assertEqual(at(land), LAND_AT, "a forced Landscape is today's --main window")
+        self.assertEqual(at(port), PORT_AT, "a forced Portrait is today's --portrait window")
+        self.assertEqual(at(port), at(window.placement(FOUR_K, portrait=True)))
+        self.assertEqual((land["page"], port["page"]), ((1920, 1080), (1080, 1920)))
+        for p, layout in ((land, "landscape"), (port, "portrait")):
+            self.assertEqual((p["where"], p["layout"], p["flag"], p["smaller"]), ("main", layout, None, None))
+            self.assertFalse(window.needs_telling({}, p), "a page at full size: nothing to tell")
+        self.assertEqual(window.describe(land, "Edge"),
+                         "Opened the dashboard window (Edge) on the main screen: a 1936x1119 window at 952,496, so "
+                         "the page gets about 1920x1080. The window is landscape because the Layout setting is "
+                         "Landscape.")
+        self.assertEqual(window.describe(port, "Edge"),
+                         "Opened the dashboard window (Edge) on the main screen: a 1096x1959 window at 1372,76, so "
+                         "the page gets about 1080x1920. The window is portrait because the Layout setting is "
+                         "Portrait.")
+        # --main beside a second display: the main screen, by the same rule.
+        self.assertEqual(at(window.placement(THIS_PC, main=True, layout="portrait")), PORT_AT)
+        self.assertEqual(at(window.placement(THIS_PC, main=True, layout="landscape")), LAND_AT)
+        # Nothing known about the display: the shape alone.
+        self.assertEqual(window.placement([], layout="portrait")["size"], (1096, 1959))
+        self.assertEqual(window.placement([], layout="landscape")["size"], (1936, 1119))
+
+    def test_the_flags_shape_the_window_against_the_setting_and_say_the_page_is_drawn_smaller(self):
+        p = window.placement(FOUR_K, landscape=True, layout="portrait")
+        self.assertEqual(at(p), LAND_AT)
+        self.assertEqual((p["layout"], p["flag"], p["smaller"]), ("portrait", "landscape", 56))
+        self.assertTrue(window.describe(p, "Edge").endswith(
+            "so the page gets about 1920x1080. The Layout setting is Portrait, so the page is drawn smaller in this "
+            "landscape window: about 56 % of full size. Without --landscape the window would be portrait."))
+        self.assertTrue(window.needs_telling({}, p), "said from the shortcut too")
+        q = window.placement(FOUR_K, portrait=True, layout="landscape")
+        self.assertEqual(at(q), PORT_AT)
+        self.assertEqual((q["flag"], q["smaller"]), ("portrait", 56))
+        self.assertTrue(window.describe(q, "Edge").endswith(
+            "The Layout setting is Landscape, so the page is drawn smaller in this portrait window: about 56 % of full "
+            "size. Without --portrait the window would be landscape."))
+        self.assertTrue(window.needs_telling({}, q))
+        # A flag that agrees with the setting, or any flag with Follow the window: no note.
+        for kw in ({"portrait": True, "layout": "portrait"}, {"landscape": True, "layout": "landscape"},
+                   {"portrait": True}, {"landscape": True}):
+            r = window.placement(FOUR_K, **kw)
+            self.assertIsNone(r["smaller"], kw)
+            self.assertFalse(window.needs_telling({}, r), kw)
+            self.assertNotIn("Layout", window.describe(r, "Edge"), kw)
+        # A launch handed to a running browser, or one that ended at once, says only that.
+        self.assertEqual(window.opened_text(p, "Edge", {"handed": True}), window.HANDED_TEXT % ("Edge", "Edge"))
+        self.assertEqual(window.opened_text(p, "Edge", {"exit_code": 3}), window.ENDED_TEXT % ("Edge", 3))
+        self.assertEqual(window.opened_text(p, "Edge", {}), window.describe(p, "Edge"))
+
+    def test_a_screen_with_no_room_for_the_forced_shape(self):
+        hd = [mon(0, 0, 1920, 1080, primary=True, taskbar=48)]
+        p = window.placement(hd, layout="portrait")
+        self.assertEqual((p["position"], p["size"], p["page"], p["capped"]), ((412, 0), (1096, 1032), (1080, 993), True))
+        self.assertEqual(p["smaller"], 52)                    # min(1080 / 1080, 993 / 1920)
+        self.assertEqual(window.describe(p, "Edge"),
+                         "Opened the dashboard window (Edge) on the main screen: a 1096x1032 window at 412,0, so the "
+                         "page gets about 1080x993. The screen has no room for more. The Layout setting is Portrait, "
+                         "so the page is drawn smaller in this landscape window: about 52 % of full size.")
+        # Review T124, F3: no flag, so no box (the design's box is for a flag over the setting): printed and logged.
+        self.assertFalse(p["against"])
+        self.assertFalse(window.needs_telling({}, p))
+        # --portrait against a forced Landscape there: the capped window is landscape, which the layout fits.
+        q = window.placement(hd, portrait=True, layout="landscape")
+        self.assertEqual((q["page"], q["smaller"]), ((1080, 993), None))
+        self.assertNotIn("Layout", window.describe(q, "Edge"))
+        self.assertFalse(window.needs_telling({}, q))
+        # A main display stood on end, a forced Landscape: the capped window is portrait.
+        r = window.placement([mon(0, 0, 1080, 1920, primary=True, taskbar=48)], layout="landscape")
+        self.assertEqual((r["size"], r["page"], r["smaller"]), ((1080, 1119), (1064, 1080), 55))
+
+    def test_on_a_screen_with_no_room_the_flag_is_not_named_as_the_cause(self):
+        """Review T124, F1: Portrait forced and `--landscape` on 1920x1080 said "Without --landscape the
+        window would be portrait", but without the flag the window is 1096x1032: landscape, and drawn
+        at the same 52 %. The sentence comes only when the window without the flag would hold the page
+        at full size."""
+        hd = [mon(0, 0, 1920, 1080, primary=True, taskbar=48)]
+        p = window.placement(hd, landscape=True, layout="portrait")
+        self.assertEqual((p["size"], p["page"], p["smaller"]), ((1920, 1032), (1904, 993), 52))
+        self.assertEqual((p["against"], p["fits_without"]), (True, False))
+        self.assertEqual(window.placement(hd, layout="portrait")["smaller"], 52, "without the flag: as small")
+        self.assertTrue(window.describe(p, "Edge").endswith(
+            "The Layout setting is Portrait, so the page is drawn smaller in this landscape window: about 52 % of full "
+            "size."))
+        self.assertNotIn("Without --", window.describe(p, "Edge"))
+        self.assertTrue(window.needs_telling({}, p), "a flag over the setting: said in a box from pythonw")
+        # A flag that agrees with the setting on that screen: no flag sentence, and no box.
+        q = window.placement(hd, portrait=True, layout="portrait")
+        self.assertEqual((q["smaller"], q["against"]), (52, False))
+        self.assertNotIn("Without --", window.describe(q, "Edge"))
+        self.assertFalse(window.needs_telling({}, q))
+        # The same flag on the 4K screen: the window without it would be portrait at full size, so it is named.
+        f = window.placement(FOUR_K, landscape=True, layout="portrait")
+        self.assertEqual((f["against"], f["fits_without"]), (True, True))
+        self.assertIn("Without --landscape the window would be portrait.", window.describe(f, "Edge"))
+
+    def test_with_main_beside_a_second_display_the_window_without_the_flag_is_on_the_main_screen(self):
+        """Review T124, round 3 (its mutant N3): `fits_without` asks about the window `open --main`
+        would make without the flag, on the main screen, not the full-screen one on the side
+        display (where the page is never drawn smaller). A 1920x1080 main screen with a side display,
+        Portrait forced, `--main --landscape`: without the flag the window is 1096x1032, as small."""
+        two = [mon(0, 0, 1920, 1080, primary=True, taskbar=48), mon(1920, 0, 1080, 1920)]
+        p = window.placement(two, main=True, landscape=True, layout="portrait")
+        self.assertEqual((p["where"], p["size"], p["smaller"]), ("main", (1920, 1032), 52))
+        self.assertEqual((p["against"], p["fits_without"]), (True, False))
+        self.assertNotIn("Without --", window.describe(p, "Edge"))
+        self.assertTrue(window.needs_telling({}, p))
+
+    def test_nothing_known_about_the_display_and_a_flag_against_the_setting(self):
+        """Review T124, F5 (W6): with no displays known the window is the shape alone; a flag
+        against the setting still gives the note, the flag sentence and the box."""
+        p = window.placement([], landscape=True, layout="portrait")
+        self.assertEqual((p["position"], p["size"], p["page"], p["smaller"]), (None, (1936, 1119), (1920, 1080), 56))
+        self.assertEqual((p["against"], p["fits_without"]), (True, True))
+        self.assertEqual(window.describe(p, "Edge"),
+                         "Opened the dashboard window (Edge) on the main screen: a 1936x1119 window, so the page gets "
+                         "about 1920x1080. The Layout setting is Portrait, so the page is drawn smaller in this "
+                         "landscape window: about 56 % of full size. Without --landscape the window would be portrait.")
+        self.assertTrue(window.needs_telling({}, p))
+        q = window.placement([], portrait=True, layout="landscape")
+        self.assertEqual((q["size"], q["smaller"]), ((1096, 1959), 56))
+        self.assertTrue(window.needs_telling({}, q))
+
+    def test_an_exactly_square_page_is_portrait_as_the_page_has_it(self):
+        """Review T124, F5 (W10): the page's fit treats the exact square as portrait (web/style.css,
+        `@media (orientation: portrait)`, which includes the square): a forced Portrait fits it, a
+        forced Landscape is drawn smaller in a window the note calls portrait."""
+        sq = [mon(0, 0, 1096, 1200, primary=True)]
+        p = window.placement(sq, layout="landscape")
+        self.assertEqual((p["size"], p["page"], p["smaller"]), ((1096, 1119), (1080, 1080), 56))
+        self.assertIn("so the page is drawn smaller in this portrait window: about 56 % of full size.",
+                      window.describe(p, "Edge"))
+        q = window.placement(sq, layout="portrait")
+        self.assertEqual((q["page"], q["smaller"]), ((1080, 1161), None))
+        self.assertIsNone(window.drawn_at("portrait", (1080, 1080)))
+
+    def test_drawn_at_is_the_pages_own_percentage(self):
+        self.assertEqual(window.drawn_at("portrait", (1920, 1080)), 56)       # SETTINGS.md: 56 %
+        self.assertEqual(window.drawn_at("landscape", (1080, 1920)), 56)
+        self.assertIsNone(window.drawn_at("portrait", (1080, 1920)))
+        self.assertIsNone(window.drawn_at("landscape", (1920, 1080)))
+        self.assertIsNone(window.drawn_at("portrait", (1000, 1000)), "the exact square counts as portrait")
+        self.assertEqual(window.drawn_at("landscape", (1000, 1000)), 52)
+        self.assertEqual(window.drawn_at("landscape", (2160, 3840)), 113, "112.5 rounds up, as Math.round does")
+        for layout in NOT_FORCED:
+            self.assertIsNone(window.drawn_at(layout, (1920, 1080)), layout)
+        self.assertIsNone(window.drawn_at("portrait", None))
+
+    def test_a_second_display_is_unchanged_whatever_the_setting(self):
+        for mons in layout_arrangements():
+            if len(mons) < 2:
+                continue
+            today = line_of(window.placement(mons))
+            for layout in ("landscape", "portrait"):
+                for portrait, landscape in ((False, False), (True, False), (False, True)):
+                    p = window.placement(mons, portrait=portrait, landscape=landscape, layout=layout)
+                    self.assertEqual((p["where"], line_of(p)), ("side", today), (mons, layout, portrait, landscape))
+                    self.assertIsNone(p["smaller"])
+                    self.assertEqual(window.layout_note(p), "")
+                    self.assertFalse(window.needs_telling({}, p))
+        for layout in ("auto", "landscape", "portrait"):
+            self.assertEqual(at(window.placement(THIS_PC, layout=layout)), SIDE_AT, layout)
+
+
+class LayoutThroughOpen(unittest.TestCase):
+    """T059: `open` reads the Layout setting from the running instance it opens the window for (its
+    /api/status `page`, the live value the new page is drawn with), and shapes a window on the main
+    screen by it. Every outside call is patched, as in HandedOverLine; the command line is the one
+    `open_window` would build from the placement `open` gave it."""
+
+    def run_open(self, status, *flags, monitors=FOUR_K, console=True, config_page=None):
+        cli = load_cli()
+        res = {"outcome": "opened", "text": "", "pid": 4242, "created": 1.0, "name": "msedge.exe", "owned": True,
+               "handed": False, "exit_code": None, "ticket": False, "place": None, "cmd": None, "pages": 0,
+               "waited": 0.0, "tab": False}
+        with lib.TempDir() as d:
+            data = d / "data"
+            if config_page is not None:                 # the file says one thing, the instance another
+                data.mkdir()
+                service.write_json(data / "config.json", {"page": {"orientation": config_page}})
+            # Review T124, F2: whatever the code under test does, it cannot reach the live port or the
+            # default data folder: a temporary --data, a free --port, and no service start.
+            with mock.patch.object(cli, "_ensure_running", return_value=(0, {"healthy": True, "port": 1})), \
+                    mock.patch.object(service, "launch_background", side_effect=AssertionError("a service was started")), \
+                    mock.patch.object(cli, "HAS_CONSOLE", console), \
+                    mock.patch.object(service, "instance_status", return_value=status), \
+                    mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")), \
+                    mock.patch.object(window, "profile_dir", return_value=d / "profile"), \
+                    mock.patch.object(winutil, "monitors", return_value=monitors), \
+                    mock.patch.object(window, "open_window", return_value=res) as ow, \
+                    mock.patch.object(winutil, "message_box") as box:
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    code = cli.main(["open", "--data", str(data), "--port", str(h.free_port())] + list(flags))
+            log = (data / "service.log").read_text(encoding="utf-8")
+        self.assertEqual(code, 0, buf.getvalue())
+        self.assertEqual(ow.call_count, 1)
+        place = ow.call_args[0][5]
+        return at(place), buf.getvalue(), box.call_args_list, log
+
+    def test_the_running_instances_setting_shapes_the_window(self):
+        for word, want in (("auto", LAND_AT), ("landscape", LAND_AT), ("portrait", PORT_AT)):
+            got, out, boxes, _ = self.run_open({"page": {"orientation": word, "from": "config.json"}, "pages": 0})
+            self.assertEqual(got, want, word)
+            self.assertEqual(boxes, [])
+            if word == "auto":
+                self.assertNotIn("Layout", out)
+                self.assertIn("Opened the dashboard window (Edge) on the main screen: a 1936x1119 window at 952,496, so "
+                              "the page gets about 1920x1080.\n", out, "today's line, nothing added")
+            else:
+                self.assertIn("The window is %s because the Layout setting is %s." % (word, word.capitalize()), out)
+        # The instance's value, not the file's: an instance that does not say it (from before the setting)
+        # gets today's window though config.json says Portrait.
+        got, out, _, _ = self.run_open({"pages": 0}, config_page="portrait")
+        self.assertEqual(got, LAND_AT)
+        got, out, _, _ = self.run_open({"page": {"orientation": "portrait"}}, config_page="landscape")
+        self.assertEqual(got, PORT_AT)
+
+    def test_a_setting_that_cannot_be_read_is_todays_window_without_an_error(self):
+        statuses = [None, {}, [], "portrait", {"page": None}, {"page": "portrait"}, {"page": {}},
+                    {"page": {"orientation": "Portrait"}}, {"page": {"orientation": ["portrait"]}},
+                    {"page": {"orientation": 1}}, {"page": {"orientation": None}}]
+        for st in statuses:
+            got, out, boxes, log = self.run_open(st)
+            self.assertEqual(got, LAND_AT, st)
+            self.assertNotIn("Layout", out, st)
+            self.assertEqual(boxes, [], st)
+            self.assertNotIn("ERROR", log, st)
+        got, _, _, _ = self.run_open(None, "--portrait")
+        self.assertEqual(got, PORT_AT, "--portrait as before")
+
+    def test_layout_of_gives_one_of_the_three_words(self):
+        cli = load_cli()
+        for word in ("auto", "landscape", "portrait"):
+            self.assertEqual(cli.layout_of({"page": {"orientation": word, "from": "config.json"}}), word)
+        for st in (None, {}, [], "portrait", {"page": None}, {"page": "portrait"}, {"page": {}},
+                   {"page": {"orientation": "Portrait"}}, {"page": {"orientation": " portrait"}},
+                   {"page": {"orientation": ["portrait"]}}, {"page": {"orientation": 1}}):
+            self.assertEqual(cli.layout_of(st), "auto", st)
+
+    def test_the_flags_win_over_the_setting_and_say_the_page_is_drawn_smaller(self):
+        cli = load_cli()
+        got, out, boxes, log = self.run_open({"page": {"orientation": "portrait"}}, "--landscape")
+        self.assertEqual(got, LAND_AT)
+        note = ("The Layout setting is Portrait, so the page is drawn smaller in this landscape window: about 56 % of "
+                "full size. Without --landscape the window would be portrait.")
+        self.assertIn(note, out)
+        self.assertEqual(boxes, [], "printed with a console")
+        self.assertIn(note, log)
+        got, out, _, _ = self.run_open({"page": {"orientation": "landscape"}}, "--portrait")
+        self.assertEqual(got, PORT_AT)
+        self.assertIn("The Layout setting is Landscape, so the page is drawn smaller in this portrait window: about "
+                      "56 % of full size. Without --portrait the window would be landscape.", out)
+        # From the shortcut (no console): an information box, after the log line.
+        got, out, boxes, _ = self.run_open({"page": {"orientation": "portrait"}}, "--landscape", console=False)
+        self.assertEqual(out, "")
+        self.assertEqual(len(boxes), 1)
+        (title, text), kw = boxes[0]
+        self.assertEqual((title, kw), (cli.TITLE, {"error": False}))
+        self.assertTrue(text.startswith("Opened the dashboard window (Edge) on the main screen: a 1936x1119 window"))
+        self.assertTrue(text.endswith(note))
+        # A flag that agrees with the setting: no note, no box.
+        got, out, boxes, _ = self.run_open({"page": {"orientation": "portrait"}}, "--portrait", console=False)
+        self.assertEqual((got, boxes), (PORT_AT, []))
+
+    def test_portrait_and_landscape_together_are_refused(self):
+        """Review T124, F2: with only `open_window` patched and no --data, a broken refusal went on to
+        start a real service on the live port with the default data folder. Now nothing can be started
+        whatever the code does: the service start is patched to fail the test, the data folder is a
+        temporary one, and the browser lookup and the displays are patched too."""
+        cli = load_cli()
+        err, out = io.StringIO(), io.StringIO()
+        with lib.TempDir() as d, contextlib.redirect_stderr(err), contextlib.redirect_stdout(out), \
+                mock.patch.object(cli, "_ensure_running", side_effect=AssertionError("a service start was asked for")) as er, \
+                mock.patch.object(service, "launch_background", side_effect=AssertionError("a service was started")) as lb, \
+                mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")), \
+                mock.patch.object(window, "profile_dir", return_value=d / "profile"), \
+                mock.patch.object(winutil, "monitors", return_value=FOUR_K), \
+                mock.patch.object(window, "open_window") as ow, mock.patch.object(winutil, "message_box"):
+            with self.assertRaises(SystemExit) as cm:
+                cli.main(["open", "--data", str(d / "data"), "--port", str(h.free_port()), "--portrait", "--landscape"])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn("not allowed with argument", err.getvalue())
+        er.assert_not_called()
+        lb.assert_not_called()
+        ow.assert_not_called()
+
+    def test_no_flag_on_a_screen_with_no_room_is_printed_and_logged_not_boxed(self):
+        """Review T124, F3: a forced layout, no flag, a screen too small for that shape: the note is
+        printed with a console and logged, and from the shortcut there is no box (the page shows its
+        own note; the design's box is for a flag over the setting)."""
+        hd = [mon(0, 0, 1920, 1080, primary=True, taskbar=48)]
+        note = ("The Layout setting is Portrait, so the page is drawn smaller in this landscape window: about 52 % of "
+                "full size.")
+        got, out, boxes, log = self.run_open({"page": {"orientation": "portrait"}}, monitors=hd, console=False)
+        self.assertEqual((got, out, boxes), (["--window-position=412,0", "--window-size=1096,1032"], "", []))
+        self.assertIn(note, log)
+        got, out, boxes, log = self.run_open({"page": {"orientation": "portrait"}}, monitors=hd)
+        self.assertIn(note, out)
+        self.assertEqual(boxes, [])
+        # A flag over the setting there: the box, with the note but no flag sentence (F1).
+        got, out, boxes, log = self.run_open({"page": {"orientation": "portrait"}}, "--landscape", monitors=hd,
+                                             console=False)
+        self.assertEqual(len(boxes), 1)
+        self.assertTrue(boxes[0][0][1].endswith(note), boxes[0][0][1])
+        # The same with a side display and --main (review T124, round 3, N3).
+        got, out, boxes, log = self.run_open({"page": {"orientation": "portrait"}}, "--main", "--landscape",
+                                             monitors=hd + [mon(1920, 0, 1080, 1920)])
+        self.assertEqual(got, ["--window-position=0,0", "--window-size=1920,1032"])
+        self.assertIn(note, out)
+        self.assertNotIn("Without --", out)
+
+    def test_nothing_known_about_the_display_and_a_flag_against_the_setting_is_boxed(self):
+        got, out, boxes, log = self.run_open({"page": {"orientation": "portrait"}}, "--landscape", monitors=[],
+                                             console=False)
+        self.assertEqual(got, ["--window-size=1936,1119"])
+        self.assertEqual(len(boxes), 1)
+        self.assertTrue(boxes[0][0][1].endswith("about 56 % of full size. Without --landscape the window would be "
+                                                "portrait."), boxes[0][0][1])
+
+    def test_a_second_display_is_unchanged(self):
+        for word in ("auto", "landscape", "portrait"):
+            got, out, boxes, _ = self.run_open({"page": {"orientation": word}}, monitors=THIS_PC)
+            self.assertEqual((got, boxes), (SIDE_AT, []), word)
+            self.assertNotIn("Layout", out)
+        got, out, _, _ = self.run_open({"page": {"orientation": "portrait"}}, "--portrait", monitors=THIS_PC)
+        self.assertEqual(got, SIDE_AT)
+        self.assertIn("--portrait is for the main screen: on the second display the window takes the display's own "
+                      "shape.", out)
+        got, out, _, _ = self.run_open({"page": {"orientation": "portrait"}}, "--landscape", monitors=THIS_PC)
+        self.assertEqual(got, SIDE_AT)
+        self.assertIn("--landscape is for the main screen: on the second display the window takes the display's own "
+                      "shape.", out)
+        got, _, _, _ = self.run_open({"page": {"orientation": "portrait"}}, "--main", monitors=THIS_PC)
+        self.assertEqual(got, PORT_AT, "--main: the main screen, by the setting")
+
+
 class Browser(unittest.TestCase):
     def test_a_named_browser(self):
         with lib.TempDir() as d:
@@ -1351,11 +1810,13 @@ class NoConsole(unittest.TestCase):
         cli = load_cli()
         with lib.TempDir() as d:
             data = d / "data"
+            # Review T124 (round 3): a port of its own and no service start, whatever the code under test does.
             with mock.patch.object(cli, "_open", side_effect=RuntimeError("deep inside")), \
+                    mock.patch.object(service, "launch_background", side_effect=AssertionError("a service was started")), \
                     mock.patch.object(cli, "HAS_CONSOLE", False), mock.patch.object(winutil, "message_box") as box:
                 buf = io.StringIO()
                 with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-                    code = cli.main(["open", "--data", str(data)])
+                    code = cli.main(["open", "--data", str(data), "--port", str(h.free_port())])
             self.assertEqual(code, 1)
             self.assertEqual(buf.getvalue(), "")
             self.assertEqual(box.call_count, 1)
@@ -1368,10 +1829,11 @@ class NoConsole(unittest.TestCase):
             self.assertIn("Traceback", log)
             self.assertIn("deep inside", log)
             with mock.patch.object(cli, "_open", side_effect=RuntimeError("again")), \
+                    mock.patch.object(service, "launch_background", side_effect=AssertionError("a service was started")), \
                     mock.patch.object(cli, "HAS_CONSOLE", True), mock.patch.object(winutil, "message_box") as box:
                 out, err = io.StringIO(), io.StringIO()
                 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                    self.assertEqual(cli.main(["open", "--data", str(data)]), 1)
+                    self.assertEqual(cli.main(["open", "--data", str(data), "--port", str(h.free_port())]), 1)
             self.assertEqual(box.call_count, 0)
             self.assertIn("RuntimeError", out.getvalue())
             self.assertIn("Traceback", err.getvalue())
@@ -1385,9 +1847,11 @@ class NoConsole(unittest.TestCase):
             fake = FakeBrowser(d)
             for code, info in ((0, {"healthy": False, "port": 1, "run": None}), (0, None), (2, {"healthy": True, "port": 1})):
                 with mock.patch.object(cli, "_ensure_running", return_value=(code, info)), \
+                        mock.patch.object(service, "launch_background", side_effect=AssertionError("a service was started")), \
                         mock.patch.object(window, "launch") as launch, mock.patch.object(winutil, "message_box"):
                     with contextlib.redirect_stdout(io.StringIO()):
-                        self.assertNotEqual(cli.main(["open", "--data", str(data), "--browser", str(fake.program)]), 0)
+                        self.assertNotEqual(cli.main(["open", "--data", str(data), "--port", str(h.free_port()),
+                                                      "--browser", str(fake.program)]), 0)
                     self.assertEqual(launch.call_count, 0, (code, info))
 
     def test_log_lines_are_never_written_through_a_link(self):
@@ -1422,6 +1886,7 @@ class HandedOverLine(unittest.TestCase):
         with lib.TempDir() as d:
             data = d / "data"
             with mock.patch.object(cli, "_ensure_running", return_value=(0, {"healthy": True, "port": 1})), \
+                    mock.patch.object(service, "launch_background", side_effect=AssertionError("a service was started")), \
                     mock.patch.object(cli, "HAS_CONSOLE", console), \
                     mock.patch.object(service, "instance_status", return_value={}), \
                     mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")), \
@@ -1435,7 +1900,7 @@ class HandedOverLine(unittest.TestCase):
                     log_file.exists() and " open: started " in log_file.read_text(encoding="utf-8"))
                 buf = io.StringIO()
                 with contextlib.redirect_stdout(buf):
-                    code = cli.main(["open", "--data", str(data)])
+                    code = cli.main(["open", "--data", str(data), "--port", str(h.free_port())])
             log = (data / "service.log").read_text(encoding="utf-8")
         self.assertEqual(code, 0)
         self.assertEqual(ow.call_count, 1)

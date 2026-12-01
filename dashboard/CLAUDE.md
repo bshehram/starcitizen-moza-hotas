@@ -55,7 +55,7 @@ Three rules that hold for everything in this folder:
 | `scdash/theme.py` | The base color (`design/theme/THEME.md`) and the light look (`design/settings/SETTINGS.md`, stage S1): `parse_base` (what `theme.base` and `--base` accept), `derive(base, look=DARK)` (the 13 derived color tokens: luminance fixed per token, hue and saturation from the base, a pale accent near a status color), the light look's record `LIGHT` (the dark one mirrored in contrast, `MIRROR_K`; its status inks are `fit(INK_Y, INK_C, hue)`), `SCHEMES` / `APPEARANCES`, `sheet(dark, light, appearance)` (the text of `/theme.css`: every token a `light-dark()` pair under the appearance's `color-scheme`, and its revision). THEME.md's reference module but for the light look's additions and `sheet()` (`test_theme.TheReferenceModule` checks the rest word for word); pure. |
 | `scdash/config.py` | Paths (LIVE found from the repo's place, or `SCDASH_LIVE`), read sizes, caps, the expected joysticks; the service settings `DEFAULTS` (with `window.browser` and `window.profile` for `open`, `window.with_game` and `window.close_after_game_minutes` for the service, and `theme.base` and `theme.appearance`, `page.orientation` (stage S2: `ORIENTATIONS`, `page_setting`), and the twelve `terminal` settings (stage 4b-B; `TERMINAL_RULES` for its list, its path-or-null and its bounded text); `CHOICES` for settings that take one of a few words) and `load_settings(data_dir, overrides)`, which judges a block key by key, the theme too (a refused key takes its default with a note and leaves the others; an unknown key inside a block is noted); the one reader of `config.json` (`read_config`, with `config_signature` and `theme_setting` for the live look; its `doubled=` list, settings stage S3, gets every key written twice); stage 3's service constants (plan look, catch-up, the lock waits of a change and of the last save, the last save's write, user ops, the user block's other keys, the largest data file read, the damaged copies kept, error repeats, rig file bounds). |
 | `scdash/winutil.py` | Windows-only calls, each with a fallback: `open_shared()`, `InstanceLock` (named mutex), `process_list()`/`process_table()` (pid, name and creation time from one `NtQuerySystemInformation` call, no handle to any process; Toolhelp as the fallback), `process_created()`, `below_normal_priority()`, `exclusive_address()`, `own_memory()`; for stage 4 `monitors()` (bounds, work area, primary, scale, in physical pixels, read on a per-monitor-DPI-aware thread), `app_path()` (App Paths in the registry), `message_box()`, `close_windows()` (`WM_CLOSE` to one process's visible top-level windows: the service's close of the window it opened), `boot_time()`, `desktop_folder()` (`SCDASH_TEST_DESKTOP` first), `startup_folder()` (`SCDASH_TEST_STARTUP` first; the logon task's fallback), `write_shortcut()` / `read_shortcut()` (the shell's ShellLink COM object through ctypes, no PowerShell), `current_user_sid()` (from this process's own token, through its pseudo-handle) and `account_sid(name)`; for stage 4b, in a block of its own at the end ("the terminal"): `pseudo_console_available()`, `pseudo_console()` (the console and its two pipes as descriptors), `resize_pseudo_console()`, `close_pseudo_console()`, `kill_on_close_job()` (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and nothing else), `end_job()` (`TerminateJobObject`), `job_accounting()`, `start_in_pseudo_console()` (`CreateProcessW` with the console and the job in the start-up attribute list), `wait_for_process()`, `process_exit_code()`, `process_in_job()`, `close_handle()`, `handle_count()`, `stored_environment_names()` (registry value names only), `PRIORITY_CLASSES`. Only `terminal.py` calls the functions that start or end anything (`test_service.NothingEndsAProcess`). |
-| `scdash/window.py` | Stage 4's window: `find_browser()` (a named one, else Edge, then Chrome: App Paths, install folder, PATH; a bare name never in the current folder, a drive-relative `C:name.exe` not at all), `profile_dir()` (refuses a relative folder, one in the repo or the game folder, a browser's own profile; a `\\?\` prefix taken off first), `profile_in_use()` (Chromium's `lockfile`, not older than the Windows start), `placement(monitors, portrait, main)` (pure: a centered window on the main screen, or a window lying wholly on the second display, `side_rect()`, and full screen), `command()` (the exact command line), `batch_problem()`, `launch()` (below normal, out of the caller's job, no console window), `describe()`, `opened_text()` (`describe()`, or `HANDED_TEXT` for a launch handed to a running browser, T098); `open_window()` (the one way to open it: the opener lock, the decision, the launch, ownership, `handed`; stage 4b-C: `ticket=`, asked for under the lock only when a launch follows, the address then `<url>#t=<ticket>`, `res["ticket"]` a yes or no), and `GameWindow` (the service's half: open with the game, close the window it opened; stage 4b-C, through its constructor: `ticket` handed on to `open_window`, `drop_ticket` for a ticket no launch carried, `hold` keeps a due close while the terminal is in use, `HOLD_SECONDS`, `status()`'s `held`). |
+| `scdash/window.py` | Stage 4's window: `find_browser()` (a named one, else Edge, then Chrome: App Paths, install folder, PATH; a bare name never in the current folder, a drive-relative `C:name.exe` not at all), `profile_dir()` (refuses a relative folder, one in the repo or the game folder, a browser's own profile; a `\\?\` prefix taken off first), `profile_in_use()` (Chromium's `lockfile`, not older than the Windows start), `placement(monitors, portrait, main, landscape, layout)` (pure: a centered window on the main screen, shaped by a flag, else by a forced Layout setting (T059), or a window lying wholly on the second display, `side_rect()`, and full screen), `command()` (the exact command line), `batch_problem()`, `launch()` (below normal, out of the caller's job, no console window), `describe()` (with `layout_note()`, T059), `opened_text()` (`describe()`, or `HANDED_TEXT` for a launch handed to a running browser, T098); `open_window()` (the one way to open it: the opener lock, the decision, the launch, ownership, `handed`; stage 4b-C: `ticket=`, asked for under the lock only when a launch follows, the address then `<url>#t=<ticket>`, `res["ticket"]` a yes or no), and `GameWindow` (the service's half: open with the game, close the window it opened; stage 4b-C, through its constructor: `ticket` handed on to `open_window`, `drop_ticket` for a ticket no launch carried, `hold` keeps a due close while the terminal is in use, `HOLD_SECONDS`, `status()`'s `held`; T059: `orientation`, the service's live Layout setting, for a window on the main screen). |
 | `scdash/task.py` | Stage 4's logon task, for the commands only (the service never imports it): `task_name()`, `action()` and `task_xml()` (pure: the definition), `intended()`, `fields()`, `compare()`, `verify()` (the read-back, by value), `run()` (the one place `schtasks` is started; `SCDASH_SCHTASKS` is its seam), `exists()`, `create()`, `query_xml()`, `delete()`, `run_task()`, `left_alone()` and `another_checkout()` (which existing task of our name may be touched), data/task.json (`read_info`, `write_info`, `make_info`) and `autostart()` (`status`'s block) ("Stage 4: the logon task" below). |
 | `scdash/terminal.py` | Stage 4b-A, the Claude terminal's program (no server, no page, no setting read): `find_program()` (`claude.exe` in the PATH's absolute folders, never the working folder, or a full path from the setting; `.exe` only, any case), `compose_brief()` (the note, an empty line, the brief: a plain file inside the root reached through no link, one name, at most 256 KB, UTF-8, no NUL), `DEFAULT_NOTE`, `command()` (CONTRACT's command line, with `lead` words for the tests; a best-effort refusal of approvals-off, other kinds of run and the options the dashboard sets itself; the settings are trusted as the user's own), `child_environment()` (pure: no `CLAUDE*`, `MCP_*`, `VSCODE_*` unless stored in the registry; `TERM`, `COLORTERM`), `persistent_environment_names()`, and `Session`: one run of one program in a pseudo-console and a job, with a reader, a writer and a finisher thread ("Stage 4b-A" below); stage 4b-B, in a block of its own at the end: `key_bytes()` (pure: a typed text as UTF-8, or with `"key_records"` each UTF-16 unit at or above 0x80 as `ESC[0;0;<unit>;1;0;1_`; a lone surrogate refused) and `Terminal`, the part that decides (one per service, its own lock and a timer thread: the stream's status, at most one Session, when the program starts and ends, `terminal.json`, `busy()`) ("Stage 4b-B" below). |
 | `scdash/windowkey.py` | Stage 4b-C, the terminal's window key (standard library only): `write_ticket()` and `remove_ticket()` (`open`'s ticket: its hash and the time in `ticket.json`; removed when nothing was opened, only if the file is still its ticket), `WindowKey` (the service's half: `attach(server, stream)` reads `window.json` at the start, `make_ticket()` for a window the service opens itself, kept in memory, and `drop_ticket()` when that window's launch failed; `enter(ticket)` the route's answer: one lock from the read of a ticket to its use, a good one used up first, a new key whose hash goes to `window.json` (or, when that cannot be written, the old file removed; when neither, a 503 and no key: `_keep`) and to the server's guard, the old key's stream readers ended; five refused in a row drop both tickets), `cookie_name()`, `READ_FAULTS`. Its other halves: in `server.py` the guards `WINDOW_PRIVATE` and `WINDOW_CHANGE`, `window_ok()` (the cookie `scdash_term_<port>` once, its SHA-256 against `window_key_sha256`; fails closed), `ByteStream`'s `admit` and `end_readers()`, `serve_xterm()` and `page_csp(nonce)`; in `service.py`, in a block of its own after the terminal's routes, `_setup_window_key`, `_register_window_key`, `_terminal_enter`, and `PrivateFiles.remove` ("Stage 4b-C" below). |
@@ -169,7 +169,7 @@ python dashboard/scdash.py stop             # stops it and writes data/stopped.j
 python dashboard/scdash.py run              # foreground until Ctrl+C, logging to the console too
 python dashboard/scdash.py replay "26 Nov 26 (15 11 12)" [--minutes 1.5 | --speed 40] [--terminal]
 python dashboard/scdash.py replay <log> --plan dashboard/plan.example.json   # with a plan of its own
-python dashboard/scdash.py open [--portrait] [--main] [--browser <program>]   # the window (stage 4)
+python dashboard/scdash.py open [--portrait | --landscape] [--main] [--browser <program>]   # the window (stage 4)
 python dashboard/scdash.py shortcut [--desktop] [--folder <dir>]   # SC Dashboard.lnk, running `open` via pythonw
 python dashboard/scdash.py install [--print]  # the logon task (a Windows setting: only with the user's OK)
 python dashboard/scdash.py uninstall          # removes it; a running service keeps running
@@ -1186,7 +1186,16 @@ the two cannot disagree about whether a window is open.
    failed start prints its reason once: `_Out.fail(detail=)` puts the reason in the log and the
    box, and does not print it again.
 4. **The opener** above, at the running instance's own port (not the settings'), with the
-   displays read from Windows (`window.placement()`).
+   displays read from Windows (`window.placement()`) and, since T059, the page's Layout setting
+   (`page.orientation`) read from that instance's `/api/status` (`scdash.layout_of`): the live
+   value, the one the new page is drawn with, not `config.json` (which can be a moment ahead of
+   the service, or name a layout an instance from before the setting does not draw). Anything it
+   cannot read (no status, no `page` block, a word not in `config.ORIENTATIONS`) is "auto", with
+   no error and no line. The same `/api/status` read gives the window key (stage 4b-C). Since
+   T059 that one read comes before the displays are read (still one read, the same timeout), and
+   an answer that is not a JSON object counts as no status: the window opens without a ticket.
+   Before T059 such an answer ended in the net (exit 1, an error box). Both accepted by the review
+   T124 (F4).
 
 - **A batch file as the browser** (`batch_problem`, checked in the opener and in `launch`
   itself): refused, with a plain message, when any argument holds one of `& | < > ^ %` or `"`.
@@ -1217,12 +1226,54 @@ msedge.exe --user-data-dir=%LOCALAPPDATA%\scdash\browser --app=http://127.0.0.1:
 monitor left of the main screen in portrait: `--window-position=-980,340 --window-size=880,1720`)
 **[seen 2026-11-30, T008]**. Never `--kiosk`.
 
+**With the Layout setting forced (T059)**, computed on this PC with `winutil.monitors()` read-only
+(2026-11-30, about 7 PM: main screen 3840x2160 at 100 %, work area 3840x2112; the side monitor at
+-1080,551, 1080x1920, so the window without `--main` goes there), not launched:
+
+| `open` | Follow the window | Landscape | Portrait |
+| --- | --- | --- | --- |
+| `--main` | `--window-position=952,496 --window-size=1936,1119` | the same | `--window-position=1372,76 --window-size=1096,1959` |
+| `--main --landscape` | the same as Follow the window | the same | 952,496 / 1936,1119, and the note (56 %) |
+| `--main --portrait` | 1372,76 / 1096,1959 | 1372,76 / 1096,1959, and the note (56 %) | the same |
+| no flag | `--window-position=-980,651 --window-size=880,1720 --start-fullscreen` | the same | the same |
+
 - **One display:** the window is the page's size plus `window.FRAME` = (16, 39), centered in the
   primary's work area, in the browser's scaled units (physical / scale). When the work area is
   smaller, the window is capped to it and the output says so. `FRAME` is exact for Edge on this PC
   **[seen 2026-11-30, T008: `--main` gave a 1936x1119 window and a 1920x1080 page, `--main
   --portrait` 1096x1959 and 1080x1920, and a 1905x2092 window a 1889x2053 page; Windows 11 build
   26300, 100 %]**.
+- **Its shape (T059, the user's "yes" to SETTINGS.md's question 4, 2026-11-29):** `--portrait`
+  (1080x1920) or `--landscape` (1920x1080, new; the two are refused together) shapes it whatever
+  the setting says; without a flag, a forced Layout setting (Landscape or Portrait) does, so the
+  forced page fills its window at full size; with "Follow the window" it is 1920x1080, as before.
+  A forced Landscape is today's `--main` window, a forced Portrait today's `--portrait` one. With
+  the setting at "auto" (or anything `open` cannot read) every command line is the one from
+  before T059, byte for byte: `test_open.LayoutSetting` holds the sha256 of 8,000 lines (2,000
+  made-up arrangements of none to three displays, each with and without `--portrait` and
+  `--main`) made with the code before the change (`.claude/scbot/notes/T059/golden.py`).
+- **The note** (`window.layout_note`, added to `describe()`): when the page will be drawn smaller
+  than its window, because the forced layout is not the shape of the page it gets
+  (`place["smaller"]`, `window.drawn_at`: the page's own rule, portrait when the height is at
+  least the width, so the exact square is portrait as in `web/style.css`'s fit, and its
+  percentage, `min(W / frame width, H / frame height)` rounded half up as `Math.round` does; the
+  page's 1.5 zoom is left out, no window `open` makes being that large, and at an exact half the
+  page's own figure may differ by one, not compared in a browser), it says "The Layout setting is
+  Portrait, so the page is drawn smaller in this landscape window: about 56 % of full size."
+  - **"Without --landscape the window would be portrait."** is added only when the flag did it:
+    the flag is against the setting (`place["against"]`) and the window without it would hold
+    the page at full size (`place["fits_without"]`). Before the review T124 (F1) it came with any
+    flag, and on a 1920x1080 screen Portrait plus `--landscape` named a portrait window that would
+    in fact be 1096x1032, landscape, and as small.
+  - **A box** under pythonw (`needs_telling(res, place)`, the log line first, as for the
+    handed-over line) only when a flag shaped the window against the setting and the page is drawn
+    smaller: the case the design names. Since T124 (F3) the note without a flag, on a screen with
+    no room for the forced shape (Portrait on a 1080p screen: a 1096x1032 window, the page
+    1080x993, about 52 %), is printed with a console and logged, never boxed: the page shows its
+    own note, and a box at every start from the shortcut would be in the way.
+  - When the setting alone chose the shape, the printed line ends "The window is portrait because
+    the Layout setting is Portrait." (no box). A launch handed to a running browser, or one that
+    ended at once, says only that.
 - **A second display:** a non-primary display of 1920x1080 or 1080x1920 if there is one, else the
   first (for `open`; the service's "side" takes only the first kind, see below). The window has to
   lie wholly on the display, not only start inside it: Edge takes `--window-position` as the
@@ -1239,7 +1290,9 @@ monitor left of the main screen in portrait: `--window-position=-980,340 --windo
   placement **[seen 2026-11-30, T008]**. Whether Chromium reads the switches in physical or scaled
   pixels is still open (PLAN §14 item 2): both displays were at 100 %, where the two readings
   agree. `--main` keeps a window on the main screen. `inside_point()`, the point it used before,
-  was removed (T098).
+  was removed (T098). The Layout setting changes nothing here (T059): the window is the display,
+  full screen, the setting only picks the page's layout, and "Follow the window" is the one that
+  fits it; `--portrait` or `--landscape` prints that it is for the main screen.
 - **Priority:** the browser is started below normal priority, out of the caller's job (falling
   back without breakaway when a job refuses it), with `CREATE_NO_WINDOW`, working folder the home
   folder, and not waited for. Below normal is the browser's own process only: Chromium sets the
@@ -1292,6 +1345,14 @@ the process's creation), so a left-over file does not spoil ownership.
     first, so "side" with no side display is one line and nothing else. Until T041 the displays
     were read once, before waits of up to a minute (the opener lock, the reconnect wait), and the
     launch used that placement whatever the displays were by then (T037 finding 2).
+  - **The Layout setting, the same way (T059):** the service gives `GameWindow` its live
+    `page.orientation` (`orientation=lambda: self.page_orientation`, read at each look), so with
+    "always" and one display the window takes a forced layout's shape, by `open`'s rule; with
+    "side", or "always" beside a second display, nothing changes (full screen on that display). No
+    function (the constructor's default), one that raises (logged once) or a word that is not a
+    forced layout is "Follow the window": today's landscape window. The live config has "side"
+    and no `page` key **[seen 2026-11-30, about 7:05 PM]**, so this changes nothing on this PC
+    today.
   - **A service that starts with the game already running opens nothing by itself**
     (`window.OPEN_AT_SERVICE_START = False`, one line in the log): only a game start the service
     sees opens a window. T037 recommended it: whether a window opened then takes the focus from
@@ -1352,7 +1413,19 @@ Chromium does, connect one page and stay until released), the opener on its own 
 clock, placement (since T098 the whole window on the display under both readings, over 3,000
 made-up pairs of displays), the browser lookup, the refusals, the net and the boxes (patched), and
 the line for a launch handed to a running browser (`HandedOverLine`: `open` with every outside
-call patched).
+call patched). T059's: `LayoutSetting` (no process: the three values on one display, the flags
+against the setting with the note, a screen with no room, `drawn_at`, a second display unchanged
+over the same made-up arrangements, and the default's 8,000 command lines against the digest of
+the code before), `LayoutThroughOpen` (`open` with every outside call patched: the instance's
+value, not the file's; unreadable values; the flags and the box; both flags refused; a second
+display; no box without a flag) and two `Opening` tests against a real instance, `open` run in
+the test's process with the displays given (`open_here`: a forced Portrait, a flag against a
+forced Landscape), so they hold on any PC's screens. No T059 test of `open` can reach port 47826
+or `dashboard/data`, whatever the code does: each gives a temporary `--data` and a port of its own,
+and the patched ones also fail on a service start (T124, F2: the test of both flags once started a
+service on the live port when the refusal was broken by a mutant). Each was shown to fail with its
+piece taken out: 18 mutations, then 6 more for T124's fix round, all caught
+(`.claude/scbot/notes/T059/mutate.py`).
 `test_window_game.py`: the service in this process with the game check replaced, its displays
 and launcher given, and a stand-in browser started directly (so the window belongs to the process
 the service started), one pixel, off every display, `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`,
@@ -1364,7 +1437,10 @@ game's start, and `open` before the game: exactly one window each time, and the 
 owns or closes one `open` started. `Uncaught`, `NotCovered` and `Findings` need no process:
 everything that reaches Windows (`EnumWindows`, `PostMessageW`, the process table, the
 opener) is mocked; they hold T037's tests for T007's uncaught mutations W42, U07, W40, U04 and
-its N16, N25, N49, and one test per finding of the fix round (T041). `scdash_testlib` sets `SCDASH_TEST_DESKTOP` to a temporary folder,
+its N16, N25, N49, and one test per finding of the fix round (T041). T059's: `LayoutWithTheGame`
+(no process: no function, a forced layout, read at each launch, a function that raises, a second
+display) and two `Opening` tests through the service (the setting changed in `config.json` while
+it runs gives a portrait window with "always" and one display; "side" is unchanged). `scdash_testlib` sets `SCDASH_TEST_DESKTOP` to a temporary folder,
 which `winutil.desktop_folder()` answers with, so no test can write to the real Desktop (and, for
 the logon task, `SCDASH_TEST_STARTUP` and `SCDASH_SCHTASKS`: "Stage 4: the logon task" below).
 

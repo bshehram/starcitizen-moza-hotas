@@ -363,6 +363,33 @@ class Opening(GameCase):
         cmd = self.fake.launched[0]
         self.assertNotIn("--start-fullscreen", cmd)
         self.assertTrue([a for a in cmd if a.startswith("--window-size=")], cmd)
+        self.assertIn("--window-size=1936,1119", cmd, "the Layout setting at its default: today's landscape window")
+
+    def test_always_with_one_display_takes_the_layout_setting_live(self):
+        """T059: the service hands its live page.orientation to the opener (`GameWindow(orientation=)`),
+        so a window it opens on the main screen takes a forced layout's shape, as `open` makes it.
+        The setting is changed in config.json while the service runs."""
+        svc, probe = self.service(with_game="always", displays=1)
+        self.assertEqual(svc.page_orientation, "auto")
+        service.write_json(self.inst.data / "config.json", {"page": {"orientation": "portrait"}})
+        self.assertTrue(h.wait_until(lambda: svc.page_orientation == "portrait", 15, 0.05), "the live look took it")
+        probe.on = True
+        self.owned(svc)
+        cmd = self.fake.launched[0]
+        self.assertNotIn("--start-fullscreen", cmd)
+        self.assertIn("--window-position=1372,76", cmd)
+        self.assertIn("--window-size=1096,1959", cmd, "a forced Portrait is `open --portrait`'s window")
+
+    def test_side_with_a_forced_layout_is_unchanged(self):
+        svc, probe = self.service(with_game="side", displays=2)
+        service.write_json(self.inst.data / "config.json", {"page": {"orientation": "portrait"}})
+        self.assertTrue(h.wait_until(lambda: svc.page_orientation == "portrait", 15, 0.05), "the live look took it")
+        probe.on = True
+        self.owned(svc)
+        got = list(self.fake.launched[0])
+        got[2] = got[2].split("#t=", 1)[0]
+        self.assertEqual(got, window.command(self.fake.program, self.profile.resolve(),
+                                             "http://127.0.0.1:%d/" % self.inst.port, window.placement(DISPLAYS[2])))
 
     def test_a_service_started_with_the_game_running_opens_nothing_by_itself(self):
         """T037's recommendation (put to the user): a service that starts while the game runs (a
@@ -985,13 +1012,15 @@ REC = {"pid": 424242, "created": 50.0, "name": "msedge.exe", "opened": 0.0, "lab
 NO_PROFILE = str(Path(tempfile.gettempdir()) / "scdash-t041-no-such-profile")
 
 
-def game_window(mono, side=False, **win):
+def game_window(mono, side=False, orientation=None, **win):
     """A GameWindow with no service: "always" (or "side"), a browser that does not exist, a profile
-    folder that is never made; the tests mock what reaches Windows."""
+    folder that is never made; the tests mock what reaches Windows. `orientation` (T059) is the
+    function giving the Layout setting, passed only when given (None: the constructor's default)."""
     s = {"window": dict({"with_game": "side" if side else "always", "browser": "t041-no-such-browser.exe",
                          "profile": NO_PROFILE, "close_after_game_minutes": 1.0}, **win),
          "retry_ms": 500, "game_process": "StarCitizen.exe"}
-    return window.GameWindow(s, live=True, port=lambda: 1, pages=lambda: 0, log=Log(), mono=mono)
+    extra = {"orientation": orientation} if orientation is not None else {}
+    return window.GameWindow(s, live=True, port=lambda: 1, pages=lambda: 0, log=Log(), mono=mono, **extra)
 
 
 class Ended:
@@ -1288,6 +1317,64 @@ def with_game_problems(source, name="<test>"):
                 if kw.arg == "with_game" and not (isinstance(kw.value, ast.Constant) and kw.value.value == "off"):
                     problems.append("%s:%d (keyword)" % (name, node.lineno))
     return problems
+
+
+class LayoutWithTheGame(unittest.TestCase):
+    """T059: the service's opener shapes a window on the main screen ("always" with one display) by
+    the Layout setting, by `open`'s rule (`placement`), from the function the service gives it;
+    with no function, one that raises or a word that is not a forced layout, today's window. On a
+    second display nothing changes. No process: the displays are given."""
+
+    def where(self, orientation=None, side=False, displays=1):
+        gw = game_window(Mono(), side=side, orientation=orientation)
+        gw.monitors = lambda: DISPLAYS[displays]
+        return gw, gw._where_for_game()
+
+    def test_with_no_function_the_window_is_todays(self):
+        gw, place = self.where()
+        self.assertIsNone(gw.orientation, "the constructor's default: Follow the window")
+        self.assertEqual((place["size"], place["layout"]), ((1936, 1119), None))
+        self.assertEqual(place, window.placement(DISPLAYS[1]))
+        # A caller that passes nothing, as before T059 (Service did until T059).
+        plain = window.GameWindow({"window": {"with_game": "always", "browser": "t041-no-such-browser.exe"}},
+                                  live=True, port=lambda: 1, pages=lambda: 0, log=Log())
+        plain.monitors = lambda: DISPLAYS[1]
+        self.assertEqual(plain._where_for_game(), window.placement(DISPLAYS[1]))
+
+    def test_a_forced_layout_shapes_the_window_on_the_main_screen(self):
+        _, port = self.where(lambda: "portrait")
+        self.assertEqual((port["position"], port["size"], port["page"]), ((1372, 76), (1096, 1959), (1080, 1920)))
+        self.assertEqual(port, window.placement(DISPLAYS[1], layout="portrait"))
+        _, land = self.where(lambda: "landscape")
+        self.assertEqual((land["position"], land["size"]), ((952, 496), (1936, 1119)))
+        for word in ("auto", "Portrait", "", None, 3, ["portrait"]):
+            _, p = self.where(lambda word=word: word)
+            self.assertEqual(p, window.placement(DISPLAYS[1]), word)
+
+    def test_the_setting_is_read_at_each_launch(self):
+        now = ["auto"]
+        gw, first = self.where(lambda: now[0])
+        now[0] = "portrait"
+        self.assertEqual(first["size"], (1936, 1119))
+        self.assertEqual(gw._where_for_game()["size"], (1096, 1959))
+
+    def test_a_function_that_raises_is_todays_window_logged_once(self):
+        def broken():
+            raise RuntimeError("no setting")
+        gw, place = self.where(broken)
+        self.assertEqual(place, window.placement(DISPLAYS[1]))
+        gw._where_for_game()
+        self.assertEqual(len(gw.log.lines), 1, gw.log.lines)
+        self.assertIn("the Layout setting could not be read", gw.log.lines[0])
+
+    def test_a_second_display_is_unchanged(self):
+        for side in (True, False):
+            for word in ("landscape", "portrait"):
+                _, p = self.where(lambda word=word: word, side=side, displays=2)
+                self.assertEqual(window.command("msedge.exe", "p", "http://127.0.0.1:1/", p),
+                                 window.command("msedge.exe", "p", "http://127.0.0.1:1/", window.placement(DISPLAYS[2])),
+                                 (side, word))
+                self.assertEqual(p["where"], "side")
 
 
 class TestSettings(unittest.TestCase):

@@ -9,9 +9,9 @@ keep a new profile from going online by itself apply to it alone.
 
 - **One display** (the case until the side monitor is connected): a normal window centered on the
   primary display, sized so that the page inside gets 1920x1080 CSS pixels (1080x1920 with
-  `portrait`), or as much as the display's work area allows. What the window's own frame adds
-  around the page (`FRAME`) is exact for Edge on this PC [seen 2026-11-30, T008: the page got
-  1920x1080 and 1080x1920].
+  `portrait`, or with the page's Layout setting forced to Portrait: T059), or as much as the
+  display's work area allows. What the window's own frame adds around the page (`FRAME`) is exact
+  for Edge on this PC [seen 2026-11-30, T008: the page got 1920x1080 and 1080x1920].
 - **A second display:** a window lying wholly on it (the display inset by a margin, as
   `--window-position` and `--window-size`) and `--start-fullscreen`, so the window fills it in
   whichever way it stands; its bounds are read from Windows each time, never stored. Full screen
@@ -397,36 +397,89 @@ def side_rect(m, prim):
     return (l + margin, t + margin, r - l - 2 * margin, b - t - 2 * margin)
 
 
-def placement(monitors, portrait=False, main=False):
+FORCED = {"landscape": LANDSCAPE, "portrait": PORTRAIT}   # a forced layout's frame (SETTINGS.md, "The frame")
+
+
+def forced_layout(word):
+    """The layout the page's Layout setting (`page.orientation`) forces, "landscape" or
+    "portrait", or None: for "auto" ("Follow the window") and for anything that is not one of the
+    words, which means today's window (T059)."""
+    return word if isinstance(word, str) and word in FORCED else None
+
+
+def drawn_at(layout, page):
+    """The percentage of full size a forced `layout` is drawn at in a page of `page` (w, h) CSS
+    pixels, as the page works it out and rounds it (SETTINGS.md, "A forced layout that does not
+    fit is drawn smaller, whole": s = min(W / frame width, H / frame height), Math.round), or None
+    when the layout fits the page at full size: no forced layout, or a page of the layout's own
+    shape (portrait when the height is at least the width, as the `orientation` query has it: the
+    exact square is portrait, web/style.css's two `@media (orientation: ...)` blocks of the fit).
+    The page's 1.5 zoom of a window of 3000x1700 or more is left out: no window `open` makes is
+    that large. At an exact half the page's own figure may differ by one [verify: not compared in
+    a browser; the page divides its frame's drawn width by its layout width]."""
+    layout = forced_layout(layout)
+    if layout is None or not page:
+        return None
+    pw, ph = page
+    if (ph >= pw) == (layout == "portrait"):
+        return None
+    fw, fh = FORCED[layout]
+    return int(math.floor(100.0 * min(pw / fw, ph / fh) + 0.5))
+
+
+def placement(monitors, portrait=False, main=False, landscape=False, layout=None):
     """Where and how the window opens, from the displays `winutil.monitors()` reports:
 
     {"where": "side" or "main", "position": (x, y) or None (the window's top-left), "size": (w, h)
     or None (the window, frame included; on a second display the window before full screen,
     `side_rect`), "fullscreen": bool, "page": (w, h) the page should get or None, "capped": True
     when the main display's work area is smaller than the window wanted, "display": the display's
-    (w, h) in physical pixels or None, "scale": its scale}.
+    (w, h) in physical pixels or None, "scale": its scale, "layout": the layout the page's Layout
+    setting forces ("landscape", "portrait") or None, "flag": the flag that chose the window's
+    shape ("portrait", "landscape") or None, "smaller": the percentage of full size the page is
+    drawn at because its forced layout is not the shape of the page it gets (`drawn_at`), or
+    None, "against": True when a flag shaped the window against a forced layout, "fits_without":
+    True when, in that case, the window without the flag would hold the page at full size (on a
+    screen with no room for the forced shape it would not: review T124, F1)}.
 
-    A second display is used unless `main` is set; `portrait` then means nothing, because full
-    screen takes the display's own shape."""
+    A second display is used unless `main` is set; the shape then means nothing, because full
+    screen takes the display's own shape: the setting only picks the page's layout there, and
+    "Follow the window" is the one that fits (T059, the user's answer to SETTINGS.md's question 4).
+
+    On the main screen (T059): the flags `portrait` and `landscape` shape the window whatever the
+    setting says; without one, a forced `layout` (the page's `page.orientation`, live) shapes it;
+    without that, it is landscape, as before. With the setting at "auto" (or None, or a value
+    that is not one of the words) every answer's position, size and full screen are what they
+    were before T059, so the command line is the same, byte for byte."""
+    layout = forced_layout(layout)
+    flag = "portrait" if portrait else "landscape" if landscape else None
     prim = _primary(monitors)
     others = [m for m in monitors if m is not prim]
     if others and not main:
         m = _pick_side(others)
         x, y, w, h = side_rect(m, prim)
         return {"where": "side", "position": (x, y), "size": (w, h), "fullscreen": True,
-                "page": None, "capped": False, "display": _size(m["bounds"]), "scale": m["scale"]}
-    want = PORTRAIT if portrait else LANDSCAPE
+                "page": None, "capped": False, "display": _size(m["bounds"]), "scale": m["scale"],
+                "layout": layout, "flag": None, "smaller": None, "against": False, "fits_without": False}
+    want = FORCED[flag or layout or "landscape"]
     win = (want[0] + FRAME[0], want[1] + FRAME[1])
     if prim is None:                                       # nothing known about the display
-        return {"where": "main", "position": None, "size": win, "fullscreen": False, "page": want,
-                "capped": False, "display": None, "scale": None}
-    s = prim["scale"] or 1.0
-    l, t, r, b = prim["work"]
-    wl, wt, ww, wh = l / s, t / s, (r - l) / s, (b - t) / s
-    w, h = min(win[0], int(ww)), min(win[1], int(wh))
-    return {"where": "main", "position": (int(wl + (ww - w) / 2), int(wt + (wh - h) / 2)), "size": (w, h),
-            "fullscreen": False, "page": (w - FRAME[0], h - FRAME[1]), "capped": (w, h) != win,
-            "display": _size(prim["bounds"]), "scale": s}
+        res = {"where": "main", "position": None, "size": win, "fullscreen": False, "page": want,
+               "capped": False, "display": None, "scale": None,
+               "layout": layout, "flag": flag, "smaller": drawn_at(layout, want)}
+    else:
+        s = prim["scale"] or 1.0
+        l, t, r, b = prim["work"]
+        wl, wt, ww, wh = l / s, t / s, (r - l) / s, (b - t) / s
+        w, h = min(win[0], int(ww)), min(win[1], int(wh))
+        page = (w - FRAME[0], h - FRAME[1])
+        res = {"where": "main", "position": (int(wl + (ww - w) / 2), int(wt + (wh - h) / 2)), "size": (w, h),
+               "fullscreen": False, "page": page, "capped": (w, h) != win,
+               "display": _size(prim["bounds"]), "scale": s,
+               "layout": layout, "flag": flag, "smaller": drawn_at(layout, page)}
+    res["against"] = bool(flag and layout and flag != layout)
+    res["fits_without"] = res["against"] and placement(monitors, main=True, layout=layout)["smaller"] is None
+    return res
 
 
 def command(browser, profile, url, place):
@@ -498,7 +551,37 @@ def describe(place, label):
         label, place["size"][0], place["size"][1], where, pw, ph)
     if place["capped"]:
         text += " The screen has no room for more."
-    return text
+    return text + layout_note(place)
+
+
+# T059: what `open` adds about the page's Layout setting (SETTINGS.md, "With `open` and the shortcut").
+LAYOUT_CHOSE = " The window is %s because the Layout setting is %s."
+LAYOUT_SMALLER = " The Layout setting is %s, so the page is drawn smaller in this %s window: about %d %% of full size."
+LAYOUT_FLAG = " Without --%s the window would be %s."
+
+
+def layout_note(place):
+    """The words `describe()` adds about the Layout setting on the main screen, or "": with it at
+    "Follow the window", nothing (the text is as before T059). When the page will be drawn smaller
+    (`place["smaller"]`: a flag that shaped the window against the setting, or a screen with no
+    room for the forced shape) it says so with the percentage, the window's shape by the page's
+    own rule (the exact square is portrait); it names the flag only when the flag did it, that is
+    when the window without it would hold the page at full size (`fits_without`; review T124, F1:
+    on a screen with no room it said "Without --landscape the window would be portrait" of a
+    window that would be landscape and as small). When the setting alone chose the shape, it says
+    that."""
+    layout = place.get("layout")
+    if place.get("where") != "main" or not layout:
+        return ""
+    if place.get("smaller") is not None:
+        pw, ph = place["page"]
+        text = LAYOUT_SMALLER % (layout.capitalize(), "portrait" if ph >= pw else "landscape", place["smaller"])
+        if place.get("against") and place.get("fits_without"):
+            text += LAYOUT_FLAG % (place["flag"], layout)
+        return text
+    if not place.get("flag"):
+        return LAYOUT_CHOSE % (layout, layout.capitalize())
+    return ""
 
 
 HANDED_TEXT = ("The dashboard's browser (%s) was already running, so the new window opened in it, and %s placed "
@@ -530,10 +613,17 @@ def ended_at_start(res):
     return res.get("exit_code") not in (None, 0) and not res.get("handed")
 
 
-def needs_telling(res):
+def needs_telling(res, place=None):
     """`open` shows this line in a box when there is no console: the window is not where the
-    command put it, or there may be none."""
-    return bool(res.get("handed") or ended_at_start(res))
+    command put it, or there may be none, or (T059) a flag shaped the window against the Layout
+    setting and the page in it is drawn smaller than full size (`place["against"]` and
+    `place["smaller"]`; a handed-over launch or one that ended at once says only that). A page
+    drawn smaller with no flag, on a screen with no room for the forced shape, is printed and
+    logged but not put in a box: the design asks for the box only when a flag overrides the
+    setting, and the page shows its own note (review T124, F3)."""
+    return bool(res.get("handed") or ended_at_start(res)
+                or (place is not None and place.get("where") == "main" and place.get("against")
+                    and place.get("smaller") is not None))
 
 
 # ---------------------------------------------------------------------------- one way to open it
@@ -793,12 +883,19 @@ class GameWindow:
     terminal's `busy()`, which returns at once). A close that is due while `hold()` says yes is not
     made: it is looked at again HOLD_SECONDS later, with one note when the hold begins, and made on
     the first look that finds the terminal free. A `hold()` that raises counts as yes, logged once.
-    The service passes the three to the constructor, made after the terminal (`Service.__init__`)."""
+    The service passes the three to the constructor, made after the terminal (`Service.__init__`).
+
+    T059: `orientation`, a function that gives the page's Layout setting (`page.orientation`) as
+    the service holds it now, live. A window it opens on the main screen ("always" with one
+    display) then takes the forced layout's shape, by the rule `open` follows (`placement`); on a
+    second display nothing changes. None (the default), a function that raises (logged once) or a
+    word that is not a forced layout is "Follow the window": today's landscape window."""
 
     CLOSE_CHECK_SECONDS = 15.0
     HOLD_SECONDS = 60.0                    # stage 4b-C: a held close is looked at again this much later
 
-    def __init__(self, settings, live, port, pages, log, mono=None, ticket=None, hold=None, drop_ticket=None):
+    def __init__(self, settings, live, port, pages, log, mono=None, ticket=None, hold=None, drop_ticket=None,
+                 orientation=None):
         w = settings.get("window") if isinstance(settings.get("window"), dict) else {}
         self.with_game = w.get("with_game") if w.get("with_game") in WITH_GAME else "off"
         try:
@@ -836,6 +933,8 @@ class GameWindow:
         self.hold = hold                 # stage 4b-C: is the terminal in use (a due close waits), or None
         self._held_due = None            # the _close_due a hold set: held while _close_due is still this
         self._hold_fault_said = False
+        self.orientation = orientation   # T059: the page's Layout setting, live (a function), or None
+        self._orientation_fault_said = False
 
     # -------------------------------------------------------------- what the service calls
 
@@ -981,7 +1080,22 @@ class GameWindow:
                 raise Refused('with_game is "side", and no display besides the main one has the side monitor\'s size '
                               '(%s; found %s)' % (" or ".join("%dx%d" % s for s in sorted(SIDE_SIZES, reverse=True)),
                                                   ", ".join("%dx%d" % _size(m["bounds"]) for m in others)))
-        return placement(mons)
+        return placement(mons, layout=self._layout())
+
+    def _layout(self):
+        """T059: the page's Layout setting as the service holds it now (`orientation()`), or None
+        ("Follow the window") when there is no function, it raises (logged once: a window of
+        today's shape harms nothing) or gives a word that is not a forced layout."""
+        if self.orientation is None:
+            return None
+        try:
+            return forced_layout(self.orientation())
+        except Exception:                              # noqa: BLE001 - see above
+            if not self._orientation_fault_said:
+                self._orientation_fault_said = True
+                self.log.exception("window: the Layout setting could not be read: a window on the main screen "
+                                   "is landscape, as for \"Follow the window\"")
+            return None
 
     def _open_for_game(self, restart):
         try:
