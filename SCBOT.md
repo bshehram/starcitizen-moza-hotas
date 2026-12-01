@@ -220,6 +220,10 @@ So the docs, memory and the page all mark how each thing is known, and I want th
   the thing itself, and correct the note if it has drifted.
 - **Label your own inferences.** "I think", "probably" and "unverified" are all fine. A guess
   stated as fact is what I don't want.
+- **The PTU is a preview, not the game.** I install a PTU only so you can read ahead, and I never
+  play on it. Its values and settings change before LIVE: label what you read from it with its
+  build as provisional, change nothing on it alone, and keep it as a list of what to check again
+  when the patch reaches LIVE.
 
 ## Running a crew
 
