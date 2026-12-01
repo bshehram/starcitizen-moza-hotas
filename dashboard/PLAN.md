@@ -22,16 +22,18 @@ service runs `65f4607` (restarted at about 4:58 PM).
    with Windows; the user counted 30+ "SC Dashboard" entries, and an Explorer restart cleared them
    (confirmed). Fix in the tests (the user's choice), proven with the user's count. **Before the
    parallel runner is used at high `-j`.**
-2. **`T113`, the parallel runner** (the user: "do 1 and 2"; the 5900X has 12 cores): see its queue
-   entry for where it stands at the close. With it, the routine the user set: for a small change,
-   the test files it touches; the whole suite, through the runner, before any stage or fix round
-   goes onto `main`.
+2. **The parallel runner is on `main`** (`f639df5`, `T113`, reviewed): `python
+   dashboard/tests/run_parallel.py`, the whole suite in about 4 minutes at -j 10 (serial: 36),
+   the same counts. **The routine the user set:** for a small change, the test files it touches;
+   the whole suite, through the runner, before any stage or fix round goes onto `main`
+   ([`CLAUDE.md`](CLAUDE.md), "Running"). Left by its review: an unchecked value in the timing
+   record crashes it until `%TEMP%\scdash-tests\timings.json` is deleted, and a Ctrl+C outside the
+   running units escapes as a traceback. The window test's race is fixed (`06ff7da`, was `T115`).
 3. **S4-B, the switch in the pop-up** (`T107`; the design's S4-B brief, `design/settings/S4-terminal-switch.md`;
    its queue note carries what S4-A's review left: the untested rule that off clears the kept
    output, and the README's "/resume named Dashboard" stated as fact).
 4. **`T110`**, quieter Claude start-up (two documented variables in the child's environment), then
-   **`T115`**, the window test's race under load, and **`T105`**, the guard's DASH label (a reinstall:
-   the user's OK).
+   **`T105`**, the guard's DASH label (a reinstall: the user's OK).
 5. Then the queue as before: `T059`, actions C2 (`T024`), scan readings (`T063`), loose ends.
    With `terminal.brief` now defaulting to the dashboard prompt (S4-A), the two brief keys in the
    live `config.json` are redundant: harmless, remove them when convenient.
