@@ -43,7 +43,8 @@ class Base(unittest.TestCase):
         shutil.copytree(FIXTURE, self.tmp / "fx")
         fx = self.tmp / "fx"
         self.paths = gp.Paths(page=fx / "page.html", state=fx / "state.json", plan_out=fx / "out" / "plan.json",
-                              history=fx / "history", ref=fx / "reference", rig=fx / "rig.json", dashboard=DASHBOARD)
+                              history=fx / "history", ref=fx / "reference", rig=fx / "rig.json", dashboard=DASHBOARD,
+                              prices=fx / "prices.json", blueprints=fx / "blueprints.json")
         self.log = []
 
     def tearDown(self):
@@ -310,7 +311,7 @@ class TestBlocks(Base):
         p = self.built()
         toc = p[p.index("<!-- gp:begin toc -->"):p.index("<!-- gp:end toc -->")]
         self.assertIn('<a href="#plans">Plans <small>2 open</small></a>', toc)
-        self.assertIn('<a href="#ores">Ores <small>2</small></a>', toc)
+        self.assertIn('<a href="#ores">Ores <small>3</small></a>', toc)
         self.assertIn('<a href="#journal">Journal <small>3</small></a>', toc)
         self.assertIn("<span>Know</span>", toc)
         self.assertIn('data-id="haul"', p)
@@ -325,7 +326,7 @@ class TestBlocks(Base):
     def test_the_ore_blocks(self):
         p = self.built()
         self.assertIn("<b>6,000</b><small>2 rocks · 70% of clusters</small>", p)
-        self.assertIn('class="band bulk"', p)                 # q350: the big part of every rock
+        self.assertIn('class="band bulk held"', blk(p, "ore-facts Ferrite").group(0))   # q350: the big part of every rock, held
         self.assertIn('class="band skip"', p)                 # q410: below the run's skip_below 450
         self.assertIn('class="band take held"', p)            # q640: at or above the run's min_quality 600, and held
         self.assertIn("Mined by hand", p)
@@ -1183,6 +1184,516 @@ class TestPortable(unittest.TestCase):
         self.assertEqual({f for _, f, _ in seen}, {(gp.BELOW_NORMAL | gp.NO_WINDOW) if os.name == "nt" else 0})
         self.assertEqual([u for u, _, _ in seen], ["measure.html", "measure.html", "page.html", "page.html", "page.html", "page.html"])
         self.assertEqual(seen[-1][2], f"--window-size=1920,{5000 + gp.SHOT_PAD}")    # Now at its own measured height
+
+
+def cell_rows(block):
+    """The text of every cell, row by row, of the tables in a block."""
+    return [[re.sub(r"<[^>]+>", " ", c).split() for c in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
+            for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", block, re.S) if "<td" in tr]
+
+
+def words(cells):
+    return [" ".join(c) for c in cells]
+
+
+class TestOreCatalog(Refuses):
+    """C2 (T119): the ore catalog's blocks: ore-places, ore-prices, ore-uses, ore-index; and ore-facts without Found."""
+
+    def edit_json(self, name, change):
+        path = self.paths.ref / f"{name}.json" if name in ("ores", "refineries") else getattr(self.paths, name)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        change(data)
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def test_places_are_ranked_merged_and_set_by_the_spot(self):
+        b = blk(self.built(), "ore-places Ferrite").group(0)
+        rows = [words(r) for r in cell_rows(b)]
+        self.assertEqual([r[0] for r in rows], ["Field A", "Ring L1–L3", "Ring L5", "Moon B", "Belt L1, L4"])
+        self.assertEqual([r[3] for r in rows], ["30%", "20%", "20%", "15%", "10%"])
+        self.assertEqual(rows[0][2], "Asteroid field")      # the spot's kind, though the found entry says "surface" (rule 6)
+        self.assertEqual(rows[3][2], "Moon surface")
+        self.assertEqual(rows[4][2], "Belt")
+        self.assertEqual(rows[0][4], "Slagite 25%, Azurite 20%, Cobalt 15%")   # the three biggest others, not Ferrite
+        self.assertEqual(rows[2][4], "Cobalt 80%")          # Ring L5 has another mix: not merged into L1-L3
+        self.assertIn("merged", b)
+        self.assertIn('<span class="k game">game</span>', b)
+
+    def test_places_stop_at_twelve_and_count_the_rest(self):
+        def more(d):
+            for i in range(10):
+                d["spots"][f"x{i}"] = {"name": f"Extra {i:02d}", "system": "Testa", "kind": "planet"}
+                d["ores"]["Ferrite"]["found"].append({"spot": f"x{i}", "share": 0.05 - i * 0.001, "mode": "ship"})
+        self.edit_json("ores", more)
+        b = blk(self.built(), "ore-places Ferrite").group(0)
+        self.assertEqual(len(cell_rows(b)), 12)
+        self.assertIn("3 more places, with a share of 4.1% to 4.3%.", b)
+
+    def test_no_place_says_so_and_names_the_traces(self):
+        b = blk(self.built(), "ore-places Carbide-Pure").group(0)
+        self.assertIn("No place in the spawn tables of this build has a rock of Carbide (Pure). Rocks of Ferrite carry it as a trace.", b)
+        self.assertNotIn("<table", b)
+
+    def test_found_left_the_rock_and_the_explosion_multiplier_joined_it(self):
+        p = self.built()
+        f = blk(p, "ore-facts Ferrite").group(0)
+        self.assertNotIn("Found", f)
+        self.assertIn("Resistance −0.2 · instability 10 · explosion multiplier 30</dd>", f)
+        self.assertIn("Resistance +0.4 · instability 0</dd>", blk(p, "ore-facts Glimmer").group(0))   # none stored: left out
+        self.assertIn("The game gives this rock no scan figure.", blk(p, "ore-facts Carbide-Pure").group(0))
+
+    def test_prices_best_sells_cheapest_buys_each_with_its_day(self):
+        p = self.built()
+        b = blk(p, "ore-prices Ferrite").group(0)
+        rows = [words(r) for r in cell_rows(b)]
+        self.assertEqual([(r[0], r[2]) for r in rows[:5]], [("Beta Station", "1,200"), ("Gamma Yard", "1,100"), ("Delta Post", "1,000"),
+                                                          ("Epsilon Depot", "950"), ("Alpha Station", "900")])
+        self.assertEqual([(r[0], r[2]) for r in rows[5:]], [("Zeta Market", "600"), ("Delta Post", "650"), ("Gamma Yard", "700")])
+        self.assertEqual(rows[0][3], "ref · UEX · Dec 21")
+        self.assertEqual(rows[2][3], "ref · UEX")            # no date on the row: no day in its mark, never a made-up one
+        self.assertNotIn("Eta Outpost", b)                   # pays 0: does not buy it
+        self.assertIn("UEX snapshot fetched Jan 2", b)
+        g = blk(p, "ore-prices Glimmer").group(0)
+        self.assertIn("aUEC per SCU, as ore", g)
+        self.assertIn("Listed as Glimmer (Ore).", g)
+        self.assertIn("No terminal in the snapshot sells it.", g)
+        self.assertIn("No terminal in the price snapshot trades Carbide (Pure).", blk(p, "ore-prices Carbide-Pure").group(0))
+
+    def test_a_zero_price_is_no_price(self):
+        def zero(d):
+            for r in d["commodities"]["Ferrite"]["rows"]:
+                if r["terminal"] != 2:
+                    r["sell"] = None if r["terminal"] != 7 else 0
+        self.edit_json("prices", zero)
+        b = blk(self.built(), "ore-prices Ferrite").group(0)
+        self.assertIn("Beta Station", b)
+        self.assertNotIn("Eta Outpost", b)                   # pays 0: it does not buy Ferrite
+
+    def test_no_price_snapshot_is_one_line_and_the_check_passes(self):
+        self.paths.prices.unlink()
+        p = self.built()
+        b = blk(p, "ore-prices Ferrite").group(0)
+        self.assertRegex(b, r"No price snapshot on this PC \([^()<]*prices\.json, which the dashboard writes\)\.")
+        self.assertNotIn("<table", b)
+        self.assertRegex(blk(p, "ore-index").group(0), r"No price snapshot on this PC \([^()<]*prices\.json\), so no prices\.")
+        self.assertEqual(self.check(), 0, "\n".join(self.log))
+        self.assertTrue(any(l.startswith("WARN   prices:") and "not on this PC" in l for l in self.log), self.log)
+
+    def test_an_unreadable_price_snapshot_is_not_a_missing_one(self):
+        self.paths.prices.write_text("{", encoding="utf-8")
+        self.refuses("cannot read")
+        self.paths.prices.write_text('{"terminals": {}}', encoding="utf-8")
+        self.refuses("holds no 'commodities' map")
+
+    def test_uses_fold_finishes_and_sort_by_source(self):
+        b = blk(self.built(), "ore-uses Ferrite").group(0)
+        rows = [words(r) for r in cell_rows(b)]
+        self.assertEqual([r[0] for r in rows], ["Frostline Cooler · size 1", "Testa Core Light Armor · and 2 finishes",
+                                                "Q-1 Rifle Rifle · and 1 finish", "Echo Radar · size 2", "Q-1 Magazine Magazine"])
+        self.assertEqual([r[1] for r in rows], ["2 SCU", "0.5 SCU", "1 SCU", "0.25 SCU", "0.1 SCU"])   # two slots of one: summed
+        self.assertEqual([r[3] for r in rows], ["Default", "In a pool", "No source", "No source", "No source"])  # a finish in a pool
+        self.assertEqual(rows[3][2], "Nothing listed")
+        self.assertIn("<td><i>no effect</i></td>", b)        # the magazine: listed with a null range
+        self.assertNotIn("Probe", b)                         # a mission item is no player blueprint
+        self.assertIn("5 items · 8 blueprints with finishes", b)
+        self.assertIn("3 pieces", blk(self.page(), "ore-uses Glimmer").group(0))
+
+    def test_uses_stop_at_ten_and_count_the_rest(self):
+        def more(d):
+            for i in range(11):
+                rec = f"BP_CRAFT_SHLD_TST_S01_W{i:02d}_SCItem"
+                d["blueprints"][rec] = {"class": "player", "category": "VehicleComponentS1", "obtain": "none",
+                                        "item": {"entity": rec[9:], "name": f"Ward {i:02d}", "header": {"Item Type": "Shield"}, "size": 1}}
+                d["resources"]["Ferrite"]["uses"].append({"blueprint": rec, "class": "player", "slot": "CORE", "amount": 0.01,
+                                                          "unit": "SCU", "stats": [], "no_effect": []})
+        self.edit_json("blueprints", more)
+        b = blk(self.built(), "ore-uses Ferrite").group(0)
+        self.assertEqual(len(cell_rows(b)), 10)
+        self.assertIn("6 more items take it.", b)
+
+    def test_no_blueprint_table_is_one_line_and_the_check_passes(self):
+        self.paths.blueprints.unlink()
+        p = self.built()
+        b = blk(p, "ore-uses Ferrite").group(0)
+        self.assertRegex(b, r"No blueprint table on this PC \([^()<]*blueprints\.json; <code>")
+        self.assertNotIn("<table", b)
+        self.assertEqual(self.check(), 0, "\n".join(self.log))
+        self.assertTrue(any(l.startswith("WARN   blueprints:") for l in self.log), self.log)
+
+    def test_a_table_from_another_build_warns_and_names_both(self):
+        self.edit_json("blueprints", lambda d: d["_meta"].update(build="1.0.0.2"))
+        self.built()
+        self.assertEqual(self.check(), 0, "\n".join(self.log))
+        self.assertTrue(any("from build 1.0.0.2; ores.json is from build 1.0.0.1" in l for l in self.log), self.log)
+
+    def test_the_index(self):
+        b = blk(self.built(), "ore-index").group(0)
+        rows = [words(r) for r in cell_rows(b)]
+        self.assertEqual([r[0] for r in rows], ["Mined by ship · 1", "Ferrite", "Mined by ground vehicle · 1", "Carbide (Pure)",
+                                                "Mined by hand · 1", "Glimmer"])
+        fe, ca, gl = rows[1], rows[3], rows[5]
+        self.assertEqual(fe[1:], ["Common", "Field A 30% · Testa", "Quarta 6 · Testa 2", "Alpha +5", "1,200", "8", "2.00"])
+        self.assertEqual(ca[2:], ["not in the spawn tables", "–", "none listed", "–", "–", "–"])   # nothing held: a dash
+        self.assertEqual(gl[-1], "not read")                 # held but not read: never 0.00
+        self.assertEqual(gl[-2], "1")
+        self.assertIn('<a href="#ore-carbide-pure">Carbide (Pure)</a>', b)
+
+    def test_the_index_links_only_to_cards_on_the_page(self):
+        p = self.page()
+        i, j = p.index('  <article class="ore" id="ore-carbide-pure"'), p.index("</article>", p.index('id="ore-carbide-pure"')) + 11
+        state, _ = gp.load_state(self.paths.state)
+        body = gp.b_ore_index(gp.Ctx(state, self.paths, p[:i] + p[j:]), None)
+        self.assertIn('>Carbide (Pure)</td>', body)
+        self.assertNotIn('href="#ore-carbide-pure"', body)
+        self.assertIn('<a href="#ore-ferrite">Ferrite</a>', body)
+
+    def test_a_terminal_report_is_marked_seen_terminal(self):
+        self.edit_json("refineries", lambda d: d["stations"]["beta"]["yields"]["Ferrite"].insert(
+            0, {"bonus": 7, "date": "2027-01-03", "src": "seen", "source": "terminal"}))
+        b = blk(self.built(), "ore-refine Ferrite").group(0)
+        self.assertIn('<span class="k seen">seen · terminal · Jan 3</span>', b)
+        self.assertIn('<span class="k ref">ref · UEX · Jan 2</span>', b)
+
+
+class TestCardCheck(Refuses):
+    def card(self, sid):
+        p = self.page()
+        i = p.index(f'  <article class="ore" id="ore-{sid}"')
+        return p, i, p.index("</article>", i) + len("</article>\n")
+
+    def test_an_ore_without_a_card(self):
+        p, i, j = self.card("carbide-pure")
+        self.set_page(p[:i] + p[j:])
+        self.fails_with("the ore 'Carbide (Pure)' needs one card (article.ore#ore-carbide-pure) and has 0")
+        self.refuses("needs one card")
+
+    def test_two_cards_for_one_ore(self):
+        p, i, j = self.card("glimmer")
+        self.set_page(p[:j] + p[i:j].replace("Glimmer -->", "glimmer -->") + p[j:])
+        self.fails_with("the ore 'Glimmer' needs one card (article.ore#ore-glimmer) and has 2")
+
+    def test_a_card_for_no_ore(self):
+        p, i, j = self.card("glimmer")
+        self.set_page(p[:j] + '  <article class="ore" id="ore-cobalt"><header><h3>Cobalt</h3></header></article>\n' + p[j:])
+        self.fails_with("the card #ore-cobalt at line")
+
+    def test_each_card_holds_the_new_blocks(self):
+        for name in ("ore-places", "ore-prices", "ore-uses", "ore-chips"):
+            with self.subTest(block=name):
+                self.fresh()
+                p = self.page()
+                m = blk(p, f"{name} Glimmer")
+                self.set_page(p[:m.start()] + p[m.end():])
+                self.fails_with(f"the ore card #ore-glimmer needs {name} Glimmer once")
+
+    def test_the_index_is_required(self):
+        p = self.page()
+        m = blk(p, "ore-index")
+        self.set_page(p[:m.start()] + p[m.end():])
+        self.fails_with("the page needs the block ore-index exactly once, and has it 0 times")
+
+    def test_a_card_pasted_into_a_block_is_no_second_card(self):
+        p = self.built()
+        m = blk(p, "held-other")
+        i = m.group(0).index("<!-- gp:end held-other -->")
+        stray = '<article class="ore" id="ore-ferrite"><h3>Ferrite</h3></article>\n'
+        self.set_page(p[:m.start()] + m.group(0)[:i] + stray + m.group(0)[i:] + p[m.end():])
+        self.fails_with("held-other is out of date or was edited by hand")
+        self.assertFalse([l for l in self.log if "needs one card" in l], self.log)   # the card in the block is not counted
+
+    def test_two_ores_with_one_anchor(self):
+        self.edit = json.loads((self.paths.ref / "ores.json").read_text(encoding="utf-8"))
+        self.edit["ores"]["glimmer"] = self.edit["ores"]["Glimmer"]
+        (self.paths.ref / "ores.json").write_text(json.dumps(self.edit), encoding="utf-8")
+        self.fails_with("share the anchor #ore-glimmer")
+
+
+class TestCardsCommand(Base):
+    """`cards`: the index's shell, a group per way of mining, every missing card's shell; old cards moved whole."""
+
+    def cards(self):
+        self.log = []
+        return gp.cards(self.paths, self.out)
+
+    def strip(self):
+        """The fixture page as the real page was before C2: no index, no groups, one card missing, and the old cards
+        without the three new blocks."""
+        p = self.page()
+        i = p.index('  <div class="block" id="ore-index">')
+        p = p[:i] + p[p.index("  </div>\n", i) + len("  </div>\n"):]
+        i = p.index('  <article class="ore" id="ore-carbide-pure"')
+        p = p[:i] + p[p.index("</article>\n", i) + len("</article>\n"):]
+        for name in ("ore-places", "ore-prices", "ore-uses", "ore-chips"):
+            for ore in ("Ferrite", "Glimmer"):
+                m = blk(p, f"{name} {ore}")
+                p = p[:m.start()] + (m.group(0)[len(m.group(0).rstrip("\n")):] if name == "ore-chips" else "") + p[m.end():]
+        self.set_page(p)
+        return p
+
+    @staticmethod
+    def card_text(p, sid):
+        i = p.index(f'<article class="ore" id="ore-{sid}"')
+        return p[i:p.index("</article>", i) + len("</article>")]
+
+    def test_cards_writes_the_shells_and_moves_old_cards_whole(self):
+        old = self.strip()
+        self.assertEqual(self.cards(), 0, "\n".join(self.log))
+        p = self.page()
+        order = [p.index(x) for x in ('id="ore-index"', 'id="ores-ship"', 'id="ore-ferrite"', 'id="ores-vehicle"', 'id="ore-carbide-pure"',
+                                      'id="ores-hand"', 'id="ore-glimmer"', 'id="held-other-box"')]
+        self.assertEqual(order, sorted(order))
+        added = re.compile(r"\n[ ]*<!-- gp:(?:begin|end) ore-(?:places|prices|uses) (?:Ferrite|Glimmer) -->(?=\n)"
+                           r"|<!-- gp:begin ore-chips (?:Ferrite|Glimmer) --><!-- gp:end ore-chips (?:Ferrite|Glimmer) -->")
+        for sid in ("ferrite", "glimmer"):
+            new = self.card_text(p, sid)
+            self.assertNotEqual(new, self.card_text(old, sid))
+            self.assertEqual(added.sub("", new), self.card_text(old, sid), f"the card of {sid} changed beyond its new markers")
+        shell = self.card_text(p, "carbide-pure")
+        self.assertIn('data-mode="vehicle"', shell)
+        self.assertIn("<h3>Carbide (Pure) <a", shell)
+        for name in gp.CARD_BLOCKS:
+            self.assertEqual(shell.count(f"<!-- gp:begin {name} Carbide-Pure -->"), 1, name)
+        self.assertTrue(any(n.startswith("page.") for n in os.listdir(self.paths.history)))
+        self.assertEqual(self.build(), 0, "\n".join(self.log))
+        self.assertEqual(self.check(), 0, "\n".join(self.log))
+        before = self.paths.page.read_bytes()
+        self.assertEqual(self.cards(), 0)
+        self.assertIn("cards: nothing to do: every ore has its card, in its group", self.log)
+        self.assertEqual(self.paths.page.read_bytes(), before)
+
+    def test_cards_sorts_a_group_and_follows_a_new_mode(self):
+        ores = json.loads((self.paths.ref / "ores.json").read_text(encoding="utf-8"))
+        ores["ores"]["Azurite"] = dict(ores["ores"]["Ferrite"], found=[])
+        (self.paths.ref / "ores.json").write_text(json.dumps(ores), encoding="utf-8")
+        self.assertEqual(self.cards(), 0, "\n".join(self.log))
+        p = self.page()
+        self.assertLess(p.index('id="ore-azurite"'), p.index('id="ore-ferrite"'))
+        glimmer = self.card_text(p, "glimmer")
+        ores["ores"]["Glimmer"]["modes"] = ["ship"]
+        (self.paths.ref / "ores.json").write_text(json.dumps(ores), encoding="utf-8")
+        self.assertEqual(self.cards(), 0, "\n".join(self.log))
+        p = self.page()
+        ship, vehicle = p.index('id="ores-ship"'), p.index('id="ores-vehicle"')
+        self.assertTrue(p.index('id="ore-ferrite"') < p.index('id="ore-glimmer"') < vehicle, "Glimmer is not in the ship group")
+        self.assertLess(ship, p.index('id="ore-glimmer"'))
+        self.assertEqual(self.card_text(p, "glimmer"), glimmer)
+
+    def test_cards_leaves_a_placed_page_alone(self):
+        self.strip()
+        self.assertEqual(self.cards(), 0, "\n".join(self.log))
+        p = self.page()
+        g = p.index('id="ores-ship"')
+        end = p.index("  </div>\n", p.index("</article>", g))         # the ship group's closing tag, after its cards
+        self.set_page(p[:end] + "    <p>A note typed at the foot of the group.</p>\n" + p[end:])
+        before = self.paths.page.read_bytes()
+        self.assertEqual(self.cards(), 0, "\n".join(self.log))
+        self.assertIn("cards: nothing to do: every ore has its card, in its group", self.log)
+        self.assertEqual(self.paths.page.read_bytes(), before)
+
+    def test_cards_refuses_a_card_outside_the_ores(self):
+        p = self.page()
+        i = p.index('  <article class="ore" id="ore-carbide-pure"')
+        j = p.index("</article>\n", i) + len("</article>\n")
+        card = p[i:j]
+        p = p[:i] + p[j:]
+        k = p.index('  <div class="dossier" id="craft">')
+        self.set_page(p[:k] + card + p[k:])
+        before = self.paths.page.read_bytes()
+        self.assertEqual(self.cards(), 1)
+        self.assertTrue(any("sits outside the Ores section" in l for l in self.log), self.log)
+        self.assertEqual(self.paths.page.read_bytes(), before)
+        self.assertFalse(self.paths.history.exists())
+
+
+class TestFixRound1(Refuses):
+    """T119 fix round 1, after the T122 review: one test per finding."""
+    edit_json = TestOreCatalog.edit_json
+
+    def cards(self):
+        self.log = []
+        return gp.cards(self.paths, self.out)
+
+    def add_ore(self, name, mode="ship"):
+        self.edit_json("ores", lambda d: d["ores"].__setitem__(name, dict(d["ores"]["Ferrite"], found=[], modes=[mode])))
+
+    def test_h1_a_spot_with_two_mixes_is_two_rows(self):
+        def two(d):
+            d["spots"]["moon-c"] = {"name": "Moon C", "system": "Testa", "kind": "moon", "mixes": ["MIX_C", "MIX_C_Belt"],
+                                    "rocks": {"ship": [{"ore": "Ferrite", "rock": "Rock_Ferrite_S", "share": 0.12, "mix": "MIX_C"},
+                                                       {"ore": "Tinite", "rock": "Rock_Tinite", "share": 0.4, "mix": "MIX_C"},
+                                                       {"ore": "Ferrite", "rock": "Rock_Ferrite", "share": 0.25, "mix": "MIX_C_Belt"},
+                                                       {"ore": "Azurite", "rock": "Rock_Azurite", "share": 0.6, "mix": "MIX_C_Belt"}]}}
+            d["ores"]["Ferrite"]["found"] += [{"spot": "moon-c", "share": 0.25, "mode": "ship", "rock": "Rock_Ferrite"},
+                                              {"spot": "moon-c", "share": 0.12, "mode": "ship", "rock": "Rock_Ferrite_S"}]
+        self.edit_json("ores", two)
+        rows = {r[0]: r for r in (words(c) for c in cell_rows(blk(self.built(), "ore-places Ferrite").group(0)))}
+        self.assertEqual(rows["Moon C (belt)"][2:], ["Belt", "25%", "Azurite 60%"])          # its own mix's setting and rocks
+        self.assertEqual(rows["Moon C (surface)"][2:], ["Moon surface", "12%", "Tinite 40%"])
+
+    def test_h2_a_single_part_rock_has_no_big_part(self):
+        p = self.built()
+        g = blk(p, "ore-facts Glimmer").group(0)
+        self.assertIn("<h4>Quality <span", g)
+        self.assertIn("Each rock reads one of these 2 figures", g)
+        self.assertNotIn("big part", g)
+        self.assertIn("The big part of a rock always reads 350. The small part reads one of the other 2", blk(p, "ore-facts Ferrite").group(0))
+
+    def test_m1_every_override_is_printed(self):
+        self.edit_json("ores", lambda d: d["ores"]["Ferrite"]["quality"]["overrides"].append(
+            {"where": "QV Breaker Station", "min": 651, "max": 1000, "mean": 500, "sd": 100}))
+        f = blk(self.built(), "ore-facts Ferrite").group(0)
+        self.assertIn("kept to 1–1000; in Testa the spread is 120; in QV Breaker Station it is kept to 651–1000</dd>", f)
+
+    def test_m2_refine_shows_five_gains_then_one_line(self):
+        def many(d):
+            for i, b in enumerate([9, 8, 7, 6, 1, 0, -1, -4]):
+                d["stations"][f"s{i}"] = {"name": f"Stop {i} Station", "system": "Quarta", "place": f"s{i}",
+                                          "yields": {"Ferrite": [{"bonus": b, "date": "2027-01-02", "src": "ref", "source": "uex"}]}}
+            d["stations"]["beta"]["yields"]["Glimmer"] = [{"bonus": -1, "date": "2027-01-01", "src": "ref", "source": "uex"}]
+        self.edit_json("refineries", many)
+        p = self.built()
+        b = blk(p, "ore-refine Ferrite").group(0)
+        rows = [words(r) for r in cell_rows(b)]
+        self.assertEqual([r[0] for r in rows], ["Stop 0", "Stop 1", "Stop 2", "Stop 3", "Alpha"])
+        self.assertEqual(rows[0][1], "Quarta")
+        self.assertIn("5 more list +1 to −4; the whole table is in", b)        # the sixth gain, the zero and the losses
+        g = blk(p, "ore-refine Glimmer").group(0)
+        self.assertIn("No refinery lists a gain for Glimmer; the smallest loss is Beta −1", g)
+
+    def test_m3_the_index_labels_a_raw_ore_price(self):
+        self.assertIn('25,000<span class="sub">as ore</span>', blk(self.built(), "ore-index").group(0))
+
+    def test_m4_cards_keeps_hand_text_with_the_card_it_follows(self):
+        self.assertEqual(self.cards(), 0, "\n".join(self.log))
+        self.add_ore("Azurite")
+        self.assertEqual(self.cards(), 0, "\n".join(self.log))
+        p = self.page()
+        note = "  <p class=\"note\" id=\"my-note\">Typed after Azurite.</p>\n"
+        i = p.index("</article>", p.index('id="ore-azurite"')) + len("</article>\n")
+        self.set_page(p[:i] + note + p[i:])
+        self.add_ore("Gabbro")
+        self.assertEqual(self.cards(), 0, "\n".join(self.log))
+        p = self.page()
+        self.assertTrue(p.index('id="ore-azurite"') < p.index('id="my-note"') < p.index('id="ore-ferrite"') < p.index('id="ore-gabbro"'))
+        self.assertIn("did    nothing on the page moved", self.log)
+        st = json.loads((self.paths.ref / "ores.json").read_text(encoding="utf-8"))
+        st["ores"]["Glimmer"]["modes"] = ["ship"]                    # now Glimmer must move, past the note: refused
+        (self.paths.ref / "ores.json").write_text(json.dumps(st), encoding="utf-8")
+        before = self.paths.page.read_bytes()
+        self.assertEqual(self.cards(), 1)
+        self.assertTrue(any("hand text sits between the cards #ore-azurite and #ore-ferrite" in l for l in self.log), self.log)
+        self.assertEqual(self.paths.page.read_bytes(), before)
+
+    def test_m5_a_rock_mined_two_ways_reads_both(self):
+        def both(d):
+            d["ores"]["Carbide (Pure)"]["rocks"] = {"Rock_Carbide_V": {"mode": "vehicle", "signature": 4000},
+                                                    "Rock_Carbide_H": {"mode": "hand", "signature": 3000}}
+        self.edit_json("ores", both)
+        f = blk(self.built(), "ore-facts Carbide-Pure").group(0)
+        self.assertIn('Mined with a ROC or another ground vehicle: one rock reads <span class="sig">4,000</span>. '
+                      'Mined by hand: one rock reads <span class="sig">3,000</span>.', f)
+
+    def test_m6_a_place_linked_by_name_is_worked_out(self):
+        def akiro(d):
+            d["spots"]["cluster-z"] = {"name": "Cluster Z", "system": "Testa", "kind": "field", "src": "ref",
+                                       "note": "Linked by name only [inference].", "rocks": {"ship": [{"ore": "Ferrite", "share": 0.5}]}}
+            d["ores"]["Ferrite"]["found"].append({"spot": "cluster-z", "share": 0.5, "mode": "ship", "src": "ref"})
+        self.edit_json("ores", akiro)
+        p = self.built()
+        want = '<span class="k inf" title="Linked by name only [inference].">worked out · by name</span>'
+        self.assertIn(want, blk(p, "ore-places Ferrite").group(0))
+        self.assertIn("Cluster Z " + want, blk(p, "ore-index").group(0))
+
+    def test_m7_the_refinery_table_shows_the_plan_and_folds_the_rest(self):
+        self.edit_json("refineries", lambda d: d["stations"]["alpha"]["yields"].__setitem__(
+            "Carbide (Pure)", [{"bonus": 4, "date": "2027-01-03", "src": "seen", "source": "terminal"}]))
+        b = blk(self.built(), "refineries").group(0)
+        main, fold = b.split("<details", 1)
+        self.assertIn('<th class="n">Ferrite</th>', main)
+        self.assertNotIn("Carbide", main)                          # not an ore of the plan
+        self.assertIn('<th class="n">Carbide (Pure)</th>', fold)
+        self.assertIn('title="terminal · 2027-01-03"', fold)
+        self.assertIn('<td class="cname" style="white-space:nowrap">Alpha</td>', main)
+
+    def test_header_chips_beside_a_hand_chip(self):
+        p = self.built()
+        self.assertIn('<span class="chip acc">Mined by ship</span><span class="chip">Common</span><span class="chip">8 blueprints</span>',
+                      blk(p, "ore-chips Ferrite").group(0))
+        i = p.index('<div class="uses"><!-- gp:begin ore-chips Glimmer -->')
+        head = p[i:p.index("</div>", i)]
+        self.assertIn('<span class="chip">1 blueprint</span>', head)
+        self.assertTrue(head.rstrip().endswith('<!-- gp:end ore-chips Glimmer --><span class="chip acc">Brooch</span>'), head)
+
+    def test_t1_a_card_block_twice_in_one_card(self):
+        p = self.page()
+        m = blk(p, "ore-prices Ferrite")
+        self.set_page(p[:m.end()] + m.group(0) + p[m.end():])
+        self.fails_with("the ore card #ore-ferrite needs ore-prices Ferrite once")
+
+    def test_t1_a_missing_table_never_prints_a_local_path(self):
+        self.paths.prices = self.tmp / "elsewhere" / "prices.json"
+        b = blk(self.built(), "ore-prices Ferrite").group(0)
+        self.assertIn("prices.json", b)
+        self.assertNotIn(str(self.tmp), b)
+        self.assertNotIn(self.tmp.as_posix(), b)
+
+    def test_t1_places_go_stanton_pyro_nyx_before_name(self):
+        def tie(d):
+            d["spots"]["a-rock"] = {"name": "A Rock", "system": "Pyro", "kind": "field", "rocks": {"ship": []}}
+            d["spots"]["z-rock"] = {"name": "Z Rock", "system": "Stanton", "kind": "field", "rocks": {"ship": []}}
+            d["ores"]["Ferrite"]["found"] += [{"spot": "a-rock", "share": 0.9, "mode": "ship"}, {"spot": "z-rock", "share": 0.9, "mode": "ship"}]
+        self.edit_json("ores", tie)
+        rows = [words(r) for r in cell_rows(blk(self.built(), "ore-places Ferrite").group(0))]
+        self.assertEqual([r[0] for r in rows[:2]], ["Z Rock", "A Rock"])
+
+    def test_t1_a_price_keeps_its_cents(self):
+        self.edit_json("prices", lambda d: d["commodities"]["Ferrite"]["rows"][1].update(sell=1200.5))
+        self.assertIn('<td class="n">1,200.50</td>', blk(self.built(), "ore-prices Ferrite").group(0))
+
+    def test_l1_a_table_that_states_no_build_warns(self):
+        self.edit_json("blueprints", lambda d: d["_meta"].pop("build"))
+        self.built()
+        self.assertEqual(self.check(), 0, "\n".join(self.log))
+        self.assertTrue(any("states no build" in l for l in self.log), self.log)
+
+    def test_l2_a_card_in_the_wrong_group_or_order(self):
+        self.assertEqual(self.cards(), 0, "\n".join(self.log))
+        self.assertEqual(self.build(), 0, "\n".join(self.log))
+        p = self.page()
+        i = p.index('  <article class="ore" id="ore-glimmer"')
+        j = p.index("</article>\n", i) + len("</article>\n")
+        card, p = p[i:j], p[:i] + p[j:]
+        k = p.index('  <article class="ore" id="ore-ferrite"')
+        self.set_page(p[:k] + card + p[k:])
+        self.fails_with("the card #ore-glimmer sits in #ores-ship; Glimmer is mined by hand (#ores-hand)")
+        self.fails_with("the cards in #ores-ship are not in alphabetical order (Glimmer, Ferrite)")
+
+    def test_l3_one_piece_and_ties(self):
+        def one(d):
+            d["resources"]["Glimmer"]["uses"][0]["amount"] = 1
+        self.edit_json("blueprints", one)
+        self.edit_json("prices", lambda d: d["commodities"]["Ferrite"]["rows"][4].update(buy=700))
+        p = self.built()
+        self.assertIn(">1 piece<", blk(p, "ore-uses Glimmer").group(0))
+        b = blk(p, "ore-prices Ferrite").group(0)
+        self.assertIn("Ties are listed by place name; 1 more charges the same 700.", b)
+        self.assertIn("Epsilon Depot", b.split("Cheapest to buy")[1])
+
+    def test_l3_the_eyebrow_count_stays_true(self):
+        p = self.page().replace('<div class="sec-head"><h2>Ores</h2></div>',
+                                '<div class="sec-head"><span class="eyebrow">One card per ore · 2 cards</span><h2>Ores</h2></div>')
+        self.set_page(p)
+        self.fails_with("the Ores eyebrow says 2 cards; the section holds 3")
+
+
+class TestShotWidths(unittest.TestCase):
+    def test_widths_replace_the_defaults(self):
+        names = [s[0] for s in gp.shot_list((FIXTURE / "page.html").read_text(encoding="utf-8"), widths=(3840, 1080), big=False)]
+        self.assertIn("03-ores-3840", names)
+        self.assertIn("03-ores-1080", names)
+        self.assertFalse([n for n in names if n.startswith("99-") or n.endswith("-1920")])
+        with mock.patch("builtins.print"):
+            self.assertEqual(gp.main(["shots", "--widths", "wide"]), 2)
+            self.assertEqual(gp.main(["shots", "--widths", "100"]), 2)
 
 
 if __name__ == "__main__":

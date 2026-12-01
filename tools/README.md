@@ -34,6 +34,7 @@ python tools/validate_actionmaps.py               # after loading MOZA.xml in-ga
 python tools/regen_cards.py                       # rebuild the reference cards
 python tools/gameplan.py build                    # the game plan page: rewrite its blocks, write the dashboard's plan, check
 python tools/gameplan.py check                    # the same checks, changing nothing
+python tools/gameplan.py cards                    # the ore catalog's shells: the index, a group per way of mining, every missing card (then build)
 python tools/gameplan_catalog.py build            # every blueprint of the installed build -> gameplan/data/ref/blueprints.json
 python tools/gameplan_catalog.py build --check    # exit 0 when that file is current, 1 when it would change
 ```

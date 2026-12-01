@@ -15,9 +15,12 @@ orders, where the ships are) and from the dashboard's reference tables (`dashboa
     python tools/gameplan.py build   rewrite every block, write plan.json, keep copies in history/, check
     python tools/gameplan.py check   change nothing; exit 1 when anything is wrong
     python tools/gameplan.py shots   headless screenshots of every section, light and dark
+    python tools/gameplan.py cards   write the ore catalog's shells: the index, a group per way of mining, every
+                                     ore card the page lacks (then run build to fill them)
 
 Every path can be given (`--page`, `--state`, `--plan-out`, `--history`, `--ref`, `--rig`,
-`--dashboard`); `python tools/gameplan.py -h` lists them. `tools/CLAUDE.md` describes the blocks, the
+`--dashboard`, `--prices`, `--blueprints`); `python tools/gameplan.py -h` lists them. The price snapshot and the
+blueprint table are optional: without one, the blocks that read it say so in one line and the check warns. `tools/CLAUDE.md` describes the blocks, the
 state file's shape and the conventions the page keeps (journal entries, marks, calls and checks).
 
 A build makes everything in memory and checks it first: when anything would fail, it writes nothing.
@@ -87,6 +90,12 @@ def mark(kind, what="", when=""):
     """One of the five marks: `<span class="k seen">seen · log · Nov 28</span>`."""
     text = " · ".join(x for x in (KINDS[kind], what, when) if x)
     return f'<span class="k {kind}">{esc(text)}</span>'
+
+
+def mark_titled(kind, title, what="", when=""):
+    """A mark whose `title` gives its reason (a spot's note): `<span class="k inf" title="...">worked out · by name</span>`."""
+    m = mark(kind, what, when)
+    return m.replace(f'<span class="k {kind}">', f'<span class="k {kind}" title="{esc(title)}">', 1) if title else m
 
 
 def known_mark(known):
@@ -578,7 +587,8 @@ def load_state(path):
 
 # ====================================================================== the build context
 class Paths:
-    def __init__(self, page=None, state=None, plan_out=None, history=None, ref=None, rig=None, dashboard=None):
+    def __init__(self, page=None, state=None, plan_out=None, history=None, ref=None, rig=None, dashboard=None,
+                 prices=None, blueprints=None):
         self.page = Path(page or ROOT / "gameplan" / "index.html")
         self.state = Path(state or ROOT / "gameplan" / "data" / "state.json")
         self.plan_out = Path(plan_out or ROOT / "dashboard" / "data" / "plan.json")
@@ -586,10 +596,34 @@ class Paths:
         self.ref = Path(ref or ROOT / "dashboard" / "reference")
         self.rig = Path(rig or ROOT / "dashboard" / "web" / "rig" / "rig.json")
         self.dashboard = Path(dashboard or ROOT / "dashboard")
+        # Two optional tables: a missing file means "not on this PC", and the blocks that read it say so in one line.
+        self.prices = Path(prices or ROOT / "dashboard" / "data" / "reference" / "prices.json")      # UEX snapshot, git-ignored
+        self.blueprints = Path(blueprints or ROOT / "gameplan" / "data" / "ref" / "blueprints.json")  # gameplan_catalog.py
+
+    def optional(self, name):
+        return {"prices": self.prices, "blueprints": self.blueprints}[name]
 
 
 class BlockError(Exception):
     pass
+
+
+OPTIONAL_KEY = {"prices": "commodities", "blueprints": "resources"}     # the map each optional table must hold
+
+
+def load_optional(paths, name):
+    """An optional table, or None when its file does not exist. A file that is there but cannot be read, or holds
+    the wrong shape, is a BlockError: only a missing file gives the "not on this PC" line."""
+    path = paths.optional(name)
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise BlockError(f"cannot read {path} ({e})")
+    if not isinstance(data, dict) or not isinstance(data.get(OPTIONAL_KEY[name]), dict):
+        raise BlockError(f"{path} holds no {OPTIONAL_KEY[name]!r} map")
+    return data
 
 
 class Ctx:
@@ -627,6 +661,14 @@ class Ctx:
             except (OSError, ValueError) as e:
                 raise BlockError(f"cannot read {path} ({e})")
         return self._refs[name]
+
+    def optional(self, name):
+        """An optional table (`prices`, `blueprints`): None when its file does not exist; a file that exists and
+        cannot be read is a BlockError, never the "missing" state."""
+        key = "opt:" + name
+        if key not in self._refs:
+            self._refs[key] = load_optional(self.paths, name)
+        return self._refs[key]
 
     def ore(self, arg):
         ores = self.ref("ores")["ores"]
@@ -1068,9 +1110,23 @@ def _main_rock(o, mode=None):
     return rocks[0] if rocks else (None, None)
 
 
+def _override_text(ov, d):
+    """'; in Pyro the spread is 159' or '; at QV Breaker Station it is kept to 651–1000': what one quality override
+    changes against the default draw (spread, center, range); '; in X it is the same' when it changes nothing."""
+    where = esc(str(ov.get("where", "")).replace(" System", ""))
+    diffs = []
+    if ov.get("sd") != d.get("sd"):
+        diffs.append(f"the spread is {ov.get('sd')}")
+    if ov.get("mean") != d.get("mean"):
+        diffs.append(f"the draw centers on {ov.get('mean')}")
+    if (ov.get("min"), ov.get("max")) != (d.get("min"), d.get("max")):
+        diffs.append(f"it is kept to {ov.get('min')}–{ov.get('max')}")
+    said = (", ".join(diffs[:-1]) + " and " + diffs[-1]) if len(diffs) > 1 else diffs[0] if diffs else "it is the same"
+    return f"; in {where} {said}"
+
+
 def b_ore_facts(ctx, arg):
     ore, o = ctx.ore(arg)
-    ref = ctx.ref("ores")
     src = SRC_KIND.get(o.get("src", "game"), "ref")
     ship_name, ship = _main_rock(o, "ship")
     any_name, any_rock = ship_name and (ship_name, ship) or _main_rock(o)
@@ -1084,9 +1140,22 @@ def b_ore_facts(ctx, arg):
                      f'  <p class="note">One rock reads <span class="sig">{ship["signature"]:,}</span> {mark(src)}. A cluster reads that '
                      f'times the number of rocks. Look-alikes for a cluster of {sizes[0]["rocks"] if sizes else 3}: {look_txt}.</p>\n</div>')
     elif any_rock:
-        how = {"vehicle": "with a ROC or another ground vehicle", "hand": "by hand"}.get(any_rock["mode"], any_rock["mode"])
-        parts.append(f'<div class="part">\n  <h4>Scan reading {mark(src)}</h4>\n  <p>One rock reads <span class="sig">{any_rock["signature"]:,}</span>. '
-                     f'Mined {esc(how)}; the scan of a cluster is not this figure times the rocks.</p>\n</div>')
+        hows = {"vehicle": "with a ROC or another ground vehicle", "hand": "by hand"}
+        by_mode = [(m, _main_rock(o, m)[1]) for m in MODE_ORDER if m != "ship" and _main_rock(o, m)[1]]
+        if len(by_mode) > 1:                                 # mined two ways (Carinite): one reading per way (M5)
+            lines = [f'Mined {esc(hows.get(m, m))}: ' + (f'one rock reads <span class="sig">{r["signature"]:,}</span>.'
+                                                        if r.get("signature") is not None else "the game gives this rock no scan figure.")
+                     for m, r in by_mode]
+            parts.append(f'<div class="part">\n  <h4>Scan readings {mark(src)}</h4>\n  <p>{" ".join(lines)} '
+                         f'The scan of a cluster is not one rock’s figure times the rocks.</p>\n</div>')
+        elif any_rock.get("signature") is None:              # the game gives some rocks no scan figure
+            how = hows.get(any_rock["mode"], any_rock["mode"])
+            parts.append(f'<div class="part">\n  <h4>Scan reading {mark(src)}</h4>\n  <p>The game gives this rock no scan figure. '
+                         f'Mined {esc(how)}.</p>\n</div>')
+        else:
+            how = hows.get(any_rock["mode"], any_rock["mode"])
+            parts.append(f'<div class="part">\n  <h4>Scan reading {mark(src)}</h4>\n  <p>One rock reads <span class="sig">{any_rock["signature"]:,}</span>. '
+                         f'Mined {esc(how)}; the scan of a cluster is not this figure times the rocks.</p>\n</div>')
     q = o.get("quality")
     if q and q.get("bands"):
         take, skip = _targets(ctx, ore)
@@ -1095,9 +1164,13 @@ def b_ore_facts(ctx, arg):
             if dec(l["scu"]) is not None and l["q"] is not None:
                 held.setdefault(l["q"], []).append(l)
         held = {q: amount_of(ls) for q, ls in held.items()}          # one lot as typed, several summed
+        # A rock with a part of this ore below full quality scale has a big part that always snaps to the lowest figure;
+        # a hand or ground-vehicle rock has one part, drawn at full scale, which can read any figure (H2).
+        two_part = any(isinstance(c, dict) and c.get("ore") == ore and _number(c.get("quality_scale")) and c["quality_scale"] < 1
+                       for r in (o.get("rocks") or {}).values() for c in (r.get("composition") or []))
         bands = []
         for i, b in enumerate(q["bands"]):
-            if i == 0:
+            if i == 0 and two_part:
                 cls, word = "bulk", "big part"
             elif take is not None and b["value"] >= take:
                 cls, word = "take", "take"
@@ -1111,15 +1184,23 @@ def b_ore_facts(ctx, arg):
         tnote = ""
         if take is not None or skip is not None:
             tnote = " Take and skip are the targets of a run in the plan that is not done."
-        parts.append(f'<div class="part">\n  <h4>Quality of the small part {mark(SRC_KIND.get(q.get("src", "game"), "ref"))}</h4>\n'
+        n = len(q["bands"])
+        if two_part:
+            head, say = "Quality of the small part", (f'The big part of a rock always reads {q["bands"][0]["value"]}. The small part '
+                                                      f'reads one of the other {n - 1}; under each is what you hold at that figure.')
+        else:
+            head, say = "Quality", f"Each rock reads one of these {n} figures; under each is what you hold at that figure."
+        parts.append(f'<div class="part">\n  <h4>{head} {mark(SRC_KIND.get(q.get("src", "game"), "ref"))}</h4>\n'
                      f'  <div class="bands" role="img" aria-label="The fixed quality figures of {esc(ore)}, with what you hold at each">{"".join(bands)}</div>\n'
-                     f'  <p class="note">The big part of a rock always reads {q["values"][0]}. The small part reads one of the other seven; '
-                     f'under each is what you hold at that figure.{tnote}</p>\n</div>')
+                     f'  <p class="note">{say}{tnote}</p>\n</div>')
     el = o.get("element") or {}
     dl = []
     if el:
         res = f"{el['resistance']:+g}".replace("-", "−")
-        dl.append(f'<dt>Cracking</dt><dd>Resistance {res} · instability {el["instability"]:g}</dd>')
+        boom = ""
+        if isinstance(el.get("explosion_multiplier"), (int, float)) and not isinstance(el["explosion_multiplier"], bool):
+            boom = f' · explosion multiplier {el["explosion_multiplier"]:g}'.replace("-", "−")     # as stored; absent: left out
+        dl.append(f'<dt>Cracking</dt><dd>Resistance {res} · instability {el["instability"]:g}{boom}</dd>')
     comp = (any_rock or {}).get("composition") or []
     if comp:
         mine = [c for c in comp if c["ore"] == ore]
@@ -1128,20 +1209,11 @@ def b_ore_facts(ctx, arg):
                         for c in mine)
         txt += "".join(f", {c['min']:g}–{c['max']:g}% {esc(c['ore'])}" for c in other)
         dl.append(f"<dt>Make-up</dt><dd>{txt}</dd>")
-    by_sys = {}
-    for f in o.get("found") or []:
-        spot = ref["spots"].get(f["spot"], {})
-        by_sys.setdefault(spot.get("system") or "Elsewhere", []).append((spot.get("name") or f.get("name") or f["spot"], f.get("share"), f.get("mode")))
-    if by_sys:
-        where = "; ".join(f"<b>{esc(s)}:</b> " + ", ".join(esc(n) for n, _sh, _m in v) for s, v in by_sys.items())
-        shares = sorted({round(sh * 100, 1) for v in by_sys.values() for _n, sh, _m in v if sh})
-        sub = f'<span class="sub">{" or ".join(f"{s:g}%" for s in shares)} of the rocks at each</span>' if shares else ""
-        dl.append(f"<dt>Found</dt><dd>{where}{sub}</dd>")
+    # Where the ore is found has one home, the ore-places block (DESIGN-CATALOG §3 Q2), not a line here.
     d = (q or {}).get("distribution")
     if d:
-        ov = (q.get("overrides") or [None])[0]
         tier = f'{esc(q["tier"])} tier: a' if q.get("tier") else "A"
-        extra = f"; in {esc(ov['where'].replace(' System', ''))} the spread is {ov['sd']}" if ov and ov.get("sd") != d["sd"] else ""
+        extra = "".join(_override_text(ov, d) for ov in q.get("overrides") or [] if isinstance(ov, dict))   # every one (M1)
         dl.append(f'<dt>The draw</dt><dd>{tier} normal draw around {d["mean"]} with a spread of {d["sd"]}, kept to {d["min"]}–{d["max"]}{extra}</dd>')
     if dl:
         parts.append(f'<div class="part">\n  <h4>The rock {mark(src)}</h4>\n  <dl class="kv">\n    ' + "\n    ".join(dl) + "\n  </dl>\n</div>")
@@ -1162,27 +1234,43 @@ def _signed(n):
     return f"{n:+d}".replace("-", "−")
 
 
+SOURCE_WORD = {"uex": "UEX", "terminal": "terminal"}     # a report's `source` as its mark says it: ref · UEX, seen · terminal
+
+
+def source_word(source):
+    return SOURCE_WORD.get(source, source.upper())
+
+
 def b_ore_refine(ctx, arg):
+    """Where to refine: up to five stations with a gain, best first (ties by name), each with its system and its mark;
+    then one line for every station not shown, zero and losses included; with no gain at all, one line naming the
+    smallest loss (M2). The whole table is in Places."""
     ore, _o = ctx.ore(arg)
     rows = _yields(ctx, ore)
     if not rows:
         return f'<p class="note">No refinery lists a yield bonus for {esc(ore)}.</p>'
+    system = {st["name"]: st.get("system") or "" for st in ctx.ref("refineries")["stations"].values()}
     ordered = sorted(rows.items(), key=lambda kv: (-kv[1][0], kv[0]))
-    best = [r for r in ordered if r[1][0] > 0]
-    show = best[:5] + [r for r in ordered if r[1][0] <= 0]
+    show = [r for r in ordered if r[1][0] > 0][:5]
+    rest = [r[1][0] for r in ordered[len(show):]]
+    places = '<a href="#refineries">Places</a>'
+    if not show:
+        name, (bonus, date, source, kind) = ordered[0]
+        word = "the smallest loss is" if bonus < 0 else "the best is"
+        return (f'<p class="note">No refinery lists a gain for {esc(ore)}; {word} {esc(name.replace(" Station", ""))} '
+                f'{_signed(bonus)} {mark(kind, source_word(source), md(datetime.date.fromisoformat(date)))}. '
+                f'The whole table is in {places}.</p>')
     trs = []
     for name, (bonus, date, source, kind) in show:
         d = datetime.date.fromisoformat(date)
-        cls = "plus" if bonus > 0 else "minus" if bonus < 0 else ""
-        trs.append(f'    <tr><td>{esc(name.replace(" Station", ""))}</td><td class="n"><span class="{cls}">{_signed(bonus)}</span></td>'
-                   f'<td>{mark(kind, source.upper(), md(d))}</td></tr>')
+        trs.append(f'    <tr><td>{esc(name.replace(" Station", ""))}</td><td{NOWRAP}>{esc(system.get(name) or "–")}</td>'
+                   f'<td class="n"><span class="plus">{_signed(bonus)}</span></td><td>{mark(kind, source_word(source), md(d))}</td></tr>')
     note = ""
-    if len(best) > 5:
-        rest = [r[1][0] for r in best[5:]]
-        note = (f'\n<p class="note">{len(rest)} more place{"s" if len(rest) > 1 else ""} list a bonus of '
-                f'{_signed(min(rest))} to {_signed(max(rest))}; the whole table is in <a href="#refineries">Places</a>.</p>')
-    return ('<table class="mini">\n  <thead><tr><th>Refinery</th><th class="n">Bonus</th><th>Reported</th></tr></thead>\n  <tbody>\n'
-            + "\n".join(trs) + "\n  </tbody>\n</table>" + note)
+    if rest:
+        span = _signed(max(rest)) if max(rest) == min(rest) else f"{_signed(max(rest))} to {_signed(min(rest))}"
+        note = f'\n<p class="note">{len(rest)} more list{"s" if len(rest) == 1 else ""} {span}; the whole table is in {places}.</p>'
+    return (f'<table class="mini">\n  <thead><tr><th>Refinery</th><th{NOWRAP}>System</th><th class="n">Bonus</th><th>Reported</th></tr></thead>\n'
+            '  <tbody>\n' + "\n".join(trs) + "\n  </tbody>\n</table>" + note)
 
 
 def b_ore_held(ctx, arg):
@@ -1210,6 +1298,400 @@ def b_ore_held(ctx, arg):
     return ('<table class="mini">\n  <thead><tr><th class="n">Quality</th><th class="n">SCU</th><th style="width:30%"></th><th>Where, and how it is known</th></tr></thead>\n  <tbody>\n'
             + "\n".join(rows)
             + f'\n    <tr class="total"><td class="n">All</td><td class="n">{all_txt}</td><td></td><td></td></tr>\n  </tbody>\n</table>')
+
+
+# ====================================================================== the blocks: the ore catalog
+# Every ore of ores.json has a card (DESIGN-CATALOG.md §3 Q2): an index on top, then three groups by how it is mined.
+MODE_ORDER = ("ship", "vehicle", "hand")
+MODE_WORD = {"ship": "Mined by ship", "vehicle": "Mined by ground vehicle", "hand": "Mined by hand"}
+SYSTEM_ORDER = {"Stanton": 0, "Pyro": 1, "Nyx": 2}
+# A place's setting comes from the spot's kind in ores.json, never from the rock's class (DESIGN-CATALOG §5 rule 6):
+# the Pyro Lagrange fields spawn Agricium from a MineableRock_Surface... class [game], which would call a field "surface".
+SETTING = {"field": "Asteroid field", "belt": "Belt", "asteroid bases": "Near asteroid bases", "station": "Near a station",
+           "moon": "Moon surface", "planet": "Planet surface"}
+PLACES_SHOWN, USES_SHOWN, SELLS_SHOWN, BUYS_SHOWN = 12, 10, 5, 3
+# An item's finishes fold into one row (DESIGN-CATALOG §5 rule 3): armor <set>_<piece>_<model>_<finish>, a personal weapon
+# <maker>_<kind>_<type>_<NN> (its magazine apart); anything else is its own item.
+PIECE_RE = re.compile(r"(?P<set>.+?)_(?P<piece>helmet|core|arms|legs|backpack|undersuit)_(?P<model>[0-9]{2})_(?P<fin>.+)\Z")
+WEAPON_RE = re.compile(r"(?P<base>[a-z]+_[a-z]+_[a-z]+_[0-9]{2})(?P<rest>.*)\Z")
+OBTAIN = {"default": (0, "Default", "ok"), "pool": (1, "In a pool", "go"), "none": (2, "No source", "")}   # blueprints.json `obtain`
+ARG_BAD_RE = re.compile(r"[^A-Za-z0-9_.-]+")
+# The page's stylesheet lets a narrow column break inside a word ("Stant/on", "Uncomm/on"); the catalog's cells that must
+# not break say so themselves, so the page's hand-kept stylesheet needs no new rule.
+NOWRAP = ' style="white-space:nowrap"'
+
+
+def mode_of(o):
+    """How an ore is mined, for its group: by ship when a ship can mine it, else by ground vehicle, else by hand."""
+    ms = o.get("modes") or []
+    return "ship" if "ship" in ms else "vehicle" if "vehicle" in ms else "hand"
+
+
+def block_arg(name):
+    """An ore's name as a block argument, which holds no space or parenthesis: "Carinite (Pure)" -> "Carinite-Pure".
+    Its slug is the ore's slug, which is how ctx.ore() finds it."""
+    return ARG_BAD_RE.sub("-", name).strip("-")
+
+
+def pct(share):
+    return f"{round(share * 100, 1):g}%"
+
+
+def _number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _positive(v):
+    return _number(v) and v > 0
+
+
+def _money(v):
+    return f"{int(v):,}" if float(v).is_integer() else f"{v:,.2f}"
+
+
+def _day(iso):
+    """'Nov 26' for a date as the tables store it; '' when there is none, so a mark never carries a made-up day."""
+    try:
+        return md(datetime.date.fromisoformat(str(iso)[:10]))
+    except (TypeError, ValueError):
+        return ""
+
+
+def shown_path(path):
+    """A path as the page may print it: from the repo root, or the file's name alone (never a path of this PC)."""
+    try:
+        return Path(path).resolve().relative_to(ROOT).as_posix()
+    except ValueError:
+        return Path(path).name
+
+
+def place_rows(ctx, ore, o):
+    """The places where the ore has its own rock (ores.json `found`), ranked by share, then Stanton, Pyro, Nyx, then
+    name (ties after that keep the order of `found`). A row is one rock mix of a spot: where a spot holds more than one
+    mix for the row's way of mining (Yela: a surface mix and a belt mix), the row is the mix that holds its rock, named
+    by it ("Yela (belt)"), with that mix's setting and that mix's other rocks. Places that differ only by the Lagrange
+    number (PYR1 L1 .. L5) merge when system, setting, share and the other rocks there are the same."""
+    spots = ctx.ref("ores").get("spots") or {}
+    found = [f for f in o.get("found") or [] if isinstance(f, dict)]
+    modes = {f.get("mode") or mode_of(o) for f in found}
+    rows = []
+    for f in found:
+        sp = spots.get(f.get("spot")) or {}
+        mode = f.get("mode") or mode_of(o)
+        mix_rows = [x for x in (sp.get("rocks") or {}).get(mode) or [] if isinstance(x, dict)]
+        mixes = sorted({x.get("mix") for x in mix_rows if x.get("mix")})
+        mine = next((x.get("mix") for x in mix_rows if f.get("rock") and x.get("rock") == f.get("rock")), None)
+        if len(mixes) > 1 and mine:
+            mix_rows = [x for x in mix_rows if x.get("mix") == mine]
+        also, seen = [], set()
+        for x in sorted(mix_rows, key=lambda x: (-(x.get("share") or 0), str(x.get("ore")))):
+            if not x.get("ore") or x["ore"] == ore or x["ore"] in seen:
+                continue
+            seen.add(x["ore"])
+            also.append(f'{x["ore"]} {pct(x.get("share") or 0)}')
+            if len(also) == 3:
+                break
+        kind = sp.get("kind")
+        setting = SETTING.get(kind) or (kind[:1].upper() + kind[1:] if isinstance(kind, str) else "")
+        name = f.get("name") or sp.get("name") or f.get("spot") or "?"
+        if len(mixes) > 1 and mine:
+            # rule 6, amended: the setting of a row is its mix's when the spot holds two (a *_Belt mix is a belt)
+            belt = mine.endswith("_Belt")
+            setting = "Belt" if belt else setting
+            name += " (belt)" if belt else " (surface)" if kind in ("moon", "planet") else f" ({mine})"
+        if len(modes) > 1:
+            setting = f"{setting} ({MODE_WORD.get(mode, mode).lower()})".strip()
+        src = SRC_KIND.get(f.get("src", "game"), "ref")
+        note = sp.get("note") if isinstance(sp.get("note"), str) else ""
+        # a place the game files link only by name is an inference: worked out, the spot's own note says why (M6)
+        mk = "" if src == "game" else (mark_titled("inf", note, "by name") if src == "ref" and "[inference]" in note
+                                       else mark_titled(src, note))
+        rows.append({"name": name, "system": sp.get("system") or "", "setting": setting,
+                     "share": f.get("share") if _number(f.get("share")) else 0, "also": tuple(also), "src": src, "mark": mk})
+    merged = {}
+    for r in rows:
+        m = re.match(r"(.*\S)\s?L([0-9])\Z", r["name"])
+        key = (bool(m), m.group(1) if m else r["name"], r["system"], r["setting"], r["share"], r["also"], r["mark"])
+        if key in merged:
+            merged[key]["ls"].append(m.group(2) if m else "")
+            merged[key]["count"] += 1
+        else:
+            merged[key] = dict(r, ls=[m.group(2) if m else ""], base=m.group(1) if m else r["name"], count=1)
+    out = []
+    for r in merged.values():
+        ls = sorted({int(x) for x in r["ls"] if x})
+        if len(ls) > 1:
+            name = (f'{r["base"]} L{ls[0]}–L{ls[-1]}' if ls == list(range(ls[0], ls[-1] + 1))
+                    else f'{r["base"]} ' + ", ".join(f"L{x}" for x in ls))
+        else:
+            name = r["name"]
+        out.append(dict(r, name=name))
+    out.sort(key=lambda r: (-r["share"], SYSTEM_ORDER.get(r["system"], 9), r["name"]))
+    return out
+
+
+def b_ore_places(ctx, arg):
+    """Where to find it: every place with a rock of the ore's own, ranked; the three biggest other rocks there."""
+    ore, o = ctx.ore(arg)
+    rows = place_rows(ctx, ore, o)
+    head = f'<div class="part">\n  <h4>Where to find it {mark("game")}</h4>\n'
+    if not rows:
+        traces = sorted({t["rock_ore"] for t in o.get("traces") or [] if isinstance(t, dict) and t.get("rock_ore") and t["rock_ore"] != ore})
+        tr = f' Rocks of {", ".join(esc(t) for t in traces)} carry it as a trace.' if traces else ""
+        return head + f'  <p class="note">No place in the spawn tables of this build has a rock of {esc(ore)}.{tr}</p>\n</div>'
+    trs = []
+    for r in rows[:PLACES_SHOWN]:
+        mk = f' {r["mark"]}' if r["mark"] else ""
+        trs.append(f'    <tr><td class="cname">{esc(r["name"])}{mk}</td><td{NOWRAP}>{esc(r["system"] or "–")}</td><td>{esc(r["setting"] or "–")}</td>'
+                   f'<td class="n">{pct(r["share"])}</td><td>{esc(", ".join(r["also"]) or "–")}</td></tr>')
+    notes = ["Share: its rock’s share of the rock spawns at that place."]
+    if any(r["count"] > 1 for r in rows):
+        notes.append("Places that differ only by the Lagrange number are merged.")
+    rest = rows[PLACES_SHOWN:]
+    if rest:
+        lo, hi = min(r["share"] for r in rest), max(r["share"] for r in rest)
+        notes.append(f'{len(rest)} more place{"s" if len(rest) != 1 else ""}, with a share of '
+                     + (pct(hi) if lo == hi else f"{pct(lo)} to {pct(hi)}") + ".")
+    return (head + f'  <table class="mini">\n    <thead><tr><th>Place</th><th{NOWRAP}>System</th><th>Setting</th><th class="n"{NOWRAP}>Share</th>'
+            '<th>Also there</th></tr></thead>\n    <tbody>\n' + "\n".join(trs) + '\n    </tbody>\n  </table>\n'
+            f'  <p class="note">{" ".join(notes)}</p>\n</div>')
+
+
+def _commodity(prices, ore, o):
+    """(name, rows, how) of the ore in the price snapshot: the refined ore, or the ore as it is mined; "<ore> (Ore)"
+    when only the raw ore is listed. ("", [], "") when no terminal trades it."""
+    cs = prices["commodities"]
+    for name, how in ((o.get("refined") or ore, "refined" if o.get("refined") else ""), (f"{ore} (Ore)", "as ore")):
+        rows = [r for r in ((cs.get(name) or {}).get("rows") or []) if isinstance(r, dict)]
+        if rows:
+            return name, rows, how
+    return "", [], ""
+
+
+def b_ore_prices(ctx, arg):
+    """Prices: the best places to sell the ore and the cheapest to buy it, from the dashboard's UEX snapshot (optional)."""
+    ore, o = ctx.ore(arg)
+    prices = ctx.optional("prices")
+    if prices is None:
+        return (f'<div class="part">\n  <h4>Prices</h4>\n  <p class="note">No price snapshot on this PC '
+                f'({esc(shown_path(ctx.paths.prices))}, which the dashboard writes).</p>\n</div>')
+    name, rows, how = _commodity(prices, ore, o)
+    if not rows:
+        return f'<div class="part">\n  <h4>Prices</h4>\n  <p class="note">No terminal in the price snapshot trades {esc(ore)}.</p>\n</div>'
+    terms = prices.get("terminals") or {}
+
+    def where(r):
+        t = terms.get(str(r.get("terminal"))) or {}
+        return t.get("where") or t.get("terminal") or r.get("place") or "?", t.get("system") or ""
+
+    def tr(r, k):
+        place, system = where(r)
+        return (f'      <tr><td>{esc(place)}</td><td>{esc(system or "–")}</td><td class="n">{_money(r[k])}</td>'
+                f'<td>{mark("ref", "UEX", _day(r.get("date")))}</td></tr>')
+    # Ties go by place name, then terminal number, so the cut is stable; the rows past the cut at the cut's price are counted.
+    all_sells = sorted((r for r in rows if _positive(r.get("sell"))), key=lambda r: (-r["sell"], where(r)[0], str(r.get("terminal"))))
+    all_buys = sorted((r for r in rows if _positive(r.get("buy"))), key=lambda r: (r["buy"], where(r)[0], str(r.get("terminal"))))
+    out = [f'<div class="part">\n  <h4>Prices <span class="asof">aUEC per SCU{", " + how if how else ""}</span></h4>']
+    for every, cap, k, head, word, none, verb in (
+            (all_sells, SELLS_SHOWN, "sell", "Sells best at", "Pays", "No terminal in the snapshot buys it.", "pay"),
+            (all_buys, BUYS_SHOWN, "buy", "Cheapest to buy", "Charges", "No terminal in the snapshot sells it.", "charge")):
+        got = every[:cap]
+        if got:
+            same = sum(1 for r in every[cap:] if r[k] == got[-1][k])
+            tie = (f'\n  <p class="note">Ties are listed by place name; {same} more {verb}{"s" if same == 1 else ""} the same '
+                   f'{_money(got[-1][k])}.</p>') if same else ""
+            out.append(f'  <table class="mini">\n    <thead><tr><th>{head}</th><th>System</th><th class="n">{word}</th><th>Reported</th></tr></thead>\n'
+                       '    <tbody>\n' + "\n".join(tr(r, k) for r in got) + "\n    </tbody>\n  </table>" + tie)
+        else:
+            out.append(f'  <p class="note">{none}</p>')
+    fetched = _day((prices.get("_meta") or {}).get("fetched"))
+    listed = f" Listed as {esc(name)}." if name not in (ore, o.get("refined")) else ""
+    out.append(f'  <p class="note">{"UEX snapshot fetched " + fetched + "; each" if fetched else "Each"} row carries the day UEX last '
+               f'updated it.{listed}</p>\n</div>')
+    return "\n".join(out)
+
+
+def bp_family(rec, bp):
+    """(the item a blueprint record makes, whether the record is that item's base finish). Finishes fold by
+    DESIGN-CATALOG §5 rule 3; the base is the armor finish 01_01, the weapon (or magazine) with no suffix."""
+    item = bp.get("item") or {}
+    ent = item.get("entity") or ""
+    if bp.get("category") == "FPSArmours":
+        m = PIECE_RE.match(ent)
+        if m:
+            return ("armor", m["set"], m["piece"], m["model"]), m["fin"] == "01_01"
+    if bp.get("category") == "FPSWeapons":
+        m = WEAPON_RE.match(ent)
+        if m:
+            return ("weapon", m["base"], "_mag" in m["rest"]), m["rest"] in ("", "_mag")
+    return ("item", rec), True
+
+
+def _amount_text(amounts):
+    """{unit: Decimal} -> '0.85 SCU', '3 pcs' (a count of items, such as hand-mined gems)."""
+    parts = []
+    for unit in sorted(amounts, key=lambda u: (u != "SCU", u)):
+        n = format(amounts[unit].normalize(), "f")
+        parts.append(f"{n} SCU" if unit == "SCU" else f"{n} piece{'' if n == '1' else 's'}" if unit == "count" else f"{n} {unit}".strip())
+    return " + ".join(parts)
+
+
+def ore_uses(ctx, ore):
+    """The items whose player blueprints take the ore, finishes folded, sorted (default, in a pool, no source; then
+    the SCU taken, most first; then name); None when the blueprint table is missing."""
+    table = ctx.optional("blueprints")
+    if table is None:
+        return None
+    bps = table.get("blueprints") or {}
+    per = {}
+    for res in table["resources"].values():
+        if not isinstance(res, dict) or res.get("ore") != ore:
+            continue
+        for u in res.get("uses") or []:
+            if not isinstance(u, dict) or u.get("class") != "player" or not u.get("blueprint"):
+                continue
+            if not _number(u.get("amount")):
+                raise BlockError(f"{shown_path(ctx.paths.blueprints)}: a use of {u.get('blueprint')} has no amount")
+            d = per.setdefault(u["blueprint"], {"amounts": {}, "stats": [], "no_effect": [], "item": u.get("item") or ""})
+            unit = u.get("unit") or ""
+            d["amounts"][unit] = d["amounts"].get(unit, Decimal(0)) + Decimal(str(u["amount"]))   # one ore in two slots: summed
+            for k in ("stats", "no_effect"):
+                for s in u.get(k) or []:
+                    if s not in d[k]:
+                        d[k].append(s)
+    fams = {}
+    for rec in sorted(per):
+        bp = bps.get(rec) or {}
+        key, is_base = bp_family(rec, bp)
+        name = (bp.get("item") or {}).get("name") or per[rec]["item"] or rec
+        fams.setdefault(key, []).append({"rec": rec, "bp": bp, "use": per[rec], "base": is_base, "name": name})
+    items = []
+    for key, members in fams.items():
+        base = next((m for m in members if m["base"]), None) if key[0] != "item" else members[0]
+        base = base or min(members, key=lambda m: (len(m["name"]), m["name"], m["rec"]))
+        rank, word, cls = min((OBTAIN.get(m["bp"].get("obtain"), (3, "Source not known", "warn")) for m in members))
+        item = base["bp"].get("item") or {}
+        what = (item.get("header") or {}).get("Item Type") or ""
+        if what and item.get("size") and key[0] == "item":
+            what += f" · size {item['size']}"
+        items.append({"name": base["name"], "what": what, "n": len(members), "amount": _amount_text(base["use"]["amounts"]),
+                      "scu": base["use"]["amounts"].get("SCU", Decimal(0)), "stats": base["use"]["stats"],
+                      "no_effect": base["use"]["no_effect"], "rank": rank, "word": word, "cls": cls, "key": key})
+    items.sort(key=lambda it: (it["rank"], -it["scu"], it["name"].casefold(), str(it["key"])))
+    return items
+
+
+def b_ore_uses(ctx, arg):
+    """Used in: every item a player blueprint makes from the ore, finishes folded (blueprints.json, optional)."""
+    ore, _o = ctx.ore(arg)
+    items = ore_uses(ctx, ore)
+    if items is None:
+        return (f'<div class="part">\n  <h4>Used in</h4>\n  <p class="note">No blueprint table on this PC '
+                f'({esc(shown_path(ctx.paths.blueprints))}; <code>python tools/gameplan_catalog.py build</code> writes it).</p>\n</div>')
+    if not items:
+        return f'<div class="part">\n  <h4>Used in {mark("game")}</h4>\n  <p class="note">No player blueprint in this build takes {esc(ore)}.</p>\n</div>'
+    recs = sum(it["n"] for it in items)
+    trs = []
+    for it in items[:USES_SHOWN]:
+        sub = [x for x in (it["what"], f'and {it["n"] - 1} finish{"es" if it["n"] > 2 else ""}' if it["n"] > 1 else "") if x]
+        sub_html = '<span class="sub">' + esc(" · ".join(sub)) + "</span>" if sub else ""
+        stats = esc(", ".join(it["stats"])) if it["stats"] else "<i>no effect</i>" if it["no_effect"] else "Nothing listed"
+        chip = "chip " + it["cls"] if it["cls"] else "chip"
+        trs.append(f'    <tr><td><span class="cname">{esc(it["name"])}</span>{sub_html}</td>'
+                   f'<td class="n">{esc(it["amount"])}</td><td>{stats}</td><td><span class="{chip}">{it["word"]}</span></td></tr>')
+    rest = len(items) - USES_SHOWN
+    more = f'\n  <p class="note">{rest} more item{"s" if rest != 1 else ""} take{"" if rest != 1 else "s"} it.</p>' if rest > 0 else ""
+    return (f'<div class="part">\n  <h4>Used in <span class="asof">{len(items)} item{"s" if len(items) != 1 else ""} · '
+            f'{recs} blueprint{"s" if recs != 1 else ""} with finishes</span> {mark("game")}</h4>\n'
+            '  <table class="mini">\n    <thead><tr><th>Blueprint</th><th class="n">Takes</th><th>Its quality moves</th><th>Source</th></tr></thead>\n'
+            '    <tbody>\n' + "\n".join(trs) + "\n    </tbody>\n  </table>" + more + "\n</div>")
+
+
+def b_ore_chips(ctx, arg):
+    """The chips of a card's header (the lead's call, 2026-11-30): how the ore is mined, its tier, how many player
+    blueprints take it. A hand chip in the header stays beside them, outside the block."""
+    ore, o = ctx.ore(arg)
+    chips = [f'<span class="chip acc">{MODE_WORD[mode_of(o)]}</span>']
+    tier = o.get("tier") or (o.get("quality") or {}).get("tier")
+    if tier:
+        chips.append(f'<span class="chip">{esc(tier)}</span>')
+    uses = ore_uses(ctx, ore)
+    if uses is not None:
+        n = sum(it["n"] for it in uses)
+        chips.append(f'<span class="chip">{n} blueprint{"" if n == 1 else "s"}</span>')
+    return "".join(chips)
+
+
+def b_ore_index(ctx, arg):
+    """One row per ore of ores.json, in the three groups by how it is mined: tier, best place, places by system, best
+    refinery bonus, best sell price, how many blueprints take it, what is held."""
+    ores = ctx.ref("ores")["ores"]
+    cards, ids = _card_ids(ctx), ctx.tree.by_id()
+    prices, table = ctx.optional("prices"), ctx.optional("blueprints")
+    groups = {m: [] for m in MODE_ORDER}
+    for name in sorted(ores, key=lambda n: (n.casefold(), n)):
+        groups[mode_of(ores[name])].append(name)
+    bodies = []
+    for mode in MODE_ORDER:
+        names = groups[mode]
+        if not names:
+            continue
+        gid = f"ores-{mode}"
+        label = f"{MODE_WORD[mode]} · {len(names)}"
+        if gid in ids and ctx.by_hand(ids[gid]):
+            label = f'<a href="#{gid}">{esc(MODE_WORD[mode])}</a> · {len(names)}'
+        trs = [f'    <tr class="total"><td colspan="8">{label}</td></tr>']
+        for name in names:
+            o = ores[name]
+            places = place_rows(ctx, name, o)
+            if places:
+                mk = f' {places[0]["mark"]}' if places[0]["mark"] else ""      # a place linked by name only says so here too
+                best = f'{esc(places[0]["name"])}{mk}<span class="sub">{pct(places[0]["share"])} · {esc(places[0]["system"] or "–")}</span>'
+            else:
+                best = '<span class="sub">not in the spawn tables</span>'
+            per_sys = {}
+            for r in places:
+                per_sys[r["system"] or "–"] = per_sys.get(r["system"] or "–", 0) + r["count"]
+            systems = " · ".join(f"{s} {n}" for s, n in sorted(per_sys.items(), key=lambda kv: (SYSTEM_ORDER.get(kv[0], 9), kv[0]))) or "–"
+            ys = sorted(_yields(ctx, name).items(), key=lambda kv: (-kv[1][0], kv[0]))
+            if ys:
+                st, (bonus, _d, _s, _k) = ys[0]
+                cls = "plus" if bonus > 0 else "minus" if bonus < 0 else ""
+                refinery = f'{esc(st.replace(" Station", ""))} <span class="{cls}">{_signed(bonus)}</span>'
+            else:
+                refinery = '<span class="sub">none listed</span>'
+            sell = "–"
+            if prices is not None:
+                _n, rows, how = _commodity(prices, name, o)
+                best_sell = max((r["sell"] for r in rows if _positive(r.get("sell"))), default=None)
+                sell = _money(best_sell) if best_sell is not None else "–"
+                if best_sell is not None and how == "as ore":          # the raw ore's price, labeled as the card labels it
+                    sell += '<span class="sub">as ore</span>'
+            bps = "–"
+            if table is not None:
+                uses = ore_uses(ctx, name)
+                bps = str(sum(it["n"] for it in uses)) if uses else "–"
+            lots = ctx.lots(name)
+            read = [dec(l["scu"]) for l in lots if dec(l["scu"]) is not None]
+            unread = len(lots) - len(read)
+            held = "–" if not lots else (two(sum(read)) + (f" + {unread} not read" if unread else "")) if read else UNREAD
+            tier = o.get("tier") or (o.get("quality") or {}).get("tier") or "–"
+            link = f'<a href="#ore-{slug(name)}">{esc(name)}</a>' if slug(name) in cards else esc(name)
+            trs.append(f'    <tr><td class="cname"{NOWRAP}>{link}</td><td{NOWRAP}>{esc(tier)}</td>'
+                       f'<td>{best}</td><td>{esc(systems)}</td>'
+                       f'<td>{refinery}</td><td class="n">{sell}</td><td class="n">{bps}</td><td class="n">{held}</td></tr>')
+        bodies.append("  <tbody>\n" + "\n".join(trs) + "\n  </tbody>")
+    note = [f'Places and tiers {mark("game")} unless a place is marked; refinery bonuses {mark("ref", "UEX")} or '
+            f'{mark("seen", "terminal")} and prices {mark("ref", "UEX")}, each dated on the ore’s card. Sells up to: aUEC per SCU, '
+            f'refined where the ore refines, else as mined. Blueprints counts every player blueprint that takes the ore, '
+            f'finishes included {mark("game")}.']
+    if prices is None:
+        note.append(f"No price snapshot on this PC ({esc(shown_path(ctx.paths.prices))}), so no prices.")
+    if table is None:
+        note.append(f"No blueprint table on this PC ({esc(shown_path(ctx.paths.blueprints))}), so no blueprint counts.")
+    return ('<div class="tbl"><table>\n  <thead><tr><th>Ore</th><th>Tier</th><th>Best place</th><th>Places by system</th>'
+            '<th>Best refinery</th><th class="n">Sells up to</th><th class="n">Blueprints</th><th class="n">You hold, SCU</th></tr></thead>\n'
+            + "\n".join(bodies) + f'\n</table></div>\n<p class="note">{" ".join(note)}</p>')
 
 
 def b_recipe_held(ctx, arg):
@@ -1330,9 +1812,27 @@ def _distance_gm(a, b):
     return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5 / 1e9
 
 
+def plan_ores(state):
+    """The ores the plan uses, in the order the state file names them: every objective's materials, then every
+    recipe's (a recipe tied to an objective uses that objective's)."""
+    out = []
+    for ob in state.get("objectives") or []:
+        for m in ob.get("materials") or []:
+            if m.get("ore") and m["ore"] not in out:
+                out.append(m["ore"])
+    for r in (state.get("recipes") or {}).values():
+        for m in r.get("materials") or []:
+            if m.get("ore") and m["ore"] not in out:
+                out.append(m["ore"])
+    return out
+
+
 def b_refineries(ctx, arg):
+    """The stations with their yield bonus per ore: a column for each ore the plan uses (M7), then the whole table, an
+    ore per column, folded below it."""
     ref = ctx.ref("refineries")
-    ores = [o for o in _card_ores(ctx) if _yields(ctx, o)]
+    every = [o for o in _card_ores(ctx) if _yields(ctx, o)]
+    planned = [o for o in plan_ores(ctx.state) if _yields(ctx, o)]
     home = ctx.state.get("home")
     pos = {}
     if home:
@@ -1348,22 +1848,25 @@ def b_refineries(ctx, arg):
         rows.append((st.get("system") or "", gm if gm is not None else 1e9, st))
     rows.sort(key=lambda r: (r[0] != (hp[1] if hp else ""), r[0], r[1], r[2]["name"]))
     dates = sorted({y["date"] for st in ref["stations"].values() for ys in (st.get("yields") or {}).values() for y in ys})
-    trs = []
-    for system, gm, st in rows:
-        cells = []
-        for o in ores:
-            ys = (st.get("yields") or {}).get(o) or []
-            y = max(ys, key=lambda y: y["date"]) if ys else None
-            if y is None:
-                cells.append('<td class="n"></td>')
-            else:
-                cls = "plus" if y["bonus"] > 0 else "minus" if y["bonus"] < 0 else ""
-                cells.append(f'<td class="n"><span class="{cls}" title="{esc(y.get("source", "").upper())} · {esc(y["date"])}">{_signed(y["bonus"])}</span></td>')
-        dist = f'<td class="n">{gm:.1f}</td>' if gm is not None and gm < 1e8 else '<td class="n">–</td>'
-        trs.append(f'    <tr><td class="cname">{esc(st["name"].replace(" Station", ""))}</td><td>{esc(system)}</td>{dist}{"".join(cells)}</tr>')
     hname = esc(home["name"]) if home else ""
-    head = (f'<th>Station</th><th>System</th><th class="n">{"Gm from " + hname if home else "Gm"}</th>'
-            + "".join(f'<th class="n">{esc(o)}</th>' for o in ores))
+
+    def table(ores):
+        trs = []
+        for system, gm, st in rows:
+            cells = []
+            for o in ores:
+                ys = (st.get("yields") or {}).get(o) or []
+                y = max(ys, key=lambda y: y["date"]) if ys else None
+                if y is None:
+                    cells.append('<td class="n"></td>')
+                else:
+                    cls = "plus" if y["bonus"] > 0 else "minus" if y["bonus"] < 0 else ""
+                    cells.append(f'<td class="n"><span class="{cls}" title="{esc(source_word(y.get("source", "")))} · {esc(y["date"])}">{_signed(y["bonus"])}</span></td>')
+            dist = f'<td class="n">{gm:.1f}</td>' if gm is not None and gm < 1e8 else '<td class="n">–</td>'
+            trs.append(f'    <tr><td class="cname"{NOWRAP}>{esc(st["name"].replace(" Station", ""))}</td><td>{esc(system)}</td>{dist}{"".join(cells)}</tr>')
+        head = (f'<th>Station</th><th>System</th><th class="n">{"Gm from " + hname if home else "Gm"}</th>'
+                + "".join(f'<th class="n">{esc(o)}</th>' for o in ores))
+        return '<div class="tbl"><table>\n  <thead><tr>' + head + '</tr></thead>\n  <tbody>\n' + "\n".join(trs) + "\n  </tbody>\n</table></div>"
     span = ""
     if dates:
         d0, d1 = datetime.date.fromisoformat(dates[0]), datetime.date.fromisoformat(dates[-1])
@@ -1371,8 +1874,11 @@ def b_refineries(ctx, arg):
     note = (f'<p class="note">Yield bonus in percent, the newest report per station {mark("ref", "UEX", span)}. '
             f'Distances in a straight line between the positions in the game files {mark("game")} {mark("inf", "straight line")}; '
             f'a dash is another system.</p>')
-    return ('<div class="tbl"><table>\n  <thead><tr>' + head + '</tr></thead>\n  <tbody>\n' + "\n".join(trs)
-            + "\n  </tbody>\n</table></div>\n" + note)
+    lead = (f'<p class="note">The ores of the plan ({esc(", ".join(planned))}); every ore with a reported bonus is in the table '
+            f'folded below.</p>\n' if planned else '<p class="note">The plan names no ore with a reported bonus; every ore is in the table folded below.</p>\n')
+    fold = (f'<details class="fold">\n<summary><b>Every ore</b> <span class="asof">{len(every)} ores with a reported bonus</span></summary>\n'
+            + table(every) + "\n</details>")
+    return (lead + (table(planned) + "\n" if planned else "") + note + "\n" + fold)
 
 
 def b_lookalikes(ctx, arg):
@@ -1495,18 +2001,22 @@ def b_jump(ctx, arg):
 BLOCKS = {
     "stamp": b_stamp, "now-next": b_now_next, "now-objectives": b_now_objectives, "now-orders": b_now_orders,
     "now-where": b_now_where, "ore-facts": b_ore_facts, "ore-refine": b_ore_refine, "ore-held": b_ore_held,
+    "ore-places": b_ore_places, "ore-prices": b_ore_prices, "ore-uses": b_ore_uses, "ore-index": b_ore_index,
+    "ore-chips": b_ore_chips,
     "recipe-held": b_recipe_held, "held-other": b_held_other, "standing": b_standing, "methods": b_methods,
     "refineries": b_refineries, "lookalikes": b_lookalikes,
     "controls-open": b_controls_open, "journal-day": b_journal_day, "now-latest": b_now_latest,
     "now-calls": b_now_calls, "now-checks": b_now_checks, "toc": b_toc, "jump": b_jump,
 }
 ORDER = list(BLOCKS)            # the jump list, last, reads every heading, those the other blocks wrote included
-NEEDS_ARG = {"ore-facts", "ore-refine", "ore-held", "recipe-held", "journal-day", "standing"}
+# The six blocks every ore card holds, once each, for its own ore.
+CARD_BLOCKS = ("ore-chips", "ore-places", "ore-facts", "ore-refine", "ore-prices", "ore-uses", "ore-held")
+NEEDS_ARG = set(CARD_BLOCKS) | {"recipe-held", "journal-day", "standing"}
 # The blocks the page cannot do without, each exactly once: without one, its figures would be typed by hand.
-# Besides these: every ore card holds its own ore-facts, ore-refine and ore-held; every journal day its
+# Besides these: every ore of ores.json has one card, and every card holds its own CARD_BLOCKS; every journal day its
 # journal-day; every recipe in the state file has a recipe-held somewhere; every standing with an id its ladder.
 REQUIRED = ("stamp", "now-next", "now-objectives", "now-orders", "now-where", "now-calls", "now-checks", "now-latest",
-            "methods", "refineries", "lookalikes", "controls-open", "held-other", "toc", "jump")
+            "methods", "refineries", "lookalikes", "controls-open", "held-other", "ore-index", "toc", "jump")
 
 
 # ====================================================================== finding and rewriting the blocks
@@ -2034,19 +2544,19 @@ def check_required(tree, blocks, state):
         return [b for b in blocks if b[0] == name and b[1] == arg and node.start <= b[2] < node.end]
     ores = {}
     for card in tree.root.find_all(lambda n: n.tag == "article" and "ore" in n.classes and n.get("id", "").startswith("ore-")):
-        own = {b[1] for b in blocks if b[0] in ("ore-facts", "ore-refine", "ore-held") and card.start <= b[2] < card.end and b[1]}
-        arg = next((a for a in own if slug(a) == card.get("id")[4:]), None)
+        own = {b[1] for b in blocks if b[0] in CARD_BLOCKS and card.start <= b[2] < card.end and b[1]}
+        arg = next((a for a in sorted(own) if slug(a) == card.get("id")[4:]), None)
         if arg is None:
-            probs.append(f"blocks: the ore card #{card.get('id')} at line {tree.line_of(card.start)} has no ore-held, "
-                         f"ore-facts and ore-refine for its ore")
+            probs.append(f"blocks: the ore card #{card.get('id')} at line {tree.line_of(card.start)} has none of "
+                         f"{', '.join(CARD_BLOCKS)} for its ore")
             continue
-        ores[arg] = card
-        for name in ("ore-facts", "ore-refine", "ore-held"):
-            if len(inside(card, name, arg)) != 1:
+        ores[slug(arg)] = card
+        for name in CARD_BLOCKS:
+            if len([b for b in blocks if b[0] == name and b[1] and slug(b[1]) == slug(arg) and card.start <= b[2] < card.end]) != 1:
                 probs.append(f"blocks: the ore card #{card.get('id')} needs {name} {arg} once")
     for name, arg, b0, *_ in blocks:
-        card = ores.get(arg)
-        if name in ("ore-facts", "ore-refine", "ore-held") and (card is None or not card.start <= b0 < card.end):
+        card = ores.get(slug(arg or ""))
+        if name in CARD_BLOCKS and (card is None or not card.start <= b0 < card.end):
             probs.append(f"blocks: {name} {arg} at line {tree.line_of(b0)} sits in no ore card for {arg}")
     journal = tree.by_id().get("journal")
     for day in (journal.find_all(lambda n: n.tag == "details" and "day" in n.classes) if journal is not None else []):
@@ -2062,6 +2572,80 @@ def check_required(tree, blocks, state):
             probs.append(f"blocks: the standing {sid!r} of the state file needs its ladder, standing {sid}, once on the page, "
                          f"and has it {n} times")
     return probs
+
+
+def check_cards(tree, paths):
+    """Every ore of ores.json has exactly one card (article.ore#ore-<slug>), and every card is an ore of it."""
+    try:
+        ores = json.loads((paths.ref / "ores.json").read_text(encoding="utf-8"))["ores"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return [f"cards: cannot read {paths.ref / 'ores.json'} ({e})"]
+    probs, slugs = [], {}
+    for name in ores:
+        slugs.setdefault(slug(name), []).append(name)
+    for s, names in sorted(slugs.items()):
+        if len(names) > 1:
+            probs.append(f"cards: the ores {', '.join(repr(n) for n in names)} share the anchor #ore-{s}")
+    cards, spans = {}, block_spans(tree.text)
+    for n in tree.root.walk():                         # a card typed inside a gp block is no card: the build rewrites it
+        if n.tag == "article" and "ore" in n.classes and n.get("id", "").startswith("ore-") and not any(a <= n.start < b for a, b in spans):
+            cards.setdefault(n.get("id")[4:], []).append(n)
+    for s, names in sorted(slugs.items()):
+        got = len(cards.get(s, []))
+        if got != 1:
+            probs.append(f"cards: the ore {names[0]!r} needs one card (article.ore#ore-{s}) and has {got}"
+                         + ("; python tools/gameplan.py cards writes the missing ones" if not got else ""))
+    for s, ns in sorted(cards.items()):
+        if s not in slugs:
+            probs.append(f"cards: the card #ore-{s} at line {tree.line_of(ns[0].start)} is for no ore of {paths.ref / 'ores.json'}")
+    ids = tree.by_id()
+    sec = ids.get("ores")
+    groups = {m: ids[f"ores-{m}"] for m in MODE_ORDER if f"ores-{m}" in ids}
+    if groups:                                     # once the page has the mode groups, each card sits in its own, in order
+        for m, g in groups.items():
+            got = [s for s, ns in sorted(cards.items(), key=lambda kv: kv[1][0].start) if len(ns) == 1 and g.start <= ns[0].start < g.end]
+            names = [slugs[s][0] for s in got if s in slugs]
+            if names != sorted(names, key=lambda n: (n.casefold(), n)):
+                probs.append(f"cards: the cards in #ores-{m} are not in alphabetical order ({', '.join(names)}); python tools/gameplan.py cards puts them back")
+        for s, ns in sorted(cards.items()):
+            if s not in slugs or len(ns) != 1:
+                continue
+            m = mode_of(ores[slugs[s][0]])
+            inside = next((x for x, g in groups.items() if g.start <= ns[0].start < g.end), None)
+            if inside != m:
+                probs.append(f"cards: the card #ore-{s} sits " + (f"in #ores-{inside}" if inside else "in no group")
+                             + f"; {slugs[s][0]} is {MODE_WORD[m].lower()} (#ores-{m})")
+    if sec is not None:                            # a card count typed in the section's eyebrow must stay true
+        for n in sec.walk():
+            if "eyebrow" in n.classes:
+                m = re.search(r"([0-9]+) cards?\b", tree.text_of(n))
+                count = sum(len(v) for v in cards.values())
+                if m and int(m.group(1)) != count:
+                    probs.append(f"cards: the Ores eyebrow says {m.group(1)} cards; the section holds {count}")
+    return probs
+
+
+def warnings(paths):
+    """What the check says without failing: an optional table that is missing, or from another build than the ores."""
+    out = []
+    try:
+        build_ = (json.loads((paths.ref / "ores.json").read_text(encoding="utf-8")).get("_meta") or {}).get("build")
+    except (OSError, ValueError, AttributeError):
+        build_ = None
+    for name, what in (("prices", "the ore cards print no prices"), ("blueprints", "the ore cards print no blueprints")):
+        try:
+            data = load_optional(paths, name)
+        except BlockError:
+            continue                                   # an unreadable table is a block problem, reported as such
+        if data is None:
+            out.append(f"{name}: {paths.optional(name)} is not on this PC; {what}")
+            continue
+        theirs = (data.get("_meta") or {}).get("build") if isinstance(data.get("_meta"), dict) else None
+        if not theirs:
+            out.append(f"{name}: {paths.optional(name)} states no build (_meta.build); ores.json is from build {build_ or 'not stated'}")
+        elif build_ and theirs != build_:
+            out.append(f"{name}: {paths.optional(name)} is from build {theirs}; ores.json is from build {build_}")
+    return out
 
 
 def check_blocks(page, state, paths, tree, built=False):
@@ -2116,7 +2700,7 @@ def page_problems(page, state, paths, built=False):
             ("pinned", lambda: check_pinned(tree, state) if state else []),
             ("files", lambda: check_files(tree, page, paths.page.parent)), ("network", lambda: check_network(page, tree)),
             ("marks", lambda: check_marks(tree)), ("journal", lambda: check_journal(tree)),
-            ("blocks", lambda: check_blocks(page, state, paths, tree, built))]
+            ("cards", lambda: check_cards(tree, paths)), ("blocks", lambda: check_blocks(page, state, paths, tree, built))]
     probs = []
     for name, fn in runs:
         try:
@@ -2147,11 +2731,359 @@ def check(paths, out=print):
                 probs.append(f"{name}: the check could not run ({type(e).__name__}: {e})")
     for p in probs:
         out("FAIL   " + p)
+    for w in warnings(paths):
+        out("WARN   " + w)
     tree = Tree(page)
     blocks, _ = find_blocks(page)
     out(f"check: {len(probs)} problem{'s' if len(probs) != 1 else ''}; {len(blocks)} blocks, "
         f"{len(tree.by_id())} ids, {len(journal_entries(Ctx(state or {}, paths, page)))} journal entries")
     return 1 if probs else 0
+
+
+# ====================================================================== cards: a card for every ore
+# `cards` writes what the page needs before `build` can fill the ore catalog: the index's shell, one group per way an ore
+# is mined (div.block#ores-<mode>), and every card the page lacks (its shell: article, header, the two columns, the six
+# block markers), all cards in their group in alphabetical order. A card already on the page is moved whole: its text
+# is kept byte for byte, and only the marker pairs of CARD_BLOCKS it lacks are added to it. A shell is hand territory
+# once written; a second run changes nothing.
+def _markers(name, arg, indent):
+    return [f"{indent}<!-- gp:begin {name} {arg} -->", f"{indent}<!-- gp:end {name} {arg} -->"]
+
+
+def card_shell(name, o, lead="  "):
+    a, s = block_arg(name), slug(name)
+    lines = ([f'<article class="ore" id="ore-{s}" data-mode="{mode_of(o)}">',
+              f'  <header><h3>{esc(name)} <a class="anc" href="#ore-{s}">#</a></h3>',
+              '    <div class="uses">'] + _markers("ore-chips", a, "      ") + ['    </div>', '  </header>',
+              '  <div class="ore-body">', '    <div class="ore-col">']
+             + _markers("ore-places", a, "      ") + _markers("ore-facts", a, "      ")
+             + ['    </div>', '    <div class="ore-col">', '      <div class="part">', '        <h4>Where to refine</h4>']
+             + _markers("ore-refine", a, "        ") + ['      </div>']
+             + _markers("ore-prices", a, "      ") + _markers("ore-uses", a, "      ")
+             + ['      <div class="part">', '        <h4>What you hold</h4>'] + _markers("ore-held", a, "        ")
+             + ['      </div>', '    </div>', '  </div>', '</article>'])
+    return "\n".join(lead + line for line in lines)
+
+
+def group_shell(mode, lead="  "):
+    gid = f"ores-{mode}"
+    return (f'{lead}<div class="block" id="{gid}" data-mode="{mode}">\n'
+            f'{lead}  <div class="bh"><h3>{MODE_WORD[mode]} <a class="anc" href="#{gid}">#</a></h3></div>\n{lead}</div>')
+
+
+def index_shell(lead="  "):
+    return (f'{lead}<div class="block" id="ore-index">\n{lead}  <div class="bh"><h3>Index <a class="anc" href="#ore-index">#</a></h3></div>\n'
+            f'{lead}  <!-- gp:begin ore-index -->\n{lead}  <!-- gp:end ore-index -->\n{lead}</div>')
+
+
+def _line_span(text, start, end):
+    """[a, b) around text[start:end] widened to whole lines when only blanks share them."""
+    a = text.rfind("\n", 0, start) + 1
+    a = a if text[a:start].strip() == "" else start
+    nl = text.find("\n", end)
+    b = (nl + 1 if nl >= 0 else len(text)) if text[end:nl if nl >= 0 else len(text)].strip() == "" else end
+    return a, b
+
+
+def _lead(text, pos):
+    a = text.rfind("\n", 0, pos) + 1
+    return text[a:pos] if text[a:pos].strip() == "" else ""
+
+
+def add_markers(card, name):
+    """The text of an existing card with the marker pairs of CARD_BLOCKS it lacks added; nothing else changes. Where:
+    ore-places before ore-facts (or at the top of the first column, or under the header); ore-prices and ore-uses
+    after the part that holds ore-refine (or after ore-refine itself); anything else before </article>."""
+    blocks, errs = find_blocks(card)
+    if errs:
+        raise BlockError(f"the ore card of {name}: {errs[0]}")
+    have = {b[0]: b for b in blocks if b[0] in CARD_BLOCKS}
+    arg = next((b[1] for b in blocks if b[0] in CARD_BLOCKS and b[1]), None) or block_arg(name)
+    for want in CARD_BLOCKS:
+        if want in have:
+            continue
+        t = Tree(card)
+        blocks = {b[0]: b for b in find_blocks(card)[0] if b[0] in CARD_BLOCKS}
+        pos = lead = None
+        if want == "ore-chips":
+            head = t.root.first(lambda n: n.tag == "header")
+            uses = head.first(lambda n: n.tag == "div" and "uses" in n.classes) if head is not None else None
+            pair = f"<!-- gp:begin ore-chips {arg} --><!-- gp:end ore-chips {arg} -->"
+            if uses is not None:
+                card = card[:uses.inner] + pair + card[uses.inner:]
+            elif head is not None:
+                card = card[:head.inner_end] + f'<div class="uses">{pair}</div>' + card[head.inner_end:]
+            else:
+                art = t.root.first(lambda n: n.tag == "article")
+                card = card[:art.inner] + f'<header><div class="uses">{pair}</div></header>' + card[art.inner:]
+            have[want] = True
+            continue
+        if want == "ore-places" and "ore-facts" in blocks:
+            pos = card.rfind("\n", 0, blocks["ore-facts"][2]) + 1
+            lead = _lead(card, blocks["ore-facts"][2])
+        elif want == "ore-places":
+            col = t.root.first(lambda n: n.tag == "div" and "ore-col" in n.classes) or t.root.first(lambda n: n.tag == "header")
+            if col is not None and col.tag == "div":
+                pos, lead = _line_span(card, col.start, col.inner)[1], _lead(card, col.start) + "  "
+            elif col is not None:
+                pos, lead = _line_span(card, col.start, col.end)[1], _lead(card, col.start)
+        elif want in ("ore-prices", "ore-uses"):
+            after = blocks.get("ore-prices") if want == "ore-uses" else None
+            ref = blocks.get("ore-refine")
+            if after is not None:
+                pos, lead = _line_span(card, after[2], after[5])[1], _lead(card, after[2])
+            elif ref is not None:
+                parts = [n for n in t.root.walk() if n.tag == "div" and "part" in n.classes and n.start <= ref[2] < n.end]
+                if parts:
+                    part = max(parts, key=lambda n: n.start)
+                    pos, lead = _line_span(card, part.start, part.end)[1], _lead(card, part.start)
+                else:
+                    pos, lead = _line_span(card, ref[2], ref[5])[1], _lead(card, ref[2])
+        if pos is None:                                   # before the card's own </article>
+            art = t.root.first(lambda n: n.tag == "article")
+            pos, lead = _line_span(card, art.inner_end, art.end)[0], _lead(card, art.start) + "  "
+        if pos > len(card) or (pos and card[pos - 1] != "\n"):
+            card = card[:pos] + "\n" + card[pos:]
+            pos += 1
+        card = card[:pos] + "\n".join(_markers(want, arg, lead)) + "\n" + card[pos:]
+        have[want] = True
+    return card
+
+
+def plan_cards(page, ores):
+    """(the page with every ore's card in its group, [what was done]). The page comes back unchanged when there is
+    nothing to do. Raises BlockError when it cannot place the cards safely."""
+    tree = Tree(page)
+    if tree.errors:
+        raise BlockError(f"the page's tags do not balance ({tree.errors[0]})")
+    blocks, errs = find_blocks(page)
+    if errs:
+        raise BlockError(errs[0])
+    sec = tree.by_id().get("ores")
+    if sec is None or sec.tag != "section":
+        raise BlockError('the page has no <section id="ores">')
+    by_slug = {}
+    for name in ores:
+        if slug(name) in by_slug:
+            raise BlockError(f"the ores {by_slug[slug(name)]!r} and {name!r} share the anchor #ore-{slug(name)}")
+        by_slug[slug(name)] = name
+    spans = [(b[2], b[5]) for b in blocks]
+    cards = {}
+    for c in tree.root.walk():
+        if c.tag == "article" and "ore" in c.classes and c.get("id", "").startswith("ore-"):
+            s = c.get("id")[4:]
+            if not sec.start <= c.start < sec.end:
+                raise BlockError(f"the card #{c.get('id')} sits outside the Ores section")
+            if any(a <= c.start < b for a, b in spans):
+                raise BlockError(f"the card #{c.get('id')} sits inside a gp block")
+            if s in cards:
+                raise BlockError(f"two cards have the id #{c.get('id')}")
+            if s not in by_slug:
+                raise BlockError(f"the card #{c.get('id')} is for no ore of ores.json (fix its id, or take it out by hand)")
+            cards[s] = c
+    want = {m: sorted((n for n in ores if mode_of(ores[n]) == m), key=lambda n: (n.casefold(), n)) for m in MODE_ORDER}
+    ids = tree.by_id()
+    groups = {m: ids[f"ores-{m}"] for m in MODE_ORDER if f"ores-{m}" in ids and sec.start <= ids[f"ores-{m}"].start < sec.end}
+
+    def done():
+        if not any(b[0] == "ore-index" for b in blocks):
+            return False
+        starts = []
+        for m in MODE_ORDER:
+            if not want[m]:
+                continue
+            g = groups.get(m)
+            if g is None:
+                return False
+            got = [s for s, c in sorted(cards.items(), key=lambda kv: kv[1].start) if g.start <= c.start < g.end]
+            if got != [slug(n) for n in want[m]]:
+                return False
+            starts.append(g.start)
+        if starts != sorted(starts):
+            return False
+        return all(len([b for b in blocks if b[0] == name and c.start <= b[2] < c.end]) == 1 for c in cards.values() for name in CARD_BLOCKS)
+    if done():
+        return page, []
+    order = {slug(n): i for m in MODE_ORDER for i, n in enumerate(want[m])}
+    mode_of_slug = {slug(n): m for m in MODE_ORDER for n in want[m]}
+
+    def group_of(c):
+        return next((m for m, g in groups.items() if g.start <= c.start < g.end), None)
+    in_order = all(want[m] == [] or m in groups for m in MODE_ORDER) and all(group_of(c) == mode_of_slug[s] for s, c in cards.items())
+    if in_order:
+        for m in MODE_ORDER:
+            got = [s for s, c in sorted(cards.items(), key=lambda kv: kv[1].start) if group_of(c) == m]
+            in_order = in_order and got == sorted(got, key=lambda x: order[x])
+    if in_order:
+        return _insert_cards(page, ores, want, cards, by_slug, blocks)
+    # Cards must move. Hand text between two cards would be left behind by the move, away from the card it follows:
+    # refuse, and name it (M4).
+    runs = sorted(cards.values(), key=lambda c: c.start)
+    for c1, c2 in zip(runs, runs[1:]):
+        between = page[c1.end:c2.start]
+        if c1.parent is c2.parent and between.strip():
+            raise BlockError(f"hand text sits between the cards #{c1.get('id')} and #{c2.get('id')} (line {tree.line_of(c1.end)}: "
+                             f"{strip_tags(between)[:60]!r}); the cards must move, and it would not move with them: put it inside "
+                             f"a card or out of the run of cards, then run cards again")
+    for m, g in groups.items():
+        inner = page[g.inner:g.inner_end]
+        for c in sorted((c for c in cards.values() if g.start <= c.start < g.end), key=lambda c: -c.start):
+            inner = inner[:c.start - g.inner] + inner[c.end - g.inner:]
+        bh = g.first(lambda n: "bh" in n.classes)
+        if bh is not None:
+            inner = inner.replace(page[bh.start:bh.end], "", 1)
+        if inner.strip():
+            raise BlockError(f"the group #ores-{m} holds hand text besides its heading and its cards ({strip_tags(inner)[:60]!r}); "
+                             f"the cards must move, and it would not move with them: take it out of the group, then run cards again")
+    did = []
+    texts = {}
+    for s, c in cards.items():
+        old = page[c.start:c.end]
+        new = add_markers(old, by_slug[s])
+        if new != old:
+            did.append(f"markers added to the card of {by_slug[s]}")
+        texts[s] = (_lead(page, c.start) or "  ") + new
+    new_cards = [n for m in MODE_ORDER for n in want[m] if slug(n) not in cards]
+    for n in new_cards:
+        texts[slug(n)] = card_shell(n, ores[n])
+    if new_cards:
+        did.append(f"{len(new_cards)} card shell{'s' if len(new_cards) != 1 else ''} written: {', '.join(new_cards)}")
+    moved = [by_slug[s] for s in cards]
+    # 1. take every card out, from the end, keeping where the first one stood
+    anchor = None
+    for s, c in sorted(cards.items(), key=lambda kv: -kv[1].start):
+        a, b = _line_span(page, c.start, c.end)
+        page = page[:a] + page[b:]
+        anchor = a
+    # 2. the index's shell and the missing groups
+    tree = Tree(page)
+    sec = tree.by_id()["ores"]
+    groups = {m: n for m in MODE_ORDER for n in [tree.by_id().get(f"ores-{m}")] if n is not None and sec.start <= n.start < sec.end}
+    if anchor is None:
+        head = sec.first(lambda n: "sec-head" in n.classes)
+        anchor = _line_span(page, head.start, head.end)[1] if head is not None else _line_span(page, sec.start, sec.inner)[1]
+    chunk = []
+    if not any(b[0] == "ore-index" for b in find_blocks(page)[0]):
+        if groups:
+            first = min(groups.values(), key=lambda n: n.start)
+            anchor = _line_span(page, first.start, first.end)[0]
+        chunk.append(index_shell())
+        did.append("the index's shell written")
+    if not groups:
+        add = [m for m in MODE_ORDER if want[m]]
+        chunk += [group_shell(m) for m in add]
+        if add:
+            did.append(f"group shells written: {', '.join('#ores-' + m for m in add)}")
+    if chunk:
+        if anchor and page[anchor - 1] != "\n":
+            page = page[:anchor] + "\n" + page[anchor:]
+            anchor += 1
+        page = page[:anchor] + "\n".join(chunk) + "\n" + page[anchor:]
+    for m in MODE_ORDER:                                   # a group missing among others: beside its neighbours
+        tree = Tree(page)
+        ids = tree.by_id()
+        if not want[m] or f"ores-{m}" in ids:
+            continue
+        before = [ids[f"ores-{x}"] for x in MODE_ORDER[:MODE_ORDER.index(m)] if f"ores-{x}" in ids]
+        after = [ids[f"ores-{x}"] for x in MODE_ORDER[MODE_ORDER.index(m) + 1:] if f"ores-{x}" in ids]
+        pos = _line_span(page, before[-1].start, before[-1].end)[1] if before else _line_span(page, after[0].start, after[0].end)[0]
+        page = page[:pos] + group_shell(m) + "\n" + page[pos:]
+        did.append(f"group shell written: #ores-{m}")
+    # 3. the cards into their groups, alphabetical, each before its group's closing tag (from the last group up)
+    tree = Tree(page)
+    ids = tree.by_id()
+    for m in reversed(MODE_ORDER):
+        if not want[m]:
+            continue
+        g = ids[f"ores-{m}"]
+        pos = _line_span(page, g.inner_end, g.end)[0]       # the start of the closing tag's line, when it has it alone
+        if pos == g.inner_end and pos and page[pos - 1] != "\n":
+            page = page[:pos] + "\n" + page[pos:]
+            pos += 1
+        page = page[:pos] + "".join(texts[slug(n)] + "\n" for n in want[m]) + page[pos:]
+    if moved:
+        did.append(f"{len(moved)} card{'s' if len(moved) != 1 else ''} already on the page placed in their groups, each kept as it was")
+    return page, did
+
+
+def _insert_cards(page, ores, want, cards, by_slug, blocks):
+    """The page when every card on it already sits in its group, in order: the missing marker pairs added in place, each
+    missing card's shell put beside its neighbours (before the first card that sorts after it, else after the group's
+    last card), the index's shell before the first group. Nothing on the page moves (M4)."""
+    did = []
+    for s, c in sorted(cards.items(), key=lambda kv: -kv[1].start):
+        old = page[c.start:c.end]
+        new = add_markers(old, by_slug[s])
+        if new != old:
+            page = page[:c.start] + new + page[c.end:]
+            did.append(f"markers added to the card of {by_slug[s]}")
+    added = []
+    for m in MODE_ORDER:
+        for n in want[m]:
+            tree = Tree(page)
+            ids = tree.by_id()
+            if f"ore-{slug(n)}" in ids:
+                continue
+            g = ids[f"ores-{m}"]
+            here = sorted((c for c in tree.root.walk() if c.tag == "article" and "ore" in c.classes
+                           and c.get("id", "").startswith("ore-") and g.start <= c.start < g.end), key=lambda c: c.start)
+            after = next((c for c in here if (by_slug.get(c.get("id")[4:], "").casefold(), by_slug.get(c.get("id")[4:], ""))
+                          > (n.casefold(), n)), None)
+            if after is not None:
+                pos = _line_span(page, after.start, after.end)[0]
+            elif here:
+                pos = _line_span(page, here[-1].start, here[-1].end)[1]
+            else:
+                pos = _line_span(page, g.inner_end, g.end)[0]
+            if pos and page[pos - 1] != "\n":
+                page = page[:pos] + "\n" + page[pos:]
+                pos += 1
+            page = page[:pos] + card_shell(n, ores[n]) + "\n" + page[pos:]
+            added.append(n)
+    if added:
+        did.append(f"{len(added)} card shell{'s' if len(added) != 1 else ''} written beside their neighbours: {', '.join(added)}")
+    if not any(b[0] == "ore-index" for b in find_blocks(page)[0]):
+        tree = Tree(page)
+        first = min((tree.by_id()[f"ores-{m}"] for m in MODE_ORDER if f"ores-{m}" in tree.by_id()), key=lambda n: n.start)
+        pos = _line_span(page, first.start, first.end)[0]
+        page = page[:pos] + index_shell() + "\n" + page[pos:]
+        did.append("the index's shell written")
+    did.append("nothing on the page moved")
+    return page, did
+
+
+def cards(paths, out=print):
+    """Write the ore catalog's shells (index, groups, missing cards) into the page; then `build` fills them."""
+    try:
+        raw, page, crlf = read_page(paths.page)
+        ores = json.loads((paths.ref / "ores.json").read_text(encoding="utf-8"))["ores"]
+        if not isinstance(ores, dict):
+            raise ValueError("its 'ores' is not a map")
+        new, did = plan_cards(page, ores)
+    except (OSError, ValueError, KeyError, TypeError, BlockError) as e:
+        out(f"cards: nothing written ({e})")
+        return 1
+    if new == page:
+        out("cards: nothing to do: every ore has its card, in its group")
+        return 0
+    tree = Tree(new)
+    blocks, errs = find_blocks(new)
+    probs = check_tags(tree) + [f"blocks: {e}" for e in errs]
+    if not errs:
+        probs += [p for p in check_required(tree, blocks, None) if "ore card" in p or "ore-index" in p] + check_cards(tree, paths)
+        probs += [p for p in check_ids(tree) if p.startswith("ids:")]
+    if probs:
+        for p in probs:
+            out("FAIL   " + p)
+        out("cards: nothing written (the page would not hold together)")
+        return 1
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S")
+    out(f"kept   {history_copy(paths.history, paths.page, paths.page.stem, paths.page.suffix, stamp)}")
+    atomic_write(paths.page, (new.replace("\n", "\r\n") if crlf else new).encode("utf-8"))
+    for d in did:
+        out("did    " + d)
+    out(f"wrote  {paths.page}; now run: python tools/gameplan.py build")
+    return 0
 
 
 # ====================================================================== shots
@@ -2278,7 +3210,9 @@ def shot_command(exe, profile, page_path, out_png, query, w, h, theme):
             "--disable-sync", "--disable-extensions", "--force-prefers-reduced-motion", url]
 
 
-def shots(paths, out_dir=None, words=(), out=print):
+def shots(paths, out_dir=None, words=(), out=print, widths=None):
+    """Headless screenshots of every section (`words` keeps those whose name holds one). `widths` replaces the default
+    widths, and then no extra 3840 shot of Now is taken."""
     exe = find_browser()
     if not exe:
         out("shots: no Edge, Chrome or Chromium found (set GAMEPLAN_BROWSER)")
@@ -2290,8 +3224,8 @@ def shots(paths, out_dir=None, words=(), out=print):
     flags = (BELOW_NORMAL | NO_WINDOW) if os.name == "nt" else 0
     bad = 0
     try:
-        heights = measure_heights(exe, profile, paths, page, SHOT_WIDTHS, flags, out)
-        for name, query, w, h in shot_list(page, heights=heights):
+        heights = measure_heights(exe, profile, paths, page, widths or SHOT_WIDTHS, flags, out)
+        for name, query, w, h in shot_list(page, widths=widths or SHOT_WIDTHS, big=not widths, heights=heights):
             if words and not any(wd in name for wd in words):
                 continue
             sid = query[len("&only="):]
@@ -2314,8 +3248,11 @@ def shots(paths, out_dir=None, words=(), out=print):
 # ====================================================================== command line
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("command", choices=("build", "check", "shots"))
+    ap.add_argument("command", choices=("build", "check", "shots", "cards"))
     ap.add_argument("words", nargs="*", help="shots: only the shots whose name holds one of these words")
+    ap.add_argument("--prices", help="the UEX price snapshot, optional (default dashboard/data/reference/prices.json)")
+    ap.add_argument("--blueprints", help="the blueprint table, optional (default gameplan/data/ref/blueprints.json)")
+    ap.add_argument("--widths", help="shots: the window widths, comma separated (default 1920,1000, and Now at 3840)")
     ap.add_argument("--page", help="the page (default gameplan/index.html)")
     ap.add_argument("--state", help="the state file (default gameplan/data/state.json)")
     ap.add_argument("--plan-out", help="the dashboard's plan (default dashboard/data/plan.json)")
@@ -2325,7 +3262,7 @@ def main(argv=None):
     ap.add_argument("--dashboard", help="the dashboard folder, for its plan.py (default dashboard)")
     ap.add_argument("--out", help="shots: the folder for the pictures (default: shots/ beside the page)")
     a = ap.parse_args(argv)
-    paths = Paths(a.page, a.state, a.plan_out, a.history, a.ref, a.rig, a.dashboard)
+    paths = Paths(a.page, a.state, a.plan_out, a.history, a.ref, a.rig, a.dashboard, a.prices, a.blueprints)
     if hasattr(sys.stdout, "reconfigure"):
         try:
             sys.stdout.reconfigure(encoding="utf-8")
@@ -2335,7 +3272,18 @@ def main(argv=None):
         return build(paths)
     if a.command == "check":
         return check(paths)
-    return shots(paths, a.out, a.words)
+    if a.command == "cards":
+        return cards(paths)
+    widths = None
+    if a.widths:
+        try:
+            widths = tuple(int(w) for w in a.widths.split(","))
+        except ValueError:
+            widths = ()
+        if not widths or any(not 320 <= w <= 7680 for w in widths):
+            print("shots: --widths takes window widths from 320 to 7680, comma separated (3840,1080)")
+            return 2
+    return shots(paths, a.out, a.words, widths=widths)
 
 
 if __name__ == "__main__":

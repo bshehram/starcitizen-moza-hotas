@@ -1,0 +1,48 @@
+{
+  "_meta": {"build": "1.0.0.1", "generated": "2027-01-03",
+            "lookup": "Test fixture: invented blueprints in the shape of gameplan/data/ref/blueprints.json (.claude/scbot/notes/T116/SCHEMA.md)."},
+  "blueprints": {
+    "BP_CRAFT_tst_light_armor_core_01_01_01": {"class": "player", "category": "FPSArmours", "obtain": "none",
+      "item": {"entity": "tst_light_armor_core_01_01_01", "name": "Testa Core", "header": {"Item Type": "Light Armor"}, "size": 1}},
+    "BP_CRAFT_tst_light_armor_core_01_01_red": {"class": "player", "category": "FPSArmours", "obtain": "pool",
+      "item": {"entity": "tst_light_armor_core_01_01_red", "name": "Testa Red Core", "header": {"Item Type": "Light Armor"}, "size": 1}},
+    "BP_CRAFT_tst_light_armor_core_01_01_blue": {"class": "player", "category": "FPSArmours", "obtain": "none",
+      "item": {"entity": "tst_light_armor_core_01_01_blue", "name": "Testa Blue Core", "header": {"Item Type": "Light Armor"}, "size": 1}},
+    "BP_CRAFT_tst_rifle_ballistic_01": {"class": "player", "category": "FPSWeapons", "obtain": "none",
+      "item": {"entity": "tst_rifle_ballistic_01", "name": "Q-1 Rifle", "header": {"Item Type": "Rifle"}, "size": 1}},
+    "BP_CRAFT_tst_rifle_ballistic_01_gold": {"class": "player", "category": "FPSWeapons", "obtain": "none",
+      "item": {"entity": "tst_rifle_ballistic_01_gold", "name": "Q-1 \"Gold\" Rifle", "header": {"Item Type": "Rifle"}, "size": 1}},
+    "BP_CRAFT_tst_rifle_ballistic_01_mag": {"class": "player", "category": "FPSWeapons", "obtain": "none",
+      "item": {"entity": "tst_rifle_ballistic_01_mag", "name": "Q-1 Magazine", "header": {"Item Type": "Magazine"}, "size": 0}},
+    "BP_CRAFT_COOL_TST_S01_Frost_SCItem": {"class": "player", "category": "VehicleComponentS1", "obtain": "default",
+      "item": {"entity": "COOL_TST_S01_Frost_SCItem", "name": "Frostline", "header": {"Item Type": "Cooler"}, "size": 1}},
+    "BP_CRAFT_RADR_TST_S02_Echo_SCItem": {"class": "player", "category": "VehicleComponentS2", "obtain": "none",
+      "item": {"entity": "RADR_TST_S02_Echo_SCItem", "name": "Echo", "header": {"Item Type": "Radar"}, "size": 2}},
+    "BP_CRAFT_Carryable_TST_Probe": {"class": "mission", "category": "MissionItem", "obtain": "none",
+      "item": {"entity": "Carryable_TST_Probe", "name": "Test Probe", "header": {}}},
+    "BP_CRAFT_GEMS_TST_Brooch": {"class": "player", "category": "VehicleComponentS1", "obtain": "pool",
+      "item": {"entity": "GEMS_TST_Brooch", "name": "Brooch", "header": {"Item Type": "Trinket"}, "size": 1}}
+  },
+  "pools": {},
+  "properties": {},
+  "categories": {},
+  "resources": {
+    "Ferrite": {"name": "Ferrite", "ore": "Ferrite", "src": "game", "uses": [
+      {"blueprint": "BP_CRAFT_tst_light_armor_core_01_01_01", "class": "player", "slot": "PLATE", "amount": 0.5, "unit": "SCU", "stats": ["Damage Mitigation"], "no_effect": []},
+      {"blueprint": "BP_CRAFT_tst_light_armor_core_01_01_red", "class": "player", "slot": "PLATE", "amount": 0.5, "unit": "SCU", "stats": ["Damage Mitigation"], "no_effect": []},
+      {"blueprint": "BP_CRAFT_tst_light_armor_core_01_01_blue", "class": "player", "slot": "PLATE", "amount": 0.5, "unit": "SCU", "stats": ["Damage Mitigation"], "no_effect": []},
+      {"blueprint": "BP_CRAFT_tst_rifle_ballistic_01", "class": "player", "slot": "BARREL", "amount": 1.0, "unit": "SCU", "stats": ["Recoil"], "no_effect": []},
+      {"blueprint": "BP_CRAFT_tst_rifle_ballistic_01_gold", "class": "player", "slot": "BARREL", "amount": 1.0, "unit": "SCU", "stats": ["Recoil"], "no_effect": []},
+      {"blueprint": "BP_CRAFT_tst_rifle_ballistic_01_mag", "class": "player", "slot": "CASE", "amount": 0.1, "unit": "SCU", "stats": [], "no_effect": ["Ammo Count"]},
+      {"blueprint": "BP_CRAFT_COOL_TST_S01_Frost_SCItem", "class": "player", "slot": "FINS", "amount": 1.5, "unit": "SCU", "stats": ["Cooling"], "no_effect": []},
+      {"blueprint": "BP_CRAFT_COOL_TST_S01_Frost_SCItem", "class": "player", "slot": "PIPES", "amount": 0.5, "unit": "SCU", "stats": ["Cooling"], "no_effect": []},
+      {"blueprint": "BP_CRAFT_RADR_TST_S02_Echo_SCItem", "class": "player", "slot": "DISH", "amount": 0.25, "unit": "SCU", "stats": [], "no_effect": []},
+      {"blueprint": "BP_CRAFT_Carryable_TST_Probe", "class": "mission", "slot": "SHELL", "amount": 9, "unit": "SCU", "stats": [], "no_effect": []}
+    ]},
+    "Glimmer": {"name": "Glimmer", "ore": "Glimmer", "src": "game", "uses": [
+      {"blueprint": "BP_CRAFT_GEMS_TST_Brooch", "class": "player", "slot": "STONE", "amount": 3, "unit": "count", "stats": ["Shine"], "no_effect": []}
+    ]},
+    "Mystery": {"name": "Mystery", "ore": null, "src": "game", "uses": []}
+  },
+  "names": {}
+}

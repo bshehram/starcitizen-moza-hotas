@@ -158,19 +158,39 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   that differs from what the tool would write.
   - **Commands** (from the project root): `build` rewrites every block, writes
     `dashboard/data/plan.json` whole from the state file, keeps copies in `gameplan/history/`, then
-    checks; `check` changes nothing; `shots` takes headless screenshots of every section (light and
+    checks; `check` changes nothing; `cards` writes what the ore catalog needs before `build` can fill
+    it: the index's shell (`#ore-index`), one group per way an ore is mined (`#ores-ship`, `#ores-vehicle`,
+    `#ores-hand`) and the shell of every card the page lacks, in alphabetical order within its group.
+    When every card already sits in its group in order, it only adds the new shells beside their
+    neighbors and the marker pairs a card lacks, and moves nothing; otherwise it moves cards whole, byte
+    for byte, and refuses (naming the text) when hand text sits between two cards or in a group besides
+    its heading. It also refuses for a card outside the Ores section or inside a block, two cards with
+    one id, or a card for no ore of `ores.json`; it keeps a copy of the page in `history/` first, and a
+    second run says "nothing to do". `shots` takes headless screenshots of every section (light and
     dark, 1920 and 1000 px wide, the top of the page, the first section at 3840) into `shots/` beside
     the page, each section at its own full height with the folds as the page opens them: a first
     headless run per width reads every section's height from a copy of the page in a temporary folder
     (`measure_page`, `<base>` on the page's folder), and each window is that height plus 40 px, up to
     32,000 (the tallest window headless Edge was seen to draw whole; a taller section is cut and its
     line says so). A section whose height could not be read gets the old fixed window, and the run
-    says so. `--page`, `--state`, `--plan-out`, `--history`, `--ref`, `--rig`, `--dashboard` and
-    `--out` move any path (the knowledge-base build used `--page gameplan/index.new.html`).
+    says so. `--page`, `--state`, `--plan-out`, `--history`, `--ref`, `--rig`, `--dashboard`, `--prices`, `--blueprints` and
+    `--out` move any path; `shots --widths 3840,1080` replaces the two widths (the knowledge-base build used `--page gameplan/index.new.html`).
   - **Blocks:** `stamp`, `toc`, `jump` (the side list and the Jump box, from the page's own sections
     and headings), `now-next`, `now-objectives`, `now-orders`, `now-where` (from the state file),
     `now-calls`, `now-checks` (collected from the page), `now-latest`, `journal-day MMDD`,
-    `ore-facts ORE`, `ore-refine ORE`, `ore-held ORE`, `recipe-held ID`, `held-other` (every lot of an ore
+    `ore-facts ORE` (scan, quality, the rock; a single-part rock, as every hand and ground-vehicle rock is,
+    gets a plain "Quality" heading and no "big part"; every quality override is printed), `ore-refine ORE`
+    (up to five stations with a gain, best first, with system and mark, then one line for the rest;
+    marks `ref · UEX · <day>` or `seen · terminal · <day>`), `ore-held ORE`, `ore-places ORE` (every place
+    with a rock of the ore, ranked by share, then Stanton, Pyro, Nyx, then name; the setting from the spot's
+    `kind`, never the rock's class; a spot with two rock mixes for one way of mining, Yela and Terminus,
+    gives one row per mix, named by it, with that mix's setting and neighbors; places differing only by
+    the Lagrange number merge when they agree; a place linked to its preset by name only is marked worked
+    out), `ore-prices ORE` (the five best sell and three cheapest buy points of the UEX snapshot, each
+    marked with its row's day; the refined ore, else the raw "(Ore)" row, labeled "as ore"),
+    `ore-uses ORE` (every item a player blueprint makes from the ore, from `gameplan/data/ref/blueprints.json`,
+    finishes folded), `ore-chips ORE` (the card header's chips: how it is mined, its tier, how many
+    player blueprints take it), `ore-index` (one row per ore in the three groups; raw-ore prices labeled), `recipe-held ID`, `held-other` (every lot of an ore
     with no card on the page), `standing ID` (a contractor's ladder: the state file's `ranks`, the rung
     the standing's `value` sits on, the `goal_at` rung), `methods`, `refineries`,
     `lookalikes` (from `dashboard/reference/ores.json`, `refineries.json`, `locations.json`),
@@ -179,10 +199,20 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     names a link or a label (`Ctx.by_hand`), so the page is parsed once per build and a second build
     changes nothing; the jump list, which also lists the headings other blocks write, is made last.
     **Required, each exactly once:** `stamp`, the eight `now-*`, `methods`, `refineries`, `lookalikes`,
-    `controls-open`, `held-other`, `toc`, `jump`; besides them every ore card (`article.ore#ore-NAME`)
-    holds its own `ore-facts`, `ore-refine` and `ore-held`, every journal day its `journal-day`, every
+    `controls-open`, `held-other`, `ore-index`, `toc`, `jump`; besides them every ore of `ores.json` has
+    exactly one card (`article.ore#ore-<slug>`, in its mode group, in alphabetical order; `check_cards`), each
+    holding its own seven (`CARD_BLOCKS`: `ore-chips`, `ore-places`, `ore-facts`, `ore-refine`, `ore-prices`,
+    `ore-uses`, `ore-held`; an ore whose name has a space or a parenthesis takes a slug-like argument,
+    `Carinite-Pure`); the Ores eyebrow's "N cards" must be the count; every journal day its `journal-day`, every
     recipe of the state file has a `recipe-held`, and every standing with an `id` its `standing` block
     (`REQUIRED`, `check_required`). A cut-out block is a problem.
+  - **Optional tables:** the UEX price snapshot (`dashboard/data/reference/prices.json`, git-ignored,
+    written by the dashboard) and the blueprint table (`gameplan/data/ref/blueprints.json`, git-ignored,
+    written by `tools/gameplan_catalog.py build`). A missing file prints one line in each block that reads
+    it and `check` passes with a `WARN` line; a file that is there but cannot be read stops the build.
+    `check` also warns (never fails) when a table is from another build than `ores.json`, or states none.
+    Known gap (review T122, N1, 2026-11-30): `cards` runs the eyebrow check before it writes, so after a
+    patch adds an ore it refuses until the eyebrow is changed by hand; fixed in the next stage (T123).
   - **The state file** (`SHAPES` in the script is the full shape): `schema`, `updated` (when the facts
     last changed: the page's stamp, never the clock; every other time prints in its offset), `patch`,
     `build`, `home`, `pinned_ids` (ids the check requires on the page; `check` also fails when an id of
@@ -232,10 +262,12 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     a text over plan.py's length is cut at a word, and the build prints a `cut` line for each. No
     input ends in a traceback: a block or a check that fails is reported by name. Caps: a state file
     of 1 MB, a page of 32 MB.
-  - **Tests:** `python tools/test_gameplan.py` (95 tests, about 25 s), on the invented
+  - **Tests:** `python tools/test_gameplan.py` (140 tests, about 33 s), on the invented
     `gameplan_fixture/` (no real lot, place, ship or player: keep it that way; the repo is public).
     Each rule they guard was taken out once and its test failed (20 of 20, 2026-11-29); the fix round
-    after the review reran the review's mutations and one per new rule: 138 mutations, 137 caught; the one left, "build: exit code ignores the check", is equivalent (the closing check repeats the checks the build ran on what it then wrote), 2026-11-29. Stage B's rules (`held-other`, the `standing` ladder and its rung, the `ranks` and `goal_at` checks, the old-tag check) were each taken out once: 8 of 8 caught, 2026-11-29. The fix round after their review (T069 B) reran the review's 23 mutations of them and one per new rule: 34 mutations, 33 caught; the one left, "standing: no ranks allowed (the block)", is equivalent (validate_state refuses a standing with an id and no ladder before any block runs; that rule's own mutation is caught), 2026-11-29.
+    after the review reran the review's mutations and one per new rule: 138 mutations, 137 caught; the one left, "build: exit code ignores the check", is equivalent (the closing check repeats the checks the build ran on what it then wrote), 2026-11-29. Stage B's rules (`held-other`, the `standing` ladder and its rung, the `ranks` and `goal_at` checks, the old-tag check) were each taken out once: 8 of 8 caught, 2026-11-29. The fix round after their review (T069 B) reran the review's 23 mutations of them and one per new rule: 34 mutations, 33 caught; the one left, "standing: no ranks allowed (the block)", is equivalent (validate_state refuses a standing with an id and no ladder before any block runs; that rule's own mutation is caught), 2026-11-29. C2, the ore catalog (T119, reviewed by T122):
+    the builder's 30 mutations of the fix round all caught; of the reviewer's 13, 6 caught, the 7 left
+    listed in `.claude/scbot/notes/T122/CONFIRM-FR1.md` for the next stage, 2026-11-30.
     Python 3.8 or later: no f-string may hold a backslash or its own quote inside the braces (a test
     reads the file's tokens for that on 3.12; only 3.12 was run here).
 - **`gameplan_catalog.py` writes the blueprint table for the game plan page** (since 2026-11-30, T116):

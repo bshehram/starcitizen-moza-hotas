@@ -1,11 +1,18 @@
 {
-  "_meta": {"build": "1.0.0.1", "generated": "2027-01-01", "lookup": "Test fixture: two invented ores in the shape of dashboard/reference/ores.json."},
+  "_meta": {"build": "1.0.0.1", "generated": "2027-01-01", "lookup": "Test fixture: three invented ores in the shape of dashboard/reference/ores.json."},
   "ores": {
     "Ferrite": {
       "src": "game",
-      "element": {"resistance": -0.2, "instability": 10},
+      "element": {"resistance": -0.2, "instability": 10, "explosion_multiplier": 30},
       "modes": ["ship"],
-      "found": [{"spot": "field-a", "share": 0.3, "mode": "ship"}, {"spot": "moon-b", "share": 0.15, "mode": "ship"}],
+      "found": [{"spot": "field-a", "share": 0.3, "mode": "ship", "setting": "surface"},
+                {"spot": "moon-b", "share": 0.15, "mode": "ship", "setting": "surface"},
+                {"spot": "ring-l1", "name": "Ring L1", "share": 0.2, "mode": "ship", "setting": "asteroid"},
+                {"spot": "ring-l2", "name": "Ring L2", "share": 0.2, "mode": "ship", "setting": "asteroid"},
+                {"spot": "ring-l3", "name": "Ring L3", "share": 0.2, "mode": "ship", "setting": "asteroid"},
+                {"spot": "ring-l5", "name": "Ring L5", "share": 0.2, "mode": "ship", "setting": "asteroid"},
+                {"spot": "belt-l1", "name": "Belt L1", "share": 0.1, "mode": "ship", "setting": "asteroid"},
+                {"spot": "belt-l4", "name": "Belt L4", "share": 0.1, "mode": "ship", "setting": "asteroid"}],
       "quality": {"src": "game", "tier": "Common",
                   "distribution": {"min": 1, "max": 1000, "mean": 500, "sd": 100},
                   "overrides": [{"where": "Testa System", "min": 1, "max": 1000, "mean": 500, "sd": 120}],
@@ -27,7 +34,28 @@
       "found": [{"spot": "moon-b", "share": 1.0, "mode": "hand"}],
       "quality": {"src": "game", "bands": [{"from": 0, "to": 499, "value": 300}, {"from": 500, "to": 1000, "value": 800}], "values": [300, 800]},
       "rocks": {"Rock_Glimmer": {"mode": "hand", "signature": 2000}}
+    },
+    "Carbide (Pure)": {
+      "src": "game",
+      "element": {"resistance": 0, "instability": 0},
+      "modes": ["hand", "vehicle"],
+      "found": [],
+      "traces": [{"rock": "Rock_Ferrite", "rock_ore": "Ferrite", "min": 1, "max": 2}],
+      "quality": {"src": "game", "bands": [{"from": 0, "to": 1000, "value": 500}], "values": [500]},
+      "rocks": {"Rock_Carbide": {"mode": "vehicle", "signature": null}}
     }
   },
-  "spots": {"field-a": {"name": "Field A", "system": "Testa"}, "moon-b": {"name": "Moon B", "system": "Testa"}}
+  "spots": {
+    "field-a": {"name": "Field A", "system": "Testa", "kind": "field",
+                "rocks": {"ship": [{"ore": "Ferrite", "share": 0.3}, {"ore": "Slagite", "share": 0.25}, {"ore": "Azurite", "share": 0.2},
+                                   {"ore": "Cobalt", "share": 0.15}, {"ore": "Tinite", "share": 0.1}]}},
+    "moon-b": {"name": "Moon B", "system": "Testa", "kind": "moon",
+               "rocks": {"ship": [{"ore": "Ferrite", "share": 0.15}, {"ore": "Cobalt", "share": 0.5}], "hand": [{"ore": "Glimmer", "share": 1.0}]}},
+    "ring-l1": {"name": "Ring L1", "system": "Quarta", "kind": "field", "rocks": {"ship": [{"ore": "Ferrite", "share": 0.2}, {"ore": "Azurite", "share": 0.8}]}},
+    "ring-l2": {"name": "Ring L2", "system": "Quarta", "kind": "field", "rocks": {"ship": [{"ore": "Ferrite", "share": 0.2}, {"ore": "Azurite", "share": 0.8}]}},
+    "ring-l3": {"name": "Ring L3", "system": "Quarta", "kind": "field", "rocks": {"ship": [{"ore": "Ferrite", "share": 0.2}, {"ore": "Azurite", "share": 0.8}]}},
+    "ring-l5": {"name": "Ring L5", "system": "Quarta", "kind": "field", "rocks": {"ship": [{"ore": "Ferrite", "share": 0.2}, {"ore": "Cobalt", "share": 0.8}]}},
+    "belt-l1": {"name": "Belt L1", "system": "Quarta", "kind": "belt", "rocks": {"ship": [{"ore": "Ferrite", "share": 0.1}]}},
+    "belt-l4": {"name": "Belt L4", "system": "Quarta", "kind": "belt", "rocks": {"ship": [{"ore": "Ferrite", "share": 0.1}]}}
+  }
 }
