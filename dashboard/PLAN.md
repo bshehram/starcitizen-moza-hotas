@@ -36,17 +36,31 @@ service runs `63efb98` (restarted at 8:57 AM). No worktree is left but `T024`'s 
 **The user, about 7:50 AM on 2026-12-01:** they have been opening the dashboard as it grows ("so
 far so good"), and **the final test session, stage 5, comes once every feature is built.**
 
+**Every feature is built** (2026-12-01, afternoon): **the scan readings** (`8083058`, `T063`,
+reviewed by `T134`; two targets that read alike are named in the key, the user's choice) and **the
+ship band's Lights, LAMP and QT-under-H2 cells** (`ce896a4`, `T135`, reviewed by `T136`; from the
+user's flight feedback that morning; the band wraps when long, tighter cells at 1920, the key
+shrinks away: the user's choices). The whole suite: 1,871 tests, OK. The live service runs
+`ce896a4` (restarted at 2:35 PM). **The user used the terminal switch themselves** (the live
+`config.json` had it off at 2:35 PM) **[seen]**. Standing words of that day: restart the live
+service without asking (`SCBOT.md`); the PTU is a preview, not the game (`SCBOT.md`). **Star
+Citizen 5.0** is upkeep now: memory `sc-5-0-watch` (T137's research,
+`.claude/scbot/notes/T137/FIVE-OH.md`), a backup of the git-ignored folders at
+`D:\SC-backup\2026-12-01` (with the user's OK), and the PTU installed by the user for read-only
+checks (`T138`, `.claude/scbot/notes/T138/`). No worktree is left.
+
 **Next session, in order** (the queue, `python tools/scbot.py queue list`, has each with its notes):
-1. **Scan readings** (`T063`): the last feature. SCAN.md's "Build brief" names what its builder
-   must know.
+1. **The 5.0 watch** (memory `sc-5-0-watch`): read `T138`'s PTU findings (provisional), keep the
+   watch routine, and on LIVE day run its routine.
 2. **Loose ends** (`T012`), then `T013` (the rig reference's rough spots, a design pass) and docs
    and routines (`T011`).
 3. **The user's final test session** (stage 5), with the checks gathered so far: the S4 switch's six
    (`design/settings/S4-terminal-switch.md`, "The user's checks after the build"), the panel's
    Claude with no working folder and no prompt suggestions (`T110`), a second panel conversation
-   closing the first (`T105`), `open --main` with Layout forced each way (`T059`), and the in-game
-   ones (focus with the game in front, the ship band against the cockpit, a window held by a busy
-   terminal).
+   closing the first (`T105`), `open --main` with Layout forced each way (`T059`), the scan
+   readings against a real scan (Mining and Salvage), the band's Lights and LAMP against the
+   cockpit (`T135`), and the in-game ones (focus with the game in front, the ship band against the
+   cockpit, a window held by a busy terminal).
 4. (Moved: C2 is on `main`.)
 5. With `terminal.brief` now defaulting to the dashboard prompt (S4-A), the two brief keys in the
    live `config.json` are redundant: harmless, remove them when convenient. The parallel runner's
@@ -116,9 +130,9 @@ quotes.*
   by `T100`, a fix round, confirmed; with the fit fix `48f769a`, found on the way: a view's live
   texts were written after its fit, so the every-view test failed now and then on `main` too;
   1,692 tests).
-- **Not built:** actions C2; scan readings; and stage 7 (docs and routines). Since the ninth session
-  `T059` (the window takes a forced layout's shape) and S4 (A and B, the terminal's switch) are on
-  `main`. Stage 5 is a flown session and the user's verdict.
+- **Not built:** stage 7 (docs and routines). Since the ninth session every feature is on `main`:
+  `T059`, S4 (A and B), actions C2, the scan readings and the band's three new cells. Stage 5 is a
+  flown session and the user's verdict, once all is built (the user's word).
 - **The second-display checks** (`T008`, 2026-11-30, the game not running; figures in
   `.claude/scbot/notes/T008/NOTES.md`) **[seen]**: with position and size, full screen on the side
   monitor gives the page exactly 1080x1920; `window.FRAME` = (16, 39) is exact (`--main`: window
@@ -608,6 +622,7 @@ Everything committed is read from the game's own files, except the UEX yield row
 | Table | The caveat |
 | --- | --- |
 | All of them | A generator run took about 80 s and 520 MB before 2026-11-28 (35 s that day). It goes online only with `--fetch`, never with `--check`. `_meta.inputs` covers every hand file and the card tables of `tools/regen_cards.py` (as Python parses them, so a comment there moves nothing); `tests/test_reference.py` fails while it is stale. On 2026-11-28 a rebuild took 35 s and `--check` 37 s, game closed (memory not measured). |
+| Salvage readings (`salvage.json`, T063) | Made from the mining placement presets' four `Salvage_` groups (22 of 49 presets): 25 classes, readings at 56 of the 79 ore spots, and every preset's in `any`. That a group reads the sum of its pieces is [ref], not seen. `clustering` (`probabilityOfClustering`) is kept as the record gives it: 25 and 40 on the Legendary and Epic rock presets, 0.1 to 0.8 on the hull pieces', whose scale is not known [verify]. The one test made of it is "under 100", which gives the lone rows: a hull piece at 2,000, and in `ores.json` the `alone` reading of 10 Legendary and Epic rock classes, never in `sizes[]`. The cargo containers' 1,700 is listed because it equals the Avenger Titan derelict's; whether a ping shows a container that way is [verify]. Terminus lists Stanton's salvage and belt rocks because the game's own `pyro6.socpak` binds Yela's belt preset there [game]; whether that ring spawns in play is [verify]. No hand file. |
 | Contract kinds | **The lookup order is in the file's `_meta.lookup`, and readers must follow it** (`refdata.contract()` does): the contract name, then the generator when all its contracts agree, then the title, then the rules, then "mission" and the unmapped list. Unverified: that a legacy contract prints its generator's name in the marker line. |
 | Ships | Cargo is counted in 1.25 m grid cells. Many ships carry their grid outside the default loadout, in a vehicle definition this build stores encrypted; there the cargo comes from the one cargo-grid record named for the class (`cargo_how` says which) **[verify]**. All 11 fleet ships resolve. 226 classes have several grids named for them and carry no figure. |
 | Shops | Of 310 shop names, 110 are shared across a chain, so for those the place is the last inventory location in the log. |
