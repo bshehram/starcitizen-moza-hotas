@@ -1415,10 +1415,10 @@ def b_controls_open(ctx, arg):
                        f'<td class="mono">{esc(sref)}</td></tr>')
     if not trs:
         return '<p class="note">Every bound control is confirmed in a ship.</p>'
-    return ('<div class="tbl"><table>\n  <thead><tr><th>Control</th><th>What it does</th><th>Status</th><th>In CLAUDE.md</th></tr></thead>\n  <tbody>\n'
+    return ('<div class="tbl"><table>\n  <thead><tr><th>Control</th><th>What it does</th><th>Status</th><th>In the docs</th></tr></thead>\n  <tbody>\n'
             + "\n".join(trs) + f'\n  </tbody>\n</table></div>\n<p class="note">{len(trs)} function{"s" if len(trs) != 1 else ""} on '
             f'{controls} control{"s" if controls != 1 else ""} not yet confirmed in a ship, '
-            'from the dashboard\'s rig reference (made from MOZA.xml and the project\'s CLAUDE.md).</p>')
+            'from the dashboard\'s rig reference (made from MOZA.xml, the project\'s CLAUDE.md and reference/ISSUES.md).</p>')
 
 
 # ====================================================================== the blocks: side list and jump list

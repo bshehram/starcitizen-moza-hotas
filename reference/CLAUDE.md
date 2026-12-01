@@ -1,8 +1,8 @@
 # `reference/` — working notes for Claude
 
-Bulk reference material: the game-derived action catalog and a printable HTML binding sheet. The
-human-facing description is in [`README.md`](README.md); this file is the working guidance for
-editing or relying on these files.
+Bulk reference material: the game-derived action catalog, a printable HTML binding sheet and the
+binding issue log. The human-facing description is in [`README.md`](README.md); this file is the
+working guidance for editing or relying on these files.
 
 ## What you need to know
 
@@ -24,6 +24,13 @@ editing or relying on these files.
   `MOZA.xml` unless rebound or cleared — see the `GHOST` report from `gamedata.py check`.
 - **`MOZA_BINDINGS.html` is hand-authored**, not script-generated. Edit it directly if you change
   bindings, the same way you'd update the cards.
+- **[`ISSUES.md`](ISSUES.md) is the dated issue log** (items 1 to 31 were root
+  [`../CLAUDE.md`](../CLAUDE.md) §6 until 2026-11-30; that section now lists the open items and
+  points here). A Claude doc: it may link to `CLAUDE.md` files. New items go at the end, numbered
+  on, and an open one also gets a line in root §6. Section numbers inside it are root
+  `CLAUDE.md`'s. Some of its sentences are quoted by `STATUS` in `tools/regen_cards.py`
+  (`'In': 'reference/ISSUES.md item N'`) and checked by `dashboard/tests/test_rig.py`: rewrite a
+  quoted sentence only with its quote, then regenerate (root `CLAUDE.md` §8.3).
 
 ## Where the detail lives
 

@@ -89,7 +89,7 @@ at `LIVE\user\client\0\controls\mappings`.
 
 | What | Where | Worth knowing |
 | --- | --- | --- |
-| Bindings, hardware, device settings, and every binding decision with its reason | `CLAUDE.md` | Already in your context. §4 is the binding table, §6 the dated issue log (including what is still a trial or unflown), §10 the validation workflow, §11 the fleet. |
+| Bindings, hardware, device settings, and every binding decision with its reason | `CLAUDE.md` | Already in your context. §4 is the binding table, §6 the list of what is still open (a trial, unflown, waiting on me), §10 the validation workflow, §11 the fleet. The dated issue log itself, every binding decision with its reason, is `reference/ISSUES.md`: read the item §6 names. |
 | My preferences, goals, game facts and methods | The memory directory (its path is in your system prompt) | Only the index, `MEMORY.md`, is loaded. The topic files hold the detail and the reasons. |
 | The current plan and my progress | The game plan page, `gameplan/index.html`: git-ignored, on this PC only | Memory `game-plan-artifact` has the update routine. I open the file in my browser. Until 2026-11-28 the page was a claude.ai artifact. |
 | Recent changes to the repo | `git log` | The commit messages say what changed and why. |
@@ -444,7 +444,8 @@ is true:
 - `python tools/gamedata.py check` passes;
 - everything that describes the binding agrees: the XML comment, the card rows in
   `tools/regen_cards.py` and the regenerated cards, `CLAUDE.md` (the §4 table, §5 if the reuse
-  changed, a dated §6 item), the binding counts wherever they are quoted, `README.md` (badge and
+  changed, §6's open list if something is left open), a dated item in `reference/ISSUES.md`, the
+  binding counts wherever they are quoted, `README.md` (badge and
   status), `reference/MOZA_BINDINGS.html`, any folder README or `CLAUDE.md` that mentions it, and
   the controls note on the game plan page;
 - it is committed and pushed, and you've told me it is written but not loaded.
@@ -487,10 +488,10 @@ not from this conversation. So keep them current as you go instead of at the end
   remove it, and where a rule has exceptions, write its scope and reason instead of an absolute.
 - **The page** (`gameplan/index.html`) is updated with a *Recent* entry for what happened.
 - **Anything only I can do**, such as flying a test, loading the profile or making a decision, is
-  written where the next session will find it: `CLAUDE.md` §6 for bindings, the goal's memory
-  file and the page for gameplay.
+  written where the next session will find it: for bindings an item in `reference/ISSUES.md` and
+  a line in `CLAUDE.md` §6's open list, the goal's memory file and the page for gameplay.
 - **What was tried and didn't work** is written down with the reason, so the next session
-  doesn't try it again. `CLAUDE.md` §6 is where that goes for bindings.
+  doesn't try it again. `reference/ISSUES.md` is where that goes for bindings.
 - **Crew work in flight** has a note where the next session will find it: the task's notes
   folder under `.claude/scbot/notes/`, its line in the work queue, and for the dashboard build
   the top block of `dashboard/PLAN.md`. Your closing note names each one.

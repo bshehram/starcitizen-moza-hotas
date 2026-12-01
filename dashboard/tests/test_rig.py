@@ -4,7 +4,7 @@ the card tables against the profile.
 tools/regen_cards.py writes rig.json and the eight view images in the same run that makes the printed
 cards. This test reads that script with `ast` (it is never run for these checks, so neither Pillow nor
 a browser is needed), MOZA.xml with ElementTree, the action catalog in reference/ as text, root
-CLAUDE.md as text, the card SVGs with ElementTree and the PNGs with its own decoder, and checks:
+CLAUDE.md and reference/ISSUES.md as text, the card SVGs with ElementTree and the PNGs with its own decoder, and checks:
 
   - the card tables against MOZA.xml: every joystick input the profile binds has a card row, every
     row not marked unbound names an input the profile binds (an unbound row none), and every row
@@ -14,9 +14,10 @@ CLAUDE.md as text, the card SVGs with ElementTree and the PNGs with its own deco
     again on its own, and the list of row ids against the list pinned below;
   - the images themselves: each PNG decodes, has the size and pixel hash rig.json gives it, shows no
     sample reading, and every disc still carries the name that was verified by eye (FINGERPRINTS);
-  - every sentence a status or a mode rests on occurs exactly once in root CLAUDE.md or MOZA.xml, in
-    the place the entry names, as a whole sentence (it starts where a sentence starts and ends where
-    one ends), and the strips' statuses in reference/controls.hand.json agree;
+  - every sentence a status or a mode rests on occurs exactly once in root CLAUDE.md and its issue
+    log reference/ISSUES.md together, or in MOZA.xml, in the place the entry names, as a whole
+    sentence (it starts where a sentence starts and ends where one ends), and the strips' statuses
+    in reference/controls.hand.json agree;
   - with Pillow installed: rig.json is byte for byte, and every PNG pixel for pixel and chunk for
     chunk, what the generator makes today. Without Pillow that comparison is skipped.
 
@@ -50,6 +51,9 @@ HAND = ROOT / "dashboard" / "reference" / "controls.hand.json"
 PROFILE = ROOT / "MOZA.xml"
 CLAUDE = ROOT / "CLAUDE.md"
 CATALOG_DIR = ROOT / "reference"
+ISSUES_NAME = "reference/ISSUES.md"          # the issue log, once root CLAUDE.md section 6
+ISSUES = ROOT / ISSUES_NAME
+ISSUE_PLACE = re.compile(r"reference/ISSUES\.md item (\d+)")
 
 TABLES = ("AB6", "MHG_L", "MHG_R", "MTQ_L", "MTQ_R")
 SOURCES = TABLES + ("CARDS", "MODES", "LIVE_MODES", "MAPS", "STATUS", "CARD_ART", "VIEWS",
@@ -190,9 +194,11 @@ SENTENCE_END = re.compile(r"[.!?][\"')]?\Z")
 
 
 def claude_block(text, where):
-    """The part of root CLAUDE.md a quote's In names: "§6" (section 6), "§2.4" (its subsection 2.4),
-    "§6 item 20" (item 20 of section 6) or "§4 Mining" (the subsection of section 4 whose heading
-    starts with "Mining"). Raises AssertionError when there is no such place."""
+    """The part of root CLAUDE.md a quote's In names: "§5" (section 5), "§2.4" (its subsection 2.4),
+    "§8 item 3" (the numbered item 3 of section 8) or "§4 Mining" (the subsection of section 4 whose
+    heading starts with "Mining"). Raises AssertionError when there is no such place. The issue log's
+    items are not here since they moved to reference/ISSUES.md (issue_block): "§6 item 20" is no
+    place now."""
     m = re.fullmatch(r"§(\d+)(?:\.(\d+))?(?: item (\d+)| (.+))?", where)
     if not m:
         raise AssertionError("not a place in CLAUDE.md: %r" % where)
@@ -214,6 +220,31 @@ def claude_block(text, where):
             raise AssertionError("CLAUDE.md section %s has no item %s" % (m.group(1), m.group(3)))
         b = next((i for i in range(a + 1, end) if re.match(r"\d+\. ", lines[i])), end)
     return norm("\n".join(lines[a:b]))
+
+
+def issue_block(text, where):
+    """The item of reference/ISSUES.md a quote's In names: "reference/ISSUES.md item 24" is from the
+    line that starts "24. " to the next line that starts with a number and a point. Raises
+    AssertionError when there is no such item."""
+    m = ISSUE_PLACE.fullmatch(where)
+    if not m:
+        raise AssertionError("not an item of %s: %r" % (ISSUES_NAME, where))
+    lines = text.split("\n")
+    a = next((i for i, ln in enumerate(lines) if re.match(r"%s\. " % m.group(1), ln)), None)
+    if a is None:
+        raise AssertionError("%s has no item %s" % (ISSUES_NAME, m.group(1)))
+    b = next((i for i in range(a + 1, len(lines)) if re.match(r"\d+\. ", lines[i])), len(lines))
+    return norm("\n".join(lines[a:b]))
+
+
+def doc_of(where):
+    """The doc a quote's In points into: the issue log for "reference/ISSUES.md ...", else root CLAUDE.md."""
+    return ISSUES_NAME if where.startswith(ISSUES_NAME) else "CLAUDE.md"
+
+
+def doc_block(claude, issues, where):
+    """The part of the docs a quote's In names: an item of the issue log, or a place in root CLAUDE.md."""
+    return issue_block(issues, where) if doc_of(where) == ISSUES_NAME else claude_block(claude, where)
 
 
 def xml_comment_with(text, marker, quote):
@@ -500,6 +531,9 @@ class RigReferenceTest(unittest.TestCase):
         cls.claude = CLAUDE.read_text(encoding="utf-8")
         cls.claude_norm = norm(cls.claude)
         cls.claude_breaks = norm_breaks(cls.claude)
+        cls.issues = ISSUES.read_text(encoding="utf-8")
+        cls.issues_norm = norm(cls.issues)
+        cls.issues_breaks = norm_breaks(cls.issues)
         cls.xml_text = PROFILE.read_text(encoding="utf-8")
         cls.xml_breaks = norm_breaks(cls.xml_text)
 
@@ -520,10 +554,13 @@ class RigReferenceTest(unittest.TestCase):
         """A quote occurs exactly once in its file, sits in the place it names, and is whole sentences:
         it starts where a sentence starts and ends where one ends (SENTENCE_START, SENTENCE_END)."""
         q = norm(text)
-        if q_file == "CLAUDE.md":
-            self.assertEqual(self.claude_norm.count(q), 1, "the quote must occur exactly once in root CLAUDE.md: %s" % text)
-            self.assertIn(q, claude_block(self.claude, where), "the quote is not in %s: %s" % (where, text))
-            body = self.claude_breaks
+        if q_file in ("CLAUDE.md", ISSUES_NAME):
+            # Root CLAUDE.md and its issue log were one file until 2026-11-30: a quote is unique in the two.
+            self.assertEqual(q_file, doc_of(where), "the quote's file and its place disagree: %s, %s" % (q_file, where))
+            self.assertEqual(self.claude_norm.count(q) + self.issues_norm.count(q), 1,
+                             "the quote must occur exactly once in root CLAUDE.md and %s together: %s" % (ISSUES_NAME, text))
+            self.assertIn(q, doc_block(self.claude, self.issues, where), "the quote is not in %s: %s" % (where, text))
+            body = self.claude_breaks if q_file == "CLAUDE.md" else self.issues_breaks
         else:
             self.assertEqual(q_file, "MOZA.xml")
             self.assertEqual(norm(self.xml_text).count(q), 1, "the quote must occur once in MOZA.xml: %s" % text)
@@ -827,12 +864,12 @@ class RigReferenceTest(unittest.TestCase):
             with self.subTest(status=key):
                 self.assertNotIn(key, table, "twice in STATUS")
                 self.assertIn(s["Status"], STATUSES)
-                self.assertNotIn("Said", s, "a status rests on root CLAUDE.md, not on a report kept here")
+                self.assertNotIn("Said", s, "a status rests on the docs, not on a report kept here")
                 self.assertTrue(s.get("Quote"), "a status quotes the docs")
                 for q in s["Quote"]:
-                    self.check_quote("CLAUDE.md", q["In"], q["Text"])
+                    self.check_quote(doc_of(q["In"]), q["In"], q["Text"])
                 if s.get("When"):
-                    self.assertTrue(any(s["When"] in claude_block(self.claude, q["In"]) for q in s["Quote"]),
+                    self.assertTrue(any(s["When"] in doc_block(self.claude, self.issues, q["In"]) for q in s["Quote"]),
                                     "When is not in the place a quote sits: %s" % s["When"])
             table[key] = s
 

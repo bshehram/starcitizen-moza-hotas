@@ -73,10 +73,11 @@ Flight and Quantum operator modes are not on the knob (root `CLAUDE.md` §4) and
 
 `{live: [mode], dead: [mode], unknown: [mode], why: [{file, ref, text}], note?}`. Every mode is in
 exactly one list. `dead` = the docs say the map is off there; `unknown` = the docs do not say, or
-contradict each other. `why` quotes whole sentences of root `CLAUDE.md` or of `MOZA.xml`'s comments
-the lists rest on, `ref` = where each sits ("§4 Targeting", "§6 item 20"; for `MOZA.xml` a phrase of
-its comment). The test checks that each occurs exactly once in its file, in that place, as whole
-sentences. `note` (string or absent) is present on every map with an unknown cell and says why it is
+contradict each other. `why` quotes whole sentences of root `CLAUDE.md`, of its issue log `reference/ISSUES.md` (`file`
+is then that path) or of `MOZA.xml`'s comments the lists rest on, `ref` = where each sits ("§4
+Targeting", "reference/ISSUES.md item 20"; for `MOZA.xml` a phrase of its comment). The test
+checks that each occurs exactly once in its file (in `CLAUDE.md` and `ISSUES.md` together), in
+that place, as whole sentences. `note` (string or absent) is present on every map with an unknown cell and says why it is
 unknown. Unknown today: `spaceship_hud` (star map), `spaceship_docking`, `spaceship_radar` (ping)
 and `spaceship_quantum` in every mode (engaging the quantum drive needs NAV master mode, where
 weapons are offline, and these modes are operator modes; the data has no master modes), and the two
@@ -150,7 +151,7 @@ under 18 px. There is no ninth image of the whole throttle panel: the cards' `ca
 | `group` | string | The physical control the row belongs to, as root `CLAUDE.md` §3 names it ("right hat", "COM hat", "upper encoder", "keypad", "trigger"). Rows of one control share it; 33 groups. | Table (`Group`). |
 | `unbound` | `true` or absent | Nothing is bound to the control. Absent = bound. An unbound row has no status and is "none" in every mode. | Table, checked against `MOZA.xml`. |
 | `status` | string or absent | The primary function's status: `flown`, `unverified` or `trial` (`_meta.status` says what each means). Absent = the docs record neither a flight report nor a doubt about how that binding behaves (doubts about which physical control carries a number, and about the game defaults the profile clears, are not statuses). On a row with `jobs`, the more doubtful of its jobs' statuses (flown < absent < unverified < trial). | `STATUS` in the script, each entry quoting whole sentences of root `CLAUDE.md`. |
-| `status_ref` | string or absent | Where the status's sentences sit in root `CLAUDE.md` ("§6 item 24", "§4 Mining; §11.1"); present with `status`, except on a row whose jobs carry their own (read the jobs'). | The quotes' places in `STATUS`. |
+| `status_ref` | string or absent | Where the status's sentences sit: places in root `CLAUDE.md` ("§4 Mining; §11.1") or items of its issue log ("reference/ISSUES.md item 24"); present with `status`, except on a row whose jobs carry their own (read the jobs'). | The quotes' places in `STATUS`. |
 | `status_when` | string or absent | When a `flown` confirmation was made, where the docs say: a date ("2026-11-26") or a month and build ("June 2026, Alpha 4.8"). Absent = the docs give no date. So a page can say how old a confirmation is. | `STATUS` (`When`), checked to sit beside a quote. |
 | `jobs` | list or absent | Only where a tap and a hold on one press do different things (js2 8, js2 10): `[{press: "tap" or "hold", text, actions: [action], modes: {mode: "live" / "none" / "unknown"}, status?, status_ref?, status_when?}]`. | Table (`Jobs`), checked against the actions' activation modes. |
 | `variants` | list or absent | The other operator modes' jobs on the same press: `[{mode, text, card, status?, status_ref?, status_when?}]`, in card order. `text` is the screen wording ("Salvage beam spacing wider (step)"), `card` the printed one ("gap +"). | Table (`ScreenVariants`, `Variants`, `VariantActions`), `STATUS`. |

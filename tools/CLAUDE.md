@@ -103,7 +103,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `MODES` / `LIVE_MODES` / `MAPS` (which operator modes each actionmap is live in, and which
     modes each of the page's filters covers, with the whole sentences that say so and where they
     sit), `STATUS` (the one hand-kept place for flown / unverified / trial, each quoting root
-    `CLAUDE.md`), `READINGS`, `DISCS` and `DISC_FINDER` (the number discs, found by code and named
+    `CLAUDE.md` or its issue log `reference/ISSUES.md`), `READINGS`, `DISCS` and `DISC_FINDER` (the number discs, found by code and named
     from rough positions), `FINGERPRINTS` (the names as read by eye), `RIG_ART`.
     `python tools/regen_cards.py --dashboard-only` writes just those files, without the browser.
     `--sheets <folder>` writes contact sheets to read the disc names by eye, `--fingerprints` prints
@@ -113,7 +113,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - `dashboard/tests/test_rig.py` reads the tables with `ast` and **fails when any of those inputs
     (or the rig code) changed and the rig files were not regenerated**; it also checks the card
     tables against `MOZA.xml` (inputs and actions), the printed `cards/*.svg` against the tables,
-    every quoted sentence against root `CLAUDE.md` (once, in the place named, as whole sentences),
+    every quoted sentence against root `CLAUDE.md` and `reference/ISSUES.md` (once in the two, in
+    the place named, as whole sentences),
     the strips' statuses in `dashboard/reference/controls.hand.json` against `STATUS`, the PNGs
     themselves (decoded, hashed, discs found again, names against `FINGERPRINTS`) and the pinned row
     ids; with Pillow it compares the files with a fresh in-memory build (`rig.json` byte for byte,

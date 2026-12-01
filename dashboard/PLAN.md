@@ -236,10 +236,11 @@ The items, by subject:
 2. **With the user: flight reports for the two loaded binding changes.** Both are loaded and
    accepted **[seen]**: `validate_actionmaps.py` after the user's 2:09 PM quit on 2026-11-28 gave
    OK 126, no mismatch, no input difference, no leftover, and 5 `NOT-IN-EXPORT` (the usual 3,
-   and the two clears of root §6 item 30). Still wanted: the user's report on the six swapped
+   and the two clears of root `reference/ISSUES.md` item 30). Still wanted: the user's report on the six swapped
    wing buttons (js1 49 to 51 and 53 to 55) and on pin with a tap of js2 57. The status marks
    follow it: `STATUS` in `tools/regen_cards.py`, then the cards, `web/rig/`,
-   `reference/controls.hand.json` and root `CLAUDE.md` §4 and §6.
+   `reference/controls.hand.json`, root `CLAUDE.md` §4 and its §6 list of open items, and
+   root `reference/ISSUES.md`.
 3. **The base-color theme** (§4 item 19; [`design/theme/THEME.md`](design/theme/THEME.md)):
    stage A is on `main`, and the light look beside it (item 5). THEME.md's stage B is overtaken
    by the settings pop-up, and its open decisions are closed (§15). Left: the user's look at it
@@ -344,10 +345,10 @@ In a ship or at the rig (root [`../CLAUDE.md`](../CLAUDE.md) has each item's his
 - Report on the six swapped wing buttons and on pin with a tap of the COM hat press (queue
   item 2).
 - In a ship with missiles fitted, in Missile mode with a target locked, hold the launch button
-  and say whether anything differs from a tap (root §6 item 28; tried once in a Golem with no
+  and say whether anything differs from a tap (root `reference/ISSUES.md` item 28; tried once in a Golem with no
   missiles, which could not show it).
 - Flight reports still missing, by the lead's list: strafe on the mini-stick and the COM hat's
-  target cycling (root §6 item 20), the salvage bank on the right hat with fire left and right
+  target cycling (root `reference/ISSUES.md` item 20), the salvage bank on the right hat with fire left and right
   on A2 and A3, the tractor trial on the Golem OX, the jettison hold on A1, the docking tap on
   "AP", and the shield faces on the crewed ships (whether the pilot seat owns them on the
   Liberator, the Perseus and the Ironclad Assault).
@@ -397,7 +398,7 @@ fourth session; answered ones are gone (they are in §15).
 | --- | --- | --- | --- | --- |
 | 1 | Do reviews go to the Architect by default, or stay with Workers? | **The Architect** (the review of the prompts, 2026-11-28): the user's description of that role names review. `SCBOT.md` and the prompts say so, and the fifth and sixth sessions ran it that way. | Workers again, as on every stage before 2026-11-28: one paragraph in `SCBOT.md` ("Who reviews") and one bullet in each role prompt. | Nothing. Until answered, a review goes to an Architect. |
 | 2 | Should a typed `/compact` be blocked as well? | **No, keep it** (the same review). With the install, compaction is off in the user's other projects too, where no guard runs, and there a typed `/compact` is the way out of a full session. | Blocked: "no compacting" holds without exception in this project, and a session at its line can only close. | Nothing. |
-| 3 | Should js1 56 (shields to max, a hold) move to the left wing with the other power-assignment buttons? Asked on 2026-11-28, not answered. | None recorded. The left wing is full (49 to 51 the three increases, 52 the reset), so 56 would trade places with one of them, most likely the reset (root `CLAUDE.md` §6 item 29). | Staying: the hold sits under the three power toggles on the right wing. | Nothing. A yes is a binding change like root §6 item 29, with the cards and the rig data. |
+| 3 | Should js1 56 (shields to max, a hold) move to the left wing with the other power-assignment buttons? Asked on 2026-11-28, not answered. | None recorded. The left wing is full (49 to 51 the three increases, 52 the reset), so 56 would trade places with one of them, most likely the reset (root `reference/ISSUES.md` item 29). | Staying: the hold sits under the three power toggles on the right wing. | Nothing. A yes is a binding change like root `reference/ISSUES.md` item 29, with the cards and the rig data. |
 | 5 | Theme: is it right that the default look turns from cyan to blue? Not put to the user yet. | **Yes** (the designer's decision, open to change; THEME.md, "Decided by the design session and the review"): with the default base `0,0,255` the rig's blue replaces the cyan accent the look was chosen with, and the ground barely changes. It is what the request asks for, and stage A is built that way. | Keeping cyan by default: the page does not match the rig's lights until the user sets a base. | Nothing; a no changes one default. |
 | 9 | Rig reference: the five layout questions put to them at about 6:40 AM on 2026-11-28 with the mockup's captures (unchanged rows gray or white, Find's text box, the feed while the reference is open, missile in the filter, unbound controls on the drawings). No answer is in the notes. | The designer's five recommendations (`data/design/rig/NOTES.md`, "For the user to decide"). The built section follows them except in two places its builder chose otherwise (`data/handoff/session4/views-rig/NOTES.md`, "Decisions to confirm"). | - | The rig reference's design pass (`T013`). |
 | 10 | Shield faces: which seat were they in when the faces worked in the Corsair? Asked, not answered; the docs assume the pilot seat. | - | - | Nothing. |
@@ -651,7 +652,7 @@ has met.
   `config.CHOICES`, both kept). Under `core.autocrlf` a patch once wrote `rig.json` with the
   wrong line endings (run the generator again). A worktree holds its own copy of `MOZA.xml`;
   under a folder whose name starts with a dot the game did not list it (seen once: root
-  [`../CLAUDE.md`](../CLAUDE.md) §6 item 27). Remove worktrees and their branches once their
+  [`../reference/ISSUES.md`](../reference/ISSUES.md) item 27). Remove worktrees and their branches once their
   patches are on `main`; `git worktree remove` needs `--force` when a worktree still holds
   changes, and that waits for the user's OK (as for the sixth session's three, removed after
   each one's changes were checked against its commit).
@@ -1179,7 +1180,7 @@ dashboard adds:
     decoupled, landing gear, which systems are powered, and countermeasures left. Several of
     these are things the rig switches with no light of its own: the AB6 wing power panel and the
     gear lever ([`../CLAUDE.md`](../CLAUDE.md) §4). The decoupled toggle came off the rig on
-    2026-11-28 (root §6 item 30) and is the keyboard's stock key now, so that readout shows a
+    2026-11-28 (root `reference/ISSUES.md` item 30) and is the keyboard's stock key now, so that readout shows a
     state the stick no longer changes. VTOL was left off until a build reports it truthfully
     (§3, quirks); the second recording shows this build doing so on the Golem (§3) **[seen
     2026-11-27]**. Whether to show it now is the user's question. T029's design (2026-11-28)

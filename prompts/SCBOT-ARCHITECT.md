@@ -230,8 +230,9 @@ page's own window.
   why. I chose the look from captures, not from descriptions.
 
 For the binding profile, design means layout: which control carries what, in which operator
-mode, and what it displaces. `CLAUDE.md` §4 to §6 hold the current layout and its history,
-including what was tried and dropped. Check a proposal against §2.5 and §5 (what can be live
+mode, and what it displaces. `CLAUDE.md` §4 and §5 hold the current layout, and
+`reference/ISSUES.md` its history, including what was tried and dropped (`CLAUDE.md` §6 lists
+what is still open). Check a proposal against §2.5 and §5 (what can be live
 at the same time) before you bring it.
 
 ## Research and review

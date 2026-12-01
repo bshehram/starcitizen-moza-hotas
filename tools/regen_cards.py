@@ -46,7 +46,7 @@ EDITING
   'Where' fields carry the screen's fuller wording, and 'Actions' / 'VariantActions'
   the MOZA.xml actions the wording is about (the run stops when the profile binds
   others). A status (flown, unverified, trial) goes in STATUS, with the whole
-  CLAUDE.md sentences it rests on.
+  sentences of CLAUDE.md or reference/ISSUES.md it rests on.
 
 CROP RECTANGLES (x0, y0, x1, y1 in source-PNG pixels) - re-verify if MOZA ships new device
 art (sources: AB6 890x691, MHG 1037x822, MTQ 1049x820). The cards' six crops are in
@@ -680,9 +680,11 @@ LIVE_MODES = {'flight': ['combat', 'missile', 'scan'], 'mining': ['mining'], 'sa
 
 # In which operator modes each actionmap of MOZA.xml is live. Every mode is in Live, in Unknown (the
 # docs do not say, or contradict each other) or else dead (the docs say the map is off there). Why =
-# the whole sentences this rests on, each with In = where it sits (a section, a section's heading, or
-# an item of section 6; for MOZA.xml a phrase of the comment it is in). test_rig.py checks that each
-# occurs exactly once in its file and sits there, ignoring ** and `. Note = why a cell is unknown.
+# the whole sentences this rests on, each with In = where it sits (for root CLAUDE.md a section or a
+# section's heading; for File 'reference/ISSUES.md', the issue log, 'reference/ISSUES.md item N'; for
+# MOZA.xml a phrase of the comment it is in). test_rig.py checks that each occurs exactly once in its
+# file (in CLAUDE.md and ISSUES.md together) and sits there, ignoring ** and `. Note = why a cell is
+# unknown.
 # The generator refuses a profile binding in a map that is not listed here.
 _C = 'CLAUDE.md'
 _X = 'MOZA.xml'
@@ -709,7 +711,7 @@ MAPS = {
         {'File': _C, 'In': '§4 Power management', 'Text': (
             'spaceship_power is always live, so the eight wing buttons carry nothing else in any mode: the combat '
             'target-cycle bank that sat there was deleted (the user never used it; general cycling is on the COM hat '
-            'and the MHG hats), and the Mining / Salvage banks moved to the MHG right hat (§6 item 22).')},
+            'and the MHG hats), and the Mining / Salvage banks moved to the MHG right hat (reference/ISSUES.md item 22).')},
         _ALWAYS]},
     'spaceship_general': {'Live': _ALL, 'Unknown': [], 'Why': [_XML_ALWAYS]},
     'lights_controller': {'Live': _ALL, 'Unknown': [], 'Why': [_XML_ALWAYS]},
@@ -720,7 +722,7 @@ MAPS = {
         {'File': _C, 'In': '§5', 'Text': (
             'seat_general (missile-mode toggle, look-behind, the mode knob) is live in every operator mode; the one '
             'past breach of this rule was the mining-laser switch sharing js1_button4 with the missile-mode toggle '
-            '(§6 item 18).')}]},
+            '(reference/ISSUES.md item 18).')}]},
     'spaceship_weapons': {'Live': ['combat'], 'Unknown': [], 'Why': [_ROCKER, _TRIGGER, _XML_GATED]},
     'spaceship_missiles': {'Live': ['missile'], 'Unknown': [], 'Why': [_ROCKER, _XML_GATED]},
     'spaceship_scanning': {'Live': ['scan'], 'Unknown': [], 'Why': [
@@ -771,25 +773,27 @@ MAPS = {
 # unverified (bound, not yet confirmed in a ship; a binding changed since the last load is unverified
 # too, and its quote says it is not loaded yet), trial (the docs call it a trial). When =
 # the date or build of the confirmation where the docs give it. Quote = the whole sentences of root
-# CLAUDE.md it rests on, each with In = where it sits; test_rig.py checks that each occurs exactly once
-# there, and (coarsely) that one of them says what the status says. It cannot check that a sentence
+# CLAUDE.md or of its issue log reference/ISSUES.md it rests on, each with In = where it sits ('§4
+# Mining' in CLAUDE.md, 'reference/ISSUES.md item 24' in the log); test_rig.py checks that each occurs
+# exactly once in the two files together, in that place, and (coarsely) that one of them says what
+# the status says. It cannot check that a sentence
 # means what the status claims: read the quote when you change either. A function with no entry has
 # no status: the docs record neither a flight report nor a doubt about how that binding behaves.
 STATUS = [
     {'Control': 'js1 2', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 28', 'Text': 'Tried once, inconclusive (2026-11-28, about 12:50 PM).'},
-        {'In': '§6 item 28', 'Text': ('With no missiles fitted, neither a tap nor a hold could launch anything, so the hold '
+        {'In': 'reference/ISSUES.md item 28', 'Text': 'Tried once, inconclusive (2026-11-28, about 12:50 PM).'},
+        {'In': 'reference/ISSUES.md item 28', 'Text': ('With no missiles fitted, neither a tap nor a hold could launch anything, so the hold '
                                      'is not checked yet.')}]},
     {'Control': 'js1 3', 'Part': None, 'Status': 'flown', 'Quote': [
         {'In': '§4 Mode switching & LAMP', 'Text': 'Confirmed working in cockpit view.'}]},
     {'Control': 'js1 12', 'Part': 'mining', 'Status': 'flown', 'When': '2026-11-27', 'Quote': [
         {'In': '§4 Mining', 'Text': ('Slots 1 and 2 are confirmed in flight: the user used them on all three ARC-L4 runs '
                                     'of 2026-11-27 in the Golem (their report, 2026-11-28).')},
-        {'In': '§6 item 22', 'Text': 'Tested since: module activation on the right hat works in the Golem (slots 1 and 2).'}]},
+        {'In': 'reference/ISSUES.md item 22', 'Text': 'Tested since: module activation on the right hat works in the Golem (slots 1 and 2).'}]},
     {'Control': 'js1 13', 'Part': 'mining', 'Status': 'flown', 'When': '2026-11-27', 'Quote': [
         {'In': '§4 Mining', 'Text': ('Slots 1 and 2 are confirmed in flight: the user used them on all three ARC-L4 runs '
                                     'of 2026-11-27 in the Golem (their report, 2026-11-28).')},
-        {'In': '§6 item 22', 'Text': 'Tested since: module activation on the right hat works in the Golem (slots 1 and 2).'}]},
+        {'In': 'reference/ISSUES.md item 22', 'Text': 'Tested since: module activation on the right hat works in the Golem (slots 1 and 2).'}]},
     {'Control': 'js1 14', 'Part': 'mining', 'Status': 'unverified', 'Quote': [
         {'In': '§4 Mining', 'Text': ('Slots 1 and 2 both fire on the Golem (user, 2026-11-28); that slot 3 does nothing '
                                     'there was not checked in-ship.')}]},
@@ -807,57 +811,57 @@ STATUS = [
                                      'on MTQ A2 / A3.')},
         {'In': '§4 Salvage', 'Text': "None of the bank's functions has been confirmed in-ship in its new place (nor was it on the wings)."}]},
     {'Control': 'js1 17', 'Part': None, 'Status': 'flown', 'When': '2026-11-28', 'Quote': [
-        {'In': '§4 Radar & scanning', 'Text': 'Narrows the scan cone, confirmed by the user on 2026-11-28 (§6 item 26).'},
-        {'In': '§6 item 26', 'Text': 'Confirmed by the user (2026-11-28): lower hat ↑ narrows the scan cone and ↓ widens it.'}]},
+        {'In': '§4 Radar & scanning', 'Text': 'Narrows the scan cone, confirmed by the user on 2026-11-28 (reference/ISSUES.md item 26).'},
+        {'In': 'reference/ISSUES.md item 26', 'Text': 'Confirmed by the user (2026-11-28): lower hat ↑ narrows the scan cone and ↓ widens it.'}]},
     {'Control': 'js1 19', 'Part': None, 'Status': 'flown', 'When': '2026-11-28', 'Quote': [
-        {'In': '§4 Radar & scanning', 'Text': 'Widens the scan cone, confirmed by the user on 2026-11-28 (§6 item 26).'},
-        {'In': '§6 item 26', 'Text': 'Confirmed by the user (2026-11-28): lower hat ↑ narrows the scan cone and ↓ widens it.'}]},
+        {'In': '§4 Radar & scanning', 'Text': 'Widens the scan cone, confirmed by the user on 2026-11-28 (reference/ISSUES.md item 26).'},
+        {'In': 'reference/ISSUES.md item 26', 'Text': 'Confirmed by the user (2026-11-28): lower hat ↑ narrows the scan cone and ↓ widens it.'}]},
     {'Control': 'js1 17', 'Part': 'salvage', 'Status': 'trial', 'Quote': [
         {'In': '§4 Salvage', 'Text': ('Trial (2026-11-26): push an object held by the vehicle tractor beam further out - for '
                                      'the Golem OX, whose tractor turret hangs off a salvage controller in the game files.')},
-        {'In': '§6 item 15', 'Text': 'Update 2026-11-26: trial binding on the MHG lower hat ↑/↓ in Salvage mode (item 22); test it in the OX.'}]},
+        {'In': 'reference/ISSUES.md item 15', 'Text': 'Update 2026-11-26: trial binding on the MHG lower hat ↑/↓ in Salvage mode (item 22); test it in the OX.'}]},
     {'Control': 'js1 19', 'Part': 'salvage', 'Status': 'trial', 'Quote': [
         {'In': '§4 Salvage', 'Text': 'Trial: pull the held object closer.'},
-        {'In': '§6 item 15', 'Text': 'Update 2026-11-26: trial binding on the MHG lower hat ↑/↓ in Salvage mode (item 22); test it in the OX.'}]},
+        {'In': 'reference/ISSUES.md item 15', 'Text': 'Update 2026-11-26: trial binding on the MHG lower hat ↑/↓ in Salvage mode (item 22); test it in the OX.'}]},
     {'Control': 'js1 24', 'Part': 'mining', 'Status': 'flown', 'When': '2026-11-27', 'Quote': [
-        {'In': '§6 item 18', 'Text': ('Confirmed in flight by the user (2026-11-28): the rocker center switched the laser '
+        {'In': 'reference/ISSUES.md item 18', 'Text': ('Confirmed in flight by the user (2026-11-28): the rocker center switched the laser '
                                      'mode on all three ARC-L4 runs of 2026-11-27 in the Golem.')}]},
     {'Control': 'js1 24', 'Part': 'salvage', 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 19', 'Text': 'Not yet tried in-ship.'}]},
+        {'In': 'reference/ISSUES.md item 19', 'Text': 'Not yet tried in-ship.'}]},
     {'Control': 'js1 25', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
+        {'In': 'reference/ISSUES.md item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
                                      'of that day, §10.3).')},
-        {'In': '§6 item 20', 'Text': 'Not reported from a flight since.'}]},
+        {'In': 'reference/ISSUES.md item 20', 'Text': 'Not reported from a flight since.'}]},
     {'Control': 'js1 26', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
+        {'In': 'reference/ISSUES.md item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
                                      'of that day, §10.3).')},
-        {'In': '§6 item 20', 'Text': 'Not reported from a flight since.'}]},
+        {'In': 'reference/ISSUES.md item 20', 'Text': 'Not reported from a flight since.'}]},
     {'Control': 'js1 27', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
+        {'In': 'reference/ISSUES.md item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
                                      'of that day, §10.3).')},
-        {'In': '§6 item 20', 'Text': 'Not reported from a flight since.'}]},
+        {'In': 'reference/ISSUES.md item 20', 'Text': 'Not reported from a flight since.'}]},
     {'Control': 'js1 28', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
+        {'In': 'reference/ISSUES.md item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
                                      'of that day, §10.3).')},
-        {'In': '§6 item 20', 'Text': 'Not reported from a flight since.'}]},
+        {'In': 'reference/ISSUES.md item 20', 'Text': 'Not reported from a flight since.'}]},
     {'Control': 'js1 29', 'Part': None, 'Status': 'flown', 'When': '2026-11-26', 'Quote': [
-        {'In': '§6 item 24', 'Text': 'Confirmed in flight (user, 2026-11-26 night): "pressing the coolie hat button goes in reverse now".'}]},
+        {'In': 'reference/ISSUES.md item 24', 'Text': 'Confirmed in flight (user, 2026-11-26 night): "pressing the coolie hat button goes in reverse now".'}]},
     {'Control': 'js1 49', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
+        {'In': 'reference/ISSUES.md item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
     {'Control': 'js1 50', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
+        {'In': 'reference/ISSUES.md item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
     {'Control': 'js1 51', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
+        {'In': 'reference/ISSUES.md item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
     {'Control': 'js1 52', 'Part': None, 'Status': 'flown', 'When': '2026-11-26', 'Quote': [
-        {'In': '§6 item 23', 'Text': 'The stick press (29) reversed fine, and so did the AB6 wing power panel.'}]},
+        {'In': 'reference/ISSUES.md item 23', 'Text': 'The stick press (29) reversed fine, and so did the AB6 wing power panel.'}]},
     {'Control': 'js1 53', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
+        {'In': 'reference/ISSUES.md item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
     {'Control': 'js1 54', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
+        {'In': 'reference/ISSUES.md item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
     {'Control': 'js1 55', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
+        {'In': 'reference/ISSUES.md item 29', 'Text': 'The six moved bindings are loaded and accepted by the game, not yet reported flown.'}]},
     {'Control': 'js1 56', 'Part': None, 'Status': 'flown', 'When': '2026-11-26', 'Quote': [
-        {'In': '§6 item 23', 'Text': 'The stick press (29) reversed fine, and so did the AB6 wing power panel.'}]},
+        {'In': 'reference/ISSUES.md item 23', 'Text': 'The stick press (29) reversed fine, and so did the AB6 wing power panel.'}]},
     {'Control': 'js2 1', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': '§4 Mining', 'Text': 'Never tried in-ship.'}]},
     {'Control': 'js2 2', 'Part': None, 'Status': 'unverified', 'Quote': [
@@ -877,52 +881,52 @@ STATUS = [
     {'Control': 'js2 10', 'Part': None, 'Press': 'hold', 'Status': 'flown', 'When': '2026-11-27', 'Quote': [
         {'In': '§4 Flight & movement',
          'Text': 'Confirmed in flight by the user (2026-11-28: Autoland worked on the Golem runs of 2026-11-27).'},
-        {'In': '§6 item 23', 'Text': 'Autoland on the "AP" hold works (the user, 2026-11-28, after the Golem runs of 2026-11-27).'}]},
+        {'In': 'reference/ISSUES.md item 23', 'Text': 'Autoland on the "AP" hold works (the user, 2026-11-28, after the Golem runs of 2026-11-27).'}]},
     {'Control': 'js2 52', 'Part': None, 'Status': 'flown', 'When': '2026-11-28', 'Quote': [
         {'In': '§4 Countermeasures & shield faces',
          'Text': 'Confirmed in flight by the user (2026-11-28): the four raises and the reset all work in the Corsair.'},
-        {'In': '§6 item 14', 'Text': ("Update 2026-11-28: all five work in the Corsair, by the user's report: the four "
+        {'In': 'reference/ISSUES.md item 14', 'Text': ("Update 2026-11-28: all five work in the Corsair, by the user's report: the four "
                                      'raises (js2 53 to 56) and the reset on the hat press (js2 52).')}]},
     {'Control': 'js2 53', 'Part': None, 'Status': 'flown', 'When': '2026-11-28', 'Quote': [
         {'In': '§4 Countermeasures & shield faces',
          'Text': 'Confirmed in flight by the user (2026-11-28): the four raises and the reset all work in the Corsair.'},
-        {'In': '§6 item 14', 'Text': ("Update 2026-11-28: all five work in the Corsair, by the user's report: the four "
+        {'In': 'reference/ISSUES.md item 14', 'Text': ("Update 2026-11-28: all five work in the Corsair, by the user's report: the four "
                                      'raises (js2 53 to 56) and the reset on the hat press (js2 52).')}]},
     {'Control': 'js2 54', 'Part': None, 'Status': 'flown', 'When': '2026-11-28', 'Quote': [
         {'In': '§4 Countermeasures & shield faces',
          'Text': 'Confirmed in flight by the user (2026-11-28): the four raises and the reset all work in the Corsair.'},
-        {'In': '§6 item 14', 'Text': ("Update 2026-11-28: all five work in the Corsair, by the user's report: the four "
+        {'In': 'reference/ISSUES.md item 14', 'Text': ("Update 2026-11-28: all five work in the Corsair, by the user's report: the four "
                                      'raises (js2 53 to 56) and the reset on the hat press (js2 52).')}]},
     {'Control': 'js2 55', 'Part': None, 'Status': 'flown', 'When': '2026-11-28', 'Quote': [
         {'In': '§4 Countermeasures & shield faces',
          'Text': 'Confirmed in flight by the user (2026-11-28): the four raises and the reset all work in the Corsair.'},
-        {'In': '§6 item 14', 'Text': ("Update 2026-11-28: all five work in the Corsair, by the user's report: the four "
+        {'In': 'reference/ISSUES.md item 14', 'Text': ("Update 2026-11-28: all five work in the Corsair, by the user's report: the four "
                                      'raises (js2 53 to 56) and the reset on the hat press (js2 52).')}]},
     {'Control': 'js2 56', 'Part': None, 'Status': 'flown', 'When': '2026-11-28', 'Quote': [
         {'In': '§4 Countermeasures & shield faces',
          'Text': 'Confirmed in flight by the user (2026-11-28): the four raises and the reset all work in the Corsair.'},
-        {'In': '§6 item 14', 'Text': ("Update 2026-11-28: all five work in the Corsair, by the user's report: the four "
+        {'In': 'reference/ISSUES.md item 14', 'Text': ("Update 2026-11-28: all five work in the Corsair, by the user's report: the four "
                                      'raises (js2 53 to 56) and the reset on the hat press (js2 52).')}]},
     {'Control': 'js2 57', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 30', 'Text': 'Pin on the tap of js2 57 is loaded and accepted by the game, not yet reported flown.'}]},
+        {'In': 'reference/ISSUES.md item 30', 'Text': 'Pin on the tap of js2 57 is loaded and accepted by the game, not yet reported flown.'}]},
     {'Control': 'js2 58', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
+        {'In': 'reference/ISSUES.md item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
                                      'of that day, §10.3).')},
-        {'In': '§6 item 20', 'Text': 'Not reported from a flight since.'}]},
+        {'In': 'reference/ISSUES.md item 20', 'Text': 'Not reported from a flight since.'}]},
     {'Control': 'js2 59', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
+        {'In': 'reference/ISSUES.md item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
                                      'of that day, §10.3).')},
-        {'In': '§6 item 20', 'Text': 'Not reported from a flight since.'}]},
+        {'In': 'reference/ISSUES.md item 20', 'Text': 'Not reported from a flight since.'}]},
     {'Control': 'js2 60', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
+        {'In': 'reference/ISSUES.md item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
                                      'of that day, §10.3).')},
-        {'In': '§6 item 20', 'Text': 'Not reported from a flight since.'}]},
+        {'In': 'reference/ISSUES.md item 20', 'Text': 'Not reported from a flight since.'}]},
     {'Control': 'js2 61', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': '§6 item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
+        {'In': 'reference/ISSUES.md item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
                                      'of that day, §10.3).')},
-        {'In': '§6 item 20', 'Text': 'Not reported from a flight since.'}]},
+        {'In': 'reference/ISSUES.md item 20', 'Text': 'Not reported from a flight since.'}]},
     {'Control': 'js2 RY', 'Part': None, 'Status': 'flown', 'When': '2026-11-27', 'Quote': [
-        {'In': '§6 item 25', 'Text': ('Flown in the 6:13 PM and 7:14 PM sessions that day (two more trips to ARC-L4 in the '
+        {'In': 'reference/ISSUES.md item 25', 'Text': ('Flown in the 6:13 PM and 7:14 PM sessions that day (two more trips to ARC-L4 in the '
                                      'Golem), and confirmed by the user at the end of the night: "throttle is good".')}]},
     {'Control': 'js2 Slider', 'Part': None, 'Status': 'flown', 'When': 'June 2026, Alpha 4.8', 'Quote': [
         {'In': '§4 Mining', 'Text': ("Confirmed in Golem: rest (up) = ~20% charge (the laser's minimum floor), FULL (down) "
@@ -1722,10 +1726,11 @@ def rig_doc(images, pin=True):
                   'activation modes and stock joystick bindings).',
         'catalog': 'reference/' + catalog_path().name,
         'doc': 'Every field is described in dashboard/RIG.md.',
-        'status': {'flown': 'Confirmed in a ship: root CLAUDE.md says it worked in flight (status_when: when, where it says).',
-                   'unverified': ('Bound in MOZA.xml, but not yet confirmed in a ship (CLAUDE.md says so); the quote '
+        'status': {'flown': ('Confirmed in a ship: root CLAUDE.md or its issue log, reference/ISSUES.md, says it '
+                             'worked in flight (status_when: when, where it says).'),
+                   'unverified': ('Bound in MOZA.xml, but not yet confirmed in a ship (the docs say so); the quote '
                                   'says whether the game has loaded it yet.'),
-                   'trial': 'CLAUDE.md calls the binding a trial: bound to be tried out, not yet tried.',
+                   'trial': 'The docs call the binding a trial: bound to be tried out, not yet tried.',
                    'missing': 'No status key: the docs record neither a flight report nor a doubt about how that '
                               'binding behaves. Doubts about which physical control carries a number, and about '
                               'the game defaults the profile clears, are not statuses.'},

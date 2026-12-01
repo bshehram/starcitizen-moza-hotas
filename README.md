@@ -129,7 +129,7 @@ README.md           this file
 LICENSE             MIT license
 diagrams/           manufacturer button-number maps (source art) + button-index tables
 cards/              generated printable cheat sheets (PNG + editable SVG)
-reference/          action catalog read from the game files (v4.10) + an HTML binding sheet
+reference/          action catalog read from the game files (v4.10) + an HTML binding sheet + the issue log
 tools/              regeneration and validation scripts (run from the project root)
 ```
 

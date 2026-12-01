@@ -7,6 +7,7 @@ This document explains, in detail, **what every bound control does**, **how the 
 - **Master action catalog:** [`reference/SC_KEYBINDS_DATABASE_v4.10.md`](reference/SC_KEYBINDS_DATABASE_v4.10.md) - every action the installed game build defines (1,104 entries across 50 actionmaps), grouped by its **true actionmap**, with the in-game label, description and the game's default keyboard/joystick/gamepad bindings. Read straight out of the game's own `Data.p4k`. Versioned to the SC patch it was read from (**4.10** - build `4.10.201.48085`, the Alpha 4.10.3 line).
 - **Game-data tool:** [`tools/gamedata.py`](tools/gamedata.py) - `check` pre-flights `MOZA.xml` against the installed build (unknown actions, wrong actionmaps, un-overridden game defaults); `catalog` regenerates the catalog above. `actions` writes the dashboard's list of the game's actions (every one with a menu name, and those without one that touch the stick: 769 of 1,104 in 4.10), each marked bound or not (`dashboard/data/rig/actions.json`, git-ignored; the dashboard's service is to rebuild it at start-up). See [Refreshing the keybind database](#7-refreshing-the-keybind-database) and [§10](#10-authoritative-actionmaps---local-sources--validation).
 - **Fleet:** the ships this profile is tuned for, and which controls matter on each, are in [§11](#11-fleet---what-each-ship-uses).
+- **Issue log:** [`reference/ISSUES.md`](reference/ISSUES.md) - every finding and change to the profile, dated and numbered, with its reason; the ones still open are listed in [§6](#6-issues--recommendations-found-in-mozaxml).
 - **Device diagrams:** `diagrams/MOZA_AB6.png`, `diagrams/MOZA_MHG.png`, `diagrams/MOZA_MTQ.png` - the manufacturer button-number maps these bindings are based on. **Do not delete these** - they're the source art for the reference cards below.
 - **Button-reference cards:** [`cards/MOZA_MHG_AB6_ref.png`](cards/MOZA_MHG_AB6_ref.png) (js1: grip 1-29 **+** base 49-62, combined) and [`cards/MOZA_MTQ_ref.png`](cards/MOZA_MTQ_ref.png) (js2 throttle 1-65) - printable **US-Letter landscape (11×8.5)** "cheat sheets": each manufacturer diagram is split into its sub-views and stacked large in the left ~60%, beside a **button# → function** lookup table in the right ~40%. The `.svg` next to each PNG is its editable source. See [Regenerating the button-reference cards](#8-regenerating-the-button-reference-cards) (§8).
 - **Card generator:** [`tools/regen_cards.py`](tools/regen_cards.py) - rebuilds both cards from the manufacturer diagrams + the binding tables embedded in it. Re-run after any binding change.
@@ -18,7 +19,7 @@ This document explains, in detail, **what every bound control does**, **how the 
 
 ### Folder layout
 
-The root holds the files the workflow needs front-and-center — the profile, plus the public-repo `README.md`/`LICENSE`, this doc and the session brief `SCBOT.md`; everything else is filed by role. **`MOZA.xml` must stay in this folder** - it's the path Star Citizen loads control profiles from. **It must also be the only control-profile `.xml` anywhere under this folder.** The game lists profile files from subfolders too: on 2026-11-28 a before-copy of the profile five folders down showed up in the Control Profiles menu as a second "MOZA (1)" (§6 item 27). Our own files are safe in subfolders because they are other file types; a copy of the profile is not, wherever it sits and whether or not git ignores it. `gamedata.py check` reports one as `STRAY-PROFILE`. (An earlier version of this line said the game ignores subfolders. Nobody had tested that with a profile file in one.)
+The root holds the files the workflow needs front-and-center — the profile, plus the public-repo `README.md`/`LICENSE`, this doc and the session brief `SCBOT.md`; everything else is filed by role. **`MOZA.xml` must stay in this folder** - it's the path Star Citizen loads control profiles from. **It must also be the only control-profile `.xml` anywhere under this folder.** The game lists profile files from subfolders too: on 2026-11-28 a before-copy of the profile five folders down showed up in the Control Profiles menu as a second "MOZA (1)" (`reference/ISSUES.md` item 27). Our own files are safe in subfolders because they are other file types; a copy of the profile is not, wherever it sits and whether or not git ignores it. `gamedata.py check` reports one as `STRAY-PROFILE`. (An earlier version of this line said the game ignores subfolders. Nobody had tested that with a profile file in one.)
 
 ```
 mappings/
@@ -37,7 +38,7 @@ mappings/
 ├─ cards/                    ← generated button-reference cheat sheets (PNG + editable SVG)
 │   └─ MOZA_MHG_AB6_ref.{png,svg} · MOZA_MTQ_ref.{png,svg} · README.md · CLAUDE.md
 ├─ reference/                ← bulk reference material
-│   └─ SC_KEYBINDS_DATABASE_v4.10.md · MOZA_BINDINGS.html · README.md · CLAUDE.md
+│   └─ SC_KEYBINDS_DATABASE_v4.10.md · MOZA_BINDINGS.html · ISSUES.md (the dated issue log) · README.md · CLAUDE.md
 └─ tools/                    ← regeneration + validation scripts (run from the project root)
     └─ gamedata.py · validate_actionmaps.py · regen_cards.py · scbot.py · test_scbot.py · gameplan.py · test_gameplan.py · gameplan_fixture/ · requirements.txt · README.md · CLAUDE.md
 ```
@@ -46,7 +47,8 @@ mappings/
 > notes for whoever Claude is editing that folder). The rule for both: **`README.md` files link
 > only to other `README.md` files** (so the human docs stay self-contained and never send a
 > reader into a Claude doc), while **`CLAUDE.md` files may link to each other and to README
-> files.** Keep that rule when editing either. The root `SCBOT.md` and the two
+> files.** Keep that rule when editing either. The root `SCBOT.md`, the issue log
+> `reference/ISSUES.md` and the two
 > role prompts in `prompts/` (`SCBOT-ARCHITECT.md`, `SCBOT-WORKER.md`) count as Claude docs:
 > they may link to `CLAUDE.md`, and README files mention them without linking to them.
 > `prompts/SCBOT-README.md` is a human doc and follows the README rule.
@@ -70,7 +72,7 @@ Product GUIDs as written in the profile:
 
 > **Why instance numbers matter:** `js1`/`js2` are assigned by the order the game enumerates USB devices. If Windows re-enumerates them (USB port change, hub, reconnect order), `js1` and `js2` can **swap**, and every binding in this file will point at the wrong stick. If your bindings suddenly land on the wrong device, that's the cause - re-plug in the original order, or swap the `instance="1"`/`instance="2"` Product lines. *(Qualified on 2026-11-27: the order of the `Connected joystickN` lines in `Game.log` is not by itself the instance order. See the note below.)*
 >
-> **⚠ There is a third "joystick" on this PC - the keyboard.** The **Razer Huntsman V3 Pro** (an analog keyboard) exposes a DirectInput game controller, `Joystick (Razer Huntsman V3 Pro)  {02A61532-…}`. Normally the game enumerates AB6 = joystick 1, MTQ = joystick 2, Razer = joystick 3 and it is harmless. But in twelve logged launches (2026-02-02, 02-04, 03-08, 03-15 twice, 04-03, 06-24, 06-25 twice, 08-22, 08-23 and 11-24 at 11:34 AM; counted by the dashboard's log reader over all 409 logs on 2026-11-27, where this note used to know only the two August ones) the **AB6 was not detected at launch** (an FFB base that is powered off or still booting does not enumerate) and the **Razer keyboard took slot 1** - every `js1_` binding then pointed at the keyboard and the stick was dead. Check with `Connected joystick0/1/2` near the top of `…\LIVE\Game.log`, or run `python dashboard/scdash.py timeline`, whose header lists the joysticks in order with a PASS or FAIL. **The order of those lines is not the whole story (2026-11-27, 12:57 PM launch):** the log listed the keyboard first, the throttle second and the AB6 **third** (`joystick0` = Razer, `joystick1` = MTQ, `joystick2` = AB6), and the user, sitting in the Golem that session, reported that **the AB6 and the MTQ both worked fine**. So with all three devices present, a different order in the log did not move the stick off `js1`. **Why, seen on 2026-11-28:** the game's saved profile keeps each instance on its device by its `Product` GUID, whatever the order of the log lines. `MOZA.xml` was loaded in a session whose log listed the devices in that other order: the 12:28 PM and 1:25 PM logs both list the Razer keyboard as `joystick0`, the MTQ as `joystick1` and the AB6 as `joystick2`, and the profile was loaded in one of the two (the log does not show which). The export the game wrote at the 2:09 PM quit (`…\Profiles\default\actionmaps.xml`) still gives instance 1 = AB6, 2 = MTQ, 3 = Razer **[seen]** (§10.3), and the stick's buttons worked in the 12:28 PM session by the user's report (the scan-angle buttons, §6 item 26). On 2026-11-27 this was only the likely reason: that session loaded no profile, so the file (last written at 7:27 AM, with the same three) could not show it. What is still a real failure is the AB6 **missing** from the list. An earlier version of this note, written an hour before the user's report, stated as fact that `js1_` pointed at the keyboard in that session: that was an inference from the log and it was wrong. Fix: make sure the AB6 is powered and seen by MOZA Cockpit **before** starting the game, then restart the game; turning off the keyboard's controller/gamepad mode in Razer Synapse would remove the risk entirely. Device IDs were re-verified after the Nov-2026 MOZA Cockpit update: AB6 = `VID_346E PID_1002`, MTQ = `VID_346E PID_1101`, DirectInput names unchanged - the Product GUIDs above still match.
+> **⚠ There is a third "joystick" on this PC - the keyboard.** The **Razer Huntsman V3 Pro** (an analog keyboard) exposes a DirectInput game controller, `Joystick (Razer Huntsman V3 Pro)  {02A61532-…}`. Normally the game enumerates AB6 = joystick 1, MTQ = joystick 2, Razer = joystick 3 and it is harmless. But in twelve logged launches (2026-02-02, 02-04, 03-08, 03-15 twice, 04-03, 06-24, 06-25 twice, 08-22, 08-23 and 11-24 at 11:34 AM; counted by the dashboard's log reader over all 409 logs on 2026-11-27, where this note used to know only the two August ones) the **AB6 was not detected at launch** (an FFB base that is powered off or still booting does not enumerate) and the **Razer keyboard took slot 1** - every `js1_` binding then pointed at the keyboard and the stick was dead. Check with `Connected joystick0/1/2` near the top of `…\LIVE\Game.log`, or run `python dashboard/scdash.py timeline`, whose header lists the joysticks in order with a PASS or FAIL. **The order of those lines is not the whole story (2026-11-27, 12:57 PM launch):** the log listed the keyboard first, the throttle second and the AB6 **third** (`joystick0` = Razer, `joystick1` = MTQ, `joystick2` = AB6), and the user, sitting in the Golem that session, reported that **the AB6 and the MTQ both worked fine**. So with all three devices present, a different order in the log did not move the stick off `js1`. **Why, seen on 2026-11-28:** the game's saved profile keeps each instance on its device by its `Product` GUID, whatever the order of the log lines. `MOZA.xml` was loaded in a session whose log listed the devices in that other order: the 12:28 PM and 1:25 PM logs both list the Razer keyboard as `joystick0`, the MTQ as `joystick1` and the AB6 as `joystick2`, and the profile was loaded in one of the two (the log does not show which). The export the game wrote at the 2:09 PM quit (`…\Profiles\default\actionmaps.xml`) still gives instance 1 = AB6, 2 = MTQ, 3 = Razer **[seen]** (§10.3), and the stick's buttons worked in the 12:28 PM session by the user's report (the scan-angle buttons, `reference/ISSUES.md` item 26). On 2026-11-27 this was only the likely reason: that session loaded no profile, so the file (last written at 7:27 AM, with the same three) could not show it. What is still a real failure is the AB6 **missing** from the list. An earlier version of this note, written an hour before the user's report, stated as fact that `js1_` pointed at the keyboard in that session: that was an inference from the log and it was wrong. Fix: make sure the AB6 is powered and seen by MOZA Cockpit **before** starting the game, then restart the game; turning off the keyboard's controller/gamepad mode in Razer Synapse would remove the risk entirely. Device IDs were re-verified after the Nov-2026 MOZA Cockpit update: AB6 = `VID_346E PID_1002`, MTQ = `VID_346E PID_1101`, DirectInput names unchanged - the Product GUIDs above still match.
 
 ### 1.1 Device-side settings (MOZA Cockpit)
 
@@ -163,7 +165,7 @@ Format: **`<device><axis|button>`**
 - **`hold`** - the action is active only while the control is held. **No binding sets it explicitly** - `v_view_look_behind` (MHG pinky button) already behaves this way natively (rear view while held, snaps back on release), so its binding is left bare. Add `activationMode="hold"` only if a control's default ever proves wrong.
 - **`delayed_press`** - fires once the control has been held ~0.25 s. **Two bindings set it explicitly:** `v_atc_loading_area_request` on the MTQ "ALT" key (`js2_button8`) - its stock mode is `tap`, the same as `v_atc_request` on that key, so without the override one press would fire both requests - and, since 2026-11-26, `v_jettison_volatile_cargo` on MTQ A1 (`js2_button1`), where the user wanted a hold so a brush of the key can't dump cargo. (LAMP on A4 carried one briefly on 2026-11-26 and was put back.)
 
-Most actions have a **stock activation mode** (the *Activation* column of the catalog). The game's file spells the attribute three ways (`activationMode`, `ActivationMode` on 21 actions, `activationmode` on one) and `gamedata.py` reads all three (§6 item 31). 106 actions have neither a mode nor a trigger flag in any spelling (59 of them have a menu name, `v_strafe_longitudinal` among them, §6 item 24); their *Activation* cell is empty. Two actions can share one key with no attributes at all when their stock modes differ - `tap` fires only on a release inside 0.25 s, `delayed_press` only after a 0.25 s hold - which is how the "AP" key carries *dock* (tap) and *autoland* (hold).
+Most actions have a **stock activation mode** (the *Activation* column of the catalog). The game's file spells the attribute three ways (`activationMode`, `ActivationMode` on 21 actions, `activationmode` on one) and `gamedata.py` reads all three (`reference/ISSUES.md` item 31). 106 actions have neither a mode nor a trigger flag in any spelling (59 of them have a menu name, `v_strafe_longitudinal` among them, `reference/ISSUES.md` item 24); their *Activation* cell is empty. Two actions can share one key with no attributes at all when their stock modes differ - `tap` fires only on a release inside 0.25 s, `delayed_press` only after a 0.25 s hold - which is how the "AP" key carries *dock* (tap) and *autoland* (hold).
 
 Other modes the game supports (not all used here): `press` (fire once on press), `tap`, `double_tap`, `hold_toggle`, `smart_toggle`. A `<rebind>` can also carry `multiTap="2"` (require N taps) and other attributes - only add these if you know you need them.
 
@@ -227,9 +229,9 @@ Button indices come directly from the MOZA configurator diagrams (`diagrams/MOZA
 
 > **Buttons 25–29 are the MHG's top mini-stick, not a fixed hat.** The "top coolie hat" in these tables is the round thumb control at the top-center of the grip head. It only reports as buttons 25–29 (4 directions + press) while MOZA Cockpit has it in **Button Mapping** mode; in **Axis Mode** it reports two analog axes and no buttons. See §1.1.
 
-> **Wing buttons (49–56)** are plain **momentary pushbuttons** (physically labeled 1–4 per wing): 49–52 = **left** wing, 53–56 = **right** wing. Since 2026-11-26 they are the always-live **power panel** (§4 *Power management*): since 2026-11-28 the left wing holds the power-assignment taps and the reset, and the right wing the power toggles and shields to max (§6 item 29).
+> **Wing buttons (49–56)** are plain **momentary pushbuttons** (physically labeled 1–4 per wing): 49–52 = **left** wing, 53–56 = **right** wing. Since 2026-11-26 they are the always-live **power panel** (§4 *Power management*): since 2026-11-28 the left wing holds the power-assignment taps and the reset, and the right wing the power toggles and shields to max (`reference/ISSUES.md` item 29).
 >
-> ⚠ **Note (corrected):** The left **"Slider"** (57/58/59) and right **"Dial"** (60/61/62) are **mixed-mode levers**, *not* button-only as an earlier version of this doc claimed. Each emits **both** its 3 detent buttons (57 = top/100 … 59 = bottom/0; 60 = top/full … 62 = bottom/0) **and** a continuous **analog axis** - the js1 slider-family `js1_slider1` / `js1_slider2` (which lever maps to which needs `joy.cpl` confirmation, the same counter-intuitive name↔number mapping seen on the MTQ). Both are **maintained** (stay where you leave them), so they suit set-and-hold analog values, not momentary actions. They are currently **UNBOUND** in this combat profile (see §6 for why). **Which of the two they emit is a MOZA Cockpit setting** (AB6 → Panel Settings → *Slider Axis Mode*, one dropdown per lever): on 2026-11-20 both were set to **Button Mapping** - buttons 57–62 only, no axis (§1.1). Switch a lever to an axis mode before giving it an analog job.
+> ⚠ **Note (corrected):** The left **"Slider"** (57/58/59) and right **"Dial"** (60/61/62) are **mixed-mode levers**, *not* button-only as an earlier version of this doc claimed. Each emits **both** its 3 detent buttons (57 = top/100 … 59 = bottom/0; 60 = top/full … 62 = bottom/0) **and** a continuous **analog axis** - the js1 slider-family `js1_slider1` / `js1_slider2` (which lever maps to which needs `joy.cpl` confirmation, the same counter-intuitive name↔number mapping seen on the MTQ). Both are **maintained** (stay where you leave them), so they suit set-and-hold analog values, not momentary actions. They are currently **UNBOUND** in this combat profile (see `reference/ISSUES.md` item 7 for why). **Which of the two they emit is a MOZA Cockpit setting** (AB6 → Panel Settings → *Slider Axis Mode*, one dropdown per lever): on 2026-11-20 both were set to **Button Mapping** - buttons 57–62 only, no axis (§1.1). Switch a lever to an axis mode before giving it an analog job.
 
 ### 3.3 `js2` - MTQ throttle (1–65)
 
@@ -254,7 +256,7 @@ Button indices come directly from the MOZA configurator diagrams (`diagrams/MOZA
 | 17–21 | **Rotary mode-selector knob** - 5 detents physically engraved **1–5** (17 = pos 1/full CCW … 21 = pos 5/full CW); rests on one | | |
 | 22/23/24 | 3-position rocker (23 L / 22 C / 24 R) | | |
 
-**Axes** (confirmed in `joy.cpl`): the **throttle is a synced pair of bodies** reporting as **X Rotation + Y Rotation** = `js2_rotx` + `js2_roty`; the throttle is bound on `js2_roty` (`v_strafe_forward`) and its twin `js2_rotx` is left alone. With MOZA's **Reverse Thrust** detent mode on (§1.1) the lever travel behind the idle detent reports as a second pair, **Z + Z Rotation** = `js2_z` + `js2_rotz` (MOZA's names). Both are unbound since the evening of 2026-11-26: reverse is the MHG stick press (`js1_button29` on `v_strafe_back`, §6 item 24). From 2026-11-20 until then `js2_rotz` was a proportional reverse. Raw readings seen in MOZA Cockpit on 2026-11-20, before the idle calibration: rear stop 0, lower (idle) detent ≈ 8400, forward detent ≈ 51600, front stop 65535 - so with the lever's range calibrated over its full travel the forward detent sat at roughly 75 % throttle. **Since 2026-11-27 the range is calibrated between the two detents and the detent mode is *Disabled* (§1.1, §6 item 25):** `js2_roty` runs from 0 at the idle detent to full at the forward detent, and the Z / RZ pair is not output. The **Left Module mini-stick** = `js2_x` (camera yaw) / `js2_y` (camera pitch) drives **camera look**. The two side sliders are the slider-family axes: **FLAPS** (far right) = joy.cpl's **"Slider"** axis = `js2_slider2`, and **SPEEDBRAKE** (far left) = joy.cpl's **"Dial"** axis = `js2_slider1` - both set in MOZA Cockpit to output their axis (§1.1), now bound to mining-power / salvage-spacing (see slider note). *(The joy.cpl name↔SC number is counter-intuitive - "Slider"→slider2, "Dial"→slider1 - confirmed via SC's in-game binder, not guessable from joy.cpl.)*
+**Axes** (confirmed in `joy.cpl`): the **throttle is a synced pair of bodies** reporting as **X Rotation + Y Rotation** = `js2_rotx` + `js2_roty`; the throttle is bound on `js2_roty` (`v_strafe_forward`) and its twin `js2_rotx` is left alone. With MOZA's **Reverse Thrust** detent mode on (§1.1) the lever travel behind the idle detent reports as a second pair, **Z + Z Rotation** = `js2_z` + `js2_rotz` (MOZA's names). Both are unbound since the evening of 2026-11-26: reverse is the MHG stick press (`js1_button29` on `v_strafe_back`, `reference/ISSUES.md` item 24). From 2026-11-20 until then `js2_rotz` was a proportional reverse. Raw readings seen in MOZA Cockpit on 2026-11-20, before the idle calibration: rear stop 0, lower (idle) detent ≈ 8400, forward detent ≈ 51600, front stop 65535 - so with the lever's range calibrated over its full travel the forward detent sat at roughly 75 % throttle. **Since 2026-11-27 the range is calibrated between the two detents and the detent mode is *Disabled* (§1.1, `reference/ISSUES.md` item 25):** `js2_roty` runs from 0 at the idle detent to full at the forward detent, and the Z / RZ pair is not output. The **Left Module mini-stick** = `js2_x` (camera yaw) / `js2_y` (camera pitch) drives **camera look**. The two side sliders are the slider-family axes: **FLAPS** (far right) = joy.cpl's **"Slider"** axis = `js2_slider2`, and **SPEEDBRAKE** (far left) = joy.cpl's **"Dial"** axis = `js2_slider1` - both set in MOZA Cockpit to output their axis (§1.1), now bound to mining-power / salvage-spacing (see slider note). *(The joy.cpl name↔SC number is counter-intuitive - "Slider"→slider2, "Dial"→slider1 - confirmed via SC's in-game binder, not guessable from joy.cpl.)*
 
 > **Throttle-lever dial (buttons 63/64):** a **detented thumb dial on the throttle lever**, *not* two Left-Module face buttons as an earlier version of this doc claimed. It is an **incremental rotary encoder** - each forward/CW click pulses button **63**, each back/CCW click pulses button **64** (a momentary pulse per click, no held/latched state). It is therefore only suited to **increment/decrement** pairs - it can't cleanly hold or toggle. It is **buttons-only** (no axis); the configurator's analog **"Dial"** axis is a *different* control - `joy.cpl` confirmed that axis is the **SPEEDBRAKE slider**, not this wheel (an earlier version of this doc guessed the Dial axis was this wheel - wrong). Note the "increment/decrement only" caveat is soft - a single deliberate click *does* fire a toggle once (ESP worked fine on it); it's just that *rolling* the wheel flips a toggle repeatedly, which is why ESP was moved off to A4. 63/64 drive `v_view_dynamic_zoom_rel_*`, which works in the **cockpit**; the 3rd-person `v_view_zoom_*` pair that once rode along on the same clicks was removed as dead. The other three zoom pairs (`zoom_*` / `spectate_*` / `pc_*`) are on-foot/spectator/interaction and can't fire from a pilot seat (rig is **vehicle-only**, see §1). The `view_fov`+camview experiment was **removed** - 3rd-person FoV zoom needs a *held* modifier (kb F4), and a momentary dial click can't hold anything (confirmed: stacking `view_fov` + `view_enable_camview_mode` on one click did nothing). So the dial does **cockpit zoom only**; 3rd-person FoV zoom stays on the keyboard (or a MOZA Pithouse macro that emits "hold F4 + tap NumPad±" per click). Buttons 63/64 firing is **confirmed in joy.cpl**. *(Buttons 62 and 65 are still believed to be the Left-Module mini-stick press and a face button respectively - re-verify if you find otherwise.)*
 
@@ -290,7 +292,7 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | `js1_button56` | AB6 right wing 4 (bottom) | `v_engineering_assignment_shields_max` → *Shields - Set to Max (Hold)* | **Hold** to put all power into shields (burst-tank; returns on release). Stock mode `hold`. |
 | `js2_button23` | MTQ 3-pos rocker **left** | `v_power_set_off` → *Set Power Off* | Dedicated master power **OFF** (always off, not a toggle). |
 
-> **Power panel (AB6 wings `js1_button49–56`, since 2026-11-26):** the user's layout. The **left wing** holds the assignment **taps** (weapons + / engines + / shields +, top to bottom) and the assignment **reset**; the **right wing** mirrors it with the power **toggles** (weapons / thrusters / shields) and **hold = shields to max**. The two wings' top three buttons were **swapped on 2026-11-28** (§6 item 29), because the user taps the assignment far more often than they toggle power, and wanted every assignment button together on one wing; that version is loaded and accepted by the game (2026-11-28, §10.3), not yet reported flown. `spaceship_power` is always live, so the eight wing buttons carry **nothing else** in any mode: the combat target-cycle bank that sat there was deleted (the user never used it; general cycling is on the COM hat and the MHG hats), and the Mining / Salvage banks moved to the MHG right hat (§6 item 22). Before this, the toggles were on MTQ keypad A1–A3 and the pips on the "WPN" hat, which now carries shield faces. No decrease binds - reset rebalances. **⚠ Action-map note:** `v_engineering_assignment_*` are placed in **`spaceship_power`** (the catalog confirms); if a button does nothing in-game, the action map is the suspect.
+> **Power panel (AB6 wings `js1_button49–56`, since 2026-11-26):** the user's layout. The **left wing** holds the assignment **taps** (weapons + / engines + / shields +, top to bottom) and the assignment **reset**; the **right wing** mirrors it with the power **toggles** (weapons / thrusters / shields) and **hold = shields to max**. The two wings' top three buttons were **swapped on 2026-11-28** (`reference/ISSUES.md` item 29), because the user taps the assignment far more often than they toggle power, and wanted every assignment button together on one wing; that version is loaded and accepted by the game (2026-11-28, §10.3), not yet reported flown. `spaceship_power` is always live, so the eight wing buttons carry **nothing else** in any mode: the combat target-cycle bank that sat there was deleted (the user never used it; general cycling is on the COM hat and the MHG hats), and the Mining / Salvage banks moved to the MHG right hat (`reference/ISSUES.md` item 22). Before this, the toggles were on MTQ keypad A1–A3 and the pips on the "WPN" hat, which now carries shield faces. No decrease binds - reset rebalances. **⚠ Action-map note:** `v_engineering_assignment_*` are placed in **`spaceship_power`** (the catalog confirms); if a button does nothing in-game, the action map is the suspect.
 
 > **Master power rocker (`js2_button22/23/24`, bottom-center 3-position):** **left (23)** = master power **OFF** (`v_power_set_off`); **right (24)** = Flight Ready / power **ON** (`v_flightready`, in `spaceship_general`); **center (22)** = resting position, intentionally unbound. Keypad A1 is the mining **jettison** (hold), A2 / A3 fire the salvage beams left / right, and A4 toggles LAMP night-vision (see Mining, Salvage and Mode switching & LAMP).
 
@@ -316,12 +318,12 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | `js1_y` | MHG pitch axis | `v_pitch` → *Pitch* | Nose up/down. Pull back = nose up (the non-inverted default; no `invert` is set now - add `<flight_move_pitch invert="1"/>` in the js1 `<options>` to flip). Usually the fastest rotation axis. |
 | `js1_x` | MHG roll axis | `v_roll` → *Roll* | Bank left/right. Roll-onto-target + pitch is the core aiming technique. |
 | `js1_rotz` | MHG twist | `v_yaw` → *Yaw* | Nose left/right via grip twist. Usually the slowest axis. |
-| `js1_button25` | MHG top mini-stick ↑ | `v_strafe_up` → *Strafe up (abs.)* | Translate straight up (no rotation). Digital thrust. **Moved here from the MTQ "COM" hat on 2026-11-23** (swapped with the target-acquisition cluster - see §6 item 20). Needs the mini-stick in Button Mapping mode (§1.1). |
+| `js1_button25` | MHG top mini-stick ↑ | `v_strafe_up` → *Strafe up (abs.)* | Translate straight up (no rotation). Digital thrust. **Moved here from the MTQ "COM" hat on 2026-11-23** (swapped with the target-acquisition cluster - see `reference/ISSUES.md` item 20). Needs the mini-stick in Button Mapping mode (§1.1). |
 | `js1_button27` | MHG top mini-stick ↓ | `v_strafe_down` → *Strafe down (abs.)* | Translate straight down. |
 | `js1_button26` | MHG top mini-stick → | `v_strafe_right` → *Strafe right (abs.)* | Translate right without yawing. |
 | `js1_button28` | MHG top mini-stick ← | `v_strafe_left` → *Strafe left (abs.)* | Translate left without yawing. |
 | `js2_roty` | MTQ throttle lever (RY) | `v_strafe_forward` → *Throttle - Increase* | Main forward throttle axis. Behavior (absolute vs relative) depends on the cruise/throttle-mode toggle below. |
-| `js1_button29` | MHG top mini-stick - **press** | `v_strafe_back` → *Throttle - Decrease* | **Hold for full reverse.** The user's choice on the evening of 2026-11-26: the throttle lever rests in its idle detent and the press reverses when needed, so the lever never has to be pulled through the detent lock. A button on this action is all-or-nothing. It reversed fine in this form on the first 2026-11-26 load (§6 item 23); loaded again that evening and **confirmed in flight by the user** (§6 item 24). **Must stay the only rebind on this action:** the game keeps one joystick input per action (§2.5), so the MTQ's reverse axis `js2_rotz`, which made reverse proportional from 2026-11-20, is unbound (§6 item 24). Clicking the stick in while strafing (25–28) also fires it - push the directions without pressing. Needs the mini-stick in Button Mapping mode (§1.1). |
+| `js1_button29` | MHG top mini-stick - **press** | `v_strafe_back` → *Throttle - Decrease* | **Hold for full reverse.** The user's choice on the evening of 2026-11-26: the throttle lever rests in its idle detent and the press reverses when needed, so the lever never has to be pulled through the detent lock. A button on this action is all-or-nothing. It reversed fine in this form on the first 2026-11-26 load (`reference/ISSUES.md` item 23); loaded again that evening and **confirmed in flight by the user** (`reference/ISSUES.md` item 24). **Must stay the only rebind on this action:** the game keeps one joystick input per action (§2.5), so the MTQ's reverse axis `js2_rotz`, which made reverse proportional from 2026-11-20, is unbound (`reference/ISSUES.md` item 24). Clicking the stick in while strafing (25–28) also fires it - push the directions without pressing. Needs the mini-stick in Button Mapping mode (§1.1). |
 | `js2_button51` | MTQ Right Module switch - **momentary back** | `v_space_brake` → *Spacebrake* | Active full-stop on all axes (the "handbrake"). Hold to brake; springs back to rest (49) = `v_vtol_off`, an idempotent SET that's harmless to re-fire on every brake release. Rest (49) = VTOL off, forward-latch (50) = VTOL on (see VTOL rows below). |
 | `js2_button65` | MTQ Left Module face button | `v_afterburner` → *Boost* | Boost - burst of extra acceleration from a depletable pool; also overrides proximity assist while held. |
 | `js2_button9` | MTQ keypad **"FD"** (mid-bottom) | `v_toggle_jump_request` → *Jump Drive - Request Jump* | Engages **inter-system jump-point** travel (e.g. Stanton↔Pyro) - distinct from in-system quantum. Sits **directly below the quantum key** (7) → travel column. Moved off `js1_button56` (AB6 right wing 4, now free). |
@@ -375,15 +377,15 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | `js1_button14` | MHG right hat ↓ | `v_target_cycle_subitem_back` → *Cycle Lock - Sub-Target - Back* | Sub-target **back** - completes the ↑/↓ pair with button 12. **Mining:** module slot 3. **Salvage:** flip the beam axis. |
 | `js1_button13` | MHG right hat → | `v_target_cycle_attacker_fwd` → *Cycle Lock - Attackers - Forward* | Locks whoever is **currently attacking you** - snap to the active threat in a furball. Moved to the stick (off MTQ keypad 10). **Mining:** module slot 2. **Salvage:** focus the right head. |
 | `js1_button15` | MHG right hat ← | `v_target_cycle_attacker_back` → *Cycle Lock - Attackers - Back* | Attacker **back** - completes the →/← pair with button 13. **Mining:** nothing. **Salvage:** focus the left head. |
-| `js2_button61` | MTQ "COM" hat ↑ | `v_target_cycle_all_fwd` → *Cycle Lock - All - Forward* | Cycles **all** contacts in scanner range (not just hostiles) forward. **Moved here from the MHG top mini-stick on 2026-11-23** (swapped with strafe - see §6 item 20). |
+| `js2_button61` | MTQ "COM" hat ↑ | `v_target_cycle_all_fwd` → *Cycle Lock - All - Forward* | Cycles **all** contacts in scanner range (not just hostiles) forward. **Moved here from the MHG top mini-stick on 2026-11-23** (swapped with strafe - see `reference/ISSUES.md` item 20). |
 | `js2_button60` | MTQ "COM" hat ↓ | `v_target_cycle_all_back` → *Cycle Lock - All - Back* | Cycles all contacts back. |
 | `js2_button58` | MTQ "COM" hat → | `v_target_cycle_hostile_reset` → *Cycle Lock - Hostiles - Reset to Closest* | **Snap-lock the closest hostile** - the best panic-target button in a furball. |
 | `js2_button59` | MTQ "COM" hat ← | `v_target_cycle_pinned_fwd` → *Cycle Lock - Pinned - Forward* | Cycles through **pinned** targets. |
-| `js2_button57` | MTQ "COM" hat - **press, tap** | `v_target_pin_selected` → *Pin Selected Target* | **Pins** the current target so you can cycle back to it (COM hat ←). Stock mode `tap`, no attribute, and nothing else on this press. **Back on a tap since 2026-11-28** (§6 item 30): from 2026-11-26 it was the hold version and a tap here was the decoupled toggle, which is now off the rig. In `spaceship_targeting`, not `_advanced` (see the note below). |
+| `js2_button57` | MTQ "COM" hat - **press, tap** | `v_target_pin_selected` → *Pin Selected Target* | **Pins** the current target so you can cycle back to it (COM hat ←). Stock mode `tap`, no attribute, and nothing else on this press. **Back on a tap since 2026-11-28** (`reference/ISSUES.md` item 30): from 2026-11-26 it was the hold version and a tap here was the decoupled toggle, which is now off the rig. In `spaceship_targeting`, not `_advanced` (see the note below). |
 
 > **The MHG right hat is a multi-mode bank (since 2026-11-26):** sub-target / attacker cycling in combat; in **Mining** / **Salvage** operator mode the same five inputs become those modes' banks (see *Mining* / *Salvage*). Safe because targeting maps go inactive in mining/salvage - the same gating the left hat relies on (hostile cycle in combat, salvage beams in salvage). The AB6 wings that used to do this job are now the always-live power panel, and their combat target-cycle set was deleted.
 
-> **Targeting layout:** the **left hat** (lock + hostile cycle) and **right hat** (sub-target/attacker cycle ↑↓/→← + gimbal press) carry the core combat targeting; the MTQ **"COM" hat** adds an **acquisition cluster** - cycle-all, closest-hostile snap, and pin/cycle-pinned - complementing rather than duplicating the hats. (That cluster sat on the MHG top mini-stick until 2026-11-23, when it swapped places with strafe because it was rarely used.) Since 2026-11-28 the hat **press** is a **tap** to pin and nothing else; from 2026-11-26 it was a tap for the decoupled toggle and a hold to pin (§6 item 30). **✅ Action-map (resolved):** pin (`v_target_pin_selected`; its hold twin `v_target_pin_selected_hold` was used from 2026-11-26 to 11-28) lives in `spaceship_targeting` (alongside `v_target_lock_selected`), **not** `spaceship_targeting_advanced` - the game's own exported `actionmaps.xml` *drops* pin from the *advanced* map (so pinning did nothing there), confirming it belongs with the basic lock action (see §10).
+> **Targeting layout:** the **left hat** (lock + hostile cycle) and **right hat** (sub-target/attacker cycle ↑↓/→← + gimbal press) carry the core combat targeting; the MTQ **"COM" hat** adds an **acquisition cluster** - cycle-all, closest-hostile snap, and pin/cycle-pinned - complementing rather than duplicating the hats. (That cluster sat on the MHG top mini-stick until 2026-11-23, when it swapped places with strafe because it was rarely used.) Since 2026-11-28 the hat **press** is a **tap** to pin and nothing else; from 2026-11-26 it was a tap for the decoupled toggle and a hold to pin (`reference/ISSUES.md` item 30). **✅ Action-map (resolved):** pin (`v_target_pin_selected`; its hold twin `v_target_pin_selected_hold` was used from 2026-11-26 to 11-28) lives in `spaceship_targeting` (alongside `v_target_lock_selected`), **not** `spaceship_targeting_advanced` - the game's own exported `actionmaps.xml` *drops* pin from the *advanced* map (so pinning did nothing there), confirming it belongs with the basic lock action (see §10).
 
 ### Radar & scanning - `spaceship_radar`, `spaceship_scanning`
 
@@ -391,8 +393,8 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | --- | --- | --- | --- |
 | `js1_button20` | MHG lower hat ← | `v_invoke_ping` → *Activate Ping (Hold & Release)* | Active radar ping - reveals/marks contacts by their cross-section (also gives away your position). |
 | `js1_button18` | MHG lower hat → | `v_scanning_trigger_scan` → *Activate Scanning* | **Hold** to scan the target under the reticle for detailed info (requires Scan operator mode). |
-| `js1_button17` | MHG lower hat ↑ | `v_inc_scan_focus_level` → *Increase Scanning Angle* | **Narrows the scan cone, confirmed by the user on 2026-11-28 (§6 item 26).** The game's label and its description (*Increase the angle of the Scanning Cone*) read the other way. **Salvage:** vehicle tractor distance + (trial, see *Salvage*). |
-| `js1_button19` | MHG lower hat ↓ | `v_dec_scan_focus_level` → *Decrease Scanning Angle* | **Widens the scan cone, confirmed by the user on 2026-11-28 (§6 item 26).** The game's label and its description (*Decrease the angle of the Scanning Cone*) read the other way, as above. **Salvage:** vehicle tractor distance − (trial). |
+| `js1_button17` | MHG lower hat ↑ | `v_inc_scan_focus_level` → *Increase Scanning Angle* | **Narrows the scan cone, confirmed by the user on 2026-11-28 (`reference/ISSUES.md` item 26).** The game's label and its description (*Increase the angle of the Scanning Cone*) read the other way. **Salvage:** vehicle tractor distance + (trial, see *Salvage*). |
+| `js1_button19` | MHG lower hat ↓ | `v_dec_scan_focus_level` → *Decrease Scanning Angle* | **Widens the scan cone, confirmed by the user on 2026-11-28 (`reference/ISSUES.md` item 26).** The game's label and its description (*Decrease the angle of the Scanning Cone*) read the other way, as above. **Salvage:** vehicle tractor distance − (trial). |
 
 ### Weapons - `spaceship_weapons`
 
@@ -413,7 +415,7 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 
 | Input | Control | Action → In-game label | What it does |
 | --- | --- | --- | --- |
-| `js1_button2` | MHG top-left face button | `v_weapon_toggle_launch_missile` → *Launch Missiles (Tap)* | Launches the selected missile (stock mode `press`). The game also has *Launch Missiles (Hold)* (`v_weapon_launch_missile`, stock mode `delayed_press`), which this profile does not bind. Whether holding this button does anything more than a tap is still open: the one try, on 2026-11-28 in a Golem with no missiles fitted, could not show it (§6 item 28). |
+| `js1_button2` | MHG top-left face button | `v_weapon_toggle_launch_missile` → *Launch Missiles (Tap)* | Launches the selected missile (stock mode `press`). The game also has *Launch Missiles (Hold)* (`v_weapon_launch_missile`, stock mode `delayed_press`), which this profile does not bind. Whether holding this button does anything more than a tap is still open: the one try, on 2026-11-28 in a Golem with no missiles fitted, could not show it (`reference/ISSUES.md` item 28). |
 | `js1_button22` | MHG upper rocker ↑ | `v_weapon_cycle_missile_fwd` → *Cycle Next Missile Type* | Next missile type (in missile mode). Shares the button with *Weapon Preset Next*. |
 | `js1_button23` | MHG upper rocker ↓ | `v_weapon_cycle_missile_back` → *Cycle Previous Missile Type* | Previous missile type. Shares the button with *Weapon Preset Prev*. |
 
@@ -431,7 +433,7 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | `js2_button53` | MTQ "WPN" hat → | `v_shield_raise_level_right` → *Shield raise level right* | Raise the **right** face. |
 | `js2_button52` | MTQ "WPN" hat - **press** | `v_shield_reset_level` → *Shield reset levels* | Reset the faces to even. |
 
-> **Shield faces on the "WPN" hat (since 2026-11-26).** `v_shield_raise_level_*` only does anything on ships with **Size 3 *Quadrant* shields** - in this fleet the Liberator, Perseus, Ironclad Assault and Corsair **[ref]**. On bubble-shield ships (M80, Hyūn, Golem, Salvation, Pisces) the hat is a no-op. The hat was freed when the power pips moved to the AB6 wings. History: shield faceting sat here once before and was removed because every fighter flown at the time had bubble shields, so it looked broken (§6 item 14). All stock mode `press`, no attributes. **Confirmed in flight by the user (2026-11-28): the four raises and the reset all work in the Corsair.** They did not say which seat they flew it from; it is taken to be the pilot's. Still open: whether the pilot seat owns the faces on the crewed Liberator, Perseus and Ironclad Assault. Top / bottom faces (`v_shield_raise_level_up` / `_down`) are not bound - a quadrant shield has four faces.
+> **Shield faces on the "WPN" hat (since 2026-11-26).** `v_shield_raise_level_*` only does anything on ships with **Size 3 *Quadrant* shields** - in this fleet the Liberator, Perseus, Ironclad Assault and Corsair **[ref]**. On bubble-shield ships (M80, Hyūn, Golem, Salvation, Pisces) the hat is a no-op. The hat was freed when the power pips moved to the AB6 wings. History: shield faceting sat here once before and was removed because every fighter flown at the time had bubble shields, so it looked broken (`reference/ISSUES.md` item 14). All stock mode `press`, no attributes. **Confirmed in flight by the user (2026-11-28): the four raises and the reset all work in the Corsair.** They did not say which seat they flew it from; it is taken to be the pilot's. Still open: whether the pilot seat owns the faces on the crewed Liberator, Perseus and Ironclad Assault. Top / bottom faces (`v_shield_raise_level_up` / `_down`) are not bound - a quadrant shield has four faces.
 
 ### View & camera - `spaceship_view`
 
@@ -454,7 +456,7 @@ These reuse MHG controls; active only in **Mining** operator mode.
 | `js1_button22` | MHG rocker ↑ | `v_increase_mining_throttle` → *Increase Mining Laser Power* | Raise laser power toward the fracture window. |
 | `js1_button23` | MHG rocker ↓ | `v_decrease_mining_throttle` → *Decrease Mining Laser Power* | Lower laser power. |
 | `js2_slider2` *(FLAPS)* | MTQ FLAPS slider - **axis** ("Slider") | `v_mining_throttle` → *Increase / Decrease Mining Laser Power* | **Absolute** laser power on the maintained FLAPS lever - hold it in the green fracture window. Supersedes the ± rocker above. **Confirmed in Golem:** rest (up) = ~20% charge (the laser's minimum floor), FULL (down) = 100% - direction correct, **no invert needed**. |
-| `js1_button24` | MHG upper rocker **center** | `v_toggle_mining_laser_type` → *Switch Mining Laser (Toggle)* | Switches the laser between **fracture** and **extraction** (the in-game hint reads *Laser Type (Fracture)* / *Laser Type (Extract)*). Puts every mining-laser control on the one rocker: ↑/↓ = power, push = mode. **Moved off `js1_button4` on 2026-11-21:** that button is also *Toggle Missile Operator Mode* in `seat_general`, which stays live in Mining mode, and the user could not get the laser mode to switch there (§6 item 18). **Works here, by the user's report** (2026-11-28: used on all three ARC-L4 runs of 2026-11-27 in the Golem). |
+| `js1_button24` | MHG upper rocker **center** | `v_toggle_mining_laser_type` → *Switch Mining Laser (Toggle)* | Switches the laser between **fracture** and **extraction** (the in-game hint reads *Laser Type (Fracture)* / *Laser Type (Extract)*). Puts every mining-laser control on the one rocker: ↑/↓ = power, push = mode. **Moved off `js1_button4` on 2026-11-21:** that button is also *Toggle Missile Operator Mode* in `seat_general`, which stays live in Mining mode, and the user could not get the laser mode to switch there (`reference/ISSUES.md` item 18). **Works here, by the user's report** (2026-11-28: used on all three ARC-L4 runs of 2026-11-27 in the Golem). |
 | `js1_button12` | MHG right hat ↑ | `v_mining_use_consumable1` → *Activate Mining Module (Slot 1)* | Activate fitted mining module, slot 1 (e.g. Surge/OptiMax). Since 2026-11-26 (was AB6 left wing 1). **Works in the Golem** (user, 2026-11-28). |
 | `js1_button13` | MHG right hat → | `v_mining_use_consumable2` → *Activate Mining Module (Slot 2)* | Module slot 2. **Works in the Golem** (user, 2026-11-28). |
 | `js1_button14` | MHG right hat ↓ | `v_mining_use_consumable3` → *Activate Mining Module (Slot 3)* | Module slot 3. |
@@ -478,7 +480,7 @@ These reuse MHG controls; active only in **Salvage** operator mode.
 | `js2_slider1` *(SPEEDBRAKE)* | MTQ SPEEDBRAKE slider - **axis** ("Dial") | `v_salvage_beam_spacing_abs` → *Absolute Beam Spacing* | **Absolute** beam gap on the maintained SPEEDBRAKE lever - set to match the panel and leave it. **Confirmed in Salvation:** sweeping the lever opens/closes the gap across full travel (auto-mapped, no range to set). |
 | `js1_button22` | MHG rocker ↑ | `v_salvage_increase_beam_spacing` → *Increase Beam Spacing* | Step the gap **wider** (fine-trim on top of the SPEEDBRAKE axis). |
 | `js1_button23` | MHG rocker ↓ | `v_salvage_decrease_beam_spacing` → *Decrease Beam Spacing* | Step the gap **narrower**. |
-| `js1_button24` | MHG upper rocker **center** | `v_salvage_cycle_modifiers_structural` → *Cycle Structural Salvage Modes* | Cycles the **structural salvage field** between its modes - the game's HUD names them *Fracture Field*, *Disintegration Field* and *Suction*. The same press is the mining laser's fracture ↔ extraction switch, so the rocker center is the "tool mode" button in both modes. **Moved off AB6 right wing 4 (`js1_button56`) on 2026-11-22** for the Gatac Hyun (§6 item 19). Hull **scraping** is not one of these modes: it is the salvage heads, fired with the trigger. |
+| `js1_button24` | MHG upper rocker **center** | `v_salvage_cycle_modifiers_structural` → *Cycle Structural Salvage Modes* | Cycles the **structural salvage field** between its modes - the game's HUD names them *Fracture Field*, *Disintegration Field* and *Suction*. The same press is the mining laser's fracture ↔ extraction switch, so the rocker center is the "tool mode" button in both modes. **Moved off AB6 right wing 4 (`js1_button56`) on 2026-11-22** for the Gatac Hyun (`reference/ISSUES.md` item 19). Hull **scraping** is not one of these modes: it is the salvage heads, fired with the trigger. |
 | `js1_button12` | MHG right hat ↑ | `v_salvage_focus_all_heads` → *Focus all salvage heads* | Focus **all** heads. Since 2026-11-26 (the bank was on the AB6 wings). |
 | `js1_button15` | MHG right hat ← | `v_salvage_focus_left` → *Focus left salvage head* | Focus **left** head only. |
 | `js1_button13` | MHG right hat → | `v_salvage_focus_right` → *Focus right salvage head* | Focus **right** head only. |
@@ -486,7 +488,7 @@ These reuse MHG controls; active only in **Salvage** operator mode.
 | `js1_button16` | MHG right hat - **press** | `v_salvage_reset_gimbal` → *Salvage Mode Gimbal Reset* | Reset the salvage gimbal to center. |
 | `js2_button2` | MTQ keypad **A2** | `v_salvage_toggle_fire_left` → *Toggle Fire Left* | Toggle-fire the **left** beam (regardless of focus). Stock mode `smart_toggle`. Alone on A2. |
 | `js2_button3` | MTQ keypad **A3** | `v_salvage_toggle_fire_right` → *Toggle Fire Right* | Toggle-fire the **right** beam. Alone on A3. |
-| `js1_button17` | MHG lower hat ↑ | `tractor_beam_vehicle_increase_distance` → *Tractor Beam Vehicle- Increase Distance* | **Trial (2026-11-26):** push an object held by the vehicle tractor beam further out - for the Golem OX, whose tractor turret hangs off a *salvage* controller in the game files. Scan mode keeps scan angle + on this input. Unverified in-ship (§6 item 15). |
+| `js1_button17` | MHG lower hat ↑ | `tractor_beam_vehicle_increase_distance` → *Tractor Beam Vehicle- Increase Distance* | **Trial (2026-11-26):** push an object held by the vehicle tractor beam further out - for the Golem OX, whose tractor turret hangs off a *salvage* controller in the game files. Scan mode keeps scan angle + on this input. Unverified in-ship (`reference/ISSUES.md` item 15). |
 | `js1_button19` | MHG lower hat ↓ | `tractor_beam_vehicle_decrease_distance` → *Tractor Beam Vehicle - Decrease Distance* | **Trial:** pull the held object closer. Scan mode keeps scan angle −. |
 
 > **Salvage bank on the MHG right hat (since 2026-11-26):** ↑ focus all · ← / → focus left / right · ↓ flip the beam axis · press = gimbal reset, with fire left / right on MTQ A2 / A3. Head focus now sits on the same hand as the left hat's fracture / disintegrate fire and modifier cycle. The bank used to be on the AB6 wings, which are now the always-live power panel. The MHG rocker is the salvage tool cluster: ↑/↓ (22/23) step the beam spacing, complementing the SPEEDBRAKE absolute axis, and the center press (24) cycles the structural field's mode. None of the bank's functions has been confirmed in-ship in its new place (nor was it on the wings).
@@ -508,7 +510,7 @@ These ten entries bind **nothing**. Each is `<rebind input="js1_ "/>`, which rem
 | `v_brake` → *Brake* | `vehicle_driver` | `js1_button7` (hold) | MHG left hat ↑ | Same. |
 | `v_boost` → *Boost* | `vehicle_driver` | `js1_button8` | MHG left hat → | Same. |
 
-**Two more clears empty slots this profile filled before** (2026-11-28, §6 item 30). Neither action has a stock joystick binding **[game]**, so nothing stock comes back: each clear only empties the one joystick slot, which the game still held from the 2026-11-26 load (loading is an overlay, §2.5). They stay in the file so that any load leaves the slot empty.
+**Two more clears empty slots this profile filled before** (2026-11-28, `reference/ISSUES.md` item 30). Neither action has a stock joystick binding **[game]**, so nothing stock comes back: each clear only empties the one joystick slot, which the game still held from the 2026-11-26 load (loading is an overlay, §2.5). They stay in the file so that any load leaves the slot empty.
 
 | Cleared action → In-game label | Actionmap | What the game held | Why it is cleared |
 | --- | --- | --- | --- |
@@ -544,224 +546,37 @@ The MHG trigger and hats are deliberately **shared** across flight, mining, and 
 | `js1_button17/19` (lower hat ↑/↓) | Scan angle ± (Scan mode) | - | Vehicle tractor distance ± (trial) |
 | `js2_button1–3` (MTQ A1–A3) | - | Jettison (A1, hold) | Fire left / right (A2 / A3) |
 
-This is normal and intended - only one of these action maps is "live" at a time. **The reuse is safe only because these maps are operator-gated** (weapons/missiles/mining/salvage/targeting are never simultaneously live). Always-active maps (power, defensive, movement, view, **and `seat_general`**) are deliberately **not** reused this way - that's why the AB6-wing power panel, the WPN-hat shield faces and the left-hat countermeasures are single-purpose. `seat_general` (missile-mode toggle, look-behind, the mode knob) is live in *every* operator mode; the one past breach of this rule was the mining-laser switch sharing `js1_button4` with the missile-mode toggle (§6 item 18).
+This is normal and intended - only one of these action maps is "live" at a time. **The reuse is safe only because these maps are operator-gated** (weapons/missiles/mining/salvage/targeting are never simultaneously live). Always-active maps (power, defensive, movement, view, **and `seat_general`**) are deliberately **not** reused this way - that's why the AB6-wing power panel, the WPN-hat shield faces and the left-hat countermeasures are single-purpose. `seat_general` (missile-mode toggle, look-behind, the mode knob) is live in *every* operator mode; the one past breach of this rule was the mining-laser switch sharing `js1_button4` with the missile-mode toggle (`reference/ISSUES.md` item 18).
 
 ---
 
 ## 6. Issues & recommendations found in `MOZA.xml`
 
-1. **✅ Fixed - `v_toggle_mining_mode_fracture` (`js1_button18`) was invalid** (not a real action). Swapped to `v_toggle_mining_mode` as a placeholder; proper mining wiring is deferred. *(See Mining table + note.)*
-2. **✅ Fixed - `fire_guns0` / `fire_guns1` comments corrected** - they're weapon **groups 1/2**, not trigger stages. The bindings themselves were always fine. *(See Weapons note.)*
-3. **✅ Fixed - `v_toggle_jump_request` comment clarified** as inter-system jump-point travel (distinct from in-system quantum, `v_toggle_qdrive_engagement`). Binding unchanged.
-4. **Doubled door bindings** (`js2_button25` = unlock+open, `js2_button26` = lock+close) fire two actions per press by design. Intended as "open up / seal up" buttons - just be aware both fire.
-5. **✅ Combat + multi-mode pass (js1 + WPN hat) - superseded 2026-11-26 by item 22** (power moved to the AB6 wings, the banks to the MHG right hat, shield faces to the WPN hat): the **power-pip triangle moved to the MTQ "WPN" hat** (`js2_button52–56`), **replacing the shield-faceting** that only worked on Size-3-shield ships (see *Countermeasures*) - pips work on every ship. The freed **AB6 wings (`js1_button49–56`) are now a multi-mode bank**: secondary target-acquisition in combat, mining modules + jettison in Mining, focus/fire/gimbal/axis/structural in Salvage. The **MHG rocker (22/23)** also gains stepped salvage beam-spacing. **MHG grip fully bound (1–29).** Earlier work: coolie hat (25–29) = target acquisition, right hat ↓/← (14/15) = sub-target/attacker back. Removed the dead `v_toggle_mining_mode` placeholder. *(In-game verifies: `v_engineering_assignment_*` and `v_target_pin_selected` action maps - see §4 notes.)*
-6. **✅ Fixed - AB6 levers are mixed-mode, not button-only:** an earlier doc claimed the "Slider"/"Dial" levers (57–62) were 3-position button-only "not an analog axis." They are **mixed-mode** (3 detent buttons **plus** an analog axis, `js1_slider1`/`js1_slider2`). Corrected in §1 and §3.2. *(2026-11: which of the two they emit turned out to be a per-lever MOZA Cockpit setting - both were found on Button Mapping, i.e. buttons only; see §1.1.)*
-7. **Only remaining free js1 hardware = the two AB6 levers (57–62), deliberately unbound:** maintained set-and-hold levers suit neither momentary combat actions nor the wing power panel (a held detent would fight the pip taps). Reserved for a future **modal/analog** use (e.g. a multi-role analog value) - confirm which axis is `js1_slider1` vs `js1_slider2` in `joy.cpl` first. **MTQ (js2)** remains essentially full (only the rocker center 22, slider detents 31/36-40/43, and the throttle axes `js2_rotx`, `js2_rotz` and `js2_z` are intentional gaps).
-8. **Device-instance fragility:** see the warning in §1 - keep USB enumeration order stable so `js1`/`js2` don't swap.
-9. **✅ Actionmap-correctness review (vs the game's own export):** validated every binding against `…\Profiles\default\actionmaps.xml` (the game's normalized export) using [`tools/validate_actionmaps.py`](tools/validate_actionmaps.py) - the game **drops** any action placed in the wrong map, so its export is an authoritative oracle (and the catalog's *keyword category* is **not** the actionmap). Two issues fixed: **`v_target_pin_selected`** moved `spaceship_targeting_advanced`→**`spaceship_targeting`** (the game dropped pin from the *advanced* map, so pinning a target did nothing), and **`view_restore_defaults` removed** (it sat in `spaceship_view`, where the game drops it - it was dead; the cockpit recenter-on-cycle is `v_view_cycle_fwd`'s own behavior). Every other bound action sits in the actionmap the game files it under. Authoritative local sources + the re-check workflow are in **§10**. *(A separate experiment - driving advanced-camera FoV from the throttle dial - was abandoned: `view_enable_camview_mode` engages the sticky cinematic/Director camera, the wrong tool for in-flight zoom; the dial's existing `v_view_dynamic_zoom_rel_*` cockpit zoom is the ceiling.)*
+The dated issue log, items 1 to 31 (every finding and change to the profile since June 2026, with
+its reason, what was tried and dropped, and how each thing is known), is
+[`reference/ISSUES.md`](reference/ISSUES.md); it was this section until 2026-11-30.
+"`reference/ISSUES.md` item N" in this file is item N there. **New items go there, numbered on**,
+and an item that leaves something open or waiting on the user also gets a line here.
 
-10. **✅ Alpha 4.10.3 review (2026-11-20, build `4.10.201.48085`) - validated against the game's own files.** With starbinder gone (domain expired), every binding was checked against `defaultProfile.xml` extracted from `Data.p4k` by the new [`tools/gamedata.py`](tools/gamedata.py). Result: **all 119 existing bindings are valid in this build and sit in the correct actionmap** - no action was renamed or moved under the profile. (Renames that did *not* affect it: `v_ifcs_toggle_gravity_compensation` → `v_ifcs_gravity_compensation_toggle`; `v_invoke_docking` / `v_toggle_docking_mode` → `v_toggle_docking_request`.)
-11. **✅ Fixed - stock joystick defaults were still live under the profile (§2.5).** The check exposed something the export-based validator structurally can't: game defaults on `js1` that the profile never overrode. Two overlapped single-purpose buttons and were cleared - *Landing System (Toggle)* on the sub-target hat (`js1_button12`) and *Interaction Mode* on trigger stage 2 (`js1_button6`). Eight more (the ground-vehicle driving set) were cleared so the rig is inert in ground vehicles such as the Ursa, which are driven on the Xbox controller. Full list, and the defaults deliberately kept, in §4 *Cleared game defaults*. **Not yet flight-tested.**
-12. **✅ Fleet tuning (§11):** added *Docking (Initiate)* on a tap of "AP" for the Liberator's docking collar, and brought back *Request Cargo Loading* as a hold on "ALT" for C2 / Golem OX hauling. No existing binding moved.
-13. **✅ Fixed - `MOZA_BINDINGS.html` had keypad 8/10 backwards** (it missed the June ATC↔Autoland swap). Corrected with the new tap/hold functions.
-14. **Partly settled - shield faces on the S3-shield ships: they work in the Corsair; the crewed ships are open.** The Liberator carries Size 3 shields (confirmed in the game files). Since the 2026-11-23 rebuy, the Wiki API also lists S3 *Quadrant* shields on the **Perseus** (2x), **Ironclad Assault** (4x) and **Corsair** (1x) **[ref]**. So four ships in the fleet, not one, are where `v_shield_raise_level_*` could do anything (the C2, which also had them, left on 2026-11-22). They stay unbound: there is no free hat in an always-active map, and the power-pip triangle already covers shield strength. Revisit if face management turns out to matter on any of the four. Check first whether the pilot seat controls the faces on the crewed ships. **Update 2026-11-26:** bound on the freed "WPN" hat as a trial (item 22). **Update 2026-11-28:** all five work in the Corsair, by the user's report: the four raises (js2 53 to 56) and the reset on the hat press (js2 52). The seat was not stated and is taken to be the pilot's. Still open: whether the pilot seat owns the faces on the crewed Liberator, Perseus and Ironclad Assault, and the top and bottom faces, which are not bound.
-15. **Open - Golem OX tractor beam.** The OX has a deployable tractor turret and, in the game files, a *salvage* controller, so its tractor may run through Salvage operator mode (trigger = *Toggle Fire Focused*). `tractor_beam_vehicle_increase/decrease_distance` (in `spaceship_salvage`) are unbound on the rig - mouse wheel / gamepad shoulders only. Check in-ship which mode drives it before binding; the MHG right hat ↑/↓ (12/14) is the natural spot if targeting is inactive in that mode. **Update 2026-11-26:** trial binding on the MHG lower hat ↑/↓ in Salvage mode (item 22); test it in the OX.
+Open or waiting on the user (the item has the detail):
 
-16. **✅ Reverse throttle is now proportional (2026-11-20; superseded on the evening of 2026-11-26, when reverse went to the stick press alone and the axis was unbound - item 24).** Reverse used to be the rear-detent **button** `js2_button34`, so crossing the idle detent meant instant full reverse. MOZA Cockpit 1.5.48's *Throttle Detent Setup* has a **Reverse Thrust** mode that turns the travel behind the idle detent into its own axis (Z / RZ); `v_strafe_back` now sits on `js2_rotz`. The device steps and the calibration trap ("rev idle" goes just behind the detent, **not** at the rear stop) are in §1.1. Axis behavior was confirmed in MOZA Cockpit (0 at the detent, 65535 at the stop); a first flight the same day (Avenger Titan) had it working with no invert - the fallback is in the §4 row. This supersedes the old "reverse is binary by necessity" note: that was true of the software of the time, which had no way to give the rear travel its own axis.
-
-17. **⚠ Game option with a backwards label - "Defaults → Flight → Decoupled On" (found 2026-11-20, build `4.10.201.48085`).** Tested by the user across three launches: with the menu on **Yes** the ship spawned **coupled**; on **No** it spawned **decoupled**. The stored value is honest - `IFCS_Setting_CoupledEnabled` in `…\user\client\0\Profiles\default\attributes.xml`, where `1` = coupled (the game's default, so the entry is simply absent) and `0` = decoupled. The user wants to start **coupled**: menu on *Yes*, no `…CoupledEnabled = 0` line in the file. Two things learned about that file: the game drops an entry once it equals the default, so a missing setting is not readable from it; and hand-edits made with the game closed are picked up at the next launch. Re-check the label's sense after a patch before trusting either reading.
-
-18. **✅ Fixed - the mining fracture/extract switch shared a button with an always-live action (2026-11-21).** `v_toggle_mining_laser_type` (*Switch Mining Laser (Toggle)*, the fracture ↔ extraction switch - the game's own hint strings are *Laser Type (Fracture / Extract)*) sat on `js1_button4` together with `v_toggle_missile_mode`. That second action is in `seat_general`, which is not operator-gated, so in Mining mode one press fired both. The user reported they could not get the laser mode to switch in the Golem. The switch now lives on the MHG upper rocker **center** (`js1_button24`), whose only other binding is *Aim Mode - Cycle* in the operator-gated `spaceship_weapons`. `js1_button4` is now missile-mode toggle only. The doc had also mis-described the action as "switch laser heads/modules". `gamedata.py check` passes (131 OK, no new ghost on button 24). **Confirmed in flight by the user (2026-11-28):** the rocker center switched the laser mode on all three ARC-L4 runs of 2026-11-27 in the Golem.
-
-19. **✅ Salvage "mode" press moved to the rocker center for the Gatac Hyun (2026-11-22).** The user asked for the button that switches the mining laser between fracture and extraction to also switch salvage between scraping and fracturing, for a trial of the **Gatac Hyūn** (mining + salvage hybrid, *Flight ready* in 4.10.3 per the wiki). What was found:
-    - **[game]** The game has no single "scraping ↔ fracturing" switch. Hull scraping is the salvage **heads** (trigger = *Toggle Fire Focused*). Fracturing and disintegrating belong to a separate **structural salvage** tool whose HUD strings call its modes *Fracture Field*, *Disintegration Field* and *Suction*; *Cycle Structural Salvage Modes* cycles them. Its fire actions were already bound: *Toggle Fire Fracture* = left hat → (`js1_button8`), *Toggle Fire Disintegrate* = left hat ← (`js1_button10`).
-    - **[ref]** The wiki's port list gives the Hyun two salvage arms with S2 Baler heads, each carrying a hardware-locked Abrade scraper module, plus an `S1SalvageDisintegrationArea`, the same layout as the Salvation. Guides describe right mouse (*Cycle Tool Mode*, `v_salvage_cycle_modifiers_focused`) as swapping scraper attachments, not switching to fracture. With one locked module per head it likely has nothing to cycle on the Hyun. It stays on left-hat press (`js1_button11`).
-    - **Change:** `v_salvage_cycle_modifiers_structural` moved from AB6 right wing 4 (`js1_button56`) to the rocker center (`js1_button24`), the mining fracture/extract button. Wing 4 is now free in Salvage mode. `gamedata.py check` passes (131 OK, no ghost on 24 or 56). The Hyun's vehicle definition in `Data.p4k` could not be read (not plain zstd, the same for the Salvation's in this build), so its exact structural tool is unconfirmed. **Not yet tried in-ship.** If the rocker center does nothing on the Hyun, check whether the structural tool must be focused first (*Focus Fracture tool*, `v_salvage_focus_fracture`, unbound).
-
-20. **✅ Strafe and target acquisition swapped places (2026-11-23).** The user found the target-acquisition cluster on the MHG top mini-stick (js1 25–29) "barely used". Strafing and the decoupled toggle, which sat on the MTQ "COM" hat (js2 57–61), felt like they belonged on the stick. The two clusters swapped direction for direction:
-    - **MHG mini-stick:** ↑ 25 strafe up · ↓ 27 strafe down · → 26 strafe right · ← 28 strafe left · press 29 decoupled toggle.
-    - **MTQ "COM" hat:** ↑ 61 cycle all fwd · ↓ 60 cycle all back · → 58 closest hostile · ← 59 cycle pinned fwd · press 57 pin target. *Pin Selected Target* stays in `spaceship_targeting`.
-    - Both clusters are in always-live (`spaceship_movement`) or combat-only (`spaceship_targeting*`) maps and no other binding used these ten buttons, so nothing doubles up.
-    - `gamedata.py check` passes: 131 OK, 0 unknown, 0 wrong-map, no ghost on js1 25–29 or js2 57–61.
-    - Strafing now depends on the mini-stick being in **Button Mapping** mode (§1.1).
-    - Clicking the stick in while strafing toggles decoupled mode.
-    - **Loaded and validated in-game on 2026-11-26** (`validate_actionmaps.py` after each load of that day, §10.3). **Not reported from a flight since.**
-    - *Update 2026-11-26 (item 21):* the stick press 29 is now full reverse, and the decoupled toggle went back to the MTQ "COM" hat press (tap; hold = pin).
-    - *Update 2026-11-28 (item 30):* the decoupled toggle left the rig, and the COM hat press is a tap to pin.
-
-21. **✅ Full reverse on the MHG stick press; decoupled back on the MTQ "COM" hat press (2026-11-26). The two-rebind reverse described here failed on load - see item 23.** The user asked for three things:
-    - **Reverse on button 29.** The user wanted **both**: full reverse instantly on the stick press, and the proportional reverse on the throttle lever behind the detent (item 16).
-      - The first commit wrongly moved the axis off, on the old belief that an action holds one joystick input. The game files disprove that: `layout_all_blank.xml` clears js1, js2 and js3 separately on every action (§2.5).
-      - `v_strafe_back` now carries **two rebinds**: `js2_rotz` (proportional) and `js1_button29` (held = full).
-      - The game offers no separate "full reverse" action. The only other reverse-related action, *Throttle - Forward / Back Invert*, flips a half-axis instead.
-      - The user's complaint about the axis was really the forward creep below.
-    - **Decoupled toggle onto the throttle unit,** "near the ESP or wherever you recommend". The MTQ has no free buttons (item 7), so it shares a press:
-      - **First try: keypad A4** (tap = decoupled, hold = LAMP with `delayed_press`). **Rejected by the user** within the hour: they use LAMP far more than decoupling and want A4 to be LAMP alone. Lesson: LAMP is a frequently used control on this rig.
-      - **Final: the "COM" hat press** (`js2_button57`), decoupled's home before 2026-11-23. **Tap = decoupled** (stock `tap`). **Hold = pin target** through the game's own hold action `v_target_pin_selected_hold` (stock `delayed_press`, in `spaceship_targeting`), which replaces the tap version `v_target_pin_selected`. No attributes needed - the same split as the "AP" key (dock / autoland).
-      - Other options offered: the SPD key's free tap (hold = quantum), or an AB6 base lever as a coupled / decoupled switch using `v_ifcs_vector_decoupling_on` / `_off`.
-    - **Forward creep at idle.** The user reported the ship sometimes inching forward with the throttle resting in the idle detent. That is the **forward** axis (`js2_roty`) reading a hair above zero in the detent's slack. It is fixed on the device, not in the profile: redo the MTQ **Idle** calibration a few mm forward of the detent (§1.1). **Done the same day:** Idle at ~15 % of travel, with the detent resting at ~13 %. An SC-side deadzone can't help, because SC's axis options are center-symmetric and would act at mid-throw.
-    - `gamedata.py check` passes: 131 OK, 0 unknown, 0 wrong-map, no ghost on `js1_button29`, `js2_button4` or `js2_button57`.
-    - **Not yet loaded in-game or flown.** After loading, run `validate_actionmaps.py` and check the export:
-      - `v_strafe_back` should be listed with **both** `js2_rotz` and `js1_button29`. If only one survives, the game does limit an action to one joystick input after all, and this needs rethinking.
-      - The decoupled toggle and `v_target_pin_selected_hold` should both be on `js2_button57`, and LAMP on `js2_button4` with no activation mode.
-    - *Update 2026-11-28 (item 30):* the decoupled toggle is off the rig, and the COM hat press is pin on a tap again.
-
-22. **✅ AB6 wings became a power panel; mining / salvage banks moved to the MHG right hat (2026-11-26).**
-    - **The user's decisions:**
-      - Left wing 49–51 = power toggles weapons / thrusters / shields (from MTQ A1–A3), 52 = assignment reset.
-      - Right wing 53–55 = assignment taps weapons / engines / shields, mirroring the left wing, and 56 = shields to max (hold). These four came off the MTQ "WPN" hat.
-      - The eight combat target-cycle bindings on the wings were deleted. The user never used them; general cycling is on the COM hat and the MHG hats.
-    - **The consequence:** `spaceship_power` is always live, so the wings could no longer double as the Mining (49–52) and Salvage (49–55) banks. One press would have fired both, e.g. module 2 would also have cut thruster power.
-    - **The plan:** written by a separate Fable 5.2 session at the user's request, checked here against the catalog and the game-data tool, then approved by the user.
-      - Mining and salvage banks go to the **MHG right hat** (12–16), whose combat role is unchanged. Reason: when mining, the throttle hand is on the FLAPS lever, and head focus joins the left hat's salvage fire on the stick hand.
-      - The alternative, the banks on the MTQ "WPN" hat, was offered and declined.
-      - Jettison is alone on MTQ **A1**; salvage fire left / right are on **A2 / A3**.
-      - Shield faces go on the freed "WPN" hat (item 14). The vehicle tractor distance is a trial on the MHG lower hat ↑/↓ in Salvage mode (item 15).
-    - **Extras the user chose:**
-      - Jettison needs a hold (`delayed_press`).
-      - A `js1_ ` clear on *Autoland*: its stock js1 hold sits on right hat ↑, which the plan made busier. **Removed the same day (item 23):** it replaced the Autoland binding.
-      - The tractor trial above.
-    - **Counts:** 121 bindings + 11 clears across 21 actionmaps. `gamedata.py check`: 130 OK, 0 unknown, 0 wrong-map. No ghost on js1 12–19 or 49–56; the ghost list is otherwise unchanged.
-    - **Not yet loaded in-game or flown.** After loading, `validate_actionmaps.py` should show:
-      - the eight power actions on js1 49–56;
-      - shield faces on js2 52–56;
-      - jettison on `js2_button1` with `delayed_press`;
-      - `v_autoland` with both `js2_button10` and `js1_ ` (wrong - it kept only the clear, item 23).
-    - **Things to test in-ship:**
-      - the OX tractor in Salvage mode;
-      - the salvage bank (Salvation / Hyūn).
-    - **Tested since:** module activation on the right hat works in the Golem (slots 1 and 2). The user's report of 2026-11-28: they used it on all three ARC-L4 runs of 2026-11-27.
-    - **Also tested since:** the shield faces on the "WPN" hat, raises and reset, work in the Corsair (the user's report of 2026-11-28, item 14).
-    - *Update 2026-11-28 (item 29):* the user swapped 49–51 with 53–55, so the assignment taps now sit on the left wing above the reset and the power toggles on the right wing above shields to max.
-
-23. **✅ Fixed - the first load of the 2026-11-26 rework lost two bindings and left nine old ones behind (2026-11-26).**
-    - **What the user saw:** after loading the profile, the throttle no longer reversed behind the idle detent. The stick press (29) reversed fine, and so did the AB6 wing power panel.
-    - **Cause 1 - one joystick input per action (§2.5).** The game's export after the load held only the *last* rebind of each two-rebind action:
-      - `v_strafe_back` = `js1_button29` only. The `js2_rotz` axis was gone.
-      - `v_autoland` = the `js1_ ` clear only. The "AP" hold was gone; the user had not noticed yet.
-    - **Cause 2 - loading is an overlay (§2.5).** Nine bindings deleted from the file earlier that day were still in the export:
-      - the tap *Pin Selected Target* on `js2_button57`, so a tap of the COM hat press toggled decoupled **and** pinned;
-      - the eight wing target-cycle actions on `js1_button49–56`, each firing together with a power-panel button.
-    - **Why the tooling missed it:** `validate_actionmaps.py` compared actionmaps only, never inputs. `gamedata.py check` did not look at rebind counts.
-    - **Fixes:**
-      - `v_strafe_back` is `js2_rotz` alone again (proportional reverse, as flown 2026-11-20).
-      - The `js1_ ` clear on `v_autoland` is removed. The js2 rebind already replaces the stock js1 default.
-      - **Stick-press full reverse is now a trial on a different action:** `v_strafe_longitudinal` (*Throttle - Forward / Back*) on `js1_button29`, with `<flight_strafe_longitudinal invert="1"/>` in the js1 `<options>` so the button's full deflection points backward.
-        - Unverified. Whether a button drives this axis action, and whether the invert applies to a button, are both guesses.
-        - If the press thrusts forward or does nothing, remove both lines.
-        - Other routes considered: MOZA Cockpit 2.0.0.111 shows no button-to-keyboard mapping in its install files (the action's keyboard slot, stock `S`, is separate and free). *Throttle - Forward / Back Invert* only flips the throttle half-axis while held, so it is not an instant full reverse.
-      - The nine leftovers were deleted from `…\Profiles\default\actionmaps.xml` with the game closed. Backup: `actionmaps.xml.before-leftover-cleanup-2026-11-26.bak` in the same folder.
-      - `gamedata.py check` gained `MULTI-BIND`. `validate_actionmaps.py` gained `INPUT-DIFF` and `LEFTOVER` (§10).
-    - **State:** `gamedata.py check` gives 131 OK, 0 unknown, 0 wrong-map, 0 multi-bind. The validator against the cleaned export gives 0 leftovers and 2 input-diffs (`v_strafe_back`, `v_autoland`), which is the game still holding the bad load.
-    - **Reloaded and validated the same day (1:09 PM):** `validate_actionmaps.py` gives 128 OK, 0 mismatch, 0 input-diff, 0 leftover, and the usual 3 stock-equal `NOT-IN-EXPORT`. The export lists `v_strafe_back` = `js2_rotz`, `v_autoland` = `js2_button10` and `v_strafe_longitudinal` = `js1_button29`.
-      - The game wrote `<flight_strafe_longitudinal invert="1"/>` under **both** joystick instances, as it already did with `flight_view_pitch`. So a per-instance option in the file ends up on every joystick. Harmless here: nothing on js2 is bound to that action.
-      - That session was the first after the USB re-wire (stick base and throttle moved to other ports, no hubs). The game still enumerated AB6 = joystick 1, MTQ = joystick 2, Razer keyboard = 3.
-    - **Flown 2026-11-26 (Golem, New Babbage → ARC-L4 → MIC-L2), the user's report:** the throttle's reverse behind the detent works. The stick press does **not** reverse (item 24). Autoland on the "AP" hold and the rest of the rework were not reported then. **Autoland on the "AP" hold works** (the user, 2026-11-28, after the Golem runs of 2026-11-27).
-
-24. **✅ Reverse is the MHG stick press alone; the throttle's reverse axis is unbound (2026-11-26).**
-    - **The user's flight report that afternoon:** after the corrected reload, the press on `v_strafe_longitudinal` does nothing for reverse. Reverse works only on the throttle lever.
-    - **Why [game]:** in `defaultProfile.xml`, `v_strafe_longitudinal` has no `onPress` / `onRelease` (it is axis-only), so a button bound to it never fires. `v_strafe_back` is the only reverse action with press / release triggers, and it holds one joystick input, the throttle axis (§2.5).
-    - **The user's decision that evening:** `v_strafe_back` goes to the stick press (`js1_button29`), held for full reverse, and the throttle's reverse axis `js2_rotz` is left unbound. Their reasons: the lever can rest in the idle detent, and they never have to pull it through the detent lock, which they found annoying. This is the arrangement that reversed fine on the first 2026-11-26 load (item 23).
-    - **Removed from `MOZA.xml`:** the `v_strafe_longitudinal` binding and its `<flight_strafe_longitudinal invert="1"/>` option. The game's saved profile still held both from the last load. With the user's OK and the game closed, they were deleted from `…\Profiles\default\actionmaps.xml` that evening: the `<action>` block and the option line under each joystick instance. Backup: `actionmaps.xml.before-reverse-cleanup-2026-11-26.bak` in the same folder.
-    - **State:** `gamedata.py check` gives 130 OK, 0 unknown, 0 wrong-map, 0 multi-bind. `validate_actionmaps.py` gives 126 OK, 0 leftover and one input difference (`v_strafe_back`: the game still holds `js2_rotz`), which loading the profile clears. That was the state when it was written.
-    - **Loaded and validated the same evening.** `Game.log` shows `MOZA.xml loaded` at 6:29 PM. After the 8:29 PM quit, `validate_actionmaps.py` gives 127 OK, 0 mismatch, 0 input-diff, 0 leftover and the usual 3 stock-equal `NOT-IN-EXPORT`. The export lists `v_strafe_back` = `js1_button29`. The session flew the Corsair (New Babbage → ARC-L1 → Wala → New Babbage) and the Golem (New Babbage → Wala → MIC-L5). 
-    - **Confirmed in flight (user, 2026-11-26 night):** "pressing the coolie hat button goes in reverse now".
-    - **Options weighed on the way, none of them bound:**
-      - *Throttle - Forward / Back Invert* (`v_strafe_longitudinal_invert`, press / release, unbound) on the press. Its description reads "Inverts Strafe Longitudinal Absolute Axis Half (Neutral - Backward)", so while held it should make the throttle's forward travel act as reverse: reverse at whatever the lever is set to, nothing at idle. Whether it acts on a throttle bound to `v_strafe_forward` is unknown. **Rejected by the user (2026-11-26), untried:** they don't want the forward throttle turned into reverse.
-      - A helper program that turns button 29 into the keyboard `S` key while held. `S` is the stock keyboard binding of `v_strafe_back`, and the keyboard slot is separate from the joystick one (§2.5). It needs software running beside the game; nothing is installed.
-      - Give the press another job, or leave it empty. Anything on it also fires when the stick is clicked in while strafing.
-    - **Spacebrake on the press: considered and dropped the same day.** The user first chose it, then decided the MTQ switch's spring-return position (`js2_button51`) is the best place for the brake. The edit was reverted before any commit. Don't suggest moving the brake again.
-    - **Further candidates put to the user for the press (2026-11-26), not taken:** *Boost* (`v_afterburner`; it would leave the MTQ face button `js2_button65` free), *Enable / Disable Target Padlock (Toggle, Hold)* (`v_look_ahead_start_target_tracking`, unbound, untried), or nothing.
-
-25. **✅ The throttle's power band is between its two detents (2026-11-27, a device change; no binding changed).**
-    - **What the user wanted:** with reverse on the MHG stick press (item 24) the lever never goes behind the idle detent. So they asked for the forward throttle to run only between the detents: zero resting in the idle detent, full power at the forward detent, without pushing past it. Before, the forward detent gave about 75 % and the last quarter lay beyond it.
-    - **What they did in MOZA Cockpit (their report):**
-      - ran MTQ → *Panel Axis Calibration* (the *Dual Throttle Calibration* dialog, which records the range the levers are swept through during a countdown) and swept only between the two detents;
-      - then set *Throttle Detent Settings → Limit Output Mode* to **Disabled**.
-      - "That did the trick." §1.1 has the rows.
-    - **How it got there:** I had suggested sweeping from the rear stop to the forward detent and keeping *Reverse Thrust* mode with new Idle and Rev idle marks. The user's way is simpler: with the range starting at the idle detent there is nothing behind it to set aside, so the detent mode can be off.
-    - **Nothing in `MOZA.xml` changed but its comments.** `v_strafe_forward` is still `js2_roty`, and `gamedata.py check` still gives 130 OK.
-    - **State:** set on the device, by the user's report. Flown in the 6:13 PM and 7:14 PM sessions that day (two more trips to ARC-L4 in the Golem), and **confirmed by the user at the end of the night: "throttle is good"**. The readings at the two detents were not seen in a screenshot. The cards and the binding sheet were updated.
-    - **Watch for forward creep at idle.** Zero is now exactly on the idle detent, which has slack; on 2026-11-20 the same placement let the ship inch forward now and then. The fix would be to redo the calibration starting a few mm forward of the detent.
-    - **Fallback that was not needed:** a response curve on the throttle axis in the profile's `<options>` block. Untested; SC's axis options are symmetric about the middle of an axis, so it might also have added a dead band above idle.
-    - **Also seen that evening:** the *Throttle Detent Setup* dialog showed X = Y = 11227 with the levers at 29.6 % of travel, and the same figure in a later screenshot with them at 13.0 %. So those two readouts do not always refresh: don't read a live value off a still of that dialog.
-
-26. **✅ Settled - which way the scan-angle buttons move the scan cone (2026-11-28; wording only, no binding changed).**
-    - **The conflict:** MHG lower hat ↑ (`js1_button17`) is `v_inc_scan_focus_level` and ↓ (`js1_button19`) is `v_dec_scan_focus_level`. From the first commit (June 22, 2026) until now, the card, §4, the `MOZA.xml` comments and `reference/MOZA_BINDINGS.html` said that ↑ **narrows** the scan cone and ↓ **widens** it.
-    - **Where each wording came from:**
-      - "Narrows / widens" was the first session's own reading. The starbinder catalog of the time gave only the labels (*Increase / Decrease Scanning Angle*) with no description, and the first `MOZA.xml` comment read "Narrow scan angle (more focused)". That reads like an inference from the action's internal name (`..._focus_level`), not from anything the game says.
-      - **[game]** The 4.10 catalog, read from the game's `global.ini`: *Increase Scanning Angle*, described as "Increase the angle of the Scanning Cone", and *Decrease Scanning Angle*, "Decrease the angle of the Scanning Cone". A larger cone angle reads as a **wider** cone: the opposite of the old wording.
-    - **Found by** an independent review that compared the card tables with `MOZA.xml` and the catalog row by row (2026-11-28).
-    - **First change (that morning):** the card said *Scan angle +* / *Scan angle -*, and §4, the XML comments, the binding sheet and the dashboard's rig data gave the game's wording. None of them claimed a direction, and the item asked the user to press lower hat ↑ in a ship and watch the scan cone on the HUD.
-    - **The user's answer (2026-11-28, about 12:41 PM), in their words:** "when i press button 17 on stick the radxar scope gets smaller and when i press 19 it gets wider".
-    - **Confirmed by the user (2026-11-28): lower hat ↑ narrows the scan cone and ↓ widens it.** So the first session's "narrows / widens" was right, and the game's label and description read the other way. **[seen]** The log of the 12:28 PM session names the Golem around that time. The user did not say which operator mode the seat was in.
-    - **Second change (that afternoon):** the card says *Scan angle + (narrows)* / *Scan angle - (widens)*, and §4, the `MOZA.xml` comments, the binding sheet and the dashboard's rig data give the direction beside the game's label. The rig marks both buttons flown.
-
-27. **✅ Fixed - a second "MOZA (1)" in the game's Control Profiles menu (2026-11-28; no binding changed).**
-    - **What the user saw:** the profile list in the Keybindings menu showed "MOZA" and "MOZA (1)", with a single `MOZA.xml` in this folder.
-    - **Cause [seen]:** a Claude session that morning had saved a before-copy of the profile as `dashboard/data/handoff/session3/rig-fix/MOZA.before.xml`, to prove a comments-only edit. It is five folders down and git-ignored, and it carries the same profile name. The game lists profile files it finds in subfolders, and numbers a repeated name. After the copy was renamed to `.xml.txt` the second entry was gone, by the user's report (whether the menu was only reopened or the game restarted was not stated).
-    - **Harmless this time:** the copy's bindings were identical, and `validate_actionmaps.py` run against the game's saved profile that minute gave 127 OK, nothing different, nothing left over.
-    - **Not proven:** two more copies existed at the same time under a folder whose name starts with a dot (`.claude/worktrees/…/MOZA.xml`, the working copies of two builders) and the user saw no entries for them. So the game seems to skip dot-folders. That is an inference from one look at one menu.
-    - **Fixes:** the folder-layout note at the top of this document no longer says the game ignores subfolders. `gamedata.py check` reports any other control-profile `.xml` under the mappings folder as `STRAY-PROFILE` and exits non-zero (it skips dot-folders, on the inference above). `SCBOT.md` carries the rule for sessions: no profile copy with an `.xml` name anywhere under this folder.
-
-28. **Open - whether holding the missile-launch button does anything (2026-11-28; wording only, no binding changed).**
-    - **The conflict:** the MHG top-left face button (`js1_button2`) is `v_weapon_toggle_launch_missile`. From the first commit (June 22, 2026) until now, §4, the `MOZA.xml` comment, `reference/MOZA_BINDINGS.html` and the dashboard's rig data said that holding it builds a stronger lock before release.
-    - **Where each wording came from:**
-      - "Hold to build a stronger lock" was the first session's own wording: its §4 row named the action *Launch Missiles* and added the hold. The starbinder catalog committed with it already labeled this action *Launch Missiles (Tap)* and listed a separate *Launch Missiles (Hold)*, with no activation modes and no description.
-      - **[game]** The 4.10 catalog, read from the game's own files: `v_weapon_toggle_launch_missile` is *Launch Missiles (Tap)*, stock mode `press`. The separate *Launch Missiles (Hold)* is `v_weapon_launch_missile`, stock mode `delayed_press`, and this profile does not bind it.
-    - **Found by** the independent review of the dashboard's rig data, which compared each row's wording with the label of the action bound to it (2026-11-28).
-    - **Change:** §4, the `MOZA.xml` comment, the binding sheet and the rig data now give the game's label and claim nothing about a hold. The printed card always said only "Launch missiles".
-    - **Tried once, inconclusive (2026-11-28, about 12:50 PM).** The user, in their words: "i doint have any missles on golem but in scm missle mode holding the launch button 2 does nothing". With no missiles fitted, neither a tap nor a hold could launch anything, so the hold is not checked yet.
-    - **Still open, and only the user can settle it:** in a ship with missiles fitted, in Missile operator mode (knob detent 2) with a target locked, hold the button and see whether anything differs from a tap. If the hold matters, the unbound *Launch Missiles (Hold)* may be the action to bind.
-
-29. **✅ AB6 wings: the power-assignment taps and the power toggles swapped places (2026-11-28).**
-    - **The user's request (about 10:30 AM), in their words:** "i want to swap the ab6 wing buttons 49-51 with the buttons 53-55 because i find myself needing to use the power assignment up buttons alot more than power on off buttons and it makes more sense all the power assignment buttons are together on the left side with button 52 being and staying as reset power assignment to even on left wing".
-    - **Change:**
-      - Left wing 49 / 50 / 51 = *Weapons / Engines / Shields - Increase (Tap)* (were on 53 / 54 / 55). 52 = *Reset Assignments*, unchanged.
-      - Right wing 53 / 54 / 55 = *Toggle Power - Weapons / Thrusters / Shields* (were on 49 / 50 / 51). 56 = *Shields - Set to Max (Hold)*, unchanged: the user did not mention it, and it stays below the toggles.
-      - All eight stay in `spaceship_power` with one `<rebind>` each. Nothing else is bound on js1 49–56, so nothing doubles up and no other control moved.
-    - **Counts unchanged:** 120 bindings + 10 clears across 21 actionmaps. `gamedata.py check`: 130 OK, 0 unknown, 0 wrong-map, 0 multi-bind, and the same ghost list (none on js1 49–56).
-    - **Carried over to** the cards, `reference/MOZA_BINDINGS.html`, `README.md` and the dashboard's rig data. The dashboard's combat strip lists the power toggles and shields to max, so it now names right wing 1 / 2 / 3 and right wing 4.
-    - **Status.** The six moved bindings are loaded and accepted by the game, not yet reported flown. Buttons 52 and 56 did not change and keep the user's 2026-11-26 report (item 23).
-    - **Loaded and validated [seen]:** after the user's 2:09 PM quit on 2026-11-28, `validate_actionmaps.py` gave 0 input-diff and 0 leftover, with the six actions on their new buttons (§10.3). Before that load it reported an `INPUT-DIFF` on each of the six, as expected.
-
-30. **✅ The COM hat press is pin on a tap, and the decoupled toggle is off the rig (2026-11-28).**
-    - **The user's words (about 10:40 AM):** "i dont think having decoupled mode on button 57 is right place, it can be mistakenly pressed during combat when trying to pin a selected target ... i think we should remove the binding for decoupled mode from button 57 for now as i really dont go into that advanced racing mode even in combat." Asked whether pin should go back to a tap: "yes that pin should go back on quick tap as its tricky to do hold on coolie hats".
-    - **Lesson (the user's):** telling a tap from a short hold on a hat press is awkward for them, so a tap / hold split does not belong on a hat press. A plain held button, such as reverse on the MHG stick press, is a different case and works for them (item 24).
-    - **Change:**
-      - `js2_button57` = *Pin Selected Target* (`v_target_pin_selected`, in `spaceship_targeting`, stock mode `tap`, no attribute), alone on the press.
-      - *Enable / Disable decoupled mode* (`v_ifcs_vector_decoupling_toggle`) is no longer bound on the rig. The keyboard's stock key (`C`) still toggles it.
-      - *Pin Selected Target (Hold)* (`v_target_pin_selected_hold`) left the profile.
-    - **Why the file clears both old actions:**
-      - **[seen]** The game's saved profile, written at 10:16 AM that day, held both of them on `js2_button57`.
-      - Loading a profile is an overlay (§2.5). Had the file simply dropped them, both would have stayed, and a tap would toggle decoupled as well as pin: the mistake the user wanted gone.
-      - **[game]** Neither action has a stock joystick binding in the 4.10 catalog. So a `js1_ ` clear brings nothing stock back; it only empties the one joystick slot.
-      - Both clears stay in the file, so that any load leaves the slot empty. The other ways would have been clearing them by hand in the game's Keybindings menu, or deleting them from the saved profile with the game closed (that needs the user's OK each time).
-    - **Counts:** 119 bindings + 12 clears (10 of game defaults, 2 of old bindings) across 21 actionmaps. `gamedata.py check`: 131 OK, 0 unknown, 0 wrong-map, 0 multi-bind, and the same ghost list.
-    - **Status.** Pin on the tap of js2 57 is loaded and accepted by the game, not yet reported flown.
-    - **Loaded and validated [seen]:** after the user's 2:09 PM quit on 2026-11-28 (the same load as the wing swap, item 29), `validate_actionmaps.py` gave 0 mismatch, 0 input-diff and 0 leftover, with `v_target_pin_selected` on `js2_button57`.
-    - **The two clears came out `NOT-IN-EXPORT` [seen]:** the export lists neither action. Before the load each of them could have come out as `OK` (the game lists `js1_ `) or as `NOT-IN-EXPORT` (an empty slot equals stock, and the export lists only what differs from stock); it is the second. A clear the game had not taken would have shown as an `INPUT-DIFF`, still on `js2_button57`. So, as far as the export shows, a tap of the press now pins and does nothing else.
-    - **The dashboard's Combat strip** changed in the same commit, at the user's request: it shows the assignment taps (left wing 1 / 2 / 3) and the reset (left wing 4) instead of the power toggles, which they use far less. Shields to max stays, and the COM hat press entry is now pin on a tap.
-
-31. **✅ Fixed - the catalog's reader missed two spellings of the activation mode (2026-11-28; no
-    binding changed).**
-    - **What was wrong [game]:** the game's `defaultProfile.xml` writes an action's activation mode
-      as `activationMode` on 732 actions, `ActivationMode` on 21 and `activationmode` on one.
-      `gamedata.py` read only the first spelling, from the first `catalog` run (2026-11-20) on.
-      So 22 actions had a blank *Activation* cell in the catalog: 19 in `spaceship_salvage`
-      (`press` on 11, `all` on the 8 nudges), `stopwatch_reset` (`delayed_press`),
-      `stopwatch_trigger` (`tap`) and `pl_hud_open_scoreboard` (`all`). The rig data carried
-      `"activation": null` on the 7 rows with bound salvage actions (`js1-11` to `js1-16`,
-      `js1-24`).
-    - **Found by** the review of the actions view's design (queue task T018), which counted the
-      spellings.
-    - **Change:** `activation()` reads the attribute in any letter case. The catalog gained the 22
-      cells and `dashboard/web/rig/rig.json` the 7 values; nothing else moved. `check`'s output did
-      not change: none of the 22 has a joystick default.
-    - **What stays:** §6 item 24's reason holds in every spelling: `v_strafe_longitudinal` has no
-      mode and no trigger flag **[game]**. That an action has no trigger is a fact of the file, not
-      a rule about what a button can fire: two on-foot actions without one (`prone_rollleft`,
-      `prone_rollright`) have a keyboard key as their default.
+- **Item 11:** the ten cleared game defaults are accepted by the game, not checked in flight one by
+  one.
+- **Item 12:** *Docking (Initiate)* on a tap of "AP" has not been tried in a ship (§4).
+- **Item 14:** shield faces work in the Corsair; whether the pilot seat owns them on the crewed
+  Liberator, Perseus and Ironclad Assault is open.
+- **Item 15:** the Golem OX tractor distance on the MHG lower hat in Salvage mode is a trial,
+  untried.
+- **Item 19:** the structural-field mode on the rocker center has not been tried on the Hyūn.
+- **Item 20:** strafe on the MHG mini-stick and target acquisition on the COM hat: loaded, no
+  flight report since.
+- **Item 22:** the salvage bank on the MHG right hat (Salvation, Hyūn), fire left / right on MTQ A2 /
+  A3 and the jettison hold on A1 have not been tried in a ship.
+- **Item 27:** that the game skips profile copies under dot-folders (which `gamedata.py check`'s
+  `STRAY-PROFILE` relies on) is an inference from one look at the menu.
+- **Item 28:** whether holding the missile-launch button does more than a tap, with missiles fitted.
+- **Item 29:** the swapped AB6 wing buttons (js1 49 to 51, 53 to 55): loaded, not reported flown.
+- **Item 30:** pin on a tap of the COM hat press: loaded, not reported flown.
 
 ---
 
@@ -878,7 +693,7 @@ It writes the four card files into `cards/` - `MOZA_MHG_AB6_ref.png/.svg` and `M
 | `'Inputs'` | *(axis rows only)* the profile inputs the row is. | `['js2_roty']` |
 | `'Jobs'` | *(only where a tap and a hold do different things)* one entry per press, naming its `MOZA.xml` actions. | the AP key: dock / autoland |
 
-3. If the docs say something new about whether the binding works (flown, not yet tried, a trial), change its entry in `STATUS` in the same script, quoting the whole sentences of this file it rests on with the place each sits (`{'In': '§6 item 24', 'Text': '...'}`); and `dashboard/reference/controls.hand.json` if the activity strips show that control (the test makes the two agree). A sentence a status or `MAPS` quotes must stay unique in this file.
+3. If the docs say something new about whether the binding works (flown, not yet tried, a trial), change its entry in `STATUS` in the same script, quoting the whole sentences of this file or of the issue log it rests on with the place each sits (`{'In': '§4 Mining', 'Text': '...'}`, or `'In': 'reference/ISSUES.md item 24'` for an item of the issue log); and `dashboard/reference/controls.hand.json` if the activity strips show that control (the test makes the two agree). A sentence a status or `MAPS` quotes must stay unique in this file and `reference/ISSUES.md` together.
 4. Re-run the rebuild command (§8.1; the full one, so the cards follow), then `python -m unittest discover -s dashboard/tests -p "test_rig.py"`, and commit `dashboard/web/rig/` with the cards. When a row's `Label`, `Primary`, `Hint` or `Unbound`, or a variant's tag or text, changed (what the dashboard's `reference/controls.json` is made from), also run `python dashboard/reference/build_reference.py` and then its `--check` (about a minute; it reads `Data.p4k`), and commit `dashboard/reference/` with them: `dashboard/tests/test_reference.py` fails until then.
 5. **A row added or taken out** (or a label changed, which changes the row's id): change the pinned `ROW_IDS` in `dashboard/tests/test_rig.py` to the new list, on purpose. The test fails until you do.
 6. **After changing `RIG_ART` or `DISC_FINDER`** (or new art in `diagrams/`) the run refuses until the disc names are read again: `python tools/regen_cards.py --sheets <a folder outside the repo>`, read every tile, then paste the output of `python tools/regen_cards.py --fingerprints` over `FINGERPRINTS` (§8.5, *Number discs*).
@@ -927,15 +742,17 @@ so the page can be built from fields alone. Every field is described in
   unchanged wording.
 - **Operator modes** (combat = guns, missile, scan, mining, salvage, with their knob detents) come
   from `MAPS`: for each actionmap of `MOZA.xml`, the modes where it is live, dead, or not known, with
-  the whole sentences of this file (or of `MOZA.xml`'s comments) it rests on, and a `Note` for every
+  the whole sentences of this file (or of `reference/ISSUES.md`, or of `MOZA.xml`'s comments) it
+  rests on, and a `Note` for every
   unknown cell. Unknown today: `spaceship_hud`, `spaceship_docking`, `spaceship_radar` and
   `spaceship_quantum` everywhere (engaging the quantum drive needs NAV master mode, and the data has
   no master modes), the targeting maps in missile and scan mode (the docs conflict). Settle one and
   change `MAPS`. The page's filters are in `LIVE_MODES`: Flight is combat, missile and scan.
-- **Statuses** come from `STATUS` alone. Each entry quotes the whole sentences of this file it rests
-  on and names where each sits (a section, a heading or a §6 item), with the date or build of a
-  confirmation where the docs give one (`When`). The test checks that every quote occurs exactly once
-  here, in the place named, as whole sentences: it starts where a sentence starts (not after a colon
+- **Statuses** come from `STATUS` alone. Each entry quotes the whole sentences of this file or of the
+  issue log it rests on and names where each sits (a section or a heading here, or
+  `reference/ISSUES.md item N`), with the date or build of a confirmation where the docs give one
+  (`When`). The test checks that every quote occurs exactly once in this file and
+  `reference/ISSUES.md` together, in the place named, as whole sentences: it starts where a sentence starts (not after a colon
   or a mid-line dash) and ends where one ends. Whether a quote uses a word of its status
   (`STATUS_WORDS`, and `MODE_WORDS` for `MAPS`) is advisory: the generator prints a warning, and
   nothing fails. **Nothing can check that a sentence means what the status claims:** when you change
@@ -1018,7 +835,7 @@ An action present under a **different** actionmap than `MOZA.xml` uses is an out
 What the export **cannot** show is a stock default the profile never touched - it lists only what
 *differs* from stock. That blind spot is why §2.5's overlaps went unseen; `gamedata.py check` covers it.
 
-The export also shows two things about the **inputs** (both learned on 2026-11-26, §6 item 23):
+The export also shows two things about the **inputs** (both learned on 2026-11-26, `reference/ISSUES.md` item 23):
 
 - An action in the export with a **different input** than `MOZA.xml` means the game replaced or lost
   the binding - for example the second of two rebinds on one action winning.
@@ -1043,7 +860,7 @@ python tools/validate_actionmaps.py
 - **`gamedata.py check`** reports `UNKNOWN` (no such action in this build), `WRONG-MAP` (the game will
   drop it), `MULTI-BIND` (more than one rebind on an action; the game keeps only the last),
   `STRAY-PROFILE` (a second control-profile `.xml` somewhere under the mappings folder, which the
-  game lists in its profile menu; printed only when one is found, §6 item 27) and
+  game lists in its profile menu; printed only when one is found, `reference/ISSUES.md` item 27) and
   `GHOST` (an un-overridden stock joystick binding, §2.5). Non-zero exit on any
   UNKNOWN / WRONG-MAP / MULTI-BIND / STRAY-PROFILE. The expected `GHOST` list is the "deliberately left in place"
   table in §4 - anything new there after a patch deserves a look.
@@ -1067,7 +884,7 @@ python tools/validate_actionmaps.py
 
   Non-zero exit on `MISMATCH`, `INPUT-DIFF` or `LEFTOVER`. A **cleared** default (`js1_ `) differs
   from stock, so it should be listed in the export after a load - one that shows up as
-  `NOT-IN-EXPORT` means the game did not take the clear. The two clears of old bindings (§6 item
+  `NOT-IN-EXPORT` means the game did not take the clear. The two clears of old bindings (`reference/ISSUES.md` item
   30) are different: their actions have no stock joystick binding, so an emptied slot equals stock
   and go unlisted (`NOT-IN-EXPORT` is then fine; both did after the 2026-11-28 load), while a clear
   the game did not take shows as `INPUT-DIFF`, with the old input still held.
@@ -1086,10 +903,10 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 >
 > **State on 2026-11-26:** both steps pass. Step 1: 131 OK, 0 unknown, 0 wrong-map, 0 multi-bind.
 > Step 2, after the corrected profile was reloaded at 1:09 PM: 128 OK, 0 mismatch, 0 input-diff,
-> 0 leftover, and the same 3 stock-equal `NOT-IN-EXPORT` (§6 item 23). Flown that afternoon (§6 items 23 and 24).
+> 0 leftover, and the same 3 stock-equal `NOT-IN-EXPORT` (`reference/ISSUES.md` item 23). Flown that afternoon (`reference/ISSUES.md` items 23 and 24).
 >
 > **State on 2026-11-26, evening:** `MOZA.xml` changed after that load: reverse moved to the stick
-> press alone and the failed trial came out (§6 item 24). Step 1 passes (130 OK). Step 2 reports an
+> press alone and the failed trial came out (`reference/ISSUES.md` item 24). Step 1 passes (130 OK). Step 2 reports an
 > input difference on `v_strafe_back` until the profile is
 > loaded again. The trial's leftover was deleted from the saved profile with the game closed.
 >
@@ -1097,24 +914,24 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 > after the 8:29 PM quit: 127 OK, 0 mismatch, 0 input-diff, 0 leftover, and the same 3 stock-equal
 > `NOT-IN-EXPORT`. The export lists `v_strafe_back` = `js1_button29`. That session enumerated
 > AB6 = joystick 1, MTQ = 2, Razer keyboard = 3. Flown (Corsair, Golem); the user confirmed the
-> stick press reverses (§6 item 24).
+> stick press reverses (`reference/ISSUES.md` item 24).
 >
 > **State on 2026-11-28:** `MOZA.xml` changed after the last load: the AB6 wings' top three buttons
-> swapped places (§6 item 29). Step 1 passes (130 OK). Step 2, run against the saved profile before
+> swapped places (`reference/ISSUES.md` item 29). Step 1 passes (130 OK). Step 2, run against the saved profile before
 > any load: 121 OK, 0 mismatch, 6 input-diff (the six moved actions, each still on its old button in
 > the game), 0 leftover, and the same 3 stock-equal `NOT-IN-EXPORT`. Loading the profile clears the
 > six.
 >
 > **Later on 2026-11-28:** the COM hat press became pin on a tap and the two old actions on it are
-> cleared (§6 item 30). Step 1 passes (131 OK). Step 2, still before any load: 119 OK, 0 mismatch,
+> cleared (`reference/ISSUES.md` item 30). Step 1 passes (131 OK). Step 2, still before any load: 119 OK, 0 mismatch,
 > 8 input-diff (the six wing actions, and the two clears, which the game still holds as
 > `js2_button57`), 0 leftover, and 4 `NOT-IN-EXPORT` (the usual 3, and the new
 > `v_target_pin_selected`, which the game does not hold yet). One load clears all of it.
 >
 > **State after the user's 2:09 PM quit on 2026-11-28:** both steps pass. Step 1: 131 OK, 0 unknown,
 > 0 wrong-map, 0 multi-bind. Step 2: 126 OK, 0 mismatch, 0 input-diff, 0 leftover, and 5
-> `NOT-IN-EXPORT`: the usual 3 stock-equal, and the two clears of §6 item 30, whose emptied slots
-> equal stock. So the wing swap and pin on a tap (§6 items 29 and 30) are loaded and accepted, not
+> `NOT-IN-EXPORT`: the usual 3 stock-equal, and the two clears of `reference/ISSUES.md` item 30, whose emptied slots
+> equal stock. So the wing swap and pin on a tap (`reference/ISSUES.md` items 29 and 30) are loaded and accepted, not
 > yet reported flown. The profile was loaded in the 12:28 PM or the 1:25 PM session (the saved
 > profile of 10:16 AM still held the old bindings), but neither session's log holds a
 > `MOZA.xml loaded` line, so the log does not show which, or how. Both logs list the Razer keyboard
@@ -1145,7 +962,7 @@ exactly on the ships known to have VTOL (Liberator, Golem, Golem OX), so it is u
 | **RSI Perseus** | *Not stated yet* (CIG role: Heavy Gunship). Joined 2026-11-23. | Crew of 6, **no pilot guns**. Two manned S8 turrets (2x S8 Medusa cannons + 2x S3 Gatlings each), two remote S3 turrets run from the co-pilot and gunner seats, 6 automatic point-defense turrets, 2 torpedo racks (10x S5 each; the API names no seat for them), 2x **S3** shields (*Quadrant*), **VTOL**, 96 SCU, docking collars **[ref]**. |
 | **Drake Ironclad Assault** | *Not stated yet* (CIG role: Heavy Dropship). Joined 2026-11-23. | Crew of 7-8, **no pilot guns**. Three manned turrets (bottom: 4x S5 Gatlings; left / right: 2x S3 repeaters each), five remote turrets, 2 missile racks (5x S5 each; no seat named), 4x **S3** shields (*Quadrant*), **VTOL**, **1,440 SCU**, docking collar **[ref]**. |
 | **Drake Corsair** | *Not stated yet* (CIG role: Expedition). Joined 2026-11-23. | Crew of 4. **6 pilot guns** - 2x S5 + 4x S4 cannons - plus two manned side turrets (2x S2 each) and a tail turret (2x S2) run from the co-pilot seat, 4 missile racks (8x S3), 1x **S3** shield (*Quadrant*), no VTOL, 72 SCU, docking collar listed **[ref]**. |
-| **Gatac Hyūn** | Mining + salvage hybrid (the user's 2026-11-22 trial, §6 item 19). Joined 2026-11-23. | Single seat. 4x S3 gimballed repeaters, 1 missile rack (8x S2), 2x S2 shields (*Bubble*), no VTOL. Mining arm with the stock S1 **Arbor MH1** laser (117-2,340 power, **1 module slot**; the second socket under it is a ventilation attachment, not a module) on a swappable mount, ore stored in **four pods totaling 32 SCU** (no separate cargo grid listed), two salvage arms with S2 Baler heads (Abrade scraper module each), a disintegration intake, and an S2 radar slot **[ref]**. |
+| **Gatac Hyūn** | Mining + salvage hybrid (the user's 2026-11-22 trial, `reference/ISSUES.md` item 19). Joined 2026-11-23. | Single seat. 4x S3 gimballed repeaters, 1 missile rack (8x S2), 2x S2 shields (*Bubble*), no VTOL. Mining arm with the stock S1 **Arbor MH1** laser (117-2,340 power, **1 module slot**; the second socket under it is a ventilation attachment, not a module) on a swappable mount, ore stored in **four pods totaling 32 SCU** (no separate cargo grid listed), two salvage arms with S2 Baler heads (Abrade scraper module each), a disintegration intake, and an S2 radar slot **[ref]**. |
 | **Drake Golem** | Mining - for profit and crafting materials. | Single seat. Mining arm, 2x S1 guns, 2x S1 missile racks, 1x S1 shield, **VTOL** (rotating nacelles) **[game]**. Laser has **2** module slots **[ref]**. |
 | **Drake Golem OX** | Light cargo runs. | Golem airframe with a cargo grid, a deployable turret and a *salvage* controller instead of the mining arm **[game]**; the turret carries a tractor beam **[ref]**. **VTOL**. |
 | **RSI Salvation** | Salvage - gathers RMC so repairs aboard the Liberator don't have to be bought. | Single seat. Two salvage arms plus a disintegration field, 2x S1 guns, 2x S1 shields, no missile racks, no VTOL **[game]**. |
@@ -1160,7 +977,7 @@ Columns: **VTOL** = the MTQ VTOL switch (`js2` 49 / 50) · **Trigger** = guns on
 **Salvage** = knob 5, SPEEDBRAKE axis, right-hat bank + A2/A3 fire · **Dock** = "AP" tap · **Cargo** = the cargo grid
 that "ALT" hold (*Request Cargo Loading*) serves · **S3 faces** = Size 3 *Quadrant* shields, the only
 kind `v_shield_raise_level_*` acts on (on the "WPN" hat since 2026-11-26, working in the Corsair by the
-user's report of 2026-11-28 - §6 items 14, 22).
+user's report of 2026-11-28 - `reference/ISSUES.md` items 14, 22).
 
 | Ship | VTOL | Trigger | Missiles | Mining | Salvage | Dock | Cargo | S3 faces |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1193,7 +1010,7 @@ Per-ship notes:
 - **Shield faces.** The Liberator, Perseus, Ironclad Assault and Corsair all carry S3 *Quadrant*
   shields **[ref]**; their faces are on the MTQ "WPN" hat since 2026-11-26. The raises and the reset
   work in the Corsair (the user, 2026-11-28, from a seat taken to be the pilot's). Whether the pilot
-  seat owns the faces on the crewed Liberator, Perseus and Ironclad Assault is still open (§6 items 14, 22).
+  seat owns the faces on the crewed Liberator, Perseus and Ironclad Assault is still open (`reference/ISSUES.md` items 14, 22).
 - **M80 - guns.** Split the weapon groups in the MFD (S5 pair = group 1, S4 pair = group 2) so trigger
   stage 1 / stage 2 mean something - see the Weapons note in §4. CIG's DefenseCon 2956 Q&A says the S5
   pair deploys from the hull when powered on **[ref]**, so there is nothing to bind for that.
@@ -1206,12 +1023,12 @@ Per-ship notes:
   turret seat the stick aims through the stock turret defaults left in place (§4), as on the Liberator.
 - **Hyūn - one seat, both tools.** Knob detent 4 (Mining) and 5 (Salvage) both apply. The rocker
   center (`js1_button24`) is the tool-mode press in both: fracture ↔ extraction on the laser,
-  structural-field mode in salvage (§6 item 19). Not yet flown with the rig.
+  structural-field mode in salvage (`reference/ISSUES.md` item 19). Not yet flown with the rig.
 - **Hyūn - modules.** The stock Arbor MH1 has one module slot, so only the MHG right hat ↑ (slot 1)
   does anything, and only with an *active* module fitted. A two-slot laser (Helix I or Impact I) would
   bring right hat → (slot 2) into play. No binding change either way.
 - **Golem - modules.** Only slots 1 and 2 exist on its laser **[ref]**; right hat ↓ (slot 3) does nothing.
-- **Golem OX - tractor.** Trial binding since 2026-11-26: MHG lower hat ↑/↓ = tractor distance in Salvage mode (knob 5). Unverified - §6 items 15, 22.
+- **Golem OX - tractor.** Trial binding since 2026-11-26: MHG lower hat ↑/↓ = tractor distance in Salvage mode (knob 5). Unverified - `reference/ISSUES.md` items 15, 22.
 - **Salvation.** Fully covered and the only ship besides the Golem whose slider axis was confirmed
   in-ship (June 2026, Alpha 4.8).
 - **Golem OX - cargo.** *Request Cargo Loading* is a hold on "ALT"; a tap is still *Request Landing*.

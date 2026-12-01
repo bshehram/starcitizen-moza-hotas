@@ -2,10 +2,10 @@
   "_meta": {"note": "Test fixture: three invented rows in the shape of dashboard/web/rig/rig.json."},
   "rows": [
     {"id": "js1-1", "device": "js1", "label": "1", "where": "Trigger", "text": "Fire", "status": "flown"},
-    {"id": "js1-2", "device": "js1", "label": "2", "where": "Thumb button", "text": "Launch", "status": "unverified", "status_ref": "§6 item 1"},
+    {"id": "js1-2", "device": "js1", "label": "2", "where": "Thumb button", "text": "Launch", "status": "unverified", "status_ref": "reference/ISSUES.md item 1"},
     {"id": "js2-3", "device": "js2", "label": "3", "where": "Key 3", "text": "Dock or land",
-     "jobs": [{"press": "tap", "text": "Dock", "status": "unverified", "status_ref": "§6 item 2"},
+     "jobs": [{"press": "tap", "text": "Dock", "status": "unverified", "status_ref": "reference/ISSUES.md item 2"},
               {"press": "hold", "text": "Land", "status": "flown"}],
-     "variants": [{"mode": "salvage", "text": "Pull", "status": "trial", "status_ref": "§6 item 3"}]}
+     "variants": [{"mode": "salvage", "text": "Pull", "status": "trial", "status_ref": "reference/ISSUES.md item 3"}]}
   ]
 }
