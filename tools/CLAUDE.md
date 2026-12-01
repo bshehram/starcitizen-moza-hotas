@@ -248,7 +248,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     `dashboard/web/rig/rig.json`). Blocks read only hand-written content: a heading a block wrote never
     names a link or a label (`Ctx.by_hand`), so the page is parsed once per build and a second build
     changes nothing; the jump list, which also lists the headings other blocks write, is made last.
-    **Required, each exactly once:** `stamp`, the eight `now-*`, `methods`, `refineries`, `lookalikes`,
+    **Required, each exactly once:** `stamp`, the seven `now-*`, `methods`, `refineries`, `lookalikes`,
     `controls-open`, `held-other`, `ore-index`, `bp-owned`, `bp-reach`, `bp-craftable`, `bp-catalog`, `bp-pools`, the four `bp-group`, `toc`, `jump`; besides them every ore of `ores.json` has
     exactly one card (`article.ore#ore-<slug>`, in its mode group, in alphabetical order; `check_cards`), each
     holding its own seven (`CARD_BLOCKS`: `ore-chips`, `ore-places`, `ore-facts`, `ore-refine`, `ore-prices`,

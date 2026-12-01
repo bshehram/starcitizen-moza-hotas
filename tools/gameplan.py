@@ -3555,7 +3555,7 @@ BLOCKS = {
     "toc": b_toc, "jump": b_jump,
 }
 ORDER = list(BLOCKS)            # the jump list, last, reads every heading, those the other blocks wrote included
-# The six blocks every ore card holds, once each, for its own ore.
+# The seven blocks every ore card holds, once each, for its own ore.
 CARD_BLOCKS = ("ore-chips", "ore-places", "ore-facts", "ore-refine", "ore-prices", "ore-uses", "ore-held")
 NEEDS_ARG = set(CARD_BLOCKS) | {"recipe-held", "journal-day", "standing", "bp-group"}
 # The blocks the page cannot do without, each exactly once: without one, its figures would be typed by hand.
