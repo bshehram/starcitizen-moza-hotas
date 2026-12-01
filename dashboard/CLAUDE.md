@@ -995,9 +995,54 @@ and nothing in the section runs on the tick.
   `actions` (with their `part`) and each job's `actions`, and `M.devName`. The state `st` gained
   `list`, `grp`, `key`, `fold`, `asel` and `qgrp`, kept while the reference stays mounted; the
   typed text is shared by both lists. `window.scdash.rig()` reports `actions` (the list's totals,
-  or whether it is loading or failed).
-- Under 860 px the rail is a strip above the list, at most five entries high, and the section
-  scrolls (built in C1, captured; ACTIONS.md gives it to C2).
+  or whether it is loading or failed; since C2 also `wanted`, the `rev` it was fetched under, and
+  the service's last word, `heard` and `version`).
+- **The list's states** (`design/actions/ACTIONS.md` §6.6, stage C2, 2026-12-01). `vReference`
+  hands each message's `service.actions` and `state.session.version` to the section (`rigHear`,
+  then the mounted section's `hear`, `actHear`): nothing is added to `render()` or the tick, and a
+  message that changes neither redraws nothing. Nothing is fetched while the service says it has
+  no list (`has_list` false) and is checking, building or failed. A `rev` other than the one the
+  last fetch was made under fetches the list again (and a fetch that ends after `rev` moved is
+  made again); the new list keeps the group, the clicked entry and the open action where it still
+  has them, and the key and the text always. A fetch that fails drops the list for the pane. In
+  the list's place: "Reading the game's actions…" (fetching, or the service still reading for a
+  first list); for `failed` with no list a pane with the reason's sentence and "It is tried again
+  when the dashboard's service next starts.", and no button (the page cannot start the step); for
+  a failed fetch the pane with Try again. The source line is one of "Checking against the game's
+  files…" (checking, building), "Not checked · build X" (failed), "Out of date · build Y" (the log's
+  build is another; not said while the list is checked, when "checked again when the service next
+  starts" would not be true), or "Game files · build X", with " · kept" when `game_read` is false;
+  the amber ones carry the triangle. Under the keys (`.act__notes`, at most 40 % of Find's height,
+  scrolling): the failed notice, the out-of-date notice, and one red notice with the octagon per
+  `_meta.problems` entry (`actProblem`: the design words `unknown` and `no-row`; the other five
+  kinds' sentences are this stage's, from root `CLAUDE.md` §2.5 and §10 and
+  `gamedata.slot_state`; inputs read as the builder reads them: a joystick one starts `js<n>_`, one
+  with nothing after it is "a clear of js1"; `other-device` names only the other inputs, and says
+  the slot is the game's only when no joystick rebind is among them, review T133). "Gone from the
+  game since build X: N actions, in every group" ends the list under All ship groups, the labels
+  in its tooltip (it counts every group's, and says so: review T133). The reasons' sentences are `ACT_REASON`; a word the page does not know
+  reads as `error`'s.
+- With text typed, the Controls list starts with "25 of 96 controls match “hat”": the bar has had
+  no count since C1's fix F3 (review T064, round 2).
+- A dimmed rail entry is at .70 opacity: the user's choice of 2026-12-01 (about 7:47 AM), from a
+  sheet of the rail at .55, .70 and .85 in both looks (`data/design/actions/c2/sheets/dim_compare.png`,
+  git-ignored), because at .70 it is clearly dimmed beside a live group: 4.22:1 dark and 3.69:1
+  light at the default base, 3.47:1 at worst over 4,096 bases (light, on `--c-pane-2`). It was .55
+  until C2 (2.6:1 light, 3.0:1 dark: review T064) and .85 in between. The page's 7:1 rule for text
+  cannot hold for an entry that has to look dimmed. `test_page_static` checks 3.4:1 over eleven
+  bases in both looks, the worst of the 4,096 among them.
+- Under 860 px the rail is a strip above the list, at most five entries high, with the notices
+  above it, and the section scrolls (built in C1, checked and captured in C2). Find's bar wraps
+  there, so the hint takes a line of its own, whole (C2's captures found it cut at 820 px, and at
+  1280 x 800 with the terminal on, where the view is 755 px). The notices keep their own height
+  (`flex: none`): shrinking, they were squeezed to 2 px by the list in C2's first captures.
+- Its tests (`test_page_rig.py`): `ActionStatesInTheBrowser` says each state in the page's own
+  copy of the service's messages (`ACT_STUB` wraps the page's EventSource ahead of its script and
+  counts the list's fetches), and `ActionStepInTheBrowser` has the service's own step make three
+  (a list checked while the page is open, then replaced; exit 13; exit 11) with the stand-in
+  builder. The test list's build is run_a.log's, and it has no problem (`act_list`; the builder's
+  own six are kept in `BUILDER_PROBLEMS`, and one test draws them), so C1's tests see the plain
+  state. `ACT_STUB` can also hold the list's answer (`hold`, ms) to make a rev move during a fetch.
 
 ### Measured (the page, 2026-11-28) [seen]
 

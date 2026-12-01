@@ -1445,8 +1445,12 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .rail__bar { position: absolute; left: 10px; right: 10px; bottom: 2px; height: 2px; background: var(--c-line); }
 .rail__bar::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--fill, 0%); background: var(--c-text-3); }
 .rail__b[aria-current="true"] .rail__bar::after { background: var(--c-accent); }
-/* dimmed (a group dead under the filter, or without a match): seen at a glance, not only a step of gray */
-.rail__b--dim { opacity: .55; }
+/* dimmed (a group dead under the filter, or without a match): seen at a glance, not only a step of
+   gray: the third text color, no bar, and the entry at .70, the user's choice of 2026-12-01 from a
+   sheet of .55, .70 and .85 (clearly dimmed beside a live group): 4.22:1 dark and 3.69:1 light at the
+   default base, 3.47:1 at worst over 4,096 bases (light, on --c-pane-2). At .55 it was 2.6:1 light and
+   3.0:1 dark (review T064, round 2); the page's rule for text is 7:1, which no dimmed entry keeps */
+.rail__b--dim { opacity: .70; }
 .rail__b--dim .rail__name, .rail__b--dim .rail__n, .rail__b--dim .rail__sub { color: var(--c-text-3); }
 .rail__b--dim[aria-current="true"] .rail__n { color: var(--c-text-3); }
 .rail__more { grid-template-columns: auto minmax(0, 1fr); justify-items: start; color: var(--c-text-3); }
@@ -1521,6 +1525,26 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .rr__chips--col .rchip__dev { margin: 4px 0 0; }
 .rr__chips--col .rchip__dev:first-child { margin-top: 0; }
 
+/* the list's states (ACTIONS.md §6.6, stage C2): the source line amber with its triangle, the
+   notices under the keys (amber with the triangle, red with the octagon, each with its sentence),
+   the "gone since" line, and the Controls list's count of what matches */
+.act__src--warn { color: var(--c-warn); }
+.act__src .i { margin: 0 8px 0 0; font-size: 20px; stroke-width: 2.2; stroke-linejoin: round; vertical-align: -3px; }
+/* the notices keep their height (a shrinking one was squeezed to 2 px by the list beside it: C2's
+   first captures); many of them scroll, in at most 40 % of Find */
+.act__notes { flex: none; max-height: 40%; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.act__notes:empty { display: none; }
+.act__note { flex: none; display: flex; align-items: flex-start; gap: var(--s-3); padding: 8px var(--s-4) 8px var(--s-3);
+             background: var(--c-pane); border-left: 4px solid var(--c-warn); color: var(--c-text); }
+.act__note--bad { border-left-color: var(--c-bad); }
+.act__note .i { margin-top: 1px; font-size: 22px; stroke-width: 2.2; stroke-linejoin: round; color: var(--c-warn); }
+.act__note--bad .i { color: var(--c-bad); }
+.act__note-t { min-width: 0; margin: 0; font-size: var(--t-s); font-stretch: var(--w-semi); line-height: 1.35; overflow-wrap: anywhere; }
+.act__note-t .ar__code { color: var(--c-text-2); }
+.act__pane--none .rig__fail-sub { max-width: 60ch; }
+.ar__gone { margin: var(--s-2) 10px var(--s-4); color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); cursor: default; }
+.find__tally { margin: 0 0 var(--s-2); padding: 0 10px; color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
+
 @container page (orientation: portrait) {
   .act__cols { --rail-w: 330px; gap: var(--s-3); }
   .seg__b { padding: 0 14px; }
@@ -1540,6 +1564,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
   :root[data-terminal] .act__cols { flex: none; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; }
   :root[data-terminal] .rail { max-height: calc(var(--rail-h) * 5 + 8px); padding-right: 0; border-right: 0; border-bottom: var(--hair); }
   :root[data-terminal] .act__cols .rows { max-height: none; }
+  :root[data-terminal] .find__bar { flex-wrap: wrap; row-gap: 6px; }   /* the hint on a line of its own, whole (C2's captures: cut at 820 px) */
 }
 
 /* ------------------------------------------------- the arrangements, by the region's shape */

@@ -1539,16 +1539,39 @@
   const RIG_ARROW = { up: "↑", down: "↓", left: "←", right: "→" };
   const RIG_IMAGE = /^[a-z0-9_]{1,48}\.png$/;     // the names the service serves under /rig/
   // root: the section's node; api: the mounted section; shown: drawn since the view last changed;
-  // opened: opened once; mode: the filter to start on when the file arrives
-  const rig = { root: null, api: null, loading: null, shown: false, opened: false, mode: null };
+  // opened: opened once; mode: the filter to start on when the file arrives; heard: what the last
+  // message said of the actions list and the running game's build (rigHear)
+  const rig = { root: null, api: null, loading: null, shown: false, opened: false, mode: null,
+                heard: { block: null, version: "" } };
 
   function vReference(m) {
     const root = rig.root || (rig.root = h("div", "rig"));
+    rigHear();
     if (!rig.shown) {
       rig.shown = true;
       rigOpen(m && m.mode);
     }
     return [B("ref", "", null, () => root)];
+  }
+
+  /* How the section hears of a message (ACTIONS.md §6): vReference is called on every message while
+     the reference is the view, and `payload` is that message. The service's word on the actions
+     list (`service.actions`, STATE.md) and the running game's build (`state.session.version`) are
+     read here and handed to the mounted section, which redraws its source line and notices, or
+     fetches the list again when its `rev` went up. Nothing else calls it: not render(), not the
+     tick. A block of a shape the page does not know is no block (an older service: ACTIONS.md
+     §6.6, its last row). */
+  function rigHear() {
+    const o = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : null);
+    const p = o(payload), svc = o(p && p.service), st = o(p && p.state), se = o(st && st.session);
+    const a = o(svc && svc.actions);
+    const known = a && ACT_SVC.indexOf(a.state) >= 0;
+    rig.heard = {
+      block: known ? { state: a.state, rev: num(a.rev) ? a.rev : null, list: a.has_list !== false,
+                       reason: typeof a.reason === "string" ? a.reason : "" } : null,
+      version: se && typeof se.version === "string" ? se.version.trim() : "",
+    };
+    if (rig.api) rig.api.hear(rig.heard);
   }
 
   function rigOpen(mode) {
@@ -1860,6 +1883,23 @@
   const ACT_NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
   // the bridge from Controls into Actions shows every match: key All, no entry clicked (review T064, F1)
   const ACT_BRIDGED = Object.freeze({ list: "actions", key: "all", qgrp: null });
+  /* The list's states (ACTIONS.md §6.6, stage C2): what the service says of it (`service.actions`,
+     STATE.md) and what the page says for each word. A word the page does not know is the reader's
+     own failure: its sentence is `error`'s. The page cannot start the step, so no state offers a
+     button for it; only a fetch that failed has Try again. */
+  const ACT_SVC = ["checking", "building", "ready", "failed"];
+  const ACT_REASON = new Map([
+    ["no-game", "Data.p4k was not found"],
+    ["no-zstd", "Python has no zstd decoder (install the zstandard package)"],
+    ["no-rig", "the rig reference's data is missing or of another version"],
+    ["no-profile", "MOZA.xml could not be read"],
+    ["no-builder", "tools/gamedata.py was not found"],
+    ["busy", "the game's files were being changed while they were read (a patch, perhaps)"],
+    ["timeout", "reading the game's files took longer than 30 seconds and was given up"],
+    ["error", "the reader failed; the service's log has the detail"],
+  ]);
+  const ACT_NEXT_START = "It is tried again when the dashboard's service next starts.";
+  const ACT_GONE_TIP = 40;             // the labels a "Gone since" line names in its tooltip, at most
 
   /* actions.json -> what the list draws. Rows of rig.json are looked up in the rig's model M: an id
      the rig does not have is left out (a bound action then shows its input, ACTIONS.md §7).
@@ -1936,8 +1976,16 @@
     const b = obj(meta.build) || {}, src = obj(meta.sources) || {}, acts = obj(meta.activation) || {};
     const activation = new Map();
     for (const name of Object.keys(acts)) activation.set(name, str(obj(acts[name]) && acts[name].words));
+    // stage C2: what the list says of itself (§6.6's second table): kept, gone since, problems
+    const nameOf = new Map(groups.map((G) => [G.id, G.name + (G.sub ? " · " + G.sub : "")]));
+    const removed = list(meta.removed).filter(obj).map((x) => ({ label: str(x.label) || str(x.id), group: nameOf.get(str(x.group)) || str(x.group) }))
+      .filter((x) => x.label);
+    const problems = list(meta.problems).filter(obj).map((x) => ({ kind: str(x.kind), map: str(x.map), action: str(x.action),
+                                                                   inputs: list(x.inputs).map(str), where: list(x.defined_in).map(str).filter(Boolean) }));
     return { groups: groups, parts: parts, all: all, total: actCount(all),
-             meta: { build: str(b.version), generated: str(meta.generated), source: str(src.game), activation: activation } };
+             meta: { build: str(b.version), generated: str(meta.generated), source: str(src.game), activation: activation,
+                     kept: meta.game_read === false, previous: str(obj(meta.previous) && meta.previous.version), removed: removed,
+                     problems: problems } };
   }
   function actCount(actions) {
     const n = { listed: actions.length, bound: 0, unbound: 0, stock: 0, cleared: 0, new: 0 };
@@ -2022,6 +2070,53 @@
     if (v) return { press: "", status: v.status, when: v.when };
     return { press: "", status: r.status, when: r.when };
   }
+  /* A problem of the list (`_meta.problems`, RIG.md) as the red notice says it (ACTIONS.md §6.6):
+     the parts of one sentence, the action's name in the terminal's type face. The design words
+     `unknown` and `no-row`; the other kinds say what tools/gamedata.py found, and what root
+     CLAUDE.md §2.5 and §10 record the game doing with it. */
+  function actProblem(P) {
+    const name = h("span", "ar__code", (P.map || "?") + " / " + (P.action || "?"));
+    // as tools/gamedata.py reads an input: a joystick one starts "js<n>_" (lower case); one with
+    // nothing after that prefix is a clear, which empties the action's joystick slot
+    const raw = P.inputs.map((x) => x.trim());
+    const isJs = (x) => /^js\d+_/.test(x), isClear = (x) => /^js\d+_$/.test(x);
+    const word = (x) => (!x ? "an empty input" : isClear(x) ? "a clear of " + x.slice(0, -1) : actInput(x));
+    const ins = raw.map(word);
+    const one = ins.join(", ") || "an input";
+    const last = raw.filter(isJs).pop();       // the joystick input the game keeps: the last joystick rebind
+    const kept = last === undefined ? "" : isClear(last) ? "a clear, which empties the slot (and removes a game default it had)"
+      : actInput(last);
+    const binds = "MOZA.xml binds " + one + " to ";
+    const say = (before, after) => [before, name, after];      // one sentence around the action's name
+    switch (P.kind) {
+      case "unknown":
+        return say(binds, ", which this build of the game does not have. That binding is dead.");
+      case "no-row":
+        return say(binds, ", which the rig reference has no control for: its data is older than the profile.");
+      case "wrong-map":
+        return say(binds, ", but this build of the game has that action in " + (P.where.join(", ") || "another group") +
+                   ". The game drops a binding filed in another group: that binding is dead.");
+      case "multi-bind":
+        return say("MOZA.xml gives ", " more than one input (" + one + "). The game keeps one joystick input for an action" +
+                   (kept ? ": the last, " + kept : "") + ".");
+      case "other-device": {
+        // only the inputs that are not joystick ones are this problem's; the slot is the game's only
+        // when no joystick rebind is among them (review T133, F1)
+        const other = raw.filter((x) => !isJs(x)).map(word).join(", ") || "an input";
+        return kept ? say("MOZA.xml binds ", " to " + other + " as well, which is not a joystick input; the action's joystick slot holds " +
+                          (isClear(last) ? "a clear (the slot is emptied)" : kept) + ".")
+                    : say("MOZA.xml binds ", " to " + other + ", which is not a joystick input: the action's joystick slot stays as the game has it.");
+      }
+      case "extra-default":
+        return say("The game gives ", " more than one joystick default, or one with a modifier (" + P.inputs.join(", ") +
+                   "): the list takes the first plain one as its default on joystick 1.");
+      case "unchecked":
+        return say(binds, ", which the list kept from the last build does not hold: the game's files could not be read, so it is not checked.");
+      default:
+        return say("MOZA.xml: a problem with ", " (" + one + ") of a kind this page does not know: " + (P.kind || "none given") + ".");
+    }
+  }
+
   /* Text selected in a row by a drag (its internal name, to copy it): the click that ends the drag
      is not taken (it closed the row: review T064). A plain click collapses the selection first. */
   function actSelecting(li) {
@@ -2034,7 +2129,10 @@
     // the state key, part 3 unfolded, the open action, and the entry clicked while text is typed
     const st = { page: M.pages.length ? M.pages[0].id : "find", mode: mode, q: "", sel: null,
                  list: "controls", grp: "ship", key: "all", fold: false, asel: null, qgrp: null };
-    const acts = { model: null, loading: null, error: null };   // the actions list, once fetched
+    // the actions list, once fetched: wanted (asked for by Find once: nothing is fetched before),
+    // rev (the service's `rev` the last fetch was made under); heard: the service's last word (rigHear)
+    const acts = { model: null, loading: null, error: null, wanted: false, rev: null };
+    let heard = rig.heard;
     let hot = null, fitWatch = null, moreWatch = null;
     root.textContent = "";
     const head = h("header", "rig__head");
@@ -2308,6 +2406,10 @@
         wrap.appendChild(pane);
       }
       const hits = rigSearch(M.rows, q, M);
+      // how many of the rig's controls match what is typed: at the list's head, since the bar has no
+      // count (with one the hint was cut: review T064, F3; its round 2 missed "25 of 96")
+      if (q && hits.length) list.appendChild(h("p", "find__tally", hits.length + " of " + M.total + (M.total === 1 ? " control" : " controls") +
+                                               (hits.length === 1 ? " matches “" : " match “") + q + "”"));
       const section = (title, rows, isLead) => {
         if (!rows.length) return;
         if (title) list.appendChild(h("h3", "cap find__sec" + (isLead ? " find__sec--lead" : ""), title));
@@ -2330,14 +2432,25 @@
       return wrap;
     }
 
-    // ---- the game's actions (ACTIONS.md §6.2 to §6.5)
+    // ---- the game's actions (ACTIONS.md §6.2 to §6.6)
     function actWant() {
-      if (!acts.model && !acts.loading && !acts.error) actLoad();
+      acts.wanted = true;
+      if (!acts.model && !acts.loading && !acts.error && actOnDisk()) actLoad();
+    }
+    /* Is there a list to fetch? Not while the service says it has none (`has_list` false) and is
+       still reading the game's files, or failed to (§6.6: the list's place says so instead, and a
+       fetch would only find no file). Without a word from the service (an older one), there may be. */
+    function actOnDisk() {
+      const b = heard.block;
+      return !b || b.list || b.state === "ready";
     }
     /* One fetch, and one more after ACT_RETRY_MS when it fails; then the plain pane, whose button
        fetches again. A fetch has REQUEST_SECONDS, as the page's other requests do: one with no
        answer by then is not tried again, and the pane says so (review T064). The section is
-       redrawn when the answer is in, if Find is still shown. */
+       redrawn when the answer is in, if Find is still shown. A fetch is made under the service's
+       `rev` of that moment; when the service replaced the list while it ran, it is made again. A
+       list that comes in keeps the group, the clicked entry and the open action where they are
+       still in it (§6.6), and the key and the text always. */
     function actLoad() {
       const late = (err) => !!err && err.name === "TimeoutError";
       const one = () => fetch("/rig/actions.json", { cache: "no-cache", signal: AbortSignal.timeout(REQUEST_SECONDS * 1000) })
@@ -2347,15 +2460,50 @@
         })
         .then((json) => actModel(json, M));
       acts.error = null;
+      acts.rev = heard.block ? heard.block.rev : null;
       acts.loading = one()
         .catch((err) => (late(err) ? Promise.reject(err) : new Promise((ok) => setTimeout(ok, ACT_RETRY_MS)).then(one)))
-        .then((model) => { acts.model = model; },
-              (err) => { acts.error = late(err) ? "the dashboard service did not answer within " + REQUEST_SECONDS + " s"
+        .then((model) => { actTake(model); },
+              (err) => { acts.model = null;   // a list that could not be fetched again is not shown as if it were current
+                         acts.error = late(err) ? "the dashboard service did not answer within " + REQUEST_SECONDS + " s"
                                                 : String((err && err.message) || err) || "unknown"; })
         .then(() => {
           acts.loading = null;
-          if (st.page === "find" && root.isConnected) draw(true);
+          if (actStale()) actLoad();
+          else if (st.page === "find" && root.isConnected) draw(true);
         });
+    }
+    function actTake(X) {
+      const has = (id) => id === "ship" || id === "off" || X.groups.some((G) => "g:" + G.id === id && G.actions.length);
+      if (!has(st.grp)) st.grp = "ship";
+      if (st.qgrp && !has(st.qgrp)) st.qgrp = null;
+      if (st.asel && !X.all.some((A) => A.key === st.asel)) st.asel = null;
+      acts.model = X;
+    }
+    /* The service replaced the list since the last fetch was made (its `rev` moved), and there is
+       one to fetch. */
+    function actStale() {
+      const b = heard.block;
+      return acts.wanted && !acts.loading && (acts.model !== null || acts.error !== null) && !!b && b.rev !== acts.rev && actOnDisk();
+    }
+    /* A message: what the service says now. A new `rev` fetches the list again; a list the service
+       now has, and the page was waiting for, is fetched; else only what the service's word changes
+       on the page is drawn again: the source line and the notices, or the pane in the list's place. */
+    function actHear(now) {
+      const was = actWord();
+      heard = now;
+      if (actStale() || acts.wanted && !acts.model && !acts.error && !acts.loading && actOnDisk()) {
+        actLoad();
+      } else if (actWord() !== was && st.page === "find" && st.list === "actions" && root.isConnected) {
+        const wrap = body.querySelector(".find");
+        if (wrap && acts.model && wrap.dataset.phase === "ready") actStatus(wrap);
+        else draw(true);
+      }
+    }
+    // what the service's word and the game's build change on the page
+    function actWord() {
+      const b = heard.block;
+      return JSON.stringify(b ? [b.state, b.list, b.reason, heard.version] : [null, heard.version]);
     }
 
     /* The bridge from Controls: what was typed, among the game's actions (ship and seat ones first). */
@@ -2374,12 +2522,18 @@
       list.appendChild(h("section", "ag ag--bridge", ol));
     }
 
-    /* The Actions list: the state keys and the source line, the rail, the rows. */
+    /* The Actions list: the state keys and the source line, the notices, the rail, the rows. In
+       the list's place, until there is one (§6.6): "Reading the game's actions…" while it is
+       fetched or the service is still reading the game's files for a first list; a pane when the
+       service could not make one (no button: the page cannot start the step), or when the fetch
+       failed (Try again). */
     function drawActions(wrap, q) {
-      const X = acts.model;
-      const phase = X ? "ready" : acts.error ? "fail" : "wait";
-      let top = wrap.querySelector(".act__top"), rail = wrap.querySelector(".rail"), listEl = wrap.querySelector(".act__list");
-      if (wrap.dataset.phase !== phase || !(X ? top && rail && listEl : wrap.querySelector(".act__pane"))) {
+      const X = acts.model, b = heard.block;
+      const noList = !X && !acts.error && !acts.loading && !!b && b.state === "failed" && !actOnDisk();
+      const phase = X ? "ready" : acts.error ? "fail" : noList ? "none " + b.reason : "wait";
+      let top = wrap.querySelector(".act__top"), notes = wrap.querySelector(".act__notes"),
+          rail = wrap.querySelector(".rail"), listEl = wrap.querySelector(".act__list");
+      if (wrap.dataset.phase !== phase || !(X ? top && notes && rail && listEl : wrap.querySelector(".act__pane"))) {
         for (const n of Array.from(wrap.children).slice(1)) n.remove();
         wrap.dataset.phase = phase;
         if (phase === "wait") {
@@ -2393,7 +2547,15 @@
                              h("p", "rig__fail-sub", "The list could not be loaded (" + acts.error + ")."), again));
           return;
         }
+        if (noList) {
+          const why = actReason(b.reason);
+          wrap.appendChild(h("div", "rig__fail frame act__pane act__pane--none", h("p", "rig__fail-t", "The game's actions could not be read"),
+                             h("p", "rig__fail-sub", why.charAt(0).toUpperCase() + why.slice(1) + "."),
+                             h("p", "rig__fail-sub", ACT_NEXT_START)));
+          return;
+        }
         top = h("div", "act__top");
+        notes = h("div", "act__notes");
         rail = h("nav", "rail");
         rail.setAttribute("aria-label", "The game's groups");
         const pane = h("div", "rows");
@@ -2401,7 +2563,7 @@
         listEl = h("div", "act__list");
         scroll.appendChild(listEl);
         pane.append(scroll, more(scroll, pane, null));
-        wrap.append(top, h("div", "act__cols", rail, pane));
+        wrap.append(top, notes, h("div", "act__cols", rail, pane));
       }
       if (phase !== "ready") return;
       const tokens = actTokens(q);
@@ -2432,10 +2594,8 @@
         b.addEventListener("click", () => { if (st.key !== id) change({ key: id, asel: null }, true); });
         keys.appendChild(b);
       }
-      const src = h("p", "act__src", "Game files" + (X.meta.build ? " · build " + X.meta.build : ""));
-      src.title = (X.meta.source || "Read from the game's own files.") + (X.meta.generated ? " The list was built on " + rigWhen(X.meta.generated) +
-                                                                          ", " + X.meta.generated.slice(0, 4) + "." : "");
-      top.append(keys, src);
+      top.appendChild(keys);
+      actStatus(wrap);
 
       drawRail(rail, X, tokens, hit, cur);
 
@@ -2478,9 +2638,22 @@
         }
         listEl.appendChild(ag);
       }
-      // an empty list says why: no match at all, matches elsewhere than the entry clicked, matches in
-      // another state than the key's, or nothing listed (review T064, F1 and F6)
-      if (drawn) return;
+      if (!drawn) actNone(listEl, X, q, tokens, hit, inView, groups, cur, key);
+      // what the game no longer has since the build before (§6.6): a quiet line at the foot of All
+      // ship groups, its labels in the tooltip. It counts every group's (the line is the list's only
+      // word on them), and says so: under All ship groups a bare count read as theirs (review T133, F5)
+      const gone = X.meta.removed;
+      if (!tokens.length && cur === "ship" && gone.length) {
+        const line = h("p", "ar__gone", "Gone from the game since " + (X.meta.previous ? "build " + X.meta.previous : "the build before") + ": " +
+                       gone.length + (gone.length === 1 ? " action" : " actions") + ", in every group");
+        line.title = gone.slice(0, ACT_GONE_TIP).map((x) => x.label + (x.group ? " (" + x.group + ")" : "")).join(", ") +
+                     (gone.length > ACT_GONE_TIP ? ", and " + (gone.length - ACT_GONE_TIP) + " more" : "");
+        listEl.appendChild(line);
+      }
+    }
+    /* An empty list says why: no match at all, matches elsewhere than the entry clicked, matches in
+       another state than the key's, or nothing listed (review T064, F1 and F6). */
+    function actNone(listEl, X, q, tokens, hit, inView, groups, cur, key) {
       let none = null;
       if (tokens.length) {
         const all = X.all.filter(hit);
@@ -2498,6 +2671,59 @@
       }
       if (none) listEl.appendChild(h("p", "find__none", none));
     }
+    /* The source line, right of the keys, and the notices under them (ACTIONS.md §6.6): from the
+       list and the service's last word. Drawn with the keys, and alone when only that word
+       changed. One line, in this order of precedence: the service is checking the list; it could
+       not check it ("Not checked"); the running game is another build ("Out of date": not said
+       while the list is being checked, when its "checked again when the service next starts" would
+       not be true); else the build, and "kept" when the game's files were not read. Amber and red
+       come only with their triangle and octagon and a sentence. */
+    function actStatus(wrap) {
+      const X = acts.model, b = heard.block;
+      const top = wrap.querySelector(".act__top"), notes = wrap.querySelector(".act__notes");
+      const busy = !!b && (b.state === "checking" || b.state === "building");
+      const failed = !!b && b.state === "failed";
+      const stale = !busy && !!heard.version && heard.version !== X.meta.build;
+      const build = X.meta.build ? " · build " + X.meta.build : "";
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(X.meta.generated) ? rigWhen(X.meta.generated) + ", " + X.meta.generated.slice(0, 4) : "";
+      let text = "Game files" + build + (X.meta.kept ? " · kept" : ""), warn = false;
+      let tip = (X.meta.source || "Read from the game's own files.") + (day ? " The list was built on " + day + "." : "");
+      if (busy) {
+        text = "Checking against the game's files…";
+        tip = "The dashboard's service is checking this list against the game's files, MOZA.xml and the rig reference's data. " +
+              "Until it is done, this is the list it has.";
+      } else if (failed) {
+        text = "Not checked" + build;
+        warn = true;
+      } else if (stale) {
+        text = "Out of date" + build;
+        warn = true;
+      } else if (X.meta.kept) {
+        tip = "The game's files could not be read when this list was last built, so its part from the game was kept from the list " +
+              "before. They are read again when the dashboard's service next starts.";
+      }
+      const src = h("p", "act__src" + (warn ? " act__src--warn" : ""), warn ? icon("warn") : null, text);
+      src.title = tip;
+      const old = top.querySelector(".act__src");
+      if (old) old.replaceWith(src);
+      else top.appendChild(src);
+      notes.textContent = "";
+      const note = (kind, kids) => h("div", "act__note act__note--" + kind, icon(kind === "bad" ? "stop" : "warn"), h("p", "act__note-t", kids));
+      if (failed) {
+        notes.appendChild(note("warn", "The list could not be checked when the dashboard started: " + actReason(b.reason) + ". " +
+          (X.meta.build ? "This is the list read from build " + X.meta.build + (day ? " on " + day : "") : "This is the last list that was read") + "."));
+      }
+      if (stale) {
+        notes.appendChild(note("warn", "The game is now build " + heard.version + ". This list was read from " +
+          (X.meta.build ? "build " + X.meta.build : "another build") + ": actions may have been added, renamed or removed since. " +
+          "It is checked again when the dashboard's service next starts."));
+      }
+      for (const P of X.meta.problems) notes.appendChild(note("bad", actProblem(P)));
+    }
+    function actReason(word) {
+      return ACT_REASON.get(word) || ACT_REASON.get("error");
+    }
+
     /* A rail entry's name, as the rail shows it. */
     function actEntryName(X, id) {
       if (id === "ship") return "All ship groups";
@@ -2830,13 +3056,16 @@
       set: (patch) => {
         if (patch.mode && RIG_FILTERS.some((f) => f[0] === patch.mode) && patch.mode !== st.mode) change({ mode: patch.mode }, true);
       },
+      hear: actHear,                   // a message's word on the actions list (rigHear, from vReference)
       // for the page's own tests: what was read, and what is shown (a copy; nothing here changes anything)
       summary: () => ({
         total: M.total, lost: M.lost, state: Object.assign({}, st),
         pages: M.pages.map((p) => ({ id: p.id, device: p.device, rows: p.rows.map((r) => r.id), axes: p.axes.map((r) => r.id),
                                      discs: p.rows.concat(p.axes).reduce((n, r) => n + r.discs.length, 0) })),
-        actions: acts.model ? { total: Object.assign({}, acts.model.total), groups: acts.model.groups.length }
-                 : { loading: !!acts.loading, error: acts.error },
+        actions: Object.assign(acts.model ? { total: Object.assign({}, acts.model.total), groups: acts.model.groups.length }
+                                          : { loading: !!acts.loading, error: acts.error },
+                               { wanted: acts.wanted, rev: acts.rev, heard: heard.block ? Object.assign({}, heard.block) : null,
+                                 version: heard.version }),
       }),
     };
   }

@@ -1193,8 +1193,15 @@ class ActionsList(unittest.TestCase):
         self.assertEqual(re.findall(r"fetch\(\s*\"/rig/actions\.json\"\s*,\s*\{[^}]*\}\)", self.js),
                          ['fetch("/rig/actions.json", { cache: "no-cache", signal: AbortSignal.timeout(REQUEST_SECONDS * 1000) })'])
         self.assertIn('fetch("/rig/actions.json"', self.body("actLoad"))
-        self.assertEqual(len(re.findall(r"(?<!function )\bactLoad\(\)", self.rig)), 2, "actLoad: from actWant and the pane's Try again only")
+        # stage C2: from actWant, the pane's Try again, a message whose `rev` moved (actHear) and a
+        # fetch that ended after it moved (actLoad itself), nowhere else
+        self.assertEqual(len(re.findall(r"(?<!function )\bactLoad\(\)", self.rig)), 4,
+                         "actLoad: from actWant, Try again, actHear and actLoad's own stale fetch only")
         self.assertIn("actLoad()", self.body("actWant"))
+        self.assertIn("actLoad()", self.body("actHear"))
+        self.assertIn("if (actStale()) actLoad();", self.body("actLoad"))
+        self.assertIn("actLoad(); draw(true);", self.body("drawActions"))   # Try again
+        self.assertIn("actOnDisk()", self.body("actWant"), "no fetch while the service says there is no list")
         calls = [m.start() for m in re.finditer(r"(?<!function )\bactWant\(\)", self.rig)]
         find = self.body("drawFind")
         self.assertEqual(len(calls), 1)
@@ -1236,7 +1243,90 @@ class ActionsList(unittest.TestCase):
         self.assertFalse(COLOR_LITERAL.search(block), "a color written in the actions rules")
         for m in re.finditer(r"font-size:\s*(\d+)px", block):
             self.assertGreaterEqual(int(m.group(1)), 18)
-        self.assertIn("opacity: .55", block)                      # a dimmed rail entry (ACTIONS.md §6.2)
+        # a dimmed rail entry (ACTIONS.md §6.2): .55 until stage C2 (under 3:1: review T064, round 2), then
+        # .85, then .70, the user's choice of 2026-12-01 (about 7:47 AM) from c2/sheets/dim_compare.png
+        self.assertIn(".rail__b--dim { opacity: .70; }", block)
+
+    def test_a_dimmed_rail_entry_keeps_3_4_to_1_in_both_looks_on_every_ground(self):
+        """The third text color at the dimmed entry's opacity, composited over each of the three
+        grounds as the browser does (in sRGB), for the default base, the bases SETTINGS.md tables as
+        the hard ones and the worst of 4,096 bases, in the dark and the light look. The floor, 3.4:1,
+        is the worst over the 4,096 bases (every channel 0, 17, ... 255) at the user's .70, rounded
+        down: 3.47:1, base 51,238,255, light look, on --c-pane-2 (computed 2026-12-01; the run takes
+        a minute, so the test keeps the eleven). Review T064 measured 2.64:1 light and 3.02:1 dark
+        at .55."""
+        from scdash import theme as TH
+        block = strip_css_comments(read("style.css"))
+        alpha = float(re.search(r"\.rail__b--dim \{ opacity: (\.\d+|\d(?:\.\d+)?); \}", block).group(1))
+        self.assertIn(".rail__b--dim .rail__name, .rail__b--dim .rail__n, .rail__b--dim .rail__sub { color: var(--c-text-3); }", block)
+        worst = []
+        for base in ((0, 0, 255), (79, 219, 143), (0, 255, 0), (255, 178, 62), (255, 128, 0), (255, 133, 120), (255, 0, 0),
+                     (255, 255, 255), (128, 128, 128), (0, 0, 0), (51, 238, 255)):
+            for look in (TH.DARK, TH.LIGHT):
+                tk = TH.derive(base, look)["tokens"]
+                fg = TH.hex_rgb(tk["--c-text-3"])
+                for ground in ("--c-bg", "--c-pane", "--c-pane-2"):
+                    bg = TH.hex_rgb(tk[ground])
+                    mixed = tuple(round(alpha * f + (1 - alpha) * g) for f, g in zip(fg, bg))
+                    worst.append((TH.contrast(mixed, bg), base, look is TH.LIGHT, ground))
+        low = min(worst)
+        self.assertGreaterEqual(low[0], 3.4, "a dimmed entry at %.2f: %.2f:1 (base %s, light %s, on %s)" % ((alpha,) + low))
+
+    # ---- stage C2: the states (ACTIONS.md §6.6, §10 "The page, the states")
+    REASONS = {
+        "no-game": "Data.p4k was not found",
+        "no-zstd": "Python has no zstd decoder (install the zstandard package)",
+        "no-rig": "the rig reference's data is missing or of another version",
+        "no-profile": "MOZA.xml could not be read",
+        "no-builder": "tools/gamedata.py was not found",
+        "busy": "the game's files were being changed while they were read (a patch, perhaps)",
+        "timeout": "reading the game's files took longer than 30 seconds and was given up",
+        "error": "the reader failed; the service's log has the detail",
+    }
+
+    def test_the_section_hears_the_service_through_vReference_only(self):
+        """vReference hands each message's word on the list to the section (rigHear); render(), the
+        tick and the stream's handler know nothing of it."""
+        self.assertIn("rigHear();", self.body("vReference"))
+        self.assertEqual(len(re.findall(r"(?<!function )\brigHear\(\)", self.js)), 1, "rigHear: called from vReference only")
+        hear = self.body("rigHear")
+        for part in ("payload", ".service", ".actions", ".session", ".version", "rig.api.hear("):
+            self.assertIn(part, hear)
+        self.assertIn("hear: actHear", self.rig)
+        self.assertEqual(len(re.findall(r"(?<!function )\bactHear\(", self.rig)), 0, "actHear: handed to rigHear through the api only")
+        for name in ("rigHear", "actHear", "actStatus", "actStale", "actOnDisk", "rig.heard"):
+            self.assertNotIn(name, self.rest, "%s outside the rig section (render(), the tick, the stream)" % name)
+        render = self.js[self.js.index("function render(p)"):self.js.index("function tick0(")]
+        tick = self.js[self.js.index("function tick()"):self.js.index("function quiet()")]
+        for text in (render, tick):
+            self.assertNotIn("actions", text)
+            self.assertNotIn("rig.", text)
+
+    def test_the_reasons_are_the_design_s_sentences_and_no_state_offers_a_button(self):
+        got = dict(re.findall(r'\["([a-z-]+)", "([^"]+)"\]', self.rig[self.rig.index("const ACT_REASON"):self.rig.index("const ACT_NEXT_START")]))
+        self.assertEqual(got, self.REASONS)
+        self.assertIn('const ACT_NEXT_START = "It is tried again when the dashboard\'s service next starts.";', self.rig)
+        self.assertIn('ACT_REASON.get(word) || ACT_REASON.get("error")', self.body("actReason"), "a word the page does not know is the reader's failure")
+        draw = self.body("drawActions")
+        pane = draw[draw.index("if (noList) {"):draw.index("top = h(\"div\", \"act__top\");")]
+        self.assertNotIn("rigButton", pane, "the page cannot start the step: no button in the pane")
+        self.assertNotIn("button", pane.replace("rigButton", ""))
+        status = self.body("actStatus")
+        self.assertNotIn("rigButton", status)
+        for text in ("Checking against the game's files…", "Not checked", "Out of date", " · kept",
+                     "The list could not be checked when the dashboard started: ", "The game is now build ",
+                     "actions may have been added, renamed or removed since. ", "It is checked again when the dashboard's service next starts."):
+            self.assertIn(text, status)
+        # amber with the triangle, red with the octagon
+        self.assertIn('icon(kind === "bad" ? "stop" : "warn")', status)
+        self.assertIn('warn ? icon("warn") : null', status)
+
+    def test_the_state_rules_take_the_page_s_tokens(self):
+        raw = read("style.css")
+        block = strip_css_comments(raw[raw.index("/* the list's states (ACTIONS.md §6.6, stage C2)"):raw.index("the arrangements, by the region's shape")])
+        self.assertIn(".act__src--warn { color: var(--c-warn); }", block)
+        self.assertIn(".act__note--bad { border-left-color: var(--c-bad); }", block)
+        self.assertFalse(COLOR_LITERAL.search(block), "a color written in the state rules")
 
 
 

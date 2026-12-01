@@ -798,16 +798,28 @@ def act_extend(sample):
 
 
 def act_list():
-    """The page tests' actions.json, as a dict."""
+    """The page tests' actions.json, as a dict. Stage C2: its build is the one the scenes' log
+    names, and it has no problem (the builder's test profile makes six on purpose). A list of
+    another build than the running game's, or one with problems, draws notices of its own
+    (ACTIONS.md §6.6); the tests of those states write them in (ActionStatesInTheBrowser)."""
     import test_actions as TA                    # here, not at the top: the rig page's own tests above need none of it
     gd, prof = TA.gamedata, TA.profile_of()
     prev = json.loads(gd.dump(gd.build_actions(TA.sample_game(act_extend(TA.load_sample())), prof, RIG, None,
                                                today=ACT_TODAY, code="c0de")))
-    return json.loads(gd.dump(gd.build_actions(TA.sample_game(act_extend(TA.sample_b())), prof, RIG, prev,
-                                               today=ACT_TODAY, code="c0de")))
+    listing = json.loads(gd.dump(gd.build_actions(TA.sample_game(act_extend(TA.sample_b())), prof, RIG, prev,
+                                                  today=ACT_TODAY, code="c0de")))
+    listing["_meta"]["build"]["version"] = LOG_BUILD
+    global BUILDER_PROBLEMS
+    BUILDER_PROBLEMS = listing["_meta"]["problems"]        # the builder's own, in gamedata's shapes (review T133, F6)
+    listing["_meta"]["problems"] = []
+    return listing
 
 
-LIST = GROUPS = None
+# the running game's build in the scenes' log (run_a.log's "FileVersion" line: state.session.version)
+LOG_BUILD = re.search(rb"FileVersion: (\S+)", lib.sample_bytes("run_a.log")).group(1).decode("ascii")
+
+
+LIST = GROUPS = BUILDER_PROBLEMS = None
 
 
 def act_load():
@@ -1470,9 +1482,11 @@ class ActionsInTheBrowser(unittest.TestCase):
         self.assertEqual([e for e, _, c, _ in self.drawn()["rail"] if c == "true"], ["g:spaceship_movement"])
         self.entry("ship")
 
-    def test_a_dimmed_entry_is_at_55_percent(self):
+    def test_a_dimmed_entry_is_at_70_percent(self):
         """Under Mining or Salvage a ship group dead in that mode is dimmed; under Flight only one
-        dead in all three of its modes; a mode not known is never dead (ACTIONS.md §6.2)."""
+        dead in all three of its modes; a mode not known is never dead (ACTIONS.md §6.2). At .70,
+        the user's choice of 2026-12-01 (.55 was under 3:1: review T064, round 2; the contrast is
+        test_page_static's)."""
         ship = [g for g in LIST["groups"] if g["scope"] == "ship" and g["actions"]]
         flight = RIG["live_modes"]["flight"]
         # the list has the cases that tell the rule apart: dead in some of Flight's modes only, and modes not known
@@ -1482,7 +1496,7 @@ class ActionsInTheBrowser(unittest.TestCase):
             self.mode(f)
             op = {e: o for e, _, _, o in self.drawn()["rail"]}
             for g in ship:
-                self.assertEqual(op["g:" + g["id"]], "0.55" if act_dead(g, f) else "1", (f, g["id"]))
+                self.assertEqual(op["g:" + g["id"]], "0.7" if act_dead(g, f) else "1", (f, g["id"]))
         self.assertEqual(op["g:spaceship_mining"], "1")
         self.assertTrue(all(o == "1" for o in [o for _, _, _, o in self.drawn()["rail"]]))
 
@@ -1807,6 +1821,7 @@ class ActionsInTheBrowser(unittest.TestCase):
         """F6: a list with no group left the pane blank."""
         alt = copy.deepcopy(LIST)
         alt["groups"] = []
+        alt["_meta"]["removed"] = []             # stage C2: else "Gone since build ..." ends the list too (ActionStatesInTheBrowser)
         with self.alt_page(alt) as page:
             self.assertEqual(self.rows_text(page), "The list holds no action in a ship group")
 
@@ -2255,6 +2270,741 @@ class ActionsInAFrame(unittest.TestCase):
                             " a = sc.getBoundingClientRect(), b = e.getBoundingClientRect(), s = document.getElementById('stage'),"
                             " k = s.getBoundingClientRect().width / s.offsetWidth; return [(b.top - a.top) / k, (a.bottom - b.bottom) / k]; })()"
                             % json.dumps(row))
+
+
+# ---- the list's states (design/actions/ACTIONS.md §6.6, §10 "The page, the states": stage C2)
+# What the service says of the list (`service.actions`) and the running game's build
+# (`state.session.version`) are set in the page's own copy of each message: ACT_STUB wraps the
+# page's EventSource ahead of its script, writes the test's block and version into every message,
+# and can deliver the last one again with new ones. So every state is made, the service's
+# start-up ones included, and nothing about the service is changed. It also counts the page's
+# fetches of the list. Three states are also made by the service itself, with the stand-in
+# builder (ActionStepInTheBrowser below).
+ACT_STUB = r"""
+(() => {
+  const Real = window.EventSource;
+  const ctl = window.__actStub = { block: undefined, version: undefined, last: null, deliver: null, fetches: 0, hold: 0 };
+  const rewrite = (data) => {
+    if (ctl.block === undefined && ctl.version === undefined) return data;
+    let p;
+    try { p = JSON.parse(data); } catch (e) { return data; }
+    if (ctl.block !== undefined && p.service) { if (ctl.block === null) delete p.service.actions; else p.service.actions = ctl.block; }
+    if (ctl.version !== undefined && p.state && p.state.session) p.state.session.version = ctl.version;
+    return JSON.stringify(p);
+  };
+  function Stub(url, opts) {
+    const es = new Real(url, opts), add = es.addEventListener.bind(es);
+    es.addEventListener = (type, fn, o) => {
+      if (type !== "state") return add(type, fn, o);
+      ctl.deliver = () => { if (ctl.last !== null) fn(new MessageEvent("state", { data: rewrite(ctl.last) })); };
+      return add(type, (e) => { ctl.last = e.data; fn(new MessageEvent("state", { data: rewrite(e.data) })); }, o);
+    };
+    return es;
+  }
+  Stub.prototype = Real.prototype;
+  Stub.CONNECTING = Real.CONNECTING; Stub.OPEN = Real.OPEN; Stub.CLOSED = Real.CLOSED;
+  window.EventSource = Stub;
+  ctl.set = (block, version) => {
+    if (block !== "keep") ctl.block = block;
+    if (version !== "keep") ctl.version = version;
+    if (ctl.deliver) ctl.deliver();
+    return true;
+  };
+  const f = window.fetch;
+  // the list's fetches counted, and its answer held `hold` ms when the test sets it
+  window.fetch = function (u) {
+    const r = f.apply(this, arguments);
+    if (!String(u).endsWith("/rig/actions.json")) return r;
+    ctl.fetches += 1;
+    const ms = ctl.hold;
+    return ms > 0 ? r.then((x) => new Promise((ok) => setTimeout(() => ok(x), ms))) : r;
+  };
+})();
+"""
+
+# what the Actions list's states draw: the source line, the notices, the pane in the list's place
+ACT_STATE = r"""
+(() => {
+  const s = document.querySelector(".rig .act__src"), use = s && s.querySelector("use");
+  const pane = document.querySelector(".rig .find .act__pane");
+  return {
+    src: s ? [s.textContent, s.classList.contains("act__src--warn"), use ? use.getAttribute("href") : null, s.title] : null,
+    notes: Array.from(document.querySelectorAll(".rig .act__note")).map((n) => [n.classList.contains("act__note--bad") ? "bad" : "warn",
+             n.querySelector("use").getAttribute("href"), n.querySelector(".act__note-t").textContent]),
+    pane: pane ? [pane.className, Array.from(pane.querySelectorAll("p")).map((p) => p.textContent), pane.querySelectorAll("button").length] : null,
+    rows: document.querySelectorAll(".rig .act__list .ar").length,
+    fetches: window.__actStub ? window.__actStub.fetches : null,
+  };
+})()
+"""
+
+ACT_REASONS = {
+    "no-game": "Data.p4k was not found",
+    "no-zstd": "Python has no zstd decoder (install the zstandard package)",
+    "no-rig": "the rig reference's data is missing or of another version",
+    "no-profile": "MOZA.xml could not be read",
+    "no-builder": "tools/gamedata.py was not found",
+    "busy": "the game's files were being changed while they were read (a patch, perhaps)",
+    "timeout": "reading the game's files took longer than 30 seconds and was given up",
+    "error": "the reader failed; the service's log has the detail",
+}
+ACT_DAY = "Jan 2, 2035"                          # ACT_TODAY as the page writes it
+# the notices are seen: the first one whole in its box at its own height, and a few (up to three) all
+# whole with no scroll (C2's first captures: the box shrank to 2 px beside the list)
+ACT_NOTES_SEEN = r"""
+(() => {
+  const box = document.querySelector('.rig .act__notes');
+  if (!box || !box.children.length) return "";
+  const b = box.getBoundingClientRect(), f = box.firstElementChild.getBoundingClientRect();
+  if (f.height < 30 || f.top < b.top - 1 || f.bottom > b.bottom + 1) return "the first notice is not whole: " + Math.round(f.height) + " px, box " + Math.round(b.height) + " px";
+  if (box.children.length <= 3 && box.scrollHeight > box.clientHeight + 1) return "a few notices scroll: " + box.scrollHeight + " in " + box.clientHeight;
+  return "";
+})()
+"""
+# under 860 px the section scrolls (§6.6): the source line brought into sight, as a reader scrolls to it
+ACT_TO_SOURCE = "document.querySelector('.rig .act__src').scrollIntoView({block: 'nearest'})"
+
+
+def act_block(state, rev=0, has_list=True, reason=None):
+    """A `service.actions` block (STATE.md) for the test list."""
+    return {"state": state, "rev": rev, "has_list": has_list, "build": LOG_BUILD if has_list else None,
+            "generated": ACT_TODAY.isoformat() if has_list else None, "reason": reason}
+
+
+def act_problems():
+    """One problem of every kind the builder writes, and one of a kind it does not."""
+    return [{"kind": "unknown", "map": "spaceship_movement", "action": "v_x", "inputs": ["js2_button9"]},
+            {"kind": "no-row", "map": "spaceship_movement", "action": "v_y", "inputs": ["js1_button44"]},
+            {"kind": "wrong-map", "map": "spaceship_view", "action": "v_z", "inputs": ["js1_button3"], "defined_in": ["seat_general"]},
+            {"kind": "multi-bind", "map": "spaceship_movement", "action": "v_m", "inputs": ["js2_rotz", "kb1_s", "js1_button29"]},
+            {"kind": "other-device", "map": "spaceship_movement", "action": "v_m", "inputs": ["js2_rotz", "kb1_s", "js1_button29"]},
+            {"kind": "multi-bind", "map": "spaceship_movement", "action": "v_autoland", "inputs": ["js2_button10", "js1_ "]},
+            {"kind": "other-device", "map": "spaceship_movement", "action": "v_c", "inputs": ["kb1_c", "js1_ "]},
+            {"kind": "other-device", "map": "spaceship_movement", "action": "v_o", "inputs": [""]},
+            {"kind": "extra-default", "map": "spaceship_targeting", "action": "v_e", "inputs": ["button3", "lalt+button4"]},
+            {"kind": "unchecked", "map": "spaceship_movement", "action": "v_u", "inputs": ["js2_button2"]},
+            {"kind": "<b>odd</b>", "map": "spaceship_movement", "action": "v_w", "inputs": ["js1_button1"]}]
+
+
+ACT_PROBLEM_TEXT = [
+    "MOZA.xml binds js2 button9 to spaceship_movement / v_x, which this build of the game does not have. That binding is dead.",
+    "MOZA.xml binds js1 button44 to spaceship_movement / v_y, which the rig reference has no control for: its data is older than the profile.",
+    "MOZA.xml binds js1 button3 to spaceship_view / v_z, but this build of the game has that action in seat_general. The game drops a "
+    "binding filed in another group: that binding is dead.",
+    "MOZA.xml gives spaceship_movement / v_m more than one input (js2 rotz, kb1 s, js1 button29). The game keeps one joystick input for an "
+    "action: the last, js1 button29.",
+    # review T133, F1: the pair the builder writes for one action bound to both kinds; F2: a clear kept last
+    "MOZA.xml binds spaceship_movement / v_m to kb1 s as well, which is not a joystick input; the action's joystick slot holds js1 button29.",
+    "MOZA.xml gives spaceship_movement / v_autoland more than one input (js2 button10, a clear of js1). The game keeps one joystick input "
+    "for an action: the last, a clear, which empties the slot (and removes a game default it had).",
+    "MOZA.xml binds spaceship_movement / v_c to kb1 c as well, which is not a joystick input; the action's joystick slot holds a clear "
+    "(the slot is emptied).",
+    "MOZA.xml binds spaceship_movement / v_o to an empty input, which is not a joystick input: the action's joystick slot stays as the game has it.",
+    "The game gives spaceship_targeting / v_e more than one joystick default, or one with a modifier (button3, lalt+button4): the list takes "
+    "the first plain one as its default on joystick 1.",
+    "MOZA.xml binds js2 button2 to spaceship_movement / v_u, which the list kept from the last build does not hold: the game's files could not "
+    "be read, so it is not checked.",
+    "MOZA.xml: a problem with spaceship_movement / v_w (js1 button1) of a kind this page does not know: <b>odd</b>.",
+]
+
+
+@unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class ActionStatesInTheBrowser(unittest.TestCase):
+    """§6.6's states, each said in the page's copy of the service's messages (ACT_STUB), on a real
+    instance serving the test list. One page per test: what the page fetched and when is part of
+    each state."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scene = ActScene(act_load()).start()
+        cls.target = cls.scene.inst.data / "rig" / "actions.json"
+        cls.saved = cls.target.read_bytes()
+        cls.edge = None
+        try:
+            cls.edge = T.Edge(T.find_edge())
+        except Exception:
+            cls.tearDownClass()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            if cls.edge:
+                cls.edge.close()
+        finally:
+            cls.scene.stop()
+
+    def tearDown(self):
+        self.target.write_bytes(self.saved)
+
+    @contextlib.contextmanager
+    def page(self, block="keep", version="keep", listing=None, size=(1920, 1080, "on"), actions=True):
+        """A page whose messages say `block` and `version` from the first one ("keep": what the
+        service sends), on Find, on the Actions list when `actions`. `listing` is written over the
+        service's list for it (tearDown puts it back)."""
+        if listing is not None:
+            self.write(listing)
+        init = "(() => { const s = window.__actStub;%s%s })();" % (
+            "" if block == "keep" else " s.block = %s;" % json.dumps(block),
+            "" if version == "keep" else " s.version = %s;" % json.dumps(version))
+        p = self.edge.new_page(self.scene.url, before=(ACT_STUB, init))
+        try:
+            p.size(size[0], size[1])
+            self.assertTrue(p.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20))
+            p.js("document.documentElement.dataset.terminal = %s" % json.dumps(size[2]))
+            p.click("#sw-rig")
+            self.assertTrue(p.wait("window.scdash.rig() !== null", 20))
+            p.click('.rig .tab[data-page="find"]')
+            self.assertTrue(p.wait("window.scdash.rig().state.page === 'find'", 5))
+            time.sleep(T.SETTLE)
+            if actions:
+                self.to_list(p, "actions")
+            yield p
+        finally:
+            p.close()
+            self.edge.browser.call("Target.closeTarget", {"targetId": p.target_id})
+
+    # helpers
+    def write(self, listing):
+        self.target.write_text(json.dumps(listing), encoding="utf-8")
+
+    def say(self, p, block="keep", version="keep"):
+        """The last message again, saying `block` and `version`."""
+        p.js("window.__actStub.set(%s, %s)" % (json.dumps(block), json.dumps(version)))
+        time.sleep(0.3)
+
+    def drawn(self, p):
+        return p.js(ACT_STATE)
+
+    def to_list(self, p, which):
+        if p.js("window.scdash.rig().state.list") != which:
+            p.click('.rig .seg__b[data-list="%s"]' % which)
+            self.assertTrue(p.wait("window.scdash.rig().state.list === %s" % json.dumps(which), 5))
+            time.sleep(T.SETTLE)
+
+    def type(self, p, text):
+        p.js("(() => { const i = document.querySelector('.rig .find__in'); i.value = %s; i.dispatchEvent(new Event('input')); })()" % json.dumps(text))
+        self.assertTrue(p.wait("window.scdash.rig().state.q === %s" % json.dumps(text), 5))
+        time.sleep(T.SETTLE)
+
+    def click(self, p, selector):
+        p.js("document.querySelector(%s).scrollIntoView({block: 'nearest'})" % json.dumps(selector))
+        p.click(selector)
+        time.sleep(T.SETTLE)
+
+    def listed(self, p):
+        self.assertTrue(p.wait("!!document.querySelector('.rig .act__list .ar')", 15), self.drawn(p))
+
+    def controls_work(self, p):
+        """The Controls list is the rig's, whatever the Actions list's state, and finds by number."""
+        self.to_list(p, "controls")
+        self.assertEqual(p.js("document.querySelectorAll('.rig .find .rr').length"), len(RIG["rows"]))
+        self.type(p, "29")
+        self.assertTrue(p.js("Array.from(document.querySelectorAll('.rig .find .rr')).some((n) => n.dataset.key === 'js1-29')"))
+        self.type(p, "")
+        self.to_list(p, "actions")
+
+    def plain(self):
+        return "Game files · build " + LOG_BUILD
+
+    # the first table of §6.6
+    def test_checking_then_building_without_a_list_then_ready_fetches_only_once_there_is_one(self):
+        with self.page(block=act_block("checking", has_list=False)) as p:
+            self.assertTrue(p.wait("!!document.querySelector('.rig .act__pane.rig__wait')", 10), self.drawn(p))
+            d = self.drawn(p)
+            self.assertEqual(d["pane"][1:], [[], 0])
+            self.assertEqual(p.js("document.querySelector('.rig .act__pane').textContent"), "Reading the game's actions…")
+            self.assertEqual(d["fetches"], 0, "fetched while the service has no list")
+            self.controls_work(p)
+            self.assertEqual(self.drawn(p)["fetches"], 0, "typing on Controls fetched while the service has no list")
+            self.say(p, act_block("building", has_list=False))
+            d = self.drawn(p)
+            self.assertEqual((d["fetches"], d["rows"], p.js("document.querySelector('.rig .act__pane').textContent")),
+                             (0, 0, "Reading the game's actions…"))
+            self.say(p, act_block("ready", rev=1))
+            self.listed(p)
+            d = self.drawn(p)
+            self.assertEqual(d["fetches"], 1)
+            self.assertEqual(d["src"][:3], [self.plain(), False, None])
+            self.assertEqual(d["notes"], [])
+            self.assertEqual(p.js("window.scdash.rig().actions.rev"), 1)
+
+    def test_building_with_a_list_then_a_new_rev_fetches_again_and_keeps_what_still_exists(self):
+        with self.page(block=act_block("building")) as p:
+            self.listed(p)
+            d = self.drawn(p)
+            self.assertEqual(d["src"][:3], ["Checking against the game's files…", False, None])
+            self.assertIn("checking this list against the game's files", d["src"][3])
+            self.assertEqual((d["notes"], d["fetches"]), ([], 1))
+            # a group, a key, an open action
+            self.click(p, '.rig .rail__b[data-entry="g:spaceship_movement"]')
+            self.click(p, '.rig .akey[data-key="unbound"]')
+            self.click(p, act_sel("spaceship_movement", "v_ifcs_toggle_esp") + " .rr__n")
+            self.assertEqual(p.js("window.scdash.rig().state.asel"), "spaceship_movement/v_ifcs_toggle_esp")
+            # the service replaces the list: one label renamed
+            new = copy.deepcopy(LIST)
+            esp = next(a for g in new["groups"] if g["id"] == "spaceship_movement" for a in g["actions"] if a["id"] == "v_ifcs_toggle_esp")
+            esp["label"] = "E.S.P. as the new list names it"
+            self.write(new)
+            self.say(p, act_block("ready", rev=1))
+            self.assertTrue(p.wait("document.querySelector(%s) && document.querySelector(%s).textContent.includes('as the new list names it')"
+                                   % ((json.dumps(act_sel("spaceship_movement", "v_ifcs_toggle_esp")),) * 2), 10), self.drawn(p))
+            s = p.js("window.scdash.rig().state")
+            self.assertEqual((s["grp"], s["key"], s["asel"], s["list"]), ("g:spaceship_movement", "unbound", "spaceship_movement/v_ifcs_toggle_esp", "actions"))
+            self.assertTrue(p.js("!!document.querySelector(%s)" % json.dumps(act_sel("spaceship_movement", "v_ifcs_toggle_esp") + ".rr--sel")))
+            d = self.drawn(p)
+            self.assertEqual((d["fetches"], d["src"][0]), (2, self.plain()))
+            # text typed, an entry clicked (which closes the open action, as in C1), the action opened
+            # again; then a list without the open action
+            self.type(p, "toggle")
+            self.click(p, '.rig .rail__b[data-entry="g:spaceship_movement"]')
+            self.click(p, act_sel("spaceship_movement", "v_ifcs_toggle_esp") + " .rr__n")
+            s = p.js("window.scdash.rig().state")
+            self.assertEqual((s["qgrp"], s["asel"]), ("g:spaceship_movement", "spaceship_movement/v_ifcs_toggle_esp"))
+            newer = copy.deepcopy(new)
+            g = next(g for g in newer["groups"] if g["id"] == "spaceship_movement")
+            g["actions"] = [a for a in g["actions"] if a["id"] != "v_ifcs_toggle_esp"]
+            self.write(newer)
+            self.say(p, act_block("ready", rev=2))
+            self.assertTrue(p.wait("window.__actStub.fetches === 3 && !window.scdash.rig().actions.loading", 10), self.drawn(p))
+            s = p.js("window.scdash.rig().state")
+            self.assertEqual((s["q"], s["qgrp"], s["key"], s["asel"]), ("toggle", "g:spaceship_movement", "unbound", None))
+            self.assertEqual(p.js("document.querySelector('.rig .find__in').value"), "toggle")
+            # a group the next list does not have: All ship groups
+            self.type(p, "")
+            gone = copy.deepcopy(newer)
+            gone["groups"] = [g for g in gone["groups"] if g["id"] != "spaceship_movement"]
+            self.write(gone)
+            self.say(p, act_block("ready", rev=3))
+            self.assertTrue(p.wait("window.__actStub.fetches === 4 && !window.scdash.rig().actions.loading", 10), self.drawn(p))
+            s = p.js("window.scdash.rig().state")
+            self.assertEqual((s["grp"], s["key"]), ("ship", "unbound"))
+            self.assertEqual(p.js("document.querySelector('.rig .rail__b[aria-current=\"true\"]').dataset.entry"), "ship")
+            # the same rev again fetches nothing
+            self.say(p, act_block("ready", rev=3))
+            time.sleep(0.5)
+            self.assertEqual(self.drawn(p)["fetches"], 4)
+            # a new list that cannot be read is not drawn as the old one: the pane, with Try again
+            bad = copy.deepcopy(gone)
+            bad["_meta"]["schema"] = 2
+            self.write(bad)
+            self.say(p, act_block("ready", rev=4))
+            self.assertTrue(p.wait("!!document.querySelector('.rig .act__pane.rig__fail')", 10), self.drawn(p))
+            self.assertEqual(self.drawn(p)["rows"], 0)
+            self.write(gone)
+            time.sleep(T.SETTLE)
+            p.click(".rig .act__pane .pbtn")
+            self.listed(p)
+            self.assertEqual(p.js("window.scdash.rig().state.key"), "unbound")
+
+    def test_with_text_typed_controls_say_how_many_match(self):
+        """Review T064, round 2: with the count gone from Find's bar (C1's fix F3), nothing said how
+        many controls match ("25 of 96"). The list's head says it now; nothing with no text, and
+        nothing over "Nothing on the rig matches"."""
+        with self.page(actions=False) as p:
+            self.assertFalse(p.js("!!document.querySelector('.rig .find__tally')"))
+            for q in ("hat", "29", "throttle"):
+                self.type(p, q)
+                n = p.js("new Set(Array.from(document.querySelectorAll('.rig .find__list .rr:not(.ar)')).map((r) => r.dataset.key)).size")
+                self.assertGreater(n, 0, q)
+                self.assertEqual(p.js("document.querySelector('.rig .find__list').firstElementChild.textContent"),
+                                 "%d of %d controls %s “%s”" % (n, len(RIG["rows"]), "matches" if n == 1 else "match", q))
+            self.type(p, "zzzz")
+            self.assertFalse(p.js("!!document.querySelector('.rig .find__tally')"))
+            self.assertIn("Nothing on the rig matches", p.js("document.querySelector('.rig .find__list').textContent"))
+            self.type(p, "")
+            self.assertFalse(p.js("!!document.querySelector('.rig .find__tally')"))
+
+    def test_ready_and_no_word_from_the_service_draw_the_list_as_the_game_s(self):
+        for block in (act_block("ready"), None):
+            with self.page(block=block) as p:
+                self.listed(p)
+                d = self.drawn(p)
+                self.assertEqual((d["src"][:3], d["notes"], d["fetches"]), ([self.plain(), False, None], [], 1), block)
+
+    def test_failed_with_a_list_says_not_checked_and_why_for_each_reason(self):
+        with self.page(block=act_block("failed", reason="no-game")) as p:
+            self.listed(p)
+            for word, why in list(ACT_REASONS.items()) + [("constructor", ACT_REASONS["error"]), ("", ACT_REASONS["error"])]:
+                self.say(p, act_block("failed", reason=word))
+                d = self.drawn(p)
+                self.assertEqual(d["src"][:3], ["Not checked · build " + LOG_BUILD, True, "#i-warn"], word)
+                self.assertEqual(d["notes"], [["warn", "#i-warn", "The list could not be checked when the dashboard started: %s. This is the "
+                                                                 "list read from build %s on %s." % (why, LOG_BUILD, ACT_DAY)]], word)
+                self.assertEqual(p.js(ACT_NOTES_SEEN), "", word)
+                self.assertGreater(d["rows"], 0)
+            self.assertEqual(self.drawn(p)["fetches"], 1, "a new word with the same rev fetched the list again")
+            self.controls_work(p)
+
+    def test_failed_without_a_list_is_a_pane_with_no_button_and_fetches_nothing(self):
+        with self.page(block=act_block("failed", has_list=False, reason="no-game")) as p:
+            self.assertTrue(p.wait("!!document.querySelector('.rig .act__pane--none')", 10), self.drawn(p))
+            for word, why in ACT_REASONS.items():
+                self.say(p, act_block("failed", has_list=False, reason=word))
+                d = self.drawn(p)
+                self.assertEqual(d["pane"][1:], [["The game's actions could not be read", why[0].upper() + why[1:] + ".",
+                                                  "It is tried again when the dashboard's service next starts."], 0], word)
+                self.assertEqual(p.js("document.querySelectorAll('.rig .find button:not(.seg__b)').length"), 0, "a button in the pane")
+            self.assertEqual(self.drawn(p)["fetches"], 0)
+            self.controls_work(p)
+            self.assertEqual(self.drawn(p)["fetches"], 0)
+
+    def test_a_list_of_another_schema_is_the_failed_fetch_pane_and_controls_work(self):
+        alt = copy.deepcopy(LIST)
+        alt["_meta"]["schema"] = 2
+        with self.page(listing=alt) as p:
+            self.assertTrue(p.wait("!!document.querySelector('.rig .act__pane.rig__fail')", 15), self.drawn(p))
+            d = self.drawn(p)
+            self.assertIn("could not be loaded", " ".join(d["pane"][1]))
+            self.assertEqual(d["pane"][2], 1, "Try again")
+            self.assertEqual(d["fetches"], 2)                 # the fetch and its one retry
+            self.controls_work(p)
+            # a new rev with a list of schema 1 is fetched by itself (the scene's own step made rev 1)
+            self.write(LIST)
+            self.say(p, act_block("ready", rev=7))
+            self.listed(p)
+            self.assertEqual(self.drawn(p)["fetches"], 3)
+
+    # the second table of §6.6
+    def test_another_build_of_the_game_is_out_of_date_except_while_the_list_is_checked(self):
+        stale = ["warn", "#i-warn", "The game is now build 4.11.0.999. This list was read from build %s: actions may have been added, "
+                 "renamed or removed since. It is checked again when the dashboard's service next starts." % LOG_BUILD]
+        with self.page(block=act_block("ready"), version="4.11.0.999") as p:
+            self.listed(p)
+            d = self.drawn(p)
+            self.assertEqual(d["src"][:3], ["Out of date · build " + LOG_BUILD, True, "#i-warn"])
+            self.assertEqual(d["notes"], [stale])
+            self.say(p, act_block("building"))
+            d = self.drawn(p)
+            self.assertEqual((d["src"][0], d["notes"]), ("Checking against the game's files…", []))
+            self.say(p, act_block("failed", reason="busy"))
+            d = self.drawn(p)
+            self.assertEqual(d["src"][0], "Not checked · build " + LOG_BUILD)
+            self.assertEqual([n[0] for n in d["notes"]], ["warn", "warn"])
+            self.assertEqual(d["notes"][1], stale)
+            self.say(p, act_block("ready"), LOG_BUILD)
+            d = self.drawn(p)
+            self.assertEqual((d["src"][0], d["notes"]), (self.plain(), []))
+            self.say(p, "keep", "")                                # no version in the log yet
+            self.assertEqual(self.drawn(p)["notes"], [])
+            self.assertEqual(self.drawn(p)["fetches"], 1)
+
+    def test_a_list_whose_game_files_were_not_read_is_kept(self):
+        alt = copy.deepcopy(LIST)
+        alt["_meta"]["game_read"] = False
+        with self.page(listing=alt) as p:
+            self.listed(p)
+            d = self.drawn(p)
+            self.assertEqual(d["src"][:3], [self.plain() + " · kept", False, None])
+            self.assertIn("could not be read", d["src"][3])
+            self.assertIn("read again when the dashboard's service next starts", d["src"][3])
+
+    def test_each_problem_is_a_red_notice_with_its_sentence(self):
+        alt = copy.deepcopy(LIST)
+        alt["_meta"]["problems"] = act_problems()
+        with self.page(listing=alt) as p:
+            self.listed(p)
+            d = self.drawn(p)
+            self.assertEqual(d["notes"], [["bad", "#i-stop", t] for t in ACT_PROBLEM_TEXT])
+            self.assertFalse(p.js("!!document.querySelector('.rig .act__notes b')"), "markup from the file")
+            # every notice whole, the box scrolls through them, and the list still in sight under them
+            self.assertEqual(p.js(ACT_CUT % json.dumps(".rig .act__note-t")), [])
+            self.assertEqual(p.js(ACT_NOTES_SEEN), "")
+            self.assertEqual(p.js("getComputedStyle(document.querySelector('.rig .act__notes')).overflowY"), "auto")
+            self.assertTrue(p.js("(() => { const l = document.querySelector('.rig .act__list .ar').getBoundingClientRect(),"
+                                 " v = document.getElementById('view').getBoundingClientRect(); return l.top < v.bottom - 40; })()"))
+
+    def test_the_problems_the_builder_writes_read_as_their_sentences(self):
+        """Review T133, F6: the problems as tools/gamedata.py writes them for test_actions' profile
+        (act_list keeps them aside), in their own shapes and order, each read as its sentence."""
+        act_load()
+        self.assertEqual([x["kind"] for x in BUILDER_PROBLEMS], ["multi-bind", "no-row", "other-device", "unknown", "wrong-map", "extra-default"])
+        alt = copy.deepcopy(LIST)
+        alt["_meta"]["problems"] = copy.deepcopy(BUILDER_PROBLEMS)
+        want = [
+            "MOZA.xml gives spaceship_movement / v_strafe_up more than one input (js1 button25, js1 button26). The game keeps one joystick "
+            "input for an action: the last, js1 button26.",
+            "MOZA.xml binds js1 button30 to spaceship_movement / v_hidden_bound, which the rig reference has no control for: its data is "
+            "older than the profile.",
+            "MOZA.xml binds spaceship_movement / v_ifcs_toggle_esp to kb1 e, which is not a joystick input: the action's joystick slot "
+            "stays as the game has it.",
+            "MOZA.xml binds js1 button3 to spaceship_view / v_no_such_action, which this build of the game does not have. That binding is dead.",
+            "MOZA.xml binds js1 button4 to spaceship_view / v_pitch_mouse, but this build of the game has that action in spaceship_movement. "
+            "The game drops a binding filed in another group: that binding is dead.",
+            "The game gives spaceship_targeting / v_two_defaults more than one joystick default, or one with a modifier (lctrl+button9, "
+            "button8): the list takes the first plain one as its default on joystick 1.",
+        ]
+        with self.page(listing=alt) as p:
+            self.listed(p)
+            self.assertEqual(self.drawn(p)["notes"], [["bad", "#i-stop", t] for t in want])
+
+    # review T133, F3 and F6: what each message does, and what it must not
+    def test_no_message_fetches_the_list_before_it_is_wanted(self):
+        """No fetch before the list is first wanted, on the per-message path too (actHear): on
+        Controls with nothing typed and on a diagram page, messages saying a list is there, a new
+        rev, a failure and a start fetch nothing; the Actions list then fetches it once."""
+        with self.page(block=act_block("ready"), actions=False) as p:
+            for block in (act_block("ready", rev=5), act_block("failed", reason="busy"), act_block("checking", has_list=False),
+                          act_block("ready", rev=6), None):
+                self.say(p, block)
+            self.assertEqual(self.drawn(p)["fetches"], 0, "a message fetched the list on Controls")
+            p.click('.rig .tab[data-page="%s"]' % RIG["views"][0]["id"])
+            self.assertTrue(p.wait("window.scdash.rig().state.page === %s" % json.dumps(RIG["views"][0]["id"]), 5))
+            time.sleep(T.SETTLE)
+            for rev in (7, 8):
+                self.say(p, act_block("ready", rev=rev))
+            self.assertEqual(self.drawn(p)["fetches"], 0, "a message fetched the list on a diagram page")
+            p.click('.rig .tab[data-page="find"]')
+            self.assertTrue(p.wait("window.scdash.rig().state.page === 'find'", 5))
+            time.sleep(T.SETTLE)
+            self.assertEqual(self.drawn(p)["fetches"], 0)
+            self.to_list(p, "actions")
+            self.listed(p)
+            self.assertEqual((self.drawn(p)["fetches"], p.js("window.scdash.rig().actions.rev")), (1, 8))
+
+    def test_a_new_list_without_the_clicked_entry_drops_it_and_keeps_the_text(self):
+        with self.page(block=act_block("ready")) as p:
+            self.listed(p)
+            self.type(p, "toggle")
+            self.click(p, '.rig .rail__b[data-entry="g:spaceship_movement"]')
+            self.assertEqual(p.js("window.scdash.rig().state.qgrp"), "g:spaceship_movement")
+            gone = copy.deepcopy(LIST)
+            gone["groups"] = [g for g in gone["groups"] if g["id"] != "spaceship_movement"]
+            self.write(gone)
+            self.say(p, act_block("ready", rev=1))
+            self.assertTrue(p.wait("window.__actStub.fetches === 2 && !window.scdash.rig().actions.loading", 10), self.drawn(p))
+            s = p.js("window.scdash.rig().state")
+            self.assertEqual((s["q"], s["qgrp"]), ("toggle", None))
+            self.assertFalse(p.js("!!document.querySelector('.rig .rail__b[aria-current=\"true\"]')"), "an entry marked while text is typed")
+
+    def test_a_new_word_redraws_the_source_line_and_the_notices_only(self):
+        """A message that changes only the service's word (§6: "redraws only the source line and
+        the notices"): the keys, the rail and the rows are not rebuilt."""
+        with self.page(block=act_block("ready")) as p:
+            self.listed(p)
+            p.js("window.__actMut = 0; window.__actObs = new MutationObserver((l) => { window.__actMut += l.length; });"
+                 "for (const s of ['.rig .act__keys', '.rig .rail', '.rig .act__list'])"
+                 " window.__actObs.observe(document.querySelector(s), {subtree: true, childList: true, attributes: true, characterData: true});")
+            self.say(p, act_block("failed", reason="busy"))
+            d = self.drawn(p)
+            self.assertEqual((d["src"][0], len(d["notes"])), ("Not checked · build " + LOG_BUILD, 1))
+            self.say(p, act_block("ready"), "4.11.0.999")
+            self.assertEqual(self.drawn(p)["src"][0], "Out of date · build " + LOG_BUILD)
+            self.assertEqual(p.js("window.__actObs.disconnect(), window.__actMut"), 0, "the keys, the rail or the rows were drawn again")
+
+    def test_a_list_replaced_while_it_was_fetched_is_fetched_again(self):
+        """The service's rev moved while a fetch was on its way: nothing more is asked until it
+        ends, and then the list is fetched again, under the new rev."""
+        with self.page(block=act_block("building"), actions=False) as p:
+            p.js("window.__actStub.hold = 2500")
+            self.to_list(p, "actions")
+            self.say(p, act_block("ready", rev=1))
+            self.assertEqual((self.drawn(p)["fetches"], p.js("window.scdash.rig().actions.loading")), (1, True))
+            p.js("window.__actStub.hold = 0")
+            self.assertTrue(p.wait("window.__actStub.fetches === 2 && !window.scdash.rig().actions.loading && window.scdash.rig().actions.rev === 1", 10),
+                            self.drawn(p))
+            self.listed(p)
+
+    def test_what_is_gone_since_the_build_before_is_one_quiet_line_under_all_ship_groups(self):
+        alt = copy.deepcopy(LIST)
+        alt["_meta"]["previous"] = {"version": "9.9.1.100"}
+        alt["_meta"]["removed"] = [{"group": "spaceship_movement", "id": "v_gone_1", "label": "Gone One", "state": "unbound"},
+                                   {"group": "player", "id": "v_gone_2", "label": "Gone <i>Two</i>", "state": "unbound"},
+                                   {"group": "zz_no_group", "id": "v_gone_3", "label": "Gone Three", "state": "bound"}]
+        line = ".rig .act__list > .ar__gone"
+        with self.page(listing=alt) as p:
+            self.listed(p)
+            self.assertEqual(p.js("document.querySelector('.rig .act__list').lastElementChild.className"), "ar__gone")
+            self.assertEqual(p.js("document.querySelector(%s).textContent" % json.dumps(line)), "Gone from the game since build 9.9.1.100: 3 actions, in every group")
+            self.assertEqual(p.js("document.querySelector(%s).title" % json.dumps(line)),
+                             "Gone One (Flight - Movement), Gone <i>Two</i> (On Foot - All · player), Gone Three (zz_no_group)")
+            self.click(p, '.rig .rail__b[data-entry="g:spaceship_movement"]')
+            self.assertFalse(p.js("!!document.querySelector(%s)" % json.dumps(line)), "under another entry")
+            self.click(p, '.rig .rail__b[data-entry="ship"]')
+            self.type(p, "toggle")
+            self.assertFalse(p.js("!!document.querySelector(%s)" % json.dumps(line)), "with text typed")
+
+    def test_the_narrow_layout_puts_the_rail_above_the_list_and_the_section_scrolls(self):
+        for size in ((820, 1400, "on"), (820, 1400, "off"), (840, 900, "on"), (1280, 800, "on")):   # the last: landscape, the view 755 px
+            with self.page(block=act_block("failed", reason="timeout"), version="4.11.0.999", size=size) as p:
+                self.listed(p)
+                r = p.js("(() => { const q = (s) => document.querySelector(s).getBoundingClientRect(); const a = q('.rig .rail'),"
+                         " b = q('.rig .act__list'), n = q('.rig .act__notes'), rig = document.querySelector('.rig');"
+                         " return {above: a.bottom <= b.top + 1, notes: n.bottom <= a.top + 1, rail: a.height,"
+                         " entry: document.querySelector('.rig .rail__b').getBoundingClientRect().height,"
+                         " scrolls: getComputedStyle(rig).overflowY, over: rig.scrollHeight - rig.clientHeight,"
+                         " view: document.getElementById('view').getBoundingClientRect().width}; })()")
+                self.assertLess(r["view"], 860, (size, r))
+                self.assertTrue(r["above"] and r["notes"], (size, r))
+                self.assertLessEqual(r["rail"], 5 * r["entry"] + 8 + 1, (size, r))
+                self.assertEqual(r["scrolls"], "auto", (size, r))
+                self.assertGreater(r["over"], 100, (size, r))
+                self.assertEqual(p.js(ACT_WIDE), [], size)
+                # Find's bar wraps there: the hint whole on a line of its own, on both lists (C2's captures found it cut)
+                for which in ("actions", "controls", "actions"):
+                    self.to_list(p, which)
+                    self.assertEqual(p.js(ACT_CUT % json.dumps(".rig .find__bar, .rig .find__bar *")), [], (size, which))
+                p.js(ACT_TO_SOURCE)                   # the section scrolls: the line is where the reader scrolls to
+                self.assertEqual(p.js(ACT_SOURCE), "", size)
+
+    def test_no_type_under_18_px_no_inline_style_and_no_cut_source_line_in_any_state(self):
+        """Each state of both tables in the four shapes and the narrow one: nothing under 18 px, no
+        inline style but a rail bar's, nothing wider than its box, the source line whole and in
+        the view, the notices and the pane whole."""
+        kept = copy.deepcopy(LIST)
+        kept["_meta"]["game_read"] = False
+        kept["_meta"]["problems"] = act_problems()[:3]
+        states = [("checking, no list", act_block("checking", has_list=False), "keep", None),
+                  ("failed, no list", act_block("failed", has_list=False, reason="no-zstd"), "keep", None),
+                  ("building", act_block("building"), "keep", None),
+                  ("ready", act_block("ready"), "keep", None),
+                  ("failed, a list", act_block("failed", reason="busy"), "keep", None),
+                  ("failed and out of date", act_block("failed", reason="timeout"), "4." + "1" * 38, None),
+                  ("kept, problems", act_block("ready", rev=1), LOG_BUILD, kept)]
+        problems = []
+        with self.page(block=act_block("checking", has_list=False)) as p:
+            for name, block, version, listing in states:
+                if listing is not None:
+                    self.write(listing)
+                self.say(p, block, version)
+                if block["has_list"]:
+                    self.listed(p)
+                    if listing is not None:
+                        self.assertTrue(p.wait("document.querySelectorAll('.rig .act__note').length === 3", 10), self.drawn(p))
+                for w, hh, term in SHAPES + ((820, 1400, "on"),):
+                    p.size(w, hh)
+                    p.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
+                    time.sleep(0.25)
+                    tag = "%s %dx%d %s" % (name, w, hh, term)
+                    problems += ["%s: %s" % (tag, x) for x in p.js(T.SMALL_TYPE)]
+                    problems += ["%s: inline %s" % (tag, x) for x in p.js(ACT_INLINE)]
+                    problems += ["%s: %s" % (tag, x) for x in p.js(ACT_WIDE)]
+                    problems += ["%s: cut %s" % (tag, x) for x in p.js(ACT_CUT % json.dumps(".rig .act__note-t, .rig .act__pane p, .rig .act__top *"))]
+                    seen = p.js(ACT_NOTES_SEEN)
+                    if seen:
+                        problems.append("%s: %s" % (tag, seen))
+                    if block["has_list"]:
+                        if w < 1000:
+                            p.js(ACT_TO_SOURCE)
+                        src = p.js(ACT_SOURCE)
+                        if src:
+                            problems.append("%s: the source line is %s" % (tag, src))
+                        line = p.js(ACT_SOURCE_LINE)
+                        if line["right"] > 2:
+                            problems.append("%s: the source line %s" % (tag, line))
+                p.size(1920, 1080)
+                p.js("document.documentElement.dataset.terminal = 'on'")
+        self.assertEqual(problems, [])
+
+
+class StepScene(ActScene):
+    """An ActScene whose service finds `on_disk` as its list at the start (or none) and whose
+    stand-in builder does `plan` (actions_standin.py: sleep, copy, code)."""
+
+    def __init__(self, listing, on_disk, plan):
+        super().__init__(listing)
+        rig = self.inst.data / "rig"
+        rig.mkdir(parents=True, exist_ok=True)
+        if on_disk is not None:
+            (rig / "actions.json").write_text(json.dumps(on_disk), encoding="utf-8")
+        plan = dict(plan)
+        if plan.pop("copy", False):
+            plan["copy"] = str(self.listing)          # the scene's `listing`, copied over the list on disk
+        self.standin.write_text(json.dumps(plan), encoding="utf-8")
+
+    def start(self, state="ready"):
+        if self.with_game:
+            self.game.start()
+        with mock.patch.dict(os.environ, {"SCDASH_STANDIN": str(self.standin)}):
+            self.inst.spawn(process=self.game.name, actions=str(STANDIN))
+        if not T.H.wait_until(lambda: self.block().get("state") == state, 30):
+            raise AssertionError("the step did not reach %s: %s" % (state, self.block()))
+        return self
+
+    def block(self):
+        return ((T.H.state(self.inst.port) or {}).get("service") or {}).get("actions") or {}
+
+
+@unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class ActionStepInTheBrowser(unittest.TestCase):
+    """Three states as the service's own step makes them, with the stand-in builder: a list on
+    disk checked while the page is open, then replaced (`rev` 1); a list the builder could not
+    check (exit 13: no-rig); no list and no game (exit 11)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.edge = T.Edge(T.find_edge())
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.edge.close()
+
+    @contextlib.contextmanager
+    def scene(self, on_disk, plan, state):
+        sc = StepScene(act_load(), on_disk, plan)
+        try:
+            sc.start(state)
+            p = self.edge.new_page(sc.url, before=(ACT_STUB,))
+            try:
+                self.assertTrue(p.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20))
+                p.click("#sw-rig")
+                self.assertTrue(p.wait("window.scdash.rig() !== null", 20))
+                p.click('.rig .tab[data-page="find"]')
+                self.assertTrue(p.wait("window.scdash.rig().state.page === 'find'", 5))
+                time.sleep(T.SETTLE)
+                p.click('.rig .seg__b[data-list="actions"]')
+                self.assertTrue(p.wait("window.scdash.rig().state.list === 'actions'", 5))
+                time.sleep(T.SETTLE)
+                yield sc, p
+            finally:
+                p.close()
+                self.edge.browser.call("Target.closeTarget", {"targetId": p.target_id})
+        finally:
+            sc.stop()
+
+    def test_a_list_checked_while_the_page_is_open_then_replaced(self):
+        act_load()
+        old = copy.deepcopy(LIST)
+        esp = next(a for g in old["groups"] if g["id"] == "spaceship_movement" for a in g["actions"] if a["id"] == "v_ifcs_toggle_esp")
+        esp["label"] = "E.S.P. as the old list names it"
+        with self.scene(old, {"sleep": 14, "copy": True}, "building") as (sc, p):
+            self.assertTrue(p.wait("!!document.querySelector('.rig .act__list .ar')", 10), p.js(ACT_STATE))
+            d = p.js(ACT_STATE)
+            self.assertEqual((d["src"][0], d["fetches"]), ("Checking against the game's files…", 1))
+            p.js("document.querySelector('.rig .rail__b[data-entry=\"g:spaceship_movement\"]').click()")
+            time.sleep(T.SETTLE)
+            p.js("document.querySelector(%s).click()" % json.dumps(act_sel("spaceship_movement", "v_ifcs_toggle_esp")))
+            time.sleep(T.SETTLE)
+            self.assertIn("as the old list names it", p.js("document.querySelector(%s).textContent" % json.dumps(act_sel("spaceship_movement", "v_ifcs_toggle_esp"))))
+            self.assertTrue(T.H.wait_until(lambda: sc.block().get("state") == "ready", 30), sc.block())
+            self.assertEqual((sc.block().get("rev"), sc.block().get("has_list")), (1, True))
+            self.assertTrue(p.wait("window.__actStub.fetches === 2 && !window.scdash.rig().actions.loading", 10), p.js(ACT_STATE))
+            sel = act_sel("spaceship_movement", "v_ifcs_toggle_esp")
+            self.assertTrue(p.wait("!!document.querySelector(%s) && !document.querySelector(%s).textContent.includes('old list')"
+                                   % (json.dumps(sel + ".rr--sel"), json.dumps(sel)), 5))
+            d = p.js(ACT_STATE)
+            self.assertEqual((d["src"][0], d["notes"]), ("Game files · build " + LOG_BUILD, []))
+            s = p.js("window.scdash.rig().state")
+            self.assertEqual((s["grp"], s["asel"]), ("g:spaceship_movement", "spaceship_movement/v_ifcs_toggle_esp"))
+            self.assertEqual(p.js("window.scdash.rig().actions.rev"), 1)
+
+    def test_a_list_the_builder_could_not_check(self):
+        with self.scene(act_load(), {"code": 13}, "failed") as (sc, p):
+            self.assertEqual((sc.block().get("reason"), sc.block().get("has_list")), ("no-rig", True))
+            self.assertTrue(p.wait("!!document.querySelector('.rig .act__list .ar')", 10), p.js(ACT_STATE))
+            d = p.js(ACT_STATE)
+            self.assertEqual(d["src"][:2], ["Not checked · build " + LOG_BUILD, True])
+            self.assertEqual([n[2] for n in d["notes"]], ["The list could not be checked when the dashboard started: %s. This is the list "
+                                                          "read from build %s on %s." % (ACT_REASONS["no-rig"], LOG_BUILD, ACT_DAY)])
+
+    def test_no_list_and_no_game(self):
+        with self.scene(None, {"code": 11}, "failed") as (sc, p):
+            self.assertEqual((sc.block().get("reason"), sc.block().get("has_list")), ("no-game", False))
+            self.assertTrue(p.wait("!!document.querySelector('.rig .act__pane--none')", 10), p.js(ACT_STATE))
+            d = p.js(ACT_STATE)
+            self.assertEqual(d["pane"][1:], [["The game's actions could not be read", "Data.p4k was not found.",
+                                              "It is tried again when the dashboard's service next starts."], 0])
+            self.assertEqual(d["fetches"], 0)
 
 
 if __name__ == "__main__":

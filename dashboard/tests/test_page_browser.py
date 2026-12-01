@@ -677,6 +677,15 @@ class PageInTheBrowser(unittest.TestCase):
         self.assertTrue(self.page.wait("document.getElementById('view-host').className === 'v v--%s'" % name, 10),
                         "the page did not draw %s (it shows %s)" % (name, self.shown()))
 
+    def unbusy(self):
+        """Before a click that follows a change through the service: app.js change() holds every
+        control (aria-busy) until the service's answer and MOVED_MS more, and drops a click before
+        that. The view's class changes with the stream's message, which can come before the
+        answer, so a fixed wait after the class raced it (review T064; the same helper as
+        test_page_rig.RigInTheBrowser's)."""
+        self.assertTrue(self.page.wait("!document.querySelector('[aria-busy]')", 10), "a control stayed busy")
+        time.sleep(SETTLE)
+
     # the checks
     def test_every_view_the_service_can_send_has_a_renderer_and_draws(self):
         drawn = self.page.js("window.scdash.views")
@@ -760,19 +769,19 @@ class PageInTheBrowser(unittest.TestCase):
         self.assertTrue(p.wait("document.getElementById('view-host').className === 'v v--mining'", 10))
         self.assertTrue(p.wait("!document.getElementById('pickbar').hidden", 5))
         self.assertEqual(p.js("document.getElementById('sw-live').getAttribute('aria-pressed')"), "false")
-        time.sleep(SETTLE)
+        self.unbusy()
         p.click("#pickbar-live")
         self.assertTrue(p.wait("document.getElementById('view-host').className === %s" % json.dumps(auto), 10))
         self.assertTrue(p.wait("document.getElementById('pickbar').hidden", 5))
-        time.sleep(SETTLE)
+        self.unbusy()
         # the rig reference, and back with the switcher's Live cell
         p.click("#sw-rig")
         self.assertTrue(p.wait("document.getElementById('view-host').className === 'v v--reference'", 10))
         self.assertEqual(p.js("document.getElementById('sw-rig').getAttribute('aria-pressed')"), "true")
-        time.sleep(SETTLE)
+        self.unbusy()
         p.click("#sw-live")
         self.assertTrue(p.wait("document.getElementById('view-host').className === %s" % json.dumps(auto), 10))
-        time.sleep(SETTLE)
+        self.unbusy()
         # a quick timer: named, added, shown, removed
         p.click("#sw-more")
         self.assertTrue(p.wait("!document.getElementById('panel').hidden", 5))
@@ -781,7 +790,7 @@ class PageInTheBrowser(unittest.TestCase):
         p.click("#qmins .qmin")
         self.assertTrue(p.wait("Array.from(document.querySelectorAll('#qlist .qrow__name')).some((n) => n.textContent === 'Tea break')", 10))
         self.assertEqual(p.js("document.getElementById('q-label').value"), "")
-        time.sleep(SETTLE)
+        self.unbusy()
         p.click("#qlist .qdel")
         self.assertTrue(p.wait("!document.querySelector('#qlist .qrow')", 10))
         p.click("#sw-more")
