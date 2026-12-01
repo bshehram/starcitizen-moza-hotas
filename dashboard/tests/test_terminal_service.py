@@ -976,6 +976,11 @@ class OwnProcess(unittest.TestCase):
         for name in env:
             self.assertNotIn(name, names)
         self.assertIn("SCDASH_STANDIN_REPORTS", names, "the rest of the environment is handed on")
+        # T110 (review T125 F5): the service's own two defaults reach the program through its own path,
+        # though every other CLAUDE name is taken out (their values are test_terminal's: the stand-in
+        # prints names only)
+        for name in ("CLAUDE_CODE_HIDE_CWD", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"):
+            self.assertIn(name, names, "%s reaches the program" % name)
 
 
 @unittest.skipUnless(ON_WINDOWS, "the pseudo-console is Windows only")

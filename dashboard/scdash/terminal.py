@@ -66,6 +66,8 @@ EXIT_QUIET_SECONDS = 0.05                # after the program's end: no output fo
 EXIT_QUIET_MAX = 0.2                     # ... or this long at most, then the console is closed
 DRAIN_SECONDS = 3.0                      # the longest the finisher waits for the reader's last piece
 ENV_DROP_PREFIXES = ("CLAUDE", "MCP_", "VSCODE_")
+ENV_DEFAULTS = (("CLAUDE_CODE_HIDE_CWD", "1"),               # no working folder in the start-up logo
+                ("CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION", "false"))   # no prompt suggestions
 BRIEF_OPTION = "--append-system-prompt-file"
 
 # Arguments the configuration may not pass (`command()`, best effort: see the module's docstring).
@@ -277,7 +279,10 @@ def command(program, brief_path, session_id, resume=False, arguments=(), lead=()
 def child_environment(base, persistent_names=()):
     """The program's environment: `base` without every variable whose name starts with CLAUDE,
     MCP_ or VSCODE_ (any letter case), unless the user's or the system's stored environment defines
-    that name (`persistent_names`), and with TERM=xterm-256color and COLORTERM=truecolor. Pure.
+    that name (`persistent_names`), with TERM=xterm-256color and COLORTERM=truecolor, and with each
+    of `ENV_DEFAULTS` (CLAUDE_CODE_HIDE_CWD=1, CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false) whose
+    name is not already in it, in any letter case. So a stored name keeps the value `base` gives it
+    (the user set it on purpose), and an inherited one that is not stored is replaced. Pure.
 
     Why: the service is often started from inside a Claude Code session and inherits about twenty
     of its variables, a messaging token among them [seen 2026-11-28]; handed on, they would tell
@@ -295,6 +300,10 @@ def child_environment(base, persistent_names=()):
         out[name] = value
     out["TERM"] = "xterm-256color"
     out["COLORTERM"] = "truecolor"
+    have = {str(n).upper() for n in out}
+    for name, value in ENV_DEFAULTS:
+        if name not in have:
+            out[name] = value
     return out
 
 

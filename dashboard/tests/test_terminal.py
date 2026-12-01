@@ -953,6 +953,20 @@ class TheEnvironmentReachesTheProgram(unittest.TestCase):
         self.assertEqual(rep["argv"], ["raw", "--append-system-prompt-file", "brief.md", "--name", "Dashboard",
                                        "--session-id", sid])
 
+    def test_the_quiet_start_names_reach_the_program(self):
+        # T110: the two names arrive in the program started through Session. Taken out of the base
+        # and the stored names first, so only child_environment can put them there (the stand-in
+        # reports names, not values; ChildEnvironment checks the values).
+        quiet = {name for name, _ in terminal.ENV_DEFAULTS}
+        base = {k: v for k, v in os.environ.items() if k.upper() not in quiet}
+        stored = {n for n in terminal.persistent_environment_names() if n not in quiet}
+        env = terminal.child_environment(base, stored)
+        with Run(program=PYTHON, arguments=[str(STANDIN), "raw"], env=env) as r:
+            rep = r.report()
+        names = {n.upper() for n in rep["env"]}
+        for name in quiet:
+            self.assertIn(name, names)
+
 
 # ---------------------------------------------------------------------------------- plain units
 
@@ -963,8 +977,43 @@ class ChildEnvironment(unittest.TestCase):
                 "TERM": "dumb", "colorterm": "no"}
         env = terminal.child_environment(base, {"claude_config_dir"})
         self.assertEqual(env, {"PATH": "p", "VSCODEX": "kept: no underscore", "ANTHROPIC_API_KEY": "k",
-                               "CLAUDE_CONFIG_DIR": "c", "TERM": "xterm-256color", "COLORTERM": "truecolor"})
+                               "CLAUDE_CONFIG_DIR": "c", "TERM": "xterm-256color", "COLORTERM": "truecolor",
+                               "CLAUDE_CODE_HIDE_CWD": "1", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false"})
         self.assertEqual(base["TERM"], "dumb")                # pure: the input is left alone
+
+    # T110 (2026-11-30): the user's ask, a quieter start: no working folder in the logo, no prompt
+    # suggestions. Each of these fails with the two defaults taken out of child_environment.
+
+    def test_the_quiet_start_defaults(self):
+        env = terminal.child_environment({"PATH": "p"})
+        self.assertEqual(env["CLAUDE_CODE_HIDE_CWD"], "1")
+        self.assertEqual(env["CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"], "false")
+        self.assertEqual(dict(terminal.ENV_DEFAULTS), {"CLAUDE_CODE_HIDE_CWD": "1",
+                                                       "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false"})
+
+    def test_an_inherited_value_that_is_not_stored_is_replaced(self):
+        # A parent Claude Code session's own setting is not the user's choice for this program.
+        base = {"PATH": "p", "CLAUDE_CODE_HIDE_CWD": "0", "claude_code_enable_prompt_suggestion": "true"}
+        env = terminal.child_environment(base, {"PATH"})
+        self.assertEqual(env, {"PATH": "p", "TERM": "xterm-256color", "COLORTERM": "truecolor",
+                               "CLAUDE_CODE_HIDE_CWD": "1", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false"})
+
+    def test_a_stored_value_wins(self):
+        # The user's or the system's stored environment defines the name: the value the service
+        # inherited is kept, under its own spelling, and no second spelling of the name is added
+        # (Windows would see the name twice).
+        base = {"PATH": "p", "claude_code_hide_cwd": "0", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "true"}
+        before = dict(base)
+        env = terminal.child_environment(base, {"CLAUDE_CODE_HIDE_CWD", "claude_code_enable_prompt_suggestion"})
+        self.assertEqual(env, {"PATH": "p", "claude_code_hide_cwd": "0", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "true",
+                               "TERM": "xterm-256color", "COLORTERM": "truecolor"})
+        self.assertEqual(base, before)                        # pure
+
+    def test_a_stored_name_the_service_did_not_inherit_gets_the_default(self):
+        # Only the stored names are known, not their values: with nothing inherited, the default.
+        env = terminal.child_environment({"PATH": "p"}, {"CLAUDE_CODE_HIDE_CWD"})
+        self.assertEqual(env["CLAUDE_CODE_HIDE_CWD"], "1")
+        self.assertEqual(env["CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"], "false")
 
     def test_persistent_names_are_names(self):
         names = terminal.persistent_environment_names()
