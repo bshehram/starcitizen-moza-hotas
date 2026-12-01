@@ -987,8 +987,9 @@ class TheFrame(unittest.TestCase):
             "@media (max-width: 400px)",
             "window length in width: calc(100vw - 16px)", "window length in height: 37.5dvh",
             "window length in --term-w: 41vw"])
-        self.assertIn("@media (max-height: 800px)", [("@media " + c) for k, c, _ in at_rules(strip_css_comments(self.css))
-                                                     if k == "media"], "the pop-up's own block is there")
+        # stage S4 moved the pop-up's block from 800 px to 1200 px (changed on purpose; TerminalSwitch)
+        self.assertIn("@media (max-height: 1200px)", [("@media " + c) for k, c, _ in at_rules(strip_css_comments(self.css))
+                                                      if k == "media"], "the pop-up's own block is there")
         self.assertEqual(frame_problems(".a { width: 41cqw; height: 100cqh; background: #1vw; }"), [])
         self.assertEqual(frame_problems(self.css), [])
 
@@ -1313,6 +1314,103 @@ class ShipBand(unittest.TestCase):
         # (every rule compared, the first .si--loc one included: review T100's M13)
         got = [(sel[0], " ".join(body.split())) for sel, body in rules(blocks[wide])]
         self.assertEqual(got, list(want.items()) + [(prefix + " > .si--loc", "flex-basis: 0;")])
+
+
+class TerminalSwitch(unittest.TestCase):
+    """Stage S4-B (design/settings/S4-terminal-switch.md, "The page"; test 22 and the rules read as
+    text): the fourth part of the settings pop-up, after Layout; the pop-up's closer spacing from
+    1200 px high; no color literal and no token name in the new code; the help lines and the reasons
+    set as text; the ticket taken before any request and posted whatever the switch; the reload rule
+    in render(), after the service's id, with its age rule and nothing kept in storage. The browser
+    tests are in test_page_terminal.py (`SwitchInThePopUp` and the classes after it)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.html = read("index.html")
+        cls.js = strip_js_comments(read("app.js"))
+        cls.css = strip_css_comments(read("style.css"))
+
+    def body(self, name):
+        got = function_at(self.js, self.js.index("function %s(" % name))
+        self.assertEqual(got[0], name)
+        return got[1]
+
+    def test_the_fourth_part_comes_after_layout_with_two_cells_off_then_on(self):
+        dlg = self.html[self.html.index('<dialog class="set"'):self.html.index("</dialog>")]
+        heads = re.findall(r'<h3 class="cap" id="(set-[\w-]+)">([^<]+)</h3>', dlg)
+        self.assertEqual(heads, [("set-base-h", "Base color"), ("set-app-h", "Appearance"), ("set-lay-h", "Layout"),
+                                 ("set-term-h", "Claude terminal")])
+        part = dlg[dlg.index('aria-labelledby="set-term-h"'):dlg.index('<footer class="set__foot">')]
+        self.assertIn('<div class="seg" role="radiogroup" aria-labelledby="set-term-h">', part)
+        self.assertEqual(re.findall(r'<input type="radio" name="terminal" value="(\w+)"><span>(\w+)</span>', part),
+                         [("off", "Off"), ("on", "On")], "Off first, as on a two-position switch")
+        self.assertRegex(part, r'<p class="set__msg" id="set-term-err" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg>'
+                               r'<span id="set-term-err-t"></span></p>')
+        self.assertIn('<p class="set__help" id="set-term-help"></p>', part, "written by the page")
+        self.assertNotIn("style=", part)
+
+    def test_the_closer_spacing_from_1200_px_and_no_other_new_rule(self):
+        blocks = [(cond, body) for kind, cond, body in at_rules(self.css) if kind == "media" and "max-height" in cond]
+        self.assertEqual([c for c, _ in blocks], ["(max-height: 1200px)"], "the pop-up's one block, moved from 800 px")
+        sels = [s for ss, _ in rules(blocks[0][1]) for s in ss]
+        self.assertEqual(sels, [".set__part", ".set__head", ".set__foot", ".set__made"])
+        self.assertNotIn("set-term", self.css)
+        self.assertNotIn("terminal", " ".join(s for ss, _ in rules(self.css) for s in ss if s.startswith(".set")))
+
+    def test_the_new_code_holds_no_color_and_sets_text_as_text(self):
+        names = ("writeSetTerm", "termReload", "settingsOf", "termStart")
+        start = self.js.index("const SET_TERM_HELP = {")
+        code = [self.js[start:self.js.index("};", start)]] + [self.body(n) for n in names]
+        for text in code:
+            self.assertNotRegex(text, r"--c-", "a token name in app.js")
+            self.assertIsNone(re.search(r"#[0-9a-fA-F]{3,8}\b", text), "a hex color")
+            self.assertNotRegex(text, r"(?i)\b(rgba?|hsla?|light-dark)\s*\(", "a color written in app.js")
+            for bad in ("innerHTML", "insertAdjacentHTML", "outerHTML", "localStorage", "sessionStorage", "document.cookie"):
+                self.assertNotIn(bad, text)
+        self.assertIn("setText(sp.termHelp,", self.body("writeSetTerm"), "the help line is set as text")
+        self.assertEqual(self.body("lineOf").count("sp.termErr"), 1, "refusals are worded under the cells, by say()")
+
+    def test_both_on_wordings_warn_that_off_ends_the_conversation_and_name_resume(self):
+        start = self.js.index("const SET_TERM_HELP = {")
+        help_ = dict(re.findall(r'(\w+): "([^"]*)"', self.js[start:self.js.index("};", start)]))
+        self.assertEqual(sorted(help_), ["off", "replay", "tab", "window"])
+        for k in ("window", "tab"):
+            self.assertIn("Off ends Claude's conversation at once; it stays in Claude Code's own /resume list.", help_[k], k)
+        self.assertEqual(help_["replay"], "No terminal in a replay.")
+        self.assertTrue(help_["window"].startswith("Claude runs in this window's panel."))
+        self.assertTrue(help_["tab"].startswith("Claude runs in the dashboard's own window, not in this tab."))
+        self.assertTrue(help_["off"].startswith("Off: no Claude, and the views take the terminal's room."))
+
+    def test_the_group_is_a_setting_like_the_other_two(self):
+        self.assertIn('terminal: "terminal.enabled"', self.js[self.js.index("const SET_GROUPS ="):self.js.index("\n", self.js.index("const SET_GROUPS ="))])
+        so = self.body("settingsOf")
+        self.assertIn('if (typeof svc.terminal !== "boolean") return null;', so, "a message without the switch is not used")
+        self.assertIn('svc.mode === "live"', so)
+        # one key press is one change: the group is disabled before its choice goes out
+        choose = self.body("chooseSetting")
+        self.assertLess(choose.index("other.disabled = true"), choose.index("sendSetting("))
+
+    def test_the_ticket_leaves_first_and_is_posted_whatever_the_switch(self):
+        start = self.body("termStart")
+        self.assertEqual(start.count("request("), 1, "posted once")
+        self.assertLess(start.index("termTakeTicket()"), start.index("request("), "taken before the post")
+        self.assertLess(start.index('request("/api/terminal/enter"'), start.index("if (!TERM_ON) return;"),
+                        "posted with the terminal off too")
+        self.assertLess(start.index("if (!TERM_LIVE)"), start.index("request("), "never in a replay")
+        tail = self.js[self.js.rindex('guarded("terminal", termWire);'):]
+        self.assertLess(tail.index("termStart()"), tail.index("connect();"), "before the page's first request")
+
+    def test_the_reload_rule_follows_the_service_s_id_in_render(self):
+        render = self.body("render")
+        self.assertLess(render.index("serviceId = id;"), render.index("termReload(svc.terminal)"))
+        self.assertLess(render.index("termReload(svc.terminal)"), render.index("payload = p;"))
+        self.assertIn('if (svc && typeof svc.terminal === "boolean" && termReload(svc.terminal)) return;', render)
+        rel = self.body("termReload")
+        self.assertIn("if (!TERM_LIVE || on === TERM_ON) return false;", rel, "live pages only, against the served switch")
+        self.assertIn("performance.now()", rel)
+        self.assertLess(rel.index("if (age < TERM_RELOAD_MS)"), rel.index("window.location.reload()"))
+        self.assertRegex(self.js, r"const TERM_RELOAD_MS = 3000;")
+        self.assertEqual(len(re.findall(r"\bTERM_ON\s*=", self.js)), 1, "the served switch is read once")
 
 
 if __name__ == "__main__":

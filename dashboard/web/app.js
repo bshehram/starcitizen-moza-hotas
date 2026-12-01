@@ -391,6 +391,9 @@
       }
       serviceId = id;
     }
+    // Stage S4: the terminal switched on or off while the page was open. Its policy and its region are
+    // the ones it was served with, so it loads again (not sooner than TERM_RELOAD_MS after it loaded).
+    if (svc && typeof svc.terminal === "boolean" && termReload(svc.terminal)) return;
     payload = p;
     const c = p.clock || {};
     if (num(c.rate) && c.rate >= 0 && c.rate <= 10000 && num(c.real) && num(c.virtual) &&
@@ -2989,8 +2992,9 @@
 
   /* The settings pop-up (design/settings/SETTINGS.md, "The pop-up", stage S3): a modal <dialog>
      outside the frame, drawn at full size whatever the layout setting does to the page, opened by
-     the gear and by the note's Settings button. Its three settings are the service's
-     (data/config.json): a choice goes out with POST /api/settings, and the controls show what the
+     the gear and by the note's Settings button. Its four settings are the service's
+     (data/config.json; the fourth, the Claude terminal on or off, since stage S4,
+     design/settings/S4-terminal-switch.md): a choice goes out with POST /api/settings, and the controls show what the
      message says the service runs with, never only what was clicked. A choice on its way keeps its
      control busy until a message carries it (SET_HOLD_MS at most); one that was refused goes back,
      with the reason under the control (the toast is on the page, behind the modal), and in the
@@ -3000,7 +3004,16 @@
      are written when it opens, with each message, when the window is resized or the layout changes
      (writeFitNote hands on the frame's percentage) and when the browser's scheme changes. */
   const SET_HOLD_MS = 15000;           // a choice saved and not picked up yet keeps its control busy at most this long
-  const SET_GROUPS = { appearance: "theme.appearance", orientation: "page.orientation" };   // radio name -> key
+  const SET_GROUPS = { appearance: "theme.appearance", orientation: "page.orientation", terminal: "terminal.enabled" };   // radio name -> key
+  // The Claude terminal's help line (stage S4, "What the user sees"): the user's to change. Both "on"
+  // wordings say that Off ends Claude's conversation at once, and where it is kept: there is no other
+  // warning (no confirmation, the user's answer).
+  const SET_TERM_HELP = {
+    off: "Off: no Claude, and the views take the terminal's room. On starts Claude in the dashboard's own window. Changing it reloads every open dashboard page.",
+    window: "Claude runs in this window's panel. Off ends Claude's conversation at once; it stays in Claude Code's own /resume list. Changing it reloads every open dashboard page.",
+    tab: "Claude runs in the dashboard's own window, not in this tab. Off ends Claude's conversation at once; it stays in Claude Code's own /resume list. Changing it reloads every open dashboard page.",
+    replay: "No terminal in a replay.",
+  };
   const SET_BASE = /^\d{1,3},\d{1,3},\d{1,3}$/;
   // The page's own reading of the color field, for the swatch alone: Apply always sends what was
   // typed, and the service decides (theme.parse_base).
@@ -3014,6 +3027,7 @@
     baseMsg: $("set-base-msg"), baseHelp: $("set-base-help"), baseFixed: $("set-base-fixed"), madeT: $("set-made-t"),
     appMsg: $("set-app-msg"), appHelp: $("set-app-help"),
     layErr: $("set-lay-err"), layMsg: $("set-lay-msg"), layMsgT: $("set-lay-msg-t"), layHelp: $("set-lay-help"),
+    termErr: $("set-term-err"), termHelp: $("set-term-help"),
   };
   let setNow = null;                  // what the last message says the service runs with (settingsOf), or null
   let setTyped = false;               // the color field holds text typed and not applied
@@ -3024,15 +3038,22 @@
   let setOpener = null;               // the control that opened it, to have the focus back
   let setRefocus = null;              // a radio group's name: its choice went out, so the focus goes back to it once it is enabled
   let setHeldLines = [];              // the lines saying a choice was not sent because another was on its way
-  const SET_NAMES = { "theme.base": "base color", "theme.appearance": "appearance", "page.orientation": "layout" };   // in the toast
+  let setGoing = null;                // {key, value}: the choice on its way, from the click until its control is free
+  const SET_NAMES = { "theme.base": "base color", "theme.appearance": "appearance", "page.orientation": "layout",
+                      "terminal.enabled": "Claude terminal" };   // in the toast
 
-  function settingsOf(svc) {          // the three settings and what the service made of the base, from a message
+  /* The four settings and what the service made of the base, from a message; its mode (a replay has
+     no terminal). The terminal's switch is `service.terminal`, a boolean (stage S4): a message without
+     one is not used. */
+  function settingsOf(svc) {
     const th = svc && svc.theme, pg = svc && svc.page;
     if (!th || typeof th !== "object" || !pg || typeof pg !== "object") return null;
     if (typeof th.base !== "string" || !SET_BASE.test(th.base)) return null;
     if (!["dark", "light", "system"].includes(th.appearance) || !ORIENTS.has(pg.orientation)) return null;
+    if (typeof svc.terminal !== "boolean") return null;
     return { base: th.base, appearance: th.appearance, orientation: pg.orientation, fixed: th.fixed === true,
-             look: th.accent === "look", pale: num(th.pale) ? th.pale : 0, paleLight: num(th.pale_light) ? th.pale_light : 0 };
+             look: th.accent === "look", pale: num(th.pale) ? th.pale : 0, paleLight: num(th.pale_light) ? th.pale_light : 0,
+             terminal: svc.terminal ? "on" : "off", live: svc.mode === "live" };
   }
   function typedColor(text) {         // [r, g, b] the field's text reads as, or null
     let m = SET_TRIPLE.exec(text) || SET_RGB.exec(text);
@@ -3051,10 +3072,11 @@
     show(el, true);
   }
   function lineOf(key) {
-    return key === "theme.base" ? sp.baseMsg : key === "theme.appearance" ? sp.appMsg : sp.layErr;
+    return key === "theme.base" ? sp.baseMsg : key === "theme.appearance" ? sp.appMsg : key === "terminal.enabled" ? sp.termErr : sp.layErr;
   }
   function settingNow(key) {
-    return !setNow ? null : key === "theme.base" ? setNow.base : key === "theme.appearance" ? setNow.appearance : setNow.orientation;
+    return !setNow ? null : key === "theme.base" ? setNow.base : key === "theme.appearance" ? setNow.appearance
+      : key === "terminal.enabled" ? setNow.terminal : setNow.orientation;
   }
   function radios(name) {
     return Array.from(sp.dlg.querySelectorAll('input[type="radio"][name="' + name + '"]'));
@@ -3072,19 +3094,23 @@
   }
   /* The controls from what the service runs with, except a color field typed in and not applied,
      and a group whose choice is on its way. With no connection, or no message yet, the notice and
-     every setting's control disabled (Close and Done stay). */
+     every setting's control disabled (Close and Done stay). In a replay the terminal's two cells are
+     disabled: a replay has no terminal. */
   function fillSettings() {
     const lost = setNow === null || !ui.offline.hidden;
     show(sp.gone, lost);
     if (lost) setText(sp.goneT, setNow === null && lastMessageAt === null
       ? "Connecting to the dashboard service."
       : "No connection: the dashboard service is not answering. Settings cannot be changed until it is back.");
-    const waiting = setWait ? setWait.key : null;
+    // a group whose choice is on its way, from the click (setGoing) until a message carries it (setWait):
+    // a message that comes before the answer must not enable, check or refocus its cells (review T125 F1)
+    const waiting = setWait ? setWait.key : setGoing ? setGoing.key : null;
     for (const name of Object.keys(SET_GROUPS)) {
       const key = SET_GROUPS[name];
+      const replay = key === "terminal.enabled" && !!setNow && !setNow.live;
       for (const r of radios(name)) {
         if (waiting !== key && setNow) r.checked = r.value === settingNow(key);
-        r.disabled = lost || waiting === key;
+        r.disabled = lost || waiting === key || replay;
       }
       if (setRefocus === name && waiting !== key) refocusGroup();
     }
@@ -3125,6 +3151,7 @@
         " now. By default that is Windows' app mode.");
     }
     writeSetLayout();
+    writeSetTerm();
   }
   function writeSetLayout() {         // the layout's help line, and the amber note when the frame is drawn to fit
     if (!setNow) return;
@@ -3142,6 +3169,20 @@
     }
     show(sp.layMsg, fitted);
   }
+  /* The terminal's help line (stage S4): from the message, and from whether this page is the window
+     with a terminal panel (served with the terminal on, live, and a panel its stream let in: `status`
+     or `taken`; while loading, broken or locked out it is the tab's wording, review T125 F2).
+     While a change is on its way, and until the page reloads for it, it says the change is coming. */
+  function writeSetTerm() {
+    if (!setNow) return;
+    const key = "terminal.enabled";
+    const going = setGoing && setGoing.key === key && !(setSaved && setSaved.key === key) ? setGoing.value : null;
+    const turning = !setNow.live ? null : going || (setNow.terminal !== (TERM_ON ? "on" : "off") ? setNow.terminal : null);
+    setText(sp.termHelp, !setNow.live ? SET_TERM_HELP.replay
+      : turning ? "Turning the terminal " + turning + ". Every open dashboard page reloads when the service has it."
+      : setNow.terminal === "off" ? SET_TERM_HELP.off
+      : TERM_ON && ["status", "taken"].includes(tm.phase) ? SET_TERM_HELP.window : SET_TERM_HELP.tab);
+  }
 
   function openSettings(e) {
     if (sp.dlg.open || (e && e.detail > 1)) return;
@@ -3149,7 +3190,7 @@
     setOpener = e && e.currentTarget ? e.currentTarget : sp.gear;
     setTyped = false;
     sp.field.removeAttribute("aria-invalid");
-    for (const el of [sp.baseMsg, sp.appMsg, sp.layErr]) if (!setSaved || el !== setSaved.line) say(el, null);
+    for (const el of [sp.baseMsg, sp.appMsg, sp.layErr, sp.termErr]) if (!setSaved || el !== setSaved.line) say(el, null);
     fillSettings();
     sp.dlg.showModal();
     sp.gear.setAttribute("aria-expanded", "true");
@@ -3169,9 +3210,11 @@
      one saved and not read back yet says so in the amber line's style; a refusal is worded here. */
   async function sendSetting(key, value, el, line) {
     busy = true;
+    setGoing = { key: key, value: value };
     el.setAttribute("aria-busy", "true");
     say(line, null);
     if (setSaved && setSaved.key === key) setSaved = null;   // a new choice for it: the old line goes
+    if (setNow) writeSetTerm();                    // the terminal's line says the change is coming
     let res = null, timedOut = false;
     try {
       res = await request("/api/settings", { key: key, value: value });
@@ -3215,6 +3258,7 @@
   }
   function releaseControl(el) {
     busy = false;
+    setGoing = null;
     el.removeAttribute("aria-busy");
     for (const line of setHeldLines) say(line, null);   // free again: "not sent" no longer holds
     setHeldLines = [];
@@ -3464,9 +3508,11 @@
 
   /* xterm.js (web/vendor/xterm/, 6.0.0, never edited) in the terminal region, on the program the service
      runs (dashboard/STATE.md, "The terminal"). Only when the page was served with the terminal on, in
-     live mode: otherwise nothing of it loads, no wrapper is installed and no terminal request is made
-     (a replay with the region says so in words). In order: the window's one-time ticket is taken from
-     the address (and the fragment removed) and posted to /api/terminal/enter; two wrappers go in, once;
+     live mode: otherwise nothing of it loads, no wrapper is installed and the one terminal request is
+     the ticket's (a replay with the region says so in words). In order: the window's one-time ticket is
+     taken from the address (and the fragment removed) and, in live mode, posted to /api/terminal/enter
+     whether the terminal is on or off (stage S4: so the window keeps its key when the terminal is
+     turned on); two wrappers go in, once;
      xterm.css, xterm.js and addon-fit.js load as files of their own; the terminal is made and fitted,
      its size posted, and only then is the stream opened, which may start the program.
      - Output is bytes: each `out` is base64 to bytes to term.write (a piece can end inside a character).
@@ -3595,19 +3641,47 @@
     if (typeof window.Terminal !== "function" || !window.FitAddon) throw new Error("not loaded");
   }
 
+  /* The ticket first of all, before the page's first request; posted once, in live mode, the terminal
+     on or off (stage S4). The rest only with the terminal on. */
   async function termStart() {
     const ticket = termTakeTicket();
-    if (!TERM_ON) return;
-    if (!TERM_LIVE) { termPhase("replay"); return; }
-    termPhase("loading");
+    if (!TERM_LIVE) { if (TERM_ON) termPhase("replay"); return; }
+    if (TERM_ON) termPhase("loading");
     if (ticket !== null) {
       try {
         const r = await request("/api/terminal/enter", { ticket: ticket });
         tm.keyless = r.status === 503;
       } catch (err) { /* no answer: the stream says what this window may do */ }
     }
+    if (!TERM_ON) return;
     termWrap();
     termBoot();
+  }
+
+  /* Stage S4, the reload rule (design/settings/S4-terminal-switch.md, "The page"): a live page whose
+     message carries the other switch than the one it was served with (TERM_ON, read once at the load)
+     closes its streams and loads again, so its policy, its region and xterm.js are a fresh page's. A
+     page younger than TERM_RELOAD_MS waits until it is that old and looks again at the newest message:
+     no page reloads more often than that, whatever the service serves. Nothing is kept in storage. */
+  const TERM_RELOAD_MS = 3000;
+  let termReloadTimer = null;
+  function termReload(on) {           // true when the page is going away now
+    if (!TERM_LIVE || on === TERM_ON) return false;
+    const age = performance.now();    // since this page's navigation began
+    if (age < TERM_RELOAD_MS) {
+      if (termReloadTimer === null) {
+        termReloadTimer = setTimeout(() => {
+          termReloadTimer = null;
+          const svc = payload && payload.service;
+          if (svc && typeof svc.terminal === "boolean") guarded("terminal", () => termReload(svc.terminal));
+        }, TERM_RELOAD_MS - age);
+      }
+      return false;
+    }
+    if (source) source.close();
+    if (tm.stop) tm.stop();
+    window.location.reload();
+    return true;
   }
   async function termBoot() {
     termPhase("loading");
@@ -3883,6 +3957,7 @@
   function termPhase(p) {
     tm.phase = p;
     guarded("terminal", termDraw);
+    if (sp.dlg.open) guarded("settings", writeSetTerm);   // locked out or not: the switch's help line names where Claude runs
   }
   function termDraw() {
     const k = termState(), s = tm.status || {};
@@ -3976,7 +4051,17 @@
   }
   function termSummary() {            // for the page's own tests: no text typed or shown
     return { phase: tm.phase, state: termState(), cols: tm.term ? tm.term.cols : null, rows: tm.term ? tm.term.rows : null,
-             posted: tm.posted ? tm.posted.slice() : null, seq: tm.seq, replaying: tm.replaying, sending: tm.sending };
+             posted: tm.posted ? tm.posted.slice() : null, seq: tm.seq, replaying: tm.replaying, sending: tm.sending,
+             wraps: termWraps() };
+  }
+  function termWraps() {              // each row on the screen: is it the soft-wrapped rest of the row above (xterm.js's isWrapped)
+    if (!tm.term) return null;
+    const b = tm.term.buffer.active, out = [];
+    for (let y = 0; y < tm.term.rows; y++) {
+      const line = b.getLine(b.viewportY + y);
+      out.push(!!(line && line.isWrapped));
+    }
+    return out;
   }
 
   // For the page's own tests: the names it can draw. Not a way in: nothing here changes anything.

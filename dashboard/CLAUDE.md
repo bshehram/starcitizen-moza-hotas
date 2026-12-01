@@ -2082,9 +2082,11 @@ dashboard/web/vendor/xterm` and `test_vendor`. An export with `git checkout-inde
 the attributes from the index), and so is a checkout of a commit.
 
 **Only with the terminal on, in live mode.** `data-terminal="on"` and `data-mode="live"` on `<html>`
-(the server fills them). Off, the page loads its three files and nothing else, installs no wrapper
-and makes no terminal request; it only takes a `#t=` fragment off the address (no request). In a
-replay with `--terminal` the region says "No terminal in a replay." and loads nothing.
+(the server fills them). Off, the page loads its three files and nothing else and installs no
+wrapper; its one terminal request is the ticket's: since stage S4-B a `#t=<ticket>` fragment is
+taken off the address and, in live mode, posted to `enter` whether the terminal is on or off, so the
+window keeps its key when the switch turns the terminal on ("Stage S4-B" below). In a replay with
+`--terminal` the region says "No terminal in a replay." and loads nothing.
 
 **The order at the start** (`termStart`, `termBoot`), before the state stream connects:
 1. `termTakeTicket`: a `#t=<ticket>` fragment is taken and removed with `history.replaceState` at
@@ -2223,7 +2225,10 @@ the game reads the stick while the dashboard has the keyboard.
 `terminal.enabled` is live (design: [`design/settings/S4-terminal-switch.md`](design/settings/S4-terminal-switch.md),
 "The design" and "The brief for S4-A"; what a page gets is in [`STATE.md`](STATE.md), "The terminal",
 "The switch"). Built in a worktree (T106) from `main` at `6e396f5`. The page's half (the pop-up's
-fourth part, the reload rule, the ticket posted whatever the switch) is stage S4-B.
+fourth part, the reload rule, the ticket posted whatever the switch) is stage S4-B, in "The settings
+pop-up" below. Since S4-B (review T112's nits) the terminal logs no line of its own for a flip (the
+service's "terminal off (was on)" is the one), and On clears the off's reason, so a terminal that is on
+and idle no longer says "The terminal was switched off." in its status.
 
 **Who runs where.**
 
@@ -3032,7 +3037,8 @@ takes `tan(` for the color tan.
 
 Built from [`design/settings/SETTINGS.md`](design/settings/SETTINGS.md), "The gear", "The pop-up",
 "The endpoint" and stage S3: a gear at the end of the status strip opens a modal pop-up with the
-three settings of `config.json` (`theme.base`, `theme.appearance`, `page.orientation`), and the
+three settings of `config.json` (`theme.base`, `theme.appearance`, `page.orientation`; a fourth,
+`terminal.enabled`, since stage S4-B: "Stage S4-B" at the end of this section), and the
 service writes each through one `CHANGE` route, `POST /api/settings` ([`STATE.md`](STATE.md), "The
 settings write", has its answers). The user has seen none of it.
 
@@ -3046,7 +3052,7 @@ settings write", has its answers). The user has seen none of it.
 - **The pop-up** is a `<dialog id="settings">`, a child of `<body>` outside the frame, opened with
   `showModal()`: always at full size, 680 px wide (less below 712), sized by `--win-w` and
   `--win-h` (the window over the very large window's zoom; no `vw` or `vh`, so S2's rule needs no
-  exception), its one `@media (max-height: 800px)` block holding only `.set` rules (S2's static
+  exception), its one `@media (max-height: 1200px)` block (800 px until stage S4-B) holding only `.set` rules (S2's static
   test takes such a block and nothing else). Its content is one box, `.set__box`, which scrolls in
   a short window, so a press and a release that both land on the `<dialog>` itself are on the
   dimmed page and close it; a press in the color field let go out there is a selection and does
@@ -3108,6 +3114,82 @@ reason, a second page, the floor at 1920 x 1080, 1080 x 1920 and 1280 x 720, the
 the close in the toast, a 403, no answer and a timeout worded, a second change held, a forced
 layout that matches the window, a short and a narrow window and the dimmed page). The captures
 (29, with contact sheets) are in the git-ignored `.claude/scbot/notes/T043/captures/`.
+
+### Stage S4-B: the Claude terminal's switch in the pop-up (2026-11-30)
+
+Built from [`design/settings/S4-terminal-switch.md`](design/settings/S4-terminal-switch.md), "The
+page" and "The brief for S4-B", in a worktree (T107) from `main` at `fcc5d2a`; the service's half is
+"Stage S4-A" above. The user has seen none of it in the real window.
+
+- **The fourth part**, "Claude terminal", after Layout: two joined cells, Off then On (`.seg`, the
+  radio name `terminal`, the key `terminal.enabled`), one line for what comes back (`#set-term-err`,
+  restyled amber by `say()` for "Saved. The service has not picked it up yet." and "Not sent: ...",
+  as the layout's `#set-lay-err` is; the design's second line, `set-term-msg`, would never be used and
+  is left out), and the help line. A choice goes out on the click or the arrow key, with no
+  confirmation (the user's answer), through `sendSetting` like the other groups: the group disabled
+  and the cell busy until a message carries it. In a replay both cells are disabled.
+- **`settingsOf`** needs `service.terminal` as a boolean (else the message is not used, as for a bad
+  theme) and reads `service.mode`; `setGoing` holds the choice on its way, from the click until its
+  control is free, for the help line and for `fillSettings`, which counts a group as on its way from
+  the click (before, only from the answer: a message in between enabled its cells, checked the old
+  value and put the focus on it; review T125 F1).
+- **The help line** (`writeSetTerm`, from `writeSetHelp`, from `sendSetting` and from `termPhase`
+  while the pop-up is open): "No terminal in a replay."; while a change is on its way, and while the
+  page waits to reload for one, "Turning the terminal on." (the mockup's busy line) or "... off." (the
+  same line mirrored: the design gives no wording for it), each followed by "Every open dashboard
+  page reloads when the service has it."; off: the off wording; on: the window's wording when the page
+  was served on and its stream let its panel in (`status` or `taken`), else the tab's: while loading,
+  broken or locked out (review T125 F2; a tab whose files failed kept the window's words for good).
+- **The reload rule** (`termReload`, from `render()` right after the service's id): in live mode, a
+  message whose `service.terminal` is a boolean other than the served one (`TERM_ON`, read once at the
+  load, never `dataset.terminal` again: tests set that by script for layout) closes both streams and
+  reloads; a page younger than `TERM_RELOAD_MS` (3 s, `performance.now()`, from the navigation's start)
+  waits until it is that old and looks at the newest message. No storage.
+- **The ticket** is posted to `enter` in live mode whenever one was taken, the terminal on or off,
+  before `connect()`; the rest of 4b-D's start stays under `TERM_ON`.
+- **Room:** the short window's block moved from 800 to 1200 px high, so at 1920 x 1080 the parts sit
+  closer (16 px, was 24) and the pop-up with the "No connection" notice is in sight without a scroll.
+
+**Tests:** `test_page_static.TerminalSwitch` (7: the markup, the 1200 px block and no other new rule,
+no color or token name in the new code and text set as text, both "on" wordings warn and name
+`/resume`, the group, the ticket's order, the reload rule's place and its age rule) and `TheFrame`'s
+800 changed to 1200 on purpose; in `test_page_terminal.py`, `TerminalOff.test_1` changed on purpose
+(the design's test 16: one request under `/api/terminal/`, `enter`, 200, the address without its
+fragment before it) and `SwitchReload` (15, three tests: a page served off told on reloads once; a
+page told its served value for 10 s never reloads; a page served stale at every load, its document
+rewritten with the Fetch domain, reloads every 3 s or more), `SwitchInThePopUp` (17 to 20: On then
+Off with real pointer events in the window, the stand-in up, then gone within 6 s; an arrow key held
+with the Fetch domain is one post and a second key sends nothing; the four help lines; twelve Tabs
+and one stop each way) and `SwitchRoom` (21: the floor at three sizes with and without the notice,
+16 px parts at 1080 and 24 px above 1200, no scroll at 1920 x 1080 with the notice). In
+`test_terminal_switch.py`, S4-A's review leftover: off clears the kept output (mutant X3).
+
+**Captures** (54: off, on, tab, busy, busy off, refused, saved, replay, no connection; both looks;
+1920 x 1080, 1080 x 1920, 1920 x 950; with sheets beside the mockup's) are in the git-ignored
+`dashboard/data/design/settings/s4/real/` (`index.html`), made by `.claude/scbot/notes/T107/capture.py`.
+At 1920 x 950 with the notice the pop-up scrolls by a few pixels, as the design measured; a replay
+shows On checked (its `--terminal`), where the mockup showed Off.
+
+**`test_page_terminal`'s `wait_screen` and `screen()` read `LINES`** since S4-B (T114's finding): the
+screen's rows, a row xterm.js marks `isWrapped` (the page's `window.scdash.term().wraps`, one boolean
+per row on the screen) running on from the row above, so a word the soft wrap split is found whole and
+a line that ends at the last column stays its own (review T125 F4; a first version joined every full
+row). `TerminalOn.test_2` depends on the flags: a first scene measures the columns both ways
+up and where `"mode": "raw"` falls in the stand-in's first line, and the scene checked gets one more
+environment variable whose name (`wrap_pad`) makes the wrap split that text both ways up; with the
+flags always false the test fails every time. The stand-in's first line names every environment variable, so a name the service adds
+(T110's two) or the test run carries moved the wrap through `"mode": "raw"`; with one more name of 72
+or of 106 characters the old wait failed at 1920 x 1080 or at 1080 x 1920, and `LINES` passes both.
+
+**Review T125's fix round** added, each seen to fail with its fix taken out: a message during test 18's
+hold (F1); a tab whose terminal files fail (F2); the held reload deciding by the newest message, On
+then Off inside 3 s loading one document (A2, with `EDIT`); the help line after a refusal (A4) and
+with the stream held, then let in, the pop-up open (A10); and in `test_terminal_service` test 14,
+T110's two names reaching the program (F5).
+
+**A plain tab in the same browser holds the window's key** once the window has taken it (the key is
+a cookie of the origin, test_11): a test that needs a locked-out tab opens it before the window, or
+on another instance.
 
 ## Measured (stage 1, game not running, 2026-11-27)
 

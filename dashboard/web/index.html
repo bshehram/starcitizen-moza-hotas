@@ -212,6 +212,18 @@
       <p class="set__msg set__msg--warn" id="set-lay-msg" hidden><svg class="i"><use href="#i-warn"/></svg><span id="set-lay-msg-t"></span></p>
       <p class="set__help" id="set-lay-help"></p>
     </section>
+    <!-- Stage S4 (design/settings/S4-terminal-switch.md): the Claude terminal on or off, applied on the
+         click with no confirmation (the user's answer); every open dashboard page reloads when the
+         message carries it. One line for what comes back, restyled amber as the layout's is. -->
+    <section class="set__part" aria-labelledby="set-term-h">
+      <h3 class="cap" id="set-term-h">Claude terminal</h3>
+      <div class="seg" role="radiogroup" aria-labelledby="set-term-h">
+        <label class="seg__b"><input type="radio" name="terminal" value="off"><span>Off</span></label>
+        <label class="seg__b"><input type="radio" name="terminal" value="on"><span>On</span></label>
+      </div>
+      <p class="set__msg" id="set-term-err" role="alert" hidden><svg class="i"><use href="#i-stop"/></svg><span id="set-term-err-t"></span></p>
+      <p class="set__help" id="set-term-help"></p>
+    </section>
     <footer class="set__foot">
       <p class="set__where">Kept by the dashboard service in data/config.json. Every open dashboard window follows.</p>
       <button class="pbtn" type="button" id="set-done">Done</button>

@@ -15,7 +15,10 @@ ran or waiting when it ended reach nothing, and a reset is drawn where it stands
 J, F5: `NewRun`); a pair at a piece's edge and a lone half (D, E: `Pieces`); five failures, and a
 count of failures that ends with its program (H, F6: `Failures`). T108 (2026-11-30): the region in
 portrait is a quarter of the frame's height, from one value of the stylesheet, and landscape is as it
-was (`StaticRules.test_the_portrait_band_is_one_share_of_the_frame_s_height`, `PortraitBand`).
+was (`StaticRules.test_the_portrait_band_is_one_share_of_the_frame_s_height`, `PortraitBand`). Stage S4-B
+(design/settings/S4-terminal-switch.md, tests 15 to 21): the ticket posted with the terminal off (test 1,
+changed on purpose: the design's 16), the reload rule (`SwitchReload`), the switch in the settings pop-up
+(`SwitchInThePopUp`) and its room (`SwitchRoom`).
 
 Every instance is a real service started through `terminal_host.py`, so the program is the running
 Python and the stand-in (`terminal_standin.py`) is its lead: no test starts the real `claude`, shows a
@@ -66,6 +69,15 @@ WATCH = r"""(() => {
 })();"""
 SCREEN = "[...document.querySelectorAll('#term-screen .xterm-rows > div')].map((d) => d.textContent).join('\\n')"
 SUMMARY = "window.scdash && window.scdash.term ? window.scdash.term() : null"
+# The screen as the program wrote it: a row xterm.js marks as soft-wrapped (`isWrapped`, from the page's
+# summary, `wraps`) runs on from the row above, so a word the wrap split is found whole wherever the wrap
+# falls, and a line that ends at the last column, or a row filled with a background, stays a line of its
+# own. The stand-in's first line names every variable of its environment, so each name the service adds
+# or the test run carries moves that wrap (T110's two names split '"mode": "raw"' at 95 columns; T114,
+# review T125 F4).
+LINES = ("(() => { const t = %s; const w = t && t.wraps ? t.wraps : [];"
+         " return [...document.querySelectorAll('#term-screen .xterm-rows > div')].map((d) => d.textContent)"
+         ".map((r, i) => (i > 0 && !w[i] ? '\\n' : '') + r).join(''); })()" % SUMMARY)
 # The terminal's band in portrait, in percent of the frame's height (T108: the user, 2026-11-30, "maybe
 # 20-25%" of the page, where it took 37.5 %; the lead chose 25). The stylesheet holds it once, in --term-h:
 # another share is that value and this one.
@@ -215,10 +227,12 @@ class BrowserCase(unittest.TestCase):
         self.assertTrue(ok, "the panel never reached %s: %r" % (state, self.summary(page)))
 
     def screen(self, page):
-        return page.js(SCREEN) or ""
+        """The screen's text, its lines as the program wrote them (LINES), for the checks either way."""
+        return page.js(LINES) or ""
 
     def wait_screen(self, page, text, timeout=15):
-        ok = page.wait("(%s).includes(%s)" % (SCREEN, json.dumps(text)), timeout)
+        """Until `text` is on the screen, in a line as the program wrote it (LINES: not split by a wrap)."""
+        ok = page.wait("(%s).includes(%s)" % (LINES, json.dumps(text)), timeout)
         self.assertTrue(ok, "%r never on the screen: %r" % (text, self.screen(page)[-600:]))
 
     def running(self, sc, url=None, **kw):
@@ -468,24 +482,56 @@ RED_AND_RGB = r"""(() => {
 
 class TerminalOff(BrowserCase):
     def test_1_off_nothing_of_it_loads_and_nothing_is_wrapped(self):
+        """Changed on purpose by stage S4-B (the design's test 16): with the terminal off the window's
+        ticket is still posted to `enter`, once, so the window keeps its key when the terminal is turned
+        on; nothing else of the terminal loads, and the address loses the fragment before the post."""
         sc = self.scene(mode=None)
-        page = self.page(sc.url + "#t=notaticket")
+        page = self.page(sc.window_url())
         self.assertTrue(page.wait("document.getElementById('app').dataset.view !== 'none'", 20))
         time.sleep(1.5)
         urls = self.network(page)
         self.assertTrue(any(u.endswith("/app.js") for u in urls), urls)
-        self.assertEqual([u for u in urls if "/vendor/" in u or "/api/terminal/" in u], [])
+        self.assertEqual([u for u in urls if "/vendor/" in u], [])
+        self.assertEqual([u.split("/", 3)[3] for u in urls if "/api/terminal/" in u], ["api/terminal/enter"],
+                         "the ticket's post and no other terminal request")
+        enter = self.requests(page, "/api/terminal/")
+        self.assertEqual([(r["url"], r["status"]) for r in enter], [("/api/terminal/enter", 200)], "the key is given")
+        self.assertNotIn("#", enter[0]["address"], "the fragment left the address before the post")
         self.assertEqual(page.js(NATIVE), [True, True, True])
         self.assertEqual(page.js("document.querySelectorAll('script').length"), 1, "app.js alone")
         self.assertEqual(page.js("document.documentElement.dataset.terminal"), "off")
-        self.assertEqual(page.js("document.URL"), sc.url, "a fragment like a ticket's leaves the address anyway")
+        self.assertEqual(page.js("document.URL"), sc.url, "the ticket's fragment leaves the address")
+        # a fragment that is not a ticket's leaves the address too, and is posted nowhere
+        other = self.page(sc.url + "#t=no*ticket")
+        self.assertTrue(other.wait("document.getElementById('app').dataset.view !== 'none'", 20))
+        time.sleep(1)
+        self.assertEqual([u for u in self.network(other) if "/api/terminal/" in u or "/vendor/" in u], [])
+        self.assertEqual(other.js("document.URL"), sc.url)
 
 
 class TerminalOn(BrowserCase):
     def test_2_the_first_lines_the_red_token_the_24_bit_colors_both_ways_up(self):
-        sc = self.scene()
-        for w, h in ((1920, 1080), (1080, 1920)):
+        """The stand-in's hello is found whole where xterm.js's soft wrap splits it (review T125 F4): a first
+        scene measures the terminal's columns both ways up and where '"mode": "raw"' falls in the stand-in's
+        first line; the scene checked is given one more environment variable, named so that the wrap splits
+        that text both ways up (WRAP_PAD), so the page's wrap flags are what finds it."""
+        sizes = ((1920, 1080), (1080, 1920))
+        probe = self.scene()
+        cols = []
+        for w, h in sizes:
+            page = self.running(probe, width=w, height=h)
+            cols.append(self.summary(page)["cols"])
+        line = json.dumps(probe.reports()[-1], sort_keys=True)
+        name = wrap_pad(line.index(STANDIN_HELLO), cols, len(STANDIN_HELLO))
+        sc = TermScene(mode="raw")
+        sc.env[name] = "1"
+        sc.start()
+        self.addCleanup(sc.stop)
+        for (w, h), c in zip(sizes, cols):
             page = self.running(sc, width=w, height=h)
+            line = json.dumps(sc.reports()[-1], sort_keys=True)
+            start = line.index(STANDIN_HELLO) % c
+            self.assertGreater(start + len(STANDIN_HELLO), c, "at %d columns the wrap splits the hello (it starts at %d)" % (c, start))
             self.wait_screen(page, STANDIN_HELLO)
             self.wait_screen(page, "RGB")
             c = page.js(RED_AND_RGB)
@@ -1508,6 +1554,451 @@ class PortraitBand(BrowserCase):
         landscape = self.scene(settings={"page": {"orientation": "landscape"}})
         lpage = self.running(landscape, width=1080, height=1920)
         self.check(lpage, "landscape forced on 1080x1920")
+
+
+# ---------------------------------------------------------------- S4-B: the switch in the settings pop-up
+
+# Stage S4-B (design/settings/S4-terminal-switch.md, "The page", "Tests that must exist" 15 to 21; 16 is
+# TerminalOff.test_1, changed on purpose; 22 is test_page_static.TerminalSwitch). Every scene runs the
+# stand-in as its program; a scene "off" is one whose config.json says `"enabled": false` beside it.
+SWITCH_HELP = {
+    "off": "Off: no Claude, and the views take the terminal's room. On starts Claude in the dashboard's own window. "
+           "Changing it reloads every open dashboard page.",
+    "window": "Claude runs in this window's panel. Off ends Claude's conversation at once; it stays in Claude Code's own "
+              "/resume list. Changing it reloads every open dashboard page.",
+    "tab": "Claude runs in the dashboard's own window, not in this tab. Off ends Claude's conversation at once; it stays "
+           "in Claude Code's own /resume list. Changing it reloads every open dashboard page.",
+    "replay": "No terminal in a replay.",
+}
+TURNING = "Turning the terminal %s. Every open dashboard page reloads when the service has it."
+POPUP = r"""(() => {
+  const d = document.getElementById('settings'), a = document.activeElement;
+  const help = document.getElementById('set-term-help'), err = document.getElementById('set-term-err');
+  return { open: d.open, inside: d.contains(a),
+           focus: !a ? null : a.id ? a.id : a.name ? a.name + ':' + a.value : a.tagName,
+           radios: [...d.querySelectorAll('input[name="terminal"]')].map((r) => [r.value, r.checked, r.disabled]),
+           help: help.textContent, helpKids: help.childElementCount,
+           err: err.hidden ? null : err.textContent, errKids: err.querySelectorAll('span *').length,
+           busy: [...d.querySelectorAll('[aria-busy=true]')].map((e) => e.textContent.trim()) };
+})()"""
+DRAWN = "document.getElementById('view-host') && !document.getElementById('view-wait')"
+LABEL = '#settings label.seg__b:has(input[name="terminal"][value="%s"])'
+VK = {"Tab": 9, "ArrowLeft": 37, "ArrowRight": 39, "Escape": 27}
+
+
+def press(page, name, shift=False):
+    """A key the browser handles itself (Tab, an arrow in a radio group): down and up, no text."""
+    for kind in ("rawKeyDown", "keyUp"):
+        page.call("Input.dispatchKeyEvent", {"type": kind, "key": name, "code": name, "modifiers": SHIFT if shift else 0,
+                                             "windowsVirtualKeyCode": VK[name]})
+
+
+class SwitchCase(BrowserCase):
+    """What the S4-B classes share: a scene with the switch on or off, the pop-up opened with a real click,
+    the page's documents and its posts as the browser saw them (the Network domain's events, which outlive
+    a reload), and config.json changed whole, as an editor saves it."""
+
+    def switch_scene(self, on, **kw):
+        return self.scene(term_settings={"enabled": bool(on)}, **kw)
+
+    def drawn(self, page):
+        self.assertTrue(page.wait(DRAWN, 20), "the page drew nothing")
+
+    def popup(self, page):
+        page.click("#sw-gear")
+        self.assertTrue(page.wait("document.getElementById('settings').open", 5), "the gear opened nothing")
+        time.sleep(0.2)
+        return page.js(POPUP)
+
+    def seen(self, page):
+        """Every request the page sent so far, in order, as (time in s, type, method, path, body); kept
+        on the page object, since take_events hands each event out once."""
+        page.pump(0.2)
+        log = page.__dict__.setdefault("sent", [])
+        for e in page.take_events("Network.requestWillBeSent"):
+            r = e["params"]["request"]
+            log.append((e["params"]["timestamp"], e["params"].get("type"), r["method"],
+                        "/" + r["url"].split("/", 3)[3], r.get("postData", "")))
+        return log
+
+    def documents(self, page):
+        return [t for t, kind, _m, _p, _b in self.seen(page) if kind == "Document"]
+
+    def settings_posts(self, page):
+        return [json.loads(b) for _t, _k, m, p, b in self.seen(page) if m == "POST" and p == "/api/settings"]
+
+    def write_switch(self, sc, on):
+        path = sc.inst.data / "config.json"
+        tmp = path.with_name("config.json.edit")
+        tmp.write_text(json.dumps({"terminal": {"enabled": on, "program": sys.executable}}), encoding="utf-8")
+        os.replace(tmp, path)
+
+    def message_says(self, sc, on, timeout=15):
+        ok = H.wait_until(lambda: ((H.state(sc.port) or {}).get("service") or {}).get("terminal") is on, timeout)
+        self.assertTrue(ok, "the service's message never said terminal %s" % on)
+
+    def alive(self, pid):
+        from scdash import winutil
+        return any(p == pid for p, _n, _c in winutil.process_table())
+
+    def fetch_page(self, url, patterns, before=(WATCH,)):
+        """A page whose requests matching `patterns` the Fetch domain holds from its first load on; the
+        navigation is sent and not waited for (its answer can need a document that is held)."""
+        r = self.edge.browser.call("Target.createTarget", {"url": "about:blank"})
+        page = None
+        for _ in range(100):
+            t = next((x for x in self.edge._list() if x.get("id") == r["targetId"] and x.get("webSocketDebuggerUrl")), None)
+            if t:
+                page = T.Target(t["webSocketDebuggerUrl"])
+                page.target_id = r["targetId"]
+                break
+            time.sleep(0.05)
+        self.assertIsNotNone(page)
+        self.pages.append(page)
+        for m in ("Page.enable", "Runtime.enable", "Network.enable"):
+            page.call(m)
+        page.call("Emulation.setFocusEmulationEnabled", {"enabled": True})
+        page.size(1920, 1080)
+        for src in before:
+            page.call("Page.addScriptToEvaluateOnNewDocument", {"source": src})
+        page.call("Fetch.enable", {"patterns": patterns})
+        page.n += 1
+        page.ws.send(json.dumps({"id": page.n, "method": "Page.navigate", "params": {"url": url}}))
+        return page
+
+    def held(self, page, seconds=10):
+        end = time.monotonic() + seconds
+        while True:
+            page.pump(0.1)
+            got = page.take_events("Fetch.requestPaused")
+            if got or time.monotonic() >= end:
+                return got
+
+    def fulfill(self, page, req, status, body):
+        import base64
+        page.call("Fetch.fulfillRequest", {"requestId": req["params"]["requestId"], "responseCode": status,
+                                           "responseHeaders": [{"name": "Content-Type", "value": "application/json"}],
+                                           "body": base64.b64encode(json.dumps(body).encode()).decode()})
+
+
+class SwitchReload(SwitchCase):
+    """15: the reload rule. A page served off that is told on reloads once; a page told what it was served
+    never reloads; and a page served the other value at every load (page_vars stale, made here by rewriting
+    the document as it arrives) reloads no sooner than 3 s after it began loading, every time."""
+
+    def test_15_a_page_served_off_reloads_once_when_the_message_says_on(self):
+        sc = self.switch_scene(False)
+        page = self.page(sc.url)
+        self.drawn(page)
+        time.sleep(3.2)                                  # older than the age rule: the reload is not held
+        self.assertEqual(len(self.documents(page)), 1)
+        self.write_switch(sc, True)
+        self.assertTrue(page.wait("document.documentElement.dataset.terminal === 'on'", 20), "the page did not reload")
+        self.drawn(page)
+        time.sleep(5)                                    # more messages carry true: nothing more happens
+        self.assertEqual(len(self.documents(page)), 2, "loaded once more, and only once")
+        self.assertTrue(page.wait("(%s || {}).state === 'locked'" % SUMMARY, 20), "the tab's region says where it runs")
+        self.assertEqual(len(sc.reports()), 0, "a tab starts nothing")
+
+    def test_15_a_page_that_keeps_getting_its_served_value_never_reloads(self):
+        sc = self.switch_scene(True)
+        page = self.page(sc.url)
+        self.drawn(page)
+        n0 = len(page.js("window.__t.req"))
+        end = time.monotonic() + 10
+        views = ("reference", "live")
+        i = 0
+        while time.monotonic() < end:                    # a message every second, each carrying terminal true
+            a = page.js("window.scdash.post(%s, %s)" % (json.dumps("/api/view" if views[i % 2] == "reference" else "/api/view/live"),
+                                                        json.dumps({"view": "reference"} if views[i % 2] == "reference" else {})))
+            self.assertTrue(a.get("ok"), a)
+            i += 1
+            time.sleep(1)
+        self.assertGreater(len(page.js("window.__t.req")), n0, "the same page all along")
+        self.assertEqual(len(self.documents(page)), 1, "never reloaded")
+        self.assertEqual(page.js("document.documentElement.dataset.terminal"), "on")
+
+    def test_15_a_page_served_stale_reloads_no_more_often_than_every_3_s(self):
+        """Fails without the age rule when page_vars is stale: then the page reloads at its first message,
+        under a second after it began loading, again and again."""
+        import base64
+        sc = self.switch_scene(True)
+        page = self.fetch_page(sc.url, [{"urlPattern": "*", "resourceType": "Document", "requestStage": "Response"}])
+        rewritten = 0
+        end = time.monotonic() + 11
+        while time.monotonic() < end:
+            page.pump(0.1)
+            for e in page.take_events("Fetch.requestPaused"):
+                p = e["params"]
+                got = page.call("Fetch.getResponseBody", {"requestId": p["requestId"]})
+                body = base64.b64decode(got["body"]) if got.get("base64Encoded") else got["body"].encode("utf-8")
+                stale = body.replace(b'data-terminal="on"', b'data-terminal="off"')
+                rewritten += stale != body
+                heads = [x for x in p.get("responseHeaders", []) if x["name"].lower() != "content-length"]
+                page.call("Fetch.fulfillRequest", {"requestId": p["requestId"], "responseCode": p.get("responseStatusCode", 200),
+                                                   "responseHeaders": heads, "body": base64.b64encode(stale).decode()})
+            self.seen(page)
+        page.call("Fetch.disable")
+        docs = self.documents(page)
+        self.assertGreaterEqual(rewritten, 2, "every document was served stale")
+        self.assertGreaterEqual(len(docs), 3, "the stale page reloads (the rule is a pace, not a stop): %s" % docs)
+        gaps = [round(b - a, 2) for a, b in zip(docs, docs[1:])]
+        self.assertTrue(all(g >= 2.95 for g in gaps), "a page reloaded sooner than 3 s after it began loading: %s" % gaps)
+        self.assertLessEqual(len(docs), 5, "11 s hold at most four reloads at 3 s each: %s" % gaps)
+
+    def test_15_the_held_reload_looks_at_the_newest_message(self):
+        """Review T125 A2: the page's first message says the other switch (On, made so by EDIT) and the next,
+        still inside the page's first 3 s, the one it was served (Off): when the held reload's time comes the
+        newest message decides, so the page stays (one document)."""
+        sc = self.switch_scene(False)
+        first_on = ("(() => { let n = 0; window.__edit = (p) => { if (n++ === 0 && p.service) p.service.terminal = true;"
+                    " window.__edited = n; return p; }; })();")
+        page = self.page(sc.url, before=(WATCH, T.EDIT, first_on))
+        self.assertTrue(page.wait("window.__edited >= 1", 10), "the first message")
+        a = page.js("window.scdash.post('/api/view', {view: 'reference'})")      # a second message, as served
+        self.assertTrue(a.get("ok"), a)
+        self.assertTrue(page.wait("window.__edited >= 2", 5), "a second message")
+        self.assertLess(page.js("performance.now()"), 2900, "both inside the page's first 3 s")
+        time.sleep(4)
+        self.assertEqual(len(self.documents(page)), 1, "no reload: the newest message says what the page was served")
+        self.assertEqual(page.js("document.documentElement.dataset.terminal"), "off")
+
+
+class SwitchInThePopUp(SwitchCase):
+    """17 to 20: the switch with real pointer events in the window, both ways; an arrow key is one change;
+    the help line in the window, a tab, off and a replay; Tab stays inside the pop-up and the group is one
+    stop."""
+
+    def test_17_on_then_off_with_real_pointer_events_in_the_window(self):
+        sc = self.switch_scene(False)
+        page = self.page(sc.window_url())
+        self.drawn(page)
+        time.sleep(3.2)
+        s = self.popup(page)
+        self.assertEqual(s["radios"], [["off", True, False], ["on", False, False]])
+        self.assertEqual(s["help"], SWITCH_HELP["off"])
+        page.click('#settings label.seg__b:has(input[name="terminal"][value="on"])')
+        self.assertTrue(page.wait("document.documentElement.dataset.terminal === 'on'", 20), "the page did not reload")
+        self.assertEqual(self.settings_posts(page), [{"key": "terminal.enabled", "value": "on"}])
+        self.wait_state(page, "running")
+        self.wait_screen(page, "READY")                  # the stand-in prints into the panel
+        self.assertTrue(page.js("document.getElementById('terminal').getClientRects().length > 0"), "the region is there")
+        pid = sc.reports()[-1]["pid"]
+        self.assertTrue(self.alive(pid))
+        # off, with the stand-in running: one post at the click, nothing asked
+        time.sleep(3.2)
+        s = self.popup(page)
+        self.assertEqual(s["help"], SWITCH_HELP["window"])
+        page.click('#settings label.seg__b:has(input[name="terminal"][value="off"])')
+        self.assertTrue(page.wait("document.documentElement.dataset.terminal === 'off'", 20), "the page did not reload")
+        self.assertEqual(self.settings_posts(page), [{"key": "terminal.enabled", "value": "on"},
+                                                     {"key": "terminal.enabled", "value": "off"}], "one post for each click")
+        self.assertEqual(page.take_events("Page.javascriptDialogOpening"), [], "nothing asked")
+        self.drawn(page)
+        self.assertTrue(page.js("document.getElementById('terminal').getClientRects().length === 0"), "the region is gone")
+        self.assertFalse(page.js("document.getElementById('settings').open"), "the pop-up went with the reload")
+        self.assertTrue(H.wait_until(lambda: not self.alive(pid), 6), "the stand-in outlived the switch")
+        self.assertEqual([u for _t, _k, _m, u, _b in self.seen(page) if u.startswith("/vendor/")],
+                         ["/vendor/xterm/xterm.css", "/vendor/xterm/xterm.js", "/vendor/xterm/addon-fit.js"],
+                         "xterm.js loaded once, in the page served on, and in neither page served off")
+        self.assertEqual(len(sc.reports()), 1, "nothing started again")
+
+    def test_18_an_arrow_key_is_one_change(self):
+        sc = self.switch_scene(True)
+        page = self.page(sc.url)
+        self.drawn(page)
+        time.sleep(3.2)
+        self.popup(page)
+        page.call("Fetch.enable", {"patterns": [{"urlPattern": "*/api/settings*"}]})
+        page.js("document.querySelector('#settings input[name=terminal]:checked').focus()")
+        self.assertEqual(page.js(POPUP)["focus"], "terminal:on")
+        press(page, "ArrowLeft")
+        held = self.held(page)
+        self.assertEqual(len(held), 1, "one post")
+        self.assertEqual(json.loads(held[0]["params"]["request"]["postData"]), {"key": "terminal.enabled", "value": "off"})
+        s = page.js(POPUP)
+        self.assertEqual([r[2] for r in s["radios"]], [True, True], "the group is disabled while it is on its way")
+        self.assertEqual(s["busy"], ["Off"])
+        self.assertEqual(s["help"], TURNING % "off")
+        # a message before the answer (another page's change of the view) leaves the group as it is
+        # (review T125 F1: it enabled the cells, checked On again and put the focus back on it)
+        a = page.js("window.scdash.post('/api/view', {view: 'reference'})")
+        self.assertTrue(a.get("ok"), a)
+        self.assertTrue(page.wait("document.getElementById('app').dataset.view === 'reference'", 10), "the message came")
+        s = page.js(POPUP)
+        self.assertEqual(s["radios"], [["off", True, True], ["on", False, True]], "still on its way after a message")
+        self.assertNotEqual(s["focus"], "terminal:on")
+        press(page, "ArrowLeft")
+        press(page, "ArrowRight")
+        self.assertEqual(self.held(page, 1), [], "a second key meanwhile sends nothing")
+        page.call("Fetch.continueRequest", {"requestId": held[0]["params"]["requestId"]})
+        page.call("Fetch.disable")
+        self.message_says(sc, False)
+        self.assertTrue(page.wait("document.documentElement.dataset.terminal === 'off'", 20), "the tab reloaded")
+        self.assertIs(json.loads((sc.inst.data / "config.json").read_text(encoding="utf-8"))["terminal"]["enabled"], False)
+
+    def test_18_a_refused_change_gives_the_help_line_back(self):
+        """Review T125 A4: after a refusal the help line says what is in force again, not "Turning ...". """
+        sc = self.switch_scene(False)
+        page = self.page(sc.url)
+        self.drawn(page)
+        self.popup(page)
+        page.call("Fetch.enable", {"patterns": [{"urlPattern": "*/api/settings*"}]})
+        page.click(LABEL % "on")
+        held = self.held(page)
+        self.assertEqual(len(held), 1)
+        self.assertEqual(page.js(POPUP)["help"], TURNING % "on")
+        self.fulfill(page, held[0], 409, {"error": "no"})
+        self.assertTrue(page.wait("!document.getElementById('set-term-err').hidden", 5))
+        page.call("Fetch.disable")
+        s = page.js(POPUP)
+        self.assertEqual((s["help"], s["err"], s["radios"]),
+                         (SWITCH_HELP["off"], "Not saved: no.", [["off", True, False], ["on", False, False]]))
+
+    def test_19_a_tab_whose_panel_never_got_in_has_the_tab_s_words(self):
+        """Review T125 F2: a plain tab served with the terminal on whose terminal files did not load (`broken`,
+        never asking the stream) said "Claude runs in this window's panel" for good."""
+        sc = self.switch_scene(True)
+        page = self.fetch_page(sc.url, [{"urlPattern": "*/vendor/*"}])
+        end = time.monotonic() + 20
+        while time.monotonic() < end and (self.summary(page) or {}).get("phase") != "broken":
+            for e in self.held(page, 0.3):
+                page.call("Fetch.failRequest", {"requestId": e["params"]["requestId"], "errorReason": "Failed"})
+        self.assertEqual(self.summary(page).get("phase"), "broken")
+        self.drawn(page)
+        self.assertEqual(self.popup(page)["help"], SWITCH_HELP["tab"])
+
+    def test_19_the_help_line_follows_the_panel_with_the_pop_up_open(self):
+        """Review T125 A10: the window's page with its terminal stream held has the tab's words while it
+        waits, and the window's the moment the stream lets it in, the pop-up open all along."""
+        sc = self.switch_scene(True)
+        page = self.fetch_page(sc.window_url(), [{"urlPattern": "*/api/terminal/out*"}])
+        held = self.held(page, 20)
+        self.assertEqual(len(held), 1, "the stream was asked for")
+        self.drawn(page)
+        s = self.popup(page)
+        self.assertEqual(((self.summary(page) or {}).get("phase"), s["help"]), ("loading", SWITCH_HELP["tab"]))
+        page.call("Fetch.continueRequest", {"requestId": held[0]["params"]["requestId"]})
+        page.call("Fetch.disable")
+        self.assertTrue(page.wait("document.getElementById('set-term-help').textContent === %s" % json.dumps(SWITCH_HELP["window"]), 15),
+                        page.js(POPUP))
+        self.assertTrue(page.js("document.getElementById('settings').open"))
+
+    def test_19_the_help_line_in_the_window_a_tab_off_and_a_replay(self):
+        sc = self.switch_scene(True)
+        # the plain tab first: once the window took its key, a page of the same browser holds it too (test_11)
+        tab = self.page(sc.url)
+        self.assertTrue(tab.wait("(%s || {}).state === 'locked'" % SUMMARY, 20))
+        s = self.popup(tab)
+        self.assertEqual((s["help"], s["helpKids"], s["radios"]), (SWITCH_HELP["tab"], 0, [["off", False, False], ["on", True, False]]))
+        win = self.page(sc.window_url())
+        self.wait_state(win, "running")
+        off = self.switch_scene(False)
+        offp = self.page(off.url)
+        self.drawn(offp)
+        for page, want, cells in ((win, "window", [["off", False, False], ["on", True, False]]),
+                                  (offp, "off", [["off", True, False], ["on", False, False]])):
+            s = self.popup(page)
+            self.assertEqual((s["help"], s["helpKids"], s["radios"]), (SWITCH_HELP[want], 0, cells), want)
+        for want in ("window", "tab"):
+            self.assertIn("Off ends Claude's conversation at once", SWITCH_HELP[want])
+            self.assertIn("/resume", SWITCH_HELP[want])
+        # a replay: both cells disabled, the line says so
+        import subprocess
+        port = H.free_port()
+        rp = subprocess.Popen([sys.executable, str(H.SCRIPT), "replay", str(H.RUN_A), "--port", str(port),
+                               "--data", str(tempfile_dir() / "replay"), "--terminal", "--minutes", "10"],
+                              cwd=str(H.REPO), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        self.addCleanup(H.end_popen, rp)
+        def up():
+            try:
+                return H.state(port) is not None
+            except service.NotListening:           # not listening yet
+                return rp.poll() is not None
+        self.assertTrue(H.wait_until(up, 30) and rp.poll() is None, "the replay came up")
+        rpage = self.page("http://127.0.0.1:%d/" % port)
+        self.drawn(rpage)
+        s = self.popup(rpage)
+        self.assertEqual((s["help"], [r[2] for r in s["radios"]]), (SWITCH_HELP["replay"], [True, True]))
+        time.sleep(3.5)
+        self.assertEqual(len(self.documents(rpage)), 1, "a replay page never reloads for the switch")
+
+    def test_20_twelve_tabs_stay_inside_and_the_group_is_one_stop(self):
+        sc = self.switch_scene(True)
+        page = self.page(sc.url)
+        self.drawn(page)
+        s = self.popup(page)
+        self.assertEqual(s["focus"], "set-h")
+        seen = []
+        for _ in range(12):
+            press(page, "Tab")
+            s = page.js(POPUP)
+            self.assertTrue(s["inside"], "Tab left the pop-up for %s" % s["focus"])
+            seen.append(s["focus"])
+        once = ["set-x", "set-base", "appearance:dark", "orientation:auto", "terminal:on", "set-done"]
+        self.assertEqual(seen, once * 2, "the group is one stop, between Layout and Done")
+        press(page, "Tab", shift=True)
+        self.assertEqual(page.js(POPUP)["focus"], "terminal:on", "one stop going back from Done")
+        press(page, "Tab", shift=True)
+        self.assertEqual(page.js(POPUP)["focus"], "orientation:auto")
+
+
+class SwitchRoom(SwitchCase):
+    """21: the 18 px floor in the pop-up with its fourth part, at 1920 x 1080, 1080 x 1920 and 1280 x 720,
+    with the "No connection" notice and without; and at 1920 x 1080 the whole pop-up in sight with the
+    notice (fails with the closer spacing at 800 px, S3's line)."""
+
+    BOX = """(() => { const d = document.getElementById('settings'), b = d.querySelector('.set__box'), r = d.getBoundingClientRect();
+      return { scrolls: b.scrollHeight > b.clientHeight + 1, top: r.top, bottom: r.bottom, h: Math.round(r.height), ih: innerHeight,
+               pad: getComputedStyle(d.querySelector('.set__part')).paddingTop }; })()"""
+
+    def floor(self, page, where):
+        out = []
+        for w, h in ((1920, 1080), (1080, 1920), (1280, 720)):
+            page.size(w, h)
+            time.sleep(0.3)
+            out += ["%s %dx%d: %s" % (where, w, h, x) for x in page.js(T.SMALL_TYPE.replace('"body *"', '"#settings *"'))]
+        return out
+
+    def test_21_no_text_under_18_px_and_the_notice_in_sight_at_1080(self):
+        self.assertIn('"body *"', T.SMALL_TYPE, "the walk this test narrows to the pop-up")
+        sc = self.switch_scene(True)
+        page = self.page(sc.url)
+        self.drawn(page)
+        self.assertTrue(page.wait("(%s || {}).state === 'locked'" % SUMMARY, 20))
+        s = self.popup(page)
+        self.assertEqual(s["help"], SWITCH_HELP["tab"], "the longest help line")
+        problems = self.floor(page, "connected")
+        page.size(1920, 1080)
+        time.sleep(0.3)
+        g = page.js(self.BOX)
+        self.assertEqual(g["pad"], "16px", "the closer spacing at 1080 px high (S3 drew 24 px there: its line was 800 px)")
+        self.assertFalse(g["scrolls"], g)
+        page.size(1920, 1300)
+        time.sleep(0.3)
+        self.assertEqual(page.js(self.BOX)["pad"], "24px", "S3's spacing above 1200 px")
+        H.end_instance(sc.inst.data, sc.inst.procs)
+        self.assertTrue(page.wait("!document.getElementById('set-gone').hidden", 20), "the notice")
+        problems += self.floor(page, "the notice")
+        self.assertEqual(problems, [])
+        page.size(1920, 1080)
+        time.sleep(0.3)
+        g = page.js(self.BOX)
+        self.assertFalse(g["scrolls"], "the whole pop-up in sight at 1920 x 1080 with the notice: %s" % g)
+        self.assertTrue(g["top"] >= 0 and g["bottom"] <= g["ih"], g)
+        self.assertEqual(page.js(POPUP)["radios"], [["off", False, True], ["on", True, True]], "every control disabled")
+        self.assertGreater(page.js("document.querySelectorAll('#settings *').length"), 50, "the walk sees the pop-up")
+
+
+def wrap_pad(at, cols, length, prefix="SCDASH_T2_WRAP_"):
+    """The name of one more environment variable that moves text found at `at` in the stand-in's first
+    line (the environment's names are listed before it, each as `"NAME", `) so that the soft wrap splits
+    it at every width in `cols`. The shortest such name, at least as long as `prefix`."""
+    for n in range(len(prefix), 20000):
+        if all((at + n + 4) % c > c - length for c in cols):
+            return prefix + "W" * (n - len(prefix))
+    raise AssertionError("no name splits the text at %s columns" % (cols,))
 
 
 def tempfile_dir():

@@ -273,6 +273,8 @@ class OnAndOff(SwitchCase):
         self.agree(svc, False)
         self.assertEqual(len(self.report_lines()), 1, "nothing started again")
         self.assertIn("terminal off (was on)", self.logged(svc))
+        # one line for each flip, the service's (review T112's nit: the terminal logged a second one)
+        self.assertNotIn("terminal: switched", self.logged(svc))
 
     def test_3_off_then_on_starts_a_new_conversation(self):
         """Fails without `_visit_used` reset by the switch: the next reader gets no autostart."""
@@ -509,6 +511,21 @@ class TerminalAlone(unittest.TestCase):
         self.assertIsNone(stream._status, "nothing published before begin()")
         t.begin()
         self.assertIsNotNone(stream._status)
+
+    def test_5_off_clears_the_kept_output_and_on_keeps_it_clear(self):
+        """Fails when off does not start the stream's new run (review T112's mutant X3, which 18 tests
+        let through): the ended conversation's screen would stay in memory while off and be replayed
+        to the first reader after an On. The reason of the off goes with the On (review T112's nit)."""
+        t = self.make()
+        self.assertEqual(t.start(False), (200, {"ok": True}))
+        self.stream.feed(b"THE LAST SCREEN OF THE CONVERSATION\r\n")
+        head, tail, _cut = self.stream.kept()
+        self.assertIn(b"THE LAST SCREEN", head + tail, "the run's output is kept while it runs")
+        t.switch(False)
+        self.assertEqual(self.stream.kept(), (b"", b"", False), "nothing of it is kept while off")
+        t.switch(True)
+        self.assertEqual(self.stream.kept(), (b"", b"", False), "nor replayed after an On")
+        self.assertEqual(self.state(), ("idle", ""), "on and idle: no \"switched off\" left in the status")
 
     def test_7_busy_says_no_while_off(self):
         t = self.make()

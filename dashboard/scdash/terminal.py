@@ -281,7 +281,9 @@ def child_environment(base, persistent_names=()):
 
     Why: the service is often started from inside a Claude Code session and inherits about twenty
     of its variables, a messaging token among them [seen 2026-11-28]; handed on, they would tell
-    the dashboard's Claude it is a child of that session."""
+    the dashboard's Claude it is a child of that session. The defaults are the user's ask
+    (2026-11-30): no working folder in Claude Code's start-up logo and no prompt suggestions
+    [ref: code.claude.com/docs/en/env-vars, read 2026-11-30]."""
     keep = {str(n).upper() for n in persistent_names}
     out = {}
     for name, value in dict(base).items():
@@ -925,6 +927,7 @@ class Terminal:
                 if on:
                     self._interrupted = False
                     self._visit_used = False
+                    self._why = ""                   # not "switched off" while on (review T112)
                 else:
                     self._why = WHY_OFF
                 return
@@ -944,8 +947,9 @@ class Terminal:
                     self._running_flag = False
                     record = True
                 self._visit_used = False
+                self._why = ""                       # not "switched off" while on (review T112)
                 self._publish()
-        self.log.info("terminal: switched %s", "on" if on else "off")
+        # no log line here: the service logs the one line of each flip ("terminal off (was on)")
         if record:
             self._record()
         self._poke.set()

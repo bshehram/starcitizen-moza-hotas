@@ -169,7 +169,8 @@ reload, within a second or two while the game runs and within about ten seconds 
 
 The gear at the end of the status strip (and the Settings button of the note beside a layout
 drawn smaller) opens a pop-up with the three settings above: the base color (type it and press
-Apply or Enter), Dark, Light or System, and Follow the window, Landscape or Portrait. Each choice
+Apply or Enter), Dark, Light or System, and Follow the window, Landscape or Portrait; and a fourth,
+the Claude terminal Off or On ("The Claude terminal", below). Each choice
 goes to the dashboard service, which writes that one key into `data/config.json` (making the file
 if there is none) and reads it back; every open dashboard window then follows. Nothing on the page
 changes until the service has it, and a choice it refuses is put back, with the reason under it.
@@ -180,7 +181,7 @@ back spelled another way (`1.50` as `1.5`). A file it cannot write back exactly 
 the pop-up says why: one that is empty or not JSON, holds a key written twice or a `NaN`, has
 `"theme"` as something other than a group, or is over 1 MB, or would be once written out again
 (the indent makes a file written on one line larger). Fix or remove it, then try again. A service
-started with `--base` keeps its base color fixed, and the pop-up says so; the other two still change.
+started with `--base` keeps its base color fixed, and the pop-up says so; the others still change.
 
 One choice goes out at a time: a click on another setting while one is on its way is not sent, and
 the pop-up says so under it. A refusal that arrives after the pop-up was closed is said at the
@@ -291,20 +292,22 @@ a "Window" line with what it decided last.
 
 The terminal region beside the views (below them in portrait) can run Claude Code in the repo's
 folder, with the dashboard's own brief (`prompts/SCBOT-DASHBOARD.md`). It is **off** until you turn
-it on: put `"terminal": {"enabled": true}` in `data/config.json`. The service takes the switch
-while it runs, with no restart (within about ten seconds; a second or two while the game runs) (the settings pop-up gets an Off / On switch
-for it in the next stage). It needs Claude Code itself:
+it on: **Claude terminal** in the settings pop-up (the gear at the end of the status strip), Off or
+On. It needs Claude Code itself:
 `winget install --id Anthropic.ClaudeCode -e --source winget --scope user`.
 
-- **Turning it on or off** while the service runs. On: Claude starts in the dashboard's window with
-  a new conversation. Off: Claude ends at once, nothing asks first, and its conversation stays in
-  Claude Code's own `/resume` list (named "Dashboard"); the views take the terminal's room. Only
-  `true` turns it on: any other value is off, and the service's log says why. The terminal's other
-  settings (the program, its arguments, the brief) are still read when the service starts, so
-  change those with `stop` and `start`. Until the pop-up's switch arrives (the next stage, which
-  also makes every open page reload itself), reload the dashboard's pages yourself after changing
-  the file, and a window opened while the terminal was off needs closing and opening again with the
-  shortcut, once.
+- **Turning it on or off** works at once, with no restart and nothing asked first, from the
+  dashboard's window or from any browser tab showing the dashboard. Every open dashboard page then
+  reloads itself (the pop-up closes with it). On: Claude starts in the dashboard's window with a new
+  conversation. Off: Claude ends at once, and the views take the terminal's room. Its conversation
+  is expected to stay in Claude Code's own `/resume` list, as after closing the window (not yet seen
+  in use). The help line under the switch says this before you click.
+- **By hand**, the switch is `"terminal": {"enabled": true}` (or `false`) in `data/config.json`,
+  taken while the service runs (within about ten seconds, or a second or two while the game runs).
+  Only `true` turns it on: any other value is off, and the service's log says why. The terminal's
+  other settings (the program, its arguments, the brief) are still read when the service starts,
+  so change those with `stop` and `start`. A window opened before this switch existed needs closing
+  and opening again with the shortcut, once.
 - **Only in the dashboard's own window** (the one the shortcut opens, or the one that opens with the
   game). A plain browser tab still shows every view, and its terminal region says where the
   terminal runs. If the window itself says that, close it and open it again with the shortcut.

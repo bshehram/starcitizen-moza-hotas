@@ -1143,7 +1143,7 @@ is a gate in front of them:
 | --- | --- | --- |
 | The terminal, its stream, the window's key | made at the start in every live instance | the same objects, made at the start |
 | `POST /api/terminal/in`, `size`, `start`, `stop` | as below | after the guard (no key: 403 first), 503 `{"error": "the terminal is off"}` |
-| `GET /api/terminal/out` | as below | after the guard, 503 `{"error": "the terminal is off"}` before any header; readers attached at the switch are ended, with no last event |
+| `GET /api/terminal/out` | as below | after the guard, 503 `{"error": "the terminal is off"}` before any header; readers attached at the switch are ended, with no closing event of their own (the off's `status`, `idle`, and the new run's `reset` can reach them first) |
 | `POST /api/terminal/enter` | as below | as below: the window's key, whatever the switch |
 | `/vendor/xterm/*` | served | 404 |
 | The page's policy | a fresh style nonce in each page | no nonce (today's string) |
