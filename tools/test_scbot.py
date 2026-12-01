@@ -2463,6 +2463,8 @@ class CrewModels(Sandbox):
                 copy.parent.mkdir(parents=True, exist_ok=True)
                 copy.write_bytes(path.read_bytes())
         self.assertTrue(list((self.src / "prompts/agents").glob("scbot-*.md")))
+        self.pristine = {p.name: p.read_bytes()
+                         for p in (self.src / "prompts/agents").glob("scbot-*.md")}
         real_paths = scbot.install_paths
 
         def paths(args):
@@ -2473,6 +2475,24 @@ class CrewModels(Sandbox):
 
     def source(self, name):
         return self.src / "prompts/agents" / name
+
+    # The tests that edit a definition's lines run once with each line ending, from the repo's
+    # copies rewritten (sources_with), so that the checkout's own endings decide nothing: with
+    # core.autocrlf a fresh checkout on Windows writes prompts/agents/*.md with CRLF, and until
+    # T131 three of these tests looked for "\n" alone there and failed (seen 2026-11-30 on an
+    # export of main; scbot.py itself reads CRLF: test_crlf_and_a_byte_order_mark_are_read).
+    LINE_ENDS = ("\n", "\r\n")
+
+    def sources_with(self, nl):
+        """The copied definitions as the repo has them, every line ended with nl, and no other
+        file in the folder (a subtest's added definitions go)."""
+        folder = self.src / "prompts/agents"
+        for path in folder.glob("*.md"):
+            path.unlink()
+        for name, data in self.pristine.items():
+            text = data.decode("utf-8").replace("\r\n", "\n")
+            self.write(folder / name, text.replace("\n", nl))
+        self.assertEqual(sorted(p.name for p in folder.glob("*.md")), sorted(self.pristine))
 
     def installed(self, name):
         return self.root / ".claude/agents" / name
@@ -2545,14 +2565,19 @@ class CrewModels(Sandbox):
             for label in ("prompts/agents", ".claude/agents")])
 
     def test_no_model_line_fails_and_a_line_of_the_description_is_not_one(self):
-        path = self.source("scbot-worker.md")
-        text = re.sub(r"(?m)^model:.*\n", "", self.read(path))
-        text = text.replace("description: >-\n", "description: >-\n  model: %s\n" % OPUS, 1)
-        self.assertIn("\n  model: %s\n" % OPUS, text)
-        self.write(path, text)
-        code, out, lines = self.check()
-        self.assertIn("FAIL  model of prompts/agents/scbot-worker.md: no model: line, and "
-                      "CREW_ROLES gives type scbot-worker %s" % OPUS, lines)
+        for nl in self.LINE_ENDS:
+            with self.subTest(line_ends=repr(nl)):
+                self.sources_with(nl)
+                path = self.source("scbot-worker.md")
+                text = re.sub(r"(?m)^model:[^\r\n]*" + re.escape(nl), "", self.read(path))
+                self.assertNotRegex(text, r"(?m)^model:")
+                text = text.replace("description: >-" + nl,
+                                    "description: >-%s  model: %s%s" % (nl, OPUS, nl), 1)
+                self.assertIn("%s  model: %s%s" % (nl, OPUS, nl), text)
+                self.write(path, text)
+                code, out, lines = self.check()
+                self.assertIn("FAIL  model of prompts/agents/scbot-worker.md: no model: line, and "
+                              "CREW_ROLES gives type scbot-worker %s" % OPUS, lines)
 
     def test_crlf_and_a_byte_order_mark_are_read(self):
         self.cli("install", "--scope", "all", *self.where)
@@ -2571,33 +2596,45 @@ class CrewModels(Sandbox):
                       "gives type scbot-worker %s" % (FABLE, OPUS), lines)
 
     def test_the_type_is_the_name_line_and_one_crew_roles_lacks_fails(self):
-        worker = self.read(self.source("scbot-worker.md"))
-        self.write(self.source("scbot-reviewer.md"),
-                   worker.replace("name: scbot-worker", "name: scbot-reviewer"))
-        self.write(self.source("scbot-other.md"), worker)              # names scbot-worker
-        architect = self.read(self.source("scbot-architect.md"))       # no name: the file's
-        self.assertIn("\nname: scbot-architect\n", architect)
-        self.write(self.source("scbot-architect.md"), re.sub(r"(?m)^name:.*\n", "", architect))
-        code, out, lines = self.check()
-        self.assertIn("FAIL  model of prompts/agents/scbot-reviewer.md is %s, but CREW_ROLES "
-                      "has no type scbot-reviewer" % OPUS, lines)
-        self.assertIn("PASS  model of prompts/agents/scbot-other.md is %s, as CREW_ROLES gives "
-                      "type scbot-worker" % OPUS, lines)
-        self.assertIn(self.passed("prompts/agents", "scbot-architect"), lines)
+        for nl in self.LINE_ENDS:
+            with self.subTest(line_ends=repr(nl)):
+                self.sources_with(nl)
+                worker = self.read(self.source("scbot-worker.md"))
+                self.assertIn("%sname: scbot-worker%s" % (nl, nl), worker)
+                self.write(self.source("scbot-reviewer.md"),
+                           worker.replace("name: scbot-worker", "name: scbot-reviewer"))
+                self.write(self.source("scbot-other.md"), worker)              # names scbot-worker
+                architect = self.read(self.source("scbot-architect.md"))       # no name: the file's
+                self.assertIn("%sname: scbot-architect%s" % (nl, nl), architect)
+                self.write(self.source("scbot-architect.md"),
+                           re.sub(r"(?m)^name:[^\r\n]*" + re.escape(nl), "", architect))
+                self.assertNotIn("name:", self.read(self.source("scbot-architect.md")))
+                code, out, lines = self.check()
+                self.assertIn("FAIL  model of prompts/agents/scbot-reviewer.md is %s, but "
+                              "CREW_ROLES has no type scbot-reviewer" % OPUS, lines)
+                self.assertIn("PASS  model of prompts/agents/scbot-other.md is %s, as CREW_ROLES "
+                              "gives type scbot-worker" % OPUS, lines)
+                self.assertIn(self.passed("prompts/agents", "scbot-architect"), lines)
 
     def test_several_model_lines_or_no_frontmatter_fail(self):
-        path = self.source("scbot-worker.md")
-        self.write(path, self.read(path).replace(
-            "model: %s\n" % OPUS, "model: %s\nmodel: %s\n" % (OPUS, FABLE), 1))
-        architect = self.source("scbot-architect.md")
-        self.assertTrue(self.read(architect).startswith("---\n"))
-        self.write(architect, self.read(architect).split("\n", 1)[1])
-        code, out, lines = self.check()
-        self.assertEqual(code, 1)
-        self.assertIn("FAIL  model of prompts/agents/scbot-worker.md: 2 model: lines (%s, %s), "
-                      "and CREW_ROLES gives type scbot-worker %s" % (OPUS, FABLE, OPUS), lines)
-        self.assertIn("FAIL  model of prompts/agents/scbot-architect.md: the file does not start "
-                      "with a --- line, so it has no frontmatter", lines)
+        for nl in self.LINE_ENDS:
+            with self.subTest(line_ends=repr(nl)):
+                self.sources_with(nl)
+                path = self.source("scbot-worker.md")
+                one = "model: %s%s" % (OPUS, nl)
+                self.assertIn(nl + one, self.read(path))
+                self.write(path, self.read(path).replace(one, one + "model: %s%s" % (FABLE, nl), 1))
+                architect = self.source("scbot-architect.md")
+                self.assertTrue(self.read(architect).startswith("---" + nl))
+                self.write(architect, self.read(architect).split(nl, 1)[1])
+                self.assertFalse(self.read(architect).startswith("---"))
+                code, out, lines = self.check()
+                self.assertEqual(code, 1)
+                self.assertIn("FAIL  model of prompts/agents/scbot-worker.md: 2 model: lines "
+                              "(%s, %s), and CREW_ROLES gives type scbot-worker %s"
+                              % (OPUS, FABLE, OPUS), lines)
+                self.assertIn("FAIL  model of prompts/agents/scbot-architect.md: the file does not "
+                              "start with a --- line, so it has no frontmatter", lines)
 
     def test_frontmatter_values_lose_quotes_and_comments_and_stop_at_the_closing_line(self):
         path = self.src / "def.md"

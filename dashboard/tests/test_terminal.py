@@ -12,8 +12,9 @@ The service's own case: the first six checks, and the priority check, also run i
 parent started the way `service.launch_background()` starts the service (pythonw, no console, the
 three standard handles on the null device, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP |
 CREATE_NO_WINDOW, below-normal priority). The helper is this file, run as a script; it writes what
-it saw to a JSON file in a temporary folder. Without breakaway: the test run may be in a job that
-forbids it (test_service_helpers.contain_the_run).
+it saw to a JSON file in a temporary folder, as it goes (since T131: `Progress`, and
+`TheHelpersProgress` for its tests). Without breakaway: the test run may be in a job that forbids it
+(test_service_helpers.contain_the_run).
 
 Which test fails when one of the brief's rules is taken out (each seen failing, 2026-11-28):
 rule 1 (STARTF_USESTDHANDLES) the helper's `terminal` check; rule 2 (Ctrl+C handling restored)
@@ -39,13 +40,42 @@ import uuid
 from pathlib import Path
 from unittest import mock
 
-import scdash_testlib as lib
-from scdash import terminal, winutil
+CRASH_RECORDED = False              # the helper's Progress has recorded its crash itself
+
+
+def _helper_crash_hook(kind, value, tb):
+    """In the helper (this file run as a script under pythonw, with no stderr), an error nothing
+    caught goes to <result file>.crash.txt, which describe_progress shows: one before Progress
+    exists, even an import of the two below that fails (review T132, finding 3). Set before those
+    imports; a crash Progress has written already is not written twice."""
+    if CRASH_RECORDED:
+        return
+    try:
+        with open(sys.argv[2] + ".crash.txt", "a", encoding="utf-8") as f:
+            f.write("".join(traceback.format_exception(kind, value, tb)))
+    except Exception:                                         # noqa: BLE001  (nowhere left to say it)
+        pass
+
+
+if __name__ == "__main__" and len(sys.argv) > 2 and sys.argv[1] == "helper":
+    sys.excepthook = _helper_crash_hook
+
+import scdash_testlib as lib                                  # noqa: E402  (after the hook)
+from scdash import terminal, winutil                          # noqa: E402
 
 STANDIN = lib.TESTS / "terminal_standin.py"
 PYTHON = str(Path(sys.executable).with_name("python.exe")) if winutil.IS_WINDOWS else sys.executable
 ON_WINDOWS = winutil.pseudo_console_available()
 CONSOLE_HOSTS = ("conhost.exe", "openconsole.exe")
+
+# The helper parent's progress (T131): there, every started Run is listed until it is closed, so
+# the progress file can show what a running scenario's program has printed. None in a test run.
+WATCHED = None
+WATCHED_LOCK = threading.Lock()
+HELPER_OUT = None                   # the helper's result file, in the helper
+OUT_TAIL = 1200                     # bytes of a run's output in the progress file
+STACK_TAIL = 2500                   # characters of each thread's stack in it
+HELPER_SECONDS = 180                # the whole helper's time limit
 
 
 # ---------------------------------------------------------------------------------- helpers
@@ -63,6 +93,7 @@ class Run:
         env["SCDASH_STANDIN_REPORT"] = self.report_path
         if arguments is None:
             arguments = [str(STANDIN), mode] + ([str(code)] if code is not None else [])
+        self.arguments = arguments
         self.out = bytearray()
         self.lock = threading.Lock()
         self.exits = []
@@ -86,6 +117,9 @@ class Run:
 
     def start(self):
         self.hosts_before = set(console_hosts(os.getpid()))
+        if WATCHED is not None:
+            with WATCHED_LOCK:
+                WATCHED.append(self)
         self.session.start()
         return self
 
@@ -105,6 +139,28 @@ class Run:
             self.session.stop()
         finally:
             shutil.rmtree(self.dir, ignore_errors=True)
+            if WATCHED is not None:
+                with WATCHED_LOCK:
+                    if self in WATCHED:
+                        WATCHED.remove(self)
+
+    def snapshot(self):
+        """What the helper's progress file says about this run while its scenario is running: the
+        program's arguments and pid, its output so far (the last OUT_TAIL bytes), its exits, and
+        whether the stand-in wrote its report. Never waits on the Session, which may be the part
+        that hangs, and on the run's own lock for a second at most."""
+        snap = {"arguments": [os.path.basename(a) for a in self.arguments], "pid": self.session.pid,
+                "report": os.path.exists(self.report_path), "stopped": self.session.stopped}
+        if not self.lock.acquire(timeout=1.0):
+            snap["output"] = "(the run's lock was held for a second)"
+            return snap
+        try:
+            snap["bytes"] = len(self.out)
+            snap["output"] = repr(bytes(self.out[-OUT_TAIL:]))
+            snap["exits"] = [[c, round(s, 3)] for c, s, _ in self.exits]
+        finally:
+            self.lock.release()
+        return snap
 
     def text(self, start=0):
         with self.lock:
@@ -310,10 +366,50 @@ SCENARIOS = {"terminal": scenario_terminal, "keys": scenario_keys, "unicode": sc
              "priority": scenario_priority}
 
 
-def write_json(path, data):
-    with open(path + ".tmp", "w", encoding="utf-8") as f:
+def scenario_stall():
+    """For TheHelpersProgress only: a stand-in that is ready, then a wait until the test lets go
+    (a file named "release" beside the result file), two minutes at most."""
+    release = os.path.join(os.path.dirname(HELPER_OUT), "release")
+    with Run("raw") as r:
+        r.wait_for(b"READY")
+        end = time.monotonic() + 120
+        while not os.path.exists(release) and time.monotonic() < end:
+            time.sleep(0.05)
+    return {}
+
+
+class HelperCrash(BaseException):
+    """What no scenario catches (it catches Exception), and, unlike SystemExit, what reaches
+    sys.excepthook, so the hook's "not written twice" is tried too."""
+
+
+def scenario_crash():
+    """For TheHelpersProgress only."""
+    raise HelperCrash("a crash on purpose")
+
+
+TEST_ONLY = {"stall": scenario_stall, "crash": scenario_crash}    # never in the helper's own run
+
+
+def write_json(path, data, seconds=10.0):
+    """Write `data` through a temporary file and a rename. On Windows the rename fails (WinError 5)
+    while another process has the file open, and the test polls it every 50 ms, so the rename is
+    tried again for up to `seconds` [seen 2026-12-01: a reader holding the file, opened with plain
+    open() or with winutil.open_shared, made os.replace raise PermissionError]. Before T131 the
+    helper's write was outside its try, so one such collision would have ended it, under pythonw
+    with no stderr, and the test would have waited out its 180 s for nothing."""
+    tmp = "%s.%d.tmp" % (path, threading.get_ident())
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f)
-    os.replace(path + ".tmp", path)
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if time.monotonic() >= end:
+                raise
+            time.sleep(0.02)
 
 
 def check_terminal(tc, o):
@@ -363,12 +459,14 @@ def check_priority(tc, o):
 
 def start_helper(out_path, scenarios):
     """The helper parent, started as service.launch_background() starts the service (without
-    breakaway: see the module's docstring)."""
+    breakaway: see the module's docstring). `scenarios` None leaves the list out, which only
+    TheHelpersProgress does: the helper then dies before its Progress exists."""
     pyw = Path(sys.executable).with_name("pythonw.exe")
     flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
     return subprocess.Popen([str(pyw if pyw.exists() else sys.executable), str(Path(__file__).resolve()), "helper",
-                             out_path, scenarios], cwd=str(lib.TESTS), stdin=subprocess.DEVNULL,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, creationflags=flags)
+                             out_path] + ([] if scenarios is None else [scenarios]), cwd=str(lib.TESTS),
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            close_fds=True, creationflags=flags)
 
 
 def end_helper(proc, seconds=15.0):
@@ -383,16 +481,98 @@ def end_helper(proc, seconds=15.0):
 def read_json(path, until=None, seconds=120.0):
     end = time.monotonic() + seconds
     while True:
-        try:
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-            if until is None or until(data):
-                return data
-        except (OSError, ValueError):
-            pass
+        data = read_quietly(path)
+        if data is not None and (until is None or until(data)):
+            return data
         if time.monotonic() >= end:
             raise AssertionError("the helper wrote no result in %s s" % seconds)
         time.sleep(0.05)
+
+
+def read_quietly(path):
+    """The JSON object in `path`, or None while it is missing, held or half there."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def wait_for_helper(proc, path, seconds):
+    """The helper's result once it says `done`. Fails at once when the helper ends before that, and
+    at the time limit, each time with what its progress file says (`describe_progress`)."""
+    end = time.monotonic() + seconds
+    last = None
+    while True:
+        data = read_quietly(path)
+        if data is not None:
+            last = data
+            if data.get("done"):
+                return data
+        code = proc.poll()
+        if code is not None:
+            data = read_quietly(path) or last                 # its last write may have come since
+            if data is not None and data.get("done"):
+                return data
+            raise AssertionError("the helper ended (exit code %s) before it was done.\n%s"
+                                 % (code, describe_progress(data, path)))
+        if time.monotonic() >= end:
+            raise AssertionError("the helper was not done in %s s.\n%s" % (seconds, describe_progress(last, path)))
+        time.sleep(0.05)
+
+
+def describe_progress(data, path):
+    """The helper's progress file in words: the scenarios that finished, with their seconds, the
+    one running and for how long, each of its programs' output so far, and where the helper's main
+    thread and the Session threads were at its last write; a crash's traceback."""
+    lines = []
+    crash = None
+    try:
+        with open(path + ".crash.txt", encoding="utf-8", errors="replace") as f:
+            crash = f.read()[-3000:]
+    except OSError:
+        pass
+    if data is None:
+        lines.append("Its progress file was never written.")
+    else:
+        seconds = data.get("seconds") or {}
+        done = ", ".join("%s (%s s%s)" % (n, seconds.get(n, "?"), failed_note(data.get(n)))
+                         for n in data.get("finished") or []) or "none"
+        lines.append("Finished: %s." % done)
+        running = data.get("running")
+        if running:
+            age = time.time() - running.get("written", time.time())
+            lines.append("Running: %s, for %s s at the last write (%.1f s ago)."
+                         % (running.get("name"), running.get("seconds", 0), age))
+            for run in running.get("runs") or []:
+                lines.append("  a run of %s: pid %s, %s bytes, exits %s, report %s, stopped %s"
+                             % (" ".join(run.get("arguments") or []), run.get("pid"), run.get("bytes"),
+                                run.get("exits"), "written" if run.get("report") else "not written",
+                                run.get("stopped")))
+                lines.append("    its output so far: %s" % run.get("output"))
+            if not running.get("runs"):
+                lines.append("  no run of the stand-in was open.")
+            for name, stack in (running.get("stacks") or {}).items():
+                lines.append("  thread %s:\n%s" % (name, stack.rstrip()))
+        else:
+            lines.append("No scenario was running.")
+        if data.get("waiting"):
+            lines.append("Not started: %s." % ", ".join(data["waiting"]))
+        if data.get("crashed"):
+            crash = data["crashed"]
+    if crash:
+        lines.append("The helper crashed:\n%s" % crash.rstrip())
+    return "\n".join(lines)
+
+
+def failed_note(value):
+    """", failed: <the error's last line>" for a scenario that raised (its value holds `error`),
+    else nothing (review T132, finding 4: such a scenario was listed as finished, no more)."""
+    if not isinstance(value, dict) or "error" not in value:
+        return ""
+    last = [x for x in str(value["error"]).splitlines() if x.strip()]
+    return ", failed: %s" % (last[-1].strip()[:200] if last else "an error")
 
 
 # ---------------------------------------------------------------------------------- the tests
@@ -426,7 +606,12 @@ class InThisProcess(unittest.TestCase):
 @unittest.skipUnless(ON_WINDOWS, "the pseudo-console is Windows only")
 class ThroughTheServicesParent(unittest.TestCase):
     """The same checks with a parent started the way the service is: no console, null standard
-    handles, its own process group, below normal. Rules 1 and 2 only show here."""
+    handles, its own process group, below normal. Rules 1 and 2 only show here.
+
+    The helper writes its progress as it goes (`helper_main`), so when it is not done in
+    HELPER_SECONDS, or ends before that, the error says which scenarios finished, which one was
+    running and what that one's programs had printed (T131: once, on 2026-11-30, under load, it
+    gave only "the helper wrote no result in 180 s")."""
 
     @classmethod
     def setUpClass(cls):
@@ -434,7 +619,7 @@ class ThroughTheServicesParent(unittest.TestCase):
         out = os.path.join(cls.dir, "result.json")
         proc = start_helper(out, ",".join(SCENARIOS))
         try:
-            cls.result = read_json(out, lambda d: d.get("done"), 180)
+            cls.result = wait_for_helper(proc, out, HELPER_SECONDS)
         finally:
             end_helper(proc)
             shutil.rmtree(cls.dir, ignore_errors=True)
@@ -471,6 +656,168 @@ class ThroughTheServicesParent(unittest.TestCase):
 
     def test_11_priority_both_ways_from_a_below_normal_parent(self):
         check_priority(self, self.scenario("priority"))
+
+
+@unittest.skipUnless(ON_WINDOWS, "the pseudo-console is Windows only")
+class TheHelpersProgress(unittest.TestCase):
+    """T131: the helper's result file is written as it goes, a rename that meets the test's read
+    is tried again, and a helper that hangs or ends early is named in the error. Before T131, on
+    2026-11-30, the class above failed once under load with only "the helper wrote no result in
+    180 s". On 2026-12-01 the helper of that day ended at its rename in 2 of 70 runs on an idle PC,
+    both times with PermissionError (WinError 5), and the test then waited its 180 s; beside 24
+    busy processes at normal priority, the below-normal helper ran past 180 s without hanging
+    (terminal 38.6 s, keys 34.7 s, ctrl_c 52.1 s)."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="scdash-term-helper-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.out = os.path.join(self.dir, "result.json")
+
+    def helper(self, names):
+        proc = start_helper(self.out, names)
+        self.addCleanup(end_helper, proc)
+        return proc
+
+    def test_a_rename_waits_for_a_reader(self):
+        write_json(self.out, {"n": 1})
+        held = open(self.out, encoding="utf-8")
+        try:
+            with open(self.out + ".plain", "w", encoding="utf-8") as f:
+                f.write("{}")
+            with self.assertRaises(PermissionError):         # the cause, as Windows has it
+                os.replace(self.out + ".plain", self.out)
+            t = time.monotonic()                              # before the timer, so a slow start
+            threading.Timer(0.3, held.close).start()          # cannot shorten what is measured
+            write_json(self.out, {"n": 2})
+            self.assertGreaterEqual(time.monotonic() - t, 0.2)
+        finally:
+            held.close()
+        self.assertEqual(read_quietly(self.out), {"n": 2})
+        self.assertEqual(sorted(os.listdir(self.dir)), ["result.json", "result.json.plain"])
+
+    def test_a_scenario_that_hangs_is_named_with_its_output_and_the_stack(self):
+        proc = self.helper("terminal,stall,keys")
+
+        def stalled(d):
+            running = d.get("running") or {}
+            return running.get("name") == "stall" and any(
+                "READY" in str(r.get("output")) for r in running.get("runs") or [])
+        before = read_json(self.out, stalled, 120)
+        self.assertFalse(before["done"])
+        self.assertEqual(before["finished"], ["terminal"])
+        self.assertEqual(before["waiting"], ["keys"])
+        with self.assertRaises(AssertionError) as caught:
+            wait_for_helper(proc, self.out, 1.0)
+        text = str(caught.exception)
+        self.assertIn("the helper was not done in 1.0 s.", text)
+        self.assertRegex(text, r"Finished: terminal \([\d.]+ s\)\.")
+        self.assertRegex(text, r"Running: stall, for [\d.]+ s at the last write")
+        self.assertRegex(text, r"a run of terminal_standin\.py raw: pid \d+")
+        self.assertIn("READY", text)
+        self.assertIn("thread main:", text)
+        self.assertIn("in scenario_stall", text)
+        self.assertIn("terminal-reader", text)
+        self.assertIn("Not started: keys.", text)
+        open(os.path.join(self.dir, "release"), "w").close()  # it goes on, and ends by itself
+        after = wait_for_helper(proc, self.out, 120)
+        self.assertEqual(after["finished"], ["terminal", "stall", "keys"])
+        self.assertEqual(sorted(after["seconds"]), ["keys", "stall", "terminal"])
+        self.assertIsNone(after["running"])
+        self.assertEqual(proc.wait(30), 0)
+
+    def test_a_helper_that_ends_early_is_said_at_once_with_its_crash(self):
+        # "At once": the error says the helper ended, which only the look at its exit gives; at
+        # the time limit it would say "not done" (no bound on the time: under load the terminal
+        # scenario alone took 38.6 s, review T132).
+        proc = self.helper("terminal,crash,keys")
+        with self.assertRaises(AssertionError) as caught:
+            wait_for_helper(proc, self.out, 120)
+        text = str(caught.exception)
+        self.assertIn("the helper ended (exit code 1) before it was done.", text)
+        self.assertRegex(text, r"Finished: terminal \([\d.]+ s\)\.")
+        self.assertIn("The helper crashed:", text)
+        self.assertIn("HelperCrash: a crash on purpose", text)
+        self.assertIn("Not started: keys.", text)
+        self.assertFalse(os.path.exists(self.out + ".crash.txt"))   # in the result, and only there
+
+    def test_a_helper_that_dies_before_its_progress_says_why(self):
+        proc = self.helper(None)                              # no scenario list: an IndexError
+        with self.assertRaises(AssertionError) as caught:
+            wait_for_helper(proc, self.out, 120)
+        text = str(caught.exception)
+        self.assertIn("the helper ended (exit code 1) before it was done.", text)
+        self.assertIn("Its progress file was never written.", text)
+        self.assertIn("The helper crashed:", text)
+        self.assertIn("IndexError", text)
+
+    def test_a_rename_held_past_its_time_raises_and_leaves_the_file(self):
+        write_json(self.out, {"n": 1})
+        with open(self.out, encoding="utf-8"):
+            t = time.monotonic()
+            with self.assertRaises(PermissionError):
+                write_json(self.out, {"n": 2}, seconds=0.3)
+            self.assertGreaterEqual(time.monotonic() - t, 0.3)
+        self.assertEqual(read_quietly(self.out), {"n": 1})
+
+    def test_a_crash_that_cannot_reach_the_result_goes_to_the_crash_file(self):
+        module = sys.modules[__name__]
+        p = Progress(self.out, {"parent": {}}, ["terminal"])
+        with mock.patch.object(module, "write_json", side_effect=PermissionError(5, "held for good")), \
+                mock.patch.object(module, "CRASH_RECORDED", False):
+            p.crashed("Traceback (most recent call last):\nRuntimeError: the cause\n")
+            self.assertTrue(module.CRASH_RECORDED)            # so the hook does not write it again
+        self.assertTrue(p.ended.is_set())
+        with open(self.out + ".crash.txt", encoding="utf-8") as f:
+            self.assertEqual(f.read(), "Traceback (most recent call last):\nRuntimeError: the cause\n")
+        self.assertIn("The helper crashed:\nTraceback (most recent call last):\nRuntimeError: the cause",
+                      describe_progress(None, self.out))
+
+    def test_a_scenario_that_raised_is_marked_failed(self):
+        data = {"finished": ["terminal", "nosuch"], "seconds": {"terminal": 0.1, "nosuch": 0.0},
+                "terminal": {"ready": True}, "running": None, "waiting": [],
+                "nosuch": {"error": "Traceback (most recent call last):\nKeyError: 'nosuch'\n"}}
+        self.assertIn("Finished: terminal (0.1 s), nosuch (0.0 s, failed: KeyError: 'nosuch').",
+                      describe_progress(data, self.out))
+
+    def test_an_end_just_after_the_last_read_is_still_done(self):
+        write_json(self.out, {"done": False, "finished": [], "running": None})
+        out = self.out
+
+        class EndsAsItWrites:
+            """A helper whose last write lands between the wait's read and its look at the exit."""
+            def poll(self):
+                write_json(out, {"done": True, "finished": ["terminal"]})
+                return 0
+        self.assertEqual(wait_for_helper(EndsAsItWrites(), self.out, 5)["finished"], ["terminal"])
+
+    def test_a_beat_that_spans_two_scenarios_writes_nothing(self):
+        module = sys.modules[__name__]
+        p = Progress(self.out, {"parent": {}}, ["a", "b"])
+        p.BEAT_SECONDS = 0.01
+        p.t0 = time.monotonic()
+        p.result["running"] = {"name": "a", "seconds": 0, "runs": [], "stacks": {}, "written": 0}
+        calls, writes = [], []
+
+        def stacks(main):
+            calls.append(main)
+            if len(calls) == 1:                               # the helper moves on to b meanwhile
+                with p.lock:
+                    p.result["running"] = {"name": "b", "seconds": 0, "runs": [], "stacks": {}, "written": 0}
+                return {"main": "a's stack"}
+            p.ended.set()
+            return {"main": "b's stack"}
+
+        def record(path, data, seconds=10.0):
+            writes.append(json.loads(json.dumps(data["running"])))
+        with mock.patch.object(module, "WATCHED", []), \
+                mock.patch.object(module, "thread_stacks", side_effect=stacks), \
+                mock.patch.object(module, "write_json", side_effect=record):
+            beat = threading.Thread(target=p._beat, daemon=True)
+            beat.start()
+            beat.join(10)
+        self.assertFalse(beat.is_alive())
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(writes, [], "a's snapshot was written under b's name")
 
 
 @unittest.skipUnless(ON_WINDOWS, "the pseudo-console is Windows only")
@@ -1427,7 +1774,10 @@ def h_wait(fn, seconds):
 
 
 def helper_main(out_path, names):
-    """Run as the service runs (see the module's docstring) and write what was seen."""
+    """Run as the service runs (see the module's docstring) and write what was seen: `done` false
+    until every scenario has run, and the progress as it goes (`Progress`)."""
+    global WATCHED, HELPER_OUT
+    HELPER_OUT = out_path
     winutil.below_normal_priority()
     result = {"parent": {"has_console": bool(winutil.ctypes.WinDLL("kernel32").GetConsoleWindow()),
                          "below_normal": winutil.is_below_normal(),
@@ -1435,14 +1785,108 @@ def helper_main(out_path, names):
     if names == "kids_wait":
         scenario_kids_wait(out_path)
         return
-    for name in names.split(","):
+    WATCHED = []
+    progress = Progress(out_path, result, names.split(","))
+    try:
+        progress.run()
+    except BaseException:
+        progress.crashed(traceback.format_exc())
+        raise
+
+
+class Progress:
+    """The helper's result file, written before each scenario, after it, and once a second while
+    it runs: `done` (false until the end), `finished` and `seconds` (each finished scenario's
+    time), `waiting`, and `running` (the scenario's name and seconds, a snapshot of each open
+    Run, and the stacks of the helper's main thread and of the Session threads). Writes are one
+    at a time. A crash goes in the file as `crashed`, or, when even that write fails, in
+    `<file>.crash.txt`, which is written in place."""
+
+    BEAT_SECONDS = 1.0
+
+    def __init__(self, path, result, names):
+        self.path, self.result, self.names = path, result, names
+        self.lock = threading.Lock()
+        self.ended = threading.Event()
+        self.t0 = None
+        self.main = threading.get_ident()
+        result.update(done=False, finished=[], seconds={}, waiting=list(names), running=None)
+
+    def run(self):
+        self.write()
+        beat = threading.Thread(target=self._beat, name="progress", daemon=True)
+        beat.start()
         try:
-            result[name] = SCENARIOS[name]()
-        except Exception:                                     # noqa: BLE001
-            result[name] = {"error": traceback.format_exc()[-3000:]}
-        write_json(out_path, result)
-    result["done"] = True
-    write_json(out_path, result)
+            for name in self.names:
+                with self.lock:
+                    self.result["waiting"].remove(name)
+                    self.result["running"] = {"name": name, "seconds": 0, "runs": [], "stacks": {},
+                                              "written": time.time()}
+                    self.t0 = time.monotonic()
+                    write_json(self.path, self.result)
+                try:
+                    value = (SCENARIOS.get(name) or TEST_ONLY[name])()
+                except Exception:                             # noqa: BLE001
+                    value = {"error": traceback.format_exc()[-3000:]}
+                with self.lock:
+                    self.result[name] = value
+                    self.result["finished"].append(name)
+                    self.result["seconds"][name] = round(time.monotonic() - self.t0, 1)
+                    self.result["running"] = None
+                    write_json(self.path, self.result)
+            with self.lock:
+                self.result["done"] = True
+                write_json(self.path, self.result)
+        finally:
+            self.ended.set()
+
+    def write(self):
+        with self.lock:
+            write_json(self.path, self.result)
+
+    def _beat(self):
+        while not self.ended.wait(self.BEAT_SECONDS):
+            try:
+                with self.lock:
+                    before = (self.result.get("running") or {}).get("name")
+                with WATCHED_LOCK:
+                    runs = list(WATCHED)
+                snaps = [r.snapshot() for r in runs]
+                stacks = thread_stacks(self.main)
+                with self.lock:
+                    running = self.result.get("running")
+                    if running is None or running.get("name") != before or self.ended.is_set():
+                        continue
+                    running.update(seconds=round(time.monotonic() - self.t0, 1), runs=snaps, stacks=stacks,
+                                   written=time.time())
+                    write_json(self.path, self.result)
+            except Exception:                                 # noqa: BLE001  (the beat only reports)
+                pass
+
+    def crashed(self, text):
+        global CRASH_RECORDED
+        self.ended.set()
+        try:
+            with self.lock:
+                self.result["crashed"] = text[-3000:]
+                write_json(self.path, self.result)
+        except BaseException:                                 # noqa: BLE001
+            with open(self.path + ".crash.txt", "w", encoding="utf-8") as f:
+                f.write(text)
+        CRASH_RECORDED = True
+
+
+def thread_stacks(main_ident):
+    """The stacks of the helper's main thread and of every Session thread ("terminal-..."), the
+    last STACK_TAIL characters of each."""
+    names = {t.ident: t.name for t in threading.enumerate()}
+    out = {}
+    for ident, frame in sys._current_frames().items():
+        name = "main" if ident == main_ident else names.get(ident, "")
+        if name == "main" or name.startswith("terminal-"):
+            key = name if name not in out else "%s-%d" % (name, ident)
+            out[key] = "".join(traceback.format_stack(frame))[-STACK_TAIL:]
+    return out
 
 
 def _is_console(fd):
