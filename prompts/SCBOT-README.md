@@ -61,6 +61,20 @@ Open a new session and type the file, alone or followed by the request.
 The dashboard's terminal panel needs no typing: it starts a session of its own with
 `SCBOT-DASHBOARD.md` from this folder already loaded, for quick questions while I play.
 
+The guard gives that session a label of its own, DASH-1, so my own sessions keep SCBOT-1,
+SCBOT-2 and so on, and other sessions see it listed apart, as the dashboard's terminal. The
+panel tells the guard by setting `SCBOT_SESSION_KIND=dashboard` in that program's environment,
+which nothing else may set: in a settings file it would make every session the dashboard's, and
+`check` fails on it. The panel ends Claude without a word to it, so the guard never hears that a
+conversation there ended. Instead, each new conversation in the panel closes the one before in
+the guard's records, the way `close --force` does (it does not wait for sub-agents, which ended
+with the old Claude), with the note "superseded by a new dashboard conversation", and any task
+the old one still held in the queue is handed back. If a conversation closed this way turns out
+to be still running, its next prompt opens it again and it is told so; nothing it is asked is
+refused. Continuing a conversation keeps its label. Conversations the panel started before the
+guard knew about it carry an SCBOT number and are not closed this way. Until the guard is installed again with this change (not yet
+done on 2026-12-01), the panel's session takes the next SCBOT number like any other.
+
 The model of a session I start is my choice in the client. Nothing switches it for me. If I
 start a role on the wrong model, the role prompt tells the session to say so and ask me, and
 the guard, once installed, tells it too.
@@ -99,7 +113,7 @@ only.
 | The Architect does not write the implementation | Guard: refuses a `scbot-architect` sub-agent's file edits to the profile, the tools, the dashboard's code, page and tests, and the generated folders. Instruction: the rest, and all of it for a session I start with the Architect's prompt, which the guard treats as a lead like any other | It can still run commands, so this is a fence, not a wall |
 | A question for me reaches me | Claude Code: a lead has the question tool, a sub-agent does not. Instruction: a sub-agent sends its question to its lead and keeps working on what does not depend on it. The lead asks me and passes my answer back | A sub-agent with nothing else to do ends with the question at the top of its report, and the lead resumes it with the answer |
 | A crew member's final report is at most 6,000 characters | Guard: sends a longer one back from a `scbot-architect` or `scbot-worker`, saves the full text to a file, and asks for a summary that names the file. It sends one back at most twice, so it can never loop. Other sub-agent types have no length rule | Every final report is also saved under `.claude/scbot/reports/`, so it survives a lead that has closed |
-| Sessions do not collide | Guard: gives each session a label (SCBOT-1, SCBOT-2 and so on), unique among the live sessions, and tells it which others are live. A session that comes back after a day idle may find its label taken, and is then given a new one. The queue refuses a claim on files another live session holds. Instruction: the rest, including committing by path and never stashing or resetting a tree that agents are working in | See the work queue below |
+| Sessions do not collide | Guard: gives each session a label (SCBOT-1, SCBOT-2 and so on; the dashboard's terminal session DASH-1, a series of its own), unique among the live sessions, and tells it which others are live. A session that comes back after a day idle may find its label taken, and is then given a new one. The queue refuses a claim on files another live session holds. Instruction: the rest, including committing by path and never stashing or resetting a tree that agents are working in | See the work queue below |
 | Nothing personal is published | Instruction: a privacy scan runs before every push. It is a script that exits non-zero on any hit, so a commit chained after it stops | The project's copy of that script is a local helper and is not tracked |
 
 ### How the guard knows how full a context is
@@ -359,6 +373,15 @@ Read in Anthropic's documentation the same day, and not yet tried in a live sess
   an automatic compaction if one is ever attempted.
 - That Claude Code may still clear old tool results from a long context. The documentation
   mentions it and names no switch for it.
+
+Added on 2026-11-30 and not installed that day: the dashboard's session as DASH-1. Tested only
+in the guard's own tests: 18 tests after a review's fix round, and 30 deliberate faults that
+they all caught; of the reviewer's own 30, 28 caught and 2 that change nothing a test can see. Read in the
+documentation that day: a hook inherits Claude Code's environment, which is how the panel's
+variable reaches the guard, and a session's `--name` reaches the guard as its title, so with
+`SCBOT_TITLE` on the panel's tab keeps the name "Dashboard". Seen that day: a conversation the
+panel had ended still counted as a live session three hours later, holding SCBOT-5. A real
+conversation in the panel through the installed guard is still to be seen.
 
 ## Sources
 

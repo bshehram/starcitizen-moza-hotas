@@ -948,6 +948,7 @@ class TheEnvironmentReachesTheProgram(unittest.TestCase):
         names = {n.upper() for n in rep["env"]}
         self.assertIn("SCDASH_KEEP_ME", names)
         self.assertIn("TERM", names)
+        self.assertIn("SCBOT_SESSION_KIND", names)                # T105
         for gone in ("CLAUDE_CODE_SESSION_ID", "MCP_CONNECTION_NONBLOCKING", "VSCODE_PID"):
             self.assertNotIn(gone, names)
         self.assertEqual(rep["argv"], ["raw", "--append-system-prompt-file", "brief.md", "--name", "Dashboard",
@@ -978,6 +979,7 @@ class ChildEnvironment(unittest.TestCase):
         env = terminal.child_environment(base, {"claude_config_dir"})
         self.assertEqual(env, {"PATH": "p", "VSCODEX": "kept: no underscore", "ANTHROPIC_API_KEY": "k",
                                "CLAUDE_CONFIG_DIR": "c", "TERM": "xterm-256color", "COLORTERM": "truecolor",
+                               "SCBOT_SESSION_KIND": "dashboard",
                                "CLAUDE_CODE_HIDE_CWD": "1", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false"})
         self.assertEqual(base["TERM"], "dumb")                # pure: the input is left alone
 
@@ -996,6 +998,7 @@ class ChildEnvironment(unittest.TestCase):
         base = {"PATH": "p", "CLAUDE_CODE_HIDE_CWD": "0", "claude_code_enable_prompt_suggestion": "true"}
         env = terminal.child_environment(base, {"PATH"})
         self.assertEqual(env, {"PATH": "p", "TERM": "xterm-256color", "COLORTERM": "truecolor",
+                               "SCBOT_SESSION_KIND": "dashboard",
                                "CLAUDE_CODE_HIDE_CWD": "1", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "false"})
 
     def test_a_stored_value_wins(self):
@@ -1006,8 +1009,20 @@ class ChildEnvironment(unittest.TestCase):
         before = dict(base)
         env = terminal.child_environment(base, {"CLAUDE_CODE_HIDE_CWD", "claude_code_enable_prompt_suggestion"})
         self.assertEqual(env, {"PATH": "p", "claude_code_hide_cwd": "0", "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION": "true",
-                               "TERM": "xterm-256color", "COLORTERM": "truecolor"})
+                               "TERM": "xterm-256color", "COLORTERM": "truecolor",
+                               "SCBOT_SESSION_KIND": "dashboard"})
         self.assertEqual(base, before)                        # pure
+
+    def test_the_guard_is_told_this_is_the_dashboards_session(self):
+        # T105: always "dashboard", under one spelling, whatever is inherited or stored: the SCBOT
+        # guard's hooks inherit it and label this session DASH-N (tools/scbot.py, DASHBOARD_KIND).
+        cases = (({"PATH": "p"}, set()),
+                 ({"PATH": "p", "scbot_session_kind": "other"}, {"SCBOT_SESSION_KIND"}),
+                 ({"PATH": "p", "SCBOT_SESSION_KIND": ""}, set()))
+        for base, stored in cases:
+            env = terminal.child_environment(base, stored)
+            self.assertEqual([(k, v) for k, v in env.items() if k.upper() == "SCBOT_SESSION_KIND"],
+                             [("SCBOT_SESSION_KIND", "dashboard")], base)
 
     def test_a_stored_name_the_service_did_not_inherit_gets_the_default(self):
         # Only the stored names are known, not their values: with nothing inherited, the default.

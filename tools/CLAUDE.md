@@ -153,7 +153,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   which the panel marks with `SCBOT_SESSION_KIND=dashboard` in Claude's environment; such a
   session's start closes every other live dashboard record the way `close --force` does, and a
   prompt from one closed so opens it again ([`../prompts/CLAUDE.md`](../prompts/CLAUDE.md),
-  *Labels*). Its tests are the `Dashboard` class (17) and one `check` test in `Install`. Each rule
+  *Labels*). Its tests are the `Dashboard` class (19) and one `check` test in `Install`. Each rule
   was taken out of a copy, by the builder's script and the reviewer's (git-ignored, in
   `.claude/scbot/notes/T105/` and `T128/`), in the fix round of 2026-11-30: 30 of 30 caught, and
   of the reviewer's 30, 28 caught and 2 equivalent (`prompt-files-entry-gone`,

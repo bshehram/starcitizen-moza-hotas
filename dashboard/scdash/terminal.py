@@ -282,24 +282,31 @@ def child_environment(base, persistent_names=()):
     that name (`persistent_names`), with TERM=xterm-256color and COLORTERM=truecolor, and with each
     of `ENV_DEFAULTS` (CLAUDE_CODE_HIDE_CWD=1, CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false) whose
     name is not already in it, in any letter case. So a stored name keeps the value `base` gives it
-    (the user set it on purpose), and an inherited one that is not stored is replaced. Pure.
+    (the user set it on purpose), and an inherited one that is not stored is replaced. And always
+    SCBOT_SESSION_KIND=dashboard, under that one spelling, whatever `base` or the stored names say.
+    Pure.
 
     Why: the service is often started from inside a Claude Code session and inherits about twenty
     of its variables, a messaging token among them [seen 2026-11-28]; handed on, they would tell
     the dashboard's Claude it is a child of that session. The defaults are the user's ask
     (2026-11-30): no working folder in Claude Code's start-up logo and no prompt suggestions
-    [ref: code.claude.com/docs/en/env-vars, read 2026-11-30]."""
+    [ref: code.claude.com/docs/en/env-vars, read 2026-11-30]. SCBOT_SESSION_KIND is read by the
+    SCBOT guard's hooks, which inherit Claude's environment: it labels this session DASH-N and
+    closes the panel's older conversations in its records (tools/scbot.py, DASHBOARD_KIND; T105).
+    It is never an `ENV_DEFAULTS` entry: a name without the dropped prefixes passes the copy as
+    inherited, so a default would keep any inherited value, an empty one too."""
     keep = {str(n).upper() for n in persistent_names}
     out = {}
     for name, value in dict(base).items():
         up = str(name).upper()
         if up.startswith(ENV_DROP_PREFIXES) and up not in keep:
             continue
-        if up in ("TERM", "COLORTERM"):
+        if up in ("TERM", "COLORTERM", "SCBOT_SESSION_KIND"):
             continue
         out[name] = value
     out["TERM"] = "xterm-256color"
     out["COLORTERM"] = "truecolor"
+    out["SCBOT_SESSION_KIND"] = "dashboard"      # T105: the SCBOT guard labels this session DASH-N
     have = {str(n).upper() for n in out}
     for name, value in ENV_DEFAULTS:
         if name not in have:

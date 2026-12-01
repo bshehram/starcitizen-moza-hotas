@@ -1725,6 +1725,342 @@ class Sessions(Sandbox):
 
 
 # ============================================================================================
+class Dashboard(Sandbox):
+    """T105: the dashboard's terminal session. The panel sets SCBOT_SESSION_KIND=dashboard in
+    Claude's environment, which its hooks inherit; here the variable is set in this process's
+    environment around the session's own hook calls (Sandbox clears every SCBOT_ variable)."""
+
+    def as_dashboard(self, on):
+        if on:
+            os.environ["SCBOT_SESSION_KIND"] = "dashboard"
+        else:
+            os.environ.pop("SCBOT_SESSION_KIND", None)
+
+    def begin(self, sid, dashboard, source="startup"):
+        """A SessionStart of `sid`, from the panel when `dashboard`; its notice."""
+        self.as_dashboard(dashboard)
+        try:
+            self.transcript(sid, 100_000, OPUS)
+            return self.context(self.hook("SessionStart", sid, source=source, model=OPUS))
+        finally:
+            self.as_dashboard(False)
+
+    def prompt(self, sid, text, dashboard=True):
+        self.as_dashboard(dashboard)
+        try:
+            return self.hook("UserPromptSubmit", sid, prompt=text)
+        finally:
+            self.as_dashboard(False)
+
+    def test_a_dashboard_start_beside_a_live_scbot_1_gets_dash_1(self):
+        self.assertIn("this top-level session is SCBOT-1.", self.begin("s1", False))
+        dash = self.begin("d1", True)
+        self.assertIn("this top-level session is DASH-1, the dashboard's terminal session.", dash)
+        self.assertIn("Other live sessions in this repo, each with its own crew: SCBOT-1.", dash)
+        record = self.session("d1")
+        self.assertEqual((record["label"], record["kind"], record["prompt_file"]),
+                         ("DASH-1", "dashboard", "SCBOT-DASHBOARD.md"))
+        self.assertFalse(self.session("s1").get("closed"))       # an ordinary session is left
+        # The user's next session is SCBOT-2: the dashboard's label is not in their series, and
+        # it is listed apart, not as a session with its own crew.
+        two = self.begin("s2", False)
+        self.assertIn("this top-level session is SCBOT-2.", two)
+        self.assertIn("Other live sessions in this repo, each with its own crew: SCBOT-1.", two)
+        self.assertIn("Live in this repo as well: DASH-1 (the dashboard's terminal: answers "
+                      "questions, starts at most one Worker).", two)
+        code, out = self.cli("status")
+        self.assertEqual(code, 0)
+        self.assertIn("DASH-1  d1  live", out)
+        self.assertIn("prompt SCBOT-DASHBOARD.md", out)
+
+    def test_a_second_dashboard_start_ends_the_first_and_hands_over_its_claim(self):
+        self.begin("s1", False)
+        self.begin("d1", True)
+        self.cli("queue", "add", "--title", "Play notes", "--files", "memory/notes.md")
+        self.cli("queue", "add", "--title", "SCBOT-1's own", "--files", "tools/x.py")
+        self.assertEqual(self.cli("queue", "claim", "T001", "--session", "DASH-1")[0], 0)
+        self.assertEqual(self.cli("queue", "claim", "T002", "--session", "SCBOT-1")[0], 0)
+        said = self.begin("d2", True)
+        # The old record is closed first, so its label is free for the new conversation.
+        self.assertIn("this top-level session is DASH-1, the dashboard's terminal session.", said)
+        old = self.session("d1")
+        self.assertTrue(old.get("closed"))
+        self.assertEqual(old["note"], "superseded by a new dashboard conversation")
+        self.assertIn("were closed, with the note \"superseded by a new dashboard conversation\""
+                      " (the panel had ended them): DASH-1, which handed over T001.", said)
+        listed = self.cli("queue", "list")[1]
+        self.assertIn("T001  handed-over", listed)
+        self.assertIn("T002  claimed", listed)                    # SCBOT-1 keeps its claim
+        shown = self.cli("queue", "show", "T001")[1]
+        self.assertIn("superseded by a new dashboard conversation", shown)
+        self.assertIn("DASH-1: handed over: a new dashboard conversation started", shown)
+        self.assertFalse(self.session("s1").get("closed"))
+        self.assertEqual(self.cli("queue", "claim", "T001", "--session", "DASH-1")[0], 0)
+        # Its own conversation resumed in the panel closes nothing of its own.
+        again = self.begin("d2", True, source="resume")
+        self.assertFalse(self.session("d2").get("closed"))
+        self.assertNotIn("Earlier dashboard conversations", again)
+        self.assertIn("T001  claimed", self.cli("queue", "list")[1])
+
+    def test_without_the_variable_nothing_changes(self):
+        start_keys = {"id", "label", "label_t", "started", "seen_t", "transcript", "model"}
+        one = self.begin("s1", False)
+        self.assertIn("this top-level session is SCBOT-1.", one)
+        self.assertIn("No other live SCBOT session is registered in this repo.", one)
+        os.environ["SCBOT_SESSION_KIND"] = "terminal"             # any other value: no effect
+        try:
+            self.transcript("s2", 100_000, OPUS)
+            two = self.context(self.hook("SessionStart", "s2", source="startup", model=OPUS))
+            self.hook("UserPromptSubmit", "s2", prompt="hi")
+        finally:
+            os.environ.pop("SCBOT_SESSION_KIND", None)
+        self.assertIn("this top-level session is SCBOT-2.", two)
+        self.assertIn("Other live sessions in this repo, each with its own crew: SCBOT-1.", two)
+        for text in (one, two):
+            self.assertNotIn("dashboard", text.lower())
+            self.assertNotIn("Live in this repo as well", text)
+        self.assertEqual(set(self.session("s1")), start_keys)
+        self.assertEqual(set(self.session("s2")), start_keys | {"prompt_checked", "prompt_file"})
+        self.assertEqual(self.session("s2")["prompt_file"], "")
+        self.assertFalse(self.session("s1").get("closed"))
+        self.begin("s1", False, source="resume")
+        self.assertFalse(self.session("s2").get("closed"))
+
+    def test_at_scbot_md_typed_first_in_a_dashboard_session_is_recorded(self):
+        self.begin("d1", True)
+        self.assertIsNone(self.prompt("d1", "@SCBOT.md check the logs"))
+        self.assertEqual(self.session("d1")["prompt_file"], "SCBOT.md")
+        self.assertEqual(self.session("d1")["label"], "DASH-1")
+        self.begin("d2", True)
+        self.prompt("d2", "what is my next step?")
+        self.prompt("d2", "@SCBOT.md, a name later in the conversation never counts")
+        self.assertEqual(self.session("d2")["prompt_file"], "SCBOT-DASHBOARD.md")
+        code, out = self.cli("status", "--all")
+        self.assertIn("prompt SCBOT-DASHBOARD.md", out)
+        self.assertIn("prompt SCBOT.md", out)
+
+    def test_a_dashboard_record_first_made_by_a_later_call_is_dash_too(self):
+        # The guard installed while a panel conversation runs: its first hook call is a prompt.
+        self.begin("s1", False)
+        self.transcript("d1", 100_000, OPUS)
+        self.prompt("d1", "hello")
+        record = self.session("d1")
+        self.assertEqual((record["label"], record["kind"], record["prompt_file"]),
+                         ("DASH-1", "dashboard", "SCBOT-DASHBOARD.md"))
+
+    def test_a_record_from_before_takes_a_dash_label_at_its_next_dashboard_start(self):
+        # A conversation the panel started before the guard knew the variable holds SCBOT-N.
+        self.begin("s1", False)
+        self.assertIn("is SCBOT-2.", self.begin("old", False))
+        self.prompt("old", "@SCBOT.md", dashboard=False)
+        said = self.begin("old", True, source="resume")
+        self.assertIn("this top-level session is DASH-1, the dashboard's terminal session.", said)
+        record = self.session("old")
+        self.assertEqual((record["kind"], record["prompt_file"]), ("dashboard", "SCBOT.md"))
+        self.assertIn("is SCBOT-2.", self.begin("s3", False))      # its old label is free again
+
+    def test_a_superseded_conversation_resumed_in_the_panel_is_open_again(self):
+        self.begin("d1", True)
+        self.begin("d2", True)
+        self.assertTrue(self.session("d1").get("closed"))
+        said = self.begin("d1", True, source="resume")
+        self.assertNotIn("closed itself", said)
+        record = self.session("d1")
+        self.assertFalse(record.get("closed"))
+        self.assertNotIn("superseded_by", record)
+        self.assertNotIn("note", record)
+        self.assertTrue(self.session("d2").get("closed"))
+        self.assertIsNone(self.prompt("d1", "go on"))
+        # Reopened by hand, a superseded record is an ordinary live one, renamed in its own
+        # series when its label is taken.
+        self.begin("d2", True, source="resume")
+        self.assertTrue(self.session("d1").get("superseded_by"))
+        self.assertEqual(self.cli("reopen", "--session", "d1")[0], 0)
+        self.assertNotIn("superseded_by", self.session("d1"))
+        self.assertEqual(self.session("d1")["label"], "DASH-2")
+        # A close of its own stays closed at its next start, even one given by hand to a record
+        # that was superseded.
+        self.begin("d2", True, source="resume")
+        self.assertTrue(self.session("d1").get("superseded_by"))
+        self.assertEqual(self.cli("close", "--session", "d1", "--note", "by hand")[0], 0)
+        self.assertIn("closed itself", self.begin("d1", True, source="resume"))
+        self.assertEqual(self.session("d1")["note"], "by hand")
+        self.assertTrue(self.session("d1").get("closed"))
+        self.assertEqual(self.prompt("d1", "hello?")["decision"], "block")
+
+    def test_a_held_queue_lock_still_closes_the_old_record_and_says_so(self):
+        self.begin("d1", True)
+        self.cli("queue", "add", "--title", "t")
+        self.cli("queue", "claim", "T001", "--session", "DASH-1")
+        lock = self.root / ".claude/scbot/queue/.lock"
+        lock.write_text("1")
+        self.as_dashboard(True)
+        try:
+            self.transcript("d2", 100_000, OPUS)
+            result = self.hook("SessionStart", "d2", source="startup")
+        finally:
+            self.as_dashboard(False)
+        self.assertIn("is DASH-1, the dashboard's", self.context(result))
+        self.assertTrue(self.session("d1").get("closed"))
+        self.assertIn("lock file", self.told_user(result))
+        lock.unlink()
+        self.assertIn("T001  claimed", self.cli("queue", "list")[1])
+        # A closed holder's claim is free to take without --take.
+        self.assertEqual(self.cli("queue", "claim", "T001", "--session", "DASH-1")[0], 0)
+
+    # --- the fix round after review T128 (2026-11-30)
+
+    def test_a_conversation_closed_by_mistake_is_open_again_at_its_next_prompt(self):
+        # Finding 1: a `claude` started inside the dashboard's session inherits the variable, so
+        # its start closes the panel's record while the panel's conversation still runs.
+        self.begin("d1", True)
+        self.begin("nested", True)
+        self.assertTrue(self.session("d1").get("closed"))
+        result = self.prompt("d1", "what next?")
+        self.assertNotEqual((result or {}).get("decision"), "block")
+        said = self.context(result)
+        self.assertIn("yet it is still running, so it is open again as DASH-2 (DASH-1 is held by "
+                      "another session)", said)
+        self.assertIn("queue list", said)
+        record = self.session("d1")
+        for key in ("closed", "note", "superseded_by"):
+            self.assertNotIn(key, record)
+        self.assertEqual(record["label"], "DASH-2")
+        self.assertIsNone(self.prompt("d1", "and then?"))              # said once
+        # Resumed somewhere without the variable (VS Code): its start opens it again, says so.
+        self.begin("d3", True)
+        said = self.begin("d1", False, source="resume")
+        self.assertIn("so it is open again.", said)
+        self.assertNotIn("closed itself", said)
+        self.assertFalse(self.session("d1").get("closed"))
+
+    def test_the_close_is_made_under_the_state_lock_from_a_fresh_read(self):
+        # Finding 6.
+        self.begin("d1", True)
+        lock = self.root / ".claude/scbot/state/.lock"
+        held, real_save, real_live = [], scbot.save_session, scbot.live_sessions
+
+        def save(record):
+            if record.get("superseded_by"):
+                held.append(lock.exists())
+            return real_save(record)
+
+        def live():
+            out = real_live()
+            if any(r.get("id") == "d1" and not r.get("closed") for r in out):
+                self.edit_session("d1", model="changed after the read")
+            return out
+        scbot.save_session, scbot.live_sessions = save, live
+        try:
+            self.begin("d2", True)
+        finally:
+            scbot.save_session, scbot.live_sessions = real_save, real_live
+        self.assertEqual(held, [True])
+        record = self.session("d1")
+        self.assertTrue(record.get("closed"))
+        self.assertEqual(record["model"], "changed after the read")
+
+    def test_a_reopen_with_no_rename_is_written_to_disk(self):
+        # Confirming round of T128 (r2-reopen-no-save): no rename, and the first prompt already
+        # checked, so only reopen_superseded's own save writes the reopening.
+        self.begin("d1", True)
+        self.prompt("d1", "hi")
+        self.begin("d2", True)
+        self.assertEqual(self.cli("close", "--session", "d2", "--note", "n")[0], 0)  # DASH-1 free
+        self.assertIn("so it is open again.", self.context(self.prompt("d1", "still here")))
+        record = self.session("d1")                                  # as on disk
+        self.assertFalse(record.get("closed"))
+        self.assertNotIn("superseded_by", record)
+        self.assertEqual(record["label"], "DASH-1")
+
+    def test_a_record_closed_after_the_list_was_read_is_left_as_it_closed(self):
+        # Confirming round of T128 (r2-supersede-fresh-not-live-ok): its own close stays its own.
+        self.begin("d1", True)
+        real_live = scbot.live_sessions
+
+        def live():
+            out = real_live()
+            if any(r.get("id") == "d1" and not r.get("closed") for r in out):
+                self.edit_session("d1", closed="2026-11-30 21:00:00", note="its own close")
+            return out
+        scbot.live_sessions = live
+        try:
+            self.begin("d2", True)
+        finally:
+            scbot.live_sessions = real_live
+        record = self.session("d1")
+        self.assertEqual(record["note"], "its own close")
+        self.assertNotIn("superseded_by", record)
+
+    def test_a_start_with_no_session_id_closes_nothing(self):
+        # Finding 8.
+        self.begin("d1", True)
+        self.as_dashboard(True)
+        try:
+            self.hook("SessionStart", "", source="startup")
+        finally:
+            self.as_dashboard(False)
+        self.assertFalse(self.session("d1").get("closed"))
+
+    def test_an_unreadable_own_record_is_dash_in_a_dashboard_start(self):
+        # Finding 8.
+        self.begin("d1", True)
+        self.session_file("d1").write_text("{not json", encoding="utf-8")
+        self.assertIn("this top-level session is DASH-?.", self.begin("d1", True, "resume"))
+
+    def test_a_task_file_with_no_state_breaks_no_start(self):
+        # Finding 5 (older than T105): every start's queue count raised on such a file.
+        self.begin("d1", True)
+        queue = self.root / ".claude/scbot/queue"
+        queue.mkdir(parents=True, exist_ok=True)
+        (queue / "T009.json").write_text(json.dumps({"id": "T009", "title": "odd"}),
+                                         encoding="utf-8")
+        self.assertIn("Work queue: 1 unknown.", self.begin("s1", False))
+        self.begin("d2", True)
+        self.assertTrue(self.session("d1").get("closed"))
+        self.assertIn("T009  unknown", self.cli("queue", "list")[1])
+        self.assertEqual(self.cli("queue", "claim", "T009", "--session", "SCBOT-1")[0], 1)
+        self.assertEqual(self.cli("close", "--session", "SCBOT-1", "--note", "n")[0], 0)
+
+    def test_the_variable_is_read_trimmed_and_in_any_case(self):
+        # Finding 3: env-no-strip, env-no-lower.
+        for sid, value in (("d1", " dashboard\n"), ("d2", "DashBoard")):
+            os.environ["SCBOT_SESSION_KIND"] = value
+            try:
+                self.transcript(sid, 100_000, OPUS)
+                self.hook("SessionStart", sid, source="startup")
+            finally:
+                os.environ.pop("SCBOT_SESSION_KIND", None)
+            self.assertEqual(self.session(sid).get("kind"), "dashboard", repr(value))
+
+    def test_a_live_dashboard_alone_is_not_no_other_session(self):
+        # Finding 3: notice-no-others-by-sessions.
+        self.begin("d1", True)
+        said = self.begin("s1", False)
+        self.assertNotIn("No other live SCBOT session", said)
+        self.assertNotIn("each with its own crew", said)
+        self.assertIn("Live in this repo as well: DASH-1", said)
+
+    def test_a_superseded_record_that_held_nothing_is_named_too(self):
+        # Finding 3: supersede-report-only-handed.
+        self.begin("d1", True)
+        self.assertIn("(the panel had ended them): DASH-1.", self.begin("d2", True))
+
+    def test_a_close_hands_over_by_session_id_with_its_default_note(self):
+        # Finding 3: handover-by-label, close-empty-handover.
+        self.begin("s1", False)
+        self.cli("queue", "add", "--title", "old")
+        self.cli("queue", "claim", "T001", "--session", "SCBOT-1")
+        self.assertEqual(self.cli("close", "--session", "SCBOT-1")[0], 0)      # no --note
+        self.assertIn("closed without a note", self.cli("queue", "show", "T001")[1])
+        self.begin("s2", False)                                     # SCBOT-1 again
+        self.cli("queue", "add", "--title", "new")
+        self.assertEqual(self.cli("queue", "claim", "T002", "--session", "SCBOT-1")[0], 0)
+        self.assertEqual(self.cli("close", "--session", "s1", "--note", "again")[0], 0)
+        self.assertIn("T002  claimed", self.cli("queue", "list")[1])   # s2's, not s1's
+
+
+# ============================================================================================
 class Meter(Sandbox):
     """Finding 12."""
 
@@ -2062,6 +2398,17 @@ class Install(Sandbox):
         code, out = self.cli("check", *self.where)
         self.assertEqual(code, 1)
         self.assertIn("project local settings turn autoCompactEnabled back on", out)
+
+    def test_check_reports_the_dashboards_variable_in_a_settings_file(self):
+        # T105: SCBOT_SESSION_KIND is the dashboard's, for its own session only.
+        self.cli("install", "--scope", "all", *self.where)
+        self.assertEqual(self.cli("check", *self.where)[0], 0)
+        for name in ("SCBOT_SESSION_KIND", "scbot_session_kind"):    # Windows: any spelling
+            (self.root / ".claude/settings.local.json").write_text(
+                '{"env": {"%s": "dashboard"}}' % name)
+            code, out = self.cli("check", *self.where)
+            self.assertEqual(code, 1, name)
+            self.assertIn("project local settings set SCBOT_SESSION_KIND", out)
 
     def test_sessions_past_their_line_are_listed_before_installing(self):
         folder = scbot.project_folder(self.root, self.home)

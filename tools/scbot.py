@@ -54,9 +54,22 @@ CREW_ROLES = {
 }
 # The documented way to start a lead is to type one of these first (prompts/SCBOT-README.md).
 # It only names the prompt in `status` and lets the guard mention a model mismatch; nothing is
-# refused because of it.
+# refused because of it. SCBOT-DASHBOARD.md is never typed: see DASHBOARD_KIND.
 PROMPT_FILES = {"SCBOT.md": "", "SCBOT-ARCHITECT.md": "scbot-architect",
-                "SCBOT-WORKER.md": "scbot-worker"}
+                "SCBOT-WORKER.md": "scbot-worker", "SCBOT-DASHBOARD.md": ""}
+# The dashboard's terminal panel runs a Claude Code session with prompts/SCBOT-DASHBOARD.md
+# appended to its system prompt, so nothing typed names a prompt file, and the panel ends that
+# program through a job object, so SessionEnd does not run (Session.stop -> winutil.end_job, read
+# 2026-11-30; a terminated process runs no more code). The panel sets SCBOT_SESSION_KIND=dashboard
+# in the program's environment, which a hook inherits [ref: code.claude.com/docs/en/hooks, read
+# 2026-11-30: "A hook process inherits the parent environment"]. Such a session is labeled from
+# its own series, DASH-N, so the user's SCBOT-N stay with the sessions they start, and its start
+# closes every other live dashboard record the way `close` does (supersede_dashboards): one panel
+# runs one conversation, so an older one still marked live is one the panel ended. Without the
+# variable nothing here applies.
+DASHBOARD_KIND = "dashboard"
+DASHBOARD_PROMPT = "SCBOT-DASHBOARD.md"
+SUPERSEDED_NOTE = "superseded by a new dashboard conversation"
 # Every tool the hook can see that starts an agent.
 AGENT_TOOLS = ("Agent", "Task", "Workflow")
 # Paths (relative to the repo root) that are implementation. A sub-agent of type
@@ -760,15 +773,34 @@ def save_session(record):
     return write_json(session_dir(record["id"]) / "session.json", record)
 
 
+def dashboard_env():
+    """Whether this hook runs for the dashboard's terminal session (DASHBOARD_KIND)."""
+    return os.environ.get("SCBOT_SESSION_KIND", "").strip().lower() == DASHBOARD_KIND
+
+
+def is_dashboard(record):
+    return record.get("kind") == DASHBOARD_KIND
+
+
+def mark_dashboard(record):
+    """Make a record the dashboard's: its kind, and its prompt file unless one was typed."""
+    record["kind"] = DASHBOARD_KIND
+    if not record.get("prompt_file"):
+        record["prompt_file"] = DASHBOARD_PROMPT
+
+
 def assign_label(record):
-    """Give a record the lowest label no other live session holds, and save it, under the
-    state lock so that two new sessions cannot take the same one."""
+    """Give a record the lowest label of its series that no other live session holds (SCBOT-N,
+    or DASH-N for the dashboard's terminal session), and save it, under the state lock so that
+    two new sessions cannot take the same one."""
+    series = "DASH" if is_dashboard(record) else "SCBOT"
+
     def pick():
         taken = {r.get("label") for r in live_sessions() if r.get("id") != record["id"]}
         number = 1
-        while "SCBOT-%d" % number in taken:
+        while "%s-%d" % (series, number) in taken:
             number += 1
-        record["label"], record["label_t"] = "SCBOT-%d" % number, now()
+        record["label"], record["label_t"] = "%s-%d" % (series, number), now()
         save_session(record)
     try:
         with Lock(STATE / ".lock"):
@@ -806,11 +838,14 @@ def load_session(inp, create=True):
         # Held by another process, or damaged. Do not make a new record over it: work on a
         # copy in memory that is never saved, and say so.
         fault("state", "cannot read %s" % rel(path))
-        return {"id": sid, "label": "SCBOT-?", "_volatile": True, "seen_t": now()}
+        return {"id": sid, "label": "DASH-?" if dashboard_env() else "SCBOT-?",
+                "_volatile": True, "seen_t": now()}
     if not create:
         return None
     record = {"id": sid, "label": "", "started": stamp(), "seen_t": now(),
               "transcript": lead_transcript_of(inp) or "", "model": str(inp.get("model") or "")}
+    if dashboard_env():
+        mark_dashboard(record)
     assign_label(record)
     return record
 
@@ -1166,8 +1201,101 @@ def note_measure_fault(m, missing_ok=False):
 # --------------------------------------------------------------------------------------------
 # Hook events
 
+def supersede_dashboards(own_id):
+    """Close every other live dashboard record of this repo as `close --force` closes a session
+    (it never looks at the crew): its claims handed over and the record closed, with
+    SUPERSEDED_NOTE (and `superseded_by`, so that its own conversation's next start or prompt can
+    tell this from a close of its own: reopen_superseded). Nothing else is done to it: no agent is
+    ended, and its crew's markers are left as they are. Under the state lock, each record read
+    afresh, so the close is not made over a stale copy and does not interleave with a label
+    being given. A record's own hooks save it without the lock, so a save of the old
+    conversation in the same moment can still undo the close; that conversation is running,
+    which is reopen_superseded's case, and labels are mended by keep_label_unique. Returns
+    [(label, handed task ids)]."""
+    try:
+        with Lock(STATE / ".lock"):
+            return _supersede(own_id)
+    except LockBusy as busy:
+        fault("lock", busy)
+        return _supersede(own_id)
+
+
+def _supersede(own_id):
+    out = []
+    for other in live_sessions():
+        if other.get("id") == own_id or not is_dashboard(other):
+            continue
+        fresh, status = read_record(session_dir(other["id"]) / "session.json")
+        if status != "ok" or not isinstance(fresh, dict) or not is_live(fresh):
+            continue
+        other = dict(fresh, id=other["id"])
+        handed, busy = hand_over_claims(other, SUPERSEDED_NOTE,
+                                        "handed over: a new dashboard conversation started")
+        if busy:
+            fault("lock", busy)
+        other["closed"], other["note"], other["superseded_by"] = stamp(), SUPERSEDED_NOTE, own_id
+        if save_session(other):
+            log("session %s (%s) closed: %s%s" % (other["id"], other.get("label"),
+                                                 SUPERSEDED_NOTE, "; handed over %s"
+                                                 % ", ".join(handed) if handed else ""))
+            out.append((other.get("label") or "?", handed))
+    return out
+
+
+def take_dashboard(record):
+    """At a start with SCBOT_SESSION_KIND=dashboard: a record made before the guard knew the
+    variable becomes the dashboard's and takes a DASH-N label, and one an earlier start closed as
+    superseded is open again, since its conversation is the one in the panel now (the panel
+    resumes a conversation by its id). A close of its own stays."""
+    if record.get("_volatile"):
+        return
+    if not is_dashboard(record):
+        old = record.get("label")
+        mark_dashboard(record)
+        assign_label(record)
+        log("session %s is the dashboard's terminal session: %s is now %s"
+            % (record["id"], old, record["label"]))
+    if record.get("superseded_by"):
+        for key in ("closed", "note", "superseded_by"):
+            record.pop(key, None)
+
+
+def reopen_superseded(record):
+    """A record a dashboard start closed as superseded, whose own conversation has just shown it
+    is running (a prompt, or a start without the variable): open again, renamed in its series if
+    another live session took its label. That close was an inference, and a running conversation
+    must never be refused (review T128, finding 1: a `claude` started from inside the dashboard's
+    session inherits the variable; the panel's conversation can be resumed elsewhere; a second
+    dashboard service has a terminal of its own). Returns the text to tell it, or None."""
+    if record.get("_volatile") or not record.get("superseded_by"):
+        return None
+    old = record.get("label")
+    for key in ("closed", "note", "superseded_by"):
+        record.pop(key, None)
+    record["seen_t"] = now()
+    save_session(record)
+    keep_label_unique(record)
+    log("session %s (%s) is running after all: open again as %s"
+        % (record["id"], old, record["label"]))
+    return ("SCBOT guard: this conversation was closed in the guard's records as \"%s\", yet it "
+            "is still running, so it is open again%s. Any queue task it held was handed back "
+            "at that close: `python tools/scbot.py queue list` shows them; claim again what it "
+            "still writes." % (SUPERSEDED_NOTE, " as %s (%s is held by another session)" % (
+                record["label"], old) if record["label"] != old else ""))
+
+
 def on_session_start(inp):
+    dashboard = dashboard_env()
+    superseded = []
+    if dashboard and clean(inp.get("session_id")):
+        # Before the record is made or loaded, so that the label the old one held is free.
+        superseded = supersede_dashboards(clean(inp.get("session_id")) or "unknown")
     record = load_session(inp)
+    reopened = None
+    if dashboard:
+        take_dashboard(record)
+    else:
+        reopened = reopen_superseded(record)
     if inp.get("model"):
         record["model"] = str(inp["model"])
     record["seen_t"] = now()
@@ -1180,11 +1308,16 @@ def on_session_start(inp):
     renamed = keep_label_unique(record) if not record.get("_volatile") else None
     save_session(record)
     others = [r for r in live_sessions() if r.get("id") != record["id"]]
+    sessions = [r for r in others if not is_dashboard(r)]
+    panels = [r for r in others if is_dashboard(r)]
     lines = []
     if renamed:
         lines.append(renamed_text(record, renamed))
+    if reopened:
+        lines.append(reopened)
     lines += [
-        "SCBOT guard (installed by the user): this top-level session is %s." % record["label"],
+        "SCBOT guard (installed by the user): this top-level session is %s%s." % (
+            record["label"], ", the dashboard's terminal session" if is_dashboard(record) else ""),
         "Rules it enforces here: automatic compaction is off. At %d%% of its context a "
         "top-level session is pending closing: it takes on no new work, starts no new "
         "sub-agents, waits for the ones still running, records their results and closes. "
@@ -1192,11 +1325,21 @@ def on_session_start(inp):
         "and a sub-agent cannot start sub-agents. The guard says when a line is reached; "
         "it shows no running meter." % (LEAD_LIMIT, CREW_LIMIT, CREW_MAX),
     ]
-    if others:
+    if sessions:
         lines.append("Other live sessions in this repo, each with its own crew: %s."
-                     % "; ".join(r["label"] for r in others))
-    else:
+                     % "; ".join(r["label"] for r in sessions))
+    if panels:
+        lines.append("Live in this repo as well: %s." % "; ".join(
+            "%s (the dashboard's terminal: answers questions, starts at most one Worker)"
+            % r["label"] for r in panels))
+    if not others:
         lines.append("No other live SCBOT session is registered in this repo.")
+    if superseded:
+        lines.append("Earlier dashboard conversations still registered as live were closed, "
+                     "with the note \"%s\" (the panel had ended them): %s." % (
+                         SUPERSEDED_NOTE, "; ".join(
+                             "%s%s" % (label, ", which handed over %s" % ", ".join(handed)
+                                       if handed else "") for label, handed in superseded)))
     tasks = queue_tasks()
     if tasks:
         count = {}
@@ -1254,6 +1397,7 @@ def back_under_text(m):
 
 def on_user_prompt(inp):
     record = load_session(inp)
+    reopened = reopen_superseded(record)
     renamed = touch_session(record, inp)
     if record.get("closed"):
         return out_block(
@@ -1262,11 +1406,15 @@ def on_user_prompt(inp):
                 record["label"], record["closed"], record.get("note") or "none recorded",
                 record["id"]))
     lines = [renamed_text(record, renamed)] if renamed else []
+    if reopened:
+        lines.append(reopened)
     m = measure(record.get("transcript") or lead_transcript_of(inp))
     note_measure_fault(m, missing_ok=True)          # a new session may have no file yet
     if not record.get("prompt_checked"):
         record["prompt_checked"] = True
-        record["prompt_file"] = prompt_file_of(str(inp.get("prompt") or ""))
+        typed = prompt_file_of(str(inp.get("prompt") or ""))
+        if typed or not is_dashboard(record):       # the dashboard's keeps its own unless typed
+            record["prompt_file"] = typed
         save_session(record)
         want = CREW_ROLES.get(PROMPT_FILES.get(record["prompt_file"], ""), ("",))[0]
         model = (m or {}).get("model") or record.get("model") or ""
@@ -2152,18 +2300,10 @@ def cmd_close(args):
               % (rel(REPORTS / record["label"]), clear_hint(record)))
         return 1
     note = option(args, "--note") or ""
-    handed = []
-    try:
-        with Lock(QUEUE / ".lock"):
-            for task in queue_tasks():
-                if task["state"] == "claimed" and task.get("owner_id") == record["id"]:
-                    task.update({"state": "open", "handover": note or "closed without a note",
-                                 "owner": "", "owner_id": ""})
-                    task_log(task, record["label"], "handed over at close")
-                    save_task(task)
-                    handed.append(task["id"])
-    except LockBusy as busy:
+    handed, busy = hand_over_claims(record, note or "closed without a note")
+    if busy:
         print("the queue is locked (%s); its tasks were not handed over" % busy)
+    record.pop("superseded_by", None)          # a close of its own: its next start keeps it
     record["closed"] = stamp()
     record["note"] = note
     if not save_session(record):
@@ -2174,6 +2314,25 @@ def cmd_close(args):
     if handed:
         print("handed over: %s" % ", ".join(handed))
     return 0
+
+
+def hand_over_claims(record, note, why="handed over at close"):
+    """Open again every task `record` holds, with `note` as its handover: what `close` does to
+    the queue, and supersede_dashboards too. Returns (task ids, None), or (the ids handed so far,
+    the lock's message) when the queue's lock stayed held."""
+    handed = []
+    try:
+        with Lock(QUEUE / ".lock"):
+            for task in queue_tasks():
+                if task["state"] == "claimed" and task.get("owner_id") == record["id"]:
+                    task.update({"state": "open", "handover": note, "owner": "",
+                                 "owner_id": ""})
+                    task_log(task, record["label"], why)
+                    save_task(task)
+                    handed.append(task["id"])
+    except LockBusy as busy:
+        return handed, str(busy)
+    return handed, None
 
 
 def cmd_reopen(args):
@@ -2188,7 +2347,7 @@ def cmd_reopen(args):
             else:
                 print("reopen %s" % error)
                 return 1
-    for key in ("closed", "ended"):
+    for key in ("closed", "ended", "superseded_by"):
         record.pop(key, None)
     record["seen_t"] = now()
     keep_label_unique(record)
@@ -2204,12 +2363,24 @@ def cmd_reopen(args):
 TASK_ID = re.compile(r"T\d{3,6}$")
 
 
+def read_task(path):
+    """A task file as a dict, or None. A task whose `state` is missing or not a text reads as
+    "unknown", which no verb treats as claimed or open: before 2026-11-30 such a file made every
+    session's start notice raise (review T128, finding 5)."""
+    task = read_json(path)
+    if not isinstance(task, dict):
+        return None
+    if not isinstance(task.get("state"), str):
+        task["state"] = "unknown"
+    return task
+
+
 def queue_tasks():
     tasks = []
     if QUEUE.is_dir():
         for path in sorted(QUEUE.glob("T*.json")):
-            task = read_json(path)
-            if isinstance(task, dict) and TASK_ID.match(str(task.get("id", ""))):
+            task = read_task(path)
+            if task is not None and TASK_ID.match(str(task.get("id", ""))):
                 tasks.append(task)
     return tasks
 
@@ -2297,7 +2468,7 @@ def cmd_queue(args):
         print(json.dumps(read_json(path), indent=1, ensure_ascii=False))
         return 0
     with Lock(QUEUE / ".lock"):
-        task = read_json(path)
+        task = read_task(path)
         if not isinstance(task, dict):
             print("%s cannot be read" % task_id)
             return 1
@@ -2920,6 +3091,12 @@ def cmd_check(args):
                 line(False, "%s settings turn %s back on" % (label, key))
         if str((obj.get("env") or {}).get("DISABLE_AUTO_COMPACT", "")) == "0":
             line(False, "%s settings set DISABLE_AUTO_COMPACT to 0" % label)
+        env_names = {str(k).upper(): v for k, v in (obj.get("env") or {}).items()} \
+            if isinstance(obj.get("env"), dict) else {}
+        if str(env_names.get("SCBOT_SESSION_KIND", "")).strip():   # any spelling: Windows
+            line(False, "%s settings set SCBOT_SESSION_KIND, which only the dashboard's "
+                 "terminal sets, for its own session: from a settings file every session counts "
+                 "as the dashboard's, and each start closes the others" % label)
         if obj.get("disableAllHooks"):
             line(False, "%s settings set disableAllHooks, so the guard does not run" % label)
     print("")

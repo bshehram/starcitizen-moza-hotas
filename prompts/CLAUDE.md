@@ -10,7 +10,7 @@ whoever edits the folder.
 | File | Read by | Notes |
 | --- | --- | --- |
 | [`SCBOT-ARCHITECT.md`](SCBOT-ARCHITECT.md), [`SCBOT-WORKER.md`](SCBOT-WORKER.md) | Claude: a crew member of that role, or a lead the user starts with `@prompts/<file>` | Claude docs, like [`../SCBOT.md`](../SCBOT.md): they may link to `CLAUDE.md` files and to each other. Written in the user's voice. |
-| [`SCBOT-DASHBOARD.md`](SCBOT-DASHBOARD.md) | Claude: the session the dashboard's terminal panel starts, with the file appended to its system prompt (`terminal.brief`) | A Claude doc in the user's voice, read fresh at each start. Not a crew role: the guard sees no prompt file for that session, since nothing is typed. |
+| [`SCBOT-DASHBOARD.md`](SCBOT-DASHBOARD.md) | Claude: the session the dashboard's terminal panel starts, with the file appended to its system prompt (`terminal.brief`) | A Claude doc in the user's voice, read fresh at each start. Not a crew role. Nothing is typed, so the guard knows that session by `SCBOT_SESSION_KIND=dashboard` in its environment, which the panel sets, and labels it DASH-N (since 2026-11-30, T105; see *Labels* below). |
 | [`SCBOT-README.md`](SCBOT-README.md), [`README.md`](README.md) | The user | Human docs: they follow the README rule and link only to README files. They name the Claude docs without linking to them. |
 | [`agents/scbot-architect.md`](agents/scbot-architect.md), [`agents/scbot-worker.md`](agents/scbot-worker.md) | Claude Code, once installed | Sub-agent definitions. Sources only: the installed copies are in `.claude/agents/`. |
 | `settings/scbot.project-settings.json`, `settings/scbot.user-settings.json` | Claude Code, once merged | Settings fragments. The `_about` key is left out at install. |
@@ -78,6 +78,22 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
 - **The guard fails open and never ends an agent.** It only refuses a new tool call, with the
   reason. Keep both properties: the user's rule is that a sub-agent is never halted in the
   middle of its work, and a guard that failed closed would freeze every session at once.
+- **Labels.** A top-level session gets the lowest free `SCBOT-N` among the live sessions
+  (`assign_label`). The dashboard's terminal session has a series of its own, `DASH-N`
+  (`DASHBOARD_KIND` and `supersede_dashboards` in `../tools/scbot.py`, since 2026-11-30): its
+  record has `kind` "dashboard" and `prompt_file` "SCBOT-DASHBOARD.md" (a typed `@SCBOT.md` as
+  its first prompt replaces it), other sessions' start notices list it apart, and its start
+  closes every other live dashboard record as `close --force` does, never looking at the crew
+  (claims handed over, the note "superseded by a new dashboard conversation", `superseded_by`;
+  under the state lock, each record read afresh), because the panel ends Claude through a job
+  object and `SessionEnd` never runs. That close is an inference, so a superseded record whose
+  own conversation shows it is running (a prompt, or a start) is open again
+  (`reopen_superseded`, review T128 finding 1): a `claude` started inside the dashboard's
+  session inherits the variable, and the guard cannot tell it from the panel. A close of its
+  own stays. The signal is the variable
+  `SCBOT_SESSION_KIND=dashboard` in the program's environment, which the panel always sets
+  (`child_environment` in `dashboard/scdash/terminal.py`, every other spelling removed). Not `session_title`:
+  any session can be named "Dashboard". `check` fails when a settings file sets the variable.
 - **The guard says nothing below a line.** Anthropic's guide for Fable 5.2 says a token budget
   shown to the model changes how much it spends, so there is no running meter.
 - **The role prompts hold standing guidance only,** like `SCBOT.md`: no current state, and a
@@ -117,6 +133,12 @@ nothing is installed: `SCBOT-README.md` has the checks for the first install.
   the transcript, so the script has a table (`window_for`). Update it for a new model. The
   guard corrects the table only when one conversation grows past it (three rising readings in
   one transcript); until 2026-11-28 three odd readings in three transcripts were enough.
+- A hook inherits Claude Code's environment (`hooks`, read 2026-11-30: "A hook process inherits
+  the parent environment, apart from the `OTEL_*` exporter variables ... and, when
+  `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` is set to `1`, the variables it strips"), which is how the
+  panel's `SCBOT_SESSION_KIND` and a settings file's `SCBOT_*` values reach the guard.
+  `SessionStart`'s `session_title` is the custom title, `--name` included (same page), so with
+  `SCBOT_TITLE=1` the guard leaves the panel's "Dashboard".
 - `SubagentStart` can add context to a sub-agent and `SessionStart` to a session. `PreToolUse`
   can deny with a reason. It runs before the tool, so it cannot know whether a write will
   succeed: a sub-agent at its cap may read a file it made a write call on only once the file
