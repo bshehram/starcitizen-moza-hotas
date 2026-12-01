@@ -407,7 +407,10 @@ one memory and one game plan page.
   memory file you are working on instead of rewriting the whole file from an old read.
 - **One working tree is one git index.** Commit by naming the paths, as in
   `git commit -m "..." -- <paths>` after `git add -- <paths>` for new files. Never
-  `git add -A` or `git commit -a` here: they take another session's files. Never stash, reset,
+  `git add -A` or `git commit -a` here: they take another session's files. A path commit takes
+  the whole file too: before committing a file other sessions also edit (`tools/CLAUDE.md`,
+  `SCBOT.md`, `prompts/`), look at `git diff -- <file>` and stage only your own hunks. On
+  2026-11-30 a path commit took another crew's unreviewed lines into `main` this way. Never stash, reset,
   rebase or check out over files while agents are running in the tree. If a push is refused
   because the remote moved, tell me: bringing it in waits for a quiet tree. Never force-push
   `main`.
