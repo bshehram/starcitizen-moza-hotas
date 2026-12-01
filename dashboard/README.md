@@ -1,14 +1,16 @@
 # `dashboard/`
 
-A small local dashboard for a second monitor: it will read Star Citizen's own log file while the
-game runs and show the current location, the next step of the plan, the numbers needed for the job
-in hand, timers and alerts. It reads the game's files and, when the game has switched it on, the
+A small local dashboard for a second monitor: it reads Star Citizen's own log file while the game
+runs and shows the current location, the next step of the plan, the numbers needed for the job in
+hand, timers and alerts. It reads the game's files and, when the game has switched it on, the
 game's own local data stream on this PC (127.0.0.1); it only asks the game for those readings and
 changes nothing in it. `"telemetry": {"enabled": false}` in `data/config.json` leaves the stream
 alone.
 
-**What exists now: the log reader (stage 1 of the plan), the background service (stage 2) and the
-page with its views and the rig reference (stage 3).** The log reader prints a short, readable
+**What exists now: every part of the plan is built.** The log reader, the background service, the
+page with its views and the rig reference, the dashboard's own window, starting by itself at
+sign-in, the readings from the game's telemetry stream, the settings pop-up and the Claude
+terminal. What is left is a full test session with the game, and its verdict. The log reader prints a short, readable
 account of a session in your local time: the joystick check (are both the AB6 base and the MTQ
 throttle connected? a different order in the list is only a note), where you went, ships, quantum
 jumps, contracts, refinery orders, trades, deaths, and how the session ended. The service follows
@@ -16,8 +18,9 @@ the game's log while you play, works out which view fits the moment, the alerts 
 what your plan file says, and serves the page at http://127.0.0.1:47826/. `open` shows that page in
 a window of its own (see "The dashboard's own window" below); any browser tab at that address
 works too. The service can also open the window by itself when the game starts and close it a few
-minutes after the game exits (off until you switch it on: "The window with the game" below).
-Starting by itself at sign-in comes in a later stage.
+minutes after the game exits (off until you switch it on: "The window with the game" below), and
+the service can start by itself when you sign in to Windows ("Starting by itself at sign-in"
+below).
 
 **What the page shows.** Across the top, the status strip: the time, the game's state, the joystick
 check as a clear pass or fail, the session's length, where you are and your ship. Under it, one
@@ -30,7 +33,10 @@ views; the latest events are at the bottom. Mining and Salvage also list every s
 place can give, from the game's own records, sorted so a number on the scanner can be looked up
 at a glance: on Mining each ore's rocks at each cluster size, with your targets and anything
 within 1% of them marked; on Salvage the hull pieces, scrap fields and derelicts. The dashboard
-cannot read the scanner itself.
+cannot read the scanner itself. With the game's telemetry stream on (step 9 of the set-up list
+below), a band under the strip shows the ship's readings while you sit in a seat, and the strip
+your aUEC balance. With the Claude terminal on, its panel takes a column at the right (a band at
+the bottom in portrait).
 
 **With the mouse, at the desk.** The cells at the right end of the status strip: *Live* (the
 dashboard chooses), the menu button, and *Rig reference*. The menu picks a view by hand (it stays
@@ -45,16 +51,20 @@ a row to see its button ringed on the diagram, or the other way round; click eit
 control's job in every mode. The mode filter (All, Flight, Mining, Salvage) opens on the mode the
 dashboard thinks you are in: under Mining or Salvage the controls that change job are cyan and the
 ones that do nothing there are gray. Find lists every control; type a button number or a word to
-narrow it. The reference stays open until you click *Live*.
+narrow it. Its second list, *Actions*, has every action the game lists, bound on the rig or not,
+with the game's label, its default and, when the rig binds it, the control that carries it: the service checks it against
+the installed game's own files each time it starts (that needs the packages of step 1 of the
+set-up list below). The reference stays open until you click *Live*.
 
-Run these from the repo's root folder (Python 3, nothing to install):
+Run these from the repo's root folder (Python 3; the set-up list at the end says what to install):
 
 ```sh
 python dashboard/scdash.py timeline                           # the current Game.log
 python dashboard/scdash.py timeline "26 Nov 26 (15 11 12)"    # an older session, by part of its name
 python dashboard/scdash.py timeline --list --since 2026-11-26 # the sessions since a date
 python dashboard/scdash.py timeline --json                    # the same as data
-python -m unittest discover -s dashboard/tests                # the tests (about five minutes)
+python dashboard/tests/run_parallel.py                        # the tests, several at once (about four minutes)
+python -m unittest discover -s dashboard/tests                # the same, one at a time (over half an hour)
 ```
 
 The service:
@@ -74,7 +84,7 @@ its own temporary folder.
 Repeating a command is safe: a second `start` finds the running one, a second `stop` says it is not
 running. With no game running it only looks for the game every 10 seconds. It reads the game's
 files, and connects to the game's own telemetry stream on 127.0.0.1 when the game's log announces
-it in that session, only to the port the log names and only while the game runs (see step 5 of the
+it in that session, only to the port the log names and only while the game runs (see step 9 of the
 set-up list below; `telemetry.enabled` switches it off). It listens on this PC alone (127.0.0.1),
 and runs below normal priority. To change a setting
 (the port, for example), copy `config.example.json` to `data/config.json` and edit that copy; every
@@ -209,7 +219,7 @@ running, `open` starts it first, as `start` does (it also clears a stop marker).
 already open, it says so and opens nothing; a page open in an ordinary browser tab does not count,
 so the window still opens beside it.
 
-- **With one screen** (until the side monitor is connected), the window opens in the middle of
+- **With one screen**, the window opens in the middle of
   the main screen, sized so the page gets 1920x1080, the side monitor's own size, or as much as
   the screen has room for. Move it and resize it as you like. With the layout set to Landscape or
   Portrait (see *Landscape or portrait* above, or the settings pop-up), the window takes that
@@ -297,8 +307,9 @@ a "Window" line with what it decided last.
 The terminal region beside the views (below them in portrait) can run Claude Code in the repo's
 folder, with the dashboard's own brief (`prompts/SCBOT-DASHBOARD.md`). It is **off** until you turn
 it on: **Claude terminal** in the settings pop-up (the gear at the end of the status strip), Off or
-On. It needs Claude Code itself:
-`winget install --id Anthropic.ClaudeCode -e --source winget --scope user`.
+On. It needs Claude Code itself, installed with
+`winget install --id Anthropic.ClaudeCode -e --source winget --scope user` and signed in once
+(step 10 of the set-up list below).
 
 - **Turning it on or off** works at once, with no restart and nothing asked first, from the
   dashboard's window or from any browser tab showing the dashboard. Every open dashboard page then
@@ -337,51 +348,247 @@ On. It needs Claude Code itself:
 
 ## Setting up on a fresh Windows install
 
-The dashboard is not finished, so this list is short. Every step is safe to repeat.
+Everything the dashboard needs or changes outside this repo is in this section, in the order to
+do it. Each step says how to check that it took and what a second run does: every step is safe to
+repeat, so if a restore script has already done some of them, their checks say so and you go on.
+Run the `python` commands from the repo's root folder in PowerShell, with plain `python` (not
+`python -I`, which hides packages installed for your user).
 
-1. **Python 3.12 or newer**, with `python` on your PATH. The dashboard needs nothing else: it
-   uses the standard library only. (The other tools in this repo need
-   `python -m pip install -r tools/requirements.txt`.)
-2. **The repo in its place inside the game folder:**
-   `...\StarCitizen\LIVE\user\client\0\controls\mappings`. If you fetch it again, use
-   `gh repo clone bshehram/starcitizen-moza-hotas` or the HTTPS address.
-3. **Check it:** run the tests command above from the repo's root folder. Everything should pass.
-   Two privacy tests are skipped until the game has written a log.
-4. **The window's shortcut:** `python dashboard/scdash.py shortcut --desktop`, then pin it to the
-   taskbar as described in "The dashboard's own window" above. Microsoft Edge comes with Windows,
-   so nothing else is needed.
-5. **Optional, for the telemetry readouts:** the game only serves its local
-   telemetry stream when the RSI Launcher was started with one variable set. To set it for your
-   Windows user, run `setx GRPC_CLIENT_SERVER_ENABLED true`, then quit the launcher completely
-   and start it again. To undo it, run `reg delete HKCU\Environment /v GRPC_CLIENT_SERVER_ENABLED`
-   and restart the launcher. With it set, the service connects to the stream on 127.0.0.1: only
-   to the port the game's log announces in that session, only while the game runs, and it only
-   reads. The page shows the readings in a band under the status strip while you sit in a
-   ship's seat (hydrogen fuel, speed, gear, flight mode, lights, LAMP, the power toggles, decoys
-   and noise, and quantum fuel if the game ever sends it), and your aUEC balance in the strip,
-   marked "Not yet checked in a ship" until they have been compared with the cockpit; `status`
-   has a `Telemetry` line. To leave the stream alone, put `"telemetry": {"enabled": false}` in `data/config.json`
-   and restart the service. A `telemetry` value there that cannot be used, or a `config.json`
-   that cannot be read when the service starts, leaves it alone too, and `status` says why.
-6. **Starting at sign-in:** `python dashboard/scdash.py install`, as described in "Starting by
-   itself at sign-in" above. It names the Python it was run with, so run it again after moving to
-   a new Python (`status` says when that is needed).
+### Before you wipe Windows, or delete the game's USER folder
 
-Only for the Claude terminal, which is off until you turn it on: Claude Code itself, with
-`winget install --id Anthropic.ClaudeCode -e --source winget --scope user` ("The Claude terminal"
-above).
+The repo sits inside the game's folder (`...\StarCitizen\LIVE\user\client\0\controls\mappings`),
+so deleting the game's `USER` folder, which a game patch sometimes asks for, deletes the repo with
+it. Everything git tracks is on GitHub once it is pushed. These are not, and need a backup:
+
+- **`dashboard\data\`**, the whole folder: your settings (`config.json`), the saved state with
+  your quick timers, the session records, the plan (`plan.json`), the service's log and the record
+  of what `install` did.
+- **`gameplan\`** at the repo root, the game plan that `data\plan.json` is built from, if you
+  keep one there.
+
+`git status --ignored --short` lists everything in the repo that is not on GitHub. Stop the service
+first (`python dashboard\scdash.py stop`), so no file is copied half written. The `SC Dashboard.lnk`
+shortcut need not be kept: step 7 makes it again.
+
+### On the fresh install, in order
+
+1. **Python 3.12 or newer, and the packages.** This PC uses the python.org installer, installed
+   for the current user with "Add python.exe to PATH" ticked; it brings `pythonw.exe`, which the
+   logon task and the shortcut run. Then:
+
+   ```powershell
+   python -m pip install -r tools/requirements.txt
+   ```
+
+   The service itself uses the standard library only, but each time it starts it runs
+   `tools/gamedata.py` to list the game's actions for the rig reference's Find page, and on a
+   Python older than 3.14 that needs the `zstandard` package to read the game's archive (without
+   it, Find's Actions list says why it could not be built). Pillow, the other package, is for the
+   reference cards.
+   *Check:* `python --version` says 3.12 or newer, and `python -m pip show zstandard` names a
+   version (on 3.14 or newer it is not needed). *Again:* pip says "Requirement already satisfied".
+
+2. **The game, and Easy Anti-Cheat.** Install Star Citizen with the RSI Launcher in the same
+   folder as before, so the repo's path inside it stays the same. After the Windows reinstall of 2026-11-27 the game would not start until its
+   anti-cheat was installed by hand: in PowerShell opened as administrator, run the game's own
+   `EasyAntiCheat_EOS_Setup.exe install <productid>` from `...\StarCitizen\LIVE\EasyAntiCheat\`,
+   the id being the `productid` in the `Settings.json` beside it. This is the game's, not the
+   dashboard's; it is here so it is not forgotten.
+   *Check:* the game starts. *Again:* not tried; it is needed only when the game will not start.
+
+3. **GitHub, and the repo in its place.** This PC reaches GitHub over HTTPS only, signed in
+   through the GitHub CLI, and holds no SSH key: never use an SSH address. Sign in once:
+
+   ```powershell
+   gh auth login
+   ```
+
+   (GitHub.com, HTTPS, sign in with a web browser.) Then, if the repo is not there yet, clone it
+   as the game's `mappings` folder: the game loads `MOZA.xml` from there, and the dashboard finds
+   the game's log from there.
+
+   ```powershell
+   cd "<the game's folder>\StarCitizen\LIVE\user\client\0\controls"
+   gh repo clone bshehram/starcitizen-moza-hotas mappings
+   ```
+
+   (`git clone https://github.com/bshehram/starcitizen-moza-hotas.git mappings` does the same.)
+   The clone refuses a `mappings` folder that already holds files: move them out of it first, and
+   never put a copy of `MOZA.xml` back anywhere inside it (the game lists every profile file it
+   finds in the mappings folder, subfolders included, and shows a copy as a second "MOZA (1)").
+   *Check:* `gh auth status` says you are logged in; `git status` in the repo says "On branch
+   main". *Again:* `gh auth login` asks before it signs you in again; the clone refuses the folder
+   once it exists, so update it with `git pull` instead.
+
+4. **Your play data back.** Copy the backed-up `dashboard\data\` (and `gameplan\`) into the repo
+   before the service first starts. What in it refers to the old install sorts itself out with the
+   steps below: `task.json` names a logon task this Windows does not have (`status` says so until
+   step 6), a `stopped.json` left by the `stop` before the backup keeps automatic starts off until
+   `start` (step 6 runs it), and an old `run.json` is ignored, since its process is gone. With no
+   backup the dashboard starts with its defaults and makes the folder itself.
+   *Check:* `dashboard\data\` holds your `config.json`, if you had changed a setting. *Again:* the
+   same files are copied over themselves; stop the service first if it runs.
+
+5. **Check the repo.**
+
+   ```powershell
+   python dashboard/tests/run_parallel.py
+   ```
+
+   runs the dashboard's tests, several at once: about four minutes on this PC (one at a time,
+   `python -m unittest discover -s dashboard/tests` takes over half an hour). Every test should
+   pass. Some are skipped, each with its reason: for example the privacy tests until the game has
+   written a log, and the browser tests without Microsoft Edge. The tests never touch
+   `dashboard\data`, the dashboard's port or the real game log. *Again:* the same run.
+
+6. **Starting at sign-in: the logon task.**
+
+   ```powershell
+   python dashboard\scdash.py install --print   # the task it would register; changes nothing
+   python dashboard\scdash.py install
+   python dashboard\scdash.py start
+   ```
+
+   `install` registers one task in the Windows Task Scheduler, **SC Dashboard**: at each sign-in of
+   your account, and every five minutes after it, it runs `pythonw.exe dashboard\scdash.py run
+   --background` in the repo's folder, as you and not elevated; a copy that finds the service
+   running exits at once ("Starting by itself at sign-in" above has the rest). If the scheduler
+   refuses the task, `install` puts `SC Dashboard service.lnk` in your Startup folder
+   (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`) instead and says so: that starts the
+   service at sign-in, but nothing restarts it. `start` starts the service now, through the task,
+   and removes a stop marker the backup brought back.
+   *Check:* `python dashboard\scdash.py status` begins with `Running:`, and its `Autostart` line
+   reads `the logon task "SC Dashboard" (registered; installed ...)`. The five-minute look begins
+   at the next sign-in: sign out and in once, and the service runs without a `start`.
+   *Again:* `install` replaces the task with the same one, and `start` finds the service running.
+   `uninstall` takes the task away (a running service keeps running). After moving to another
+   Python, run `install` again: `status` says when.
+
+7. **The window's shortcut.**
+
+   ```powershell
+   python dashboard\scdash.py shortcut --desktop
+   ```
+
+   writes `dashboard\SC Dashboard.lnk` and a copy on your Desktop; both run `open` through
+   `pythonw`. Pin one to the taskbar (right-click it, **Show more options**, **Pin to taskbar**).
+   The window is Microsoft Edge in app mode (Google Chrome if Edge is missing), and Edge comes with
+   Windows. *Check:* the shortcut opens the dashboard's window (with the side monitor connected,
+   full screen on it). *Again:* both files are written again; a taskbar pin from before the
+   reinstall has to be made again.
+
+8. **The side monitor.** In Windows' display settings, give the side monitor a scale of 100 % and
+   the orientation it stands in (portrait for 1080 x 1920). The page is laid out for 1080 x 1920
+   or 1920 x 1080 at 100 %, and that is what it got on this PC on 2026-11-30, the monitor standing
+   in portrait; other scales have not been tried. To have the window open on it by itself when the
+   game starts, set `"window": {"with_game": "side"}` in `data\config.json` (a restored file keeps
+   your choice), then `stop` and `start` ("The window with the game" above).
+   *Check:* `status`'s `Window` line begins `with the game side`. *Again:* nothing changes.
+
+9. **The telemetry stream: optional, and your choice.** The game serves its own local data stream
+   (your aUEC balance, and in a ship's seat fuel, speed, gear, power and countermeasures) only
+   when the RSI Launcher was started with one environment variable set. This PC has it set for
+   its user, permanently, by the user's choice. Before you set it, know what it means:
+   - The stream is undocumented, and the game's terms of service have a clause against using
+     features that are not documented for an advantage and one against connections that are not
+     expressly approved. Whether either reaches a read-only display on your own PC is unsettled;
+     no trouble has been reported.
+   - While the game runs, any program on this PC can read the stream, not only the dashboard.
+   - The publisher may change or remove it (some test builds of the next version have it
+     switched off). The dashboard works fully without it.
+
+   To set it for your Windows user:
+
+   ```powershell
+   setx GRPC_CLIENT_SERVER_ENABLED true
+   ```
+
+   then quit the RSI Launcher completely (from the notification area too) and start it again: the
+   game started from it serves the stream. To undo it, run
+   `reg delete HKCU\Environment /v GRPC_CLIENT_SERVER_ENABLED` and restart the launcher.
+   `"telemetry": {"enabled": false}` in `data\config.json` (then `stop` and `start`) makes the
+   dashboard leave the stream alone whatever the game does; a `telemetry` value there that cannot
+   be used, or a `config.json` that cannot be read when the service starts, leaves it alone too.
+   The dashboard connects only to the port the game's log announces in that session, on
+   127.0.0.1, only while the game runs, and only reads.
+   *Check:* in a new PowerShell window,
+   `[Environment]::GetEnvironmentVariable("GRPC_CLIENT_SERVER_ENABLED", "User")` prints `true`.
+   With the game started from the restarted launcher, its log announces the stream a few seconds
+   after the start
+   (`Select-String -Path "<the game's folder>\StarCitizen\LIVE\Game.log" -Pattern GameTelemetryService`
+   finds `[sc.game.telemetry.v1.GameTelemetryService]: 127.0.0.1:2942 [Insecure]`), and `status`'s
+   `Telemetry` line says `streaming on port 2942` (or `waiting: ...`). `not announced by the game
+   this session` means the launcher was started without the variable; `off: ...` names the setting
+   that turned it off. *Again:* `setx` writes the same value again.
+
+10. **Claude Code, for the terminal panel: optional.** First see whether it is already there:
+    `claude --version` in a new PowerShell window. If not:
+
+    ```powershell
+    winget install --id Anthropic.ClaudeCode -e --source winget --scope user
+    ```
+
+    This installs one `claude.exe` and a link to it in a folder on your PATH
+    (`%LOCALAPPDATA%\Microsoft\WinGet\Links`, seen on this PC on 2026-11-28). It does not update
+    itself: `winget upgrade Anthropic.ClaudeCode` does. Then sign in once, in an ordinary terminal,
+    where its sign-in link can open your browser: open a new PowerShell window in the repo's root
+    folder, run `claude`, follow its sign-in, answer its question about trusting the folder, and
+    type `/exit`. (Whether the sign-in also works inside the dashboard's panel has not been tried:
+    a link there does not open on a click.)
+    The service looks for `claude.exe` in the folders of its own PATH each time it starts Claude,
+    never in the current folder. A service that was started before the install does not have the
+    new PATH entry: sign out of Windows and in again, so that the logon task starts it afresh
+    (whether a `stop` and `start` through the task is enough has not been tried). If `claude.exe`
+    is somewhere else (Anthropic's own install script puts it in `%USERPROFILE%\.local\bin`, which
+    is not on PATH), give its full path as `"terminal": {"program": "<full path>"}` in
+    `data\config.json`, then `stop` and `start`.
+    Then turn the panel on in the dashboard's own window (the shortcut's): the gear at the end of
+    the status strip, **Claude terminal**, **On**.
+    *Check:* `claude --version` prints a version; Claude starts in the panel; `status`'s `Terminal`
+    line says `on (config.json); Claude running for ..., the window attached`. `Claude Code was not
+    found` there means the service's PATH does not have it (above). *Again:* a second
+    `winget install` finds the package installed (and upgrades it when a newer one is out); the
+    sign-in is kept; choosing On again changes nothing.
+
+11. **A last look.** With the game running and you in a ship's seat, `python dashboard\scdash.py
+    status` shows every part working:
+
+    ```text
+      Window    with the game side; ...
+      Telemetry streaming on port 2942
+      Terminal  on (config.json); Claude running for 3 min 10 s, the window attached
+      Autostart the logon task "SC Dashboard" (registered; installed ...)
+    ```
+
+### What the dashboard keeps outside the repo
+
+Everything else it writes is in `dashboard\data\`. Outside the repo there are only these, all
+under your own user (nothing needs administrator rights):
+
+| What | Where | Made by | To remove it |
+| --- | --- | --- | --- |
+| The logon task | the Task Scheduler's **SC Dashboard** (or `SC Dashboard service.lnk` in your Startup folder) | `install` | `uninstall`, which also removes `data\task.json` |
+| The window's browser profile: its cache, and where you put the window | `%LOCALAPPDATA%\scdash\browser`, or the folder the `window.profile` setting names | the first window | delete the folder with the dashboard window closed; the next window makes a fresh one, which has forgotten where you put it |
+| The terminal's own folder: the last conversation's id, the brief as handed to Claude, and the keys that let only the dashboard's window reach the terminal | `%LOCALAPPDATA%\scdash\instances\<24 hex digits>` | the first window opened (by `open`, the shortcut or the game), and the terminal | delete the folder with the service stopped; it is made again when needed. The window then has to be closed and opened again with the shortcut before it reaches the terminal, and "continue the last conversation" no longer knows the last one (Claude Code's own `/resume` list still has it) |
+| The shortcut's Desktop copy | your Desktop | `shortcut --desktop` | delete it; `shortcut --desktop` makes it again |
+| Temporary files | `%TEMP%`: the task's definition while `install` runs; the test runner's `scdash-tests` folder (its timings, and each run's logs) | `install`; the tests | `install` removes its file at once; the runner removes run logs older than 7 days; delete `scdash-tests` whenever you like |
+
+Not the dashboard's own, but set up for it: the launcher variable (step 9), and Claude Code with
+its sign-in, which live in Claude Code's own folders (step 10).
 
 `timeline` finds the game folder from where this repo sits inside it. In a copy of the repo
 somewhere else, add `--live <path to the LIVE folder>` or give the log file's path.
 
 Your own play data (settings, saved state with your quick timers, session records, the service's
-log, and the plan in `data/plan.json`, which Claude writes and the dashboard only reads) lives in
-`dashboard/data/`, which is never committed: this repo is public. The saved state is never
+log, the list of the game's actions, and the plan in `data/plan.json`, which `tools/gameplan.py`
+builds from the game plan and the dashboard only reads) lives in `dashboard/data/`, which is never
+committed: this repo is public. The saved state is never
 overwritten before it has been read: if another program holds it, the dashboard waits, and if it
 is damaged, the dashboard renames it to `state.damaged.json` and starts afresh, so your timers can
 still be recovered from that copy. A later damaged file goes to `state.damaged-2.json` and so on:
 the first copy is never replaced. A file saved with a byte-order mark (as Windows PowerShell
-does) is read normally. The code that came from other open-source projects (CSR, and
-xterm.js for the terminal) is credited in `THIRD_PARTY_NOTICES`. The design for the whole dashboard is `PLAN.md` in this folder.
+does) is read normally. The code that came from other open-source projects (CSR; xterm.js for the
+terminal; the Oklab color matrices behind the base color) is credited, with each license, in
+`THIRD_PARTY_NOTICES`. The design for the whole dashboard is `PLAN.md` in this folder.
 
 Back to the [project README](../README.md).

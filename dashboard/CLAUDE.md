@@ -1,41 +1,38 @@
 # `dashboard/` — working notes for Claude
 
-**Stages 1, 2 and 3 exist** ([`PLAN.md`](PLAN.md) §12; stage 3's open points are at the end of
-"The page (stage 3)" below): stage 1 reads `Game.log` and turns it into events, a state and a
-printed timeline; stage 2 is the background service, its local web server and a first page (the
-status strip, alerts and the event feed in design direction B). **Stage 3's logic** (events
-for the other activities, the plan loader, alerts, timers, the view rules and a model per view,
-behind `board.build`) **is wired into the service** since 2026-11-28: the service builds the board
-from the state, `data/plan.json` and the user block, sends it as `board` in every message, takes
-four changes from the page (pick a view, back to Live, add and remove a quick timer), records
-unmapped contracts, and serves the rig reference's files from `web/rig/` ("Stage 3 in the
-service" below; the message and the endpoints are in [`STATE.md`](STATE.md)'s last section).
-**The page draws the views** since 2026-11-28: every view the board can name, in both
-orientations, the alerts from `board.alerts`, the timers inside the views, the hand pick and the
-way back to Live, quick timers, and the "Live / Rig reference" switcher with the rig reference
-section ("The page (stage 3)" below).
-**Stage 4's window half exists** since 2026-11-28: `open` shows the page in Edge's app mode (and
-starts the service first if needed), `shortcut` writes a `.lnk` that runs it through `pythonw`
-for the taskbar, and the service can open the window when the game starts and close the one it
-opened itself after the game exits (`window.with_game`, off by default) ("Stage 4: the window"
-below). **The logon task is built** since 2026-11-28 (`install`, `uninstall`, `start` through the
-task, `status`'s autostart line: "Stage 4: the logon task" below). The tests use a stand-in
-scheduler only; the real task was registered on this PC at 8:08 PM on 2026-11-28, and the live
-service runs through it (started at each sign-in, and by `start`).
-**The Claude terminal's program exists** since 2026-11-28 (stage 4b-A, "Stage 4b-A" below: a
-pseudo-console, a job and the program in them), and **its service side** since 2026-11-29
-(stage 4b-B, "Stage 4b-B" below: the output stream, keys, size, start and stop behind the request
-guard, the rules for when the program starts and ends), and **the window's key** since 2026-11-29
-(stage 4b-C, "Stage 4b-C" below: only the dashboard's own window reaches the terminal);
-**The panel in the page** since 2026-11-30 (stage 4b-D, "Stage 4b-D" below: xterm.js 6.0.0,
-vendored, every state of the terminal in both layouts); `terminal.enabled` stays false outside tests
-until the lead turns it on with the user after the review.
-**The service reads the game's telemetry stream** since 2026-11-29 (stage 6b-B, "Stage 6 in the
-service" below): only on the port this run of the game announced in its log, sampled once a turn
-and sent in `board.readouts`; the page draws them since stage 6b-C (the ship band and the
-balance: "The page (stage 3)" below). A plain browser tab at `http://127.0.0.1:<port>/` is still a full client
-(see "A browser tab instead of the window" below).
-The human-facing page is [`README.md`](README.md).
+**Every feature is built and on `main`** (2026-12-01; [`PLAN.md`](PLAN.md), "Where the build
+stands"). Left: stage 7, the docs and routines, and stage 5, a session flown with everything on and
+the user's verdict. What exists, each with its section below:
+
+- **Stage 1** reads `Game.log` into events, a state and a printed timeline. **Stage 2** is the
+  background service and its local web server. **Stage 3** is the logic behind `board.build` (the
+  view rules, alerts, timers, the plan, one model per view), wired into the service ("Stage 3 in
+  the service"; the message and the endpoints are in [`STATE.md`](STATE.md)), and the page that
+  draws every view in both orientations, the alerts, the hand pick, quick timers, the scan readings
+  on Mining and Salvage, and the rig reference, whose Find has the rig's controls and the game's
+  actions ("The page (stage 3)"). The actions list is built by the service at its start ("The
+  actions list's start-up step").
+- **Stage 4:** `open` and the shortcut show the page in Edge's app mode, shaped by the Layout
+  setting on the main screen and full screen on a side display; the service can open the window
+  when the game starts and close the one it opened (`window.with_game`, off by default) ("Stage 4:
+  the window"). The logon task (`install`, `uninstall`, `start` through it) was registered on this
+  PC at 8:08 PM on 2026-11-28, and the live service runs through it ("Stage 4: the logon task").
+- **Stage 4b, the Claude terminal:** the program in a pseudo-console and a job (4b-A), its service
+  side (4b-B), the window's key, so only the dashboard's own window reaches it (4b-C), and the
+  panel (4b-D, xterm.js 6.0.0 vendored). Its switch is `terminal.enabled`, off by default, read
+  while the service runs ("Stage S4-A") and set from the settings pop-up's Claude terminal Off / On
+  ("Stage S4-B"); its session carries `SCBOT_SESSION_KIND=dashboard`, so the SCBOT guard labels it
+  DASH-N.
+- **Stage 6:** the service reads the game's telemetry stream on the port this run of the game
+  announced in its log ("Stage 6 in the service"), and the page draws it as the ship band and the
+  balance in the strip (6b-C; 6b-D added Lights, LAMP and QT fuel).
+- **Settings:** the base color, the light look (S1), the frame and its forced layout (S2), the
+  gear and its pop-up (S3) and the terminal's switch (S4) ("The base color", "The light look", "The
+  frame", "The settings pop-up").
+
+A plain browser tab at `http://127.0.0.1:<port>/` is a full client but for the terminal ("A
+browser tab instead of the window"). The human-facing page is [`README.md`](README.md), with the
+set-up list for a fresh Windows install.
 
 Three rules that hold for everything in this folder:
 

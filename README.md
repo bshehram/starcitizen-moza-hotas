@@ -20,7 +20,10 @@ in-game.
 **Folder docs** — each subfolder has its own README with the detail for what lives there:
 [`diagrams/`](diagrams/README.md) · [`cards/`](cards/README.md) ·
 [`reference/`](reference/README.md) · [`tools/`](tools/README.md) ·
-[`prompts/`](prompts/README.md).
+[`prompts/`](prompts/README.md) · [`dashboard/`](dashboard/README.md).
+
+The repo also holds a **side-screen dashboard** for while I play; see
+[Side-screen dashboard](#side-screen-dashboard) below. It is not needed to use the profile.
 
 ---
 
@@ -131,11 +134,14 @@ diagrams/           manufacturer button-number maps (source art) + button-index 
 cards/              generated printable cheat sheets (PNG + editable SVG)
 reference/          action catalog read from the game files (v4.10) + an HTML binding sheet + the issue log
 tools/              regeneration and validation scripts (run from the project root)
+dashboard/          the side-screen dashboard: reads the game's log while I play (Windows, Python 3)
+prompts/            the role prompts and settings behind the Claude crew setup
 ```
 
 Each folder above has its own README with the details:
 [`diagrams/`](diagrams/README.md) · [`cards/`](cards/README.md) ·
-[`reference/`](reference/README.md) · [`tools/`](tools/README.md). (You'll also see `CLAUDE.md`
+[`reference/`](reference/README.md) · [`tools/`](tools/README.md) ·
+[`dashboard/`](dashboard/README.md) · [`prompts/`](prompts/README.md). (You'll also see `CLAUDE.md`
 files scattered through the repo, and a `SCBOT.md` at the root — those are working notes
 and my session brief for the Claude AI assistant, and aren't needed by human readers.)
 
@@ -156,6 +162,18 @@ python tools/regen_cards.py                       # rebuild the reference cards 
 
 The first four need the game installed. The card rebuild works anywhere, including a clone
 on a Mac.
+
+---
+
+## Side-screen dashboard
+
+[`dashboard/`](dashboard/README.md) is a small local dashboard for a second monitor. While I play,
+it reads the game's own log (and the game's local telemetry stream, when that is switched on) and
+shows where I am, the next step of my plan, the numbers for the job in hand, timers and alerts,
+plus a reference of this rig's controls and an optional Claude Code terminal. It runs on Windows
+with Python 3, listens only on this PC, and changes nothing in the game. Every part of it is
+built; a full test session in the game comes next. Its README has the commands and a step-by-step
+setup for a fresh Windows install.
 
 ---
 

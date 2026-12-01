@@ -72,8 +72,9 @@ MIT License below. Code adapted from it is marked "From CSR" where it sits, with
     from CSR's tests/test_tlm_recording.py: the ideas of the flatten and frame_events tests
     (24-43).
 
-The only other project used in dashboard/ is xterm.js (below, after CSR's license): its published
-release files, vendored unchanged.
+Two other projects are used in dashboard/, each in a section of its own after CSR's license:
+xterm.js, whose published release files are vendored unchanged, and Björn Ottosson's Oklab
+reference code, whose color conversion matrices dashboard/scdash/theme.py uses.
 
 
 MIT License
@@ -163,3 +164,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+
+Oklab
+=====
+
+dashboard/scdash/theme.py converts colors with the matrices of Björn Ottosson's Oklab reference code
+(https://bottosson.github.io/posts/oklab/): linear sRGB to Oklab in `_lab`, and Oklab back to linear
+sRGB in `_from_lch`, the coefficients copied and the steps rewritten in Python. Its author put that
+code in the public domain ("The code is available in public domain, feel free to use it any way you
+please."), and also offers it under the MIT License for anyone who cannot use public-domain code. It
+is used here as public-domain code, so no license text has to be carried; it is credited because the
+numbers are his.
