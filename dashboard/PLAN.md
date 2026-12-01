@@ -711,11 +711,11 @@ has met.
 - **The live service runs the code that is on disk, and it runs through the logon task.**
   After a commit that changes the service, `python dashboard/scdash.py stop`, then `start`,
   which goes through the task (seen twice on 2026-11-29, "In short"); the open page reloads
-  itself. **Before a restart, read `status` on its own and look at the `Terminal` line: when it
-  says Claude is running, ask the user first,** because a stop ends the panel's conversation (it
-  stays in `/resume`, and the page offers it again). On 2026-12-01 at 8:57 AM the lead chained the
-  stop after the status read and ended a 35-minute conversation the user was typing in. A change
-  to page files only (`web/`) needs no restart: the service reads them from disk on each request. While the tree holds an unfinished `service.py`, run it from an export of `main` in a
+  itself. **The user's standing word (2026-12-01): restart it without asking, even while it runs**
+  (the game or the panel's Claude included); read `status` on its own first and tell the user
+  afterwards what was running, since a stop ends the panel's conversation (it stays in `/resume`,
+  and the page offers it again). A change to page files only (`web/`) needs no restart: the service
+  reads them from disk on each request. While the tree holds an unfinished `service.py`, run it from an export of `main` in a
   scratch folder (`scdash.py start --data <repo>/dashboard/data --live <LIVE>` from there, which
   starts it directly); it holds the data folder's lock, so the task's relaunch every five
   minutes should exit at once (the life cycle in [`CLAUDE.md`](CLAUDE.md), step 2) **[verify:

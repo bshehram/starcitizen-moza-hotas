@@ -185,7 +185,10 @@ Go ahead with these without asking:
 - searching the web, reading public pages, and fetching game data from the sources memory lists
   as scriptable;
 - starting crew members, up to six running at once (*Running a crew*);
-- running `python tools/scbot.py` for the crew's status, the work queue and closing your session.
+- running `python tools/scbot.py` for the crew's status, the work queue and closing your session;
+- restarting the dashboard's live service (`python dashboard/scdash.py stop`, then `start`) when a
+  change needs it, even while it runs: tell me afterwards, since it ends the panel's Claude
+  conversation (it comes back from the panel or `/resume`).
 
 Ask me before these:
 
