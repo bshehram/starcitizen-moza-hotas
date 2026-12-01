@@ -5,7 +5,7 @@ This document explains, in detail, **what every bound control does**, **how the 
 
 - **Profile file:** [`MOZA.xml`](MOZA.xml) - the actual bindings loaded by the game.
 - **Master action catalog:** [`reference/SC_KEYBINDS_DATABASE_v4.10.md`](reference/SC_KEYBINDS_DATABASE_v4.10.md) - every action the installed game build defines (1,104 entries across 50 actionmaps), grouped by its **true actionmap**, with the in-game label, description and the game's default keyboard/joystick/gamepad bindings. Read straight out of the game's own `Data.p4k`. Versioned to the SC patch it was read from (**4.10** - build `4.10.201.48085`, the Alpha 4.10.3 line).
-- **Game-data tool:** [`tools/gamedata.py`](tools/gamedata.py) - `check` pre-flights `MOZA.xml` against the installed build (unknown actions, wrong actionmaps, un-overridden game defaults); `catalog` regenerates the catalog above. `actions` writes the dashboard's list of the game's actions (every one with a menu name, and those without one that touch the stick: 769 of 1,104 in 4.10), each marked bound or not (`dashboard/data/rig/actions.json`, git-ignored; the dashboard's service is to rebuild it at start-up). See [Refreshing the keybind database](#7-refreshing-the-keybind-database) and [§10](#10-authoritative-actionmaps---local-sources--validation).
+- **Game-data tool:** [`tools/gamedata.py`](tools/gamedata.py) - `check` pre-flights `MOZA.xml` against the installed build (unknown actions, wrong actionmaps, un-overridden game defaults); `catalog` regenerates the catalog above. `actions` writes the dashboard's list of the game's actions (every one with a menu name, and those without one that touch the stick: 769 of 1,104 in 4.10), each marked bound or not (`dashboard/data/rig/actions.json`, git-ignored; the dashboard's service rebuilds it at start-up when its inputs changed). See [Refreshing the keybind database](#7-refreshing-the-keybind-database) and [§10](#10-authoritative-actionmaps---local-sources--validation).
 - **Fleet:** the ships this profile is tuned for, and which controls matter on each, are in [§11](#11-fleet---what-each-ship-uses).
 - **Issue log:** [`reference/ISSUES.md`](reference/ISSUES.md) - every finding and change to the profile, dated and numbered, with its reason; the ones still open are listed in [§6](#6-issues--recommendations-found-in-mozaxml).
 - **Device diagrams:** `diagrams/MOZA_AB6.png`, `diagrams/MOZA_MHG.png`, `diagrams/MOZA_MTQ.png` - the manufacturer button-number maps these bindings are based on. **Do not delete these** - they're the source art for the reference cards below.
@@ -13,6 +13,7 @@ This document explains, in detail, **what every bound control does**, **how the 
 - **Card generator:** [`tools/regen_cards.py`](tools/regen_cards.py) - rebuilds both cards from the manufacturer diagrams + the binding tables embedded in it. Re-run after any binding change.
 - **All tooling is Python 3** and runs on Windows, macOS or Linux; one-time setup is `python -m pip install -r tools/requirements.txt`. The tools were PowerShell until 2026-11-23. Only the game-data tools (`gamedata.py`, `validate_actionmaps.py`) need the game installed (§10); the cards and the XML can be worked on from any machine.
 - **Session brief:** [`SCBOT.md`](SCBOT.md) - the user's standing brief for starting a new Claude session here (they type `@SCBOT.md`). It covers how to ramp up, their working preferences, what needs approval, and the recurring asks, including the gameplay work (logs, screenshots, mining and crafting plans, the game plan page) that this document doesn't cover. It holds standing preferences and routines only; current state lives in memory and on the game plan page, `gameplan/index.html` (git-ignored, opened in a browser and edited in place; a claude.ai artifact until 2026-11-28).
+- **Dashboard:** [`dashboard/`](dashboard/CLAUDE.md) - the side-screen dashboard: a local service that follows `Game.log` (and the game's telemetry stream, when on) and a page for the side monitor, with the rig reference and a Claude terminal. Where the build stands is at the top of [`dashboard/PLAN.md`](dashboard/PLAN.md); the setup for a fresh Windows install is in [`dashboard/README.md`](dashboard/README.md).
 - **Crew prompts:** [`prompts/`](prompts/CLAUDE.md) - the two role prompts a session's sub-agents run on ([`SCBOT-ARCHITECT.md`](prompts/SCBOT-ARCHITECT.md) and [`SCBOT-WORKER.md`](prompts/SCBOT-WORKER.md), both on Opus 5.5 at xhigh since 2026-11-29, with Fable 5.2 only when the user asks for it by name; and [`SCBOT-DASHBOARD.md`](prompts/SCBOT-DASHBOARD.md), the brief the dashboard's terminal session starts with), the sources of their sub-agent definitions and of the Claude Code settings behind the context limits, and the user's own guide to the setup. [`tools/scbot.py`](tools/scbot.py) is the guard the hooks run, the work queue and the installer; nothing is live until it is installed.
 
 > Every action name, actionmap and in-game label below was re-checked against the game's own `defaultProfile.xml` / `global.ini` for build `4.10.201.48085` (2026-11-20); the "what it does" text is from earlier starbinder-era descriptions plus community references. Where the inline comments in `MOZA.xml` are imprecise or wrong, this file says so in a **⚠ Note**.
@@ -29,7 +30,7 @@ mappings/
 ├─ SCBOT.md                  ← the user's session brief for Claude: ramp-up, preferences, recurring asks
 ├─ LICENSE                   ← MIT
 ├─ .gitignore
-├─ dashboard/                ← side-screen dashboard, being built in stages (the plan and its status are in PLAN.md)
+├─ dashboard/                ← side-screen dashboard: every feature built (where the build stands is at the top of PLAN.md; setup in README.md)
 │   └─ PLAN.md (starts with where the build stands) · README.md · CLAUDE.md · scdash.py (`timeline`, `run`, `start`, `stop`, `status`, `replay`) · scdash/ · web/ · design/ · reference/ · tests/
 ├─ prompts/                  ← the crew's role prompts, and the sources of what `tools/scbot.py install` puts under .claude/
 │   └─ SCBOT-ARCHITECT.md · SCBOT-WORKER.md · SCBOT-README.md · agents/ · settings/ · README.md · CLAUDE.md
@@ -598,8 +599,8 @@ python tools/gamedata.py catalog    # rewrite reference/SC_KEYBINDS_DATABASE_v<m
 `python tools/gamedata.py actions` writes the dashboard's list of the game's actions
 (`dashboard/data/rig/actions.json`; its schema is in `dashboard/RIG.md`) from the same two
 entries, `MOZA.xml` and `dashboard/web/rig/rig.json`; `--check` only says whether it is current.
-Once the service's start-up step is built (stage B of the actions view, not built on 2026-11-28),
-the dashboard's service runs it by itself when its inputs changed. All three commands open
+The dashboard's service runs it by itself at each start when its inputs changed
+(`dashboard/CLAUDE.md`, "The actions list's start-up step"). All three commands open
 `Data.p4k` with read, write and delete sharing (on Windows) and read its directory in 8 MiB pieces
 (about 80 MB of memory, under a second).
 
@@ -783,8 +784,8 @@ so the page can be built from fields alone. Every field is described in
   pixels, palette and chunk list (another zlib build compresses the same image to other bytes).
   Without Pillow that comparison is skipped, and the run prints what it did not check. Run it with
   `python -m unittest discover -s dashboard/tests -p "test_rig.py"`.
-- The page that shows them is being designed in `dashboard/data/design/rig/` (not built yet,
-  2026-11-28).
+- The dashboard page's rig reference section shows them (`dashboard/CLAUDE.md`, "The page (stage
+  3)").
 
 ---
 
@@ -850,7 +851,7 @@ Two steps, in this order:
 # 1) BEFORE launching (no game launch needed) - from the project root:
 python tools/gamedata.py check
 python tools/gamedata.py actions --check   # the dashboard's actions list current? (exit 10 when it would change;
-                                           # once stage B is built, the service rebuilds it at its next start)
+                                           # the dashboard's service rebuilds it at its next start)
 
 # 2) AFTER loading MOZA.xml in-game (Keybindings > Load, or console: pp_rebindkeys MOZA.xml)
 #    AND quitting the game (it writes the export on exit):
