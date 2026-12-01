@@ -1,5 +1,5 @@
 {
-  "_meta": {"lookup": "Test fixture: three invented places in the shape of dashboard/reference/locations.json."},
+  "_meta": {"build": "1.0.0.1", "lookup": "Test fixture: three invented places in the shape of dashboard/reference/locations.json."},
   "locations": {
     "HOME_LOC": {"name": "Home Port", "place": "home-port", "system": "Testa", "pos": [0, 0, 0]},
     "ALPHA_LOC": {"name": "Alpha Station", "place": "alpha", "system": "Testa", "pos": [3000000000, 4000000000, 0]},

@@ -48,9 +48,14 @@
     {"name": "Brooch", "received": "2027-01-05T01:34:00+00:00", "from": "Smugglers Den", "what": "Gem brooch",
      "known": {"kind": "seen", "what": "log", "when": "Jan 4"}}
   ],
+  "rejected": [
+    {"giver": "Smugglers Den", "what": "Smuggling runs", "known": {"kind": "you", "when": "Jan 5"}}
+  ],
   "recipes": {
     "part": {"title": "The part", "materials": [{"ore": "Ferrite", "need_scu": "0.40"}, {"ore": "Glimmer"}]},
-    "haul": {"title": "The haul", "objective": "haul"}
+    "haul": {"title": "The haul", "objective": "haul"},
+    "brava": {"title": "The Brava pair", "blueprints": ["BP_CRAFT_tst_brava_medium_helmet_01_01_01", "BP_CRAFT_tst_brava_medium_core_01_01_01"],
+              "note": "<span class=\"chip\">Set aside</span> A note printed under the table."}
   },
   "plan": {
     "preflight": ["Plug in the stick."],

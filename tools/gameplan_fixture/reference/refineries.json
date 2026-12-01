@@ -1,5 +1,5 @@
 {
-  "_meta": {"generated": "2027-01-01", "lookup": "Test fixture: two invented stations in the shape of dashboard/reference/refineries.json."},
+  "_meta": {"build": "1.0.0.1", "generated": "2027-01-01", "lookup": "Test fixture: two invented stations in the shape of dashboard/reference/refineries.json."},
   "methods": {
     "FastCareful": {"name": "Fast Careful Method", "detail": "High Yield // High Cost"},
     "NormalNormal": {"name": "Middle Method", "detail": "Moderate Yield // Moderate Cost"},

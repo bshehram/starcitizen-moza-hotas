@@ -780,7 +780,7 @@ class TestStateRules(Base):                           # the state file's shape, 
             (lambda st: st["orders"].append(dict(st["orders"][0])), "state.orders: id 'alpha-ferrite' is used twice"),
             (lambda st: st["recipes"]["haul"].__setitem__("objective", "nothing"), "state.recipes.haul.objective: no objective 'nothing'"),
             (lambda st: st["recipes"]["haul"].__setitem__("objective", "stock"), "objective 'stock' lists no materials"),
-            (lambda st: st["recipes"].__setitem__("x", {"title": "X"}), "state.recipes.x: needs an objective or materials"),
+            (lambda st: st["recipes"].__setitem__("x", {"title": "X"}), "state.recipes.x: needs an objective, materials or blueprints"),
             (lambda st: st.__setitem__("updated", "2027-01-06T08:00:00"), "a time needs its offset"),
             (lambda st: st.__setitem__("updated", "yesterday"), "not a time"),
             (lambda st: st["lots"][0].__setitem__("scu", "0,80"), "state.lots[0].scu: an amount as read"),
@@ -2334,6 +2334,526 @@ class TestC3FixRound1(Refuses):
 
 def strip_html(s):
     return " ".join(re.sub(r"<[^>]+>", " ", s).split())
+
+
+def plain(s):
+    """Text without its tags, and no space left before a comma or a stop where a tag closed."""
+    return re.sub(r"\s+([,.;:)])", r"\1", strip_html(s))
+
+
+def table_rows(page, name):
+    """The rows of a block's table, each a list of its cells as text."""
+    b = blk(page, name).group(0)
+    return [[plain(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)] for tr in re.findall(r"<tr>(.*?)</tr>", b, re.S) if "<td" in tr]
+
+
+def award(giver, title, contract, mn=None, mx=None, **kw):
+    """An invented contract award in the table's shape (SCHEMA.md, Pool): `mn`, `mx` are (rank name, value)."""
+    st = None if mn is None else {"min": {"name": mn[0], "rank": "Rank", "value": mn[1]},
+                                  "max": None if mx is None else {"name": mx[0], "rank": "Rank", "value": mx[1]}}
+    a = {"kind": "contract", "contract": contract, "title": title, "giver": giver, "faction": {"record": "F_TST", "name": giver},
+         "scope": "FactionReputationScope", "illegal": False, "standing": st, "systems": ["Testa"], "regions": ["Testa"],
+         "max_instances": -1, "template_not_for_release": False, "template_work_in_progress": False, "not_for_release": False,
+         "work_in_progress": False, "scenarios": [], "requires": [], "variants": [], "on": ["Completed"], "src": "game"}
+    a.update(kw)
+    return a
+
+
+def add_pool(d, rec, members, awards):
+    """Add an invented pool to the blueprint table, its members' `pools` too (as the table keeps both)."""
+    d["pools"][rec] = {"blueprints": [{"blueprint": m, "weight": 1.0} for m in members], "pool_size": len(members),
+                       "pool_weight": len(members), "awards": awards, "src": "game"}
+    for m in members:
+        d["blueprints"][m].setdefault("pools", []).append({"pool": rec, "weight": 1.0, "pool_weight": len(members), "pool_size": len(members)})
+
+
+def reach_world(d):
+    """C4's Within reach cases on top of the fixture's own pools (The Guild's ladder: Neutral 0, Trusted 500, Elite 2000)."""
+    add_pool(d, "BP_REWARDS_TST_Rookie", ["BP_CRAFT_tst_brava_medium_arms_01_01_01"],
+             [award("The Guild", "Welcome drill", "TST_Rookie", ("Neutral", 0), ("Neutral", 0))])
+    add_pool(d, "BP_REWARDS_TST_Escort", ["BP_CRAFT_tst_brava_medium_legs_01_01_01"],     # sorts before Guild by name: by rank here
+             [award("The Guild", "Escort the envoy", "TST_Trusted", ("Trusted", 500))])
+    add_pool(d, "BP_REWARDS_TST_Elite", ["BP_CRAFT_tst_ogre_heavy_helmet_01_01_01"],
+             [award("The Guild", "Hold the line", "TST_Elite", ("Elite", 2000))])
+    add_pool(d, "BP_REWARDS_TST_Den", ["BP_CRAFT_GATS_TST_S2_Spitter"],
+             [award("The Guild", "Quiet job", "TST_Den", ("Neutral", 0), illegal=True)])
+    add_pool(d, "BP_REWARDS_TST_Far", ["BP_CRAFT_POWR_TST_S01_Sparky_SCItem"],
+             [award("Far Traders", "Trade run", "TST_Far", ("Neutral", 0))])
+    add_pool(d, "BP_REWARDS_TST_Shady", ["BP_CRAFT_RADR_TST_S02_Echo_SCItem"],
+             [award("Shady Agency", "Odd job", "TST_Shady", scope=None)])
+    add_pool(d, "BP_REWARDS_TST_Closed", ["BP_CRAFT_COOL_TST_S04_Hulk_SCItem"],
+             [award("The Guild", "Sealed vault", "TST_Closed", ("Neutral", 0),
+                    scenarios=[{"scenario": "TST_Gate", "name": "TST_Gate", "enabled": False}])])
+
+
+class TestC4PlanningViews(Refuses):
+    """C4 (T129): Within reach (bp-reach), Craft now (bp-craftable), the state's `rejected` and recipes read from the table."""
+    edit_json = TestOreCatalog.edit_json
+
+    def standing(self, value):
+        st = self.state()
+        st["standing"][0]["value"] = value
+        self.set_state(st)
+
+    def reject(self, *givers):
+        st = self.state()
+        st["rejected"] = [{"giver": g, "what": "Their jobs", "known": {"kind": "you", "when": "Jan 5"}} for g in givers]
+        self.set_state(st)
+
+    def own(self, *names):
+        st = self.state()
+        st["blueprints"] += [{"name": n, "known": {"kind": "you", "when": "Jan 6"}} for n in names]
+        self.set_state(st)
+
+    def lots(self, *lots):
+        st = self.state()
+        st["lots"] += [dict({"at": "Home Port", "known": {"kind": "seen", "what": "terminal", "when": "Jan 5"}}, ore=o, q=q, scu=s)
+                       for o, q, s in lots]
+        self.set_state(st)
+
+    # ---- Within reach
+    def test_reach_order_now_rank_past_untracked_closed_complete(self):
+        self.edit_json("blueprints", reach_world)
+        self.reject("Shady Agency")
+        self.standing("600")
+        rows = table_rows(self.built(), "bp-reach")
+        got = [(r[3].split(": ", 1)[-1], r[4]) for r in rows]
+        self.assertEqual(got, [
+            ("Brava Core, Testa Red Core", "Reached"),          # the fixture's Guild pool, Neutral: reachable now
+            ("Brava Helmet Night", "Reached"),                  # the Night pool, by "Patrol" (Neutral to Trusted)
+            ("Brava Legs", "Reached"),                          # Trusted (500): reached at 600, after the Neutral ones
+            ("Spitter Repeater", "Reached"),                    # illegal: after every legal row of its tier
+            ("Ogre Helmet", "Needs 1,400 more"),                # a higher rank
+            ("Brava Arms", "Past this band"),                   # Neutral only: past it at 600
+            ("Sparky", "Standing not tracked"),                 # a giver with no standing in the state file
+            ("Echo", "Standing not tracked"),                   # a giver you rejected: listed, never hidden
+            ("COOL TST S04 Hulk", "Waits on a closed scenario"),
+            ("You own the one blueprint in the pool.", "Complete"),   # complete pools last
+            ("You own the one blueprint in the pool.", "Complete"),
+        ])
+        self.assertIn("Illegal", rows[3][0])
+        self.assertIn("Rejected by you", rows[7][0])
+        self.assertTrue(rows[4][1].startswith("needs Elite (2,000)"))
+        self.assertEqual(rows[0][2], "In a ship")                     # the setting from the contract table
+        self.assertEqual(rows[6][2], "–")                             # not in the contract table
+
+    def test_reach_lists_every_pool_with_a_released_award(self):
+        p = self.built()
+        rows = table_rows(p, "bp-reach")
+        self.assertEqual(len(rows), 4)                # Guild, Night, Gems, Ref; Empty has no award at all
+        note = strip_html(blk(p, "bp-reach").group(0).split('<p class="note">')[1])
+        self.assertIn("One row per pool with a released award: 4 of 5 pools; the other 1 is listed under Pools.", note)
+        # the page breaks words anywhere: the rank keeps its words whole, the setting and the chip stay on one line
+        self.assertIn('<td style="overflow-wrap:normal">needs Neutral (0)</td><td style="white-space:nowrap">In a ship</td>', p)
+
+        def none_released(d):                          # a pool whose awards are all left out by the release reading
+            for a in d["pools"]["BP_REWARDS_TST_Night"]["awards"]:
+                a["not_for_release"] = True
+        self.edit_json("blueprints", none_released)
+        rows = table_rows(self.built(), "bp-reach")
+        self.assertEqual(len(rows), 3)
+        self.assertNotIn("Brava Helmet Night", " ".join(r[3] for r in rows))
+
+    def test_reach_at_standing_zero_reads_reached_only_where_the_band_holds_neutral(self):
+        self.edit_json("blueprints", reach_world)
+        for value, rookie, trusted in (("0", "Reached", "Needs 500 more"), ("499", "Reached", "Needs 1 more"),
+                                       ("500", "Past this band", "Reached")):
+            with self.subTest(standing=value):
+                self.standing(value)
+                rows = {r[3].split(": ", 1)[-1]: r[4] for r in table_rows(self.built(), "bp-reach")}
+                self.assertEqual(rows["Brava Arms"], rookie)
+                self.assertEqual(rows["Brava Legs"], trusted)
+
+    def test_reach_shows_the_award_easiest_for_you(self):
+        self.standing("600")                          # Night: "Greet" is past, "Patrol" reached, "Vault" needs Elite
+        row = [r for r in table_rows(self.built(), "bp-reach") if "Brava Helmet Night" in r[3]][0]
+        self.assertIn("“Patrol the [place]”", row[0])
+        self.assertEqual(row[1], "needs Neutral (0) to Trusted (500)")
+        self.standing("100")                          # both reached: the lower band, then by title
+        row = [r for r in table_rows(self.built(), "bp-reach") if "Brava Helmet Night" in r[3]][0]
+        self.assertIn("“Greet the newcomers”", row[0])
+        self.assertIn("2 more awards", row[0])
+
+    def test_reach_prefers_a_giver_you_have_not_rejected(self):
+        def two_givers(d):
+            add_pool(d, "BP_REWARDS_TST_Pair", ["BP_CRAFT_POWR_TST_S01_Sparky_SCItem"],
+                     [award("Aardvark Agency", "Burrow", "TST_A", ("Neutral", 0)), award("Far Traders", "Trade run", "TST_Far", ("Neutral", 0))])
+        self.edit_json("blueprints", two_givers)
+        self.reject("Aardvark Agency")
+        row = [r for r in table_rows(self.built(), "bp-reach") if "Sparky" in r[3]][0]
+        self.assertTrue(row[0].startswith("Far Traders"), row[0])
+        self.assertNotIn("Rejected by you", row[0])
+
+    def test_rejected_giver_is_marked_everywhere_and_never_hidden(self):
+        p = self.built()                              # the fixture rejects Smugglers Den, whose award is in the Gems pool
+        self.assertIn('<b>Smugglers Den</b> <span class="chip bad">Illegal</span> <span class="chip warn" title="Smuggling runs">'
+                      'Rejected by you</span> <span class="k you">you · Jan 5</span>', entry(p, "bp-gems-tst-brooch-e"))
+        note = plain(blk(p, "bp-reach").group(0).split('<p class="note">')[1])
+        self.assertIn("Rejected by you, listed with a chip, never hidden: Smugglers Den (Smuggling runs) you · Jan 5.", note)
+
+        def only_smugglers(d):
+            d["pools"]["BP_REWARDS_TST_Gems"]["awards"] = [a for a in d["pools"]["BP_REWARDS_TST_Gems"]["awards"] if a.get("giver") == "Smugglers Den"]
+        self.edit_json("blueprints", only_smugglers)
+        st = self.state()
+        st["blueprints"] = [b for b in st["blueprints"] if b["name"] != "Brooch"]
+        self.set_state(st)
+        row = [r for r in table_rows(self.built(), "bp-reach") if "Brooch" in r[3]][0]
+        self.assertTrue(row[0].startswith("Smugglers Den Illegal Rejected by you you · Jan 5"), row[0])
+
+    def test_rejected_rules(self):
+        self.state_says(lambda st: st["rejected"].append({"giver": "Nobody Inc", "known": {"kind": "you", "when": "Jan 5"}}),
+                        "state.rejected[1]: no award of the blueprint table is from 'Nobody Inc'")
+        self.fresh()
+        self.state_says(lambda st: st["rejected"].append({"giver": "smugglers den ", "known": {"kind": "you"}}),
+                        "state.rejected[1]: the giver 'smugglers den ' is listed twice")
+        self.fresh()
+        self.state_says(lambda st: st["rejected"][0]["known"].__setitem__("kind", "seen"),
+                        "state.rejected[0].known.kind: a rejection is your word")
+        self.fresh()
+        self.state_says(lambda st: st["rejected"][0].pop("giver"), "state.rejected[0].giver: missing")
+
+    def test_untracked_giver_says_so_and_sorts_after_tracked(self):
+        self.edit_json("blueprints", reach_world)
+        rows = table_rows(self.built(), "bp-reach")
+        far = [i for i, r in enumerate(rows) if "Sparky" in r[3]][0]
+        elite = [i for i, r in enumerate(rows) if "Ogre Helmet" in r[3]][0]
+        self.assertEqual(rows[far][4], "Standing not tracked")      # its band is open from Neutral, but the state does not track it
+        self.assertLess(elite, far)                                    # a tracked giver's higher rank comes first
+
+    def test_an_illegal_easiest_award_names_the_legal_one(self):
+        def den_has_a_legal_one(d):
+            reach_world(d)
+            d["pools"]["BP_REWARDS_TST_Den"]["awards"].append(award("The Guild", "Hold the line", "TST_Elite", ("Elite", 2000)))
+        self.edit_json("blueprints", den_has_a_legal_one)
+        row = [r for r in table_rows(self.built(), "bp-reach") if "Spitter" in r[3]][0]
+        self.assertIn("Illegal", row[0])
+        self.assertIn("Legal: “Hold the line” from The Guild, needs Elite (2,000) Needs 1,900 more", row[0])
+
+    def test_reach_nearest_band_first(self):
+        def mixed(d):
+            add_pool(d, "BP_REWARDS_TST_Mixed", ["BP_CRAFT_POWR_TST_S01_Sparky_SCItem"],      # legal needs 1,900; illegal needs 400
+                     [award("The Guild", "Hold the line", "TST_Elite", ("Elite", 2000)),
+                      award("The Guild", "Quiet escort", "TST_Q", ("Trusted", 500), illegal=True)])
+            add_pool(d, "BP_REWARDS_TST_Olds", ["BP_CRAFT_RADR_TST_S02_Echo_SCItem"],          # both past at 2,000: the higher is nearer
+                     [award("The Guild", "Alpha drill", "TST_A1", ("Neutral", 0), ("Neutral", 0)),
+                      award("The Guild", "Zulu patrol", "TST_Z1", ("Neutral", 0), ("Trusted", 500))])
+        self.edit_json("blueprints", mixed)
+        row = [r for r in table_rows(self.built(), "bp-reach") if "Sparky" in r[3]][0]
+        self.assertEqual(row[4], "Needs 400 more")
+        self.assertIn("Legal: “Hold the line” from The Guild, needs Elite (2,000) Needs 1,900 more", row[0])
+        self.standing("2000")
+        row = [r for r in table_rows(self.built(), "bp-reach") if "Echo" in r[3]][0]
+        self.assertEqual(row[4], "Past this band")
+        self.assertIn("“Zulu patrol”", row[0])
+
+    def test_rejection_matches_the_giver_in_any_case(self):
+        self.reject("smugglers den")
+        self.assertIn("Rejected by you", entry(self.built(), "bp-gems-tst-brooch-e"))
+
+    def test_reach_tail_by_chip_then_giver(self):                       # review T126 of T129, L3
+        def tail(d):
+            reach_world(d)
+            add_pool(d, "BP_REWARDS_TST_Able", ["BP_CRAFT_tst_ogre_heavy_suit_01_01_01"], [award("Able Co", "Big order", "TST_Able", ("Trusted", 500))])
+            add_pool(d, "BP_REWARDS_TST_Zed", ["BP_CRAFT_tst_ogre_heavy_suit_01_03_01"], [award("Zed Traders", "Small order", "TST_Zed", ("Neutral", 0))])
+            add_pool(d, "BP_REWARDS_TST_Norank", ["BP_CRAFT_tst_rifle_ballistic_01"], [award("The Guild", "Odd errand", "TST_N", scope=None)])
+        self.edit_json("blueprints", tail)
+        rows = table_rows(self.built(), "bp-reach")
+        got = [(r[0].split(" “")[0], r[4]) for r in rows if r[4] in ("Standing not tracked", "No rank named", "Waits on a closed scenario")]
+        self.assertEqual(got, [("Able Co", "Standing not tracked"), ("Far Traders", "Standing not tracked"),
+                               ("Shady Agency", "Standing not tracked"), ("Zed Traders", "Standing not tracked"),
+                               ("The Guild", "No rank named"), ("The Guild", "Waits on a closed scenario")])
+
+    def test_a_migrated_recipe_keeps_its_ores_in_the_refineries_table(self):    # review T126 of T129, M1
+        self.edit_json("refineries", lambda d: d["stations"]["alpha"]["yields"].__setitem__(
+            "Cobalt", [{"bonus": 3, "date": "2027-01-02", "src": "ref", "source": "uex"}]))
+        main = blk(self.built(), "refineries").group(0).split("<details", 1)[0]
+        self.assertIn('<th class="n">Cobalt</th>', main)        # Cobalt is only in the brava recipe, which names blueprints
+        self.assertIn(", Cobalt)", strip_html(main))
+
+    def test_the_two_views_are_required(self):
+        self.built()
+        for name in ("bp-reach", "bp-craftable"):
+            with self.subTest(name=name):
+                p = self.page()
+                m = blk(p, name)
+                self.set_page(p[:m.start()] + p[m.end():])
+                self.fails_with(f"the page needs the block {name} exactly once, and has it 0 times")
+                self.set_page(p)
+
+    def test_reach_without_the_table(self):
+        self.paths.blueprints.unlink()
+        p = self.built()
+        self.assertIn("No blueprint table on this PC", blk(p, "bp-reach").group(0))
+        self.assertIn("No blueprint table on this PC", blk(p, "bp-craftable").group(0))
+
+    # ---- Craft now
+    def craft(self):
+        return {r[0]: (r[1], r[2]) for r in table_rows(self.built(), "bp-craftable")}
+
+    def test_craft_covered_short_and_the_order(self):
+        self.own("Testa Core")
+        rows = table_rows(self.built(), "bp-craftable")
+        self.assertEqual([(r[0], r[1]) for r in rows], [("Testa Core", "Covered"), ("Brooch", "Check in game"),
+                                                        ("Brava Helmet", "Short"), ("Twin Ward", "Short")])
+        self.assertEqual(rows[0][2], "Ferrite 0.5 SCU: hold 2.00, best q640")
+        self.assertEqual(rows[2][2], "Cobalt 0.06 SCU: 0.06 short (none held); Azurite 0.01 SCU: 0.01 short (none held)")
+
+    def test_craft_short_says_how_much(self):
+        self.lots(("Cobalt", 500, "0.02"))
+        got = self.craft()["Brava Helmet"]
+        self.assertEqual(got[0], "Short")
+        self.assertIn("Cobalt 0.06 SCU: 0.04 short (hold 0.02, best q500)", got[1])
+
+    def test_craft_a_lot_not_read_is_check_in_game_never_covered(self):
+        self.lots(("Azurite", None, "not read"))
+        self.assertEqual(self.craft()["Twin Ward"], ("Check in game", "Azurite 0.3 SCU: 1 lot not read"))
+        self.lots(("Azurite", 300, "0.5"))           # the lots read cover it: the one not read changes nothing
+        self.assertEqual(self.craft()["Twin Ward"], ("Covered", "Azurite 0.3 SCU: hold 0.5, best q300, 1 lot not read"))
+
+    def test_craft_respects_choose(self):
+        self.own("Echo")                              # fills any 2 of its 3 parts: Ferrite, Azurite, Cobalt
+        self.lots(("Azurite", 300, "0.5"))
+        got = self.craft()["Echo"]
+        self.assertEqual(got[0], "Covered")
+        self.assertIn("Ferrite 0.25 SCU: hold 2.00", got[1])
+        self.assertIn("Azurite 0.2 SCU: hold 0.5", got[1])
+        self.assertNotIn("Cobalt", got[1])
+        self.assertIn("Any 2 of its 3 parts; the best 2 are shown.", got[1])
+
+    def test_craft_two_parts_of_one_material_at_two_floors(self):
+        self.own("Frostline")                         # Ferrite 1.5 at any quality + 0.5 at q800 or better
+        self.assertEqual(self.craft()["Frostline"],
+                         ("Short", "Ferrite 1.5 SCU + 0.5 SCU at q800 or better: 0.50 short (hold 2.00, best q640, 0.00 at q800 or better)"))
+        self.lots(("Ferrite", 900, "0.6"))
+        self.assertEqual(self.craft()["Frostline"][0], "Covered")      # 2.6 held, 0.6 of it at q800 or better
+        self.fresh()
+        self.own("Frostline")
+        st = self.state()
+        st["lots"] = [{"ore": "Ferrite", "q": 900, "scu": "1.0", "at": "Home Port", "known": {"kind": "you", "when": "Jan 5"}},
+                      {"ore": "Ferrite", "q": 300, "scu": "0.8", "at": "Home Port", "known": {"kind": "you", "when": "Jan 5"}}]
+        self.set_state(st)                             # 1.8 in all for 2.0: short by the total, though the q800 part is held
+        self.assertIn("0.20 short", self.craft()["Frostline"][1])
+
+    def test_craft_pieces_and_scaled_amounts(self):
+        self.assertEqual(self.craft()["Brooch"][0], "Check in game")   # 3 pieces; the Glimmer lot is read in SCU (not read)
+        st = self.state()
+        st["lots"] = [l for l in st["lots"] if l["ore"] != "Glimmer"]
+        self.set_state(st)
+        self.assertEqual(self.craft()["Brooch"], ("Short", "Glimmer 3 pieces: none held"))
+        self.fresh()
+        self.own("Testa Core")
+        self.edit_json("blueprints", lambda d: d["blueprints"]["BP_CRAFT_tst_light_armor_core_01_01_01"]["tiers"][0]["slots"][0]
+                       ["options"][0].__setitem__("multiplier", 1.15))
+        got = self.craft()["Testa Core"]
+        self.assertEqual(got[0], "Check in game")
+        self.assertIn("the recipe scales this amount", got[1])
+
+    def test_craft_an_item_and_an_amount_not_given(self):
+        self.own("Testa Core")
+        self.edit_json("blueprints", lambda d: d["blueprints"]["BP_CRAFT_tst_light_armor_core_01_01_01"]["tiers"][0]["slots"][0]
+                       .__setitem__("options", [{"amount": 1, "kind": "item", "min_quality": 0, "name": "Wyrm Eye", "ore": None,
+                                                 "resource": "Wyrm_Eye", "unit": "count", "entity": "Wyrm_Eye"}]))
+        self.assertEqual(self.craft()["Testa Core"], ("Check in game", "Wyrm Eye 1 piece: an item, which the state file does not track"))
+        self.edit_json("blueprints", lambda d: d["blueprints"]["BP_CRAFT_tst_light_armor_core_01_01_01"]["tiers"][0]["slots"][0]
+                       .__setitem__("options", [{"amount": None, "kind": "resource", "min_quality": 0, "name": "Ferrite", "ore": "Ferrite",
+                                                 "resource": "Ferrite", "unit": "SCU"}]))
+        self.assertEqual(self.craft()["Testa Core"], ("Check in game", "Ferrite not read: the table gives no amount"))
+
+    # ---- recipes read from the table
+    def test_recipe_reads_its_needs_from_the_table(self):
+        rows = [words(r) for r in cell_rows(blk(self.built(), "recipe-held brava").group(0))]
+        self.assertEqual([r[:2] for r in rows], [["Cobalt", "0.16 SCU"], ["Azurite", "0.03 SCU"]])     # two records, sums
+        b = blk(self.page(), "recipe-held brava").group(0)
+        self.assertIn("Needs from the recipes of Brava Helmet and Brava Core <span class=\"k game\">game</span>.", b)
+        self.assertIn('<p class="note"><span class="chip">Set aside</span> A note printed under the table.</p>', b)
+        st = self.state()
+        st["recipes"]["brava"]["blueprints"] = ["BP_CRAFT_tst_light_armor_core_01_01_01"]
+        st["recipes"]["gem"] = {"title": "Two gems", "blueprints": ["BP_CRAFT_GEMS_TST_Brooch"] * 2}
+        st["recipes"]["three"] = {"title": "Three cores", "blueprints": ["BP_CRAFT_tst_light_armor_core_01_01_01"] * 3}
+        self.set_state(st)
+        self.set_page(self.page().replace("<!-- gp:end recipe-held brava -->", "<!-- gp:end recipe-held brava -->\n"
+                                          "<!-- gp:begin recipe-held gem -->\n<!-- gp:end recipe-held gem -->\n"
+                                          "<!-- gp:begin recipe-held three -->\n<!-- gp:end recipe-held three -->"))
+        p = self.built()
+        self.assertEqual([words(r)[:2] for r in cell_rows(blk(p, "recipe-held brava").group(0))], [["Ferrite", "0.5 SCU"]])   # as stored
+        self.assertEqual([words(r)[:3] for r in cell_rows(blk(p, "recipe-held gem").group(0))],
+                         [["Glimmer", "6 pieces", "Check in game"]])     # whole; pieces against a lot read in SCU (T126 L2)
+        self.assertEqual([words(r)[2] for r in cell_rows(blk(p, "recipe-held part").group(0))][1], "0.00, 1 lot not read")   # typed: as before
+        self.assertEqual([words(r)[:2] for r in cell_rows(blk(p, "recipe-held three").group(0))], [["Ferrite", "1.50 SCU"]])
+        self.assertIn("Needs from the recipes of 3 × Testa Core", blk(p, "recipe-held three").group(0))
+
+    def test_recipe_with_an_objective_must_agree_with_the_table(self):
+        def haul_from(recs):
+            st = self.state()
+            st["recipes"]["haul"]["blueprints"] = recs
+            self.set_state(st)
+        haul_from(["BP_CRAFT_tst_light_armor_core_01_01_01"] * 5)          # 5 × 0.5 = 2.50, the objective's typed need
+        rows = [words(r) for r in cell_rows(blk(self.built(), "recipe-held haul").group(0))]
+        self.assertEqual(rows[0][:3], ["Ferrite", "2.50 SCU", "0.80 at q400 or better, 1.20 below"])     # the objective's floor kept
+        haul_from(["BP_CRAFT_tst_rifle_ballistic_01"])
+        self.refuses("the blueprints of the recipe haul take 1.00 SCU (the table wins: change the objective's need_scu)")
+        haul_from(["BP_CRAFT_tst_light_armor_core_01_01_01"] * 5 + ["BP_CRAFT_POWR_TST_S01_Sparky_SCItem"])
+        self.refuses("the blueprints of the recipe haul take Cobalt (0.40 SCU), which the objective's materials do not list")
+        haul_from(["BP_CRAFT_POWR_TST_S01_Sparky_SCItem"])
+        self.refuses("state.objectives haul: Ferrite is typed with a need of 2.50 SCU, and no blueprint of the recipe haul takes it in SCU")
+
+    def test_recipe_blueprint_rules(self):
+        self.state_says(lambda st: st["recipes"]["brava"].__setitem__("blueprints", []), "state.recipes.brava.blueprints: names no blueprint")
+        self.fresh()
+        self.state_says(lambda st: st["recipes"]["brava"].__setitem__("materials", [{"ore": "Cobalt", "need_scu": "0.16"}]),
+                        "state.recipes.brava.materials[0].need_scu: a recipe that names blueprints reads its needs from the blueprint table")
+        self.fresh()
+        self.state_says(lambda st: st["recipes"]["haul"].update(blueprints=["BP_CRAFT_tst_rifle_ballistic_01"], materials=[{"ore": "Ferrite"}]),
+                        "state.recipes.haul: names blueprints, an objective and materials")
+        self.fresh()
+        self.state_says(lambda st: st["recipes"]["brava"]["blueprints"].append("BP_CRAFT_Carryable_TST_Probe"),
+                        "state.recipes.brava.blueprints[2]: BP_CRAFT_Carryable_TST_Probe is no player blueprint of the blueprint table")
+        self.fresh()
+        self.state_says(lambda st: st["recipes"]["brava"].__setitem__("materials", [{"ore": "Ferrite", "min_quality": 500}]),
+                        "state.recipes.brava.materials[0]: Ferrite is no material of its blueprints (Cobalt, Azurite)")
+        self.fresh()
+        self.state_says(lambda st: st["recipes"]["brava"].__setitem__("note", "<div>x</div>"), "state.recipes.brava.note: <div> is not allowed")
+
+    def test_recipe_notes_two_tiers_and_choose_and_refuses_a_choice_of_materials(self):
+        def two(d):
+            b = d["blueprints"]["BP_CRAFT_tst_brava_medium_core_01_01_01"]
+            b["tiers"].append(json.loads(json.dumps(b["tiers"][0])))
+            b["tiers"][1]["slots"][0]["options"][0]["amount"] = 9.0
+        self.edit_json("blueprints", two)
+        st = self.state()
+        st["recipes"]["brava"]["blueprints"].append("BP_CRAFT_RADR_TST_S02_Echo_SCItem")
+        self.set_state(st)
+        b = blk(self.built(), "recipe-held brava").group(0)
+        self.assertIn("Brava Core has 2 recipe tiers; the needs are tier 1&#x27;s.", b)
+        self.assertIn("Echo fills any 2 of its 3 parts; the needs list every part.", b)
+        self.assertEqual([words(r)[:2] for r in cell_rows(b)], [["Cobalt", "0.36 SCU"], ["Azurite", "0.23 SCU"], ["Ferrite", "0.25 SCU"]])
+        self.edit_json("blueprints", lambda d: d["blueprints"]["BP_CRAFT_tst_brava_medium_helmet_01_01_01"]["tiers"][0]["slots"][1]["options"]
+                       .append({"amount": 0.01, "kind": "resource", "min_quality": 0, "name": "Ferrite", "ore": "Ferrite", "resource": "Ferrite", "unit": "SCU"}))
+        self.refuses("of BP_CRAFT_tst_brava_medium_helmet_01_01_01 offers 2 materials; a need is read from a part with one")
+
+    def test_recipe_floor_from_its_materials(self):
+        st = self.state()
+        st["recipes"]["brava"]["materials"] = [{"ore": "Cobalt", "min_quality": 600}]
+        st["lots"].append({"ore": "Cobalt", "q": 500, "scu": "1.0", "at": "Home Port", "known": {"kind": "you", "when": "Jan 5"}})
+        self.set_state(st)
+        rows = [words(r) for r in cell_rows(blk(self.built(), "recipe-held brava").group(0))]
+        self.assertEqual(rows[0][:3], ["Cobalt", "0.16 SCU", "0.00 at q600 or better, 1.00 below"])
+
+    def test_recipe_without_the_table(self):
+        self.paths.blueprints.unlink()
+        b = blk(self.built(), "recipe-held brava").group(0)
+        self.assertIn("Its needs come from the blueprint table, which is not on this PC", b)
+        self.assertNotIn("<td", b)                   # nothing typed to fall back on: no row is made up
+
+
+class TestC5Refresh(Base):
+    """C5 (T129): refresh runs the blueprint table, build, check, then names every game table from another build."""
+
+    def setUp(self):
+        super().setUp()
+        self.manifest = self.tmp / "build_manifest.id"
+        self.manifest.write_text(json.dumps({"Data": {"Branch": "test", "Version": "1.0.0.1"}}), encoding="utf-8")
+        self.calls = []
+
+    def fake_catalog(self, rc=0, msg="", lines=("  35 blueprints",)):
+        def run(paths, out):
+            self.calls.append(paths.blueprints)
+            for line in lines:
+                out("catalog " + line)
+            return rc, msg
+        return mock.patch.object(gp, "run_catalog", run)
+
+    def refresh(self, manifest=None):
+        self.log = []
+        return gp.refresh(self.paths, self.out, manifest=manifest or self.manifest)
+
+    def test_refresh_runs_every_step(self):
+        with self.fake_catalog():
+            self.assertEqual(self.refresh(), 0, "\n".join(self.log))
+        text = "\n".join(self.log)
+        for step in ("step 1 of 4", "step 2 of 4", "step 3 of 4", "step 4 of 4", "refresh: done; every table is from build 1.0.0.1"):
+            self.assertIn(step, text)
+        self.assertIn("dashboard/reference/build_reference.py (dashboard/CLAUDE.md), which refresh does not run", self.log[0])
+        self.assertIn("catalog   35 blueprints", text)
+        self.assertIn("check: 0 problems", text)
+        self.assertEqual(self.calls, [self.paths.blueprints])
+        self.assertTrue(self.paths.plan_out.exists())                # the build wrote
+
+    def test_refresh_stops_first_on_a_dashboard_table_from_another_build(self):     # review T126 of T129, L1
+        self.build()
+        before = Snapshot(self.paths)
+        TestOreCatalog.edit_json(self, "ores", lambda d: d["_meta"].__setitem__("build", "0.9.0.7"))
+        TestOreCatalog.edit_json(self, "refineries", lambda d: d["_meta"].pop("build"))
+        with self.fake_catalog():
+            self.assertEqual(self.refresh(), 1)
+        self.assertIn("STALE  ores: ores.json is from build 0.9.0.7; the game is build 1.0.0.1; the dashboard's routine writes it", self.log)
+        self.assertIn("STALE  refineries: refineries.json states no build; the game is build 1.0.0.1; the dashboard's routine writes it", self.log)
+        self.assertIn("table  contracts: build 1.0.0.1", self.log)
+        self.assertTrue(self.log[-1].startswith("refresh: stopped before step 1: 2 of the dashboard's tables not from the installed build "
+                                                "(ores, refineries); the dashboard's tables"), self.log[-1])
+        self.assertEqual(self.calls, [])                              # nothing read from Data.p4k, nothing built
+        self.assertTrue(Snapshot(self.paths) == before)
+
+    def test_refresh_names_a_blueprint_table_from_another_build(self):
+        TestOreCatalog.edit_json(self, "blueprints", lambda d: d["_meta"].__setitem__("build", "0.9.0.7"))
+        with self.fake_catalog():
+            self.assertEqual(self.refresh(), 1)
+        self.assertIn("STALE  blueprints: blueprints.json is from build 0.9.0.7; the game is build 1.0.0.1; "
+                      "tools/gameplan_catalog.py build writes it (step 1)", self.log)
+        self.assertEqual(self.log[-1], "refresh: stopped at step 4: the blueprint table is not from the installed build")
+
+    def test_refresh_stops_at_the_catalog(self):
+        self.build()
+        before = Snapshot(self.paths)
+        with self.fake_catalog(rc=1, msg="Data.p4k not found: pass --p4k <path>"):
+            self.assertEqual(self.refresh(), 1)
+        self.assertEqual(self.log[-1], "refresh: stopped at step 1, tools/gameplan_catalog.py build (exit 1): Data.p4k not found: pass --p4k <path>")
+        self.assertFalse(any("step 2" in line for line in self.log))
+        self.assertTrue(Snapshot(self.paths) == before)
+
+    def test_refresh_stops_at_the_build_and_at_the_check(self):
+        st = self.state()
+        st["schema"] = 2
+        self.set_state(st)
+        with self.fake_catalog():
+            self.assertEqual(self.refresh(), 1)
+        self.assertEqual(self.log[-1], "refresh: stopped at step 2, build (the lines above say why)")
+        self.assertFalse(any("step 3" in line for line in self.log))
+        self.fresh()
+        with self.fake_catalog(), mock.patch.object(gp, "check", lambda paths, out: 1):
+            self.assertEqual(self.refresh(), 1)
+        self.assertEqual(self.log[-1], "refresh: stopped at step 3, check (the lines above say why)")
+
+    def test_refresh_needs_the_installed_build(self):
+        with self.fake_catalog():
+            self.assertEqual(self.refresh(manifest=self.tmp / "nothing.id"), 1)
+        self.assertTrue(self.log[-1].startswith("refresh: stopped before step 1: the installed build is not known (cannot read"))
+        self.assertEqual(self.calls, [])
+        self.manifest.write_text('{"Data": {}}', encoding="utf-8")
+        with self.fake_catalog():
+            self.assertEqual(self.refresh(), 1)
+        self.assertTrue(self.log[-1].endswith("names no Data.Version)"))
+
+    def test_run_catalog_command_line(self):
+        done = mock.Mock(returncode=2, stdout="  35 blueprints\n\n  out written\n".encode(), stderr=b"warning\nores table not found: x\n")
+        with mock.patch.object(gp.subprocess, "run", return_value=done) as run:
+            self.log = []
+            rc, msg = gp.run_catalog(self.paths, self.out)
+        cmd = run.call_args[0][0]
+        self.assertEqual(cmd, [sys.executable, str(gp.CATALOG), "build", "--out", str(self.paths.blueprints),
+                               "--ores", str(self.paths.ref / "ores.json")])
+        self.assertNotIn("shell", run.call_args[1])
+        self.assertEqual((rc, msg), (2, "ores table not found: x"))
+        self.assertEqual(self.log, ["catalog   35 blueprints", "catalog   out written"])
+
+    def test_the_command_line_takes_refresh(self):
+        fx = self.tmp / "fx"
+        args = ["refresh", "--page", str(fx / "page.html"), "--state", str(fx / "state.json"), "--plan-out", str(fx / "out" / "plan.json"),
+                "--history", str(fx / "history"), "--ref", str(fx / "reference"), "--rig", str(fx / "rig.json"),
+                "--prices", str(fx / "prices.json"), "--blueprints", str(fx / "blueprints.json"), "--manifest", str(self.manifest)]
+        with self.fake_catalog(), mock.patch("builtins.print"):
+            self.assertEqual(gp.main(args), 0)
+        self.assertEqual(self.calls, [fx / "blueprints.json"])
 
 
 class TestEdgeLeavesNoTabEntry(unittest.TestCase):

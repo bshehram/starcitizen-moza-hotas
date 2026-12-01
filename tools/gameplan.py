@@ -17,6 +17,9 @@ orders, where the ships are) and from the dashboard's reference tables (`dashboa
     python tools/gameplan.py shots   headless screenshots of every section, light and dark
     python tools/gameplan.py cards   write the ore catalog's shells: the index, a group per way of mining, every
                                      ore card the page lacks (then run build to fill them)
+    python tools/gameplan.py refresh after a game patch: tools/gameplan_catalog.py build, then build, then check, then
+                                     each game table's build against the game's build_manifest.id (the dashboard's
+                                     tables have their own routine, dashboard/reference/build_reference.py)
 
 Every path can be given (`--page`, `--state`, `--plan-out`, `--history`, `--ref`, `--rig`,
 `--dashboard`, `--prices`, `--blueprints`); `python tools/gameplan.py -h` lists them. The price snapshot and the
@@ -31,6 +34,7 @@ import argparse
 import datetime
 import hashlib
 import html
+import itertools
 import json
 import os
 import re
@@ -473,7 +477,7 @@ SHAPES = {
               "home": ("home", False), "pinned_ids": (["id"], True), "objectives": (["objective"], True),
               "lots": (["lot"], True), "orders": (["order"], True), "ships": (["ship"], True),
               "standing": (["standing"], False), "ranks": (("map", ["rank"]), False), "recipes": (("map", "recipe"), False),
-              "blueprints": (["owned_bp"], False), "plan": ("plan", True)},
+              "blueprints": (["owned_bp"], False), "rejected": (["rejected"], False), "plan": ("plan", True)},
     "home": {"name": ("text", True), "place": ("id", True)},
     "known": {"kind": ("kind", True), "what": ("what", False), "when": ("text", False)},
     "objective": {"id": ("id", True), "n": ("n", True), "status": ("status", True), "chip": ("text", True),
@@ -501,8 +505,16 @@ SHAPES = {
     # worked out rather than read (Citadel's year), and prints as a worked-out mark beside it.
     "owned_bp": {"name": ("text", True), "record": ("text", False), "received": ("time", False), "received_note": ("text", False),
                  "from": ("text", False), "what": ("text", False), "known": ("known", True), "note": ("html", False)},
-    "recipe": {"title": ("text", True), "objective": ("id", False), "materials": (["recipe_material"], False)},
+    # A recipe's needs are typed (`materials` with `need_scu`, or an objective's materials), or read from the blueprint table
+    # (C4): `blueprints` names the records, one entry per item to craft (a record named three times is three crafts). Beside
+    # `blueprints`, `materials` or the objective give only quality floors (`min_quality`), never a typed need; `note` prints
+    # under the recipe's table.
+    "recipe": {"title": ("text", True), "objective": ("id", False), "materials": (["recipe_material"], False),
+               "blueprints": (["text"], False), "note": ("html", False)},
     "recipe_material": {"ore": ("text", True), "need_scu": ("amount", False), "min_quality": ("quality", False)},
+    # A giver you turned down (C4): its contracts carry a "Rejected by you" chip and stay listed. `giver` as the blueprint
+    # table spells it; `known` is your word, with the day.
+    "rejected": {"giver": ("text", True), "what": ("text", False), "known": ("known", True), "note": ("text", False)},
     "plan": {"preflight": (["text"], False), "notes": (["text"], False), "refine_method": ("text", False),
              "current_run": ("id", False), "runs": (["run"], False), "sell": (["sell"], False)},
     # A run and a sell entry go to plan.json as they are, and the dashboard's plan.normalize() is their judge
@@ -536,8 +548,19 @@ def validate_state(state):
             errs.append(f"state.recipes.{rid}.objective: no objective {r['objective']!r}")
         elif r.get("objective") and not objs[r["objective"]].get("materials"):
             errs.append(f"state.recipes.{rid}.objective: objective {r['objective']!r} lists no materials")
-        if not r.get("objective") and not r.get("materials"):
-            errs.append(f"state.recipes.{rid}: needs an objective or materials")
+        if not r.get("objective") and not r.get("materials") and not r.get("blueprints"):
+            errs.append(f"state.recipes.{rid}: needs an objective, materials or blueprints")
+        if "blueprints" in r:
+            # a need is read from the table, never typed beside it (DESIGN-CATALOG Q5); the floors come from one place
+            if not r["blueprints"]:
+                errs.append(f"state.recipes.{rid}.blueprints: names no blueprint (give the records, or leave the key out)")
+            for i, m in enumerate(r.get("materials") or []):
+                if "need_scu" in m:
+                    errs.append(f"state.recipes.{rid}.materials[{i}].need_scu: a recipe that names blueprints reads its needs "
+                                "from the blueprint table; drop the typed need (keep min_quality for a floor)")
+            if r.get("objective") and r.get("materials"):
+                errs.append(f"state.recipes.{rid}: names blueprints, an objective and materials; its quality floors come from "
+                            "the objective's materials or from its own, not both")
     oids = [o["id"] for o in state["orders"]]
     for i in sorted({x for x in oids if oids.count(x) > 1}):
         errs.append(f"state.orders: id {i!r} is used twice")
@@ -576,6 +599,12 @@ def validate_state(state):
             if k["when"] != day:
                 errs.append(f"state.blueprints[{i}].known.when: {k['when']!r}, but the log line was received on {day} in Pacific time "
                             f"({b['received']}); the mark carries that day")
+    givers = [r["giver"].strip().casefold() for r in state.get("rejected") or []]
+    for i, r in enumerate(state.get("rejected") or []):
+        if givers.count(givers[i]) > 1 and givers.index(givers[i]) < i:
+            errs.append(f"state.rejected[{i}]: the giver {r['giver']!r} is listed twice")
+        if r["known"]["kind"] != "you":
+            errs.append(f"state.rejected[{i}].known.kind: a rejection is your word, so its mark is you, not {r['known']['kind']!r}")
     run_ids = [r["id"] for r in state["plan"].get("runs") or []]
     for i in sorted({x for x in run_ids if run_ids.count(x) > 1}):
         errs.append(f"state.plan.runs: id {i!r} is used twice")
@@ -1401,6 +1430,7 @@ ARG_BAD_RE = re.compile(r"[^A-Za-z0-9_.-]+")
 # The page's stylesheet lets a narrow column break inside a word ("Stant/on", "Uncomm/on"); the catalog's cells that must
 # not break say so themselves, so the page's hand-kept stylesheet needs no new rule.
 NOWRAP = ' style="white-space:nowrap"'
+KEEP_WORDS = ' style="overflow-wrap:normal"'     # the page breaks words anywhere (main); a narrow column of ranks keeps them whole
 
 
 def mode_of(o):
@@ -1788,16 +1818,109 @@ def b_ore_index(ctx, arg):
             + "\n".join(bodies) + f'\n</table></div>\n<p class="note">{" ".join(note)}</p>')
 
 
+def need_text(amounts, unit, mult=None):
+    """A need as the page prints it: one amount as the table stores it ("0.04 SCU", "3 pieces"), a sum of SCU to two
+    decimals ("16.91 SCU"), a sum of pieces whole."""
+    total = sum(amounts, Decimal(0))
+    n = format(amounts[0].normalize(), "f") if len(amounts) == 1 else two(total) if unit == "SCU" else format(total.normalize(), "f")
+    txt = f"{n} SCU" if unit == "SCU" else f"{n} piece{'' if n == '1' else 's'}" if unit == "count" else f"{n} {unit or ''}".strip()
+    return txt + (f" ×{_fig(mult)}" if _number(mult) else "")
+
+
+def recipe_needs(cat, recs, where):
+    """What crafting these records takes, once per entry (a record named three times is three crafts), read from the
+    blueprint table: ([{"key": the ores.json name (an item's own name when it is no ore), "unit", "amounts": [Decimal],
+    "mult"}] in the order the recipes name them, [notes]). A record that is no player blueprint or lists no recipe, or a part
+    with a choice of materials, stops the block, named; a recipe of several tiers is read from its first, and a note says so."""
+    needs, notes = {}, []
+    for i, rec in enumerate(recs):
+        if rec not in cat["by_rec"]:
+            raise BlockError(f"{where}[{i}]: {rec} is no player blueprint of the blueprint table")
+        bp = cat["bps"][rec]
+        name = game_text((bp.get("item") or {}).get("name")) or rec
+        tiers = [t for t in bp.get("tiers") or [] if isinstance(t, dict)]
+        if not tiers:
+            raise BlockError(f"{where}[{i}]: {rec} lists no recipe")
+        if len(tiers) > 1:                                  # none in 4.10.3; the catalog prints every tier
+            note = f"{name} has {len(tiers)} recipe tiers; the needs are tier 1's."
+            if note not in notes:
+                notes.append(note)
+        slots = _slots_of(tiers[0])
+        choose = tiers[0].get("choose")
+        if _number(choose) and choose < len(slots):         # the table's trap 1: "fill N of these M"
+            note = f"{name} fills any {_fig(choose)} of its {len(slots)} parts; the needs list every part."
+            if note not in notes:
+                notes.append(note)
+        for s in slots:
+            opts = _options_of(s)
+            if len(opts) != 1:
+                raise BlockError(f"{where}[{i}]: the part {s.get('name') or s.get('slot') or '?'} of {rec} offers {len(opts)} "
+                                 "materials; a need is read from a part with one")
+            o = opts[0]
+            if not _number(o.get("amount")):
+                raise BlockError(f"{where}[{i}]: {rec} gives no amount for {o.get('name') or o.get('resource') or '?'}")
+            key = (o.get("ore") or o.get("name") or o.get("resource") or "?", o.get("unit") or "")
+            d = needs.setdefault(key, {"key": key[0], "unit": key[1], "amounts": [], "mult": None})
+            d["amounts"].append(Decimal(str(o["amount"])))
+            if _number(o.get("multiplier")):
+                d["mult"] = o["multiplier"]
+    return list(needs.values()), notes
+
+
+def _recipe_materials(ctx, arg, r):
+    """([{"ore", "need" (text or None), "min_quality"?}], [note html]) of one recipe of the state file: typed, or, when it
+    names blueprints, read from the blueprint table, with the floors of its objective or its own materials. An objective
+    whose typed need differs from the table stops the block (the table wins)."""
+    typed = ctx.objective(r["objective"])["materials"] if r.get("objective") else r.get("materials") or []
+    if not r.get("blueprints"):
+        return [dict(m, need=(m["need_scu"] + " SCU") if "need_scu" in m else None) for m in typed], []
+    cat = bp_catalog(ctx)
+    if cat is None:                     # no table on this PC: the typed figures, and a line saying where the needs come from
+        return ([dict(m, need=(m["need_scu"] + " SCU") if "need_scu" in m else None) for m in typed],
+                [f"Its needs come from the blueprint table, which is not on this PC ({esc(shown_path(ctx.paths.blueprints))}; "
+                 "<code>python tools/gameplan_catalog.py build</code> writes it)."])
+    needs, notes = recipe_needs(cat, r["blueprints"], f"state.recipes.{arg}.blueprints")
+    keys = [d["key"] for d in needs]
+    if r.get("objective"):
+        oid = r["objective"]
+        scu = {d["key"]: sum(d["amounts"], Decimal(0)) for d in needs if d["unit"] == "SCU"}
+        for m in typed:
+            if m["ore"] not in scu:
+                raise BlockError(f"state.objectives {oid}: {m['ore']} is typed with a need of {m['need_scu']} SCU, and no blueprint of "
+                                 f"the recipe {arg} takes it in SCU")
+            if Decimal(m["need_scu"]) != scu[m["ore"]]:
+                raise BlockError(f"state.objectives {oid}: {m['ore']} is typed with a need of {m['need_scu']} SCU; the blueprints of "
+                                 f"the recipe {arg} take {two(scu[m['ore']])} SCU (the table wins: change the objective's need_scu)")
+        for k in scu:
+            if k not in [m["ore"] for m in typed]:
+                raise BlockError(f"state.objectives {oid}: the blueprints of the recipe {arg} take {k} ({two(scu[k])} SCU), "
+                                 "which the objective's materials do not list")
+    else:
+        for i, m in enumerate(typed):
+            if m["ore"] not in keys:
+                raise BlockError(f"state.recipes.{arg}.materials[{i}]: {m['ore']} is no material of its blueprints ({', '.join(keys)})")
+    floors = {m["ore"]: m["min_quality"] for m in typed if "min_quality" in m}
+    mats = [dict({"ore": d["key"], "need": need_text(d["amounts"], d["unit"], d["mult"]), "unit": d["unit"]},
+                 **({"min_quality": floors[d["key"]]} if d["key"] in floors else {})) for d in needs]
+    counts = {}
+    for rec in r["blueprints"]:
+        counts[rec] = counts.get(rec, 0) + 1
+    names = [(f"{n} × " if n > 1 else "") + esc(game_text((cat["bps"][rec].get("item") or {}).get("name")) or rec) for rec, n in counts.items()]
+    said = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
+    return mats, [f"Needs from the recipe{'s' if len(names) > 1 or len(r['blueprints']) > 1 else ''} of {said} {mark('game')}."
+                  + ("" if not notes else " " + " ".join(esc(n) for n in notes))]
+
+
 def b_recipe_held(ctx, arg):
     recipes = ctx.state.get("recipes") or {}
     if arg not in recipes:
         raise BlockError(f"no recipe {arg!r} in the state file")
     r = recipes[arg]
-    mats = ctx.objective(r["objective"])["materials"] if r.get("objective") else r["materials"]
+    mats, notes = _recipe_materials(ctx, arg, r)
     trs = []
     for m in mats:
-        need_given = "need_scu" in m
-        f = _material_figures(ctx, dict(m, need_scu=m.get("need_scu", "0")))
+        need_given = m["need"] is not None
+        f = _material_figures(ctx, {"ore": m["ore"], "need_scu": "0", **({"min_quality": m["min_quality"]} if "min_quality" in m else {})})
         floor = f["floor"]
         held = (amount_of(f["used"]) if f["used"] else two(0)) + (f" at q{floor} or better" if floor else "")
         if f["below"]:
@@ -1807,7 +1930,9 @@ def b_recipe_held(ctx, arg):
         if f["unread"]:
             held += f", {f['unread']} lot{'s' if f['unread'] > 1 else ''} not read"
         best = max((l["q"] for l in f["lots"] if l["q"] is not None), default=None)
-        trs.append(f'    <tr><td class="cname">{esc(m["ore"])}</td><td class="n">{esc(m["need_scu"]) + " SCU" if need_given else "–"}</td>'
+        if f["lots"] and m.get("unit") not in (None, "SCU"):       # pieces against lots read in SCU, as Craft now says (T126 L2)
+            held = f'<span class="chip warn" title="{PIECES_VS_SCU}">Check in game</span>'
+        trs.append(f'    <tr><td class="cname">{esc(m["ore"])}</td><td class="n">{esc(m["need"]) if need_given else "–"}</td>'
                    f'<td class="n">{held if f["lots"] else "none"}</td><td class="n">{"q" + str(best) if best is not None else "–"}</td></tr>')
     marks = []
     for m in mats:
@@ -1815,9 +1940,10 @@ def b_recipe_held(ctx, arg):
             mk = known_mark(l["known"])
             if mk not in marks:
                 marks.append(mk)
+    lines = notes + ([r["note"]] if r.get("note") else []) + ([" ".join(marks)] if marks else [])
     return (f'<table class="mini">\n  <caption>{esc(r["title"])}: what you hold</caption>\n'
             '  <thead><tr><th>Material</th><th class="n">Need</th><th class="n">You hold, SCU</th><th class="n">Best lot</th></tr></thead>\n  <tbody>\n'
-            + "\n".join(trs) + "\n  </tbody>\n</table>" + (f'\n<p class="note">{" ".join(marks)}</p>' if marks else ""))
+            + "\n".join(trs) + "\n  </tbody>\n</table>" + "".join(f'\n<p class="note">{x}</p>' for x in lines))
 
 
 def _card_ids(ctx):
@@ -1906,18 +2032,27 @@ def _distance_gm(a, b):
     return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5 / 1e9
 
 
-def plan_ores(state):
+def plan_ores(ctx):
     """The ores the plan uses, in the order the state file names them: every objective's materials, then every
-    recipe's (a recipe tied to an objective uses that objective's)."""
-    out = []
+    recipe's (a recipe tied to an objective uses that objective's). A recipe that names blueprints takes its ores from the
+    blueprint table, in the table's order (review T126 of T129, M1); without the table, or when a record does not read
+    (its recipe-held block says why), its typed materials."""
+    state, out = ctx.state, []
     for ob in state.get("objectives") or []:
         for m in ob.get("materials") or []:
             if m.get("ore") and m["ore"] not in out:
                 out.append(m["ore"])
-    for r in (state.get("recipes") or {}).values():
-        for m in r.get("materials") or []:
-            if m.get("ore") and m["ore"] not in out:
-                out.append(m["ore"])
+    for rid, r in (state.get("recipes") or {}).items():
+        names = [m.get("ore") for m in r.get("materials") or []]
+        cat = bp_catalog(ctx) if r.get("blueprints") else None
+        if cat is not None:
+            try:
+                names = [d["key"] for d in recipe_needs(cat, r["blueprints"], f"state.recipes.{rid}.blueprints")[0]]
+            except BlockError:
+                pass
+        for o in names:
+            if o and o not in out:
+                out.append(o)
     return out
 
 
@@ -1926,7 +2061,7 @@ def b_refineries(ctx, arg):
     ore per column, folded below it."""
     ref = ctx.ref("refineries")
     every = [o for o in _card_ores(ctx) if _yields(ctx, o)]
-    planned = [o for o in plan_ores(ctx.state) if _yields(ctx, o)]
+    planned = [o for o in plan_ores(ctx) if _yields(ctx, o)]
     home = ctx.state.get("home")
     pos = {}
     if home:
@@ -2537,7 +2672,7 @@ def contract_title(t):
         if key in TITLE_TOKEN:
             return f"[{TITLE_TOKEN[key]}]"
         return "[" + re.sub(r"(?<=[a-z])(?=[A-Z])", " ", key.split("|")[-1]).lower() + "]"
-    return re.sub(r"~mission\(([^)]*)\)", tok, t)
+    return game_text(re.sub(r"~mission\(([^)]*)\)", tok, t))          # "Need Resource for Research\n": the game's line break
 
 
 def award_released(a):
@@ -2647,13 +2782,12 @@ def pool_rows(ctx, pool_rec, pool):
         released += 1
         kind, closed = a.get("kind"), award_closed(a)
         word = cls = setting = mk = ""
+        giver = award_giver(a)
         if kind == "event_tier":
-            giver = (a.get("faction") or {}).get("name") or "An event"
             pts = a.get("min_points")
             title = f"Event points, tier {a.get('tier', '?')}"
             need_txt = f"from {pts:,} points" if _number(pts) else "the points not read"
         else:
-            giver = a.get("giver") or (a.get("faction") or {}).get("name") or "Giver not named"
             raw = a.get("title")
             title = contract_title(raw) if isinstance(raw, str) and raw.strip() else ""
             rank, word, cls = award_distance(ctx, a)
@@ -2683,7 +2817,8 @@ def pool_rows(ctx, pool_rec, pool):
     order = sorted(groups.items(), key=lambda kv: (kv[0][0], min(r["need"] for r in kv[1].values()), kv[0][1].casefold()))
     givers = list(dict.fromkeys(g for (_illegal, g), _rows in order))
     for (illegal, giver), rows in order:
-        items.append(f'<li class="giver"><b>{esc(giver)}</b>' + (' <span class="chip bad">Illegal</span>' if illegal else "") + "</li>")
+        items.append(f'<li class="giver"><b>{esc(giver)}</b>' + (' <span class="chip bad">Illegal</span>' if illegal else "")
+                     + rejected_chip(ctx, giver) + "</li>")
         for key, r in sorted(rows.items(), key=lambda kv: (kv[1]["need"], kv[0][0].casefold(), kv[0][4])):
             title, need_txt, word, cls, setting, closed, mk, shape = key
             name = {"title": f"“{esc(title)}”", "code": f"<code>{esc(title)}</code>", "event": esc(title)}[shape]
@@ -2997,6 +3132,342 @@ def _neg_time(b):
     return -datetime.datetime.fromisoformat(b["received"]).timestamp()
 
 
+# ====================================================================== the blocks: within reach and craft now (C4)
+def award_giver(a):
+    """Who an award is from, as an entry's How to get it names it."""
+    if a.get("kind") == "event_tier":
+        return (a.get("faction") or {}).get("name") or "An event"
+    return a.get("giver") or (a.get("faction") or {}).get("name") or "Giver not named"
+
+
+def rejection(ctx, giver):
+    """The state file's rejection of this giver (its name matched without regard to case), or None."""
+    want = (giver or "").strip().casefold()
+    return next((r for r in ctx.state.get("rejected") or [] if r["giver"].strip().casefold() == want), None)
+
+
+def rejected_chip(ctx, giver):
+    """' Rejected by you' and its mark for a giver you turned down (DESIGN-CATALOG Q3: never hidden), else ''."""
+    r = rejection(ctx, giver)
+    if r is None:
+        return ""
+    title = f' title="{esc(r["what"])}"' if r.get("what") else ""
+    return f' <span class="chip warn"{title}>Rejected by you</span> {known_mark(r["known"])}'
+
+
+def _standing_value(ctx, giver):
+    you = next((s for s in ctx.state.get("standing") or [] if s.get("who") == giver), None)
+    return None if you is None else int(you["value"].replace(",", ""))
+
+
+def award_reach(ctx, a):
+    """How one released award stands for you (worked out), for Within reach: {"tier": 0 reached, 1 needs more standing,
+    2 past its band, 3 not compared (a giver whose standing the state file does not track, no rank named, event points, an
+    SCMDB award), 4 waits on a scenario closed in the files; "need": the rank's figure; "short": the standing missing (tier
+    1); "top": the figure of the band's top rank; "text": the rank as an entry prints it; "word", "cls": the chip}. The band and the comparison are award_distance's."""
+    giver = award_giver(a)
+    need, short, top = 0, 0, 0
+    if a.get("kind") == "event_tier":
+        pts = a.get("min_points")
+        text = f"from {pts:,} event points" if _number(pts) else "event points, the figure not read"
+        tier, word, cls = 3, "Event points", ""
+    elif a.get("src") == "ref":
+        sn = a.get("standing") if isinstance(a.get("standing"), dict) else {}
+        need = int(sn["value"]) if _number(sn.get("value")) else 0
+        text = f'needs {sn.get("name")} ({int(sn["value"]):,})' if _number(sn.get("value")) else "the rank not read"
+        tier, word, cls = 3, "Standing not tracked", "warn"
+    else:
+        rank, w, c = award_distance(ctx, a)
+        st = a.get("standing") if isinstance(a.get("standing"), dict) else {}
+        mn = st.get("min") if isinstance(st.get("min"), dict) else {}
+        mx = st.get("max") if isinstance(st.get("max"), dict) else {}
+        need = int(mn["value"]) if _number(mn.get("value")) else 0
+        top = int(mx["value"]) if _number(mx.get("value")) else need
+        text = "no rank named" if rank == "no rank named" else f"needs {rank}"
+        tracked = _standing_value(ctx, giver) is not None
+        if w == "Reached":
+            tier, word, cls = 0, w, c
+        elif w.startswith("Needs "):
+            short = need - _standing_value(ctx, giver)
+            tier, word, cls = 1, w, c
+        elif w == "Past this band":
+            tier, word, cls = 2, w, c
+        elif tracked and rank == "no rank named":
+            tier, word, cls = 3, "No rank named", ""
+        else:                                    # the brief: a giver with no standing in the state file says so
+            tier, word, cls = 3, "Standing not tracked", "warn"
+    closed = award_closed(a)
+    if closed:
+        tier, word, cls = 4, "Waits on a closed scenario", "warn"
+    return {"tier": tier, "need": need, "short": short, "top": top, "text": text, "word": word, "cls": cls, "closed": closed}
+
+
+def _award_title(a):
+    if a.get("kind") == "event_tier":
+        return f"Event points, tier {a.get('tier', '?')}", "event"
+    raw = a.get("title")
+    if isinstance(raw, str) and raw.strip():
+        return contract_title(raw), "title"
+    return a.get("contract") or "?", "code"
+
+
+def _setting_of(ctx, a):
+    """The setting where the contract table settles it, else the contract's kind there, else '' (as pool_rows)."""
+    c = (ctx.ref("contracts").get("contracts") or {}).get(a.get("contract")) or {}
+    kind_word = c.get("kind") if isinstance(c.get("kind"), str) and c.get("kind") not in ("", "unknown") else ""
+    return SETTING_WORD.get(c.get("setting")) or kind_word.capitalize()
+
+
+def reach_rows(ctx, cat):
+    """(rows, pools left out): one row per pool with a released award, its award easiest for you, the blueprints of the pool
+    you lack (DESIGN-CATALOG Q4). The easiest award: open before waiting on a closed scenario, a giver you have not turned
+    down before one you have, then reached, needs more (least first), past its band (the nearest), not compared; legal
+    before illegal; the lowest rank. Rows: pools you lack nothing from last; then by tier, legal before illegal within one,
+    the rank needed, the standing missing (reach_order)."""
+    pools = cat["table"].get("pools") or {}
+    owned, _probs = owned_records(ctx)
+    rows, left = [], 0
+    for pr in sorted(pools, key=lambda p: (p.casefold(), p)):
+        pool = pools[pr] if isinstance(pools[pr], dict) else {}
+        released = [a for a in pool.get("awards") or [] if isinstance(a, dict) and award_released(a)]
+        if not released:
+            left += 1
+            continue
+        cands = []
+        for a in released:
+            r = award_reach(ctx, a)
+            giver = award_giver(a)
+            title, shape = _award_title(a)
+            illegal = a.get("illegal") is True
+            near = r["short"] if r["tier"] == 1 else -r["top"] if r["tier"] == 2 else 0       # past: the highest band is nearest
+            key = (r["tier"] == 4, rejection(ctx, giver) is not None, r["tier"], near, illegal, r["need"], giver.casefold(),
+                   title.casefold(), a.get("contract") or "")
+            cands.append({"key": key, "a": a, "r": r, "giver": giver, "title": title, "shape": shape, "illegal": illegal})
+        cands.sort(key=lambda c: c["key"])
+        best = cands[0]
+        alt = next((c for c in cands if not c["illegal"]), None) if best["illegal"] else None
+        members = [m.get("blueprint") for m in pool.get("blueprints") or [] if isinstance(m, dict) and m.get("blueprint")]
+        lack = [m for m in members if m not in owned]
+        rows.append({"pool": pr, "best": best, "alt": alt, "n": len(released), "members": members, "lack": lack,
+                     "complete": bool(members) and not lack})
+    rows.sort(key=reach_order)
+    return rows, left
+
+
+REACH_TAIL = {"Standing not tracked": 0, "No rank named": 1, "Event points": 2}    # the order of the chips not compared
+
+
+def reach_order(x):
+    """A row's place: pools you own whole last; then by tier; in the tail (not compared, waiting on a closed scenario) by
+    chip, then by giver (review T126 of T129, L3); legal before illegal; then the rank needed, the standing missing."""
+    b, r = x["best"], x["best"]["r"]
+    tail = r["tier"] >= 3
+    return (x["complete"], r["tier"], REACH_TAIL.get(r["word"], 9) if tail else 0, b["illegal"],
+            b["giver"].casefold() if tail else "", r["need"], r["short"], b["giver"].casefold(), x["pool"])
+
+
+def _contract_name(c):
+    t = esc(c["title"])
+    return {"title": f"“{t}”", "code": f"<code>{t}</code>", "event": t}[c["shape"]]
+
+
+def b_bp_reach(ctx, arg):
+    """Within reach (C4): one row per pool with a released award, with its contract easiest for you, the rank it needs
+    against your standing, the setting, and the pool's blueprints you lack; pools you complete last (worked out)."""
+    cat = bp_catalog(ctx)
+    if cat is None:
+        return _no_table(ctx)
+    pools = cat["table"].get("pools") or {}
+    givers = {award_giver(a).strip().casefold() for p in pools.values() if isinstance(p, dict)
+              for a in p.get("awards") or [] if isinstance(a, dict)}
+    for i, rj in enumerate(ctx.state.get("rejected") or []):
+        if rj["giver"].strip().casefold() not in givers:
+            raise BlockError(f"state.rejected[{i}]: no award of the blueprint table is from {rj['giver']!r} (a giver is "
+                             "named as the table names it)")
+    rows, left = reach_rows(ctx, cat)
+    bps = cat["bps"]
+    linked = {g for g, _w in BP_GROUPS if ctx_has_block(ctx, "bp-group", g)}
+    have_pools = ctx_has_block(ctx, "bp-pools")
+
+    def bp_link(r):
+        n = esc(game_text(((bps.get(r) or {}).get("item") or {}).get("name")) or r)
+        e = cat["by_rec"].get(r)
+        if e is None:
+            return f'{n} <span class="sub">(not in the catalog)</span>'
+        return f'<a href="#{bp_anchor(r, bps[r])}">{n}</a>' if e["group"] in linked else n
+    trs = []
+    for x in rows:
+        b, r = x["best"], x["best"]["r"]
+        a = b["a"]
+        chips = (' <span class="chip bad">Illegal</span>' if b["illegal"] else "") + rejected_chip(ctx, b["giver"])
+        systems = sorted({s for s in a.get("systems") or [] if isinstance(s, str)}, key=lambda s: (SYSTEM_ORDER.get(s, 9), s))
+        sub = [_contract_name(b)] + ([esc(", ".join(systems))] if systems else []) + (
+            [f'{x["n"] - 1} more award{"" if x["n"] == 2 else "s"}'] if x["n"] > 1 else [])
+        alt = ""
+        if x["alt"] is not None:
+            c = x["alt"]
+            alt = (f'<span class="sub">Legal: {_contract_name(c)} from {esc(c["giver"])}, {esc(c["r"]["text"])} '
+                   f'<span class="chip{" " + c["r"]["cls"] if c["r"]["cls"] else ""}">{esc(c["r"]["word"])}</span></span>')
+        pool = f'<a href="#{pool_anchor(x["pool"])}">the pool</a>' if have_pools else "the pool"
+        if x["complete"]:
+            lack = f"You own all {len(x['members'])} in {pool}." if len(x["members"]) > 1 else f"You own the one blueprint in {pool}."
+            state = '<span class="chip ok">Complete</span>'
+        else:
+            lack = f'{len(x["lack"])} of {len(x["members"])} in {pool}: ' + (", ".join(bp_link(m) for m in x["lack"]) or "none named")
+            state = f'<span class="chip{" " + r["cls"] if r["cls"] else ""}">{esc(r["word"])}</span>'
+        setting = _setting_of(ctx, a) if a.get("kind") != "event_tier" else ""
+        trs.append(f'    <tr><td><b>{esc(b["giver"])}</b>{chips}<span class="sub">{" · ".join(sub)}</span>{alt}</td>'
+                   f'<td{KEEP_WORDS}>{esc(r["text"])}</td><td{NOWRAP}>{esc(setting) or "–"}</td><td>{lack}</td><td{NOWRAP}>{state}</td></tr>')
+    yours = []
+    ladders = ctx.state.get("ranks") or {}
+    for s in ctx.state.get("standing") or []:
+        v = int(s["value"].replace(",", ""))
+        rung = [rk["name"] for rk in ladders.get(s.get("id"), []) if rk["at"] <= v]
+        yours.append(f'{esc(s["who"])} {esc(s["value"])}' + (f", {esc(rung[-1])}" if rung else "") + f' {known_mark(s["known"])}')
+    rej = [f'{esc(rj["giver"])}' + (f' ({esc(rj["what"])})' if rj.get("what") else "") + f' {known_mark(rj["known"])}'
+           for rj in ctx.state.get("rejected") or []]
+    rest = (f"the other {left} {'is' if left == 1 else 'are'} listed under Pools" if left else "every pool has one")
+    note = (f'One row per pool with a released award: {len(rows)} of {len(pools)} pools; {rest}. '
+            'Each row shows the contract easiest for you: what you can take now first, then by the rank it needs, legal before '
+            'illegal; givers whose standing the state file does not track come after those it does, by chip, then by giver; '
+            f'pools you own whole come last. Pools, ranks and contracts {mark("game")}; how far you are from a rank {mark_titled("inf", BAND_WHY)}'
+            + (f', from your standing in the state file: {"; ".join(yours)}' if yours else "") + '. '
+            + (f'Rejected by you, listed with a chip, never hidden: {"; ".join(rej)}. ' if rej else "")
+            + 'The data has no flag for solo or indoor play; the setting is the contract table’s where it knows it.')
+    if not trs:
+        return f'<p class="note">No pool of this build has a released award. {mark("game")}</p>'
+    return ('<div class="tbl"><table>\n  <thead><tr><th>Who awards the pool, the contract easiest for you</th><th>Needs</th>'
+            '<th>Setting</th><th>Blueprints you lack</th><th></th></tr></thead>\n  <tbody>\n' + "\n".join(trs)
+            + f'\n  </tbody>\n</table></div>\n<p class="note">{note}</p>')
+
+
+PIECES_VS_SCU = "The recipe counts pieces, and the lots are read in SCU."
+CRAFT_WORD = {"covered": ("Covered", "ok"), "check": ("Check in game", "warn"), "short": ("Short", "")}
+CRAFT_RANK = ("covered", "check", "short")
+
+
+def _craft_material(ctx, m):
+    """(status, html, shortfall) of one material of a recipe against the lots of the state file (worked out). `parts` are
+    (amount, quality floor) pairs, floor 0 for any quality. Covered only when the lots read cover every floor: for each floor
+    F, what the parts at F or above take is at most what the lots read at F or better hold (the lots good enough for a high
+    floor are among those for a lower one, so that is enough). A lot or a quality not read, pieces against lots read in SCU,
+    an item, or a scaled amount give "check"; otherwise short, by the largest gap."""
+    by_floor = {}
+    for a, fl in m["parts"]:
+        by_floor.setdefault(fl, []).append(a)
+    floors = sorted(by_floor)
+    total = sum((a for a, _f in m["parts"]), Decimal(0))
+    head = f'<b>{esc(m["name"])}</b> ' + (" + ".join(esc(need_text(by_floor[fl], m["unit"], m["mult"])) + (f" at q{fl} or better" if fl else "")
+                                                    for fl in floors) if m["parts"] else UNREAD)
+    if m["bad"]:
+        return "check", head + ": the table gives no amount", Decimal(0)
+    if m["mult"] is not None:
+        return "check", head + ": the recipe scales this amount, by a rule the page does not work out", Decimal(0)
+    if m["ore"] is None:
+        return "check", head + ": an item, which the state file does not track", Decimal(0)
+    figs = {fl: _material_figures(ctx, {"ore": m["ore"], "need_scu": "0", **({"min_quality": fl} if fl else {})}) for fl in set(floors) | {0}}
+    lots = figs[0]["lots"]
+    best = max((l["q"] for l in lots if l["q"] is not None), default=None)
+    read = figs[0]["used"]                                   # with no floor every lot read counts
+    held = ", ".join(x for x in (f"hold {amount_of(read)}" if read else "none held" if not lots else "",
+                                 f"best q{best}" if best is not None else "") if x)        # lots none of them read: the count says it
+    extra = []
+    for fl in floors:
+        if fl:
+            f = figs[fl]
+            extra.append(f"{amount_of(f['used']) if f['used'] else two(0)} at q{fl} or better")
+            if f["unknown"]:
+                extra.append(f"{two(f['unknown'])} of a quality not read")
+    if figs[0]["unread"]:
+        extra.append(f"{figs[0]['unread']} lot{'s' if figs[0]['unread'] > 1 else ''} not read")
+    said = ", ".join(x for x in [held] + extra if x)
+    if m["unit"] != "SCU":
+        if lots:
+            return "check", head + f": the recipe counts pieces, and the lots are read in SCU ({said})", Decimal(0)
+        return "short", head + ": none held", total
+    gaps = [sum((a for a, f2 in m["parts"] if f2 >= fl), Decimal(0)) - figs[fl]["have"] for fl in floors]
+    gap = max(gaps)
+    if gap <= 0:
+        return "covered", head + ": " + said, Decimal(0)
+    if any(figs[fl]["unread"] or figs[fl]["unknown"] for fl in floors):
+        return "check", head + ": " + said, Decimal(0)
+    return "short", head + f": {two(gap)} short ({said})", gap
+
+
+def craft_eval(ctx, bp):
+    """(status, [material html], [notes]) of one blueprint against what you hold (worked out). A recipe that fills N of
+    its M parts (the table's trap 1) is judged on its best N; two parts of one material add up."""
+    tiers = [t for t in bp.get("tiers") or [] if isinstance(t, dict)]
+    slots = _slots_of(tiers[0]) if tiers else []
+    if not slots:
+        return "check", [], ["The record lists no recipe."]
+    t = tiers[0]
+    choose = int(t["choose"]) if _number(t.get("choose")) and 1 <= t["choose"] <= len(slots) else len(slots)
+    best = None
+    for combo in itertools.combinations(range(len(slots)), choose):
+        for opts in itertools.product(*[_options_of(slots[i]) or [{}] for i in combo]):
+            mats = {}
+            for o in opts:
+                key = (o.get("ore") or o.get("name") or o.get("resource") or "?", o.get("unit") or "")
+                d = mats.setdefault(key, {"name": key[0], "ore": o.get("ore"), "unit": key[1], "parts": [], "mult": None, "bad": False})
+                floor = int(o["min_quality"]) if _number(o.get("min_quality")) and o["min_quality"] > 1 else 0   # 0 and 1: any quality
+                if _number(o.get("amount")):
+                    d["parts"].append((Decimal(str(o["amount"])), floor))
+                else:
+                    d["bad"] = True
+                if _number(o.get("multiplier")):
+                    d["mult"] = o["multiplier"]
+            judged = [_craft_material(ctx, d) for d in mats.values()]
+            worst = max(CRAFT_RANK.index(j[0]) for j in judged)
+            score = (worst, sum((j[2] for j in judged), Decimal(0)), sum(1 for j in judged if j[0] == "check"))
+            if best is None or score < best[0]:
+                best = (score, judged)
+    notes = [f"Any {choose} of its {len(slots)} parts; the best {choose} are shown."] if choose < len(slots) else []
+    if len(tiers) > 1:
+        notes.append(f"Tier 1 of {len(tiers)}.")
+    return CRAFT_RANK[best[0][0]], [j[1] for j in best[1]], notes
+
+
+def b_bp_craftable(ctx, arg):
+    """Craft now from what you hold (C4): every blueprint you own against the lots of the state file, covered first, then
+    those to check in the game, then those short of a material, saying which and how much (worked out)."""
+    cat = bp_catalog(ctx)
+    if cat is None:
+        return _no_table(ctx)
+    owned, _probs = owned_records(ctx)             # a name that resolves to no record is the bp-owned block's to report
+    linked = {g for g, _w in BP_GROUPS if ctx_has_block(ctx, "bp-group", g)}
+    rows, ores = [], []
+    for rec in owned:
+        bp, e = cat["bps"][rec], cat["by_rec"][rec]
+        status, mats, notes = craft_eval(ctx, bp)
+        for s in _slots_of(_first_tier(bp)):
+            for o in _options_of(s):
+                if o.get("ore") and o["ore"] not in ores:
+                    ores.append(o["ore"])
+        name = esc(game_text((bp.get("item") or {}).get("name")) or owned[rec]["name"])
+        if e["group"] in linked:
+            name = f'<a href="#{bp_anchor(rec, bp)}">{name}</a>'
+        word, cls = CRAFT_WORD[status]
+        body = "; ".join(mats) + ("".join(f' <span class="sub">{esc(n)}</span>' for n in notes))
+        rows.append(((CRAFT_RANK.index(status), strip_tags(name).casefold(), rec),
+                     f'    <tr><td class="cname">{name}</td><td{NOWRAP}><span class="chip{" " + cls if cls else ""}">{word}</span></td><td>{body}</td></tr>'))
+    if not rows:
+        return '<p class="note">The state file lists no blueprint you own.</p>'
+    rows.sort(key=lambda x: x[0])
+    marks = []
+    for ore in ores:
+        for l in ctx.lots(ore):
+            mk = known_mark(l["known"])
+            if mk not in marks:
+                marks.append(mk)
+    note = ('Every blueprint you own against the lots of the state file. Covered: the lots read hold at least what the recipe '
+            'takes (at its quality floor where it names one). Check in game: that rests on a lot or a quality not read, on pieces '
+            'against lots read in SCU, or on an item. Short: how much is missing. Refinery orders are not counted. '
+            f'Recipes {mark("game")}; the comparison {mark("inf")}' + (f'; lots {" ".join(marks)}' if marks else "") + '.')
+    return ('<div class="tbl"><table>\n  <thead><tr><th>Blueprint you own</th><th></th><th>Each material against what you hold</th></tr></thead>\n'
+            '  <tbody>\n' + "\n".join(r[1] for r in rows) + f'\n  </tbody>\n</table></div>\n<p class="note">{note}</p>')
+
+
 # ====================================================================== the blocks: side list and jump list
 COUNTS = {"plans": "open", "ores": "ores", "blueprints": "owned", "ships": "fleet", "journal": "entries"}
 
@@ -3079,7 +3550,8 @@ BLOCKS = {
     "refineries": b_refineries, "lookalikes": b_lookalikes,
     "controls-open": b_controls_open, "journal-day": b_journal_day, "now-latest": b_now_latest,
     "now-calls": b_now_calls, "now-checks": b_now_checks,
-    "bp-owned": b_bp_owned, "bp-catalog": b_bp_catalog, "bp-group": b_bp_group, "bp-pools": b_bp_pools,
+    "bp-owned": b_bp_owned, "bp-reach": b_bp_reach, "bp-craftable": b_bp_craftable, "bp-catalog": b_bp_catalog,
+    "bp-group": b_bp_group, "bp-pools": b_bp_pools,
     "toc": b_toc, "jump": b_jump,
 }
 ORDER = list(BLOCKS)            # the jump list, last, reads every heading, those the other blocks wrote included
@@ -3091,8 +3563,8 @@ NEEDS_ARG = set(CARD_BLOCKS) | {"recipe-held", "journal-day", "standing", "bp-gr
 # journal-day; every recipe in the state file has a recipe-held somewhere; every standing with an id its ladder; every
 # group of the blueprint catalog its bp-group (BP_GROUPS).
 REQUIRED = ("stamp", "now-next", "now-objectives", "now-orders", "now-where", "now-calls", "now-checks", "now-latest",
-            "methods", "refineries", "lookalikes", "controls-open", "held-other", "ore-index", "bp-owned", "bp-catalog", "bp-pools",
-            "toc", "jump")
+            "methods", "refineries", "lookalikes", "controls-open", "held-other", "ore-index", "bp-owned", "bp-reach", "bp-craftable",
+            "bp-catalog", "bp-pools", "toc", "jump")
 
 
 # ====================================================================== finding and rewriting the blocks
@@ -3295,8 +3767,9 @@ def newest_state_copy(history):
     return max(copies)[2] if copies else None
 
 
-def build(paths, out=print):
-    """Rewrite the blocks, write plan.json, keep copies of what changes; then check. Returns an exit code."""
+def build(paths, out=print, then_check=True):
+    """Rewrite the blocks, write plan.json, keep copies of what changes; then check (unless `then_check` is false: refresh
+    runs the check as its own step). Returns an exit code."""
     state, errs = load_state(paths.state)
     if errs:
         for e in errs:
@@ -3354,7 +3827,7 @@ def build(paths, out=print):
             out(f"wrote  {paths.plan_out}")
     else:
         out("build: nothing changed")
-    return check(paths, out)
+    return check(paths, out) if then_check else 0
 
 
 def read_page(path):
@@ -3854,6 +4327,143 @@ def check(paths, out=print):
     out(f"check: {len(probs)} problem{'s' if len(probs) != 1 else ''}; {len(blocks)} blocks, "
         f"{len(tree.by_id())} ids, {len(journal_entries(Ctx(state or {}, paths, page, tree)))} journal entries")
     return 1 if probs else 0
+
+
+# ====================================================================== refresh: after a game patch (C5)
+LIVE = ROOT.parents[4] if len(ROOT.parents) > 4 else None       # this repo is LIVE\user\client\0\controls\mappings
+CATALOG = ROOT / "tools" / "gameplan_catalog.py"
+MANIFEST_MAX = 1024 * 1024                                      # build_manifest.id is read up to this (as gamedata.py does)
+CATALOG_TIMEOUT = 3600                                          # seconds before refresh stops the catalog's run
+DASHBOARD_ROUTINE = ("the dashboard's tables (dashboard/reference/*.json and dashboard/data/reference/prices.json) have their own "
+                     "routine, dashboard/reference/build_reference.py (dashboard/CLAUDE.md), which refresh does not run")
+TABLE_WRITER = {"blueprints": "tools/gameplan_catalog.py build writes it (step 1)"}
+
+
+def default_manifest():
+    return LIVE / "build_manifest.id" if LIVE is not None else None
+
+
+def installed_build(manifest):
+    """(the installed build, as build_manifest.id names it in Data.Version, None), or (None, why it is not known)."""
+    if manifest is None:
+        return None, "no game folder above this repo: pass --manifest"
+    p = Path(manifest)
+    try:
+        with open(p, "rb") as f:
+            raw = f.read(MANIFEST_MAX + 1)
+    except OSError as e:
+        return None, f"cannot read {p} ({e.strerror or e})"
+    if len(raw) > MANIFEST_MAX:
+        return None, f"{p} is over {MANIFEST_MAX:,} bytes"
+    try:
+        ver = json.loads(raw.decode("utf-8-sig"))["Data"]["Version"]
+    except (ValueError, KeyError, TypeError):
+        ver = None
+    if not isinstance(ver, str) or not ver.strip():
+        return None, f"{p} names no Data.Version"
+    return ver.strip(), None
+
+
+def table_builds(paths):
+    """[(name, path, its _meta.build or None, whether the file is there, whether the page can do without it)] for every game
+    table the page reads."""
+    out = []
+    for name, path, optional in (("ores", paths.ref / "ores.json", False), ("refineries", paths.ref / "refineries.json", False),
+                                 ("locations", paths.ref / "locations.json", False),
+                                 ("contracts", paths.ref / "contracts.json", False),
+                                 ("blueprints", paths.blueprints, True), ("prices", paths.prices, True)):
+        if not path.exists():
+            out.append((name, path, None, False, optional))
+            continue
+        try:
+            meta = json.loads(path.read_text(encoding="utf-8")).get("_meta")
+        except (OSError, ValueError, AttributeError):
+            meta = None
+        b = meta.get("build") if isinstance(meta, dict) else None
+        out.append((name, path, b.strip() if isinstance(b, str) and b.strip() else None, True, optional))
+    return out
+
+
+def run_catalog(paths, out):
+    """tools/gameplan_catalog.py build, for the blueprint table at paths.blueprints from the ore table under paths.ref: it
+    reads Data.p4k and lowers its own priority. Its lines go to `out`. Returns (its exit code, its last error line)."""
+    cmd = [sys.executable, str(CATALOG), "build", "--out", str(paths.blueprints), "--ores", str(paths.ref / "ores.json")]
+    try:
+        proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, timeout=CATALOG_TIMEOUT,
+                              env=dict(os.environ, PYTHONIOENCODING="utf-8"),
+                              creationflags=NO_WINDOW if os.name == "nt" else 0)
+    except subprocess.TimeoutExpired:
+        return 1, f"no end after {CATALOG_TIMEOUT // 60} minutes, so it was stopped"
+    except OSError as e:
+        return 1, f"it could not be started ({e})"
+    for line in proc.stdout.decode("utf-8", "replace").splitlines():
+        if line.strip():
+            out("catalog " + line.rstrip())
+    errs = [x.strip() for x in proc.stderr.decode("utf-8", "replace").splitlines() if x.strip()]
+    return proc.returncode, (errs[-1] if errs else "")
+
+
+def _stale_tables(paths, ver, out, which):
+    """The names of the game tables in `which` that are not from build `ver` (missing, a page table; another build; none
+    stated), each said in one line."""
+    stale = []
+    for name, path, b, there, optional in table_builds(paths):
+        if name not in which:
+            continue
+        if not there:
+            out(f"table  {name}: {shown_path(path)} is not on this PC" + ("" if optional else " (the page needs it)"))
+            if not optional:
+                stale.append(name)
+            continue
+        if b == ver:
+            out(f"table  {name}: build {b}")
+            continue
+        stale.append(name)
+        said = "states no build" if b is None else f"is from build {b}"
+        out(f"STALE  {name}: {shown_path(path)} {said}; the game is build {ver}; "
+            + TABLE_WRITER.get(name, "the dashboard's routine writes it"))
+    return stale
+
+
+DASHBOARD_TABLES = ("ores", "refineries", "locations", "contracts", "prices")
+
+
+def refresh(paths, out=print, manifest=None):
+    """After a game patch, one command (DESIGN-CATALOG Q5): first the dashboard's tables against the installed build (one
+    from another build stops it before anything is read or written: they have their own routine, review T126 of T129, L1);
+    then the blueprint table, build, check, and the blueprint table's build. It stops at the first step that fails, with
+    that step's message. Returns an exit code: 0 when every step passed and every table is from the installed build."""
+    out("refresh: first the dashboard's tables against the game's build, then 1 tools/gameplan_catalog.py build, 2 build, "
+        "3 check, 4 the blueprint table's build; " + DASHBOARD_ROUTINE + ".")
+    ver, why = installed_build(manifest if manifest is not None else default_manifest())
+    if ver is None:
+        out(f"refresh: stopped before step 1: the installed build is not known ({why})")
+        return 1
+    stale = _stale_tables(paths, ver, out, DASHBOARD_TABLES)
+    if stale:
+        out(f"refresh: stopped before step 1: {len(stale)} of the dashboard's tables not from the installed build "
+            f"({', '.join(stale)}); {DASHBOARD_ROUTINE}: run it, then refresh again")
+        return 1
+    out("refresh: step 1 of 4, tools/gameplan_catalog.py build (it reads Data.p4k at a lowered priority: one run at a time)")
+    rc, msg = run_catalog(paths, out)
+    if rc != 0:
+        out(f"refresh: stopped at step 1, tools/gameplan_catalog.py build (exit {rc})" + (f": {msg}" if msg else ""))
+        return 1
+    out("refresh: step 2 of 4, build")
+    if build(paths, out, then_check=False) != 0:
+        out("refresh: stopped at step 2, build (the lines above say why)")
+        return 1
+    out("refresh: step 3 of 4, check")
+    if check(paths, out) != 0:
+        out("refresh: stopped at step 3, check (the lines above say why)")
+        return 1
+    out("refresh: step 4 of 4, the build the blueprint table is from")
+    stale = _stale_tables(paths, ver, out, ("blueprints",))
+    if stale:
+        out("refresh: stopped at step 4: the blueprint table is not from the installed build")
+        return 1
+    out(f"refresh: done; every table is from build {ver}")
+    return 0
 
 
 # ====================================================================== cards: a card for every ore
@@ -4371,7 +4981,7 @@ def shots(paths, out_dir=None, words=(), out=print, widths=None):
 # ====================================================================== command line
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("command", choices=("build", "check", "shots", "cards"))
+    ap.add_argument("command", choices=("build", "check", "shots", "cards", "refresh"))
     ap.add_argument("words", nargs="*", help="shots: only the shots whose name holds one of these words")
     ap.add_argument("--prices", help="the UEX price snapshot, optional (default dashboard/data/reference/prices.json)")
     ap.add_argument("--blueprints", help="the blueprint table, optional (default gameplan/data/ref/blueprints.json)")
@@ -4384,6 +4994,7 @@ def main(argv=None):
     ap.add_argument("--rig", help="the rig reference (default dashboard/web/rig/rig.json)")
     ap.add_argument("--dashboard", help="the dashboard folder, for its plan.py (default dashboard)")
     ap.add_argument("--out", help="shots: the folder for the pictures (default: shots/ beside the page)")
+    ap.add_argument("--manifest", help="refresh: the game's build_manifest.id (default: the one in the game folder above this repo)")
     a = ap.parse_args(argv)
     paths = Paths(a.page, a.state, a.plan_out, a.history, a.ref, a.rig, a.dashboard, a.prices, a.blueprints)
     if hasattr(sys.stdout, "reconfigure"):
@@ -4397,6 +5008,8 @@ def main(argv=None):
         return check(paths)
     if a.command == "cards":
         return cards(paths)
+    if a.command == "refresh":
+        return refresh(paths, print, manifest=a.manifest)
     widths = None
     if a.widths:
         try:

@@ -469,7 +469,10 @@ of what I said and no narration of my choices; state the fact or the decision.
 
 **A new game patch.** `python tools/gamedata.py check` shows whether a bound action was renamed,
 moved or removed and whether new stock defaults overlap my controls. `python tools/gamedata.py
-catalog` regenerates the action catalog. `CLAUDE.md` §7 lists the version stamps to update.
+catalog` regenerates the action catalog. `CLAUDE.md` §7 lists the version stamps to update. The game
+plan's ore and blueprint catalog follows with `python tools/gameplan.py refresh`; it first checks that
+the dashboard's game tables match the new build and names any that don't (they come from
+`dashboard/reference/build_reference.py`, the dashboard's own routine).
 
 **PC trouble.** Memory `pc-usb-dropouts` has the hardware, the USB wiring and the Windows logs
 that show a device dropping. Diagnose from the logs.
