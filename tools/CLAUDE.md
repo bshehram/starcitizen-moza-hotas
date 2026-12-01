@@ -238,6 +238,39 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     after the review reran the review's mutations and one per new rule: 138 mutations, 137 caught; the one left, "build: exit code ignores the check", is equivalent (the closing check repeats the checks the build ran on what it then wrote), 2026-11-29. Stage B's rules (`held-other`, the `standing` ladder and its rung, the `ranks` and `goal_at` checks, the old-tag check) were each taken out once: 8 of 8 caught, 2026-11-29. The fix round after their review (T069 B) reran the review's 23 mutations of them and one per new rule: 34 mutations, 33 caught; the one left, "standing: no ranks allowed (the block)", is equivalent (validate_state refuses a standing with an id and no ladder before any block runs; that rule's own mutation is caught), 2026-11-29.
     Python 3.8 or later: no f-string may hold a backslash or its own quote inside the braces (a test
     reads the file's tokens for that on 3.12; only 3.12 was run here).
+- **`gameplan_catalog.py` writes the blueprint table for the game plan page** (since 2026-11-30, T116):
+  `gameplan/data/ref/blueprints.json`, git-ignored. Its shape, field by field, is in the
+  `.claude/scbot/notes/T116/SCHEMA.md` the work left (copy it next to the page's design when the page is
+  built); the script's docstring says what it reads.
+  - **Reads** `Data\Game2.dcb` and `global.ini` through the DataCore reader of
+    `dashboard/reference/build_reference.py` (imported, never changed), `dashboard/reference/ores.json`
+    (only to name each resource's ore the way the ore cards do), and `gameplan/data/ref/scmdb.json` when
+    it exists (the extract `scmdb --from <folder>` makes from an SCMDB snapshot; its awards are used only
+    for pools the game data names no award for, marked `src: "ref"` with the source and date). The two
+    files' text is hashed into `_meta.inputs`, the script into `_meta.generator`.
+  - **Writes** deterministically: `_meta` indented, then one line per entry of every map, sorted; a run
+    that changes nothing keeps the old `generated` date, so two runs give identical bytes. Written through a
+    temporary file and a rename, retried for two seconds while a reader holds the old file. `--check` exits
+    0 when current and 1 when the file would change or is missing. The run lowers its own priority
+    (below normal on Windows, nice elsewhere), so it may run while the game is up, one run at a time.
+  - **Facts it rests on [game, 4.10.3]:** a slot is a `CraftingCost_Select` under
+    `tiers[].recipe.costs.mandatoryCost.options[]`; a `CraftingCost_Resource` stores SCU
+    (`SStandardCargoUnit.standardCargoUnits`), a `CraftingCost_Item` a count (hand-mined gems, Saldynium
+    ore, a Yormandi eye; the item's `ResourceContainer.defaultComposition` names its resource); a quality
+    effect is `CraftingGameplayPropertyModifierValueRange_Linear` or `_LinearIntegerAdditive`, up to five
+    ranges, or a null range = no effect. Pools are handed out by `BlueprintRewards` in a contract's
+    `contractResults` (1,054), by `MissionModifier_TemporaryBlueprint` (2) and by `ScenarioProgress` tier
+    rewards (25, the Xenothreat event; gated through the contracts that feed the event's points). The
+    default blueprints are `CraftingGlobalParams.defaultBlueprintSelection` (9). A star system is the tag
+    just below the tag named "System" in the location tag tree.
+  - **A record shape it does not know** is listed in `_meta.unhandled` and printed as a warning, never
+    dropped silently. A missing ores table or Data.p4k stops the run with one line. After a patch, run `build` and read that list first.
+  - **`source`** (default / contract / event / temporary / gated / pool-only / none) is worked out: a
+    scenario with `schedule.enabled` false counts as a closed gate, which says nothing about what CIG runs
+    on the live servers (`ContentUnBlocker_Scenario` is off in the files and may be on in the game). Two more readings, not game facts: an award whose contract template is marked not for release or work in progress, or whose contract has `maxInstances` 0, counts as not released (review T120, 2026-11-30: 10 awards and the Siege of Orison contract `SOO2`); the reward flags `on` are named by the file's `EMissionResult` enum on the assumption that index order is that enum's.
+  - **Tests:** `python -m unittest discover -s tools -p "test_gameplan_catalog.py"` (53 tests, under a
+    second) on the invented `gameplan_catalog_fixture/` (no real item, place, contract or player: keep it
+    that way). Each rule was taken out once: the review's 49 mutations plus 25 of the fix round: all caught but one equivalent (2026-11-30).
 
 ## Where the detail lives
 

@@ -1,0 +1,14 @@
+{
+ "_about": "Invented ore table for the tests, in the shape of dashboard/reference/ores.json.",
+ "ores": {
+  "Testium": {
+   "resource": "Ore_Testium",
+   "refined": "Testium",
+   "src": "game"
+  },
+  "Gemstone": {
+   "resource": "Gemstone",
+   "src": "game"
+  }
+ }
+}

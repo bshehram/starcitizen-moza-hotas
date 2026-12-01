@@ -18,6 +18,8 @@ this folder.
 | `test_scbot.py` | The tests for `scbot.py`. `python tools/test_scbot.py` runs them, entirely in temporary folders. |
 | `gameplan.py` | **Not about the bindings.** Keeps the game plan page (a local HTML file the repo does not track, `gameplan/index.html`) in step with one state file and with the dashboard's reference tables: `build` rewrites the marked blocks of the page and writes the dashboard's plan (and writes nothing at all when the page it made would fail a check), `check` changes nothing and fails on anything wrong, `shots` takes headless screenshots. Standard library only. |
 | `test_gameplan.py` | The tests for `gameplan.py`, on the invented page and data in `gameplan_fixture/`. `python tools/test_gameplan.py` runs them, entirely in temporary folders. |
+| `gameplan_catalog.py` | **Every crafting blueprint in the installed game, as one data table** for the game plan page: `gameplan/data/ref/blueprints.json` (git-ignored, like the rest of `gameplan/`). One entry per blueprint record in the game's own data, with the item it makes, each slot of its recipe (what it takes, how much and in which unit, what the input's quality changes), the reward pools that hold it and the contracts or event tiers that hand those pools out, plus an index per ore (what each ore is used for) and one per item name (what a "Received Blueprint" line of the game log points to). `build` writes the table, `build --check` says whether it is current without writing it, and `scmdb --from <folder>` compares the game's data with an SCMDB snapshot saved in that folder and prints the differences. Needs the game installed (it reads `Data.p4k`, read-only, about 20 seconds) and zstandard on Python older than 3.14. |
+| `test_gameplan_catalog.py` | The tests for `gameplan_catalog.py`, on the invented records in `gameplan_catalog_fixture/`. `python -m unittest discover -s tools -p "test_gameplan_catalog.py"` runs them (well under a second). |
 
 ## Running
 
@@ -32,6 +34,8 @@ python tools/validate_actionmaps.py               # after loading MOZA.xml in-ga
 python tools/regen_cards.py                       # rebuild the reference cards
 python tools/gameplan.py build                    # the game plan page: rewrite its blocks, write the dashboard's plan, check
 python tools/gameplan.py check                    # the same checks, changing nothing
+python tools/gameplan_catalog.py build            # every blueprint of the installed build -> gameplan/data/ref/blueprints.json
+python tools/gameplan_catalog.py build --check    # exit 0 when that file is current, 1 when it would change
 ```
 
 (On a Mac, use `python3` if `python` isn't on your path.)

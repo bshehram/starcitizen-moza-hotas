@@ -1,0 +1,520 @@
+#!/usr/bin/env python3
+"""Tests for tools/gameplan_catalog.py, on the invented records in tools/gameplan_catalog_fixture/
+(no real item, place, contract or player; keep it that way, the repo is public).
+
+Run from the project root:  python -m unittest discover -s tools -p "test_gameplan_catalog.py"
+"""
+import contextlib
+import hashlib
+import io
+import json
+import re
+import shutil
+import struct
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import gameplan_catalog as gc  # noqa: E402
+
+FIX = HERE / 'gameplan_catalog_fixture'
+RECORDS = FIX / 'records.json'
+ORES = FIX / 'ores.json'
+
+
+def build(records_doc=None, scmdb=None):
+    """The catalog built from the fixture (or from a changed copy of it)."""
+    if records_doc is None:
+        src = gc.FixtureSource(RECORDS)
+    else:
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            p = tmp / 'records.json'
+            p.write_text(json.dumps(records_doc), encoding='utf-8')
+            src = gc.FixtureSource(p)
+        finally:
+            shutil.rmtree(tmp)
+    ores = json.loads(ORES.read_text(encoding='utf-8'))['ores']
+    return gc.Builder(src, ores, scmdb).build()
+
+
+def fixture_doc():
+    return json.loads(RECORDS.read_text(encoding='utf-8'))
+
+
+def find(doc, name):
+    for r in doc['records']:
+        if r['name'] == name:
+            return r['data']
+    raise KeyError(name)
+
+
+def run(argv):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = gc.main(argv)
+    return code, out.getvalue()
+
+
+class Table(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = build()
+        cls.bp = cls.doc['blueprints']
+
+    def test_one_entry_per_blueprint_record_and_classes(self):
+        n = sum(1 for r in fixture_doc()['records'] if r['struct'] == 'CraftingBlueprintRecord')
+        self.assertEqual(len(self.bp), n)
+        self.assertEqual(self.doc['_meta']['counts']['by_class'], {'internal': 1, 'mission': 1, 'other': 2, 'player': 23})
+        self.assertEqual(self.bp['Dismantle_All']['class'], 'internal')
+        self.assertEqual(self.bp['BP_CRAFT_Mission']['class'], 'mission')
+        self.assertEqual(self.bp['BP_CRAFT_Tmpl']['class'], 'other')
+        self.assertEqual(self.bp['BP_CRAFT_Ghost']['class'], 'other')
+
+    def test_template_in_a_pool_is_a_player_item(self):
+        d = fixture_doc()
+        find(d, 'BlueprintPoolRecord.Pool_Main')['blueprintRewards'].append(
+            {'_type': 'BlueprintReward', 'weight': 1.0, 'blueprintRecord': 'CraftingBlueprintRecord.BP_CRAFT_Tmpl'})
+        self.assertEqual(build(d)['blueprints']['BP_CRAFT_Tmpl']['class'], 'player')
+
+    def test_resource_slot(self):
+        t = self.bp['BP_CRAFT_Widget']['tiers'][0]
+        self.assertEqual(t['craft_s'], 200)
+        self.assertEqual(t['choose'], 2)
+        self.assertEqual(t['composition'], 'Include')
+        s = t['slots'][0]
+        self.assertEqual((s['slot'], s['name']), ('FRAME', 'Frame'))
+        o = s['options'][0]
+        self.assertEqual(o, {'kind': 'resource', 'resource': 'Testium', 'name': 'Testium', 'ore': 'Testium',
+                             'amount': 0.04, 'unit': 'SCU', 'min_quality': 1})
+
+    def test_two_ranges_kept_in_order(self):
+        e = self.bp['BP_CRAFT_Widget']['tiers'][0]['slots'][0]['effects'][0]
+        self.assertEqual(e['stat'], 'GPP_Test_Strength')
+        self.assertEqual(e['label'], 'Strength')
+        self.assertEqual(e['ranges'], [{'kind': 'linear', 'q0': 0, 'q1': 500, 'm0': 0.8, 'm1': 1},
+                                       {'kind': 'linear', 'q0': 501, 'q1': 1000, 'm0': 1, 'm1': 1.2}])
+
+    def test_null_range_is_no_effect_and_no_modifier_is_empty(self):
+        stone = self.bp['BP_CRAFT_Widget']['tiers'][0]['slots'][1]
+        self.assertEqual(stone['effects'], [{'stat': 'GPP_Test_Weight', 'label': 'Weight', 'ranges': None}])
+        self.assertEqual(self.bp['BP_CRAFT_Gated']['tiers'][0]['slots'][0]['effects'], [])
+
+    def test_item_cost_counts_and_names_its_ore(self):
+        o = self.bp['BP_CRAFT_Widget']['tiers'][0]['slots'][1]['options'][0]
+        self.assertEqual(o, {'kind': 'item', 'entity': 'Harvestable_Gemstone', 'name': 'Gemstone', 'resource': 'Gemstone',
+                             'ore': 'Gemstone', 'amount': 3, 'unit': 'count', 'min_quality': 0})
+
+    def test_item_facts(self):
+        it = self.bp['BP_CRAFT_Widget']['item']
+        self.assertEqual(it['name'], 'Widget Rifle')
+        self.assertEqual(it['manufacturer'], {'code': 'ACME', 'name': 'Acme Works'})
+        self.assertEqual(it['header'], {'Item Type': 'Rifle', 'Manufacturer': 'Acme Works', 'Class': 'Civilian'})
+        self.assertEqual(it['description'], 'A rifle that exists only in this fixture.')
+
+    def test_contract_award(self):
+        p = self.doc['pools']['Pool_Main']
+        self.assertEqual((p['pool_size'], p['pool_weight'], p['null_entries']), (2, 2, 1))
+        a = p['awards'][0]
+        self.assertEqual((a['kind'], a['generator'], a['contract'], a['src']), ('contract', 'TestGen', 'Test_Main', 'game'))
+        self.assertEqual(a['title'], 'Clear ~mission(Location) of pests')
+        self.assertEqual(a['giver'], 'The Test Guild')
+        self.assertEqual(a['faction'], {'record': 'TestFaction', 'name': 'Test Guild'})
+        self.assertEqual(a['standing']['min'], {'rank': 'Rank1', 'name': 'Junior', 'value': 100})
+        self.assertEqual((a['scope'], a['illegal']), ('TestScope', False))
+        self.assertEqual(a['regions'], ['RegionX'])
+        self.assertEqual(a['systems'], ['Alpha', 'Beta'])
+        self.assertEqual(a['variants'], [{'regions': ['RegionY'], 'systems': ['Alpha', 'Beta'], 'requires': [], 'title': None}])
+        self.assertIn({'kind': 'crimestat', 'min': 0, 'max': 2, 'at': 'handler'}, a['requires'])
+        self.assertIn({'kind': 'completed_tags', 'tags': ['Introduction'], 'count': 1, 'at': 'contract'}, a['requires'])
+        self.assertEqual(a['description'], 'Pests again.\nBring a friend.')
+
+    def test_blueprint_lists_its_pools(self):
+        self.assertEqual(self.bp['BP_CRAFT_Widget']['pools'],
+                         [{'pool': 'Pool_Main', 'weight': 1.0, 'pool_weight': 2, 'pool_size': 2}])
+
+    def test_source_words(self):
+        got = {k[len('BP_CRAFT_'):]: v['source'] for k, v in self.bp.items() if v['class'] == 'player'}
+        self.assertEqual(got, {
+            'Widget': 'contract', 'TwinA': 'contract', 'Broker': 'contract', 'EvContract': 'contract',
+            'Gadget': 'default', 'Event': 'event',
+            'Gated': 'gated', 'EvGated': 'gated', 'EvWip': 'gated', 'Plant': 'gated', 'Partial': 'gated',
+            'PoolOnly': 'pool-only', 'TwinB': 'pool-only', 'Nfr': 'pool-only', 'Hnfr': 'pool-only', 'Hwip': 'pool-only',
+            'Tflag': 'pool-only', 'Zero': 'pool-only', 'TempOff': 'pool-only', 'Temp': 'pool-only',
+            'Orphan': 'none', 'Zthing': 'none', 'Noname_SCItem': 'none'})
+        self.assertTrue(self.bp['BP_CRAFT_Gadget']['default'])
+
+    def test_an_open_contract_outranks_a_gated_one(self):
+        d = fixture_doc()
+        gen = find(d, 'ContractGenerator.TestGen')
+        main = [c for c in gen['generators'][0]['contracts'] if c['debugName'] == 'Test_Main'][0]
+        main['contractResults']['contractResults'].append(
+            {'_type': 'BlueprintRewards', 'missionResults': [True, False, False, False, False], 'chance': 1.0,
+             'blueprintPool': 'BlueprintPoolRecord.Pool_Gated'})
+        self.assertEqual(build(d)['blueprints']['BP_CRAFT_Gated']['source'], 'contract')
+
+    def test_event_is_gated_when_its_feeding_contracts_are(self):
+        d = fixture_doc()
+        gen = find(d, 'ContractGenerator.TestGen')
+        feed = [c for c in gen['generators'][0]['contracts'] if c['debugName'] == 'Test_Feed'][0]
+        feed['required_active_scenarios'] = ['MissionScenario.Scen_Off']
+        doc = build(d)
+        self.assertEqual(doc['blueprints']['BP_CRAFT_Event']['source'], 'gated')
+        self.assertEqual(doc['pools']['Pool_Event']['awards'][0]['fed_by']['ungated'], 0)
+
+    def test_not_for_release_award_is_kept_and_flagged(self):
+        a = self.doc['pools']['Pool_Nfr']['awards']
+        self.assertEqual(len(a), 1)
+        self.assertTrue(a[0]['not_for_release'])
+
+    def test_scenario_gate_carries_enabled(self):
+        a = self.doc['pools']['Pool_Gated']['awards'][0]
+        self.assertEqual(a['scenarios'], [{'scenario': 'Scen_Off', 'name': 'Holiday_Scenario', 'enabled': False}])
+
+    def test_resource_index(self):
+        r = self.doc['resources']['Testium']
+        self.assertEqual(r['ore'], 'Testium')
+        self.assertEqual([(u['blueprint'], u['slot']) for u in r['uses']],
+                         [('BP_CRAFT_Gadget', 'SHELL'), ('BP_CRAFT_Partial', 'SHELL'), ('BP_CRAFT_Plant', 'CORE'),
+                          ('BP_CRAFT_Plant', 'PAIR'), ('BP_CRAFT_Widget', 'FRAME')])
+        w = [u for u in r['uses'] if u['blueprint'] == 'BP_CRAFT_Widget'][0]
+        self.assertEqual((w['amount'], w['unit'], w['stats'], w['no_effect']), (0.04, 'SCU', ['Strength'], []))
+        g = [u for u in self.doc['resources']['Gemstone']['uses'] if u['blueprint'] == 'BP_CRAFT_Widget'][0]
+        self.assertEqual((g['stats'], g['no_effect'], g['entity']), ([], ['Weight'], 'Harvestable_Gemstone'))
+        self.assertIsNone(self.doc['resources']['Plainium']['ore'])
+
+    def test_name_index(self):
+        n = self.doc['names']
+        self.assertEqual(n['Widget Rifle'], {'records': ['BP_CRAFT_Widget'], 'unique': True})
+        self.assertEqual(n['Twin Core'], {'records': ['BP_CRAFT_TwinA', 'BP_CRAFT_TwinB'], 'unique': False})
+
+    def test_ids(self):
+        ids = [e['id'] for e in self.bp.values()]
+        self.assertEqual(len(set(ids)), len(ids))
+        self.assertTrue(all(re.fullmatch(r'[a-z0-9_]+', i) for i in ids))
+        self.assertEqual(self.bp['BP_CRAFT_Widget']['id'], 'widget')
+        self.assertEqual(gc.make_ids({'BP_CRAFT_A': 0, 'a': 0}), {'BP_CRAFT_A': 'bp_craft_a', 'a': 'a'})
+
+    def test_categories_keep_the_database_order(self):
+        c = self.doc['categories']
+        self.assertEqual([k for k, v in sorted(c.items(), key=lambda kv: kv[1]['order'])],
+                         ['MissionItem', 'FPSWeapons', 'FPSArmours', 'VehicleComponentS1'])
+        n = sum(1 for r in fixture_doc()['records'] if r['struct'] == 'CraftingBlueprintRecord'
+                and (r['data']['blueprint'].get('category') or '').endswith('.FPSArmours'))
+        self.assertEqual(c['FPSArmours']['blueprints'], n)
+
+    def test_unknown_shape_is_reported(self):
+        d = fixture_doc()
+        slot = find(d, 'CraftingBlueprintRecord.BP_CRAFT_Orphan')['blueprint']['tiers'][0]['recipe']['costs']['mandatoryCost']['options'][0]
+        slot['options'][0] = {'_type': 'CraftingCost_Mystery', 'context': []}
+        doc = build(d)
+        self.assertIn('BP_CRAFT_Orphan option: CraftingCost_Mystery', doc['_meta']['unhandled'])
+
+    def test_split_description(self):
+        self.assertEqual(gc.split_description('Size: 3\\nGrade: B\\n\\nText here.'), ({'Size': '3', 'Grade': 'B'}, 'Text here.'))
+        self.assertEqual(gc.split_description('Just text: with a colon later.'), ({}, 'Just text: with a colon later.'))
+        self.assertEqual(gc.split_description(''), ({}, ''))
+
+
+class MoreShapes(unittest.TestCase):
+    """The shapes the review of 2026-11-30 (T120) found untested."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = build()
+        cls.bp = cls.doc['blueprints']
+        cls.pools = cls.doc['pools']
+
+    def award(self, pool, i=0):
+        return self.pools[pool]['awards'][i]
+
+    def test_additive_ranges(self):
+        e = self.bp['BP_CRAFT_Plant']['tiers'][0]['slots'][0]['effects'][0]
+        self.assertEqual(e['ranges'], [{'kind': 'additive', 'q0': 0, 'q1': 499, 'a0': -1, 'a1': -1},
+                                       {'kind': 'additive', 'q0': 500, 'q1': 1000, 'a0': 0, 'a1': 1}])
+
+    def test_multiplier_and_option_effects(self):
+        o = self.bp['BP_CRAFT_Plant']['tiers'][0]['slots'][1]['options'][0]
+        self.assertEqual(o['multiplier'], 1.15)
+        self.assertEqual(o['effects'], [{'stat': 'GPP_Test_Weight', 'label': 'Weight', 'ranges': None}])
+        u = [u for u in self.doc['resources']['Plainium']['uses'] if u['blueprint'] == 'BP_CRAFT_Plant' and u['slot'] == 'MIX']
+        self.assertEqual(u[0]['no_effect'], ['Weight'])
+
+    def test_choose_fewer_than_all_slots(self):
+        t = self.bp['BP_CRAFT_Partial']['tiers'][0]
+        self.assertEqual((t['choose'], len(t['slots'])), (2, 3))
+        self.assertEqual(self.doc['_meta']['fill_some'], ['BP_CRAFT_Partial'])
+        pair = self.bp['BP_CRAFT_Plant']['tiers'][0]['slots'][2]
+        self.assertEqual((pair['choose'], len(pair['options'])), (2, 2))
+
+    def test_craft_time_with_days_and_hours(self):
+        self.assertEqual(self.bp['BP_CRAFT_Plant']['tiers'][0]['craft_s'], 86400 + 2 * 3600 + 3 * 60 + 4)
+
+    def test_intro_contract_award(self):
+        a = self.award('Pool_Weighted')
+        self.assertEqual((a['list'], a['contract'], a['chance'], a['on'], a['once']),
+                         ('introContracts', 'Test_Intro', 0.25, ['InProgress'], True))
+        self.assertEqual(a['standing']['max'], {'rank': 'Rank1', 'name': 'Junior', 'value': 100})
+        self.assertEqual(a['systems'], ['Beta'])                       # from the location tag only
+        rep = [r for r in a['requires'] if r['kind'] == 'reputation'][0]
+        self.assertEqual((rep['exclude'], rep['faction'], rep['min']['value']), (True, 'Test Guild', 0))
+        self.assertEqual([s['scenario'] for s in a['scenarios']], ['Scen_On2', 'Scen_Off2'])   # generator, handler
+
+    def test_on_names_and_enum(self):
+        self.assertEqual(self.award('Pool_Main')['on'], ['Completed'])
+        self.assertEqual(self.doc['_meta']['enums']['EMissionResult'][:2], ['Completed', 'InProgress'])
+
+    def test_handler_flags_are_carried(self):
+        self.assertTrue(self.award('Pool_Hnfr')['not_for_release'])
+        self.assertTrue(self.award('Pool_Hwip')['work_in_progress'])
+        t = self.award('Pool_Temp')
+        self.assertEqual((t['kind'], t['contract'], t['not_for_release']), ('temporary', 'Test_HNfr', True))
+
+    def test_readings_close_a_source(self):
+        self.assertTrue(self.award('Pool_Tflag')['template_not_for_release'])
+        self.assertEqual(self.award('Pool_Tflag')['template'], 'FlaggedTmpl')
+        self.assertEqual(self.award('Pool_Zero')['max_instances'], 0)
+        self.assertIs(self.award('Pool_TempOff')['enabled'], False)
+        for n in ('Tflag', 'Zero', 'TempOff'):
+            self.assertEqual(self.bp['BP_CRAFT_' + n]['source'], 'pool-only', n)
+        self.assertFalse(self.award('Pool_Main')['template_not_for_release'])
+
+    def contracts_of(self, d, gen, handler_index=None):
+        g = find(d, 'ContractGenerator.' + gen)['generators']
+        hs = g if handler_index is None else [g[handler_index]]
+        return {c['debugName']: c for h in hs for key in ('contracts', 'introContracts') for c in h.get(key) or []}
+
+    def test_temporary_award_carries_the_handler_wip_flag(self):
+        d = fixture_doc()
+        c = self.contracts_of(d, 'TestGen2')['Test_HWip']
+        c['paramOverrides']['modifierOverrides'] = [{'_type': 'MissionModifier_TemporaryBlueprint', 'modifierName': 't',
+                                                     'enabled': True, 'blueprintPool': 'BlueprintPoolRecord.Pool_Empty'}]
+        doc = build(d)
+        t = [a for a in doc['pools']['Pool_Empty']['awards'] if a['kind'] == 'temporary'][0]
+        self.assertTrue(t['work_in_progress'])
+        self.assertEqual(doc['blueprints']['BP_CRAFT_PoolOnly']['source'], 'pool-only')
+
+    def test_temporary_award_waits_on_its_scenarios(self):
+        d = fixture_doc()
+        c = self.contracts_of(d, 'TestGen2')['Test_Intro']
+        c['paramOverrides']['modifierOverrides'] = [{'_type': 'MissionModifier_TemporaryBlueprint', 'modifierName': 't',
+                                                     'enabled': True, 'blueprintPool': 'BlueprintPoolRecord.Pool_Empty'}]
+        doc = build(d)
+        t = [a for a in doc['pools']['Pool_Empty']['awards'] if a['kind'] == 'temporary'][0]
+        self.assertIn('Scen_Off2', [s['scenario'] for s in t['scenarios']])
+        self.assertEqual(doc['blueprints']['BP_CRAFT_PoolOnly']['source'], 'gated')
+
+    def test_an_event_fed_only_by_a_flagged_template_is_gated(self):
+        d = fixture_doc()
+        self.contracts_of(d, 'TestGen')['Test_Feed']['template'] = 'ContractTemplate.FlaggedTmpl'
+        doc = build(d)
+        self.assertEqual(doc['pools']['Pool_Event']['awards'][0]['fed_by']['released'], 0)
+        self.assertEqual(doc['blueprints']['BP_CRAFT_Event']['source'], 'gated')
+
+    def test_broker_title(self):
+        self.assertEqual(self.award('Pool_Broker')['title'], 'Broker job')
+
+    def test_missing_title_is_null(self):
+        d = fixture_doc()
+        gen = find(d, 'ContractGenerator.TestGen')
+        g = [c for c in gen['generators'][0]['contracts'] if c['debugName'] == 'Test_Gated'][0]
+        g['paramOverrides']['stringParamOverrides'][0]['value'] = '@no_such_key'
+        self.assertIsNone(build(d)['pools']['Pool_Gated']['awards'][0]['title'])
+
+    def test_event_tiers(self):
+        tiers = sorted((a['tier'], a['min_points']) for p in ('Pool_Event', 'Pool_EvContract')
+                       for a in self.pools[p]['awards'] if a['kind'] == 'event_tier')
+        self.assertEqual(tiers, [(1, 500), (2, 900)])
+        self.assertEqual(self.award('Pool_EvGated')['scenario']['enabled'], False)
+        self.assertEqual(self.award('Pool_EvWip')['fed_by']['released'], 0)
+
+    def test_pool_weights(self):
+        p = self.pools['Pool_Weighted']
+        self.assertEqual((p['pool_weight'], p['pool_size']), (3, 2))
+        self.assertEqual(self.bp['BP_CRAFT_Plant']['pools'], [{'pool': 'Pool_Weighted', 'weight': 2.5, 'pool_weight': 3,
+                                                               'pool_size': 2}])
+
+    def test_missing_entity_and_missing_name(self):
+        g = self.bp['BP_CRAFT_Ghost']['item']
+        self.assertEqual((g['missing'], g['name'], g['name_src']), (True, 'Ghost', 'record'))
+        n = self.bp['BP_CRAFT_Noname_SCItem']
+        self.assertEqual((n['class'], n['item']['name'], n['item']['name_src']), ('player', 'Noname', 'record'))
+        self.assertEqual(self.bp['BP_CRAFT_Widget']['item']['name_src'], 'game')
+        self.assertNotIn('Noname', self.doc['names'])
+        self.assertNotIn('Ghost', self.doc['names'])
+        self.assertTrue(all(e['item']['name'] for e in self.bp.values() if e['item']))
+
+    def test_names_put_player_items_first(self):
+        self.assertEqual(self.doc['names']['Template Thing'], {'records': ['BP_CRAFT_Zthing', 'BP_CRAFT_Tmpl'], 'unique': False})
+
+    def test_player_blueprint_count(self):
+        r = self.doc['resources']['Plainium']
+        players = {u['blueprint'] for u in r['uses'] if self.bp[u['blueprint']]['class'] == 'player'}
+        self.assertEqual(r['player_blueprints'], len(players))
+        self.assertLess(r['player_blueprints'], r['blueprints'])
+
+    def test_scmdb_awards_only_where_the_game_has_none(self):
+        doc = build(scmdb={'source': 'S', 'awards': {'Pool_Main': [{'kind': 'contract', 'contract': 'X'}]}})
+        self.assertEqual({a['src'] for a in doc['pools']['Pool_Main']['awards']}, {'game'})
+
+    def test_generator_hash_is_the_script(self):
+        self.assertEqual(gc.GENERATOR_HASH, hashlib.sha256(gc.text_bytes(gc.__file__)).hexdigest()[:12])
+
+    def test_read_enums(self):
+        buf = bytearray(160)
+        counts = [0] * 26
+        counts[2], counts[23] = 1, 2                     # one enum, two enum options
+        struct.pack_into('<26i', buf, 16, *counts)
+        struct.pack_into('<iHH', buf, 120, 5, 2, 0)      # name at blob 5, 2 values from option 0
+        struct.pack_into('<ii', buf, 132, 10, 20)        # options end where the text table starts (140)
+        names = {5: 'EMissionResult', 10: 'Completed', 20: 'InProgress'}
+
+        class Dc:
+            B, text0 = bytes(buf), 140
+
+            @staticmethod
+            def blob(off):
+                return names[off]
+        self.assertEqual(gc.read_enums(Dc), {'EMissionResult': ['Completed', 'InProgress']})
+
+
+class ScmdbMerge(unittest.TestCase):
+    def test_extract_keeps_pools_without_game_award_and_build_marks_them_ref(self):
+        game = build()
+        merged = {'version': 'x.y-live.1',
+                  'blueprintPools': {'g1': {'name': 'Pool_Empty'}},
+                  'contracts': [{'debugName': 'Scm_A', 'debugNames': ['Scm_A', 'Scm_B'], 'title': 'Fetch it',
+                                 'contractorName': 'Someone', 'systems': ['Alpha'],
+                                 'minStanding': {'name': 'Junior', 'minReputation': 100},
+                                 'blueprintRewards': [{'blueprintPool': 'g1', 'chance': 1, 'trigger': 'complete'}]},
+                                {'debugName': 'Test_Main', 'title': 'x',
+                                 'blueprintRewards': [{'poolName': 'Pool_Main', 'chance': 1}]}]}
+        extract, _all = gc.scmdb_extract(merged, game, 'SCMDB x.y-live.1, fetched 2000-01-01', '2000-01-01')
+        self.assertEqual(sorted(extract['awards']), ['Pool_Empty'])          # Pool_Main has a game award
+        self.assertEqual([a['contract'] for a in extract['awards']['Pool_Empty']], ['Scm_A', 'Scm_B'])
+        doc = build(scmdb=extract)
+        aw = doc['pools']['Pool_Empty']['awards']
+        self.assertEqual({(a['src'], a['ref']) for a in aw}, {('ref', 'SCMDB x.y-live.1, fetched 2000-01-01')})
+        self.assertEqual(doc['blueprints']['BP_CRAFT_PoolOnly']['source'], 'contract')
+        self.assertTrue(doc['blueprints']['BP_CRAFT_PoolOnly']['source_ref'])
+        self.assertNotIn('source_ref', doc['blueprints']['BP_CRAFT_Widget'])
+
+
+class Cli(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.out = self.tmp / 'ref' / 'blueprints.json'
+        self.recs = self.tmp / 'records.json'
+        shutil.copy(RECORDS, self.recs)
+        self.args = ['build', '--fixture', str(self.recs), '--ores', str(ORES), '--scmdb', str(self.tmp / 'none.json'),
+                     '--out', str(self.out)]
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_build_twice_is_byte_identical_and_check_says_current(self):
+        self.assertEqual(run(self.args)[0], 0)
+        first = self.out.read_bytes()
+        self.assertEqual(run(self.args)[0], 0)
+        self.assertEqual(self.out.read_bytes(), first)
+        self.assertEqual(run(self.args + ['--check'])[0], 0)
+        self.assertFalse(list(self.out.parent.glob('.*.tmp')))
+
+    def test_check_fails_and_writes_nothing_when_the_table_would_change(self):
+        run(self.args)
+        before = self.out.read_bytes()
+        d = json.loads(self.recs.read_text(encoding='utf-8'))
+        opt = find(d, 'CraftingBlueprintRecord.BP_CRAFT_Gated')['blueprint']['tiers'][0]['recipe']['costs']['mandatoryCost']['options'][0]['options'][0]
+        opt['quantity']['standardCargoUnits'] = 0.05
+        self.recs.write_text(json.dumps(d), encoding='utf-8')
+        code, text = run(self.args + ['--check'])
+        self.assertEqual(code, 1)
+        self.assertIn('would change', text)
+        self.assertEqual(self.out.read_bytes(), before)
+
+    def test_check_fails_when_the_file_is_missing(self):
+        self.assertEqual(run(self.args + ['--check'])[0], 1)
+        self.assertFalse(self.out.exists())
+
+    def test_an_unchanged_rebuild_keeps_the_old_date(self):
+        run(self.args)
+        text = self.out.read_text(encoding='utf-8').replace('"generated": "%s"' % gc.TODAY, '"generated": "2000-01-02"')
+        self.out.write_text(text, encoding='utf-8', newline='\n')
+        self.assertEqual(run(self.args + ['--check'])[0], 0)
+        run(self.args)
+        self.assertIn('"generated": "2000-01-02"', self.out.read_text(encoding='utf-8'))
+
+    def test_check_follows_the_scmdb_extract(self):
+        ext = self.tmp / 'scmdb.json'
+        ext.write_text(json.dumps({'source': 'S', 'awards': {'Pool_Main': [{'contract': 'A'}]}}), encoding='utf-8')
+        args = self.args[:]
+        args[args.index('--scmdb') + 1] = str(ext)
+        self.assertEqual(run(args)[0], 0)
+        self.assertEqual(run(args + ['--check'])[0], 0)
+        # awards for a pool the game already covers are not used; only the extract's text changed
+        ext.write_text(json.dumps({'source': 'S', 'awards': {'Pool_Main': [{'contract': 'B'}]}}), encoding='utf-8')
+        self.assertEqual(run(args + ['--check'])[0], 1)
+
+    def test_a_leftover_temporary_file_is_swept(self):
+        run(self.args)
+        left = self.out.parent / ('.%s.99999.tmp' % self.out.name)
+        left.write_text('half', encoding='utf-8')
+        run(self.args + ['--check'])
+        self.assertTrue(left.exists())                 # --check writes and removes nothing
+        run(self.args)
+        self.assertFalse(left.exists())
+
+    def test_write_keeps_the_old_file_when_the_rename_fails(self):
+        self.out.parent.mkdir(parents=True)
+        self.out.write_text('old', encoding='utf-8')
+        with mock.patch.object(gc.os, 'replace', side_effect=PermissionError('held')), \
+                mock.patch.object(gc.time, 'sleep'):
+            with self.assertRaises(PermissionError):
+                gc.write_atomic(self.out, 'new')
+        self.assertEqual(self.out.read_text(encoding='utf-8'), 'old')
+        self.assertFalse(list(self.out.parent.glob('.*.tmp')))
+
+    def test_a_failed_temporary_write_leaves_nothing(self):
+        real = Path.write_bytes
+
+        def half(path, data):
+            real(path, data[:3])
+            raise OSError('disk full')
+        with mock.patch.object(Path, 'write_bytes', half):
+            with self.assertRaises(OSError):
+                gc.write_atomic(self.out, 'new text')
+        self.assertFalse(list(self.out.parent.glob('.*.tmp')))
+        self.assertFalse(self.out.exists())
+
+    def test_a_wrong_p4k_is_one_line(self):
+        args = ['build', '--p4k', str(self.tmp / 'nope' / 'Data.p4k'), '--ores', str(ORES), '--out', str(self.out)]
+        with self.assertRaises(SystemExit) as cm:
+            run(args)
+        self.assertIn('Data.p4k not found', str(cm.exception.code))
+
+    def test_a_missing_ores_table_stops_the_run(self):
+        args = self.args[:]
+        args[args.index('--ores') + 1] = str(self.tmp / 'no_ores.json')
+        with self.assertRaises(SystemExit) as cm:
+            run(args)
+        self.assertIn('ores table not found', str(cm.exception.code))
+        with self.assertRaises(SystemExit):
+            run(args + ['--check'])
+        self.assertFalse(self.out.exists())
+
+    def test_output_layout(self):
+        run(self.args)
+        lines = self.out.read_text(encoding='utf-8').split('\n')
+        self.assertEqual(lines[0], '{')
+        self.assertIn('  "blueprints": {', lines)
+        start = lines.index('  "blueprints": {')
+        self.assertTrue(lines[start + 1].startswith('    "BP_CRAFT_Broker": {"id": "broker"'))
+        json.loads('\n'.join(lines))
+
+
+if __name__ == '__main__':
+    unittest.main()

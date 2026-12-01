@@ -1,0 +1,4744 @@
+{
+ "_about": "Invented records for tools/test_gameplan_catalog.py: no real item, place, contract or player. Struct and field names follow the shapes of the game records; everything else is made up.",
+ "build": {
+  "version": "0.0.1.1",
+  "change": "1",
+  "branch": "fixture"
+ },
+ "labels": {
+  "item_widget": "Widget Rifle",
+  "item_widget_desc": "Item Type: Rifle\\nManufacturer: Acme Works\\nClass: Civilian\\n\\nA rifle that exists only in this fixture.",
+  "item_gadget": "Gadget Drive",
+  "item_tmpl": "Template Thing",
+  "item_mission": "Crate of Samples",
+  "item_gated": "Gated Helmet",
+  "item_orphan": "Orphan Arms",
+  "item_poolonly": "Pool-only Legs",
+  "item_event": "Event Visor",
+  "item_nfr": "Unreleased Boots",
+  "item_twin": "Twin Core",
+  "item_gem": "Gemstone",
+  "res_testium": "Testium",
+  "res_testium_ore": "Testium (Ore)",
+  "res_gem": "Gemstone",
+  "res_plain": "Plainium",
+  "slot_frame": "Frame",
+  "slot_stone": "Stone",
+  "slot_shell": "Shell",
+  "stat_strength": "Strength",
+  "stat_weight": "Weight",
+  "unit_pct": "%+.2f %%",
+  "maker_acme": "Acme Works",
+  "rank1": "Junior",
+  "rank0": "Nobody",
+  "faction_test": "Test Guild",
+  "giver_test": "The Test Guild",
+  "title_main": "Clear ~mission(Location) of pests",
+  "desc_main": "Pests again.\\nBring a friend.",
+  "title_gated": "Holiday job",
+  "title_nfr": "Secret job",
+  "title_feed": "Earn points",
+  "prog_text": "Your Total:",
+  "item_noname": "",
+  "title_broker": "Broker job",
+  "title_intro": "First job",
+  "slot_core": "Core",
+  "slot_mix": "Mix",
+  "slot_pair": "Pair",
+  "item_plant": "Plant Piece",
+  "item_partial": "Partial Piece",
+  "item_hnfr": "Hnfr Piece",
+  "item_hwip": "Hwip Piece",
+  "item_broker": "Broker Piece",
+  "item_tflag": "Tflag Piece",
+  "item_zero": "Zero Piece",
+  "item_tempoff": "TempOff Piece",
+  "item_temp": "Temp Piece",
+  "item_evcontract": "EvContract Piece",
+  "item_evgated": "EvGated Piece",
+  "item_evwip": "EvWip Piece",
+  "item_zthing": "Zthing Piece",
+  "item_noname_scitem": "Noname_SCItem Piece"
+ },
+ "enums": {
+  "EMissionResult": [
+   "Completed",
+   "InProgress",
+   "Failed",
+   "Abandoned",
+   "Withdrawn"
+  ]
+ },
+ "records": [
+  {
+   "name": "ResourceType.Ore_Testium",
+   "struct": "ResourceType",
+   "file": "libs/foundry/records/test/ore_testium.xml",
+   "guid": "",
+   "data": {
+    "displayName": "@res_testium_ore",
+    "refinedVersion": "ResourceType.Testium",
+    "_type": "ResourceType"
+   }
+  },
+  {
+   "name": "ResourceType.Testium",
+   "struct": "ResourceType",
+   "file": "libs/foundry/records/test/testium.xml",
+   "guid": "",
+   "data": {
+    "displayName": "@res_testium",
+    "refinedVersion": null,
+    "_type": "ResourceType"
+   }
+  },
+  {
+   "name": "ResourceType.Gemstone",
+   "struct": "ResourceType",
+   "file": "libs/foundry/records/test/gemstone.xml",
+   "guid": "",
+   "data": {
+    "displayName": "@res_gem",
+    "refinedVersion": null,
+    "_type": "ResourceType"
+   }
+  },
+  {
+   "name": "ResourceType.Plainium",
+   "struct": "ResourceType",
+   "file": "libs/foundry/records/test/plainium.xml",
+   "guid": "",
+   "data": {
+    "displayName": "@res_plain",
+    "refinedVersion": null,
+    "_type": "ResourceType"
+   }
+  },
+  {
+   "name": "SCItemManufacturer.ACME",
+   "struct": "SCItemManufacturer",
+   "file": "libs/foundry/records/test/acme.xml",
+   "guid": "",
+   "data": {
+    "Code": "ACME",
+    "Localization": {
+     "_type": "SCItemLocalization",
+     "Name": "@maker_acme"
+    },
+    "_type": "SCItemManufacturer"
+   }
+  },
+  {
+   "name": "CraftingGameplayPropertyDef.GPP_Test_Strength",
+   "struct": "CraftingGameplayPropertyDef",
+   "file": "libs/foundry/records/test/gpp_test_strength.xml",
+   "guid": "",
+   "data": {
+    "propertyName": "@stat_strength",
+    "displayTransformation": {
+     "_type": "CraftingDisplayTransformation_Scale",
+     "scale": 0.5
+    },
+    "unitFormat": "@unit_pct",
+    "nameOverrides": [],
+    "_type": "CraftingGameplayPropertyDef"
+   }
+  },
+  {
+   "name": "CraftingGameplayPropertyDef.GPP_Test_Weight",
+   "struct": "CraftingGameplayPropertyDef",
+   "file": "libs/foundry/records/test/gpp_test_weight.xml",
+   "guid": "",
+   "data": {
+    "propertyName": "@stat_weight",
+    "displayTransformation": null,
+    "unitFormat": "@LOC_EMPTY",
+    "nameOverrides": [],
+    "_type": "CraftingGameplayPropertyDef"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Widget",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/widget.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponPersonal",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_widget",
+        "Description": "@item_widget_desc"
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Gadget",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/gadget.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "QuantumDrive",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_gadget",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Tmpl",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/tmpl.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "WeaponPersonal",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_tmpl",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Mission",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/mission.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Misc",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_mission",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Gated",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/gated.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Helmet",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_gated",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Orphan",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/orphan.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Arms",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_orphan",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.PoolOnly",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/poolonly.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Legs",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_poolonly",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Event",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/event.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Helmet",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_event",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Nfr",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/nfr.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Legs",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_nfr",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.TwinA",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/twina.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Torso",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_twin",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.TwinB",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/twinb.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Torso",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_twin",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Harvestable_Gemstone",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/harvestable_gemstone.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Misc",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": null,
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_gem",
+        "Description": ""
+       }
+      }
+     },
+     {
+      "_type": "ResourceContainer",
+      "defaultComposition": [
+       {
+        "_type": "ResourceContainerDefaultCompositionEntry",
+        "entry": "ResourceType.Gemstone",
+        "weight": 1.0
+       },
+       {
+        "_type": "ResourceContainerDefaultCompositionEntry",
+        "entry": "ResourceType.Plainium",
+        "weight": 1.0
+       }
+      ]
+     },
+     {
+      "_type": "ResourceContainer",
+      "defaultComposition": [
+       {
+        "_type": "ResourceContainerDefaultCompositionEntry",
+        "entry": "ResourceType.Testium",
+        "weight": 1.0
+       }
+      ]
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Widget",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_widget.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSWeapons",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Widget"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 2,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [
+             {
+              "_type": "CraftingCostContext_ResultGameplayPropertyModifiers",
+              "gameplayPropertyModifiers": {
+               "_type": "CraftingGameplayPropertyModifiers_List",
+               "gameplayPropertyModifiers": [
+                {
+                 "_type": "CraftingGameplayPropertyModifierCommon",
+                 "gameplayPropertyRecord": "CraftingGameplayPropertyDef.GPP_Test_Strength",
+                 "valueRanges": [
+                  {
+                   "_type": "CraftingGameplayPropertyModifierValueRange_Linear",
+                   "startQuality": 0,
+                   "endQuality": 500,
+                   "modifierAtStart": 0.8,
+                   "modifierAtEnd": 1.0
+                  },
+                  {
+                   "_type": "CraftingGameplayPropertyModifierValueRange_Linear",
+                   "startQuality": 501,
+                   "endQuality": 1000,
+                   "modifierAtStart": 1.0,
+                   "modifierAtEnd": 1.2
+                  }
+                 ]
+                }
+               ]
+              }
+             }
+            ],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "FRAME",
+             "displayName": "@slot_frame"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Testium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.04
+              },
+              "minQuality": 1
+             }
+            ]
+           },
+           {
+            "_type": "CraftingCost_Select",
+            "context": [
+             {
+              "_type": "CraftingCostContext_ResultGameplayPropertyModifiers",
+              "gameplayPropertyModifiers": {
+               "_type": "CraftingGameplayPropertyModifiers_List",
+               "gameplayPropertyModifiers": [
+                {
+                 "_type": "CraftingGameplayPropertyModifierCommon",
+                 "gameplayPropertyRecord": "CraftingGameplayPropertyDef.GPP_Test_Weight",
+                 "valueRanges": [
+                  null
+                 ]
+                }
+               ]
+              }
+             }
+            ],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "STONE",
+             "displayName": "@slot_stone"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Item",
+              "context": [],
+              "entityClass": "EntityClassDefinition.Harvestable_Gemstone",
+              "quantity": 3,
+              "minQuality": 0
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Gadget",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_gadget.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.VehicleComponentS1",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Gadget"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 28,
+          "seconds": 30.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Testium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 1.5
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Tmpl",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/crafting/blueprints/crafting/fpsgear/weapons/$templates/bp_craft_tmpl.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSWeapons",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Tmpl"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Mission",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_mission.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.MissionItem",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Mission"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 2.0
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Gated",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_gated.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Gated"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Orphan",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_orphan.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Orphan"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_PoolOnly",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_poolonly.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.PoolOnly"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Event",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_event.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Event"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Nfr",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_nfr.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Nfr"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_TwinA",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_twina.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.TwinA"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_TwinB",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_twinb.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.TwinB"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.Dismantle_All",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/dismantle_all.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "GenericCraftingBlueprint",
+     "processSpecificData": {
+      "_type": "GenericCraftingProcess_Dismantle",
+      "efficiency": 0.5,
+      "dismantleTime": {
+       "_type": "TimeValue_Partitioned",
+       "days": 0,
+       "hours": 0,
+       "minutes": 0,
+       "seconds": 15.0
+      }
+     }
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "CraftingGlobalParams.Globals",
+   "struct": "CraftingGlobalParams",
+   "file": "libs/foundry/records/test/globals.xml",
+   "guid": "",
+   "data": {
+    "defaultBlueprintSelection": {
+     "_type": "DefaultBlueprintSelection_Whitelist",
+     "blueprintRecords": [
+      "CraftingBlueprintRecord.Dismantle_All",
+      "CraftingBlueprintRecord.BP_CRAFT_Gadget"
+     ]
+    },
+    "_type": "CraftingGlobalParams"
+   }
+  },
+  {
+   "name": "BlueprintCategoryRecord.MissionItem",
+   "struct": "BlueprintCategoryRecord",
+   "file": "libs/foundry/records/test/missionitem.xml",
+   "guid": "",
+   "data": {
+    "_type": "BlueprintCategoryRecord"
+   }
+  },
+  {
+   "name": "BlueprintCategoryRecord.FPSWeapons",
+   "struct": "BlueprintCategoryRecord",
+   "file": "libs/foundry/records/test/fpsweapons.xml",
+   "guid": "",
+   "data": {
+    "_type": "BlueprintCategoryRecord"
+   }
+  },
+  {
+   "name": "BlueprintCategoryRecord.FPSArmours",
+   "struct": "BlueprintCategoryRecord",
+   "file": "libs/foundry/records/test/fpsarmours.xml",
+   "guid": "",
+   "data": {
+    "_type": "BlueprintCategoryRecord"
+   }
+  },
+  {
+   "name": "BlueprintCategoryRecord.VehicleComponentS1",
+   "struct": "BlueprintCategoryRecord",
+   "file": "libs/foundry/records/test/vehiclecomponents1.xml",
+   "guid": "",
+   "data": {
+    "_type": "BlueprintCategoryRecord"
+   }
+  },
+  {
+   "name": "BlueprintCategoryDatabaseRecord.Db",
+   "struct": "BlueprintCategoryDatabaseRecord",
+   "file": "libs/foundry/records/test/db.xml",
+   "guid": "",
+   "data": {
+    "categories": [
+     "BlueprintCategoryRecord.MissionItem",
+     "BlueprintCategoryRecord.FPSWeapons",
+     "BlueprintCategoryRecord.FPSArmours",
+     "BlueprintCategoryRecord.VehicleComponentS1"
+    ],
+    "_type": "BlueprintCategoryDatabaseRecord"
+   }
+  },
+  {
+   "name": "BlueprintPoolRecord.Pool_Main",
+   "struct": "BlueprintPoolRecord",
+   "file": "libs/foundry/records/test/pool_main.xml",
+   "guid": "",
+   "data": {
+    "blueprintRewards": [
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_Widget"
+     },
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_TwinA"
+     },
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": null
+     }
+    ],
+    "_type": "BlueprintPoolRecord"
+   }
+  },
+  {
+   "name": "BlueprintPoolRecord.Pool_Gated",
+   "struct": "BlueprintPoolRecord",
+   "file": "libs/foundry/records/test/pool_gated.xml",
+   "guid": "",
+   "data": {
+    "blueprintRewards": [
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_Gated"
+     }
+    ],
+    "_type": "BlueprintPoolRecord"
+   }
+  },
+  {
+   "name": "BlueprintPoolRecord.Pool_Empty",
+   "struct": "BlueprintPoolRecord",
+   "file": "libs/foundry/records/test/pool_empty.xml",
+   "guid": "",
+   "data": {
+    "blueprintRewards": [
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_PoolOnly"
+     },
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_TwinB"
+     }
+    ],
+    "_type": "BlueprintPoolRecord"
+   }
+  },
+  {
+   "name": "BlueprintPoolRecord.Pool_Event",
+   "struct": "BlueprintPoolRecord",
+   "file": "libs/foundry/records/test/pool_event.xml",
+   "guid": "",
+   "data": {
+    "blueprintRewards": [
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_Event"
+     }
+    ],
+    "_type": "BlueprintPoolRecord"
+   }
+  },
+  {
+   "name": "BlueprintPoolRecord.Pool_Nfr",
+   "struct": "BlueprintPoolRecord",
+   "file": "libs/foundry/records/test/pool_nfr.xml",
+   "guid": "",
+   "data": {
+    "blueprintRewards": [
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_Nfr"
+     }
+    ],
+    "_type": "BlueprintPoolRecord"
+   }
+  },
+  {
+   "name": "Tag.missions",
+   "struct": "Tag",
+   "file": "libs/foundry/records/test/missions.xml",
+   "guid": "",
+   "data": {
+    "tagName": "Missions",
+    "children": [
+     "Tag.system"
+    ],
+    "_type": "Tag"
+   }
+  },
+  {
+   "name": "Tag.system",
+   "struct": "Tag",
+   "file": "libs/foundry/records/test/system.xml",
+   "guid": "",
+   "data": {
+    "tagName": "System",
+    "children": [
+     "Tag.alpha",
+     "Tag.beta"
+    ],
+    "_type": "Tag"
+   }
+  },
+  {
+   "name": "Tag.alpha",
+   "struct": "Tag",
+   "file": "libs/foundry/records/test/alpha.xml",
+   "guid": "",
+   "data": {
+    "tagName": "Alpha",
+    "children": [
+     "Tag.planetx"
+    ],
+    "_type": "Tag"
+   }
+  },
+  {
+   "name": "Tag.beta",
+   "struct": "Tag",
+   "file": "libs/foundry/records/test/beta.xml",
+   "guid": "",
+   "data": {
+    "tagName": "Beta",
+    "children": [
+     "Tag.planety"
+    ],
+    "_type": "Tag"
+   }
+  },
+  {
+   "name": "Tag.planetx",
+   "struct": "Tag",
+   "file": "libs/foundry/records/test/planetx.xml",
+   "guid": "",
+   "data": {
+    "tagName": "PlanetX",
+    "children": [],
+    "_type": "Tag"
+   }
+  },
+  {
+   "name": "Tag.planety",
+   "struct": "Tag",
+   "file": "libs/foundry/records/test/planety.xml",
+   "guid": "",
+   "data": {
+    "tagName": "PlanetY",
+    "children": [],
+    "_type": "Tag"
+   }
+  },
+  {
+   "name": "Tag.intro",
+   "struct": "Tag",
+   "file": "libs/foundry/records/test/intro.xml",
+   "guid": "",
+   "data": {
+    "tagName": "Introduction",
+    "children": [],
+    "_type": "Tag"
+   }
+  },
+  {
+   "name": "StarMapObject.PlanetX",
+   "struct": "StarMapObject",
+   "file": "libs/foundry/records/test/planetx.xml",
+   "guid": "",
+   "data": {
+    "name": "@LOC_EMPTY",
+    "locationHierarchyTag": "Tag.planetx",
+    "_type": "StarMapObject"
+   }
+  },
+  {
+   "name": "StarMapObject.PlanetY",
+   "struct": "StarMapObject",
+   "file": "libs/foundry/records/test/planety.xml",
+   "guid": "",
+   "data": {
+    "name": "@LOC_EMPTY",
+    "locationHierarchyTag": "Tag.planety",
+    "_type": "StarMapObject"
+   }
+  },
+  {
+   "name": "MissionLocality.RegionX",
+   "struct": "MissionLocality",
+   "file": "libs/foundry/records/test/regionx.xml",
+   "guid": "",
+   "data": {
+    "availableLocations": [
+     "StarMapObject.PlanetX"
+    ],
+    "_type": "MissionLocality"
+   }
+  },
+  {
+   "name": "MissionLocality.RegionY",
+   "struct": "MissionLocality",
+   "file": "libs/foundry/records/test/regiony.xml",
+   "guid": "",
+   "data": {
+    "availableLocations": [
+     "StarMapObject.PlanetY",
+     "StarMapObject.PlanetX"
+    ],
+    "_type": "MissionLocality"
+   }
+  },
+  {
+   "name": "MissionScenario.Scen_Off",
+   "struct": "MissionScenario",
+   "file": "libs/foundry/records/test/scen_off.xml",
+   "guid": "",
+   "data": {
+    "name": "Holiday_Scenario",
+    "schedule": {
+     "_type": "MissionScenarioSchedule",
+     "enabled": false
+    },
+    "_type": "MissionScenario"
+   }
+  },
+  {
+   "name": "MissionScenario.Scen_On",
+   "struct": "MissionScenario",
+   "file": "libs/foundry/records/test/scen_on.xml",
+   "guid": "",
+   "data": {
+    "name": "Always_Scenario",
+    "schedule": {
+     "_type": "MissionScenarioSchedule",
+     "enabled": true
+    },
+    "_type": "MissionScenario"
+   }
+  },
+  {
+   "name": "SReputationStandingParams.Rank0",
+   "struct": "SReputationStandingParams",
+   "file": "libs/foundry/records/test/rank0.xml",
+   "guid": "",
+   "data": {
+    "displayName": "@rank0",
+    "minReputation": 0,
+    "_type": "SReputationStandingParams"
+   }
+  },
+  {
+   "name": "SReputationStandingParams.Rank1",
+   "struct": "SReputationStandingParams",
+   "file": "libs/foundry/records/test/rank1.xml",
+   "guid": "",
+   "data": {
+    "displayName": "@rank1",
+    "minReputation": 100,
+    "_type": "SReputationStandingParams"
+   }
+  },
+  {
+   "name": "FactionReputation.TestFaction",
+   "struct": "FactionReputation",
+   "file": "libs/foundry/records/test/testfaction.xml",
+   "guid": "",
+   "data": {
+    "displayName": "@faction_test",
+    "_type": "FactionReputation"
+   }
+  },
+  {
+   "name": "SReputationScopeParams.TestScope",
+   "struct": "SReputationScopeParams",
+   "file": "libs/foundry/records/test/testscope.xml",
+   "guid": "",
+   "data": {
+    "_type": "SReputationScopeParams"
+   }
+  },
+  {
+   "name": "ContractGenerator.TestGen",
+   "struct": "ContractGenerator",
+   "file": "libs/foundry/records/test/testgen.xml",
+   "guid": "",
+   "data": {
+    "required_active_scenarios": [],
+    "generators": [
+     {
+      "_type": "ContractGeneratorHandler_Career",
+      "notForRelease": false,
+      "workInProgress": false,
+      "debugName": "Test_Handler",
+      "required_active_scenarios": [],
+      "defaultAvailability": {
+       "_type": "ContractAvailability",
+       "onceOnly": false,
+       "prerequisites": [
+        {
+         "_type": "ContractPrerequisite_CrimeStat",
+         "minCrimeStat": 0.0,
+         "maxCrimeStat": 2.0
+        }
+       ]
+      },
+      "contractParams": {
+       "_type": "ContractParamOverrides",
+       "stringParamOverrides": [
+        {
+         "_type": "ContractStringParam",
+         "param": "Contractor",
+         "value": "@giver_test"
+        }
+       ],
+       "boolParamOverrides": [
+        {
+         "_type": "ContractBoolParam",
+         "param": "Illegal",
+         "value": false
+        }
+       ],
+       "modifierOverrides": []
+      },
+      "factionReputation": "FactionReputation.TestFaction",
+      "reputationScope": "SReputationScopeParams.TestScope",
+      "contracts": [
+       {
+        "_type": "CareerContract",
+        "notForRelease": false,
+        "workInProgress": false,
+        "debugName": "Test_Main",
+        "template": "ContractTemplate.Test",
+        "required_active_scenarios": [],
+        "paramOverrides": {
+         "_type": "ContractParamOverrides",
+         "stringParamOverrides": [
+          {
+           "_type": "ContractStringParam",
+           "param": "Title",
+           "value": "@title_main"
+          },
+          {
+           "_type": "ContractStringParam",
+           "param": "Description",
+           "value": "@desc_main"
+          }
+         ],
+         "boolParamOverrides": [],
+         "propertyOverrides": [],
+         "modifierOverrides": []
+        },
+        "subContracts": [
+         {
+          "_type": "SubContract",
+          "stringParamOverrides": [],
+          "additionalPrerequisites": [
+           {
+            "_type": "ContractPrerequisite_Locality",
+            "localityAvailable": "MissionLocality.RegionY"
+           }
+          ],
+          "modifierOverrides": []
+         }
+        ],
+        "additionalPrerequisites": [
+         {
+          "_type": "ContractPrerequisite_Locality",
+          "localityAvailable": "MissionLocality.RegionX"
+         },
+         {
+          "_type": "ContractPrerequisite_CompletedContractTags",
+          "requiredCompletedContractTags": {
+           "_type": "TagList",
+           "tags": [
+            "Tag.intro"
+           ]
+          },
+          "requiredCountValue": 1,
+          "excludedCompletedContractTags": {
+           "_type": "TagList",
+           "tags": []
+          },
+          "excludedCountValue": 1
+         }
+        ],
+        "contractPlugins": [],
+        "contractResults": {
+         "_type": "ContractResults",
+         "contractResults": [
+          {
+           "_type": "ContractResult_CalculatedReward",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ]
+          },
+          {
+           "_type": "BlueprintRewards",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ],
+           "chance": 1.0,
+           "blueprintPool": "BlueprintPoolRecord.Pool_Main"
+          },
+          {
+           "_type": "BlueprintRewards",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ],
+           "chance": 1.0,
+           "blueprintPool": "BlueprintPoolRecord.Pool_EvContract"
+          }
+         ]
+        },
+        "minStanding": "SReputationStandingParams.Rank1",
+        "maxStanding": null
+       },
+       {
+        "_type": "CareerContract",
+        "notForRelease": false,
+        "workInProgress": false,
+        "debugName": "Test_Gated",
+        "template": "ContractTemplate.Test",
+        "required_active_scenarios": [
+         "MissionScenario.Scen_Off"
+        ],
+        "paramOverrides": {
+         "_type": "ContractParamOverrides",
+         "stringParamOverrides": [
+          {
+           "_type": "ContractStringParam",
+           "param": "Title",
+           "value": "@title_gated"
+          }
+         ],
+         "boolParamOverrides": [],
+         "propertyOverrides": [],
+         "modifierOverrides": []
+        },
+        "subContracts": [],
+        "additionalPrerequisites": [],
+        "contractPlugins": [],
+        "contractResults": {
+         "_type": "ContractResults",
+         "contractResults": [
+          {
+           "_type": "ContractResult_CalculatedReward",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ]
+          },
+          {
+           "_type": "BlueprintRewards",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ],
+           "chance": 1.0,
+           "blueprintPool": "BlueprintPoolRecord.Pool_Gated"
+          }
+         ]
+        },
+        "minStanding": "SReputationStandingParams.Rank1",
+        "maxStanding": null
+       },
+       {
+        "_type": "CareerContract",
+        "notForRelease": true,
+        "workInProgress": false,
+        "debugName": "Test_Nfr",
+        "template": "ContractTemplate.Test",
+        "required_active_scenarios": [],
+        "paramOverrides": {
+         "_type": "ContractParamOverrides",
+         "stringParamOverrides": [
+          {
+           "_type": "ContractStringParam",
+           "param": "Title",
+           "value": "@title_nfr"
+          }
+         ],
+         "boolParamOverrides": [],
+         "propertyOverrides": [],
+         "modifierOverrides": []
+        },
+        "subContracts": [],
+        "additionalPrerequisites": [],
+        "contractPlugins": [],
+        "contractResults": {
+         "_type": "ContractResults",
+         "contractResults": [
+          {
+           "_type": "ContractResult_CalculatedReward",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ]
+          },
+          {
+           "_type": "BlueprintRewards",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ],
+           "chance": 1.0,
+           "blueprintPool": "BlueprintPoolRecord.Pool_Nfr"
+          }
+         ]
+        },
+        "minStanding": "SReputationStandingParams.Rank1",
+        "maxStanding": null
+       },
+       {
+        "_type": "CareerContract",
+        "notForRelease": false,
+        "workInProgress": false,
+        "debugName": "Test_Feed",
+        "template": "ContractTemplate.Test",
+        "required_active_scenarios": [
+         "MissionScenario.Scen_On"
+        ],
+        "paramOverrides": {
+         "_type": "ContractParamOverrides",
+         "stringParamOverrides": [
+          {
+           "_type": "ContractStringParam",
+           "param": "Title",
+           "value": "@title_feed"
+          }
+         ],
+         "boolParamOverrides": [],
+         "propertyOverrides": [],
+         "modifierOverrides": []
+        },
+        "subContracts": [],
+        "additionalPrerequisites": [],
+        "contractPlugins": [
+         {
+          "_type": "SContractPlugin_SScenarioProgress",
+          "scenarioProgressRecord": "ScenarioProgress.Prog_Test"
+         },
+         {
+          "_type": "SContractPlugin_SScenarioProgress",
+          "scenarioProgressRecord": "ScenarioProgress.Prog_Test2"
+         }
+        ],
+        "contractResults": {
+         "_type": "ContractResults",
+         "contractResults": [
+          {
+           "_type": "ContractResult_CalculatedReward",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ]
+          }
+         ]
+        },
+        "minStanding": "SReputationStandingParams.Rank1",
+        "maxStanding": null
+       }
+      ]
+     }
+    ],
+    "_type": "ContractGenerator"
+   }
+  },
+  {
+   "name": "ScenarioProgress.Prog_Test",
+   "struct": "ScenarioProgress",
+   "file": "libs/foundry/records/test/prog_test.xml",
+   "guid": "",
+   "data": {
+    "factionRewardTiers": [
+     {
+      "_type": "SScenarioProgressRewardsTiers",
+      "faction": null,
+      "tierProgressions": [
+       {
+        "_type": "STierProgressions",
+        "progressionText": "@prog_text",
+        "periodMissionScenario": null,
+        "tierRewards": [
+         {
+          "_type": "STierReward",
+          "minPoints": 500,
+          "blueprintPool": [
+           "BlueprintPoolRecord.Pool_Event"
+          ]
+         },
+         {
+          "_type": "STierReward",
+          "minPoints": 900,
+          "blueprintPool": [
+           "BlueprintPoolRecord.Pool_EvContract"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "_type": "ScenarioProgress"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Plant",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/plant.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "PowerPlant",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_plant",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Plant",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_plant.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.VehicleComponentS1",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Plant"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 1,
+          "hours": 2,
+          "minutes": 3,
+          "seconds": 4.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 3,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [
+             {
+              "_type": "CraftingCostContext_ResultGameplayPropertyModifiers",
+              "gameplayPropertyModifiers": {
+               "_type": "CraftingGameplayPropertyModifiers_List",
+               "gameplayPropertyModifiers": [
+                {
+                 "_type": "CraftingGameplayPropertyModifierCommon",
+                 "gameplayPropertyRecord": "CraftingGameplayPropertyDef.GPP_Test_Strength",
+                 "valueRanges": [
+                  {
+                   "_type": "CraftingGameplayPropertyModifierValueRange_LinearIntegerAdditive",
+                   "startQuality": 0,
+                   "endQuality": 499,
+                   "additiveModifierAtStart": -1,
+                   "additiveModifierAtEnd": -1
+                  },
+                  {
+                   "_type": "CraftingGameplayPropertyModifierValueRange_LinearIntegerAdditive",
+                   "startQuality": 500,
+                   "endQuality": 1000,
+                   "additiveModifierAtStart": 0,
+                   "additiveModifierAtEnd": 1
+                  }
+                 ]
+                }
+               ]
+              }
+             }
+            ],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "CORE",
+             "displayName": "@slot_core"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Testium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.3
+              },
+              "minQuality": 1
+             }
+            ]
+           },
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "MIX",
+             "displayName": "@slot_mix"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [
+               {
+                "_type": "CraftingCostContext_QuantityMultiplier",
+                "multiplier": 1.15
+               },
+               {
+                "_type": "CraftingCostContext_ResultGameplayPropertyModifiers",
+                "gameplayPropertyModifiers": {
+                 "_type": "CraftingGameplayPropertyModifiers_List",
+                 "gameplayPropertyModifiers": [
+                  {
+                   "_type": "CraftingGameplayPropertyModifierCommon",
+                   "gameplayPropertyRecord": "CraftingGameplayPropertyDef.GPP_Test_Weight",
+                   "valueRanges": [
+                    null
+                   ]
+                  }
+                 ]
+                }
+               }
+              ],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.1
+              },
+              "minQuality": 1
+             }
+            ]
+           },
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "PAIR",
+             "displayName": "@slot_pair"
+            },
+            "count": 2,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Testium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.01
+              },
+              "minQuality": 1
+             },
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.01
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Partial",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/partial.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Legs",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_partial",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Partial",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_partial.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Partial"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 2,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           },
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Testium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.01
+              },
+              "minQuality": 1
+             }
+            ]
+           },
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Gemstone",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.01
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Hnfr",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/hnfr.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Legs",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_hnfr",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Hnfr",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_hnfr.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Hnfr"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Hwip",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/hwip.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Legs",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_hwip",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Hwip",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_hwip.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Hwip"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Broker",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/broker.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Legs",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_broker",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Broker",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_broker.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Broker"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Tflag",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/tflag.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Legs",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_tflag",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Tflag",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_tflag.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Tflag"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Zero",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/zero.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Legs",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_zero",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Zero",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_zero.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Zero"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.TempOff",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/tempoff.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Legs",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_tempoff",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_TempOff",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_tempoff.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.TempOff"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Temp",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/temp.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Legs",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_temp",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Temp",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_temp.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Temp"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.EvContract",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/evcontract.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Legs",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_evcontract",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_EvContract",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_evcontract.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.EvContract"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.EvGated",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/evgated.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Legs",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_evgated",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_EvGated",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_evgated.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.EvGated"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.EvWip",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/evwip.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Legs",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_evwip",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_EvWip",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_evwip.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.EvWip"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Zthing",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/zthing.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Legs",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_tmpl",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Zthing",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_zthing.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Zthing"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "EntityClassDefinition.Noname_SCItem",
+   "struct": "EntityClassDefinition",
+   "file": "libs/foundry/records/test/noname_scitem.xml",
+   "guid": "",
+   "data": {
+    "Components": [
+     {
+      "_type": "SAttachableComponentParams",
+      "AttachDef": {
+       "_type": "SItemDefinition",
+       "Type": "Char_Armor_Legs",
+       "SubType": "UNDEFINED",
+       "Size": 1,
+       "Grade": 1,
+       "Manufacturer": "SCItemManufacturer.ACME",
+       "Localization": {
+        "_type": "SCItemLocalization",
+        "Name": "@item_noname",
+        "Description": ""
+       }
+      }
+     }
+    ],
+    "_type": "EntityClassDefinition"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Noname_SCItem",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_noname_scitem.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Noname_SCItem"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "CraftingBlueprintRecord.BP_CRAFT_Ghost",
+   "struct": "CraftingBlueprintRecord",
+   "file": "libs/foundry/records/test/bp_craft_ghost.xml",
+   "guid": "",
+   "data": {
+    "blueprint": {
+     "_type": "CraftingBlueprint",
+     "category": "BlueprintCategoryRecord.FPSArmours",
+     "blueprintName": "@LOC_PLACEHOLDER",
+     "processSpecificData": {
+      "_type": "CraftingProcess_Creation",
+      "entityClass": "EntityClassDefinition.Nothing_There"
+     },
+     "tiers": [
+      {
+       "_type": "CraftingBlueprintTier",
+       "research": null,
+       "recipe": {
+        "_type": "CraftingRecipe",
+        "processSpecificData": null,
+        "results": null,
+        "costs": {
+         "_type": "CraftingRecipeCosts",
+         "optionalCosts": [],
+         "craftTime": {
+          "_type": "TimeValue_Partitioned",
+          "days": 0,
+          "hours": 0,
+          "minutes": 3,
+          "seconds": 20.0
+         },
+         "mandatoryCost": {
+          "_type": "CraftingCost_Select",
+          "context": [
+           {
+            "_type": "CraftingCostContext_ResultCompositionInclusion",
+            "option": "Include"
+           }
+          ],
+          "nameInfo": {
+           "_type": "CraftingNameInfo",
+           "debugName": "ASPECTS",
+           "displayName": "@LOC_PLACEHOLDER"
+          },
+          "count": 1,
+          "options": [
+           {
+            "_type": "CraftingCost_Select",
+            "context": [],
+            "nameInfo": {
+             "_type": "CraftingNameInfo",
+             "debugName": "SHELL",
+             "displayName": "@slot_shell"
+            },
+            "count": 1,
+            "options": [
+             {
+              "_type": "CraftingCost_Resource",
+              "context": [],
+              "resource": "ResourceType.Plainium",
+              "quantity": {
+               "_type": "SStandardCargoUnit",
+               "standardCargoUnits": 0.02
+              },
+              "minQuality": 1
+             }
+            ]
+           }
+          ]
+         }
+        }
+       }
+      }
+     ]
+    },
+    "_type": "CraftingBlueprintRecord"
+   }
+  },
+  {
+   "name": "BlueprintPoolRecord.Pool_Weighted",
+   "struct": "BlueprintPoolRecord",
+   "file": "libs/foundry/records/test/pool_weighted.xml",
+   "guid": "",
+   "data": {
+    "blueprintRewards": [
+     {
+      "_type": "BlueprintReward",
+      "weight": 2.5,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_Plant"
+     },
+     {
+      "_type": "BlueprintReward",
+      "weight": 0.5,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_Partial"
+     }
+    ],
+    "_type": "BlueprintPoolRecord"
+   }
+  },
+  {
+   "name": "BlueprintPoolRecord.Pool_Hnfr",
+   "struct": "BlueprintPoolRecord",
+   "file": "libs/foundry/records/test/pool_hnfr.xml",
+   "guid": "",
+   "data": {
+    "blueprintRewards": [
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_Hnfr"
+     }
+    ],
+    "_type": "BlueprintPoolRecord"
+   }
+  },
+  {
+   "name": "BlueprintPoolRecord.Pool_Hwip",
+   "struct": "BlueprintPoolRecord",
+   "file": "libs/foundry/records/test/pool_hwip.xml",
+   "guid": "",
+   "data": {
+    "blueprintRewards": [
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_Hwip"
+     }
+    ],
+    "_type": "BlueprintPoolRecord"
+   }
+  },
+  {
+   "name": "BlueprintPoolRecord.Pool_Broker",
+   "struct": "BlueprintPoolRecord",
+   "file": "libs/foundry/records/test/pool_broker.xml",
+   "guid": "",
+   "data": {
+    "blueprintRewards": [
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_Broker"
+     }
+    ],
+    "_type": "BlueprintPoolRecord"
+   }
+  },
+  {
+   "name": "BlueprintPoolRecord.Pool_Tflag",
+   "struct": "BlueprintPoolRecord",
+   "file": "libs/foundry/records/test/pool_tflag.xml",
+   "guid": "",
+   "data": {
+    "blueprintRewards": [
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_Tflag"
+     }
+    ],
+    "_type": "BlueprintPoolRecord"
+   }
+  },
+  {
+   "name": "BlueprintPoolRecord.Pool_Zero",
+   "struct": "BlueprintPoolRecord",
+   "file": "libs/foundry/records/test/pool_zero.xml",
+   "guid": "",
+   "data": {
+    "blueprintRewards": [
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_Zero"
+     }
+    ],
+    "_type": "BlueprintPoolRecord"
+   }
+  },
+  {
+   "name": "BlueprintPoolRecord.Pool_TempOff",
+   "struct": "BlueprintPoolRecord",
+   "file": "libs/foundry/records/test/pool_tempoff.xml",
+   "guid": "",
+   "data": {
+    "blueprintRewards": [
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_TempOff"
+     }
+    ],
+    "_type": "BlueprintPoolRecord"
+   }
+  },
+  {
+   "name": "BlueprintPoolRecord.Pool_Temp",
+   "struct": "BlueprintPoolRecord",
+   "file": "libs/foundry/records/test/pool_temp.xml",
+   "guid": "",
+   "data": {
+    "blueprintRewards": [
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_Temp"
+     }
+    ],
+    "_type": "BlueprintPoolRecord"
+   }
+  },
+  {
+   "name": "BlueprintPoolRecord.Pool_EvContract",
+   "struct": "BlueprintPoolRecord",
+   "file": "libs/foundry/records/test/pool_evcontract.xml",
+   "guid": "",
+   "data": {
+    "blueprintRewards": [
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_EvContract"
+     }
+    ],
+    "_type": "BlueprintPoolRecord"
+   }
+  },
+  {
+   "name": "BlueprintPoolRecord.Pool_EvGated",
+   "struct": "BlueprintPoolRecord",
+   "file": "libs/foundry/records/test/pool_evgated.xml",
+   "guid": "",
+   "data": {
+    "blueprintRewards": [
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_EvGated"
+     }
+    ],
+    "_type": "BlueprintPoolRecord"
+   }
+  },
+  {
+   "name": "BlueprintPoolRecord.Pool_EvWip",
+   "struct": "BlueprintPoolRecord",
+   "file": "libs/foundry/records/test/pool_evwip.xml",
+   "guid": "",
+   "data": {
+    "blueprintRewards": [
+     {
+      "_type": "BlueprintReward",
+      "weight": 1.0,
+      "blueprintRecord": "CraftingBlueprintRecord.BP_CRAFT_EvWip"
+     }
+    ],
+    "_type": "BlueprintPoolRecord"
+   }
+  },
+  {
+   "name": "MissionScenario.Scen_Off2",
+   "struct": "MissionScenario",
+   "file": "libs/foundry/records/test/scen_off2.xml",
+   "guid": "",
+   "data": {
+    "name": "Festival_Scenario",
+    "schedule": {
+     "_type": "MissionScenarioSchedule",
+     "enabled": false
+    },
+    "_type": "MissionScenario"
+   }
+  },
+  {
+   "name": "MissionScenario.Scen_On2",
+   "struct": "MissionScenario",
+   "file": "libs/foundry/records/test/scen_on2.xml",
+   "guid": "",
+   "data": {
+    "name": "Season_Scenario",
+    "schedule": {
+     "_type": "MissionScenarioSchedule",
+     "enabled": true
+    },
+    "_type": "MissionScenario"
+   }
+  },
+  {
+   "name": "ContractTemplate.FlaggedTmpl",
+   "struct": "ContractTemplate",
+   "file": "libs/foundry/records/test/flaggedtmpl.xml",
+   "guid": "",
+   "data": {
+    "notForRelease": true,
+    "workInProgress": false,
+    "_type": "ContractTemplate"
+   }
+  },
+  {
+   "name": "ContractTemplate.Test",
+   "struct": "ContractTemplate",
+   "file": "libs/foundry/records/test/test.xml",
+   "guid": "",
+   "data": {
+    "notForRelease": false,
+    "workInProgress": false,
+    "_type": "ContractTemplate"
+   }
+  },
+  {
+   "name": "MissionBrokerEntry.TestBroker",
+   "struct": "MissionBrokerEntry",
+   "file": "libs/foundry/records/test/testbroker.xml",
+   "guid": "",
+   "data": {
+    "title": "@title_broker",
+    "missionGiver": "@giver_test",
+    "description": null,
+    "_type": "MissionBrokerEntry"
+   }
+  },
+  {
+   "name": "ContractGenerator.TestGen2",
+   "struct": "ContractGenerator",
+   "file": "libs/foundry/records/test/testgen2.xml",
+   "guid": "",
+   "data": {
+    "required_active_scenarios": [
+     "MissionScenario.Scen_On2"
+    ],
+    "generators": [
+     {
+      "_type": "ContractGeneratorHandler_Career",
+      "notForRelease": false,
+      "workInProgress": false,
+      "debugName": "H2_Intro",
+      "required_active_scenarios": [
+       "MissionScenario.Scen_Off2"
+      ],
+      "defaultAvailability": {
+       "_type": "ContractAvailability",
+       "onceOnly": true,
+       "prerequisites": []
+      },
+      "contractParams": {
+       "_type": "ContractParamOverrides",
+       "stringParamOverrides": [
+        {
+         "_type": "ContractStringParam",
+         "param": "Contractor",
+         "value": "@giver_test"
+        }
+       ],
+       "boolParamOverrides": [],
+       "modifierOverrides": []
+      },
+      "factionReputation": "FactionReputation.TestFaction",
+      "reputationScope": "SReputationScopeParams.TestScope",
+      "contracts": [],
+      "introContracts": [
+       {
+        "_type": "CareerContract",
+        "notForRelease": false,
+        "workInProgress": false,
+        "debugName": "Test_Intro",
+        "template": "ContractTemplate.Test",
+        "required_active_scenarios": [],
+        "paramOverrides": {
+         "_type": "ContractParamOverrides",
+         "stringParamOverrides": [
+          {
+           "_type": "ContractStringParam",
+           "param": "Title",
+           "value": "@title_intro"
+          }
+         ],
+         "boolParamOverrides": [],
+         "propertyOverrides": [
+          {
+           "_type": "MissionProperty",
+           "value": {
+            "_type": "MissionPropertyValue_Location",
+            "matchConditions": [
+             {
+              "_type": "DataSetMatchCondition_TagSearch",
+              "tagSearch": [
+               {
+                "_type": "TagSearchTerm",
+                "positiveTags": [
+                 "Tag.planety"
+                ],
+                "negativeTags": []
+               }
+              ]
+             }
+            ]
+           }
+          }
+         ],
+         "modifierOverrides": []
+        },
+        "subContracts": [],
+        "additionalPrerequisites": [
+         {
+          "_type": "ContractPrerequisite_Reputation",
+          "factionReputation": "FactionReputation.TestFaction",
+          "scope": "SReputationScopeParams.TestScope",
+          "exclude": true,
+          "minStanding": "SReputationStandingParams.Rank0",
+          "maxStanding": "SReputationStandingParams.Rank1"
+         }
+        ],
+        "contractPlugins": [],
+        "contractResults": {
+         "_type": "ContractResults",
+         "contractResults": [
+          {
+           "_type": "ContractResult_CalculatedReward",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ]
+          },
+          {
+           "_type": "BlueprintRewards",
+           "missionResults": [
+            false,
+            true,
+            false,
+            false,
+            false
+           ],
+           "chance": 0.25,
+           "blueprintPool": "BlueprintPoolRecord.Pool_Weighted"
+          }
+         ]
+        },
+        "minStanding": "SReputationStandingParams.Rank1",
+        "maxStanding": "SReputationStandingParams.Rank1"
+       }
+      ]
+     },
+     {
+      "_type": "ContractGeneratorHandler_Career",
+      "notForRelease": true,
+      "workInProgress": false,
+      "debugName": "H2_Nfr",
+      "required_active_scenarios": [],
+      "defaultAvailability": {
+       "_type": "ContractAvailability",
+       "onceOnly": false,
+       "prerequisites": []
+      },
+      "contractParams": {
+       "_type": "ContractParamOverrides",
+       "stringParamOverrides": [
+        {
+         "_type": "ContractStringParam",
+         "param": "Contractor",
+         "value": "@giver_test"
+        }
+       ],
+       "boolParamOverrides": [],
+       "modifierOverrides": []
+      },
+      "factionReputation": "FactionReputation.TestFaction",
+      "reputationScope": "SReputationScopeParams.TestScope",
+      "contracts": [
+       {
+        "_type": "CareerContract",
+        "notForRelease": false,
+        "workInProgress": false,
+        "debugName": "Test_HNfr",
+        "template": "ContractTemplate.Test",
+        "required_active_scenarios": [],
+        "paramOverrides": {
+         "_type": "ContractParamOverrides",
+         "stringParamOverrides": [
+          {
+           "_type": "ContractStringParam",
+           "param": "Title",
+           "value": "@title_nfr"
+          }
+         ],
+         "boolParamOverrides": [],
+         "propertyOverrides": [],
+         "modifierOverrides": []
+        },
+        "subContracts": [
+         {
+          "_type": "SubContract",
+          "stringParamOverrides": [],
+          "additionalPrerequisites": [],
+          "modifierOverrides": [
+           {
+            "_type": "MissionModifier_TemporaryBlueprint",
+            "modifierName": "tempBP",
+            "enabled": true,
+            "blueprintPool": "BlueprintPoolRecord.Pool_Temp"
+           }
+          ]
+         }
+        ],
+        "additionalPrerequisites": [],
+        "contractPlugins": [],
+        "contractResults": {
+         "_type": "ContractResults",
+         "contractResults": [
+          {
+           "_type": "ContractResult_CalculatedReward",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ]
+          },
+          {
+           "_type": "BlueprintRewards",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ],
+           "chance": 1.0,
+           "blueprintPool": "BlueprintPoolRecord.Pool_Hnfr"
+          }
+         ]
+        },
+        "minStanding": "SReputationStandingParams.Rank1",
+        "maxStanding": null
+       }
+      ],
+      "introContracts": []
+     },
+     {
+      "_type": "ContractGeneratorHandler_Career",
+      "notForRelease": false,
+      "workInProgress": true,
+      "debugName": "H2_Wip",
+      "required_active_scenarios": [],
+      "defaultAvailability": {
+       "_type": "ContractAvailability",
+       "onceOnly": false,
+       "prerequisites": []
+      },
+      "contractParams": {
+       "_type": "ContractParamOverrides",
+       "stringParamOverrides": [
+        {
+         "_type": "ContractStringParam",
+         "param": "Contractor",
+         "value": "@giver_test"
+        }
+       ],
+       "boolParamOverrides": [],
+       "modifierOverrides": []
+      },
+      "factionReputation": "FactionReputation.TestFaction",
+      "reputationScope": "SReputationScopeParams.TestScope",
+      "contracts": [
+       {
+        "_type": "CareerContract",
+        "notForRelease": false,
+        "workInProgress": false,
+        "debugName": "Test_HWip",
+        "template": "ContractTemplate.Test",
+        "required_active_scenarios": [],
+        "paramOverrides": {
+         "_type": "ContractParamOverrides",
+         "stringParamOverrides": [
+          {
+           "_type": "ContractStringParam",
+           "param": "Title",
+           "value": "@title_nfr"
+          }
+         ],
+         "boolParamOverrides": [],
+         "propertyOverrides": [],
+         "modifierOverrides": []
+        },
+        "subContracts": [],
+        "additionalPrerequisites": [],
+        "contractPlugins": [
+         {
+          "_type": "SContractPlugin_SScenarioProgress",
+          "scenarioProgressRecord": "ScenarioProgress.Prog_Test3"
+         }
+        ],
+        "contractResults": {
+         "_type": "ContractResults",
+         "contractResults": [
+          {
+           "_type": "ContractResult_CalculatedReward",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ]
+          },
+          {
+           "_type": "BlueprintRewards",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ],
+           "chance": 1.0,
+           "blueprintPool": "BlueprintPoolRecord.Pool_Hwip"
+          }
+         ]
+        },
+        "minStanding": "SReputationStandingParams.Rank1",
+        "maxStanding": null
+       }
+      ],
+      "introContracts": []
+     },
+     {
+      "_type": "ContractGeneratorHandler_Career",
+      "notForRelease": false,
+      "workInProgress": false,
+      "debugName": "H2_Misc",
+      "required_active_scenarios": [],
+      "defaultAvailability": {
+       "_type": "ContractAvailability",
+       "onceOnly": false,
+       "prerequisites": []
+      },
+      "contractParams": {
+       "_type": "ContractParamOverrides",
+       "stringParamOverrides": [
+        {
+         "_type": "ContractStringParam",
+         "param": "Contractor",
+         "value": "@giver_test"
+        }
+       ],
+       "boolParamOverrides": [],
+       "modifierOverrides": []
+      },
+      "factionReputation": "FactionReputation.TestFaction",
+      "reputationScope": "SReputationScopeParams.TestScope",
+      "contracts": [
+       {
+        "_type": "CareerContract",
+        "notForRelease": false,
+        "workInProgress": false,
+        "debugName": "Test_Broker",
+        "template": "ContractTemplate.Test",
+        "required_active_scenarios": [],
+        "paramOverrides": {
+         "_type": "ContractParamOverrides",
+         "stringParamOverrides": [],
+         "boolParamOverrides": [],
+         "propertyOverrides": [],
+         "modifierOverrides": []
+        },
+        "subContracts": [],
+        "additionalPrerequisites": [],
+        "contractPlugins": [],
+        "contractResults": {
+         "_type": "ContractResults",
+         "contractResults": [
+          {
+           "_type": "ContractResult_CalculatedReward",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ]
+          },
+          {
+           "_type": "BlueprintRewards",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ],
+           "chance": 1.0,
+           "blueprintPool": "BlueprintPoolRecord.Pool_Broker"
+          }
+         ]
+        },
+        "minStanding": "SReputationStandingParams.Rank1",
+        "maxStanding": null,
+        "missionBrokerEntry": "MissionBrokerEntry.TestBroker"
+       },
+       {
+        "_type": "CareerContract",
+        "notForRelease": false,
+        "workInProgress": false,
+        "debugName": "Test_TFlag",
+        "template": "ContractTemplate.FlaggedTmpl",
+        "required_active_scenarios": [],
+        "paramOverrides": {
+         "_type": "ContractParamOverrides",
+         "stringParamOverrides": [
+          {
+           "_type": "ContractStringParam",
+           "param": "Title",
+           "value": "@title_nfr"
+          }
+         ],
+         "boolParamOverrides": [],
+         "propertyOverrides": [],
+         "modifierOverrides": []
+        },
+        "subContracts": [],
+        "additionalPrerequisites": [],
+        "contractPlugins": [],
+        "contractResults": {
+         "_type": "ContractResults",
+         "contractResults": [
+          {
+           "_type": "ContractResult_CalculatedReward",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ]
+          },
+          {
+           "_type": "BlueprintRewards",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ],
+           "chance": 1.0,
+           "blueprintPool": "BlueprintPoolRecord.Pool_Tflag"
+          }
+         ]
+        },
+        "minStanding": "SReputationStandingParams.Rank1",
+        "maxStanding": null
+       },
+       {
+        "_type": "CareerContract",
+        "notForRelease": false,
+        "workInProgress": false,
+        "debugName": "Test_Zero",
+        "template": "ContractTemplate.Test",
+        "required_active_scenarios": [],
+        "paramOverrides": {
+         "_type": "ContractParamOverrides",
+         "stringParamOverrides": [
+          {
+           "_type": "ContractStringParam",
+           "param": "Title",
+           "value": "@title_nfr"
+          }
+         ],
+         "boolParamOverrides": [],
+         "propertyOverrides": [],
+         "modifierOverrides": []
+        },
+        "subContracts": [],
+        "additionalPrerequisites": [],
+        "contractPlugins": [],
+        "contractResults": {
+         "_type": "ContractResults",
+         "contractResults": [
+          {
+           "_type": "ContractResult_CalculatedReward",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ]
+          },
+          {
+           "_type": "BlueprintRewards",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ],
+           "chance": 1.0,
+           "blueprintPool": "BlueprintPoolRecord.Pool_Zero"
+          }
+         ]
+        },
+        "minStanding": "SReputationStandingParams.Rank1",
+        "maxStanding": null,
+        "generationParams": {
+         "_type": "ContractGenerationParams_Legacy",
+         "maxInstances": 0,
+         "maxInstancesPerPlayer": 0
+        }
+       },
+       {
+        "_type": "CareerContract",
+        "notForRelease": false,
+        "workInProgress": false,
+        "debugName": "Test_TempOff",
+        "template": "ContractTemplate.Test",
+        "required_active_scenarios": [],
+        "paramOverrides": {
+         "_type": "ContractParamOverrides",
+         "stringParamOverrides": [
+          {
+           "_type": "ContractStringParam",
+           "param": "Title",
+           "value": "@title_nfr"
+          }
+         ],
+         "boolParamOverrides": [],
+         "propertyOverrides": [],
+         "modifierOverrides": [
+          {
+           "_type": "MissionModifier_TemporaryBlueprint",
+           "modifierName": "tempBP",
+           "enabled": false,
+           "blueprintPool": "BlueprintPoolRecord.Pool_TempOff"
+          }
+         ]
+        },
+        "subContracts": [],
+        "additionalPrerequisites": [],
+        "contractPlugins": [],
+        "contractResults": {
+         "_type": "ContractResults",
+         "contractResults": [
+          {
+           "_type": "ContractResult_CalculatedReward",
+           "missionResults": [
+            true,
+            false,
+            false,
+            false,
+            false
+           ]
+          }
+         ]
+        },
+        "minStanding": "SReputationStandingParams.Rank1",
+        "maxStanding": null
+       }
+      ],
+      "introContracts": []
+     }
+    ],
+    "_type": "ContractGenerator"
+   }
+  },
+  {
+   "name": "ScenarioProgress.Prog_Test2",
+   "struct": "ScenarioProgress",
+   "file": "libs/foundry/records/test/prog_test2.xml",
+   "guid": "",
+   "data": {
+    "factionRewardTiers": [
+     {
+      "_type": "SScenarioProgressRewardsTiers",
+      "faction": null,
+      "tierProgressions": [
+       {
+        "_type": "STierProgressions",
+        "progressionText": "@prog_text",
+        "periodMissionScenario": "MissionScenario.Scen_Off",
+        "tierRewards": [
+         {
+          "_type": "STierReward",
+          "minPoints": 100,
+          "blueprintPool": [
+           "BlueprintPoolRecord.Pool_EvGated"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "_type": "ScenarioProgress"
+   }
+  },
+  {
+   "name": "ScenarioProgress.Prog_Test3",
+   "struct": "ScenarioProgress",
+   "file": "libs/foundry/records/test/prog_test3.xml",
+   "guid": "",
+   "data": {
+    "factionRewardTiers": [
+     {
+      "_type": "SScenarioProgressRewardsTiers",
+      "faction": null,
+      "tierProgressions": [
+       {
+        "_type": "STierProgressions",
+        "progressionText": "@prog_text",
+        "periodMissionScenario": null,
+        "tierRewards": [
+         {
+          "_type": "STierReward",
+          "minPoints": 100,
+          "blueprintPool": [
+           "BlueprintPoolRecord.Pool_EvWip"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "_type": "ScenarioProgress"
+   }
+  }
+ ]
+}
