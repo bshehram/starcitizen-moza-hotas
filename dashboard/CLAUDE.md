@@ -98,12 +98,48 @@ and from inside `dashboard/` to prove it.
 ## Running
 
 ```sh
-python -m unittest discover -s dashboard/tests          # the whole suite, from the project root
+python dashboard/tests/run_parallel.py                  # the whole suite, in parallel (-j 10): the usual way
+python dashboard/tests/run_parallel.py -p "test_page*.py"   # some files, in parallel
+python -m unittest discover -s dashboard/tests -p test_cli.py   # one file; without -p, the whole suite in one process
 python dashboard/scdash.py timeline                     # the current Game.log
 python dashboard/scdash.py timeline "26 Nov 26 (15 11 12)"   # a backup, by a piece of its name
 python dashboard/scdash.py timeline <log> --json        # the same as data; --all adds minor lines
 python dashboard/scdash.py timeline --list --since 2026-11-26   # sessions: local start, length, how it ended
 ```
+
+**The routine (the user, 2026-11-30):** for a small change, run the test files it touches; the
+whole suite, through `tests/run_parallel.py`, before any stage or fix round goes onto `main`.
+
+**The parallel runner** (`tests/run_parallel.py`, standard library only, not named `test_*`, so
+`discover` never runs it; its own tests are `tests/test_run_parallel.py`, 10, about 26 s; built by
+T113):
+
+- **Units.** Each test file runs as its own `python -m unittest discover -s dashboard/tests -p
+  <file>`; a file whose last run took 150 s or more (`SPLIT_ABOVE`: today the three page files) is
+  split into one unit per class with `-k <module>.<Class>.*` (a file's `setUpModule` and
+  `tearDownModule` run once in every unit's process). At most `-j` at once (default 10), longest
+  first, from a timing record in `%TEMP%\scdash-tests\timings.json` (only units that reached
+  unittest's summary are recorded) and the script's estimates before one exists. `--list` prints
+  the plan, `--serial` runs the same units one at a time; the rest is in `--help`.
+- **Output.** One log per unit in `%TEMP%\scdash-tests\run-<time>-<pid>\`; on the console a line per
+  unit, each failing unit's blocks, the total in unittest's own form (with `units not finished=N`
+  for a unit cut at its limit, crashed before its summary or not started), the wall time and what
+  the run used. Exit 1 on any failure, 130 after Ctrl+C or Ctrl+Break.
+- **Processes.** Every test process is the runner's child, in its job object (kill on close, no
+  breakaway); it ends only processes it started, through their handles (a unit past `--limit`, 45
+  min, and every running unit on Ctrl+C). Killed, it takes everything with it **[seen: 70 processes,
+  41 of them Edge's, gone at the first look]**.
+- **Measured [seen 2026-11-30, an export of `6895cce`, the game not running]:** serial `discover`
+  1692 tests in 2162 s; the runner the same 1692, same skips and expected failure, at every `-j`:
+  -j 4 583 s, -j 8 302 s, -j 10 223 to 256 s, -j 12 212 to 227 s. From -j 10 the wall time is one
+  class, `test_page_browser.FrameInTheBrowser` (212 to 231 s), not CPU (2.5 to 2.7 of 12 cores) or
+  memory (5.3 to 5.8 GB committed at -j 10): the tests mostly wait.
+- **Found under load:** `test_window_game.TicketWithTheGame` failed once in 9 parallel runs (and once
+  in a serial run beside another suite): `GameCase.service` returned when the port answered, before
+  `start_reading` had looked for the game. It now also waits for that first look (`probe.calls >= 1`).
+- **The test browsers leave dead "SC Dashboard" entries in Windows' Alt+Tab** (a force-ended Edge
+  never unregisters its tabs; an Explorer restart clears them, seen 2026-11-30): `T114` fixes it in
+  the tests; until then many runs at high `-j` add many such entries.
 
 `--list` reads only each file's first 4 KB and last 64 KB (`<SystemQuit>` was always in the last
 714 bytes), so it lists all 409 backups in about 0.2 s. A `PSOCacheGen ...log` is skipped by name:
