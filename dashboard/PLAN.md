@@ -11,15 +11,34 @@ monitor connected** (below), landed settings S3 (`6d66d85`), a test fix (`b976a8
 4b-C (`201559f`, merged onto S3 by a Worker), and ran the second-display checks (`T008`); then
 the side-screen fix (`23fbc0f`), the dashboard Claude's prompt (`c9d29b0`), the S4 design
 (`c4bd616`), **terminal 4b-D, the panel** (`6e396f5`), **telemetry 6b-C, the ship band and the
-balance** (`93230e5`) and a page timing fix (`48f769a`). **The terminal is on in the live
-settings** since 2:56 PM (`terminal.enabled`, `terminal.brief` = `prompts/SCBOT-DASHBOARD.md` and
-its note, in `dashboard/data/config.json`, until S4-A makes those the defaults), and the user saw
-Claude running in the panel at 2:58 PM. **In flight at 3:35 PM:** S4-A, the switch's service side
-(`T106`, worktree `.claude/worktrees/T106`), the move of root `CLAUDE.md` §6 to
-`reference/ISSUES.md` (`T109`), and the terminal region at 25 % in portrait (`T108`); queued after
-them: S4-B, quieter Claude start-up (`T110`), the guard's DASH label (`T105`). Each task's brief is
-in `.claude/scbot/queue/`, its notes in `.claude/scbot/notes/<id>/`. Written 2026-11-26, reviewed
-2026-11-27 against the user's logs and this PC (corrections are marked **[seen 2026-11-27]**).
+balance** (`93230e5`), a page timing fix (`48f769a`), the move of root `CLAUDE.md` §6 to
+`reference/ISSUES.md` (`6895cce`), **S4-A, the terminal switch's service side** (`65f4607`) and
+**the terminal at a quarter of the page in portrait** (`e174dea`). **The terminal is on in the
+live settings** since 2:56 PM, and the user saw Claude running in the panel at 2:58 PM; the live
+service runs `65f4607` (restarted at about 4:58 PM).
+
+**Next session, in order** (the queue, `python tools/scbot.py queue list`, has each with its notes):
+1. **`T114`, the dead Alt+Tab entries:** test browsers ended by force leave Edge tabs registered
+   with Windows; the user counted 30+ "SC Dashboard" entries, and an Explorer restart cleared them
+   (confirmed). Fix in the tests (the user's choice), proven with the user's count. **Before the
+   parallel runner is used at high `-j`.**
+2. **`T113`, the parallel runner** (the user: "do 1 and 2"; the 5900X has 12 cores): see its queue
+   entry for where it stands at the close. With it, the routine the user set: for a small change,
+   the test files it touches; the whole suite, through the runner, before any stage or fix round
+   goes onto `main`.
+3. **S4-B, the switch in the pop-up** (`T107`; the design's S4-B brief, `design/settings/S4-terminal-switch.md`;
+   its queue note carries what S4-A's review left: the untested rule that off clears the kept
+   output, and the README's "/resume named Dashboard" stated as fact).
+4. **`T110`**, quieter Claude start-up (two documented variables in the child's environment), then
+   **`T115`**, the window test's race under load, and **`T105`**, the guard's DASH label (a reinstall:
+   the user's OK).
+5. Then the queue as before: `T059`, actions C2 (`T024`), scan readings (`T063`), loose ends.
+   With `terminal.brief` now defaulting to the dashboard prompt (S4-A), the two brief keys in the
+   live `config.json` are redundant: harmless, remove them when convenient.
+
+Each task's brief is in `.claude/scbot/queue/`, its notes in `.claude/scbot/notes/<id>/`. Written
+2026-11-26, reviewed 2026-11-27 against the user's logs and this PC (corrections are marked
+**[seen 2026-11-27]**).
 
 **The side monitor, 2026-11-30 [seen at 8:11 AM in `winutil.monitors()`]:** to the left of the
 main 4K screen, in portrait, 1080x1920, bottom edges aligned (Windows bounds -1080,240 to
@@ -112,8 +131,10 @@ quotes.*
   `git diff --stat 1858d1f` over `MOZA.xml`, `web/rig/` and `tools/regen_cards.py`]**, so the rig
   reference still marks 14 rows flown and 20 unverified.
 - **Worktrees.** The seventh session's `T043`, `T027` and `merge-trial2`, and this session's merge
-  copy `T027m`, are removed with their branches, with the user's OK (about 9:30 AM, after the lead
-  checked each one's change against `main`). In use: `T098`, `T032`, `T028`, each from `201559f`.
+  copy `T027m`, are removed with their branches, with the user's OK (about 9:30 AM). Left at the
+  close, every one's change on `main`: `T098`, `T028`, `T028m`, `T032`, `T032m`, `T032n`, `T106`,
+  `T108`, `T109`, removed with their branches at about 5:05 PM with the user's OK. Only `T113` (the
+  parallel runner, its own entry's) remains.
 - **Start at "The work queue" below: "Next, in order", then the item it names.**
 
 ### What exists on `main`
@@ -459,6 +480,12 @@ blocked a commit.
   overflows with "Quantum travel" and "other order" (row one, with or without the balance; a
   12:xx PM clock is wider than an 11:16 AM one); with three alerts and a hand pick, Idle (1080x1920,
   terminal on) scrolls by 11 px and Preflight (1920x1080, terminal on) by 4 px.
+- **Left by the terminal's quarter** (`e174dea`, its review): in portrait windows about 1100 px
+  tall or less the terminal's "missing" state cuts its "Enter: look again" button by 13 px (seen at
+  900x1000 and 700x1000; not on the side monitor, where the band is 480 px); a floor such as
+  `max(25cqh, 300px)` would fix it, with `PortraitBand`'s pinned lengths. `TerminalOn.test_2`
+  reads only the 18 visible rows, so the stand-in's long hello line can push "mode" off screen
+  (failed once in a full run, passed 4 of 4 alone).
 - **Left by the fit fix** (`48f769a`, `T100`'s round 3): a later tick that makes a live text wider
   (a count-up gaining a digit) changes the view's content but not its region, so nothing fits it
   again until the next message or resize; rare.
