@@ -149,6 +149,15 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   (a Claude Code settings change: the user's OK first). It must keep two properties: it
   fails open, and it only ever refuses a new tool call, never ends an agent.
   `test_scbot.py` runs entirely in temporary folders.
+  Labels are `SCBOT-N`, and `DASH-N` for the dashboard's terminal session (since 2026-11-30),
+  which the panel marks with `SCBOT_SESSION_KIND=dashboard` in Claude's environment; such a
+  session's start closes every other live dashboard record the way `close --force` does, and a
+  prompt from one closed so opens it again ([`../prompts/CLAUDE.md`](../prompts/CLAUDE.md),
+  *Labels*). Its tests are the `Dashboard` class (17) and one `check` test in `Install`. Each rule
+  was taken out of a copy, by the builder's script and the reviewer's (git-ignored, in
+  `.claude/scbot/notes/T105/` and `T128/`), in the fix round of 2026-11-30: 30 of 30 caught, and
+  of the reviewer's 30, 28 caught and 2 equivalent (`prompt-files-entry-gone`,
+  `handover-busy-drops-partial`).
 
 - **`gameplan.py` keeps the game plan page and the dashboard's plan in step** (the page is
   `gameplan/index.html`, git-ignored; its design is `gameplan/design/DESIGN.md`, also ignored).
@@ -171,7 +180,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     the page, each section at its own full height with the folds as the page opens them: a first
     headless run per width reads every section's height from a copy of the page in a temporary folder
     (`measure_page`, `<base>` on the page's folder), and each window is that height plus 40 px, up to
-    32,000 (the tallest window headless Edge was seen to draw whole; a taller section is cut and its
+    32,000 (headless Edge runs with `--disable-features=msWindowTabManagerPublic`, so no dead page is left in
+    the Alt+Tab list, as in the dashboard's tests since T114; the tallest window headless Edge was seen to draw whole; a taller section is cut and its
     line says so). A section whose height could not be read gets the old fixed window, and the run
     says so. `--page`, `--state`, `--plan-out`, `--history`, `--ref`, `--rig`, `--dashboard`, `--prices`, `--blueprints` and
     `--out` move any path; `shots --widths 3840,1080` replaces the two widths (the knowledge-base build used `--page gameplan/index.new.html`).
@@ -190,7 +200,25 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     marked with its row's day; the refined ore, else the raw "(Ore)" row, labeled "as ore"),
     `ore-uses ORE` (every item a player blueprint makes from the ore, from `gameplan/data/ref/blueprints.json`,
     finishes folded), `ore-chips ORE` (the card header's chips: how it is mined, its tier, how many
-    player blueprints take it), `ore-index` (one row per ore in the three groups; raw-ore prices labeled), `recipe-held ID`, `held-other` (every lot of an ore
+    player blueprints take it), `ore-index` (one row per ore in the three groups; raw-ore prices labeled),
+    `bp-owned` (the blueprints owned, from the state file's `blueprints`, each linking to its entry; a name that
+    matches no record, or several and names none in `record`, stops the build), `bp-catalog` (each group with
+    its count, the pools, the records left out by class), `bp-group GROUP` (`armor`, `personal-weapons`,
+    `ship-components`, `ship-weapons`: a fold per subgroup, open; one closed entry per item with its finishes
+    under it; an armor set one entry with one table when its pieces share their slots; recipe, what each
+    material's quality changes, craft time, the owned line, and How to get it, from every record of the entry,
+    finishes included: a line per pool that holds the item or a finish (naming which), its awards grouped by
+    giver and board title, legal before illegal, easiest rank first, then the records no pool holds. A rank
+    prints as the table's band ("needs Neutral (0) to Jr. Contractor (800)"; a band reaches to the end of its
+    top rank: worked out); against the state file's standing it reads "Needs N more", "Reached", "Past this
+    band", or "Neutral: open to anyone" for an open band from Neutral; beside each award the setting from
+    `contracts.json`, else its kind, else nothing; awards not released are counted and left out; the entry's
+    chip is the best source of any of its records), `bp-pools` (every pool once, named by who awards it, with its
+    record, size and members; its awards inside). Anchors: `#bp-<record without BP_CRAFT_, lower case, - for _>`
+    on every player record, `#bp-set-<set>-<model>`, `#bp-<item>-e`, `#pool-<slug>`, `#bpg-<group>`. Finishes
+    fold by DESIGN-CATALOG §5 rule 3, and suits and flight suits are armor pieces, an armor jacket and pants are
+    one set, and a personal weapon record with no `_NN` is a finish of the one weapon with its stem and recipe.
+    `ore-uses` rows link to their entries, owned items first with an Owned chip, `recipe-held ID`, `held-other` (every lot of an ore
     with no card on the page), `standing ID` (a contractor's ladder: the state file's `ranks`, the rung
     the standing's `value` sits on, the `goal_at` rung), `methods`, `refineries`,
     `lookalikes` (from `dashboard/reference/ores.json`, `refineries.json`, `locations.json`),
@@ -199,7 +227,7 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     names a link or a label (`Ctx.by_hand`), so the page is parsed once per build and a second build
     changes nothing; the jump list, which also lists the headings other blocks write, is made last.
     **Required, each exactly once:** `stamp`, the eight `now-*`, `methods`, `refineries`, `lookalikes`,
-    `controls-open`, `held-other`, `ore-index`, `toc`, `jump`; besides them every ore of `ores.json` has
+    `controls-open`, `held-other`, `ore-index`, `bp-owned`, `bp-catalog`, `bp-pools`, the four `bp-group`, `toc`, `jump`; besides them every ore of `ores.json` has
     exactly one card (`article.ore#ore-<slug>`, in its mode group, in alphabetical order; `check_cards`), each
     holding its own seven (`CARD_BLOCKS`: `ore-chips`, `ore-places`, `ore-facts`, `ore-refine`, `ore-prices`,
     `ore-uses`, `ore-held`; an ore whose name has a space or a parenthesis takes a slug-like argument,
@@ -211,8 +239,9 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     written by `tools/gameplan_catalog.py build`). A missing file prints one line in each block that reads
     it and `check` passes with a `WARN` line; a file that is there but cannot be read stops the build.
     `check` also warns (never fails) when a table is from another build than `ores.json`, or states none.
-    Known gap (review T122, N1, 2026-11-30): `cards` runs the eyebrow check before it writes, so after a
-    patch adds an ore it refuses until the eyebrow is changed by hand; fixed in the next stage (T123).
+    `cards` moves the Ores eyebrow's "N cards" to the new count when it was true of the page before the run,
+    and leaves an eyebrow that was already wrong alone (the build's check names it and says what to type); it
+    never refuses for the eyebrow (N1, fixed in T123).
   - **The state file** (`SHAPES` in the script is the full shape): `schema`, `updated` (when the facts
     last changed: the page's stamp, never the clock; every other time prints in its offset), `patch`,
     `build`, `home`, `pinned_ids` (ids the check requires on the page; `check` also fails when an id of
@@ -227,7 +256,12 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     (one ladder per standing id, `"guild": [{"name", "at"}, ...]`, going up: every standing with an id
     has one, and every ladder names a standing; contractors can share figures today and still differ
     tomorrow),
-    `recipes`, and `plan` (the dashboard keys
+    `recipes`, `blueprints` (the owned list, C3: `name` as the log's "Received Blueprint" line gives it,
+    `record` only when two records share the name, `received` as the log stamps it in UTC, printed in US
+    Pacific time by the tool's own rule of 2007 (daylight time from the second Sunday of March to the first
+    Sunday of November, 2:00 AM), since `zoneinfo` has no data on Windows without `tzdata`; `received_note`
+    for a part of it worked out; a log mark's `known.when` must be its Pacific day; `from`, `what`, `known`,
+    `note`), and `plan` (the dashboard keys
     `preflight`, `notes`, `refine_method`, `current_run`, `runs`, `sell`, passed through; a run's `id`,
     `status` and `targets` are checked, the rest is `plan.normalize()`'s). A material's `floor_open`
     says its quality floor is still the user's call: its meter lists the qualities held and says
@@ -262,12 +296,15 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     a text over plan.py's length is cut at a word, and the build prints a `cut` line for each. No
     input ends in a traceback: a block or a check that fails is reported by name. Caps: a state file
     of 1 MB, a page of 32 MB.
-  - **Tests:** `python tools/test_gameplan.py` (140 tests, about 33 s), on the invented
+  - **Tests:** `python tools/test_gameplan.py` (204 tests, about 50 s), on the invented
     `gameplan_fixture/` (no real lot, place, ship or player: keep it that way; the repo is public).
     Each rule they guard was taken out once and its test failed (20 of 20, 2026-11-29); the fix round
     after the review reran the review's mutations and one per new rule: 138 mutations, 137 caught; the one left, "build: exit code ignores the check", is equivalent (the closing check repeats the checks the build ran on what it then wrote), 2026-11-29. Stage B's rules (`held-other`, the `standing` ladder and its rung, the `ranks` and `goal_at` checks, the old-tag check) were each taken out once: 8 of 8 caught, 2026-11-29. The fix round after their review (T069 B) reran the review's 23 mutations of them and one per new rule: 34 mutations, 33 caught; the one left, "standing: no ranks allowed (the block)", is equivalent (validate_state refuses a standing with an id and no ladder before any block runs; that rule's own mutation is caught), 2026-11-29. C2, the ore catalog (T119, reviewed by T122):
     the builder's 30 mutations of the fix round all caught; of the reviewer's 13, 6 caught, the 7 left
-    listed in `.claude/scbot/notes/T122/CONFIRM-FR1.md` for the next stage, 2026-11-30.
+    listed in `.claude/scbot/notes/T122/CONFIRM-FR1.md` and caught by tests in C3, 2026-11-30.
+    C3, the blueprint catalog (T123, reviewed by T126): the builder's 88 mutations caught; the fix round (T127)
+    ran the reviewer's 14 survivors and one or more per fix, 43 of 43 caught (`.claude/scbot/notes/T127/MUTATIONS.md`);
+    the reviewer's confirmation, 26 of 27 (the one left: a default blueprint's finish in no pool, none today).
     Python 3.8 or later: no f-string may hold a backslash or its own quote inside the braces (a test
     reads the file's tokens for that on 3.12; only 3.12 was run here).
 - **`gameplan_catalog.py` writes the blueprint table for the game plan page** (since 2026-11-30, T116):

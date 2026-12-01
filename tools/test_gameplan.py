@@ -366,7 +366,7 @@ class TestShots(unittest.TestCase):
         self.assertIn("01-now-1920", names)
         self.assertIn("01-now-1000", names)
         self.assertIn("99-now-3840", names)
-        self.assertEqual(len([n for n in names if n.endswith("-1920")]), 9)
+        self.assertEqual(len([n for n in names if n.endswith("-1920")]), 10)     # the fixture's ten sections (C3 added Blueprints)
         cmd = gp.shot_command("edge", "/tmp/p", FIXTURE / "page.html", "/tmp/x.png", "&only=now", 1920, 2600, "dark")
         self.assertIn("--headless=new", cmd)
         self.assertTrue(cmd[-1].endswith("?theme=dark&only=now"), cmd[-1])
@@ -1288,13 +1288,13 @@ class TestOreCatalog(Refuses):
         b = blk(self.built(), "ore-uses Ferrite").group(0)
         rows = [words(r) for r in cell_rows(b)]
         self.assertEqual([r[0] for r in rows], ["Frostline Cooler · size 1", "Testa Core Light Armor · and 2 finishes",
-                                                "Q-1 Rifle Rifle · and 1 finish", "Echo Radar · size 2", "Q-1 Magazine Magazine"])
+                                                "Q-1 Rifle Rifle · and 2 finishes", "Echo Radar · size 2", "Q-1 Magazine Magazine"])
         self.assertEqual([r[1] for r in rows], ["2 SCU", "0.5 SCU", "1 SCU", "0.25 SCU", "0.1 SCU"])   # two slots of one: summed
         self.assertEqual([r[3] for r in rows], ["Default", "In a pool", "No source", "No source", "No source"])  # a finish in a pool
         self.assertEqual(rows[3][2], "Nothing listed")
         self.assertIn("<td><i>no effect</i></td>", b)        # the magazine: listed with a null range
         self.assertNotIn("Probe", b)                         # a mission item is no player blueprint
-        self.assertIn("5 items · 8 blueprints with finishes", b)
+        self.assertIn("5 items · 9 blueprints with finishes", b)        # the Q-1 "Hawkeye" folds in (T127)
         self.assertIn("3 pieces", blk(self.page(), "ore-uses Glimmer").group(0))
 
     def test_uses_stop_at_ten_and_count_the_rest(self):
@@ -1331,7 +1331,7 @@ class TestOreCatalog(Refuses):
         self.assertEqual([r[0] for r in rows], ["Mined by ship · 1", "Ferrite", "Mined by ground vehicle · 1", "Carbide (Pure)",
                                                 "Mined by hand · 1", "Glimmer"])
         fe, ca, gl = rows[1], rows[3], rows[5]
-        self.assertEqual(fe[1:], ["Common", "Field A 30% · Testa", "Quarta 6 · Testa 2", "Alpha +5", "1,200", "8", "2.00"])
+        self.assertEqual(fe[1:], ["Common", "Field A 30% · Testa", "Quarta 6 · Testa 2", "Alpha +5", "1,200", "9", "2.00"])
         self.assertEqual(ca[2:], ["not in the spawn tables", "–", "none listed", "–", "–", "–"])   # nothing held: a dash
         self.assertEqual(gl[-1], "not read")                 # held but not read: never 0.00
         self.assertEqual(gl[-2], "1")
@@ -1616,7 +1616,7 @@ class TestFixRound1(Refuses):
 
     def test_header_chips_beside_a_hand_chip(self):
         p = self.built()
-        self.assertIn('<span class="chip acc">Mined by ship</span><span class="chip">Common</span><span class="chip">8 blueprints</span>',
+        self.assertIn('<span class="chip acc">Mined by ship</span><span class="chip">Common</span><span class="chip">9 blueprints</span>',
                       blk(p, "ore-chips Ferrite").group(0))
         i = p.index('<div class="uses"><!-- gp:begin ore-chips Glimmer -->')
         head = p[i:p.index("</div>", i)]
@@ -1683,6 +1683,669 @@ class TestFixRound1(Refuses):
                                 '<div class="sec-head"><span class="eyebrow">One card per ore · 2 cards</span><h2>Ores</h2></div>')
         self.set_page(p)
         self.fails_with("the Ores eyebrow says 2 cards; the section holds 3")
+
+
+class TestC2Leftovers(Refuses):
+    """T123: N1 (cards after a patch adds an ore) and one test per surviving mutation of review T122 (CONFIRM-FR1.md)."""
+    edit_json = TestOreCatalog.edit_json
+
+    def cards(self):
+        self.log = []
+        return gp.cards(self.paths, self.out)
+
+    def eyebrow(self, n):
+        self.set_page(self.page().replace('<div class="sec-head"><h2>Ores</h2></div>',
+                                          f'<div class="sec-head"><span class="eyebrow">One card per ore · {n} cards</span><h2>Ores</h2></div>'))
+
+    def drop_card(self, sid):
+        p = self.page()
+        i = p.index(f'  <article class="ore" id="ore-{sid}"')
+        self.set_page(p[:i] + p[p.index("</article>\n", i) + len("</article>\n"):])
+
+    def test_n1_cards_moves_a_true_eyebrow_to_the_new_count(self):
+        self.drop_card("carbide-pure")          # the page after a patch adds an ore: its eyebrow is true for it
+        self.eyebrow(2)
+        self.assertEqual(self.cards(), 0, "\n".join(self.log))
+        self.assertIn("One card per ore · 3 cards", self.page())
+        self.assertIn("did    the Ores eyebrow now says 3 cards (it said 2)", self.log)
+        self.assertEqual(self.build(), 0, "\n".join(self.log))
+
+    def test_n1_a_wrong_eyebrow_never_stops_cards_and_the_check_says_what_to_do(self):
+        self.drop_card("carbide-pure")
+        self.eyebrow(7)
+        self.assertEqual(self.cards(), 0, "\n".join(self.log))
+        self.assertIn("One card per ore · 7 cards", self.page())          # an eyebrow already wrong is left alone
+        self.fails_with("the Ores eyebrow says 7 cards; the section holds 3 (change the eyebrow by hand to say 3 cards)")
+
+    def test_h2_a_gem_part_at_full_scale_has_no_big_part(self):     # mutation "H2: scale 1 counts as two-part"
+        self.edit_json("ores", lambda d: d["ores"]["Glimmer"]["rocks"]["Rock_Glimmer"].__setitem__(
+            "composition", [{"ore": "Glimmer", "min": 50, "max": 100, "quality_scale": 1}]))   # shaped as the game's gems
+        g = blk(self.built(), "ore-facts Glimmer").group(0)
+        self.assertIn("<h4>Quality <span", g)
+        self.assertNotIn("big part", g)
+
+    def test_m4_hand_text_inside_a_group_is_refused(self):          # mutation "M4: group hand text not refused"
+        self.assertEqual(self.cards(), 0, "\n".join(self.log))
+        p = self.page()
+        i = p.index("</div>", p.index('<div class="block" id="ores-hand"')) + len("</div>")   # after the group's heading
+        self.set_page(p[:i] + '\n    <p class="note" id="hand-note">Typed inside the group.</p>' + p[i:])
+        self.edit_json("ores", lambda d: d["ores"]["Glimmer"].__setitem__("modes", ["ship"]))   # Glimmer must move now
+        before = self.paths.page.read_bytes()
+        self.assertEqual(self.cards(), 1, "\n".join(self.log))
+        self.assertTrue(any("the group #ores-hand holds hand text besides its heading and its cards" in l for l in self.log), self.log)
+        self.assertEqual(self.paths.page.read_bytes(), before)
+
+    def test_m1_an_override_that_moves_only_the_center(self):        # mutation "M1: a mean change not said"
+        self.edit_json("ores", lambda d: d["ores"]["Ferrite"]["quality"].__setitem__(
+            "overrides", [{"where": "Testa System", "min": 1, "max": 1000, "mean": 520, "sd": 100}]))
+        self.assertIn("kept to 1–1000; in Testa the draw centers on 520</dd>", blk(self.built(), "ore-facts Ferrite").group(0))
+
+    def test_m7_an_ore_named_only_by_a_recipe_is_a_plan_ore(self):  # mutation "M7: recipes left out of plan_ores"
+        self.edit_json("refineries", lambda d: d["stations"]["alpha"]["yields"].__setitem__(
+            "Glimmer", [{"bonus": 3, "date": "2027-01-02", "src": "ref", "source": "uex"}]))
+        main = blk(self.built(), "refineries").group(0).split("<details", 1)[0]
+        self.assertIn('<th class="n">Glimmer</th>', main)               # Glimmer is in a recipe, in no objective
+        self.assertIn("The ores of the plan (Ferrite, Glimmer)", main)
+
+    def test_chips_name_each_way_of_mining(self):                   # mutation "chips: mode chip always 'Mined by ship'"
+        p = self.built()
+        self.assertIn('<span class="chip acc">Mined by ground vehicle</span>', blk(p, "ore-chips Carbide-Pure").group(0))
+        self.assertIn('<span class="chip acc">Mined by hand</span>', blk(p, "ore-chips Glimmer").group(0))
+
+    def test_l3_the_tie_line_counts_only_rows_at_the_cut_price(self):   # mutation "L3: tie line counts every later row"
+        def tie(d):
+            for r in d["commodities"]["Ferrite"]["rows"]:
+                if r["terminal"] == 6:
+                    r["sell"] = 900                 # Zeta Market pays what the fifth row pays
+                if r["terminal"] == 7:
+                    r["sell"] = 850                 # Eta Outpost pays less: past the cut, not a tie
+        self.edit_json("prices", tie)
+        b = blk(self.built(), "ore-prices Ferrite").group(0)
+        self.assertIn("Ties are listed by place name; 1 more pays the same 900.", b)
+
+    def test_m3_the_index_note_names_the_unit(self):                # mutation "M3: the index note's unit sentence dropped"
+        self.assertIn("Sells up to: aUEC per SCU, refined where the ore refines, else as mined.",
+                      blk(self.built(), "ore-index").group(0))
+
+
+def entry(page, eid):
+    """One catalog entry (a details.bp), as the page holds it."""
+    i = page.index(f'<details class="bp" id="{eid}"')
+    return page[i:page.index("</details>", i) + len("</details>")]
+
+
+class TestBlueprintCatalog(Refuses):
+    """C3 (T123): the blueprint catalog: bp-owned, bp-catalog, bp-group x4, bp-pools; the owned list of the state file."""
+    edit_json = TestOreCatalog.edit_json
+
+    def test_finishes_fold_into_one_entry(self):
+        p = self.built()
+        rifle = entry(p, "bp-tst-rifle-ballistic-01-e")
+        self.assertIn('<span id="bp-tst-rifle-ballistic-01-gold">Q-1 &quot;Gold&quot; Rifle</span>', rifle)
+        self.assertIn('<div class="piece" id="bp-tst-rifle-ballistic-01-mag">', rifle)       # the magazine in its weapon's entry
+        self.assertNotIn('id="bp-tst-rifle-ballistic-01-gold-e"', p)                        # no entry of its own
+        core = entry(p, "bp-set-tst-light-armor-01")
+        self.assertIn('Finishes: <span id="bp-tst-light-armor-core-01-01-blue">Blue</span>, '
+                      '<span id="bp-tst-light-armor-core-01-01-red">Red</span>.', core)       # a one-piece set: its finish words
+        self.assertIn("Each finish is its own blueprint in the game, with the recipe of its item.", core)
+        self.assertIn('<div class="piece" id="bp-tst-light-armor-core-01-01-01">', core)      # one piece: no set table
+        self.assertIn('<summary><b>Rifles</b>', p)
+        self.assertIn('<summary><b>Light armor</b>', p)
+        self.assertIn('<summary><b>Size 2</b>', p)
+
+    def test_the_base_finish_is_01_01_not_the_shortest_name(self):
+        self.edit_json("blueprints", lambda d: d["blueprints"]["BP_CRAFT_tst_light_armor_core_01_01_01"]["item"].__setitem__("name", "Testa Core Standard"))
+        core = entry(self.built(), "bp-set-tst-light-armor-01")
+        self.assertIn('<span class="nm">Testa Core Standard</span>', core)
+        self.assertIn('<span id="bp-tst-light-armor-core-01-01-red">', core)       # the shorter name is a finish
+
+    def test_a_finish_with_a_recipe_of_its_own_shows_it(self):
+        rifle = entry(self.built(), "bp-tst-rifle-ballistic-01-e")
+        self.assertIn('<div class="piece" id="bp-tst-rifle-ballistic-01-crimson">', rifle)
+        self.assertIn("a finish with its own recipe", rifle)
+        self.assertIn("1.5 SCU", rifle)
+        self.assertEqual(rifle.count('id="bp-tst-rifle-ballistic-01-crimson"'), 1)
+        self.assertIn("except 1, whose own recipe is shown above", rifle)
+
+    def test_an_armor_set_reads_as_one_table(self):
+        brava = entry(self.built(), "bp-set-tst-brava-medium-01")
+        self.assertEqual(brava.count("<table"), 1)
+        heads = re.findall(r'<th class="n" id="(bp-[^"]+)">(\w+)</th>', brava)
+        self.assertEqual([h[1] for h in heads], ["Helmet", "Core", "Arms", "Legs"])
+        self.assertEqual(heads[0][0], "bp-tst-brava-medium-helmet-01-01-01")
+        rows = [words(r) for r in cell_rows(brava)]
+        self.assertEqual(rows[0], ["Plating", "Cobalt", "0.03 SCU", "0.05 SCU", "0.04 SCU", "0.04 SCU", "Damage Mitigation ×0.9 at q0 → ×1.1 at q1000"])
+        self.assertEqual(rows[-1][:2], ["Craft time", "3 min 20 s"])
+        self.assertIn("Medium armor set · 4 pieces · Testa Works", brava)
+        self.assertIn('<span class="nm">Brava</span>', brava)                # the words its pieces' names share
+        self.assertIn('Night (<span id="bp-tst-brava-medium-helmet-01-01-02">Helmet</span>, '
+                      '<span id="bp-tst-brava-medium-core-01-01-02">Core</span>)', brava)
+
+    def test_a_set_whose_pieces_differ_gets_a_table_each(self):
+        self.edit_json("blueprints", lambda d: d["blueprints"]["BP_CRAFT_tst_brava_medium_legs_01_01_01"]["tiers"][0]["slots"][0]["effects"][0]
+                       ["ranges"][0].__setitem__("m1", 1.15))
+        brava = entry(self.built(), "bp-set-tst-brava-medium-01")
+        self.assertEqual(brava.count("<table"), 4)
+        self.assertIn('<div class="piece" id="bp-tst-brava-medium-legs-01-01-01">', brava)
+        self.assertIn("×0.9 at q0 → ×1.15 at q1000", brava)
+
+    def test_quality_effects_read_as_the_table_gives_them(self):
+        p = self.built()
+        self.assertIn("Cooling ×0.8 at q0 → ×1 at q500 → ×1.2 at q1000", entry(p, "bp-cool-tst-s01-frost-scitem-e"))   # two ranges
+        self.assertIn("Power Pips −1 at q0–399, 0 at q400–899, +1 at q900–1000", entry(p, "bp-powr-tst-s01-sparky-scitem-e"))  # additive
+        self.assertIn("<i>Damage Mitigation: no effect</i>", entry(p, "bp-set-tst-brava-medium-01"))                    # a null range
+        self.assertIn("<i>Ammo Count: no effect</i>", entry(p, "bp-tst-rifle-ballistic-01-e"))
+        self.assertIn("<i>Nothing listed</i>", entry(p, "bp-radr-tst-s02-echo-scitem-e"))                              # no modifier at all
+        self.assertIn("0.4 SCU ×1.15", entry(p, "bp-powr-tst-s01-sparky-scitem-e"))                                   # a quantity multiplier
+        self.assertIn('<a href="#ore-ferrite">Ferrite</a> <span class="sub">q800 or better</span>', entry(p, "bp-cool-tst-s01-frost-scitem-e"))
+
+    def test_a_gem_slot_counts_pieces_and_links_its_ore(self):
+        rows = [words(r) for r in cell_rows(entry(self.built(), "bp-gems-tst-brooch-e"))]
+        self.assertEqual(rows[0][:3], ["Stone", "Glimmer", "3 pieces"])
+        self.assertIn('<a href="#ore-glimmer">Glimmer</a>', entry(self.page(), "bp-gems-tst-brooch-e"))
+
+    def test_a_recipe_that_fills_two_of_three(self):
+        p = self.built()
+        echo = entry(p, "bp-radr-tst-s02-echo-scitem-e")
+        self.assertIn('<p class="note">Any 2 of these 3 parts.</p>', echo)
+        self.assertEqual(len(cell_rows(echo)), 3)
+        self.assertEqual(p.count("Any "), 1)                         # every other recipe fills all its slots
+        self.assertNotIn("q0 or better", p)
+
+    def test_how_to_get_it(self):
+        p = self.built()
+        brava = entry(p, "bp-set-tst-brava-medium-01")
+        self.assertIn('One of 3 in the pool <a href="#pool-bp-rewards-tst-guild"><code>BP_REWARDS_TST_Guild</code></a> (Helmet, Core)', brava)
+        rows = re.findall(r"<li>(.*?)</li>", brava)
+        self.assertEqual(strip_html(rows[0]), "“Haul ore to [place]” · needs Neutral (0) · Quarta, Testa · 2 variants Reached In a ship")
+        self.assertEqual(strip_html(rows[2]), "“Clear the [place]” · needs Trusted (500) · Testa · 1 variant Needs 400 more On foot")
+        self.assertIn("Arms: <span", brava)                          # a piece no pool holds says so
+        self.assertIn("from your standing in the state file: The Guild 100", brava)
+        for gone in ("A secret job", "An old job", "An event job", "A draft job", "Old Order"):     # not released: left out
+            self.assertNotIn(gone, p)
+        self.assertIn("4 more awards in the files count as not released and are left out", brava)
+        self.assertIn("“Long haul” · needs Hauler (100) · Testa · 1 variant <span class=\"chip warn\">Standing not tracked</span>", brava)  # another ladder
+        rifle = entry(p, "bp-tst-rifle-ballistic-01-e")
+        self.assertEqual(rifle.count("No pool in this build holds it"), 1)       # one line for an entry in no pool
+        self.assertIn("The only blueprint in the pool", entry(p, "bp-gems-tst-brooch-e"))
+
+    def test_the_note_names_only_the_standings_it_used(self):
+        st = self.state()
+        st["standing"].append({"id": "smiths", "who": "The Smiths", "value": "50", "known": {"kind": "you", "when": "Jan 6"}})
+        st["ranks"]["smiths"] = [{"name": "Neutral", "at": 0}]
+        self.set_state(st)
+        p = self.page().replace("    <!-- gp:end standing guild -->\n",
+                                "    <!-- gp:end standing guild -->\n    <!-- gp:begin standing smiths -->\n    <!-- gp:end standing smiths -->\n")
+        self.set_page(p)
+        brava = entry(self.built(), "bp-set-tst-brava-medium-01")
+        self.assertIn("from your standing in the state file: The Guild 100", brava)
+        self.assertNotIn("The Smiths", brava)
+
+    def test_a_tree_of_another_text_is_not_taken(self):
+        state, _ = gp.load_state(self.paths.state)
+        ctx = gp.Ctx(state, self.paths, self.page(), gp.Tree("<p>another page</p>"))
+        self.assertEqual(ctx.tree.text, self.page())
+
+    def test_how_far_you_are_when_the_standing_is_not_tracked(self):
+        st = self.state()
+        st["standing"], st["ranks"] = [], {}
+        for o in st["objectives"]:
+            for s in o.get("slots") or []:
+                s["v"] = s["v"].replace("{standing:guild}", "100")
+        st["plan"]["notes"] = [n.replace("{standing:guild}", "100") for n in st["plan"]["notes"]]
+        self.set_state(st)
+        p = self.page().replace("    <!-- gp:begin standing guild -->\n    <!-- gp:end standing guild -->\n", "")
+        self.set_page(p)
+        brava = entry(self.built(), "bp-set-tst-brava-medium-01")
+        self.assertIn('2 variants <span class="chip ok">Neutral: open to anyone</span>', brava)
+        self.assertIn('1 variant <span class="chip warn">Standing not tracked</span>', brava)
+        self.assertNotIn("from your standing", brava)
+
+    def test_illegal_events_missions_and_closed_scenarios(self):
+        b = entry(self.built(), "bp-gems-tst-brooch-e")
+        givers = re.findall(r'<li class="giver"><b>([^<]+)</b>', b)
+        self.assertEqual(givers, ["Market Hall", "Relief Corps", "The Guild", "Smugglers Den"])   # illegal after every legal giver
+        self.assertIn('<b>Smugglers Den</b> <span class="chip bad">Illegal</span>', b)
+        self.assertIn("“Run the goods past [target]” · needs Runner (0)", b)
+        self.assertIn("“Relief: Small Order of [black box title]”", b)
+        self.assertIn("1 more award in the files counts as not released and is left out", b)
+        self.assertRegex(b, r'<li>“Run the goods past \[target\]”[^\n]*<span class="chip bad">Illegal</span></li>')
+        self.assertIn("Event points, tier 2 · from 5,000 points", b)
+        self.assertIn('<span class="chip warn" title="Fest_Scenario">Waits on a closed scenario</span>', b)
+        self.assertIn("“Relief: Small Order of [black box title]” · a blueprint for that mission only", b)
+        self.assertIn("<code>TST_Market_Fair</code> · no rank named", b)    # a contract with no title
+        self.assertNotIn("Setting not settled", self.page())         # the lead's call on T126 F6: the kind, else nothing
+        self.assertRegex(b, r'<li>“Run the goods past \[target\]”[^\n]*<span class="chip">Delivery</span> <span class="chip bad">Illegal</span></li>')
+        self.assertRegex(b, r'<li><code>TST_Market_Fair</code> · no rank named · Testa · 1 variant <span class="chip warn"[^>]*>Waits on a closed scenario</span></li>')
+
+    def test_a_pool_with_no_award_and_an_award_from_scmdb(self):
+        p = self.built()
+        self.assertIn("No contract, event or mission in this build awards this pool", entry(p, "bp-shld-tst-s01-twina-scitem-e"))
+        self.assertIn('<span class="chip">Not released</span>', entry(p, "bp-shld-tst-s01-twina-scitem-e"))   # pool-only
+        pool = entry(p, "pool-bp-rewards-tst-empty")
+        self.assertIn('<span class="chip">No award</span>', pool)
+        self.assertIn("Test Probe <span class=\"sub\">(mission, not in the catalog)</span>", pool)
+        self.assertIn("1 entry of the pool names no blueprint", pool)
+        self.assertIn('<span class="k ref">ref · SCMDB · Jan 2</span>', entry(p, "bp-shld-tst-s01-twinb-scitem-e"))
+
+    def test_status_chips_and_the_closed_entries(self):
+        p = self.built()
+        chips = {eid: re.findall(r'<span class="chip[^"]*">([^<]+)</span>', entry(p, eid).split("</summary>")[0])
+                 for eid in ("bp-set-tst-brava-medium-01", "bp-cool-tst-s01-frost-scitem-e", "bp-gems-tst-brooch-e",
+                             "bp-radr-tst-s02-echo-scitem-e", "bp-shld-tst-s01-twina-scitem-e")}
+        self.assertEqual(chips, {"bp-set-tst-brava-medium-01": ["Owned 1 of 4", "In a pool"], "bp-cool-tst-s01-frost-scitem-e": ["Default"],
+                                 "bp-gems-tst-brooch-e": ["Owned"], "bp-radr-tst-s02-echo-scitem-e": ["No source"],
+                                 "bp-shld-tst-s01-twina-scitem-e": ["Not released"]})
+        self.assertFalse(re.search(r'<details class="bp"[^>]* open', p), "an entry is open by default")
+        self.assertIn('<details class="fold bpsub" open>\n<summary><b>Medium armor</b><span>1 entry</span></summary>', p)
+        self.assertIn('worked out · record name</span>', entry(p, "bp-cool-tst-s04-hulk-scitem-e"))
+
+    def test_every_record_has_one_anchor_and_the_groups_are_ordered(self):
+        p = self.built()
+        table = json.loads(self.paths.blueprints.read_text(encoding="utf-8"))
+        for rec, bp in table["blueprints"].items():
+            n = p.count(f'id="{gp.bp_anchor(rec, bp)}"')
+            self.assertEqual(n, 1 if bp["class"] == "player" else 0, rec)
+        subs = re.findall(r'<summary><b>([^<]+)</b><span>', blk(p, "bp-group ship-components").group(0))
+        self.assertEqual(subs, ["Coolers", "Power plants", "Radars", "Shields", "Trinkets"])
+        names = re.findall(r'<span class="nm">([^<]+)', blk(p, "bp-group ship-components").group(0))
+        self.assertEqual(names[:2], ["COOL TST S04 Hulk ", "Frostline"])     # alphabetical in a subgroup
+
+    def test_the_catalog_line(self):
+        b = blk(self.built(), "bp-catalog").group(0)
+        self.assertIn('<a href="#bpg-armor">Armor</a> <b>6</b> · <a href="#bpg-personal-weapons">Personal weapons</a> <b>2</b> · '
+                      '<a href="#bpg-ship-components">Ship components</a> <b>7</b> · <a href="#bpg-ship-weapons">Ship weapons</a> <b>1</b> · '
+                      '<a href="#bp-pools">Pools</a> <b>5</b>', b)
+        self.assertIn("16 entries for 35 player blueprints", b)
+        self.assertIn("Left out, as no player blueprint: internal 1, mission 1, other 1 (records by class).", b)
+        self.assertNotIn("Template Pistol", self.page().split('<div class="block" id="bp-pools">')[0])   # class other: no entry
+
+    def test_the_owned_table(self):
+        p = self.built()
+        rows = [words(r) for r in cell_rows(blk(p, "bp-owned").group(0))]
+        self.assertEqual([r[0] for r in rows], ["Brooch", "Brava Helmet", "Twin Ward"])      # newest first
+        self.assertEqual(rows[0][1:4], ["Gem brooch", "Smugglers Den", "Jan 4 5:34 PM seen · log · Jan 4"])   # Pacific (T126 F4)
+        self.assertEqual(rows[1][1], "Medium Armor · Helmet")       # no hand text: the game's item type and the piece
+        self.assertEqual(rows[2][2], "Unknown")
+        self.assertIn('<a href="#bp-shld-tst-s01-twinb-scitem">Twin Ward</a>', p)
+        self.assertIn("<td>Crafted <b>Jan 5</b>.</td>", p)
+        self.assertIn('<a href="#blueprints">Blueprints <small>3 owned</small></a>', blk(p, "toc").group(0))
+        self.assertIn("A note typed under the table.", p)
+
+    def test_a_shared_name_never_resolves_to_its_first_record(self):
+        p = self.built()
+        self.assertIn('<span class="chip ok">Owned</span>', entry(p, "bp-shld-tst-s01-twinb-scitem-e"))
+        self.assertNotIn("Owned", entry(p, "bp-shld-tst-s01-twina-scitem-e"))
+        for change, words_ in (
+                (lambda b: b.pop("record"), "the name matches 2 records (BP_CRAFT_SHLD_TST_S01_TwinA_SCItem, BP_CRAFT_SHLD_TST_S01_TwinB_SCItem)"),
+                (lambda b: b.__setitem__("record", "BP_CRAFT_GEMS_TST_Brooch"), "is not one of the records with that name"),
+                (lambda b: b.__setitem__("record", "BP_CRAFT_Nothing"), "is no player blueprint of the table"),
+                (lambda b: b.__setitem__("name", "Twin Wart") or b.pop("record"), "no blueprint of the table has that name")):
+            with self.subTest(words=words_):
+                self.fresh()
+                st = self.state()
+                change(st["blueprints"][1])
+                self.set_state(st)
+                self.refuses(words_)
+                self.fails_with(words_)
+
+    def test_one_blueprint_owned_twice(self):
+        st = self.state()
+        st["blueprints"].append({"name": "Brooch", "record": "BP_CRAFT_GEMS_TST_Brooch", "known": {"kind": "you", "when": "Jan 6"}})
+        self.set_state(st)
+        self.refuses("BP_CRAFT_GEMS_TST_Brooch is owned twice in the state file")
+
+    def test_the_owned_list_in_the_state_file(self):
+        def twice(st):
+            st["blueprints"].append(dict(st["blueprints"][0]))
+        self.state_says(twice, "state.blueprints: 'Brava Helmet' is listed twice")
+        self.fresh()
+        self.state_says(lambda st: st["blueprints"][0].__setitem__("seen", "yes"), "state.blueprints[0].seen: unknown key")
+        self.fresh()
+        self.state_says(lambda st: st["blueprints"][0].__setitem__("received", "Jan 4"), "state.blueprints[0].received: not a time")
+        self.fresh()
+        self.state_says(lambda st: st["blueprints"][0].pop("known"), "state.blueprints[0].known: missing")
+
+    def test_ore_uses_link_to_the_catalog_and_owned_comes_first(self):
+        st = self.state()
+        st["blueprints"].append({"name": "Q-1 Rifle", "known": {"kind": "seen", "what": "log", "when": "Jan 3"}})
+        self.set_state(st)
+        p = self.built()
+        rows = [words(r) for r in cell_rows(blk(p, "ore-uses Ferrite").group(0))]
+        self.assertEqual(rows[0][0], "Q-1 Rifle Rifle · and 2 finishes")
+        self.assertEqual(rows[0][3], "Owned")
+        self.assertIn('<a href="#bp-tst-rifle-ballistic-01">Q-1 Rifle</a>', blk(p, "ore-uses Ferrite").group(0))
+        self.assertIn('<span class="chip ok">Owned</span>', blk(p, "ore-uses Glimmer").group(0))
+        self.assertIn("(received not read)", entry(p, "bp-tst-rifle-ballistic-01-e"))    # no time typed: never a made-up one
+
+    def test_no_blueprint_table(self):
+        self.paths.blueprints.unlink()
+        p = self.built()
+        for name in ("bp-catalog", "bp-group armor", "bp-pools"):
+            self.assertIn("No blueprint table on this PC", blk(p, name).group(0))
+        owned = blk(p, "bp-owned").group(0)
+        self.assertIn("<td class=\"cname\">Brava Helmet</td>", owned)            # listed, not linked
+        self.assertEqual(self.check(), 0, "\n".join(self.log))
+        self.assertTrue(any(l.startswith("WARN   blueprints:") for l in self.log), self.log)
+
+    def test_each_group_needs_its_block(self):
+        p = self.page()
+        m = blk(p, "bp-group ship-weapons")
+        self.set_page(p[:m.start()] + p[m.end():])
+        self.fails_with("the blueprint group Ship weapons needs its block, bp-group ship-weapons, once on the page, and has it 0 times")
+        self.set_page(p.replace("bp-group ship-weapons -->", "bp-group boats -->"))
+        self.refuses("no blueprint group 'boats'")
+        for name in ("bp-owned", "bp-catalog", "bp-pools"):
+            with self.subTest(block=name):
+                m = blk(p, name)
+                self.set_page(p[:m.start()] + p[m.end():])
+                self.fails_with(f"the page needs the block {name} exactly once, and has it 0 times")
+
+    def test_links_only_to_blocks_on_the_page(self):
+        p = self.page()
+        for g in ("armor", "personal-weapons"):
+            m = blk(p, f"bp-group {g}")
+            p = p[:m.start()] + p[m.end():]
+        m = blk(p, "bp-pools")
+        p = p[:m.start()] + p[m.end():]
+        state, _ = gp.load_state(self.paths.state)
+        ctx = gp.Ctx(state, self.paths, p)
+        self.assertNotIn("href", gp.b_bp_owned(ctx, None).split("Brava Helmet")[0].rsplit("<tr>", 1)[1])   # its group is not on the page
+        self.assertIn('href="#bp-gems-tst-brooch"', gp.b_bp_owned(ctx, None))
+        self.assertNotIn('href="#pool-', gp.b_bp_group(ctx, "ship-components"))
+        self.assertNotIn('href="#bp-tst-rifle', gp.b_ore_uses(ctx, "Ferrite"))
+
+
+def chips_of(page, eid):
+    """The status chips in an entry's closed line."""
+    return re.findall(r'<span class="chip[^"]*">([^<]+)</span>', entry(page, eid).split("</summary>")[0])
+
+
+def award_rows(text):
+    """The award rows of a block of How to get it, tags stripped."""
+    return [strip_html(r) for r in re.findall(r"<li>(.*?)</li>", text)]
+
+
+class TestC3FixRound1(Refuses):
+    """T127: the fixes of review T126 (F1 to F6), one test per fix, and one per surviving mutation of that review (F5)."""
+    edit_json = TestOreCatalog.edit_json
+
+    def owned_too(self, name):
+        st = self.state()
+        st["blueprints"].append({"name": name, "known": {"kind": "you", "when": "Jan 6"}})
+        self.set_state(st)
+
+    # ---- F1: How to get it and the chip read every finish of the entry
+    def test_f1_a_finish_in_a_pool_its_item_is_not_in(self):
+        brava = entry(self.built(), "bp-set-tst-brava-medium-01")
+        self.assertIn('The only blueprint in the pool <a href="#pool-bp-rewards-tst-night"><code>BP_REWARDS_TST_Night</code></a> '
+                      '(the finish Night (Helmet)), which these award', brava)
+        night = brava.split("BP_REWARDS_TST_Night</code></a>")[1].split("</ul>")[0]
+        self.assertEqual(len(award_rows(night)), 3)                    # its awards are listed with it
+
+    def test_f1_finishes_no_pool_holds_under_an_item_in_one(self):
+        brava = entry(self.built(), "bp-set-tst-brava-medium-01")
+        self.assertIn('<p><span class="chip">No source</span> No pool in this build holds the finishes Ember (Helmet, Core); Night (Core), '
+                      'and none is a default blueprint.', brava)
+        rifle = entry(self.page(), "bp-tst-rifle-ballistic-01-e")      # nothing of the entry in a pool: the item's line, then the finishes'
+        self.assertEqual(rifle.count("No pool in this build holds it"), 1)
+        self.assertIn("No pool in this build holds the finishes Q-1 &quot;Crimson&quot; Rifle, Q-1 &quot;Gold&quot; Rifle, "
+                      "Q-1 &quot;Hawkeye&quot; Rifle, and none is a default blueprint.", rifle)
+
+    def test_f1_a_finish_in_a_pool_while_its_item_is_in_none(self):
+        p = self.built()
+        core = entry(p, "bp-set-tst-light-armor-01")
+        self.assertIn('One of 3 in the pool <a href="#pool-bp-rewards-tst-guild"><code>BP_REWARDS_TST_Guild</code></a> (the finish Red), '
+                      'which these award', core)
+        self.assertIn('<p>Testa Core: <span class="chip">No source</span> No pool in this build holds it', core)
+        self.assertIn("No pool in this build holds the finish Blue, and it is not a default blueprint.", core)
+        self.assertEqual(chips_of(p, "bp-set-tst-light-armor-01"), ["In a pool"])     # the best of its records, the finish's
+
+    def test_f1_one_pool_holding_the_item_and_a_finish(self):
+        def ember_too(d):
+            d["pools"]["BP_REWARDS_TST_Guild"]["blueprints"].append({"blueprint": "BP_CRAFT_tst_brava_medium_helmet_01_01_03", "weight": 1.0})
+            d["blueprints"]["BP_CRAFT_tst_brava_medium_helmet_01_01_03"]["pools"] = [
+                {"pool": "BP_REWARDS_TST_Guild", "weight": 1.0, "pool_weight": 4, "pool_size": 4}]
+        self.edit_json("blueprints", ember_too)
+        brava = entry(self.built(), "bp-set-tst-brava-medium-01")
+        self.assertIn("(Helmet, Core; the finish Ember (Helmet)), which these award", brava)
+        self.assertEqual(brava.count("BP_REWARDS_TST_Guild</code></a>"), 1)          # one line per pool
+
+    def test_f1_a_pool_holding_the_whole_item_and_a_finish_names_both(self):
+        def base_too(d):
+            d["pools"]["BP_REWARDS_TST_Guild"]["blueprints"].append({"blueprint": "BP_CRAFT_tst_light_armor_core_01_01_01", "weight": 1.0})
+            d["blueprints"]["BP_CRAFT_tst_light_armor_core_01_01_01"]["pools"] = [
+                {"pool": "BP_REWARDS_TST_Guild", "weight": 1.0, "pool_weight": 4, "pool_size": 4}]
+        self.edit_json("blueprints", base_too)
+        core = entry(self.built(), "bp-set-tst-light-armor-01")
+        self.assertIn("(Testa Core; the finish Red), which these award", core)        # not "(the finish Red)": the item is in it too
+        self.assertNotIn("Testa Core: <span", core)
+
+    # ---- F2: a rank band's top
+    def night_rows(self, value=None):
+        if value is not None:
+            st = self.state()
+            st["standing"][0]["value"] = value
+            self.set_state(st)
+        brava = entry(self.built(), "bp-set-tst-brava-medium-01")
+        rows = award_rows(brava.split("BP_REWARDS_TST_Night</code></a>")[1].split("</ul>")[0])
+        clear = [r for r in award_rows(brava) if r.startswith("“Clear the")][0]
+        return {r.split("”")[0].lstrip("“"): r for r in rows}, clear
+
+    def test_f2_the_band_is_printed(self):
+        rows, _clear = self.night_rows()
+        self.assertEqual(rows["Greet the newcomers"], "“Greet the newcomers” · needs Neutral (0), that rank only · Testa · 1 variant Reached")
+        self.assertEqual(rows["Patrol the [place]"], "“Patrol the [place]” · needs Neutral (0) to Trusted (500) · Testa · 1 variant Reached")
+        self.assertEqual(rows["Guard the vault"], "“Guard the vault” · needs Elite (2,000) · Testa · 1 variant Needs 1,900 more")   # the top
+        self.assertIn('title="A band such as Neutral to Jr. Contractor is read as reaching to the end of its top rank',
+                      entry(self.page(), "bp-set-tst-brava-medium-01"))
+
+    def test_f2_reached_inside_the_band_past_it_above(self):
+        cases = (("0", "Reached", "Reached", "Needs 2,000 more", "Needs 500 more"),       # at the band's bottom
+                 ("499", "Reached", "Reached", "Needs 1,501 more", "Needs 1 more"),
+                 ("500", "Past this band", "Reached", "Needs 1,500 more", "Reached"),     # at the top rank's start: still inside
+                 ("1,999", "Past this band", "Reached", "Needs 1 more", "Reached"),       # the last point of the top rank
+                 ("2,000", "Past this band", "Past this band", "Reached", "Reached"))     # the next rank: past; the ladder's top: open
+        for value, greet, patrol, vault, clear in cases:
+            with self.subTest(value=value):
+                self.fresh()
+                rows, clear_row = self.night_rows(value)
+                self.assertTrue(rows["Greet the newcomers"].endswith(greet), rows["Greet the newcomers"])
+                self.assertTrue(rows["Patrol the [place]"].endswith(patrol), rows["Patrol the [place]"])
+                self.assertTrue(rows["Guard the vault"].endswith(vault), rows["Guard the vault"])
+                self.assertTrue(clear_row.endswith(clear + " On foot"), clear_row)     # mutation "Reached needs more than the rank"
+
+    def test_f2_open_to_anyone_only_when_the_band_has_no_top(self):
+        st = self.state()
+        st["standing"], st["ranks"] = [], {}
+        for o in st["objectives"]:
+            for s in o.get("slots") or []:
+                s["v"] = s["v"].replace("{standing:guild}", "100")
+        st["plan"]["notes"] = [n.replace("{standing:guild}", "100") for n in st["plan"]["notes"]]
+        self.set_state(st)
+        self.set_page(self.page().replace("    <!-- gp:begin standing guild -->\n    <!-- gp:end standing guild -->\n", ""))
+        brava = entry(self.built(), "bp-set-tst-brava-medium-01")
+        rows = {r.split("”")[0].lstrip("“"): r for r in award_rows(brava)}
+        self.assertTrue(rows["Haul ore to [place]"].endswith("Neutral: open to anyone In a ship"), rows["Haul ore to [place]"])
+        self.assertTrue(rows["Greet the newcomers"].endswith("Standing not tracked"))
+        self.assertTrue(rows["Patrol the [place]"].endswith("Standing not tracked"))
+
+    def test_f5_a_contract_with_no_scope_is_compared_with_the_standing(self):     # mutation "compared only on the ladder's scope"
+        self.edit_json("blueprints", lambda d: next(a for a in d["pools"]["BP_REWARDS_TST_Guild"]["awards"]
+                                                     if a["contract"] == "TST_Guild_Clear").__setitem__("scope", None))
+        brava = entry(self.built(), "bp-set-tst-brava-medium-01")
+        self.assertIn("“Clear the [place]” · needs Trusted (500) · Testa · 1 variant Needs 400 more On foot", award_rows(brava))
+
+    # ---- F3: suits, flight suits, jacket and pants, a weapon finish whose record has no _NN
+    def test_f3_a_suit_is_a_piece_of_its_set(self):
+        ogre = entry(self.built(), "bp-set-tst-ogre-heavy-01")
+        self.assertEqual([h for h in re.findall(r'<th class="n" id="bp-[^"]+">(\w+)</th>', ogre)], ["Helmet", "Suit"])
+        self.assertIn('Snow Camo (<span id="bp-tst-ogre-heavy-suit-01-03-01">Suit</span>)', ogre)
+        self.assertNotIn('id="bp-tst-ogre-heavy-suit-01-01-01-e"', self.page())
+
+    def test_f3_a_flight_suit_joins_its_helmet(self):
+        p = self.built()
+        z = entry(p, "bp-set-tst-flightsuit-01")
+        self.assertIn('<span class="nm">Zephyr Dawn</span><span class="wh">Suit set · 2 pieces · Testa Works</span>', z)
+        self.assertIn('Dusk (<span id="bp-tst-flightsuit-01-07-02">Flight suit</span>); '
+                      'Noon (<span id="bp-tst-flightsuit-01-07-03">Flight suit</span>)', z)
+        self.assertEqual(p.count('<span class="nm">Zephyr'), 1)
+
+    def test_f3_jacket_and_pants_of_armor_fold_and_clothing_does_not(self):
+        p = self.built()
+        vexa = entry(p, "bp-set-tsg-01")
+        self.assertIn('<span class="nm">Vexa Armor</span><span class="wh">Light armor set · 2 pieces · Testa Works</span>', vexa)
+        self.assertEqual(re.findall(r'<th class="n" id="bp-[^"]+">(\w+)</th>', vexa), ["Core", "Legs"])   # the game's own words
+        self.assertIn('<details class="bp" id="bp-tsc-jacket-01-01-01-e">', p)               # a clothing jacket: its own entry
+        self.assertIn("<summary><b>Clothing</b>", p)
+
+    def test_f3_a_weapon_finish_whose_record_has_no_number(self):
+        p = self.built()
+        self.assertIn('<span id="bp-tst-rifle-ballistic-imp01">Q-1 &quot;Hawkeye&quot; Rifle</span>', entry(p, "bp-tst-rifle-ballistic-01-e"))
+        self.assertNotIn('id="bp-tst-rifle-ballistic-imp01-e"', p)
+        self.assertIn('<details class="bp" id="bp-tst-rifle-ballistic-imp02-e">', p)         # another recipe: its own entry
+
+    # ---- F4: owned times in Pacific time
+    def test_f4_pacific_time_on_both_sides_of_daylight_time(self):
+        utc = gp.datetime.timezone.utc
+
+        def at(*a):
+            return gp.pacific(gp.datetime.datetime(*a, tzinfo=utc)).strftime("%b %d %H:%M")
+        self.assertEqual(at(2027, 3, 14, 9, 59), "Mar 14 01:59")      # the second Sunday of March: standard time to 2 AM
+        self.assertEqual(at(2027, 3, 14, 10, 0), "Mar 14 03:00")      # then daylight time
+        self.assertEqual(at(2027, 11, 7, 8, 59), "Nov 07 01:59")      # the first Sunday of November: daylight time to 2 AM
+        self.assertEqual(at(2027, 11, 7, 9, 0), "Nov 07 01:00")       # then standard time again
+        self.assertEqual(at(2026, 3, 8, 10, 0), "Mar 08 03:00")       # 2026: March 8, November 1
+        self.assertEqual(at(2026, 11, 1, 9, 0), "Nov 01 01:00")
+        self.assertEqual(at(2026, 11, 25, 1, 34), "Nov 24 17:34")
+
+    def test_f4_the_owned_table_and_entry_print_pacific(self):
+        st = self.state()
+        st["blueprints"][0]["received"] = "2027-07-05T03:34:00+02:00"      # another offset: 01:34 UTC, Jul 4 6:34 PM daylight time
+        st["blueprints"][0]["known"]["when"] = "Jul 4"
+        self.set_state(st)
+        p = self.built()
+        rows = [words(r) for r in cell_rows(blk(p, "bp-owned").group(0))]
+        self.assertEqual(rows[0][:4], ["Brava Helmet", "Medium Armor · Helmet", "The Guild · Haul ore", "Jul 4 6:34 PM seen · log · Jul 4"])
+        self.assertIn("<th>Received (Pacific)</th>", p)
+        self.assertIn("Brava Helmet (received Jul 4 6:34 PM, The Guild · Haul ore)", entry(p, "bp-set-tst-brava-medium-01"))
+
+    def test_f4_a_log_mark_carries_the_pacific_day(self):
+        self.state_says(lambda st: st["blueprints"][2]["known"].__setitem__("when", "Jan 5"),
+                        "state.blueprints[2].known.when: 'Jan 5', but the log line was received on Jan 4 in Pacific time")
+        self.fresh()
+        st = self.state()
+        st["blueprints"][2]["known"] = {"kind": "you", "when": "Jan 9"}     # your word on a later day keeps its own day
+        self.set_state(st)
+        self.assertEqual(self.build(), 0, "\n".join(self.log))
+
+    def test_f4_a_worked_out_year_is_marked(self):
+        rows = blk(self.built(), "bp-owned").group(0)
+        self.assertIn('Jan 2 2:00 AM <span class="k seen">seen · log · Jan 2</span> <span class="k inf" title="The year is worked out: '
+                      'the note it came from gave the day and time only.">worked out · year</span>', rows)
+
+    # ---- F6
+    def test_f6_finish_words_and_the_games_line_break(self):
+        p = self.built()
+        self.assertIn('Ember (<span id="bp-tst-brava-medium-helmet-01-01-03">Helmet</span>, '
+                      '<span id="bp-tst-brava-medium-core-01-01-03">Core</span>)', entry(p, "bp-set-tst-brava-medium-01"))
+        self.assertNotIn("Brava Ember Helmet (", p)
+        self.assertNotIn("Dawn\\n", p)
+        self.assertIn('<span class="nm">Zephyr Dawn</span>', p)          # "Dawn\n" would share no word with "Zephyr Helmet Dawn"
+        self.assertEqual(gp.game_text("Zephyr Flight Suit Dawn\\n"), "Zephyr Flight Suit Dawn")
+
+    def test_f6_the_kind_where_the_setting_is_not_settled(self):
+        b = entry(self.built(), "bp-gems-tst-brooch-e")
+        self.assertIn('<span class="chip">Delivery</span>', b)
+        patrol = [r for r in re.findall(r"<li>.*?</li>", entry(self.page(), "bp-set-tst-brava-medium-01")) if "Patrol" in r][0]
+        self.assertTrue(patrol.endswith('<span class="chip ok">Reached</span></li>'), patrol)     # its kind is "unknown": nothing
+
+    def test_f6_a_pool_says_who_awards_it(self):
+        p = self.built()
+        self.assertIn('<summary><span class="nm">The Guild</span><span class="wh"><code>BP_REWARDS_TST_Night</code> · 1 blueprint · '
+                      '3 released awards</span>', entry(p, "pool-bp-rewards-tst-night"))
+        self.assertIn('<span class="nm">Market Hall, Relief Corps and 2 more</span>', entry(p, "pool-bp-rewards-tst-gems"))
+        self.assertIn('<span class="nm"><code>BP_REWARDS_TST_Empty</code></span><span class="wh">2 blueprints', entry(p, "pool-bp-rewards-tst-empty"))
+
+    # ---- F5: the surviving mutations of review T126, one test each (two more are in the F2 and F4 tests above)
+    def test_f5_ranges_joined_at_the_same_quality_and_kept_apart_when_they_differ(self):
+        def ranges(r0, r1):              # both slots of the cooler, so no untouched slot prints the expected text
+            self.edit_json("blueprints", lambda d: [s["effects"][0].__setitem__("ranges", [r0, r1]) for s in
+                                                    d["blueprints"]["BP_CRAFT_COOL_TST_S01_Frost_SCItem"]["tiers"][0]["slots"]])
+            return entry(self.built(), "bp-cool-tst-s01-frost-scitem-e")
+        lin = {"kind": "linear"}
+        self.assertIn("Cooling ×0.8 at q0 → ×1 at q500 → ×1.2 at q1000",
+                      ranges(dict(lin, q0=0, q1=500, m0=0.8, m1=1.0), dict(lin, q0=500, q1=1000, m0=1.0, m1=1.2)))
+        self.fresh()
+        self.assertIn("Cooling ×0.8 at q0 → ×1 at q500 → ×1.1 at q501 → ×1.2 at q1000",
+                      ranges(dict(lin, q0=0, q1=500, m0=0.8, m1=1.0), dict(lin, q0=501, q1=1000, m0=1.1, m1=1.2)))
+
+    def test_f5_craft_time_keeps_its_hours(self):
+        self.assertIn("<small>1 h 2 min 5 s</small>", entry(self.built(), "bp-powr-tst-s01-sparky-scitem-e"))
+
+    def test_f5_a_weight_tie_goes_to_the_heavier(self):
+        def tie(d):
+            for piece, w in (("helmet", "Light"), ("core", "Light"), ("arms", "Heavy"), ("legs", "Heavy")):
+                d["blueprints"][f"BP_CRAFT_tst_brava_medium_{piece}_01_01_01"]["item"]["subtype"] = w
+        self.edit_json("blueprints", tie)
+        self.assertIn("Heavy armor set · 4 pieces", entry(self.built(), "bp-set-tst-brava-medium-01"))
+
+    def test_f5_a_pool_nothing_released_awards(self):
+        self.edit_json("blueprints", lambda d: [a.__setitem__("not_for_release", True) for a in d["pools"]["BP_REWARDS_TST_Night"]["awards"]])
+        pool = entry(self.built(), "pool-bp-rewards-tst-night")
+        self.assertIn('<span class="st"><span class="chip">Not released</span></span>', pool)
+
+    def test_f5_an_event_tier_counts_no_variants(self):
+        self.assertRegex(entry(self.built(), "bp-gems-tst-brooch-e"), r"<li>Event points, tier 2 · from 5,000 points <span")
+
+    def test_f5_a_recipe_of_two_tiers_is_no_set_table(self):
+        def two(d):
+            for rec, b in d["blueprints"].items():
+                if rec.startswith("BP_CRAFT_tst_brava_medium_"):            # its finishes too, so they keep its recipe
+                    b["tiers"].append(json.loads(json.dumps(b["tiers"][0])))
+        self.edit_json("blueprints", two)
+        brava = entry(self.built(), "bp-set-tst-brava-medium-01")
+        self.assertEqual(brava.count("<table"), 8)
+        self.assertIn('<p class="note">Tier 2, 3 min 20 s</p>', brava)
+
+    def test_f5_a_quality_floor_of_one_is_not_printed(self):
+        self.edit_json("blueprints", lambda d: d["blueprints"]["BP_CRAFT_COOL_TST_S01_Frost_SCItem"]["tiers"][0]["slots"][1]["options"][0]
+                       .__setitem__("min_quality", 1))
+        self.assertNotIn("q1 or better", self.built())
+
+    def test_f5_the_eyebrow_turns_singular(self):
+        one = self.page().replace('<div class="sec-head"><h2>Ores</h2></div>', '<div class="sec-head"><span class="eyebrow">One card per ore · 2 cards'
+                                  '</span><h2>Ores</h2></div>')
+        i = one.index('  <article class="ore" id="ore-carbide-pure"')
+        two = one[:i] + one[one.index("</article>\n", i) + 11:]                    # two cards, the eyebrow true of them
+        i = two.index('  <article class="ore" id="ore-glimmer"')
+        last = two[:i] + two[two.index("</article>\n", i) + 11:]                   # one card left
+        page, did = gp.follow_eyebrow(two, last)
+        self.assertIn("One card per ore · 1 card</span>", page)
+        self.assertEqual(did, ["the Ores eyebrow now says 1 card (it said 2)"])
+
+    def test_f5_an_owned_finish_counts_for_its_item(self):
+        self.owned_too("Testa Red Core")
+        p = self.built()
+        self.assertEqual(chips_of(p, "bp-set-tst-light-armor-01"), ["A finish owned", "In a pool"])
+        row = [words(r) for r in cell_rows(blk(p, "ore-uses Ferrite").group(0)) if words(r)[0].startswith("Testa Core")][0]
+        self.assertEqual(row[3], "Owned")
+
+
+def strip_html(s):
+    return " ".join(re.sub(r"<[^>]+>", " ", s).split())
+
+
+class TestEdgeLeavesNoTabEntry(unittest.TestCase):
+    """Every headless Edge the tool starts carries the switch that keeps its page out of Windows' Alt+Tab list."""
+
+    def test_every_command_line_has_the_switch(self):
+        lines = [gp.measure_command("edge", "/tmp/p", FIXTURE / "page.html", 1920),
+                 gp.shot_command("edge", "/tmp/p", FIXTURE / "page.html", "/tmp/x.png", "&only=now", 1920, 2600, "dark")]
+        for cmd in lines:
+            self.assertIn("--disable-features=msWindowTabManagerPublic", cmd)
+        src = TOOL.read_text(encoding="utf-8")
+        self.assertEqual(src.count("--headless"), len(lines), "a command line that starts Edge is not tested here")
 
 
 class TestShotWidths(unittest.TestCase):

@@ -120,6 +120,28 @@ def md(t):
     return f"{t:%b} {t.day}"
 
 
+def _second_sunday_march(year):
+    d = datetime.date(year, 3, 8)                 # the second Sunday falls on the 8th to the 14th
+    return d + datetime.timedelta(days=(6 - d.weekday()) % 7)
+
+
+def _first_sunday_november(year):
+    d = datetime.date(year, 11, 1)
+    return d + datetime.timedelta(days=(6 - d.weekday()) % 7)
+
+
+def pacific(t):
+    """An aware time as US Pacific wall-clock time (naive). The tool's own rule, the US one in force since 2007: daylight
+    time (UTC−7) from the second Sunday of March at 2:00 AM standard time (10:00 UTC) to the first Sunday of November at
+    2:00 AM daylight time (9:00 UTC), standard time (UTC−8) the rest of the year. Written out here because Python's zoneinfo
+    has no time zone data on Windows without the tzdata package, and the tool is standard library only; it gives the same
+    page on every PC. A time before 2007 gets the same rule, which the US did not use then."""
+    u = t.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+    start = datetime.datetime.combine(_second_sunday_march(u.year), datetime.time(10))
+    end = datetime.datetime.combine(_first_sunday_november(u.year), datetime.time(9))
+    return u - datetime.timedelta(hours=7 if start <= u < end else 8)
+
+
 def slug(name):
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
@@ -155,9 +177,14 @@ class Node:
         return (self.attrs.get("class") or "").split()
 
     def walk(self):
-        for c in self.children:
-            yield c
-            yield from c.walk()
+        """Every node below this one, in page order (a loop, not a recursion: the catalog makes the page 2.6 MB deep in
+        nodes, and nested generators were most of the check's time, C3)."""
+        stack = self.children[::-1]
+        while stack:
+            n = stack.pop()
+            yield n
+            if n.children:
+                stack.extend(n.children[::-1])
 
     def find_all(self, pred):
         return [n for n in self.walk() if pred(n)]
@@ -183,6 +210,7 @@ class Tree(HTMLParser):
             self.lines.append(m.end())
         self.root = Node(None, {}, 0, 0, None)
         self.root.inner_end = self.root.end = len(text)
+        self._by_id = None
         self.cur = self.root
         self.errors = []
         self.feed(text)
@@ -248,11 +276,14 @@ class Tree(HTMLParser):
         return strip_tags(self.inner_html(node))
 
     def by_id(self):
-        out = {}
-        for n in self.root.walk():
-            if "id" in n.attrs:
-                out.setdefault(n.attrs["id"], n)
-        return out
+        """{id: the first node with it}, made once: the tree never changes after the parse (callers only read it)."""
+        if self._by_id is None:
+            out = {}
+            for n in self.root.walk():
+                if "id" in n.attrs:
+                    out.setdefault(n.attrs["id"], n)
+            self._by_id = out
+        return self._by_id
 
 
 # ====================================================================== the state file
@@ -442,7 +473,7 @@ SHAPES = {
               "home": ("home", False), "pinned_ids": (["id"], True), "objectives": (["objective"], True),
               "lots": (["lot"], True), "orders": (["order"], True), "ships": (["ship"], True),
               "standing": (["standing"], False), "ranks": (("map", ["rank"]), False), "recipes": (("map", "recipe"), False),
-              "plan": ("plan", True)},
+              "blueprints": (["owned_bp"], False), "plan": ("plan", True)},
     "home": {"name": ("text", True), "place": ("id", True)},
     "known": {"kind": ("kind", True), "what": ("what", False), "when": ("text", False)},
     "objective": {"id": ("id", True), "n": ("n", True), "status": ("status", True), "chip": ("text", True),
@@ -464,6 +495,12 @@ SHAPES = {
     "standing": {"id": ("id", False), "who": ("text", True), "value": ("standing_value", True), "target": ("text", False),
                  "known": ("known", True), "note": ("text", False), "goal_at": ("int", False), "goal": ("text", False)},
     "rank": {"name": ("text", True), "at": ("int", True)},
+    # A blueprint you own (C3): its display name as the log's "Received Blueprint" line gives it; `record` only when two records
+    # share the name (the check names them); `what` the hand-typed "What it is" (else the game's item type is shown).
+    # `received` is UTC as the log stamps it (the page prints it in Pacific time); `received_note` says which part of it was
+    # worked out rather than read (Citadel's year), and prints as a worked-out mark beside it.
+    "owned_bp": {"name": ("text", True), "record": ("text", False), "received": ("time", False), "received_note": ("text", False),
+                 "from": ("text", False), "what": ("text", False), "known": ("known", True), "note": ("html", False)},
     "recipe": {"title": ("text", True), "objective": ("id", False), "materials": (["recipe_material"], False)},
     "recipe_material": {"ore": ("text", True), "need_scu": ("amount", False), "min_quality": ("quality", False)},
     "plan": {"preflight": (["text"], False), "notes": (["text"], False), "refine_method": ("text", False),
@@ -527,6 +564,18 @@ def validate_state(state):
             errs.append(f"state.standing[{i}]: the standing {s['id']!r} has no ladder; give it one, state.ranks.{s['id']}")
         elif "goal_at" in s and s["goal_at"] not in [r["at"] for r in ladders[s["id"]]]:
             errs.append(f"state.standing[{i}].goal_at: {s['goal_at']} is no rank in state.ranks.{s['id']}")
+    keys = [(b["name"], b.get("record")) for b in state.get("blueprints") or []]
+    for k in sorted({k for k in keys if keys.count(k) > 1}, key=str):
+        errs.append(f"state.blueprints: {k[0]!r}" + (f" ({k[1]})" if k[1] else "") + " is listed twice")
+    # A mark read from the log carries the log line's day, which is the day `received` falls on in Pacific time (review T126
+    # F4): a mark from another source (your word on a later day) may carry its own day.
+    for i, b in enumerate(state.get("blueprints") or []):
+        k = b["known"]
+        if b.get("received") and k.get("what") == "log" and k.get("when"):
+            day = md(pacific(datetime.datetime.fromisoformat(b["received"])))
+            if k["when"] != day:
+                errs.append(f"state.blueprints[{i}].known.when: {k['when']!r}, but the log line was received on {day} in Pacific time "
+                            f"({b['received']}); the mark carries that day")
     run_ids = [r["id"] for r in state["plan"].get("runs") or []]
     for i in sorted({x for x in run_ids if run_ids.count(x) > 1}):
         errs.append(f"state.plan.runs: id {i!r} is used twice")
@@ -618,7 +667,13 @@ def load_optional(paths, name):
     if not path.exists():
         return None
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        raw = path.read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
+        if _OPTIONAL_CACHE.get(name, (None,))[0] == digest:      # a build and its checks read the 7 MB table three times
+            data = _OPTIONAL_CACHE[name][1]
+        else:
+            data = json.loads(raw.decode("utf-8"))
+            _OPTIONAL_CACHE[name] = (digest, data)
     except (OSError, ValueError) as e:
         raise BlockError(f"cannot read {path} ({e})")
     if not isinstance(data, dict) or not isinstance(data.get(OPTIONAL_KEY[name]), dict):
@@ -626,11 +681,14 @@ def load_optional(paths, name):
     return data
 
 
+_OPTIONAL_CACHE = {}      # table name -> (sha256 of its bytes, the table as parsed); never changed by a block
+
+
 class Ctx:
-    def __init__(self, state, paths, page):
+    def __init__(self, state, paths, page, tree=None):
         self.state, self.paths = state, paths
         self._page = page
-        self._tree = None
+        self._tree = tree if tree is not None and tree.text == page else None
         self._refs = {}
 
     @property
@@ -1311,9 +1369,33 @@ SETTING = {"field": "Asteroid field", "belt": "Belt", "asteroid bases": "Near as
            "moon": "Moon surface", "planet": "Planet surface"}
 PLACES_SHOWN, USES_SHOWN, SELLS_SHOWN, BUYS_SHOWN = 12, 10, 5, 3
 # An item's finishes fold into one row (DESIGN-CATALOG §5 rule 3): armor <set>_<piece>_<model>_<finish>, a personal weapon
-# <maker>_<kind>_<type>_<NN> (its magazine apart); anything else is its own item.
-PIECE_RE = re.compile(r"(?P<set>.+?)_(?P<piece>helmet|core|arms|legs|backpack|undersuit)_(?P<model>[0-9]{2})_(?P<fin>.+)\Z")
+# <maker>_<kind>_<type>_<NN> (its magazine apart); anything else is its own item. Besides the design's six piece words, a
+# suit (cds_combat_superheavy_suit_01_01_01, the BUL-H4 Armor), a flight suit (mrai_flightsuit_01_07_02) and a jacket with
+# its pants (gys_jacket_01_01_01 and gys_pants_01_01_01, the Carnifex Armor Core and Legs) are pieces too (review T126, F3);
+# a jacket or pants folds only on armor, since clothing has the same words (hdtc_jacket_01_01_01, the Bellator Jacket).
+PIECE_RE = re.compile(r"(?P<set>.+?)_(?P<piece>helmet|core|arms|legs|backpack|undersuit|suit|flightsuit|jacket|pants)"
+                      r"_(?P<model>[0-9]{2})_(?P<fin>.+)\Z")
+ARMOR_ONLY_PIECES = ("jacket", "pants")
 WEAPON_RE = re.compile(r"(?P<base>[a-z]+_[a-z]+_[a-z]+_[0-9]{2})(?P<rest>.*)\Z")
+
+
+def armor_match(item):
+    """{set, piece, model, fin} of an armor item's entity by PIECE_RE, or None (a jacket or pants that is not armor is no
+    piece). A flight suit's set keeps the word: mrai_flightsuit_01_07_02 is the suit of the set mrai_flightsuit, whose
+    helmet is mrai_flightsuit_helmet_01_07_02."""
+    m = PIECE_RE.match((item or {}).get("entity") or "")
+    if m is None or (m["piece"] in ARMOR_ONLY_PIECES and not ((item or {}).get("type") or "").startswith("Char_Armor")):
+        return None
+    d = m.groupdict()
+    if d["piece"] == "flightsuit":
+        d["set"] += "_flightsuit"
+    return d
+
+
+def game_text(s):
+    """A name as the game's text gives it, with a literal backslash-n (the game's own line break, "Flight Suit Mirai\\n")
+    turned into a space and the spaces folded."""
+    return fold(s.replace("\\n", " ")) if isinstance(s, str) else s
 OBTAIN = {"default": (0, "Default", "ok"), "pool": (1, "In a pool", "go"), "none": (2, "No source", "")}   # blueprints.json `obtain`
 ARG_BAD_RE = re.compile(r"[^A-Za-z0-9_.-]+")
 # The page's stylesheet lets a narrow column break inside a word ("Stant/on", "Uncomm/on"); the catalog's cells that must
@@ -1517,7 +1599,7 @@ def bp_family(rec, bp):
     item = bp.get("item") or {}
     ent = item.get("entity") or ""
     if bp.get("category") == "FPSArmours":
-        m = PIECE_RE.match(ent)
+        m = armor_match(item)
         if m:
             return ("armor", m["set"], m["piece"], m["model"]), m["fin"] == "01_01"
     if bp.get("category") == "FPSWeapons":
@@ -1537,7 +1619,7 @@ def _amount_text(amounts):
 
 
 def ore_uses(ctx, ore):
-    """The items whose player blueprints take the ore, finishes folded, sorted (default, in a pool, no source; then
+    """The items whose player blueprints take the ore, finishes folded, sorted (owned, default, in a pool, no source; then
     the SCU taken, most first; then name); None when the blueprint table is missing."""
     table = ctx.optional("blueprints")
     if table is None:
@@ -1560,23 +1642,30 @@ def ore_uses(ctx, ore):
                     if s not in d[k]:
                         d[k].append(s)
     fams = {}
+    cat = bp_catalog(ctx)
     for rec in sorted(per):
         bp = bps.get(rec) or {}
         key, is_base = bp_family(rec, bp)
-        name = (bp.get("item") or {}).get("name") or per[rec]["item"] or rec
+        e = cat["by_rec"].get(rec) if cat is not None and key[0] == "item" else None
+        if e is not None and e.get("fam"):          # a weapon finish its record's name does not show (Atzkav "Deadeye")
+            key, is_base = ("weapon", e["fam"], False), False
+        name = game_text((bp.get("item") or {}).get("name") or per[rec]["item"] or rec)
         fams.setdefault(key, []).append({"rec": rec, "bp": bp, "use": per[rec], "base": is_base, "name": name})
     items = []
+    owned, _probs = owned_records(ctx)               # a name that resolves to no record is the bp-owned block's to report
     for key, members in fams.items():
         base = next((m for m in members if m["base"]), None) if key[0] != "item" else members[0]
         base = base or min(members, key=lambda m: (len(m["name"]), m["name"], m["rec"]))
         rank, word, cls = min((OBTAIN.get(m["bp"].get("obtain"), (3, "Source not known", "warn")) for m in members))
+        if any(m["rec"] in owned for m in members):
+            rank, word, cls = -1, "Owned", "ok"
         item = base["bp"].get("item") or {}
         what = (item.get("header") or {}).get("Item Type") or ""
         if what and item.get("size") and key[0] == "item":
             what += f" · size {item['size']}"
         items.append({"name": base["name"], "what": what, "n": len(members), "amount": _amount_text(base["use"]["amounts"]),
                       "scu": base["use"]["amounts"].get("SCU", Decimal(0)), "stats": base["use"]["stats"],
-                      "no_effect": base["use"]["no_effect"], "rank": rank, "word": word, "cls": cls, "key": key})
+                      "no_effect": base["use"]["no_effect"], "rank": rank, "word": word, "cls": cls, "key": key, "rec": base["rec"]})
     items.sort(key=lambda it: (it["rank"], -it["scu"], it["name"].casefold(), str(it["key"])))
     return items
 
@@ -1591,13 +1680,18 @@ def b_ore_uses(ctx, arg):
     if not items:
         return f'<div class="part">\n  <h4>Used in {mark("game")}</h4>\n  <p class="note">No player blueprint in this build takes {esc(ore)}.</p>\n</div>'
     recs = sum(it["n"] for it in items)
+    cat = bp_catalog(ctx)
     trs = []
     for it in items[:USES_SHOWN]:
         sub = [x for x in (it["what"], f'and {it["n"] - 1} finish{"es" if it["n"] > 2 else ""}' if it["n"] > 1 else "") if x]
         sub_html = '<span class="sub">' + esc(" · ".join(sub)) + "</span>" if sub else ""
         stats = esc(", ".join(it["stats"])) if it["stats"] else "<i>no effect</i>" if it["no_effect"] else "Nothing listed"
         chip = "chip " + it["cls"] if it["cls"] else "chip"
-        trs.append(f'    <tr><td><span class="cname">{esc(it["name"])}</span>{sub_html}</td>'
+        e = cat["by_rec"].get(it["rec"]) if cat is not None else None
+        name = esc(it["name"])
+        if e is not None and ctx_has_block(ctx, "bp-group", e["group"]):     # the row links to the catalog's entry (C3)
+            name = f'<a href="#{bp_anchor(it["rec"], cat["bps"][it["rec"]])}">{name}</a>'
+        trs.append(f'    <tr><td><span class="cname">{name}</span>{sub_html}</td>'
                    f'<td class="n">{esc(it["amount"])}</td><td>{stats}</td><td><span class="{chip}">{it["word"]}</span></td></tr>')
     rest = len(items) - USES_SHOWN
     more = f'\n  <p class="note">{rest} more item{"s" if rest != 1 else ""} take{"" if rest != 1 else "s"} it.</p>' if rest > 0 else ""
@@ -1927,6 +2021,982 @@ def b_controls_open(ctx, arg):
             'from the dashboard\'s rig reference (made from MOZA.xml, the project\'s CLAUDE.md and reference/ISSUES.md).</p>')
 
 
+# ====================================================================== the blocks: the blueprint catalog
+# Every player blueprint of gameplan/data/ref/blueprints.json (DESIGN-CATALOG.md §3 Q3, §5): four groups by kind of item, a
+# subgroup each, one entry per item with its finishes listed under it (an armor set is one entry). The table's traps (its
+# SCHEMA.md): a tier fills `choose` of its slots; a display name two records share never resolves to the first of them; an
+# award whose contract or template is not for release or work in progress, or that generates no instance, counts as not
+# released (a reading, marked worked out).
+BP_GROUPS = (("armor", "Armor"), ("personal-weapons", "Personal weapons"), ("ship-components", "Ship components"),
+             ("ship-weapons", "Ship weapons"))
+BP_GROUP_WORD = dict(BP_GROUPS)
+PIECES = ("helmet", "core", "jacket", "arms", "legs", "pants", "backpack", "undersuit", "suit", "flightsuit")
+PIECE_SHOWN = {"jacket": "Core", "pants": "Legs", "flightsuit": "Flight suit"}    # the game names the Carnifex pieces Core, Legs
+WEIGHTS = ("Light", "Medium", "Heavy")
+ARMOR_SUB_ORDER = ("Light armor", "Medium armor", "Heavy armor")
+SUB_SINGULAR = {"Light armor": "Light armor", "Medium armor": "Medium armor", "Heavy armor": "Heavy armor", "Backpacks": "Backpack",
+                "Undersuits and flight suits": "Suit", "Helmets": "Helmet", "Clothing": "Clothing", "Other armor": "Armor"}
+COMP_WORD = {"PowerPlant": "Power plants", "Cooler": "Coolers", "Shield": "Shields", "Radar": "Radars", "QuantumDrive": "Quantum drives",
+             "WeaponMining": "Mining lasers", "TractorBeam": "Tractor beams", "DockingCollar": "Fuel nozzles", "Container": "Containers",
+             "MiningModifier": "Mining modules", "SalvageModifier": "Salvage modules", "SalvageHead": "Salvage heads"}
+WEAPON_KIND = {"sniper": "Sniper Rifle", "rifle": "Rifle", "smg": "SMG", "pistol": "Pistol", "shotgun": "Shotgun", "lmg": "LMG",
+               "hmg": "HMG", "crossbow": "Crossbow"}
+SOURCE_RANK = ("default", "contract", "event", "temporary", "gated", "pool-only", "none")     # blueprints.json `source`, best first
+SOURCE_CHIP = {"default": ("Default", "ok"), "contract": ("In a pool", "go"), "event": ("Event", "go"), "temporary": ("Mission reward", "go"),
+               "gated": ("Gated", "warn"), "pool-only": ("Not released", ""), "none": ("No source", "")}
+SETTING_WORD = {"foot": "On foot", "ship": "In a ship", "vehicle": "In a vehicle"}
+TITLE_TOKEN = {"Location": "place", "DefendLocationWrapperLocation": "place", "Location|Address": "address", "TargetName": "target",
+               "TargetName|Last": "target", "Objects": "objects", "Ship": "ship", "ReputationRank": "rank", "CargoGradeToken": "cargo grade",
+               "Danger": "danger"}
+LADDER_SCOPE = "FactionReputationScope"       # the contractors' standard ladder: the one a standing of the state file is on
+NOT_RELEASED_SHORT = "The release reading: not for release, work in progress, or no instance generated (the Pools note says more)."
+NOT_RELEASED_WHY = ("A contract, handler or template marked not for release or work in progress, a contract that generates no "
+                    "instance, or a temporary blueprint whose modifier is off (the table's SCHEMA.md, trap 3).")
+
+
+def bp_anchor(rec, bp=None):
+    """A blueprint's anchor (DESIGN-CATALOG §5 rule 2): the record without BP_CRAFT_, lower case, - for _ (the table's `id`)."""
+    ident = (bp or {}).get("id")
+    if not isinstance(ident, str) or not re.match(r"[a-z0-9_]+\Z", ident):
+        ident = re.sub(r"[^a-z0-9_]", "", rec.lower())
+        ident = ident[len("bp_craft_"):] if ident.startswith("bp_craft_") else ident
+    return "bp-" + ident.replace("_", "-")
+
+
+def pool_anchor(rec):
+    return "pool-" + slug(rec)
+
+
+def bp_group(bp):
+    c = bp.get("category") or ""
+    if c == "FPSArmours":
+        return "armor"
+    if c == "FPSWeapons":
+        return "personal-weapons"
+    if c.startswith("VehicleComponent"):
+        return "ship-components"
+    if c.startswith("VehicleWeapons"):
+        return "ship-weapons"
+    return None
+
+
+def _first_tier(bp):
+    tiers = [t for t in bp.get("tiers") or [] if isinstance(t, dict)]
+    return tiers[0] if tiers else {}
+
+
+def _slots_of(tier):
+    return [s for s in tier.get("slots") or [] if isinstance(s, dict)]
+
+
+def _options_of(slot):
+    return [o for o in slot.get("options") or [] if isinstance(o, dict)]
+
+
+def recipe_sig(bp):
+    """Everything a recipe says, to tell whether a finish shares its item's recipe (DESIGN-CATALOG §2: they all do but two)."""
+    return json.dumps([t for t in bp.get("tiers") or []], sort_keys=True)
+
+
+def slot_shape(bp):
+    """A recipe without its amounts and craft time: armor pieces with one shape read as one table, a piece per column."""
+    t = _first_tier(bp)
+    return json.dumps([len(bp.get("tiers") or []), t.get("choose"), len(_slots_of(t))]
+                      + [[[(o.get("resource"), o.get("unit"), o.get("min_quality"), o.get("multiplier"), o.get("effects")) for o in _options_of(s)],
+                          s.get("effects"), s.get("choose")] for s in _slots_of(t)], sort_keys=True)
+
+
+def _plural(kind):
+    words = kind.split()
+    if not words:
+        return "Others"
+    if words[-1].isupper():
+        return kind + "s"
+    return " ".join([words[0]] + [w.lower() for w in words[1:]]) + "s"
+
+
+def _words_common(names):
+    """The words every name starts with and ends with: "Aril", "Aril" -> "Aril" (a name never cut inside a word)."""
+    lists = [n.split() for n in names]
+    pre = []
+    for ws in zip(*lists):
+        if len(set(ws)) != 1:
+            break
+        pre.append(ws[0])
+    suf = []
+    for ws in zip(*[list(reversed(x[len(pre):])) for x in lists]):
+        if len(set(ws)) != 1:
+            break
+        suf.insert(0, ws[0])
+    return " ".join(pre + suf)
+
+
+PIECE_WORD_RE = re.compile(r"\b(?:Helmet|Core|Arms|Legs|Backpack|Undersuit)\b")
+
+
+def finish_word(fin, base):
+    """What a finish's name adds to its item's: "Brava Helmet Night" of "Brava Helmet" -> "Night"; "Aztalan Galena Arms" of
+    "Aztalan Arms" -> "Galena" (the words both names start and end with are dropped, review T126 F6); the whole name when
+    nothing is left."""
+    if fin == base:
+        return fin
+    if base and base in fin:
+        return fold(fin.replace(base, " ")) or fin
+    a, b = fin.split(), base.split()
+    i = 0
+    while i < min(len(a), len(b)) and a[i] == b[i]:
+        i += 1
+    j = 0
+    while j < min(len(a), len(b)) - i and a[-1 - j] == b[-1 - j]:
+        j += 1
+    return " ".join(a[i:len(a) - j]) or fin
+
+
+def _set_name(names):
+    if len(names) == 1:
+        return names[0]
+    bare = [fold(PIECE_WORD_RE.sub(" ", n)) for n in names]
+    return _words_common(bare) or bare[0] or names[0]
+
+
+def _armor_sub(items):
+    """An armor entry's subgroup: its pieces' weight (the most pieces; a tie goes to the heavier), else backpacks, suits, helmets."""
+    weights = [i.get("subtype") for i in items if i.get("subtype") in WEIGHTS and (i.get("type") or "") != "Char_Armor_Backpack"]
+    if weights:
+        w = max(WEIGHTS, key=lambda x: (weights.count(x), WEIGHTS.index(x)))
+        return f"{w} armor"
+    types = {(i.get("type") or "") for i in items}
+    if types == {"Char_Armor_Backpack"}:
+        return "Backpacks"
+    if "Char_Armor_Undersuit" in types:
+        return "Undersuits and flight suits"
+    if types == {"Char_Armor_Helmet"}:
+        return "Helmets"
+    if any(t.startswith("Char_Clothing") for t in types):
+        return "Clothing"
+    return "Other armor"
+
+
+def _maker(item):
+    m = item.get("manufacturer") or {}
+    return (m.get("name") or m.get("code") or "") if isinstance(m, dict) else ""
+
+
+def _item_type(item):
+    return (item.get("header") or {}).get("Item Type") or ""
+
+
+def _best_source(bps, recs):
+    words = [bps[r].get("source") or {"default": "default", "pool": "pool-only", "none": "none"}.get(bps[r].get("obtain"), "none") for r in recs]
+    return min(words, key=lambda w: SOURCE_RANK.index(w) if w in SOURCE_RANK else len(SOURCE_RANK))
+
+
+def make_catalog(table):
+    """The catalog's entries from the blueprint table: {"groups": {group: [(subgroup, [entry])]}, "by_rec": {record: entry},
+    "hidden": {class: count}, ...}. An entry: kind (set, weapon, item), id (its anchor), name, group, sub, what, keys (the
+    records whose recipes it prints: a set's pieces, a weapon and its magazine), members (every record, finishes included),
+    finishes [(record, base record, word)], own (finishes whose recipe differs from their item's), pieces {record: piece word}."""
+    bps = table.get("blueprints")
+    if not isinstance(bps, dict):
+        raise BlockError("the blueprint table holds no 'blueprints' map")
+    hidden, player = {}, {}
+    for rec in sorted(bps):
+        bp = bps[rec]
+        if not isinstance(bp, dict):
+            raise BlockError(f"the blueprint table: {rec} is not an object")
+        g = bp_group(bp)
+        if bp.get("class") != "player" or g is None or not isinstance(bp.get("item"), dict):
+            key = bp.get("class") if bp.get("class") != "player" else "player with no group"
+            hidden[key or "no class"] = hidden.get(key or "no class", 0) + 1
+            continue
+        player[rec] = g
+    name = {rec: (game_text(bps[rec]["item"].get("name")) or rec) for rec in player}
+    sets, weapons, singles = {}, {}, []
+    for rec, g in player.items():
+        ent = bps[rec]["item"].get("entity") or ""
+        m = armor_match(bps[rec]["item"]) if g == "armor" else WEAPON_RE.match(ent) if g == "personal-weapons" else None
+        if m and g == "armor":
+            sets.setdefault((m["set"], m["model"]), {}).setdefault(m["piece"], []).append((rec, m["fin"] == "01_01"))
+        elif m:
+            weapons.setdefault(m["base"], []).append((rec, m["rest"]))
+        else:
+            singles.append(rec)
+    # A personal weapon whose record has no _NN ("lbco_sniper_energy_imp01", the Atzkav "Deadeye") is a finish of the one
+    # weapon whose record has its stem and whose base shares its recipe (review T126, F3); else it stays its own entry.
+    for rec in [r for r in singles if player[r] == "personal-weapons"]:
+        stem = (bps[rec]["item"].get("entity") or "").rsplit("_", 1)[0]
+        hits = [f for f, recs in weapons.items() if re.fullmatch(re.escape(stem) + r"_[0-9]{2}", f)
+                and any(rest == "" and recipe_sig(bps[r]) == recipe_sig(bps[rec]) for r, rest in recs)]
+        if len(hits) == 1:
+            weapons[hits[0]].append((rec, "_" + (bps[rec]["item"].get("entity") or "").rsplit("_", 1)[-1]))
+            singles.remove(rec)
+
+    def base_of(cands):            # (record, is the base finish) -> the base: the finish 01_01, else the shortest name
+        bases = [r for r, b in cands if b]
+        return bases[0] if bases else min((r for r, _b in cands), key=lambda r: (len(name[r]), name[r], r))
+
+    def fins(cands, base):
+        out, own = [], []
+        for r, _b in sorted(cands, key=lambda x: (name[x[0]].casefold(), x[0])):
+            if r == base:
+                continue
+            out.append((r, base, finish_word(name[r], name[base])))
+            if recipe_sig(bps[r]) != recipe_sig(bps[base]):
+                own.append(r)
+        return out, own
+
+    entries = []
+    for (set_key, model), pieces in sets.items():
+        order = sorted(pieces, key=lambda p: (PIECES.index(p) if p in PIECES else len(PIECES), p))
+        keys, finishes, own, piece_of = [], [], [], {}
+        for p in order:
+            base = base_of(pieces[p])
+            keys.append(base)
+            f, o = fins(pieces[p], base)
+            finishes += f
+            own += o
+            for r, _b in pieces[p]:
+                piece_of[r] = PIECE_SHOWN.get(p, p.capitalize())
+        items = [bps[r]["item"] for r in keys]
+        sub = _armor_sub(items)
+        n = len(keys)
+        what = [f"{SUB_SINGULAR.get(sub, 'Armor')} set" if n > 1 else SUB_SINGULAR.get(sub, "Armor"), f"{n} piece{'' if n == 1 else 's'}", _maker(items[0])]
+        entries.append({"kind": "set", "id": f"bp-set-{slug(set_key)}-{model}", "name": _set_name([name[r] for r in keys]), "group": "armor",
+                        "sub": sub, "what": " · ".join(x for x in what if x), "keys": keys, "finishes": finishes, "own": own,
+                        "members": [r for p in order for r, _b in pieces[p]], "pieces": piece_of})
+    for fam, recs in weapons.items():
+        guns = [(r, rest == "") for r, rest in recs if "_mag" not in rest]
+        mags = [(r, rest == "_mag") for r, rest in recs if "_mag" in rest]
+        keys, finishes, own = [], [], []
+        for cands in (guns, mags):
+            if cands:
+                base = base_of(cands)
+                keys.append(base)
+                f, o = fins(cands, base)
+                finishes += f
+                own += o
+        item = bps[keys[0]]["item"]
+        kind = _item_type(item) if guns else ""
+        sub = _plural(kind or WEAPON_KIND.get(fam.split("_")[1], "")) if guns else "Magazines and batteries"
+        size = item.get("size")
+        what = [kind, f"size {size}" if _number(size) else "", _maker(item)]
+        entries.append({"kind": "weapon", "id": f"bp-{slug(fam)}-e", "name": name[keys[0]], "group": "personal-weapons", "sub": sub,
+                        "what": " · ".join(x for x in what if x), "keys": keys, "finishes": finishes, "own": own,
+                        "members": [r for r, _x in guns + mags], "pieces": {}, "fam": fam})
+    for rec in singles:
+        g, item = player[rec], bps[rec]["item"]
+        size, kind = item.get("size"), _item_type(item)
+        if g == "ship-components":
+            sub = COMP_WORD.get(item.get("type")) or (_plural(kind) if kind else "Other components")
+            what = [f"size {size}" if _number(size) else "", f"grade {item['header']['Grade']}" if (item.get("header") or {}).get("Grade") else "",
+                    (item.get("header") or {}).get("Class") or "", _maker(item)]
+        elif g == "ship-weapons":
+            sub = f"Size {size}" if _number(size) else "Size not read"
+            what = [kind, _maker(item)]
+        elif g == "armor":
+            sub = _armor_sub([item])
+            what = [kind, _maker(item)]
+        else:
+            sub = _plural(kind) if kind else "Other weapons"
+            what = [kind, f"size {size}" if _number(size) else "", _maker(item)]
+        entries.append({"kind": "item", "id": bp_anchor(rec, bps[rec]) + "-e", "name": name[rec], "group": g, "sub": sub,
+                        "what": " · ".join(str(x) for x in what if x), "keys": [rec], "finishes": [], "own": [], "members": [rec], "pieces": {}})
+    groups = {g: {} for g, _w in BP_GROUPS}
+    by_rec = {}
+    for e in sorted(entries, key=lambda e: (e["name"].casefold(), e["name"], e["id"])):
+        groups[e["group"]].setdefault(e["sub"], []).append(e)
+        for r in e["members"]:
+            by_rec[r] = e
+
+    def sub_key(g, s):
+        if g == "armor":
+            return (ARMOR_SUB_ORDER.index(s) if s in ARMOR_SUB_ORDER else len(ARMOR_SUB_ORDER), s)
+        if g == "ship-weapons":
+            m = re.match(r"Size ([0-9]+)\Z", s)
+            return (int(m.group(1)) if m else 99, s)
+        return (0, s.casefold())
+    return {"table": table, "bps": bps, "groups": {g: [(s, groups[g][s]) for s in sorted(groups[g], key=lambda s: sub_key(g, s))] for g in groups},
+            "by_rec": by_rec, "hidden": hidden, "player": len(player)}
+
+
+def bp_catalog(ctx):
+    """The catalog, worked out once per build; None when the blueprint table is not on this PC."""
+    if "catalog" not in ctx._refs:
+        table = ctx.optional("blueprints")
+        ctx._refs["catalog"] = None if table is None else make_catalog(table)
+    return ctx._refs["catalog"]
+
+
+def owned_records(ctx):
+    """({record: state entry} for the owned list of the state file, [problems]). A name resolves through the table's names
+    index; one that two records share resolves only through the entry's `record` (the table's trap 2), never to the first."""
+    if "owned" in ctx._refs:
+        return ctx._refs["owned"]
+    cat = bp_catalog(ctx)
+    owned, probs = {}, []
+    if cat is not None:
+        names = cat["table"].get("names") or {}
+        for i, b in enumerate(ctx.state.get("blueprints") or []):
+            where = f"state.blueprints[{i}] ({b['name']!r})"
+            recs = [r for r in ((names.get(b["name"]) or {}).get("records") or []) if isinstance(r, str)]
+            if b.get("record"):
+                rec = b["record"]
+                if rec not in cat["by_rec"]:
+                    probs.append(f"{where}: its record {rec} is no player blueprint of the table")
+                    continue
+                if recs and rec not in recs:
+                    probs.append(f"{where}: its record {rec} is not one of the records with that name ({', '.join(recs)})")
+                    continue
+                if not recs and (cat["bps"][rec].get("item") or {}).get("name") != b["name"]:
+                    probs.append(f"{where}: its record {rec} makes {(cat['bps'][rec].get('item') or {}).get('name')!r}")
+                    continue
+            elif len(recs) == 1:
+                rec = recs[0]
+            elif recs:
+                probs.append(f"{where}: the name matches {len(recs)} records ({', '.join(recs)}); the game's text cannot tell them apart, "
+                             "so name the one you own in its `record`")
+                continue
+            else:
+                probs.append(f"{where}: no blueprint of the table has that name (a name made from a record, or a typing slip: give its `record`)")
+                continue
+            if rec not in cat["by_rec"]:
+                probs.append(f"{where}: {rec} is not a player blueprint of the catalog")
+                continue
+            if rec in owned:
+                probs.append(f"{where}: {rec} is owned twice in the state file")
+                continue
+            owned[rec] = b
+    ctx._refs["owned"] = (owned, probs)
+    return owned, probs
+
+
+def _received(b):
+    """'Nov 24 5:34 PM' (US Pacific time, the user's, review T126 F4) for an owned blueprint, or "not read". The state file
+    keeps the time as the log stamps it (UTC)."""
+    if not b.get("received"):
+        return UNREAD
+    t = pacific(datetime.datetime.fromisoformat(b["received"]))
+    return f"{md(t)} {clock(t)}"
+
+
+def _year_mark(b):
+    """A worked-out mark for an owned blueprint whose `received` holds a part not read (its `received_note` says which)."""
+    return " " + mark_titled("inf", b["received_note"], "year") if b.get("received_note") else ""
+
+
+def _fig(v):
+    """A figure as the table stores it, without float noise: 0.8, 1, 1.15; "not read" when it is no number."""
+    if not _number(v):
+        return UNREAD
+    return f"{round(float(v), 6):g}".replace("-", "−")
+
+
+def _step(v):
+    if not _number(v):
+        return UNREAD
+    r = round(float(v), 6)
+    return (f"{r:+g}" if r else "0").replace("-", "−")
+
+
+def effect_text(e):
+    """'Integrity ×0.8 at q0 → ×1 at q500 → ×1.2 at q1000', 'Power Pips −1 at q0–399, 0 at q400–899, +1 at q900–1000'; None
+    for a modifier listed with a null range, which has no effect (the table's Effect)."""
+    rs = e.get("ranges")
+    if not isinstance(rs, list) or not rs:
+        return None
+    parts, chain, last = [], [], None
+    for r in rs:
+        r = r if isinstance(r, dict) else {}
+        kind, q0, q1 = r.get("kind"), r.get("q0"), r.get("q1")
+        if kind == "linear":
+            m0, m1 = r.get("m0"), r.get("m1")
+            joined = last is not None and _number(q0) and _number(last[0]) and 0 <= q0 - last[0] <= 1 and last[1] == m0
+            if not joined:
+                chain.append(f"×{_fig(m0)} at q{_fig(q0)}")
+            chain.append(f"×{_fig(m1)} at q{_fig(q1)}")
+            last = (q1, m1)
+            continue
+        if chain:
+            parts.append(" → ".join(chain))
+            chain = []
+        last = None
+        if kind == "additive":
+            a0, a1 = r.get("a0"), r.get("a1")
+            parts.append(f"{_step(a0)} at q{_fig(q0)}–{_fig(q1)}" if a0 == a1 else f"{_step(a0)} at q{_fig(q0)} → {_step(a1)} at q{_fig(q1)}")
+        else:
+            parts.append(f"a range of a kind the page does not read ({kind})")
+    if chain:
+        parts.append(" → ".join(chain))
+    return f"{e.get('label') or e.get('stat') or '?'} " + ", ".join(parts)
+
+
+def effects_html(effects):
+    said, none = [], []
+    for e in effects:
+        if isinstance(e, dict):
+            t = effect_text(e)
+            if t:
+                said.append(esc(t))
+            else:
+                none.append(e.get("label") or e.get("stat") or "?")
+    if not said and not none:
+        return "<i>Nothing listed</i>"
+    return "; ".join(said + ([f"<i>{esc(', '.join(none))}: no effect</i>"] if none else []))
+
+
+def craft_time(s):
+    if not _number(s):
+        return UNREAD
+    h, rest = divmod(int(round(s)), 3600)
+    m, sec = divmod(rest, 60)
+    return " ".join(x for x in (f"{h} h" if h else "", f"{m} min" if m else "", f"{sec} s" if sec else "") if x) or "0 s"
+
+
+def option_amount(o):
+    a = o.get("amount")
+    if not _number(a):
+        return UNREAD
+    n = format(Decimal(str(a)).normalize(), "f")
+    unit = o.get("unit")
+    txt = f"{n} SCU" if unit == "SCU" else f"{n} piece{'' if n == '1' else 's'}" if unit == "count" else f"{n} {unit or ''}".strip()
+    if _number(o.get("multiplier")):
+        txt += f" ×{_fig(o['multiplier'])}"
+    return txt
+
+
+def material_html(o, cards):
+    name = o.get("name") or o.get("resource") or "?"
+    ore = o.get("ore")
+    out = f'<a href="#ore-{slug(ore)}">{esc(name)}</a>' if isinstance(ore, str) and slug(ore) in cards else esc(name)
+    if _number(o.get("min_quality")) and o["min_quality"] > 1:
+        out += f' <span class="sub">q{_fig(o["min_quality"])} or better</span>'
+    return out
+
+
+def recipe_rows(bp, cards):
+    """[(tier index, choose note, [row html])] of one recipe: a row per option of every slot."""
+    out = []
+    for ti, t in enumerate(x for x in bp.get("tiers") or [] if isinstance(x, dict)):
+        slots, rows = _slots_of(t), []
+        for s in slots:
+            opts = _options_of(s)
+            for o in opts or [{}]:
+                part = esc(s.get("name") or s.get("slot") or "?") + (f' <span class="sub">one of {len(opts)}</span>' if len(opts) > 1 else "")
+                rows.append((part, material_html(o, cards) if o else UNREAD, option_amount(o) if o else UNREAD,
+                             effects_html((s.get("effects") or []) + (o.get("effects") or []))))
+        choose = t.get("choose")
+        note = f"Any {choose} of these {len(slots)} parts." if _number(choose) and choose < len(slots) else ""
+        out.append((ti, t, note, rows))
+    return out
+
+
+RECIPE_HEAD = '<thead><tr><th>Part</th><th>Material</th><th class="n">Amount</th><th>What its quality changes</th></tr></thead>'
+
+
+def piece_html(rec, bp, cards, extra=""):
+    tiers = recipe_rows(bp, cards)
+    out = [f'<div class="piece" id="{bp_anchor(rec, bp)}">']
+    name = game_text((bp.get("item") or {}).get("name")) or rec
+    first = tiers[0][1] if tiers else {}
+    out.append(f'<h5>{esc(name)} <small>{craft_time(first.get("craft_s"))}{extra}</small></h5>')
+    if not tiers:
+        out.append(f'<p class="note">The record lists no recipe. {mark("game")}</p>')
+    for ti, t, note, rows in tiers:
+        if len(tiers) > 1:
+            out.append(f'<p class="note">Tier {ti + 1}, {craft_time(t.get("craft_s"))}</p>')
+        if note:
+            out.append(f'<p class="note">{note}</p>')
+        out.append(f'<table class="mini recipe">{RECIPE_HEAD}<tbody>'
+                   + "".join(f'<tr><td>{p}</td><td>{m}</td><td class="n">{a}</td><td>{fx}</td></tr>' for p, m, a, fx in rows)
+                   + "</tbody></table>")
+    out.append("</div>")
+    return "\n".join(out)
+
+
+def set_table_html(cat, e, cards):
+    """An armor set whose pieces share their slots (by material and effect, not by name): one table, a piece per column."""
+    bps = cat["bps"]
+    keys = e["keys"]
+    tiers = [recipe_rows(bps[r], cards)[0] for r in keys]
+    heads = "".join(f'<th class="n" id="{bp_anchor(r, bps[r])}">{esc(e["pieces"].get(r, ""))}</th>' for r in keys)
+    rows = []
+    for i, (part, mat, _a, fx) in enumerate(tiers[0][3]):
+        cells = "".join(f'<td class="n">{t[3][i][2]}</td>' for t in tiers)
+        rows.append(f'<tr><td>{part}</td><td>{mat}</td>{cells}<td>{fx}</td></tr>')
+    times = "".join(f'<td class="n">{craft_time(t[1].get("craft_s"))}</td>' for t in tiers)
+    rows.append(f'<tr class="total"><td colspan="2">Craft time</td>{times}<td></td></tr>')
+    note = f'<p class="note">{tiers[0][2]}</p>\n' if tiers[0][2] else ""
+    return (note + f'<table class="mini recipe"><thead><tr><th>Part</th><th>Material</th>{heads}<th>What its quality changes</th></tr></thead>'
+            f'<tbody>{"".join(rows)}</tbody></table>')
+
+
+def contract_title(t):
+    """A board title with its ~mission() tokens as words: "Defend ~mission(Location)" -> "Defend [place]"."""
+    def tok(m):
+        key = m.group(1)
+        if key in TITLE_TOKEN:
+            return f"[{TITLE_TOKEN[key]}]"
+        return "[" + re.sub(r"(?<=[a-z])(?=[A-Z])", " ", key.split("|")[-1]).lower() + "]"
+    return re.sub(r"~mission\(([^)]*)\)", tok, t)
+
+
+def award_released(a):
+    """The release reading (the table's SCHEMA.md, trap 3): not a game fact; an SCMDB award counts as released."""
+    if a.get("src") == "ref":
+        return True
+    if a.get("kind") == "event_tier":
+        return bool((a.get("fed_by") or {}).get("released"))
+    if any(a.get(f) for f in ("not_for_release", "work_in_progress", "template_not_for_release", "template_work_in_progress")):
+        return False
+    if a.get("max_instances") == 0:
+        return False
+    return not (a.get("kind") == "temporary" and a.get("enabled") is False)
+
+
+def award_closed(a):
+    """The scenarios an award waits on that are closed in the files ([] when none)."""
+    if a.get("kind") == "event_tier":
+        fb = a.get("fed_by") or {}
+        return [s.get("name") or s.get("scenario") or "?" for s in fb.get("scenarios") or [] if isinstance(s, dict) and s.get("enabled") is False] \
+            if not fb.get("ungated") else []
+    return [s.get("name") or s.get("scenario") or "?" for s in a.get("scenarios") or [] if isinstance(s, dict) and s.get("enabled") is False]
+
+
+def _ref_day(ref):
+    """The day an SCMDB award was fetched, from its `ref` ("SCMDB 4.10.3-live.1, fetched 2026-11-30"); '' when not given."""
+    m = re.search(r"fetched ([0-9]{4}-[0-9]{2}-[0-9]{2})", ref or "")
+    return _day(m.group(1)) if m else ""
+
+
+def scope_ladders(ctx):
+    """{scope: the rank values the table names on it, sorted}: from every award's standing band and every reputation
+    requirement (worked out: a ladder's ranks are those the table names; on the contractors' ladder that is all seven)."""
+    if "ladders" not in ctx._refs:
+        cat, got = bp_catalog(ctx), {}
+
+        def add(scope, *ends):
+            for r in ends:
+                if isinstance(r, dict) and _number(r.get("value")):
+                    got.setdefault(scope, set()).add(int(r["value"]))
+        for pool in ((cat or {}).get("table") or {}).get("pools", {}).values():
+            for a in (pool.get("awards") or []) if isinstance(pool, dict) else []:
+                if not isinstance(a, dict):
+                    continue
+                st = a.get("standing") if isinstance(a.get("standing"), dict) else {}
+                add(a.get("scope"), st.get("min"), st.get("max"))
+                reqs = list(a.get("requires") or []) + [q for v in a.get("variants") or [] if isinstance(v, dict) for q in v.get("requires") or []]
+                for q in reqs:
+                    if isinstance(q, dict) and q.get("kind") == "reputation":
+                        add(q.get("scope"), q.get("min"), q.get("max"))
+        ctx._refs["ladders"] = {k: sorted(v) for k, v in got.items()}
+    return ctx._refs["ladders"]
+
+
+BAND_WHY = ("A band such as Neutral to Jr. Contractor is read as reaching to the end of its top rank: you are past it once you "
+            "reach the next rank (a band of one rank, as many are, would otherwise be a single point). The ranks of a ladder "
+            "are the ones the table names on it.")
+
+
+def award_distance(ctx, a):
+    """(rank text, chip word, chip class): the rank band the contract needs from the table (its `standing` min and max), and
+    how far the standing of the state file is from it (worked out). Only the standard contractor ladder is compared with a
+    standing of the state file. A band reaches to the end of its top rank (BAND_WHY); one whose top is its ladder's top, or
+    that names none, is open above (review T126, F2)."""
+    st = a.get("standing") if isinstance(a.get("standing"), dict) else {}
+    mn = st.get("min") if isinstance(st.get("min"), dict) else None
+    if mn is None or not _number(mn.get("value")):
+        return "no rank named", "", ""
+    need = int(mn["value"])
+    mx = st.get("max") if isinstance(st.get("max"), dict) and _number(st["max"].get("value")) else None
+    ladder = scope_ladders(ctx).get(a.get("scope") or LADDER_SCOPE, [])
+    top = int(mx["value"]) if mx is not None else None
+    past_at = next((v for v in ladder if v > top), None) if top is not None else None    # None: the band is open above
+
+    def named(r):
+        return f'{r.get("name") or r.get("rank") or "a rank"} ({int(r["value"]):,})'
+    rank = named(mn) if past_at is None else f"{named(mn)}, that rank only" if top == need else f"{named(mn)} to {named(mx)}"
+    you = None
+    if a.get("scope") in (LADDER_SCOPE, None):
+        you = next((s for s in ctx.state.get("standing") or [] if s.get("who") == a.get("giver")), None)
+    if you is not None:
+        v = int(you["value"].replace(",", ""))
+        if v < need:
+            return rank, f"Needs {need - v:,} more", ""
+        return (rank, "Past this band", "warn") if past_at is not None and v >= past_at else (rank, "Reached", "ok")
+    if need == 0 and past_at is None:
+        return rank, "Neutral: open to anyone", "ok"
+    return rank, "Standing not tracked", "warn"
+
+
+def pool_rows(ctx, pool_rec, pool):
+    """(list items, released count, left out count, (whether a row says how far you are, the standings it was compared
+    with)) for one pool's awards: contracts
+    grouped by giver, legal before illegal,
+    easiest rank first; records of one board title, rank and setting counted as variants; awards not released counted."""
+    cache = ctx._refs.setdefault("pool-rows", {})
+    if pool_rec in cache:
+        return cache[pool_rec]
+    contracts = ctx.ref("contracts").get("contracts") or {}
+    groups, left, released, used = {}, 0, 0, set()
+    for a in pool.get("awards") or []:
+        if not isinstance(a, dict):
+            continue
+        if not award_released(a):
+            left += 1
+            continue
+        released += 1
+        kind, closed = a.get("kind"), award_closed(a)
+        word = cls = setting = mk = ""
+        if kind == "event_tier":
+            giver = (a.get("faction") or {}).get("name") or "An event"
+            pts = a.get("min_points")
+            title = f"Event points, tier {a.get('tier', '?')}"
+            need_txt = f"from {pts:,} points" if _number(pts) else "the points not read"
+        else:
+            giver = a.get("giver") or (a.get("faction") or {}).get("name") or "Giver not named"
+            raw = a.get("title")
+            title = contract_title(raw) if isinstance(raw, str) and raw.strip() else ""
+            rank, word, cls = award_distance(ctx, a)
+            if word in ("Reached", "Past this band") or word.startswith("Needs "):
+                used.update(s["id"] for s in ctx.state.get("standing") or [] if s.get("who") == giver and s.get("id"))
+            need_txt = "no rank named" if rank == "no rank named" else f"needs {rank}"
+            if a.get("src") == "ref":
+                sn = a.get("standing") or {}
+                need_txt = f'needs {sn.get("name")} ({sn["value"]:,})' if isinstance(sn, dict) and _number(sn.get("value")) else "the rank not read"
+                mk = mark("ref", "SCMDB", _ref_day(a.get("ref")))
+            # the setting where the contract table settles it, else the contract's kind there (hauling, delivery...), else
+            # nothing (the lead's call on review T126 F6: no "Setting not settled" chip)
+            c = contracts.get(a.get("contract")) or {}
+            kind_word = c.get("kind") if isinstance(c.get("kind"), str) and c.get("kind") not in ("", "unknown") else ""
+            setting = SETTING_WORD.get(c.get("setting")) or kind_word.capitalize()
+            if kind == "temporary":
+                need_txt = ("" if rank == "no rank named" else need_txt + ", ") + "a blueprint for that mission only"
+        g = groups.setdefault((a.get("illegal") is True, giver), {})
+        shape = "event" if kind == "event_tier" else "title" if title else "code"
+        key = (title or a.get("contract") or "?", need_txt, word, cls, setting, tuple(closed), mk, shape)
+        row = g.setdefault(key, {"n": 0, "systems": set(), "need": 0})
+        row["n"] += 1
+        row["systems"].update(s for s in a.get("systems") or [] if isinstance(s, str))
+        mn = ((a.get("standing") or {}).get("min") or {}) if isinstance(a.get("standing"), dict) else {}
+        row["need"] = mn.get("value") if _number(mn.get("value")) else 0        # an event's points are no rank: sorted as open
+    items, ranked = [], False
+    order = sorted(groups.items(), key=lambda kv: (kv[0][0], min(r["need"] for r in kv[1].values()), kv[0][1].casefold()))
+    givers = list(dict.fromkeys(g for (_illegal, g), _rows in order))
+    for (illegal, giver), rows in order:
+        items.append(f'<li class="giver"><b>{esc(giver)}</b>' + (' <span class="chip bad">Illegal</span>' if illegal else "") + "</li>")
+        for key, r in sorted(rows.items(), key=lambda kv: (kv[1]["need"], kv[0][0].casefold(), kv[0][4])):
+            title, need_txt, word, cls, setting, closed, mk, shape = key
+            name = {"title": f"“{esc(title)}”", "code": f"<code>{esc(title)}</code>", "event": esc(title)}[shape]
+            systems = sorted(r["systems"], key=lambda s: (SYSTEM_ORDER.get(s, 9), s))
+            bits = [name, esc(need_txt)]
+            if systems:
+                bits.append(esc(", ".join(systems)))
+            if shape != "event":
+                bits.append(f'{r["n"]} variant{"" if r["n"] == 1 else "s"}')
+            ranked = ranked or bool(word)
+            chips = []
+            if word:
+                chips.append(f'<span class="chip{" " + cls if cls else ""}">{esc(word)}</span>')
+            if setting:
+                chips.append(f'<span class="chip">{esc(setting)}</span>')
+            if illegal:
+                chips.append('<span class="chip bad">Illegal</span>')
+            if closed:
+                chips.append(f'<span class="chip warn" title="{esc(", ".join(closed))}">Waits on a closed scenario</span>')
+            items.append(f'<li>{" · ".join(bits)} {" ".join(chips)}{" " + mk if mk else ""}</li>')
+    if not pool.get("awards"):
+        items.append(f'<li>No contract, event or mission in this build awards this pool {mark("game")}</li>')
+    elif not released:
+        items.append(f'<li>Nothing released in this build awards this pool {mark_titled("inf", NOT_RELEASED_SHORT)}</li>')
+    if left:
+        items.append(f'<li class="leftout">{left} more award{"" if left == 1 else "s"} in the files count{"s" if left == 1 else ""} as not released '
+                     f'and {"is" if left == 1 else "are"} left out {mark_titled("inf", NOT_RELEASED_SHORT)}</li>')
+    cache[pool_rec] = (items, released, left, (ranked, tuple(sorted(used))), givers)
+    return cache[pool_rec]
+
+
+def _is_default(bp):
+    return bool(bp.get("default") or bp.get("obtain") == "default")
+
+
+def _finish_parts(cat, e, recs, span=None):
+    """The finishes `recs` of an entry as words: an armor set's grouped by finish, each piece named ("Night (Helmet, Core)");
+    a one-piece set's by its finish word ("WhiteHot"); a weapon's or an item's by name. `span(record, text)` writes one."""
+    bps, span = cat["bps"], span or (lambda _r, text: esc(text))
+    word = {r: w for r, _b, w in e["finishes"]}
+    if e["kind"] == "set" and len(e["keys"]) > 1:
+        words = {}
+        for r in recs:
+            words.setdefault(word[r], []).append(r)
+        return [f'{esc(w)} (' + ", ".join(span(r, e["pieces"].get(r, "")) for r in rs) + ")"
+                for w, rs in sorted(words.items(), key=lambda kv: kv[0].casefold())]
+    if e["kind"] == "set":
+        return [span(r, word[r]) for r in recs]
+    return [span(r, game_text(bps[r]["item"].get("name")) or r) for r in recs]
+
+
+def _key_name(cat, e, rec):
+    """How one of an entry's own records is named in a line: an armor piece by its piece, else by its name."""
+    return (e["pieces"].get(rec) if len(e["keys"]) > 1 else "") or game_text(cat["bps"][rec]["item"].get("name")) or rec
+
+
+def how_to_get(ctx, cat, e):
+    """How to get it, from every record of the entry, its finishes included (review T126, F1): a line per pool that holds
+    the item or a finish, saying which it gives, then the item's records no pool holds, then one line for the finishes no
+    pool holds."""
+    bps, pools = cat["bps"], cat["table"].get("pools") or {}
+    fins = [r for r, _b, _w in e["finishes"]]
+    order, holds = [], {}
+    for rec in e["keys"] + fins:
+        for p in bps[rec].get("pools") or []:
+            pr = p.get("pool") if isinstance(p, dict) else None
+            if pr is None:
+                continue
+            if pr not in holds:
+                order.append(pr)
+                holds[pr] = []
+            if rec not in holds[pr]:
+                holds[pr].append(rec)
+    out, tracked, used = [], False, set()
+    have_pools = ctx_has_block(ctx, "bp-pools")
+    for pr in order:
+        pool = pools.get(pr) if isinstance(pools.get(pr), dict) else {}
+        size = pool.get("pool_size") if _number(pool.get("pool_size")) else len(pool.get("blueprints") or [])
+        kb = [r for r in e["keys"] if r in holds[pr]]
+        fb = [r for r in fins if r in holds[pr]]
+        parts = []
+        if kb and (len(kb) != len(e["keys"]) or fb):
+            parts.append(", ".join(esc(_key_name(cat, e, r)) for r in kb))
+        if fb:
+            parts.append(f'the finish{"es" if len(fb) > 1 else ""} ' + ", ".join(_finish_parts(cat, e, fb)))
+        which = " (" + "; ".join(parts) + ")" if parts else ""
+        code = f"<code>{esc(pr)}</code>"
+        link = f'<a href="#{pool_anchor(pr)}">{code}</a>' if have_pools and pr in pools else code
+        items, _released, _left, (ranked, ids), _givers = pool_rows(ctx, pr, pool)
+        tracked = tracked or ranked
+        used.update(ids)
+        one = f"The only blueprint in the pool {link}" if size == 1 else f"One of {size} in the pool {link}"
+        out.append(f'<p>{one}{which}, which these award {mark("game")}:</p>\n<ul>\n' + "\n".join(items) + "\n</ul>")
+    loose = [r for r in e["keys"] if not bps[r].get("pools")]
+    alike = len({_is_default(bps[r]) for r in loose}) == 1
+    for rec in (loose[:1] if not order and alike else loose):      # one line when the item is in no pool and no finish is either
+        who = esc(_key_name(cat, e, rec)) + ": " if order else ""
+        if _is_default(bps[rec]):
+            out.append(f'<p>{who}A default blueprint: every player has it. {mark("game")}</p>')
+        else:
+            out.append(f'<p>{who}<span class="chip">No source</span> No pool in this build holds it, and it is not a default blueprint. {mark("game")}</p>')
+    for dflt in (True, False):
+        lf = [r for r in fins if not bps[r].get("pools") and _is_default(bps[r]) == dflt]
+        if lf:
+            s = "s" if len(lf) > 1 else ""
+            what = (f"Default blueprint{s}, which every player has: the finish{'es' if s else ''} " if dflt else
+                    f'<span class="chip">No source</span> No pool in this build holds the finish{"es" if s else ""} ')
+            tail = "" if dflt else (", and none is a default blueprint" if s else ", and it is not a default blueprint")
+            sep = "; " if e["kind"] == "set" and len(e["keys"]) > 1 else ", "      # a set's groups hold commas of their own
+            out.append(f'<p>{what}{sep.join(_finish_parts(cat, e, lf))}{tail}. {mark("game")}</p>')
+    if tracked:
+        you = [s for s in ctx.state.get("standing") or [] if s.get("id") in used]
+        marks = " ".join(dict.fromkeys(f'{esc(s["who"])} {esc(s["value"])} {known_mark(s["known"])}' for s in you))
+        out.append(f'<p class="note">Ranks and variants {mark("game")}; how far you are from a rank {mark_titled("inf", BAND_WHY)}'
+                   + (f", from your standing in the state file: {marks}" if marks else "") + ".</p>")
+    return '<h5>How to get it</h5>\n<div class="howget">\n' + "\n".join(out) + "\n</div>"
+
+
+def ctx_has_block(ctx, name, arg=None):
+    """Whether the page holds a block (its markers are written by hand, so a block may read them)."""
+    key = "block-names"
+    if key not in ctx._refs:
+        ctx._refs[key] = {(b[0], b[1]) for b in find_blocks(ctx.tree.text)[0]}
+    return (name, arg) in ctx._refs[key]
+
+
+def _owned_line(cat, e, owned):
+    bits = []
+    for rec in e["members"]:
+        b = owned.get(rec)
+        if b is None:
+            continue
+        frm = f", {esc(b['from'])}" if b.get("from") else ""
+        bits.append(f'{esc(game_text(cat["bps"][rec]["item"].get("name")) or rec)} (received {_received(b)}{frm}) {known_mark(b["known"])}'
+                    + _year_mark(b))
+    return f'<p class="note">You own: {"; ".join(bits)}.</p>' if bits else ""
+
+
+def _finishes_line(cat, e):
+    if not e["finishes"]:
+        return ""
+    bps = cat["bps"]
+
+    def span(r, text):                        # a finish with a recipe of its own has its anchor on its own table, above
+        return esc(text) if r in e["own"] else f'<span id="{bp_anchor(r, bps[r])}">{esc(text)}</span>'
+    # a set's finishes a word each, each piece that has it named, so every record keeps its anchor
+    parts = _finish_parts(cat, e, [r for r, _b, _w in e["finishes"]], span)
+    own = (f" except {len(e['own'])}, whose own recipe is shown above" if e["own"] else "")
+    multi = e["kind"] == "set" and len(e["keys"]) > 1
+    return (f'<p class="finishes">Finishes: {"; ".join(parts) if multi else ", ".join(parts)}. Each finish is its own blueprint '
+            f'in the game, with the recipe of its item{own}. {mark("game")}</p>')
+
+
+def entry_html(ctx, cat, e, owned, cards):
+    bps = cat["bps"]
+    keys = e["keys"]
+    have = [r for r in keys if r in owned]
+    chips = []
+    if have:
+        chips.append('<span class="chip ok">Owned</span>' if len(have) == len(keys) else f'<span class="chip ok">Owned {len(have)} of {len(keys)}</span>')
+    elif any(r in owned for r in e["members"]):
+        chips.append('<span class="chip ok">A finish owned</span>')
+    if len(have) != len(keys):                # the best source of any record of the entry, its finishes included (T126 F1)
+        word, cls = SOURCE_CHIP.get(_best_source(bps, e["members"]), ("Source not known", "warn"))
+        chips.append(f'<span class="chip{" " + cls if cls else ""}">{word}</span>')
+    mats = []
+    for r in keys:
+        for s in _slots_of(_first_tier(bps[r])):
+            for o in _options_of(s):
+                n = o.get("name") or o.get("resource")
+                if n and n not in mats:
+                    mats.append(n)
+    rec_name = any((bps[r]["item"].get("name_src") == "record") for r in keys)
+    nm = esc(e["name"]) + (" " + mark_titled("inf", "The game has no English name for this item; the page makes one from its record.", "record name")
+                           if rec_name else "")
+    body = []
+    shared = (e["kind"] == "set" and len(keys) > 1 and len({slot_shape(bps[r]) for r in keys}) == 1
+              and len(bps[keys[0]].get("tiers") or []) == 1)
+    if shared:
+        body.append(set_table_html(cat, e, cards))
+    else:
+        body += [piece_html(r, bps[r], cards) for r in keys]
+    body += [piece_html(r, bps[r], cards, " · a finish with its own recipe") for r in e["own"]]
+    body += [x for x in (_owned_line(cat, e, owned), _finishes_line(cat, e)) if x]
+    body.append(how_to_get(ctx, cat, e))
+    return (f'<details class="bp" id="{e["id"]}">\n<summary><span class="nm">{nm}</span><span class="wh">{esc(e["what"])}</span>'
+            f'<span class="st">{"".join(chips)}</span><span class="mats">{esc(" · ".join(mats)) or "–"}</span></summary>\n'
+            '<div class="in">\n' + "\n".join(body) + "\n</div>\n</details>")
+
+
+def _no_table(ctx):
+    return (f'<p class="note">No blueprint table on this PC ({esc(shown_path(ctx.paths.blueprints))}; '
+            '<code>python tools/gameplan_catalog.py build</code> writes it).</p>')
+
+
+def b_bp_group(ctx, arg):
+    """One group of the catalog: a fold per subgroup, open; an entry per item, closed (DESIGN-CATALOG §3 Q3)."""
+    if arg not in BP_GROUP_WORD:
+        raise BlockError(f"no blueprint group {arg!r} (the groups: {', '.join(g for g, _w in BP_GROUPS)})")
+    cat = bp_catalog(ctx)
+    if cat is None:
+        return _no_table(ctx)
+    owned, _probs = owned_records(ctx)
+    cards = _card_ids(ctx)
+    subs = cat["groups"][arg]
+    n = sum(len(es) for _s, es in subs)
+    recs = sum(len(e["members"]) for _s, es in subs for e in es)
+    out = [f'<p class="note">{n} entr{"y" if n == 1 else "ies"} for {recs} blueprint{"" if recs == 1 else "s"}, finishes included. '
+           f'Recipes, what quality changes and the pools {mark("game")}; how far you are from a rank {mark("inf")}.</p>']
+    for sub, es in subs:
+        out.append(f'<details class="fold bpsub" open>\n<summary><b>{esc(sub)}</b><span>{len(es)} entr{"y" if len(es) == 1 else "ies"}</span></summary>\n'
+                   '<div class="in">\n' + "\n".join(entry_html(ctx, cat, e, owned, cards) for e in es) + "\n</div>\n</details>")
+    if not subs:
+        out.append(f'<p class="note">No player blueprint of this build is in this group. {mark("game")}</p>')
+    return "\n".join(out)
+
+
+def b_bp_catalog(ctx, arg):
+    """The catalog's line: each group with its count, the pools, and what is left out (DESIGN-CATALOG §3 Q3)."""
+    cat = bp_catalog(ctx)
+    if cat is None:
+        return _no_table(ctx)
+    ids = ctx.tree.by_id()
+    links = []
+    for g, word in BP_GROUPS:
+        gid = f"bpg-{g}"
+        label = f'<a href="#{gid}">{esc(word)}</a>' if gid in ids and ctx.by_hand(ids[gid]) else esc(word)
+        links.append(f'{label} <b>{sum(len(es) for _s, es in cat["groups"][g])}</b>')
+    pools = cat["table"].get("pools") or {}
+    pl = '<a href="#bp-pools">Pools</a>' if "bp-pools" in ids and ctx.by_hand(ids["bp-pools"]) else "Pools"
+    links.append(f"{pl} <b>{len(pools)}</b>")
+    n = sum(len(es) for g in cat["groups"].values() for _s, es in g)
+    hidden = ", ".join(f"{k} {v}" for k, v in sorted(cat["hidden"].items()))
+    return (f'<p class="bpnav">{" · ".join(links)}</p>\n'
+            f'<p class="note">{n} entries for {cat["player"]:,} player blueprints: one entry per item, its finishes listed under it; an armor '
+            f'set is one entry. Every entry folds open to its recipe and how to get it; Ctrl+F finds text inside folded entries. '
+            f'{mark("game")}' + (f' Left out, as no player blueprint: {esc(hidden)} (records by class).' if hidden else "") + "</p>")
+
+
+def b_bp_pools(ctx, arg):
+    """Every pool once: its members (each linked to its entry) and every award, as an entry lists them."""
+    cat = bp_catalog(ctx)
+    if cat is None:
+        return _no_table(ctx)
+    pools, bps = cat["table"].get("pools") or {}, cat["bps"]
+    out = []
+    for pr in sorted(pools, key=lambda p: (p.casefold(), p)):
+        pool = pools[pr] if isinstance(pools[pr], dict) else {}
+        members = [m.get("blueprint") for m in pool.get("blueprints") or [] if isinstance(m, dict) and m.get("blueprint")]
+        names, links = [], []
+        for r in members:
+            n = game_text(((bps.get(r) or {}).get("item") or {}).get("name")) or r
+            names.append(n)
+            links.append(f'<a href="#{bp_anchor(r, bps[r])}">{esc(n)}</a>' if r in cat["by_rec"] else
+                         f'{esc(n)} <span class="sub">({esc((bps.get(r) or {}).get("class") or "no record")}, not in the catalog)</span>')
+        items, released, _left, _ranked, givers = pool_rows(ctx, pr, pool)
+        chip = ("" if released else '<span class="chip">No award</span>' if not pool.get("awards")
+                else '<span class="chip">Not released</span>')
+        nulls = f' {pool["null_entries"]} entr{"y" if pool["null_entries"] == 1 else "ies"} of the pool name{"s" if pool["null_entries"] == 1 else ""} no blueprint.' if _number(pool.get("null_entries")) and pool["null_entries"] else ""
+        size = len(members)
+        # named by who awards it (review T126 F6): a link into a closed pool cannot open it with scripts off, so the closed
+        # pool says what it is: its givers (legal first, easiest rank first), its record, its size and its members
+        who = (esc(givers[0]) if len(givers) == 1 else f"{esc(givers[0])} and {esc(givers[1])}" if len(givers) == 2
+               else f"{esc(givers[0])}, {esc(givers[1])} and {len(givers) - 2} more" if givers else f"<code>{esc(pr)}</code>")
+        code = f"<code>{esc(pr)}</code> · " if givers else ""
+        out.append(f'<details class="bp" id="{pool_anchor(pr)}">\n<summary><span class="nm">{who}</span>'
+                   f'<span class="wh">{code}{size} blueprint{"" if size == 1 else "s"} · {released} released award{"" if released == 1 else "s"}</span>'
+                   f'<span class="st">{chip}</span><span class="mats">{esc(", ".join(names)) or "–"}</span></summary>\n<div class="in">\n'
+                   f'<p>Members, one drawn per award: {", ".join(links) or "none"}.{nulls} {mark("game")}</p>\n'
+                   '<ul class="howget">\n' + "\n".join(items) + "\n</ul>\n</div>\n</details>")
+    return (f'<p class="note">{len(pools)} pools in the files {mark("game")}. Each lists its members and its awards, contracts grouped by '
+            f'giver and board title; awards not released are counted and left out {mark_titled("inf", NOT_RELEASED_WHY)}.</p>\n' + "\n".join(out))
+
+
+def b_bp_owned(ctx, arg):
+    """The blueprints you own, from the state file's `blueprints` (it replaced the page's hand table, C3). Each name links
+    to its entry; a name that matches no record, or several and names none of them, stops the build."""
+    cat = bp_catalog(ctx)
+    owned, probs = owned_records(ctx)
+    if probs:
+        raise BlockError("; ".join(probs))
+    rec_of = {id(b): r for r, b in owned.items()}
+    linked = cat is not None and any(ctx_has_block(ctx, "bp-group", g) for g, _w in BP_GROUPS)
+    rows = []
+    entries = sorted(ctx.state.get("blueprints") or [], key=lambda b: (b.get("received") is None, _neg_time(b), b["name"].casefold()))
+    for b in entries:
+        rec = rec_of.get(id(b))
+        e = cat["by_rec"].get(rec) if cat is not None and rec else None
+        name = esc(b["name"])
+        if linked and e is not None and ctx_has_block(ctx, "bp-group", e["group"]):
+            name = f'<a href="#{bp_anchor(rec, cat["bps"][rec])}">{name}</a>'
+        what = b.get("what")
+        if not what and rec:
+            item = cat["bps"][rec].get("item") or {}
+            extra = e["pieces"].get(rec) if e["group"] == "armor" else f"size {item['size']}" if _number(item.get("size")) else ""
+            what = " · ".join(x for x in (_item_type(item), extra) if x)
+        note = b.get("note") or ""
+        rows.append(f'    <tr><td class="cname">{name}</td><td>{esc(what or "–")}</td><td>{esc(b.get("from") or "Unknown")}</td>'
+                    f'<td class="mono">{_received(b)} {known_mark(b["known"])}{_year_mark(b)}</td><td>{note}</td></tr>')
+    if not rows:
+        return '<p class="note">The state file lists no blueprint you own.</p>'
+    tail = "" if cat is not None else f'\n{_no_table(ctx)}'
+    return ('<div class="tbl">\n  <table>\n    <thead><tr><th>Blueprint</th><th>What it is</th><th>From</th><th>Received (Pacific)</th>'
+            '<th>Note</th></tr></thead>\n    <tbody>\n' + "\n".join(rows) + "\n    </tbody>\n  </table>\n</div>" + tail)
+
+
+def _neg_time(b):
+    """A sort key that puts the newest `received` first."""
+    if not b.get("received"):
+        return 0
+    return -datetime.datetime.fromisoformat(b["received"]).timestamp()
+
+
 # ====================================================================== the blocks: side list and jump list
 COUNTS = {"plans": "open", "ores": "ores", "blueprints": "owned", "ships": "fleet", "journal": "entries"}
 
@@ -1947,10 +3017,12 @@ def b_toc(ctx, arg):
             count = f'{sum(1 for o in ctx.state["objectives"] if o["status"] != "done")} open'
         elif kind == "ores":
             count = str(len(sec.find_all(lambda n: n.tag == "article" and "ore" in n.classes and ctx.by_hand(n))))
+        elif kind == "owned" and "blueprints" in ctx.state:       # the bp-owned block writes the table: count the state file's list
+            count = f'{len(ctx.state["blueprints"])} owned'
         elif kind == "owned":
             box = t.by_id().get("bp-owned")
             if box is not None:
-                count = f'{len(box.find_all(lambda n: n.tag == "tr" and n.parent is not None and n.parent.tag == "tbody"))} owned'
+                count = f'{len(box.find_all(lambda n: n.tag == "tr" and n.parent is not None and n.parent.tag == "tbody" and ctx.by_hand(n)))} owned'
         elif kind == "fleet":
             box = t.by_id().get("fleet")
             if box is not None:
@@ -2006,17 +3078,21 @@ BLOCKS = {
     "recipe-held": b_recipe_held, "held-other": b_held_other, "standing": b_standing, "methods": b_methods,
     "refineries": b_refineries, "lookalikes": b_lookalikes,
     "controls-open": b_controls_open, "journal-day": b_journal_day, "now-latest": b_now_latest,
-    "now-calls": b_now_calls, "now-checks": b_now_checks, "toc": b_toc, "jump": b_jump,
+    "now-calls": b_now_calls, "now-checks": b_now_checks,
+    "bp-owned": b_bp_owned, "bp-catalog": b_bp_catalog, "bp-group": b_bp_group, "bp-pools": b_bp_pools,
+    "toc": b_toc, "jump": b_jump,
 }
 ORDER = list(BLOCKS)            # the jump list, last, reads every heading, those the other blocks wrote included
 # The six blocks every ore card holds, once each, for its own ore.
 CARD_BLOCKS = ("ore-chips", "ore-places", "ore-facts", "ore-refine", "ore-prices", "ore-uses", "ore-held")
-NEEDS_ARG = set(CARD_BLOCKS) | {"recipe-held", "journal-day", "standing"}
+NEEDS_ARG = set(CARD_BLOCKS) | {"recipe-held", "journal-day", "standing", "bp-group"}
 # The blocks the page cannot do without, each exactly once: without one, its figures would be typed by hand.
 # Besides these: every ore of ores.json has one card, and every card holds its own CARD_BLOCKS; every journal day its
-# journal-day; every recipe in the state file has a recipe-held somewhere; every standing with an id its ladder.
+# journal-day; every recipe in the state file has a recipe-held somewhere; every standing with an id its ladder; every
+# group of the blueprint catalog its bp-group (BP_GROUPS).
 REQUIRED = ("stamp", "now-next", "now-objectives", "now-orders", "now-where", "now-calls", "now-checks", "now-latest",
-            "methods", "refineries", "lookalikes", "controls-open", "held-other", "ore-index", "toc", "jump")
+            "methods", "refineries", "lookalikes", "controls-open", "held-other", "ore-index", "bp-owned", "bp-catalog", "bp-pools",
+            "toc", "jump")
 
 
 # ====================================================================== finding and rewriting the blocks
@@ -2070,15 +3146,16 @@ def _indent_before(page, pos):
     return lead if lead.strip() == "" else ""
 
 
-def render(page, state, paths):
-    """The page with every block rewritten, and {block label: problem} for blocks that could not be made."""
+def render(page, state, paths, tree=None):
+    """The page with every block rewritten, and {block label: problem} for blocks that could not be made. `tree` is the
+    page as parsed already, when the caller has it."""
     blocks, errs = find_blocks(page)
     if errs:
         raise BlockError("; ".join(errs))
-    ctx = Ctx(state, paths, page)
+    ctx = Ctx(state, paths, page, tree)
     problems = {}
     for name in ORDER:
-        if name == "jump":
+        if name == "jump" and ctx.tree.text != ctx.page:     # the jump list reads the headings the other blocks wrote
             ctx.refresh_tree()
         blocks, _ = find_blocks(ctx.page)
         edits = []
@@ -2566,6 +3643,10 @@ def check_required(tree, blocks, state):
     for rid in (state or {}).get("recipes") or {}:
         if ("recipe-held", rid) not in {(b[0], b[1]) for b in blocks}:
             probs.append(f"blocks: the recipe {rid!r} of the state file has no recipe-held {rid} on the page")
+    for g, word in BP_GROUPS:
+        n = sum(1 for b in blocks if (b[0], b[1]) == ("bp-group", g))
+        if n != 1:
+            probs.append(f"blocks: the blueprint group {word} needs its block, bp-group {g}, once on the page, and has it {n} times")
     for sid in [s["id"] for s in (state or {}).get("standing") or [] if "id" in s]:
         n = sum(1 for b in blocks if (b[0], b[1]) == ("standing", sid))
         if n != 1:
@@ -2621,8 +3702,43 @@ def check_cards(tree, paths):
                 m = re.search(r"([0-9]+) cards?\b", tree.text_of(n))
                 count = sum(len(v) for v in cards.values())
                 if m and int(m.group(1)) != count:
-                    probs.append(f"cards: the Ores eyebrow says {m.group(1)} cards; the section holds {count}")
+                    probs.append(f"cards: the Ores eyebrow says {m.group(1)} cards; the section holds {count} "
+                                 f"(change the eyebrow by hand to say {count} cards)")
     return probs
+
+
+EYEBROW_RE = re.compile(r"\b([0-9]+)( cards?\b)")
+
+
+def ore_card_count(tree):
+    """The ore cards written by hand on a page (a card inside a gp block is no card)."""
+    spans = block_spans(tree.text)
+    return sum(1 for n in tree.root.walk() if n.tag == "article" and "ore" in n.classes and n.get("id", "").startswith("ore-")
+               and not any(a <= n.start < b for a, b in spans))
+
+
+def follow_eyebrow(old_page, new_page):
+    """(the new page, what was done): the Ores eyebrow's "N cards" moved to the new count when it was true of the old page
+    (N1, review T122). An eyebrow that was already wrong is left as it is; the build's check names it."""
+    old_n, tree = ore_card_count(Tree(old_page)), Tree(new_page)
+    new_n = ore_card_count(tree)
+    sec = tree.by_id().get("ores")
+    if sec is None or old_n == new_n:
+        return new_page, []
+    for n in sec.walk():
+        if "eyebrow" not in n.classes or n.inner_end <= n.inner:
+            continue
+        inner = new_page[n.inner:n.inner_end]
+        m = EYEBROW_RE.search(inner)
+        if m and int(m.group(1)) == old_n and "<" not in inner:
+            new_inner = inner[:m.start(1)] + str(new_n) + inner[m.end(1):]
+            if new_n == 1:
+                new_inner = new_inner.replace(f"{new_n} cards", f"{new_n} card", 1)
+            elif m.group(2) == " card":
+                new_inner = new_inner.replace(f"{new_n} card", f"{new_n} cards", 1)
+            return (new_page[:n.inner] + new_inner + new_page[n.inner_end:],
+                    [f"the Ores eyebrow now says {new_n} card{'' if new_n == 1 else 's'} (it said {old_n})"])
+    return new_page, []
 
 
 def warnings(paths):
@@ -2657,7 +3773,7 @@ def check_blocks(page, state, paths, tree, built=False):
     if not state:
         return probs
     try:
-        again, problems = render(page, state, paths)
+        again, problems = render(page, state, paths, tree)
     except BlockError as e:
         return probs + [f"blocks: {e}"]
     for k, v in problems.items():
@@ -2692,10 +3808,10 @@ def check_plan(state, paths):
     return probs
 
 
-def page_problems(page, state, paths, built=False):
+def page_problems(page, state, paths, built=False, tree=None):
     """Every check on one page text (the file, or the page a build made in memory). A check that cannot run is
     itself a problem, never a traceback."""
-    tree = Tree(page)
+    tree = tree if tree is not None and tree.text == page else Tree(page)
     runs = [("tags", lambda: check_tags(tree)), ("ids", lambda: check_ids(tree)),
             ("pinned", lambda: check_pinned(tree, state) if state else []),
             ("files", lambda: check_files(tree, page, paths.page.parent)), ("network", lambda: check_network(page, tree)),
@@ -2722,7 +3838,8 @@ def check(paths, out=print):
     except (OSError, BlockError, ValueError) as e:
         out(f"check: cannot read the page ({e})")
         return 1
-    probs += page_problems(page, state, paths)
+    tree = Tree(page)
+    probs += page_problems(page, state, paths, tree=tree)
     if state:
         for name, fn in (("pinned", lambda: pinned_history_problems(state, paths)), ("plan", lambda: check_plan(state, paths))):
             try:
@@ -2733,10 +3850,9 @@ def check(paths, out=print):
         out("FAIL   " + p)
     for w in warnings(paths):
         out("WARN   " + w)
-    tree = Tree(page)
     blocks, _ = find_blocks(page)
     out(f"check: {len(probs)} problem{'s' if len(probs) != 1 else ''}; {len(blocks)} blocks, "
-        f"{len(tree.by_id())} ids, {len(journal_entries(Ctx(state or {}, paths, page)))} journal entries")
+        f"{len(tree.by_id())} ids, {len(journal_entries(Ctx(state or {}, paths, page, tree)))} journal entries")
     return 1 if probs else 0
 
 
@@ -3066,11 +4182,15 @@ def cards(paths, out=print):
     if new == page:
         out("cards: nothing to do: every ore has its card, in its group")
         return 0
+    new, more = follow_eyebrow(page, new)
+    did += more
     tree = Tree(new)
     blocks, errs = find_blocks(new)
     probs = check_tags(tree) + [f"blocks: {e}" for e in errs]
     if not errs:
-        probs += [p for p in check_required(tree, blocks, None) if "ore card" in p or "ore-index" in p] + check_cards(tree, paths)
+        # The eyebrow's count is the build's check (N1): an eyebrow that was already wrong never stops cards.
+        probs += [p for p in check_required(tree, blocks, None) if "ore card" in p or "ore-index" in p]
+        probs += [p for p in check_cards(tree, paths) if not p.startswith("cards: the Ores eyebrow")]
         probs += [p for p in check_ids(tree) if p.startswith("ids:")]
     if probs:
         for p in probs:
@@ -3094,6 +4214,9 @@ BROWSERS = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
             "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
 BELOW_NORMAL = 0x00004000
 NO_WINDOW = 0x08000000
+# Headless Edge registers its pages in Windows' Alt+Tab list, and a registration can outlive the browser: dead "game plan"
+# entries piled up (30+ on 2026-11-30). The dashboard's tests turn the feature off the same way (T114).
+NO_TAB_LIST = "--disable-features=msWindowTabManagerPublic"
 
 
 def find_browser():
@@ -3178,7 +4301,7 @@ def measure_command(exe, profile, page_path, w):
     return [exe, "--headless=new", f"--user-data-dir={profile}", f"--window-size={w},1200", "--force-device-scale-factor=1",
             "--hide-scrollbars", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
             "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-extensions",
-            "--virtual-time-budget=5000", "--dump-dom", Path(page_path).resolve().as_uri() + "?theme=light"]
+            NO_TAB_LIST, "--virtual-time-budget=5000", "--dump-dom", Path(page_path).resolve().as_uri() + "?theme=light"]
 
 
 def measure_heights(exe, profile, paths, page, widths, flags, out=print):
@@ -3207,7 +4330,7 @@ def shot_command(exe, profile, page_path, out_png, query, w, h, theme):
     return [exe, "--headless=new", f"--user-data-dir={profile}", f"--screenshot={out_png}", f"--window-size={w},{h}",
             "--force-device-scale-factor=1", "--hide-scrollbars", "--disable-gpu", "--no-first-run",
             "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
-            "--disable-sync", "--disable-extensions", "--force-prefers-reduced-motion", url]
+            "--disable-sync", "--disable-extensions", NO_TAB_LIST, "--force-prefers-reduced-motion", url]
 
 
 def shots(paths, out_dir=None, words=(), out=print, widths=None):

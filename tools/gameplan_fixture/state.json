@@ -39,6 +39,15 @@
      "note": "Counted from the log, never read in the game.", "goal_at": 500, "goal": "the part"}
   ],
   "ranks": {"guild": [{"name": "Neutral", "at": 0}, {"name": "Trusted", "at": 500}, {"name": "Elite", "at": 2000}]},
+  "blueprints": [
+    {"name": "Brava Helmet", "received": "2027-01-04T20:38:00+00:00", "from": "The Guild · Haul ore",
+     "known": {"kind": "seen", "what": "log", "when": "Jan 4"}, "note": "Crafted <b>Jan 5</b>."},
+    {"name": "Twin Ward", "record": "BP_CRAFT_SHLD_TST_S01_TwinB_SCItem", "received": "2027-01-02T10:00:00+00:00",
+     "received_note": "The year is worked out: the note it came from gave the day and time only.",
+     "known": {"kind": "seen", "what": "log", "when": "Jan 2"}},
+    {"name": "Brooch", "received": "2027-01-05T01:34:00+00:00", "from": "Smugglers Den", "what": "Gem brooch",
+     "known": {"kind": "seen", "what": "log", "when": "Jan 4"}}
+  ],
   "recipes": {
     "part": {"title": "The part", "materials": [{"ore": "Ferrite", "need_scu": "0.40"}, {"ore": "Glimmer"}]},
     "haul": {"title": "The haul", "objective": "haul"}

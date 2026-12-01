@@ -1,0 +1,38 @@
+{
+ "_meta": {
+  "build": "1.0.0.1",
+  "lookup": "Test fixture: invented contracts in the shape of dashboard/reference/contracts.json."
+ },
+ "contracts": {
+  "TST_Guild_Haul_Testa": {
+   "giver": "The Guild",
+   "setting": "ship",
+   "kind": "hauling"
+  },
+  "TST_Guild_Haul_Quarta": {
+   "giver": "The Guild",
+   "setting": "ship",
+   "kind": "hauling"
+  },
+  "TST_Guild_Clear": {
+   "giver": "The Guild",
+   "setting": "foot",
+   "kind": "combat"
+  },
+  "TST_Smuggle_Run": {
+   "giver": "Smugglers Den",
+   "setting": null,
+   "kind": "delivery"
+  },
+  "TST_Relief_Small": {
+   "giver": "Relief Corps",
+   "setting": "foot",
+   "kind": "delivery"
+  },
+  "TST_Guild_Patrol": {
+   "giver": "The Guild",
+   "setting": null,
+   "kind": "unknown"
+  }
+ }
+}
