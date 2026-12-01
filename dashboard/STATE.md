@@ -135,10 +135,13 @@ does not make the service save `state.json`.
 ```json
 {"stale": false, "verified": false, "balance": "4,321,987",
  "ship": {"fuel": {"text": "99%", "fill": 0.9964, "tone": null},
+          "qt_fuel": null,
           "speed": {"text": "187", "unit": "m/s"},
           "gear": {"text": "Up", "tone": null},
           "vtol": null,
           "flight": {"text": "Coupled", "tone": null},
+          "lights": {"text": "On", "tone": null},
+          "lamp": {"text": "Off", "tone": null},
           "power": [{"label": "Main", "on": true}, {"label": "Wpn", "on": true},
                     {"label": "Thr", "on": true}, {"label": "Shd", "on": false}],
           "decoys": "48", "noise": "5"}}
@@ -147,13 +150,15 @@ does not make the service save `state.json`.
 | Value | Wording | When it is not known |
 | --- | --- | --- |
 | `stale` | True while the stream is connected but silent: the last readings, kept for at most 10 s (`readouts.HOLD_S`), then the block goes. Draw them dimmed. The seat they came with holds as long ("The seat" below); Combat's countermeasure figures do not (they need a fresh model). | - |
-| `verified` | True only when the user has compared every reading used here with the cockpit (`telemetry_readings.VERIFIED`, empty today). | - |
+| `verified` | True only when the user has compared every reading used here with the cockpit (`telemetry_readings.VERIFIED`). All or nothing: today only the decoys and noise are in it (the user, 2026-12-01, in the Liberator), so it is false. | - |
 | `balance` | The aUEC balance, thousands separated, no unit (the page's label is "aUEC"). Sent on foot too. | null: the cell is not drawn. |
 | `fuel.text` | Hydrogen, whole percent rounded down, never "0%" for a value above 0 (then "1%"). `tone` "warn" under 20% (`views.FUEL_WARN`), "bad" under 10% (`views.FUEL_BAD`). `fill` is the fraction, 0 to 1, for the meter. | `text` null, `fill` 0: an empty meter and a dash. The stream sends no fuel until the ship has power, and cannot tell that from an empty tank. |
+| `qt_fuel` | *Added 2026-12-01 (T135).* Quantum fuel, in the same form as `fuel` (text, fill, tone, the same thresholds), sent only for a value above 0, so it never says "0%". The page draws it as a row under H2 in the H2 cell. | null: no QT row at all. That is every snapshot today: the field was never sent in the recordings of 2026-11-27, a quantum jump included [seen], and other tools read it as 0 on 4.10 [ref], which is null here too. |
 | `speed.text` | Whole m/s, thousands separated; `unit` is always "m/s". | null in a quantum jump (the stream's speed is frozen then) or when missing: a dash. |
 | `gear.text` | "Up", "Down", "Moving" (`tone` "warn" while moving). | `gear` null: a dash. |
 | `vtol` | `{"text": "In" / "Out" / "Moving", "tone": ...}` as gear. Shown only for a vehicle whose VTOL the stream has shown other than deployed (`readouts.SHOW_VTOL`). | null: no cell at all. |
 | `flight.text` | "Coupled"; "Decoupled" with `tone` "warn". | `flight` null: a dash. |
+| `lights.text`, `lamp.text` | *Added 2026-12-01 (T135).* "On" or "Off", `tone` always null: the ship's lights (`vehicle.state.lights_enabled`, the MTQ toggle B) and LAMP (`flight_light_amplification`, the MTQ keypad A4; that this field is the cockpit's LAMP is a reading of its name, unchecked). The stream sends no false, so a flag not sent reads "Off". | null (the field not in this build, or not a flag): a dash. |
 | `power` | Always these four, in this order: the master power rocker and the AB6 right wing's three toggles. "Shd" needs both the shield generators and the emitters; it is off in NAV mode, which is normal, never a fault. | A flag that is missing reads off. |
 | `decoys`, `noise` | The countermeasures left, thousands separated. | null: a dash. |
 
@@ -200,16 +205,23 @@ whose block differs from the last one drawn:
   1800 px while it is shown): in row two after the session; three rows (under 1000 px): before the
   ship.
 - **The band:** only while `ship` is an object. Its cells, in order: H2 (the meter from
-  `fuel.fill`, `fuel.text`), Speed (`speed.text` and `speed.unit`), Gear, VTOL (only when `vtol` is
-  not null), Flight (with the triangle when its tone is "warn"), Pwr (the four `power` lamps by their
+  `fuel.fill`, `fuel.text`; since 2026-12-01 with QT stacked under it in the same cell and columns,
+  the same form from `qt_fuel`, only when it is not null, and never "0%": a "0%" is a dash; each row
+  takes its own tone), Speed (`speed.text` and `speed.unit`), Gear, VTOL (only
+  when `vtol` is not null), Flight (with the triangle when its tone is "warn"), Lights and LAMP (since
+  2026-12-01, drawn as Flight is, never with the triangle), Pwr (the four `power` lamps by their
   `label`, lit when `on` is true), Decoy, Noise, and the key. A `tone` of "warn" is amber, "bad"
   red, on the value (and the meter's lit segments). Words are drawn upper case by the stylesheet.
+  QT's row appearing or going moves no other cell and leaves the band's height as it is (the two
+  rows fit one line).
 - **What the page takes as a value:** a figure is digits in groups of three with commas (at most
   18 digits), a fuel text is one to three digits and "%", a word is a text of 1 to 24 characters;
   `power` must be a list of four objects with such a `label`. Anything else is a dimmed dash, and
   a block or a `ship` that is not an object (an array included) is no block.
 - **The key:** "No new readings" with the triangle while `stale` is true; else "Not yet checked in
-  a ship" with the ring while `verified` is not true; none when verified and fresh. While stale
+  a ship" with the ring while `verified` is not true; none when verified and fresh. It takes the room
+  its line leaves and never a line of its own (since 2026-12-01, review T136): narrow, the icon alone
+  (no lone letter); at a full line, nothing. While stale
   the band and the balance are dimmed and keep their values.
 
 ### Alert
@@ -780,7 +792,10 @@ Lean on them lightly in the design.
 | Pay ("Awarded <n> aUEC") | Contract `reward`, Cargo `earned`, alerts | none |
 | A commodity sale's quantity read as SCU (the line prints no unit; the one sample's box data does not fit) | Selling `sold`, the feed | `selling.unverified` |
 | A death read from the body item, which starts a burst of its own (gear lost alone is no death) | Deaths, the Dead alert | none |
-| Every telemetry readout (balance, fuel, speed, gear, VTOL, coupled, the four power lamps, decoys, noise): read from two recordings of one ship, the Golem, in the pilot's seat [seen 2026-11-27], never compared with the cockpit | `readouts`, Combat `telemetry` | `readouts.verified: false` until the user has checked them (`telemetry_readings.VERIFIED`) |
+| Every telemetry readout but the countermeasure counts (balance, fuel, speed, gear, VTOL, coupled, the four power lamps, and since 2026-12-01 Lights, LAMP and QT): read from two recordings of one ship, the Golem, in the pilot's seat [seen 2026-11-27], never compared with the cockpit. The Decoy and Noise counts were compared by the user in the Liberator (2026-12-01; both matched, the user confirmed early that afternoon; the seat is taken to be the pilot's) | `readouts`, Combat `telemetry` | `readouts.verified: false` until the user has checked them all (`telemetry_readings.VERIFIED`: decoys and noise today) |
+| That `flight_light_amplification` is the cockpit's LAMP (the MTQ keypad A4): a reading of the field's name only | the band's LAMP cell | `verified: false` (the band's key) |
+| That `lights_enabled` is ever sent as true on 4.10: no doc, memory note or test records either it or the LAMP flag being sent, and the recordings of 2026-11-27 were not re-read for them [verify] (review T136); proto3 sends no false, so a field the game never fills reads "Off" for ever | the band's Lights and LAMP cells | `verified: false` (the band's key) |
+| That the quantum fuel is ever sent: never in the recordings, a quantum jump included [seen 2026-11-27], and other tools read it as 0 on 4.10 [ref]; the page has no QT row until a patch sends it above 0 | the QT row under H2 | none: no row at all |
 | The quantum-jump rule (`speed_limiter` on and `esp` off, both the `.active` parts): one jump, one ship | `readouts.ship.speed` blank | none |
 | The seat from the stream when leaving a seat: neither recording has it; the vehicle part is said to stop and `locomotion` to read on foot some seconds later [ref] | The view rules, `strip.ship` | none |
 | That the "Thr" lamp (`power.engines`) is what the rig's *Toggle Power - Thrusters* switches | `readouts.ship.power` | none |

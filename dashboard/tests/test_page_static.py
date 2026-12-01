@@ -790,7 +790,7 @@ def frame_problems(css):
                 out += ["fit block %s: %s" % (cond, s) for s in sels if not s.startswith(':root[data-orient="%s"]' % want)]
         else:
             name = re.match(r"([a-z][\w-]*)\s*\(", cond)
-            if not name or name.group(1) not in ("page", "view", "actlist"):
+            if not name or name.group(1) not in ("page", "view", "actlist", "rd-key"):   # rd-key: the band's key (T135)
                 out.append("@container %s" % cond)
             elif name.group(1) == "page":
                 for sels, _ in rules(body):
@@ -1357,6 +1357,58 @@ class ShipBand(unittest.TestCase):
         tick = self.js[self.js.index("function tick()"):self.js.index("function quiet()")]
         self.assertNotIn("Readouts", tick)
         self.assertNotIn("drawBand", tick)
+
+    def test_every_cell_is_made_once_and_drawing_makes_no_node(self):
+        """Stage 6b-D (T135): the Lights and LAMP cells and QT's row (inside the H2 cell, under H2: the
+        user's choice, 2026-12-01, before noon) are made in makeBand with the others, in the band's
+        order, and the draw functions only set texts, classes and attributes: a QT row that appears
+        or goes is shown or hidden, never built."""
+        make = function_at(self.js, self.js.index("function makeBand("))[1]
+        order = re.search(r"roUi\.band\.append\(([^;]+)\);", make).group(1)
+        self.assertEqual(re.findall(r"c\.(\w+)\.cell", order),
+                         ["fuel", "speed", "gear", "vtol", "flight", "lights", "lamp", "pwr", "decoys", "noise", "key"])
+        self.assertIn('c.qt.cell = h("span", "rd__qt", h("span", "rd__k", "QT"), c.qt.meter, c.qt.v);', make)
+        self.assertIn('c.fuel.cell = cell("rd--h2", "H2", c.fuel.meter, c.fuel.v, c.qt.cell);', make, "QT's row in the H2 cell, after H2's parts")
+        self.assertIn('c.lights = word("rd--lights", "Lights");', make)
+        self.assertIn('c.lamp = word("rd--lamp", "LAMP");', make)
+        for name in ("drawBand", "drawGauge", "drawWord"):
+            body = function_at(self.js, self.js.index("function %s(" % name))[1]
+            for call in (r"(?<![\w$.])h\(", r"\.append\(", r"createElement", r"innerHTML", r"\.replaceChildren\(", r"insertAdjacent",
+                         r"(?<![\w$.])(?:meter|icon)\("):
+                self.assertIsNone(re.search(call, body), "%s: %s" % (name, call))
+        self.assertIn('if (text === "0%" && !zero) text = null;', function_at(self.js, self.js.index("function drawGauge("))[1])
+
+    def test_the_fuel_cell_stacks_qt_under_h2_with_its_own_tone(self):
+        """T135: the H2 cell is a grid of three columns whose second row is QT's (display: contents, so
+        its parts share H2's columns), and a tone colors only its own element's value and meter."""
+        decl = {sel[0]: " ".join(body.split()) for sel, body in rules(self.css)}
+        self.assertIn("display: grid; grid-template-columns: auto auto auto;", decl[".rd--h2"])
+        self.assertEqual(decl[".rd__qt"], "display: contents;")
+        self.assertIn("font-variant-numeric: tabular-nums;", decl[".rd--h2 .rd__v"])
+        for tone in ("warn", "bad"):
+            self.assertIn(".rd--%s > .rd__v" % tone, decl)
+            self.assertIn(".rd--%s > .meter > i" % tone, decl)
+            self.assertNotIn(".rd--%s .rd__v" % tone, decl, "a descendant tone would color QT's row with H2's")
+
+    def test_the_cells_padding_and_a_key_that_never_forces_a_line(self):
+        """Review T136, F1 and F3 (the user's choices, 2026-12-01): the cells' side padding is 20 px at
+        1920 and 24 (--s-5) in the narrow block, the band's own padding moves with it so the first
+        cell's words stay at --pad, and the key has a base of 0 and no padding, so it never forces a
+        line; at 142 px or less it drops its words for the ring, at 44 px or less the ring too."""
+        decl = {}
+        for sel, body in rules(self.css):            # the first rule of each selector: the top-level one
+            decl.setdefault(sel[0], " ".join(body.split()))
+        self.assertIn("--rd-pad: 20px;", decl[".band"])
+        self.assertIn("padding: 0 calc(var(--pad) - var(--rd-pad));", decl[".band"])
+        self.assertIn("padding: 0 var(--rd-pad);", decl[".rd"])
+        narrow = [body for kind, cond, body in at_rules(self.css) if cond == "page ((orientation: portrait) or (max-width: 1553px))"]
+        self.assertTrue(any(".band { --rd-pad: var(--s-5); }" in " ".join(b.split()) for b in narrow), "24 px at 1080")
+        key = decl[".rd--key"]
+        for d in ("flex: 1 1 0;", "min-width: 0;", "padding: 0;", "container: rd-key / inline-size;"):
+            self.assertIn(d, key)
+        queries = {cond: " ".join(body.split()) for kind, cond, body in at_rules(self.css) if kind == "container" and cond.startswith("rd-key")}
+        self.assertIn(".rd--key > .rd__k { display: none; }", queries["rd-key (max-width: 142px)"])
+        self.assertIn(".rd--key > .i { display: none; }", queries["rd-key (max-width: 44px)"])
 
     def test_the_shell_has_the_band_s_row_in_every_layout(self):
         grids = [body for sel, body in rules(self.css) if any(s.endswith(".app") for s in sel) and "grid-template-areas" in body]

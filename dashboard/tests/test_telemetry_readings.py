@@ -29,7 +29,9 @@ class ReadingsTest(unittest.TestCase):
             self.assertTrue(e.unit, e.name)
             self.assertNotIn("verified", e.note.lower().replace("unverified", ""), e.name)
         self.assertEqual(len(names), len(set(names)))
-        self.assertTrue(all(v["verified"] is False for v in self.r.info.values()))
+        # the user's one check so far, 2026-12-01: the countermeasure counts (T135)
+        self.assertEqual(sorted(n for n, v in self.r.info.items() if v["verified"] is not False), ["decoys", "noise"])
+        self.assertTrue(rd.VERIFIED <= set(names), "VERIFIED names only the table's readings")
 
     def test_defaults_and_absence(self):
         out = self.build({"vehicle": {"state": {"flight": {"instruments": {}, "state": {}},

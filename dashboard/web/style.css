@@ -360,12 +360,18 @@ body { position: relative; }
 }
 
 /* The band: a row of its own in the shell's grid between the strip and the alerts, across the
-   terminal's column too in landscape. Hidden, it takes no room (its grid row is empty). One line
-   of 52 px at 1920 wide; on two lines of 48 px at 1080 wide, cells wrap whole. */
+   terminal's column too in landscape. Hidden, it takes no room (its grid row is empty). Lines of
+   52 px at 1920 wide, 48 px at 1080; cells wrap whole. Typical values take one line at 1920 and two
+   at 1080; since stage 6b-D (Lights and LAMP) the longest take two at 1920 too (dashboard/CLAUDE.md,
+   "Measured (the ship band, stage 6b-D)"). --rd-pad is a cell's side padding: 20 px at 1920 (no
+   token is 20 px: between --s-4 and --s-5; the user's "tighten the cells", 2026-12-01, so that a VTOL
+   ship's everyday states keep one line), 24 px (--s-5) in the narrow block below. The band's own
+   padding moves with it, so the first cell's words stay at --pad, in line with the strip's. */
 .band { grid-area: band; display: flex; flex-wrap: wrap; align-items: stretch; min-width: 0;
-        padding: 0 calc(var(--pad) - var(--s-5)); border-bottom: var(--hair-2); background: var(--c-pane);
+        --rd-pad: 20px;
+        padding: 0 calc(var(--pad) - var(--rd-pad)); border-bottom: var(--hair-2); background: var(--c-pane);
         font-stretch: var(--w-semi); transition: opacity var(--ease); }
-.rd { display: flex; align-items: center; gap: var(--s-3); min-height: 52px; padding: 0 var(--s-5);
+.rd { display: flex; align-items: center; gap: var(--s-3); min-height: 52px; padding: 0 var(--rd-pad);
       border-right: var(--hair); white-space: nowrap; }
 .rd__k { font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .16em;
          text-transform: uppercase; color: var(--c-text-3); }
@@ -375,10 +381,19 @@ body { position: relative; }
 .rd__u { font: 400 var(--t-s)/1 var(--f-ui); color: var(--c-text-2); letter-spacing: 0; text-transform: none; }
 .rd__v--none { color: var(--c-text-3); }
 .rd .meter { width: 96px; height: 10px; flex: none; }
-.rd--warn .rd__v { color: var(--c-warn); }
-.rd--warn .meter > i { background: repeating-linear-gradient(90deg, var(--c-warn) 0 var(--seg), transparent var(--seg) calc(var(--seg) + var(--gap))); }
-.rd--bad .rd__v { color: var(--c-bad); }
-.rd--bad .meter > i { background: repeating-linear-gradient(90deg, var(--c-bad) 0 var(--seg), transparent var(--seg) calc(var(--seg) + var(--gap))); }
+/* a tone colors its own element's value and meter only (`>`): the H2 cell's tone is not QT's row's */
+.rd--warn > .rd__v { color: var(--c-warn); }
+.rd--warn > .meter > i { background: repeating-linear-gradient(90deg, var(--c-warn) 0 var(--seg), transparent var(--seg) calc(var(--seg) + var(--gap))); }
+.rd--bad > .rd__v { color: var(--c-bad); }
+.rd--bad > .meter > i { background: repeating-linear-gradient(90deg, var(--c-bad) 0 var(--seg), transparent var(--seg) calc(var(--seg) + var(--gap))); }
+/* the fuel cell (stage 6b-D): H2, and QT stacked under it in the same three columns while the game
+   sends it (never on 4.10). Two rows of 21 px with 4 px between them fit the band's 48 px line, so
+   the band keeps its height and no other cell moves; hidden, QT's row takes no room. Its two
+   percentages take the page's tabular figures again (the `font` shorthand of .rd__v resets them), so
+   a QT value as long as H2's does not widen the cell. */
+.rd--h2 { display: grid; grid-template-columns: auto auto auto; align-items: center; align-content: center; row-gap: var(--s-1); }
+.rd__qt { display: contents; }
+.rd--h2 .rd__v { font-variant-numeric: tabular-nums; }
 .rd .i { font-size: 20px; }
 /* a power lamp: lit is the text color with a filled square in the accent; off is dim with an
    empty one. Never red: the shields are off in NAV mode by design. */
@@ -389,15 +404,29 @@ body { position: relative; }
                 box-shadow: 0 0 0 1px var(--c-accent); }
 .lamp--off { color: var(--c-text-3); }
 .lamp--off::before { background: transparent; box-shadow: 0 0 0 1px var(--c-br); }
-/* the key takes the room left on its line and gives up its words (an ellipsis, then the icon
-   alone) before it would wrap to a line of its own */
-.rd--key { flex: 1 1 44px; min-width: 0; justify-content: flex-end; border-right: 0; color: var(--c-text-3); overflow: hidden; }
-.rd--key .i { font-size: 18px; }
+/* the key takes the room left on its line and never forces a line of its own (review T136): its
+   base is 0 and its box has no padding, so at a full line it shrinks to nothing, and it comes back
+   when room returns. Its words end in an ellipsis; at 142 px or less (the ring, its gap, "NOT YET..."
+   at 88 px and --rd-pad need 138 to 142) it drops them for the ring (or the triangle) alone, and at
+   44 px or less it shows nothing. Its right edge keeps
+   --rd-pad on its last shown part, so its words end at --pad, as before. */
+.rd--key { flex: 1 1 0; min-width: 0; padding: 0; justify-content: flex-end; border-right: 0; color: var(--c-text-3);
+           overflow: hidden; container: rd-key / inline-size; }
+.rd--key .i { font-size: 18px; flex: none; }
 .rd--key .rd__k { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rd--key > .rd__k { margin-right: var(--rd-pad); }
+@container rd-key (max-width: 142px) {
+  .rd--key > .rd__k { display: none; }
+  .rd--key > .i { margin-right: var(--rd-pad); }
+}
+@container rd-key (max-width: 44px) {
+  .rd--key > .i { display: none; }
+}
 /* stale: the readings dimmed; the key's words, the one sign of it that is not a shade, are not */
 .band.is-stale > .rd:not(.rd--key), .si--bal.is-stale { opacity: .45; }
 @container page ((orientation: portrait) or (max-width: 1553px)) {
   .rd { min-height: 48px; }
+  .band { --rd-pad: var(--s-5); }
 }
 /* the "no connection" banner up: the band goes with the strip it belongs to */
 body.is-offline .band { display: none; }

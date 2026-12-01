@@ -64,9 +64,11 @@ POWER = (("main", ("power_powerplants",)), ("weapons", ("power_weapons",)),
          ("thrusters", ("power_engines",)),
          ("shields", ("power_shield_generators", "power_shield_emitters")))
 # Every reading the model is made from: `verified` is True only when the user has compared all
-# of them with the cockpit (telemetry_readings.VERIFIED).
+# of them with the cockpit (telemetry_readings.VERIFIED), so one reading checked (decoys and
+# noise, 2026-12-01) leaves it False.
 USED = ("balance_auec", "locomotion", "in_vehicle", "crew_role", "vehicle_class", "speed_mps",
-        "speed_limiter", "esp", "fuel_hydrogen_frac", "gear", "vtol", "coupled",
+        "speed_limiter", "esp", "fuel_hydrogen_frac", "fuel_quantum_frac", "gear", "vtol",
+        "coupled", "lights_on", "light_amplification",
         "power_powerplants", "power_weapons", "power_engines", "power_shield_generators",
         "power_shield_emitters", "decoys", "noise")
 
@@ -79,7 +81,8 @@ def clean(snapshot, vtol_ok=False):
 
         {"seat": "pilot" | "seat" | "foot" | None, "balance": int or None,
          "verified": bool, "stale": False,
-         "ship": None or {"class", "speed", "jump", "fuel", "gear", "vtol", "coupled",
+         "ship": None or {"class", "speed", "jump", "fuel", "qt_fuel", "gear", "vtol", "coupled",
+                          "lights", "lamp",
                           "power": {"main", "weapons", "thrusters", "shields"},
                           "decoys", "noise"}}
 
@@ -117,14 +120,16 @@ def _clean(snapshot, vtol_ok, hide_ship):
         # time (one jump, one ship) [seen 2026-11-27, recordings].
         jump = r.get("speed_limiter") is True and r.get("esp") is False
         vtol = w.get("vtol") if "vtol" in w else r.get("vtol")
-        coupled = r.get("coupled")
         ship = {"class": _class(r.get("vehicle_class")),
                 "speed": None if jump else _speed(r.get("speed_mps")),
                 "jump": jump,
                 "fuel": _fraction(r.get("fuel_hydrogen_frac")),
+                "qt_fuel": _above_zero(_fraction(r.get("fuel_quantum_frac"))),
                 "gear": _word(r.get("gear"), GEAR),
                 "vtol": _word(vtol, VTOL) if vtol_ok else None,
-                "coupled": coupled if isinstance(coupled, bool) else None,
+                "coupled": _bool(r.get("coupled")),
+                "lights": _bool(r.get("lights_on")),
+                "lamp": _bool(r.get("light_amplification")),
                 "power": {k: all(r.get(n) is True for n in names) for k, names in POWER},
                 "decoys": _int(r.get("decoys"), MAX_COUNT),
                 "noise": _int(r.get("noise"), MAX_COUNT)}
@@ -164,6 +169,18 @@ def _fraction(v):
     if 1.0 < v <= 1.001:
         v = 1.0
     return round(float(v), 4) if 0.0 <= v <= 1.0 else None
+
+
+def _above_zero(v):
+    """A fraction that is above 0 once rounded, else None: the quantum fuel, which reads 0 on
+    4.10 when it is sent at all [ref: Starglance FIELDS.md, via PLAN §3] and was never sent in
+    the recordings of 2026-11-27, a quantum jump included [seen, PLAN §3]. So 0 is "not sent",
+    never an empty tank, and the page draws no QT row for it."""
+    return v if v is not None and v > 0 else None
+
+
+def _bool(v):
+    return v if isinstance(v, bool) else None
 
 
 def _class(v):

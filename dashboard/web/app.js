@@ -488,7 +488,8 @@
      "menu": no game, the game starting, the main menu) the block is left-over data and nothing of
      it is drawn (review T048; a session the log has ended is "no_game" too, rules.py). The block is
      redrawn only when it differs from the last one drawn (compared as JSON), cell by cell with the nodes kept, so a speed that changes every second does
-     not rebuild the row; nothing here runs on the tick. The band is drawn before the view, whose
+     not rebuild the row; nothing here runs on the tick. QT's row in the H2 cell (stage 6b-D) is
+     made with the cells and only shown or hidden, like the VTOL cell. The band is drawn before the view, whose
      fit then measures the region with it, and the view region's ResizeObserver fits the view again
      when the band wraps. The stylesheet hides the band under the "no connection" banner. */
   const RO_OFF_RULES = new Set(["no_game", "menu"]);
@@ -556,14 +557,20 @@
       return c;
     };
     const c = {};
+    // H2, and QT stacked under it in the same cell and the same columns: QT's row (`c.qt.cell`, the
+    // element that takes its tone) is made here with the rest and only shown or hidden
     c.fuel = { meter: meter(0, "meter--live"), v: h("b", "rd__v rd__v--num") };
-    c.fuel.cell = cell("rd--h2", "H2", c.fuel.meter, c.fuel.v);
+    c.qt = { meter: meter(0, "meter--live"), v: h("b", "rd__v rd__v--num") };
+    c.qt.cell = h("span", "rd__qt", h("span", "rd__k", "QT"), c.qt.meter, c.qt.v);
+    c.fuel.cell = cell("rd--h2", "H2", c.fuel.meter, c.fuel.v, c.qt.cell);
     c.speed = { n: h("span", "rd__n"), u: h("span", "rd__u") };
     c.speed.v = h("b", "rd__v rd__v--num", c.speed.n, c.speed.u);
     c.speed.cell = cell("rd--speed", "Speed", c.speed.v);
     c.gear = word("rd--gear", "Gear");
     c.vtol = word("rd--vtol", "VTOL");
     c.flight = word("rd--flight", "Flight");
+    c.lights = word("rd--lights", "Lights");
+    c.lamp = word("rd--lamp", "LAMP");
     c.pwr = { lamp: [0, 1, 2, 3].map(() => h("span", "lamp lamp--off")), dash: h("b", "rd__v rd__v--none", RO_DASH) };
     c.pwr.lamps = h("span", "lamps", c.pwr.lamp);
     c.pwr.cell = cell("rd--pwr", "Pwr", c.pwr.lamps, c.pwr.dash);
@@ -571,9 +578,22 @@
     c.noise = figure("rd--noise", "Noise");
     c.key = { ring: icon("ring"), warn: icon("warn"), t: h("span", "rd__k") };
     c.key.cell = h("span", "rd rd--key", c.key.ring, c.key.warn, c.key.t);
-    roUi.band.append(c.fuel.cell, c.speed.cell, c.gear.cell, c.vtol.cell, c.flight.cell, c.pwr.cell,
-                     c.decoys.cell, c.noise.cell, c.key.cell);
+    roUi.band.append(c.fuel.cell, c.speed.cell, c.gear.cell, c.vtol.cell, c.flight.cell,
+                     c.lights.cell, c.lamp.cell, c.pwr.cell, c.decoys.cell, c.noise.cell, c.key.cell);
     return c;
+  }
+
+  /* A fuel row: the segmented meter and the percentage, amber or red on both; `cls` is the class of
+     the element that takes the tone (the H2 cell, or QT's row in it). `zero` false: a "0%" is not a
+     value (the quantum fuel, which has a row only above 0). */
+  function drawGauge(g, cls, o, zero) {
+    const f = roObj(o) ? o : {};
+    let text = roForm(f.text, RO_PERCENT);
+    if (text === "0%" && !zero) text = null;
+    setClass(g.cell, cls + (text ? roTone(f.tone) : ""));
+    const fill = String(text && num(f.fill) ? Math.max(0, Math.min(1, f.fill)) : 0);
+    if (g.meter.style.getPropertyValue("--v") !== fill) g.meter.style.setProperty("--v", fill);
+    roValue(g.v, g.v, text);
   }
 
   function drawWord(c, base, o, mark) {
@@ -586,13 +606,11 @@
   function drawBand(sh, block, stale) {
     if (!roCells) roCells = makeBand();
     const c = roCells;
-    // H2: the segmented meter and the percentage, amber or red on both
-    const fuel = roObj(sh.fuel) ? sh.fuel : {};
-    const ftext = roForm(fuel.text, RO_PERCENT);
-    setClass(c.fuel.cell, "rd rd--h2" + (ftext ? roTone(fuel.tone) : ""));
-    const fill = String(ftext && num(fuel.fill) ? Math.max(0, Math.min(1, fuel.fill)) : 0);
-    if (c.fuel.meter.style.getPropertyValue("--v") !== fill) c.fuel.meter.style.setProperty("--v", fill);
-    roValue(c.fuel.v, c.fuel.v, ftext);
+    // H2, then QT under it in the same form: QT has no row when the block has none (the stream
+    // sends no quantum fuel on 4.10, and a 0 is not sent on), and never says "0%"
+    drawGauge(c.fuel, "rd rd--h2", sh.fuel, true);
+    show(c.qt.cell, sh.qt_fuel !== null && sh.qt_fuel !== undefined);
+    drawGauge(c.qt, "rd__qt", sh.qt_fuel, false);
     // Speed and its unit, smaller; a dash and no unit when not known (a quantum jump)
     const sp = roObj(sh.speed) ? sh.speed : {};
     const stext = roForm(sp.text, RO_FIGURE);
@@ -605,6 +623,9 @@
     show(c.vtol.cell, sh.vtol !== null && sh.vtol !== undefined);
     drawWord(c.vtol, "rd--vtol", sh.vtol, false);
     drawWord(c.flight, "rd--flight", sh.flight, true);
+    // Lights and LAMP, shown as Flight is, with no tone: neither "On" nor "Off" is a warning
+    drawWord(c.lights, "rd--lights", sh.lights, false);
+    drawWord(c.lamp, "rd--lamp", sh.lamp, false);
     // Power: four lamps, or a dash when the list is not four lamps
     const pw = sh.power;
     const lamps = Array.isArray(pw) && pw.length === 4 && pw.every((x) => roObj(x) && roWord(x.label));

@@ -33,7 +33,8 @@ from scdash.words import ship_class
 
 NAMES = timeline.load_names()
 MODEL_KEYS = {"seat", "balance", "verified", "stale", "ship"}
-SHIP_KEYS = {"class", "speed", "jump", "fuel", "gear", "vtol", "coupled", "power", "decoys", "noise"}
+SHIP_KEYS = {"class", "speed", "jump", "fuel", "qt_fuel", "gear", "vtol", "coupled", "lights", "lamp",
+             "power", "decoys", "noise"}
 POWER_KEYS = {"main", "weapons", "thrusters", "shields"}
 BALANCE = 4321987                            # invented
 
@@ -87,24 +88,32 @@ POWER_ALL = ("powerplants", "engines", "weapons", "life_support", "sensors", "sh
 
 
 def ship_msg(entity="TEST_Golem_1000", cls="DRAK_Golem", speed=0.0, fuel=None, gear="DEPLOYED",
-             vtol="DEPLOYED", coupled=True, limiter=False, esp=True, power=(), cm=(48, 5)):
+             vtol="DEPLOYED", coupled=True, limiter=False, esp=True, power=(), cm=(48, 5),
+             lights=None, lamp=None, qt=None):
     """The vehicle and weapons parts. `coupled` False sends `ifcs_coupled` empty, as the game
-    does when decoupled [seen 2026-11-27, recordings]."""
+    does when decoupled [seen 2026-11-27, recordings]. `lights`, `lamp` and `qt` (the quantum
+    fuel) None send nothing, which proto3 reads as off, off and 0: as the recordings show the
+    quantum fuel, never sent [seen 2026-11-27]."""
     instruments = {"speed": speed}
     if fuel is not None:
         instruments["hydrogen_fuel"] = fuel
+    if qt is not None:
+        instruments["quantum_fuel"] = qt
     state = {}
     if gear:
         state["gear"] = gear
     if vtol:
         state["vtol"] = vtol
+    settings = {"ifcs_coupled": {"enabled": True, "active": True} if coupled else {},
+                "ifcs_esp": {"enabled": True, "active": esp},
+                "ifcs_speed_limiter": {"enabled": True, "active": limiter}}
+    if lamp is not None:
+        settings["flight_light_amplification"] = lamp
     vs = {"name": entity, "class_name": cls, "type": "SPACESHIP",
-          "flight": {"state": state,
-                     "settings": {"ifcs_coupled": {"enabled": True, "active": True} if coupled else {},
-                                  "ifcs_esp": {"enabled": True, "active": esp},
-                                  "ifcs_speed_limiter": {"enabled": True, "active": limiter}},
-                     "instruments": instruments},
+          "flight": {"state": state, "settings": settings, "instruments": instruments},
           "power": {p: True for p in power}}
+    if lights is not None:
+        vs["lights_enabled"] = lights
     return {"vehicle": {"state": vs},
             "weapons": {"countermeasures": [{"type": "DECOY", "amount": cm[0]},
                                             {"type": "NOISE", "amount": cm[1]}]}}
@@ -173,8 +182,9 @@ def held(reader=None, clock=None, on=True):
 
 def model(seat="pilot", cls="DRAK_Golem", stale=False, balance=BALANCE, **ship):
     """A model as clean() makes it (the board's input)."""
-    sh = {"class": cls, "speed": 187, "jump": False, "fuel": 0.9964, "gear": "up", "vtol": None,
-          "coupled": True, "power": {"main": True, "weapons": True, "thrusters": True, "shields": False},
+    sh = {"class": cls, "speed": 187, "jump": False, "fuel": 0.9964, "qt_fuel": None, "gear": "up",
+          "vtol": None, "coupled": True, "lights": True, "lamp": False,
+          "power": {"main": True, "weapons": True, "thrusters": True, "shields": False},
           "decoys": 48, "noise": 5}
     sh.update(ship)
     return {"seat": seat, "balance": balance, "verified": False, "stale": stale,
@@ -223,7 +233,8 @@ class CleanTest(unittest.TestCase):
                                  power=("powerplants", "engines", "weapons", "shield_generators"))),
                      vtol_ok=True)
         self.assertEqual(m["ship"], {"class": "DRAK_Golem", "speed": 187, "jump": False, "fuel": 0.9964,
-                                     "gear": "up", "vtol": "in", "coupled": True,
+                                     "qt_fuel": None, "gear": "up", "vtol": "in", "coupled": True,
+                                     "lights": False, "lamp": False,       # not sent: proto3's false
                                      "power": {"main": True, "weapons": True, "thrusters": True,
                                                "shields": False},     # the emitters are off
                                      "decoys": 48, "noise": 5})
@@ -237,6 +248,28 @@ class CleanTest(unittest.TestCase):
         for vtol, want in (("RETRACTED", "in"), ("DEPLOYED", "out"), ("RETRACTING", "moving"),
                            ("DEPLOYING", "moving"), (None, None)):
             self.assertEqual(ro.clean(snap(seated(vtol=vtol)), vtol_ok=True)["ship"]["vtol"], want, vtol)
+
+    def test_lights_lamp_and_the_quantum_fuel(self):
+        """T135 (2026-12-01): through the fake's encoding and the readings table, as the stream
+        sends them. Lights and LAMP: True and False, and not sent is proto3's false. The quantum
+        fuel: not sent (the recordings), 0, and a value too small to round above 0 give no
+        reading; 0.42 and 1.0 do."""
+        def ship(**kw):
+            return ro.clean(snap(seated(**kw)))["ship"]
+        for v, want in ((True, True), (False, False), (None, False)):
+            self.assertIs(ship(lights=v)["lights"], want, v)
+            self.assertIs(ship(lamp=v)["lamp"], want, v)
+        self.assertEqual((ship(lights=True, lamp=False)["lights"], ship(lights=True, lamp=False)["lamp"]), (True, False))
+        self.assertEqual((ship(lights=False, lamp=True)["lights"], ship(lights=False, lamp=True)["lamp"]), (False, True))
+        for qt, want in ((None, None), (0.0, None), (0.00001, None), (0.42, 0.42), (1.0, 1.0), (0.0001, 0.0001),
+                         (1.5, None), (-0.2, None)):
+            self.assertEqual(ship(qt=qt)["qt_fuel"], want, qt)          # float32 on the wire, rounded to 4 places
+        # a model built without the readings table's zero rule: 0 is still no reading
+        r = {"locomotion": "SEATED", "in_vehicle": True, "crew_role": "PILOT"}
+        for qt, want in ((0, None), (0.0, None), (0.00004, None), (0.00006, 0.0001), (0.42, 0.42), (True, None)):
+            self.assertEqual(ro.clean({"readings": dict(r, fuel_quantum_frac=qt)})["ship"]["qt_fuel"], want, qt)
+        # the hydrogen fuel keeps its 0 (the page draws "0%" for it): only the quantum fuel loses it
+        self.assertEqual(ro.clean({"readings": dict(r, fuel_hydrogen_frac=0.0)})["ship"]["fuel"], 0.0)
 
     def test_hostile_values_give_none_and_never_raise(self):
         bad = ["187", "0.5", float("nan"), float("inf"), -float("inf"), -5, -0.25, 10 ** 30,
@@ -252,13 +285,20 @@ class CleanTest(unittest.TestCase):
                 self.assertEqual(m["seat"], "pilot")
                 self.assertIsNone(m["balance"])
                 sh = m["ship"]
-                for k in ("speed", "fuel", "gear", "vtol", "decoys", "noise"):
+                for k in ("speed", "fuel", "qt_fuel", "gear", "vtol", "decoys", "noise"):
                     self.assertIsNone(sh[k], k)
                 # Only a text with a class name's shape is kept ("187" has it), never shown as is.
                 self.assertEqual(sh["class"], v if v == "187" else None)
                 self.assertIs(sh["jump"], False)                # limiter and esp equal: no jump
-                self.assertEqual(sh["coupled"], v if isinstance(v, bool) else None)
+                for k in ("coupled", "lights", "lamp"):
+                    self.assertEqual(sh[k], v if isinstance(v, bool) else None, k)
                 self.assertEqual(sh["power"], {k: v is True for k in POWER_KEYS})
+        # Numbers are not flags (review T136, F4: 1 and 0 passed for a bool unseen): coupled, lights, LAMP.
+        for v in (1, 0, 1.0, 0.0, -1, 2):
+            r = {"in_vehicle": True, "locomotion": "SEATED", "crew_role": "PILOT",
+                 "coupled": v, "lights_on": v, "light_amplification": v}
+            sh = ro.clean({"readings": r})["ship"]
+            self.assertEqual((sh["coupled"], sh["lights"], sh["lamp"]), (None, None, None), repr(v))
         # Booleans are not numbers, and a NaN does not slip through as a number.
         r = {"balance_auec": True, "locomotion": "ON_FOOT"}
         self.assertIsNone(ro.clean({"readings": r})["balance"])
@@ -317,8 +357,16 @@ class CleanTest(unittest.TestCase):
             self.assertIs(ro.clean(s)["verified"], True)
         with mock.patch.object(tr, "VERIFIED", frozenset(ro.USED[1:])):
             self.assertIs(ro.clean(s)["verified"], False)
-        self.assertEqual(tr.VERIFIED, frozenset())
-        self.assertTrue(all(v["verified"] is False for v in READINGS.info.values()))
+        # The user's one check so far (2026-12-01, the Liberator): the countermeasure counts. It
+        # marks those two readings and leaves the block's `verified`, all or nothing, False.
+        self.assertEqual(tr.VERIFIED, frozenset({"decoys", "noise"}))
+        self.assertEqual(sorted(n for n, v in READINGS.info.items() if v["verified"] is True), ["decoys", "noise"])
+        self.assertTrue(all(v["verified"] is False for n, v in READINGS.info.items() if n not in ("decoys", "noise")))
+        self.assertTrue({"decoys", "noise"} <= set(ro.USED))
+        self.assertIs(ro.clean(snap(seated(cm=(97, 96))))["verified"], False)
+        for n in ("fuel_quantum_frac", "lights_on", "light_amplification"):
+            self.assertIn(n, ro.USED, "a reading the band shows counts toward `verified`")
+            self.assertNotIn(n, tr.VERIFIED, "not compared with the cockpit yet")
         with mock.patch.object(tr, "VERIFIED", frozenset({"speed_mps"})):
             info = tr.Readings(SCHEMA, fake.RESPONSE).info
         self.assertIs(info["speed_mps"]["verified"], True)
@@ -342,11 +390,13 @@ class ScriptedStreamTest(unittest.TestCase):
              {"seat": None, "ship": None}),
             ("first vehicle message, partial", seated(esp=False, cm=(0, 0)), False,
              {"seat": "pilot", "ship": {"class": "DRAK_Golem", "speed": 0, "jump": False, "fuel": None,
-                                        "gear": "down", "vtol": None, "coupled": True,
+                                        "qt_fuel": None, "gear": "down", "vtol": None, "coupled": True,
+                                        "lights": False, "lamp": False,
                                         "power": dict.fromkeys(POWER_KEYS, False), "decoys": 0, "noise": 0}}),
             ("power on", seated(fuel=1.0, vtol="RETRACTED", power=POWER_ALL), True,
              {"seat": "pilot", "ship": {"class": "DRAK_Golem", "speed": 0, "jump": False, "fuel": 1.0,
-                                        "gear": "down", "vtol": "in", "coupled": True,
+                                        "qt_fuel": None, "gear": "down", "vtol": "in", "coupled": True,
+                                        "lights": False, "lamp": False,
                                         "power": dict.fromkeys(POWER_KEYS, True), "decoys": 48, "noise": 5}}),
             ("NAV mode: shields off", seated(fuel=0.9990, vtol="RETRACTED", power=on), True,
              {"ship.power": {"main": True, "weapons": True, "thrusters": True, "shields": False}}),
@@ -1088,10 +1138,13 @@ class PayloadTest(unittest.TestCase):
         self.assertEqual(self.ro_of(model("pilot")), {
             "stale": False, "verified": False, "balance": "4,321,987",
             "ship": {"fuel": {"text": "99%", "fill": 0.9964, "tone": None},
+                     "qt_fuel": None,
                      "speed": {"text": "187", "unit": "m/s"},
                      "gear": {"text": "Up", "tone": None},
                      "vtol": None,
                      "flight": {"text": "Coupled", "tone": None},
+                     "lights": {"text": "On", "tone": None},
+                     "lamp": {"text": "Off", "tone": None},
                      "power": [{"label": "Main", "on": True}, {"label": "Wpn", "on": True},
                                {"label": "Thr", "on": True}, {"label": "Shd", "on": False}],
                      "decoys": "48", "noise": "5"}})
@@ -1130,6 +1183,19 @@ class PayloadTest(unittest.TestCase):
         # flight
         self.assertEqual(sh(coupled=False)["flight"], {"text": "Decoupled", "tone": "warn"})
         self.assertIsNone(sh(coupled=None)["flight"])
+        # lights and LAMP: "On" / "Off" with no tone, a bool only
+        for k in ("lights", "lamp"):
+            self.assertEqual(sh(**{k: True})[k], {"text": "On", "tone": None}, k)
+            self.assertEqual(sh(**{k: False})[k], {"text": "Off", "tone": None}, k)
+            for v in (None, 1, 0, "On", "true", [True]):
+                self.assertIsNone(sh(**{k: v})[k], (k, v))
+        # the quantum fuel: none unless above 0, then the hydrogen fuel's form (never "0%")
+        for qt in (None, 0, 0.0, -0.1, float("nan"), True, "0.42", [0.42]):
+            self.assertIsNone(sh(qt_fuel=qt)["qt_fuel"], repr(qt))
+        for qt, text, tone in ((0.42, "42%", None), (1.0, "100%", None), (0.15, "15%", "warn"),
+                               (0.08, "8%", "bad"), (0.0001, "1%", "bad")):
+            self.assertEqual(sh(qt_fuel=qt)["qt_fuel"], {"text": text, "fill": qt, "tone": tone}, qt)
+        self.assertEqual(sh(qt_fuel=1.5)["qt_fuel"], {"text": None, "fill": 0, "tone": None}, "out of range: a dash")
         # power: always four, a missing flag reads off
         self.assertEqual(sh(power={})["power"], [{"label": x, "on": False} for x in ("Main", "Wpn", "Thr", "Shd")])
         self.assertEqual(sh(power=None)["power"], [{"label": x, "on": False} for x in ("Main", "Wpn", "Thr", "Shd")])
@@ -1138,8 +1204,8 @@ class PayloadTest(unittest.TestCase):
         self.assertEqual(sh(decoys=0)["decoys"], "0")
 
     def test_only_its_own_words(self):
-        allowed = {"m/s", "Up", "Down", "Moving", "In", "Out", "Coupled", "Decoupled", "Main", "Wpn",
-                   "Thr", "Shd", "warn", "bad"}
+        allowed = {"m/s", "Up", "Down", "Moving", "In", "Out", "Coupled", "Decoupled", "On", "Off", "Main",
+                   "Wpn", "Thr", "Shd", "warn", "bad"}
         import re
         figure = re.compile(r"\d{1,3}(,\d{3})*%?")
         rnd = random.Random(3)
@@ -1147,6 +1213,8 @@ class PayloadTest(unittest.TestCase):
             m = model(rnd.choice(["pilot", "seat", "foot"]), cls=rnd.choice(["DRAK_Golem", None]),
                       speed=rnd.randint(0, 10 ** 6), fuel=rnd.random(), gear=rnd.choice(["up", "down", "moving", None]),
                       vtol=rnd.choice(["in", "out", "moving", None]), coupled=rnd.choice([True, False, None]),
+                      qt_fuel=rnd.choice([None, rnd.random()]), lights=rnd.choice([True, False, None]),
+                      lamp=rnd.choice([True, False, None]),
                       decoys=rnd.randint(0, 9999), balance=rnd.randint(0, 10 ** 15))
             block = self.ro_of(m)
             for s in _strings(block):
@@ -1155,7 +1223,7 @@ class PayloadTest(unittest.TestCase):
     def test_text_from_a_model_never_reaches_the_page(self):
         evil = "<img src=x onerror=alert(1)>‮Someone_Else"
         m = model("pilot", gear=evil, vtol=evil, coupled=evil, decoys=evil, fuel=evil, speed=evil,
-                  balance=evil, power={"main": evil}, cls=evil)
+                  balance=evil, power={"main": evil}, cls=evil, qt_fuel=evil, lights=evil, lamp=evil)
         text = json.dumps(self.payload(m))
         self.assertNotIn("img", text)
         self.assertNotIn("Someone_Else", text)

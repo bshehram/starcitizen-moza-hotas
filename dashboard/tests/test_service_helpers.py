@@ -559,7 +559,7 @@ class PlayedStream:
 
     def seat(self, balance=STREAM_BALANCE, role="PILOT", **readings):
         """From now on: in a vehicle's seat. `readings`: test_readouts.ship_msg's keywords (cls,
-        speed, fuel, gear, vtol, coupled, limiter, esp, power, cm, entity)."""
+        speed, fuel, gear, vtol, coupled, limiter, esp, power, cm, entity, lights, lamp, qt)."""
         self.play([self.seated_message(balance, role, **readings)])
 
     def foot(self, balance=STREAM_BALANCE):

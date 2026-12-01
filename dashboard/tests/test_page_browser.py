@@ -3556,11 +3556,35 @@ READ_BAND = r"""
     if (m) d.fill = m.style.getPropertyValue('--v');
     const lamps = Array.from(c.querySelectorAll('.lamp')).filter(box);
     if (c.classList.contains('rd--pwr')) d.lamps = lamps.map((l) => [l.textContent, l.className]);
+    // QT's row in the H2 cell (T135): its parts, or null while it is hidden (its own box is display: contents)
+    const q = c.querySelector('.rd__qt');
+    if (q) d.qt = q.hidden || !box(q.querySelector('.rd__v')) ? null :
+      { k: q.querySelector('.rd__k').textContent, v: q.querySelector('.rd__v').textContent, cls: q.className,
+        none: q.querySelector('.rd__v').classList.contains('rd__v--none'), fill: q.querySelector('.meter').style.getPropertyValue('--v') };
     cells[k] = d;
   }
   out.band = { height: r.height, stale: band.classList.contains('is-stale'),
                order: order, cells: cells, key: key, children: band.children.length };
   return out;
+})()
+"""
+
+# The band's lines (T135): how many distinct tops its shown cells have, the key's top and the top of
+# the last shown cell before it, rounded to whole pixels.
+BAND_LINES = r"""
+(() => {
+  const band = document.getElementById('band');
+  const cells = Array.from(band.children).filter((c) => c.getClientRects().length);
+  const top = (c) => Math.round(c.getBoundingClientRect().top);
+  const key = cells.find((c) => c.classList.contains('rd--key'));
+  const rest = cells.filter((c) => c !== key);
+  const br = band.getBoundingClientRect(), k = key && key.querySelector('.rd__k');
+  const words = !!k && getComputedStyle(k).display !== 'none';
+  return { tops: new Set(cells.map(top)).size, key: key ? top(key) : null, last: rest.length ? top(rest[rest.length - 1]) : null,
+           key_w: key ? key.getBoundingClientRect().width : null, words: words, words_w: words ? k.clientWidth : 0,
+           ring: !!key && Array.from(key.querySelectorAll('svg')).some((s) => getComputedStyle(s).display !== 'none'),
+           first_left: rest.length ? Math.round(rest[0].querySelector('.rd__k').getBoundingClientRect().left - br.left) : null,
+           text_right: words ? Math.round(br.right - k.getBoundingClientRect().right) : null };
 })()
 """
 
@@ -3630,8 +3654,9 @@ KEY_CONTRAST = r"""
 })()
 """
 
-LONGEST = dict(balance=999999999999, cls="DRAK_Ironclad_Assault", entity="TEST_Ironclad_9", speed=1236.0, fuel=1.0,
-               gear="RETRACTING", vtol="RETRACTING", coupled=False, cm=(120, 120))
+# The widest digits (review T136, F2: the speed and the counts use proportional figures, "1" narrower than "8")
+LONGEST = dict(balance=999999999999, cls="DRAK_Ironclad_Assault", entity="TEST_Ironclad_9", speed=1888.0, fuel=1.0,
+               gear="RETRACTING", vtol="RETRACTING", coupled=False, cm=(188, 188), qt=1.0, lights=False, lamp=False)
 FOUR_SHAPES = ((1920, 1080, "on"), (1920, 1080, "off"), (1080, 1920, "on"), (1080, 1920, "off"))
 
 
@@ -3749,15 +3774,20 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         self.assertEqual(b["bal"], {"text": "918,273,645,546", "stale": False, "none": False})
         self.assertEqual(b["ship"], "Drake Golem")
         band = b["band"]
-        self.assertEqual(band["order"], ["H2", "Speed", "Gear", "Flight", "Pwr", "Decoy", "Noise"], "no VTOL cell before it moved")
+        self.assertEqual(band["order"], ["H2", "Speed", "Gear", "Flight", "Lights", "LAMP", "Pwr", "Decoy", "Noise"],
+                         "no VTOL cell before it moved; QT is never a cell of its own (a row of H2's, none sent here)")
         c = band["cells"]
-        self.assertEqual((c["H2"]["v"], c["H2"]["fill"], c["H2"]["cls"]), ("99%", "0.9964", "rd rd--h2"))
+        self.assertEqual((c["H2"]["v"], c["H2"]["fill"], c["H2"]["cls"], c["H2"]["qt"]), ("99%", "0.9964", "rd rd--h2", None))
         self.assertEqual((c["Speed"]["v"], c["Speed"]["unit"], c["Speed"]["none"]), ("187", "m/s", False))
         self.assertEqual((c["Gear"]["v"], c["Gear"]["cls"], c["Gear"]["icon"]), ("Up", "rd rd--gear", False))
         self.assertEqual((c["Flight"]["v"], c["Flight"]["cls"], c["Flight"]["icon"]), ("Coupled", "rd rd--flight", False))
+        # not sent: proto3's false, so both read off
+        self.assertEqual((c["Lights"]["v"], c["Lights"]["cls"], c["Lights"]["none"]), ("Off", "rd rd--lights", False))
+        self.assertEqual((c["LAMP"]["v"], c["LAMP"]["cls"], c["LAMP"]["none"]), ("Off", "rd rd--lamp", False))
         self.assertEqual(c["Pwr"]["lamps"], [["Main", "lamp"], ["Wpn", "lamp"], ["Thr", "lamp"], ["Shd", "lamp"]])
         self.assertEqual((c["Decoy"]["v"], c["Noise"]["v"]), ("48", "5"))
-        self.assertEqual(band["key"], {"text": "Not yet checked in a ship", "icons": ["#i-ring"], "cut": False, "ell": "ellipsis"})
+        # since T135 the key gives up some of its words at 1920 here (Lights and LAMP take its room)
+        self.assertEqual(band["key"], {"text": "Not yet checked in a ship", "icons": ["#i-ring"], "cut": True, "ell": "ellipsis"})
         self.assertFalse(band["stale"])
         # the shield toggle off (generators and emitters off), the rest on
         b = self.seat_until(188, fuel=0.9964, gear="RETRACTED", power=("powerplants", "engines", "weapons"))
@@ -3793,10 +3823,75 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         b = self.seat_until(12, entity=e, vtol="DEPLOYED", gear="DEPLOYED")
         self.assertNotIn("VTOL", b["band"]["order"])
         b = self.seat_until(13, entity=e, vtol="RETRACTING", gear="DEPLOYED")
-        self.assertEqual(b["band"]["order"], ["H2", "Speed", "Gear", "VTOL", "Flight", "Pwr", "Decoy", "Noise"])
+        self.assertEqual(b["band"]["order"], ["H2", "Speed", "Gear", "VTOL", "Flight", "Lights", "LAMP", "Pwr", "Decoy", "Noise"])
         self.assertEqual((b["band"]["cells"]["VTOL"]["v"], b["band"]["cells"]["VTOL"]["cls"]), ("Moving", "rd rd--vtol rd--warn"))
         b = self.seat_until(14, entity=e, vtol="DEPLOYED", gear="DEPLOYED")
         self.assertEqual((b["band"]["cells"]["VTOL"]["v"], b["band"]["cells"]["VTOL"]["cls"]), ("Out", "rd rd--vtol"))
+
+    # T135 (stage 6b-D): the lights and LAMP, as Flight is drawn, with no tone either way
+    def test_lights_and_lamp_on_and_off(self):
+        for speed, lights, lamp in ((141, True, False), (142, False, True), (143, True, True), (144, False, False)):
+            c = self.seat_until(speed, lights=lights, lamp=lamp)["band"]["cells"]
+            for key, on, base in (("Lights", lights, "rd rd--lights"), ("LAMP", lamp, "rd rd--lamp")):
+                self.assertEqual((c[key]["v"], c[key]["cls"], c[key]["icon"], c[key]["none"]),
+                                 ("On" if on else "Off", base, False, False), "%s at %d" % (key, speed))
+
+    # T135: the quantum fuel, a row under H2 in the same cell (the user's choice, 2026-12-01, before noon),
+    # only while the game sends it above 0
+    def test_quantum_fuel_a_row_under_h2_only_above_zero(self):
+        box = r"""(() => { const R = (n) => { if (!n || !n.getClientRects().length) return null; const b = n.getBoundingClientRect();
+                     return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; };
+                   const q = (s) => R(document.querySelector('#band ' + s));
+                   const color = (s) => { const n = document.querySelector('#band ' + s); return n ? getComputedStyle(n).color : null; };
+                   return { h2: q('.rd--h2'), speed: q('.rd--speed'), height: document.getElementById('band').getBoundingClientRect().height,
+                            h2k: q('.rd--h2 > .rd__k'), h2m: q('.rd--h2 > .meter'), h2v: q('.rd--h2 > .rd__v'),
+                            qtk: q('.rd__qt > .rd__k'), qtm: q('.rd__qt > .meter'), qtv: q('.rd__qt > .rd__v'),
+                            c_h2: color('.rd--h2 > .rd__v'), c_qt: color('.rd__qt > .rd__v'), c_speed: color('.rd--speed .rd__v') }; })()"""
+        self.shape(1920, 1080, "on")
+        b = self.seat_until(161, fuel=0.9964)
+        self.assertIsNone(b["band"]["cells"]["H2"]["qt"], "not sent (as in every recording): no row")
+        self.assertNotIn("QT", b["band"]["order"], "never a cell of its own")
+        before = {sz: None for sz in ((1920, 1080), (1080, 1920))}
+        for w, h in before:
+            self.shape(w, h, "on")
+            before[(w, h)] = self.page.js(box)
+        self.shape(1920, 1080, "on")
+        b = self.seat_until(162, fuel=0.9964, qt=0.0)
+        self.assertIsNone(b["band"]["cells"]["H2"]["qt"], "sent as 0 (4.10's value): no row, never 0%")
+        b = self.seat_until(163, fuel=0.9964, qt=0.42)
+        h2 = b["band"]["cells"]["H2"]
+        self.assertEqual(h2["qt"], {"k": "QT", "v": "42%", "cls": "rd__qt", "none": False, "fill": "0.42"})
+        self.assertEqual((h2["v"], h2["fill"], h2["cls"], h2["cut"]), ("99%", "0.9964", "rd rd--h2", False), "H2 as it was")
+        self.assertNotIn("QT", b["band"]["order"])
+        for w, h in before:
+            self.shape(w, h, "on")
+            got, was = self.page.js(box), before[(w, h)]
+            tag = "%dx%d: %s" % (w, h, got)
+            self.assertEqual(got["h2"], was["h2"], "the H2 cell stays put, its height too: " + tag)
+            self.assertEqual(got["speed"][:2], was["speed"][:2], "nothing after it moves: " + tag)
+            self.assertEqual(got["height"], was["height"], "the band keeps its height: " + tag)
+            # under H2, in the same three columns
+            self.assertEqual([got["qtk"][0], got["qtm"][0], got["qtv"][0]], [got["h2k"][0], got["h2m"][0], got["h2v"][0]], tag)
+            self.assertGreaterEqual(got["qtv"][1], got["h2v"][1] + got["h2v"][3], "QT below H2: " + tag)
+            self.assertLessEqual(got["qtv"][1] + got["qtv"][3], got["h2"][1] + got["h2"][3], "inside the cell: " + tag)
+        self.shape(1920, 1080, "on")
+        # each row's tone is its own: QT red with H2 plain, then H2 red with QT plain
+        c = self.seat_until(164, fuel=0.9964, qt=0.08)["band"]["cells"]["H2"]
+        self.assertEqual((c["qt"]["v"], c["qt"]["cls"], c["cls"]), ("8%", "rd__qt rd--bad", "rd rd--h2"), "red under 10%, as H2")
+        k = self.page.js(box)
+        self.assertEqual(k["c_h2"], k["c_speed"], "H2's value keeps the plain ink")
+        self.assertNotEqual(k["c_qt"], k["c_speed"], "QT's value is red")
+        c = self.seat_until(166, fuel=0.08, qt=0.42)["band"]["cells"]["H2"]
+        self.assertEqual((c["v"], c["cls"], c["qt"]["cls"]), ("8%", "rd rd--h2 rd--bad", "rd__qt"))
+        k = self.page.js(box)
+        self.assertEqual(k["c_qt"], k["c_speed"], "H2's red does not reach QT's row")
+        self.assertNotEqual(k["c_h2"], k["c_speed"])
+        b = self.seat_until(165, fuel=0.9964)
+        self.assertIsNone(b["band"]["cells"]["H2"]["qt"], "gone again when the field is no longer sent")
+        after = self.page.js(box)
+        self.assertEqual((after["h2"], after["speed"][:2], after["qtv"], after["height"]),
+                         (before[(1920, 1080)]["h2"], before[(1920, 1080)]["speed"][:2], None, before[(1920, 1080)]["height"]),
+                         "and every cell back where it was")
 
     def test_stale_dimmed_with_its_words_then_gone(self):
         self.seat_until(431)
@@ -3828,23 +3923,64 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         self.assertEqual(b["bal"]["text"], "918,273,645,546")
         self.assertEqual(b["ship"], "On foot")
 
-    # 6. the longest values: one line at 1920 wide, at most two at 1080
-    def test_the_longest_values_one_line_at_1920_two_at_1080_nothing_cut(self):
-        self.seat_until(1236, **{k: v for k, v in LONGEST.items() if k != "speed"})
+    # 6. the band's lines: everyday values one line at 1920 wide and two at 1080, a VTOL ship's too (the
+    # four states of review T136, F1, which took a second line holding the key alone until the cells'
+    # padding went to 20 px at 1920 and the key's base to 0: the user's choices, 2026-12-01). The longest
+    # values (decoupled, gear and VTOL moving, the widest digits) take two lines at 1920 with cells on
+    # both (the user chose to let it wrap) and three at 1080 (review T136, F2). QT, under H2, adds no
+    # line. Cells wrap whole, nothing is cut, the key never takes a line of its own, and its words show
+    # at least "NOT YET..." or give way to the ring alone (F3), or to nothing.
+    def test_the_band_s_lines_at_1920_and_1080_nothing_cut(self):
+        typical = dict(fuel=0.9964, gear="RETRACTED")
+        v = dict(entity="TEST_Liberator_%d" % int(time.time()), fuel=0.9964, cm=(96, 96))
+        no_qt = {k: x for k, x in LONGEST.items() if k not in ("speed", "qt")}
+        states = (("typical", 186, typical, {1920: 1, 1080: 2}),
+                  ("VTOL shown (it moved)", 11, dict(v, gear="DEPLOYED", vtol="RETRACTING"), None),
+                  ("VTOL In, gear up, coupled, 1,236 m/s", 1236, dict(v, gear="RETRACTED", vtol="RETRACTED"), {1920: 1, 1080: 2}),
+                  ("VTOL Out, gear down, landing", 12, dict(v, gear="DEPLOYED", vtol="DEPLOYED"), {1920: 1, 1080: 2}),
+                  ("VTOL In, gear moving", 88, dict(v, gear="RETRACTING", vtol="RETRACTED"), {1920: 1, 1080: 2}),
+                  ("gear and VTOL moving, coupled", 187, dict(v, gear="RETRACTING", vtol="RETRACTING"), {1920: 1, 1080: 2}),
+                  ("the longest, no QT", int(LONGEST["speed"]), no_qt, {1920: 2, 1080: 3}),
+                  ("the longest", int(LONGEST["speed"]), {k: x for k, x in LONGEST.items() if k != "speed"}, {1920: 2, 1080: 3}))
+        for what, speed, kw, want in states:
+            self.shape(1920, 1080, "on")
+            if what == "the longest":       # the same speed as the state before: wait for QT's row instead
+                self.scene.stream.seat(speed=float(speed), power=_power_all(), **kw)
+                self.until("!document.querySelector('#band .rd__qt').hidden", what)
+            else:
+                self.seat_until(speed, **kw)
+            if want is None:
+                continue
+            for w, h, term in FOUR_SHAPES:
+                self.shape(w, h, term)
+                b = self.band()["band"]
+                lines = self.page.js(BAND_LINES)
+                tag = "%s, %dx%d %s: %s" % (what, w, h, term, lines)
+                per = 52 if w == 1920 else 48
+                self.assertEqual(lines["tops"], want[w], tag)
+                self.assertLessEqual(abs(b["height"] - (want[w] * per + 1)), 1.5, tag)
+                self.assertEqual([k for k, c in b["cells"].items() if c["cut"]], [], tag)
+                self.assertEqual(lines["key"], lines["last"], "the key never takes a line of its own: %s" % tag)
+                if b["key"]["cut"]:
+                    self.assertEqual(b["key"]["ell"], "ellipsis", tag)
+                # F3: words only with room for at least "NOT YET..." (88 px); else the ring alone, or nothing
+                if lines["key_w"] > 142:
+                    self.assertTrue(lines["words"] and lines["words_w"] >= 87, "the key's words: %s" % tag)
+                else:
+                    self.assertFalse(lines["words"], "no lone letter: the ring alone: %s" % tag)
+                    self.assertEqual(lines["ring"], lines["key_w"] > 44, "the ring, or nothing at all: %s" % tag)
+                self.assertEqual((lines["first_left"], lines["text_right"] if lines["words"] else lines["first_left"]),
+                                 (40 if w == 1920 else 36,) * 2, "the words line up with the strip's: %s" % tag)
         b = self.band()
         self.assertEqual(b["bal"]["text"], "999,999,999,999")
         self.assertEqual(b["ship"], "Drake Ironclad Assault")
-        self.assertEqual(b["band"]["order"], ["H2", "Speed", "Gear", "VTOL", "Flight", "Pwr", "Decoy", "Noise"])
+        self.assertEqual((b["band"]["cells"]["Speed"]["v"], b["band"]["cells"]["Decoy"]["v"], b["band"]["cells"]["Noise"]["v"]),
+                         ("1,888", "188", "188"), "the widest digits (review T136, F2)")
+        self.assertEqual(b["band"]["order"], ["H2", "Speed", "Gear", "VTOL", "Flight", "Lights", "LAMP", "Pwr", "Decoy", "Noise"])
+        self.assertEqual((b["band"]["cells"]["H2"]["qt"]["v"], b["band"]["cells"]["Lights"]["v"], b["band"]["cells"]["LAMP"]["v"]),
+                         ("100%", "Off", "Off"), "the longest words of the three cells")
         for w, h, term in FOUR_SHAPES:
             self.shape(w, h, term)
-            b = self.band()["band"]
-            lines = 1 if w == 1920 else 2
-            self.assertLessEqual(b["height"], lines * (52 if w == 1920 else 48) + 1.5, "%dx%d %s: %s" % (w, h, term, b["height"]))
-            self.assertEqual([k for k, c in b["cells"].items() if c["cut"]], [], "%dx%d %s" % (w, h, term))
-            if w == 1080:
-                self.assertFalse(b["key"]["cut"], "the key whole on the second line at 1080")
-            else:
-                self.assertEqual((b["key"]["cut"], b["key"]["ell"]), (True, "ellipsis"), "at 1920 the key gives up its words with an ellipsis")
             rows = self.page.js(STRIP_ORDER)
             tops = sorted({r[0] for r in rows})
             self.assertEqual([[r[2] for r in rows if r[0] == t] for t in tops], STRIP_WITH_BALANCE[(w, h)], "%dx%d %s" % (w, h, term))
@@ -3869,7 +4005,7 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
 
     # 5. nothing under 18 px with the band shown
     def test_nothing_under_18_px_with_the_band(self):
-        self.seat_until(1236, **{k: v for k, v in LONGEST.items() if k != "speed"})
+        self.seat_until(int(LONGEST["speed"]), **{k: v for k, v in LONGEST.items() if k != "speed"})
         problems = []
         for w, h, term in FOUR_SHAPES + ((1280, 720, "on"), (1280, 720, "off"), (980, 1300, "on"), (980, 1300, "off")):
             self.shape(w, h, term)
@@ -3879,7 +4015,7 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
 
     # 8. the views still fit with the band
     def test_mining_combat_and_now_still_fit_with_the_band(self):
-        self.seat_until(1236, **{k: v for k, v in LONGEST.items() if k != "speed"})
+        self.seat_until(int(LONGEST["speed"]), **{k: v for k, v in LONGEST.items() if k != "speed"})
         for name in ("mining", "combat", "now"):
             self.pick(name)
             for w, h, term in FOUR_SHAPES:
@@ -3905,14 +4041,17 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
     # 9. both looks
     def test_each_color_is_its_token_s_in_both_looks(self):
         from scdash import theme
-        self.seat_until(733, fuel=0.08, coupled=False, power=("powerplants",))
+        self.seat_until(733, fuel=0.08, coupled=False, power=("powerplants",), qt=0.08, lights=True)
         colors = r"""(() => {
           const c = (sel, pse) => getComputedStyle(document.querySelector(sel), pse || null);
           return { label: c('#band .rd--speed .rd__k').color, value: c('#band .rd--speed .rd__v').color,
                    amber: c('#band .rd--flight .rd__v').color, red: c('#band .rd--h2 .rd__v').color,
                    lamp: c('#band .lamp:not(.lamp--off)', '::before').backgroundColor,
-                   off: c('#band .lamp--off', '::before').backgroundColor }; })()"""
-        tokens = {"label": "--c-text-3", "value": "--c-text", "amber": "--c-warn", "red": "--c-bad", "lamp": "--c-accent"}
+                   off: c('#band .lamp--off', '::before').backgroundColor,
+                   qt_red: c('#band .rd__qt .rd__v').color, lights: c('#band .rd--lights .rd__v').color,
+                   lights_label: c('#band .rd--lamp .rd__k').color }; })()"""
+        tokens = {"label": "--c-text-3", "value": "--c-text", "amber": "--c-warn", "red": "--c-bad", "lamp": "--c-accent",
+                  "qt_red": "--c-bad", "lights": "--c-text", "lights_label": "--c-text-3"}
         seen = {}
         try:
             for look in ("dark", "light"):
@@ -4033,6 +4172,25 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
                     "document.querySelector('#band .rd--h2 .meter').style.getPropertyValue('--v') === '1'", "a fill of 7")
         c = self.band()["band"]["cells"]
         self.assertEqual((c["Pwr"]["lamps"], c["Pwr"]["v"]), ([], "–"), "five lamps: a dash")
+        # T135: lights and LAMP not a word object, a QT block of the wrong type, and a QT "0%" (never drawn)
+        self.edited("(p) => { const s = p.board.readouts.ship; s.lights = 'On'; s.lamp = { text: 'x'.repeat(400), tone: 'warn' };"
+                    " s.qt_fuel = 5; return p; }",
+                    "!document.querySelector('#band .rd__qt').hidden && document.querySelector('#band .rd--lights .rd__v').textContent === '–'",
+                    "lights, LAMP and QT the service would never send")
+        c = self.band()["band"]["cells"]
+        self.assertEqual((c["Lights"]["v"], c["Lights"]["none"], c["LAMP"]["v"], c["LAMP"]["cls"]), ("–", True, "–", "rd rd--lamp"))
+        q = c["H2"]["qt"]
+        self.assertEqual((q["v"], q["none"], q["fill"]), ("–", True, "0"), "a QT that is a number: a dash")
+        self.edited("(p) => { p.board.readouts.ship.qt_fuel = { text: '1%', fill: 0.004, tone: 'bad' }; return p; }",
+                    "document.querySelector('#band .rd__qt .rd__v').textContent === '1%'", "a QT of 1%")
+        c = self.band()["band"]["cells"]["H2"]["qt"]
+        self.assertEqual((c["cls"], c["fill"]), ("rd__qt rd--bad", "0.004"))
+        self.edited("(p) => { p.board.readouts.ship.qt_fuel = { text: '0%', fill: 0.5, tone: 'bad' }; return p; }",
+                    "document.querySelector('#band .rd__qt .rd__v').textContent === '–'", "a QT of 0%")
+        c = self.band()["band"]["cells"]["H2"]["qt"]
+        self.assertEqual((c["v"], c["none"], c["fill"], c["cls"]), ("–", True, "0", "rd__qt"), "never 0%: a dash, no tone, an empty meter")
+        self.edited("(p) => { p.board.readouts.ship.qt_fuel = null; return p; }",
+                    "document.querySelector('#band .rd__qt').hidden", "QT null: no row")
         self.assertEqual(self.page.js("window.__guard"), {"markup": [], "csp": []})
 
     def test_no_strip_cell_paints_over_another(self):

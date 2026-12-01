@@ -19,8 +19,9 @@ quirks are **[ref]** (CSR's docs/telemetry/NOTES.md, Starglance's docs/FIELDS.md
 PLAN §3), my own reading, or, where a note says `[seen 2026-11-27, recordings]`, what the two
 recordings of that evening show (the Golem, the pilot's seat, one quantum jump; read offline
 with telemetry.read_capture, PLAN §3). A recording shows how a value moves, not that it is
-what the cockpit shows: no entry has been compared with the cockpit yet, so VERIFIED (below) is
-empty and `verified` is False for all of them until the user has checked them.
+what the cockpit shows: only the countermeasure counts have been compared with the cockpit (the
+user, 2026-12-01), so VERIFIED (below) holds those two and `verified` is False for every other
+reading until the user has checked it.
 
 Proto3 sends no field that holds its default (0, false, ""), so a field missing from a message
 that is present means that default, while a missing *message* means "no data". A reading is
@@ -54,10 +55,13 @@ _ACTIVE = ("reads `active`, which is not the user's setting " + _REC + ": `enabl
            "quantum jump")
 _50 = "5.0 test builds only [ref: CSR schema-ptu-5.0.201.txt]; not in build 4.10.201"
 
-# Reading names the user has compared with the cockpit and found right. None yet: a recording
-# shows how a value moves, not that it is the cockpit's (the module docstring). A name goes in
-# here only after the user's own check; `Readings.info[name]["verified"]` says whether it is.
-VERIFIED = frozenset()
+# Reading names the user has compared with the cockpit and found right. A recording shows how a
+# value moves, not that it is the cockpit's (the module docstring). A name goes in here only
+# after the user's own check; `Readings.info[name]["verified"]` says whether it is.
+# - decoys, noise: the user, 2026-12-01, with the dashboard open in the Liberator ("it does look
+#   like its getting the right values because i was in liberator and it has the 90 something
+#   noisemakers and chaffs"). The seat is taken to be the pilot's [verify: not stated].
+VERIFIED = frozenset({"decoys", "noise"})
 
 # Rules, applied in this order: unspecified_none, empty_none, flt_max_none, zero_none, fraction,
 # withhold. Each is a quirk recorded by another tool, or my reading, and unverified.
@@ -87,7 +91,8 @@ TABLE = [
        "SPACESHIP, GROUND, GRAVLEV or BOAT"),
     _e("vehicle_manufacturer", "vehicle.state.manufacturer", "text", ("empty_none",),
        "always empty on 4.10 " + _SG),
-    _e("lights_on", "vehicle.state.lights_enabled", "bool", (), ""),
+    _e("lights_on", "vehicle.state.lights_enabled", "bool", (),
+       "the ship band's Lights cell (the MTQ toggle B); not compared with the cockpit yet"),
     _e("doors_open", "vehicle.state.doors.open_state", "state", ("unspecified_none",),
        "OPENED or CLOSED; never sent in CSR's captures"),
     _e("doors_locked", "vehicle.state.doors.lock_state", "state", ("unspecified_none",),
@@ -112,7 +117,9 @@ TABLE = [
        "falling, and it did not move during the quantum jump " + _REC + "; so 0 shows as none: "
        "a truly empty tank shows as none too"),
     _e("fuel_quantum_frac", "vehicle.state.flight.instruments.quantum_fuel", "fraction",
-       ("zero_none", "fraction"), "always 0 on 4.10 " + _SG + ", so 0 shows as none"),
+       ("zero_none", "fraction"), "always 0 on 4.10 " + _SG + ", so 0 shows as none; never "
+       "sent at all in the recordings, the quantum jump included " + _REC + "; the ship band "
+       "draws its QT row, under H2, only above 0"),
     _e("g_force", "vehicle.state.flight.instruments.g_meter.current", "G", (),
        "spikes far past the limit on mode switches and contact " + _CSR),
     _e("g_limit", "vehicle.state.flight.instruments.g_meter.max", "G", (),
@@ -143,7 +150,8 @@ TABLE = [
        "readouts.py's jump rule (one jump, one ship) " + _REC + "; not the user's limiter, "
        "not shown on the page"),
     _e("light_amplification", "vehicle.state.flight.settings.flight_light_amplification",
-       "bool", (), "my reading of the name: the cockpit LAMP"),
+       "bool", (), "my reading of the name, not checked: the cockpit LAMP (the MTQ keypad A4); "
+       "the ship band's LAMP cell"),
 ] + [
     # --- power on/off flags (the AB6 wing panel) ----------------------------------------
     _e("power_" + f, "vehicle.state.power." + f, "bool", (), "")
@@ -160,7 +168,8 @@ TABLE = [
     _e("countermeasures", "weapons.countermeasures", "count", (),
        "decoys and noise left, per type; in the first snapshot of the vehicle part both read 0, "
        "and were right one snapshot (63 ms) later " + _REC + "; none were spent in the "
-       "recordings", kind="count",
+       "recordings; both compared with the cockpit by the user in the Liberator, 2026-12-01",
+       kind="count",
        params=("type", "amount", {"DECOY": "decoys", "NOISE": "noise"})),
     _e("weapon_preset", "weapons.preset_name", "text", ("empty_none",), ""),
     # --- 5.0 (absent from this build: compiled away until a patch declares them) ---------

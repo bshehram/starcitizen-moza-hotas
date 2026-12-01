@@ -933,9 +933,31 @@ characters) is a dimmed dash, and a block that is not an object is no block. Wit
 there, review T048). Stale: the band and the balance at opacity .45 and the key's words
 `RO_KEY_STALE` ("No new readings") with the triangle; otherwise, until the readings are checked,
 `RO_KEY_UNCHECKED` ("Not yet checked in a ship") with the ring. The band goes under the "no
-connection" banner (`body.is-offline .band`) and stays with the rig reference open. Layout: one
-line of 52 px at 1920 wide, two of 48 px at 1080 (the longest values, both measured by the tests);
-cells wrap whole; the key gives up its words before it would wrap. With the balance shown the
+connection" banner (`body.is-offline .band`) and stays with the rig reference open. Layout: cells
+wrap whole. Everyday values take one line of 52 px at 1920 wide and two of 48 px at 1080, a VTOL
+ship's too. Since stage 6b-D (T135, 2026-12-01: Lights, LAMP and QT) the longest values (decoupled,
+gear and VTOL moving) take two lines at 1920, with cells on both, and with the widest digits (1,888
+m/s, 188 / 188) three at 1080 (145 px): the user chose (2026-12-01, before noon) to let the band wrap
+when its values are long. Review T136 then found a VTOL ship's everyday states (VTOL In at 1,236
+m/s, landing with VTOL Out, the gear moving, gear and VTOL moving together) taking a second line
+that held the key alone, and the user chose (early afternoon) to tighten the cells and let the key
+shrink away: the cells' side padding is `--rd-pad`, 20 px at 1920 (no token is 20 px) and 24
+(`--s-5`) in the narrow block, with the band's own padding `calc(var(--pad) - var(--rd-pad))` so the
+first cell's words stay at `--pad`; and the key (`flex: 1 1 0`, no padding of its own, a container named
+`rd-key`, which `frame_problems` allows beside `page`) never forces a line: it takes what its line leaves, shows its words with an ellipsis
+above 142 px (at least "NOT YET..."), the ring (or the stale triangle) alone from 45 to 142, and
+nothing at 44 or less, with `--rd-pad` on its last shown part so its words end at `--pad` (measured,
+"Measured (the ship band, stage 6b-D)" below; the tests hold the line counts and the key's three
+widths, `test_the_band_s_lines_at_1920_and_1080_nothing_cut`, and the rules as text,
+`test_page_static.ShipBand`).
+Lights and LAMP are words drawn as Flight is (`drawWord`, no triangle). QT is stacked under H2 in
+the H2 cell, as the user asked ("a QT fuel bar underneath it"): the cell is a grid of three columns
+and QT's row (`.rd__qt`, `display: contents`) shares H2's columns, so it adds no width and, the two
+rows fitting one line, no height; it is shown only while `qt_fuel` is not null, and never says
+"0%" (`drawGauge`). A tone colors only its own element's value and meter (`.rd--warn > .rd__v`),
+so H2's red never reaches QT's row, and the two percentages take tabular figures (the `font`
+shorthand of `.rd__v` resets the page's `tabular-nums`; the band's other figures are still
+proportional, which is why a speed's width moves with its digits). With the balance shown the
 place takes the room that is left (`flex-basis: 0`, only then) and the strip takes its two rows
 below 1800 px instead of 1554 (a block of its own, held equal to the two-row rules by
 `test_page_static.ShipBand`): at 1554 with a 15-digit balance the place had no room and its
@@ -1113,6 +1135,40 @@ The difference is a message a second rather than the band: each message is drawn
 strip, the alerts, the feed, the view's blocks compared as JSON, and the view's fit), and with a
 stream whose speed changes that is one a second. The script is in T032's notes
 (`.claude/scbot/notes/T032/`).
+
+### Measured (the ship band, stage 6b-D, 2026-12-01, the game not running) [seen]
+
+By T135's builder, headless Edge on the Now view of a real instance on `samples/run_a.log` with a
+played stream, each cell's box read with `getBoundingClientRect`; `drawnScale()` is 1 in all four
+shapes (the root's zoom read as 1 and no frame transformed). The final layout was measured at 1:25 PM
+(after review T136's fixes), the same values in the dark and the light look, the terminal on and off:
+all four gave the same figures. The room is 1,880 px at 1920 (the band's padding 20 a side) and
+1,056 at 1080. At 1920 every cell is 8 px narrower than with the 24 px padding; the fuel cell is as
+wide with QT's row under it as without; the key takes what its line leaves. "Ring" is the key with its words dropped (45 to 142 px), "none"
+the key shrunk away (44 or less).
+
+| Values | 1920 x 1080: lines, cells, key | 1080 x 1920: lines, key |
+| --- | --- | --- |
+| Typical, no VTOL (gear up, coupled, 186 m/s) | 1, 53 px; 1,629 px; words, cut, 251 px | 2, 97 px; words, cut |
+| The same with QT 0.42 under H2 | the same (nothing moved) | the same |
+| VTOL In, gear up, coupled, 1,236 m/s, 96 / 96 | 1; 1,767; ring, 113 | 2; ring, 106 |
+| VTOL Out, gear down, 12 m/s (landing) | 1; 1,787; ring, 93 | 2; ring, 106 |
+| The same with Lights and LAMP on | 1; 1,770; ring, 110 | 2; ring, 123 |
+| VTOL In, gear moving, 88 m/s | 1; 1,793; ring, 87 | 2; ring, 106 |
+| Gear and VTOL moving, coupled, 187 m/s | 1; 1,849; none, 31 | 2; ring, 106 |
+| The same at 1,236 m/s | 1; 1,863; none, 17 | 2; ring, 106 |
+| VTOL Out, gear down, decoupled, 12 m/s | 1; 1,838; none, 42 | 2; ring, 106 |
+| VTOL In, gear moving, decoupled, 88 m/s | 1; 1,843; none, 37 | 2; ring, 106 |
+| The longest (decoupled, gear and VTOL moving, 1,888 m/s, 188 / 188), QT or not | 2, 105 px; 1,807 then Noise (137) with the key, words | **3, 145 px** (1,887 m/s: 2, 97 px, the first line 1,055 of 1,056) |
+
+Before review T136's fixes (24 px padding, the key's base 44) the four VTOL states from "VTOL In,
+1,236 m/s" to "gear and VTOL moving" took a second line holding the key alone at 1920 (T136's
+`probe_lines.json`), and the key at 1080 in the longest state read a lone "N". Before stage 6b-D the
+longest values took one line at 1920 (1,754 px of 1,888). With QT as a cell beside H2 (226 px; the
+first build, replaced the same day) typical values with QT took two lines at 1920. The first cell's
+words start at `--pad` (40 px at 1920, 36 in portrait) and the key's words end there. The captures
+(both looks, both shapes, the terminal on and off) are in `data/design/band/6b-d/` (`index.html`
+lists them with the band's height); the scripts are in T135's notes (`.claude/scbot/notes/T135/`).
 
 ### Replayed with the page open (2026-11-28) [seen]
 

@@ -298,6 +298,7 @@ MAX_COUNT = 9999
 POWER_LAMPS = (("main", "Main"), ("weapons", "Wpn"), ("thrusters", "Thr"), ("shields", "Shd"))
 GEAR_WORDS = {"up": ("Up", None), "down": ("Down", None), "moving": ("Moving", "warn")}
 VTOL_WORDS = {"in": ("In", None), "out": ("Out", None), "moving": ("Moving", "warn")}
+ON_OFF = {True: ("On", None), False: ("Off", None)}     # the lights and LAMP: neither is a warning
 
 
 def readouts(ctx):
@@ -316,13 +317,18 @@ def readouts(ctx):
 def _ship_readouts(sh):
     power = sh.get("power") if isinstance(sh.get("power"), dict) else {}
     speed = sh.get("speed")
+    qt = sh.get("qt_fuel")
     return {"fuel": _fuel(sh.get("fuel")),
+            # quantum fuel: drawn only above 0 (0 is "not sent" on 4.10, readouts._above_zero)
+            "qt_fuel": _fuel(qt) if _number(qt) and qt > 0 else None,
             "speed": {"text": None if sh.get("jump") is not False else _figure(speed, 299792458),
                       "unit": "m/s"},
             "gear": _state_words(sh.get("gear"), GEAR_WORDS),
             "vtol": _state_words(sh.get("vtol"), VTOL_WORDS),
             "flight": ({"text": "Coupled", "tone": None} if sh.get("coupled") is True else
                        {"text": "Decoupled", "tone": "warn"} if sh.get("coupled") is False else None),
+            "lights": _on_off(sh.get("lights")),
+            "lamp": _on_off(sh.get("lamp")),
             "power": [{"label": label, "on": power.get(key) is True} for key, label in POWER_LAMPS],
             "decoys": _figure(sh.get("decoys"), MAX_COUNT),
             "noise": _figure(sh.get("noise"), MAX_COUNT)}
@@ -351,6 +357,18 @@ def _state_words(v, table):
     if not isinstance(v, str) or v not in table:
         return None
     text, tone = table[v]
+    return {"text": text, "tone": tone}
+
+
+def _number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _on_off(v):
+    """A flag as "On" / "Off" (a bool only: 1 and 0 are not flags), or None."""
+    if not isinstance(v, bool):
+        return None
+    text, tone = ON_OFF[v]
     return {"text": text, "tone": tone}
 
 
