@@ -3524,6 +3524,32 @@ my own readings are marked as such.
   the Liberator carrying it logged the same target in the same millisecond, with route lines for
   both. The state folds them into one jump that belongs to the ship whose channel the user
   joined (`words.compatible`).
+- **The ship boarded after a retrieval is not always the one retrieved** (T145, 2026-12-01). A
+  retrieval line has the vehicle's id and no class, and a ship channel notice has the name and no
+  id, so `State._on_channel_joined` gave the channel's name to the last retrieval. In 4 logs of
+  2026-11-29 to 12-01 [seen] the user retrieved the Liberator, then boarded the Pisces (already out
+  and known by its id) to fly it in: the Liberator took the Pisces's name, so its seat exits, its
+  self-destruct ("Your Anvil C8R Pisces Rescue was self-destructed", 2026-11-29 6:46 AM), the
+  summary's ships and `ship_left` named the Pisces. Now a ship already known by the channel's name
+  (not stowed or destroyed; the newest of them) is the one boarded; one whose class no line has
+  given yet counts only within 10 minutes of its retrieval, as long as the retrieval guess holds
+  (its name may be that guess: review T159, N1). A name a later line's class
+  shows to be another ship's is dropped from the vehicle (`_vehicle`, `_ship_word`) and from the
+  ship record tied to it (`_ship_seen`), by `_other_ships_name`: only on evidence, because
+  `words.fit` rejects the right names of many player ships (review T155: about 80 of about 240 in
+  `ships.json`, the Super Hornet Mk II, 890 Jump, Nomad, Constellation Mk IV...). A name fits its
+  class by its words or as the class's own name in `ships.json` (`_name_fits`); it is another
+  ship's when it fits the class of another vehicle seen in the session or is a fleet ship's name of
+  another class. Over the 34 logs on this PC (2026-11-27 to 12-01) the id given at a join now
+  matches the next seat exit whose class fits it 40 times of 40 (before: 21 right, 4 wrong, 23 with
+  no id; 8 now), by review T155's rule. Not seen: a ship lost with no line in the log and claimed
+  under a new id; it is boarded by its old id until a line with its class comes from the new one,
+  a ship the user retrieved, and the record and its name then move to it. Not handled (review
+  T159, N2): a second ship of one model, not retrieved this session and boarded more than 10
+  minutes after the first, is tied to the first, so its lines read by its class's words and its
+  "Left the ..." line is lost (`main` named it). Tests:
+  `test_state.CarriedShipTest` (`samples/carried_ship.log`), `test_state_rules.ShipTest`,
+  `test_timeline.CarriedShipTimelineTest`.
 - **Downed is not dead.** Of 36 "Incapacitated" notices, 26 were followed by a respawn, 8 by
   normal activity with no respawn, 1 by a quit and 1 by a disconnect. The emergency-services
   notice preceded a respawn 23 times of 23. One item-recovery burst was not the user's (no

@@ -73,6 +73,25 @@ class TimelineTextTest(unittest.TestCase):
             self.assertEqual(sm["ended"]["how"], "no quit line (crash or kill)")
 
 
+class CarriedShipTimelineTest(unittest.TestCase):
+    """T145: a Liberator retrieved, then the Pisces it carries boarded, printed under the
+    Pisces's name (test_state.CarriedShipTest has the state's side)."""
+
+    def test_the_liberator_is_named_for_its_seat_exits_and_listed_once(self):
+        reader, sm = timeline.run(lib.sample_path("carried_ship.log"), lib.NAMES)
+        text = timeline.render_text(reader, sm, tz=PACIFIC)
+        for line in ("3:25:02 PM  Boarded the Anvil C8R Pisces Rescue",
+                     "3:28:06 PM  Left the pilot seat of the Anvil C8R Pisces Rescue",
+                     "3:28:14 PM  Boarded the Anvil Liberator",
+                     "3:29:14 PM  Left the pilot seat of the Anvil Liberator",
+                     "3:46:29 PM  Left the pilot seat of the Anvil Liberator",
+                     "3:59:53 PM  Left the pilot seat of the Anvil Liberator"):
+            self.assertIn(line, text)
+        self.assertIn("Ships       Anvil C8R Pisces Rescue [retrieved], Drake Golem OX [retrieved], "
+                      "Drake Golem [retrieved], Anvil Liberator [retrieved]", text)
+        self.assertEqual(text.count("Pisces Rescue [retrieved]"), 1)
+
+
 class Stage3LinesTest(unittest.TestCase):
     """The summary's new lines: contract kinds, the tally, the law and pay (on built samples, whose
     line shapes are unverified)."""

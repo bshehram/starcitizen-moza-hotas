@@ -111,6 +111,57 @@ class RunATest(unittest.TestCase):
         self.assertTrue(clock_facts(st, q["joined"] + 401)["hangar_stuck"])
 
 
+class CarriedShipTest(unittest.TestCase):
+    """2026-12-01, 2:57 PM (T145): the Pisces retrieved and flown, the Golem OX and the Golem, then
+    the Liberator retrieved and the Pisces boarded a minute later to fly it into the Liberator, then
+    the Liberator boarded. The Liberator took the Pisces's name at that boarding: its seat exits
+    read "the Anvil C8R Pisces Rescue" and the ships list named the Pisces twice."""
+    PISCES, OX, GOLEM, LIBERATOR = "900000000003", "900000000005", "900000000009", "900000000010"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.r = read("carried_ship.log")
+        cls.st = cls.r.state
+
+    def test_each_vehicle_keeps_its_own_name(self):
+        names = {vid: v["name"] for vid, v in self.st.vehicles.items()}
+        self.assertEqual(names, {self.PISCES: "Anvil C8R Pisces Rescue", self.OX: "Drake Golem OX",
+                                 self.GOLEM: "Drake Golem", self.LIBERATOR: "Anvil Liberator"})
+
+    def test_the_seat_exits_name_the_ship_left(self):
+        exits = [(ev.vehicle_class, x["text"]) for ev in self.r.events if ev.kind == "seat_left"
+                 for x in self.r.all_lines if x["offset"] == ev.offset and x["kind"] == "seat_left"]
+        self.assertEqual(len(exits), 10)
+        word = {"ANVL_C8R_Pisces": "Anvil C8R Pisces Rescue", "DRAK_Golem_OX": "Drake Golem OX",
+                "DRAK_Golem": "Drake Golem", "ANVL_Liberator": "Anvil Liberator"}
+        for cls, text in exits:
+            self.assertEqual(text, "Left the pilot seat of the %s" % word[cls])
+        self.assertEqual(sum(cls == "ANVL_Liberator" for cls, _ in exits), 4)
+
+    def test_the_pisces_boarded_after_the_liberators_retrieval_is_the_pisces(self):
+        st = State(lib.NAMES)
+        boarded = []
+        for ev in self.r.events:
+            st.apply(ev)
+            if ev.kind == "channel_joined":
+                boarded.append((ev.name, st.ship["vehicle_id"]))
+        self.assertEqual(boarded[3], ("Anvil C8R Pisces Rescue", self.PISCES))   # 3:25:02 PM
+        self.assertEqual(boarded[4], ("Anvil Liberator", self.LIBERATOR))         # 3:28:14 PM
+        self.assertEqual(boarded[5], ("Drake Golem OX", self.OX))                 # its id at once now
+
+    def test_the_ship_and_where_it_was_left(self):
+        sh = self.st.ship
+        self.assertEqual((sh["name"], sh["class"], sh["vehicle_id"]),
+                         ("Anvil Liberator", "ANVL_Liberator", self.LIBERATOR))
+        left = self.st.ship_left
+        self.assertEqual((left["name"], left["class"]), ("Anvil Liberator", "ANVL_Liberator"))
+
+    def test_the_summary_lists_each_ship_once(self):
+        sm = build_summary(self.st, complete=True)
+        self.assertEqual([s["name"] for s in sm["ships"]],
+                         ["Anvil C8R Pisces Rescue", "Drake Golem OX", "Drake Golem", "Anvil Liberator"])
+
+
 class CourierTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

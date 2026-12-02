@@ -1,0 +1,72 @@
+<2026-12-01T22:57:50.699Z> BackupNameAttachment=" Build(13220821) 01 Dec 26 (14 57 44)"  -- used by backup system
+<2026-12-01T22:57:50.699Z> Log started on Tue Dec  1 22:57:50 2026
+<2026-12-01T22:57:50.699Z> Built on Nov 18 2026 13:20:14
+<2026-12-01T22:57:50.699Z> Running 64 bit version
+<2026-12-01T22:57:50.699Z> Executable: C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\Bin64\StarCitizen.exe
+<2026-12-01T22:57:50.699Z> FileVersion: 4.10.201.48085
+<2026-12-01T22:57:50.699Z> ProductVersion: 4.10.201.48085
+<2026-12-01T22:57:50.699Z> Using Microsoft (tm) C++ Standard Library implementation
+<2026-12-01T22:58:04.490Z> [Notice] <Legacy login response> [CIG-net] User Login Success - Handle[Pilot_Example] - Time[900000000001] [Team_GameServices][Login]
+<2026-12-01T22:58:07.364Z> [CSessionManager::OnClientSpawned] Spawned!
+<2026-12-01T22:59:02.310Z> [+] [CIG] {Join PU} [0] id[e0000001-0000-4000-8000-000000000001] status[1] port[64300]
+<2026-12-01T22:59:02.310Z> [Notice] <Join PU> address[192.0.2.1] port[64300] shard[pub_example_00000000_001] locationId[900000000002] [Team_GameServices][GIM][Matchmaking]
+<2026-12-01T22:59:30.227Z> [CSessionManager::OnClientSpawned] Spawned!
+<2026-12-01T23:10:28.400Z> [Notice] <CEntityComponentShipListProvider::SetVehicleSpawningInformations> SetVehicleSpawningInformations - VehicleEntityId: [900000000003], LandingArea: Pilot_Example's
+<2026-12-01T23:10:28.400Z> XL Hangar [Team_GameServices][ASOP]
+<2026-12-01T23:12:37.227Z> [Notice] <SHUDEvent_OnNotification> Added notification "You have joined channel 'Anvil C8R Pisces Rescue : Pilot_Example'.
+<2026-12-01T23:12:37.227Z> : " [4] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T23:14:49.702Z> [Notice] <Vehicle Control Flow> CVehicleMovementBase::ClearDriver: Local client node [900000000004] releasing control token for 'ANVL_C8R_Pisces_900000000003' [900000000003] [Team_CGP4][Vehicle]
+<2026-12-01T23:14:53.739Z> [Notice] <Failed to get starmap route data!> [ItemNavigation][CL][2780] | NOT AUTH | ANVL_C8R_Pisces_900000000003[900000000003]|CSCItemNavigation::GetStarmapRouteSegmentData|No Route loaded! [Team_CGP4][QuantumTravel]
+<2026-12-01T23:15:30.707Z> [Notice] <CEntityComponentShipListProvider::SetVehicleSpawningInformations> SetVehicleSpawningInformations - VehicleEntityId: [900000000005], LandingArea: Pilot_Example's
+<2026-12-01T23:15:30.707Z> XL Hangar [Team_GameServices][ASOP]
+<2026-12-01T23:15:53.886Z> [Notice] <SHUDEvent_OnNotification> Added notification "You have left the channel 'Anvil C8R Pisces Rescue : Pilot_Example'.
+<2026-12-01T23:15:53.886Z> : " [5] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T23:18:57.379Z> [Notice] <SHUDEvent_OnNotification> Added notification "You have joined channel 'Drake Golem OX : Pilot_Example'.
+<2026-12-01T23:18:57.379Z> : " [6] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T23:20:07.426Z> [Notice] <Vehicle Control Flow> CVehicleMovementBase::ClearDriver: Local client node [900000000004] releasing control token for 'DRAK_Golem_OX_900000000005' [900000000005] [Team_CGP4][Vehicle]
+<2026-12-01T23:20:23.294Z> [Notice] <LandingArea_UnregisterFromExternalSystems_StowingVehicle> [STOWING ON UNREGISTER] LandingArea_ShipElevator_HangarMediumTop [900000000006] - Attempting to stow current vehicle [900000000007] due to landing area unregistering. Vehicle Zone Host [900000000008], IsAuthorityPossible [0] [Team_MissionFeatures][ATC]
+<2026-12-01T23:20:34.619Z> [Notice] <CEntityComponentShipListProvider::SetVehicleSpawningInformations> SetVehicleSpawningInformations - VehicleEntityId: [900000000009], LandingArea: Pilot_Example's
+<2026-12-01T23:20:34.619Z> XL Hangar [Team_GameServices][ASOP]
+<2026-12-01T23:21:22.728Z> [Notice] <SHUDEvent_OnNotification> Added notification "You have left the channel 'Drake Golem OX : Pilot_Example'.
+<2026-12-01T23:21:22.728Z> : " [7] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T23:22:28.942Z> [Notice] <SHUDEvent_OnNotification> Added notification "You have joined channel 'Drake Golem : Pilot_Example'.
+<2026-12-01T23:22:28.942Z> : " [8] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T23:23:50.447Z> [Notice] <Vehicle Control Flow> CVehicleMovementBase::ClearDriver: Local client node [900000000004] releasing control token for 'DRAK_Golem_900000000009' [900000000009] [Team_CGP4][Vehicle]
+<2026-12-01T23:24:15.489Z> [Notice] <SHUDEvent_OnNotification> Added notification "You have left the channel 'Drake Golem : Pilot_Example'.
+<2026-12-01T23:24:15.489Z> : " [9] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T23:24:23.742Z> [Notice] <CEntityComponentShipListProvider::SetVehicleSpawningInformations> SetVehicleSpawningInformations - VehicleEntityId: [900000000010], LandingArea: Pilot_Example's
+<2026-12-01T23:24:23.742Z> XL Hangar [Team_GameServices][ASOP]
+<2026-12-01T23:25:02.508Z> [Notice] <SHUDEvent_OnNotification> Added notification "You have joined channel 'Anvil C8R Pisces Rescue : Pilot_Example'.
+<2026-12-01T23:25:02.509Z> : " [10] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T23:28:06.147Z> [Notice] <Vehicle Control Flow> CVehicleMovementBase::ClearDriver: Local client node [900000000004] releasing control token for 'ANVL_C8R_Pisces_900000000003' [900000000003] [Team_CGP4][Vehicle]
+<2026-12-01T23:28:06.293Z> [Notice] <Failed to get starmap route data!> [ItemNavigation][CL][2780] | NOT AUTH | ANVL_C8R_Pisces_900000000003[900000000003]|CSCItemNavigation::GetStarmapRouteSegmentData|No Route loaded! [Team_CGP4][QuantumTravel]
+<2026-12-01T23:28:14.278Z> [Notice] <SHUDEvent_OnNotification> Added notification "You have joined channel 'Anvil Liberator : Pilot_Example'.
+<2026-12-01T23:28:14.278Z> : " [11] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T23:29:14.760Z> [Notice] <Vehicle Control Flow> CVehicleMovementBase::ClearDriver: Local client node [900000000004] releasing control token for 'ANVL_Liberator_900000000010' [900000000010] [Team_CGP4][Vehicle]
+<2026-12-01T23:29:18.416Z> [Notice] <SHUDEvent_OnNotification> Added notification "You have left the channel 'Anvil C8R Pisces Rescue : Pilot_Example'.
+<2026-12-01T23:29:18.416Z> : " [12] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T23:29:53.236Z> [Notice] <SHUDEvent_OnNotification> Added notification "You have left the channel 'Anvil Liberator : Pilot_Example'.
+<2026-12-01T23:29:53.236Z> : " [13] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T23:30:08.482Z> [Notice] <SHUDEvent_OnNotification> Added notification "You have joined channel 'Drake Golem OX : Pilot_Example'.
+<2026-12-01T23:30:08.482Z> : " [14] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T23:32:43.222Z> [Notice] <Vehicle Control Flow> CVehicleMovementBase::ClearDriver: Local client node [900000000004] releasing control token for 'DRAK_Golem_OX_900000000005' [900000000005] [Team_CGP4][Vehicle]
+<2026-12-01T23:32:53.684Z> [Notice] <SHUDEvent_OnNotification> Added notification "You have joined channel 'Anvil Liberator : Pilot_Example'.
+<2026-12-01T23:32:53.684Z> : " [15] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T23:33:07.068Z> [Notice] <SHUDEvent_OnNotification> Added notification "You have left the channel 'Drake Golem OX : Pilot_Example'.
+<2026-12-01T23:33:07.068Z> : " [16] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T23:33:27.318Z> [Notice] <SHUDEvent_OnNotification> Added notification "You have left the channel 'Anvil Liberator : Pilot_Example'.
+<2026-12-01T23:33:27.318Z> : " [17] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T23:33:41.769Z> [Notice] <SHUDEvent_OnNotification> Added notification "You have joined channel 'Drake Golem : Pilot_Example'.
+<2026-12-01T23:33:41.769Z> : " [18] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T23:35:46.976Z> [Notice] <Vehicle Control Flow> CVehicleMovementBase::ClearDriver: Local client node [900000000004] releasing control token for 'DRAK_Golem_900000000009' [900000000009] [Team_CGP4][Vehicle]
+<2026-12-01T23:35:57.569Z> [Notice] <SHUDEvent_OnNotification> Added notification "You have joined channel 'Anvil Liberator : Pilot_Example'.
+<2026-12-01T23:35:57.569Z> : " [19] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T23:36:25.699Z> [Notice] <SHUDEvent_OnNotification> Added notification "You have left the channel 'Drake Golem : Pilot_Example'.
+<2026-12-01T23:36:25.699Z> : " [20] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-01T23:46:29.736Z> [Notice] <Vehicle Control Flow> CVehicleMovementBase::ClearDriver: Local client node [900000000004] releasing control token for 'ANVL_Liberator_900000000010' [900000000010] [Team_CGP4][Vehicle]
+<2026-12-01T23:59:05.735Z> [Notice] <Vehicle Control Flow> CVehicleMovementBase::ClearDriver: Local client node [900000000004] releasing control token for 'ANVL_Liberator_900000000010' [900000000010] [Team_CGP4][Vehicle]
+<2026-12-01T23:59:22.266Z> [Notice] <Failed to get starmap route data!> [ItemNavigation][CL][2780] | NOT AUTH | ANVL_Liberator_900000000010[900000000010]|CSCItemNavigation::GetStarmapRouteSegmentData|No Route loaded! [Team_CGP4][QuantumTravel]
+<2026-12-01T23:59:53.514Z> [Notice] <Vehicle Control Flow> CVehicleMovementBase::ClearDriver: Local client node [900000000004] releasing control token for 'ANVL_Liberator_900000000010' [900000000010] [Team_CGP4][Vehicle]
+<2026-12-02T00:00:37.532Z> [Notice] <Channel Disconnected> cause=30016 reason="Remote Disconnect - Player requested disconnect" frame=180273 isRemote=1 viewState=eCVS_InGame map="megamap" gamerules="SC_Default" hostType="Replicant" remoteAddr=192.0.2.1:64300 localAddr=192.0.2.2:64090 connection={3, 0} session=00000000000000000000000000abc001 node_id=e0000003-0000-4000-8000-000000000003 nickname="Pilot_Example" playerGEID=900000000004 uptime_secs=3695.198486 [Team_Network][Network][Gateway][Disconnection]
+<2026-12-02T00:00:47.550Z> [Notice] <SystemQuit> CSystem::Quit invoked with - cause=30016, reason=Quit via console command, exitCode=0, thread id=25168, main thread id=25168 [Team_Unknown][System]
+<2026-12-02T00:00:47.550Z> System Fast Shutdown (ExitOnQuit enabled)

@@ -70,6 +70,261 @@ class ShipTest(unittest.TestCase):
                  at(E.SeatLeft, 12, 30, "ANVL_Liberator", "2"))
         self.assertEqual(st.ship["name"], "Anvil Liberator")
 
+    # T145: the user's ships ride inside one another (a Pisces in the Liberator), so the ship
+    # boarded after a retrieval is not always the one retrieved.
+    PISCES = "Anvil C8R Pisces Rescue"
+
+    def test_a_ship_known_by_its_name_is_the_one_boarded_not_the_last_retrieval(self):
+        st = run(at(E.ShipRetrieved, 10, 10, "1", "XL Hangar"),
+                 at(E.ChannelJoined, 11, 20, self.PISCES, HANDLE),
+                 at(E.SeatLeft, 12, 30, "ANVL_C8R_Pisces", "1"),
+                 at(E.ShipRetrieved, 13, 100, "2", "XL Hangar"),          # the Liberator
+                 at(E.ChannelJoined, 14, 140, self.PISCES, HANDLE))       # the Pisces again
+        self.assertEqual((st.ship["vehicle_id"], st.ship["class"]), ("1", "ANVL_C8R_Pisces"))
+        self.assertIsNone(st.vehicles["2"]["name"])
+        st = run(at(E.ShipRetrieved, 10, 10, "1", "XL Hangar"),
+                 at(E.ChannelJoined, 11, 20, self.PISCES, HANDLE),
+                 at(E.Stowed, 12, 30, "1", "LandingArea_ShipElevator_HangarXLTop"),
+                 at(E.ShipRetrieved, 13, 100, "2", "XL Hangar"),          # stored, then out again
+                 at(E.ChannelJoined, 14, 140, self.PISCES, HANDLE))
+        self.assertEqual(st.ship["vehicle_id"], "2")
+        self.assertEqual(st.vehicles["2"]["name"], self.PISCES)
+
+    def test_a_guessed_name_gives_way_to_the_class(self):
+        # The Pisces boarded inside a Liberator retrieved a moment before, the Pisces not yet seen
+        # by its id: the guess names the Liberator; its first line with a class corrects it.
+        evs = (at(E.ShipRetrieved, 10, 10, "2", "XL Hangar"),
+               at(E.ChannelJoined, 11, 40, self.PISCES, HANDLE),
+               at(E.SeatLeft, 12, 100, "ANVL_C8R_Pisces", "1"),
+               at(E.ChannelJoined, 13, 110, "Anvil Liberator", HANDLE),
+               at(E.SeatLeft, 14, 170, "ANVL_Liberator", "2"))
+        st = run(*evs)
+        self.assertEqual(st.vehicles["2"]["name"], "Anvil Liberator")
+        self.assertEqual(st.ship_left["name"], "Anvil Liberator")
+        seats = [x["text"] for x in st.feed if x["kind"] == "seat_left"]
+        self.assertEqual(len(seats), 2)
+        # The Pisces was never retrieved here, so its seat exit is read by its class (as on main).
+        self.assertEqual(seats, ["Left the pilot seat of the Anvil C8R Pisces",
+                                 "Left the pilot seat of the Anvil Liberator"])
+        st = run(*evs[:2], at(E.FatalCollision, 12, 100, "ANVL_Liberator", "2", None, True))
+        self.assertIn("Crashed the Anvil Liberator", [x["text"] for x in st.feed])
+
+    def test_a_record_tied_to_a_vehicle_by_a_wrong_guess_becomes_that_vehicle(self):
+        # The Liberator's own channel notice missing [ref: often missing]: its seat exit is the
+        # only word, and the ship record the guess tied to it takes its class's name.
+        st = run(at(E.ShipRetrieved, 10, 10, "2", "XL Hangar"),
+                 at(E.ChannelJoined, 11, 40, self.PISCES, HANDLE),
+                 at(E.SeatLeft, 12, 170, "ANVL_Liberator", "2"))
+        self.assertEqual((st.ship["name"], st.ship["class"], st.ship["vehicle_id"]),
+                         ("Anvil Liberator", "ANVL_Liberator", "2"))
+
+    # Review T155, finding 1: `words.fit` rejects the right name of about 105 player ships (the
+    # Super Hornet Mk II, the 890 Jump, the Constellation Mk IV...), so a name that does not fit
+    # its class is dropped only on evidence that it is another ship's.
+    def one_ship(self, name, cls):
+        return run(at(E.ShipRetrieved, 10, 10, "1", "XL Hangar"),
+                   at(E.ChannelJoined, 11, 20, name, HANDLE),
+                   at(E.SeatLeft, 13, 30, cls, "1"),
+                   at(E.ChannelLeft, 14, 35, name, HANDLE))
+
+    def assert_named(self, st, name, vid="1"):
+        """Read as on main (43ad787): the channel's name everywhere, and the ship left."""
+        self.assertEqual((st.ship["name"], st.ship["vehicle_id"], st.ship["aboard"]), (name, vid, False))
+        self.assertEqual(st.ship_left["name"], name)
+        self.assertEqual(st.vehicles[vid]["name"], name)
+        texts = [x["text"] for x in st.feed]
+        self.assertIn("Left the pilot seat of the %s" % name, texts)
+        self.assertIn("Left the %s" % name, texts)
+        self.assertEqual([s["name"] for s in build_summary(st, complete=True)["ships"]], [name])
+
+    def test_a_ships_own_name_that_its_class_words_miss_is_kept(self):
+        # The review's S2b and S2: each the reference's own name of its class [game: ships.json].
+        self.assert_named(self.one_ship("Anvil F7C-M Super Hornet Mk II", "ANVL_Hornet_F7CM_Mk2"),
+                          "Anvil F7C-M Super Hornet Mk II")
+        st = run(at(E.ShipRetrieved, 10, 10, "1", "XL Hangar"),
+                 at(E.ChannelJoined, 11, 20, "Anvil F8C Lightning", HANDLE),
+                 at(E.QuantumTarget, 12, 25, "ANVL_Lightning_F8C_Plat", "1", "LOC_A"),
+                 at(E.SeatLeft, 13, 30, "ANVL_Lightning_F8C_Plat", "1"),
+                 at(E.ChannelLeft, 14, 35, "Anvil F8C Lightning", HANDLE))
+        self.assert_named(st, "Anvil F8C Lightning")
+
+    def test_a_name_with_no_other_ship_to_belong_to_is_kept(self):
+        # A ship the reference does not know yet (an invented class), whose channel name is worded
+        # otherwise than its class: nothing says the name is another ship's.
+        self.assert_named(self.one_ship("Aegis Example Mark III", "AEGS_Example_Mk3"), "Aegis Example Mark III")
+
+    def test_the_class_s_own_name_is_kept_when_another_class_seen_fits_it(self):
+        # "RSI Constellation Mk IV Phoenix" (RSI_Constellation_Phoenix_GS) fits the plain Phoenix's
+        # class by its words; a plain Phoenix flown earlier in the session is no evidence against it.
+        mk4 = "RSI Constellation Mk IV Phoenix"
+        st = run(at(E.ChannelJoined, 5, 5, "RSI Constellation Phoenix", HANDLE),
+                 at(E.SeatLeft, 6, 6, "RSI_Constellation_Phoenix", "9"),
+                 at(E.ChannelLeft, 7, 7, "RSI Constellation Phoenix", HANDLE),
+                 at(E.ShipRetrieved, 10, 10, "1", "XL Hangar"),
+                 at(E.ChannelJoined, 11, 20, mk4, HANDLE),
+                 at(E.SeatLeft, 13, 30, "RSI_Constellation_Phoenix_GS", "1"),
+                 at(E.ChannelLeft, 14, 35, mk4, HANDLE))
+        self.assertEqual(st.vehicles["9"]["name"], "RSI Constellation Phoenix")
+        self.assertEqual((st.ship["name"], st.ship["vehicle_id"], st.ship["aboard"]), (mk4, "1", False))
+        self.assertEqual(st.vehicles["1"]["name"], mk4)
+        self.assertIn("Left the pilot seat of the %s" % mk4, [x["text"] for x in st.feed])
+
+    def test_a_name_that_fits_another_vehicle_seen_gives_way_outside_the_fleet(self):
+        # The carried-ship guess with a ship not in the fleet: the evidence is the other vehicle's
+        # class seen this session (the fleet's names are the other source).
+        st = run(at(E.ShipRetrieved, 10, 10, "2", "XL Hangar"),                 # the carrier
+                 at(E.ChannelJoined, 11, 40, "Aegis Avenger Titan", HANDLE),     # guess: "2"
+                 at(E.SeatLeft, 12, 100, "AEGS_Avenger_Titan", "1"),
+                 at(E.ChannelJoined, 13, 110, "Anvil Liberator", HANDLE),
+                 at(E.SeatLeft, 14, 170, "ANVL_Liberator", "2"))
+        self.assertEqual(st.vehicles["2"]["name"], "Anvil Liberator")
+        self.assertEqual([x["text"] for x in st.feed if x["kind"] == "seat_left"],
+                         ["Left the pilot seat of the Aegis Avenger Titan",
+                          "Left the pilot seat of the Anvil Liberator"])
+
+    # Review T155, findings 2 and 3: a ship claimed again under a new id, and the rule that ties a
+    # boarding to a ship known by its name.
+    def claimed(self):
+        return (at(E.ShipRetrieved, 10, 10, "1", "XL Hangar"),
+                at(E.ChannelJoined, 11, 20, self.PISCES, HANDLE),
+                at(E.SeatLeft, 12, 30, "ANVL_C8R_Pisces", "1"),
+                at(E.ChannelLeft, 13, 35, self.PISCES, HANDLE),
+                at(E.ShipRetrieved, 20, 1000, "2", "XL Hangar"),                 # lost unlogged, claimed
+                at(E.ChannelJoined, 21, 1040, self.PISCES, HANDLE))
+
+    def test_a_ship_claimed_again_under_a_new_id_keeps_its_name(self):
+        # The review's S1: boarded by its old id until a line with its class names the new one.
+        st = run(*self.claimed(),
+                 at(E.QuantumTarget, 22, 1050, "ANVL_C8R_Pisces", "2", "LOC_A"),
+                 at(E.SeatLeft, 23, 1100, "ANVL_C8R_Pisces", "2"))
+        self.assertEqual((st.ship["name"], st.ship["vehicle_id"], st.ship["class"]),
+                         (self.PISCES, "2", "ANVL_C8R_Pisces"))
+        self.assertEqual(st.ship["t"], 1040.0)                     # boarded then, not at the line
+        self.assertEqual(st.ship_left["name"], self.PISCES)
+        self.assertEqual((st.vehicles["1"]["name"], st.vehicles["2"]["name"]), (self.PISCES, self.PISCES))
+        self.assertEqual([x["text"] for x in st.feed if x["kind"] == "seat_left"][-1],
+                         "Left the pilot seat of the %s" % self.PISCES)
+        self.assertEqual([s["name"] for s in build_summary(st, complete=True)["ships"]], [self.PISCES] * 2)
+        # The next boarding goes to the newest ship of that name, not the first one known.
+        st = run(*self.claimed(),
+                 at(E.SeatLeft, 22, 1100, "ANVL_C8R_Pisces", "2"),
+                 at(E.ChannelLeft, 23, 1110, self.PISCES, HANDLE),
+                 at(E.ChannelJoined, 24, 1200, self.PISCES, HANDLE))
+        self.assertEqual(st.ship["vehicle_id"], "2")
+
+    def test_a_ship_the_user_did_not_retrieve_never_takes_the_name(self):
+        # Only a retrieval is the user's own: a line from another ship of the model does not move
+        # the name to it (the record follows the line, as on main; the vehicle stays unnamed).
+        st = run(*self.claimed()[:4],
+                 at(E.ChannelJoined, 14, 100, self.PISCES, HANDLE),
+                 at(E.QuantumTarget, 15, 110, "ANVL_C8R_Pisces", "7", "LOC_A"))
+        self.assertEqual(st.ship["vehicle_id"], "7")
+        self.assertIsNone(st.vehicles["7"]["name"])
+
+    def test_a_destroyed_ship_is_not_the_one_boarded_by_its_name(self):
+        st = run(*self.claimed()[:4],
+                 at(E.VehicleDestroyed, 14, 60, "ANVL_C8R_Pisces", "1", "", "Collision", 0, 2, "", ""),
+                 *self.claimed()[4:])
+        self.assertEqual(st.vehicles["1"]["status"], "destroyed")
+        self.assertEqual(st.ship["vehicle_id"], "2")
+        self.assertEqual(st.vehicles["2"]["name"], self.PISCES)
+
+    # Review T159: N1, and the carry-over's guards (N8, N9 and the mutants of `mutate_t159.py`).
+    def test_a_guessed_name_ties_no_boarding_after_ten_minutes(self):
+        # N1, read as main (43ad787) reads it: the Liberator took the Pisces's name by the
+        # retrieval guess and no line has borne it out; 30 minutes on, the Pisces boarded again is
+        # not tied to it, and its own line ties it.
+        evs = (at(E.ShipRetrieved, 10, 10, "2", "XL Hangar"),                   # the Liberator
+               at(E.ChannelJoined, 11, 40, self.PISCES, HANDLE),                 # guess: "2"
+               at(E.QuantumTarget, 12, 60, "ANVL_C8R_Pisces", "1", "LOC_A"),
+               at(E.SeatLeft, 13, 100, "ANVL_C8R_Pisces", "1"),
+               at(E.ChannelLeft, 14, 105, self.PISCES, HANDLE),
+               at(E.ChannelJoined, 15, 2000, self.PISCES, HANDLE),
+               at(E.QuantumTarget, 16, 2010, "ANVL_C8R_Pisces", "1", "LOC_B"),
+               at(E.SeatLeft, 17, 2100, "ANVL_C8R_Pisces", "1"),
+               at(E.ChannelLeft, 18, 2105, self.PISCES, HANDLE))
+        self.assertIsNone(run(*evs[:6]).ship["vehicle_id"])
+        st = run(*evs)
+        self.assertEqual((st.ship["name"], st.ship["vehicle_id"], st.ship["aboard"]), (self.PISCES, "1", False))
+        self.assertEqual(st.vehicles["1"]["name"], self.PISCES)
+        self.assertEqual([x["text"] for x in st.feed if x["kind"] in ("seat_left", "channel_left")][-2:],
+                         ["Left the pilot seat of the %s" % self.PISCES, "Left the %s" % self.PISCES])
+
+    def test_a_guessed_name_ties_the_boarding_within_ten_minutes(self):
+        # T159's N10: the Pisces named by the retrieval guess (no class yet), left, another ship
+        # retrieved, the Pisces boarded again 3 minutes on: it is the Pisces's id (main gave the
+        # newer retrieval the name).
+        st = run(at(E.ShipRetrieved, 10, 10, "1", "XL Hangar"),
+                 at(E.ChannelJoined, 11, 20, self.PISCES, HANDLE),
+                 at(E.ChannelLeft, 12, 60, self.PISCES, HANDLE),
+                 at(E.ShipRetrieved, 13, 100, "3", "XL Hangar"),
+                 at(E.ChannelJoined, 14, 200, self.PISCES, HANDLE))
+        self.assertEqual(st.ship["vehicle_id"], "1")
+        self.assertIsNone(st.vehicles["3"]["name"])
+
+    def test_a_retrieved_ship_of_another_model_never_takes_the_name(self):
+        # N8: the Golem and the Liberator retrieved, the Pisces boarded (the guess: the Liberator),
+        # then the Golem's seat exit with its channel notice missing.
+        st = run(at(E.ShipRetrieved, 10, 10, "3", "XL Hangar"),
+                 at(E.ShipRetrieved, 11, 20, "2", "XL Hangar"),
+                 at(E.ChannelJoined, 12, 40, self.PISCES, HANDLE),
+                 at(E.SeatLeft, 13, 100, "DRAK_Golem", "3"))
+        self.assertIsNone(st.vehicles["3"]["name"])
+        self.assertEqual((st.ship["name"], st.ship["vehicle_id"]), ("Drake Golem", "3"))
+        # Nor one the name fits by its words, of another model than the one boarded under it (a
+        # plain Titan for the Titan Renegade): the record is read by the line's class, as on main.
+        ren = "Aegis Avenger Titan Renegade"
+        st = run(at(E.ShipRetrieved, 10, 10, "1", "XL Hangar"),
+                 at(E.ChannelJoined, 11, 20, ren, HANDLE),
+                 at(E.SeatLeft, 12, 30, "AEGS_Avenger_Titan_Renegade", "1"),
+                 at(E.ChannelLeft, 13, 35, ren, HANDLE),
+                 at(E.ShipRetrieved, 20, 1000, "2", "XL Hangar"),
+                 at(E.ChannelJoined, 21, 1040, ren, HANDLE),
+                 at(E.SeatLeft, 22, 1100, "AEGS_Avenger_Titan", "2"))
+        self.assertIsNone(st.vehicles["2"]["name"])
+        self.assertEqual(st.ship["name"], "Aegis Avenger Titan")
+
+    def test_a_line_after_the_channel_was_left_is_a_ship_aboard(self):
+        # N9: the Pisces's channel left, then a line from a Pisces retrieved under a new id with no
+        # channel notice: the user is aboard that ship (as on main), not left with the record.
+        st = run(*self.claimed()[:5], at(E.QuantumTarget, 21, 1050, "ANVL_C8R_Pisces", "2", "LOC_A"))
+        self.assertEqual((st.ship["vehicle_id"], st.ship["aboard"]), ("2", True))
+
+    def test_the_old_id_flying_again_takes_the_record_back(self):
+        # After the carry-over the first id flies again (the loss was not one): the record goes
+        # back to it, still the ship boarded at the join (both ids carry the name).
+        st = run(*self.claimed(),
+                 at(E.SeatLeft, 22, 1100, "ANVL_C8R_Pisces", "2"),
+                 at(E.ChannelLeft, 23, 1105, self.PISCES, HANDLE),
+                 at(E.ChannelJoined, 24, 1200, self.PISCES, HANDLE),            # tied to "2"
+                 at(E.SeatLeft, 25, 1300, "ANVL_C8R_Pisces", "1"))
+        self.assertEqual((st.ship["vehicle_id"], st.ship["t"]), ("1", 1200.0))
+        self.assertEqual(st.ship_left["name"], self.PISCES)
+
+    def test_a_ship_read_from_its_lines_alone_gives_no_vehicle_a_name(self):
+        # No channel notice at all: the record is named by the class's words, and that is no name
+        # for a vehicle to carry (only a channel names one).
+        st = run(at(E.ShipRetrieved, 10, 10, "1", "XL Hangar"),
+                 at(E.SeatLeft, 11, 30, "ANVL_C8R_Pisces", "1"),
+                 at(E.ShipRetrieved, 12, 1000, "2", "XL Hangar"),
+                 at(E.SeatLeft, 13, 1100, "ANVL_C8R_Pisces", "2"))
+        self.assertEqual((st.ship["name"], st.ship["vehicle_id"]), ("Anvil C8R Pisces", "2"))
+        self.assertEqual((st.vehicles["1"]["name"], st.vehicles["2"]["name"]), (None, None))
+
+    def test_the_class_s_own_name_counts_however_it_is_spaced(self):
+        # ships.json writes "RSI Aurora Mk I  LX" with two spaces [game]; the claimed-again ship
+        # keeps a channel name spelled with one (how the channel writes it is not seen).
+        lx = "RSI Aurora Mk I LX"
+        st = run(at(E.ShipRetrieved, 10, 10, "1", "XL Hangar"),
+                 at(E.ChannelJoined, 11, 20, lx, HANDLE),
+                 at(E.SeatLeft, 12, 30, "RSI_Aurora_GS_LX", "1"),
+                 at(E.ChannelLeft, 13, 35, lx, HANDLE),
+                 at(E.ShipRetrieved, 20, 1000, "2", "XL Hangar"),
+                 at(E.ChannelJoined, 21, 1040, lx, HANDLE),
+                 at(E.SeatLeft, 22, 1100, "RSI_Aurora_GS_LX", "2"))
+        self.assertEqual((st.ship["name"], st.ship["vehicle_id"]), (lx, "2"))
+        self.assertEqual(st.vehicles["2"]["name"], lx)
+
 
 class QueueTest(unittest.TestCase):
     def test_queue_closes_on_respawn_menu_disconnect_and_quit(self):

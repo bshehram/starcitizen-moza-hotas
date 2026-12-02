@@ -46,7 +46,7 @@ from collections import deque
 from . import config
 from . import law
 from . import refdata
-from .names import LocationNames
+from .names import LocationNames, norm
 from .words import clean_all, clean_text, compatible, duration, fit, iso, money, scu, ship_class
 
 ALERT, MAJOR, MINOR = "alert", "major", "minor"
@@ -554,15 +554,47 @@ class State:
             self.vehicles[vid] = v
             if len(self.vehicles) > 50:
                 del self.vehicles[next(iter(self.vehicles))]
+        if cls and v["name"] and self._other_ships_name(v["name"], cls):
+            # The name came from a ship channel by a guess (`_on_channel_joined`), and the line's
+            # class shows it is another ship's: the class wins [seen: 4 logs of 2026-11-29 to
+            # 12-01, a Liberator given the name of the Pisces it carried].
+            v["name"] = None
         if cls and not v["class"]:
             v["class"] = cls
         return v
 
     def _ship_word(self, vid, cls=None):
         v = self.vehicles.get(vid) if vid else None
-        if v and v.get("name"):
+        if v and v.get("name") and not (cls and self._other_ships_name(v["name"], cls)):
             return v["name"]
         return ship_class(cls or (v or {}).get("class"))
+
+    def _name_fits(self, name, cls):
+        """Could a ship channel's name be this vehicle class: by its words (`words.compatible`),
+        or because it is the class's own name in the reference. The words alone miss the own
+        names of many player ships [game: ships.json, about 80 of about 240 by review T155's
+        count; "Anvil F7C-M Super Hornet Mk II" is ANVL_Hornet_F7CM_Mk2, "Origin 890 Jump"
+        ORIG_890Jump]."""
+        if compatible(name, cls):
+            return True
+        own = self.ref.ship(cls)
+        return bool(own and own.get("name") and norm(own["name"]) == norm(name))
+
+    def _other_ships_name(self, name, cls):
+        """Is a name given to a vehicle (from a ship channel) another ship's, now that a line gives
+        the vehicle's class `cls`? Only on evidence: the name does not fit the class
+        (`_name_fits`), and it fits the class of another vehicle seen this session, or it is
+        the name of a fleet ship of another class. A name that merely does not fit stays: the
+        words reject right names (review T155, finding 1), and a name some ship other than the
+        vehicle's own fits is the only sign of the carried-ship guess going wrong (T145)."""
+        if not (name and cls) or self._name_fits(name, cls):
+            return False
+        # (Neither the vehicle itself nor one of its class can fit here: the name does not fit `cls`.)
+        if any(o["class"] and self._name_fits(name, o["class"]) for o in self.vehicles.values()):
+            return True
+        # By name the reference finds the fleet's ships only, and never `cls`'s own here: its name
+        # would have fitted (`_name_fits` compares the same way, `names.norm`).
+        return self.ref.ship(None, name) is not None
 
     def _cap(self, lst, n=config.MAX_LIST):
         del lst[:-n]
@@ -976,6 +1008,11 @@ class State:
         v = self.vehicles.get(vid)
         sh = self.ship
         if sh and sh["vehicle_id"] == vid:
+            if cls and sh["own"] and sh["name"] and self._other_ships_name(sh["name"], cls):
+                # The record was tied to this vehicle by a guess the class now shows wrong: the
+                # line is the evidence, so the record becomes this vehicle's (see `_vehicle`); its
+                # class is the vehicle's, set below.
+                sh["name"] = (v or {}).get("name") or ship_class(cls)
             if cls and not sh["class"]:
                 sh["class"] = cls
             return
@@ -984,6 +1021,19 @@ class State:
             sh["vehicle_id"], sh["class"] = vid, cls or sh["class"]
             if v is not None and sh["name"] and not v["name"]:
                 v["name"] = sh["name"]
+            return
+        old = self.vehicles.get(sh["vehicle_id"]) if sh else None
+        if sh and sh["own"] and sh["aboard"] and cls and v is not None and v["retrieved"] is not None \
+                and v["name"] in (None, sh["name"]) and old is not None and old["name"] == sh["name"] \
+                and old["class"] in (None, cls) and self._name_fits(sh["name"], cls):
+            # A ship the user retrieved, of the model they boarded by its channel's name, while
+            # the record is tied to another vehicle of that name and model: the same ship under a
+            # new id, claimed after a loss the log did not record (`_on_channel_joined` ties the
+            # boarding to the old id by its name). The record and its name move to the new id
+            # [my reasoning; not seen in the 33 logs of 2026-11-27 to 12-01] (review T155,
+            # finding 2: the record was named by its class, and the new vehicle by nothing).
+            sh["vehicle_id"], sh["class"] = vid, cls
+            v["name"] = sh["name"]
             return
         # Another vehicle: the channel notice is often missing [ref], so the line is the evidence.
         self.ship = {"name": (v or {}).get("name") or ship_class(cls), "vehicle_id": vid,
@@ -1002,6 +1052,23 @@ class State:
             return MINOR, "Aboard another player's %s" % ev.name
         self.ship = {"name": ev.name, "vehicle_id": None, "class": None, "aboard": True,
                      "seated": None, "t": ev.t, "own": True}
+        # A ship already known by this name, and neither stowed nor destroyed since, is the one
+        # boarded: the user's ships sit inside one another, so the last retrieval can be another
+        # ship [seen: 4 logs of 2026-11-29 to 12-01, the Pisces boarded to fly it into the
+        # Liberator retrieved a minute before, which then took the Pisces's name]. A ship lost
+        # with no line in the log and claimed again, under a new id, is boarded by its old id here
+        # until a line with its class comes; `_ship_seen` then moves the record and its name to
+        # the new id [my reasoning; not seen]. A name no line has borne out (no class yet) counts
+        # only while the retrieval rule below would still give it: it may be that rule's wrong
+        # guess, a carrier named for the ship it carries (review T159, N1).
+        known = [(vid, v) for vid, v in self.vehicles.items()
+                 if v["name"] == ev.name and v["status"] not in ("stowed", "destroyed")
+                 and (v["class"] is not None
+                      or (v["retrieved"] is not None and ev.t - v["retrieved"] < 600))]
+        if known:
+            vid, v = known[-1]
+            self.ship["vehicle_id"], self.ship["class"] = vid, v["class"]
+            return MAJOR, "Boarded the %s" % ev.name
         # The ship just retrieved is the one boarded, if it has no name yet (my reasoning: a
         # retrieval is followed by boarding that ship; 10 minutes covers a hangar queue).
         recent = max(((vid, v) for vid, v in self.vehicles.items() if v["retrieved"] is not None),
