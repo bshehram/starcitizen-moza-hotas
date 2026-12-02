@@ -75,16 +75,21 @@ chunks only missed names, review `T143`), so a scan of the whole root is clean a
 **Next session, in order** (the queue, `python tools/scbot.py queue list`, has each with its notes):
 1. **The 5.0 watch** (memory `sc-5-0-watch`): read `T138`'s PTU findings (provisional), keep the
    watch routine, and on LIVE day run its routine.
-2. **Loose ends** (`T012`, split into `T141` and `T142`) and the rig pass's build (`T144`), each
-   reviewed and on `main`. Done in the tenth session: the docs and routines (`T011`) and the rig
-   pass's design (`T013`).
+2. Done in the tenth session: the loose ends (`T012`: `T141`, `T142`, `T149`), the docs and
+   routines (`T011`), the rig pass (`T013` designed, `T144`/`T150`/`T151` built), each reviewed and
+   on `main`. Being fixed at its close: `T145`, the log reader naming the carried ship (the Pisces)
+   for the Liberator's own retrieval and seat exits (found by the game session).
 3. **The user's final test session** (stage 5), with the checks gathered so far: the S4 switch's six
    (`design/settings/S4-terminal-switch.md`, "The user's checks after the build"), the panel's
    Claude with no working folder and no prompt suggestions (`T110`), a second panel conversation
    closing the first (`T105`), `open --main` with Layout forced each way (`T059`), the scan
    readings against a real scan (Mining and Salvage), the band's Lights and LAMP against the
    cockpit (`T135`), and the in-game ones (focus with the game in front, the ship band against the
-   cockpit, a window held by a busy terminal).
+   cockpit, a window held by a busy terminal). Added in the tenth session: the rig reference on
+   the side monitor (five drawings above their rows, quiet rows under Mining and Salvage: `T144`);
+   a "+N more" line where a view cut rows (`T142`); and, for the profile, load `MOZA.xml` and flip
+   MTQ toggle A (doors and now ports), then `validate_actionmaps.py` after the quit (root
+   `reference/ISSUES.md` item 32).
 4. (Moved: C2 is on `main`.)
 5. With `terminal.brief` now defaulting to the dashboard prompt (S4-A), the two brief keys in the
    live `config.json` are redundant: harmless, remove them when convenient. The parallel runner's
