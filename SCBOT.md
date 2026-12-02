@@ -136,8 +136,11 @@ at `LIVE\user\client\0\controls\mappings`.
   made, such as fitting a drive I crafted for a ship, is part of the plan and not a reminder.
 - **When a crash or a bug costs me progress, that's the game's fault.** Read what happened before
   you advise, and suggest a precaution only if it would have changed the outcome.
-- **My ore is for crafting, not for sale.** Recommend Pyrometric Chromalysis by default: it gives
+- **My ore is for crafting first.** Recommend Pyrometric Chromalysis by default: it gives
   the same yield as the slow methods, and a few thousand aUEC to save hours is worth it to me.
+  Refine every line of a load, keep the lots at the target quality, and plan the low-quality
+  refined lots for sale at a TDD (New Babbage, Area 18), which pays the same price at any
+  quality. Don't plan raw ore sold to the refinery.
 - **I play alone.** Rank content that needs a group low, and say so when a contract's own text
   says to bring backup. On my crewed ships only the pilot seat counts day to day.
 - **Community tools: source, not binaries.** I don't like precompiled programs from community
