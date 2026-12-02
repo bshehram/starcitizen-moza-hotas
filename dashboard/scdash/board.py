@@ -15,6 +15,9 @@
   `readouts` block, the seat for the view rules and the strip, and Combat's countermeasures.
   `pick()` must be given the same model as `build()`, or a pick is made in one context and
   dropped at the next build.
+- `rig`: stage M2's operator mode from the rig's own presses (`operatormode.Tracker`'s model,
+  `{"operator", "laser"}`), or None when the rig's buttons are not read. Put in the views' context
+  as `ctx.rig` and nothing more (stage M3 draws it). `pick()` takes the same model.
 
 A pure function of those: the same inputs give the same payload. It reads no clock and no
 file except the reference tables (loaded once, BUILD-HISTORY §9). The payload changes with `now` only at
@@ -42,7 +45,7 @@ MAX_TEXT = 300            # every text in the payload, whatever the log or the p
 MIN_NOW, MAX_NOW = 31536000.0, 4102444800.0      # 1971 to 2099: a time every date function can word
 
 
-def build(state, plan=None, user=None, now=None, game_running=True, tz=None, readouts=None):
+def build(state, plan=None, user=None, now=None, game_running=True, tz=None, readouts=None, rig=None):
     if now is None:
         raise ValueError("build() needs `now`: the state never reads the clock (PLAN §7)")
     if isinstance(plan, PlanStore):
@@ -56,7 +59,7 @@ def build(state, plan=None, user=None, now=None, game_running=True, tz=None, rea
         problems.append("now: not a usable time")
         now = state.session["last_t"] or MIN_NOW
     try:
-        payload = _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts)
+        payload = _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts, rig)
     except Exception as e:                         # noqa: BLE001 - the page gets something, always
         payload = {"schema": SCHEMA,
                    "view": {"name": "now", "rule": "error", "why": "The payload could not be built",
@@ -80,7 +83,7 @@ def _clip(x):
     return x
 
 
-def _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts):
+def _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts, rig=None):
     u = clean_user(user)
     view, facts = rules.choose(state, plan_obj, u["view"], game_running, readouts)
     # One part that fails must not blank the page: it is left empty and named in `problems`
@@ -88,6 +91,7 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
     timers, t_next = _guarded(problems, "timers", lambda: alertlib.build_timers(state, plan_obj, u, now, tz), ([], None))
     alerts, a_next = _guarded(problems, "alerts", lambda: alertlib.build_alerts(state, now, game_running, tz), ([], None))
     ctx = views.Ctx(state, plan_obj, facts, now, tz, timers)
+    ctx.rig = rig                                  # stage M2: the operator mode, for the views (stage M3)
     model = _guarded(problems, "model", lambda: views.model(ctx, view["name"], view),
                      {"view": view["name"], "unavailable": True})
     strip = _guarded(problems, "strip", lambda: views.strip(ctx, view["name"]), None)
@@ -123,11 +127,11 @@ def _guarded(problems, what, make, fallback):
         return fallback
 
 
-def pick(state, plan, view, game_running=True, now=None, readouts=None):
+def pick(state, plan, view, game_running=True, now=None, readouts=None, rig=None):
     """What to save in the user block as `view` when the user picks a view by hand. It stays
     picked until the context changes (rules.choose); "reference" stays until "live" is picked.
     None for "live" (save None: the rules choose again) and for a name that is not a view.
-    `readouts`: the same model the next `build()` gets."""
+    `readouts`: the same model the next `build()` gets; `rig` too (stage M2: no rule reads it yet)."""
     plan_obj = plan.plan if isinstance(plan, PlanStore) else plan
     return rules.pick(state, plan_obj, view, game_running, at=iso(now) if now is not None else None,
                       readouts=readouts)

@@ -1,0 +1,566 @@
+"""Stage M2: the rig's inputs inside the service (dashboard/CLAUDE.md, "The rig's inputs";
+design/modes/MODES.md §2). The service starts the reader's thread only while the game runs and
+`rig_input.enabled` is true, takes its rising edges each turn into the operator mode
+(`operatormode.Tracker`), resets that mode at every seat change and when the game goes, and hands it
+to `board.build` and `board.pick` and nowhere else: not to `state.json`, `status`, the service's
+log or a summary. The reader alone is tests/test_riginput.py.
+
+**No test here reaches the real stick or throttle.** A test hands the service a stand-in reader
+(`StubRig`) or a real `RigReader` over a stand-in backend (test_riginput's `Live`); the service's
+own reader takes the default backend, which the run's fence (SCDASH_TEST_NO_GAME) makes the fenced
+one, and `ThePlainFence` shows it with `ctypes.WinDLL` replaced by a recorder that refuses."""
+import json
+import os
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import scdash_testlib as lib
+import test_service_helpers as h
+import test_readouts as rd
+from scdash import board as boardlib, config, operatormode as om, riginput as ri, service, views
+from scdash.pipeline import read_whole
+from scdash.service import Service
+from test_readouts_service import RUN_A, Req, RoCase, Scripted, board
+from test_riginput import REST, Live, Refuse, m, rig_threads, until
+from test_service import Clock, Probe, run_in_thread, settings
+
+MTQ, AB6 = ri.MTQ, ri.AB6
+NOTHING = {"operator": None, "laser": None}
+
+
+class StubRig:
+    """A stand-in for `riginput.RigReader`: every call recorded; `press()` queues edges for `take()`."""
+
+    def __init__(self, found=(True, True), looked=True):
+        self.calls = []
+        self.on = False
+        self.queue = []
+        self.found = {MTQ: found[0], AB6: found[1]}
+        self.looked = looked
+
+    def running(self):
+        return self.on
+
+    def start(self):
+        self.calls.append("start")
+        self.on = True
+
+    def stop(self):
+        self.calls.append("stop")
+        self.on = False
+        self.queue = []
+
+    def join(self, timeout=None):
+        self.calls.append(("join", timeout))
+        return True
+
+    def take(self):
+        out, self.queue = self.queue, []
+        return out
+
+    def pending(self):
+        return bool(self.queue)
+
+    def status(self):
+        found = dict(self.found) if self.on else {MTQ: False, AB6: False}
+        return {"running": self.on, "looked": self.looked and self.on, "found": found, "fenced": False}
+
+    def press(self, *edges):
+        self.queue.extend(edges)
+
+
+def seated(cls="DRAK_Golem", seat="pilot", entries=0, **ship):
+    return dict(rd.model(seat, cls=cls, **ship), seat_entries=entries)
+
+
+class RigCase(RoCase):
+    def rig(self, rig=None, ro=None, running=True, mode="live", rig_input=None, **kw):
+        """A service in this process with a stand-in reader (or a real one over a stand-in backend),
+        the stream's stand-in `ro` (Scripted: its `model` set by the test), the game `running`."""
+        s = settings(**kw)
+        if rig_input is not None:
+            s["rig_input"] = rig_input
+        self.inst.write_log(RUN_A)
+        self.ro = ro or Scripted()
+        self.probe = Probe(running)
+        svc = Service(self.inst.data, self.inst.log, s, mode=mode, probe=self.probe, names=lib.NAMES,
+                      clock=Clock(time.time()), readouts=self.ro, riginput=rig)
+        self.services.append(svc)
+        svc.start_reading()
+        self.drain(svc)
+        return svc
+
+    def op(self, svc):
+        return svc.operator.model["operator"]
+
+    def tearDown(self):
+        for svc in self.services:
+            if isinstance(svc.riginput, ri.RigReader):
+                svc.riginput.stop()
+                svc.riginput.join(2.0)
+        super().tearDown()
+
+
+def recording_views():
+    """views.readouts wrapped: each call records the context's `rig`, and the readouts block gets
+    the operator as `rig_probe`, so the page's message shows what the views were given (stage M3
+    draws it; until then nothing of it is in the payload)."""
+    real = views.readouts
+    seen = []
+
+    def wrapper(ctx):
+        rig = getattr(ctx, "rig", None)
+        seen.append(rig)
+        out = real(ctx)
+        return dict(out or {}, rig_probe=(rig or {}).get("operator"))
+    return mock.patch.object(views, "readouts", wrapper), seen
+
+
+# ---------------------------------------------------------------------------- 1. the setting
+
+class TheSetting(RigCase):
+    def load(self, raw):
+        with lib.TempDir() as d:
+            (Path(d) / config.CONFIG_NAME).write_bytes(raw)
+            return config.load_settings(d)
+
+    def test_off_by_default_and_on_only_with_true(self):
+        self.assertEqual(config.DEFAULTS["rig_input"], {"enabled": False})
+        self.assertEqual(self.load(b"{}")[0]["rig_input"], {"enabled": False})
+        self.assertEqual(self.load(b'{"rig_input": {}}')[0]["rig_input"], {"enabled": False})
+        self.assertEqual(self.load(b'{"rig_input": {"enabled": true, "_why": "x"}}')[0]["rig_input"], {"enabled": True})
+        self.assertEqual(self.load(b'{"rig_input": {"enabled": false}}')[0]["rig_input"], {"enabled": False})
+        with lib.TempDir() as d:
+            self.assertEqual(config.load_settings(d)[0]["rig_input"], {"enabled": False}, "no config.json")
+
+    def test_a_value_that_cannot_be_used_is_off_with_fixed_words(self):
+        cases = [(b'{"rig_input": true}', "is not an object"),
+                 (b'{"rig_input": ["enabled"]}', "is not an object"),
+                 (b'{"rig_input": {"Enabled": true}}', "a key other than enabled"),
+                 (b'{"rig_input": {"enabled": true, "hz": 60}}', "a key other than enabled"),
+                 (b'{"rig_input": {"enabled": "true"}}', "is not true or false"),
+                 (b'{"rig_input": {"enabled": 1}}', "is not true or false"),
+                 (b'{"rig_input": {"enabled": null}}', "is not true or false"),
+                 (b'{"rig_input": {"enabled": true', "could not be read"),
+                 (b"\xff\xfe{}", "could not be read"),
+                 (b"[1]", "could not be read")]
+        for raw, why in cases:
+            s, notes = self.load(raw)
+            self.assertIs(s["rig_input"]["enabled"], False, raw)
+            self.assertIn(why, s["rig_input"]["refused"], raw)
+            for word in ("Enabled", "hz", '"true"', "null"):
+                self.assertNotIn(word, s["rig_input"]["refused"], "no value or key from the file")
+            self.assertFalse(any("rig_input" in n for n in notes), "judged alone: no note of load_settings")
+        with lib.TempDir() as d:
+            (Path(d) / config.CONFIG_NAME).mkdir()
+            s, _ = config.load_settings(d)
+            self.assertEqual(s["rig_input"]["enabled"], False)
+            self.assertIn("could not be read", s["rig_input"]["refused"])
+
+    def test_no_reader_with_the_setting_off_refused_or_in_a_replay(self):
+        for rig_input, mode, why in (({"enabled": False}, "live", "config"),
+                                     ({"enabled": False, "refused": "words"}, "live", "config"),
+                                     ({"enabled": True}, "replay", "replay")):
+            with self.subTest(rig_input=rig_input, mode=mode):
+                svc = self.rig(rig_input=rig_input, mode=mode)
+                self.assertIsNone(svc.riginput)
+                self.assertEqual(svc._rig_why_off, why)
+                self.assertIsNone(svc._rig_model(), "no model for the board without a reader")
+                for _ in range(5):
+                    self.turn(svc)
+                self.assertEqual(rig_threads(), [], "no thread")
+                st = svc.status()["rig_input"]
+                self.assertEqual(st["condition"], "off")
+                self.assertEqual(st["detail"], "words" if rig_input.get("refused") else None)
+                self.assertFalse(st["running"])
+
+    def test_the_start_says_why_once(self):
+        svc = self.rig(rig_input={"enabled": False, "refused": "rig_input in config.json is not an object"})
+        svc._rig_at_start()
+        text = svc.paths.log.read_text(encoding="utf-8")
+        self.assertIn("WARNING rig input: not read (rig_input in config.json is not an object)", text)
+        svc = self.rig(rig_input={"enabled": False})
+        svc._rig_at_start()
+        self.assertIn("INFO rig input: not read (rig_input.enabled is false in config.json)",
+                      svc.paths.log.read_text(encoding="utf-8"))
+
+    def test_a_live_service_with_the_setting_on_makes_its_reader(self):
+        svc = self.rig(rig_input={"enabled": True}, running=False)
+        self.assertIsInstance(svc.riginput, ri.RigReader)
+        self.assertIs(svc.riginput._factory, ri.default_backend)
+        self.assertIsNone(svc._rig_why_off)
+        self.assertEqual(svc._rig_model(), NOTHING)
+
+
+# ---------------------------------------------------------------------------- 2. the thread follows the game
+
+class TheThreadFollowsTheGame(RigCase):
+    def test_started_only_while_the_game_runs(self):
+        stub = StubRig()
+        svc = self.rig(stub, running=False)
+        self.turn(svc, 3)
+        self.assertEqual(stub.calls, [], "no game: never started")
+        self.probe.on = True
+        self.turn(svc)
+        self.assertEqual(stub.calls, ["start"])
+        self.turn(svc, 3)
+        self.assertEqual(stub.calls, ["start"])
+        self.probe.on = False
+        self.turn(svc)
+        self.assertEqual(stub.calls, ["start", "stop"], "stopped in the turn that saw the game gone")
+        self.turn(svc, 2)
+        self.assertEqual(stub.calls, ["start", "stop"])
+
+    def test_a_service_started_with_the_game_running_starts_it_at_its_first_turn(self):
+        stub = StubRig()
+        self.rig(stub, running=True)
+        self.assertEqual(stub.calls, ["start"])
+
+    def test_the_real_thread_ends_within_a_second_of_the_game_going(self):
+        reader = ri.RigReader(backend_factory=Live, settle_seconds=0.05)
+        svc = self.rig(reader, running=True)
+        self.assertTrue(until(lambda: len(rig_threads()) == 1))
+        self.probe.on = False
+        self.turn(svc)
+        t0 = time.monotonic()
+        self.assertTrue(until(lambda: rig_threads() == [], 1.0))
+        self.assertLess(time.monotonic() - t0, 1.0)
+        self.assertFalse(svc.status()["rig_input"]["running"])
+
+    def test_the_stop_stops_then_joins_after_the_last_save(self):
+        stub = StubRig()
+        svc = self.rig(stub, running=True)
+        order = []
+        real_save = svc._last_save_at_stop
+        with mock.patch.object(svc, "_last_save_at_stop", lambda: (order.append("save"), real_save())[1]):
+            stub_stop, stub_join = stub.stop, stub.join
+            stub.stop = lambda: (order.append("stop"), stub_stop())[1]
+            stub.join = lambda timeout=None: (order.append(("join", timeout)), stub_join(timeout))[1]
+            t, out = run_in_thread(svc)
+            self.assertTrue(h.wait_until(lambda: svc.server is not None and svc.publishes > 0, 10))
+            svc.request_stop()
+            t.join(30)
+        self.assertFalse(t.is_alive())
+        self.assertEqual(order[0], "stop")
+        self.assertLess(order.index("stop"), order.index("save"))
+        self.assertLess(order.index("save"), order.index(("join", service.RIG_JOIN_SECONDS)))
+        self.assertEqual(service.RIG_JOIN_SECONDS, 1.0)
+
+
+# ---------------------------------------------------------------------------- 3. the operator mode and its resets
+
+class TheResets(RigCase):
+    def started(self, model=None, **kw):
+        stub = StubRig()
+        ro = Scripted()
+        ro.model = model
+        svc = self.rig(stub, ro=ro, **kw)
+        self.turn(svc)
+        return svc, stub, ro
+
+    def test_presses_set_the_mode_in_order(self):
+        svc, stub, ro = self.started(seated())
+        stub.press((MTQ, 20))
+        self.turn(svc)
+        self.assertEqual(svc.operator.model, {"operator": "MINE", "laser": None})
+        stub.press((MTQ, 17), (AB6, 4), (AB6, 24))
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "MSL")
+        stub.press((AB6, 4))
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "GUN")
+
+    def test_a_seat_entry_from_the_stream_resets(self):
+        """Review T166, finding 8: a rise of `seat_entries` (an ACTOR_ENTER_SEAT) though the seat and
+        the class read the same (the user stood up and sat down again between two samples)."""
+        svc, stub, ro = self.started(seated(entries=3))
+        stub.press((MTQ, 21))
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "SALV")
+        ro.model = seated(entries=3, speed=99)              # another reading, the same seat: kept
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "SALV")
+        ro.model = seated(entries=4)
+        self.turn(svc)
+        self.assertIsNone(self.op(svc))
+        stub.press((MTQ, 18))
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "MSL")
+        ro.model = seated(entries=4)
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "MSL", "the count unchanged: no reset")
+
+    def test_a_seat_or_ship_change_resets(self):
+        changes = [("another class", seated(cls="AEGS_Avenger_Titan")),
+                   ("another seat", seated(seat="seat")),
+                   ("on foot", rd.model("foot")),
+                   ("the model gone", None),
+                   ("no ship part", dict(seated(), seat=None, ship=None))]
+        for why, new in changes:
+            with self.subTest(why):
+                svc, stub, ro = self.started(seated())
+                stub.press((MTQ, 19))
+                self.turn(svc)
+                self.assertEqual(self.op(svc), "SCN")
+                ro.model = new
+                self.turn(svc)
+                self.assertIsNone(self.op(svc), why)
+
+    def test_a_ship_appearing_resets(self):
+        svc, stub, ro = self.started(rd.model("foot"))
+        stub.press((MTQ, 17))
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "GUN", "a press on foot is followed")
+        ro.model = seated()
+        self.turn(svc)
+        self.assertIsNone(self.op(svc), "and dropped when a ship appears")
+
+    def test_the_game_gone_resets(self):
+        svc, stub, ro = self.started(seated())
+        stub.press((MTQ, 20))
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "MINE")
+        self.probe.on = False
+        self.turn(svc)
+        self.assertEqual(svc.operator.model, NOTHING)
+
+    def test_with_no_stream_only_the_game_resets(self):
+        svc, stub, ro = self.started(None)
+        stub.press((MTQ, 20))
+        self.turn(svc, 3)
+        self.assertEqual(self.op(svc), "MINE")
+
+    def test_a_reset_comes_before_the_turn_s_presses(self):
+        svc, stub, ro = self.started(rd.model("foot"))
+        ro.model = seated()
+        stub.press((MTQ, 21))                               # the seat and a press in the same turn
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "SALV")
+
+    def test_a_knob_resting_on_mining_at_a_seat_entry_shows_nothing_until_a_press(self):
+        """The real reader over a stand-in backend: the knob rests on detent 4 (Mining) the whole
+        time, the user sits down: nothing; then the knob is turned off and back: MINE."""
+        be = Live()
+        be.masks[MTQ] = m(20, 22, 26, 28, 30)
+        reader = ri.RigReader(backend_factory=lambda: be, settle_seconds=0.05)
+        ro = Scripted()
+        ro.model = rd.model("foot")
+        svc = self.rig(reader, ro=ro)
+        self.assertTrue(until(lambda: reader.status()["found"][MTQ]))
+        time.sleep(0.2)
+        self.turn(svc)
+        ro.model = seated(entries=1)
+        for _ in range(5):
+            self.turn(svc)
+            time.sleep(0.05)
+        self.assertEqual(svc.operator.model, NOTHING)
+        be.masks[MTQ] = m(22, 26, 28, 30)
+        time.sleep(0.1)
+        be.masks[MTQ] = m(20, 22, 26, 28, 30)
+        self.assertTrue(until(reader.pending))
+        self.turn(svc)
+        self.assertEqual(svc.operator.model, {"operator": "MINE", "laser": None})
+
+    def test_the_mode_goes_to_build_and_pick_and_the_version_moves(self):
+        svc, stub, ro = self.started(seated())
+        patch, seen = recording_views()
+        with patch:
+            v0, b0 = svc._rig_version, svc.board_builds
+            stub.press((MTQ, 18))
+            self.turn(svc)
+            self.assertEqual(svc._rig_version, v0 + 1)
+            self.assertEqual(svc.board_builds, b0 + 1)
+            self.assertEqual(seen[-1], {"operator": "MSL", "laser": None})
+            stub.press((MTQ, 18))                           # no change: no new version, no build
+            self.turn(svc)
+            self.assertEqual((svc._rig_version, svc.board_builds), (v0 + 1, b0 + 1))
+        picked = []
+        real_pick = boardlib.pick
+        with mock.patch.object(boardlib, "pick", lambda *a, **kw: (picked.append(kw.get("rig")), real_pick(*a, **kw))[1]):
+            code, _ = svc._api_view(Req({"view": "mining"}))
+        self.assertEqual(picked, [{"operator": "MSL", "laser": None}])
+
+
+class TheBoard(unittest.TestCase):
+    def test_build_puts_rig_in_the_views_context_and_nothing_more(self):
+        r = read_whole(h.RUN_A, lib.NAMES)
+        now = r.state.session["last_t"] + 5
+        seen = []
+        real = views.readouts
+        with mock.patch.object(views, "readouts", lambda ctx: (seen.append(ctx.rig), real(ctx))[1]):
+            a = boardlib.build(r.state, None, {}, now, True, readouts=seated())
+            b = boardlib.build(r.state, None, {}, now, True, readouts=seated(), rig={"operator": "GUN", "laser": None})
+        self.assertEqual(seen, [None, {"operator": "GUN", "laser": None}])
+        self.assertEqual(a, b, "nothing of it in the payload yet (stage M3 draws it)")
+        self.assertEqual(boardlib.pick(r.state, None, "mining", True, now, readouts=None, rig={"operator": "MINE"}),
+                         boardlib.pick(r.state, None, "mining", True, now))
+
+
+# ---------------------------------------------------------------------------- 4. the board rebuilds on a press
+
+class ThePressReachesThePage(RigCase):
+    """Review T166, finding 3: with the stream held still (a seated model that never changes) a
+    knob press still rebuilds the board and reaches the page's message."""
+
+    def test_in_process(self):
+        stub = StubRig()
+        ro = Scripted()
+        ro.model = seated()
+        patch, seen = recording_views()
+        with patch:
+            svc = self.rig(stub, ro=ro)
+            self.turn(svc, 2)
+            self.assertIsNone(board(svc)["readouts"]["rig_probe"])
+            stub.press((MTQ, 21))
+            self.turn(svc)
+            self.assertEqual(board(svc)["readouts"]["rig_probe"], "SALV")
+
+    def test_end_to_end_with_the_loop_and_a_real_reader(self):
+        """The service's own loop (run() in a thread) and the service's own reader (made by
+        `_setup_rig` with `on_press=self._wake.set`; only its backend is a stand-in), poll_seconds and
+        process_check_seconds 5: the press wakes the loop and `_next_wait` gives a turn at once, so
+        the page has it within about half a second, not at the next turn up to 5 s later (review T175
+        finding 2: 0.11 s with the wake, 4.5 s without it, by its probe); then the game goes and the
+        thread ends."""
+        be = Live()
+        ro = Scripted()
+        ro.model = seated()
+        patch, seen = recording_views()
+        with patch:
+            s = settings(poll_seconds=5.0, process_check_seconds=5.0, rig_input={"enabled": True})
+            self.inst.write_log(RUN_A)
+            probe = Probe(True)
+            svc = Service(self.inst.data, self.inst.log, s, probe=probe, names=lib.NAMES, readouts=ro)
+            self.services.append(svc)
+            reader = svc.riginput
+            self.assertIsInstance(reader, ri.RigReader)
+            reader._factory = lambda: be                   # the service's reader over a stand-in backend
+            reader.settle_seconds = 0.05
+            t, out = run_in_thread(svc)
+            try:
+                self.assertTrue(h.wait_until(lambda: reader.status()["found"][MTQ], 10))
+                self.assertTrue(h.wait_until(lambda: svc.board is not None and svc.board.get("readouts"), 10))
+                time.sleep(0.3)
+                self.assertIsNone(json.loads(svc.hub.latest)["board"]["readouts"]["rig_probe"])
+                t0 = time.monotonic()
+                be.masks[MTQ] = m(21, 22, 26, 28, 30)
+                self.assertTrue(h.wait_until(
+                    lambda: json.loads(svc.hub.latest)["board"]["readouts"].get("rig_probe") == "SALV", 6, 0.01))
+                took = time.monotonic() - t0
+                self.assertLess(took, 0.6, "taken at once (%.2f s), not at the next 5 s turn" % took)
+                probe.on = False
+                self.assertTrue(h.wait_until(lambda: svc.game_running is False, 10))
+                t1 = time.monotonic()
+                self.assertTrue(h.wait_until(lambda: rig_threads() == [], 1.0))
+                self.assertLess(time.monotonic() - t1, 1.0)
+                self.assertEqual(svc.operator.model, NOTHING)
+            finally:
+                svc.request_stop()
+                t.join(30)
+        self.assertEqual(out.get("code"), service.EXIT_OK)
+
+    def test_a_waiting_press_shortens_the_wait(self):
+        stub = StubRig()
+        svc = self.rig(stub, poll_seconds=5.0, process_check_seconds=5.0)
+        self.assertGreater(svc._next_wait(), 0.05)
+        stub.press((MTQ, 17))
+        self.assertLessEqual(svc._next_wait(), service.RIG_PRESS_WAIT_SECONDS)
+
+
+# ---------------------------------------------------------------------------- 5. status and the log
+
+STATUS_KEYS = {"enabled", "why_off", "running", "found", "condition", "detail"}
+
+
+class StatusAndLog(RigCase):
+    def test_status_says_only_whether_it_runs_and_what_it_found(self):
+        stub = StubRig(found=(True, False))
+        svc = self.rig(stub)
+        self.turn(svc)
+        st = svc.status()["rig_input"]
+        self.assertEqual(set(st), STATUS_KEYS)
+        self.assertEqual(st, {"enabled": False, "why_off": None, "running": True, "found": {MTQ: True, AB6: False},
+                              "condition": "reading", "detail": None})
+        stub.found = {MTQ: False, AB6: False}
+        self.assertEqual(svc.status()["rig_input"]["condition"], "devices not found")
+        stub.looked = False
+        self.assertEqual(svc.status()["rig_input"]["condition"], "starting")
+        self.probe.on = False
+        self.turn(svc)
+        self.assertEqual(svc.status()["rig_input"]["condition"], "idle")
+
+    def test_no_button_state_or_mode_in_status_the_log_state_json_or_a_summary(self):
+        stub = StubRig()
+        ro = Scripted()
+        ro.model = seated()
+        svc = self.rig(stub, ro=ro)
+        for edge in ((MTQ, 21), (MTQ, 18), (AB6, 4), (MTQ, 19)):
+            stub.press(edge)
+            self.turn(svc)
+        self.assertEqual(self.op(svc), "SCN")
+        svc._save_state()
+        self.probe.on = False
+        self.turn(svc, 2)
+        svc._save_state()
+        texts = [json.dumps(svc.status()), svc.paths.log.read_text(encoding="utf-8"),
+                 svc.paths.state.read_text(encoding="utf-8")]
+        sessions = Path(svc.paths.data) / "sessions"
+        texts += [p.read_text(encoding="utf-8") for p in sessions.glob("*.json")] if sessions.is_dir() else []
+        for text in texts:
+            for word in ('"operator"', "SALV", "MSL", "SCN", '"laser"', "button"):
+                self.assertNotIn(word, text)
+
+    def test_the_log_says_each_change_once_at_most_twenty_a_run(self):
+        stub = StubRig(found=(True, True))
+        svc = self.rig(stub)
+        self.turn(svc)
+        lines = self.log_lines(svc, r" INFO rig input: ")
+        self.assertEqual([x.split("INFO ")[1] for x in lines], ["rig input: reading (MTQ found, AB6 found)"])
+        for i in range(30):
+            stub.found = {MTQ: True, AB6: i % 2 == 0}
+            self.turn(svc)
+        lines = self.log_lines(svc, r" INFO rig input: ")
+        self.assertEqual(len(lines), 21)
+        self.assertIn("no more changes are logged", lines[-1])
+        self.probe.on = False
+        self.turn(svc)
+        self.probe.on = True
+        self.turn(svc)
+        stub.found = {MTQ: False, AB6: False}
+        self.turn(svc)
+        lines = self.log_lines(svc, r" INFO rig input: ")
+        self.assertEqual(lines[-1].split("INFO ")[1], "rig input: devices not found (MTQ not found, AB6 not found)",
+                         "a new run of the game logs again")
+
+
+# ---------------------------------------------------------------------------- 6. the fence
+
+class ThePlainFence(RigCase):
+    """The service's own reader under the tests: the fenced backend, no DLL loaded, and status and the
+    log say so (as test_service.GameFence for the game's name)."""
+
+    def test_the_service_s_reader_never_loads_winmm(self):
+        refuse = Refuse()
+        with mock.patch.object(ri.ctypes, "WinDLL", refuse):
+            svc = self.rig(rig_input={"enabled": True}, running=True)
+            self.assertIsInstance(svc.riginput, ri.RigReader)
+            self.assertTrue(until(lambda: svc.riginput.status()["looked"]))
+            self.turn(svc)
+            st = svc.status()["rig_input"]
+            self.assertEqual(st, {"enabled": True, "why_off": None, "running": True,
+                                  "found": {MTQ: False, AB6: False}, "condition": "devices not found",
+                                  "detail": "the tests' fence: no device is read"})
+            svc._rig_at_start()
+            svc.riginput.stop()
+            svc.riginput.join(1.0)
+        self.assertEqual(refuse.calls, [])
+        self.assertIn("SCDASH_TEST_NO_GAME is set: the rig's buttons are never read (the tests' fence)",
+                      svc.paths.log.read_text(encoding="utf-8"))
+        self.assertEqual(os.environ.get(service.GAME_FENCE_ENV), "1")
+
+
+if __name__ == "__main__":
+    unittest.main()

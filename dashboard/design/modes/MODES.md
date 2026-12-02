@@ -46,7 +46,7 @@ Asked by the lead, each answer the recommendation; Q5 decided by the lead.
 | Q3 | Which window the launcher closes | Only the window the service opened (the user) |
 | Q4 | The launcher exits while the game runs | Keep the window; close it as soon as the game exits (the user) |
 | Q5 | The QT row on 4.10 | Keep it as built (the lead) |
-| Q7 (by about 12:35 PM, Dec 2) | The laser's fracture or extract rests on an assumed start state (review T166, finding 2) | "MINING until checked": in Mining the cell shows `MINING`; the fracture and extract tracking is built behind a flag (`operator.LASER_TRACKING`, False) that is switched on only after the user reports the game's start state from a Golem session (the user) |
+| Q7 (by about 12:35 PM, Dec 2) | The laser's fracture or extract rests on an assumed start state (review T166, finding 2) | "MINING until checked": in Mining the cell shows `MINING`; the fracture and extract tracking is built behind a flag (`operatormode.LASER_TRACKING`, False) that is switched on only after the user reports the game's start state from a Golem session (the user) |
 | Q6 (about 9:01 AM) | The launcher pops back to the front about a second after a quit, with the focus on Launch, so a stray spacebar starts the game again | The dashboard closes the launcher's main window, the polite way (`WM_CLOSE`, as a click on its X), once, right after a quit it read in the game's log; and the user sets the launcher's Window Behavior to quit when its window is closed, so the launcher exits and L1 then closes the dashboard's own window (the user, the lead's recommendation; §3b, stage LW). Its cost: every quit closes the launcher, a quit meant to relaunch too. After review T166 (finding 1, the lead): the post waits until the launcher's window is the foreground window and the game has been gone 1 s; the setting ships off in code and the lead turns it on in the live config after review |
 
 Added with the answers, from stage 5's results (T163): the band's key ring follows the readings the
@@ -148,7 +148,7 @@ user confirms it in a ship. Not yet seen on the real rig.
   | Pwr's four lamps | `power_powerplants`, `power_weapons`, `power_engines`, `power_shield_generators`, `power_shield_emitters` | always with the band |
   | Decoy, Noise | `decoys`, `noise` | always with the band |
   | MODE, master part | what the rule reads: `warn_qdrv`, `power_shield_generators`, `power_shield_emitters`, `power_engines`, `power_powerplants`; with a 5.0 `master_mode` reading, that name alone | while the master part is shown |
-  | MODE, operator part | the rig's own check, `operator.CHECKED` (False until the user confirms) | while the operator part is shown |
+  | MODE, operator part | the rig's own check, `operatormode.CHECKED` (False until the user confirms) | while the operator part is shown |
 
   Never counted: `locomotion`, `in_vehicle`, `crew_role` and `vehicle_class`, which choose whether
   the band is drawn and which ship the strip names but show no value of their own (*mine*: the strip's
@@ -173,12 +173,12 @@ user confirms it in a ship. Not yet seen on the real rig.
   back to the rule (review T169, finding 2).
 - **The operator rule** (stage M2): a knob detent press sets GUN, MSL, SCN, MINE or
   SALV; `js1_button4` turns GUN into MSL and MSL into GUN, anything else into unknown. Behind
-  `operator.LASER_TRACKING` (False until the user's report, Q7): `js1_button24` in MINE turns the
+  `operatormode.LASER_TRACKING` (False until the user's report, Q7): `js1_button24` in MINE turns the
   laser word over, from the start state the user reports. Unknown again at a seat entry (the
   readouts model's seat or ship class changing, or an `ACTOR_ENTER_SEAT` stream event), leaving the
   seat, and the game process gone. A baseline is taken at the reader's first read and at every
   reacquire of a device (a USB drop and reconnect; review T166, finding 4): buttons held then are
-  never presses. Nothing of it is stored or logged (TM-5's rule for readings). `operator.CHECKED`
+  never presses. Nothing of it is stored or logged (TM-5's rule for readings). `operatormode.CHECKED`
   True will mean the user has checked the rule in a ship, not that every value is right.
 - **Fit** [inferred, to be measured in M3]: the VTOL cell with its short word, and a speed four
   digits longer, added 138 px to the band (measured), so `SCM/GUN` is perhaps 150 to 190 px. At 1920 wide, ships without VTOL stay
@@ -329,7 +329,7 @@ Each for one Worker in one context, from its brief in `.claude/scbot/notes/T164/
 | Stage | What | Needs first | Main files |
 | --- | --- | --- | --- |
 | M1 | The master mode from the stream (§2's master rule) into `ship.mode`, and a seat-entry count | T163 on `main` (`fe89872`) | `scdash/readouts.py`, `scdash/views.py`, STATE.md, `test_readouts.py`, `test_views.py` |
-| M2 | The rig's inputs and the operator tracker (§2's operator rule) | M1 and L1 on `main` | new `scdash/riginput.py` (winmm) and `scdash/operator.py` (the tracker, `CHECKED`, `LASER_TRACKING`; no ctypes), `scdash/service.py`, `scdash/board.py` (one argument passed on), `scdash/config.py`, `config.example.json`, new `test_riginput.py` |
+| M2 | The rig's inputs and the operator tracker (§2's operator rule) | M1 and L1 on `main` | new `scdash/riginput.py` (winmm) and `scdash/operatormode.py` (the tracker, `CHECKED`, `LASER_TRACKING`; no ctypes), `scdash/service.py`, `scdash/board.py` (one argument passed on), `scdash/config.py`, `config.example.json`, new `test_riginput.py` |
 | L1 | Closing with the launcher (§3) | nothing | `scdash/window.py`, `scdash/service.py`, `scdash/config.py`, `config.example.json`, `test_window_game.py` |
 | M3 | The band's `MODE` cell, the operator part merged in, and the key ring's shown set; any change of the band's pinned line counts goes to the user with captures first (T166 finding 6, TM-8) | M1 and M2 on `main` | `web/app.js`, `web/style.css`, `scdash/readouts.py` (`verified`), `scdash/views.py` (the merge), the page tests |
 | LW | Closing the launcher's window after a quit (§3b) | L1 on `main` | `scdash/winutil.py`, `scdash/window.py`, `scdash/service.py`, `scdash/config.py`, `config.example.json`, `test_service.py` (`NothingEndsAProcess`), a new `test_launcher_window.py` |

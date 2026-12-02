@@ -75,6 +75,11 @@ DEFAULTS = {
     # started it and its log announced it (the user's launcher variable, BUILD-HISTORY §15); false leaves
     # the stream alone whatever the game does. The port comes from the game's log, never from here.
     "telemetry": {"enabled": True},
+    # Stage M2 (design/modes/MODES.md §2): the rig's own buttons read through Windows' joystick
+    # functions, read only, while the game runs, for the operator mode. Off, and not to be switched on
+    # (the user, 2026-12-02): the winmm backend costs about 2 to 4.5 % of one core; an HID backend is
+    # the planned replacement (scdash/riginput.py). Judged alone by `rig_input_setting`.
+    "rig_input": {"enabled": False},
     # The Claude terminal panel (stage 4b-B; dashboard/STATE.md, "The terminal"). Read once, when the
     # service starts, but for `enabled`, which since stage S4 is also looked at while the service runs
     # (`terminal_switch`, Service._take_terminal) and written by the settings pop-up. Off by default.
@@ -376,6 +381,31 @@ def telemetry_setting(kind, raw):
     return {"enabled": False, "refused": why + "; a wrong value means off"}
 
 
+# Stage M2 (design/modes/MODES.md §2): the rig's buttons fail closed as the telemetry switch does,
+# and are off by default. The words name no value and no key from the file.
+def rig_input_setting(kind, raw):
+    """The `rig_input` block from what `read_config` gave (`kind`, `raw`): {"enabled": bool}, and
+    "refused" (a few fixed words on why it is off) when the file's value could not be used. Off,
+    with "refused", for: a file that could not be read or is damaged; a `rig_input` that is not an
+    object; a key in it other than `enabled` (keys starting with "_" are comments); an `enabled`
+    that is not true or false. No `rig_input`, or one with no `enabled` key, is the default (off)."""
+    if kind in ("unreadable", "damaged"):
+        return {"enabled": False, "refused": "%s could not be read at the start (%s); with the file unusable "
+                                             "the rig's buttons are not read" % (CONFIG_NAME, raw)}
+    if kind != "object" or not isinstance(raw, dict) or "rig_input" not in raw:
+        return dict(DEFAULTS["rig_input"])
+    block = raw["rig_input"]
+    if not isinstance(block, dict):
+        why = "rig_input in %s is not an object" % CONFIG_NAME
+    elif any(not (isinstance(k, str) and (k == "enabled" or k.startswith("_"))) for k in block):
+        why = "rig_input in %s has a key other than enabled" % CONFIG_NAME
+    elif "enabled" in block and not isinstance(block["enabled"], bool):
+        why = "rig_input.enabled in %s is not true or false" % CONFIG_NAME
+    else:
+        return {"enabled": block.get("enabled", DEFAULTS["rig_input"]["enabled"])}
+    return {"enabled": False, "refused": why + "; a wrong value means off"}
+
+
 def _refused(key):
     return "setting %r has the wrong type or is out of range; using %r" % (key, DEFAULTS[key])
 
@@ -390,12 +420,13 @@ def load_settings(data_dir, overrides=None):
     # Stage 6b-B: telemetry is judged alone, and it fails closed. No note here: the service logs why
     # once, at its start, and `status` says it.
     telemetry = telemetry_setting(kind, raw)
+    rig_input = rig_input_setting(kind, raw)          # stage M2: judged alone too, failing closed
     if kind != "object":
         if kind != "missing":
             notes.append("%s could not be read (%s); using the defaults" % (CONFIG_NAME, raw))
         raw = None
     for k, v in (raw or {}).items():
-        if k.startswith("_") or k == "telemetry":    # telemetry: telemetry_setting, above
+        if k.startswith("_") or k in ("telemetry", "rig_input"):    # each judged alone, above
             continue
         if k not in DEFAULTS:
             notes.append("unknown setting %r ignored" % k)
@@ -406,6 +437,7 @@ def load_settings(data_dir, overrides=None):
         else:
             notes.append(_refused(k))
     s["telemetry"] = telemetry
+    s["rig_input"] = rig_input
     for k, v in (overrides or {}).items():
         if v is None:
             continue

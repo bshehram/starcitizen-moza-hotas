@@ -87,6 +87,8 @@ from .server import WINDOW_CHANGE, WINDOW_PRIVATE
 # Stage 6b-B: the game's stream, held by readouts.py. The stream's own modules stay out of this file:
 # it calls getattr, which tests/test_telemetry_path.py forbids in a file that loads one of them.
 from . import readouts as readoutslib
+# Stage M2: the rig's own buttons (winmm, read only) and the operator mode made from them.
+from . import operatormode as operatorlib, riginput as riginputlib
 
 EXIT_OK, EXIT_RUNNING, EXIT_PORT, EXIT_SETUP, EXIT_SERVER = 0, 1, 2, 3, 4
 
@@ -147,6 +149,9 @@ def lock_name(data_dir):
 TERMINAL_KEYS_MAX = 8192                         # POST /api/terminal/in: `d` at most this many characters
 READOUTS_JOIN_SECONDS = 2.0                      # stage 6b-B: the stop waits this long for the stream's reader
 READOUTS_LOG_LINES = 20                          # ... and logs at most this many condition lines per run of the game
+RIG_JOIN_SECONDS = 1.0                           # stage M2: the stop waits this long for the rig's reader (it ends within a poll)
+RIG_LOG_LINES = 20                               # ... and logs at most this many condition lines per run of the game
+RIG_PRESS_WAIT_SECONDS = 0.05                    # ... and a press waiting for the loop is taken this soon
 TEMP_PREFIX = ".scdash-tmp-"                      # atomic_write's temporary files, and only theirs
 _UNREADABLE = object()                            # Service._read_data_file: the file cannot be read now
 _DAMAGED = object()                               # ... it was read and is not a JSON object
@@ -940,7 +945,7 @@ class Service:
     def __init__(self, data_dir, log_path, settings=None, mode="live", clock=None, probe=None,
                  names=None, feeder=None, background=False, notes=(), replay_info=None,
                  exit_when_done=False, console=False, plan_path=None, base=None, terminal_lead=(), private_dir=None,
-                 readouts=None):
+                 readouts=None, riginput=None):
         self.paths = Paths(data_dir)
         self.settings = settings or config.load_settings(self.paths.data)[0]
         # The base color (design/theme/THEME.md) and the appearance (design/settings/SETTINGS.md).
@@ -1092,6 +1097,7 @@ class Service:
                                             drop_ticket=wk.drop_ticket if wk else None,
                                             orientation=lambda: self.page_orientation)   # T059: the live Layout setting
         self._setup_readouts(readouts)   # stage 6b-B: the game's stream, live with telemetry.enabled (or a test's)
+        self._setup_rig(riginput)        # stage M2: the rig's buttons, live with rig_input.enabled (or a test's)
 
     # ------------------------------------------------------------------ logging
 
@@ -1219,6 +1225,7 @@ class Service:
             self._start_actions()                     # its build waits for the first read, on its own thread
             self._install_signals()
             self._start_readouts()                    # stage 6b-B: the reader's thread, idle until the gate opens
+            self._rig_at_start()                      # stage M2: one log line; the thread waits for the game
             self._watchdog = threading.Thread(target=self._watchdog_run, name="scdash-heartbeat", daemon=True)
             self._watchdog.start()                    # T141: the one judge of the loop's heartbeat
             self._loop()
@@ -1226,6 +1233,7 @@ class Service:
         finally:
             self._closing = True                       # changes get 503 from here on
             self._stop_readouts()                      # stage 6b-B: never blocks; joined after the last save
+            self._stop_rig()                           # stage M2: never blocks; joined after the last save
             if self.terminal is not None:              # stage 4b-B: the terminal first, before the server stops
                 self._close_terminal()
             self.gamewin.stop()                        # an opener's wait ends; nothing is closed
@@ -1238,6 +1246,7 @@ class Service:
             except Exception:                          # noqa: BLE001
                 self._error("the last save")
             self._join_readouts()                      # stage 6b-B: at most READOUTS_JOIN_SECONDS, outside the lock
+            self._join_rig()                           # stage M2: at most RIG_JOIN_SECONDS, outside the lock
             self._remove_run()
             lock.release()
             lg.info("stopped")
@@ -1387,7 +1396,7 @@ class Service:
             # The model the last turn left (stage 6b-B: only the loop samples), the one the next
             # build gets, so the pick is made in the context it is kept in.
             rec = boardlib.pick(self.reader.state, self.plans, name, bool(self.game_running), now,
-                                readouts=self._ro_model)
+                                readouts=self._ro_model, rig=self._rig_model())
             if rec is None:
                 return 400, {"error": "not a view that can be picked"}
             self._change_user(("view", rec))
@@ -1724,6 +1733,7 @@ class Service:
             "actions": self._actions_status(),
             "terminal": self._terminal_status(),
             "telemetry": self._telemetry_status(),      # stage 6b-B: never a reading value
+            "rig_input": self._rig_status(),            # stage M2: never a button state
         }))
 
     # ------------------------------------------------------------------ the actions list (ACTIONS.md §5.5, §5.6)
@@ -2215,6 +2225,188 @@ class Service:
                 "condition": self._ro_condition_of(gate, self._ro_model, reader), "detail": self._ro_detail(gate),
                 "stale_turns": self._ro_stale_turns, "lost": self._ro_lost, "reader": reader}
 
+    # ------------------------------------------------------------------ stage M2: the rig's inputs
+
+    def _setup_rig(self, given):
+        """Stage M2 (design/modes/MODES.md §2; dashboard/CLAUDE.md, "The rig's inputs"): the reader of
+        the stick's and the throttle's buttons (`riginput.RigReader`), made only in a live instance with
+        `rig_input.enabled` true; a test hands one in (`given`), used whatever the mode and the setting
+        say. Made, it reads nothing: its thread starts and stops in `_rig_turn`, only while the game
+        process runs. Its backend is winmm's, or the fenced one under the tests' variable
+        (`riginput.default_backend`), so no test instance can read the real devices.
+
+        The operator mode (`operatormode.Tracker`) is made in every instance; its model goes to
+        `board.build` and `board.pick` (`_rig_model`) and nowhere else. `_rig_why_off` says why there
+        is no reader ("config" or "replay"); `_rig_refused` holds config.rig_input_setting's words."""
+        block = self.settings.get("rig_input") or {}
+        self._rig_enabled = block.get("enabled") is True if isinstance(block, dict) else False
+        self._rig_refused = block.get("refused") if isinstance(block, dict) and isinstance(block.get("refused"), str) else None
+        self.riginput = None
+        self._rig_why_off = None
+        self._rig_own = given is None    # the service made its reader (the default backend, fenced under the tests)
+        if given is not None:
+            self.riginput = given
+        elif self.mode != "live":
+            self._rig_why_off = "replay"
+        elif not self._rig_enabled:
+            self._rig_why_off = "config"
+        else:
+            self.riginput = riginputlib.RigReader(on_press=self._wake.set)   # a press ends the loop's wait
+        self.operator = operatorlib.Tracker()
+        self._rig_version = 0            # moves with every change of the operator mode (a board input)
+        self._rig_key = None             # (seat, ship class) the last turn saw; None before the first turn
+        self._rig_entries = None         # the stream's seat_entries the last turn saw
+        self._rig_condition = "idle"     # the last condition word (the log line); a first idle turn logs nothing
+        self._rig_lines = 0              # condition lines logged for this run of the game
+
+    def _rig_model(self):
+        """The operator mode for board.build and board.pick: the tracker's model (a dict replaced
+        whole at every change), or None when the rig's buttons are not read."""
+        return self.operator.model if self.riginput is not None else None
+
+    def _rig_at_start(self):
+        """In `run()`, once the server listens: one line on whether the buttons will be read."""
+        if self.riginput is None:
+            if self._rig_why_off == "config" and self._rig_refused:
+                self.log.warning("rig input: not read (%s)", self._rig_refused)
+            else:
+                self.log.info("rig input: not read (%s)", {
+                    "config": "rig_input.enabled is false in %s" % config.CONFIG_NAME,
+                    "replay": "a replay"}.get(self._rig_why_off, self._rig_why_off))
+            return
+        if self._rig_own and riginputlib.fenced():
+            self.log.warning("%s is set: the rig's buttons are never read (the tests' fence)", GAME_FENCE_ENV)
+        self.log.info("rig input: on; the stick's and the throttle's buttons are read only while the game runs")
+
+    def _rig_turn(self):
+        """Each turn of the loop, under its lock, after the stream's turn: the reader's thread
+        started while the game runs and stopped when it is gone; the operator mode made unknown
+        again (`Tracker.reset`) when the game is gone, when the stream's (seat, ship class) differs
+        from the last turn's (a ship appearing or going, a model going away included), and when the
+        stream's `seat_entries` rose (an ACTOR_ENTER_SEAT); then the presses since the last turn,
+        in order. A reset comes before the turn's presses: a press made in the second before a seat
+        change is lost with it, and one made right after a seat entry the stream reports late is
+        dropped by that report [verify: how late the stream reports a seat]. One guarded step."""
+        rd = self.riginput
+        if rd is None:
+            return
+        try:
+            want = self.game_running is True and not self._closing
+            if want and not rd.running():
+                rd.start()
+            elif not want and rd.running():
+                rd.stop()                              # never blocks; the thread ends within a poll
+            presses = rd.take()
+            m = self._ro_model if isinstance(self._ro_model, dict) else None
+            ship = m.get("ship") if m is not None and isinstance(m.get("ship"), dict) else {}
+            key = (m.get("seat") if m is not None else None, ship.get("class"))
+            entries = m.get("seat_entries") if m is not None else None
+            reset = not want
+            if self._rig_key is not None and key != self._rig_key:
+                reset = True
+            self._rig_key = key
+            if isinstance(entries, int) and not isinstance(entries, bool):
+                if self._rig_entries is not None and entries > self._rig_entries:
+                    reset = True
+                self._rig_entries = entries
+            changed = self.operator.reset() if reset else False
+            if want:
+                for device, button in presses:
+                    changed = self.operator.press(device, button) or changed
+            if changed:
+                self._rig_version += 1
+                self._dirty = True
+            self._rig_note(self._rig_condition_of())
+        except Exception:                              # noqa: BLE001 - the turn goes on without the rig
+            self._error("the rig's inputs")
+
+    def _rig_condition_of(self):
+        """One word: "off" (no reader: `why_off` says why), "idle" (the game is not running),
+        "starting" (the thread has not looked for the devices yet), "devices not found" (it looked and
+        found neither), "reading" (it reads one or both: `found` says which)."""
+        rd = self.riginput
+        if rd is None:
+            return "off"
+        if self.game_running is not True:
+            return "idle"
+        st = rd.status()
+        if not st.get("looked"):
+            return "starting"
+        return "reading" if any((st.get("found") or {}).values()) else "devices not found"
+
+    def _rig_found_words(self):
+        st = self.riginput.status() if self.riginput is not None else {}
+        found = st.get("found") or {}
+        return "MTQ %s, AB6 %s" % ("found" if found.get(riginputlib.MTQ) else "not found",
+                                   "found" if found.get(riginputlib.AB6) else "not found")
+
+    def _rig_note(self, condition):
+        """One INFO line when the condition or the devices found change: at most RIG_LOG_LINES for one
+        run of the game (counted afresh when the game appears), then one line saying no more are
+        logged. Never a button state. "starting" is not logged (it lasts one poll)."""
+        if condition == "starting":
+            return
+        if condition == "reading" or condition == "devices not found":
+            word = "%s (%s)" % (condition, self._rig_found_words())
+        else:
+            word = condition
+        if word == self._rig_condition:
+            return
+        if condition != "idle" and self._rig_condition == "idle":
+            self._rig_lines = 0                        # a new run of the game
+        self._rig_condition = word
+        if self._rig_lines > RIG_LOG_LINES:
+            return
+        self._rig_lines += 1
+        if self._rig_lines > RIG_LOG_LINES:
+            self.log.info("rig input: the condition changed %d times in this run of the game; no more changes "
+                          "are logged until the game starts again", RIG_LOG_LINES)
+            return
+        self.log.info("rig input: %s", word)
+
+    def _rig_detail(self):
+        """A few fixed words on why, for `status`: a refused setting, the tests' fence; else None."""
+        if self.riginput is None:
+            return self._rig_refused if self._rig_why_off == "config" else None
+        if self.riginput.status().get("fenced") is True:
+            return "the tests' fence: no device is read"
+        return None
+
+    def _rig_status(self):
+        """`status`'s `rig_input` block (dashboard/STATE.md, the `GET /api/status` row): the setting,
+        why there is no reader, whether its thread runs, which devices it found (yes or no each), the
+        condition and fixed words on why. Never a button state, never the operator mode."""
+        st = self.riginput.status() if self.riginput is not None else {}
+        found = st.get("found") or {}
+        return {"enabled": self._rig_enabled, "why_off": self._rig_why_off,
+                "running": bool(st.get("running")),
+                "found": {riginputlib.MTQ: bool(found.get(riginputlib.MTQ)),
+                          riginputlib.AB6: bool(found.get(riginputlib.AB6))},
+                "condition": self._rig_condition_of(), "detail": self._rig_detail()}
+
+    def _stop_rig(self):
+        """At the stop, right after `_closing` is set: the reader's thread asked to end. Never blocks."""
+        if self.riginput is None:
+            return
+        try:
+            self.riginput.stop()
+        except Exception:                              # noqa: BLE001 - the stop goes on
+            self._error("stopping the rig's reader")
+
+    def _join_rig(self):
+        """After the last save: the reader's thread waited for, at most RIG_JOIN_SECONDS (it ends within
+        one poll). Not under the service's lock."""
+        if self.riginput is None:
+            return
+        try:
+            ended = self.riginput.join(RIG_JOIN_SECONDS)
+        except Exception:                              # noqa: BLE001 - the stop goes on
+            self._error("waiting for the rig's reader")
+            return
+        if not ended:
+            self.log.warning("rig input: the reader had not ended %.0f s after the stop; stopping without waiting",
+                             RIG_JOIN_SECONDS)
+
     # ------------------------------------------------------------------ the loop
 
     def _loop(self):
@@ -2369,6 +2561,8 @@ class Service:
         due = self.gamewin.next_due()                  # the window's close, and the look after it
         if due is not None:
             wait = min(wait, max(0.05, due - mono))
+        if self.riginput is not None and self.riginput.pending():
+            wait = min(wait, RIG_PRESS_WAIT_SECONDS)   # stage M2: a press is taken by a turn this soon
         # The server is looked at every turn: at least every SERVER_CHECK_SECONDS.
         return min(wait, s["process_check_seconds"], config.SERVER_CHECK_SECONDS)
 
@@ -2606,6 +2800,7 @@ class Service:
         # Stage 6b-B: the stream's gate and one sample, after the read (the gate sees what the log
         # says now) and before a catch-up's early return (so the gate follows the log while it is read).
         self._readouts_turn()
+        self._rig_turn()                               # stage M2: after the stream's turn (its seat is this turn's)
         if busy:
             # Catching up on a large log (a restart mid-session): a half-read state is not sent,
             # or an alert that ended an hour ago (a downing) would flash up again for a moment.
@@ -3050,7 +3245,8 @@ class Service:
         changed (`_ro_version`)."""
         s = self.reader.state.session
         return (self._resets, s["id"], s["events"], s["unreadable"], self._plan_version, self._user_version,
-                bool(self.game_running), self._ro_version)
+                bool(self.game_running), self._ro_version,
+                self._rig_version)                     # stage M2: moved by every change of the operator mode
 
     def _board_due(self, now):
         """Is the board to be built again: an input changed, or the clock reached the last
@@ -3087,7 +3283,8 @@ class Service:
         self.board_builds += 1
         try:
             return boardlib.build(self.reader.state, self.plans, self.user_data, now, bool(self.game_running),
-                                  readouts=self._ro_model)   # stage 6b-B: the model goes here and to pick, nowhere else
+                                  readouts=self._ro_model,   # stage 6b-B: the model goes here and to pick, nowhere else
+                                  rig=self._rig_model())     # stage M2: so does the operator mode
         except Exception as e:                         # noqa: BLE001
             self._error("building the board")
             return fallback_board(self.plans, e)

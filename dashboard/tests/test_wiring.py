@@ -1963,11 +1963,14 @@ class ThemeSettings(unittest.TestCase):
                          (b"[1]", "not a JSON object")):
             s, notes = self.load(raw)
             # Every default but the telemetry stream's, which a damaged file turns off (the user's
-            # decision, 2026-11-29: tests/test_readouts_service.py, TheSwitch).
-            self.assertEqual({k: v for k, v in s.items() if k != "telemetry"},
-                             {k: v for k, v in config.DEFAULTS.items() if k != "telemetry"}, why)
+            # decision, 2026-11-29: tests/test_readouts_service.py, TheSwitch), and the rig's buttons',
+            # off by default and off with the reason then (stage M2: tests/test_riginput_service.py).
+            self.assertEqual({k: v for k, v in s.items() if k not in ("telemetry", "rig_input")},
+                             {k: v for k, v in config.DEFAULTS.items() if k not in ("telemetry", "rig_input")}, why)
             self.assertIs(s["telemetry"]["enabled"], False, why)
             self.assertIn(why, s["telemetry"]["refused"])
+            self.assertIs(s["rig_input"]["enabled"], False, why)
+            self.assertIn(why, s["rig_input"]["refused"])
             self.assertEqual(len(notes), 1, (why, notes))
             self.assertIn(why, notes[0])
         exact = b" " * (config.MAX_CONFIG_BYTES - 14) + b'{"port":50001}'           # exactly 1 MB is read
@@ -2006,10 +2009,13 @@ class ThemeSettings(unittest.TestCase):
             (d / config.CONFIG_NAME).mkdir()
             s, notes = config.load_settings(d)
             # Every default but the telemetry stream's, which a file that cannot be read turns off
-            # (the user's decision, 2026-11-29: tests/test_readouts_service.py, TheSwitch).
+            # (the user's decision, 2026-11-29: tests/test_readouts_service.py, TheSwitch), and the
+            # rig's buttons', off with the reason then (stage M2).
             self.assertEqual(s["telemetry"]["enabled"], False)
-            self.assertEqual({k: v for k, v in s.items() if k != "telemetry"},
-                             {k: v for k, v in config.DEFAULTS.items() if k != "telemetry"})
+            self.assertEqual(s["rig_input"]["enabled"], False)
+            self.assertIn("could not be read", s["rig_input"]["refused"])
+            self.assertEqual({k: v for k, v in s.items() if k not in ("telemetry", "rig_input")},
+                             {k: v for k, v in config.DEFAULTS.items() if k not in ("telemetry", "rig_input")})
             self.assertEqual(len(notes), 1)
             self.assertIn("could not be read", notes[0])
 
