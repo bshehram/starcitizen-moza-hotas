@@ -630,6 +630,28 @@ def close_windows(pid, verify=None):
     return posted
 
 
+def visible_window_count(pids):
+    """How many visible top-level windows belong to the processes `pids`, found with `EnumWindows`
+    and `GetWindowThreadProcessId` (stage L1: whether the RSI Launcher still shows a window). Read
+    only: nothing is sent to any window and no process is opened. None when it cannot be told (off
+    Windows, or `EnumWindows` failed)."""
+    if not IS_WINDOWS:
+        return None
+    want = {p for p in pids if isinstance(p, int) and not isinstance(p, bool) and p not in (0, SYSTEM_PID)}
+    count = [0]
+
+    def one(hwnd, _data):
+        if _window_pid(hwnd) in want and _user32.IsWindowVisible(hwnd):
+            count[0] += 1
+        return True
+
+    if not want:
+        return 0
+    if not _user32.EnumWindows(_WNDENUMPROC(one), 0):
+        return None
+    return count[0]
+
+
 # ------------------------------------------------------------------------- shortcuts
 
 if IS_WINDOWS:

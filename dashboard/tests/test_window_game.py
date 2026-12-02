@@ -248,7 +248,7 @@ class GameCase(unittest.TestCase):
         self.profile = self.inst.dir / "profile"
 
     def service(self, with_game="side", close=0.02, running=False, mode="live", displays=2, retry_ms=500, check=0.2,
-                terminal=False):
+                terminal=False, launcher=None):
         s = ts.settings(process_check_seconds=check, poll_seconds=0.25, port=self.inst.port, retry_ms=retry_ms,
                         state_save_seconds=2.0)
         s["window"] = {"browser": str(self.fake.program), "profile": str(self.profile), "with_game": with_game,
@@ -258,10 +258,15 @@ class GameCase(unittest.TestCase):
             s["terminal"] = dict(config.DEFAULTS["terminal"], enabled=True, program=PYTHON, brief=None, autostart=False)
             lead = [str(lib.TESTS / "terminal_standin.py"), "raw"]
         probe = ts.Probe(running)
+        if launcher is not None:   # stage L1: close_with_launcher on, the launcher's processes the probe's to give
+            s["window"]["close_with_launcher"] = True
+            probe = LauncherProbe(running, launcher)
         svc = Service(self.inst.data, self.inst.log, s, mode=mode, probe=probe, names=lib.NAMES, terminal_lead=lead)
         svc.gamewin.launcher = self.fake.launcher
         svc.gamewin.monitors = lambda: DISPLAYS[displays]
         svc.gamewin.CLOSE_CHECK_SECONDS = 1.5
+        svc.gamewin.launcher_windows = lambda pids: 1        # stage L1: no real window is ever counted
+        svc.gamewin.LAUNCHER_GONE_SECONDS = 0.5              # stage L1: looks 0.2 s apart, not 10 s
         t, out = ts.run_in_thread(svc)
         self.addCleanup(self.stop, svc, t)
         self.assertTrue(h.wait_until(lambda: service.port_answering(self.inst.port), 15), "the service answers")
@@ -646,6 +651,121 @@ class HeldWithTheGame(GameCase):
         self.fake.wait(proc, "closed", 10)
         self.assertTrue(h.wait_until(lambda: not self.win(svc)["held"], 5))
         self.assertIn("asked the window it opened", self.log())
+
+
+# ---------------------------------------------------------------------------- stage L1: the RSI Launcher
+
+LAUNCHER_EXITED = "window: the RSI Launcher has exited: "
+
+
+class LauncherProbe(ts.Probe):
+    """ts.Probe that also gives the RSI Launcher's processes of each look (stage L1): `launcher` is
+    the ids the next look finds (empty: none), set in `launcher_pids` by `running()`, as the real
+    probe does from the same snapshot of the process list. `looks` counts the looks."""
+
+    def __init__(self, running=False, launcher=()):
+        super().__init__(running)
+        self.launcher = tuple(launcher)
+        self.launcher_pids = None
+        self.looks = 0
+
+    def running(self):
+        self.launcher_pids = tuple(self.launcher)
+        self.looks += 1
+        return super().running()
+
+    def wait_looks(self, n, seconds=15.0):
+        start = self.looks
+        return h.wait_until(lambda: self.looks >= start + n, seconds, 0.02)
+
+
+class WithTheLauncher(GameCase):
+    """Stage L1 (design/modes/MODES.md §3) through the service, with the stand-in window: the RSI
+    Launcher's exit asks the window the service opened to close, once per exit; a window `open`
+    started is never closed. The game-exit delay is 5 min in each, so only the launcher can close."""
+
+    def test_1_seen_then_gone_two_looks_closes_its_window_once(self):
+        svc, probe = self.service(close=5.0, launcher=(4242,))
+        probe.on = True
+        proc = self.owned(svc)
+        self.assertTrue(probe.wait_looks(2))
+        self.assertEqual(self.win(svc)["launcher"], {"seen": True, "running": True, "exited": None})
+        probe.on = False                                          # the game exits: its close is 5 min away
+        self.assertTrue(h.wait_until(lambda: self.win(svc)["close_due"], 10), self.win(svc))
+        self.assertTrue(probe.wait_looks(3))
+        self.assertFalse(self.fake.has(proc, "closed"), "the launcher still runs: nothing yet")
+        probe.launcher = ()                                       # the launcher has exited
+        self.fake.wait(proc, "closed", 15)
+        self.fake.wait(proc, "exited", 10)
+        self.assertTrue(probe.wait_looks(6))                      # more looks without it: nothing more
+        log = self.log()
+        self.assertEqual(log.count(LAUNCHER_EXITED), 1, log)
+        self.assertIn(LAUNCHER_EXITED + "the window it opened (", log)
+        self.assertIn("is asked to close now, in place of the close set for the game's exit", log)
+        self.assertEqual(log.count("asked the window it opened"), 1, log)
+        self.assertIn("to close: WM_CLOSE to 1 window, after the RSI Launcher exited", log)
+        st = self.win(svc)
+        self.assertEqual((st["launcher"]["seen"], st["launcher"]["running"]), (True, False))
+        self.assertTrue(st["launcher"]["exited"])
+        self.assertIsNone(st["close_due"])
+        self.assertEqual(h.status(self.inst.port)["window"]["launcher"], st["launcher"], "/api/status says the same")
+
+    def test_7_a_window_opened_by_open_is_never_closed(self):
+        self.cli_fake = to.FakeBrowser(self.inst.dir)
+        self.addCleanup(self.cli_fake.release)
+        self.cli_fake.behave(lockfile=True, page=True, linger=60)
+        svc, probe = self.service(with_game="always", close=5.0, displays=1, launcher=(4242,))
+        Race.write_config(self)
+        r = subprocess.run(Race.open_cmd(self), cwd=str(h.REPO), capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=90, env=to.open_env())
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(len(self.cli_fake.wait_calls(1)), 1)
+        self.assertTrue(h.wait_until(lambda: (h.status(self.inst.port) or {}).get("pages") == 1, 10))
+        probe.on = True
+        self.assertTrue(h.wait_until(lambda: "already open" in self.win(svc)["last"], 20), self.win(svc))
+        probe.on = False
+        self.assertTrue(h.wait_until(lambda: not svc.game_running, 10))
+        with mock.patch.object(winutil, "close_windows", wraps=winutil.close_windows) as close:
+            probe.launcher = ()
+            self.assertTrue(probe.wait_looks(6))
+            self.assertEqual(close.call_count, 0)
+        log = self.log()
+        self.assertIn(LAUNCHER_EXITED + "the service has no window of its own open, so nothing is closed", log)
+        self.assertNotIn("asked the window", log)
+        self.assertIsNone(self.win(svc)["own"])
+        self.assertIsNone(self.win(svc)["close_due"])
+        self.assertEqual(self.fake.launched, [])
+        self.assertEqual(len(self.cli_fake.calls()), 1)
+
+    def test_8_each_exit_closes_the_window_then_open_once(self):
+        """The first exit closes the first window; a window opened after it (the game again) is not
+        closed by that exit; the launcher seen again and gone again closes the second."""
+        svc, probe = self.service(close=5.0, launcher=(4242,))
+        probe.on = True
+        first = self.owned(svc)
+        probe.on = False
+        self.assertTrue(h.wait_until(lambda: self.win(svc)["close_due"], 10), self.win(svc))
+        probe.launcher = ()
+        self.fake.wait(first, "exited", 20)
+        self.assertTrue(h.wait_until(lambda: self.win(svc)["own"] is None, 10), self.win(svc))
+        probe.on = True                                           # the game again, the launcher still gone
+        self.assertTrue(h.wait_until(lambda: len(self.fake.launched) == 2, 20), self.win(svc))
+        second = self.owned(svc)
+        self.assertIsNot(second, first)
+        probe.on = False
+        self.assertTrue(h.wait_until(lambda: self.win(svc)["close_due"], 10), self.win(svc))
+        self.assertTrue(probe.wait_looks(6))
+        self.assertFalse(self.fake.has(second, "closed"), "one exit, one close: the second window stays")
+        self.assertEqual(self.log().count(LAUNCHER_EXITED), 1)
+        probe.launcher = (4343,)                                  # a new launch of the launcher ...
+        self.assertTrue(probe.wait_looks(2))
+        self.assertFalse(self.fake.has(second, "closed"))
+        probe.launcher = ()                                       # ... and its exit
+        self.fake.wait(second, "exited", 20)
+        self.assertTrue(probe.wait_looks(4))
+        log = self.log()
+        self.assertEqual(log.count(LAUNCHER_EXITED), 2, log)
+        self.assertEqual(log.count("asked the window it opened"), 2, log)
 
 
 @unittest.skipUnless(winutil.IS_WINDOWS, "Windows")
@@ -1284,6 +1404,477 @@ class Findings(unittest.TestCase):
             gw2._open_for_game(False)
         self.assertFalse(gw2._opening)
         self.assertEqual(gw2.next_due(), mono.t + 60.0)
+
+
+# ---------------------------------------------------------------------------- stage L1, no processes
+
+def launcher_window(mono, own=True, opens=False, **win):
+    """A GameWindow with close_with_launcher on, "off" for the game (its return opens nothing) or,
+    with `opens`, game_window's own "always" with a browser that does not exist, a window of its own
+    (REC) unless `own` is False, the launcher's windows counted as one, and `_close` recorded:
+    (the list of (pid, why) it was asked, the GameWindow)."""
+    win = dict({"close_with_launcher": True}, **win)
+    gw = game_window(mono, **win) if opens else game_window(mono, **dict({"with_game": "off"}, **win))
+    gw.launcher_windows = lambda pids: 1
+    if own:
+        gw._own = dict(REC)
+    asked = []
+    gw._close = lambda rec, why="game": asked.append((rec["pid"], why))
+    return asked, gw
+
+
+def notes(gw):
+    return gw.log.lines
+
+
+@unittest.skipUnless(winutil.IS_WINDOWS, "Windows")
+class LauncherExit(unittest.TestCase):
+    """Stage L1 (design/modes/MODES.md §3) in `GameWindow` alone: the launcher's exit, what it does
+    with the game running or not, the hold, a pending close, an opener deciding, the setting off.
+    Nothing reaches Windows: `_close` is recorded."""
+
+    def setUp(self):
+        self.mono = Mono()
+
+    def gone(self, gw, looks=2, step=10.0):
+        """Looks that find no launcher, `step` seconds apart (process_check_seconds' default)."""
+        for _ in range(looks):
+            self.mono.t += step
+            gw.launcher_seen(())
+
+    def exited_lines(self, gw):
+        return [x for x in notes(gw) if x.startswith("window: the RSI Launcher has exited: ")]
+
+    def test_2_one_look_without_it_then_back_does_nothing(self):
+        asked, gw = launcher_window(self.mono)
+        gw.launcher_seen((11,))
+        for _ in range(3):
+            self.gone(gw, 1)                                      # one look without it, 10 s on (a 3.4 s restart) ...
+            self.mono.t += 10
+            gw.launcher_seen((12, 13))                            # ... and it is back: the count starts again
+            gw.tick()
+        self.assertEqual((asked, gw.next_due(), self.exited_lines(gw)), ([], None, []))
+        self.assertEqual(gw.status()["launcher"], {"seen": True, "running": True, "exited": None})
+        self.gone(gw)
+        gw.tick()
+        self.assertEqual(asked, [(REC["pid"], "launcher")], "two looks in a row without it are its exit")
+
+    def test_3_never_seen_does_nothing(self):
+        """A service started after the launcher closed, or one that never saw it."""
+        asked, gw = launcher_window(self.mono)
+        self.gone(gw, 6)
+        gw.tick()
+        self.assertEqual((asked, gw.next_due(), notes(gw)), ([], None, []))
+        self.assertEqual(gw.status()["launcher"], {"seen": False, "running": False, "exited": None})
+
+    def test_4_gone_while_the_game_runs_closes_at_the_games_exit(self):
+        for delay in (1.0, 0):                                    # 0: never after the game, but the launcher closes it
+            asked, gw = launcher_window(self.mono, close_after_game_minutes=delay)
+            gw.launcher_seen((11,))
+            gw.game_started()
+            self.gone(gw)
+            self.assertEqual(len(self.exited_lines(gw)), 1)
+            self.assertIn("the game still runs, so the window it opened (Edge, pid %d) is asked to close as soon as "
+                          "the game exits" % REC["pid"], notes(gw)[-1])
+            self.mono.t += 300
+            gw.tick()
+            self.assertEqual((asked, gw.next_due()), ([], None), "nothing while the game runs")
+            gw.game_ended()
+            self.assertEqual(gw.next_due(), self.mono.t, "at once, not after the delay")
+            gw.tick()
+            self.assertEqual(asked, [(REC["pid"], "launcher")], delay)
+            self.assertIn("the game is not running, and the RSI Launcher has exited: the window it opened", notes(gw)[-1])
+
+    def test_4b_the_game_back_first_keeps_the_window(self):
+        asked, gw = launcher_window(self.mono)
+        gw.launcher_seen((11,))
+        gw.game_started()
+        self.gone(gw)
+        gw.game_ended()
+        gw.game_started()                                         # back before the close was made
+        gw.tick()
+        self.assertEqual((asked, gw.next_due()), ([], None))
+        gw.game_ended()                                           # the launcher's close is used up: the delay again
+        self.assertEqual(gw.next_due(), self.mono.t + 60.0)
+
+    def test_4c_the_launcher_running_again_during_the_game_cancels_it(self):
+        asked, gw = launcher_window(self.mono)
+        gw.launcher_seen((11,))
+        gw.game_started()
+        self.gone(gw)
+        gw.launcher_seen((12,))
+        self.assertIn("the RSI Launcher is running again", notes(gw)[-1])
+        gw.game_ended()
+        self.assertEqual(gw.next_due(), self.mono.t + 60.0, "the game's own delay")
+
+    def test_4d_no_window_of_its_own_while_the_game_runs_leaves_nothing_behind(self):
+        asked, gw = launcher_window(self.mono, own=False)
+        gw.launcher_seen((11,))
+        gw.game_started()
+        self.gone(gw)
+        self.assertIn("no window of its own open, so nothing is closed", notes(gw)[-1])
+        gw._own = dict(REC)                                       # a window that is its own later on
+        gw.game_ended()
+        self.assertEqual(gw.next_due(), self.mono.t + 60.0, "not at once")
+
+    def test_4e_the_game_back_while_an_opener_decides_drops_it(self):
+        asked, gw = launcher_window(self.mono)
+        gw._opening = True                                        # the game came and went; an opener decides
+        gw.launcher_seen((11,))
+        self.gone(gw)
+        gw.game_started()                                         # the game back before the opener is done
+        with gw._lk:
+            gw._opening = False                                   # the opener's own last step, with the game running
+        gw.game_ended()
+        self.assertEqual(gw.next_due(), self.mono.t + 60.0, "the game's own delay: that exit was not this one")
+
+    def test_4f_an_exit_that_closes_nothing_leaves_nothing_behind(self):
+        """However the exit's close comes to nothing (no window of its own after the opener, or the
+        game's exit with none), a later look that finds the launcher says nothing about it."""
+        def refused_opener(gw):                                   # the opener's early way out: no browser
+            with mock.patch.object(window, "find_browser", return_value=None):
+                gw._open_for_game(False)
+
+        def already_open(gw):                                     # the opener's last step: not its own
+            with mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")), \
+                    mock.patch.object(window, "open_window", return_value={"outcome": "already_open", "pages": 1}):
+                gw._open_for_game_inner(False)
+        for game, opener in ((True, refused_opener), (False, refused_opener), (False, already_open)):
+            asked, gw = launcher_window(self.mono, own=False, opens=True)
+            gw.monitors = lambda: []
+            gw._game, gw._opening = game, True
+            gw.launcher_seen((11,))
+            self.gone(gw)
+            opener(gw)
+            if game:
+                gw.game_ended()
+            gw.launcher_seen((12,))
+            self.assertFalse([x for x in notes(gw) if "running again" in x], (game, opener.__name__))
+            self.assertEqual((asked, gw.next_due()), ([], None), (game, opener.__name__))
+
+    def test_5_a_busy_terminal_holds_the_close_until_it_is_free(self):
+        asked, gw = launcher_window(self.mono)
+        busy = [True]
+        gw.hold = lambda: busy[0]
+        gw.launcher_seen((11,))
+        self.gone(gw)
+        gw.tick()
+        self.assertEqual(asked, [])
+        self.assertTrue(gw.status()["held"])
+        self.assertIn("the RSI Launcher has exited, but the terminal is in use: the window stays open", notes(gw)[-1])
+        self.mono.t += gw.HOLD_SECONDS
+        gw.tick()
+        self.assertEqual(asked, [])
+        self.assertEqual(sum("the terminal is in use" in x for x in notes(gw)), 1, "one note for the hold")
+        busy[0] = False
+        self.mono.t += gw.HOLD_SECONDS
+        gw.tick()
+        self.assertEqual(asked, [(REC["pid"], "launcher")])
+        self.assertFalse(gw.status()["held"])
+
+    def test_5b_the_launcher_back_drops_a_close_the_hold_keeps(self):
+        """Review T170 F1 (its probe P1): the exit's close, held by a busy terminal, is dropped when
+        the launcher runs again, as the wait for the game's exit is (decision 2); the game's own
+        close, from when the game exited, comes back."""
+        asked, gw = launcher_window(self.mono)
+        busy = [True]
+        gw.hold = lambda: busy[0]
+        gw.launcher_seen((11,))
+        gw.game_started()
+        gw.game_ended()
+        gone_at = self.mono.t
+        self.gone(gw)
+        gw.tick()
+        self.assertEqual(asked, [])
+        self.assertTrue(gw.status()["held"])
+        gw.launcher_seen((12,))                                   # the launcher is back (reopened, or an update)
+        self.assertIn("the RSI Launcher is running again: the close its exit set is dropped",
+                      [x for x in notes(gw) if "running again" in x][-1])
+        self.assertFalse(gw.status()["held"])
+        self.assertEqual(gw.next_due(), gone_at + 60.0, "the game's own close, from the game's exit")
+        busy[0] = False
+        self.mono.t = gone_at + 59
+        gw.tick()
+        self.assertEqual(asked, [], "not at the hold's end: the launcher's close is gone")
+        self.mono.t = gone_at + 60
+        gw.tick()
+        self.assertEqual(asked, [(REC["pid"], "game")])
+
+    def test_3b_fast_looks_still_ride_through_a_restart(self):
+        """Review T170 F3: with process_check_seconds at 2, two looks fit inside the 3.4 s restart
+        seen on 2026-12-02; the exit also needs 10 s since a look last found the launcher."""
+        asked, gw = launcher_window(self.mono)
+        gw.launcher_seen((11,))
+        self.gone(gw, 2, step=2.0)                                # 4 s without it: a restart, not an exit
+        self.mono.t += 2.0
+        gw.launcher_seen((12,))                                   # back after the restart
+        self.gone(gw, 4, step=2.0)                                # 8 s since it was last seen
+        gw.tick()
+        self.assertEqual((asked, self.exited_lines(gw)), ([], []))
+        self.gone(gw, 1, step=2.0)                                # 10 s: its exit
+        self.assertEqual(len(self.exited_lines(gw)), 1)
+        gw.tick()
+        self.assertEqual(asked, [(REC["pid"], "launcher")])
+
+    def test_4g_an_exit_in_the_game_then_its_end_while_an_opener_decides(self):
+        """Review T170 F2 (its probe P2, mutant X1): the launcher exits while the game runs, the game
+        ends while the opener still decides, and the opener ends with a window of its own: the close
+        is due at once."""
+        asked, gw = launcher_window(self.mono, own=False, opens=True)
+        gw.monitors = lambda: []
+        gw._game, gw._opening = True, True
+        gw.launcher_seen((11,))
+        self.gone(gw)
+        gw.game_ended()                                           # the opener still decides
+
+        def opened(*a, **k):
+            return {"outcome": "opened", "owned": True, "pid": REC["pid"], "created": 50.0, "name": "msedge.exe",
+                    "pages": 0, "text": "", "ticket": False}
+        with mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")), \
+                mock.patch.object(window, "open_window", side_effect=opened):
+            gw._open_for_game(False)
+        self.assertEqual(gw.next_due(), self.mono.t, "at once")
+        gw.tick()
+        self.assertEqual(asked, [(REC["pid"], "launcher")])
+
+    def test_6_a_pending_game_exit_close_is_replaced_by_the_launchers(self):
+        asked, gw = launcher_window(self.mono)
+        gw.launcher_seen((11,))
+        gw.game_started()
+        gw.game_ended()
+        self.assertEqual(gw.next_due(), self.mono.t + 60.0)
+        self.mono.t += 5
+        self.gone(gw)
+        self.assertEqual(gw.next_due(), self.mono.t, "now, in place of the game's")
+        self.assertIn("in place of the close set for the game's exit", notes(gw)[-1])
+        gw.tick()
+        self.assertEqual(asked, [(REC["pid"], "launcher")])
+        self.gone(gw, 4)
+        self.mono.t += 120
+        gw.tick()
+        self.assertEqual(asked, [(REC["pid"], "launcher")], "one close: the game's is not left behind")
+        self.assertEqual(len(self.exited_lines(gw)), 1)
+
+    def test_an_opener_still_deciding_sets_the_close_when_it_is_done(self):
+        asked, gw = launcher_window(self.mono, own=False, opens=True)
+        gw.monitors = lambda: []
+        gw._opening = True                                        # the game came and went; the opener decides
+        gw.launcher_seen((11,))
+        self.gone(gw)
+        self.assertIsNone(gw.next_due())
+        self.assertIn("once the opener is done", notes(gw)[-1])
+
+        def opened(*a, **k):
+            return {"outcome": "opened", "owned": True, "pid": REC["pid"], "created": 50.0, "name": "msedge.exe",
+                    "pages": 0, "text": "", "ticket": False}
+        with mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")), \
+                mock.patch.object(window, "open_window", side_effect=opened):
+            gw._open_for_game(False)
+        self.assertEqual(gw.next_due(), self.mono.t, "at once, not after the delay")
+        gw.tick()
+        self.assertEqual(asked, [(REC["pid"], "launcher")])
+
+    def test_the_close_says_why(self):
+        """The real `_close`, nothing reaching Windows: one WM_CLOSE, and the note names the launcher."""
+        gw = game_window(self.mono, with_game="off", close_with_launcher=True)
+        gw.launcher_windows = lambda pids: 1
+        gw._own = dict(REC)
+        gw.launcher_seen((11,))
+        self.gone(gw)
+        a, b, c, post = windows_seen({1001: REC["pid"]})
+        with a, b, c, post as posted, \
+                mock.patch.object(winutil, "process_table", return_value=[(REC["pid"], "msedge.exe", 50.0)]):
+            gw.tick()
+            self.assertEqual(posted.call_count, 1)
+            self.assertIn("to close: WM_CLOSE to 1 window, after the RSI Launcher exited", gw.status()["last"])
+            self.gone(gw, 3)
+            gw.tick()
+            self.assertEqual(posted.call_count, 1)
+
+    def test_10_off_does_nothing(self):
+        for value in (False, None, "true", 1):
+            asked, gw = launcher_window(self.mono, close_with_launcher=value)
+            self.assertFalse(gw.with_launcher, value)
+            gw.launcher_seen((11,))
+            self.gone(gw, 4)
+            gw.tick()
+            self.assertEqual((asked, gw.next_due(), notes(gw), gw.status()["launcher"]), ([], None, [], None), value)
+
+    def test_10b_a_replay_does_nothing(self):
+        asked, gw = launcher_window(self.mono)
+        gw.enabled = False
+        gw.launcher_seen((11,))
+        self.gone(gw)
+        gw.tick()
+        self.assertEqual((asked, notes(gw), gw.status()["launcher"]), ([], [], None))
+
+    def test_a_launcher_with_no_window_for_a_minute_is_said_once(self):
+        """Review T166 finding 8: its processes stay with no window shown (the tray, or one that stays
+        after a quit): one line after a minute, once per such stretch."""
+        asked, gw = launcher_window(self.mono)
+        shown = [1]
+        gw.launcher_windows = lambda pids: shown[0]
+
+        def bare_lines():
+            return [x for x in notes(gw) if "has shown no window" in x]
+        gw.launcher_seen((11, 12, 13))
+        shown[0] = 0
+        gw.launcher_seen((11, 12, 13))                            # the stretch starts
+        for dt in (10, 30, 19):
+            self.mono.t += dt
+            gw.launcher_seen((11, 12, 13))
+        self.assertEqual(bare_lines(), [], "under a minute")
+        self.mono.t += 1
+        gw.launcher_seen((11, 12, 13))
+        self.assertEqual(len(bare_lines()), 1)
+        self.assertIn("window: the RSI Launcher has shown no window for 60 s, but 3 processes of its name still run: "
+                      "the launcher counts as running", bare_lines()[0])
+        for _ in range(10):
+            self.mono.t += 10
+            gw.launcher_seen((11,))
+        self.assertEqual(len(bare_lines()), 1, "once per stretch")
+        shown[0] = None                                           # not known: nothing changes
+        self.mono.t += 10
+        gw.launcher_seen((11,))
+        shown[0] = 2                                              # a window again: the stretch ends
+        gw.launcher_seen((11,))
+        shown[0] = 0
+        for _ in range(7):
+            self.mono.t += 10
+            gw.launcher_seen((11,))
+        self.assertEqual(len(bare_lines()), 2)
+        self.assertIn("1 process of its name still runs", bare_lines()[1])
+        self.assertEqual((asked, gw.next_due(), gw.status()["launcher"]["running"]), ([], None, True))
+        gw.launcher_seen(())                                      # gone for a look: the stretch ends
+        for _ in range(6):
+            self.mono.t += 10
+            gw.launcher_seen((11,))
+        self.assertEqual(len(bare_lines()), 2, "a new stretch from its return: 50 s so far")
+        self.mono.t += 10
+        gw.launcher_seen((11,))
+        self.assertEqual(len(bare_lines()), 3, "a new stretch from its return: 60 s")
+        shown[0] = 2
+        gw.launcher_seen((11,))
+        shown[0] = None                                           # never known: no stretch begins
+        for _ in range(8):
+            self.mono.t += 10
+            gw.launcher_seen((11,))
+        self.assertEqual(len(bare_lines()), 3)
+
+    def test_a_window_count_that_raises_changes_nothing_else(self):
+        asked, gw = launcher_window(self.mono)
+
+        def boom(pids):
+            raise OSError("no windows")
+        gw.launcher_windows = boom
+        gw.launcher_seen((11,))
+        self.gone(gw)
+        gw.tick()
+        self.assertEqual(asked, [(REC["pid"], "launcher")])
+
+
+class LauncherSettings(unittest.TestCase):
+    """Stage L1's two settings, and the service's side of the look: one snapshot gives both."""
+
+    def test_10_a_bad_setting_takes_its_default_with_a_note(self):
+        self.assertEqual((config.DEFAULTS["window"]["close_with_launcher"], config.DEFAULTS["window"]["launcher_process"]),
+                         (False, "RSI Launcher.exe"))
+        with lib.TempDir() as d:
+            for bad, name in (("yes", "C:\\Launcher\\RSI Launcher.exe"), (1, "a/b.exe"), (None, ""),
+                              ("true", " RSI Launcher.exe"), ([], "x\x00.exe"), ({}, ".."), (0, "RSI Launcher.exe:x")):
+                (d / "config.json").write_text(json.dumps({"window": {"close_with_launcher": bad,
+                                                                      "launcher_process": name,
+                                                                      "browser": "x.exe"}}), encoding="utf-8")
+                s, n = config.load_settings(d)
+                self.assertEqual((s["window"]["close_with_launcher"], s["window"]["launcher_process"],
+                                  s["window"]["browser"]), (False, "RSI Launcher.exe", "x.exe"), bad)
+                self.assertEqual(n, ["setting 'window.close_with_launcher' has the wrong type or is out of range; "
+                                     "using False",
+                                     "setting 'window.launcher_process' has the wrong type or is out of range; "
+                                     "using 'RSI Launcher.exe'"], bad)
+            for good, name in ((True, "RSI Launcher.exe"), (False, "Other Launcher.exe"), (True, "x" * 64)):
+                (d / "config.json").write_text(json.dumps({"window": {"close_with_launcher": good,
+                                                                      "launcher_process": name}}), encoding="utf-8")
+                s, n = config.load_settings(d)
+                self.assertEqual((s["window"]["close_with_launcher"], s["window"]["launcher_process"], n),
+                                 (good, name, []))
+            (d / "config.json").write_text(json.dumps({"window": {"launcher_process": "x" * 65}}), encoding="utf-8")
+            self.assertEqual(config.load_settings(d)[0]["window"]["launcher_process"], "RSI Launcher.exe")
+
+    def test_one_snapshot_gives_the_game_and_the_launcher(self):
+        table = [(10, "StarCitizen_Launcher.exe"), (11, "scdashfake-l1-launcher.EXE"), (12, "scdashfake-l1-launcher.exe"),
+                 (13, "scdashfake-l1-game.exe"), (14, "Uninstall scdashfake-l1-launcher.exe")]   # T170 X6: never a part
+        with mock.patch.object(winutil, "process_list", return_value=table) as plist:
+            p = service.ProcessProbe("scdashfake-l1-game.exe", launcher="scdashfake-l1-launcher.exe")
+            self.assertTrue(p.running())
+            self.assertEqual((p.launcher_pids, plist.call_count), ((11, 12), 1), "one snapshot for both")
+            plist.return_value = table[:1]
+            self.assertFalse(p.running())
+            self.assertEqual(p.launcher_pids, ())
+            plist.side_effect = OSError("no list")
+            with self.assertRaises(OSError):
+                p.running()
+            self.assertIsNone(p.launcher_pids, "a look that failed found nothing, not \"none\"")
+            q = service.ProcessProbe("scdashfake-l1-game.exe")
+            self.assertIsNone(q.launcher)
+            self.assertIsNone(q.launcher_pids)
+
+    @unittest.skipUnless(winutil.IS_WINDOWS, "window enumeration is Windows")
+    def test_the_window_count_counts_visible_windows_of_those_processes_only(self):
+        a, b, _c, post = windows_seen({1001: 11, 1002: 11, 1003: 12, 1004: 99, 1005: 4, 1006: 0})
+        visible = {1001: 1, 1002: 0, 1003: 1, 1004: 1, 1005: 1, 1006: 1}
+        with a, b, post as posted, mock.patch.object(winutil._user32, "IsWindowVisible",
+                                                     side_effect=lambda hwnd: visible[hwnd]):
+            self.assertEqual(winutil.visible_window_count((11, 12)), 2)
+            self.assertEqual(winutil.visible_window_count([11]), 1)
+            self.assertEqual(winutil.visible_window_count((99, 4, 0)), 1, "never the system's ids")
+            self.assertEqual(winutil.visible_window_count(()), 0)
+            self.assertEqual(winutil.visible_window_count((True, "11")), 0)
+            self.assertEqual(posted.call_count, 0, "it sends nothing")
+        with mock.patch.object(winutil._user32, "EnumWindows", return_value=0):
+            self.assertIsNone(winutil.visible_window_count((11,)), "not known")
+
+    def test_the_services_first_look_counts(self):
+        """Review T170 X4: the look at the start (start_reading) is handed to the window too."""
+        inst = h.Instance()
+        self.addCleanup(inst.cleanup)
+        inst.write_log(h.log_bytes())
+        s = ts.settings()
+        s["window"] = dict(config.DEFAULTS["window"], close_with_launcher=True)
+        svc = Service(inst.data, inst.log, s, probe=LauncherProbe(False, (11,)), names=lib.NAMES)
+        try:
+            with mock.patch.object(svc.gamewin, "launcher_seen") as seen:
+                svc.start_reading()
+            self.assertEqual([c.args for c in seen.call_args_list], [((11,),)])
+        finally:
+            svc.close()
+
+    def test_10c_off_the_service_never_looks(self):
+        inst = h.Instance()
+        self.addCleanup(inst.cleanup)
+        made = []
+        try:
+            for value, mode, looked in ((False, "live", False), ("true", "live", False), (True, "replay", False),
+                                        (True, "live", True)):
+                s = ts.settings()
+                s["window"] = dict(config.DEFAULTS["window"], close_with_launcher=value)
+                svc = Service(inst.data, inst.log, s, mode=mode, names=lib.NAMES)
+                made.append(svc)
+                self.assertEqual(svc.launcher_looked, looked, (value, mode))
+                self.assertEqual(svc.probe.launcher, service.FENCED_LAUNCHER if looked else None, (value, mode))
+                probe = LauncherProbe(False, (11,))
+                svc.probe = probe
+                with mock.patch.object(svc.gamewin, "launcher_seen") as seen:
+                    probe.running()
+                    svc._launcher_look()
+                self.assertEqual(seen.call_count, 1 if looked else 0, (value, mode))
+                self.assertEqual(probe.launcher_pids, None if looked else (11,), "taken once")
+                with mock.patch.object(svc.gamewin, "launcher_seen") as seen:
+                    svc._launcher_look()                          # the same look is not taken twice
+                self.assertEqual(seen.call_count, 0)
+        finally:
+            for svc in made:
+                svc.close()
 
 
 # ---------------------------------------------------------------------------- the tests' own settings

@@ -285,7 +285,7 @@ helper processes it starts itself).
 
 ## The window with the game
 
-Two settings in `data/config.json`, under `"window"`, make the service follow the game:
+Settings in `data/config.json`, under `"window"`, make the service follow the game:
 
 - `"with_game"`: `"off"` (the default: only `open` and the shortcut open the window), `"side"`
   (open it when the game starts, but only on a second screen of the side monitor's size,
@@ -304,6 +304,13 @@ Two settings in `data/config.json`, under `"window"`, make the service follow th
   window stays. Only a window the service opened itself is closed: one you opened with `open` or
   the shortcut, or one the service found already open, is left alone. Nothing is ever forced
   shut.
+- `"close_with_launcher"`: `true` also asks the window the service opened to close when the RSI
+  Launcher exits: once per exit, 10 to 20 seconds after its last process has gone (a launcher that
+  restarts within a few seconds is ignored, and one that comes back undoes its exit). If the game
+  is still running then, nothing happens until the game exits, and the window closes at once
+  instead of after the delay above. A launcher that only hides in the tray is still running.
+  `false` (the default) never looks for it. `"launcher_process"` names its program
+  (`"RSI Launcher.exe"`).
 
 The service reads them when it starts, so run `stop` and `start` after a change. `status` shows
 a "Window" line with what it decided last.

@@ -43,6 +43,9 @@ and a process whose id, creation time or name no longer match the record is left
 Stage 4b-C (the terminal's window key, dashboard/STATE.md "The terminal"): a launch can carry a
 one-time ticket in the address's fragment (`open_window(ticket=)`), and a close that is due waits
 while the terminal is in use (`GameWindow(hold=)`).
+
+Stage L1 (design/modes/MODES.md §3): with `window.close_with_launcher`, the window the service
+opened is also asked to close, once, when the RSI Launcher exits (`GameWindow.launcher_seen`).
 """
 import hashlib
 import math
@@ -99,6 +102,17 @@ WITH_GAME = ("off", "side", "always")
 # checked, and after minutes of flying Windows may let it (T037; put to the user). True brings the
 # opening back, with its wait for the old page to reconnect (BUILD-HISTORY §11).
 OPEN_AT_SERVICE_START = False
+
+# Stage L1: the RSI Launcher's exit is this many looks in a row (process_check_seconds apart, 10 s)
+# that find no process of its name, after this service saw one, and at least
+# GameWindow.LAUNCHER_GONE_SECONDS (10 s) after the last look that found one: 10 to 20 s by
+# default, so a close and restart like the 3.4 s one seen on 2026-12-02 before the game is ridden
+# through, also with process_check_seconds as low as 2 (review T170, F3; MODES.md §3).
+LAUNCHER_GONE_LOOKS = 2
+# Stage L1, review T166 finding 8: whether every one of the launcher's processes ends at a quit has
+# not been seen; one that stays keeps the launcher "running". When its processes have shown no
+# visible window for this long while one of its name is still there, one line says so.
+LAUNCHER_BARE_SECONDS = 60.0
 
 # Where Chromium browsers keep their everyday profile: `User Data` under these folders (the maker's
 # folder, or None for any; the product folder's name starts with the second word, for the
@@ -895,10 +909,25 @@ class GameWindow:
     the service holds it now, live. A window it opens on the main screen ("always" with one
     display) then takes the forced layout's shape, by the rule `open` follows (`placement`); on a
     second display nothing changes. None (the default), a function that raises (logged once) or a
-    word that is not a forced layout is "Follow the window": today's landscape window."""
+    word that is not a forced layout is "Follow the window": today's landscape window.
+
+    Stage L1 (design/modes/MODES.md §3), with `close_with_launcher` true (false, the default, does
+    nothing): `launcher_seen(pids)` after each look at the process list, given the processes of
+    the launcher's name in that look. Its exit is LAUNCHER_GONE_LOOKS looks in a row with none
+    after this service saw one, and at least LAUNCHER_GONE_SECONDS after the last look that found
+    one; it counts once, and only a launcher seen again arms it again. Then, with a window of its
+    own: the game not running, the close is due now (in place of a close set for the game's exit,
+    whatever `close_after_game_minutes` says, 0 included); the game running, nothing, and the game's
+    exit sets the close at once (`_l_close`), unless the game comes back first; an opener still
+    deciding sets it when it is done. The hold applies to it as to any close. The launcher seen
+    running again undoes the exit: a close waiting for the game's exit, or one a hold still keeps,
+    is dropped, and the game's own rule applies again. No window of its own: nothing, now or later (a window
+    opened afterwards stays). Seam: `launcher_windows` (the visible windows of some processes, for
+    the line LAUNCHER_BARE_SECONDS gives)."""
 
     CLOSE_CHECK_SECONDS = 15.0
     HOLD_SECONDS = 60.0                    # stage 4b-C: a held close is looked at again this much later
+    LAUNCHER_GONE_SECONDS = 10.0           # stage L1: an exit needs this long since a look last found the launcher
 
     def __init__(self, settings, live, port, pages, log, mono=None, ticket=None, hold=None, drop_ticket=None,
                  orientation=None):
@@ -941,6 +970,19 @@ class GameWindow:
         self._hold_fault_said = False
         self.orientation = orientation   # T059: the page's Layout setting, live (a function), or None
         self._orientation_fault_said = False
+        # Stage L1: closing with the RSI Launcher (`launcher_seen`).
+        self.with_launcher = w.get("close_with_launcher") is True
+        self.launcher_windows = winutil.visible_window_count   # seam: visible windows of some processes, or None
+        self._close_why = "game"         # what the close set is for, in its notes: "game" or "launcher"
+        self._l_seen = False             # this service has seen the launcher running
+        self._l_armed = False            # seen since its last exit: an absence now can be an exit
+        self._l_running = None           # the last look found one (None before any look)
+        self._l_missing = 0              # looks in a row with none, while armed
+        self._l_last_seen = None         # (mono) the last look that found it
+        self._l_exited = None            # (wall clock) its last exit
+        self._l_close = False            # it exited while the game ran or an opener decided: the next close is at once
+        self._l_bare_since = None        # (mono) its processes have shown no visible window since
+        self._l_bare_said = False        # the line for that stretch is written
 
     # -------------------------------------------------------------- what the service calls
 
@@ -953,6 +995,7 @@ class GameWindow:
             if self._close_due is not None:
                 self._close_due = self._close_due_wall = None
                 self._note("the game is back: the window stays open")
+            self._l_close = False                      # stage L1: the game back keeps the window, as for any close
             if not self.enabled or self.with_game == "off":
                 return
             if restart and not OPEN_AT_SERVICE_START:
@@ -976,6 +1019,8 @@ class GameWindow:
             self._game = False
             self._gone_at = self.mono()
             self._schedule_close()
+            if not self._opening:
+                self._l_close = False                  # stage L1: used by the close above, or nothing to close
 
     def tick(self):
         """One turn of the main loop: a close that is due, and the look 15 s after it. Fast: one
@@ -984,6 +1029,7 @@ class GameWindow:
         with self._lk:
             close = self._close_due is not None and mono >= self._close_due and not self._game
             held = False
+            why = self._close_why                      # stage L1: "game" or "launcher", for the notes
             if close:
                 held = self._held_due is not None and self._close_due == self._held_due   # a hold that goes on
                 self._close_due = self._close_due_wall = self._held_due = None
@@ -1004,9 +1050,10 @@ class GameWindow:
                             self._close_due = self._held_due = mono + self.HOLD_SECONDS
                             self._close_due_wall = time.time() + self.HOLD_SECONDS
                             if not held:
-                                self._note("the game has exited, but the terminal is in use: the window stays open")
+                                self._note("%s, but the terminal is in use: the window stays open"
+                                           % ("the RSI Launcher has exited" if why == "launcher" else "the game has exited"))
                     return
-                self._close(rec)
+                self._close(rec, why)
 
     def _in_use(self):
         """Stage 4b-C: `hold()`, a fault counting as yes (a window left open harms nothing; one
@@ -1037,6 +1084,9 @@ class GameWindow:
             close_due = self._close_due_wall
             last, last_at = self._last, self._last_at
             held = self._held_due is not None and self._close_due == self._held_due    # stage 4b-C
+            launcher = ({"seen": self._l_seen, "running": self._l_running,             # stage L1
+                         "exited": iso(self._l_exited) if self._l_exited else None}
+                        if self.with_launcher and self.enabled else None)
         alive = False
         if own:
             try:
@@ -1047,7 +1097,8 @@ class GameWindow:
                 "follows_game": self.enabled and self.with_game != "off", "opening": opening,
                 "own": ({"pid": own["pid"], "name": own["name"], "opened": iso(own["opened"])} if own else None),
                 "own_open": alive, "close_due": iso(close_due) if close_due else None,
-                "last": hide_home(last), "last_at": iso(last_at) if last_at else None, "held": held}
+                "last": hide_home(last), "last_at": iso(last_at) if last_at else None, "held": held,
+                "launcher": launcher}
 
     # -------------------------------------------------------------- inside
 
@@ -1058,11 +1109,20 @@ class GameWindow:
         self._last, self._last_at = text, time.time()
 
     def _schedule_close(self, from_opener=False):
-        if self._own is None or self._game or self.close_after <= 0:
+        if self._own is None or self._game:
             return
         if not from_opener and self._opening:
             return                                     # the opener sets it when it is done (it sees the game gone)
+        if self._l_close:                              # stage L1: the launcher exited before: at once, whatever the delay
+            self._l_close = False
+            self._close_due, self._close_due_wall, self._close_why = self.mono(), time.time(), "launcher"
+            self._note("the game is not running, and the RSI Launcher has exited: the window it opened (%s, pid %d) "
+                       "is asked to close now" % (self._own["label"], self._own["pid"]))
+            return
+        if self.close_after <= 0:
+            return
         base = self._gone_at if self._gone_at is not None else self.mono()
+        self._close_why = "game"
         self._close_due = base + self.close_after * 60.0
         self._close_due_wall = time.time() + (self._close_due - self.mono())
         self._note("the game has exited: the window it opened (%s, pid %d) is asked to close at %s"
@@ -1116,6 +1176,7 @@ class GameWindow:
                     self._opening = False
                     if not self._game:
                         self._schedule_close(from_opener=True)
+                        self._l_close = False          # stage L1: used by that close, or nothing to close
 
     def _open_for_game_inner(self, restart):
         why = "the service started with the game running" if restart else "the game started"
@@ -1171,8 +1232,9 @@ class GameWindow:
             if not self._game:
                 # The game went while the opener was deciding: the close counts from when it went.
                 self._schedule_close(from_opener=True)
+                self._l_close = False                  # stage L1: used by that close, or nothing to close
 
-    def _close(self, rec):
+    def _close(self, rec, why="game"):
         table = winutil.process_table()
         if _same_process(rec, table) is None:
             with self._lk:
@@ -1189,9 +1251,104 @@ class GameWindow:
         with self._lk:
             self._check_due = self.mono() + self.CLOSE_CHECK_SECONDS
             self._check_rec = dict(rec)
-            self._note("asked the window it opened (%s, pid %d) to close: WM_CLOSE to %d window%s, %s after the "
-                       "game exited" % (rec["label"], rec["pid"], n, "" if n == 1 else "s",
-                                        "%g min" % self.close_after))
+            self._note("asked the window it opened (%s, pid %d) to close: WM_CLOSE to %d window%s, %s"
+                       % (rec["label"], rec["pid"], n, "" if n == 1 else "s",
+                          "after the RSI Launcher exited" if why == "launcher"
+                          else "%g min after the game exited" % self.close_after))
+
+    # -------------------------------------------------------------- stage L1: the RSI Launcher
+
+    def launcher_seen(self, pids):
+        """Stage L1 (design/modes/MODES.md §3): one look at the process list, the game check's own
+        snapshot, found these processes with the launcher's name (`pids`; empty: none). Nothing with
+        `close_with_launcher` off, or in a replay. The exit, LAUNCHER_GONE_LOOKS looks in a row with
+        none after a look that found one, and LAUNCHER_GONE_SECONDS since that look (review T170,
+        F3: with `process_check_seconds` at 2, two looks fit inside a 3.4 s restart), is taken once
+        (`_launcher_exited`); a look that finds one again undoes it (`_launcher_back`) and arms the
+        next. Fast: with a launcher running, one pass over the top-level windows (`launcher_windows`,
+        0.17 ms median measured by review T170), for the line LAUNCHER_BARE_SECONDS gives."""
+        if not self.with_launcher or not self.enabled:
+            return
+        pids = tuple(pids or ())
+        shown = None
+        if pids:
+            try:
+                shown = self.launcher_windows(pids)    # outside the lock: EnumWindows
+            except Exception:                          # noqa: BLE001 - only for the line below; never stops the look
+                shown = None
+        mono = self.mono()
+        with self._lk:
+            self._l_running = bool(pids)
+            if pids:
+                if not self._l_armed:
+                    self._launcher_back()
+                self._l_seen = self._l_armed = True
+                self._l_missing = 0
+                self._l_last_seen = mono
+                self._launcher_bare(shown, len(pids), mono)
+                return
+            self._l_bare_since, self._l_bare_said = None, False
+            if not self._l_armed:
+                return                                 # never seen by this service, or its exit already taken
+            self._l_missing += 1
+            if self._l_missing < LAUNCHER_GONE_LOOKS or mono - self._l_last_seen < self.LAUNCHER_GONE_SECONDS:
+                return                                 # a restart (3.4 s seen) is ridden through, however fast the looks
+            self._l_armed, self._l_missing = False, 0
+            self._l_exited = time.time()
+            self._launcher_exited()
+
+    def _launcher_back(self):
+        """Under the lock: the launcher running again after an exit was taken. That exit is undone
+        (decision 2, and review T170's F1): a close still waiting for the game's exit (`_l_close`),
+        or one its exit set that a busy terminal still holds, is dropped, with one note; the
+        window then follows the game's own rule again (the delay after its exit, when it has
+        exited)."""
+        if self._l_close:
+            self._l_close = False
+            self._note("the RSI Launcher is running again: the window is no longer closed at the game's exit")
+        elif self._close_due is not None and self._close_why == "launcher":
+            self._close_due = self._close_due_wall = self._held_due = None
+            self._note("the RSI Launcher is running again: the close its exit set is dropped")
+            self._schedule_close()                     # the game's own close, from when the game exited
+
+    def _launcher_exited(self):
+        """Under the lock: the launcher's exit, taken once. One note, `the RSI Launcher has exited: ...`."""
+        own = self._own
+        what = "the window it opened (%s, pid %d)" % (own["label"], own["pid"]) if own else None
+        if own is None and not self._opening:
+            self._note("the RSI Launcher has exited: the service has no window of its own open, so nothing is closed")
+        elif self._game:
+            self._l_close = True
+            self._note("the RSI Launcher has exited: the game still runs, so %s is asked to close as soon as the "
+                       "game exits" % (what or "the window being opened"))
+        elif self._opening:
+            self._l_close = True
+            self._note("the RSI Launcher has exited: the window being opened is asked to close once the opener is done")
+        else:
+            replaced = self._close_due is not None
+            self._close_due, self._close_due_wall, self._close_why = self.mono(), time.time(), "launcher"
+            self._note("the RSI Launcher has exited: %s is asked to close now%s"
+                       % (what, ", in place of the close set for the game's exit" if replaced else ""))
+
+    def _launcher_bare(self, shown, n, mono):
+        """Under the lock (review T166, finding 8): the launcher's processes (`n`) show no visible
+        window (`shown` 0; None: not known, nothing changes). After LAUNCHER_BARE_SECONDS of that,
+        one line, once per such stretch: a launcher in the tray, or a helper process that stays after
+        a quit, counts as running, and no exit is seen while it does. A window shown again ends the
+        stretch."""
+        if shown is None:
+            return
+        if shown:
+            self._l_bare_since, self._l_bare_said = None, False
+            return
+        if self._l_bare_since is None:
+            self._l_bare_since = mono
+        if not self._l_bare_said and mono - self._l_bare_since >= LAUNCHER_BARE_SECONDS:
+            self._l_bare_said = True
+            self.log.info("window: the RSI Launcher has shown no window for %d s, but %d process%s of its name still "
+                          "run%s: the launcher counts as running (in the tray, or a process that stays after a quit), "
+                          "so its exit is seen only once none is left",
+                          mono - self._l_bare_since, n, "" if n == 1 else "es", "s" if n == 1 else "")
 
     def _look_after_close(self, rec):
         still = _same_process(rec, winutil.process_table()) is not None

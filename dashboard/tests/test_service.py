@@ -1006,6 +1006,53 @@ class GameFence(Case):
                 self.assertTrue(service.ProcessProbe("StarCitizen.exe").running(),
                                 "without the fence the same table is the game: the mock is what the probe reads")
 
+    def test_an_instance_never_looks_for_the_real_launcher(self):
+        """Stage L1 (design/modes/MODES.md §3): the RSI Launcher's name is fenced as the game's is, so
+        no test instance with window.close_with_launcher can take the user's launcher for its own.
+        The table lists it (mocked: no process of that name is ever started)."""
+        table = self.TABLE + [(5151, "RSI Launcher.exe"), (5152, "rsi launcher.exe"), (5153, "scdashfake0000l1.exe"),
+                              (5154, "Uninstall RSI Launcher.exe")]   # review T170 X6: the whole name, never a part
+        with mock.patch.object(winutil, "process_list", return_value=table):
+            s = settings()
+            s["window"] = dict(config.DEFAULTS["window"], close_with_launcher=True)
+            svc = Service(self.inst.data, self.inst.log, s, names=lib.NAMES)     # no probe given
+            self.services.append(svc)
+            self.assertEqual(svc.settings["window"]["launcher_process"], "RSI Launcher.exe", "the setting is untouched")
+            self.assertEqual((svc.launcher_process, svc.probe.launcher), (service.FENCED_LAUNCHER,) * 2)
+            self.assertFalse(svc.probe.running())
+            self.assertEqual(svc.probe.launcher_pids, (), "the launcher in the table is not this test's")
+            for name in ("RSI LAUNCHER.EXE", r"C:\Program Files\Roberts Space Industries\RSI Launcher\RSI Launcher.exe",
+                         "x/rsi launcher.exe"):
+                self.assertEqual(service.fenced_launcher_name(name), service.FENCED_LAUNCHER, name)
+            stand_in = service.ProcessProbe("scdashfake0000t141.exe", launcher="scdashfake0000l1.exe")
+            self.assertTrue(stand_in.running())
+            self.assertEqual(stand_in.launcher_pids, (5153,), "a stand-in is looked for as given")
+            with mock.patch.dict(os.environ):
+                del os.environ[service.GAME_FENCE_ENV]
+                self.assertEqual(service.fenced_launcher_name("RSI Launcher.exe"), "RSI Launcher.exe")
+                real = service.ProcessProbe("StarCitizen.exe", launcher=service.fenced_launcher_name("RSI Launcher.exe"))
+                real.running()
+                self.assertEqual(real.launcher_pids, (5151, 5152),
+                                 "without the fence the same table is the launcher: the mock is what the probe reads")
+
+    def test_a_run_with_the_launcher_fenced_says_so_in_its_log(self):
+        self.inst.write_log(h.log_bytes())
+        for on, said in ((True, True), (False, False)):
+            s = settings()
+            s["window"] = dict(config.DEFAULTS["window"], close_with_launcher=on)
+            svc = Service(self.inst.data, self.inst.log, s, names=lib.NAMES)
+            self.services.append(svc)
+            t, out = run_in_thread(svc)
+            try:
+                self.assertTrue(h.wait_until(lambda: (service.read_json(svc.paths.run) or {}).get("port"), 10))
+            finally:
+                svc.request_stop()
+                t.join(15)
+            log = svc.paths.log.read_text(encoding="utf-8")
+            line = "SCDASH_TEST_NO_GAME is set: the RSI Launcher's process is never looked for"
+            self.assertEqual(log.count(line), 1 if said else 0, on)
+            svc.paths.log.unlink()
+
     def test_a_fenced_run_says_so_in_its_log(self):
         """Review T143: a run with the variable set never sees the game, and `status` still names the
         setting, so the start says it in the log. A probe given by the caller (a stand-in) says

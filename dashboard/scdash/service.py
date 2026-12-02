@@ -329,14 +329,42 @@ def fenced_game_name(name):
     return name
 
 
-class ProcessProbe:
-    """Is the game running? By its name in the system's process list; no process is opened."""
+# Stage L1 (design/modes/MODES.md §3): the RSI Launcher's name is fenced the same way, so no test
+# instance can take the user's running launcher for one of its own: under the tests a look for
+# config.LAUNCHER_PROCESS (any case, any folder before it) looks for FENCED_LAUNCHER instead. The
+# one place every look at the launcher takes its name from (`Service.launcher_process`; stage LW too).
+FENCED_LAUNCHER = "scdash-test-fenced-launcher.exe"
 
-    def __init__(self, name):
+
+def fenced_launcher_name(name):
+    """The name a look for the RSI Launcher uses: `name`, or FENCED_LAUNCHER for the real one's
+    under the tests."""
+    base = re.split(r"[\\/]", str(name or ""))[-1].lower()
+    if os.environ.get(GAME_FENCE_ENV) and base == config.LAUNCHER_PROCESS.lower():
+        return FENCED_LAUNCHER
+    return name
+
+
+class ProcessProbe:
+    """Is the game running? By its name in the system's process list; no process is opened.
+
+    Stage L1: with `launcher` (a name, already fenced), the same snapshot of the list also gives
+    the ids of the processes with that name, in `launcher_pids` (a tuple; None until a look has
+    read the list, and again from the start of each look, so a failed look leaves None)."""
+
+    def __init__(self, name, launcher=None):
         self.name = fenced_game_name(name)
+        self.launcher = launcher
+        self.launcher_pids = None
 
     def running(self):
-        return winutil.process_running(self.name)
+        if not self.launcher:
+            return winutil.process_running(self.name)
+        self.launcher_pids = None
+        plist = winutil.process_list()
+        want = self.launcher.lower()
+        self.launcher_pids = tuple(pid for pid, exe in plist if (exe or "").lower() == want)
+        return winutil.process_running(self.name, plist)
 
 
 def line_time(line):
@@ -943,7 +971,16 @@ class Service:
         self.log_path = Path(log_path) if log_path else None
         self.port = int(self.settings["port"])
         self.clock = clock or LiveClock()
-        self.probe = probe or ProcessProbe(self.settings["game_process"])
+        # Stage L1 (design/modes/MODES.md §3): the RSI Launcher's name, fenced under the tests, the one
+        # place every look at it takes the name from (stage LW reuses it); looked for in the game
+        # check's own snapshot only in a live instance with window.close_with_launcher.
+        wset = self.settings.get("window") if isinstance(self.settings.get("window"), dict) else {}
+        lname = wset.get("launcher_process")
+        self.launcher_process = fenced_launcher_name(lname if config.bare_file_name(lname)[0]
+                                                     else config.LAUNCHER_PROCESS)
+        self.launcher_looked = mode == "live" and wset.get("close_with_launcher") is True
+        self.probe = probe or ProcessProbe(self.settings["game_process"],
+                                           launcher=self.launcher_process if self.launcher_looked else None)
         self.feeder = feeder
         self.background = background
         self.replay_info = replay_info
@@ -1137,6 +1174,8 @@ class Service:
             # never see the game, and nothing else says so (`status` names the setting).
             lg.warning("%s is set: the game process %s is never looked for (the tests' fence)",
                        GAME_FENCE_ENV, self.settings["game_process"])
+        if isinstance(self.probe, ProcessProbe) and self.probe.launcher == FENCED_LAUNCHER:
+            lg.warning("%s is set: the RSI Launcher's process is never looked for (the tests' fence)", GAME_FENCE_ENV)
         if self.background and self.paths.stopped.exists():
             lg.info("not starting: stopped on purpose (the marker %s; `start` removes it)", self.paths.stopped.name)
             self.refusal = ("stopped",)
@@ -2361,6 +2400,7 @@ class Service:
                 self.log.info("no game running: reading the last log once")
                 self._last_read_due = True
             self._next_probe = self.mono() + self.settings["process_check_seconds"]
+            self._launcher_look()                      # stage L1: the same snapshot's launcher
             self._dirty = True
             if self._last_read_due:
                 self._read_last_log()
@@ -2527,6 +2567,7 @@ class Service:
                 self._game_appeared(now)
             elif not running and self.game_running:
                 self._game_gone()
+            self._launcher_look()                      # stage L1: the same snapshot's launcher, after the game's change
         try:
             self.gamewin.tick()                        # a close that is due (fast: no waiting)
         except Exception:                              # noqa: BLE001 - never stops the turn
@@ -2676,6 +2717,25 @@ class Service:
                 self._next_summary_try = self.mono() + self.settings["state_save_seconds"]
                 return
             self._pending.pop(0)
+
+    # ------------------------------------------------------------------ stage L1: the RSI Launcher
+
+    def _launcher_look(self):
+        """Stage L1 (design/modes/MODES.md §3): what the game check's own snapshot found of the RSI
+        Launcher (the probe's `launcher_pids`, taken once), handed to the window
+        (`GameWindow.launcher_seen`). Nothing in a replay or with window.close_with_launcher off,
+        and nothing for a look that did not read the list (a probe that raised, or one without
+        the field): only a look that found no launcher counts toward its exit. Never stops the turn."""
+        if not self.launcher_looked:
+            return
+        pids = getattr(self.probe, "launcher_pids", None)
+        if pids is None:
+            return
+        self.probe.launcher_pids = None
+        try:
+            self.gamewin.launcher_seen(pids)
+        except Exception:                              # noqa: BLE001 - never stops the turn
+            self._error("the RSI Launcher's look")
 
     def _session_reset(self, reader):
         f = reader.follower

@@ -112,6 +112,26 @@ ORIENTATIONS = ("auto", "landscape", "portrait")
 DEFAULTS["page"] = {"orientation": "auto"}
 CHOICES["page.orientation"] = ORIENTATIONS
 
+# Stage L1 (design/modes/MODES.md §3): the window the service opened closes when the RSI Launcher
+# exits. `close_with_launcher` true or false (false, the code's default, looks for no launcher at
+# all; a value that is not true or false is false, with a note); `launcher_process` the program
+# whose processes mean "the launcher runs", a bare file name, looked for by name in the game
+# check's own snapshot of the process list (never opened). The tests' fence on that name is
+# `service.fenced_launcher_name`.
+LAUNCHER_PROCESS = "RSI Launcher.exe"
+LAUNCHER_NAME_MAX = 64
+DEFAULTS["window"]["close_with_launcher"] = False
+DEFAULTS["window"]["launcher_process"] = LAUNCHER_PROCESS
+
+
+def bare_file_name(value):
+    """(ok, value): a program's file name alone, as the process list shows it ("RSI Launcher.exe"):
+    a text of 1 to LAUNCHER_NAME_MAX characters, with no folder, drive or stream part (no \\ / :),
+    no control character, not starting or ending with a space, not "." or ".."."""
+    ok = (isinstance(value, str) and 0 < len(value) <= LAUNCHER_NAME_MAX and value == value.strip()
+          and value not in (".", "..") and not any(c in value for c in "\\/:") and all(ord(c) >= 32 for c in value))
+    return ok, value
+
 # Every number's allowed range, both ends included. A value outside it is a mistake in the file:
 # it takes the default, with a note in the log. (A tiny poll would spin the loop; a zero log size
 # or zero backups would stop the log from ever rotating.)
@@ -408,6 +428,8 @@ def _check(key, default, value, notes=None):
         return rgb is not None, ("%d,%d,%d" % rgb if rgb is not None else None)
     if key in TERMINAL_RULES:                        # stage 4b-B: a list of texts, a path or null, a bounded text
         return TERMINAL_RULES[key](value)
+    if key == "window.launcher_process":             # stage L1: a bare file name
+        return bare_file_name(value)
     if isinstance(default, dict):
         if not isinstance(value, dict):
             return False, None
