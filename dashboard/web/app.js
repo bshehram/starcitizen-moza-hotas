@@ -1932,12 +1932,14 @@
      scale under each of RIG_FITTED, the rows at their own height), stacking draws the diagram
      RIG_STACK_GAIN times larger than beside under its best filter and no smaller under its worst;
      else beside, when that holds its floor (p.least where it gave way); else above its rows when
-     that holds the floor; else the section scrolls. beside: {s, gave}. Pure. */
+     that holds the floor; else the section scrolls. Rows in sight outrank size (T151): when beside
+     leaves rows out of sight (beside.all false) and above holds its floor, above, gain or not.
+     beside: {s, gave, all}. Pure. */
   function rigChoose(floor, least, beside, ss) {
     const holds = (s, f) => s >= f - 0.0005;
     const worst = Math.min(...ss), best = Math.max(...ss);
     const sideOk = holds(beside.s, beside.gave ? least : floor);
-    if (holds(worst, floor) && (worst >= beside.s && best >= RIG_STACK_GAIN * beside.s || !sideOk)) return "stacked";
+    if (holds(worst, floor) && (beside.all === false || worst >= beside.s && best >= RIG_STACK_GAIN * beside.s || !sideOk)) return "stacked";
     return sideOk ? "beside" : "scroll";
   }
 
@@ -2530,12 +2532,16 @@
                      the rows in two columns from 900 px), drawn at the scale that keeps every row in
                      sight under each filter, and kept when under one of them stacking draws the
                      diagram RIG_STACK_GAIN times larger than beside
-             wide    landscape, terminal off: beside, 40 / 60
-             tall    portrait, terminal off: above the rows, held as stacked is
+             wide    landscape, terminal off: beside, 40 / 60; under its floor, the rows column
+                     searched as in duo (besideFit)
+             tall    portrait, terminal off: above the rows, held as stacked is; under its floor at
+                     p.least or above with every row in sight (`gave`), else at p.least, its rows
+                     scrolling under it
              narrow  under 860 px: scrolled, below
-           Where no arrangement holds the floor (in duo, beside not even at p.least), the section scrolls as a
-           whole (rig--scroll; draw() brings an opened row into sight in it, each page from its top): the
-           diagram at its floor, or larger by width up to --dg-max, its rows under it. A note under
+           Where no arrangement holds the floor (beside or above, not even at p.least), the section
+           scrolls as a whole (rig--scroll; draw() brings an opened row into sight in it, each page
+           from its top): the diagram at the largest scale that leaves every row in sight under it, up
+           to --dg-max by width, else at its floor (the most rows in sight). A note under
            the diagram never costs it its size. The choice is kept per page and room (`layouts`: the
            view region's size and the head's height), so a filter, a row opened, a pointer or a
            message never moves it; fit() runs when a page is drawn and when the view region changes
@@ -2633,37 +2639,77 @@
             if (dnotes) dnotes.hidden = true;          // measured without the notes, which come back where they cost nothing
             if (notes) notes.hidden = true;
             const css = getComputedStyle(root).getPropertyValue("--rig-arr").trim() || "duo";
-            // the section scrolled: the diagram as large as the width and the section's height allow
-            // (seen whole when scrolled to), up to --dg-max, never under its floor
+            // the section scrolled, the rows under the diagram: the diagram at the largest scale that
+            // leaves the most rows in the section's sight under it (as many as at its floor, under each
+            // fitted filter, the section at its top: every row where they fit), never under its floor,
+            // never larger than the section shows whole (with no row in sight even at the floor, that
+            // size, as before) (T151, review T148's last round: drawn as tall as the section, Right
+            // module showed 3 of its 13 rows with a 100 px alert, none at 1080x1600)
             const scrolled = () => {
+              const at = (s) => ({ arr: "scroll", s: s, dgH: tight(s) });
+              // px left between the lowest row in the section's sight and its bottom, the section at its
+              // top (Infinity: no row in sight)
+              const below = () => {
+                const z = drawnScale(), edge = root.getBoundingClientRect().top / z - root.scrollTop + root.clientHeight;
+                let low = -Infinity;
+                for (const n of scroll.querySelectorAll(".rr")) {
+                  const b = n.getBoundingClientRect().bottom / z;
+                  if (b <= edge + 1) low = Math.max(low, b);
+                }
+                return low === -Infinity ? Infinity : edge - low;
+              };
               apply({ arr: "scroll" });
-              const chrome = fig.offsetHeight - stage.clientHeight;
-              const s = Math.max(p.floor, Math.min(widthScale(), (root.clientHeight - chrome - room) / p.h));
-              return { arr: "scroll", s: s, dgH: tight(s) };
+              const chrome = fig.offsetHeight - stage.clientHeight;   // as large as the section shows whole, at most
+              const whole = Math.max(p.floor, Math.min(widthScale(), (root.clientHeight - chrome - room) / p.h));
+              apply(at(p.floor));                        // the rows the floor leaves in sight, under each filter, stay in sight
+              const slack = Math.min(...every(below));
+              return at(slack === Infinity ? whole : Math.min(whole, p.floor + Math.max(0, slack - 1) / p.h));
+            };
+            // beside its rows (duo, and wide under its floor): the rows column takes width while rows
+            // would scroll, gives it back while the diagram is under its floor, then, still under it,
+            // keeps p.least or above (`gave`) with every row in sight or the most (most()). `all`:
+            // every row in sight under each filter (rigChoose)
+            const besideFit = () => {
+              base = pane.offsetWidth;
+              let gave = false;
+              if (!grow(p.floor)) {                      // rows still out of sight at the floor: past it, down to p.least,
+                const held = rowsW();                    // only when that brings every row into sight
+                if (grow(p.least)) gave = !holds(scaleNow(), p.floor);
+                else setW(held);
+              } else {
+                gave = narrow() && !holds(scaleNow(), p.floor);
+              }
+              // still under the floor: beside keeps it at p.least or above, marked `gave`, with every row
+              // in sight where it has them, else at the width that leaves the most in sight (most());
+              // the section scrolls only when beside cannot hold even p.least (rigChoose)
+              if (!holds(scaleNow(), p.floor)) {
+                if (!holds(scaleNow(), p.least) || !allIn()) most();
+                gave = !holds(scaleNow(), p.floor) && holds(scaleNow(), p.least);
+              }
+              return { arr: "beside", rowsW: rowsW(), gave: gave, s: scaleNow(), all: allIn() };
             };
             if (css === "narrow") return scrolled();
-            if (css === "wide") return holds(scaleNow(), p.floor) ? { arr: "beside" } : scrolled();
+            if (css === "wide") {                        // 40 / 60; under its floor the rows give the diagram width first (T151)
+              if (holds(scaleNow(), p.floor)) return { arr: "beside" };
+              const b = besideFit();
+              return holds(b.s, b.gave ? p.least : p.floor) ? b : scrolled();
+            }
             if (css === "tall") {                        // above the rows already: held at the smallest scale of the filters
               const s = Math.min(...every(scaleNow));
-              return holds(s, p.floor) ? { arr: "stacked", dgH: tight(s) } : scrolled();
+              if (holds(s, p.floor)) return { arr: "stacked", dgH: tight(s) };
+              if (holds(s, p.least)) return { arr: "stacked", dgH: tight(s), gave: true };   // every row in sight (T151)
+              // rows out of sight even at p.least: the diagram there, the rows scrolling under it, when
+              // that leaves a row in sight under each filter (T151)
+              if (holds(widthScale(), p.least)) {
+                const L = { arr: "stacked", dgH: tight(p.least), gave: !holds(p.least, p.floor) };
+                apply(L);
+                L.dgH = tight(p.least);                  // read again with the row at that size: squeezed under the rows,
+                apply(L);                                // the stage gave too little of the figure's height to its frame
+                if (every(seen).every((n) => n > 0)) return L;
+              }
+              return scrolled();
             }
-            base = pane.offsetWidth;
-            let gave = false;
-            if (!grow(p.floor)) {                        // rows still out of sight at the floor: past it, down to p.least,
-              const held = rowsW();                      // only when that brings every row into sight
-              if (grow(p.least)) gave = !holds(scaleNow(), p.floor);
-              else setW(held);
-            } else {
-              gave = narrow() && !holds(scaleNow(), p.floor);
-            }
-            // still under the floor: beside keeps it at p.least or above, marked `gave`, with every row
-            // in sight where it has them, else at the width that leaves the most in sight (most());
-            // the section scrolls only when beside cannot hold even p.least (rigChoose)
-            if (!holds(scaleNow(), p.floor)) {
-              if (!holds(scaleNow(), p.least) || !allIn()) most();
-              gave = !holds(scaleNow(), p.floor) && holds(scaleNow(), p.least);
-            }
-            const beside = { arr: "beside", rowsW: rowsW(), gave: gave, s: scaleNow() };
+            const beside = besideFit();
             apply({ arr: "stacked", stack: true });
             const ss = every(scaleNow), s = Math.min(...ss);   // the rows at their own height: every row in sight
             const pick = rigChoose(p.floor, p.least, beside, ss);

@@ -183,6 +183,20 @@ a 48 px alert, every row; with 80 or 120 px, 20 to 22 of its 22 rows (it scrolle
 sight before T150); in a 1080x1700 window 19 to 22. Main screen with the terminal on: 1.278x as
 before; with a 120 px alert 1.170x beside, `gave`.
 
+*T151 (2026-12-01), the lead's rules after review T148's last round:* where the section scrolls, its
+diagram is drawn at the largest scale that leaves the most rows in sight under it (as many as at its
+floor; every row where they fit), never larger than the section shows whole (it was drawn as tall as
+the section). Right module on the side monitor with the terminal and the band on: with a 100 px alert
+7 of 13 rows in sight at 1.64x (3 at 2x before; floor 1.587x), 120 px 6 (2), 160 px and a 1080x1700
+window 5 (1), 1080x1600 3 (0). In the small tabs no row is in sight under the diagram even at the
+floor, so their sizes are unchanged. With the terminal off the same give-way holds
+before the scroll: the 40 / 60 split gives the diagram width, then `p.least`; above the rows,
+`p.least` with the rows scrolling under it. 1280x1024: 6 of 8 pages beside (1 before; Grip front and
+Right module still scroll, as large as the section shows them whole: no width holds even `p.least` in
+that height, and no row is in sight under them even at their floor); 1000x1200:
+all 8 above their rows with 3 to 8 rows in sight (7 scrolled before, 0 to 2 rows). Stacking now also
+wins without the 1.1x gain when side by side leaves rows out of sight and stacking holds the floor.
+
 ### D5. The right module's 49 / 50 / 51 (mine)
 
 Fixed by D2 on the side monitor (4.0 px side-on) and by D4's box gap in main-on (1.6 to 3 px, the

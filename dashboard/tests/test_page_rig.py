@@ -999,7 +999,7 @@ STACKED_SIDE_ON = {"grip_side", "base", "levers", "right_module", "left_module"}
 
 # The page shown, as laid out: its arrangement and whether its floor gave way (the section's state),
 # its scale and floors, its rows out of sight (in px, and the rows wholly in its list's sight, of
-# rows_n: on a scrolled section the list does not scroll, so all), and every pair of the numbers drawn over the diagram:
+# rows_n, in the list's sight and the section's: on a scrolled section, at its scroll position), and every pair of the numbers drawn over the diagram:
 # their kind (both bound and round, one a box, one unbound) and their gap in layout px (between two
 # discs along their centers' line, else between their boxes: the larger axis's gap; negative: overlap).
 LAYOUT = r"""
@@ -1018,7 +1018,7 @@ LAYOUT = r"""
       : Math.hypot(A.left + A.width / 2 - B.left - B.width / 2, A.top + A.height / 2 - B.top - B.height / 2) - A.width / 2 - B.width / 2;
     pairs.push([a.n + '/' + b.n, a.off || b.off ? 'unbound' : a.box || b.box ? 'box' : 'round', gap / z]);
   }
-  const sb = sc.getBoundingClientRect().bottom + 1;
+  const sb = Math.min(sc.getBoundingClientRect().bottom, rig.getBoundingClientRect().bottom) + 1;
   return { page: st.page, arr: st.arr, gave: st.gave, scale: +art.dataset.scale, floor: pg.floor, least: pg.least,
            rows_over: sc.scrollHeight - sc.clientHeight, scroll: document.querySelector('.rig').classList.contains('rig--scroll'),
            in_sight: Array.from(rows).filter((r) => r.getBoundingClientRect().bottom <= sb).length, rows_n: rows.length,
@@ -1407,18 +1407,82 @@ class RigLayoutWithTheBand(unittest.TestCase):
         self.assertLessEqual(abs(after[0] - before[0]), 1, (before, after))
         p.js("document.querySelector('.rig .rr--sel').click()")
 
-    def test_the_stacking_rule_never_draws_a_page_smaller(self):
+    def test_the_stacking_rule_draws_a_page_smaller_only_for_rows_out_of_sight(self):
         """The lead's amended Q-C (after review T148), rigChoose: above its rows only when that is
-        RIG_STACK_GAIN times larger under the best filter and no smaller under the worst."""
-        cases = [((1.5, False), [1.4, 1.7, 1.7], "beside"),      # larger under two filters, smaller under one
-                 ((1.5, False), [1.6, 1.7, 1.7], "stacked"),
-                 ((1.5, False), [1.6, 1.6, 1.6], "beside"),      # larger, not by 1.1
-                 ((0.9, False), [1.05, 1.1, 1.1], "stacked"),    # beside under its floor, stacked holds it
-                 ((0.9, True), [0.95, 0.95, 0.95], "beside"),    # gave way: beside holds p.least
-                 ((0.8, False), [0.9, 0.9, 0.9], "scroll")]
-        for (s, gave), ss, want in cases:
-            got = self.page.js("window.scdash.rigChoose(1, 0.85, %s, %s)" % (json.dumps({"s": s, "gave": gave}), json.dumps(ss)))
-            self.assertEqual(got, want, (s, gave, ss))
+        RIG_STACK_GAIN times larger under the best filter and no smaller under the worst, while beside
+        shows every row; when beside leaves rows out of sight and above holds its floor, above, gain
+        or not (T151: rows in sight outrank size)."""
+        cases = [((1.5, False, True), [1.4, 1.7, 1.7], "beside"),      # larger under two filters, smaller under one
+                 ((1.5, False, True), [1.6, 1.7, 1.7], "stacked"),
+                 ((1.5, False, True), [1.6, 1.6, 1.6], "beside"),      # larger, not by 1.1
+                 ((0.9, False, True), [1.05, 1.1, 1.1], "stacked"),    # beside under its floor, stacked holds it
+                 ((0.9, True, True), [0.95, 0.95, 0.95], "beside"),    # gave way: beside holds p.least
+                 ((0.8, False, True), [0.9, 0.9, 0.9], "scroll"),
+                 ((1.5, False, False), [1.2, 1.3, 1.3], "stacked"),    # rows out beside, stacked smaller but at its floor
+                 ((1.5, False, False), [0.9, 1.3, 1.3], "beside"),     # rows out beside, stacked under its floor
+                 ((0.9, True, False), [0.95, 0.95, 0.95], "beside")]   # gave way with rows out, stacked under its floor
+        for (s, gave, every_row), ss, want in cases:
+            got = self.page.js("window.scdash.rigChoose(1, 0.85, %s, %s)"
+                               % (json.dumps({"s": s, "gave": gave, "all": every_row}), json.dumps(ss)))
+            self.assertEqual(got, want, (s, gave, every_row, ss))
+
+    def test_a_scrolled_section_draws_its_diagram_so_rows_stay_in_sight(self):
+        """Review T148's last round (T151): on the side monitor with the band on and 100 px or more
+        less height (or a 1080x1700 window) Right module, whose floor no side-by-side width or
+        stacking holds, scrolled as a whole with its diagram drawn as tall as the section, at 2x: 3 of
+        its 13 rows in sight at 100 px, 1 at 160 px. The lead's rule: the largest scale that leaves
+        the most rows in sight under the diagram (as many as its floor leaves), never under the
+        floor: 5 rows or more in sight here. Where no row is in sight even at the floor (Keypad and
+        Left module in the 820x1000 tab with the terminal off) the diagram keeps the size the section
+        shows whole (1.83x and 2x), not its floor (1x, 1.45x), which would gain no row."""
+        problems = []
+        for (w, h), height in (((1080, 1920), 100), ((1080, 1920), 120), ((1080, 1920), 160), ((1080, 1700), None)):
+            self.shape(w, h, "on")
+            if height:
+                self.alert(height)
+            try:
+                for f in FITTED_FILTERS:
+                    self.mode(f)
+                    m = self.show("right_module")
+                    if m["scale"] < m["floor"] - 0.005 or m["in_sight"] < 5:
+                        problems.append("%dx%d, alert %s, %s: %s, %.3f (floor %.3f), %d of %d rows in sight"
+                                        % (w, h, height, f, m["arr"], m["scale"], m["floor"], m["in_sight"], m["rows_n"]))
+            finally:
+                if height:
+                    self.alert(None)
+        self.shape(820, 1000, "off")
+        self.mode("flight")
+        for pid in ("keypad", "left_module"):
+            m = self.show(pid)
+            if not m["scroll"] or m["in_sight"] or m["scale"] < m["floor"] + 0.3 or m["fig_h"] > m["rig_h"] + 1:
+                problems.append("820x1000 off, %s: %s, %.3f (floor %.3f), %d rows in sight, diagram %d px in %d"
+                                % (pid, m["arr"], m["scale"], m["floor"], m["in_sight"], m["fig_h"], m["rig_h"]))
+        self.assertEqual(problems, [])
+
+    def test_without_the_terminal_a_page_under_its_floor_keeps_its_rows_beside_or_under_it(self):
+        """T151 (the lead's yes to T150's question a): with the terminal off, a page under its floor in
+        the 40 / 60 split (1280x1024) or above its rows in portrait (1000x1200) scrolled as a whole:
+        7 of 8 pages in each, with 0 to 2 rows in sight. Side by side the rows give the diagram width
+        first, then it gives way to p.least with every row in sight or the most; above its rows it
+        gives way to p.least, its rows scrolling under it; the section scrolls only where neither
+        holds p.least. Every page is drawn at its floor or at p.least (gave), with rows in sight."""
+        want = {(1280, 1024): {v["id"]: "scroll" if v["id"] in ("grip_front", "right_module") else "beside" for v in RIG["views"]},
+                (1000, 1200): {v["id"]: "stacked" for v in RIG["views"]}}
+        problems = []
+        for (w, h), arrs in want.items():
+            self.shape(w, h, "off")
+            for f in FITTED_FILTERS:
+                self.mode(f)
+                for v in RIG["views"]:
+                    m = self.show(v["id"])
+                    floor = m["least"] if m["gave"] else m["floor"]
+                    close = [g for _, kind, g in m["pairs"] if kind == "round"]
+                    if (m["arr"] != arrs[v["id"]] or m["scale"] < floor - 0.005 or m["arr"] != "scroll" and m["in_sight"] < 1
+                            or close and min(close) < (GAP_LEAST if m["gave"] else GAP["round"]) - 0.5):
+                        problems.append("%dx%d, %s, %s: %s, gave %s, %.3f (floor %.3f, least %.3f), %d of %d rows in sight"
+                                        % (w, h, f, v["id"], m["arr"], m["gave"], m["scale"], m["floor"], m["least"],
+                                           m["in_sight"], m["rows_n"]))
+        self.assertEqual(problems, [])
 
     def test_the_scrolled_section_adds_no_sideways_scroll_from_its_tabs(self):
         """Review T148: at 1600x900 with the terminal on a scrolled section took a 2 to 15 px sideways

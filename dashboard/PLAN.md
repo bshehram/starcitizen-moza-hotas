@@ -64,9 +64,11 @@ whole suite: 1,913 tests, OK, on that tree (5:41 PM, -j 8, 363 s). **The rig pas
 merged three ways onto the loose ends; the worktree and its branch removed): the five drawings above
 their rows on the side monitor, quiet rows, the floor from the numbers' gaps with rows in sight first,
 the captions out of the art, a row-content test. The whole suite: 1,927 tests, OK, on that tree.
-**In flight:** `T151`, the rig follow-up (Right module with 100 px or more of alerts on the side
-monitor shows 3 of 13 rows; the wide and tall arrangements' fallback; rows in sight before the 1.1x
-gain), in the main tree. The privacy scan
+**The rig follow-up** (`T151`, reviewed by `T148`; 1,929 tests OK on its tree): rows in sight in
+the whole-section scroll, the terminal-off fallbacks, rows before the 1.1x gain. **A binding change
+the user asked for** (`59d902a`, `T152`): MTQ toggle A up also unlocks all ports, down locks them
+(root `reference/ISSUES.md` item 32: written, not loaded; with the Golem's ports unlocked by other
+means its ore pods swapped, by the user's report, `4bb4d23`). The privacy scan
 helper leaves out only a PNG's image data since `T141`'s fix round (a first version that read text
 chunks only missed names, review `T143`), so a scan of the whole root is clean again.
 
@@ -530,10 +532,16 @@ timer each caught by a test):
 **The rig reference** (`T013`'s design pass, built as `d4b6af1`; [`design/rig/PASS.md`](design/rig/PASS.md)
 has every decision, kept or changed, with its measurement):
 
-- Being fixed (`T151`): Right module on the side monitor with 100 px or more of alerts shows 3 of
-  13 rows or fewer (the whole-section scroll draws its diagram the section's height); the wide and
-  tall arrangements scroll the section under the floor where `p.least` would hold; stacking is not
-  preferred when side by side leaves rows out of sight without the 1.1x gain.
+- Fixed by `T151` (reviewed by `T148`'s fourth round): the whole-section scroll draws its diagram
+  so the rows the floor leaves in sight stay in sight (Right module side-on with 100 to 160 px of
+  alerts: 5 to 7 of 13 rows, was 1 to 3); the wide and tall arrangements without the terminal fall
+  back to side by side or above the rows before scrolling; rows in sight outrank the 1.1x gain.
+- Left by that review, low: on the main screen with the terminal off, a page's first layout at a
+  new size takes 260 to 440 ms where the wide fallback searches widths (9 to 20 ms before; the side
+  monitor 5 to 42 ms), so dragging a window's edge can stutter: stop the search once rows in sight
+  fall, or search by halves. The scroll arrangement's scale is not monotonic with height (Right
+  module larger at a 120 px alert than at 100). Tall's last fallback draws at exactly `p.least`
+  where the width would allow more.
 - Kept by decision: text inside the art stays raster (the device's own engravings; every fact is
   also in type at 18 px or more); diagrams at 2x stay soft; Grip front on the main screen with the
   terminal on scrolls by a few rows (PASS.md D1).

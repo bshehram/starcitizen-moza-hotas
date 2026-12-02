@@ -1437,8 +1437,10 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
   /* only with the room for it: a view region 640 px high or more (PASS.md D4); under that (a 1280x720
      tab) the section is laid out and set as with the terminal on */
   @container view (height >= 640px) {
+    /* the rows column 60 % (the diagram 40 %) unless fit() narrows it to give a diagram under its
+       floor more width (an inline --rows-w on the body, T151) */
     :root[data-terminal="off"] .rig { --rr-f: var(--t-l); --rr-h: var(--t-m); --rr-n: 24px; --bw: 54px; --bh: 34px; --rr-pad: 5px; --dg-max: 2;
-                                      --rig-arr: wide; }
+                                      --rig-arr: wide; --rows-w: calc(60% - var(--s-6)); }
     /* one row when the tabs, the key and the filter all fit; else the key and the filter wrap to a
        row of their own, together and to the right. Nothing shrinks, so nothing can sit on top. */
     :root[data-terminal="off"] .rig__head { display: flex; flex-wrap: wrap; align-items: flex-end; }
@@ -1447,7 +1449,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
     :root[data-terminal="off"] .tabs__g:last-child { margin-left: 0; }
     :root[data-terminal="off"] .legend { justify-content: flex-end; height: 54px; }
     :root[data-terminal="off"] .modes { height: 54px; }
-    :root[data-terminal="off"] .rig__body { grid-template-columns: minmax(0, 40%) minmax(0, 1fr); gap: var(--s-6); }
+    :root[data-terminal="off"] .rig__body { grid-template-columns: minmax(0, 1fr) var(--rows-w); gap: var(--s-6); }
     :root[data-terminal="off"] .rig__body--bare { grid-template-columns: minmax(0, 1fr); }
     :root[data-terminal="off"] .rig__body .rr-list--long { columns: 2; column-gap: var(--s-6); }
     :root[data-terminal="off"] .rig__body .rr-list--long .rr--brk::before { display: none; }
