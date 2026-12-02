@@ -68,13 +68,13 @@
   </div>
   <header class="strip" aria-label="Status">
     <div class="strip__time"><b class="strip__clock num" id="s-clock">–</b><span class="strip__date" id="s-date"></span><span class="strip__replay" id="s-replay" hidden></span></div>
-    <span class="si si--state" id="b-state"><span class="si__k">State</span><b class="state" id="s-state">Connecting</b></span>
-    <span class="si si--sticks" id="b-sticks"><span class="si__k">Joysticks</span><span class="sticks-line"><b class="sticks sticks--none" id="s-sticks">–</b><span class="sticks__note" id="s-sticks-note" hidden>other order</span></span></span>
+    <span class="si si--state" id="b-state"><span class="si__k" title="State">State</span><b class="state" id="s-state">Connecting</b></span>
+    <span class="si si--sticks" id="b-sticks"><span class="si__k" title="Joysticks">Joysticks</span><span class="sticks-line"><b class="sticks sticks--none" id="s-sticks">–</b><span class="sticks__note" id="s-sticks-note" title="other order" hidden>other order</span></span></span>
     <span class="si si--session"><span class="si__k" id="s-session-k">Session</span><b class="num" id="s-session">–</b></span>
-    <span class="si si--loc"><span class="si__k">Location</span><b id="s-loc">–</b></span>
+    <span class="si si--loc"><span class="si__k" title="Location">Location</span><b id="s-loc">–</b></span>
     <!-- The balance (stage 6b-C): board.readouts.balance, hidden without one. -->
     <span class="si si--bal" id="b-bal" hidden><span class="si__k">aUEC</span><b class="num" id="s-bal">–</b></span>
-    <span class="si si--ship"><span class="si__k" id="s-ship-k">Ship</span><b id="s-ship">–</b></span>
+    <span class="si si--ship"><span class="si__k" id="s-ship-k" title="Ship">Ship</span><b id="s-ship">–</b></span>
     <!-- The strip's last cell: the switcher, Live (the rules choose the view), a menu to pick a view
          by hand or add a quick timer, and the rig reference (aria-pressed marks the active side); then,
          apart from it, the settings gear (settings stage S3: not a view, so not in the <nav>, which

@@ -483,6 +483,10 @@ def cmd_status(args):
     lg = s.get("log") or {}
     print("Running: pid %d, http://127.0.0.1:%d/, up %s (%s mode)" % (
         info["run"]["pid"], info["port"], duration(s.get("uptime_s")), s.get("mode", "?")))
+    lp = s.get("loop") or {}                          # T141: the server answers, but is the main loop turning?
+    if lp.get("turning") is False and isinstance(lp.get("last_turn_s"), (int, float)):
+        print("  Warning   main loop not turning for %d s: the page's stream is refused, so the page "
+              "shows no connection" % lp["last_turn_s"])
     if game.get("running"):
         print("  Game      running%s" % (" since %s" % _clock_iso(game["since"], clock) if game.get("since") else ""))
     else:
@@ -879,6 +883,15 @@ def _open(args):
                         code or 1, detail=said[-1] if said else None)
     status = service.instance_status(info)
     status = status if isinstance(status, dict) else {}
+    loop = status.get("loop") if isinstance(status.get("loop"), dict) else {}
+    if loop.get("turning") is False:
+        # T141 (review T143): the server answers, but no page can connect while the main loop is
+        # stuck, so the wait for a page would end empty and a second window would open.
+        age = loop.get("last_turn_s")
+        return out.fail("The dashboard service answers, but its main loop has not turned for %s, so no page can "
+                        "connect: nothing was opened (a window would only be a second one). Try again in a "
+                        "moment; if it stays so, restart the service."
+                        % ("%d s" % age if isinstance(age, (int, float)) else "a while"))
     landscape = getattr(args, "landscape", False)
     place = window.placement(winutil.monitors(), portrait=args.portrait, main=args.main, landscape=landscape,
                              layout=layout_of(status))

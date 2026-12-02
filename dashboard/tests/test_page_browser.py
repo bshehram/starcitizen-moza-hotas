@@ -760,6 +760,20 @@ class PageInTheBrowser(unittest.TestCase):
             same = [a for a, b in zip(before, after) if a == b]
             self.assertEqual(same, [], "%s: countdowns that did not move in 2.3 s" % name)
 
+    def test_the_clock_keeps_its_width_from_one_minute_to_the_next(self):
+        """The strip's clock takes tabular figures (T142, item 2): its `font` shorthand reset `.num`'s,
+        so each minute its block changed width and the strip's later cells moved (T050). Two times of
+        as many digits, the narrowest and the widest, are drawn equally wide, in both layouts."""
+        clock = ("((a, b) => { const c = document.getElementById('s-clock'); const was = c.textContent;"
+                 " c.textContent = a; const wa = c.getBoundingClientRect().width;"
+                 " c.textContent = b; const wb = c.getBoundingClientRect().width;"
+                 " c.textContent = was; return [wa, wb, getComputedStyle(c).fontVariantNumeric]; })('1:11 PM', '8:48 PM')")
+        for w, h in TARGETS:
+            self.page.size(w, h)
+            wa, wb, fvn = self.page.js(clock)
+            self.assertIn("tabular-nums", fvn)
+            self.assertAlmostEqual(wa, wb, delta=0.01, msg="%dx%d: 1:11 PM is %.2f px, 8:48 PM %.2f" % (w, h, wa, wb))
+
     def test_pick_a_view_go_back_to_live_add_and_remove_a_timer_with_the_pointer(self):
         p = self.page
         auto = self.shown()
@@ -1015,6 +1029,43 @@ class StaysAliveInTheBrowser(unittest.TestCase):
         # back: the next state or keepalive takes the banner down
         p.js("window.__es.hush = null")
         self.assertTrue(p.wait("!(%s)" % self.BANNER, 10), "the banner stays up after the service answers again")
+
+    def test_a_stream_refused_with_an_http_error_is_tried_again_after_5_s(self):
+        """The browser connects again by itself only after a network error; a stream answered with an
+        HTTP error is closed for good, and the page's own timer opens a new one 5 s later (T142, item 7:
+        no test covered a lost timer, the review's mutation `no-reconnect`). The stream is made to go
+        quiet (HUSH), so the page opens a new one; that request is answered 503 (the Fetch domain), and
+        the next must come about 5 s later, well before the quiet check would open one again (7 s of
+        silence and 5 s more)."""
+        p = self.page
+        p.js("window.__es.hush = null")
+        self.assertTrue(p.wait("!(%s)" % self.BANNER, 10))
+        p.call("Fetch.enable", {"patterns": [{"urlPattern": "*/api/stream*", "requestStage": "Request"}]})
+        try:
+            p.js("window.__es.hush = 'all'")
+            first = self._paused(self.LIMIT + 12)
+            refused_at = time.monotonic()
+            body = base64.b64encode(b'{"error": "a test refusal"}').decode()
+            p.call("Fetch.fulfillRequest", {"requestId": first, "responseCode": 503, "body": body,
+                                            "responseHeaders": [{"name": "Content-Type", "value": "application/json"}]})
+            p.js("window.__es.hush = null")
+            second = self._paused(10)
+            took = time.monotonic() - refused_at
+            p.call("Fetch.continueRequest", {"requestId": second})
+        finally:
+            p.call("Fetch.disable")
+        self.assertGreater(took, 4.0, "the page tried again before its 5 s")
+        self.assertLess(took, 8.5, "the page did not try again 5 s after the refusal (it took %.1f s)" % took)
+        self.assertTrue(p.wait("!(%s)" % self.BANNER, 15), "the banner stays up on the new stream")
+
+    def _paused(self, seconds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.page.pump(0.1)
+            ev = self.page.take_events("Fetch.requestPaused")
+            if ev:
+                return ev[0]["params"]["requestId"]
+        raise AssertionError("no stream was asked for in %g s" % seconds)
 
     def test_a_restarted_service_is_seen_and_the_page_reloads_itself(self):
         p = self.page
@@ -3627,6 +3678,53 @@ STRIP_FAULTS = r"""
 })()
 """
 
+# Every element of the strip that paints past its box (T142, item 3), the clock's and the switcher's
+# cells included: "paint", text wider than a box that does not clip it; "out", an element outside its
+# cell with nothing between them clipping it; "over", a cell whose content is wider than it and not
+# clipped; "overlap", two cells' boxes. "untitled": a text cut short whose title is not the whole text.
+# The argument, when not null, is written into the clock first (its widest minute, say).
+STRIP_PAINT = r"""
+((clock) => {
+  if (clock) document.getElementById('s-clock').textContent = clock;
+  const cells = Array.from(document.querySelectorAll('.strip > *')).filter((n) => n.getClientRects().length);
+  const out = [], untitled = [];
+  const clips = (el, stop) => { for (let n = el; n && n !== stop.parentElement; n = n.parentElement) if (getComputedStyle(n).overflowX !== 'visible') return true; return false; };
+  const name = (el) => el.id ? '#' + el.id : el.tagName.toLowerCase() + '.' + String(el.getAttribute('class') || '').split(' ')[0];
+  for (const c of cells) {
+    const cr = c.getBoundingClientRect();
+    for (const el of c.querySelectorAll('*')) {
+      if (el.closest('svg') && el.tagName.toLowerCase() !== 'svg') continue;
+      if (!el.getClientRects().length) continue;
+      const own = Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim());
+      const cs = getComputedStyle(el);
+      if (own && el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 1 && cs.display !== 'inline') {   // 1 px or less: a name for screen readers only
+        if (cs.overflowX === 'visible') out.push('paint ' + name(el) + ': ' + el.textContent.trim().slice(0, 40));
+        else if (el.title !== el.textContent) untitled.push(name(el) + ': ' + el.textContent.trim().slice(0, 40));
+      }
+      const r = el.getBoundingClientRect();
+      if ((r.right > cr.right + 1 || r.left < cr.left - 1) && !clips(el.parentElement, c))
+        out.push('out ' + name(el) + ' of ' + name(c) + ' by ' + Math.round(Math.max(r.right - cr.right, cr.left - r.left)));
+    }
+    if (c.scrollWidth > c.clientWidth + 1 && getComputedStyle(c).overflowX === 'visible') out.push('over ' + name(c) + ' by ' + (c.scrollWidth - c.clientWidth));
+  }
+  for (let i = 0; i < cells.length; i++) for (let j = i + 1; j < cells.length; j++) {
+    const a = cells[i].getBoundingClientRect(), b = cells[j].getBoundingClientRect();
+    if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) out.push('overlap ' + name(cells[i]) + ' / ' + name(cells[j]));
+  }
+  return { faults: Array.from(new Set(out)), untitled: untitled };
+})(%s)
+"""
+# How many rows the strip's drawn cells take (each row by its cells' top).
+STRIP_ROWS = r"""
+(() => new Set(Array.from(document.querySelectorAll('.strip > *')).filter((n) => n.getClientRects().length)
+  .map((n) => Math.round(n.getBoundingClientRect().top))).size)()
+"""
+STRIP_PLACE_43 = "Abcdefghij Klmnopqrst Uvwxyzabcd Efghijk Lm"            # made-up place names of review T100's lengths
+STRIP_PLACE_53 = "Abcdefghij Klmnopqrst Uvwxyzabcd Efghijk Lmnopqrstuvw"
+STRIP_SHIP_43 = "Drake Caterpillar 2949 Best In Show Edition"            # the ship table's longest name
+STRIP_WIDTHS = ((1048, 900), (1300, 900), (1554, 900), (1600, 900), (1700, 900), (1799, 900), (1800, 900), (1840, 900),
+                (1890, 900), (1920, 1080), (2000, 1080), (1080, 1920), (980, 1300))
+
 # The strip's order with the balance shown (stage 6b-C): one row from 1800 px, two below it (and in
 # portrait), three under 1000 px; the balance between the place (or the session) and the ship.
 STRIP_WITH_BALANCE = {
@@ -4214,6 +4312,56 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
             mine = [f for f in faults if f.startswith(("paint si si--loc", "paint label out of its cell si si--loc", "cut si si--bal", "overlap"))]
             self.assertEqual(mine, [], "%dx%d %s: %s" % (w, h, term, faults))
 
+    def test_no_strip_text_paints_past_its_box(self):
+        """Every element of the strip, in every cell (the clock's and the switcher's too): no text wider
+        than a box that does not clip it, nothing outside its cell with nothing on the way clipping it,
+        no two cells overlapping (T142, item 3). The texts: "Quantum travel", "other order", a place of
+        43 and of 53 characters, the table's longest ship (43), and the widest clock ("12:58 PM"), with
+        the balance and without it, from 1048 px (two rows) through the one-row widths. Found by review
+        T100: the session's label painted past its cell at 1800 to 1890 px (43 characters) and at 1920
+        (53), and at 1048 px the clock painted over the state; without the balance, from 1554 px the
+        switcher's buttons and the joysticks' note left their cells. A text cut short ends in an
+        ellipsis and keeps its whole text as its title."""
+        st = self.scene.stream
+        st.play([st.seated_message(balance=10 ** 11, speed=float(1501 + i % 3), fuel=0.9964, power=_power_all()) for i in range(14)])
+        self.until("document.getElementById('b-bal').getClientRects().length > 0", "the balance")
+        long_texts = ("p.board.strip.state = 'Quantum travel'; p.board.strip.tone = 'quantum';"
+                      " if (p.state.preflight) p.state.preflight.order = 'differs';"
+                      " p.board.strip.where = { text: %s }; p.board.strip.ship = { text: %s };")
+        for place in (STRIP_PLACE_43, STRIP_PLACE_53):
+            for bal in (True, False):
+                fn = "(p) => { %s %s return p; }" % (long_texts % (json.dumps(place), json.dumps(STRIP_SHIP_43)),
+                                                     "" if bal else "p.board.readouts = null;")
+                self.edited(fn, "document.getElementById('s-loc').textContent === %s && document.getElementById('b-bal')"
+                                ".getClientRects().length %s" % (json.dumps(place), "> 0" if bal else "=== 0"),
+                            "%d characters, balance %s" % (len(place), bal))
+                for w, h in STRIP_WIDTHS:
+                    self.shape(w, h, "off")
+                    got = self.page.js(STRIP_PAINT % json.dumps("12:58 PM"))
+                    tag = "%d characters, balance %s, %dx%d" % (len(place), bal, w, h)
+                    self.assertEqual(got["faults"], [], tag)
+                    self.assertEqual(got["untitled"], [], "cut short without its whole text as the title: " + tag)
+        self.assertEqual(self.page.js("document.getElementById('s-state').title"), "Quantum travel")
+
+    def test_the_strip_keeps_two_rows_from_1000_px(self):
+        """From 1000 px the strip is two rows, with the balance, a long state and "other order": the state
+        and the joysticks take the rest of row one up to their own width (`flex: 100 1 96px; max-width:
+        max-content`), so the row never wraps. Without that rule it wrapped to three rows at 1000 to
+        1090 px in 65 of 106 shapes, and no test saw it (T149, review T147 F4)."""
+        st = self.scene.stream
+        st.play([st.seated_message(balance=10 ** 11, speed=float(1501 + i % 3), fuel=0.9964, power=_power_all()) for i in range(14)])
+        self.until("document.getElementById('b-bal').getClientRects().length > 0", "the balance")
+        for state, tone in (("Quantum travel", "quantum"), ("Preflight failed", "bad")):
+            fn = ("(p) => { p.board.strip.state = %s; p.board.strip.tone = %s; if (p.state.preflight) p.state.preflight.order = 'differs';"
+                  " p.board.strip.where = { text: %s }; p.board.strip.ship = { text: %s }; return p; }"
+                  % (json.dumps(state), json.dumps(tone), json.dumps(STRIP_PLACE_53), json.dumps(STRIP_SHIP_43)))
+            self.edited(fn, "document.getElementById('s-state').textContent === %s && !document.getElementById('s-sticks-note').hidden"
+                            " && document.getElementById('b-bal').getClientRects().length > 0" % json.dumps(state), state)
+            for w, h in [(w, 900) for w in range(1000, 1104, 8)] + [(1000, 1600), (1048, 1600)]:
+                self.shape(w, h, "off")
+                rows = self.page.js(STRIP_ROWS)
+                self.assertEqual(rows, 2, "%s, %dx%d: the strip in %d rows" % (state, w, h, rows))
+
     def test_the_key_goes_when_checked_and_fresh(self):
         self.flowing(1301)
         self.edited("(p) => { p.board.readouts.verified = true; return p; }",
@@ -4301,6 +4449,526 @@ FIT_WATCH = r"""
 })();
 """
 LATE_TEXT = """Array.from(window.__fitEmpty).filter((n) => n.isConnected && n.textContent.trim()).map((n) => n.className)"""
+
+
+# Installed before the page's script (with EDIT): reads of the view region's scrollHeight, which the
+# fit's every measure makes, are counted in window.__reads; the ResizeObserver's reports of the view
+# region (each one asks for a fit at the next frame) in window.__ro.
+FIT_COUNT = r"""
+(() => {
+  window.__reads = 0;
+  window.__ro = 0;
+  const d = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight");
+  Object.defineProperty(Element.prototype, "scrollHeight", { configurable: true, get() {
+    if (this.id === "view") window.__reads++;
+    return d.get.call(this);
+  } });
+  const RO = window.ResizeObserver;
+  if (RO) window.ResizeObserver = class extends RO {
+    constructor(cb) { super((entries, obs) => { if (entries.some((e) => e.target.id === "view")) window.__ro++; return cb(entries, obs); }); }
+  };
+})();
+"""
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class TickRefit(unittest.TestCase):
+    """A tick that changes the length of a live text in the view (a countdown going from "10:00:00" to
+    "9:59:59", a count-up gaining a digit) fits the view again; a tick that changes no length fits
+    nothing (T142, item 5). Before, such a change altered the view's content but not its region, and
+    nothing fitted it until the next message or resize (left by the fit fix, 48f769a). The fit is seen
+    by its measures of the view region (FIT_COUNT), with no message from the service in between."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=RUN_A_PLAN, terminal=True).start()
+        cls.edge = None
+        try:
+            cls.edge = Edge(find_edge())
+            cls.page = cls.edge.new_page(cls.scene.url, before=(EDIT, FIT_COUNT))
+            if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
+                raise AssertionError("the page drew nothing")
+        except Exception:
+            cls.tearDownClass()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            if getattr(cls, "page", None):
+                cls.page.close()
+            if cls.edge:
+                cls.edge.close()
+        finally:
+            cls.scene.stop()
+
+    def test_a_countdown_that_loses_a_digit_fits_the_view_again(self):
+        p = self.page
+        # the Now view's countdown, 10 h and 9 s away when the first edited message arrives
+        p.js("window.__states = 0; window.__ready = null; window.__edit = (p) => { window.__states++;"
+             " if (window.__ready === null) window.__ready = p.clock.virtual + (Date.now() - p.clock.real) * p.clock.rate + 36009500;"
+             " if (p.board && p.board.view && p.board.view.name === 'now') p.board.model.timer = { id: 'tick-test', kind: 'quick',"
+             " source: 'quick', label: 'Tea', state: 'running', ready_ms: window.__ready, started_ms: window.__ready - 40000000,"
+             " text: 'A test timer', where_short: null }; return p; }")
+        a = p.js("window.scdash.post('/api/view', {view: 'now'})")
+        self.assertTrue(a.get("ok"), a)
+        self.assertTrue(p.wait("(() => { const f = document.querySelector('#view-host .count__fig'); return !!f && /^10:00:0[1-9]$/.test(f.textContent); })()", 10),
+                        "the countdown never showed 10:00:0x")
+        # The switch to Now is fitted more than once (the feed holds another number of lines on Now, so
+        # the view region is resized after the view is drawn), and under load such a fit came after the
+        # sampling had started and read as a fit on a tick: 3 of 10 runs beside 17 other test processes
+        # (review T147 F6). The observer's report itself can come seconds late when frames are starved
+        # (seen once with none for 8 s after the switch, then one at 10:00:01), so waiting for the count
+        # to stay still for a second was not enough (3 of 10 again, T149). The sampling starts once it
+        # has, and a fit the view region's ResizeObserver asked for (window.__ro) is not counted against
+        # the tick: each rise of the count in the window needs a report of its own.
+        still, last, ro_from = None, None, None
+        end = time.monotonic() + 8
+        while time.monotonic() < end:
+            reads, ro, fig = p.js("[window.__reads, window.__ro, document.querySelector('#view-host .count__fig').textContent]")
+            self.assertTrue(fig.startswith("10:00:0") and fig != "10:00:00", "the countdown reached %s before the view settled" % fig)
+            if reads != last:
+                still, last, ro_from = time.monotonic(), reads, ro
+            elif time.monotonic() - still >= 1.0:
+                break
+            time.sleep(0.1)
+        else:
+            self.fail("the view kept being fitted for 8 s with no length changing")
+        samples = []
+        end = time.monotonic() + 12
+        while time.monotonic() < end:
+            samples.append(p.js("[document.querySelector('#view-host .count__fig').textContent, window.__reads, window.__states, window.__ro]"))
+            if samples[-1][0].startswith("9:59:5") and len(samples) > 1 and not samples[-2][0].startswith("10:"):
+                break
+            time.sleep(0.1)
+        p.js("window.__edit = null")
+        p.js("window.scdash.post('/api/view/live', {})")
+        cross = next((i for i, s in enumerate(samples) if s[0].startswith("9:")), None)
+        self.assertIsNotNone(cross, "the countdown never crossed: %s" % samples[-3:])
+        self.assertEqual(samples[0][2], samples[-1][2], "a message came during the check: %s" % samples)
+        # no fit while the countdown kept its length, but for one the ResizeObserver asked for; a fit once
+        # it lost a digit
+        before = [s for s in samples[:cross] if s[0].startswith("10:")]
+        self.assertGreater(len(before), 5, samples)
+        rises = sum(1 for a, b in zip(before, before[1:]) if b[1] > a[1])
+        self.assertLessEqual(rises, before[-1][3] - ro_from,
+                             "the view was fitted on a tick that changed no length (reports from %d): %s" % (ro_from, samples))
+        self.assertGreater(samples[-1][1], before[-1][1], "the view was not fitted after 10:00:00 became 9:59:59: %s" % samples)
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class NoLogInTheBrowser(unittest.TestCase):
+    """service.log_found (T142, item 6): with no game log found, the feed's empty line says so, in two
+    ways for the game running or not; with a log it says "No events yet" as before. EDIT writes the
+    message the page sees."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=RUN_A_PLAN, terminal=True).start()
+        cls.edge = None
+        try:
+            cls.edge = Edge(find_edge())
+            cls.page = cls.edge.new_page(cls.scene.url, before=(EDIT,))
+            if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
+                raise AssertionError("the page drew nothing")
+        except Exception:
+            cls.tearDownClass()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            if getattr(cls, "page", None):
+                cls.page.close()
+            if cls.edge:
+                cls.edge.close()
+        finally:
+            cls.scene.stop()
+
+    def test_the_feed_says_when_no_game_log_was_found(self):
+        p = self.page
+        empty = "(() => { const e = document.getElementById('feed-empty'); return e.hidden ? null : e.textContent; })()"
+        cases = (("false", "false", "No game log yet: the game makes one when it starts"),
+                 ("false", "true", "The game is running, but its log has not been found"),
+                 ("true", "true", "No events yet"))
+        try:
+            for found, running, want in cases:
+                p.js("window.__edit = (p) => { p.state.feed = []; p.service.log_found = %s; p.service.game_running = %s; return p; }" % (found, running))
+                p.js("window.scdash.post('/api/view', {view: 'idle'})")
+                self.assertTrue(p.wait("%s === %s" % (empty, json.dumps(want)), 10), "log_found %s, game running %s: %r" % (found, running, p.js(empty)))
+                p.js("window.scdash.post('/api/view/live', {})")
+                time.sleep(0.5)
+            # the log's own lines come back: no empty line at all
+            p.js("window.__edit = (p) => { p.service.log_found = false; return p; }")
+            p.js("window.scdash.post('/api/view', {view: 'now'})")
+            self.assertTrue(p.wait("%s === null && document.querySelectorAll('#feed-list .ev').length > 0" % empty, 10))
+            self.assertEqual(p.js(SMALL_TYPE), [])
+        finally:
+            p.js("window.__edit = null")
+            p.js("window.scdash.post('/api/view/live', {})")
+
+    def test_the_feed_and_the_plan_notice_are_drawn(self):
+        """The log's lines in the feed, newest first, and the plan's notice above them with its whole text
+        as the title, and gone again when the plan is well (T142, item 7: the review's mutations
+        `no-feed` and `no-plan-note`, the feed or the notice never drawn, were caught by no test)."""
+        p = self.page
+        lines = "Array.from(document.querySelectorAll('#feed-list .ev span')).map((n) => n.textContent)"
+        self.assertTrue(p.wait("%s.length > 0" % lines, 10), "no feed line")
+        st = p.js("fetch('/api/state').then((r) => r.json()).then((s) => s.state.feed)")
+        want = [x["text"] for x in reversed(st) if x.get("level") != "minor"]
+        self.assertEqual(p.js(lines), want, "the feed's lines, newest first")
+        note = "plan.json is not valid JSON (line 3); showing the last good copy"
+        note_js = "(() => { const n = document.getElementById('plan-note'); return n.hidden ? null : [n.textContent, n.title]; })()"
+        try:
+            p.js("window.__edit = (p) => { p.board.plan.notice = %s; return p; }" % json.dumps(note))
+            p.js("window.scdash.post('/api/view', {view: 'idle'})")
+            self.assertTrue(p.wait("((r) => !!r && r[0] === %s && r[1] === %s)(%s)" % (json.dumps(note), json.dumps(note), note_js), 10), p.js(note_js))
+            p.js("window.__edit = (p) => { p.board.plan.notice = null; return p; }")
+            p.js("window.scdash.post('/api/view/live', {})")
+            self.assertTrue(p.wait("%s === null" % note_js, 10), "the notice stays after the plan is well")
+        finally:
+            p.js("window.__edit = null")
+            p.js("window.scdash.post('/api/view/live', {})")
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class CargoNextStepInTheBrowser(unittest.TestCase):
+    """The Cargo view with no stop under way leads with the plan leg's `do` (T142, item 7; the service's
+    `views.cargo_view` sends it as `next` since T141, as `salvage_view` does): run_a.log stopped at MIC-L2,
+    with a plan whose leg there has a `do`, and the Cargo view picked by hand."""
+
+    DO = "Haul the Beryl lots home"
+
+    @classmethod
+    def setUpClass(cls):
+        plan = json.loads(json.dumps(RUN_A_PLAN))
+        plan["runs"][0]["legs"][1]["do"] = cls.DO
+        cls.scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=plan, terminal=True).start()
+        cls.edge = None
+        try:
+            cls.edge = Edge(find_edge())
+            cls.page = cls.edge.new_page(cls.scene.url)
+            if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
+                raise AssertionError("the page drew nothing")
+        except Exception:
+            cls.tearDownClass()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            if getattr(cls, "page", None):
+                cls.page.close()
+            if cls.edge:
+                cls.edge.close()
+        finally:
+            cls.scene.stop()
+
+    def test_the_cargo_view_leads_with_the_leg_s_next_step(self):
+        p = self.page
+        a = p.js("window.scdash.post('/api/view', {view: 'cargo'})")
+        self.assertTrue(a.get("ok"), a)
+        try:
+            self.assertTrue(p.wait("document.getElementById('view-host').className === 'v v--cargo'", 10))
+            lead = "(() => { const n = document.querySelector('#view-host .cargo__next'); return n && n.getClientRects().length ?" \
+                   " [n.querySelector('.cap').textContent, (n.querySelector('.next') || {}).textContent || null] : null; })()"
+            self.assertTrue(p.wait("JSON.stringify(%s) === %s" % (lead, json.dumps(json.dumps(["Next step", self.DO], separators=(",", ":")))), 10),
+                            "the Cargo view's lead: %r" % p.js(lead))
+            self.assertEqual(p.js("fetch('/api/state').then((r) => r.json()).then((s) => s.board.model.next)"), self.DO,
+                             "the service's model carries the leg's do")
+        finally:
+            p.js("window.scdash.post('/api/view/live', {})")
+
+
+# What the fit dropped from each list on the view, and what its "+N more" line says (T142, item 1),
+# read from the drawn page alone: the lists' rows by their classes, never by the page's own marks.
+COUNTED = r"""
+(() => {
+  const vis = (n) => !!n && n.getClientRects().length > 0 && !n.closest('.is-cut');
+  const txt = (n) => vis(n) ? n.textContent.trim() : null;
+  const v = document.getElementById('view');
+  const out = { objs: [], ctl: [], ores: [], others: [], sell: [], notes: [], over: v.classList.contains('is-over'),
+                overflow: v.scrollHeight > v.clientHeight + 1 || v.scrollWidth > v.clientWidth + 1,
+                now: (() => { const n = document.querySelector('#view-host .obj--now'); return !!n && vis(n); })() };
+  for (const ol of document.querySelectorAll('#view-host ol.objs')) {
+    if (ol.closest('.is-cut')) continue;
+    const kids = Array.from(ol.children), now = kids.findIndex((k) => k.classList.contains('obj--now'));
+    const rows = kids.map((k, i) => [k, i]).filter(([k]) => !k.classList.contains('obj--cut'));
+    const lines = kids.map((k, i) => [k, i]).filter(([k]) => k.classList.contains('obj--cut') && vis(k));
+    out.objs.push({ order_above: rows.filter(([k, i]) => i < now).map(([k]) => k.classList.contains('is-cut')),
+                    order_below: rows.filter(([k, i]) => i > now).map(([k]) => k.classList.contains('is-cut')),
+                    cut_above: rows.filter(([k, i]) => i < now && k.classList.contains('is-cut')).length,
+                    cut_below: rows.filter(([k, i]) => i > now && k.classList.contains('is-cut')).length,
+                    above: (lines.find(([k, i]) => i < now) || [null])[0] ? lines.find(([k, i]) => i < now)[0].textContent.trim() : null,
+                    below: (lines.find(([k, i]) => i > now) || [null])[0] ? lines.find(([k, i]) => i > now)[0].textContent.trim() : null });
+  }
+  for (const c of document.querySelectorAll('#view-host .ctl')) {
+    if (!vis(c)) continue;
+    out.ctl.push({ cut: c.querySelectorAll('.ctl__item.is-cut').length, text: txt(c.querySelector('.ctl__more')) });
+  }
+  for (const o of document.querySelectorAll('#view-host .ores')) {
+    if (!vis(o)) continue;
+    out.ores.push({ cut: Array.from(o.querySelectorAll('.ore.is-cut .ore__name')).map((n) => n.textContent), text: txt(o.querySelector('.ores__more')) });
+  }
+  for (const u of document.querySelectorAll('#view-host ul.others')) {
+    if (!vis(u)) continue;
+    out.others.push({ cut: u.querySelectorAll('.other.is-cut').length, rows: u.querySelectorAll('.other:not(.other--more)').length,
+                      text: txt(u.querySelector('.other--more')) });
+  }
+  for (const s of document.querySelectorAll('#view-host .selltab')) {
+    if (!vis(s)) continue;
+    out.sell.push({ cut: s.querySelectorAll('.sr.is-cut').length, text: txt(s.querySelector('.sr__more')) });
+  }
+  for (const s of document.querySelectorAll('#view-host .idle__next')) {
+    if (!vis(s)) continue;
+    out.notes.push({ cut: s.querySelectorAll('.note.is-cut').length, text: txt(s.querySelector('.note__more')) });
+  }
+  return out;
+})()
+"""
+
+
+def _objectives(before, after, n, now):
+    return [{"text": "Objective %d of the made-up contract, with words enough to take two lines in a narrow pane" % (before + i + 1),
+             "state": "done" if i < now else "now" if i == now else "later", "optional": False, "stop": None} for i in range(n)]
+
+
+# The models the test writes over the picked view's (EDIT), each with lists long enough to be cut.
+COUNTED_MODELS = {
+    "mission": {"view": "mission", "go_next": {"place": "Go to the made-up marker", "sub": None},
+                "contract": {"id": "c1", "title": "A made-up contract with a long list", "giver": "Test Giver", "kind": "unknown",
+                             "kind_name": "Mercenary", "setting": None, "status": "active", "reward": None,
+                             "objectives": _objectives(2, 3, 8, 3), "before": 2, "after": 3, "more": 5,
+                             "count": "Objective 6 of 13", "current": None, "unmapped": False},
+                "others": {"count": 6, "items": [{"title": "Other contract %d" % i, "giver": "Giver %d" % i,
+                                                  "objective": "Its own objective, long enough to wrap in a narrow side pane"} for i in range(4)]}},
+    "selling": {"view": "selling", "where": "A made-up station", "total": "1,234,567 aUEC", "prices_from": None, "sold": [], "unverified": [],
+                "rows": [{"what": "Commodity %d" % i, "scu": "%d" % (10 + i), "quality": None, "price": "1,000", "uex": None,
+                          "value": "10,000", "note": None} for i in range(12)]},
+    "idle": {"view": "idle", "title": "Nothing running", "last": "Last session Thu, Nov 26 · 3:11 PM to 4:37 PM",
+             "facts": [{"value": "1:26", "label": "played"}, {"value": "4", "label": "places"}],
+             "next": "The made-up plan's next step, in words enough to take a line or two",
+             "notes": ["A made-up note %d, long enough to wrap in a narrow column of the view" % i for i in range(8)],
+             "lists": [{"label": "Places", "text": "A, B, C", "ok": False}]},
+    "mining": {"view": "mining", "where": "A made-up field", "ores_from": "plan",
+               "ores": [{"name": "Ore%s" % c, "known": True, "tier_text": "Rare", "take": "600+", "skip": "600",
+                         "reads": [{"rocks": 1, "rocks_text": "1 rock", "scan": "%d,480" % (10 + i), "chance": 0.5, "chance_text": "50%", "top": i == 0}
+                                   for i in range(3)]} for c in "ABCDE"],
+               "controls": {"mode": "mining", "title": "Mining controls",
+                            "items": [{"where": "Control %d" % i, "what": "What control %d does" % i, "status": "unverified" if i > 7 else None}
+                                      for i in range(12)]}},
+}
+COUNTED_SHAPES = ((1920, 1080, "on"), (1920, 1080, "off"), (1080, 1920, "on"), (1080, 1920, "off"), (1920, 950, "on"),
+                  (1280, 720, "on"), (1280, 720, "off"), (1080, 1300, "on"), (980, 1300, "on"), (1500, 700, "off"))
+
+
+def _contract(objectives, now, kind_name):
+    return {"id": "c1", "title": "A made-up contract with a long list", "giver": "Test Giver", "kind": "unknown",
+            "kind_name": kind_name, "setting": None, "status": "active", "reward": None, "objectives": objectives,
+            "before": 0, "after": 0, "more": 0, "count": "Objective %d of %d" % (now + 1, len(objectives)), "current": None, "unmapped": False}
+
+
+# T149 (review T147 F1): views whose contract sits inside a pane the fit may drop (`act__main`, cut at
+# 2): Salvage, and Cargo with a contract and no stops. Four objectives done, the current one, three
+# later, each of two lines; the controls after the pane. (Combat's pane holds a contract only with a
+# lead, and then it is never dropped.)
+_EIGHT = [{"text": "Objective with words enough to take two full lines in a narrow pane of the view, and some more %d" % i,
+           "state": "done" if i < 4 else "now" if i == 4 else "later", "optional": False, "stop": None} for i in range(8)]
+_CONTROLS = {"title": "Controls", "items": [{"where": "Control %d" % i, "what": "What control %d does" % i, "status": None} for i in range(8)]}
+COUNTED_MODELS["salvage"] = {
+    "view": "salvage", "where": "A made-up wreck field",
+    "goal": {"title": "RMC goal", "held": "12", "need": "96", "unit": "SCU", "sub": "a made-up goal", "fill": 0.12},
+    "hold": {"title": "Hold", "scu": "12", "sub": "of 64 SCU"},
+    "next": "Scrape the made-up hull and fill the hold, in words enough for a line",
+    "contract": _contract(_EIGHT, 4, "Salvage"), "sell": None, "controls": dict(_CONTROLS, mode="salvage")}
+COUNTED_MODELS["cargo"] = {
+    "view": "cargo", "head": "A made-up haul", "next": "Haul the made-up cargo to the made-up station, in words enough for a line",
+    "grid": {"title": "Cargo grid", "big": "64", "unit": "SCU", "sub": "a made-up ship"},
+    "contract": _contract(_EIGHT, 4, "Hauling"), "stops": [], "controls": dict(_CONTROLS, mode="cargo")}
+# Shapes in which the view has room for its head, hero, next step and the pane with the current
+# objective once the other objectives and the controls are dropped (seen with every objective at the
+# pane's value in the page's order, the order before T142, by T147's and T149's probes over 180 shapes),
+# and in which T142's order dropped the pane, the current objective with it (15 Salvage shapes and 14
+# Cargo ones; these from both ends of each run).
+KEEP_NOW = {"salvage": ((1920, 1080, "on"), (1920, 1020, "on"), (1920, 1080, "off"), (1920, 1000, "off"), (1080, 1080, "off"),
+                        (1080, 1160, "off")),
+            "cargo": ((1920, 1000, "on"), (1920, 1060, "on"), (1920, 900, "off"), (1920, 980, "off"), (1080, 1060, "off"),
+                      (1080, 1140, "off"))}
+
+# T149 (review T147 F2): objectives of mixed lengths, short and long, so a short row can come back
+# above a taller cut one (the put-back step left a gap, "N more above" over a drawn row).
+_SHORT = "Go to the marker"
+_LONG = "Objective with words enough to take two full lines in a narrow pane of the view, and some more words still"
+MIXED = {"above_SL": ([_SHORT, _LONG, _SHORT, _LONG, _SHORT, _LONG, _LONG, _SHORT, _LONG], 6),
+         "above_LS": ([_LONG, _SHORT, _LONG, _SHORT, _LONG, _SHORT, _SHORT, _LONG, _SHORT, _LONG], 6),
+         "below_mix": ([_SHORT, _LONG, _SHORT, _LONG, _SHORT, _LONG, _SHORT, _LONG], 1)}
+for _k, (_texts, _now) in MIXED.items():
+    COUNTED_MODELS["mission_" + _k] = {
+        "view": "mission", "go_next": {"place": "Go to the made-up marker", "sub": None},
+        "contract": _contract([{"text": t, "state": "done" if i < _now else "now" if i == _now else "later",
+                                "optional": False, "stop": None} for i, t in enumerate(_texts)], _now, "Mercenary"),
+        "others": {"count": 0, "items": []}}
+# The shapes the mixed lists are read in: where T142's put-back left a gap in one of them (T149's probe
+# of 600 shapes per list found 44, 56 and 33).
+MIXED_SHAPES = ((1920, 820, "on"), (1920, 1012, "on"), (1280, 1148, "on"), (1080, 1188, "on"), (1280, 900, "off"), (1080, 988, "off"),
+                (1920, 788, "on"), (1920, 996, "on"), (1280, 1068, "on"), (1080, 1260, "on"), (1280, 860, "off"),
+                (1920, 852, "on"), (1920, 948, "on"), (1280, 1100, "on"), (1080, 1228, "on"), (1280, 932, "off"), (1080, 1020, "off"))
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class CountedRowsInTheBrowser(unittest.TestCase):
+    """A list the fit cuts says how many rows it left out (T142, item 1; "a view picked by hand cuts
+    objectives without saying how many it cut", the page review's follow-up). The objectives' "+ N
+    more" and "N more above" count the service's own and the fit's together; the controls' head, the
+    other contracts, the sell lines and the Idle notes say "+ N more"; an ore the fit drops is named
+    on the "Also:" line. Models written over the picked view's (EDIT) with lists long enough to be
+    cut, in ten shapes; each list must be cut in one shape at least, or the check proves nothing."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=RUN_A_PLAN, terminal=True).start()
+        cls.edge = None
+        try:
+            cls.edge = Edge(find_edge())
+            cls.page = cls.edge.new_page(cls.scene.url, before=(EDIT,))
+            if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
+                raise AssertionError("the page drew nothing")
+        except Exception:
+            cls.tearDownClass()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            if getattr(cls, "page", None):
+                cls.page.close()
+            if cls.edge:
+                cls.edge.close()
+        finally:
+            cls.scene.stop()
+
+    def tearDown(self):
+        self.page.js("window.__edit = null")
+        self.page.js("window.scdash.post('/api/view/live', {})")
+        self.page.size(1920, 1080)
+        self.page.js("document.documentElement.dataset.terminal = 'on'")
+
+    def show(self, name):
+        model = COUNTED_MODELS[name]
+        view = model["view"]
+        # another view first: the same view picked again sends no message, and the new model would not be drawn
+        other = "idle" if view != "idle" else "now"
+        self.page.js("window.scdash.post('/api/view', %s)" % json.dumps({"view": other}))
+        self.assertTrue(self.page.wait("document.getElementById('view-host').className === 'v v--%s'" % other, 10), "the %s view" % other)
+        self.page.js("window.__edit = (p) => { if (p.board && p.board.view && p.board.view.name === %s) p.board.model = %s; return p; }"
+                     % (json.dumps(view), json.dumps(model)))
+        a = self.page.js("window.scdash.post('/api/view', %s)" % json.dumps({"view": view}))
+        self.assertTrue(a.get("ok"), a)
+        mark = {"mission": "Test Giver", "selling": "Commodity 11", "idle": "A made-up note 7", "mining": "OreC",
+                "salvage": "Control 7", "cargo": "Control 7"}.get(name) or model["contract"]["objectives"][-1]["text"]
+        self.assertTrue(self.page.wait("document.getElementById('view-host').className === 'v v--%s'"
+                                       " && document.getElementById('view-host').textContent.includes(%s)" % (view, json.dumps(mark)), 10),
+                        "the %s model was not drawn" % name)
+
+    def readings(self, name, shapes=COUNTED_SHAPES, pause=0.3):
+        got = {}
+        for w, h, term in shapes:
+            self.page.size(w, h)
+            self.page.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
+            time.sleep(pause)
+            r = got[(w, h, term)] = self.page.js(COUNTED)
+            # The lines take room: a view that overflows its region with them drawn has to say so (it
+            # scrolls, is-over). A fit that wrote them after its last measure left it overflowing
+            # unsaid (T149, review T147 F3: no test looked).
+            self.assertTrue(r["over"] or not r["overflow"], "%s %dx%d %s: the view overflows with its lines drawn: %s" % ((name, w, h, term, r)))
+        return got
+
+    def objectives(self, r, tag, before=0, after=0):
+        """The checks of one contract's list: each line counts its side's rows (the service's own and
+        the fit's), and the cut rows are a run at the end beside the line. Returns the rows cut."""
+        cut = 0
+        for o in r["objs"]:
+            self.assertEqual(o["above"], "%d more above" % (before + o["cut_above"]) if before + o["cut_above"] else None, tag)
+            self.assertEqual(o["below"], self.plus(after + o["cut_below"]), tag)
+            # the lines count runs at the ends, never a gap beside the current objective
+            self.assertEqual(o["order_above"], sorted(o["order_above"], reverse=True), "cut above: from the top: " + tag)
+            self.assertEqual(o["order_below"], sorted(o["order_below"]), "cut below: from the bottom: " + tag)
+            cut += o["cut_above"] + o["cut_below"]
+        return cut
+
+    @staticmethod
+    def plus(n):
+        return "+ %d more" % n if n else None
+
+    def test_the_objectives_and_the_other_contracts(self):
+        self.show("mission")
+        cut_objs = cut_others = 0
+        for shape, r in self.readings("mission").items():
+            tag = "%dx%d %s: %s" % (shape + (r,))
+            self.assertEqual(len(r["objs"]), 1, tag)
+            cut_objs += self.objectives(r, tag, before=2, after=3)
+            for x in r["others"]:
+                # every listed one dropped: the head's "6 more" says it all, and the line says nothing
+                self.assertEqual(x["text"], None if x["cut"] == x["rows"] else self.plus(2 + x["cut"]), tag)
+                cut_others += x["cut"] if x["cut"] < x["rows"] else 0
+        self.assertGreater(cut_objs, 0, "no shape cut an objective: the check proves nothing")
+        self.assertGreater(cut_others, 0, "no shape cut another contract: the check proves nothing")
+
+    def test_the_sell_lines_and_the_idle_notes(self):
+        for name, key in (("selling", "sell"), ("idle", "notes")):
+            self.show(name)
+            seen = 0
+            for shape, r in self.readings(name).items():
+                tag = "%s %dx%d %s: %s" % ((name,) + shape + (r,))
+                for x in r[key]:
+                    self.assertEqual(x["text"], self.plus(x["cut"]), tag)
+                    seen += x["cut"]
+            self.assertGreater(seen, 0, "%s: no shape cut a row: the check proves nothing" % name)
+
+    def test_the_controls_and_the_ores(self):
+        self.show("mining")
+        cut_ctl = cut_ores = 0
+        for shape, r in self.readings("mining").items():
+            tag = "%dx%d %s: %s" % (shape + (r,))
+            for x in r["ctl"]:
+                self.assertEqual(x["text"], self.plus(x["cut"]), tag)
+                cut_ctl += x["cut"]
+            self.assertEqual(len(r["ores"]), 1, tag)
+            x = r["ores"][0]
+            self.assertEqual(x["text"], "Also: " + ", ".join(x["cut"] + ["OreD", "OreE"]), tag)
+            cut_ores += len(x["cut"])
+        self.assertGreater(cut_ctl, 0, "no shape cut a control: the check proves nothing")
+        self.assertGreater(cut_ores, 0, "no shape cut an ore: the check proves nothing")
+
+    def test_the_current_objective_outlasts_the_others_in_a_pane(self):
+        """Salvage and Cargo put the contract inside a pane the fit may drop (`act__main`, at 2). The other
+        objectives go before that pane, never after it: T142 gave those above the current one a value
+        below the pane's, so the fit dropped the pane, the current objective and its whole contract
+        with it, before it tried them (T149, review T147 F1: 15 of 180 Salvage shapes, 1920 x 1080 with
+        the terminal on among them). In the KEEP_NOW shapes the view has room for the current objective
+        once the others go; in every shape the lines count what is cut, as runs at the ends."""
+        for name in ("salvage", "cargo"):
+            self.show(name)
+            keep = KEEP_NOW[name]
+            cut = 0
+            for shape, r in self.readings(name, COUNTED_SHAPES + tuple(s for s in keep if s not in COUNTED_SHAPES)).items():
+                tag = "%s %dx%d %s: %s" % ((name,) + shape + (r,))
+                cut += self.objectives(r, tag)
+                if shape in keep:
+                    self.assertTrue(r["now"], "the current objective was dropped with its pane: " + tag)
+            self.assertGreater(cut, 0, "%s: no shape cut an objective: the check proves nothing" % name)
+
+    def test_cut_objectives_of_mixed_lengths_stay_runs(self):
+        """Short and long objectives mixed: after the fit puts back what it can, the cut rows above the
+        current one are still a run at the top under "N more above", and those below a run at the
+        bottom over "+ N more". T142's put-back brought a short row back above a taller cut one, leaving
+        a gap, with "1 more above" over a drawn row (T149, review T147 F2: 44 of 600 shapes)."""
+        cut = 0
+        for k in MIXED:
+            self.show("mission_" + k)
+            for shape, r in self.readings("mission_" + k, MIXED_SHAPES, pause=0.15).items():
+                cut += self.objectives(r, "%s %dx%d %s: %s" % ((k,) + shape + (r,)))
+        self.assertGreater(cut, 0, "no shape cut an objective: the check proves nothing")
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")

@@ -603,8 +603,12 @@ def opened_text(place, label, res):
     return describe(place, label)
 
 
-ENDED_TEXT = ("The browser (%s) ended at once with exit code %s, so no dashboard window may have opened. Try "
-              "`open` again; if it ends the same way, start the browser by hand to see why.")
+# Said for a started browser that had ended, with a code other than 0, by the end of the opener's wait:
+# anywhere in its first LOCKFILE_WAIT seconds, not only "at once" (T099's confirming round; T141). No
+# backticks: the line is also shown in a message box, where they read as plain characters.
+ENDED_TEXT = ("The browser (%%s) ended within %g s of being started, with exit code %%s, so no dashboard window "
+              "may have opened. Try again; if it ends the same way, start the browser by hand to see why."
+              % LOCKFILE_WAIT)
 
 
 def ended_at_start(res):
@@ -617,7 +621,7 @@ def needs_telling(res, place=None):
     """`open` shows this line in a box when there is no console: the window is not where the
     command put it, or there may be none, or (T059) a flag shaped the window against the Layout
     setting and the page in it is drawn smaller than full size (`place["against"]` and
-    `place["smaller"]`; a handed-over launch or one that ended at once says only that). A page
+    `place["smaller"]`; a handed-over launch or one that ended within the wait says only that). A page
     drawn smaller with no flag, on a screen with no room for the forced shape, is printed and
     logged but not put in a box: the design asks for the box only when a flag overrides the
     setting, and the page shows its own note (review T124, F3)."""
@@ -698,8 +702,9 @@ def open_window(browser, profile, url, pages, retry_ms, place, say=None, max_pag
     "place": the placement used, "cmd": the command line started, and for "opened": "pid",
     "created", "name" (from the process table, None when the process had already ended) and
     "owned" (the window is the started process's own), "handed" (the launch went to a browser
-    already running from the profile, which placed the window itself)}. Never shows anything and never raises
-    for a refusal.
+    already running from the profile, which placed the window itself), "exit_code" (the started
+    process's exit code when it had ended by the end of the wait, LOCKFILE_WAIT at most, else None;
+    `ended_at_start` reads it)}. Never shows anything and never raises for a refusal.
 
     Stage 4b-C: `ticket` (or None) is a function that gives the terminal's one-time ticket, or None
     for none. It is called under the opener lock, after `place`, only when a launch follows, and
@@ -713,7 +718,8 @@ def open_window(browser, profile, url, pages, retry_ms, place, say=None, max_pag
     sleep = sleep or time.sleep
     launcher = launcher or launch
     res = {"outcome": None, "text": "", "pages": 0, "waited": 0.0, "tab": False, "place": None, "cmd": None,
-           "pid": None, "created": None, "name": None, "owned": False, "ticket": False, "handed": False}
+           "pid": None, "created": None, "name": None, "owned": False, "ticket": False, "handed": False,
+           "exit_code": None}
 
     def done(outcome, text):
         res.update(outcome=outcome, text=text)

@@ -864,6 +864,36 @@ class Opener(unittest.TestCase):
         self.assertEqual(res["outcome"], "refused")
         self.assertIn("batch file", res["text"])
 
+    def test_every_outcome_carries_the_keys_its_docstring_lists(self):
+        """T099's confirming round, T141: `exit_code` was set only after a launch, and neither the
+        docstring nor the first `res` listed it, so a refusal's answer lacked the key. Every outcome
+        now has the same keys, the ones the docstring names."""
+        doc = window.open_window.__doc__.split("Returns {", 1)[1].split("Never shows", 1)[0]
+        named = set(re.findall(r'"([a-z_]+)"(?: \(|:|,| and)', doc)) - {"opened", "already_open", "refused",
+                                                                        "failed", "busy", "cancelled"}
+        def boom(cmd):
+            raise OSError(2, "not found")
+        failed, _, _ = self.run_opener(lambda: 0, launcher=boom)
+        opened, _, _ = self.run_opener(lambda: 0)
+        bad = self.d / "a&b"
+        bad.mkdir()
+        refused = window.open_window(Path("C:/b/browser.cmd"), bad, "http://127.0.0.1:1/", lambda: 0, 3000,
+                                     self.place, launcher=lambda cmd: self.fail("never started"))
+        for res in (failed, opened, refused):
+            self.assertIn("exit_code", res, res["outcome"])
+            self.assertEqual(set(res), set(opened), res["outcome"])
+        self.assertIn("exit_code", named, "the docstring lists it")
+        self.assertEqual(named | {"ticket"}, set(opened), "the docstring's keys are the answer's")
+        self.assertIsNone(refused["exit_code"])
+
+    def test_the_ended_text_says_the_wait_and_has_no_backticks(self):
+        """T099's confirming round, T141: it said "at once" for a browser that ended anywhere in the
+        opener's wait (LOCKFILE_WAIT), and its backticks showed as plain characters in the box."""
+        text = window.ENDED_TEXT % ("Edge", 5)
+        self.assertNotIn("`", text)
+        self.assertNotIn("at once", text)
+        self.assertIn("ended within %g s of being started, with exit code 5" % window.LOCKFILE_WAIT, text)
+
     def test_cancel_ends_the_wait(self):
         window.lock_file(self.profile).write_bytes(b"")
         ev = threading.Event()
@@ -1879,6 +1909,31 @@ class HandedOverLine(unittest.TestCase):
     this browser placed the window itself, how to move it, and not where `placement` meant it to
     go (the lead's decision of 2026-11-30: say so; no refusal, no moving the window)."""
 
+    def test_open_during_a_stall_opens_nothing(self):
+        """Review T143: while the main loop is stuck the server still answers, no page can connect,
+        so the wait for one ended empty and a second window opened. `open` now stops when the
+        status says the loop is not turning; with it turning (or no block) it opens as before."""
+        cli = load_cli()
+        for loop, opens in (({"turning": False, "last_turn_s": 95.2}, False), ({"turning": True}, True),
+                            (None, True)):
+            res = {"outcome": "already_open", "text": "The dashboard window is already open.", "pages": 1}
+            with lib.TempDir() as d:
+                data = d / "data"
+                with mock.patch.object(cli, "_ensure_running", return_value=(0, {"healthy": True, "port": 1})), \
+                        mock.patch.object(cli, "HAS_CONSOLE", True), \
+                        mock.patch.object(service, "instance_status", return_value={"loop": loop}), \
+                        mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")), \
+                        mock.patch.object(window, "profile_dir", return_value=d / "profile"), \
+                        mock.patch.object(winutil, "monitors", return_value=[mon(0, 0, 3840, 2160, primary=True)]), \
+                        mock.patch.object(window, "open_window", return_value=res) as ow, \
+                        mock.patch.object(winutil, "message_box"):
+                    buf = io.StringIO()
+                    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                        code = cli.main(["open", "--data", str(data), "--port", str(h.free_port())])
+            self.assertEqual((code, ow.call_count), (0, 1) if opens else (1, 0), loop)
+            if not opens:
+                self.assertIn("main loop has not turned for 95 s", buf.getvalue())
+
     def run_open(self, handed, console=True, exit_code=None):
         cli = load_cli()
         res = {"outcome": "opened", "text": "", "pid": 4242, "created": 1.0, "name": "msedge.exe", "owned": False,
@@ -1930,13 +1985,13 @@ class HandedOverLine(unittest.TestCase):
         self.assertIn("was already running", log)
 
     def test_a_browser_that_ended_at_start_is_said(self):
-        """T099: ended at once with a code other than 0: no window may have opened, and `open` says
-        so, in a box from the shortcut, after the log line."""
+        """T099: ended within the wait with a code other than 0: no window may have opened, and
+        `open` says so, in a box from the shortcut, after the log line."""
         cli = load_cli()
         out, log = self.run_open(handed=False, exit_code=5)
         self.assertIn(window.ENDED_TEXT % ("Edge", 5), out)
         self.assertNotIn("Opened the dashboard window", out)
-        self.assertIn("ended at once with exit code 5", log)
+        self.assertIn("ended within 5 s of being started, with exit code 5", log)
         boxes, _ = self.run_open(handed=False, exit_code=5, console=False)
         self.assertEqual(boxes, [mock.call(cli.TITLE, window.ENDED_TEXT % ("Edge", 5), error=False)])
         self.assertEqual(self.log_at_box, [True])

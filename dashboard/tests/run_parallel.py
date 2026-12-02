@@ -2,6 +2,7 @@
 
     python dashboard/tests/run_parallel.py                 # the whole suite (default -j: JOBS below)
     python dashboard/tests/run_parallel.py -j 4 -p "test_page*.py"
+    python dashboard/tests/run_parallel.py -p test_server.py -p test_service.py   # -p more than once
     python dashboard/tests/run_parallel.py --serial        # the same units one at a time
     python dashboard/tests/run_parallel.py --list          # the units and their estimates; runs nothing
 
@@ -24,7 +25,8 @@ the next start). The console gets one line per unit as it ends, then the failing
 blocks, a total in unittest's own form, the wall time and what the run used.
 
 Exits 1 when any unit fails, errors, is killed, ends without unittest's summary or cannot be
-started; 130 after Ctrl+C or Ctrl+Break; 0 otherwise.
+started; 130 after Ctrl+C or Ctrl+Break, wherever it comes (the listing included, and a second one
+while the running units are being ended, which goes on regardless); 0 otherwise.
 
 Every process it starts is its child, with the runner's console (no window of its own), and on
 Windows inside the runner's job object, which the system ends with everything in it when the
@@ -38,6 +40,7 @@ import argparse
 import ctypes
 import fnmatch
 import json
+import math
 import os
 import re
 import shutil
@@ -298,14 +301,32 @@ class Unit:
         return a
 
 
+def _seconds(table):
+    """What a record's table holds that can be used: each name with a finite number of 0 or more. A
+    string or a null there crashed every run, in every tree sharing the record, until the file was
+    deleted (T113's review, finding 1); what is left out is dropped at the next save."""
+    out = {}
+    if isinstance(table, dict):
+        for k, v in table.items():
+            if not isinstance(k, str) or not isinstance(v, (int, float)) or isinstance(v, bool):
+                continue
+            try:
+                f = float(v)                     # a JSON integer of 309 digits or more: OverflowError (T143)
+            except (OverflowError, ValueError):
+                continue
+            if math.isfinite(f) and f >= 0:
+                out[k] = f
+    return out
+
+
 def load_timings(path):
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            return {"files": dict(data.get("files") or {}), "units": dict(data.get("units") or {})}
-    except (OSError, ValueError):
-        pass
-    return {"files": {}, "units": {}}
+    except (OSError, ValueError, RecursionError):
+        data = None
+    if not isinstance(data, dict):
+        data = {}
+    return {"files": _seconds(data.get("files")), "units": _seconds(data.get("units"))}
 
 
 def save_timings(path, units):
@@ -354,7 +375,9 @@ def list_classes(files):
 
 
 def plan(pattern, timings, split_above):
-    files = sorted(p.name for p in TESTS.glob("*.py") if fnmatch.fnmatch(p.name, pattern))
+    """`pattern`: one file pattern, or a list of them (`-p` given more than once): a file matching any."""
+    pats = [pattern] if isinstance(pattern, str) else list(pattern)
+    files = sorted(p.name for p in TESTS.glob("*.py") if any(fnmatch.fnmatch(p.name, x) for x in pats))
     if not files:
         return [], 0
     listing = list_classes(files)
@@ -499,23 +522,54 @@ def run(units, jobs, limit_s, logs, sampler, out=say):
                         kill(u)
                     else:
                         continue
+                u.ended = time.monotonic()
+                done.append(u)                       # counted from here: a Ctrl+C inside finish() cannot drop it
                 running.remove(u)
-                finish(u, time.monotonic())
-                done.append(u)
+                finish(u, u.ended)
                 out("%3d/%d  %7.1f s  %-*s  %4s tests  %s" % (len(done), total, u.seconds, width, u.label,
                                                             u.result.get("ran", "-"), describe(u)))
             sampler.sample(now)
             time.sleep(0.2)
     except KeyboardInterrupt:
-        out("\n[run_parallel: interrupted; ending the %d running units]" % len(running))
-        for u in running:
-            u.outcome = "interrupted"
-            kill(u)
-            u.seconds = time.monotonic() - u.started
-            done.append(u)
-            out("  ended %s after %.1f s" % (u.label, u.seconds))
+        end_running(running, done, out)
         return done, True
     return done, False
+
+
+def uninterrupted(fn):
+    """fn() run to its end: a Ctrl+C or Ctrl+Break during it starts it again, so fn must be safe to
+    run again from the top."""
+    while True:
+        try:
+            return fn()
+        except KeyboardInterrupt:
+            continue
+
+
+def end_running(running, done, out=say):
+    """Ctrl+C or Ctrl+Break during the run: every running unit ended through its handle, each counted
+    once, and a unit whose process had ended but whose finish() the Ctrl+C cut short finished from its
+    log. A second Ctrl+C here does not stop the ending (T113's review, finding 2: it escaped as a
+    traceback, exit 0xC000013A, with units still running): the work starts again where it stands,
+    and the run then returns its counts as after one."""
+    said = []
+
+    def end_all():
+        if not said:
+            said.append(True)
+            out("\n[run_parallel: interrupted; ending the %d running units]" % len(running))
+        for u in running:
+            if u.outcome != "interrupted" or u.proc.poll() is None:
+                u.outcome = "interrupted"
+                kill(u)
+                u.seconds = time.monotonic() - u.started
+                out("  ended %s after %.1f s" % (u.label, u.seconds))
+            if u not in done:
+                done.append(u)
+        for u in done:
+            if u.outcome is None:                    # ended, and counted, before its finish() was cut short
+                finish(u, getattr(u, "ended", None) or time.monotonic())
+    uninterrupted(end_all)
 
 
 def summary(units, done, interrupted, wall, jobs, logs, win, sampler, job_state, out=say):
@@ -595,9 +649,24 @@ def prune(base):
 
 
 def main(argv=None):
+    """The command line. A Ctrl+C or Ctrl+Break anywhere outside the run of the units (the listing of
+    the tests, the set-up, the summary) exits 130 with one line, not a traceback (T113's review,
+    finding 2); during the run, `run` ends the units first."""
+    try:
+        return _main(argv)
+    except KeyboardInterrupt:
+        try:
+            say("\n[run_parallel: interrupted]")
+        except KeyboardInterrupt:
+            pass
+        return 130
+
+
+def _main(argv=None):
     ap = argparse.ArgumentParser(description="Run the dashboard's tests in parallel, longest first.")
     ap.add_argument("-j", "--jobs", type=int, default=JOBS, help="units at once (default %d)" % JOBS)
-    ap.add_argument("-p", "--pattern", default="test_*.py", help="test files (default test_*.py)")
+    ap.add_argument("-p", "--pattern", action="append",
+                    help="test files (default test_*.py); give it more than once for several patterns")
     ap.add_argument("--serial", action="store_true", help="the same units one at a time")
     ap.add_argument("--limit", type=float, default=LIMIT_MINUTES, help="minutes per unit (default %g)" % LIMIT_MINUTES)
     ap.add_argument("--split-above", type=float, default=SPLIT_ABOVE,
@@ -627,14 +696,18 @@ def main(argv=None):
         if hasattr(signal, "SIGBREAK"):          # Ctrl+Break: the same as Ctrl+C
             signal.signal(signal.SIGBREAK, signal.default_int_handler)
 
+    patterns = a.pattern or ["test_*.py"]
     timings = load_timings(a.timings)
     try:
-        units, loaded = plan(a.pattern, timings, split_above)
+        units, loaded = plan(patterns, timings, split_above)
+    except KeyboardInterrupt:                # the listing's child is ended by subprocess.run, through its handle
+        say("\n[run_parallel: interrupted while listing the tests; nothing ran]")
+        return 130
     except (RuntimeError, subprocess.TimeoutExpired, ValueError) as e:
         print("[run_parallel: %s]" % e)
         return 1
     if not units:
-        print("[run_parallel: no tests in the files matching %r in %s]" % (a.pattern, TESTS))
+        print("[run_parallel: no tests in the files matching %s in %s]" % (", ".join(map(repr, patterns)), TESTS))
         return 1
     files = len({u.file for u in units})
     split = len({u.file for u in units if u.cls})

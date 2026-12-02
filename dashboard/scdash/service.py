@@ -26,7 +26,8 @@ Life cycle (`run()`):
    10 seconds. When it appears, follow the log; when it goes, read the rest, end the session
    (a crash leaves no quit line, so only the process going away says it is over) and write its
    summary. A summary is written once: its file name comes from the session, and an existing
-   file is never rewritten.
+   file is never rewritten. Each turn, and each piece of a read, stamps the loop's heartbeat: a
+   loop that has not turned for LOOP_STALE_SECONDS ends the state stream and refuses pages (T141).
 7. Shutdown (the endpoint, Ctrl+C): last state saved, `run.json` removed, lock released.
 
 Stage 3 (the board, PLAN §11, dashboard/STATE.md): each turn looks at `data/plan.json` (one stat,
@@ -88,6 +89,28 @@ from .server import WINDOW_CHANGE, WINDOW_PRIVATE
 from . import readouts as readoutslib
 
 EXIT_OK, EXIT_RUNNING, EXIT_PORT, EXIT_SETUP, EXIT_SERVER = 0, 1, 2, 3, 4
+
+# The main loop's heartbeat (T141). The loop stamps it at each turn and at each piece of a read, so
+# a hung loop is told apart from a quiet one by its age alone. A healthy loop's longest gap: its
+# wait (at most config.SERVER_CHECK_SECONDS, 10 s, whatever the settings) plus one turn's work,
+# which is one read piece of at most config.READ_BUDGET (16 MB: well under a second here; 100 MB
+# floods read in under one each), a summary or unmapped.json write under the lock, a change holding
+# the lock (milliseconds), and the snapshot's write after it (atomic_write retries about 2 s on a
+# held file): about 15 s at the very worst. Twice that is the bound: past it the state stream ends
+# and refuses pages (server.Hub's `stalled`), so the page's banner goes up about 2 s later, close to
+# its own 33 s for a silent stream. One watchdog thread looks at the stamp every WATCH_SECONDS and
+# holds the one verdict that the stream's refusal and `status` both read (review T143: each page's
+# thread judged for itself, so the first page to connect during a stall was let in once, and
+# `status` said "not turning" 2 s before the streams were refused). LOOP_CONFIRM_SECONDS: a stale
+# stamp must stay stale this long before it counts. After the PC wakes from sleep, time.monotonic
+# (GetTickCount64 on Python 3.12 here, seen by T143) has counted the sleep while a wait's time-out
+# has not (Windows 8 and later [ref: Microsoft Learn, WaitForSingleObject]), so the stamp looks old
+# at once; the loop waits in slices of at most WAIT_SLICE_SECONDS against its monotonic deadline, so
+# it turns within about a second of the wake, inside the confirm window.
+LOOP_STALE_SECONDS = 30.0
+LOOP_CONFIRM_SECONDS = 2.0
+WATCH_SECONDS = 1.0
+WAIT_SLICE_SECONDS = 1.0
 
 SCRIPT = config.DASHBOARD_DIR / "scdash.py"
 TS_RE = re.compile(rb"^<(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3})Z>")
@@ -288,11 +311,29 @@ class ReplayClock:
         return {"rate": self.speed, "real": round(self._real0 * 1000), "virtual": round(self.start_t * 1000)}
 
 
+# No test service may see the real game (T141): the tests set this variable for the whole run and in
+# every process they start (tests/scdash_testlib.py, as SCDASH_SCHTASKS), and with it a probe asked
+# for the game's own name (config.DEFAULTS["game_process"], any case, any folder before it) looks for
+# FENCED_GAME, a name no program has. A test's stand-in game has a name of its own, looked for as
+# given. Before, about two dozen test instances (spawned or run without `--process`) looked for the
+# real StarCitizen.exe, and saw it whenever the user was playing.
+GAME_FENCE_ENV = "SCDASH_TEST_NO_GAME"
+FENCED_GAME = "scdash-test-fenced-game.exe"
+
+
+def fenced_game_name(name):
+    """The name a probe looks for: `name`, or FENCED_GAME for the real game's under the tests."""
+    base = re.split(r"[\\/]", str(name or ""))[-1].lower()
+    if os.environ.get(GAME_FENCE_ENV) and base == str(config.DEFAULTS["game_process"]).lower():
+        return FENCED_GAME
+    return name
+
+
 class ProcessProbe:
     """Is the game running? By its name in the system's process list; no process is opened."""
 
     def __init__(self, name):
-        self.name = name
+        self.name = fenced_game_name(name)
 
     def running(self):
         return winutil.process_running(self.name)
@@ -912,8 +953,18 @@ class Service:
         self.reader = _Reader(self.log_path or (self.paths.data / "no-log-configured"), self.names,
                               on_reset=self._session_reset)
         s = self.settings
+        # The main loop's heartbeat (T141, LOOP_STALE_SECONDS): real time, never self.mono (tests
+        # move that one by hand). Stamped here, again when the server starts, then by the loop.
+        self._beat_at = time.monotonic()
+        self._stale_seen = None          # (the stamp, when first seen stale): the confirm window
+        self._stall_said = False         # the stall is in the log (once per stall)
+        self._stall_lock = threading.Lock()
+        self._loop_over = False          # the loop has ended (a stop): no longer a stall
+        self._stalled = False            # the watchdog's verdict: the stream's refusal and status read it
+        self._loop_ended = threading.Event()   # ends the watchdog
+        self._watchdog = None
         self.hub = Hub("state", min_interval=s["push_min_seconds"], keepalive=s["keepalive_seconds"],
-                       retry_ms=s["retry_ms"], max_clients=s["max_pages"])
+                       retry_ms=s["retry_ms"], max_clients=s["max_pages"], stalled=self._loop_stalled)
         self.server = None
         self.token = None
         self.started = time.time()
@@ -1081,6 +1132,11 @@ class Service:
                 self.mode, self.paths.data, self.log_path, self.port)
         for note in self.notes:
             lg.warning("config: %s", note)
+        if isinstance(self.probe, ProcessProbe) and self.probe.name != self.settings["game_process"]:
+            # T141 (review T143): a run that is not a test but has the tests' variable set would
+            # never see the game, and nothing else says so (`status` names the setting).
+            lg.warning("%s is set: the game process %s is never looked for (the tests' fence)",
+                       GAME_FENCE_ENV, self.settings["game_process"])
         if self.background and self.paths.stopped.exists():
             lg.info("not starting: stopped on purpose (the marker %s; `start` removes it)", self.paths.stopped.name)
             self.refusal = ("stopped",)
@@ -1111,6 +1167,7 @@ class Service:
             self._register(self.server)
             if self.terminal is not None:
                 self.terminal.begin()                  # terminal.json read, the first status, its timer thread
+            self._beat()                               # the stream is live from the first answer (T141)
             try:
                 self.server.start()
             except OSError as e:
@@ -1123,6 +1180,8 @@ class Service:
             self._start_actions()                     # its build waits for the first read, on its own thread
             self._install_signals()
             self._start_readouts()                    # stage 6b-B: the reader's thread, idle until the gate opens
+            self._watchdog = threading.Thread(target=self._watchdog_run, name="scdash-heartbeat", daemon=True)
+            self._watchdog.start()                    # T141: the one judge of the loop's heartbeat
             self._loop()
             return self._exit_code
         finally:
@@ -1594,6 +1653,7 @@ class Service:
         return scrub(clean_all({
             "program": PROGRAM, "version": __version__, "pid": os.getpid(), "started": self.started_iso,
             "uptime_s": round(time.time() - self.started, 1), "mode": self.mode, "port": self.port,
+            "loop": self._loop_block(),                # T141: the main loop's last turn
             "data_dir": shown_path(self.paths.data), "python": shown_path(sys.executable),
             "below_normal_priority": winutil.is_below_normal(),
             "game": {"process": self.settings["game_process"] if self.mode == "live" else None,
@@ -2120,6 +2180,14 @@ class Service:
 
     def _loop(self):
         try:
+            self._loop_main()
+        finally:
+            self._loop_over = True                     # a loop that ended is not a hung one (T141)
+            self._stalled = False
+            self._loop_ended.set()                     # the watchdog ends within a second
+
+    def _loop_main(self):
+        try:
             try:
                 self.start_reading()
             except Exception:                          # noqa: BLE001 - what failed is tried again by tick()
@@ -2143,12 +2211,19 @@ class Service:
         look again at when the next turn is due (a new quick timer can come due sooner), without
         a turn of its own: the change has already published and saved, and a turn per change
         polled the log once per change (the wiring review, finding I: 260 turns a second under a
-        flood of changes)."""
+        flood of changes).
+
+        It waits in slices of at most WAIT_SLICE_SECONDS against its monotonic deadline (T141,
+        review T143): a wait's time-out does not count time asleep, the monotonic clock does, so
+        one wait of up to 10 s could leave the loop asleep for seconds after the PC woke, with its
+        heartbeat old, and the streams refused."""
         deadline = self.mono() + self._next_wait()
         while not self._stop.is_set():
             left = deadline - self.mono()
-            if left <= 0 or not self._wake.wait(left):
+            if left <= 0:
                 return
+            if not self._wake.wait(min(left, WAIT_SLICE_SECONDS)):
+                continue                               # a slice ended: the deadline is looked at again
             self._wake.clear()
             if self._stop.is_set():
                 return
@@ -2165,6 +2240,73 @@ class Service:
         self._exit_code = EXIT_SERVER
         self._halt()
         return True
+
+    # ------------------------------------------------------------------ the loop's heartbeat (T141)
+
+    def _beat(self):
+        """The loop turned (a turn, or a piece of a read). After a stall it says so in the log."""
+        now = time.monotonic()
+        with self._stall_lock:                         # the stamp under the lock (review T143's
+            gap = now - self._beat_at                  # confirming round): else a turn landing between
+            self._beat_at = now                        # the watchdog's check and its set left the
+            self._stalled = False                      # verdict on a fresh stamp until the next turn;
+            said, self._stall_said = self._stall_said, False   # pages may connect from this turn on
+        if said:
+            self.log.warning("the main loop turns again, after %d s without a turn: pages may connect", gap)
+
+    def loop_age(self):
+        """Seconds since the loop last turned (real time)."""
+        return max(0.0, time.monotonic() - self._beat_at)
+
+    def _loop_stalled(self):
+        """The state stream's `stalled` (server.Hub), from each page's thread: the watchdog's verdict."""
+        return self._stalled
+
+    def _watchdog_run(self):
+        """The heartbeat's one judge (T141, review T143), on a thread of its own from just before the
+        loop starts: a look every WATCH_SECONDS until the loop ends."""
+        while not self._loop_ended.wait(WATCH_SECONDS):
+            try:
+                self._watch(time.monotonic())
+            except Exception:                          # noqa: BLE001 - the next look tries again
+                self._error("the loop's watchdog")
+        self._stalled = False
+
+    def _watch(self, now):
+        """One look at the heartbeat at `now` (monotonic): the loop counts as stalled once its stamp is
+        older than LOOP_STALE_SECONDS and has stayed so, unmoved, for LOOP_CONFIRM_SECONDS of these
+        looks. Sets the verdict, says the stall once in the log, and returns it. Never a stall once
+        the loop has ended (a stop)."""
+        if self._loop_over:
+            self._stalled = False
+            return False
+        beat = self._beat_at
+        if now - beat <= LOOP_STALE_SECONDS:
+            self._stale_seen = None
+            return self._stalled                       # cleared by the turn that moved the stamp
+        seen = self._stale_seen
+        if seen is None or seen[0] != beat:
+            self._stale_seen = (beat, now)             # the first sight of this stale stamp
+            return self._stalled
+        if now - seen[1] < LOOP_CONFIRM_SECONDS:
+            return self._stalled
+        with self._stall_lock:
+            if self._beat_at != beat:                  # the loop turned meanwhile
+                return self._stalled
+            self._stalled = True
+            say = not self._stall_said
+            self._stall_said = True
+        if say:
+            self.log.error("the main loop has not turned for %d s: the page's stream is ended and refused "
+                           "until it turns, so the page shows no connection", now - beat)
+        return True
+
+    def _loop_block(self):
+        """`status`'s `loop`: the last turn's age, and the watchdog's verdict, the same one the state
+        stream's refusal reads (review T143: they differed by the confirm window)."""
+        age = self.loop_age()
+        return {"last_turn_s": round(age, 1), "turning": not self._stalled,
+                "stale_after_s": LOOP_STALE_SECONDS, "streams_refused": self.hub.ended_stalled}
 
     def _next_wait(self):
         s = self.settings
@@ -2202,6 +2344,7 @@ class Service:
         empty state, or a board built on one (the Preflight view for a moment). Changes from the
         page get a 503 until then (`_first_read_done`)."""
         with self._lock:
+            self._beat()
             try:
                 self._load_user()
             except Exception:                          # noqa: BLE001 - never aborts the first read
@@ -2374,6 +2517,7 @@ class Service:
         return busy
 
     def _tick(self):
+        self._beat()                                   # under the lock: a turn that cannot start is no turn
         now = self.clock.now()
         mono = self.mono()
         if mono >= self._next_probe:
@@ -2474,6 +2618,7 @@ class Service:
             self._halt()
 
     def _read(self, budget):
+        self._beat()                                   # each piece: a long _read_to_end is a turning loop
         f = self.reader.follower
         before_sessions, before_offset, before_first = f.sessions, f.offset, f.first_line
         status = self.reader.poll(budget=budget)

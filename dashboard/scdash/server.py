@@ -53,7 +53,10 @@ keepalive event first, the current payload at once, then each new one merged to 
 a second, a keepalive event (`event: keepalive`, its data the interval in seconds) after every 15
 seconds with nothing written, so a page can tell a hung service from a quiet one, and a cap on
 connected pages per stream (each `Hub` has its own). A closed page
-is noticed by the next failed write or, within a second, by peeking at its socket.
+is noticed by the next failed write or, within a second, by peeking at its socket. A `Hub` given
+`stalled` (the state stream: the service's main loop has stopped turning, T141) ends its streams
+within a second of it saying so and refuses new ones with 503, so nothing (no keepalive, no stale
+state) tells a page that a hung service is live.
 
 Ideas taken (not code) from sc-log-tracker's server (PLAN §5): the Host check on every request,
 a custom header on writes, no address reuse on Windows, and peeking at a page's socket.
@@ -369,14 +372,28 @@ class Hub:
     `publish(text)` replaces the payload (a JSON string with no line breaks); each page gets the
     newest one, at most once per `min_interval` seconds, so a burst is merged into its last
     state. A page that connects gets the current payload at once. `max_clients` caps this stream
-    alone, so one stream's reconnects cannot crowd out another's pages."""
+    alone, so one stream's reconnects cannot crowd out another's pages.
 
-    def __init__(self, event="state", min_interval=0.5, keepalive=15.0, retry_ms=3000, max_clients=4):
+    `stalled` (optional, called with no lock held, from each page's thread): True while what makes
+    the payloads has stopped (the service's main loop is not turning, T141). The keepalives come
+    from each page's own thread here, so without it a hung loop looked live for as long as the
+    server ran. While it says True, a stream ends within a second (no keepalive, no payload after
+    it) and a new one is refused with 503 before anything is written: a page that reconnects gets
+    neither a keepalive nor the stale payload, the two things that take its "no connection" banner
+    down, so it stays offline until the loop turns again instead of flapping every ~38 s. A
+    `stalled` that raises counts as False (as before T141)."""
+
+    STALLED = "the service's main loop is not turning: try again in a moment"
+
+    def __init__(self, event="state", min_interval=0.5, keepalive=15.0, retry_ms=3000, max_clients=4,
+                 stalled=None):
         self.event = event
         self.min_interval = min_interval
         self.keepalive = keepalive
         self.retry_ms = retry_ms
         self.max_clients = max_clients
+        self.stalled = stalled
+        self.ended_stalled = 0                 # streams ended or refused while stalled (for tests and status)
         self._cond = threading.Condition()
         self._payload = None
         self._version = 0
@@ -410,10 +427,22 @@ class Hub:
             self._closed = True
             self._cond.notify_all()
 
+    def _is_stalled(self):
+        if self.stalled is None:
+            return False
+        try:
+            return bool(self.stalled())
+        except Exception:                      # noqa: BLE001 - a fault in the check never ends a stream
+            return False
+
     def _join(self):
+        stalled = self._is_stalled()
         with self._cond:
             if self._closed:
                 raise Refused(503, "shutting down")
+            if stalled:
+                self.ended_stalled += 1
+                raise Refused(503, self.STALLED)
             if self._clients >= self.max_clients:
                 raise Refused(503, "too many pages connected")
             self._clients += 1
@@ -457,6 +486,10 @@ class Hub:
                     if self._closed:
                         return
                     payload, v = (self._payload, self._version) if due else (None, None)
+                if self._is_stalled():                  # looked at least once a second (the wait's bound)
+                    with self._cond:
+                        self.ended_stalled += 1
+                    return                              # ended: nothing more, not even a keepalive
                 if payload is not None:
                     w.write(b"id: %d\nevent: %s\ndata: %s\n\n" % (v, self.event.encode(), payload.encode("utf-8")))
                     w.flush()

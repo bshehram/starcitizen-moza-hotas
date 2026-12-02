@@ -111,6 +111,21 @@ class RunAViewsTest(unittest.TestCase):
         self.assertEqual(m["method"]["name"], "Pyrometric Chromalysis")
         self.assertEqual([t["label"] for t in m["timers"]], ["Tungsten", "Beryl"])
 
+    def test_cargo_sends_the_leg_s_next_step(self):
+        """The Cargo view's `next` is the current leg's `do`, as Salvage sends it (T141): the page
+        leads with it when no stop is under way. Before, the model had no `next` at all."""
+        st, p = self.at("inventory_location", "4:29:05 PM")
+        self.assertEqual((p["view"]["name"], p["view"]["rule"]), ("cargo", "leg"))
+        m = p["model"]
+        self.assertIsNone(m["this_stop"], "no contract stop: the next step is what leads")
+        self.assertEqual(m["next"], "Haul the lots home")
+        now = st.session["last_t"]
+        picked = board.build(st, None, {"view": board.pick(st, None, "cargo", now=now)}, now,
+                             game_running=True, tz=PACIFIC)
+        self.assertEqual(picked["view"]["name"], "cargo", "picked by hand, with no plan")
+        self.assertIn("next", picked["model"])
+        self.assertIsNone(picked["model"]["next"], "no plan: no next step")
+
     def test_the_refinery_notice_clears_only_the_timer_it_can(self):
         notice = T("2026-11-26T16:21:31-08:00")
         p = board.build(self.st, RUN_A, {}, notice + 60, game_running=True, tz=PACIFIC)

@@ -9,6 +9,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 import unittest
@@ -752,6 +753,300 @@ class ServerThread(Case):
         self.assertFalse(svc.paths.lock().held_elsewhere(), "the lock is free for the next start")
         self.assertFalse(svc.paths.run.exists(), "run.json removed")
         self.assertIn("server's thread has ended", svc.paths.log.read_text(encoding="utf-8"))
+
+
+class HungLoop(Case):
+    """T141: liveness follows the main loop. The keepalives come from each page's own thread in the
+    server, so a loop that hung while the server answered looked live to the page for good. The
+    loop stamps a heartbeat each turn; once it is older than LOOP_STALE_SECONDS (and stays so for
+    LOOP_CONFIRM_SECONDS) the state stream ends and refuses pages, `/api/status` says how old the
+    last turn is, and the first turn after it lets pages in again."""
+
+    def test_a_loop_stalled_on_purpose(self):
+        from test_server import Stream                   # imported here: test_server imports this module
+        self.inst.write_log(h.log_bytes())
+        streams = []
+        with mock.patch.object(service, "LOOP_STALE_SECONDS", 1.5), \
+                mock.patch.object(service, "LOOP_CONFIRM_SECONDS", 0.3), \
+                mock.patch.object(service, "WATCH_SECONDS", 0.1):
+            svc = self.make(running=False, keepalive_seconds=0.5, push_min_seconds=0.05)
+            t, out = run_in_thread(svc)
+            held = False
+            try:
+                port = h.wait_until(lambda: (service.read_json(svc.paths.run) or {}).get("port"), 10)
+                self.assertTrue(h.wait_until(lambda: (answers(port) or {}).get("state"), 5))
+                c = Stream(port)
+                streams.append(c)
+                self.assertTrue(h.wait_until(lambda: len(c.data()) >= 1, 5), "the page gets its state")
+                st = h.status(port)
+                self.assertTrue(st["loop"]["turning"])
+                self.assertLess(st["loop"]["last_turn_s"], 1.5)
+                self.assertEqual(st["loop"]["stale_after_s"], 1.5)
+
+                svc._lock.acquire()                         # the loop stalls at its next turn
+                held = True
+                t0 = time.monotonic()
+                self.assertTrue(h.wait_until(lambda: c.closed, 6), "the stream ends while the loop is stuck")
+                took = time.monotonic() - t0
+                self.assertGreater(took, 1.0, "not before the bound")
+                self.assertLess(took, 1.5 + 0.3 + 0.2 + 1.0 + 1.0, "the bound, the confirm, two looks, a stream's second")
+                self.assertFalse(h.status(port)["loop"]["turning"], "status says what the stream does")
+                for _ in range(3):                          # the page reconnecting, past a keepalive interval each
+                    r = Stream(port)
+                    streams.append(r)
+                    h.wait_until(lambda: r.closed, 3)
+                    self.assertEqual(r.status, 503, "refused while the loop is stuck")
+                    self.assertEqual(r.events, [], "no keepalive and no stale state: the page stays offline")
+                    time.sleep(0.6)
+                st = h.status(port)                         # answered by the server, without the loop's lock
+                self.assertFalse(st["loop"]["turning"])
+                self.assertGreaterEqual(st["loop"]["last_turn_s"], 3.0)
+                self.assertGreaterEqual(st["loop"]["streams_refused"], 4)
+                self.assertIn("the main loop has not turned for", svc.paths.log.read_text(encoding="utf-8"))
+
+                svc._lock.release()                         # it turns again
+                held = False
+                d = Stream(port)
+                streams.append(d)
+                self.assertTrue(h.wait_until(lambda: d.status == 200 and len(d.data()) >= 1, 5),
+                                "pages get the state again once the loop turns")
+                self.assertEqual([e[1] for e in d.events[:2]], ["retry", "keepalive"])
+                self.assertTrue(h.status(port)["loop"]["turning"])
+                log = svc.paths.log.read_text(encoding="utf-8")
+                self.assertEqual(log.count("the main loop has not turned for"), 1, "said once per stall")
+                self.assertIn("the main loop turns again", log)
+            finally:
+                if held:
+                    svc._lock.release()
+                for s in streams:
+                    s.close()
+                svc.request_stop()
+                t.join(15)
+        self.assertEqual(out.get("code"), service.EXIT_OK)
+        self.assertNotIn("has not turned", svc.paths.log.read_text(encoding="utf-8").split("the main loop turns again")[1],
+                         "a normal stop is not a stall")
+
+    def test_a_stale_stamp_counts_only_after_the_confirm_window(self):
+        """After the PC wakes from sleep the monotonic clock has counted the sleep (a wait's time-out
+        has not), so the stamp looks old at once; the loop, waiting in slices of at most a second,
+        turns within about a second, inside the watchdog's confirm window: no stall. A stamp that
+        stays old past the window is one, said once; the next turn clears it at once."""
+        svc = self.make(running=False)
+        with mock.patch.object(service, "LOOP_STALE_SECONDS", 30.0), \
+                mock.patch.object(service, "LOOP_CONFIRM_SECONDS", 2.0):
+            t = time.monotonic()
+            svc._beat_at = t - 3600                        # an hour asleep, as time.monotonic counts it
+            self.assertFalse(svc._watch(t), "the first sight of a stale stamp")
+            self.assertFalse(svc._watch(t + 1.0), "still inside the confirm window")
+            svc._beat()                                    # the loop's first turn after the wake
+            self.assertFalse(svc._watch(t + 2.5), "the stamp moved: no stall")
+            self.assertFalse(svc._loop_stalled())
+            b = svc._beat_at
+            self.assertFalse(svc._watch(b + 31), "stale again: a first sight again")
+            self.assertFalse(svc._watch(b + 32.5))
+            self.assertTrue(svc._watch(b + 33.1), "stale past the confirm window: a stall")
+            self.assertTrue(svc._loop_stalled(), "the stream's refusal reads the verdict")
+            self.assertFalse(svc._loop_block()["turning"], "and status the same one")
+            self.assertTrue(svc._watch(b + 40))
+            svc._beat()                                    # it turns again
+            self.assertFalse(svc._loop_stalled(), "cleared by the turn, not by the next look")
+            self.assertTrue(svc._loop_block()["turning"])
+        log = svc.paths.log.read_text(encoding="utf-8")
+        self.assertEqual(log.count("the main loop has not turned for"), 1, "the wake was not a stall; said once")
+        self.assertEqual(log.count("the main loop turns again"), 1)
+
+    def test_the_wait_wakes_within_a_slice_after_a_sleep(self):
+        """Review T143: one wait of up to 10 s does not count time asleep, so after the PC woke the
+        loop could sleep on for seconds with its stamp old and the streams refused. The wait is made
+        of slices of at most WAIT_SLICE_SECONDS, each judged against the monotonic deadline."""
+        svc = self.make(running=False)
+        clock = Mono(1000.0)
+        svc.mono = clock
+        svc._next_wait = lambda: 10.0
+        seen = []
+
+        def wait(timeout):
+            seen.append(timeout)
+            clock.t += 3600 if len(seen) == 1 else timeout  # the PC sleeps an hour in the first slice
+            return False
+        svc._wake.wait = wait
+        svc._wait()
+        self.assertEqual(len(seen), 1, "it returns after the slice the PC slept in")
+        self.assertLessEqual(seen[0], service.WAIT_SLICE_SECONDS)
+        seen.clear()
+        seen.append(None)                                  # no sleep this time: slices make up the 10 s
+        svc._wait()
+        self.assertEqual(len(seen) - 1, 10)
+        self.assertTrue(all(0 < x <= service.WAIT_SLICE_SECONDS for x in seen[1:]), seen)
+
+    def test_the_first_page_during_a_stall_is_refused_before_anything(self):
+        """Review T143: with no page connected when the loop stalled, the first page to connect was
+        let in once (keepalive and the stale state) because each page's thread judged for itself.
+        The watchdog's one verdict is set without any page: once `status` says "not turning", a new
+        stream gets 503 and nothing else."""
+        from test_server import Stream
+        self.inst.write_log(h.log_bytes())
+        with mock.patch.object(service, "LOOP_STALE_SECONDS", 1.0), \
+                mock.patch.object(service, "LOOP_CONFIRM_SECONDS", 0.3), \
+                mock.patch.object(service, "WATCH_SECONDS", 0.1):
+            svc = self.make(running=False, keepalive_seconds=0.5, push_min_seconds=0.05)
+            t, out = run_in_thread(svc)
+            held = False
+            c = None
+            try:
+                port = h.wait_until(lambda: (service.read_json(svc.paths.run) or {}).get("port"), 10)
+                self.assertTrue(h.wait_until(lambda: (answers(port) or {}).get("state"), 5))
+                svc._lock.acquire()
+                held = True
+                self.assertTrue(h.wait_until(lambda: h.status(port)["loop"]["turning"] is False, 6, 0.1))
+                c = Stream(port)
+                h.wait_until(lambda: c.closed, 3)
+                self.assertEqual(c.status, 503)
+                self.assertEqual(c.events, [], "neither a keepalive nor the stale state")
+            finally:
+                if c is not None:
+                    c.close()
+                if held:
+                    svc._lock.release()
+                svc.request_stop()
+                t.join(15)
+        self.assertEqual(out.get("code"), service.EXIT_OK)
+
+    def test_a_loop_that_has_ended_is_not_a_stall(self):
+        """Review T143 (its mutation M5): with `_loop` never marking its end, every other test here
+        passed. After a stop the loop is marked ended, the watchdog has ended, and an old stamp is
+        no stall."""
+        self.inst.write_log(h.log_bytes())
+        svc = self.make(running=False)
+        t, out = run_in_thread(svc)
+        try:
+            port = h.wait_until(lambda: (service.read_json(svc.paths.run) or {}).get("port"), 10)
+            self.assertTrue(h.wait_until(lambda: answers(port), 5))
+        finally:
+            svc.request_stop()
+            t.join(15)
+        self.assertTrue(svc._loop_over)
+        svc._watchdog.join(5)
+        self.assertFalse(svc._watchdog.is_alive(), "the watchdog ended with the loop")
+        svc._beat_at -= 3600
+        now = time.monotonic()
+        self.assertFalse(svc._watch(now))
+        self.assertFalse(svc._watch(now + 5), "past the confirm window too")
+        self.assertTrue(svc._loop_block()["turning"])
+
+    def test_a_long_read_is_a_turning_loop(self):
+        """Each piece of a read stamps the heartbeat: a whole log read in one turn (the game's exit,
+        the last log at start) is not a stall however long it takes."""
+        self.inst.write_log(h.log_bytes())
+        svc = self.make(running=False)
+        beats = []
+        real = svc._beat
+        svc._beat = lambda: (beats.append(1), real())
+        with mock.patch.object(config, "READ_BUDGET", 2048):
+            svc.start_reading()
+        self.assertGreater(len(beats), 3, "a beat per piece of the read")
+
+    def test_the_status_text_names_a_loop_that_does_not_turn(self):
+        """`scdash.py status` prints the age when the loop counts as not turning, and only then
+        (its own formatter, given the status of an instance in this process with a made-up block)."""
+        import argparse
+        import importlib.util
+        import io
+        spec = importlib.util.spec_from_file_location("scdash_cli_t141", str(h.SCRIPT))
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        self.inst.write_log(h.log_bytes())
+        svc = self.make(running=False)
+        st = json.loads(json.dumps(svc.status()))
+        info = {"healthy": True, "hung": False, "lock_held": True, "port": 1, "port_user": None, "port_note": None,
+                "run": {"pid": 1}, "health": None}
+        args = argparse.Namespace(json=False, port=None, data=str(self.inst.data), log=str(self.inst.log),
+                                  live=None, process=None)
+
+        def text(loop):
+            st["loop"] = loop
+            with mock.patch.object(service, "instance_info", return_value=info), \
+                    mock.patch.object(service, "instance_status", return_value=st), \
+                    mock.patch("sys.stdout", new_callable=io.StringIO) as outp:
+                cli.cmd_status(args)
+            return outp.getvalue()
+        self.assertIn("main loop not turning for 95 s",
+                      text({"last_turn_s": 95.4, "turning": False, "stale_after_s": 30.0, "streams_refused": 3}))
+        self.assertNotIn("not turning", text({"last_turn_s": 2.0, "turning": True, "stale_after_s": 30.0,
+                                              "streams_refused": 0}), "said only when it is old")
+        self.assertNotIn("not turning", text(None), "an instance from before T141 has no block")
+
+
+class GameFence(Case):
+    """T141: no test service may see the real game. `test_window_game`'s side-display test once
+    failed while the user was playing; about two dozen test instances were started with no
+    `--process` and looked for the real StarCitizen.exe. The tests set SCDASH_TEST_NO_GAME for the
+    run (scdash_testlib), and a probe asked for the game's own name then looks for a name no program
+    has. Checked against a process table that lists StarCitizen.exe (mocked: no process of that name
+    is ever started, which the user's live dashboard would take for the game)."""
+
+    TABLE = [(4242, "StarCitizen.exe"), (4243, "scdashfake0000t141.exe")]
+
+    def test_the_run_has_the_fence(self):
+        self.assertEqual(os.environ.get(service.GAME_FENCE_ENV), "1")
+        self.assertEqual(lib.GAME_FENCE_ENV, service.GAME_FENCE_ENV)
+
+    def test_an_instance_with_the_default_name_never_sees_the_game(self):
+        with mock.patch.object(winutil, "process_list", return_value=self.TABLE):
+            svc = Service(self.inst.data, self.inst.log, settings(), names=lib.NAMES)   # no probe given
+            self.services.append(svc)
+            self.assertEqual(svc.settings["game_process"], "StarCitizen.exe", "the setting is untouched")
+            self.assertFalse(svc.probe.running(), "the game in the table is not this test's")
+            for name in ("STARCITIZEN.EXE", r"C:\Games\LIVE\Bin64\StarCitizen.exe", "Bin64/starcitizen.exe"):
+                self.assertEqual(service.ProcessProbe(name).name, service.FENCED_GAME, name)
+            self.assertTrue(service.ProcessProbe("scdashfake0000t141.exe").running(), "a stand-in is looked for as given")
+            self.assertEqual(service.ProcessProbe("StarCitizen_Launcher.exe").name, "StarCitizen_Launcher.exe")
+            with mock.patch.dict(os.environ):
+                del os.environ[service.GAME_FENCE_ENV]
+                self.assertTrue(service.ProcessProbe("StarCitizen.exe").running(),
+                                "without the fence the same table is the game: the mock is what the probe reads")
+
+    def test_a_fenced_run_says_so_in_its_log(self):
+        """Review T143: a run with the variable set never sees the game, and `status` still names the
+        setting, so the start says it in the log. A probe given by the caller (a stand-in) says
+        nothing."""
+        self.inst.write_log(h.log_bytes())
+        for probe, said in ((None, True), (Probe(False), False)):
+            svc = Service(self.inst.data, self.inst.log, settings(), names=lib.NAMES, probe=probe)
+            self.services.append(svc)
+            t, out = run_in_thread(svc)
+            try:
+                self.assertTrue(h.wait_until(lambda: (service.read_json(svc.paths.run) or {}).get("port"), 10))
+            finally:
+                svc.request_stop()
+                t.join(15)
+            log = svc.paths.log.read_text(encoding="utf-8")
+            line = "SCDASH_TEST_NO_GAME is set: the game process StarCitizen.exe is never looked for"
+            self.assertEqual(log.count(line), 1 if said else 0, probe)
+            svc.paths.log.unlink()
+
+    def test_a_process_a_test_starts_has_the_fence(self):
+        """A spawned instance or `scdash.py run` is a process of its own: it inherits the variable,
+        and its probe is fenced the same way."""
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); from scdash import service; "
+                "print(service.ProcessProbe('StarCitizen.exe').name)")
+        r = subprocess.run([sys.executable, "-c", code, str(lib.DASHBOARD)], capture_output=True, text=True,
+                           timeout=60, cwd=str(lib.TESTS))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), service.FENCED_GAME)
+
+    def test_every_file_that_starts_a_service_has_the_fence(self):
+        """Static: a test file that makes a Service, spawns or runs an instance, or runs scdash.py
+        imports scdash_testlib (directly or through test_service_helpers), which sets the fence on
+        import, before any of it can run."""
+        starts = re.compile(r"\bService\(|\.spawn\(|launch_background|\bh\.SCRIPT\b|\bSCRIPT\b|scdash\.py\"|\bh\.cli\(")
+        fence = re.compile(r"^(import|from) (scdash_testlib|test_service_helpers)\b", re.M)
+        missing = []
+        for p in sorted(lib.TESTS.glob("test_*.py")):
+            text = p.read_text(encoding="utf-8")
+            if starts.search(text) and not fence.search(text):
+                missing.append(p.name)
+        self.assertEqual(missing, [])
 
 
 class Junctions(Case):

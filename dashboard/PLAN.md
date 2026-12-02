@@ -54,12 +54,17 @@ game plan page and the game memory meanwhile). Landed: **stage 7's docs** (`8fc0
 fresh-install list in `README.md`, eleven steps each with a check; `021f965`: root `CLAUDE.md`,
 `SCBOT.md`'s row, `config.example.json`) and **the rig reference's design pass** (`65598ee`, `T013`,
 [`design/rig/PASS.md`](design/rig/PASS.md); the user's three answers in §15). The live
-`config.json`'s two brief keys are gone (they equaled the defaults). **In flight:** the loose ends
-split in two, `T141` (the service, tests and tools: built, in review by `T143` on a frozen copy) and
-`T142` (the page, building); the rig pass's build, `T144`, in the worktree `.claude/worktrees/T144`
-(branch `T144`, from `65598ee`; merged three ways onto `main` after `T142` lands). The privacy scan
-helper reads a PNG's text chunks only since `T141`, so a scan of the whole root is clean again (218
-files, 0 hits, 4:13 PM).
+`config.json`'s two brief keys are gone (they equaled the defaults). **The loose ends** (`T012`,
+split in two) landed in one commit: `T141`, the service, tests and tools (a hung main loop now shows
+as no connection; Cargo's next step; tests fenced off the real game; the parallel runner's faults;
+the window texts), reviewed by `T143` with a fix round and a confirming round, and a lead's one-line
+lock fix; `T142`, the page, reviewed by `T147`, fixed by a fresh Worker (`T149`), confirmed. The
+whole suite: 1,913 tests, OK, on that tree (5:41 PM, -j 8, 363 s). **In flight:** the rig pass's
+build, `T144`, in the worktree `.claude/worktrees/T144` (branch `T144`, from `65598ee`), reviewed by
+`T148` (one fix round confirmed; a second round, `T150`, for a hole the first opened); merged three
+ways onto `main` once confirmed. The privacy scan
+helper leaves out only a PNG's image data since `T141`'s fix round (a first version that read text
+chunks only missed names, review `T143`), so a scan of the whole root is clean again.
 
 **Next session, in order** (the queue, `python tools/scbot.py queue list`, has each with its notes):
 1. **The 5.0 watch** (memory `sc-5-0-watch`): read `T138`'s PTU findings (provisional), keep the
@@ -481,14 +486,13 @@ Collected from the notes of the fourth to sixth sessions (`data/handoff/session4
 git-ignored, and `.claude/scbot/notes/T0nn/`) and from the queue entries' notes. None of it
 blocked a commit.
 
-**The service and the logic** (`T012`):
+**The service and the logic** (`T012`; the hung loop that looked live and Cargo's missing next
+step were fixed by `T141`, tenth session):
 
-- **A hung main loop whose web server still answers still looks live.** The keepalives come
-  from each page's own thread in the server, so only a stream with nothing on it is seen as
-  gone (`page-followup/NOTES.md` §4).
-- **The cargo view sends no next step.** `views.cargo_view` has no `next`; the page already
-  reads one. Suggested by the page's builder: the leg's `do`, as `salvage_view` sends it, and
-  one row in `STATE.md`.
+- **Liveness costs a little at idle** (`T141`, measured by its review `T143` **[seen]**): about 3
+  more wake-ups a second (the watchdog's look and the wait's 1 s slices), 0.16 % of one core quiet
+  against 0.08 % before; within "effectively zero". One timer doing both jobs would take one back
+  ([`CLAUDE.md`](CLAUDE.md), "Liveness follows the main loop").
 - Rare disk writes still run under the main lock (`unmapped.json`, a session summary,
   `run.json`, a damaged file's rename): none was measured. A change in flight at the moment of
   a stop is saved, but its client may see a dropped connection (read in the code, not seen).
@@ -497,46 +501,27 @@ blocked a commit.
   every objective outside the known tables is withheld (it fails closed, by design).
 - `timeline`, the local console tool, still prints shard names, by decision.
 
-**The page** (`T012`):
+**The page** (`T012`; fixed by `T142` and its fix round `T149`, tenth session: the rows a fit
+cuts are counted ("+N more", the current objective never dropped with its pane), no strip text
+paints past its box, the clock's and the countdowns' digits are tabular, the terminal band's
+300 px floor, the refit on a tick that changes a live text's length, `log_found` drawn, the
+fields the page does not draw named in `STATE.md`, the five old mutations and the reconnect
+timer each caught by a test):
 
 - **Never seen:** the views on the 15.6 inch panel by the user (it is connected since
   2026-11-30; only the first window was seen there, moved by hand); the Salvage view with real
   data (no log of a salvage session exists); the 4K tab by eye.
-- A view picked by hand cuts objectives without saying how many it cut.
-- **The strip's one-row edge has no slack** (found by the 4b-C merge, 2026-11-30 **[seen]**): at
-  1554 px, the first width where the strip is one row, a long place name ("MIC-L2 Long Forest
-  Station") runs 0 to 4 px over its box, by the clock's digits and the weekday, up to about
-  1560 px; the old edge, 1500 px, had the same before S3. The gear test skips the names-whole check
-  at 1554 only (`b976a8f`). Moving the two-row line up a few px would buy slack for this one name
-  only; left as it is by the lead (no window of the user's is that wide: the side monitor is 1080
-  px, the main screen 3840).
-- **Left by 6b-C's review** (`T100`, 2026-11-30 **[seen]**, none in this fleet's usual strip):
-  the session's label paints past its cell at 1800 to 1890 px with a 43-character place name, and
-  at 1920 with a 53-character one, with or without the balance; at 1048 px the clock cell
-  overflows with "Quantum travel" and "other order" (row one, with or without the balance; a
-  12:xx PM clock is wider than an 11:16 AM one); with three alerts and a hand pick, Idle (1080x1920,
-  terminal on) scrolls by 11 px and Preflight (1920x1080, terminal on) by 4 px.
-- **Left by the terminal's quarter** (`e174dea`, its review): in portrait windows about 1100 px
-  tall or less the terminal's "missing" state cuts its "Enter: look again" button by 13 px (seen at
-  900x1000 and 700x1000; not on the side monitor, where the band is 480 px); a floor such as
-  `max(25cqh, 300px)` would fix it, with `PortraitBand`'s pinned lengths. `TerminalOn.test_2`
-  reads only the 18 visible rows, so the stand-in's long hello line can push "mode" off screen
-  (failed once in a full run, passed 4 of 4 alone).
-- **Left by the fit fix** (`48f769a`, `T100`'s round 3): a later tick that makes a live text wider
-  (a count-up gaining a digit) changes the view's content but not its region, so nothing fits it
-  again until the next message or resize; rare.
-- Fields `STATE.md` promises that the page does not draw: `strip.where.icon`,
-  `strip.ship.icon`, `service.log_found`, `mining.spot_known`; `view.why` is only a tooltip.
-  Draw them or take them out of the message.
-- **The strip clock's digits are proportional** (`T050`): `.strip__clock`'s `font` shorthand
-  resets `.num`'s tabular figures, so each minute the clock's block changes width and the
-  strip's later cells move by a fraction of a pixel. The fix: `font-variant-numeric:
-  tabular-nums` after the shorthand, then a look at the strip in every shape.
+- **Left by 6b-C's review** (`T100`, 2026-11-30 **[seen]**): with three alerts and a hand pick,
+  Idle (1080x1920, terminal on) scrolls by 11 px and Preflight (1920x1080, terminal on) by 4 px
+  (scrolling is the designed fallback). At 760 to 820 px wide with the longest names and no
+  balance, the strip's ship takes a fourth row; nothing paints past its box (`T142`).
+- The ship band's figures stay proportional: this face's tabular digits are wider than its "8",
+  and at 1080 the widest speed would take a third line (`T142`, measured).
+- Not drawn, by `T142`'s choice, recorded in `STATE.md`: the mockup's pin and ship icons in the
+  strip's place and ship cells (the words carry it, and they would take about 56 px at the 1554 px
+  edge). Not yet shown to the user as a choice.
 - Fixed but not looked at again: nine quick timers in the panel (the list now scrolls at
-  280 px), a change that is never answered (an 8 s limit now), the reference's captures after
-  the diagrams' largest scale went to 2. Five of the review's mutations were not run again
-  (`no-feed`, `no-plan-note`, `no-reconnect`, `rig-mark-dropped`, `rig-fetch-on-load`), and a
-  lost reconnect timer is covered by no test.
+  280 px), a change that is never answered (an 8 s limit now).
 
 **The rig reference** (`T013`):
 
@@ -568,10 +553,6 @@ blocked a commit.
   the side's bottom. Were the switches read in physical pixels, 1,440 layouts would go full screen
   on the main screen (§14 item 2, still open). If the user ever changes a display's scale: make
   `_scaled_rect` follow Chromium's rule, and check on the real displays.
-- Nits from `T099`'s confirming round: `open_window`'s docstring and its first `res` do not list
-  `exit_code`; `CLAUDE.md`'s `window.py` row does not name `ended_at_start`, `needs_telling` or
-  `ENDED_TEXT`; `ENDED_TEXT` says "at once" for a browser that ended anywhere in the 5 s wait, and
-  its backticks show as plain characters in the box.
 - The task's accepted limits (`T051`): a data folder or Python path with a letter outside the
   console's code page fails `install`'s own read-back (this PC's paths are ASCII); the repo
   folder is writable by every account on the PC, so the script the task runs at sign-in can be
@@ -585,20 +566,13 @@ naming the field; at 1000 px the Ships and Places tables scroll sideways; day su
 **Tests** (`T012`, `T042`, from the queue entries' notes):
 
 - Flaky under load, each passing alone: `test_page_browser` "travel overflows its region by
-  15 px" (seen by four builders), `test_page_rig.test_every_number_sits_on_its_mark` (before a
-  wait fix landed), `test_window_game.test_side_never_uses_a_second_display_of_another_size`.
-  The last one also failed once because the real game was running: its service saw the real
-  `StarCitizen.exe` and reported "the service started with the game already running" (seen by
-  `T026`'s fixer on 2026-11-29; 5 of 5 alone). Every test service's game check should look only
-  for the test's own stand-in process. `RigInTheBrowser.setUpClass`'s read of the resource list
-  before the first image had loaded is fixed with C1.
-- When the theme's held-file tests fail, their temporary folder stays in `%TEMP%` and the
-  failure is reported twice: let the handle go before the folder is removed (`T034`).
-- For S2, in S1's tests (`T050`'s confirming run, in `T042`'s entry): the helper `ancestry()`
-  counts a class inside `:has()` as the element's own, so a fixed fill written with `:has()`
-  passes the fill test (the walk test catches it); a misspelled token (`var(--c-txet)`) passes
-  every static test (the pixel test catches it): a static check that every `var()` names a
-  defined token; and one of the builder's mutations is not evidence for F5.
+  15 px" (seen by four builders before the fit fix `48f769a`; not seen since),
+  `test_page_rig.test_every_number_sits_on_its_mark` (before a wait fix landed), and
+  `test_terminal_switch.OnAndOff.test_2_off_with_the_standin_running` ("the stand-in outlived
+  the switch": once in a whole-suite run at -j 6 on 2026-12-01, 3 of 3 alone right after). Since
+  `T141` no test service can see the real game (`SCDASH_TEST_NO_GAME`, set by the test library
+  for the run and every child; a fenced run logs it), and the theme's held-file tests let go
+  before their folder is removed.
 
 **Tools and reference** (`T014`, `T015`, `T012`):
 
@@ -614,18 +588,10 @@ naming the field; at 1000 px the Ships and Places tables scroll sideways; day su
   the one version it was run on.
 - The guard, by its review (`T035`): a sub-agent can write its own `.wrote` record and so open
   any file at its cap; `check` never reads a transcript.
-- The privacy scan of the whole repo root reports an "e-mail" that is 8 printable bytes inside
-  `cards/MOZA_MHG_AB6_ref.png`'s compressed image data, and exits 1 (seen 2026-11-29). Until
-  the scanner skips compressed image data (with a test that a real address in a PNG text chunk
-  is still caught), scan the folders a commit touches ("How the build is run").
-
-**Housekeeping:**
-
-- **Doc text owed** (for the next stage that touches each file): [`CLAUDE.md`](CLAUDE.md),
-  "Stage 4: the logon task", still says no real task has been registered on this PC (its opening
-  paragraph was corrected with this text); `T031` carries one line of `CLAUDE.md` to correct with
-  its stage (the telemetry's entry point).
-- `T055` reads claimed by this session, with its stage C still to do.
+- The privacy scan helper skips only a PNG's image data (IDAT and fdAT bodies) since `T141`,
+  and scans every other chunk raw plus the decompressed text of zTXt and iTXt (review `T143`: a
+  first version that read text chunks only missed names it used to catch). A scan of the whole
+  root is clean again. Not caught, on purpose: text inside an APNG frame's image data.
 
 ### Reference data: what a reader must know
 

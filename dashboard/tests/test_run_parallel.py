@@ -15,6 +15,7 @@ import textwrap
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("run_parallel", HERE / "run_parallel.py")
@@ -91,6 +92,13 @@ FILES = {
     "test_none.py": """
         HELPER = 1        # matches the pattern, holds no tests
         """,
+    "test_slowimport.py": """
+        import os, time, unittest
+        open(os.environ["T141_LISTING"], "a").write("importing\\n")   # the listing has reached this file
+        time.sleep(120)
+        class Never(unittest.TestCase):
+            def test_never(self): pass
+        """,
 }
 
 
@@ -125,7 +133,7 @@ class Case(unittest.TestCase):
         return root
 
     def start(self, root, *args, group=False):
-        env = dict(os.environ, T113_BEAT=str(self.beat))
+        env = dict(os.environ, T113_BEAT=str(self.beat), T141_LISTING=str(root / "listing.txt"))
         out = open(root / "console.txt", "wb")
         self.addCleanup(out.close)
         flags = subprocess.CREATE_NEW_PROCESS_GROUP if (group and WINDOWS) else 0
@@ -188,6 +196,27 @@ class Record(unittest.TestCase):
         self.assertEqual(data["units"], {"other.py": 9.0, "a.py::a.A": 10.0, "a.py::a.B": 20.0,
                                          "b.py::b.A": 5.0, "c.py::c.A": 7.0})
 
+    def test_only_finite_numbers_of_0_or_more_are_read(self):
+        """T113's review, finding 1: a string or a null in the record crashed every run (in every tree
+        sharing %TEMP%) until the file was deleted. Only names with finite numbers of 0 or more are
+        kept; the rest is dropped, and gone from the file after the next save."""
+        path = Path(tempfile.mkdtemp(prefix="rp-rec-")) / "t.json"
+        self.addCleanup(shutil.rmtree, path.parent, True)
+        path.write_text('{"files": {"good.py": 12, "zero.py": 0, "text.py": "12", "null.py": null, '
+                        '"neg.py": -1, "nan.py": NaN, "inf.py": Infinity, "yes.py": true, "list.py": [1]}, '
+                        '"units": [["a", 1]]}', encoding="utf-8")
+        self.assertEqual(rp.load_timings(path), {"files": {"good.py": 12.0, "zero.py": 0.0}, "units": {}})
+        path.write_text('{"files": {"big.py": %s, "ok.py": 1}, "units": {"big": -%s}}' % ("9" * 400, "9" * 400),
+                        encoding="utf-8")         # T143: math.isfinite raised OverflowError on such an integer
+        self.assertEqual(rp.load_timings(path), {"files": {"ok.py": 1.0}, "units": {}})
+        for text in ('{"files": "x", "units": null}', "[1, 2]", "null", "not json", "[" * 100000):
+            path.write_text(text, encoding="utf-8")
+            self.assertEqual(rp.load_timings(path), {"files": {}, "units": {}}, text[:20])
+        path.write_text('{"files": {"good.py": 12, "text.py": "12"}, "units": {"good.py": null}}', encoding="utf-8")
+        rp.save_timings(path, [self.unit("new.py", None, "ok", 3.0)])
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual((data["files"], data["units"]), ({"good.py": 12.0, "new.py": 3.0}, {"new.py": 3.0}))
+
 
 class Plan(unittest.TestCase):
     def setUp(self):
@@ -222,6 +251,118 @@ class Plan(unittest.TestCase):
         units, _ = rp.plan("test_*.py", {"files": {"test_big.py": 900.0}, "units": {}}, None)
         self.assertEqual(sorted(u.key for u in units), ["test_big.py", "test_broken.py", "test_small.py"])
 
+    def test_several_patterns(self):
+        units, _ = rp.plan(["test_small.py", "test_b*.py"], {"files": {}, "units": {}}, None)
+        self.assertEqual(sorted(u.key for u in units), ["test_big.py", "test_broken.py", "test_small.py"])
+        units, _ = rp.plan(["test_small.py"], {"files": {}, "units": {}}, None)
+        self.assertEqual([u.key for u in units], ["test_small.py"])
+
+
+class FakeProc:
+    """A unit's process in an in-process run: ended (`code`) or running (None) until killed."""
+
+    def __init__(self, code=None):
+        self.returncode, self.kills = code, 0
+
+    def poll(self):
+        return self.returncode
+
+    def kill(self):
+        self.kills += 1
+        self.returncode = 1
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+
+class Interrupts(unittest.TestCase):
+    """T113's review, finding 2, in process: `run` with stand-in processes, and a Ctrl+C put where
+    it is hard to time from outside (each a KeyboardInterrupt raised at that point, as Python raises
+    it there)."""
+
+    def setUp(self):
+        self.logs = Path(tempfile.mkdtemp(prefix="rp-int-"))
+        self.addCleanup(shutil.rmtree, self.logs, True)
+        self.procs = []
+        self.lines = []
+
+    def popen(self, code=None, log=OK_LOG):
+        def fake(argv, cwd=None, stdin=None, stdout=None, stderr=None):
+            stdout.write(log.encode("utf-8"))
+            p = FakeProc(code)
+            self.procs.append(p)
+            return p
+        return mock.patch.object(rp.subprocess, "Popen", fake)
+
+    def run_units(self, units, jobs, sampler):
+        try:
+            return rp.run(units, jobs, 600, self.logs, sampler, out=self.lines.append)
+        except KeyboardInterrupt:
+            self.fail("a Ctrl+C escaped run()")
+
+    class Sampler:
+        def __init__(self, interrupt_at=None):
+            self.calls, self.at = 0, interrupt_at
+
+        def sample(self, now):
+            self.calls += 1
+            if self.calls == self.at:
+                raise KeyboardInterrupt
+
+    def test_a_second_ctrl_c_while_the_units_are_ended(self):
+        """It escaped as a traceback (exit 0xC000013A) with units still running. Now the ending goes
+        on: every running unit is ended through its handle and counted once, and `run` returns."""
+        units = [rp.Unit("test_a.py"), rp.Unit("test_b.py")]
+        real_kill, kills = rp.kill, []
+
+        def kill(u):
+            kills.append(u.label)
+            if len(kills) == 1:
+                raise KeyboardInterrupt          # the second Ctrl+C, as the first unit is being ended
+            real_kill(u)
+        with self.popen(None), mock.patch.object(rp, "kill", kill):
+            done, interrupted = self.run_units(units, 2, self.Sampler(interrupt_at=1))
+        self.assertTrue(interrupted)
+        self.assertEqual(sorted(u.label for u in done), ["test_a.py", "test_b.py"], "each counted once")
+        self.assertEqual([u.outcome for u in done], ["interrupted", "interrupted"])
+        self.assertTrue(all(p.kills >= 1 and p.returncode is not None for p in self.procs), "both ended")
+        self.assertEqual(sum("interrupted; ending the 2 running units" in x for x in self.lines), 1)
+        self.assertEqual(sorted(x.strip().split(" after")[0] for x in self.lines if x.startswith("  ended ")),
+                         ["ended test_a.py", "ended test_b.py"])
+
+    def test_a_ctrl_c_inside_finish_keeps_the_unit_in_the_counts(self):
+        """Its process had ended and it was taken off the running list, then a Ctrl+C in finish()
+        (reading its log) dropped it from both lists. It stays counted, finished from its log."""
+        u = rp.Unit("test_a.py")
+        real_finish, calls = rp.finish, []
+
+        def finish(unit, now):
+            calls.append(unit.label)
+            if len(calls) == 1:
+                raise KeyboardInterrupt
+            real_finish(unit, now)
+        with self.popen(0), mock.patch.object(rp, "finish", finish):
+            done, interrupted = self.run_units([u], 1, self.Sampler())
+        self.assertTrue(interrupted)
+        self.assertEqual(done, [u])
+        self.assertEqual((u.outcome, u.result.get("ran")), ("ok", 4), "finished from its log after all")
+        failed = rp.summary([u], done, interrupted, 1.0, 1, self.logs, None, rp.Sampler(None), "on",
+                            out=self.lines.append)
+        self.assertIn("Ran 4 tests in ", "\n".join(self.lines))
+        self.assertIsNotNone(failed)
+
+    def test_a_ctrl_c_anywhere_before_the_run_exits_130(self):
+        """Outside the run of the units (here while the record is read), one line and 130."""
+        with mock.patch.object(rp, "IS_WINDOWS", False), \
+                mock.patch.object(rp, "load_timings", side_effect=KeyboardInterrupt), \
+                mock.patch.object(rp, "say", self.lines.append):     # no job object for this test process
+            try:
+                code = rp.main(["--list"])
+            except KeyboardInterrupt:
+                self.fail("a Ctrl+C escaped main()")
+        self.assertEqual(code, 130)
+        self.assertEqual(self.lines, ["\n[run_parallel: interrupted]"])
+
 
 class WholeRuns(Case):
     def test_split_units_run_what_the_serial_run_runs(self):
@@ -238,6 +379,22 @@ class WholeRuns(Case):
         self.assertIn("Ran 7 tests in ", text)
         self.assertIn("OK (skipped=1, expected failures=2)", text)
         self.assertIn("4 units from 2 files (2 split into classes), 7 tests loaded", text)
+
+    def test_a_record_with_unusable_values_and_several_patterns(self):
+        """T113's review, finding 1: a string or a null in the record crashed every run. And `-p`
+        given twice takes both patterns (before, the last one alone)."""
+        root = self.tree(["test_ok.py", "test_fail.py", "test_none.py"],
+                         record={"files": {"test_ok.py": "500", "test_fail.py": None}, "units": {"x": "y"}})
+        code, text = self.run_to_end(root, "--list", "-p", "test_ok.py", "-p", "test_fail.py")
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("Traceback", text)
+        self.assertIn("2 units from 2 files (0 split into classes), 7 tests loaded", text)
+        code, text = self.run_to_end(root, "-p", "test_ok.py", "-p", "test_n*.py")
+        self.assertEqual(code, 0, text)
+        self.assertIn("1 units from 1 files", text)
+        record = json.loads(self.timings.read_text(encoding="utf-8"))
+        self.assertEqual(sorted(record["files"]), ["test_ok.py"], "the unusable entries are gone from the file")
+        self.assertEqual(record["units"], {"test_ok.py": record["files"]["test_ok.py"]})
 
     def test_failures_a_crash_and_a_hang_are_reported(self):
         root = self.tree(["test_ok.py", "test_fail.py", "test_exit.py", "test_hang.py"])
@@ -296,6 +453,28 @@ class Ending(Case):
         deadline = time.monotonic() + 15
         while beating(self.beat):
             self.assertLess(time.monotonic(), deadline, "the grandchild outlived the interrupted run")
+
+    def test_ctrl_break_during_the_listing_exits_130(self):
+        """T113's review, finding 2: a Ctrl+C or Ctrl+Break while the tests were being listed escaped
+        as a traceback, exit 0xC000013A. Now one line and 130 (the listing's child gets the same
+        Ctrl+Break, and subprocess.run ends it through its handle in any case)."""
+        root = self.tree(["test_ok.py", "test_slowimport.py"])
+        p = self.start(root, group=True)
+        listing = root / "listing.txt"
+        deadline = time.monotonic() + 60
+        while not listing.exists():
+            self.assertLess(time.monotonic(), deadline, "the listing never reached the slow file")
+            self.assertIsNone(p.poll(), self.console(root))
+            time.sleep(0.1)
+        try:
+            os.kill(p.pid, signal.CTRL_BREAK_EVENT)
+        except OSError as e:
+            self.skipTest("Ctrl+Break could not be sent: %s" % e)
+        self.assertEqual(p.wait(60), 130, self.console(root))
+        text = self.console(root)
+        self.assertIn("[run_parallel: interrupted while listing the tests; nothing ran]", text)
+        self.assertNotIn("Traceback", text)
+        self.assertFalse((root / "logs").exists() and any((root / "logs").iterdir()), "no unit ran")
 
 
 if __name__ == "__main__":

@@ -111,8 +111,17 @@
 
   // ---------------------------------------------------------------- helpers
 
+  let liveResized = null;              // during the tick's view texts: false, then true once one changed its length
   function setText(node, text) {
-    if (node.textContent !== text) node.textContent = text;
+    if (node.textContent !== text) {
+      if (liveResized === false && node.textContent.length !== String(text).length) liveResized = true;
+      node.textContent = text;
+    }
+  }
+  function setTip(node, text) {        // a text that may end in an ellipsis: the whole of it in the title too
+    const s = text === null || text === undefined ? "" : String(text);
+    setText(node, s);
+    if (node.title !== s) node.title = s;
   }
   function setClass(node, cls) {
     if (node.className !== cls) node.className = cls;
@@ -188,6 +197,61 @@
     node.dataset.cut = String(n);
     return node;
   }
+  /* A row of a list the fit may drop (an objective, a control past the first six, an ore, another
+     contract, a sell line, a note): a "+N more" line in its list then says how many were left out
+     (T142: the fit used to drop them without a word). `name` is what a "names" line calls it.
+     `drop`, when given, is the row's place in the order its list is dropped in, 0 first: the fit
+     reads it after `data-cut`, in place of the rows' order on the page (fit(), T149). */
+  function countRow(node, n, name, drop) {
+    cut(node, n);
+    node.dataset.row = name || "";
+    if (drop !== undefined) node.dataset.drop = String(drop);
+    return node;
+  }
+  /* The quiet line that says what of its list is not drawn: `base` rows the service left out, plus
+     the rows the fit dropped, counted by writeMore() in its scope (the nearest [data-more-scope],
+     else its parent). `side`: "below" (the rows after the list's current objective, or all of them:
+     "+ 3 more"), "above" (the rows before it: "2 more above"), "names" (`base` a list of names, and
+     the dropped rows' names first: "Also: Beryl, Gold"). Hidden while it would say nothing, and with
+     `allSaid` while the fit dropped every row of its list (a head already counts them all). */
+  function moreLine(tag, cls, side, base, allSaid) {
+    const n = h(tag, "more " + cls);
+    n.dataset.more = side;
+    if (allSaid) n.dataset.moreAll = "said";
+    n.dataset.base = side === "names" ? JSON.stringify(Array.isArray(base) ? base.map(String) : [])
+                                      : String(num(base) && base > 0 ? Math.floor(base) : 0);
+    writeMoreOne(n);
+    return n;
+  }
+  function writeMore() {
+    for (const n of ui.host.querySelectorAll("[data-more]")) writeMoreOne(n);
+  }
+  function writeMoreOne(n) {
+    const scope = n.closest("[data-more-scope]") || n.parentNode;
+    const side = n.dataset.more;
+    let rows = scope ? Array.from(scope.querySelectorAll("[data-row]")) : [];
+    if (side !== "names") {
+      const now = scope ? scope.querySelector(":scope > .obj--now") : null;
+      if (now) rows = rows.filter((r) => !!(r.compareDocumentPosition(now) & Node.DOCUMENT_POSITION_FOLLOWING) === (side === "above"));
+      else if (side === "above") rows = [];
+    }
+    const dropped = rows.filter((r) => r.classList.contains("is-cut"));
+    let text = "";
+    if (n.dataset.moreAll === "said" && rows.length && dropped.length === rows.length) {
+      text = "";
+    } else if (side === "names") {
+      let names = [];
+      try { names = JSON.parse(n.dataset.base); } catch (err) { names = []; }
+      const all = dropped.map((r) => r.dataset.row).concat(names);
+      if (all.length) text = "Also: " + all.join(", ");
+      if (n.title !== text) n.title = text;
+    } else {
+      const k = dropped.length + (+n.dataset.base || 0);
+      if (k) text = side === "above" ? k + " more above" : "+ " + k + " more";
+    }
+    setText(n, text);
+    show(n, !!text);
+  }
   function meter(fill, cls) {
     const m = h("span", "meter" + (cls ? " " + cls : ""), h("i"));
     m.style.setProperty("--v", String(Math.max(0, Math.min(1, num(fill) ? fill : 0))));
@@ -206,7 +270,16 @@
     const now = nowMs();
     guarded("clock", () => renderClock(now));
     for (const list of [lives.strip, lives.alerts, lives.panel]) for (const f of list) guarded("tick", () => f(now));
+    // A view's live text that changed its length (a countdown going from "10:00:00" to "9:59:59", a
+    // count-up gaining a digit at 10 h: hms() always prints the hours) changes what the view holds but
+    // not its region, so no ResizeObserver fires: it is fitted again at the next frame. A tick that
+    // changed no length fits nothing (T142). The live figures take tabular digits (style.css), so a
+    // tick that keeps the length keeps the width too.
+    liveResized = false;
     for (const blk of host.blocks.values()) for (const f of blk.live) guarded("tick", () => f(now));
+    const resized = liveResized;
+    liveResized = null;
+    if (resized) queueFit();
     if (toastUntil && Date.now() > toastUntil) hideToast();
     const wall = Date.now();
     const slept = wall - lastTickAt > 5000;   // a frozen or throttled tab: let the stream catch up first
@@ -410,7 +483,7 @@
     guarded("readouts", () => renderReadouts(b));   // the balance and the ship band (stage 6b-C), before the view's fit
     guarded("switcher", () => renderSwitcher(b));
     guarded("alerts", () => renderAlerts(b));
-    guarded("feed", () => renderFeed(Array.isArray(st.feed) ? st.feed : []));   // before the view: it is fitted to what is left
+    guarded("feed", () => renderFeed(Array.isArray(st.feed) ? st.feed : [], svc));   // before the view: it is fitted to what is left
     guarded("plan note", () => renderPlanNote(b));
     guarded("view", () => renderView(b));
     guarded("panel", () => renderPanel(b));
@@ -438,28 +511,31 @@
 
     const s = b && b.strip;
     lives.strip = [];
+    // Every text of the strip may end in an ellipsis in a crowded strip (style.css, "No strip text
+    // paints past its box"): the whole text is its title.
     if (s) {
-      setText(ui.state, s.state);
+      setTip(ui.state, s.state);
       const tone = s.tone;
       setClass(ui.state, "state" + (tone === "live" ? " state--live" : tone === "quantum" ? " state--quantum" : tone === "off" ? " state--off" : ""));
       setClass(ui.stateBox, "si si--state" + (tone === "bad" ? " si--bad" : ""));
       const se = s.session || {};
-      setText(ui.sessionK, se.label || "Session");
+      setTip(ui.sessionK, se.label || "Session");
       if (num(se.since_ms)) {
         const since = se.since_ms;
+        if (ui.session.title) ui.session.title = "";
         lives.strip.push((now) => setText(ui.session, hm(now - since)));
       } else {
-        setText(ui.session, se.text || "–");
+        setTip(ui.session, se.text || "–");
       }
-      setText(ui.loc, (s.where && s.where.text) || "–");
-      setText(ui.ship, (s.ship && s.ship.text) || "–");
+      setTip(ui.loc, (s.where && s.where.text) || "–");
+      setTip(ui.ship, (s.ship && s.ship.text) || "–");
     } else {
-      setText(ui.state, "Connected");
+      setTip(ui.state, "Connected");
       setClass(ui.state, "state");
       setClass(ui.stateBox, "si si--state");
-      setText(ui.session, "–");
-      setText(ui.loc, "–");
-      setText(ui.ship, "–");
+      setTip(ui.session, "–");
+      setTip(ui.loc, "–");
+      setTip(ui.ship, "–");
     }
 
     const pf = st.preflight || {};
@@ -802,25 +878,66 @@
   }
 
   /* Drop the least important blocks until the view fits its region (never on the tick): the
-     highest `data-cut` first, later ones before earlier ones; then put back, most important
-     first, any dropped block the view has room for after all (dropping it did not help). */
+     highest `data-cut` first, later ones before earlier ones (a list's rows with `data-drop` in
+     that order instead); then put back, most important first, any dropped block the view has room
+     for after all (dropping it did not help), a counted row only next to its list's drawn rows. */
   function fit() {
     fitFigures();
-    const cuts = Array.from(ui.host.querySelectorAll("[data-cut]"));
+    const cuts = Array.from(ui.host.querySelectorAll("[data-cut]"));   // in the page's order
     for (const n of cuts) n.classList.remove("is-cut");
+    writeMore();
     ui.view.classList.remove("is-over");
+    // a row's "+N more" line is written before each measure, so the room it takes is counted
+    const mark = (n, on) => {
+      n.classList.toggle("is-cut", on);
+      if (n.dataset.row !== undefined) writeMore();
+    };
     if (host.name !== "reference" && overflows()) {            // the reference scrolls its own rows
-      cuts.sort((a, b) => (+b.dataset.cut - +a.dataset.cut) ||
-                          (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? 1 : -1));
+      // Each block's place in the page, except that a list's rows with `data-drop` share out their
+      // places by it, 0 taking the last: they are next to each other among the blocks (no block sits
+      // inside a row), so nothing else moves, and at one `data-cut` they still go before the pane
+      // that holds them, which comes earlier in the page (T149, review T147 F1).
+      const at = new Map(cuts.map((n, i) => [n, i]));
+      const lists = new Map();
+      for (const n of cuts) {
+        if (n.dataset.drop === undefined) continue;
+        if (!lists.has(n.parentNode)) lists.set(n.parentNode, []);
+        lists.get(n.parentNode).push(n);
+      }
+      for (const rows of lists.values()) {
+        const places = rows.map((n) => at.get(n));
+        rows.slice().sort((a, b) => +a.dataset.drop - +b.dataset.drop).forEach((n, k) => at.set(n, places[places.length - 1 - k]));
+      }
+      cuts.sort((a, b) => (+b.dataset.cut - +a.dataset.cut) || (at.get(b) - at.get(a)));
       const dropped = [];
       for (const n of cuts) {
-        n.classList.add("is-cut");
+        mark(n, true);
         dropped.push(n);
         if (!overflows()) break;
       }
+      // A counted row's run: its list, and the side of the current objective it is on. Once a row of
+      // a run stays cut, the rows of the run dropped before it (further from the drawn ones) stay cut
+      // too, so the cut rows stay one run beside the list's "+N more" line: a short row put back above
+      // a taller cut one left a gap, with "N more above" over a drawn row (T149, review T147 F2).
+      const held = new Map();
+      const runOf = (n) => {
+        const now = n.parentNode.querySelector(":scope > .obj--now");
+        return !now ? "all" : n.compareDocumentPosition(now) & Node.DOCUMENT_POSITION_FOLLOWING ? "above" : "below";
+      };
+      const hold = (n) => {
+        if (n.dataset.row === undefined) return;
+        if (!held.has(n.parentNode)) held.set(n.parentNode, new Set());
+        held.get(n.parentNode).add(runOf(n));
+      };
+      const isHeld = (n) => n.dataset.row !== undefined && held.has(n.parentNode) && held.get(n.parentNode).has(runOf(n));
+      if (dropped.length) hold(dropped[dropped.length - 1]);
       for (let i = dropped.length - 2; i >= 0; i--) {
-        dropped[i].classList.remove("is-cut");
-        if (overflows()) dropped[i].classList.add("is-cut");
+        if (isHeld(dropped[i])) continue;
+        mark(dropped[i], false);
+        if (overflows()) {
+          mark(dropped[i], true);
+          hold(dropped[i]);
+        }
       }
       ui.view.classList.toggle("is-over", overflows());
     }
@@ -933,7 +1050,9 @@
     } else {
       const objs = c.objectives || [];
       const ol = h("ol", "objs");
-      if (kind !== "compact" && c.before > 0) ol.appendChild(h("li", "obj obj--cut", c.before + " more above"));
+      // the rows the service left out above and below, and the ones the fit drops (writeMore)
+      if (kind !== "compact") ol.appendChild(moreLine("li", "obj obj--cut", "above", c.before));
+      const nowAt = objs.findIndex((o) => o.state === "now");
       objs.forEach((o, i) => {
         if (kind === "compact" && o.state !== "now") return;
         const st = o.state === "now" ? "now" : o.state === "done" ? "done" : o.state === "failed" ? "failed" : o.state === "next" ? "next" : "later";
@@ -941,13 +1060,19 @@
                      h("span", "obj__n", st === "done" ? icon("check") : st === "failed" ? icon("x") : two(c.before + i + 1)),
                      t("span", "obj__t", o.text, st === "now" ? 3 : 2),
                      o.optional ? h("span", "obj__opt", "optional") : null);
-        if (st !== "now" && kind !== "compact") cut(li, 2);
+        // Those after the current one go first, the last first; then those above it, the first first, so
+        // that "N more above" counts a run at the top of the list, not a gap beside the current one (T142).
+        // All at 2, the value of the pane they may sit in (Salvage's and Cargo's `act__main`), so they go
+        // before it: below it, the pane went first, the current objective with it (T149, review T147 F1).
+        // The order inside the list is the rows' `data-drop`, read after `data-cut`.
+        const below = objs.length - 1 - nowAt;                    // rows after the current one (all, without one)
+        if (st !== "now" && kind !== "compact") countRow(li, 2, "", nowAt >= 0 && i < nowAt ? below + i : objs.length - 1 - i);
         ol.appendChild(li);
       });
       if (kind === "compact" && !objs.some((o) => o.state === "now") && c.current) {
         ol.appendChild(h("li", "obj obj--now", h("span", "obj__n", "•"), t("span", "obj__t", c.current, 3)));
       }
-      if (kind !== "compact" && c.after > 0) ol.appendChild(h("li", "obj obj--cut", "+ " + c.after + " more"));
+      if (kind !== "compact") ol.appendChild(moreLine("li", "obj obj--cut", "below", c.after));
       card.appendChild(ol);
     }
     if (c.count || c.status !== "active") {
@@ -977,14 +1102,16 @@
       const anyUnv = d.items.some((x) => x.status === "unverified" || x.status === "trial");
       const n = h("div", "",
                   h("h2", "ctl__title cap", icon("stick"), h("span", "", d.title),
+                    moreLine("span", "ctl__more", "below", 0),       // how many controls the fit dropped, in the head: no line of its own
                     anyUnv ? h("span", "ctl__key", icon("ring"), "not yet confirmed in a ship") : null),
                   h("dl", "ctl__list", d.items.map((x, i) => {
                     const item = h("div", "ctl__item" + (x.status === "unverified" || x.status === "trial" ? " ctl--unv" : ""),
                                    t("dt", "", x.where), t("dd", "", x.what, 2),
                                    x.status === "unverified" || x.status === "trial" ? icon("ring", "ctl__mark") : null);
                     // past the first CTL_KEEP, a control is the first thing a crowded view drops
-                    return i >= CTL_KEEP ? cut(item, 7) : item;
+                    return i >= CTL_KEEP ? countRow(item, 7) : item;
                   })));
+      n.dataset.moreScope = "";
       return cut(n, prio || 3);
     });
   }
@@ -1169,10 +1296,11 @@
                   h("p", "read__fig num", r.scan),
                   h("p", "read__sub", h("span", "", r.rocks_text), meter(r.chance), h("span", "num", r.chance_text)))))
               : h("p", "ore__none", o.known === false ? "Not in the ore table: no scan figures" : "No scan figures for this spot"));
-          if (i > 0) cut(ore, 2);
+          if (i > 0) countRow(ore, 2, o.name || "an ore");
           n.appendChild(ore);
         });
-        if (d.ores.length > MAX_ORES) n.appendChild(t("p", "ores__more", "Also: " + d.ores.slice(MAX_ORES).map((o) => o.name).join(", ")));
+        // the ores past MAX_ORES, and any the fit drops, are named: "Also: Beryl, Gold"
+        n.appendChild(moreLine("p", "ores__more clamp1", "names", d.ores.slice(MAX_ORES).map((o) => o.name)));
         return n;
       }));
     } else {
@@ -1431,8 +1559,9 @@
       if (o.count > 0) {
         side.appendChild(cut(h("div", "mission__others frame",
           h("h2", "label", h("span", "cap", "Also accepted"), h("span", "asof", o.count + " more")),
-          h("ul", "others", (o.items || []).map((x, i) => cut(h("li", "other", t("b", "other__title", x.title), t("span", "other__giver", x.giver || ""),
-            x.objective ? t("span", "other__obj", x.objective, 2) : null), 5 + i)))), 4));
+          h("ul", "others", (o.items || []).map((x, i) => countRow(h("li", "other", t("b", "other__title", x.title), t("span", "other__giver", x.giver || ""),
+            x.objective ? t("span", "other__obj", x.objective, 2) : null), 5 + i)),
+            moreLine("li", "other other--more", "below", (o.count || 0) - (o.items || []).length, true))), 4));
       }
       if (side.childNodes.length) row.appendChild(side);
       return row;
@@ -1501,8 +1630,8 @@
               ? t("span", "sr__note", [x.quality ? "quality " + x.quality : null, x.note].filter(Boolean).join(" · ")) : null),
             h("span", "sr__n num", x.scu || "–"), h("b", "sr__n sr__price num", x.price || "–"), h("span", "sr__n num", x.uex || "–"),
             h("span", "sr__n num", x.value || "–"));
-          return i > 3 ? cut(r, 3 + i) : r;
-        }));
+          return i > 3 ? countRow(r, 3 + i) : r;
+        }), moreLine("p", "sr__more", "below", 0));
       }));
     } else {
       out.push(emptyBlock("Nothing to sell here", "The plan has no sell list for this place."));
@@ -1552,7 +1681,8 @@
         const row = h("div", "");
         if (d.next || d.notes.length) {
           row.appendChild(h("div", "idle__next", cap("The plan's next step"), d.next ? t("p", "next", d.next, 3) : h("p", "idle__none", "The plan names no next step."),
-            d.notes.map((x) => cut(h("p", "note", icon("warn"), t("span", "", x, 2)), 4))));
+            d.notes.map((x) => countRow(h("p", "note", icon("warn"), t("span", "", x, 2)), 4)),
+            d.notes.length ? moreLine("p", "note__more", "below", 0) : null));
         }
         if (d.lists.length) {
           row.appendChild(cut(h("div", "idle__last frame", cap("Last session"), h("ul", "list", d.lists.map((x) => h("li", x.ok ? "list--ok" : "",
@@ -3144,7 +3274,13 @@
 
   // ---------------------------------------------------------------- the feed and the plan notice
 
-  function renderFeed(lines) {
+  /* The feed's empty line. With no game log found (service.log_found false: before the game's first
+     start, or a game whose log is not where the service looks) it says so: nothing else on the page
+     would, and the feed would only say that nothing happened (T142, item 6). */
+  const FEED_EMPTY = "No events yet";
+  const FEED_NO_LOG = "No game log yet: the game makes one when it starts";
+  const FEED_NO_LOG_RUNNING = "The game is running, but its log has not been found";
+  function renderFeed(lines, svc) {
     const want = lines.filter((x) => SHOW_MINOR || x.level !== "minor").reverse();   // newest first
     const keep = new Set(want.map((x) => x.id));
     for (const [id, item] of feedItems) {
@@ -3174,6 +3310,8 @@
       if (at !== item.li) ui.feedList.insertBefore(item.li, at);
       prev = item.li;
     }
+    const noLog = !!svc && svc.log_found === false;
+    setText(ui.feedEmpty, !noLog ? FEED_EMPTY : svc.game_running === true ? FEED_NO_LOG_RUNNING : FEED_NO_LOG);
     show(ui.feedEmpty, want.length === 0);
   }
 

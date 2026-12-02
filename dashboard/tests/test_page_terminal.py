@@ -82,6 +82,10 @@ LINES = ("(() => { const t = %s; const w = t && t.wraps ? t.wraps : [];"
 # 20-25%" of the page, where it took 37.5 %; the lead chose 25). The stylesheet holds it once, in --term-h:
 # another share is that value and this one.
 PORTRAIT_SHARE = 25
+# ...and never less than this many px (T142, item 4): in portrait windows under about 1100 px tall a
+# quarter left the "missing" state's button cut (style.css). --term-h is max(PORTRAIT_SHARE cqh,
+# PORTRAIT_FLOOR px), so the floor holds in frames under 1200 px tall (a quarter of 1200 is 300).
+PORTRAIT_FLOOR = 300
 # modifiers of Input.dispatchKeyEvent
 ALT, CTRL, SHIFT = 1, 2, 8
 
@@ -235,6 +239,54 @@ class BrowserCase(unittest.TestCase):
         ok = page.wait("(%s).includes(%s)" % (LINES, json.dumps(text)), timeout)
         self.assertTrue(ok, "%r never on the screen: %r" % (text, self.screen(page)[-600:]))
 
+    def wheel(self, page, rows):
+        """The mouse wheel over the terminal's screen, `rows` rows down (up when negative)."""
+        x, y = page.center("#term-screen")
+        h = page.js("(() => { const r = document.querySelector('#term-screen .xterm-rows > div'); return r ? r.getBoundingClientRect().height : 22; })()")
+        page.call("Input.dispatchMouseEvent", {"type": "mouseWheel", "x": x, "y": y, "deltaX": 0, "deltaY": rows * h})
+        time.sleep(0.1)
+
+    def to_bottom(self, page):
+        """The screen scrolled down until it no longer moves (one wheel event moves it a few rows at most)."""
+        last = None
+        for _ in range(400):
+            now = self.screen(page)
+            if now == last:
+                return
+            last = now
+            self.wheel(page, 20)
+        self.fail("the screen never reached the bottom")
+
+    def wait_output(self, page, text, timeout=15):
+        """Until `text` is in the terminal's output, on the screen or above it (T142, item 4). Only the
+        rows on the screen are drawn, so a first line longer than the screen (the stand-in's hello, which
+        names every variable of its environment and the arguments) can leave the start of the output
+        above them: TerminalOn.test_2's read of the screen failed once in a full run that way. From the
+        bottom, the screen is scrolled up with the wheel, three rows at a time, until the text is found or
+        the screen stops moving (the top); then it is put back at the bottom. Returns whether the text had
+        to be looked for above the screen."""
+        end = time.monotonic() + timeout
+        found = "(%s).includes(%s)" % (LINES, json.dumps(text))
+        while True:
+            self.to_bottom(page)                         # a resize can leave the screen above the bottom
+            if page.js(found):
+                return False
+            above = False
+            while True:
+                before = self.screen(page)
+                self.wheel(page, -3)
+                if page.js(found):
+                    above = True
+                    break
+                if self.screen(page) == before:          # the top
+                    break
+            self.to_bottom(page)
+            if above:
+                return True
+            if time.monotonic() >= end:
+                self.fail("%r never in the output: %r" % (text, self.screen(page)[-600:]))
+            time.sleep(0.3)
+
     def running(self, sc, url=None, **kw):
         page = self.page(url or sc.window_url(), **kw)
         self.wait_state(page, "running")
@@ -341,14 +393,15 @@ class StaticRules(unittest.TestCase):
 
     def test_the_portrait_band_is_one_share_of_the_frame_s_height(self):
         """T108: the band is --term-h, declared once, on :root, as a share of the frame's height (cqh, with no
-        clamp in pixels: it was min(720px, 37.5cqh)), and used once, as the last row of the portrait grid
-        with the terminal on. So another share is one value to change."""
+        ceiling in pixels: it was min(720px, 37.5cqh)), and used once, as the last row of the portrait grid
+        with the terminal on. So another share is one value to change. Since T142 it has a floor in pixels
+        (PORTRAIT_FLOOR), for the "missing" state's button in short portrait windows."""
         import test_page_static as S
         css = S.strip_css_comments(read("style.css"))
         rules = S.innermost_rules(css)
         declared = [(ctx, sel, v.strip()) for ctx, sel, body in rules
                     for p, v in re.findall(r"(--[\w-]+)\s*:\s*([^;]*)", body) if p == "--term-h"]
-        self.assertEqual(declared, [((), ":root", "%dcqh" % PORTRAIT_SHARE)])
+        self.assertEqual(declared, [((), ":root", "max(%dcqh, %dpx)" % (PORTRAIT_SHARE, PORTRAIT_FLOOR))])
         used = [(ctx, sel, p) for ctx, sel, body in rules
                 for p, v in re.findall(r"(--[\w-]+|[a-z-]+)\s*:\s*([^;]*)", body) if re.search(r"var\(\s*--term-h\s*[,)]", v)]
         self.assertEqual(used, [(("@container page (orientation: portrait)",), ".app", "grid-template-rows")])
@@ -532,7 +585,7 @@ class TerminalOn(BrowserCase):
             line = json.dumps(sc.reports()[-1], sort_keys=True)
             start = line.index(STANDIN_HELLO) % c
             self.assertGreater(start + len(STANDIN_HELLO), c, "at %d columns the wrap splits the hello (it starts at %d)" % (c, start))
-            self.wait_screen(page, STANDIN_HELLO)
+            self.wait_output(page, STANDIN_HELLO)        # on the screen, or above it (T142)
             self.wait_screen(page, "RGB")
             c = page.js(RED_AND_RGB)
             self.assertEqual(c["red"], c["token"], "the 16-color red is the red token's")
@@ -543,6 +596,16 @@ class TerminalOn(BrowserCase):
             self.assertGreaterEqual(page.js("document.querySelectorAll('style[nonce]').length"), 1, "xterm.js's styles carry the nonce")
             self.assertEqual(page.js("document.querySelector('#term-screen .xterm-rows') && getComputedStyle(document.querySelector('#term-screen .xterm-rows')).fontSize"),
                              "18px", "the terminal's type is --t-term")
+        # A screen of a few rows, where the hello is surely above the rows drawn: it is still found (T142;
+        # what the 18 rows of 1080x1920 can come to when the stand-in's environment is long).
+        page.size(1280, 320)
+        self.assertTrue(page.wait("(() => { const t = %s; const r = document.getElementById('term-screen').getBoundingClientRect();"
+                                  " return !!t && t.rows <= 7 && !!t.posted && t.posted[1] === t.rows && r.height > 40; })()" % SUMMARY, 10),
+                        "the screen did not shrink: %r" % self.summary(page))
+        time.sleep(0.6)
+        self.assertFalse(page.js("(%s).includes(%s)" % (LINES, json.dumps(STANDIN_HELLO))), "the hello is on the screen: the check bites nothing")
+        self.assertTrue(self.wait_output(page, STANDIN_HELLO), "found above the screen")
+        self.wait_screen(page, "READY", 2)               # and the screen is back at the bottom
 
     def test_3_keys_in_order_pastes_whole_shift_enter_ctrl_c_and_f11(self):
         sc = self.scene()
@@ -1505,6 +1568,18 @@ REGION = r"""(() => {
            drawn_frame_h: st.getBoundingClientRect().height };
 })()"""
 
+# The terminal's region in its own frame's pixels, the choices under its words (text, top, bottom), and
+# the lowest edge that clips them (the region, or a box inside it that hides its overflow).
+CHOICES_IN_BAND = r"""(() => {
+  const t = document.getElementById('terminal');
+  let clip = t.getBoundingClientRect().bottom;
+  for (let n = document.getElementById('term-choices'); n && n !== t.parentElement; n = n.parentElement)
+    if (getComputedStyle(n).overflowY !== 'visible') clip = Math.min(clip, n.getBoundingClientRect().bottom);
+  const choices = [...document.querySelectorAll('#term-choices button')].filter((b) => b.getClientRects().length)
+    .map((b) => { const r = b.getBoundingClientRect(); return [b.textContent, r.top, r.bottom]; });
+  return { h: t.offsetHeight, clip: clip, choices: choices };
+})()"""
+
 
 class PortraitBand(BrowserCase):
     """T108 (2026-11-30): with the terminal on, its region in portrait is PORTRAIT_SHARE % of the frame's
@@ -1527,8 +1602,9 @@ class PortraitBand(BrowserCase):
         r, s = self.settle(page, where)
         fw, fh = r["frame"]
         if fh > fw:
-            self.assertAlmostEqual(r["h"], fh * PORTRAIT_SHARE / 100, delta=1,
-                                   msg="%s: the band is %d %% of the frame's height %d: %r" % (where, PORTRAIT_SHARE, fh, r))
+            self.assertAlmostEqual(r["h"], max(fh * PORTRAIT_SHARE / 100, PORTRAIT_FLOOR), delta=1,
+                                   msg="%s: the band is %d %% of the frame's height %d, %d px at least: %r"
+                                       % (where, PORTRAIT_SHARE, fh, PORTRAIT_FLOOR, r))
             self.assertEqual((r["left"], r["w"], r["top"] + r["h"]), (0, fw, fh), "%s: across the bottom: %r" % (where, r))
         else:
             self.assertAlmostEqual(r["w"], min(780, fw * 0.41), delta=1, msg="%s: the column as it was: %r" % (where, r))
@@ -1538,10 +1614,28 @@ class PortraitBand(BrowserCase):
             self.assertEqual([s["cols"], s["rows"]], self.PINNED[(fw, fh)], "%s: the terminal's size" % where)
         return r
 
+    def test_the_missing_state_keeps_its_button_in_a_short_portrait_window(self):
+        """T142, item 4: in portrait windows about 1100 px tall or less a quarter of the height left the
+        "missing" state's "Enter: look again" 13 px below the band (seen at 900x1000 and 700x1000, left by
+        the terminal's quarter, e174dea). The band has a floor, PORTRAIT_FLOOR px: every choice is inside
+        it, and the side monitor's band (480 px) is as it was."""
+        miss = self.scene(term_settings={"program": str(tempfile_dir() / "claude.exe")})
+        page = self.page(miss.window_url(), width=900, height=1000)
+        self.wait_state(page, "missing")
+        for w, h in ((900, 1000), (700, 1000), (1080, 1100), (1080, 1200), (1080, 1920)):
+            page.size(w, h)
+            time.sleep(0.4)
+            got = page.js(CHOICES_IN_BAND)
+            tag = "%dx%d: %r" % (w, h, got)
+            self.assertTrue(got["choices"], "no choice drawn: " + tag)
+            self.assertEqual([c for c in got["choices"] if c[2] > got["clip"] + 0.5], [], "a choice cut by the band: " + tag)
+            self.assertAlmostEqual(got["h"], max(h * PORTRAIT_SHARE / 100, PORTRAIT_FLOOR), delta=1, msg=tag)
+        self.assertAlmostEqual(page.js(REGION)["h"], 480, delta=1, msg="the side monitor's band")
+
     def test_the_band_is_a_share_of_the_frame_s_height_and_the_column_is_as_it_was(self):
         sc = self.scene()
         page = self.running(sc, width=1080, height=1920)
-        for w, h in ((1080, 1920), (1920, 1080), (1080, 1300), (900, 1400), (1280, 720), (1080, 1920)):
+        for w, h in ((1080, 1920), (1920, 1080), (1080, 1300), (900, 1400), (900, 1000), (1280, 720), (1080, 1920)):
             page.size(w, h)
             r = self.check(page, "%dx%d" % (w, h))
             self.assertEqual(r["frame"], [w, h], "the frame is the window")

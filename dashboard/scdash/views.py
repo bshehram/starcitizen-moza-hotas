@@ -1014,6 +1014,7 @@ def cargo_view(ctx):
     return {"view": "cargo",
             "head": head,
             "this_stop": this_stop, "contract_total": total, "grid": grid,
+            "next": (_current_leg(ctx) or {}).get("do"),   # the leg's `do`, as Salvage sends it
             "keys": keys,
             "contract": contract_block(ctx, c) if c else None,
             "stops": stops,

@@ -35,6 +35,14 @@ else:
 # The Startup folder is a temporary one, like the Desktop above.
 SCHTASKS_ENV = "SCDASH_SCHTASKS"
 os.environ[SCHTASKS_ENV] = "refuse"
+
+# No test service may see the real game (T141): with this set, in this process and in every process
+# a test starts, a service's probe asked for StarCitizen.exe looks for a name no program has
+# (service.fenced_game_name), so a test's instance never takes the user's running game for its own,
+# whatever it was started with. A test's stand-in game (test_service_helpers.FakeGame, a `--process`
+# of its own) is looked for as given. Set whatever value was there before, as SCDASH_SCHTASKS is.
+GAME_FENCE_ENV = "SCDASH_TEST_NO_GAME"
+os.environ[GAME_FENCE_ENV] = "1"
 STARTUP_ENV = "SCDASH_TEST_STARTUP"
 if not os.environ.get(STARTUP_ENV):
     TEST_STARTUP = tempfile.mkdtemp(prefix="scdash-test-startup-")

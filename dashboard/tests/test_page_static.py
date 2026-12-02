@@ -511,12 +511,14 @@ def token_uses(css, token):
 
 
 def unset_tokens(css, js):
-    """The custom properties a var() of `css` names that nothing sets: not declared anywhere in the
-    stylesheet, and not set by a literal setProperty("--name", ...) in `js`, in order."""
+    """The custom properties a var() names that nothing sets: a var() of `css`, or one written in a
+    string of `js` (a value it gives a property, T142), whose name is not declared anywhere in the
+    stylesheet and not set by a literal setProperty("--name", ...) in `js`, in order."""
     css = strip_css_comments(css)
     have = set(re.findall(r"(--[\w-]+)\s*:", css)) | set(re.findall(r"setProperty\(\s*[\"'](--[\w-]+)[\"']", js))
     out = []
-    for name in re.findall(r"var\(\s*(--[\w-]+)", css):
+    in_js = [n for lit in string_literals(strip_js_comments(js)) for n in re.findall(r"var\(\s*(--[\w-]+)", lit)] if js else []
+    for name in re.findall(r"var\(\s*(--[\w-]+)", css) + in_js:
         if name not in have and name not in out:
             out.append(name)
     return out
@@ -683,6 +685,9 @@ class BaseColor(unittest.TestCase):
                          ["--c-txet"])
         self.assertEqual(unset_tokens(".a { top: var(--top, 4px); }", 'x.style.setProperty("--top", "1px")'), [])
         self.assertEqual(unset_tokens(".a { top: var(--top); }", 'x.style.setProperty("--tpo", "1px")'), ["--top"])
+        # a var() the script writes as a value is checked too (T142): a misspelled one there, and a set one
+        self.assertEqual(unset_tokens(".a { color: var(--c-text); --c-text: #fff; }",
+                                      'x.style.setProperty("--fill", "var(--c-txet)"); y.style.color = "var( --c-text)";'), ["--c-txet"])
         self.assertEqual(unset_tokens(self.css, read("app.js")), [])
 
     def test_a_color_that_is_not_its_own_on_a_surface_of_the_page_s_stylesheet(self):
@@ -1553,6 +1558,36 @@ class TerminalSwitch(unittest.TestCase):
         self.assertLess(rel.index("if (age < TERM_RELOAD_MS)"), rel.index("window.location.reload()"))
         self.assertRegex(self.js, r"const TERM_RELOAD_MS = 3000;")
         self.assertEqual(len(re.findall(r"\bTERM_ON\s*=", self.js)), 1, "the served switch is read once")
+
+
+class LiveFigures(unittest.TestCase):
+    """The texts the one-second timer rewrites (the strip's clock, T050; the view's countdowns and
+    count-ups, T149 from review T147 F5) take tabular figures: every rule that gives one of them a
+    `font` shorthand, which resets the body's and `.num`'s `tabular-nums`, sets it again after the
+    shorthand. Proportional, their width changed every second ("1:11:11" 49 px, "8:48:08" 73 px in a
+    chip), and the tick refits a view only when a live text changes its length."""
+
+    LIVE = (".strip__clock", ".chip__fig", ".count__fig", ".trow__fig", ".dest__fig")
+
+    def test_every_live_figure_restates_tabular_figures_after_its_font_shorthand(self):
+        css = strip_css_comments(read("style.css"))
+        js = strip_js_comments(read("app.js"))
+        seen = set()
+        for sels, body in rules(css):
+            for cls in self.LIVE:
+                if not any(re.search(re.escape(cls) + r"(?![\w-])", s) for s in sels):
+                    continue
+                decl = [(p.strip(), v.strip()) for p, v in re.findall(r"([\w-]+)\s*:\s*([^;]+)", body)]
+                props = [p for p, v in decl]
+                if "font" not in props:
+                    continue
+                seen.add(cls)
+                after = decl[props.index("font") + 1:]
+                self.assertIn(("font-variant-numeric", "tabular-nums"), after, "%s: %s" % (", ".join(sels), " ".join(body.split())))
+        self.assertEqual(seen, set(self.LIVE), "a live figure's rule with a font shorthand was not found")
+        # and they are the figures the tick writes: each made with the class
+        for cls in self.LIVE[1:]:
+            self.assertRegex(js, r'"%s(?: num)?"' % re.escape(cls[1:]), cls)
 
 
 if __name__ == "__main__":

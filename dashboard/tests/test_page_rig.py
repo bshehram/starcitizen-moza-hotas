@@ -121,6 +121,29 @@ def css_kind(classes):
 
 
 EXPECT_CSS = {"change": "em", "own": "em", "none": "none", "unbound": "unbound", "keep": "plain", "all": "plain"}
+MARKED = ("flown", "unverified", "trial")         # the statuses a row draws a mark for (app.js RIG_MARKS)
+
+
+def job_status(row, f):
+    """The status of the job a row shows under a filter (the schema's reading rule): a variant's own
+    when the first live mode it acts in is that variant's, else the row's."""
+    if f != "all" and not row.get("unbound"):
+        first = next((m for m in RIG["live_modes"][f] if row["modes"][m] in ("primary", "variant")), None)
+        if first and row["modes"][first] == "variant":
+            v = next((x for x in row.get("variants", []) if x["mode"] == first), None)
+            if v is not None:
+                return v.get("status")
+    return row.get("status")
+
+
+# Installed before the page's script: every fetch() the page makes, by its address (T142: Resource
+# Timing listed no entry for a fetch whose body is never read, so a fetch of rig.json at load passed).
+FETCHES = r"""
+(() => {
+  const real = window.fetch, seen = window.__fetches = [];
+  window.fetch = function (input, init) { seen.push(String(input && input.url ? input.url : input)); return real.apply(this, arguments); };
+})();
+"""
 
 
 class TheFileAsThePageReadsIt(unittest.TestCase):
@@ -218,12 +241,14 @@ class RigInTheBrowser(unittest.TestCase):
         cls.edge = None
         try:
             cls.edge = T.Edge(T.find_edge())
-            cls.page = cls.edge.new_page(cls.scene.url)
+            cls.page = cls.edge.new_page(cls.scene.url, before=(FETCHES,))
             if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
                 raise AssertionError("the page drew nothing")
             if not cls.page.wait("document.getElementById('view-host').className === 'v v--mining'", 15):
                 raise AssertionError("not the Mining view: %s" % cls.page.js("document.getElementById('view-host').className"))
+            time.sleep(T.SETTLE)
             cls.before = cls.page.js("performance.getEntriesByType('resource').map((e) => e.name)")
+            cls.fetched_before = cls.page.js("window.__fetches.slice()")
             cls.page.click("#sw-rig")
             if not cls.page.wait("window.scdash.rig() !== null", 20):
                 raise AssertionError("the reference did not load: %s" % cls.page.js("(document.querySelector('.rig') || {}).textContent"))
@@ -233,6 +258,7 @@ class RigInTheBrowser(unittest.TestCase):
             cls.page.wait("performance.getEntriesByType('resource').some((e) => e.name.endsWith('/rig/grip_front.png'))", 10)
             time.sleep(T.SETTLE)
             cls.after = cls.page.js("performance.getEntriesByType('resource').map((e) => e.name)")
+            cls.fetched_after = cls.page.js("window.__fetches.slice()")
             cls.opened_on = cls.page.js("window.scdash.rig().state.mode")
             cls.live_mode = cls.page.js("fetch('/api/state').then((r) => r.json()).then((s) => s.board.view.mode)")
         except Exception:
@@ -299,6 +325,8 @@ class RigInTheBrowser(unittest.TestCase):
     # the checks
     def test_fetched_only_when_opened_and_opens_on_the_live_mode(self):
         self.assertEqual([u for u in self.before if "/rig/" in u], [])
+        self.assertEqual([u for u in self.fetched_before if "/rig/" in u], [], "a fetch under /rig/ before the reference was opened")
+        self.assertEqual([u for u in self.fetched_after if "/rig/" in u], ["/rig/rig.json"], "rig.json once, when opened")
         rig = sorted(u.rsplit("/", 1)[1] for u in self.after if "/rig/" in u)
         self.assertEqual(rig, ["grip_front.png", "rig.json"])          # the first page's image only
         self.assertEqual(self.live_mode, "mining")
@@ -351,6 +379,29 @@ class RigInTheBrowser(unittest.TestCase):
         self.assertEqual(tags["js1-2"], "Missile")
         self.assertEqual(tags["js1-18"], "Scan")
         self.assertIsNone(tags["js1-12"])
+
+    def test_each_row_carries_the_mark_of_the_job_it_shows(self):
+        """Under each filter, every row in Find draws the mark of the job it shows, right after its words
+        (a flown, unverified or trial binding), and none for any other status (T142: the review's mutation
+        `rig-mark-dropped`, a trial mark left out, was caught by no test)."""
+        self.go("find")
+        self.find_query("")
+        seen = set()
+        for f in FILTERS:
+            self.mode(f)
+            got = dict(self.page.js("Array.from(document.querySelectorAll('.rig .find .rr')).map((n) => { const l = n.querySelector(':scope > .rr__l');"
+                                    " const m = l && l.nextElementSibling; return [n.dataset.key, m && m.classList.contains('rmk')"
+                                    " ? Array.from(m.classList).filter((c) => c.startsWith('rmk--') && c !== 'rmk--bare').map((c) => c.slice(5))[0] : null]; })"))
+            self.assertEqual(sorted(got), sorted(ROWS), f)
+            wrong = []
+            for rid, row in ROWS.items():
+                want = job_status(row, f)
+                want = want if want in MARKED else None
+                seen.add(want)
+                if got[rid] != want:
+                    wrong.append("%s: %s, drawn %s" % (rid, want, got[rid]))
+            self.assertEqual(wrong, [], f)
+        self.assertTrue({"flown", "unverified", "trial"} <= seen, "every mark is drawn somewhere: %s" % seen)
 
     def test_point_click_filter_and_find_with_the_pointer(self):
         p = self.page

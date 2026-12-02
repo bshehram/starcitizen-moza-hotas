@@ -1060,6 +1060,67 @@ class EventStream(ServerCase):
         finally:
             c.close()
 
+    def test_a_stalled_source_ends_the_stream_and_refuses_new_ones(self):
+        """T141: the keepalives come from each page's own thread, so a hung main loop looked live
+        for as long as the server ran. With `stalled` saying True, a stream ends within a second,
+        with no keepalive and no payload after it, and a new one gets 503 before anything is
+        written (no keepalive, no stale state: the two things that take the page's banner down).
+        When it says False again, a stream gets retry, keepalive and the state as before."""
+        stalled = {"on": False}
+        hub = Hub("state", min_interval=0.05, keepalive=0.4, retry_ms=1234, max_clients=4,
+                  stalled=lambda: stalled["on"])
+        self.srv.stream("/api/stalled-stream", hub, READ)
+        hub.publish('{"n":1}')
+        c = Stream(self.port, "/api/stalled-stream")
+        refused = []
+        try:
+            self.assertTrue(h.wait_until(lambda: c.data() == ['{"n":1}'], 3))
+            stalled["on"] = True
+            t0 = time.monotonic()
+            hub.publish('{"n":2}')                     # a payload made after the stall is not sent either
+            self.assertTrue(h.wait_until(lambda: c.closed, 3), "the stream ends")
+            self.assertLess(time.monotonic() - t0, 1.6, "within a second of the stall (and its write)")
+            self.assertEqual(c.data(), ['{"n":1}'], "no payload after the stall")
+            after = [e for e in c.events if e[0] > t0 + 0.05]
+            self.assertEqual(after, [], "nothing after the stall: no keepalive, no state")
+            for _ in range(3):                          # a page reconnecting, again and again: never live
+                r = Stream(self.port, "/api/stalled-stream")
+                refused.append(r)
+                h.wait_until(lambda: r.closed, 3)
+                self.assertEqual(r.status, 503)
+                self.assertEqual(r.events, [], "neither the keepalive nor the stale state")
+                self.assertIn(b"main loop is not turning", r.buf)
+                time.sleep(0.5)                         # longer than the keepalive interval
+            self.assertEqual(hub.clients, 0)
+            self.assertGreaterEqual(hub.ended_stalled, 4, "the one ended and the three refused")
+            stalled["on"] = False
+            d = Stream(self.port, "/api/stalled-stream")
+            refused.append(d)
+            self.assertTrue(h.wait_until(lambda: len(d.events) >= 3, 3))
+            self.assertEqual(d.status, 200)
+            self.assertEqual([e[1] for e in d.events[:3]], ["retry", "keepalive", "data"])
+            self.assertEqual(d.data()[0], '{"n":2}', "the newest payload, once the source turns again")
+        finally:
+            c.close()
+            for r in refused:
+                r.close()
+
+    def test_a_stalled_check_that_raises_counts_as_live(self):
+        def broken():
+            raise RuntimeError("injected")
+        hub = Hub("state", min_interval=0.05, keepalive=0.4, retry_ms=1234, max_clients=4, stalled=broken)
+        self.srv.stream("/api/broken-stream", hub, READ)
+        hub.publish('{"n":1}')
+        c = Stream(self.port, "/api/broken-stream")
+        try:
+            self.assertTrue(h.wait_until(lambda: c.data() == ['{"n":1}'], 3))
+            t0 = time.monotonic()
+            self.assertTrue(h.wait_until(lambda: any(e[1] == "keepalive" and e[0] > t0 for e in c.events), 3),
+                            "keepalives go on")
+            self.assertFalse(c.closed)
+        finally:
+            c.close()
+
     def test_stream_refuses_foreign_host(self):
         c = Stream(self.port, host="evil.example:%d" % self.port)
         try:

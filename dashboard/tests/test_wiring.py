@@ -45,6 +45,22 @@ def board(svc):
 
 
 class WiringCase(Case):
+    def setUp(self):
+        super().setUp()
+        self._holds = []                               # each file hold's let_go (ThemeHeld.hold), run in tearDown
+
+    def tearDown(self):
+        """Let every file hold go before the folder is removed (Case.tearDown). A cleanup registered
+        with addCleanup runs after tearDown: when a test failed while holding config.json, tearDown
+        could not remove the folder (it stayed in %TEMP%) and failed as well, so the failure was
+        reported twice (T034's confirming run; T141). SettingsEndpoint borrows ThemeHeld.hold, so
+        this lives here."""
+        try:
+            for let_go in self._holds:
+                let_go()
+        finally:
+            super().tearDown()
+
     def make(self, running=True, names=lib.NAMES, clock=None, **kw):
         svc = Service(self.inst.data, self.inst.log, settings(**kw), probe=Probe(running), names=names,
                       clock=clock or Clock(time.time()))
@@ -2383,7 +2399,7 @@ class ThemeFirstLook(WiringCase):
 class ThemeHeld(WiringCase):
     def hold(self, path):
         """config.json opened with no sharing, as an editor or a scanner may hold it; returns the
-        function that lets it go."""
+        function that lets it go (and tearDown lets it go, before the folder is removed)."""
         import ctypes
         from ctypes import wintypes
         k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -2398,8 +2414,30 @@ class ThemeHeld(WiringCase):
         def let_go():
             if not done:
                 done.append(k32.CloseHandle(handle))
-        self.addCleanup(let_go)
+        self._holds.append(let_go)
         return let_go
+
+    def test_a_failure_while_held_is_reported_once_and_leaves_no_folder(self):
+        """T141: a test of this class that fails while it holds config.json. Run here as an inner
+        test, its result is one failure (not a failure and a tearDown error), and its folder is
+        gone afterwards."""
+        seen = {}
+
+        class Inner(ThemeHeld):
+            def test_fails_while_held(inner):
+                seen["dir"] = inner.inst.dir
+                inner.hold(write_config(inner.inst.data, {"theme": {"base": GREEN}}))
+                inner.fail("injected while the file is held")
+
+        result = unittest.TestResult()
+        rt = h.remove_tree
+        self.addCleanup(lambda: rt(seen["dir"], 2.0) if "dir" in seen else None)   # a folder left by a regression
+        with mock.patch.object(h, "remove_tree", lambda p, seconds=15.0: rt(p, 1.0)):   # its retries cut short
+            Inner("test_fails_while_held").run(result)
+        self.assertEqual((len(result.failures), len(result.errors)), (1, 0),
+                         [t for _, t in result.failures + result.errors])
+        self.assertIn("injected while the file is held", result.failures[0][1])
+        self.assertFalse(seen["dir"].exists(), "the folder was removed")
 
     def look(self, svc, times=1):
         for _ in range(times):
@@ -2523,6 +2561,9 @@ class ThemeFlag(WiringCase):
         r = h.cli("start", *self.inst.args("--base", "#FF0000"))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         try:
+            # `start` returns before the first read has sent a state (CLAUDE.md, "Stage 3 in the
+            # service"): wait for one (failed once under load in T141's run, 2026-12-01).
+            self.assertTrue(h.wait_until(lambda: answers(self.inst.port), 10), "a state within 10 s")
             self.assertEqual(answers(self.inst.port)["service"]["theme"]["base"], RED)
             st = h.cli("status", "--data", self.inst.data)
             self.assertRegex(st.stdout, r"Theme +255,0,0 \(flag\)")
