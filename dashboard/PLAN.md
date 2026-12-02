@@ -80,8 +80,9 @@ chunks only missed names, review `T143`), so a scan of the whole root is clean a
    on `main`. **Parked at its close, built and not reviewed: `T145`**, the log reader naming the
    carried ship (the Pisces) for the Liberator (found by the game session; in four logs, one feed
    line said the Pisces "was self-destructed" for the Liberator). Its fix (`state.py`, three test
-   files, the new sample `tests/samples/carried_ship.log`, one `CLAUDE.md` bullet) is uncommitted in
-   the main tree and snapshotted to the branch `wip-dashboard`; the whole suite passed on it
+   files, the new sample `tests/samples/carried_ship.log`, one `CLAUDE.md` bullet) is only on the
+   branch `wip-dashboard` (`6f61b26`, one commit on `1015a95`): the main tree was put back to `main`
+   at the close, so the live service never runs unreviewed code after a restart; the whole suite passed on it
    (1,938, by the builder). Its review `T155` finished: **commit after fixes**
    (`.claude/scbot/reports/SCBOT-1/a5e30ef2739a3085c*.md`, notes `.claude/scbot/notes/T155/`). Right on
    all 33 real logs (only the four affected change, each a correction), but: (1) medium: parts B, C
