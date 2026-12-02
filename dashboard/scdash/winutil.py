@@ -2,18 +2,18 @@
 
 - `open_shared()`: open the game's log so that the game can still write, truncate, rename or
   delete it while we read. Python's own open() shares read and write on Windows but not delete
-  (PLAN §8). The game empties Game.log in place at each launch in this build, so nothing deletes
+  (BUILD-HISTORY §8). The game empties Game.log in place at each launch in this build, so nothing deletes
   it today, but a patch could change that, and a reader must never be the reason it fails.
-- `InstanceLock`: the single-instance lock, a named mutex (PLAN §6). Off Windows, an advisory
+- `InstanceLock`: the single-instance lock, a named mutex (BUILD-HISTORY §6). Off Windows, an advisory
   lock on a file.
 - `process_list()` / `process_table()` / `process_running()`: the running programs (pid, name,
   creation time) from the system's process table, read in one `NtQuerySystemInformation` call
-  without opening any process, so the game's process is never touched (PLAN §6, §8); a Toolhelp
+  without opening any process, so the game's process is never touched (BUILD-HISTORY §6, §8); a Toolhelp
   snapshot (which opens none either) is the fallback for the list. Never `tasklist`, PowerShell
   or WMI: starting a program every 10 seconds would cost more than the service's whole budget.
-- `below_normal_priority()`: the service yields to the game (PLAN §8).
-- `exclusive_address()`: no second program may bind the service's port (PLAN §6).
-- `own_memory()`: this process's memory, for `status` (PLAN §9).
+- `below_normal_priority()`: the service yields to the game (BUILD-HISTORY §8).
+- `exclusive_address()`: no second program may bind the service's port (BUILD-HISTORY §6).
+- `own_memory()`: this process's memory, for `status` (BUILD-HISTORY §9).
 
 - `process_created()`: a process's creation time, to tell a live instance of ours from a reused
   process id. `boot_time()`: when Windows last started (the `System` process's creation time).
@@ -193,7 +193,7 @@ def open_shared(path):
 # ------------------------------------------------------------------------- single instance
 
 class InstanceLock:
-    """The single-instance lock (PLAN §6). `acquire()` returns True when this process now holds
+    """The single-instance lock (BUILD-HISTORY §6). `acquire()` returns True when this process now holds
     it, False when another process does. The operating system drops it when the holder exits,
     however it exits, so a crash never leaves a lock behind.
 
@@ -424,7 +424,7 @@ def boot_time(table=None):
 
 def below_normal_priority():
     """Run this process below normal priority. Returns True when it took. Children started
-    afterwards inherit it [seen 2026-11-27, PLAN §6]."""
+    afterwards inherit it [seen 2026-11-27, BUILD-HISTORY §6]."""
     if IS_WINDOWS:
         return bool(_SetPriorityClass(_GetCurrentProcess(), _BELOW_NORMAL_PRIORITY_CLASS))
     try:
@@ -530,7 +530,7 @@ def monitors():
     right, bottom), "work": the same without the taskbar, "primary": bool, "scale": 1.0 at 96 DPI,
     1.5 at 144}, in physical pixels on the virtual desktop (the primary display starts at 0, 0).
     Read each time the window is opened, never stored: a display turned to portrait reports its
-    new shape at once (PLAN §11). Empty off Windows or when the calls fail."""
+    new shape at once (BUILD-HISTORY §11). Empty off Windows or when the calls fail."""
     if not IS_WINDOWS:
         return []
     out = []
@@ -800,7 +800,7 @@ def read_shortcut(path):
 
 # ------------------------------------------------------------------------- the account (stage 4, the logon task)
 #
-# The logon task names the user's own account (PLAN §6), as a SID: it is what the scheduler itself
+# The logon task names the user's own account (BUILD-HISTORY §6), as a SID: it is what the scheduler itself
 # stores for a user's task [seen 2026-11-28: the Principal of a task Brave registered as this user],
 # it is read from this process's own token, so no environment variable can change it, it needs no
 # quoting, and it survives a rename of the account. The token is reached through the pseudo-handle
@@ -868,7 +868,7 @@ def account_sid(name):
 
 # ------------------------------------------------------------------------- the terminal (stage 4b)
 #
-# The Claude terminal's own calls (PLAN §8, stage 4b): a pseudo-console with its two pipes, a job
+# The Claude terminal's own calls (BUILD-HISTORY §8, stage 4b): a pseudo-console with its two pipes, a job
 # object that ends every process in it when its last handle closes, and one program started in
 # both from birth. Only `terminal.py` calls the functions that start or end anything here
 # (tests/test_service.py, NothingEndsAProcess). Each handle is returned to the caller, who closes

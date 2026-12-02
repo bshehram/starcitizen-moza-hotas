@@ -1,11 +1,11 @@
-"""One ready-to-draw model per view (PLAN §4, §11; the screens of design/avionics/index.html).
+"""One ready-to-draw model per view (BUILD-HISTORY §4, §11; the screens of design/avionics/index.html).
 
 Each model holds exactly what its screen shows, already worded and in display units: local
 times, American month-first dates, plain numbers with thousands commas. The page only places
 them. Countdowns and clocks come as `*_ms` epoch milliseconds for the page's one-second timer,
-so a model does not change every second (the service sends only what changed, PLAN §9).
+so a model does not change every second (the service sends only what changed, BUILD-HISTORY §9).
 
-Nothing here shows what the log cannot know (PLAN §3): no gauge for cargo aboard, salvage
+Nothing here shows what the log cannot know (BUILD-HISTORY §3): no gauge for cargo aboard, salvage
 amounts, shields or hull. Held amounts come from the plan and say "as of" its `updated` time.
 Prices come from data/reference/prices.json when it exists, always with their date.
 
@@ -166,7 +166,7 @@ def law_block(ctx):
 
 def materials_block(ctx, names_wanted=None):
     """Needed against held, from the plan's current objective (held is only as fresh as the
-    plan's `updated`, PLAN §10)."""
+    plan's `updated`, BUILD-HISTORY §10)."""
     plan = ctx.plan
     obj = planlib.current_objective(plan)
     if not obj or not obj["materials"]:
@@ -1260,7 +1260,7 @@ def idle_view(ctx):
 
 
 def reference_view(ctx, mode="flight", auto="now"):
-    """The rig's reference cards (PLAN §4 item 18). The cards themselves are a static file the
+    """The rig's reference cards (BUILD-HISTORY §4 item 18). The cards themselves are a static file the
     page loads; this says only which mode to open them on and what the rules would show."""
     return {"view": "reference", "mode": mode, "auto": auto}
 

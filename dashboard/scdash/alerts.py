@@ -1,4 +1,4 @@
-"""Alerts and timers (PLAN §4 items 8 and 10, §7), as pure functions of the state, the plan, the
+"""Alerts and timers (BUILD-HISTORY §4 items 8 and 10, §7), as pure functions of the state, the plan, the
 user block and "now" (seconds since the epoch, passed in: nothing here reads the clock).
 
 Alerts are of two sorts:
@@ -7,16 +7,16 @@ Alerts are of two sorts:
   space down): shown while it holds and the game runs.
 - **What just happened** (a refinery order done, a crime against the user, a failed contract):
   each has a lifetime counted from its *event's* time, so rereading a session after a restart
-  raises nothing old (PLAN §7).
+  raises nothing old (BUILD-HISTORY §7).
 
 Preflight: only a missing stick base or throttle is the red alert. Both present in another
-order than usual is a pass with a note on the Preflight view, not an alert (PLAN §4 item 2,
+order than usual is a pass with a note on the Preflight view, not an alert (BUILD-HISTORY §4 item 2,
 corrected 2026-11-27).
 
 Timers come from the plan and from quick timers the user adds. A "work order completed" notice
 clears a refinery timer only when the timer's `ready_at` is at or before the notice's time, give
 or take a few minutes, and with two orders at one station it clears the earliest that fits
-(PLAN §7): an old notice read again after a restart cannot clear a newer timer.
+(BUILD-HISTORY §7): an old notice read again after a restart cannot clear a newer timer.
 """
 from .names import norm
 from .state import clock_facts
@@ -26,7 +26,7 @@ BAD, WARN, OK = "bad", "warn", "ok"
 LEVEL_ORDER = {BAD: 0, WARN: 1, OK: 2}
 MAX_ALERTS = 6
 MAX_TIMERS = 20
-CLEAR_TOLERANCE_S = 5 * 60            # "give or take a few minutes" (PLAN §7)
+CLEAR_TOLERANCE_S = 5 * 60            # "give or take a few minutes" (BUILD-HISTORY §7)
 QUICK_SHOWN_AFTER_S = 30 * 60         # a quick timer stays this long after it is ready
 
 # What just happened: notable kind -> (level, label, lifetime in seconds, what to do).
@@ -214,7 +214,7 @@ def build_timers(state, plan, user, now, tz=None):
         items.append({"id": "quick:" + t["id"], "source": "quick", "kind": "quick", "label": t["label"],
                       "location": None, "ready_t": t["ready_t"], "started_t": t.get("added_t"),
                       "cleared_t": None})
-    # PLAN §7: each notice clears at most its count of refinery timers at its station, each one
+    # BUILD-HISTORY §7: each notice clears at most its count of refinery timers at its station, each one
     # whose ready time is at or before the notice (with a few minutes' tolerance), earliest first.
     refinery = sorted((x for x in items if x["kind"] == "refinery"), key=lambda x: x["ready_t"])
     for n in sorted(state.refinery, key=lambda r: r["t"]):

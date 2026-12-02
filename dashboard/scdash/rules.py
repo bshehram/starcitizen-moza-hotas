@@ -1,21 +1,21 @@
-"""Which view to show (PLAN §11): a small table of rules, the first row that fits wins.
+"""Which view to show (BUILD-HISTORY §11): a small table of rules, the first row that fits wins.
 
 A pure function of the state, the plan, the user's hand pick and whether the game process is
 running; it never reads the clock. `choose()` answers with the view, the rule that picked it, a
 plain reason, and the *context*: a short key naming what the rule saw (this jump, this leg of
 this run, this contract, this ship). A view picked by hand is kept while the context is the same
 and dropped the moment it changes ("a view picked by hand stays until the context next changes",
-PLAN §4): the service stores the pick with the context it was made in (`pick()`), and forgets it
+BUILD-HISTORY §4): the service stores the pick with the context it was made in (`pick()`), and forgets it
 when `choose()` says `pick_dropped`.
 
 The log does not say which operator mode the seat is in, so these rows are the best signal for
-the activity there is (PLAN §11). Tune them here, in `RULES`.
+the activity there is (BUILD-HISTORY §11). Tune them here, in `RULES`.
 
 **The seat.** The log records leaving a seat, never taking one, so after getting up and sitting
 down again in the same ship it still says "out of the seat". When the telemetry stream is on, its
 model (`readouts.clean`) says "pilot" or "seat" (in a vehicle's seat) or "foot". `Facts` follows
 it in two cases only: in a seat of the log's own ship (`same_ship`), and on foot. In any other
-case (another vehicle, no usable class, no model) the log's answer stands (PLAN §4 item 15). The
+case (another vehicle, no usable class, no model) the log's answer stands (BUILD-HISTORY §4 item 15). The
 model counts only while the game runs and the log says the user is in the game world
 (`session["game"]` "in_game"): at the main menu, while the game starts, after it ended, or with
 no game process, its seat is not taken (the T036 review, F8). A stale model (connected but silent) keeps its seat: its block stays on the
@@ -32,7 +32,7 @@ from .plan import REFERENCE, VIEWS, current_run
 from .words import compatible
 
 # An open quantum target older than this, in event time, is an intention that was dropped:
-# targets outnumber arrivals about 1.4 to 1 [ref, PLAN §3]. 20 minutes covers a long jump with a
+# targets outnumber arrivals about 1.4 to 1 [ref, BUILD-HISTORY §3]. 20 minutes covers a long jump with a
 # hangar queue before it [my reasoning].
 STALE_TARGET_S = 20 * 60
 LEG_WINDOW = 2              # how far ahead of the last leg reached an arrival may match (one skipped)
@@ -197,7 +197,7 @@ def _contract_view(f):
 
 
 def _downed_view(f):
-    # PLAN §11 says Now with the alert on top; the chosen mockup draws a downing in a fight on
+    # BUILD-HISTORY §11 says Now with the alert on top; the chosen mockup draws a downing in a fight on
     # the Combat view, the alert across it (design/avionics, #downed). So: Combat when a combat
     # contract is active, otherwise Now. The alert is on top either way.
     return "combat" if f.combat_contract else "now"
@@ -278,7 +278,7 @@ def auto(state, plan, game_running, readouts=None):
 
 def suggested_mode(view, f):
     """The mode the reference cards open on: mining or salvage when that is what the user is at
-    (the view the rules chose, else the ship's one job), flight otherwise (PLAN §4 item 18)."""
+    (the view the rules chose, else the ship's one job), flight otherwise (BUILD-HISTORY §4 item 18)."""
     if view in ("mining", "salvage"):
         return view
     if f.live and f.ship_job in ("mining", "salvage"):

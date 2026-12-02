@@ -1,6 +1,6 @@
 """Makes dashboard/scdash.ico, the icon of the `SC Dashboard.lnk` shortcut (`scdash.py shortcut`).
 
-The page's look in a few pixels (PLAN §11, direction B "Avionics"): the ink-blue ground, the
+The page's look in a few pixels (BUILD-HISTORY §11, direction B "Avionics"): the ink-blue ground, the
 gray-blue corner brackets of its panes, and one cyan accent, a segmented meter. Each size is drawn
 on its own pixel grid (lines snapped to whole pixels, then the drawing is shrunk from four times
 the size), so the small sizes stay crisp instead of being scaled down from the large one.

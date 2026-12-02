@@ -1,9 +1,9 @@
 """The dashboard's own window: what `scdash.py open` starts, and what the service opens when the
-game starts and closes after it exits (PLAN §6, §11 "Opening the window", §12 stage 4, §15).
+game starts and closes after it exits (BUILD-HISTORY §6, §11 "Opening the window", §12 stage 4, §15).
 
 The page is shown in a Chromium browser's app mode (Edge first, Chrome as the fallback): a window
 with no tabs, address bar or toolbar. It runs from a profile folder of its own,
-`%LOCALAPPDATA%\\scdash\\browser`, for two reasons (PLAN §10, §11): without it the launch is handed
+`%LOCALAPPDATA%\\scdash\\browser`, for two reasons (BUILD-HISTORY §10, §11): without it the launch is handed
 to the browser the user already runs and the placement switches are dropped, and the switches that
 keep a new profile from going online by itself apply to it alone.
 
@@ -17,7 +17,7 @@ keep a new profile from going online by itself apply to it alone.
   whichever way it stands; its bounds are read from Windows each time, never stored. Full screen
   goes to the display the window overlaps most, so a position alone is not enough [seen
   2026-11-30, T008]. Whether Chromium reads the switches in physical or in scaled pixels is not
-  known (PLAN §14 item 2; both displays were at 100 % when it was seen), so the window is chosen
+  known (BUILD-HISTORY §14 item 2; both displays were at 100 % when it was seen), so the window is chosen
   to lie inside the display under both readings when it can.
 
 **One way to open it** (`open_window`), used by the command and by the service alike, so the two
@@ -57,7 +57,7 @@ from pathlib import Path
 from . import config, winutil
 from .words import iso
 
-LANDSCAPE = (1920, 1080)          # the side monitor's pixel size (PLAN §11)
+LANDSCAPE = (1920, 1080)          # the side monitor's pixel size (BUILD-HISTORY §11)
 PORTRAIT = (1080, 1920)
 # What the app window adds around its page, in CSS pixels: the left and right borders, and the
 # title bar plus the bottom border. Exact for Edge on Windows 11 here [seen 2026-11-30, T008].
@@ -65,7 +65,7 @@ FRAME = (16, 39)
 SIDE_SIZES = {(1920, 1080), (1080, 1920)}   # a second display of this size is taken for the side monitor
 INSIDE_MARGIN = 100               # a window opened for full screen stays this far from its display's edges
 
-# Every launch: no first-run pages, and nothing that goes online by itself (PLAN §8, §11).
+# Every launch: no first-run pages, and nothing that goes online by itself (BUILD-HISTORY §8, §11).
 QUIET = ("--no-first-run", "--no-default-browser-check", "--disable-background-networking",
          "--disable-component-update", "--disable-sync")
 
@@ -97,7 +97,7 @@ WITH_GAME = ("off", "side", "always")
 # of the live service after a commit) opens no window by itself: only a game start the service
 # sees itself opens one. Whether a window opened then takes the focus from the game has not been
 # checked, and after minutes of flying Windows may let it (T037; put to the user). True brings the
-# opening back, with its wait for the old page to reconnect (PLAN §11).
+# opening back, with its wait for the old page to reconnect (BUILD-HISTORY §11).
 OPEN_AT_SERVICE_START = False
 
 # Where Chromium browsers keep their everyday profile: `User Data` under these folders (the maker's
@@ -162,7 +162,7 @@ def profile_dir(setting=None, live=None, repo=None):
 
     Refused (`Refused`, naming the setting): a value that is not a full path (it would land in
     whatever the current folder is: the repo root, from the shortcut), one inside the repo or the
-    game's LIVE folder (the browser writes there for as long as the window is open, PLAN §10), and
+    game's LIVE folder (the browser writes there for as long as the window is open, BUILD-HISTORY §10), and
     a browser's own everyday profile (the window would run in the user's own browser profile,
     with its sign-ins and extensions). A `\\\\?\\` or `\\\\.\\` prefix is taken off the folder
     returned, and the comparisons ignore it (`_plain`, in `_inside`)."""
@@ -483,7 +483,7 @@ def placement(monitors, portrait=False, main=False, landscape=False, layout=None
 
 
 def command(browser, profile, url, place):
-    """The browser's command line (PLAN §11): its own profile, app mode at `url`, the placement,
+    """The browser's command line (BUILD-HISTORY §11): its own profile, app mode at `url`, the placement,
     and the switches that keep the profile quiet. Never `--kiosk`: it ignores placement and is
     awkward to leave. Full screen keeps the size: without it the window has the size it would
     have on the main screen, and can lie mostly there (`side_rect`)."""
@@ -859,7 +859,7 @@ def hide_home(text):
 
 
 class GameWindow:
-    """The service's half of the window (PLAN §6 "Follows the game", §8, §15): the `window`
+    """The service's half of the window (BUILD-HISTORY §6 "Follows the game", §8, §15): the `window`
     settings `with_game` ("off", "side": only on a display besides the main one that has the side
     monitor's size, "always": also on the main screen) and `close_after_game_minutes` (0: never).
 
@@ -869,7 +869,7 @@ class GameWindow:
       starts with the game already running opens nothing by itself (`OPEN_AT_SERVICE_START`).
     - The window is the service's own only if `open_window` says so (`owned`): kept in memory as
       (pid, creation time, name); a restarted service owns nothing. A record on disk was dropped
-      on purpose: `data/` is writable by every account (PLAN §8), and it would choose whose
+      on purpose: `data/` is writable by every account (BUILD-HISTORY §8), and it would choose whose
       windows get closed.
     - `game_ended()` sets the close for `close_after_game_minutes` later; the game coming back
       drops it. `tick()` (each turn of the main loop) carries it out: the recorded process looked

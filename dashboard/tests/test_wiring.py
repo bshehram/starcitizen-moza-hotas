@@ -1,4 +1,4 @@
-"""Stage 3 in the service (PLAN §12 stage 3, "Left to do" item 2; dashboard/STATE.md, "The
+"""Stage 3 in the service (BUILD-HISTORY §12 stage 3, "Left to do" item 2; dashboard/STATE.md, "The
 message and the endpoints"): the board built from the state, the plan and the user block, sent
 beside the stage 2 parts; the four changing routes; the user block across restarts and a
 state.json read late; plan.json picked up; the board rebuilt at next_change_ms and not before;

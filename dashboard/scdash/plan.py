@@ -1,4 +1,4 @@
-"""The user's plan (`data/plan.json`, PLAN §10) and what the user entered on the page.
+"""The user's plan (`data/plan.json`, BUILD-HISTORY §10) and what the user entered on the page.
 
 Claude writes `data/plan.json` whole, in the routine that updates the game plan page; the
 dashboard only reads it. `PlanStore.refresh()` rereads it when its size or modified time
@@ -13,7 +13,7 @@ and bidi characters taken out of a text, and a run id given twice, which gets a 
 
 Times carry their offset (`2026-11-26T16:21:00-08:00`) and are read with
 `datetime.fromisoformat`, converted with `astimezone()` and no argument (`words.parse_time`):
-Python's `zoneinfo` has no zone data on Windows without a package (PLAN §10).
+Python's `zoneinfo` has no zone data on Windows without a package (BUILD-HISTORY §10).
 
 The shape, settled in stage 3 (dashboard/plan.example.json has one run of each kind):
 
@@ -34,7 +34,7 @@ The shape, settled in stage 3 (dashboard/plan.example.json has one run of each k
      "timers": [{"id", "kind", "label", "location", "ready_at", "started_at"}],
      "sell": [{"what", "scu", "quality", "price", "where", "note"}]}
 
-`run` (one object, as PLAN §10 first drew it) is read as `runs` with one entry. The current run
+`run` (one object, as BUILD-HISTORY §10 first drew it) is read as `runs` with one entry. The current run
 is `current_run`, else the first run whose status is `in_progress`, else the first not `done`.
 """
 import json
@@ -57,14 +57,14 @@ MAX_NOTES = 10
 MAX_QUICK = 10                       # quick timers the user can add from the page
 MAX_NUMBER = 1e9
 
-# What a leg's `view` may name: the activity views and the two plan-led ones (PLAN §11).
+# What a leg's `view` may name: the activity views and the two plan-led ones (BUILD-HISTORY §11).
 LEG_VIEWS = ("mining", "salvage", "combat", "cargo", "mission", "refinery", "selling", "now")
 RUN_KINDS = ("mining", "salvage", "cargo", "combat", "mission", "trade", "other")
 STATUSES = ("planned", "in_progress", "done", "blocked")
 TIMER_KINDS = ("refinery", "other")
 VIEWS = ("now", "travel", "mining", "salvage", "combat", "cargo", "mission", "refinery", "selling",
          "preflight", "idle", "reference")
-REFERENCE = "reference"              # the rig's reference cards: only a hand pick shows them (PLAN §4)
+REFERENCE = "reference"              # the rig's reference cards: only a hand pick shows them (BUILD-HISTORY §4)
 ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,40}$")
 
 
@@ -539,7 +539,7 @@ class PlanStore:
 
 def quick_timer(label, minutes, now, taken=()):
     """A quick timer the user adds from the page (the service saves it in the `user` block of
-    data/state.json, PLAN §7: that file is its only record). None for a bad label or length.
+    data/state.json, BUILD-HISTORY §7: that file is its only record). None for a bad label or length.
     Its id is unique among `taken` (two added in one millisecond shared one: stage 3 review)."""
     label = _text(label, 60)
     m = _num(minutes, 0.5, 24 * 60)

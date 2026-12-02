@@ -1696,7 +1696,7 @@
 
   // ================================================================ the rig reference
   /* The MOZA stick and throttle, every control with its job beside the manufacturer's numbered
-     diagrams (PLAN §4 item 18), read from /rig/rig.json: schema 2, written with the diagram PNGs
+     diagrams (BUILD-HISTORY §4 item 18), read from /rig/rig.json: schema 2, written with the diagram PNGs
      by tools/regen_cards.py (dashboard/web/rig/). Eight pages, one per piece of hardware, plus
      Find; a mode filter (all, flight, mining, salvage) decides which job each control shows.
 
@@ -4713,7 +4713,7 @@
   }
   /* Where the keyboard is, and the caution: the window holds it, the status says `caution`, the game
      runs and the strip names a ship (whether the game reads the stick without the focus is not known
-     for 4.10: PLAN §11, §14). */
+     for 4.10: BUILD-HISTORY §11, §14). */
   function termHint() {
     if (!TERM_ON) return;
     const win = document.hasFocus();

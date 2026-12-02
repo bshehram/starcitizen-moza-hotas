@@ -1,4 +1,4 @@
-"""The service: the main loop and the life cycle (PLAN §6, §7, §8).
+"""The service: the main loop and the life cycle (BUILD-HISTORY §6, §7, §8).
 
 One `Service` follows one log for one data folder and serves one port. Everything it is pointed
 at is an argument (the data folder, the log, the port, the name of the game's process, the
@@ -8,7 +8,7 @@ a named mutex whose name follows the data folder.
 Life cycle (`run()`):
 
 1. A background start (`run --background`) that finds the `stop` marker in the data folder exits
-   at once: a deliberate stop stays stopped (PLAN §6).
+   at once: a deliberate stop stays stopped (BUILD-HISTORY §6).
 2. Take the lock. Held by another process: refuse (exit 1). The OS drops a lock when its holder
    dies, so a crashed instance never blocks a start, and a stale `run.json` decides nothing.
 3. Something already answering on the port (a program bound to all interfaces would not stop our
@@ -19,7 +19,7 @@ Life cycle (`run()`):
    with exit 3 rather than stay up where nothing can talk to it or stop it.
 5. With no game running, read the last log once (the page shows the last session) and write its
    summary if it has none yet. With a game running, read the current log from the top: a restart
-   arrives at the same state as watching live (PLAN §7). A read or a write that fails here does
+   arrives at the same state as watching live (BUILD-HISTORY §7). A read or a write that fails here does
    not end the service: it is logged and tried again on a later turn, as in the loop (a
    scheduled relaunch every five minutes would otherwise make it a crash loop).
 6. The loop. Game running: poll the log once a second. Always: look for the game's process every
@@ -30,7 +30,7 @@ Life cycle (`run()`):
    loop that has not turned for LOOP_STALE_SECONDS ends the state stream and refuses pages (T141).
 7. Shutdown (the endpoint, Ctrl+C): last state saved, `run.json` removed, lock released.
 
-Stage 3 (the board, PLAN §11, dashboard/STATE.md): each turn looks at `data/plan.json` (one stat,
+Stage 3 (the board, BUILD-HISTORY §11, dashboard/STATE.md): each turn looks at `data/plan.json` (one stat,
 at most once a second), and `board.build()` is called only when one of its inputs changed (the
 state, the plan, the user block, whether the game runs) or the service's clock has reached the
 last payload's `next_change_ms`; the payload goes out as `board` beside the stage 2 parts. While
@@ -45,7 +45,7 @@ Two things end it instead, each with an error in the log: run.json that cannot b
 the instance, and the next start, or the scheduled relaunch, brings up one that works.
 
 The clock is read here and only here, and handed to what needs it (`clock_facts`, `board.build`);
-the state never reads it (PLAN §7). Every file is written to a temporary file and renamed into
+the state never reads it (BUILD-HISTORY §7). Every file is written to a temporary file and renamed into
 place, and never through a junction or a symbolic link below the data folder (`link_on_the_way`).
 """
 import hashlib
@@ -368,7 +368,7 @@ def log_span(path):
 
 def copy_log(src, dest):
     """Copy a log as it is now into `dest`, reading it in 1 MB pieces with full sharing and
-    closing it at once: a replay of the live Game.log must not hold it open (PLAN §8)."""
+    closing it at once: a replay of the live Game.log must not hold it open (BUILD-HISTORY §8)."""
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     with winutil.open_shared(src) as f, open(dest, "wb") as out:
@@ -465,7 +465,7 @@ class ReplayFeeder(threading.Thread):
 
 # ---------------------------------------------------------------------------- the user block
 
-# What the page may change (PLAN §7: the user block of state.json is the only record of it). Each
+# What the page may change (BUILD-HISTORY §7: the user block of state.json is the only record of it). Each
 # change is an operation, so that changes made while state.json could not be read yet are applied
 # again on top of what the file holds once it can be (`Service._load_user`): neither side is lost.
 #   ("view", record or None)   a view picked by hand (board.pick), or none (Live, or dropped)
@@ -546,7 +546,7 @@ def user_block_from_file(raw):
     return scrub(out), left_out
 
 
-# What a request to a changing route may carry (PLAN §8: every input bounded).
+# What a request to a changing route may carry (BUILD-HISTORY §8: every input bounded).
 MAX_LABEL_IN = 60                                    # a quick timer's label, as plan.quick_timer keeps it
 MINUTES_RANGE = (0.5, 24 * 60.0)                     # a quick timer's length, as plan.quick_timer takes it
 # A quick timer's id as the payload gives it: "quick:" and an id of plan.ID_RE's characters, with
@@ -1246,7 +1246,7 @@ class Service:
 
     def _write(self, path, obj, indent=1):
         """write_json for a file in the data folder, never through a junction or a link on the way
-        to it (PLAN §8): such a write is skipped (reported once). True when written; a failed
+        to it (BUILD-HISTORY §8): such a write is skipped (reported once). True when written; a failed
         write raises."""
         if self._linked(path):
             return False
@@ -1464,7 +1464,7 @@ class Service:
 
     def _change_user(self, op):
         """Change the user block (`apply_user_op`); saved on this turn, not after 10 s: it is the
-        only record of what the user entered (PLAN §7). Before state.json could be read, the
+        only record of what the user entered (BUILD-HISTORY §7). Before state.json could be read, the
         change is also kept, to be applied on top of what the file holds once it can be."""
         self.user_data = apply_user_op(self.user_data, op)
         if not self._user_loaded:
@@ -1884,7 +1884,7 @@ class Service:
         `telemetry.enabled` true that follows a log; a test hands one in (`given`), which is used
         whatever the mode and the setting say. Made, it connects to nothing: its thread starts in
         `run()` (`_start_readouts`) and idles until the gate opens (`_ro_gate`), which it does only
-        on a port this run of the game announced in its log. A replay never makes one (PLAN §5:
+        on a port this run of the game announced in its log. A replay never makes one (BUILD-HISTORY §5:
         readings are not history).
 
         The program file it takes the stream's layout from is the one beside the log that is
@@ -2379,7 +2379,7 @@ class Service:
 
     def _load_user(self):
         """What the user entered on the page, back from state.json. It is the only record of it
-        (PLAN §7), so the file is never saved over before it has been read: True once it has (or
+        (BUILD-HISTORY §7), so the file is never saved over before it has been read: True once it has (or
         there is none). A file that cannot be opened now (held by another program, or a folder in
         its place) is tried again every `state_save_seconds` and before each save.
 
@@ -2766,7 +2766,7 @@ class Service:
 
     def _save_due(self, page):
         """Is state.json to be saved now? At once after a change from the page (it is the only
-        record of what the user entered, PLAN §7), unless the last save failed: then only the
+        record of what the user entered, BUILD-HISTORY §7), unless the last save failed: then only the
         loop tries again, every state_save_seconds, so a held file costs the page's requests
         nothing. Otherwise every state_save_seconds."""
         if self._save_now and not self._save_failing:
@@ -3047,7 +3047,7 @@ class Service:
         self.log.warning("the board left parts out: %s", "; ".join(repr(p[:120]) for p in key[:10]))
 
     def _flags(self, now):
-        """Facts that depend on the clock (PLAN §7: computed here, never inside the state)."""
+        """Facts that depend on the clock (BUILD-HISTORY §7: computed here, never inside the state)."""
         if not self.game_running:
             return {"hangar_stuck": False}
         facts = clock_facts(self.reader.state, now)
@@ -3278,7 +3278,7 @@ class Service:
     # ------------------------------------------------------------------ the rotation proof
 
     def _log_facts(self, why):
-        """What proves the game's log rotation is undisturbed (PLAN §8, §12 stage 2): the log's
+        """What proves the game's log rotation is undisturbed (BUILD-HISTORY §8, §12 stage 2): the log's
         size, file identity and first line, and where the follower stands."""
         p = self.log_path
         if p is None:
@@ -3474,7 +3474,7 @@ def launch_background(args, cwd=config.REPO_ROOT):
 
     The one place that does it. In stage 4, with the logon task installed, `start` goes through
     the task instead (`schtasks /Run`), so the scheduler knows the instance it would otherwise
-    start a second copy of (PLAN §6); that switch belongs here. No console window: pythonw has
+    start a second copy of (BUILD-HISTORY §6); that switch belongs here. No console window: pythonw has
     none, and the process is detached from the caller's console. Returns the Popen object."""
     exe = Path(sys.executable)
     pyw = exe.with_name("pythonw.exe")

@@ -11,10 +11,10 @@ waited, how long the session has run) is a function that takes the time as an ar
 `clock_facts(state, now)`. The same events give the same state, whether they were read in one
 pass, in pieces, or again after a restart.
 
-Started from CSR's `LogState` (sc_livelog.py, commit ba6dad0, lines 128-434) as PLAN §5 says:
+Started from CSR's `LogState` (sc_livelog.py, commit ba6dad0, lines 128-434) as BUILD-HISTORY §5 says:
 contracts by mission id, objectives by objective id, the quantum target with its route and fuel,
 and a capped place history. Changed on the way in: it takes events, not lines; it has no
-fall-back to the wall clock (CSR used time.time() for untimed lines, which breaks PLAN §7); it
+fall-back to the wall clock (CSR used time.time() for untimed lines, which breaks BUILD-HISTORY §7); it
 keeps one contract per mission id (the game announces a contract again after a relog, seen in
 7 logs of 2026-11); and it adds the session, ships, hangar queue, refinery, trade, deaths and the
 joystick preflight check.
@@ -232,7 +232,7 @@ class State:
         self._kept_lower = None                               # the names known, lower case (scrub)
         self._kept_counts = ()                                # the same of the names known
         self._pending_world = None
-        self.me = {"handle": None, "player_id": None}         # memory only (PLAN §8)
+        self.me = {"handle": None, "player_id": None}         # memory only (BUILD-HISTORY §8)
         self.server = {"shard": None, "joined": None, "shards": []}
         self.joysticks = []
         self.preflight = {"ok": None, "text": "no joysticks logged yet", "order": None, "missing": []}
@@ -240,7 +240,7 @@ class State:
         self.profile = None
         # Stage 6: whether the game started its telemetry stream, and on which port: the log's
         # announcement in the start-up block ({"port", "t"}), else None. A log fact, not a
-        # reading: no value from the stream is ever kept in the state (PLAN §5).
+        # reading: no value from the stream is ever kept in the state (BUILD-HISTORY §5).
         self.stream = None
         self._startup = True          # the start-up block: no front-end request or Spawned! yet
         self.location = None
@@ -632,7 +632,7 @@ class State:
                 if not any(_is_device(j, w) for j in self.joysticks)]
 
     def _check_joysticks(self):
-        """The preflight check (PLAN §4, item 2): both the AB6 base and the MTQ throttle must be
+        """The preflight check (BUILD-HISTORY §4, item 2): both the AB6 base and the MTQ throttle must be
         connected. Their order in the `Connected joystick<n>` lines does not matter.
 
         - Either one missing is a failure, the red alert. When the AB6 is missing, the keyboard or
@@ -886,7 +886,7 @@ class State:
     # line adds the fuel estimate. Changed: only a selection starts a travel, never a route line
     # (plotting a route logs route lines too: CSR's "a route for another code is a new target"
     # made 15 travels in 9 logs of 2026-11 that were never selected); the vehicle is kept, so an
-    # arrival line for someone else's ship is not taken for the user's (PLAN §3); and the route's
+    # arrival line for someone else's ship is not taken for the user's (BUILD-HISTORY §3); and the route's
     # start is kept too.
     def _on_quantum_target(self, ev):
         q = self.quantum
@@ -1098,7 +1098,7 @@ class State:
             q["closed"], q["closed_by"] = ev.t, "left seat"
         if self.ship and self.ship["vehicle_id"] == ev.vehicle_id and self.ship["own"]:
             # Where the ship was left, for the on-foot view: the place the user is at, else the
-            # planet or moon in range (the log has nothing closer, PLAN §3).
+            # planet or moon in range (the log has nothing closer, BUILD-HISTORY §3).
             loc = self.location
             self.ship_left = {"name": self._ship_word(ev.vehicle_id, ev.vehicle_class),
                               "vehicle_id": ev.vehicle_id, "class": ev.vehicle_class, "t": ev.t,
@@ -1679,7 +1679,7 @@ class State:
 
     def _trade(self, ev, kind, shop, item, price, quantity=None, extra=None):
         # `at`: the last inventory location before the line, which says where a shop name shared
-        # across a chain is (shops.json; PLAN §3's trap list) [ref: CSR, QuantumWake].
+        # across a chain is (shops.json; BUILD-HISTORY §3's trap list) [ref: CSR, QuantumWake].
         row = {"t": ev.t, "offset": ev.offset, "kind": kind, "shop": shop, "item": item,
                "price": price, "quantity": quantity, "result": None, "at": self._last_inv}
         if extra:
@@ -1847,7 +1847,7 @@ class State:
 
     def current_contracts(self):
         """Active contracts, the most recently touched first (the log does not say which one the
-        user is tracking, PLAN §4)."""
+        user is tracking, BUILD-HISTORY §4)."""
         act = [c for c in self.contracts.values() if c["status"] == "active"]
         return sorted(act, key=lambda c: c["touched"] or c["t"] or 0, reverse=True)
 
@@ -2018,7 +2018,7 @@ def _is_device(j, want):
 
 
 def disconnect_kind(cause, reason):
-    """What a `<Channel Disconnected>` cause means [seen 2026-11, PLAN §3]."""
+    """What a `<Channel Disconnected>` cause means [seen 2026-11, BUILD-HISTORY §3]."""
     r = (reason or "").lower()
     if cause == 30016 and "exittomenu" in r:
         return "menu"
@@ -2043,7 +2043,7 @@ def clock_facts(state, now):
     """What needs "now", which the state itself never reads. `now` is seconds since the epoch.
 
     Stage 3 builds its timers and alerts on this. The hangar queue counts as stuck once it has
-    waited twice its estimate (PLAN §4)."""
+    waited twice its estimate (BUILD-HISTORY §4)."""
     s = state.session
     in_game = s["in_game_s"]
     if s["game"] == "in_game" and s["in_game_since"] is not None:

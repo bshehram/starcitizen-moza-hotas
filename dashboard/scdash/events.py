@@ -1,4 +1,4 @@
-"""Record to event: one small typed record per log marker (PLAN §3).
+"""Record to event: one small typed record per log marker (BUILD-HISTORY §3).
 
 Copyright (c) 2026 archelium (support@archelium.com) for the parts marked "From CSR" below,
 used under the MIT License (see dashboard/THIRD_PARTY_NOTICES): several line patterns and the
@@ -7,13 +7,13 @@ file is this project's own.
 
 Every pattern here was checked against the user's own logs [seen: the 69 logs of 2026-11 in
 LIVE\\logbackups plus Game.log, read 2026-11-27]; counts are physical lines unless they say
-notices. Markers PLAN §3 lists as absent from those logs (`granted control token`, `<Actor
+notices. Markers BUILD-HISTORY §3 lists as absent from those logs (`granted control token`, `<Actor
 Death>`) are not built on. Stage 3 adds the notices SURVEY.md recommends (a failed or withdrawn
 contract or objective, the law group, pay): their texts are in the game's files and other tools
 read them, but no log here has shown them yet, so each is marked unverified where it is defined.
 
 Every event carries its session (the log's first line) and the byte offset of its first line:
-together they are its identity (PLAN §7). `t` is the line's own UTC time in seconds since the
+together they are its identity (BUILD-HISTORY §7). `t` is the line's own UTC time in seconds since the
 epoch, never the time it was read.
 
 What an event may hold: other players' names (a killer, a ship channel's owner) stay in events
@@ -575,7 +575,7 @@ NOTICE_OPEN_RE = re.compile(r'^Added notification "(.*)', re.S)
 # From CSR sc_livelog.py line 36 (NOTIF_MISSION_RE). Changed: upper-case hex accepted too.
 NOTICE_MISSION_RE = re.compile(r"MissionId: \[([0-9a-fA-F-]{1,40})\], ObjectiveId: \[([^\]]{0,200})\]")
 # From CSR sc_livelog.py lines 84-90 (`clean`): the markup a community language pack adds
-# (PLAN §3). Changed: the patterns joined into one, and the rank markup bounded (40 characters,
+# (BUILD-HISTORY §3). Changed: the patterns joined into one, and the rank markup bounded (40 characters,
 # no "[" inside): unbounded, a notice of 60 KB of "[" took 43 s (stage 3 review).
 MARKUP_RE = re.compile(r"</?EM\d>|\[BP\]\*?|\[[^\]\[]{0,40}\bRep\]\*?")
 
@@ -1347,7 +1347,7 @@ FAMILY_WORDS = {f: w for f, _, w, _ in FAMILIES}
 FAMILY_CANDIDATES = {f: c for f, _, _, c in FAMILIES}
 
 
-# The table (PLAN §9): key -> handler. Only lines whose key is here are ever decoded.
+# The table (BUILD-HISTORY §9): key -> handler. Only lines whose key is here are ever decoded.
 TAG_HANDLERS = {
     "SHUDEvent_OnNotification": _h_notice,
     "CEntityComponentShipListProvider::SetVehicleSpawningInformations": _h_spawn_info,

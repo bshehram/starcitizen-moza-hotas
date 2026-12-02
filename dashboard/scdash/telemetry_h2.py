@@ -1,12 +1,12 @@
 """A minimal gRPC client over cleartext HTTP/2 that can call one method: the game's read-only
-telemetry stream (PLAN §8, §12 stage 6).
+telemetry stream (BUILD-HISTORY §8, §12 stage 6).
 
 Copyright (c) 2026 archelium (support@archelium.com) for the parts marked "From CSR" below,
 used under the MIT License (see dashboard/THIRD_PARTY_NOTICES): the frame and HPACK helpers and
 the stream client come from CSR's sc_telemetry.py (commit ba6dad0). Everything else in this
 file is this project's own.
 
-Rules this file keeps, and why (PLAN §8):
+Rules this file keeps, and why (BUILD-HISTORY §8):
 
 - **One method, forever, enforced where the bytes leave.** The request's header block is built
   once, at import, from STREAM_PATH. Every byte this client sends goes through

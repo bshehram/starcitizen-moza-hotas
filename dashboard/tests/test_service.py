@@ -1,4 +1,4 @@
-"""The service, in process (PLAN §6, §7, §13 "Service"): atomic writes, the settings, session
+"""The service, in process (BUILD-HISTORY §6, §7, §13 "Service"): atomic writes, the settings, session
 summaries (on a quit, on a crash, on a new session in the same file, never twice), a restart
 mid-session arriving at the same state, the clock kept out of the state, state.json at most every
 10 seconds and only on change, unmapped.json, the bounded service log, errors carried over, and
@@ -1177,7 +1177,7 @@ class Bounds(unittest.TestCase):
 
 class NothingEndsAProcess(unittest.TestCase):
     """Nothing in scdash signals, suspends or ends another program's process, and no handle is
-    ever opened to one (PLAN §8). The one thing scdash ends is the Claude terminal's job: the
+    ever opened to one (BUILD-HISTORY §8). The one thing scdash ends is the Claude terminal's job: the
     program it started itself in a pseudo-console, and everything that program started (stage 4b).
     The calls that start and end it (CreateProcessW, CreatePseudoConsole, TerminateJobObject; and
     AssignProcessToJobObject, which nothing uses: the job holds the program from birth) are in

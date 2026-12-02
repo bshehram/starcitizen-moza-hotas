@@ -1,4 +1,4 @@
-"""The reference tables stage 3 reads, loaded slim and only when something asks (PLAN §9, §10).
+"""The reference tables stage 3 reads, loaded slim and only when something asks (BUILD-HISTORY §9, §10).
 
 The service has to stay under 30 MB and idles near 22 MB. A plain `json.load` of contracts.json
 holds 2.3 MB, and that memory stays taken even after a slim copy is made and the big one dropped
@@ -779,7 +779,7 @@ class RefData:
 
     def mining_spot(self, place):
         """The ores.json spot for a place: the place itself, or its asteroid field ('cru-l5' ->
-        'cru-l5-field': a leg to an L-point names the station's code, PLAN §10)."""
+        'cru-l5-field': a leg to an L-point names the station's code, BUILD-HISTORY §10)."""
         if not place:
             return None
         spots = self._ore_table()["spots"]

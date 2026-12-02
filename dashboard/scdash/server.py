@@ -1,6 +1,6 @@
 """The local web server: the page, the event streams, a health check, and the request guard.
 
-It listens on 127.0.0.1 only (PLAN §8). What it serves is fixed: the page's three files (`FILES`),
+It listens on 127.0.0.1 only (BUILD-HISTORY §8). What it serves is fixed: the page's three files (`FILES`),
 the rig reference's files under /rig/ (`rig_files()`: rig.json and the images found in web/rig/
 when the server is made, by a strict name rule), and the routes registered in code. The table of
 files is a dictionary built once; no part of a request is ever used to open a file, and a card
@@ -48,7 +48,7 @@ call, and the guard comes with it:
     server.route("POST", "/api/timers", handler, CHANGE)       # handler(request) -> (status, obj)
     server.stream("/api/terminal/out", ByteStream(...), PRIVATE)  # a Hub subclass with its own serve()
 
-The event streams (PLAN §5): plain HTTP/1.0, one thread per page, a `retry:` value and a
+The event streams (BUILD-HISTORY §5): plain HTTP/1.0, one thread per page, a `retry:` value and a
 keepalive event first, the current payload at once, then each new one merged to at most two sends
 a second, a keepalive event (`event: keepalive`, its data the interval in seconds) after every 15
 seconds with nothing written, so a page can tell a hung service from a quiet one, and a cap on
@@ -58,7 +58,7 @@ is noticed by the next failed write or, within a second, by peeking at its socke
 within a second of it saying so and refuses new ones with 503, so nothing (no keepalive, no stale
 state) tells a page that a hung service is live.
 
-Ideas taken (not code) from sc-log-tracker's server (PLAN §5): the Host check on every request,
+Ideas taken (not code) from sc-log-tracker's server (BUILD-HISTORY §5): the Host check on every request,
 a custom header on writes, no address reuse on Windows, and peeking at a page's socket.
 """
 import base64
@@ -99,7 +99,7 @@ FILES = {
     "/style.css": ("style.css", "text/css; charset=utf-8"),
 }
 
-# The rig reference (PLAN §4 item 18), written into web/rig/ by tools/regen_cards.py: rig.json and
+# The rig reference (BUILD-HISTORY §4 item 18), written into web/rig/ by tools/regen_cards.py: rig.json and
 # the diagram images, whose set changes with the cards. Served: rig.json, and each image whose
 # name is lower-case ASCII letters, digits and underscores with ".png", a plain file (no junction
 # or link, the folder itself neither, and a single hard link) of at most
@@ -1175,7 +1175,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     server_version = PROGRAM
     sys_version = ""
     timeout = config.REQUEST_TIMEOUT
-    protocol_version = "HTTP/1.0"         # PLAN §5: HTTP/1.1 would need an exact length on everything
+    protocol_version = "HTTP/1.0"         # BUILD-HISTORY §5: HTTP/1.1 would need an exact length on everything
     expired = False
 
     def __init__(self, sock, client_address, front, data, deadline):
@@ -1352,7 +1352,7 @@ class Server:
         self.deadlines = _Deadlines()
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
-            # No SO_REUSEADDR: on Windows it lets a second process bind the same port (PLAN §6).
+            # No SO_REUSEADDR: on Windows it lets a second process bind the same port (BUILD-HISTORY §6).
             exclusive_address(sock)
             sock.bind((self.host, self.port))
             sock.listen(16)

@@ -1,4 +1,4 @@
-"""The game's telemetry stream, cleaned into the few readings the page shows (PLAN §4 items 14
+"""The game's telemetry stream, cleaned into the few readings the page shows (BUILD-HISTORY §4 items 14
 and 15, §5, §12 stage 6).
 
 This project's own. It is the one module outside `telemetry*.py` that imports a telemetry
@@ -25,7 +25,7 @@ never in `State`, `to_dict()`, `state.json` or a session summary, so it cannot m
 session's last-event time or event count (dashboard/CLAUDE.md, "Interfaces from stage 1").
 
 How things are known: what the two recordings of 2026-11-27 show is marked [seen 2026-11-27,
-recordings] (the Golem, the pilot's seat, one quantum jump; PLAN §3). Leaving a seat is in
+recordings] (the Golem, the pilot's seat, one quantum jump; BUILD-HISTORY §3). Leaving a seat is in
 neither, so the model is built for both a vehicle part that stops and one that lingers.
 """
 import hashlib
@@ -43,7 +43,7 @@ SETTLE_S = 1.0
 # A stream that is connected but silent: its last model stays this long, marked stale, then goes.
 HOLD_S = 10.0
 # The VTOL cell, on a vehicle whose VTOL the stream has shown moving. The one switch for it: the
-# Architect's reading of PLAN §4 item 14, which the lead puts to the user (False hides it).
+# Architect's reading of BUILD-HISTORY §4 item 14, which the lead puts to the user (False hides it).
 SHOW_VTOL = True
 
 MAX_BALANCE = 10 ** 15
@@ -173,8 +173,8 @@ def _fraction(v):
 
 def _above_zero(v):
     """A fraction that is above 0 once rounded, else None: the quantum fuel, which reads 0 on
-    4.10 when it is sent at all [ref: Starglance FIELDS.md, via PLAN §3] and was never sent in
-    the recordings of 2026-11-27, a quantum jump included [seen, PLAN §3]. So 0 is "not sent",
+    4.10 when it is sent at all [ref: Starglance FIELDS.md, via BUILD-HISTORY §3] and was never sent in
+    the recordings of 2026-11-27, a quantum jump included [seen, BUILD-HISTORY §3]. So 0 is "not sent",
     never an empty tank, and the page draws no QT row for it."""
     return v if v is not None and v > 0 else None
 
@@ -228,7 +228,7 @@ class Readouts:
         self._since = None            # when the vehicle part was first seen (the clock's time)
         self._vehicle = None          # that vehicle's key (`_key`)
         self._vtol_moved = False      # the stream has shown its VTOL other than DEPLOYED
-        self._events = 0              # stream events taken (counted, not used: PLAN §4 item 15)
+        self._events = 0              # stream events taken (counted, not used: BUILD-HISTORY §4 item 15)
         if reader is None:
             reader = telemetry.TelemetryReader(exe_path=exe_path, cache_path=cache_path,
                                                game_running=self.allowed, cache_write=cache_write,

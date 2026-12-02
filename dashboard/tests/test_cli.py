@@ -1,4 +1,4 @@
-"""The service commands with real processes (PLAN §6, §7, §13 "Service"): `start` twice leaves
+"""The service commands with real processes (BUILD-HISTORY §6, §7, §13 "Service"): `start` twice leaves
 one instance, `stop` twice is clean, `run` refuses while an instance is healthy, a stale run.json
 does not block a start, a program that is not the dashboard on the port is reported as such (even
 one that claims to be it), a stop stays stopped, a service killed mid-session and started again

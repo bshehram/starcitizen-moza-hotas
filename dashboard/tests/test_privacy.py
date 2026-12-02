@@ -1,4 +1,4 @@
-"""Privacy (PLAN §8, §13): no file that git would publish under dashboard/ holds a personal value
+"""Privacy (BUILD-HISTORY §8, §13): no file that git would publish under dashboard/ holds a personal value
 from the local game logs: any player's name (the user's or anyone else's), the Windows user
 name, the PC name, the account id, player and character ids, server shard names, session ids or
 server addresses.

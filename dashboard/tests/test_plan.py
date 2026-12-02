@@ -1,4 +1,4 @@
-"""The plan (PLAN §10): the loader is bounded in every dimension, keeps the last good copy of a
+"""The plan (BUILD-HISTORY §10): the loader is bounded in every dimension, keeps the last good copy of a
 missing or broken file with a short notice, reads times with their offsets, and the example
 file holds one run of each kind in the settled shape. Also the user block (quick timers, a
 view picked by hand)."""

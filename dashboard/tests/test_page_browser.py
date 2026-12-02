@@ -48,7 +48,7 @@ from scdash import plan as P
 
 EDGE_PATHS = (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
               r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")
-FLOOR_PX = 18                     # PLAN §11: nothing under 18 px
+FLOOR_PX = 18                     # BUILD-HISTORY §11: nothing under 18 px
 SETTLE = 0.6                      # s: longer than app.js MOVED_MS, so the next test click is taken
 TARGETS = ((1920, 1080), (1080, 1920))
 
@@ -497,7 +497,7 @@ class Scene:
 
 # The script run in the page to find text under the floor: every element that holds text of its
 # own (and every ::before / ::after with content), drawn on the page, outside the terminal region
-# (whose type is sized for the keyboard, PLAN §11). The size is the one drawn: the computed size
+# (whose type is sized for the keyboard, BUILD-HISTORY §11). The size is the one drawn: the computed size
 # times what `zoom` and `transform` do to the element (its drawn box over its layout box, on the
 # longer side, which the rounding of offsetWidth/offsetHeight moves least), and any
 # `font-size-adjust` is a failure of its own (the page review: all three slipped past).

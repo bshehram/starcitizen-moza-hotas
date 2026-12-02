@@ -1,4 +1,4 @@
-"""The Claude terminal's program: one run of one program in a pseudo-console (PLAN §4, §8, stage 4b).
+"""The Claude terminal's program: one run of one program in a pseudo-console (BUILD-HISTORY §4, §8, stage 4b).
 
 Stage 4b-A: nothing here reads a setting, opens a socket or knows about the page. The service
 (stage B) decides what to start and calls:
@@ -753,7 +753,7 @@ AT_ONCE_SECONDS = 3.0            # a run that ends this soon with a code other t
 RUNNING_AFTER_SECONDS = 2.0      # `starting` with no output for this long is `running` all the same
 INTERRUPTED_SECONDS = 120.0      # after the service's start: a cut-off run no reader came back for is let go
 BUSY_KEY_SECONDS = 30 * 60.0     # busy(): a key within this long ...
-BUSY_OUTPUT_SECONDS = 60.0       # ... or output within this long (PLAN §12)
+BUSY_OUTPUT_SECONDS = 60.0       # ... or output within this long (BUILD-HISTORY §12)
 WHY_MAX = 200
 DEFAULT_COLS, DEFAULT_ROWS = 80, 24
 STATE_FILE = "terminal.json"     # {"session": "<uuid>", "running": true or false}
@@ -904,7 +904,7 @@ class Terminal:
             self._timer.join(1.0)
 
     def busy(self):
-        """True when a key came within 30 minutes or output within 60 seconds (PLAN §12: the window
+        """True when a key came within 30 minutes or output within 60 seconds (BUILD-HISTORY §12: the window
         must not close under a conversation). Reads two times and never waits. Stage S4: no while
         the switch is off, so a switched-off terminal never holds the window open."""
         if self._off:

@@ -1,6 +1,6 @@
 """The terminal's window key (stage 4b-C; dashboard/STATE.md, "The terminal", "The window's key").
 
-Only the dashboard's own window may reach the Claude terminal (the user's decision, PLAN §15): the
+Only the dashboard's own window may reach the Claude terminal (the user's decision, BUILD-HISTORY §15): the
 page's token keeps other web pages out, but anything that can load the page gets the token (a
 browser extension in the everyday browser, a program of another account). So whoever starts the
 window hands it a one-time ticket in the address's fragment (`#t=<ticket>`, never sent to a

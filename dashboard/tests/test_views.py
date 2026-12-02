@@ -136,7 +136,7 @@ class RunAViewsTest(unittest.TestCase):
 
 
 class RestartTest(unittest.TestCase):
-    """PLAN §7 and §13: rereading a session raises no old alert, and an old completion notice
+    """BUILD-HISTORY §7 and §13: rereading a session raises no old alert, and an old completion notice
     does not clear a newer timer."""
 
     def test_reread_two_hours_later(self):

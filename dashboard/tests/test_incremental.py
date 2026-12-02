@@ -1,4 +1,4 @@
-"""Idempotence (PLAN §7): random-sized pieces, small read pieces, a restart, and a rotation all
+"""Idempotence (BUILD-HISTORY §7): random-sized pieces, small read pieces, a restart, and a rotation all
 give the same events and state as one pass over the same bytes."""
 import json
 import random

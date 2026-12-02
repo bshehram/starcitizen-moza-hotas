@@ -1,7 +1,7 @@
-"""Flood and speed (PLAN §9, §13): lines that match nothing are read in pieces without memory
+"""Flood and speed (BUILD-HISTORY §9, §13): lines that match nothing are read in pieces without memory
 growing, and a 5 MB log parses inside the 1-second budget.
 
-The flood is generated here, never committed. Its size defaults to 100 MB, as PLAN §13 asks;
+The flood is generated here, never committed. Its size defaults to 100 MB, as BUILD-HISTORY §13 asks;
 set SCDASH_FLOOD_MB to change it (for example 10 on a slow machine).
 """
 import os

@@ -23,13 +23,13 @@ UNMAPPED_FILE = DATA_DIR / "unmapped.json"             # location codes and cont
 
 LIVE_ENV = "SCDASH_LIVE"
 
-# Reading the log (PLAN §8, §9).
+# Reading the log (BUILD-HISTORY §8, §9).
 POLL_SECONDS = 1.0            # the service polls once a second
 READ_PIECE = 1 << 20          # read at most 1 MB at a time, so a flood cannot grow memory
 HEAD_BYTES = 4096             # enough to hold the log's first line (about 100 bytes in practice)
 MAX_LINE = 64 * 1024          # a longer line is cut to this; the longest seen in 2026-11 was 1,181 bytes
 
-# State sizes (bounded everything, PLAN §8).
+# State sizes (bounded everything, BUILD-HISTORY §8).
 FEED_LEN = 50
 MAX_CONTRACTS = 30
 MAX_OBJECTIVES = 20
@@ -45,7 +45,7 @@ EXPECTED_JOYSTICKS = (
     {"label": "MTQ", "name": "MOZA MTQ Throttle Panel", "guid_prefix": "1101346E"},
 )
 
-PORT = 47826                  # the live service (PLAN §15)
+PORT = 47826                  # the live service (BUILD-HISTORY §15)
 REPLAY_PORT = 47827           # `replay`, so it never meets the live instance
 
 # ---------------------------------------------------------------------------- the service
@@ -71,8 +71,8 @@ DEFAULTS = {
     "log_max_bytes": 1_000_000,         # data/service.log, rotated at this size
     "log_backups": 1,                   # rotated copies kept (service.log.1)
     "sessions_keep": 500,               # session summaries kept in data/sessions/
-    # The game's own telemetry stream (stage 6b-B; PLAN §12 stage 6): read when the game has
-    # started it and its log announced it (the user's launcher variable, PLAN §15); false leaves
+    # The game's own telemetry stream (stage 6b-B; BUILD-HISTORY §12 stage 6): read when the game has
+    # started it and its log announced it (the user's launcher variable, BUILD-HISTORY §15); false leaves
     # the stream alone whatever the game does. The port comes from the game's log, never from here.
     "telemetry": {"enabled": True},
     # The Claude terminal panel (stage 4b-B; dashboard/STATE.md, "The terminal"). Read once, when the

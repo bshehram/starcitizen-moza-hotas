@@ -1,5 +1,5 @@
 """The service opens the window when the game starts and closes the one it opened itself a few
-minutes after the game exits (PLAN §6 "Follows the game", §8, §15; window.GameWindow).
+minutes after the game exits (BUILD-HISTORY §6 "Follows the game", §8, §15; window.GameWindow).
 
 No real browser and no visible window: the service runs in this process with the game's process
 check replaced (`Probe`), its displays given (`gamewin.monitors`), and its launcher replaced by a
@@ -420,7 +420,7 @@ class Opening(GameCase):
         self.assertEqual(self.log().count("side monitor's size"), 1)
 
     def test_a_restart_with_the_game_running_and_a_page_that_reconnects_starts_nothing(self):
-        """PLAN §11: a service that restarts mid-session must not open a second window (with the
+        """BUILD-HISTORY §11: a service that restarts mid-session must not open a second window (with the
         opening at a service start switched on, as it was before T041)."""
         self.open_at_service_start()
         old = self.fake.start_other(self.profile, self.inst.port, lockfile=True, page=True, page_delay=2.0)

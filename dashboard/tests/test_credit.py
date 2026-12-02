@@ -1,4 +1,4 @@
-"""Credit (PLAN §5, §13): every file holding code copied from another project is listed in
+"""Credit (BUILD-HISTORY §5, §13): every file holding code copied from another project is listed in
 dashboard/THIRD_PARTY_NOTICES with its copyright line and the license text, and every file
 listed there really carries that copyright line."""
 import re

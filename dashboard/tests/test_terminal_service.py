@@ -448,7 +448,7 @@ class StreamAlone(unittest.TestCase):
     def test_small_pieces_are_joined_so_the_bound_holds_in_memory(self):
         """T065 F4: what is kept was bounded in bytes, not in pieces: 262,144 one-byte pieces held
         25.8 MB for the default 256 KB, and a reader's turn scanned them all under the lock (191 ms).
-        PLAN §9 gives the terminal 5 MB in the service."""
+        BUILD-HISTORY §9 gives the terminal 5 MB in the service."""
         import tracemalloc
         for replay, size, count in ((256 * 1024, 1, 300_000), (2048 * 1024, 37, 60_000)):
             with self.subTest(replay=replay, size=size):

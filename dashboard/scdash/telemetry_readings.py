@@ -16,9 +16,9 @@ How each entry is known. The field paths are **[game]**: read from build 4.10.20
 on 2026-11-27, except the ones marked 5.0, which come from CSR's notes on a 5.0 test build
 (docs/telemetry/schema-ptu-5.0.201.txt) and are absent from this build. Units, meanings and
 quirks are **[ref]** (CSR's docs/telemetry/NOTES.md, Starglance's docs/FIELDS.md as quoted in
-PLAN §3), my own reading, or, where a note says `[seen 2026-11-27, recordings]`, what the two
+BUILD-HISTORY §3), my own reading, or, where a note says `[seen 2026-11-27, recordings]`, what the two
 recordings of that evening show (the Golem, the pilot's seat, one quantum jump; read offline
-with telemetry.read_capture, PLAN §3). A recording shows how a value moves, not that it is
+with telemetry.read_capture, BUILD-HISTORY §3). A recording shows how a value moves, not that it is
 what the cockpit shows: only the countermeasure counts have been compared with the cockpit (the
 user, 2026-12-01), so VERIFIED (below) holds those two and `verified` is False for every other
 reading until the user has checked it.
@@ -137,7 +137,7 @@ TABLE = [
        (), "unit my guess"),
     _e("heading_deg", "vehicle.state.flight.instruments.heading", "degrees", (),
        "unit my guess (180.0068 in CSR's captures)"),
-    # --- flight settings: the rig switches these with no light of its own (PLAN §4) ------
+    # --- flight settings: the rig switches these with no light of its own (BUILD-HISTORY §4) ------
     _e("coupled", "vehicle.state.flight.settings.ifcs_coupled.active", "bool", (),
        "the message is sent in every seated snapshot; decoupled, it is sent empty, so this reads "
        "False, not missing; coupled again, both parts return " + _REC),
@@ -276,7 +276,7 @@ class Readings:
     def build(self, decoded):
         """{"source": "telemetry", "readings": {...}, "withheld": {...}, "other": {...},
         "events": [...]}. Live readings only: never history, never fed to the log's
-        State.apply, never written to the session records (PLAN §5)."""
+        State.apply, never written to the session records (BUILD-HISTORY §5)."""
         readings, withheld, used = {}, {}, set()
         for e, steps in self.entries:
             node = decoded

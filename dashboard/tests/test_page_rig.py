@@ -1,4 +1,4 @@
-"""The rig reference section of the page (PLAN §4 item 18), in headless Edge over the DevTools
+"""The rig reference section of the page (BUILD-HISTORY §4 item 18), in headless Edge over the DevTools
 protocol, showing a real service instance (test_page_browser's `Scene`) and the real
 `web/rig/rig.json` and images.
 

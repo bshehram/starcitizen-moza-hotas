@@ -1,7 +1,7 @@
 """The compact record of one session: what `timeline` prints at the end, and what stage 2 writes
-to data/sessions/ when a session ends (PLAN §4, item 11).
+to data/sessions/ when a session ends (BUILD-HISTORY §4, item 11).
 
-It holds no player's name: not the user's handle, not other players' (PLAN §8). The handle and
+It holds no player's name: not the user's handle, not other players' (BUILD-HISTORY §8). The handle and
 player id live in `State.me`, which this never touches; and every other player's name the
 session saw (killers, ship channel owners, actors) is replaced in every text by "another
 player", so a contract title or an objective cannot carry one either.

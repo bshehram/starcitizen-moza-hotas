@@ -1,4 +1,4 @@
-"""The web server and its request guard (PLAN §8, §13 "Server"), in process, on a free port.
+"""The web server and its request guard (BUILD-HISTORY §8, §13 "Server"), in process, on a free port.
 
 Every request is refused unless its Host is this server, reads included; a changing request
 also needs the token, a JSON body and this server's Origin; no path from a request opens a file;
@@ -521,7 +521,7 @@ class FilesAndToken(ServerCase):
 
 
 class RigFiles(ServerCase):
-    """The rig reference's data and images (PLAN §4 item 18) are served from what web/rig/ holds
+    """The rig reference's data and images (BUILD-HISTORY §4 item 18) are served from what web/rig/ holds
     when the server is made, by a strict name rule: with their types, the same bytes as on disk,
     no token in them, and nothing else under /rig/. The image set changes with the cards, so
     nothing here names an image."""
@@ -613,7 +613,7 @@ class RigFiles(ServerCase):
 class RigFolderRule(unittest.TestCase):
     """The table of rig files is built once, from what a web folder of the test's own holds: a
     strict name rule, plain files only (a junction or a link is not followed, the rule the data
-    folder has, PLAN §8), bounded in size and number; and a request never reaches the file
+    folder has, BUILD-HISTORY §8), bounded in size and number; and a request never reaches the file
     system for a name the table does not hold."""
 
     PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 24

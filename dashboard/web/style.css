@@ -11,7 +11,7 @@
    amber, red and green only for states, always with a shape and a word. Two looks, dark and
    light, from the same tokens (light-dark() pairs in /theme.css); alerts keep the dark one.
 
-   The page, chosen by the frame's shape (PLAN §11; the frame is the window unless page.orientation
+   The page, chosen by the frame's shape (BUILD-HISTORY §11; the frame is the window unless page.orientation
    forces a layout on a window of the other shape: "The frame" below):
      landscape (1920x1080)  the strip runs the full width; alerts across the top of the view; the
                             view; the feed at the bottom. Terminal on: a 780 px column down the
@@ -1706,7 +1706,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
   .step, .obj, .ref, .leg__why { line-height: 1.35; }
 }
 /* ---- the roomy shapes, view by view: the panes take the room, the figures the user acts on grow
-   first (PLAN §11: numbers acted on get the largest type). Steps by the region's shape, never a
+   first (BUILD-HISTORY §11: numbers acted on get the largest type). Steps by the region's shape, never a
    scale that follows the window. */
 /* tall (portrait, terminal off, about 1000 x 1300 to 1700): one column where two sat side by side */
 @container view (aspect-ratio <= .85) {

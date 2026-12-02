@@ -1,4 +1,4 @@
-"""No line may stall the reader (PLAN §7, §8), however it is shaped: 60 KB lines of many kinds,
+"""No line may stall the reader (BUILD-HISTORY §7, §8), however it is shaped: 60 KB lines of many kinds,
 for every key the parser reads, each built to hit the patterns' weak spots (long runs of the
 words they look for, brackets, quotes, spaces, team tags, notices split in eight pieces). Each
 line must be read, applied and turned into a payload in a small fraction of a second.

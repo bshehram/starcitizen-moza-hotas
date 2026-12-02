@@ -14,7 +14,7 @@
 
 Every service command takes `--data <folder>` (default dashboard/data) and, where it makes sense,
 `--port`, `--log`, `--live` and `--process`: an instance belongs to its data folder, so tests and
-replays run beside the live one. What each command does when repeated is in PLAN.md §6.
+replays run beside the live one. What each command does when repeated is in BUILD-HISTORY.md §6.
 
 `install` registers a Task Scheduler task (scdash/task.py) that starts the service at each sign-in
 and again within five minutes when it has stopped; refused without elevation, it writes a shortcut
@@ -351,7 +351,7 @@ _OVERRIDES = (("--port", "port"), ("--log", "log"), ("--live", "live"), ("--proc
 
 
 def _through_the_task(args, paths, say):
-    """PLAN §6, "One way in": with the logon task installed, the scheduler is asked to start the
+    """BUILD-HISTORY §6, "One way in": with the logon task installed, the scheduler is asked to start the
     instance (`schtasks /Run`), so that it knows it; one started any other way would have it launch
     a copy every five minutes, each finding the lock and exiting. Returns the task's name when the
     scheduler took the run, or None to start directly, having said why when a task is installed."""
@@ -697,7 +697,7 @@ def cmd_replay(args):
     if data == live_data or live_data in data.parents:
         raise SystemExit("replay never uses the live data folder %s: pick another with --data" % live_data)
     try:
-        for name in ("source.log", "Game.log", "plan.json"):  # opened in place: never through a link (PLAN §8)
+        for name in ("source.log", "Game.log", "plan.json"):  # opened in place: never through a link (BUILD-HISTORY §8)
             bad = service.link_on_the_way(data, data / "replay" / name, include_self=True)
             if bad is not None:
                 raise SystemExit("replay never writes through a junction or a link: %s" % bad)
@@ -716,7 +716,7 @@ def cmd_replay(args):
         elif plan_copy.exists():
             plan_copy.unlink()
         # A copy in the replay's own folder, taken now: the feed may take minutes, and a live
-        # Game.log must never be held open that long (PLAN §8).
+        # Game.log must never be held open that long (BUILD-HISTORY §8).
         copy = service.copy_log(src, data / "replay" / "source.log")
         first, last = service.log_span(copy)
         if first is None:
@@ -794,7 +794,7 @@ def _message_box(text, error):
 
 def _log_line(paths, level, text):
     """One line in the service's log (data/service.log), in its format, from this process. Never
-    through a junction or a link (PLAN §8); a failure to write is passed over."""
+    through a junction or a link (BUILD-HISTORY §8); a failure to write is passed over."""
     from scdash import service
     try:
         paths.data.mkdir(parents=True, exist_ok=True)
@@ -808,7 +808,7 @@ def _log_line(paths, level, text):
 
 
 def cmd_open(args):
-    """The dashboard in its own window (PLAN §6 `open`, §11). The decision is
+    """The dashboard in its own window (BUILD-HISTORY §6 `open`, §11). The decision is
     `window.open_window`'s, the one the service also uses when the game starts. The net: from the
     shortcut there is no console, so an unexpected error would show nothing at all. It is caught
     here, its kind goes into a message box (printed, with a console) and its traceback into
@@ -995,7 +995,7 @@ def _shown_value(v):
 
 
 def cmd_install(args):
-    """`install` (PLAN §6, §7, §15): register the logon task (scdash/task.py), read it back and
+    """`install` (BUILD-HISTORY §6, §7, §15): register the logon task (scdash/task.py), read it back and
     compare it field by field, then write data/task.json. Refused by the scheduler (no elevation):
     a shortcut in the Startup folder instead, said plainly. Never elevates, never asks to. A second
     `install` replaces the one task (`/F`). `--print` shows the definition and changes nothing."""
@@ -1102,7 +1102,7 @@ def _undo_install(paths, name):
 
 
 def _install_startup(paths, name, act, code, words):
-    """The scheduler refused the task: a shortcut in the user's Startup folder instead (PLAN §6),
+    """The scheduler refused the task: a shortcut in the user's Startup folder instead (BUILD-HISTORY §6),
     unless a task of this name still stands (an earlier `install`), which is left as it is."""
     from scdash import task, winutil
     from scdash.service import shown_path
@@ -1140,7 +1140,7 @@ def _install_startup(paths, name, act, code, words):
 
 
 def cmd_uninstall(args):
-    """`uninstall` (PLAN §6, §7): the task, if the scheduler has it; the Startup shortcut, if it is
+    """`uninstall` (BUILD-HISTORY §6, §7): the task, if the scheduler has it; the Startup shortcut, if it is
     there; then data/task.json, once nothing else failed. Nothing to remove is not an error. It does
     not stop a running instance: `stop` does."""
     from scdash import task, window, winutil
@@ -1173,7 +1173,7 @@ def cmd_uninstall(args):
     recorded = read_json(task.info_path(paths.data))
     if isinstance(recorded, dict) and isinstance(recorded.get("shortcut"), str):
         p = Path(recorded["shortcut"])
-        # Only a file of our own name: data/task.json is writable by every account (PLAN §8).
+        # Only a file of our own name: data/task.json is writable by every account (BUILD-HISTORY §8).
         if p.name == task.shortcut_name(paths.data) and os.path.normcase(str(p)) != os.path.normcase(str(shortcuts[0])):
             shortcuts.append(p)
     for sc in shortcuts:

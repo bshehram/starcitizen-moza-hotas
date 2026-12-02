@@ -2,12 +2,12 @@
 
 Each poll opens the log (sharing read, write and delete, see winutil), reads its first line and
 compares it with the one it knows, reads the bytes past its saved offset in pieces of at most
-1 MB, hands the complete lines on, and closes the file again (PLAN §8, §9).
+1 MB, hands the complete lines on, and closes the file again (BUILD-HISTORY §8, §9).
 
 A new session starts at offset 0 when the first line has changed or the file has become shorter
 than the offset. The size test alone is not enough: the game empties Game.log in place at each
 launch and writes 18 KB in the first 10 seconds, so after any pause a new log can already be
-longer than the old offset [seen 2026-11-27, PLAN §8]. The first line holds the launch time,
+longer than the old offset [seen 2026-11-27, BUILD-HISTORY §8]. The first line holds the launch time,
 so it changes with every launch.
 
 A partial last line is held back until its newline arrives. A line longer than MAX_LINE is cut to

@@ -1,4 +1,4 @@
-"""The game's telemetry stream as an optional second source (PLAN §3, §5, §12 stage 6).
+"""The game's telemetry stream as an optional second source (BUILD-HISTORY §3, §5, §12 stage 6).
 
 Copyright (c) 2026 archelium (support@archelium.com) for the parts marked "From CSR" below,
 used under the MIT License (see dashboard/THIRD_PARTY_NOTICES). Everything else in this file is
@@ -20,9 +20,9 @@ that imports one of them (the service talks to `readouts.Readouts`, never to thi
 an event's kind is `telemetry.<NAME>` (`telemetry.ACTOR_ENTER_SEAT`), so it can never be taken
 for a log event. Snapshots and events are live readings: they never go through the log's
 `State.apply`, they are never replayed by `replay`, and they are never written to the session
-records as if the log had said them (PLAN §5).
+records as if the log had said them (BUILD-HISTORY §5).
 
-Safety (PLAN §8), enforced below this file in telemetry_h2.py: the reader connects only to
+Safety (BUILD-HISTORY §8), enforced below this file in telemetry_h2.py: the reader connects only to
 127.0.0.1, can send only the one request for the read-only stream, caps what it accepts, and
 times out. It never switches the stream on: that is the user's step. It never writes outside
 dashboard/data/; the program file is only read, with full sharing, only by `load_schema`, and
@@ -34,7 +34,7 @@ What has been seen of the live stream on this PC: two recordings made with `capt
 to 477 seated, gaps of 63 ms (the longest 1.0 s), nothing undecodable. On foot only the actor
 part is sent; the vehicle part begins about 14 s after the seat is taken. Not seen: the stream
 before the character spawns, leaving a seat, and two clients reading at once, which are other
-tools' notes [ref: CSR docs/telemetry/NOTES.md, PLAN §3]. Nothing has connected to the stream
+tools' notes [ref: CSR docs/telemetry/NOTES.md, BUILD-HISTORY §3]. Nothing has connected to the stream
 while the dashboard runs.
 """
 import base64
@@ -56,7 +56,7 @@ SOURCE = readings_mod.SOURCE
 TELEMETRY_DIR = config.DATA_DIR / "telemetry"           # git-ignored: schema cache and captures
 SCHEMA_CACHE = TELEMETRY_DIR / "schema.json"
 
-# Retry ladder (PLAN §12 stage 6): every 5 s for the first minute of failures, every 10 s until
+# Retry ladder (BUILD-HISTORY §12 stage 6): every 5 s for the first minute of failures, every 10 s until
 # three minutes, then once a minute. A connection that brought snapshots resets it.
 RETRY_STEPS = ((60.0, 5.0), (180.0, 10.0), (None, 60.0))
 # From CSR sc_telemetry.py lines 699-707 (the recorder's timings): connect timeout 2 s,

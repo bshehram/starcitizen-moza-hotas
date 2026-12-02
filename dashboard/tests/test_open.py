@@ -1,4 +1,4 @@
-"""`open` and `shortcut` (PLAN §6, §11 "Opening the window", §12 stage 4), and the opener they
+"""`open` and `shortcut` (BUILD-HISTORY §6, §11 "Opening the window", §12 stage 4), and the opener they
 share with the service (`window.open_window`).
 
 No test starts a real browser or shows a window: every `open` is given a stand-in "browser" (a

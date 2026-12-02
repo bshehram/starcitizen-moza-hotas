@@ -453,7 +453,7 @@ class OtherPlayersTest(unittest.TestCase):
 
 
 class NoClockTest(unittest.TestCase):
-    """The state, the events and the records never read the clock (PLAN §7), by any route."""
+    """The state, the events and the records never read the clock (BUILD-HISTORY §7), by any route."""
 
     FORBIDDEN = {("time", "time"), ("time", "monotonic"), ("time", "perf_counter"),
                  ("datetime", "now"), ("datetime", "utcnow"), ("datetime", "today"), ("date", "today")}

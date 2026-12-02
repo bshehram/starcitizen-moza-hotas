@@ -17,13 +17,13 @@
   dropped at the next build.
 
 A pure function of those: the same inputs give the same payload. It reads no clock and no
-file except the reference tables (loaded once, PLAN §9). The payload changes with `now` only at
+file except the reference tables (loaded once, BUILD-HISTORY §9). The payload changes with `now` only at
 the moments `next_change_ms` names (an alert expiring, a timer coming due), so the service
 rebuilds it when the state changed or when that moment has passed, and not every second.
 
 Its keys are described in dashboard/STATE.md. Every text in it has gone through the state's
 scrubber: other players' names read "another player", the user's handle "you", and no control
-or bidi character survives (PLAN §8).
+or bidi character survives (BUILD-HISTORY §8).
 """
 from . import alerts as alertlib
 from . import rules

@@ -3,7 +3,7 @@
     python dashboard/tests/sanitize.py <log> --lines 1-30,3473-3480 [--grep REGEX] [--after N] > sample.log
 
 A log line can carry the user's handle, the Windows user name, the PC's name, the account id,
-the character and player ids, session ids, server addresses and other players' names (PLAN §8).
+the character and player ids, session ids, server addresses and other players' names (BUILD-HISTORY §8).
 This replaces all of them, and every other id too:
 
 - player names (the user's and anyone else's, learned from the whole log) -> Pilot_Example,

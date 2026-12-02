@@ -688,7 +688,7 @@ class Round3Test(unittest.TestCase):
         self.assertEqual((st.ship["name"], st.ship["own"]), (ship, True))
 
     def test_every_pattern_for_a_named_notice_is_bounded(self):
-        # No unbounded repeat: with a text of MAX_TEXT, each costs a bounded time (PLAN §8)
+        # No unbounded repeat: with a text of MAX_TEXT, each costs a bounded time (BUILD-HISTORY §8)
         pats = ([p for p, _ in E.NAMED_NOTICES] + [p for p, _ in E.BEFORE_KINDS] + [f[1] for f in E.FAMILIES]
                 + [E.TOAST_TITLE_RE, E.MARKUP_RE, law.NAMELESS_NUMBER_RE, law.BEACON_MARKER_RE, law.BOUNTY_MARKER_RE]
                 + E._SOCIAL_NAME_RES + [p for _, p, _ in law.PLAYER_TITLES]
@@ -1222,7 +1222,7 @@ class Round4Test(unittest.TestCase):
 
 
 class ReferenceViewTest(unittest.TestCase):
-    """The reference cards (PLAN §4 item 18): only a hand pick shows them, and no change of
+    """The reference cards (BUILD-HISTORY §4 item 18): only a hand pick shows them, and no change of
     context, restart or session end drops that pick."""
 
     def test_it_stays_until_live_is_picked(self):

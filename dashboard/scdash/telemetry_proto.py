@@ -1,5 +1,5 @@
 """The telemetry stream's message layout: a bounded protobuf decoder, and a schema learned from
-the protobuf descriptors compiled into the installed game's program file (PLAN §12 stage 6, §15).
+the protobuf descriptors compiled into the installed game's program file (BUILD-HISTORY §12 stage 6, §15).
 
 Copyright (c) 2026 archelium (support@archelium.com) for the parts marked "From CSR" below,
 used under the MIT License (see dashboard/THIRD_PARTY_NOTICES): the wire decoder, the descriptor
@@ -561,7 +561,7 @@ def descriptor_length(b, name):
 
 
 def _open_exe(exe_path):
-    """The program file, opened read-only, sharing read, write and delete (PLAN §8)."""
+    """The program file, opened read-only, sharing read, write and delete (BUILD-HISTORY §8)."""
     return winutil.open_shared(exe_path)
 
 
