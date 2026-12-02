@@ -77,8 +77,14 @@ chunks only missed names, review `T143`), so a scan of the whole root is clean a
    watch routine, and on LIVE day run its routine.
 2. Done in the tenth session: the loose ends (`T012`: `T141`, `T142`, `T149`), the docs and
    routines (`T011`), the rig pass (`T013` designed, `T144`/`T150`/`T151` built), each reviewed and
-   on `main`. Being fixed at its close: `T145`, the log reader naming the carried ship (the Pisces)
-   for the Liberator's own retrieval and seat exits (found by the game session).
+   on `main`. **Parked at its close, built and not reviewed: `T145`**, the log reader naming the
+   carried ship (the Pisces) for the Liberator (found by the game session; in four logs, one feed
+   line said the Pisces "was self-destructed" for the Liberator). Its fix (`state.py`, three test
+   files, the new sample `tests/samples/carried_ship.log`, one `CLAUDE.md` bullet) is uncommitted in
+   the main tree and snapshotted to the branch `wip-dashboard`; the whole suite passed on it
+   (1,938, by the builder). Its review `T155` was stopped at the user's word: its notes and
+   `HANDOFF.md` in `.claude/scbot/notes/T155/` say what is left. **First thing next session:** finish
+   that review on a fresh frozen copy, fix, commit, restart the live service, delete `wip-dashboard`.
 3. **The user's final test session** (stage 5), with the checks gathered so far: the S4 switch's six
    (`design/settings/S4-terminal-switch.md`, "The user's checks after the build"), the panel's
    Claude with no working folder and no prompt suggestions (`T110`), a second panel conversation
