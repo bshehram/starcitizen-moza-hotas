@@ -82,9 +82,19 @@ chunks only missed names, review `T143`), so a scan of the whole root is clean a
    line said the Pisces "was self-destructed" for the Liberator). Its fix (`state.py`, three test
    files, the new sample `tests/samples/carried_ship.log`, one `CLAUDE.md` bullet) is uncommitted in
    the main tree and snapshotted to the branch `wip-dashboard`; the whole suite passed on it
-   (1,938, by the builder). Its review `T155` was stopped at the user's word: its notes and
-   `HANDOFF.md` in `.claude/scbot/notes/T155/` say what is left. **First thing next session:** finish
-   that review on a fresh frozen copy, fix, commit, restart the live service, delete `wip-dashboard`.
+   (1,938, by the builder). Its review `T155` finished: **commit after fixes**
+   (`.claude/scbot/reports/SCBOT-1/a5e30ef2739a3085c*.md`, notes `.claude/scbot/notes/T155/`). Right on
+   all 33 real logs (only the four affected change, each a correction), but: (1) medium: parts B, C
+   and D take `words.fit == 0` as proof a name is another ship's, and about 80 of 240 classes in
+   `reference/ships.json` have a display name that does not fit their own class (the Super Hornet
+   Mk II, 890 Jump, Nomad, M50, Reliant Kore...): count the class's reference display name as a fit,
+   or drop a name only when it fits another known vehicle's class, and show `_class_word` in its
+   place; a test pinning HEAD's output for such a ship; (2) low: a ship claimed after a loss with no
+   destroy line is named by its class only, and the comment and the `CLAUDE.md` bullet's "under the
+   same name" is false: carry the name over or correct the words, with a test; (3) a test for the
+   "destroyed" exclusion. **First thing next session:** a fix round on those three (a fresh Worker,
+   from the `wip-dashboard` snapshot or the tree), the reviewer's confirmation, commit, restart the
+   live service, delete `wip-dashboard`.
 3. **The user's final test session** (stage 5), with the checks gathered so far: the S4 switch's six
    (`design/settings/S4-terminal-switch.md`, "The user's checks after the build"), the panel's
    Claude with no working folder and no prompt suggestions (`T110`), a second panel conversation
