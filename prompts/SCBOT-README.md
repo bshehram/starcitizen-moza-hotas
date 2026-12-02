@@ -72,8 +72,8 @@ with the old Claude), with the note "superseded by a new dashboard conversation"
 the old one still held in the queue is handed back. If a conversation closed this way turns out
 to be still running, its next prompt opens it again and it is told so; nothing it is asked is
 refused. Continuing a conversation keeps its label. Conversations the panel started before the
-guard knew about it carry an SCBOT number and are not closed this way. Until the guard is installed again with this change (not yet
-done on 2026-12-01), the panel's session takes the next SCBOT number like any other.
+guard knew about it carry an SCBOT number and are not closed this way. Until the guard was installed again with this change (at 5:03 AM
+on 2026-12-01), the panel's session took the next SCBOT number like any other.
 
 The model of a session I start is my choice in the client. Nothing switches it for me. If I
 start a role on the wrong model, the role prompt tells the session to say so and ask me, and
@@ -207,8 +207,9 @@ python tools/scbot.py status --session SCBOT-1
 - When a session closes, its claimed tasks go back to open, marked "handed over", with a
   pointer to its closing note.
 - Only leads use the queue. A sub-agent reads its brief and nothing else.
-- The queue does not replace a plan. `dashboard/PLAN.md` still says what is to be built and
-  where the build stands. The queue only says who has what right now.
+- The queue does not replace a plan. A plan file says what is to be built (the dashboard's, kept
+  as `dashboard/BUILD-HISTORY.md`, was one), and a folder's working notes say where the work
+  stands (the dashboard's in `dashboard/CLAUDE.md`). The queue only says who has what right now.
 
 **What needs an entry, and a reviewer.** An edit a lead can make and commit in one go (a few
 lines, one file, checked by a command it runs) needs neither. Neither does a job that writes
@@ -352,6 +353,11 @@ knowing the project's layout until it reads it.
 
 This section is a dated record. Whoever runs the first install updates it with what was seen.
 
+Installed on this PC on 2026-11-28, and installed again with my OK at 5:03 AM on 2026-12-01
+(`check` all good; the dashboard's session then came up as DASH-1 at 5:07 AM, seen in `python
+tools/scbot.py status`). The first-install checklist above has not been walked with me yet, so
+the lists below still say what was tested before the install and what is only documented.
+
 Tested on this PC on 2026-11-28, with Claude Code 2.1.332:
 
 - The guard's decisions, against made-up transcripts: 88 tests, and 65 deliberate faults in
@@ -380,8 +386,8 @@ they all caught; of the reviewer's own 30, 28 caught and 2 that change nothing a
 documentation that day: a hook inherits Claude Code's environment, which is how the panel's
 variable reaches the guard, and a session's `--name` reaches the guard as its title, so with
 `SCBOT_TITLE` on the panel's tab keeps the name "Dashboard". Seen that day: a conversation the
-panel had ended still counted as a live session three hours later, holding SCBOT-5. A real
-conversation in the panel through the installed guard is still to be seen.
+panel had ended still counted as a live session three hours later, holding SCBOT-5. Since then the
+panel's session has come up through the installed guard as DASH-1 (2026-12-01, above).
 
 ## Sources
 

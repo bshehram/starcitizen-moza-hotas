@@ -98,7 +98,7 @@ at `LIVE\user\client\0\controls\mappings`.
 | The game's data | `LIVE\Data.p4k`, read with `tools/gamedata.py` | Ground truth for actions, labels and stock bindings. `Game2.dcb` inside it holds the item, ore and blueprint records; memory `sc-datacore-reading` says how to read it. Run these with plain `python`: `python -I` hides the folder that holds the `zstandard` package. |
 | The installed build | `LIVE\build_manifest.id` | Compare it with the build `CLAUDE.md` names to see whether a patch has landed. |
 | The bindings the game holds | `LIVE\user\client\0\Profiles\default\actionmaps.xml` | Rewritten when I load the profile and quit, so while the game runs it shows my previous session. `tools/validate_actionmaps.py` compares it with `MOZA.xml`. |
-| The side-screen dashboard | `dashboard/`: `README.md` for me, `CLAUDE.md` for Claude, `PLAN.md` for where the build stands; its play data in `dashboard/data/` (git-ignored) | `python dashboard/scdash.py status` says whether the live service runs (the logon task starts it at sign-in). `data/sessions/` holds one record per played session; `data/plan.json` is its copy of the plan, written by `python tools/gameplan.py build`, never by hand. |
+| The side-screen dashboard | `dashboard/`: `README.md` for me, `CLAUDE.md` for Claude and for where the build stands, `DECISIONS.md` for what was decided and why, `BUILD-HISTORY.md` for the plan and the record of its build; its play data in `dashboard/data/` (git-ignored) | `python dashboard/scdash.py status` says whether the live service runs (the logon task starts it at sign-in). `data/sessions/` holds one record per played session; `data/plan.json` is its copy of the plan, written by `python tools/gameplan.py build`, never by hand. |
 | Community data: missions, recipes, prices, ship stats | Memory `sc-community-tools` | Says which sources can be scripted and which forbid it. |
 | The crew's role prompts | `prompts/SCBOT-ARCHITECT.md`, `prompts/SCBOT-WORKER.md` | What each crew member is told. `prompts/SCBOT-DASHBOARD.md` is the brief the dashboard's terminal session starts with. `prompts/CLAUDE.md` has the working notes for the setup, and `prompts/SCBOT-README.md` is my own guide to it. |
 | Crew briefs, notes, reports and the work queue | `.claude/scbot/` | Git-ignored. `python tools/scbot.py status` and `python tools/scbot.py queue list` read it. |
@@ -190,6 +190,8 @@ Go ahead with these without asking:
   as scriptable;
 - starting crew members, up to six running at once (*Running a crew*);
 - running `python tools/scbot.py` for the crew's status, the work queue and closing your session;
+- cleaning up after the crew: removing worktrees (with `--force` once their work is confirmed on
+  `main`), their branches, the work-in-progress branch on GitHub, and scratch copies;
 - restarting the dashboard's live service (`python dashboard/scdash.py stop`, then `start`) when a
   change needs it, even while it runs: tell me afterwards, since it ends the panel's Claude
   conversation (it comes back from the panel or `/resume`).
@@ -298,7 +300,7 @@ committed. Then an independent reviewer that tries to break it. Fixes go back to
 the reviewer confirms them by running them, and only then is it committed: one commit per stage
 or fix round, pushed at once. Every review so far found real faults the tests had missed, so
 for anything built the review is not optional. Crew members work side by side only on files
-that don't overlap. `dashboard/PLAN.md`, *How the build is run*, has the details and the traps:
+that don't overlap. `prompts/CLAUDE.md`, *How a crew build is run*, has the details and the traps:
 the export command for a frozen copy, snapshots of unfinished work to a work-in-progress
 branch, and worktrees given by path, because the harness's own worktree isolation refuses this
 repo.
@@ -307,7 +309,7 @@ repo.
 about to publish for my name, handles, ids, addresses and profile paths, and it has to exit
 non-zero on any hit, so that a commit chained after it stops. A scan that printed its hits and
 still exited zero let a commit through twice. The copy this project uses is a local helper
-that is not tracked. `dashboard/PLAN.md` says where it is.
+that is not tracked. `prompts/CLAUDE.md` says where it is.
 
 **Reports are short on purpose.** A final report from a Worker or an Architect is held to 6,000
 characters, and the detail is in the files it names. When the guard is installed it refuses a
@@ -511,7 +513,7 @@ not from this conversation. So keep them current as you go instead of at the end
   doesn't try it again. `reference/ISSUES.md` is where that goes for bindings.
 - **Crew work in flight** has a note where the next session will find it: the task's notes
   folder under `.claude/scbot/notes/`, its line in the work queue, and for the dashboard build
-  the top block of `dashboard/PLAN.md`. Your closing note names each one.
+  the opening of `dashboard/CLAUDE.md`. Your closing note names each one.
 
 A session that reaches its line closes itself the way *Context budget* says: pending closing,
 wait out the crew, leave things as above, close.

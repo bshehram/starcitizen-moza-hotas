@@ -1,6 +1,6 @@
 # The settings pop-up: base color, appearance, layout
 
-The implementer's brief for the settings pop-up ([`../../PLAN.md`](../../PLAN.md), work queue
+The implementer's brief for the settings pop-up ([`../../BUILD-HISTORY.md`](../../BUILD-HISTORY.md), work queue
 item 5), written by the design session of 2026-11-28 and changed the same day after a second
 Architect's review ("Review of 2026-11-28 (T025)", at the end, says what changed). It also holds
 the light look and the forced layout, because the pop-up's two new settings need them. Workers
@@ -40,7 +40,7 @@ color code 'base' for example for the theme to use (while keeping our existing a
 same across the themes) and also a setting for portrait or landscape mode and maybe even a
 light/dark/system mode as well".
 
-Their two answers of about 12:05 PM (PLAN §15): the layout has three choices, "Follow the window"
+Their two answers of about 12:05 PM (BUILD-HISTORY §15): the layout has three choices, "Follow the window"
 (the default, today's rule), "Landscape" and "Portrait", and a forced layout in a window of the
 other shape "scales or scrolls; the design says which". And Light / Dark / System is wanted in the
 first version.
@@ -692,7 +692,7 @@ the other way up (a 4K screen stood on end, 2160 x 3840) `s` is over 1 and the f
 larger, at about 112 %.
 
 - **Its text is smaller than the page's floor** whenever `s` is under 1: 18-pixel type is drawn
-  at 10 pixels at 56 %. PLAN §11 says not to scale the page by the window. This is the one place
+  at 10 pixels at 56 %. BUILD-HISTORY §11 says not to scale the page by the window. This is the one place
   it is scaled, and only because the user chose a layout the window cannot hold; the pop-up and
   the note say so with the percentage. It is the user's question 2.
 - **The note.** In the empty part of the window, at full size and outside the frame: the layout's
@@ -1198,7 +1198,7 @@ THEME.md's are.
 - **The pop-up.** Markup in an error reason. A message that arrives while the field is being
   typed in. The service restarted while it is open (the page reloads itself: the pop-up closes).
   Tab and Shift+Tab around it. A double click on a cell.
-- **Measure** the idle cost before and after (PLAN §9): the frame adds a `resize` listener and
+- **Measure** the idle cost before and after (BUILD-HISTORY §9): the frame adds a `resize` listener and
   nothing on the tick; the look adds nothing.
 
 ## What changes in THEME.md
@@ -1293,7 +1293,7 @@ is. What the neighbors must know:
 Every brief: read [`../../../SCBOT.md`](../../../SCBOT.md)'s "How I work", the Worker's role
 prompt, `dashboard/CLAUDE.md`'s "The page (stage 3)" and "Stage 3 in the service", THEME.md
 whole, then this file's sections named below. Not to touch, in every stage: `MOZA.xml`,
-`tools/regen_cards.py` and `web/rig/`, `design/avionics/`, `PLAN.md`, THEME.md and this file (say
+`tools/regen_cards.py` and `web/rig/`, `design/avionics/`, `BUILD-HISTORY.md`, THEME.md and this file (say
 in the report what turned out wrong in them). Port 47826 and the live data folder are never used.
 The report: what was built against the stage's row of "What changes, file by file", the suite's
 result, where the captures are, what is not proven.
@@ -1415,7 +1415,7 @@ result, where the captures are, what is not proven.
 
 ## Not part of this, worth knowing
 
-- **PLAN.md** (the lead's) should say, when this is taken up: §11's "a dark theme" becomes a dark
+- **BUILD-HISTORY.md** (the lead's) should say, when this is taken up: §11's "a dark theme" becomes a dark
   and a light look on one derivation, with the signal surfaces the same in both; §11's "the page
   chooses by the shape of its own window" gains the setting and the frame; §8's list of what the
   service writes gains one key at a time of `config.json`; §15 the questions below.
@@ -1432,10 +1432,10 @@ Each with the recommendation first. The captures are in `dashboard/data/design/s
 | # | Question | Recommendation, first | The other way, and what it costs | What waits on it |
 | --- | --- | --- | --- | --- |
 | 1 | In the light look, red, amber and green as they are cannot be read on a light ground: 1.6, 1.6 and 2.1 to 1. What gives? **Asked before stage S1 is built.** Show `sheets/inks.png`, `sheets/inks_marks.png` and `sheets/look_landscape.png`. | **Alerts stay exactly as they are; small marks get a deeper shade, at 4.5:1** (the review's pick; the first design recommended 7.6:1). Every alert, the failed preflight and the "no connection" banner keep the exact colors on their own dark fills, the same in every theme, to the pixel. Small status marks on the light ground (the strip's "PASS", a red feed line, a gain) use `#007845`, `#905E00`, `#D30013`: still plainly green, amber and red, as far from label text as in the dark look, and the accent keeps its strength on every rig. Its cost: these marks alone are under the page's 7:1 rule for text, at 4.6:1. | The same at 7.6:1 (`#00532E`, `#654000`, `#95000A`): the 7:1 rule holds for the marks too; the amber is a brown, a mark is hard to tell from a label on a green or an orange rig, and the accent goes quiet on every rig but blue and purple ones. Or the exact colors everywhere, each mark on its own dark chip: no shade changes, and about 40 kinds of mark get a dark patch on a light page. Or no light look: Dark only, and "System" goes with it. | Stage S1: the inks, and with them the light look's accent. It is not started without the answer. |
-| 2 | **Answered by the user on 2026-11-29: yes, smaller and whole** (PLAN §15). "Landscape" or "Portrait" in a window of the other shape: the whole page is drawn smaller to fit (56 % in a 1920 x 1080 window), so its text goes under the 18-pixel floor (10 pixels at 56 %). Is that right? Show `sheets/force.png`. | **Yes, smaller and whole.** It happens only when a layout is forced on a window that cannot hold it; the pop-up and a note say so with the percentage; "Follow the window" is the default and always fits. | Full size and scrolled: the floor holds, and the feed and the terminal are out of sight below the edge. | Stage S2 is built to the recommendation. |
-| 3 | **Answered by the user on 2026-11-29: no** (PLAN §15). Should "Portrait" ever turn the picture a quarter turn, for a monitor stood on end while Windows still shows it landscape? | **No.** Windows' own display setting does that, with sharp text and a pointer that moves the right way; the page then follows the window by itself. | Yes: a turned page with softer text, and a pointer that moves sideways to the hand. | Nothing. A yes is a design of its own. |
-| 4 | **Answered by the user on 2026-11-29: yes** (PLAN §15). With Layout set to Landscape or Portrait, should `open` and the shortcut make the window that shape on the main screen? | **Yes.** A forced layout then fills its window at full size, and question 2's small page is seen only in a browser tab or on the side monitor. | No: the window stays landscape unless `--portrait` is typed, and a forced portrait is drawn at 56 % in it. | Stage 4's window work (queue task `T059`, after S3), not these stages. |
-| 5 | PLAN's question 4, THEME.md's open one: the accent on a rig lit near a status color, and the rig reference's highlighted numbers there. Better answered before S1. Show `sheets/ring.png`, `sheets/bases_rig.png` and `sheets/inks_bases.png`. | **The accent's rule unchanged (the rig's own hue, quiet where it must be), and a ring on the diagram's numbers that change in the chosen mode, in both looks.** One rule for the accent. The ring is a cue that is not a color, so the mark holds on every rig. It matters most if question 1's answer is the deeper shade: there, in the light look, the highlighted numbers cannot be told from the plain ones on green, red, orange and cyan rigs. | No ring: the rig reference stays as it is on every rig, the blue one included, and the mark stays weak on red and orange rigs. Or the look's own accent on those rigs (cyan on dark, ink blue on light): emphasis as strong as on blue, and two colors on the page. | The ring's two rules, in S1. |
+| 2 | **Answered by the user on 2026-11-29: yes, smaller and whole** (BUILD-HISTORY §15). "Landscape" or "Portrait" in a window of the other shape: the whole page is drawn smaller to fit (56 % in a 1920 x 1080 window), so its text goes under the 18-pixel floor (10 pixels at 56 %). Is that right? Show `sheets/force.png`. | **Yes, smaller and whole.** It happens only when a layout is forced on a window that cannot hold it; the pop-up and a note say so with the percentage; "Follow the window" is the default and always fits. | Full size and scrolled: the floor holds, and the feed and the terminal are out of sight below the edge. | Stage S2 is built to the recommendation. |
+| 3 | **Answered by the user on 2026-11-29: no** (BUILD-HISTORY §15). Should "Portrait" ever turn the picture a quarter turn, for a monitor stood on end while Windows still shows it landscape? | **No.** Windows' own display setting does that, with sharp text and a pointer that moves the right way; the page then follows the window by itself. | Yes: a turned page with softer text, and a pointer that moves sideways to the hand. | Nothing. A yes is a design of its own. |
+| 4 | **Answered by the user on 2026-11-29: yes** (BUILD-HISTORY §15). With Layout set to Landscape or Portrait, should `open` and the shortcut make the window that shape on the main screen? | **Yes.** A forced layout then fills its window at full size, and question 2's small page is seen only in a browser tab or on the side monitor. | No: the window stays landscape unless `--portrait` is typed, and a forced portrait is drawn at 56 % in it. | Stage 4's window work (queue task `T059`, after S3), not these stages. |
+| 5 | BUILD-HISTORY's question 4, THEME.md's open one: the accent on a rig lit near a status color, and the rig reference's highlighted numbers there. Better answered before S1. Show `sheets/ring.png`, `sheets/bases_rig.png` and `sheets/inks_bases.png`. | **The accent's rule unchanged (the rig's own hue, quiet where it must be), and a ring on the diagram's numbers that change in the chosen mode, in both looks.** One rule for the accent. The ring is a cue that is not a color, so the mark holds on every rig. It matters most if question 1's answer is the deeper shade: there, in the light look, the highlighted numbers cannot be told from the plain ones on green, red, orange and cyan rigs. | No ring: the rig reference stays as it is on every rig, the blue one included, and the mark stays weak on red and orange rigs. Or the look's own accent on those rigs (cyan on dark, ink blue on light): emphasis as strong as on blue, and two colors on the page. | The ring's two rules, in S1. |
 
 ## Review of 2026-11-28 (T025)
 

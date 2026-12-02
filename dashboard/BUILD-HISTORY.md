@@ -1,4 +1,14 @@
-# Side-screen dashboard: implementation plan
+# Side-screen dashboard: the plan and build history
+
+**This is the dashboard's plan and the record of its build sessions, kept whole by the user's
+decision (2026-12-02), and no longer kept current.** The plan below was rewritten as the build
+went (2026-11-26 to 2026-12-02), with every session's account, measurement and review. What was
+decided and why is in [`DECISIONS.md`](DECISIONS.md); how the code works, where the build stands
+and what is still open are in [`CLAUDE.md`](CLAUDE.md); how a crew build is run is in
+[`../prompts/CLAUDE.md`](../prompts/CLAUDE.md#how-a-crew-build-is-run). This file was
+`dashboard/PLAN.md` until 2026-12-02: `dashboard/PLAN.md` and "PLAN §n", anywhere (older notes
+and the text below included), mean this file, and its section numbers are unchanged. Other files
+named `PLAN.md` under `.claude/scbot/notes/` are not this one.
 
 **Status: being built, stage by stage. Six sessions so far (2026-11-27 to 2026-11-29); the
 sixth (SCBOT-1, from about 5 AM on 2026-11-29) closed in the late morning with `main` at

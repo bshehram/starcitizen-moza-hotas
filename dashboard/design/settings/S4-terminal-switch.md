@@ -159,7 +159,7 @@ and leaves every page exactly as a fresh one.
   by the live look, which runs under that lock; holding it 5 s would make every change wait and
   stall the loop).
 - **`running` false, so the next start does not ask.** Turning the terminal off is the user's
-  choice, not a cut-off; under PLAN §15 ("A waiting Claude. 'Continue or start new' only when a page
+  choice, not a cut-off; under BUILD-HISTORY §15 ("A waiting Claude. 'Continue or start new' only when a page
   was still open at the restart") a deliberate end gets no question.
 - **The conversation stays Claude Code's.** Claude Code keeps its sessions on disk; the dashboard's
   are named "Dashboard" in its own `/resume` list (CONTRACT.md, the command line: `--name` is
@@ -607,7 +607,7 @@ Two stages, each one Worker in one context, each reviewed before the next.
 | S4-B, the page | `web/app.js`, `web/index.html`, `web/style.css` (blocks of their own, and the short window's breakpoint), `tests/test_page_browser.py`, `test_page_static.py`, `test_page_terminal.py` (changes named), the captures | S4-A and 6b-C (`T032`) on `main`: both own the page's three files | nothing that owns a page file |
 
 Not to touch, in either: `MOZA.xml`, `tools/regen_cards.py` and `web/rig/`, `design/avionics/`,
-`PLAN.md`, SETTINGS.md and this file (say in the report what turned out wrong in them),
+`BUILD-HISTORY.md`, SETTINGS.md and this file (say in the report what turned out wrong in them),
 `web/vendor/`, `scdash/windowkey.py`, `scdash/window.py`, the guard in `server.py`. Port 47826, the
 live data folder, the real private folder and the real `claude` are never used; every program a
 test starts is `terminal_standin.py`; nothing shows a window.
@@ -736,7 +736,7 @@ Made by this design, open to change:
 | Live, with the routes always registered and a gate after the guard. | Decision 1; the guard's rule holds. |
 | A reload in both directions, not `data-terminal` in place. | The policy's nonce; one rule. |
 | The window's key exists and `enter` works with the terminal off; `open` always hands a ticket in a live instance. | Otherwise the switch's On shows "locked" in the window the user is looking at. Who may reach the terminal does not change. |
-| Off writes `running` false and leaves `idle` with its reason whatever the state; On clears `interrupted`. | A deliberate end, PLAN §15; and the user's answer 1 (always a new conversation), the lead's reading of it for an On within 120 s of a cut-off run. |
+| Off writes `running` false and leaves `idle` with its reason whatever the state; On clears `interrupted`. | A deliberate end, BUILD-HISTORY §15; and the user's answer 1 (always a new conversation), the lead's reading of it for an On within 120 s of a cut-off run. |
 | A missing `config.json` changes nothing for the switch. | Review T104 C: a delete-and-write by an editor or a tool must not end a conversation. |
 | A plain tab can turn the terminal on or off. | As it can every setting, and as it can stop the service; it reaches nothing either way. |
 | A refused `enabled` read live is off, with a note. | The start's rule; fails closed, as the telemetry switch. |

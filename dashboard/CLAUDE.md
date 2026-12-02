@@ -1,8 +1,32 @@
 # `dashboard/` — working notes for Claude
 
-**Every feature is built and on `main`** (2026-12-01; [`PLAN.md`](PLAN.md), "Where the build
-stands"). Left: stage 7, the docs and routines, and stage 5, a session flown with everything on and
-the user's verdict. What exists, each with its section below:
+**Where the build stands (2026-12-02).** Every feature is built and on `main` (2026-12-01), and so
+are stage 7's docs and routines (`T011`). The eleventh session (2026-12-02) landed `T145` (the log
+reader no longer names a carried ship for its carrier, `299057e`), [`DECISIONS.md`](DECISIONS.md)
+(`a433ea0`) and the plan's rename to [`BUILD-HISTORY.md`](BUILD-HISTORY.md) (`T161`). Left:
+
+- **Stage 5,** the user's final test session: a session flown with everything on, and their
+  verdict. Its steps are in the git-ignored `data/stage5-checklist.md`; what it is to show is in
+  *Only the user can check* below. Still owed with it (BUILD-HISTORY, "The work queue, in order",
+  item 8): a session's summary compared with Claude's own reading of the same log, and, as chances
+  come, the 16 checks at the end of [`SURVEY.md`](SURVEY.md) (a hauling contract, a salvage
+  contract, a bounty, and a contract allowed to fail).
+- **The 5.0 watch** (memory `sc-5-0-watch`): Star Citizen 5.0 is on the PTU, with no LIVE date; on
+  LIVE day, its routine.
+
+Open tasks, each with its brief and notes: `python tools/scbot.py queue list`. Keep this block true
+by correcting the part a new fact touches; `git log` has the order things happened in.
+
+**Where the rest is.** What was decided while the dashboard was built, and why, is in
+[`DECISIONS.md`](DECISIONS.md), whose §13 is the list of the dashboard's questions still open for
+the user. The plan the build followed, with every session's account, measurement and review, is
+[`BUILD-HISTORY.md`](BUILD-HISTORY.md): kept whole and no longer kept current (it was `PLAN.md`
+until 2026-12-02; "BUILD-HISTORY §n" in this folder's code and docs, and "PLAN §n" in older notes,
+is its section n). How a crew build is run, and its traps, is in
+[`../prompts/CLAUDE.md`](../prompts/CLAUDE.md#how-a-crew-build-is-run). What is still open (checks
+only the user can make, known limits) is in [What is still open](#what-is-still-open) below.
+
+What exists, each with its section below:
 
 - **Stage 1** reads `Game.log` into events, a state and a printed timeline. **Stage 2** is the
   background service and its local web server. **Stage 3** is the logic behind `board.build` (the
@@ -41,8 +65,167 @@ Three rules that hold for everything in this folder:
   not docs, not test samples. Play data goes in `dashboard/data/`, which git ignores.
   `tests/test_privacy.py` checks every publishable file under `dashboard/`.
 - **Read-only toward the game.** Nothing under `LIVE\` outside this folder is written, moved,
-  renamed or locked, and `Game.log` is never held open between polls (PLAN §8).
+  renamed or locked, and `Game.log` is never held open between polls (BUILD-HISTORY §8).
 - **Play data stays in `data/`.** It is the only place the program may write private data.
+
+## What is still open
+
+Moved here on 2026-12-02 from the plan's "Only the user can do these", "Questions waiting for the
+user", "Left open by reviews and builders" and the live items of "The work queue, in order"
+([`BUILD-HISTORY.md`](BUILD-HISTORY.md), which keeps them in full with their history), together
+with this file's own open points and unverified list.
+Only what is still open came over: what was settled stays in the history. Correct an item when a new
+fact touches it, and take it out when it is settled.
+
+**Questions for the user** live in one place each: the dashboard's in [`DECISIONS.md`](DECISIONS.md)
+§13 (the look's default turning blue, the light look's toast shadow, the builders' choices), the
+crew's in [`../prompts/CLAUDE.md`](../prompts/CLAUDE.md#questions-waiting-for-the-user), and the
+bindings' in the root [`../CLAUDE.md`](../CLAUDE.md) §6.
+
+### Only the user can check
+
+Most of these are steps of the user's final test session (stage 5, the git-ignored
+`data/stage5-checklist.md`). The profile's own flight reports are in the root `../CLAUDE.md` §6.
+
+- **The focus, with the game in front:** that the window the service opens takes neither the focus
+  nor stick input (BUILD-HISTORY §12 stage 4). Launch the game touching neither mouse nor keyboard
+  while `fg_log.py` (read only, no window; steps in `.claude/scbot/notes/T008/`) logs which program
+  has the foreground, then check keys, stick and throttle on the ground. Seen without the game
+  (T008, 2026-11-30): every window started from the crew's shell took the foreground, which says
+  nothing about the service under the Task Scheduler ("Stage 4: the window"). A service started
+  mid-flight opens nothing by itself (`OPEN_AT_SERVICE_START`, since T041): check that case before
+  switching it on.
+- **Stick and throttle while another window has the keyboard** (on the ground): whether the game
+  still takes them. It decides how the Claude terminal may be used in flight.
+- **With the game running:** the ship band against the cockpit (the ten steps in
+  `.claude/scbot/notes/T029/briefs/6b-C.brief.md`, and T135's Lights, LAMP and QT under H2), and
+  whether "No new readings" shows in a loading screen or a jump; typing into the real terminal panel
+  (a question, a snowman and an emoji); the scan readings against a real scan, in Mining and Salvage;
+  a window held open by a busy terminal.
+- **The side monitor:** the rig reference there (the five drawings above their rows, quiet rows
+  under Mining and Salvage: T144) and in portrait; the views; a "+N more" line where a view cut rows
+  (T142); full screen in landscape (the side monitor stands in portrait, where it was seen).
+- **The terminal and the window:** the S4 switch's six checks (`design/settings/S4-terminal-switch.md`,
+  "The user's checks after the build"); the panel's Claude with no working folder and no prompt
+  suggestions (T110); a second panel conversation closing the first (T105); `open --main` with Layout
+  forced each way (T059); pinning the shortcut to the taskbar; the message box under pythonw (the
+  tests patch it).
+- **Not yet looked at by the user:** the theme's captures (`data/design/theme/`, `index.html` lists
+  them); the light look; the game's actions in Find (`data/design/actions/c1/fix1/index.html`); the
+  4K tab by eye.
+- **The actions list's start-up step, timed three times:** right after a Windows restart (a cold
+  cache), while the game is loading, and in the PU. Each: `python dashboard/scdash.py stop`, delete
+  `dashboard/data/rig/actions.state.json`, `python dashboard/scdash.py start`, then read
+  `actions.took_ms` from `status --json` and the "actions list: built" line in
+  `dashboard/data/service.log`. Targets: under 3 s and 100 MB (over 3 s is reported, not a failure).
+- **The verdict:** a session flown with the dashboard running, and what to change.
+
+Not to ask for: **a rotation while the window is open,** by the user's choice (2026-11-30, about
+11:28 AM: setting portrait just right took a while, and they don't want to change it). Settled: a
+`stop` stays stopped for ten minutes through the task's relaunches (2026-12-02, by the lead, three
+relaunches **[seen in `data/service.log`]**), and a sign-in brings the service back (2026-11-29
+**[seen]**).
+
+### Known limits and open points
+
+None of these blocked a commit. Grouped as the history grouped them; its "Left open" names the
+notes each came from.
+
+**The service and the logic:**
+
+- **Liveness costs a little at idle** (T141, measured by its review T143 **[seen]**): about 3 more
+  wake-ups a second, 0.16 % of one core quiet against 0.08 % before, within "effectively zero". One
+  timer doing both jobs would take one back ("Liveness follows the main loop").
+- Rare disk writes still run under the main lock (`unmapped.json`, a session summary, `run.json`, a
+  damaged file's rename): none was measured. A change in flight at the moment of a stop is saved,
+  but its client may see a dropped connection (read in the code, not seen).
+- Documented limits of the name hiding: an overlapping pair of names still reads "another
+  player-Jones"; duplicate keys in `plan.json` are not counted; in a contract against a player,
+  every objective outside the known tables is withheld (it fails closed, by design).
+- `timeline`, the local console tool, still prints shard names, by decision.
+- Left by 6b-B's review (BUILD-HISTORY, "The work queue, in order", item 9; read from the code on
+  2026-12-02, not run): a misspelled top-level key such as `"Telemetry"` in `config.json` is only an
+  unknown setting, so the reader stays on (`config.telemetry_setting` looks for `"telemetry"`
+  alone); and no test pins that the reader's reason is cleaned and cut to 120 characters before it
+  is logged (`Service._ro_reason`; `tests/test_readouts_service.py` has no 120).
+
+**The page:**
+
+- With three alerts and a hand pick, Idle (1080x1920, terminal on) scrolls by 11 px and Preflight
+  (1920x1080, terminal on) by 4 px (review T100; scrolling is the designed fallback). At 760 to 820
+  px wide with the longest names and no balance, the strip's ship takes a fourth row; nothing paints
+  past its box (T142).
+- The ship band's figures stay proportional: this face's tabular digits are wider than its "8", and
+  at 1080 the widest speed would take a third line (T142, measured).
+- **The mockup's icons in the strip's place and ship cells** are not drawn, by T142's choice
+  ([`STATE.md`](STATE.md), "`strip`"): not yet put to the user.
+- Fixed but not looked at again: nine quick timers in the panel (the list scrolls at 280 px), a
+  change that is never answered (an 8 s limit).
+- Salvage has no real data: no log of a salvage session exists, so it is seen only as a hand pick.
+  No real mouse beyond the user's own use (which found the rig head's overlap, fixed in `6fa5dd9`).
+
+**The rig reference** ([`design/rig/PASS.md`](design/rig/PASS.md) has every decision with its
+measurement):
+
+- Nothing seen on the real panel, and not shown to the user in both orientations (BUILD-HISTORY §4
+  item 18); no real three-line band (a 48 px alert stood in). Since T144 (headless, band on): Grip
+  front's rows are all in sight on the side monitor with the terminal on under Flight, Mining and
+  Salvage (with 80 px or more less height, 19 to 22 of 22, beside the diagram: T150), and still
+  scroll on the main screen with the terminal on (accepted, PASS.md D1); the small tabs (1280x720,
+  820x1000) scroll as a whole with the diagram at its floor or larger.
+- Left by review T148, low: on the main screen with the terminal off, a page's first layout at a new
+  size takes 260 to 440 ms where the wide fallback searches widths (9 to 20 ms before; the side
+  monitor 5 to 42 ms), so dragging a window's edge can stutter: stop the search once rows in sight
+  fall, or search by halves. The scroll arrangement's scale is not monotonic with height (Right
+  module larger at a 120 px alert than at 100). Tall's last fallback draws at exactly `p.least`
+  where the width would allow more.
+- Kept by decision: text inside the art stays raster (the device's own engravings; every fact is
+  also in type at 18 px or more); diagrams at 2x stay soft; Grip front on the main screen with the
+  terminal on scrolls by a few rows (PASS.md D1).
+
+**The window and the logon task:**
+
+- One case left by reasoning: between the last look at the process table and `WM_CLOSE`, the
+  window's process could end and its id go to a new process with a window of the same handle value.
+- **Displays at other scales** (the side-screen fix's review T099, findings 6 and 7, left open by
+  the lead: both of the user's displays are at 100 %). `_scaled_rect` places another display against
+  the primary's near edge; Chromium's own rule [ref: `ui/display/win/scaling_util.cc`, fetched
+  2026-11-30] keeps a display lined up by its far edge when the far edges meet and keeps the offset
+  as a share of the edge. Under the code's estimate the window lies on the side in all 6,432 made-up
+  layouts the reviewer ran; under Chromium's rule 6,414, with 18 ties (main 100 %, side 200 %, ends
+  lined up) that a nearest-display tie-break could send to the main screen; with the main at 125 to
+  200 %, full screen still lands on the side but the window after F11 runs off the side's bottom.
+  Whether Chromium reads the switches in physical or scaled pixels is still open (BUILD-HISTORY §14
+  item 2; "Stage 4: the window"): read in physical pixels, 1,440 layouts would go full screen on the
+  main screen. If the user ever changes a display's scale: make `_scaled_rect` follow Chromium's
+  rule, and check on the real displays.
+- The task's accepted limits (T051): "Stage 4: the logon task", **Known limits**.
+
+**Tests:**
+
+- Flaky under load, each passing alone: `test_page_browser` "travel overflows its region by 15 px"
+  (seen by four builders before the fit fix `48f769a`; not seen since),
+  `test_page_rig.test_every_number_sits_on_its_mark` (before a wait fix landed), and
+  `test_terminal_switch.OnAndOff.test_2_off_with_the_standin_running` ("the stand-in outlived the
+  switch": once in a whole-suite run at -j 6 on 2026-12-01, 3 of 3 alone right after).
+
+**Tools and reference:**
+
+- Left by T014: `free_port()` in the test helpers closes its socket before the instance binds
+  (narrow, never seen to fail); no test checks `_meta.generator`, which any edit of
+  `build_reference.py` moves in every table (only `--check` says so); no real launch in the default
+  suite takes the breakaway path (a mocked test covers it); the test run's job cannot hold what the
+  Task Scheduler starts **[verify]**, so no test may use the real task (the seam `SCDASH_SCHTASKS`
+  makes sure of it, `test_task.Net`); the catalog reader follows `gamedata.py`'s writer, not strict
+  Markdown, for a backslash right before an escaped pipe (no row has one).
+- The rig data's code hash agrees across Python versions by construction only: Python 3.12 is the
+  one version it was run on.
+- The guard, by its review (T035): a sub-agent can write its own `.wrote` record and so open any
+  file at its cap; `check` never reads a transcript.
+- The privacy scan helper does not catch text inside an APNG frame's image data, on purpose
+  ([`../prompts/CLAUDE.md`](../prompts/CLAUDE.md#how-a-crew-build-is-run)). It and
+  `tests/test_privacy.py` learn the user's handle and ids from the local logs: on a PC with no logs
+  they know only the Windows user and PC names.
 
 ## Module map
 
@@ -69,7 +252,7 @@ Three rules that hold for everything in this folder:
 | `scdash/events.py` | Record to typed event, one kind per marker; the key table; `EventParser`; `session_id()`. Several line patterns and the notice cleaning adapted from CSR. |
 | `scdash/state.py` | Events to state (`State.apply`, `build_state`), `clock_facts(state, now)`. Part adapted from CSR. |
 | `scdash/names.py` | `LocationNames`: display names from `reference/locations.json` (owned by another agent), raw code when unknown. |
-| `reference/` | Generic game data, generated by `reference/build_reference.py` from the installed game's files (`--check` says whether it is current; a run takes about a minute and peaks near 520 MB). `<name>.json` is output only, `<name>.hand.json` is the only place anything is typed. Tables: `locations` (codes, names, positions), `resources`, `ores` (each cluster preset's `clustering`, and `alone`: the reading of a ship rock that does not always cluster), `salvage` (since T063: what the same placement presets put out for salvage, and the readings a scan can give at each spot of `ores`; no hand file; see design/scan/SCAN.md), `refineries` (yields, and `places` with a refinery), `controls` (per operator mode, from the card tables), `ships` (classes as the log prints them, cargo, the fleet's jobs), `contracts` (kind, view and on-foot or in-ship per contract; **`_meta.lookup` is the order a reader must follow**), `shops` (kind, and a place only when the name is unique to one). Prices are built too but live in the git-ignored `data/reference/prices.json`; only `--fetch` goes online. Loaded sizes after `json.load`: ships 1.1 MB, contracts 2.3 MB (1.2 MB slimmed), shops 0.3 MB, prices 1.0 MB. `scdash/refdata.py` loads the second-round tables, each when first needed. |
+| `reference/` | Generic game data, generated by `reference/build_reference.py` from the installed game's files (`--check` says whether it is current; a run takes about a minute and peaks near 520 MB). `<name>.json` is output only, `<name>.hand.json` is the only place anything is typed. Tables: `locations` (codes, names, positions), `resources`, `ores` (each cluster preset's `clustering`, and `alone`: the reading of a ship rock that does not always cluster), `salvage` (since T063: what the same placement presets put out for salvage, and the readings a scan can give at each spot of `ores`; no hand file; see design/scan/SCAN.md), `refineries` (yields, and `places` with a refinery), `controls` (per operator mode, from the card tables), `ships` (classes as the log prints them, cargo, the fleet's jobs), `contracts` (kind, view and on-foot or in-ship per contract; **`_meta.lookup` is the order a reader must follow**), `shops` (kind, and a place only when the name is unique to one). Prices are built too but live in the git-ignored `data/reference/prices.json`; only `--fetch` goes online. Loaded sizes after `json.load`: ships 1.1 MB, contracts 2.3 MB (1.2 MB slimmed), shops 0.3 MB, prices 1.0 MB. `scdash/refdata.py` loads the second-round tables, each when first needed. Each table's caveats: "Reference data: what a reader must know" below. |
 | `SURVEY.md` | What salvage, hauling, combat and missions leave in the log, with how each item is known, and the checks to run on new sessions. Stage 3's events come from it. |
 | `scdash/refdata.py` | `RefData`: loaders for the second-round reference tables, each read when first needed and kept slim (contracts by the lookup order in `_meta.lookup`, ships, shops, resources, controls, ores, salvage, refineries, and prices when the git-ignored file exists). About 2.5 MB in all. `spot_scan(spot)` and `salvage_scan(spot)` (T063) are the scan readings lists' lookups, cached per spot: salvage.json read slim is about 110 KB (146 KB peak while read, 3 ms, 2026-12-01), and `spot_scan` over all 79 spots 15 ms. The Salvage view now loads the ores table too, to find its spot (`views._spot`). |
 | `scdash/law.py` | The shapes of the notices and contracts that can name a player (law, comms, party and group, the party and friend toasts, money transfers, service beacons and their objectives, player bounties), read from the game's own text and marked seen or not; the game's crime names; the game's nameless texts of these families (`NAMELESS_TEXTS`, keyed by `global.ini` key); which contracts name a player (`player_contract()`: "beacon", "bounty", False or None when nothing is known) and how their titles and objectives are worded (`PLAYER_TITLES`, `PLAYER_OBJECTIVES`, `NEUTRAL_OBJECTIVES`); and the rules for what may be learned as a handle: `learnable()` for a name slot (handle-shaped, `HANDLE_CHARS`, which the scrubber's lookup of forgotten names uses too; not a word of the game or a plural of one; not on a short stoplist), `guessable()` for a guess (also no word of the game's notices). The parser's patterns are `events.NAMED_NOTICES` (worded without the name), `events.TOAST_TITLES` (every title's family) and `events.FAMILIES` (an unknown shape: the family's neutral text, counted). |
@@ -91,6 +274,23 @@ Three rules that hold for everything in this folder:
 scdash` finds the package because a package directory wins over a module file of the same name;
 that needs `scdash/__init__.py` to exist. `tests/test_timeline.py` runs the script from the root
 and from inside `dashboard/` to prove it.
+
+## Reference data: what a reader must know
+
+The caveats of each table `reference/build_reference.py` writes (moved here on 2026-12-02 from the
+plan's section of the same name, now in [`BUILD-HISTORY.md`](BUILD-HISTORY.md)). Everything
+committed is read from the game's own files, except the UEX yield rows named below.
+
+| Table | The caveat |
+| --- | --- |
+| All of them | A generator run took about 80 s and 520 MB before 2026-11-28 (35 s that day). It goes online only with `--fetch`, never with `--check`. `_meta.inputs` covers every hand file and the card tables of `tools/regen_cards.py` (as Python parses them, so a comment there moves nothing); `tests/test_reference.py` fails while it is stale. On 2026-11-28 a rebuild took 35 s and `--check` 37 s, game closed (memory not measured). |
+| Salvage readings (`salvage.json`, T063) | Made from the mining placement presets' four `Salvage_` groups (22 of 49 presets): 25 classes, readings at 56 of the 79 ore spots, and every preset's in `any`. That a group reads the sum of its pieces is [ref], not seen. `clustering` (`probabilityOfClustering`) is kept as the record gives it: 25 and 40 on the Legendary and Epic rock presets, 0.1 to 0.8 on the hull pieces', whose scale is not known [verify]. The one test made of it is "under 100", which gives the lone rows: a hull piece at 2,000, and in `ores.json` the `alone` reading of 10 Legendary and Epic rock classes, never in `sizes[]`. The cargo containers' 1,700 is listed because it equals the Avenger Titan derelict's; whether a ping shows a container that way is [verify]. Terminus lists Stanton's salvage and belt rocks because the game's own `pyro6.socpak` binds Yela's belt preset there [game]; whether that ring spawns in play is [verify]. No hand file. |
+| Contract kinds | **The lookup order is in the file's `_meta.lookup`, and readers must follow it** (`refdata.contract()` does): the contract name, then the generator when all its contracts agree, then the title, then the rules, then "mission" and the unmapped list. Unverified: that a legacy contract prints its generator's name in the marker line. |
+| Ships | Cargo is counted in 1.25 m grid cells. Many ships carry their grid outside the default loadout, in a vehicle definition this build stores encrypted; there the cargo comes from the one cargo-grid record named for the class (`cargo_how` says which) **[verify]**. All 11 fleet ships resolve. 226 classes have several grids named for them and carry no figure. |
+| Shops | Of 310 shop names, 110 are shared across a chain, so for those the place is the last inventory location in the log. |
+| Refining | The game's records hold no numeric cost or time for a method, only a speed and a yield grade with text; nothing was invented. Levski has the shop but not the amenity. `refineries.json` carries UEX yield rows in git, and the user decided on 2026-11-27 that they stay (BUILD-HISTORY §15). |
+| Prices | `data/reference/prices.json`, git-ignored because prices age by the day: built from UEX's tables saved on 2026-11-27. A copied snapshot file gets a new date, and `--check` then says the prices would change. |
+| Controls per mode | The choice of controls is in `controls.hand.json`, each marked flown, unverified or trial as root [`../CLAUDE.md`](../CLAUDE.md) has it. The wording is read from `tools/regen_cards.py` without running it. |
 
 ## Running
 
@@ -271,7 +471,7 @@ Every event is a frozen dataclass with `session` (the backup name the game gives
 **Life cycle** (`Service.run()`, the docstring of `service.py` has it in full):
 
 1. `run --background` with `data/stopped.json` present exits 0 at once: a `stop` stays stopped
-   until `start` removes the marker (PLAN §6). A foreground `run` ignores the marker.
+   until `start` removes the marker (BUILD-HISTORY §6). A foreground `run` ignores the marker.
 2. The named mutex (`Local\scdash-<hash of the data folder>`) or exit 1. The OS drops it when the
    holder dies, so a crash never blocks a start; a stale `run.json` decides nothing.
 3. Something answering on 127.0.0.1:<port> before the bind, or a failed bind: exit 2, with the
@@ -359,7 +559,7 @@ the first copy never replaced),
 `sessions/<start>_<build>.json` (newest 500 kept; an undated `session-<hash>` name counts by its
 file time), `service.log` (1 MB, one rotated copy), `config.json` (the user's: read, and since
 settings stage S3 one key of it written on `POST /api/settings`, "The settings pop-up" below),
-`plan.json` (Claude's, read only, PLAN §10). Every JSON file goes through `server.json_text()`,
+`plan.json` (Claude's, read only, BUILD-HISTORY §10). Every JSON file goes through `server.json_text()`,
 so no text it holds can make it unsaveable (a lone surrogate becomes U+FFFD, a NaN null).
 
 **Nothing is written through a link.** No write, sweep or prune goes through a junction or
@@ -452,7 +652,7 @@ verdict on a fresh stamp (review T143's confirming round, shown with a forced in
 **What it costs at idle [seen, T143, a real `run`, no game, no page]:** about 3 more wake-ups a
 second (the watchdog's look and the wait's slices): over 60 s quiet, 0.08 % of one core and 6.2
 context switches a second before, 0.16 % and 8.9 after; over 240 s with tests running beside it,
-0.15 % against 0.18 %. Still within PLAN §9's "effectively zero"; one timer doing both jobs (a
+0.15 % against 0.18 %. Still within BUILD-HISTORY §9's "effectively zero"; one timer doing both jobs (a
 watchdog that notices its own gap after a sleep, instead of the slices) would take one wake-up back.
 
 **Where later stages hook in:**
@@ -488,11 +688,11 @@ covers nothing else. A stream that stays open but carries neither a state nor a 
 33 s (two keepalive intervals and 3 s) counts as gone too: the banner goes up at once and the
 page opens a new stream 5 s later.
 
-**The follower across a real game launch** (PLAN §8, §12 stage 2) was proved with the stage 1
+**The follower across a real game launch** (BUILD-HISTORY §8, §12 stage 2) was proved with the stage 1
 follower on 2026-11-27 at 12:57 PM, and with the service itself that evening: it followed a
 first launch that began with no `Game.log` at all, and a second launch at 6:13 PM where the game
 emptied the log in place under the same file id and the backup appeared at the old session's
-full size (PLAN §8 has the figures and the lines). The service logs what the proof needs to `data/service.log`: `log facts (...)` lines with the log's size, file
+full size (BUILD-HISTORY §8 has the figures and the lines). The service logs what the proof needs to `data/service.log`: `log facts (...)` lines with the log's size, file
 id, volume, created and modified times and first line, at start, when the game appears and ends,
 when the log is emptied and when a new session begins; `the session ... ends in the same file,
 read to offset N`; `a new session starts in the log at offset 0: first line ... (was ...)`; and
@@ -509,7 +709,7 @@ Windows' own counters (`Win32_PerfFormattedData_PerfProc_Process`) gave the same
 set to the kilobyte. Each run used a temporary data folder, a free port and a stand-in "game"
 process (a renamed copy of `PING.EXE`). Scripts were scratch files.
 
-| What | Measured | Budget (PLAN §9) |
+| What | Measured | Budget (BUILD-HISTORY §9) |
 | --- | --- | --- |
 | Idle, no game, one page connected, 10 min | 0.47 s CPU = **0.078%** of one core; **23.4 MB** private working set, 35.0 MB working set, 25.2 MB committed | effectively zero; 30 MB |
 | Game "running": the afternoon log of 2026-11-26 written at its real pace (766 KB, 47 events, 30 state sends in the window), one page, 10 min | 0.69 s = **0.115%** of one core; **21.6 MB** private working set, 33.2 MB working set | 0.2%; 30 MB |
@@ -634,7 +834,7 @@ or None)`, `("add", timer)`, `("remove", "quick:<id>")`, applied by `apply_user_
     folder: a key nested 20 deep, a 70-character name and a 20 KB value were left out in one log
     line, an unshowable timer and an unusable pick were dropped, and `q1`, `q1`, `bad id!` were
     shown and stored as `q1`, `q1-2`, `q2`.]
-- **Saved at once after a change** (it is the only record, PLAN §7), **except while saves are
+- **Saved at once after a change** (it is the only record, BUILD-HISTORY §7), **except while saves are
   failing**: then only the loop tries again, every `state_save_seconds` (`_save_due`). Before,
   each change retried the save under the lock; a file held without delete sharing costs a save
   about 2 s of `atomic_write` retries, so changes made one after another waited on each other,
@@ -799,7 +999,7 @@ not called); "after" is this tree. The scripts are in the git-ignored
 `data/handoff/session4/wiring/` (`replay_run.py`, `rig_mem.py`) and `data/handoff/review/fix-stage2/`
 (`measure_idle.py`).
 
-| What | Before | After | Budget (PLAN §9) |
+| What | Before | After | Budget (BUILD-HISTORY §9) |
 | --- | --- | --- | --- |
 | Idle, no game for the instance, one page connected, 300 s (both at once) | 0.39 s CPU = 0.130% of one core; 24.4 -> 24.3 MB private | 0.25 s = 0.083%; 24.2 -> 24.1 MB | effectively zero; 30 MB |
 | Replay of the 5:20 PM session of 2026-11-27 (744 KB, 46 min) at 20x, one page, both at once | 0.46% of one core over 138 s; 23.8 MB at start, 25.1 peak | 0.59%; 24.5 MB at start, 26.8 peak, 26.0 at the end (the Mining view's tables loaded) | none set |
@@ -1241,7 +1441,7 @@ the stream connected), 60 s, the whole Edge process tree read from Windows' proc
 and after (`data/handoff/session4/views/measure_idle.py`), with the game running on the PC and
 other agents at work:
 
-| View | CPU | Private working set, whole tree | Budget (PLAN §9) |
+| View | CPU | Private working set, whole tree | Budget (BUILD-HISTORY §9) |
 | --- | --- | --- | --- |
 | Now | 0.41 s = 0.63% of one core | 132 MB (9 processes; 302 MB private bytes) | 250 MB |
 | Mining | 0.59 s = 0.93% of one core | 133 MB | 250 MB |
@@ -1284,7 +1484,7 @@ with the stream silent past its hold (no band, no balance). 60 s each, two runs 
 Edge process tree read with psutil (user plus system CPU, private working set as its USS), another
 builder's tests running beside it:
 
-| Page | CPU | Private working set, whole tree (private bytes) | Budget (PLAN §9) |
+| Page | CPU | Private working set, whole tree (private bytes) | Budget (BUILD-HISTORY §9) |
 | --- | --- | --- | --- |
 | Now, the band changing once a second | 0.77 s = 1.28%, then 0.55 s = 0.91% of one core | 135 MB, 139 MB (344, 347 MB) | 250 MB |
 | Now, no readings | 0.23 s = 0.39%, then 0.36 s = 0.60% | 140 MB, 140 MB (352, 351 MB) | 250 MB |
@@ -1357,35 +1557,16 @@ wrapper put in before the page's script); the payload's fields the page did not 
 ([`STATE.md`](STATE.md) now says for each whether and where it is drawn; `service.log_found` is
 drawn in the feed's empty line).
 
-- **The mockup's icons in the strip's place and ship cells** are not drawn ([`STATE.md`](STATE.md),
-  "`strip`", 2026-12-01): not put to the user.
-- **A hung main loop whose web server still runs looks live** (page follow-up, 2026-11-28). The
-  keepalive is an event the page hears (`server.Hub.keepalive_event()`): with neither a state nor
-  a keepalive for two intervals plus 3 s (33 s at the default 15 s), the page raises its banner at
-  once and opens a new stream 5 s later. So a hung service whose stream carries nothing is seen,
-  but the keepalives come from each page's own thread in the server, and they keep coming while
-  the main loop is stuck. T141's change (2026-12-01, in the tree and not yet reviewed when this was
-  written) has the state stream ended within a second of a stall and new ones refused with 503
-  ("Stage 2" and `server.py`'s Hub); the page then raises its banner after 2 s and asks again every
-  5 s, the timer an HTTP error takes (`StaysAliveInTheBrowser.test_a_stream_refused_with_an_http_error_is_tried_again_after_5_s`).
-  Take this point out once that change is committed.
-- **The rig reference** has not been shown to the user in both orientations (PLAN §4 item 18).
-  Since T144 (2026-12-01, headless, band on, not yet on the real panel): Grip front's rows are all in
-  sight on the side monitor with the terminal on under Flight, Mining and Salvage (with 80 px or more
-  less height, 19 to 22 of 22, beside the diagram: T150), and still scroll
-  on the main screen with the terminal on (accepted, PASS.md D1); the small tabs (1280x720,
-  820x1000) scroll as a whole with the diagram at its floor or larger instead of drawing it at 0.4x
-  to 0.76x with numbers piled on each other.
-- **Not checked** (2026-12-01): the views on the side monitor by the user (connected since
-  2026-11-30; only the first window was seen there, moved by hand); a real mouse beyond the user's
-  own use (which found the rig head's overlap, fixed in `6fa5dd9`); Salvage with real data (no log of
-  a salvage session exists: it is seen only as a hand pick); the 4K tab by eye.
+Settled on 2026-12-02 and taken out: a hung main loop whose web server still runs looking live
+(T141's change is on `main`, `bb4caad`: "Liveness follows the main loop", in "Stage 2"). The
+points still open, this section's among them, are in "What is still open" at the top of this file
+(since 2026-12-02).
 
 ## Stage 4: the window (`open`, `shortcut`, the window with the game), 2026-11-28
 
-The window half of stage 4 (PLAN §6, §11 "Opening the window", §12 stage 4): `open` and
+The window half of stage 4 (BUILD-HISTORY §6, §11 "Opening the window", §12 stage 4): `open` and
 `shortcut`, and since T007 the service opening the window when the game starts and closing the
-one it opened itself after the game exits (PLAN §6 "Follows the game", §8, §15). The logon task
+one it opened itself after the game exits (BUILD-HISTORY §6 "Follows the game", §8, §15). The logon task
 (`install`, `uninstall`) is not part of it.
 
 **One way to open the window** (`window.open_window`). `open` and the service both call it, so
@@ -1575,7 +1756,7 @@ monitor left of the main screen in portrait: `--window-position=-980,340 --windo
   went full screen on the side display and the page got 1080x1920, from a fresh profile and from
   profiles remembering a window on the main screen (normal or maximized) or the real profile's
   placement **[seen 2026-11-30, T008]**. Whether Chromium reads the switches in physical or scaled
-  pixels is still open (PLAN §14 item 2): both displays were at 100 %, where the two readings
+  pixels is still open (BUILD-HISTORY §14 item 2): both displays were at 100 %, where the two readings
   agree. `--main` keeps a window on the main screen. `inside_point()`, the point it used before,
   was removed (T098). The Layout setting changes nothing here (T059): the window is the display,
   full screen, the setting only picks the page's layout, and "Follow the window" is the one that
@@ -1616,7 +1797,7 @@ the process's creation), so a left-over file does not spoil ownership.
   bad key in a settings block takes its own default with a note and keeps the rest of the block
   (`config._check`); before, the whole block took its defaults. A key a block does not have
   (`"with_gmae"`) is ignored with a note, as one at the top level is; before T041 it was dropped
-  without a word (T037 finding 5). The user's choice (PLAN §15: yes
+  without a word (T037 finding 5). The user's choice (BUILD-HISTORY §15: yes
   to both) is set in the live `data/config.json` by the lead. With one display: the user's answer
   (2026-11-28, about 2:15 PM, through the lead) is "Only on a side display", so the live config
   gets `"side"` once this stage is reviewed; on one screen they open the window with the
@@ -1645,7 +1826,7 @@ the process's creation), so a left-over file does not spoil ownership.
     sees opens a window. T037 recommended it: whether a window opened then takes the focus from
     the game has not been checked, and after minutes of flying Windows' foreground lock may have
     run out; the lead restarts the live service after commits. It is put to the user; `True`
-    brings back the opening, with its reconnect wait for the old page (PLAN §11), and the tests
+    brings back the opening, with its reconnect wait for the old page (BUILD-HISTORY §11), and the tests
     of that path run with it switched on (`GameCase.open_at_service_start`).
   - **"An opener is deciding"** is a flag (`_opening`), set by `game_started()` and cleared in
     the opener's own last locked step (or, on an early way out or an error, in its `finally`,
@@ -1654,7 +1835,7 @@ the process's creation), so a left-over file does not spoil ownership.
     (T037 note 10), and an early way out never set one.
 - **Ownership,** in memory only: (pid, creation time, name) of the process started, when the
   opener says `owned`. A restarted service owns nothing. A record on disk was considered and
-  dropped: `data/` is writable by every account (PLAN §8), and the record would choose whose
+  dropped: `data/` is writable by every account (BUILD-HISTORY §8), and the record would choose whose
   windows get closed. A launch that is not its own leaves an earlier record as it was.
 - **Closing,** `close_after_game_minutes` after the game process went; the game coming back drops
   the pending close. `tick()`, each turn of the main loop (which wakes for it: `next_due()`):
@@ -1674,7 +1855,7 @@ the process's creation), so a left-over file does not spoil ownership.
   - What is left [by reasoning]: between that second look and `PostMessageW` the process could
     end and its id go to a new process owning a window with the same handle value. Without a
     handle to the process, which would pin the id, it cannot be closed off entirely.
-- **Held while the terminal is in use** (stage 4b-C, PLAN §12 "The window must not close under a
+- **Held while the terminal is in use** (stage 4b-C, BUILD-HISTORY §12 "The window must not close under a
   conversation"): with the terminal on, the service gives `GameWindow` the terminal's `busy()` as
   `hold`, through its constructor (the window is made after the terminal). A close that is due
   while it says yes sends nothing, is looked at again `HOLD_SECONDS` (60 s) later, and writes one
@@ -1756,16 +1937,17 @@ are in `.claude/scbot/notes/T008/`):
 - **Memory [seen]:** the window's whole tree (8 processes) had 117 MB private working set on Now
   and 130 to 132 MB on the rig reference (a scratch profile's window, full screen on the side,
   150 s each), the user's own window 130 to 140 MB over 335 s; private bytes 294 to 338 MB.
-  PLAN §9's budget is 250 MB.
+  BUILD-HISTORY §9's budget is 250 MB.
 - **Online [seen]:** a fresh profile held TCP 443 connections to four outside addresses (listed
   in T008's notes; not in Windows' DNS cache, so their names were not read) from about 10 s to
   2 min after its start, and none later; the user's long-used profile had none over 335 s (only
   127.0.0.1:47826). Both bound UDP 5353 (mDNS).
 
-**Unverified until checked by hand or with the side monitor:**
+**Unverified until checked by hand or with the side monitor** (each is also in "Only the user can
+check", at the top of this file):
 
 - With the game in front: that the window the service opens takes neither focus nor stick input
-  (PLAN §12 stage 4). Nothing in `launch()` is about focus (no start-up show state). **[seen
+  (BUILD-HISTORY §12 stage 4). Nothing in `launch()` is about focus (no start-up show state). **[seen
   2026-11-30, T008, the game not running: started from the crew's shell, every window took the
   foreground, from another Edge window and from a plain Tk window, also with a `SW_SHOWNOACTIVATE`
   start-up state, so that is not the remedy. The Tk window, started the same way, took it too:
@@ -1774,11 +1956,12 @@ are in `.claude/scbot/notes/T008/`):
   T008's notes). The harder case, a service started mid-flight, opens nothing by itself since T041
   (`OPEN_AT_SERVICE_START`): check that case before switching it on.
 - The second display: full screen in landscape (the side monitor stood in portrait, where it was
-  seen), and whether a full-screen window follows a rotation made while it is open (PLAN §11): the
-  user's check. Whether Chromium reads the switches in physical or scaled pixels (above).
+  seen): the user's check. Whether a full-screen window follows a rotation made while it is open
+  (BUILD-HISTORY §11) is not checked, by the user's choice (2026-11-30). Whether Chromium reads the
+  switches in physical or scaled pixels (above).
 - Pinning the shortcut to the taskbar, and the message box under pythonw (the tests patch it).
 
-**Left in stage 4:** the user's checks above (the game in front, a rotation). The logon task was
+**Left in stage 4:** the user's checks above (the game in front, full screen in landscape). The logon task was
 installed for real on 2026-11-28 ("Stage 4: the logon task" below).
 
 ### A browser tab instead of the window
@@ -1804,14 +1987,14 @@ browsers' documented behavior, not tried in a tab yet]:
   itself if the browser dropped it. Exempting `127.0.0.1` from sleeping tabs in Edge's settings
   avoids the freeze.
 - **The viewport is smaller than the screen** by the browser's own bars (about 130 px of
-  1080), and the user's extensions run in the page and can read it, token included (PLAN §9).
+  1080), and the user's extensions run in the page and can read it, token included (BUILD-HISTORY §9).
   The page's builders captured it at tab sizes too (1920x950, 2560x1300, 1280x720, 820x1000 and
   a 4K tab, headless), and a window of 3000x1700 or more is zoomed 1.5 as a whole ("The page
   (stage 3)" below).
 
 ## Stage 4: the logon task (`install`, `uninstall`, `start` through it), 2026-11-28
 
-PLAN §6 "Starts by itself" and "One way in", §7, §14 item 1, §15 (the user agreed on 2026-11-27
+BUILD-HISTORY §6 "Starts by itself" and "One way in", §7, §14 item 1, §15 (the user agreed on 2026-11-27
 that Claude registers the task once it is built and tested, tells them, and shows them
 `uninstall`). `scdash/task.py` and four commands of `scdash.py`. Built and tested against a
 stand-in scheduler (T022). **Registered for real on 2026-11-28 at 8:08 PM** ("SC Dashboard"): the
@@ -1832,7 +2015,7 @@ read-back of this definition, the priority it gives, a `stop` that stays stopped
 - `Settings`: `ExecutionTimeLimit` PT0S, `DisallowStartIfOnBatteries` and
   `StopIfGoingOnBatteries` false, `MultipleInstancesPolicy` IgnoreNew, `AllowStartOnDemand` true
   (`start` needs `/Run`), `Enabled` true. No `Priority`: the scheduler's default is said to be
-  below normal (PLAN §14 item 1, [verify]); the service sets its own below-normal priority anyway.
+  below normal (BUILD-HISTORY §14 item 1, [verify]); the service sets its own below-normal priority anyway.
 - One `Exec`: `pythonw.exe` beside the running Python (no `pythonw.exe`: refused, since
   `python.exe` would open a console window at every sign-in), arguments
   `dashboard\scdash.py run --background` (plus `--data "<folder>"` for another data folder, quoted
@@ -1877,7 +2060,7 @@ non-ASCII path is [verify]: a path the scheduler cannot write back would read as
 - The read-back differs (or cannot be read): each field named, intended against found; the task
   is deleted again and a `task.json` that names a task removed, so nothing half right stays
   registered. Exit 1.
-- `/Create` refused (any non-zero exit: refused without elevation is the case PLAN §6 expects, but
+- `/Create` refused (any non-zero exit: refused without elevation is the case BUILD-HISTORY §6 expects, but
   the exit code cannot tell it from a definition the scheduler rejects): a shortcut
   `<task name> service.lnk` in the user's Startup folder (`winutil.startup_folder()`,
   FOLDERID_Startup, [seen] to be `%APPDATA%\...\Startup` here), same target, arguments and working
@@ -1948,7 +2131,9 @@ with spaces works; that a non-admin may register the self-naming logon trigger; 
 looks like for this definition (an unexpected normalization would read as a difference, and
 `install` would remove the task again and name the field); whether the scheduler lowers the task's
 priority itself; whether a window the service opens stays inside the task's job. Only the user can
-report the sign-out and sign-in test and that a `stop` is still stopped ten minutes later.
+report the sign-out and sign-in test and that a `stop` is still stopped ten minutes later (both seen
+since: a sign-in brought the service back on 2026-11-29, and a `stop` stayed stopped for ten
+minutes on 2026-12-02; "What is still open").
 
 **Known limits** (the review T051, accepted): a data folder or Python path with a letter outside
 the console's code page reads back as `?` and fails `install`'s own read-back, so the task is
@@ -2237,7 +2422,7 @@ the two).
 through `terminal_host.py`, the stand-in in `raw` mode as the program, a reader attached; private
 working set from `status`) [seen]:
 
-| What | Measured | PLAN §9 |
+| What | Measured | BUILD-HISTORY §9 |
 | --- | --- | --- |
 | The service, terminal on, no program yet | 23.4 MB (the terminal-off instance beside it: 25.9 MB; two processes differ by more than the terminal) | - |
 | The same instance with the stand-in running and quiet, a reader attached | 23.6 MB (+0.2 MB) | the terminal adds 5 MB at most |
@@ -2250,7 +2435,7 @@ working set from `status`) [seen]:
 
 ## Stage 4b-C: the window's key (2026-11-29)
 
-Only the dashboard's own window may reach the terminal (PLAN §15). **[`STATE.md`](STATE.md), "The
+Only the dashboard's own window may reach the terminal (BUILD-HISTORY §15). **[`STATE.md`](STATE.md), "The
 terminal", "The window's key", describes what a page must do to enter, each refusal and what the
 key does not stop**; this section is how the code keeps it. Built in a worktree (T027) beside
 settings S3, reviewed (T083: conformance, tests and mutations) and fixed the same day.
@@ -2468,7 +2653,7 @@ changes. app.js names no token and writes no color.
 **Measured** (2026-11-30, about 10:30 AM, the game not running, headless Edge, a real instance with the
 stand-in; scratch scripts in the T028 notes) [seen]:
 
-| What | Measured | Budget (PLAN §9) |
+| What | Measured | Budget (BUILD-HISTORY §9) |
 | --- | --- | --- |
 | The Edge tree's private working set, the Idle view, terminal off | 123.3 MB (8 processes) | - |
 | The same, terminal on and quiet | 139.5 MB: **+16 MB** | 40 MB added |
@@ -2841,7 +3026,7 @@ at. The script is `.claude/scbot/notes/T031/measure.py`, its output `measure.jso
 | C. On, `PlayedStream` at 15 a second, a new speed in every message (a message a second) | 0.589; again 0.523 | 26.8 to 27.0 MB; again 26.9 to 27.0 MB | 296; 296 | 0; 0 | `streaming`, 1 connection, 4,660 and 4,659 messages read |
 | D. On, `capture-20261128-013116.sctlm` (the first recording, on foot then in the Golem) at its recorded times, its first 300 s | 0.223 | 26.9 to 27.1 MB | 45 | 0 | `streaming`, 1 connection, 4,643 messages read |
 
-**Inside the budget** (PLAN §9: at most 1% of one core and 5 MB over A): the worst case, C, adds
+**Inside the budget** (BUILD-HISTORY §9: at most 1% of one core and 5 MB over A): the worst case, C, adds
 0.41 to 0.48% of one core (C's two runs against A's two) and 0.0 to 0.3 MB. A stream that is
 announced but refused (B) costs nothing measurable (0.117% against 0.110 to 0.113%), and the real
 recording (D) adds about 0.11%: its model changed 45 times in 300 s. No run wrote `state.json`
@@ -3036,7 +3221,7 @@ step `off` too, so that peak is not the step's [seen; its cause not looked into]
 ## The light look (2026-11-28, settings stage S1)
 
 Built from [`design/settings/SETTINGS.md`](design/settings/SETTINGS.md), stage S1, with the user's
-answers of about 2:15 PM (PLAN §15): the small status marks on the light ground are the 4.6:1
+answers of about 2:15 PM (BUILD-HISTORY §15): the small status marks on the light ground are the 4.6:1
 shades, the alerts keep their own colors on their dark fills, and the diagram's changed numbers
 get a ring in both looks. One more key, `theme.appearance` in `data/config.json`: `"dark"` (the
 default), `"light"` or `"system"`. The pop-up that will set it is stage S3; today it is set in the
@@ -3204,7 +3389,7 @@ while the game ran), the side monitor, a change of Windows' app mode.
 ## The frame (2026-11-29, settings stage S2)
 
 Built from [`design/settings/SETTINGS.md`](design/settings/SETTINGS.md), "Layout" and stage S2, to
-the user's answers of 2026-11-29 (PLAN §15): a layout forced on a window of the other shape is
+the user's answers of 2026-11-29 (BUILD-HISTORY §15): a layout forced on a window of the other shape is
 drawn smaller and whole, with a note giving the percentage (question 2), and "Portrait" never turns
 the picture (question 3). One more key, `page.orientation` in `data/config.json`: `"auto"` (the
 default), `"landscape"` or `"portrait"`. The pop-up that will set it is stage S3; today it is set
@@ -3502,12 +3687,12 @@ on another instance.
   (1.6 s for 2,000 characters before the fixes); `timeline` of a log of 20,000 names takes as
   long as the service's read of it (about 1.2 s, 3.8 s before in the same conditions).
 
-## What the logs showed that PLAN.md did not say
+## What the logs showed that the plan did not say
 
 Counts are from the 69 logs of 2026-11 (2026-11-05 to Game.log of 2026-11-27), marked [seen];
 my own readings are marked as such.
 
-- **Notice counts in PLAN §3 are physical lines.** Each notice is logged up to three times, so
+- **Notice counts in BUILD-HISTORY §3 are physical lines.** Each notice is logged up to three times, so
   "272 Contract Accepted" is 39 notices; Contract Complete 13, New Objective 85, Objective Complete
   33, refinery notices 8 single and 1 plural.
 - **`Spawned!` also marks the main menu**, at every launch and after every return to the menu. The
@@ -3569,7 +3754,7 @@ my own readings are marked as such.
   nothing moved. It is not the stock.
 - **`<SystemQuit>` reasons:** "Quit via console command" and "User closed the application" (12
   logs). 68 of 69 logs have one; the other is a 243-line launch that died at once.
-- **Disconnect causes** besides PLAN's: 41058 "Player Query failed" (once).
+- **Disconnect causes** besides BUILD-HISTORY's: 41058 "Player Query failed" (once).
 - **Quantum codes** come in more families than two: `NewBabbage_LOC`, `NavPoint_Dynamic_<n>`
   and `MISSION_QT_Quantum_Beacon_LongRange_<n>` (made per mission, never "unmapped"),
   `ObjectContainer_RestStop`, and `rs_ext_...` (gateways and stations). 4 of 83 arrival lines

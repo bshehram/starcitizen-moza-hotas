@@ -31,7 +31,7 @@ A `now` that is not a finite number from 1971 to 2099 does not raise: the last e
 stands in for it and `problems` names `"now: not a usable time"`.
 
 Every text has been through the state's scrubber: another player's name reads "another player",
-the user's handle "you", and no control or bidirectional character is left (PLAN §8). Every text
+the user's handle "you", and no control or bidirectional character is left (BUILD-HISTORY §8). Every text
 is at most 300 characters (`board.MAX_TEXT`; longer ones end in "…"). Every list is bounded.
 
 The service sends it as `board`, beside the stage 2 message parts (`service`, `clock`, `flags`,
@@ -48,7 +48,7 @@ itself. `state.alerts`, `state.timers`, `state.plan` and `state.view` stay empty
 | A time to show | `*_text` or inside a worded string: local time, `"10:24 PM"` on the same local day as `now`, else `"Nov 26, 4:21 PM"`. Dates are month first. |
 | A time for the record | `t`, `ready_at`, `cleared_at`, `updated`: ISO 8601 UTC with milliseconds, `"2026-11-27T00:20:00.000Z"`. |
 | A figure to show | A string, already worded: `"11,655"`, `"2.66"`, `"+8%"`, `"218,400"`. Never format these again. |
-| A fraction for a meter | `fill`: a number from 0 to 1 (set with `style.setProperty("--v", fill)`, PLAN §11). |
+| A fraction for a meter | `fill`: a number from 0 to 1 (set with `style.setProperty("--v", fill)`, BUILD-HISTORY §11). |
 | Nothing known | `null` for a value or a block, `[]` for a list. A block that is null is not drawn: no empty box, no zero. |
 | A tone | `"bad"` (red, octagon), `"warn"` (amber, triangle), `"ok"` (green, check), as the mockup's `alert--bad`, `alert--warn` and the check icon. |
 | A checklist state | `"done"`, `"now"`, `"next"`, `"later"`, `"failed"`: `obj--done`, `obj--now`, `obj--next`, the plain `obj`, and a failed row. Legs and steps use `"done"`, `"now"`, `"later"`. |
@@ -284,7 +284,7 @@ work order complete (green, 10 min), a blueprint (green, 5 min), pay (green, 2 m
 | `cleared_at` | When the notice cleared it, or null. |
 
 A notice clears a refinery timer only when its station matches and the timer's ready time is at
-or before the notice plus five minutes; with two at one station it clears the earliest (PLAN §7).
+or before the notice plus five minutes; with two at one station it clears the earliest (BUILD-HISTORY §7).
 The station matches only when the two names are the same place after normalizing (spaces, case,
 accents): "MIC-L1" does not match "MIC-L1 Shallow Frontier Station" unless the name table makes
 them one place. A quick timer drops out of the list 30 minutes after it is due.
@@ -537,7 +537,7 @@ null when the log named no place. The log records no kills on foot: show no tall
 | `controls` | Landing and loading. |
 | `unverified` | Sentences to show small when the view leans on an unverified shape (a haul). |
 
-No figure for what is aboard: the log cannot see cargo (PLAN §3).
+No figure for what is aboard: the log cannot see cargo (BUILD-HISTORY §3).
 
 ```json
 {"view": "cargo", "head": "Hauling Quartz · 2 stops",
@@ -1284,7 +1284,7 @@ them in either form is stage D's check by a person.
 
 ### The window's key (stage 4b-C)
 
-Only the dashboard's own window may reach the terminal (the user's decision, PLAN §15): the page's
+Only the dashboard's own window may reach the terminal (the user's decision, BUILD-HISTORY §15): the page's
 token keeps other web pages out, but anything that can load the page gets the token. So every
 terminal route but `enter` also needs a cookie that only the window's own browser profile holds.
 
@@ -1357,7 +1357,7 @@ ticket to its use (`windowkey.WindowKey`).
   wrong or doubled cookie is refused); it cannot get in. The window's own profile loads nothing but
   the dashboard.
 - A program running as the user can read the window's browser profile (the cookie) and the
-  private folder. No option stops that (PLAN §8).
+  private folder. No option stops that (BUILD-HISTORY §8).
 - Whoever holds the page's token can post tickets that are wrong: five in a row drop the tickets
   waiting, so a window opened in that moment starts locked and is opened again. It cannot get a key.
 
@@ -1382,7 +1382,7 @@ these events; a keepalive after `keepalive_seconds` with nothing written.
   piece but the newest holds at least 4 KB and the bound holds in memory too, whatever size the
   output comes in: 300,000 one-byte pieces at 256 KB, and 60,000 of 37 bytes at 2048 KB, stay
   within 1.25 times the bytes kept plus 64 KB (`StreamAlone`; the review found 25.8 MB for
-  262,144 one-byte pieces before the join [seen 2026-11-29, T065]). PLAN §9's 5 MB holds at
+  262,144 one-byte pieces before the join [seen 2026-11-29, T065]). BUILD-HISTORY §9's 5 MB holds at
   every `replay_kb`.
 - **One reader.** A new connection takes the stream at once; the one it displaces sends `taken`
   on its next turn and ends. The cap on connections is 4 (so a reloading page is never refused

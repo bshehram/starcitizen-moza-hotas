@@ -1,7 +1,7 @@
 # Actions in the rig reference: what is bound and what is not
 
 The implementer's brief for one feature of the dashboard's Rig reference section
-([`../../PLAN.md`](../../PLAN.md) §4 item 20). Written 2026-11-28 by the feature's designer, and
+([`../../BUILD-HISTORY.md`](../../BUILD-HISTORY.md) §4 item 20). Written 2026-11-28 by the feature's designer, and
 revised the same morning after the user answered its three questions (§11). Reviewed the same day
 by a second Architect (queue task T018), who then revised it to that review: §14 lists each finding
 and where it was applied. A Worker builds from this file; a reviewer checks the build against it.
@@ -75,10 +75,10 @@ bind.
 | This PC's Python is 3.12.10. It has no `compression.zstd` (that is in 3.14 and later). The `zstandard` package, 0.25.0, is installed; `tools/requirements.txt` lists it. | [seen 2026-11-28] |
 | The page already receives the running game's version: `state.session.version` is the log's `FileVersion:` line, the same string as `Version` in the game's `build_manifest.id`. | [seen] `scdash/state.py`, `tests/samples/*.log`. |
 | The service serves from `web/rig/` exactly `rig.json` and the images; each file at most 1 MiB. `Server.files` maps a request path to a file **under `web_dir`**, and the `Server` is not given the data folder. The service refuses changes until the log has been read once (`_first_read_done`). A message goes to the page only from `_publish`, which runs when `_dirty` is set or the board is due; `_wake` shortens the loop's wait and runs no turn; with no game the loop turns every 10 s. The service knows the repo's root (`config.REPO_ROOT`); the game's `LIVE` folder is `settings["live"]`, else `config.default_live()`. | [seen] `scdash/server.py`, `scdash/service.py`, `scdash/config.py`; read again by the review. |
-| Nothing in the service signals, suspends or ends a process, its own children included: `tests/test_service.py` `NothingEndsAProcess` scans every file of `scdash/` for `.kill(`, `.terminate(`, `TerminateProcess` and their kin, and fails on one. | [seen 2026-11-28 by the review] the test; PLAN §8. |
+| Nothing in the service signals, suspends or ends a process, its own children included: `tests/test_service.py` `NothingEndsAProcess` scans every file of `scdash/` for `.kill(`, `.terminate(`, `TerminateProcess` and their kin, and fails on one. | [seen 2026-11-28 by the review] the test; BUILD-HISTORY §8. |
 | Every test instance outside `test_wiring` is the real service started as a process (`scdash.py run --background --data <temp>`) by `tests/test_service_helpers.py` (`cli()`, `Instance.spawn()`), with a fresh data folder and no `live` setting: its `LIVE` is the real install. `replay` starts one the same way. | [seen 2026-11-28 by the review] the test helpers, `scdash.py`. |
 | On this install `build_manifest.id` was last written at 4:19:53 PM on 2026-11-27 and `Data.p4k` at 4:34:11 PM: the build file was in place 14 minutes before the archive was complete. | [seen 2026-11-28 by the review] the two files' times. A fresh install; the order during a patch is not known. |
-| A game file the service reads is opened with read, write and delete sharing: a plain open blocks another program's delete, rename, overwrite and swap of the file for as long as it is held. | [ref] PLAN §8, tested there on a scratch file by two agents, 2026-11-27. |
+| A game file the service reads is opened with read, write and delete sharing: a plain open blocks another program's delete, rename, overwrite and swap of the file for as long as it is held. | [ref] BUILD-HISTORY §8, tested there on a scratch file by two agents, 2026-11-27. |
 | Python's own exit codes: `sys.exit("text")`, which `gamedata.py` uses for every loader error, and an uncaught exception exit 1; a script that is not there and an argparse error exit 2. A `pythonw` child started with pipes, no window and below-normal priority has working `stdout` and `stderr`. | [seen 2026-11-28 by the review, this PC's Python 3.12.10] |
 | `dashboard/reference/build_reference.py` imports from `tools/gamedata.py`: `read_central_directory` (it needs the whole directory), `zstd_decompress` (it unpacks the game's record database with it), `cryxml_to_tree`, `build_info`, `LABELS_ENTRY`, `LIVE`. | [seen 2026-11-28 by the review] the code. |
 | The game's file writes mouse inputs in the `keyboard` attribute: *Weapon Preset - Fire* has `keyboard="mouse1"` and no `mouse` attribute; others have `lalt+mouse2` and `maxis_z` there. | [game] by the review. |
@@ -498,7 +498,7 @@ second. That is accepted in place of hashing the inputs at every start.
   read in pieces. **The Worker measures** the whole child (wall time and peak working set, from
   the service's side) with a warm cache and the game not running, and with the game running if
   it happens to be, and the service's own private working set before and after the step (budget
-  30 MB, PLAN §9). Targets for the child: under 3 s and under 100 MB. A cold cache (the first
+  30 MB, BUILD-HISTORY §9). Targets for the child: under 3 s and under 100 MB. A cold cache (the first
   run after a restart of Windows) and a game that is loading or in the PU are the user's to
   arrange: stage B's brief lists them under "With the user". The figures go into
   `dashboard/CLAUDE.md` with their date.
@@ -519,7 +519,7 @@ decides:
   stand-in script. **No test starts the real builder through the service.** The tests of the
   builder itself call `tools/gamedata.py` (§10).
 - **Why not a key in `config.json`** (the reviewer's decision, open to change): that file is in
-  the data folder, which every account on the PC can write (PLAN §8), and the key would name a
+  the data folder, which every account on the PC can write (BUILD-HISTORY §8), and the key would name a
   program for the service to run.
 - **A replay runs no step** (the reviewer's decision, open to change): its data folder is
   temporary, and it must not build. With the variable unset, its route serves the default data
@@ -1239,8 +1239,8 @@ task T001); B, C1 and C2 do (`service.py`, `config.py`, `app.js`, `style.css`, t
   below. The doc lines.
 - **Read first:** this file §3 (the three rows on how an action is fired), §5.3 (`act`, `press`,
   `analog`), §14 finding 1; `tools/gamedata.py`; `tools/CLAUDE.md`; root `CLAUDE.md` §7, §8.3
-  and §8.5; `dashboard/PLAN.md`, "How the build is run" (the limits for heavy runs while the game
-  may be running).
+  and §8.5; `prompts/CLAUDE.md`, "How a crew build is run" (the limits for heavy runs while the
+  game may be running; until 2026-12-02 the plan's "How the build is run").
 - **Owns:** in `tools/gamedata.py`, `activation()` and the two helpers, nothing else of the
   file; `dashboard/tests/test_actions.py` (new, with test 24; stage A adds to it); the
   regenerated files; one line each in `tools/CLAUDE.md` and `tools/README.md`.
@@ -1325,7 +1325,7 @@ task T001); B, C1 and C2 do (`service.py`, `config.py`, `app.js`, `style.css`, t
   `_first_read_done`, `_publish`, `_after_change`, `_register`, `status`, the start and the
   stop; `scdash/server.py` `_plain`, `_file`, `route`; `scdash/config.py`;
   `tests/test_service_helpers.py`; `tests/test_service.py` `NothingEndsAProcess`;
-  [`../../PLAN.md`](../../PLAN.md) §8 and §9 for the service's rules and budgets.
+  [`../../BUILD-HISTORY.md`](../../BUILD-HISTORY.md) §8 and §9 for the service's rules and budgets.
 - **Owns:** `dashboard/scdash/actions.py` (new); the start, message, status and route parts of
   `scdash/service.py` that the step needs; `ACTIONS_BUILD_SECONDS` and
   `ACTIONS_WAIT_GRACE_SECONDS` in `scdash/config.py`; `tests/test_actions_step.py` and
@@ -1339,7 +1339,7 @@ task T001); B, C1 and C2 do (`service.py`, `config.py`, `app.js`, `style.css`, t
   the step publishes its own result; a `kept-game` or `failed` result never records the inputs
   as current; nothing of the child but its exit code decides anything; no path in the message,
   in `status` or in a tracked doc; no test starts the real builder through the service.
-- **With the user** (the Worker does not do these; the lead puts them on PLAN's "Only the user
+- **With the user** (the Worker does not do these; the lead puts them on BUILD-HISTORY's "Only the user
   can do these"). Each is one start of the real service with the record removed first
   (`python dashboard/scdash.py stop`, delete `dashboard/data/rig/actions.state.json`,
   `python dashboard/scdash.py start`), then `python dashboard/scdash.py status --json` for
@@ -1366,7 +1366,7 @@ task T001); B, C1 and C2 do (`service.py`, `config.py`, `app.js`, `style.css`, t
   `dashboard/data`.
 - **Report:** the measurements with their conditions, the mutation each test caught, anything
   in the service's rules the step strains, and the "With the user" list as it should go into
-  PLAN.
+  BUILD-HISTORY.
 
 ### Stage C1: the page, the lists
 
@@ -1466,7 +1466,7 @@ task T001); B, C1 and C2 do (`service.py`, `config.py`, `app.js`, `style.css`, t
   have a trigger, take an analog value, both or neither (§3, §5.3).
 - **The service ending its child at the time limit** (`kill`), or a Windows job object that ends
   it, or one named exception in `NothingEndsAProcess` for the step's own child. Each has the
-  service end a process, which PLAN §8 promises it never does, and which that test checks
+  service end a process, which BUILD-HISTORY §8 promises it never does, and which that test checks
   bluntly on purpose: it cannot tell whose process a call ends. The child's own time limit does
   the job without it. What is given up: a child that hangs before its timer starts stays until
   it is ended by hand. (The reviewer's decision, §14 finding 14; not yet seen by the lead.)
@@ -1476,7 +1476,7 @@ task T001); B, C1 and C2 do (`service.py`, `config.py`, `app.js`, `style.css`, t
   written by every account on the PC, and the key would name a program for the service to run.
   An environment variable does what the tests need.
 - **Waiting until the archive has sat unchanged for 60 seconds** before reading it, the rule
-  PLAN §8 has for the telemetry reader. It would put a wait, or a second try, into a step that
+  BUILD-HISTORY §8 has for the telemetry reader. It would put a wait, or a second try, into a step that
   runs once. The before / after check and the record's rule 3 catch the same case from the
   other side. If the launcher turns out to write without moving the file's time, this is the
   next thing to add.
@@ -1494,7 +1494,7 @@ lead has not seen it. The evidence is in `.claude/scbot/notes/T018/` (`NOTES.md`
 | --- | --- | --- |
 | 1 | High. `gamedata.activation()` misses two spellings of the activation attribute (22 actions), and "no activation = an axis, a button cannot fire it" would have been said of 7 bound salvage buttons. | §3 (three rows); §5.3 `act`, `press`, `analog` in place of `kind`; §5.4 and §6.4 (which room list, the Press wording); §8; §12 stage 0; §13; tests 24, 25. |
 | 2 | High. A list could stay on an old build for good: a build that could not read the archive was recorded as current, and the archive was not among the inputs. | §3 (the two files' times); §5.1 (the before / after check, code 15); §5.5 (six files, the record's `result` and `game_read`, rules 1 and 3); §6.6 (`busy`, "· kept"); §7; tests 16, 17, 28. |
-| 3 | High. The child opened the archive with a plain open and took sizes from it without a limit. | §3 (PLAN §8's rule, the measurements); §4; §5.1 (full sharing, pieces, limits); §5.5 "Read-only toward the game"; §8; tests 26, 27. |
+| 3 | High. The child opened the archive with a plain open and took sizes from it without a limit. | §3 (BUILD-HISTORY §8's rule, the measurements); §4; §5.1 (full sharing, pieces, limits); §5.5 "Read-only toward the game"; §8; tests 26, 27. |
 | 4 | High. Every test instance and every replay would have run the real builder on the real archive, and the page tests could not put the step into its states. | §3; §5.5 "Tests and replays" (`SCDASH_ACTIONS`); §8; §12 stage B (`test_service_helpers.py`, `actions_standin.py`); tests 32, 35. |
 | 5 | High. Exit codes 1 and 2 are Python's own. | §3; §5.1 (codes from 10); §5.5 "What an exit code means"; §7; §13; tests 18, 29. |
 | 6 | Medium. A cleared slot without a game default (Decoupled) was "cleared", not "not bound", and had no Room. | §3 (310 not bound, 1 cleared); §5.3 `state`, `cleared`, `slot_cleared`, `_meta.states`, the examples; §6.2 (the figures); §6.3; §6.4 "On the rig"; §13; test 1 and a page test. |
@@ -1505,7 +1505,7 @@ lead has not seen it. The evidence is in `.claude/scbot/notes/T018/` (`NOTES.md`
 | 11 | Medium. Four faults in captures nobody had looked at: the clipped source line, the cut reason on a chip, a dimming that cannot be seen, the old group marked during a search (and a hint that wraps). | §6.2 (the wrapping row, the mark, the dimming); §6.3 (the hint gives way); §6.4 (the text wraps); §6.7; §9 "The review's look"; §12 stage C1's "done when"; page tests. |
 | 12 | Medium. Two actions of one group can share a label. | §3; §6.3 (the internal name after it); a page test. |
 | 13 | Medium. The game writes mouse inputs in its `keyboard` attribute, so "Keyboard MOUSE1" would have stayed. | §3; §5.3 `keys`; test 25. |
-| 14 | Medium, found while applying, **not yet seen by the lead**. The design had the service kill its child at the time limit; `tests/test_service.py` `NothingEndsAProcess` forbids every such call in `scdash/`, and PLAN §8 promises none. | §3; §5.1 (`--time-limit`, code 17); §5.5 "Bounded, and the service ends no process"; §7; §8; §13 (the other ways); tests 19, 20, 36. To change it, change those places. |
+| 14 | Medium, found while applying, **not yet seen by the lead**. The design had the service kill its child at the time limit; `tests/test_service.py` `NothingEndsAProcess` forbids every such call in `scdash/`, and BUILD-HISTORY §8 promises none. | §3; §5.1 (`--time-limit`, code 17); §5.5 "Bounded, and the service ends no process"; §7; §8; §13 (the other ways); tests 19, 20, 36. To change it, change those places. |
 
 The small ones:
 
@@ -1522,7 +1522,7 @@ The small ones:
 | How the section hears of a message was not said. | §6, the paragraph before §6.1. |
 | Stale or loose: the `MAX_RIG_FILE_BYTES` comment (already corrected), "40 of the 50" (39), the example row `moveforward`, "Actions 753" over 769 rows. | §5.6; §3; §5.3's examples; §6.1. |
 
-**Not applied here, because the file is not this brief's:** `dashboard/PLAN.md` §4 item 20 still
+**Not applied here, because the file is not this brief's:** `dashboard/BUILD-HISTORY.md` §4 item 20 still
 says "five files", "308 not bound, 3 cleared" and three stages, and its work queue and the queue
 tasks T002 to T004 list the old stages and files (T003 still names `scdash/server.py` and the
 comment fix; T004 is now two stages; stage 0 has no task). The mockup and its captures were not

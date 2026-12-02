@@ -7,9 +7,9 @@ unchanged at the time (`git status` was empty for `dashboard/web`). Two Workers 
 
 ## What this is for, and what it is not
 
-The rig reference section (PLAN §4 item 18) is built, in use, and shown on the side monitor since
+The rig reference section (BUILD-HISTORY §4 item 18) is built, in use, and shown on the side monitor since
 2026-11-30 (portrait 1080x1920; with the terminal on, its band is 480 px at the bottom). Reviews left
-rough spots, and five layout questions of 2026-11-28 were never answered (PLAN, "Questions waiting
+rough spots, and five layout questions of 2026-11-28 were never answered (BUILD-HISTORY, "Questions waiting
 for the user", row 9). This file decides each rough spot, settles or re-asks the five questions,
 and gives a Worker a brief to build what is decided.
 
@@ -337,7 +337,7 @@ bullet). Your notes go in your notes folder.
 **Not yours:** every other part of `web/` (Find's actions list, the views, the band, the terminal
 panel, the settings), `dashboard/scdash/`, other test files, `MOZA.xml`, the cards (`cards/`), the
 card tables and every other literal in `regen_cards.py`, `FINGERPRINTS`, `DISCS`, `RIG_ART`,
-`DISC_FINDER`, `dashboard/PLAN.md`. Other Workers may be editing `web/` at the same time: work in
+`DISC_FINDER`, `dashboard/BUILD-HISTORY.md`. Other Workers may be editing `web/` at the same time: work in
 the worktree the lead gives you and leave `changes.patch` in your notes folder.
 
 **What to build:**

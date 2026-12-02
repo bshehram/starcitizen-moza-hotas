@@ -1,6 +1,6 @@
 # The base color: one setting that colors the dashboard
 
-The implementer's brief for [`../../PLAN.md`](../../PLAN.md) §4 item 19. Written by the design
+The implementer's brief for [`../../BUILD-HISTORY.md`](../../BUILD-HISTORY.md) §4 item 19. Written by the design
 session of 2026-11-28 and changed the same day after a second Architect's review ("Review of
 2026-11-28 (T017)", at the end, says what changed). A Worker builds from this file; a reviewer
 checks the build against it.
@@ -42,7 +42,7 @@ beside the screen.
 
 It is not:
 
-- **A second look.** The look stays direction B, "Avionics" (PLAN §11): the same type, line
+- **A second look.** The look stays direction B, "Avionics" (BUILD-HISTORY §11): the same type, line
   work, panes and layouts. Only color tokens change.
 - **A way to move red, amber or green.** They mean alarm, attention and all-clear, and they keep
   their colors, shapes and words under every base.
@@ -701,10 +701,10 @@ Easy to break:
   elsewhere.
 - **The signature after the judgment, never before** ("How a change takes effect").
 - **`_refresh_theme` must not end the loop,** whatever the file holds.
-- **No new wake-up.** The look rides the turns the loop already makes (PLAN §9). About 10 s
+- **No new wake-up.** The look rides the turns the loop already makes (BUILD-HISTORY §9). About 10 s
   without a game process is the design.
 - **The diagram image must still be requested only when its page is drawn** (a session that
-  never opens the reference pays nothing: PLAN §4 item 18). A mask is fetched when its box is
+  never opens the reference pays nothing: BUILD-HISTORY §4 item 18). A mask is fetched when its box is
   rendered, which keeps that. `tests/test_page_rig.py` checks it through the browser's resource
   timing, where a mask's fetch shows as an image's does, so that check needs no change.
 - **A masked box with nothing to draw draws nothing:** a missing file, and a box whose `--art`
@@ -726,7 +726,7 @@ That fits under a Worker's 80 % line with room. It would not fit a 200K window.
   `/theme.css` and `service.theme`.
 - **Files owned:** those of the table above, and the test files it names.
 - **Not to touch:** `tools/regen_cards.py` and `web/rig/` (the diagrams stay as they are),
-  `design/avionics/` (the record of the user's choice), `PLAN.md` (the lead's), the settings
+  `design/avionics/` (the record of the user's choice), `BUILD-HISTORY.md` (the lead's), the settings
   design's files, `MOZA.xml`.
 - **The fallback, if the context runs short:** stop at the line between the two sides. After the
   service side the suite passes, `/theme.css` and `service.theme` exist, and the page is
@@ -898,7 +898,7 @@ Browser (`test_page_browser.py`, `test_page_rig.py`; a scene's base is set with
   must look like the default, then heal by itself.
 - Look at the failed-preflight screen and a red alert on a red base and on a green base. They
   must look as they do on blue.
-- Measure the idle cost before and after (PLAN §9): one more `stat` on a turn that already runs.
+- Measure the idle cost before and after (BUILD-HISTORY §9): one more `stat` on a turn that already runs.
 
 ## The user's decisions
 
@@ -933,7 +933,7 @@ Decided by the design session and the review, open to change:
 - **A neutral white accent near a status color.** Then nothing but brightness separates an
   accented number from a plain one.
 - **Moving the status colors away from the base instead.** They are the fixed points of the
-  design (PLAN §11).
+  design (BUILD-HISTORY §11).
 - **A second, deeper "lamp" tone for bars and lit meter cells**, closer to the LED. It needs a
   new token and a dozen selectors re-pointed, for a gain the blue captures did not show a need
   for.

@@ -3,7 +3,9 @@
 The prompts and settings sources behind the SCBOT crew: one lead session, up to six sub-agents,
 and a line on every context. The user's own guide is [`SCBOT-README.md`](SCBOT-README.md); it
 has the design, the table of what enforces each limit, and the install steps. This file is for
-whoever edits the folder.
+whoever edits the folder, and for any lead or crew member building in this repo: *How a crew build
+is run* has the routine and its traps, *Still to do with the user* the guard's first-install
+checklist, and *Questions waiting for the user* the crew's open questions.
 
 ## What is here
 
@@ -102,11 +104,144 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
 - **These files are public.** Nothing personal: no name, handle, e-mail, PC name, account
   detail or path under the user's profile. `~/.claude/` is fine as a generic path.
 
+## How a crew build is run
+
+How a lead and its crew take a piece of building from brief to `main` in this repo, and the traps
+the dashboard's build met on the way. It was the dashboard plan's "How the build is run" until
+2026-12-02; that text stays in `../dashboard/BUILD-HISTORY.md` with its dates and cases, and this is
+its live part. The crew's rules themselves are not restated: they are in `../SCBOT.md` ("Running a
+crew", "Context budget", "Other sessions", "Leaving things for the next session") and the two role
+prompts.
+
+- **One piece, one fresh builder, then the lead's checks, then a reviewer that tries to break it,
+  then the fix round, the reviewer's confirmation by running, and one commit, pushed at once.**
+  Every review of the dashboard's build found real faults the tests had missed. Reviews go to an
+  Architect by default (*Who reviews* above).
+- **A review returns its findings in its final report.** The harness refuses a sub-agent's
+  `REPORT.md`, so a reviewer keeps its working files in its notes folder and puts the findings in
+  the report, which the guard saves under `.claude/scbot/reports/<session>/`.
+- **A fix round goes to a fresh builder once the old one is past about 60 % of its context.** Seen
+  on 2026-11-28: three builders at 66, 70 and 88 % after two or three rounds each.
+- **The lead tests exactly what it is about to commit.** Stage the files by path, then `git
+  checkout-index --prefix=<scratch>/ -a` exports the staged tree to a scratch folder outside the
+  repo, and the suite runs there. A reviewer gets the same kind of frozen copy. A patch that passed
+  in its worktree is run again on `main` before its commit: settings S1 passed in its worktree and
+  failed a pixel test twice on `main` (2026-11-29).
+- **Builders whose files overlap work in git worktrees** under `.claude/worktrees/`, made from the
+  repo root with `git worktree add .claude/worktrees/<task> -b <task> main`. The Agent tool's own
+  worktree isolation refuses this repo (it compares the path with a lower-case `c:` against git's
+  upper-case `C:`): start the builder without isolation and give it the worktree's path. The
+  builder leaves its work uncommitted and writes `changes.patch` into its notes folder.
+  - When `main` has moved, bring the worktree up with `git merge --ff-only main` and merge the
+    builder's files three ways, file by file, against the commit it started from. `merge3.py` in
+    `.claude/scbot/notes/T050/` works on LF text and writes the files back with CRLF: `git
+    merge-file` on the CRLF copies against LF blobs made each file one whole conflict.
+  - Under `core.autocrlf` a patch once wrote `rig.json` with the wrong line endings: run its
+    generator again.
+  - A worktree holds its own copy of `MOZA.xml`. Under a folder whose name starts with a dot the
+    game did not list it (seen once: root `reference/ISSUES.md` item 27).
+  - Remove a worktree and its branch once its patch is on `main`. `git worktree remove` needs
+    `--force` when the worktree still holds changes: use it once the work is confirmed on `main`.
+    Since 2026-12-02 cleaning up after the crew needs no approval, the user's word (`../SCBOT.md`,
+    "What needs no approval, and what does"); until then it waited for their OK.
+- **Edit files with the Edit and Write tools.** A Bash heredoc in this harness altered
+  backslashes, and Python's `read_text()` with `write_text()` turned two CRLF files to LF (seen by
+  builders on 2026-11-29). A script that rewrites a file reads it with `newline=""`, or as bytes.
+- **The privacy scan before every push** is `python dashboard/data/handoff/privscan2.py <repo root>
+  [subfolder ...]`, a local helper in a git-ignored folder. It searches the files git would publish
+  for the user's handle, ids, addresses, profile paths and e-mail addresses, learned from the local
+  logs, and exits with 1 on any hit, so a commit chained after it with `&&` stops. Run on an export
+  or a worktree, it needs `PRIVSCAN_LIVE` set to the game's `LIVE` folder, or it learns no names
+  and is blind. Name the subfolders a commit touches. It leaves out only a PNG's image data (since
+  T141's fix round), so a scan of the whole root is clean; text inside an APNG frame's image data
+  is not caught, on purpose.
+- **Unfinished work can be snapshotted while agents run** (the user asked that nothing be lost):
+  `dashboard/data/handoff/wip_snapshot.ps1`, a local helper, builds a commit from the working tree
+  with a temporary index, leaving the tree and the real index alone, and pushes it to the branch
+  `wip-dashboard`, only after the scan finds nothing. Delete the branch again each time everything
+  on it is on `main`.
+- **What the tenth session did with unreviewed work at its close:** `T145`'s fix was built but not
+  yet reviewed, so the lead kept it only on the branch `wip-dashboard` and put the main tree back to
+  `main`, so that a restart of the dashboard's live service (which runs the code on disk) would never
+  run unreviewed code. The fix was reviewed, fixed and committed in the next session (2026-12-02).
+- **The dashboard's live service runs the code that is on disk, through the logon task.** After a
+  commit that changes the service: `python dashboard/scdash.py stop`, then `start`, which goes
+  through the task; the open page reloads itself. The user's standing word (2026-12-01): restart it
+  without asking, even while it runs (the game or the panel's Claude included); read `status` on its
+  own first and tell the user afterwards what was running, since a stop ends the panel's
+  conversation (it stays in `/resume`, and the page offers it again). A change to page files only
+  (`web/`) needs no restart: the service reads them from disk on each request. While the main tree
+  holds an unfinished `service.py`, run the service from an export of `main` in a scratch folder
+  (`scdash.py start --data <repo>/dashboard/data --live <LIVE>` from there, which starts it
+  directly); it holds the data folder's lock, so the task's relaunch every five minutes should exit
+  at once (the life cycle in `../dashboard/CLAUDE.md`, step 2) **[verify: not tried]**.
+- **The dashboard's suite uses temporary folders and free ports and never touches port 47826, the
+  live data folder or the real Task Scheduler,** so it can run while the user plays. The routine
+  (the user, 2026-11-30): for a small change, the test files it touches; the whole suite, `python
+  dashboard/tests/run_parallel.py`, before any stage or fix round goes onto `main` (1,913 tests in
+  363 s at `-j 8` on 2026-12-01; `../dashboard/CLAUDE.md`, "Running", has the rest). The game plan
+  knowledge base's own tests are `python tools/test_gameplan.py`.
+- **While the game runs.** With 64 GB the old limits (a small flood test, no reference generator,
+  one headless browser at a time) are gone: at 12:39 PM on 2026-11-28, with the game running (about
+  21.7 GB) and six crew agents running suites, 26.7 GB of 63.9 GB was free, and the day's game
+  sessions all quit cleanly with no low-memory warning. Renders stay headless: a visible window can
+  take the focus from the game.
+- **Reports and meters.** The guard saves every final report under
+  `.claude/scbot/reports/<session>/`; `python tools/scbot.py status --session SCBOT-1` and `meter`
+  print how full each context is.
+- **Earlier agents' scripts, to read before writing new ones** (all git-ignored):
+  `dashboard/data/handoff/review/` (the request-guard and front-end attacks, the hostile-line and
+  privacy probes of stage 2), `dashboard/data/handoff/session3/` and `session4/` (per piece:
+  capture scripts, mutation runs, probes; `session4/views/cap.py` captures any view from a test
+  instance), and each crew member's folder in `.claude/scbot/notes/` (C1's captures:
+  `T004/fix1/scripts/cap_fix1.py`).
+- **Read the clock before writing a time.** The dashboard's fourth session wrote four times from
+  memory and had to correct each.
+- **The user's decisions are put to them as questions with a recommendation,** and recorded where
+  the work keeps its decisions (the dashboard's in `../dashboard/DECISIONS.md`). A rule from the
+  docs is not a fact until someone has seen it: the joystick-order check was built on one, raised a
+  false alarm with the user in the pilot seat, and was corrected the same hour.
+
+## Still to do with the user
+
+- **The guard's first-install checklist** (moved here on 2026-12-02 from the dashboard history's
+  "The work queue, in order", item 1). The guard is installed and its fixes are live (first
+  installed on 2026-11-28, installed again with the user's OK at 5:03 AM on 2026-12-01). Still to
+  walk with the user: the twelve steps in `SCBOT-README.md`, "After the install: the first-install
+  checklist", and then record what was seen in that file's "What is tested, and what is only
+  documented". **The way out if a hook ever blocks everything:** `python tools/scbot.py
+  uninstall`, from a plain terminal in the repo root. With the install, automatic compaction is off
+  in every project of the user's, and the guard runs only in this one.
+
+## Questions waiting for the user
+
+The crew's open questions, moved here on 2026-12-02 from the dashboard history's "Questions waiting
+for the user" (its numbers kept). Each goes to the user with AskUserQuestion when it is asked, the
+recommendation first; an answered one goes into the place its answer changes, and out of this list.
+The dashboard's open questions are in `../dashboard/DECISIONS.md` §13, the bindings' in the root
+`../CLAUDE.md` §6.
+
+- **1. Do reviews go to the Architect by default, or stay with Workers?** Recommended: the
+  Architect (the review of the prompts, 2026-11-28): the user's description of that role names
+  review, `../SCBOT.md` and the prompts say so, and the fifth and sixth sessions ran it that way. The other
+  way: Workers again, as on every stage before 2026-11-28, which is one paragraph in `../SCBOT.md`
+  ("Who reviews") and one bullet in each role prompt. Nothing waits on it; until it is answered, a
+  review goes to an Architect.
+- **2. Should a typed `/compact` be blocked as well?** Recommended: no, keep it (the same review).
+  With the install, compaction is off in the user's other projects too, where no guard runs, and
+  there a typed `/compact` is the way out of a full session. The other way: blocked, so "no
+  compacting" holds without exception in this project, and a session at its line can only close.
+  Nothing waits on it.
+- **11. `../SCBOT.md` grew from 255 to about 490 lines with the crew rules: should an Architect trim
+  it?** An offer, not a recommendation; nothing of the user's may be lost (the prompts' review
+  audited that once). Queue entry `T016` waits on it.
+
 ## What Claude Code does that this design leans on
 
 Read in the official documentation on 2026-11-28 (`https://code.claude.com/docs/en/`, the page
-named in each line). Nothing in this list has been seen working in a live session yet, because
-nothing is installed: `SCBOT-README.md` has the checks for the first install.
+named in each line). The guard has been installed since 2026-11-28 (installed again on 2026-12-01),
+but the first-install checklist in `SCBOT-README.md` has not been walked with the user (*Still to do
+with the user* above), so a line here counts as seen working only where it says so.
 
 - `autoCompactEnabled: false` and `idleCompaction: false` in any settings file, and
   `DISABLE_AUTO_COMPACT=1` (`settings-reference`, `env-vars`). Whether they cover sub-agents is

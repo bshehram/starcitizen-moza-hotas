@@ -1,16 +1,17 @@
 # What each activity leaves in the log
 
-*A survey for the dashboard's stage 3 views ([`PLAN.md`](PLAN.md) §12), rebuilt on 2026-11-27
+*A survey for the dashboard's stage 3 views ([`BUILD-HISTORY.md`](BUILD-HISTORY.md) §12), rebuilt on 2026-11-27
 after a Windows reinstall. It is a research record, kept in git so it cannot be lost the way the
 logs were. `activity_survey.md` and `scripts/scan2.py`, which it corrects, are the first, partial
 survey in the git-ignored `data/handoff/`.*
 
 What salvage, hauling, ship combat, on-foot combat and missions leave in `Game.log`. The user's
 409 old logs did not survive the reinstall, so nothing here is newly read from them. As new
-sessions settle an item, change its mark here and move the fact into `PLAN.md` §3. Every item
-says how it is known:
+sessions settle an item, change its mark here and move the fact into `CLAUDE.md`, "What the logs
+showed that the plan did not say" (until 2026-12-02 into the plan's §3, now `BUILD-HISTORY.md` §3,
+which is kept as it was). Every item says how it is known:
 
-- **[seen]**: in the project's own record of the user's logs (`dashboard/PLAN.md` §3,
+- **[seen]**: in the project's own record of the user's logs (`dashboard/BUILD-HISTORY.md` §3,
   `dashboard/CLAUDE.md` "What the logs showed", `activity_survey.md`) or in the sanitized samples
   `dashboard/tests/samples/*.log` (file:line given).
 - **[game]**: in the installed build's files, 4.10.201.48085 (Alpha 4.10.3): a `global.ini` key, or a
@@ -48,7 +49,7 @@ Added notification "<text>: " [<n>] to queue. ..., MissionId: [<guid>], Objectiv
    line does not: `quantity[9] transactionMode[ResourceContainer]` [seen: markers.log:73-74],
    while the buy line does: `quantity[3200.000000 cSCU]` [seen: markers.log:71]. SC-Game-log-Parser
    reads the buy quantity as centi-SCU and the sell quantity as SCU
-   [ref: SC-Game-log-Parser docs/event-reference.md:85-86, 4.10.197]. PLAN §3's trap list holds.
+   [ref: SC-Game-log-Parser docs/event-reference.md:85-86, 4.10.197]. BUILD-HISTORY §3's trap list holds.
 3. **`Contract Failed:` is real, not just unseen.** The text exists as
    `mobiGlas_ui_MissionEvent_Fail=Contract Failed: %s` [game]. Across QuantumWake's backups there
    were 40 such notices [ref: QuantumWake src/Quantumwake.Data/MissionWatch.cs:11-15, 4.9-4.10.2].
@@ -76,7 +77,7 @@ Added notification "<text>: " [<n>] to queue. ..., MissionId: [<guid>], Objectiv
 7. **`state.py` would show a failure as "Contract fail".** `END_STATUS` (state.py:43) maps only
    `complete` and `abandon`. The other `CompletionType` values are `Fail` and `Deactivate`
    (section 1), and fall through as the raw word.
-8. **Hauling SCU per stop is only partly in the log.** PLAN §4 wants "a checklist of pickups and
+8. **Hauling SCU per stop is only partly in the log.** BUILD-HISTORY §4 wants "a checklist of pickups and
    drop-offs with the SCU at each stop". Drop-offs get a notice with commodity, place and SCU, but
    only on about half the hauls. Hauling pickups get no notice at all; courier pickups do
    (section 2).
@@ -197,7 +198,7 @@ Salvage handlers also sit inside `CitizensForProsperity_Generator` (`CFP_FPSSalv
 | Monitored space down or restored | `"Monitored Space Down: "` / `"Monitored Space Restored: "` | [game] `hud_monitored_space_disable` / `_enable`; [ref: sc-log-tracker sc_log_tracker.py:738-743] | generic `notice` | **Add now** to `monitored` |
 | Hostile territory | `"Entering Hostile Territory - Caution Advised: "`, `"Leaving Hostile Territory: "` | [game] `hud_enter_hostile_territory`, `hud_leave_hostile_territory`; no tool reads them, not seen | generic `notice` | Wait |
 | Bounty or kill objectives | `"New Objective: Neutralize <target name>: "`, `Defeat Hostile Ships`, `Waves Destroyed: 2`, `New wave incoming:` | [game] `KillShip_Neutralize_Short_01`, `ShipWaveAttack_obj_short_01`, `KillShip_WaveTracker_Short_01`, `KillShip_NextWave_Short_01`. Objectives update without kill counts [ref: QuantumWake MissionWatch.cs:13-15] | `objective_new` | Nothing new |
-| Fatal crash; thrown out of a destroyed ship | as PLAN §3 | [seen] | `fatal_collision`, `thrown_out` | Nothing |
+| Fatal crash; thrown out of a destroyed ship | as BUILD-HISTORY §3 | [seen] | `fatal_collision`, `thrown_out` | Nothing |
 | Insurance claim after a loss | `<CWallet::ProcessClaimToNextStep> New Insurance Claim Request - entitlementURN: urn:sc:global:entitlement:uuid:e0000005-..., requestId : 12` | [ref: star-citizen-live feature/insurance-claims app/parser.js, +20 lines, Aug 2025 to May 2026 corpus: repeats dozens of times per claim and names no ship] | not read | Wait |
 | Damage to the user's ship, missile lock or launch, a hostile nearby | none found | [game] `MISSILE INBOUND`, `INBOUND MISSILE`, `SHIELDS DOWN` and `LOCK-ON` are HUD labels (`hud_MissileWarning`, `hud_InboundMissile`, `hud_ShieldsDown`, `hud_Label_LockOn`), not notices. No tool finds such a line. CSR reads missile and hit from the telemetry stream's warning lights [ref: CSR sc_stats.py:10894] | n/a | Nothing from the log; telemetry (stage 6) |
 
@@ -216,7 +217,7 @@ on foot inside a ship), `NorthRock_PVP` and `CDF_Generator`.
 
 | What | Line shape | How known | events.py today | Recommendation |
 | --- | --- | --- | --- | --- |
-| Downed, emergency services, injury | as PLAN §3 | [seen] | `incapacitated`, `emergency`, `injury` | Nothing |
+| Downed, emergency services, injury | as BUILD-HISTORY §3 | [seen] | `incapacitated`, `emergency`, `injury` | Nothing |
 | Death marker | the first line of the item burst is the body: `<Adding non kept item [CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement]> Item 'body_01_noMagicPocket_900000000004 - Class(body_01_noMagicPocket) - ...', Recorded data is: Port Name 'Body_ItemPort', ...` | [seen: markers.log:59, courier.log:287]; [ref: star-citizen-live app/parser.js:113-124, 4.7.175 to 4.8.180: "the FIRST line of that burst is ALWAYS the body", and a loot burst from a corpse starts with gear] | `item_lost`, one per item | **Add now in the state**: a death is the `body_01_noMagicPocket` item, not the burst |
 | Mission progress label | `uiDisplay[Priority=1][Text=Hostiles Remaining]` | [seen: records.log:23]; [game] `Blood_HostilesRemaining_HUD`, `bounty_fps_boss_obj_HUD` "Hostiles Remaining: " | not read | Nothing: no count, no mission id |
 | On-foot objectives | `"New Objective: Neutralize <name>: "`, `Draw out <name> by eliminating enough hostile forces` | [game] `bounty_fps_boss_obj_kill_HUD`, `bounty_fps_boss_obj_long` | `objective_new` | Nothing new |
@@ -237,11 +238,11 @@ CFP run was `CitizensForProsperity_Mercenary_FPS` [seen, activity_survey.md].
 
 | What | Line shape | How known | events.py today | Recommendation |
 | --- | --- | --- | --- | --- |
-| Commodity buy and sell, shop buy and sell, refinery sale, rental | as PLAN §3 | [seen] | parsed | Nothing; units in section 0.2 |
+| Commodity buy and sell, shop buy and sell, refinery sale, rental | as BUILD-HISTORY §3 | [seen] | parsed | Nothing; units in section 0.2 |
 | Transaction done | `"Transaction Complete: "` | [seen: courier.log:169]; [game] `kiosk_TransactionComplete`, `shop_ui_transaction_complete`; [ref: sc-log-tracker sc_log_tracker.py:818-819] | generic `notice` | Nothing: it carries no figure |
 | Contract pay | `"Awarded 50250 aUEC: "` | section 2 | generic `notice` | **Add now** `reward` |
 | Money from or to another player | title `Transfer Recieved` (the game's spelling), body `OtherPilot_1 has sent you:` / `25000 aUEC`; `You sent OtherPilot_1:` / `25000 aUEC`; offer `OtherPilot_1 wants to send you 25000 UEC` | [game] `notification_PlayerTrade_*`; [ref: CSR sc_livelog.py:58-59]; [ref: sc-log-tracker sc_log_tracker.py:808-817] | generic `notice` | Nothing (solo) |
-| aUEC balance | none | [ref: sc-log-tracker README.md:141]; the telemetry stream has it (PLAN §3) | n/a | Telemetry only |
+| aUEC balance | none | [ref: sc-log-tracker README.md:141]; the telemetry stream has it (BUILD-HISTORY §3) | n/a | Telemetry only |
 | Reputation change | none | [ref: CSR sc_stats.py:11345-11347, "the game never writes reputation to the log"]. The amounts per contract and ending are in `Game2.dcb` (`contractResults`) [ref: QuantumWake docs/missions.md:37-60] | n/a | A reference-table job, not an event |
 
 ---
@@ -271,7 +272,7 @@ Cargo. `Salvage` means Salvage. `KillShip`, `BombingRun`, `ShipWaveAttack`, `Pat
 `DefendShip`, `Escort` or `Ambush` means Combat. `EliminateAll`, `EliminateSpecific`,
 `EliminateBoss`, `KillNPC` or `_FPS` means Combat on foot. Anything else goes to Mission.
 The 5.0 test build adds contracts but no new mission types
-[ref: PLAN §4, SCMDB 5.0 PTU list], so the table grows by rows.
+[ref: BUILD-HISTORY §4, SCMDB 5.0 PTU list], so the table grows by rows.
 
 ---
 
@@ -330,7 +331,7 @@ Each item, and the line that settles it. Grep the session's `Game.log` (or its b
   [ref: QuantumWake delivery-run.md:83-89, 112-117; untapped-signals.md:136-150]
 - **Damage and combat state:** hull or shield damage, a missile lock or launch warning, hostile
   contacts nearby. The telemetry stream's warning lights are the only source
-  [ref: CSR sc_stats.py:10894; PLAN §3].
+  [ref: CSR sc_stats.py:10894; BUILD-HISTORY §3].
 - **Kills on foot**, since 4.3. [ref: CSR; sc-log-tracker README.md:141]
 - **Kill counts inside a contract:** objectives update without numbers.
   [ref: QuantumWake MissionWatch.cs:13-15]
@@ -340,6 +341,6 @@ Each item, and the line that settles it. Grep the session's `Game.log` (or its b
 - **Reputation standing and its changes.** [ref: CSR sc_stats.py:11345-11347]
 - **What an NPC ship carries, and which encounter a contract spawns.**
   [ref: QuantumWake encounters.md:14-16, untapped-signals.md:351-366]
-- **Which contract the user is tracking.** [PLAN §4; 5.0 telemetry is expected to carry it, ref]
-- **Mining amounts and quality, and the start of a refinery order.** As PLAN §3 already says
+- **Which contract the user is tracking.** [BUILD-HISTORY §4; 5.0 telemetry is expected to carry it, ref]
+- **Mining amounts and quality, and the start of a refinery order.** As BUILD-HISTORY §3 already says
   [seen].

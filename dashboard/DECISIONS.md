@@ -1,8 +1,9 @@
 # Dashboard decisions
 
 What was decided while the side-screen dashboard was planned and built, why, when and by whom. The
-full story of each decision, with its measurements and reviews, is in [`PLAN.md`][plan], the
-build's plan and running record of its sessions from Nov 26, 2026, kept whole. This file is the
+full story of each decision, with its measurements and reviews, is in [`BUILD-HISTORY.md`][plan],
+the build's plan and running record of its sessions from Nov 26, 2026, kept whole (it was `PLAN.md`
+until Dec 2, and "BUILD-HISTORY §n" below is its section n). This file is the
 short way in: one entry per decision, grouped by area, each ending with where the rest is. How the
 code works today is in [`CLAUDE.md`][claude], what the page is sent in [`STATE.md`][state], and the
 human-facing page is [`README.md`][readme].
@@ -15,7 +16,7 @@ A Claude doc (it links to `CLAUDE.md`): a `README.md` may name it but not link t
 - **The user**: their decision. Unless the entry says otherwise, Claude asked them with a
   recommendation first, and the entry says whether they took it.
 - **Claude's design**: made by the lead session or a crew member (an Architect's design, a
-  builder's choice). **Claude's default**: one of PLAN §15's first table, used unless the user
+  builder's choice). **Claude's default**: one of BUILD-HISTORY §15's first table, used unless the user
   said otherwise. "It stood" means it was never put to the user as a question.
 - **A review**: a reviewer's finding changed the design (`T0nn` names the review in the crew's
   queue).
@@ -53,34 +54,34 @@ shows the user's own plan, runs timers, checks this rig's joysticks, switches vi
 stays light. The survey, with an adversarial review of the plan, was the user's ask before building,
 so as not to reinvent the wheel; they put CommandGlass last. *Who:* the user, Nov 27, on Claude's
 recommendation. *Turned down:* QuantumWake, the nearest (.NET 10, a pushed plan needs a reload, 150
-to 350 MB). *Source:* PLAN [§15][p15], [§3][p3], [§5][p5]; memory `sc-dashboard-project`.
+to 350 MB). *Source:* BUILD-HISTORY [§15][p15], [§3][p3], [§5][p5]; memory `sc-dashboard-project`.
 
 **SP-2. A web page in Edge's app window.** *Why:* the user first asked for "an html thing in a
 browser"; measured, about 108 MB in 11 processes, against 12 MB for the same content in a Python
-`tkinter` window. *Who:* the user, Nov 27. *Turned down:* the `tkinter` window. *Source:* PLAN
+`tkinter` window. *Who:* the user, Nov 27. *Turned down:* the `tkinter` window. *Source:* BUILD-HISTORY
 [§15][p15], [§9][p9].
 
 **SP-3. No precompiled community binaries.** A community tool must be open source and built or run
 from source here, or we build our own; now a standing rule of the project (`SCBOT.md`). *Who:* the
-user, Nov 27. The one case decided under it is xterm.js (TL-3). *Source:* PLAN [§15][p15]; memory
+user, Nov 27. The one case decided under it is xterm.js (TL-3). *Source:* BUILD-HISTORY [§15][p15]; memory
 `build-from-source-no-binaries`.
 
 **SP-4. Python's standard library only, Windows calls in one module.** Nothing to install, nothing
 extra in memory; every Windows-only call sits in `winutil.py` with a fallback, so the parser,
 `timeline` and the tests run on a Mac too. Exceptions, each decided on its own: xterm.js in the page
 (TL-3) and the zstd decoder of the actions builder's child process (AC-2). *Who:* Claude's design;
-it stood. *Source:* PLAN [§5][p5].
+it stood. *Source:* BUILD-HISTORY [§5][p5].
 
 **SP-5. A per-user background process, not a Windows service.** `pythonw` under the user's account,
 started at sign-in by a scheduled task (SV-2). *Why:* a Windows service needs administrator rights
 and runs where it cannot show a window or see the user's settings. *Who:* Claude's design, from the
-user's "make sure its a service"; it stood. *Source:* PLAN [§6][p6], [§14][p14] item 1.
+user's "make sure its a service"; it stood. *Source:* BUILD-HISTORY [§6][p6], [§14][p14] item 1.
 
 **SP-6. What it never does, and what waits to be asked for.** Never: touch the game's memory, draw
 over it, send it input, read the screen, serve beyond this PC, report usage, or offer a general
 shell. Only if asked: view hotkeys (not in the first version: Claude's default; it stood), switching
 views from the stick base's two unbound levers, a USB drop watch, contract history. *Who:* Claude's
-design, from the user's "safe to run". *Source:* PLAN [§17][p17], [§4][p4later], [§15][p15].
+design, from the user's "safe to run". *Source:* BUILD-HISTORY [§17][p17], [§4][p4later], [§15][p15].
 
 ## 2. The service and its safety
 
@@ -88,116 +89,116 @@ design, from the user's "safe to run". *Source:* PLAN [§17][p17], [§4][p4later
 checks whether anything answers on the port, and nothing on the port counts as the service unless
 the mutex is held. *Why:* on Windows a second process can bind the same port, and a copy of the
 health answer was once sent the token (seen in review, Nov 27). *Who:* Claude's design, hardened by
-the reviews of Nov 27. *Source:* PLAN [§6][p6].
+the reviews of Nov 27. *Source:* BUILD-HISTORY [§6][p6].
 
 **SV-2. Started at sign-in by a logon task.** Named for the user's own account (the only form a
 non-admin may register), in the desktop session, no time limit, no battery rules, a second copy
 ignored, repeated every five minutes as a backstop; a Startup shortcut if the scheduler refuses,
 never elevation. *Who:* "start at logon" was Claude's default and stood (the user turned down "no
 autostart" in WN-7); the task's form is Claude's design from Microsoft's documentation; who
-registers it was the user's call (WN-7). *Source:* PLAN [§6][p6], [§15][p15].
+registers it was the user's call (WN-7). *Source:* BUILD-HISTORY [§6][p6], [§15][p15].
 
 **SV-3. `start` goes through the task, and a `stop` stays stopped.** `stop` leaves a marker that a
 background start obeys; `start` removes it. *Why:* the repetition would undo a `stop`, and a copy the
 scheduler did not start would make it launch one every five minutes. *Who:* a review of the plan, Nov
-27. *Source:* PLAN [§6][p6].
+27. *Source:* BUILD-HISTORY [§6][p6].
 
 **SV-4. Port 47826.** Free and outside reserved ranges when checked on Nov 27. *Who:* Claude's
-default; it stood. *Source:* PLAN [§15][p15].
+default; it stood. *Source:* BUILD-HISTORY [§15][p15].
 
 **SV-5. It idles cheaply and yields to the game.** With no game it looks for the game every 10 s
 through one process-table call that opens no process, never `tasklist`, PowerShell or WMI; below
 normal priority; only new bytes read, in pieces of at most 1 MB. *Why:* the user's "performant as
-much as possible". *Who:* Claude's design. *Source:* PLAN [§6][p6], [§9][p9].
+much as possible". *Who:* Claude's design. *Source:* BUILD-HISTORY [§6][p6], [§9][p9].
 
 **SV-6. Read-only toward the game.** No game file is written, moved or locked; no handle is opened to
 the game's process; `Game.log` is opened with full sharing and closed on every poll, and its first
 line is compared each time. *Why:* the game empties the log in place at each launch, and the
 publisher's anti-cheat notices are aimed at programs that change game files. Proved across real
-launches on Nov 27. *Who:* Claude's design. *Source:* PLAN [§8][p8].
+launches on Nov 27. *Who:* Claude's design. *Source:* BUILD-HISTORY [§8][p8].
 
 **SV-7. Local only, every request checked.** It binds 127.0.0.1, connects nowhere and serves a fixed
 list of files; every request, reads included, needs this server's `Host`; changing ones also need the
 token in a header, which only the served HTML holds. *Why:* without the check on reads, a web page
 pointing its own name at 127.0.0.1 could read the user's handle and place. *Who:* Claude's design,
-widened by the review of Nov 27. *Source:* PLAN [§8][p8].
+widened by the review of Nov 27. *Source:* BUILD-HISTORY [§8][p8].
 
 **SV-8. A connection takes a worker only with a complete head.** One thread reads every new
 connection's head within fixed limits before it gets one of 16 workers. *Why:* a foreign page's
-preconnect hints held all 16. *Who:* the review of Nov 27. *Source:* PLAN [§8][p8].
+preconnect hints held all 16. *Who:* the review of Nov 27. *Source:* BUILD-HISTORY [§8][p8].
 
 **SV-9. Its own files: small, atomic, never through a link.** Only `data/` is written, each file
 through a temporary file and a rename, never through a junction or link. An instance nothing can
 talk to exits (no `run.json` after 20 s, or its server thread gone), so the next start brings one
 that works. *Why:* a planted junction made the service write outside its folder. *Who:* Claude's
-design, with the link rule and the two exits from the reviews of Nov 27. *Source:* PLAN [§7][p7],
+design, with the link rule and the two exits from the reviews of Nov 27. *Source:* BUILD-HISTORY [§7][p7],
 [§8][p8].
 
 **SV-10. The same inputs give the same state.** The state is a pure function of the log so far, the
 plan, what the user set on the page and the clock; events are identified by session and byte offset;
 alerts expire and timers clear by the event's own time. *Why:* a restart reads the log again and must
 not raise old alerts or let an old notice clear a newer timer. *Who:* Claude's design for the user's
-"idempotent"; the event-time rules from the review of Nov 27. *Source:* PLAN [§7][p7].
+"idempotent"; the event-time rules from the review of Nov 27. *Source:* BUILD-HISTORY [§7][p7].
 
 **SV-11. It ends no process it did not start.** It never signals or ends another program, and closes
 only a window it opened itself. The actions list's child ends itself at its own time limit. *Why:* a
 test can then check the rule bluntly. *Who:* Claude's design; the child's own limit is review T018's
-decision, which ACTIONS.md records as not yet seen by the lead. *Source:* PLAN [§8][p8];
+decision, which ACTIONS.md records as not yet seen by the lead. *Source:* BUILD-HISTORY [§8][p8];
 [ACTIONS.md §13][act13].
 
 **SV-12. A stuck main loop shows as no connection.** After about 30 s without a turn of the main
 loop, the page's streams end and its banner goes up. *Why:* keepalives from each page's own thread
 made a hung loop look alive. *Who:* a follow-up of the page review (Nov 28), built by T141 (Dec 1);
-its cost, 0.16 % of a core at idle against 0.08 %, accepted. *Source:* PLAN [Left open][pleft].
+its cost, 0.16 % of a core at idle against 0.08 %, accepted. *Source:* BUILD-HISTORY [Left open][pleft].
 
 ## 3. Data and privacy
 
 **DP-1. In the repo, play data out of git.** Code, docs and generic game data in `dashboard/`; the
 user's play data in the git-ignored `dashboard/data/`, because the repo is public. *Who:* the user
 asked for a subfolder "that way we keep everything in git"; keeping play data out was agreed with
-them. *Source:* PLAN [§2][p2], [§8][p8].
+them. *Source:* BUILD-HISTORY [§2][p2], [§8][p8].
 
 **DP-2. Nothing personal in a tracked file.** No handle, Windows user name, PC name, account or
 player id, session id or server address; test samples carry invented values. A privacy test scans
 `dashboard/`, and a local scan before each push stops on any hit. *Who:* the rule, the user's
 standing one (`SCBOT.md`, How I work); the test and the pre-push scan, Claude's design. *Source:*
-PLAN [§8][p8], [How the build is run][prun].
+BUILD-HISTORY [§8][p8], [How the build is run][prun].
 
 **DP-3. Other players' names stay in the live log.** Everywhere else another player reads "another
 player" and the user's handle "you"; a notice that can name a player and has an unknown shape is
 withheld. `timeline` still prints shard names: a builder's choice in the stage 3 fix round, never
-put to the user (OP-4). *Who:* Claude's design, tightened over five review rounds. *Source:* PLAN
+put to the user (OP-4). *Who:* Claude's design, tightened over five review rounds. *Source:* BUILD-HISTORY
 [What exists][pexist], [Left open][pleft].
 
 **DP-4. Generic game data is committed and read from the game.** `reference/` is generated from the
 installed game's files by `build_reference.py`; typed data goes only in a `.hand.json`, and the
 generator refuses to overwrite an output edited by hand. *Who:* committing it, Claude's default (it
-stood); the split, Claude's design. *Source:* PLAN [§10][p10], [§15][p15].
+stood); the split, Claude's design. *Source:* BUILD-HISTORY [§10][p10], [§15][p15].
 
 **DP-5. UEX's refinery yields stay in git**, each row with its date and source. *Who:* the user, Nov
 27 ("leave the uex data in git its fine"). *Turned down:* moving them out, Claude's lean, because
-UEX's terms do not say its data may be republished. *Source:* PLAN [§15][p15].
+UEX's terms do not say its data may be republished. *Source:* BUILD-HISTORY [§15][p15].
 
 **DP-6. Prices stay local; nothing from SCMDB.** Prices are built into the git-ignored
 `data/reference/`, since they age by the day; SCMDB's rows are not committed, its license text being
 contradictory, so contract kinds come from the game's files. *Who:* Claude's decisions, Nov 27; they
-stood. *Source:* PLAN [Reference data][pref]; memory `sc-dashboard-project`.
+stood. *Source:* BUILD-HISTORY [Reference data][pref]; memory `sc-dashboard-project`.
 
 **DP-7. The plan file is written whole, and never by the dashboard.** The dashboard only reads
 `data/plan.json`, keeping the last good copy. First Claude wrote it in the routine that updates the
 game plan page (Claude's design, Nov 27). **Replaced** (Nov 29): `tools/gameplan.py` writes it from
 `gameplan/data/state.json`, never by hand. *Who:* the change came with the game plan knowledge base's
-design; whether the user decided that part, the sources do not say. *Source:* PLAN [§10][p10],
+design; whether the user decided that part, the sources do not say. *Source:* BUILD-HISTORY [§10][p10],
 [Where the build stands][pwhere].
 
 **DP-8. Times carry their offset; no `zoneinfo`.** *Why:* it has no time-zone data on Windows
-without an extra package. *Who:* Claude's design, from the review of Nov 27. *Source:* PLAN
+without an extra package. *Who:* Claude's design, from the review of Nov 27. *Source:* BUILD-HISTORY
 [§10][p10].
 
 **DP-9. Browser profile and private files outside the repo**, under `%LOCALAPPDATA%\scdash\`. *Why:*
 one 35 s run left 284 files and 18 MB in the profile, which would sit in the game folder; the
 terminal's brief and key need a folder only the user can write, which `data/` is not. *Who:* the
-profile's place, Claude's default (it stood); the private folder, Claude's design. *Source:* PLAN
+profile's place, Claude's default (it stood); the private folder, Claude's design. *Source:* BUILD-HISTORY
 [§10][p10], [§15][p15], [§12][p12] stage 4b.
 
 ## 4. Views and what they show
@@ -205,7 +206,7 @@ profile's place, Claude's default (it stood); the private folder, Claude's desig
 **VW-1. Views switch by themselves.** A table of rules picks the view, the first that fits winning:
 Idle, Preflight, Combat or Now when downed, Travel, the leg's view, Selling, the contract's kind, the
 ship's one job, Now. A view picked by hand stays until the context changes. *Why:* the screen has no
-touch and the user's hands are on the stick. *Who:* Claude's design; it stood. *Source:* PLAN
+touch and the user's hands are on the stick. *Who:* Claude's design; it stood. *Source:* BUILD-HISTORY
 [§11][p11], [§1][p1].
 
 **VW-2. Contracts from the first version, kinds as data.** The active contract and its current
@@ -213,27 +214,27 @@ objective are shown from the first version; any other contract gets the Mission 
 "FPS", "basically missions"). Kinds are a table in `reference/`, so 5.0's new contracts, which the
 user asked to have covered, need rows and not code; an unknown kind lands in `data/unmapped.json`.
 *Who:* the user, Nov 27, for tracking in the first version and Mission; the table is Claude's design.
-*Turned down:* leaving contracts for later. *Source:* PLAN [§15][p15], [§4][p4first].
+*Turned down:* leaving contracts for later. *Source:* BUILD-HISTORY [§15][p15], [§4][p4first].
 
 **VW-3. Four activity views: Mining, Salvage, Combat, Cargo.** One skeleton for all four; Combat
 covers space combat as well as on-foot missions (the user's words). Medical runs and crafting stay on
 Now until asked for: Claude's reading of the user's "etc", not confirmed. Each view's strip of
 controls for its operator mode is Claude's addition. *Who:* the user, Nov 27. **Replaced:** Mining
-only. *Source:* PLAN [§15][p15], [§4][p4first].
+only. *Source:* BUILD-HISTORY [§15][p15], [§4][p4first].
 
 **VW-4. Preflight fails only on a missing device.** Both the AB6 and the MTQ listed is a pass in any
 order, with a quiet note when the order is not the usual one. **Replaced:** the first build required
 the AB6 first; on Nov 27 it went red while the user, in a ship, reported both working. The reason was
 seen on Nov 28 (the saved profile ties each instance to its device). *Who:* Claude corrected it the
-same hour, from the user's report. *Source:* PLAN [§4][p4first] item 2, [How the build is run][prun].
+same hour, from the user's report. *Source:* BUILD-HISTORY [§4][p4first] item 2, [How the build is run][prun].
 
 **VW-5. A gap rather than a guess.** The log has no speed, fuel, shields, cargo, mined ore or
 quality, so no gauge shows them (telemetry later adds speed and fuel); held amounts from the plan
-carry their `updated` time. *Who:* Claude's design; it stood. *Source:* PLAN [§3][p3], [§10][p10].
+carry their `updated` time. *Who:* Claude's design; it stood. *Source:* BUILD-HISTORY [§3][p3], [§10][p10].
 
 **VW-6. Alerts across the top, timers inside the views.** *Why:* in landscape the side is the
 terminal's, and the mockups showed a full-width alert reads better. **Replaced:** a side rail.
-*Who:* Claude's design. *Source:* PLAN [§11][p11].
+*Who:* Claude's design. *Source:* BUILD-HISTORY [§11][p11].
 
 **VW-7. Scan readings on Mining and Salvage, from the game's data.** Every reading the current spot
 can give, sorted. The idea came from a community app the user found (sc-signature, audited by T060):
@@ -242,13 +243,13 @@ With two target ores the list stays and the Goal and Refine pair drops (the user
 recommendation). Lone rocks and hull pieces are listed now, from the game's records (the user, about
 12:28 PM, after review T067; turned down: waiting for a sighting). Two targets that read alike are
 named in the key (the user, Dec 1). *Who:* the user, each step as marked; designed by T062, built by
-T063. *Source:* PLAN [§15][p15]; [SCAN.md][scanu].
+T063. *Source:* BUILD-HISTORY [§15][p15]; [SCAN.md][scanu].
 
 **VW-8. Combat's figures.** Decoys and noise are not large figures on Combat; the ship band shows
 them everywhere. In portrait with the terminal and a contract, the band takes the tally's room and
 Combat drops the tally: accepted for now. *Who:* the user: the figures on Nov 28, about 7:50 PM (the
 recommendation); the tally on Nov 30. *Turned down:* large figures where the hero is 1,200 px wide;
-dropping the controls first; a thinner band on Combat. *Source:* PLAN [§15][p15].
+dropping the controls first; a thinner band on Combat. *Source:* BUILD-HISTORY [§15][p15].
 
 ## 5. The page and its look
 
@@ -256,101 +257,101 @@ dropping the controls first; a thinner band on Combat. *Source:* PLAN [§15][p15
 in every screen and both orientations. B: Bahnschrift, 1-pixel lines, bracketed panes, segmented
 meters, a dark ground, one accent, and status colors always with a shape and a word; tracked in
 `design/avionics/`. *Who:* the user, Nov 27 (Claude had recommended B). *Turned down:* A, "Cluster",
-and C, "Signal". *Source:* PLAN [§15][p15], [§11][p11].
+and C, "Signal". *Source:* BUILD-HISTORY [§15][p15], [§11][p11].
 
 **PG-2. Nothing under 18 px.** The mockup's labels were 14 px. Tests check the tokens and every
 computed size. One exception came later: a forced layout drawn smaller (ST-8). *Who:* Claude's change
-to the chosen look; it stood. *Source:* PLAN [§11][p11].
+to the chosen look; it stood. *Source:* BUILD-HISTORY [§11][p11].
 
 **PG-3. One design system, and a page that does almost nothing.** Colors, type and spacing are
 named once, and no view names a color of its own; system fonts, inline icons, no outside resources,
 nothing moving at idle, the state pushed over one event stream. *Who:* Claude's design. *Source:*
-PLAN [§9][p9], [§11][p11].
+BUILD-HISTORY [§9][p9], [§11][p11].
 
 **PG-4. Two layouts, picked by the window's shape.** Landscape (1920x1080) and portrait (1080x1920),
 each designed and checked for itself; turning the display in Windows is all the user does. *Who:* the
 user, Nov 27 ("depending on my mood"); choosing by the window's shape is Claude's design. **Replaced:**
-a landscape-only plan. A setting to force one came later (ST-7). *Source:* PLAN [§2][p2], [§11][p11],
+a landscape-only plan. A setting to force one came later (ST-7). *Source:* BUILD-HISTORY [§2][p2], [§11][p11],
 [§15][p15].
 
 **PG-5. Room for what is acted on, not a scale.** Type sizes are set per layout, never by the
 window's width, and the numbers acted on are the largest; a view drops its least important blocks to
-fit and says how many rows it cut ("+N more", T142, Dec 1). *Who:* Claude's design. *Source:* PLAN
+fit and says how many rows it cut ("+N more", T142, Dec 1). *Who:* Claude's design. *Source:* BUILD-HISTORY
 [§11][p11]; [`CLAUDE.md`][claude], "The page (stage 3)".
 
 **PG-6. The status strip keeps its names whole.** Two rows below 1554 px (the gear took 54 px of the
 old 1500 px edge): from 1500 to 1553 px two rows, nothing cut; with the balance shown, two rows
 below 1800 px. No strip text paints past its box (T142). *Who:* the user, the two-row rules (Nov 29;
 Nov 30); the boxes rule, Claude's design. *Turned down:* one row, long names cut; one row from 1554
-px, the place cut. *Source:* PLAN [§15][p15]; [`CLAUDE.md`][claude], "The arrangements".
+px, the place cut. *Source:* BUILD-HISTORY [§15][p15]; [`CLAUDE.md`][claude], "The arrangements".
 
 **PG-7. The side monitor at 100 % scale.** The layouts were designed for 1920x1080; at 125 % the
 window is 1536x864. *Who:* the user's plan (Nov 29), carried out on Nov 30, when Windows had put it at
-150 %. *Source:* PLAN [§15][p15].
+150 %. *Source:* BUILD-HISTORY [§15][p15].
 
 **PG-8. No sound.** Browsers block it until someone clicks the page. *Who:* Claude's design.
-*Source:* PLAN [§11][p11].
+*Source:* BUILD-HISTORY [§11][p11].
 
 ## 6. Settings: color, light look, layout
 
 **ST-1. One base color, as MOZA Cockpit sets an LED.** `theme.base`, default `0,0,255`, so the screen
 matches the rig's lights. **Replaced:** the fixed colors of the look as chosen on Nov 27; the ink-blue
 ground stays and the cyan accent gives way to the rig's blue (the designer's default, not yet put to
-the user: OP-1). *Who:* the user asked for it, Nov 28, about 10:25 AM. *Source:* PLAN
+the user: OP-1). *Who:* the user asked for it, Nov 28, about 10:25 AM. *Source:* BUILD-HISTORY
 [§15][p15], [§4 item 19][p4base].
 
 **ST-2. How the base color works.** It gives a hue and a saturation; every token keeps its own
 luminance, so contrast is the same under every base; red, amber and green are fixed; `/theme.css` is
 the only carrier. **Replaced:** tokens sent in each message and set from script (review T017, Nov
 28). *Who:* the theme's design and review. *Turned down:* the LED's own color as the accent (2.3:1).
-*Source:* [THEME.md, "The user's decisions"][themeu]; PLAN [§11][p11].
+*Source:* [THEME.md, "The user's decisions"][themeu]; BUILD-HISTORY [§11][p11].
 
 **ST-3. Near a status color the accent turns pale; changed numbers get a ring.** On a green, red,
 orange or yellow rig the accent keeps the rig's hue but loses strength so it cannot read as a
 status. The rig diagram's numbers that change in the mode carry a ring in both looks. *Who:* the
 user, Nov 28, about 2:15 PM, taking SETTINGS.md question 5's recommendation (the accent's rule
-unchanged, and the ring); the pale rule was the theme designer's. PLAN §15's 10:25 AM table still
+unchanged, and the ring); the pale rule was the theme designer's. BUILD-HISTORY §15's 10:25 AM table still
 calls the accent open: a cell not updated. *Turned down:* no ring; a cyan accent on those rigs
-(SETTINGS.md, THEME.md; §15's 2:15 PM row names only the ring). *Source:* PLAN [§15][p15];
+(SETTINGS.md, THEME.md; §15's 2:15 PM row names only the ring). *Source:* BUILD-HISTORY [§15][p15];
 [THEME.md][themeu]; [SETTINGS.md, "Questions"][setq].
 
 **ST-4. On a red, orange or pink rig, an alarm is told by border, mark and hatching**, its fill being
 close to the page's grounds there. *Who:* the user accepted it, Nov 28, about 7:50 PM (the
-recommendation). *Turned down:* grayer grounds on those rigs. *Source:* PLAN [§15][p15];
+recommendation). *Turned down:* grayer grounds on those rigs. *Source:* BUILD-HISTORY [§15][p15];
 [THEME.md][themeu].
 
 **ST-5. Settings in a pop-up behind a gear.** Base color, appearance and layout, set from the page,
 with the alert colors the same in every theme. **Replaced:** THEME.md's stage B, a field on the desk
 panel (Claude's recommendation; never built). *Who:* the user asked for it, Nov 28, about 11:03 AM.
-*Source:* PLAN [§15][p15]; [THEME.md, "Stage B"][themeb].
+*Source:* BUILD-HISTORY [§15][p15]; [THEME.md, "Stage B"][themeb].
 
 **ST-6. How settings are kept.** All in `config.json`, never in the browser; one route, one key a
 request; the service refuses a file it would have to repair rather than repair it (review T025
 replaced the first design's repairs); not written means not applied. An editor's save landing within
 milliseconds of a click can be overwritten: accepted and documented (the user, Nov 29, asked shortly
 before 6:42 PM, from review T081's F5; turned down: a Windows-only locked rename). *Who:* the settings design (T005)
-and its review. *Source:* [SETTINGS.md, "Decided by the design"][setd]; PLAN [§15][p15].
+and its review. *Source:* [SETTINGS.md, "Decided by the design"][setd]; BUILD-HISTORY [§15][p15].
 
 **ST-7. A Layout setting: Follow the window, Landscape, Portrait.** Following the window stays the
 default (PG-4). *Who:* the user, Nov 28, about 12:05 PM (the recommendation). *Turned down:* the two
-fixed choices only; no setting. *Source:* PLAN [§15][p15].
+fixed choices only; no setting. *Source:* BUILD-HISTORY [§15][p15].
 
 **ST-8. A forced layout in a window of the other shape** is drawn smaller and whole, under 18 px
 only while forced, with the percentage said; Portrait never turns the picture (Windows turns the
 display); `open` and the shortcut make the window the forced shape (built as T059). *Who:* the user,
 Nov 29, about 5:07 AM, each as recommended. *Turned down:* full size and scrolled; a turned page.
-*Source:* PLAN [§15][p15]; [SETTINGS.md, "Questions"][setq].
+*Source:* BUILD-HISTORY [§15][p15]; [SETTINGS.md, "Questions"][setq].
 
 **ST-9. A light look in the first version.** Dark stays the default (so the page does not change on
 a PC in light mode until the user chooses: the design's); the light look mirrors each color's
 contrast around a ground at luminance 0.90. *Who:* the user, Nov 28, about 12:05 PM. *Turned down:*
-Claude's recommendation of dark only, a light look later. *Source:* PLAN [§15][p15];
+Claude's recommendation of dark only, a light look later. *Source:* BUILD-HISTORY [§15][p15];
 [SETTINGS.md][setd].
 
 **ST-10. Status marks on the light ground at 4.6:1** (`#007845`, `#905E00`, `#D30013`); alerts, the
 failed preflight and the "no connection" banner keep their exact colors on their own dark fills.
 *Who:* the user, Nov 28, about 2:15 PM. **Replaced:** the first design's 7.6:1 shades, changed by
-review T025. *Turned down:* 7.6:1; every mark on a dark chip. *Source:* PLAN [§15][p15];
+review T025. *Turned down:* 7.6:1; every mark on a dark chip. *Source:* BUILD-HISTORY [§15][p15];
 [SETTINGS.md, "Questions"][setq].
 
 ## 7. The window, the side monitor and autostart
@@ -358,11 +359,11 @@ review T025. *Turned down:* 7.6:1; every mark on a dark chip. *Source:* PLAN [§
 **WN-1. Edge's app mode with a profile of its own**, with placement switches, full screen and the
 switches that keep a new profile offline; never `--kiosk`. *Why:* without its own profile the launch
 goes to the browser already running and the placement is dropped. *Who:* Claude's design, from
-Chromium's source. *Source:* PLAN [§11][p11], [§14][p14] item 2.
+Chromium's source. *Source:* BUILD-HISTORY [§11][p11], [§14][p14] item 2.
 
 **WN-2. The build did not wait for the side monitor.** Stage 4 was built and tested on the main
 screen at the monitor's pixel size (Claude's idea), then checked again once it was connected. *Who:*
-the user, Nov 28 (the monitor was a day late). **Replaced:** holding stage 4 for it. *Source:* PLAN
+the user, Nov 28 (the monitor was a day late). **Replaced:** holding stage 4 for it. *Source:* BUILD-HISTORY
 [§15][p15], [§12][p12] stage 4.
 
 **WN-3. Which monitor, and where.** The window goes to the display that is not the primary. The user
@@ -370,12 +371,12 @@ set the side monitor left of the main screen, portrait, at 100 % on Nov 30 (abou
 asked for the window to start there; they confirmed the fix (T098, position and size together) at
 about 11:24 AM. A launch that a running Edge takes over is kept, and `open` says so. *Who:* the
 display rule, Claude's default (it stood); the monitor's place and the window starting there, the
-user; keeping a taken-over launch, the lead's choice over refusing it. *Source:* PLAN [§15][p15],
-[the top of PLAN][ptop].
+user; keeping a taken-over launch, the lead's choice over refusing it. *Source:* BUILD-HISTORY [§15][p15],
+[the top of BUILD-HISTORY][ptop].
 
 **WN-4. No rotation check while the window is open.** Setting portrait right took a while, and the
 user does not want to change it; not to be asked again. *Who:* the user, Nov 30, about 11:28 AM.
-*Source:* PLAN [§15][p15].
+*Source:* BUILD-HISTORY [§15][p15].
 
 **WN-5. The window follows the game.** It opens when the game starts, and a window the service
 opened closes a few minutes after the game exits. It opens by itself only on a side display,
@@ -383,37 +384,37 @@ opened closes a few minutes after the game exits. It opens by itself only on a s
 busy terminal holds it open (TL-9). *Who:* opening and closing with the game, Claude's defaults
 (they stood); "side", the user, Nov 28, about 2:15 PM (the recommendation); the code's default and
 the hold, Claude's design. *Turned down:* always, the main screen too; never by itself. *Source:*
-PLAN [§15][p15], [§6][p6].
+BUILD-HISTORY [§15][p15], [§6][p6].
 
 **WN-6. A service that starts while the game runs opens no window.** *Why:* the old page reconnects
 by itself, and a new window may take the focus. *Who:* review T037's recommendation, built by T041;
-the user agreed, Nov 28, about 7:50 PM. *Source:* PLAN [§15][p15], [§11][p11].
+the user agreed, Nov 28, about 7:50 PM. *Source:* BUILD-HISTORY [§15][p15], [§11][p11].
 
 **WN-7. Claude registers the logon task** once built and tested, then tells the user and shows them
 `uninstall`; done at 8:08 PM on Nov 28. *Who:* the user, Nov 27. *Turned down:* the user running
-`install`; no autostart. *Source:* PLAN [§15][p15].
+`install`; no autostart. *Source:* BUILD-HISTORY [§15][p15].
 
 **WN-8. Never take the focus.** The game should run borderless; whether a launch takes the
 foreground with the game in front, and whether the game keeps the stick while another window has the
 keyboard, are the user's checks (each launch took the foreground in T008's probe, without the game).
-*Who:* Claude's design. *Source:* PLAN [§11][p11], [Only the user can do these][ponly].
+*Who:* Claude's design. *Source:* BUILD-HISTORY [§11][p11], [Only the user can do these][ponly].
 
 ## 8. The rig reference
 
 **RG-1. The rig's reference cards inside the dashboard**, in both orientations, every button and
 axis beside the manufacturer's diagrams. *Who:* the user asked for it, Nov 27, and left the layout to
-Claude ("ill let u sort that out"), to be shown to them. *Source:* PLAN
+Claude ("ill let u sort that out"), to be shown to them. *Source:* BUILD-HISTORY
 [§15][p15], [§4 item 18][p4rig].
 
 **RG-2. Picked by hand, and it stays.** No rule chooses it and no change of context drops it; it is
 the one section built to be operated (it may scroll, page and filter); alerts show above it. *Who:*
 the user asked for a section picked with the mouse (Nov 27); that nothing drops it, and its
-scrolling and filter, are Claude's design. *Source:* PLAN [§4 item 18][p4rig], [§11][p11].
+scrolling and filter, are Claude's design. *Source:* BUILD-HISTORY [§4 item 18][p4rig], [§11][p11].
 
 **RG-3. It cannot drift from the cards or the profile.** Its rows come from the card generator's
 tables in `tools/regen_cards.py`, its diagrams are the generator's own crops, each row names the
 `MOZA.xml` actions its words describe, and each status quotes the root docs; tests fail on drift.
-*Who:* Claude's design, tightened by two reviews of the rig data. *Source:* PLAN [§4 item
+*Who:* Claude's design, tightened by two reviews of the rig data. *Source:* BUILD-HISTORY [§4 item
 18][p4rig]; root `CLAUDE.md` §8.5.
 
 **RG-4. Pages and filter.** Eight pages, one per diagram view, and Find. The filter (All, Flight,
@@ -427,7 +428,7 @@ questions"][pass5].
 drawings sit above their rows, drawn larger (Q1); under Mining and Salvage the rows that do nothing
 take one line (Q2); unbound buttons stay dim, dashed numbers (Q3). *Who:* the user, Dec 1, about 4 PM,
 each as recommended. *Turned down:* drawings beside the rows; full gray rows; hollow marks or none.
-*Source:* PLAN [§15][p15]; [PASS.md, "Questions"][passq].
+*Source:* BUILD-HISTORY [§15][p15]; [PASS.md, "Questions"][passq].
 
 **RG-6. How the drawings are sized.** The floor comes from the gaps between bound numbers, and rows
 in sight come before a larger drawing (the lead's rules after review T148); MOZA's captions are
@@ -439,19 +440,19 @@ painted out, the device's engravings stay. *Who:* the pass's designer (D4 to D8)
 **AC-1. Every action the game has, bound or not, from the game's own files**: its
 `defaultProfile.xml` and `global.ini` joined with `MOZA.xml`, so it follows each patch. *Who:* the
 user asked for it, Nov 28, about 10:40 AM. *Turned down:* a community site, database or API.
-*Source:* PLAN [§15][p15], [§4 item 20][p4act].
+*Source:* BUILD-HISTORY [§15][p15], [§4 item 20][p4act].
 
 **AC-2. The service refreshes it by itself, at start only.** It compares six files' sizes and times
 with its record and runs the builder as a child only when one changed; a patch installed while the
 PC stays on is picked up at the next start. *Who:* the user, Nov 28, about 11:15 AM. *Turned down:*
 Claude's recommendation (a session refreshes it after a patch). **Replaced:** the designer's first
 draft (a refresh whenever the build changes). *Cost accepted:* a child process, and the zstd package
-before Python 3.14. *Source:* PLAN [§15][p15]; [ACTIONS.md §11][act11].
+before Python 3.14. *Source:* BUILD-HISTORY [§15][p15]; [ACTIONS.md §11][act11].
 
 **AC-3. Everything in scope, inside Find.** All 769 rows (753 named actions) on build
 4.10.201.48085; on foot, ground vehicles and menus are marked as played on the gamepad and folded
 away at first. *Who:* the user, Nov 28, about 11:15 AM. *Turned down:* the pilot's seat in full and
-the rest only where it touches the stick (the recommendation); a ninth tab. *Source:* PLAN
+the rest only where it touches the stick (the recommendation); a ninth tab. *Source:* BUILD-HISTORY
 [§15][p15]; [ACTIONS.md §11][act11].
 
 **AC-4. The design's and the review's choices.** The builder lives in `tools/gamedata.py`, the list
@@ -461,14 +462,14 @@ default counts as not bound (Decoupled); the test switch in the environment, nev
 *Who:* the designer and the reviewer, accepted by the lead. *Source:* [ACTIONS.md §13][act13].
 
 **AC-5. Dimmed rail entries at 70 %.** **Replaced:** 55 % (2.6:1 in the light look), then 85 %.
-*Who:* the user, Dec 1, about 7:47 AM, from a sheet of the three. *Source:* PLAN [Where the build
+*Who:* the user, Dec 1, about 7:47 AM, from a sheet of the three. *Source:* BUILD-HISTORY [Where the build
 stands][pwhere]; [`CLAUDE.md`][claude], the rig reference.
 
 **AC-6. No count in Find's bar.** It cut the hint in three of four shapes (review T064); since C2
 the Controls list starts with "N of 96 controls match". Two builders' choices, not shown to the
 user: no retry after a fetch that ran out of time; hiding the gamepad's groups while one is chosen
 chooses "On foot, ground, menus". *Who:* review T064 for the count; two builders for the rest.
-*Source:* [`CLAUDE.md`][claude]; PLAN [Questions waiting][pq].
+*Source:* [`CLAUDE.md`][claude]; BUILD-HISTORY [Questions waiting][pq].
 
 ## 10. Telemetry
 
@@ -476,43 +477,43 @@ chooses "On foot, ground, menus". *Who:* review T064 for the count; two builders
 fuel, balance, gear, power; no position, shields or contracts in this build) got its own stage, and
 everything works without it. *Who:* the user, Nov 27, with 5.0 expected to widen the stream; the
 optional design is Claude's. *Turned down:* leaving it out. *Cautions kept:* undocumented, two terms
-of service clauses unsettled, it may vanish. *Source:* PLAN [§15][p15], [§3][p3].
+of service clauses unsettled, it may vanish. *Source:* BUILD-HISTORY [§15][p15], [§3][p3].
 
 **TM-2. Its layout is read from the installed game's program file**, read-only, at start, cached in
 `data/`, so it follows a patch by itself. *Who:* the user, Nov 27 ("most reliable"). *Turned down:*
-field numbers written by hand. *Source:* PLAN [§15][p15], [§12][p12] stage 6.
+field numbers written by hand. *Source:* BUILD-HISTORY [§15][p15], [§12][p12] stage 6.
 
 **TM-3. Switched on permanently by a launcher variable**, `GRPC_CLIENT_SERVER_ENABLED=true` for the
 user; no game file touched. Set on Nov 27 by about 1:28 PM (the commit that records it, `5d63066`)
 and again after the Windows reinstall later that day. While the game runs, any program on the PC can
 read the stream; deleting the variable undoes it. *Who:* the user, Nov 27. *Turned down:* Claude's
 recommendation, the variable for one session first; a line in `user.cfg`; off until 5.0. *Source:*
-PLAN [§15][p15].
+BUILD-HISTORY [§15][p15].
 
 **TM-4. One read-only method, enforced in the code.** One request built from one constant,
 everything capped at a real snapshot's scale, the program file read only while the game runs or once
 unchanged for 60 s. *Why:* the same file names services that act on the game, and review found three
-ways past an earlier test. *Who:* Claude's design, hardened by review. *Source:* PLAN [§8][p8].
+ways past an earlier test. *Who:* Claude's design, hardened by review. *Source:* BUILD-HISTORY [§8][p8].
 
 **TM-5. Readings stay beside the state, never in it**, so they cannot move the log's facts or reach
 the session records; the port comes from the log's own announcement; no text from the stream reaches
 the page. **Replaced:** a slot inside the state, and a port pattern that never matched the real line.
-*Who:* T029's design, Nov 28. *Source:* PLAN [§5][p5], [§12][p12] stage 6.
+*Who:* T029's design, Nov 28. *Source:* BUILD-HISTORY [§5][p5], [§12][p12] stage 6.
 
 **TM-6. A bad telemetry setting means off**, with the reason in `status`. *Who:* the user, Nov 29,
 asked shortly before 1:58 PM, from review T077's finding C. *Turned down:* the default (on) with a warning.
-*Source:* PLAN [§15][p15].
+*Source:* BUILD-HISTORY [§15][p15].
 
 **TM-7. Where the readings go.** The balance is a strip cell; the rest a band under the strip while
 seated; VTOL only on a ship whose VTOL the stream has shown moving. *Who:* T029's design; the VTOL
-rule is "the recommendation, kept, not formally asked". *Source:* PLAN [§4 item 14][p4tel], [the
+rule is "the recommendation, kept, not formally asked". *Source:* BUILD-HISTORY [§4 item 14][p4tel], [the
 work queue][pqueue] item 9.
 
 **TM-8. The band's later cells and shape (Dec 1).** Lights, LAMP and a QT fuel bar under H2; the
 band wraps when values are long; tighter cells at 1920 px and a key that shrinks away, after review
 T136 found a line holding the key alone. Its figures stay proportional: tabular ones measured wider
 (T142). *Who:* the user, each change (the cells from their flight feedback); the figures, Claude's,
-from T142's measurement. *Source:* PLAN [Where the build stands][pwhere]; [`CLAUDE.md`][claude],
+from T142's measurement. *Source:* BUILD-HISTORY [Where the build stands][pwhere]; [`CLAUDE.md`][claude],
 "The ship band and the balance".
 
 ## 11. The Claude terminal
@@ -520,22 +521,22 @@ from T142's measurement. *Source:* PLAN [Where the build stands][pwhere]; [`CLAU
 **TL-1. A real terminal in the page, running Claude Code and nothing else**, started by the dashboard
 in the project root, so the user can alt-tab to it in quantum and ask with nothing typed first. *Who:*
 the user asked for it, Nov 27, after the build had started. *Turned down:* a read-only question box; a
-separate Windows Terminal window. *Source:* PLAN [§15][p15], [§4 item 17][p4term].
+separate Windows Terminal window. *Source:* BUILD-HISTORY [§15][p15], [§4 item 17][p4term].
 
 **TL-2. Claude starts with the window**, ready when the user looks, at about 200 MB for the session.
 *Who:* the user, Nov 27. *Turned down:* Claude's recommendation, start on first use to save the
-memory. *Source:* PLAN [§15][p15].
+memory. *Source:* BUILD-HISTORY [§15][p15].
 
 **TL-3. xterm.js as its authors' pinned release file**, with its license and SHA-256 checked by a
 test; nothing fetched at run time. *Why a library:* a hand-written terminal would be the riskiest code
 in the project. *Who:* the user, Nov 27: one case decided under SP-3, not a rule for other libraries. *Turned down:*
-Node.js and a build from source. *Source:* PLAN [§15][p15], [§5][p5].
+Node.js and a build from source. *Source:* BUILD-HISTORY [§15][p15], [§5][p5].
 
 **TL-4. What the dashboard's Claude knows at start.** First `SCBOT.md`, added to the system prompt
 with a line saying no ramp-up runs unless asked. **Replaced** (Nov 30): a prompt of its own,
 `prompts/SCBOT-DASHBOARD.md`; its three questions answered: it writes memory and the game plan page
 when asked, it keeps play notes, and the guard labels it DASH-N (T105). *Who:* the user, both times
-(Nov 27; Nov 30); loading the brief without a ramp-up is Claude's design. *Source:* PLAN [§15][p15],
+(Nov 27; Nov 30); loading the brief without a ramp-up is Claude's design. *Source:* BUILD-HISTORY [§15][p15],
 [§12][p12] stage 4b.
 
 **TL-5. Only the dashboard's own window reaches the terminal.** The window the shortcut opens gets a
@@ -543,30 +544,30 @@ one-time key, traded for a cookie; a plain tab keeps every view and its terminal
 the window. *Why:* the page's token stops web pages, not local programs (review, Nov 27), and a
 browser extension allowed on every site could type into Claude (T020's reasoning). *Who:* the user,
 Nov 28, about 2:15 PM (the recommendation). *Turned down:* any page with the token; the window plus a
-check of each connection's process; the repo folder locked to the user. *Source:* PLAN [§15][p15],
+check of each connection's process; the repo folder locked to the user. *Source:* BUILD-HISTORY [§15][p15],
 [§8][p8].
 
 **TL-6. Its settings stay in `config.json`, trusted as the user's own**; the refusal of risky
 arguments is best effort. *Who:* the user, Nov 28, about 7:50 PM (the recommendation). *Turned
-down:* a private settings file with an allow-list. *Source:* PLAN [§15][p15].
+down:* a private settings file with an allow-list. *Source:* BUILD-HISTORY [§15][p15].
 
 **TL-7. After a restart, a waiting Claude.** After a Windows restart the first window shows a waiting
 Claude; "continue or start new" only when a page was open at the restart (within 120 s). A
 conversation is continued by its own id, never `--continue`, which could take another session's in
 this folder. *Who:* the user, Nov 28, about 7:50 PM (the recommendation); the id rule Claude's design.
-*Turned down:* asking after every cut-off run. *Source:* PLAN [§15][p15], [§12][p12] stage 4b.
+*Turned down:* asking after every cut-off run. *Source:* BUILD-HISTORY [§15][p15], [§12][p12] stage 4b.
 
 **TL-8. Fenced on every side.** The program and its arguments come only from the settings; never with
 approvals off; a job object ends all it started; nothing it shows is kept; its output comes by
 `fetch()` with the token in a header, not in an address (review of stage 2). *Who:* Claude's design.
-*Source:* PLAN [§8][p8], [§12][p12] stage 4b.
+*Source:* BUILD-HISTORY [§8][p8], [§12][p12] stage 4b.
 
 **TL-9. Its region, and the window it holds open.** A column down the right in landscape (41 %, at
 most 780 px); a band across the bottom in portrait. **Replaced:** a band of 720 px (37.5 %), which
 the user found too large: now a quarter (T108, Nov 30), with a 300 px floor in short portrait frames
 (T142, Dec 1). The window is not closed after the game while the terminal is in use. *Who:* the user
 asked for 20 to 25 % (Nov 30); Claude chose a quarter and the 300 px floor; the column and the hold,
-Claude's design. *Source:* PLAN [§11][p11]; [`CLAUDE.md`][claude], "The arrangements".
+Claude's design. *Source:* BUILD-HISTORY [§11][p11]; [`CLAUDE.md`][claude], "The arrangements".
 
 **TL-10. Cleared to be on, with a switch on the page (S4).** The user cleared it once the panel was
 reviewed, provided they had a toggle, and has since used the switch (off in the live settings on Dec
@@ -574,17 +575,17 @@ reviewed, provided they had a toggle, and has since used the switch (off in the 
 no confirmation; closer spacing below 1200 px high. *Who:* the user, Nov 30: the clearance about
 11:26 AM, the switch shortly before 11:59 AM (On and the spacing as recommended; Off against the
 designer's advice to confirm). *Turned down:* asking "continue or new" at On; a confirmation before
-Off; a switch that waits for a restart. *Source:* PLAN [§15][p15], [Where the build stands][pwhere];
+Off; a switch that waits for a restart. *Source:* BUILD-HISTORY [§15][p15], [Where the build stands][pwhere];
 [S4-terminal-switch.md, "Decisions"][s4d].
 
 **TL-11. A quieter start**: no working folder shown and no prompt suggestions (T110). *Who:* the
-user's ask, Nov 30. *Source:* [`CLAUDE.md`][claude], stage 4b-A; [the top of PLAN][ptop].
+user's ask, Nov 30. *Source:* [`CLAUDE.md`][claude], stage 4b-A; [the top of BUILD-HISTORY][ptop].
 
 ## 12. Tests and the build process
 
 **BP-1. One lead, a crew, and decisions asked with a recommendation.** The lead tells crew members
 what to do, then reviews and approves; each decision goes to the user as a question, recommendation
-first, recorded in PLAN §15. *Who:* the user asked for it orchestrated, Nov 27. *Source:* PLAN [How
+first, recorded in BUILD-HISTORY §15. *Who:* the user asked for it orchestrated, Nov 27. *Source:* BUILD-HISTORY [How
 the build is run][prun]; memory `sc-dashboard-project`.
 
 **BP-2. The crew's model, and the lead's.** Opus 5.5 at xhigh for every SCBOT session and crew
@@ -604,7 +605,7 @@ not doing it; no reason was given for the exact numbers. *Who:* the user, Nov 28
 reviewer that tries to break it on a frozen copy, a fix round, the reviewer's confirmation by running,
 one commit pushed at once. Every review found real faults the tests had missed. *Who:* Claude's way of
 running it; a commit per stage is the user's ("keep shipping to git as you approve the work so its not
-one huge commit", Nov 27). *Source:* PLAN [How the build is run][prun].
+one huge commit", Nov 27). *Source:* BUILD-HISTORY [How the build is run][prun].
 
 **BP-5. Reviews go to the Architect; security code as conformance.** Reviews moved from Workers to
 the Architect on Nov 28, because the user's description of that role names review; whether that
@@ -612,23 +613,27 @@ default stands is OP-3's question. After an Architect reviewing the window key w
 model's safeguards (Nov 29, about 6:15 PM), a review of security code is briefed as conformance
 against the written design. *Who:* the move, Claude's reading of the user's role description; for
 that one review, the user chose a conformance review on a Worker (T083, Nov 29); briefing every
-security review as conformance from the start is Claude's rule drawn from it. *Source:* PLAN [Questions waiting][pq]; memory
+security review as conformance from the start is Claude's rule drawn from it. *Source:* BUILD-HISTORY [Questions waiting][pq]; memory
 `subagent-models`; the rules as they stand: `SCBOT.md`, `prompts/`.
 
 **BP-6. Habits the build learned.** A fix round goes to a fresh builder once the old one is past
 about 60 % of its context; the lead tests exactly the tree it commits; parallel builders work in git
-worktrees. *Who:* the lead, from what went wrong. *Source:* PLAN [How the build is run][prun].
+worktrees. *Who:* the lead, from what went wrong. *Source:* BUILD-HISTORY [How the build is run][prun].
 
 **BP-7. Unfinished work is snapshotted to a branch**, `wip-dashboard`, after the privacy scan, and
-the branch is deleted once all of it is on `main`. The remote branch is deleted only with the user's
-OK (first given Nov 28, 11:27 AM, after the permission system declined it). *Who:* the user, Nov 27
-("make sure we keep pushing to git so nothing is lost"), and each remote deletion; the mechanism is
-Claude's. *Source:* PLAN [How the build is run][prun]; memory `sc-dashboard-project`.
+the branch is deleted once all of it is on `main`. The remote branch was deleted only with the
+user's OK (first given Nov 28, 11:27 AM, after the permission system declined it). **Replaced**
+(Dec 2, about 7:25 AM): cleanup needs no approval, the user's word ("you dont need to ask me to
+clean up anything"), so the work-in-progress branch on GitHub, worktrees and their branches and
+scratch copies are removed without asking (`SCBOT.md`, "What needs no approval, and what does").
+*Who:* the user, Nov 27 ("make sure we keep pushing to git so nothing is lost"), each remote
+deletion until Dec 2, and the Dec 2 rule; the mechanism is Claude's. *Source:* BUILD-HISTORY [How
+the build is run][prun]; memory `sc-dashboard-project`; `SCBOT.md`.
 
 **BP-8. Tests never touch the live dashboard or the game.** Temporary folders and free ports, never
 port 47826, the live data or the real scheduler; no test reaches the real `claude` or the user's
 running game (T141); test browsers stay out of Alt+Tab (T114, from the user's counts). *Who:*
-Claude's design and the reviews. *Source:* PLAN [§13][p13], [How the build is run][prun].
+Claude's design and the reviews. *Source:* BUILD-HISTORY [§13][p13], [How the build is run][prun].
 
 **BP-9. A parallel runner and the test routine.** For a small change, the files it touches; the whole
 suite through `tests/run_parallel.py` before any stage or fix round lands (about 4 minutes at -j 10,
@@ -637,87 +642,106 @@ suite through `tests/run_parallel.py` before any stage or fix round lands (about
 
 **BP-10. Restart the live service without asking**, even with the game or the panel's Claude
 running: read `status` first, tell the user after. *Who:* the user, Dec 1, about 12:50 PM. *Source:*
-PLAN [How the build is run][prun].
+BUILD-HISTORY [How the build is run][prun].
 
 **BP-11. One session for this plan.** From Nov 29 one session works on this plan only, and another
 holds the game plan page and the game memory it writes from. *Who:* the user, Nov 29, at 11:36 AM.
-*Source:* PLAN [the work queue][pqueue].
+*Source:* BUILD-HISTORY [the work queue][pqueue].
 
 **BP-12. The end of the build.** The in-game checks wait for one session once telemetry, the
 terminal and its switch are done ("no rush", Nov 30); the flown test session, stage 5, comes once
 every feature is built (Dec 1, about 7:50 AM). The plan is kept whole as the build's history under a
 new name, with this file as the record of decisions (Dec 2, about 5:31 AM). **Replaced:** §16's last
 item, which said to cut the plan to a short record or delete it. *Who:* the user, each part.
-*Source:* PLAN [§15][p15], [§16][p16], [the top of PLAN][ptop].
+*Source:* BUILD-HISTORY [§15][p15], [§16][p16], [the top of BUILD-HISTORY][ptop].
 
 **BP-13. The set-up list reaches GitHub over HTTPS only.** Where `README.md`'s fresh-install list
 fetches the repo, it uses `gh repo clone` or the HTTPS address, never SSH. *Why:* since Nov 27 this
 PC reaches GitHub only over HTTPS, signed in through the GitHub CLI, and holds no SSH key. *Who:*
-the user's instruction. *Source:* PLAN [§16][p16].
+the user's instruction. *Source:* BUILD-HISTORY [§16][p16].
 
 ## 13. Standing by default, not yet put to the user
 
-The live list of open questions is PLAN's [Questions waiting][pq]; this group records only what
-stands by default meanwhile, in force as built.
+This group is the one list of the dashboard's questions still open for the user (since Dec 2; the
+history's [Questions waiting][pq] keeps the table they came from, with the answered ones gone to its
+§15). Each stands by default meanwhile, in force as built, and goes to the user with
+AskUserQuestion when it is asked, the recommendation first; an answered one moves into its group. The crew's open
+questions are in [`prompts/CLAUDE.md`][promptsq], and the bindings' in the root `CLAUDE.md` §6.
 
 **OP-1. The default look turns from cyan to the rig's blue** with the base color (ST-1); to be shown
-to the user with the theme's captures (question 5). *Who:* the theme's designer. *Source:* PLAN
-[Questions waiting][pq]; [THEME.md][themeu], "Decided by the design session and the review".
+to the user with the theme's captures (question 5). *Who:* the theme's designer. *Recommended:* yes
+(the designer's decision, open to change): with the default base `0,0,255` the rig's blue replaces
+the cyan accent the look was chosen with and the ground barely changes; it is what the request asks
+for, and stage A is built that way. *The other way:* cyan by default, and the page does not match
+the rig's lights until the user sets a base. *Waits on it:* nothing; a no changes one default.
+*Source:* BUILD-HISTORY [Questions waiting][pq]; [THEME.md][themeu], "Decided by the design session
+and the review".
 
 **OP-2. The light look's toast shadow stays black at 55 %** while the desk panel's follows the look
-(question 12). *Who:* S1's review (T049, F6), left for the design owner. *Source:* PLAN [Questions
-waiting][pq].
+(question 12). *Who:* S1's review (T049, F6), left for the design owner. *Recommended:* none
+recorded; the capture is `.claude/scbot/notes/T049/captures/toast_light_0-255-0.png` (git-ignored).
+*The other way:* the shadow follows the look, as the desk panel's does (`rgba(24, 32, 48, .22)`).
+*Waits on it:* nothing. *Source:* BUILD-HISTORY [Questions waiting][pq].
 
 **OP-3. Crew defaults.** Reviews go to the Architect (question 1; BP-5); a typed `/compact` is not
 blocked, being the way out of a full session in projects without the guard (question 2). *Who:*
-Claude's defaults. *Source:* PLAN [Questions waiting][pq]; memory `scbot-crew-and-context-limits`.
+Claude's defaults. Both are crew questions, kept open in [`prompts/CLAUDE.md`][promptsq]. *Source:*
+BUILD-HISTORY [Questions waiting][pq]; memory `scbot-crew-and-context-limits`.
 
 **OP-4. Builders' choices.** On Now, a countdown over 3 hours away steps back; Combat puts a
 contract above the tally; three alerts, the first in full; the service counted as gone after 33 s; a
-browser tab is not the window; "already open" is a message box; no priority in the logon task; the
-strip's mockup icons not drawn (T142); `timeline` printing shard names (DP-3); AC-6's two. *Who:*
-builders, recorded by reviews and notes. *Source:* PLAN [Questions waiting][pq], [Left open][pleft].
+browser tab is not the window; "already open" is a message box; the window's icon is the
+dashboard's own; no priority in the logon task; the strip's mockup icons not drawn (T142);
+`timeline` printing shard names (DP-3); AC-6's two; and TM-7's VTOL rule (VTOL shown only on a
+ship whose VTOL the stream has shown moving: "the recommendation, kept, not formally asked").
+*Who:* builders, recorded by reviews and notes; the VTOL rule T029's design. None has been shown
+to the user as a choice, and each is open to change; for the logon task, a `<Priority>6</Priority>`
+is the change to try if the window is seen to redraw slowly after the game, and it is the user's
+decision. *Waits on them:* nothing. *Source:* BUILD-HISTORY [Questions waiting][pq], [Left
+open][pleft], [the work queue][pqueue] item 9.
 
 ## Link targets
 
-Every link to `PLAN.md` and the design files is defined here, so a renamed file changes one block.
+Every link to `BUILD-HISTORY.md` (until Dec 2 `PLAN.md`) and the design files is defined here, so a
+renamed file changes one block.
 
-[plan]: PLAN.md
-[ptop]: PLAN.md#side-screen-dashboard-implementation-plan
-[pwhere]: PLAN.md#where-the-build-stands
-[pexist]: PLAN.md#what-exists-on-main
-[pqueue]: PLAN.md#the-work-queue-in-order
-[ponly]: PLAN.md#only-the-user-can-do-these
-[pq]: PLAN.md#questions-waiting-for-the-user
-[pleft]: PLAN.md#left-open-by-reviews-and-builders
-[pref]: PLAN.md#reference-data-what-a-reader-must-know
-[prun]: PLAN.md#how-the-build-is-run
-[p1]: PLAN.md#1-what-this-is
-[p2]: PLAN.md#2-what-the-user-asked-for
-[p3]: PLAN.md#3-what-it-can-and-cannot-know
-[p4first]: PLAN.md#first-version
-[p4tel]: PLAN.md#with-the-telemetry-stream-its-own-stage-12
-[p4term]: PLAN.md#the-claude-terminal-its-own-stage-12-stage-4b
-[p4rig]: PLAN.md#the-rig-reference-part-of-stage-3s-views
-[p4base]: PLAN.md#the-base-color-designed-2026-11-28-not-built
-[p4act]: PLAN.md#the-rig-reference-the-games-actions-bound-and-not-bound-designed-2026-11-28-not-built
-[p4later]: PLAN.md#later-each-only-if-the-user-asks
-[p5]: PLAN.md#5-shape
-[p6]: PLAN.md#6-the-service
-[p7]: PLAN.md#7-idempotence
-[p8]: PLAN.md#8-safety
-[p9]: PLAN.md#9-performance
-[p10]: PLAN.md#10-data
-[p11]: PLAN.md#11-the-page
-[p12]: PLAN.md#12-build-order
-[p13]: PLAN.md#13-tests
-[p14]: PLAN.md#14-to-check-before-relying-on-it
-[p15]: PLAN.md#15-the-users-decisions
-[p16]: PLAN.md#16-when-it-ships
-[p17]: PLAN.md#17-out-of-scope
+[plan]: BUILD-HISTORY.md
+[ptop]: BUILD-HISTORY.md#side-screen-dashboard-the-plan-and-build-history
+[pwhere]: BUILD-HISTORY.md#where-the-build-stands
+[pexist]: BUILD-HISTORY.md#what-exists-on-main
+[pqueue]: BUILD-HISTORY.md#the-work-queue-in-order
+[ponly]: BUILD-HISTORY.md#only-the-user-can-do-these
+[pq]: BUILD-HISTORY.md#questions-waiting-for-the-user
+[pleft]: BUILD-HISTORY.md#left-open-by-reviews-and-builders
+[pref]: BUILD-HISTORY.md#reference-data-what-a-reader-must-know
+[prun]: BUILD-HISTORY.md#how-the-build-is-run
+[p1]: BUILD-HISTORY.md#1-what-this-is
+[p2]: BUILD-HISTORY.md#2-what-the-user-asked-for
+[p3]: BUILD-HISTORY.md#3-what-it-can-and-cannot-know
+[p4first]: BUILD-HISTORY.md#first-version
+[p4tel]: BUILD-HISTORY.md#with-the-telemetry-stream-its-own-stage-12
+[p4term]: BUILD-HISTORY.md#the-claude-terminal-its-own-stage-12-stage-4b
+[p4rig]: BUILD-HISTORY.md#the-rig-reference-part-of-stage-3s-views
+[p4base]: BUILD-HISTORY.md#the-base-color-designed-2026-11-28-not-built
+[p4act]: BUILD-HISTORY.md#the-rig-reference-the-games-actions-bound-and-not-bound-designed-2026-11-28-not-built
+[p4later]: BUILD-HISTORY.md#later-each-only-if-the-user-asks
+[p5]: BUILD-HISTORY.md#5-shape
+[p6]: BUILD-HISTORY.md#6-the-service
+[p7]: BUILD-HISTORY.md#7-idempotence
+[p8]: BUILD-HISTORY.md#8-safety
+[p9]: BUILD-HISTORY.md#9-performance
+[p10]: BUILD-HISTORY.md#10-data
+[p11]: BUILD-HISTORY.md#11-the-page
+[p12]: BUILD-HISTORY.md#12-build-order
+[p13]: BUILD-HISTORY.md#13-tests
+[p14]: BUILD-HISTORY.md#14-to-check-before-relying-on-it
+[p15]: BUILD-HISTORY.md#15-the-users-decisions
+[p16]: BUILD-HISTORY.md#16-when-it-ships
+[p17]: BUILD-HISTORY.md#17-out-of-scope
 [claude]: CLAUDE.md
 [state]: STATE.md
 [readme]: README.md
+[promptsq]: ../prompts/CLAUDE.md#questions-waiting-for-the-user
 [themeu]: design/theme/THEME.md#the-users-decisions
 [themeb]: design/theme/THEME.md#stage-b-overtaken-by-the-settings-design
 [setd]: design/settings/SETTINGS.md#decided-by-the-design-open-to-change

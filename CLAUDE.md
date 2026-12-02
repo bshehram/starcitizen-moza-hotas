@@ -13,7 +13,7 @@ This document explains, in detail, **what every bound control does**, **how the 
 - **Card generator:** [`tools/regen_cards.py`](tools/regen_cards.py) - rebuilds both cards from the manufacturer diagrams + the binding tables embedded in it. Re-run after any binding change.
 - **All tooling is Python 3** and runs on Windows, macOS or Linux; one-time setup is `python -m pip install -r tools/requirements.txt`. The tools were PowerShell until 2026-11-23. Only the game-data tools (`gamedata.py`, `validate_actionmaps.py`) need the game installed (§10); the cards and the XML can be worked on from any machine.
 - **Session brief:** [`SCBOT.md`](SCBOT.md) - the user's standing brief for starting a new Claude session here (they type `@SCBOT.md`). It covers how to ramp up, their working preferences, what needs approval, and the recurring asks, including the gameplay work (logs, screenshots, mining and crafting plans, the game plan page) that this document doesn't cover. It holds standing preferences and routines only; current state lives in memory and on the game plan page, `gameplan/index.html` (git-ignored, opened in a browser and edited in place; a claude.ai artifact until 2026-11-28).
-- **Dashboard:** [`dashboard/`](dashboard/CLAUDE.md) - the side-screen dashboard: a local service that follows `Game.log` (and the game's telemetry stream, when on) and a page for the side monitor, with the rig reference and a Claude terminal. Where the build stands is at the top of [`dashboard/PLAN.md`](dashboard/PLAN.md); the setup for a fresh Windows install is in [`dashboard/README.md`](dashboard/README.md).
+- **Dashboard:** [`dashboard/`](dashboard/CLAUDE.md) - the side-screen dashboard: a local service that follows `Game.log` (and the game's telemetry stream, when on) and a page for the side monitor, with the rig reference and a Claude terminal. Where the build stands, and what is still open, is at the top of [`dashboard/CLAUDE.md`](dashboard/CLAUDE.md); what was decided and why is in [`dashboard/DECISIONS.md`](dashboard/DECISIONS.md), and the plan the build followed, with the record of its sessions, in [`dashboard/BUILD-HISTORY.md`](dashboard/BUILD-HISTORY.md); the setup for a fresh Windows install is in [`dashboard/README.md`](dashboard/README.md).
 - **Crew prompts:** [`prompts/`](prompts/CLAUDE.md) - the two role prompts a session's sub-agents run on ([`SCBOT-ARCHITECT.md`](prompts/SCBOT-ARCHITECT.md) and [`SCBOT-WORKER.md`](prompts/SCBOT-WORKER.md), both on Opus 5.5 at xhigh since 2026-11-29, with Fable 5.2 only when the user asks for it by name; and [`SCBOT-DASHBOARD.md`](prompts/SCBOT-DASHBOARD.md), the brief the dashboard's terminal session starts with), the sources of their sub-agent definitions and of the Claude Code settings behind the context limits, and the user's own guide to the setup. [`tools/scbot.py`](tools/scbot.py) is the guard the hooks run, the work queue and the installer; nothing is live until it is installed.
 
 > Every action name, actionmap and in-game label below was re-checked against the game's own `defaultProfile.xml` / `global.ini` for build `4.10.201.48085` (2026-11-20); the "what it does" text is from earlier starbinder-era descriptions plus community references. Where the inline comments in `MOZA.xml` are imprecise or wrong, this file says so in a **⚠ Note**.
@@ -30,8 +30,8 @@ mappings/
 ├─ SCBOT.md                  ← the user's session brief for Claude: ramp-up, preferences, recurring asks
 ├─ LICENSE                   ← MIT
 ├─ .gitignore
-├─ dashboard/                ← side-screen dashboard: every feature built (where the build stands is at the top of PLAN.md; setup in README.md)
-│   └─ PLAN.md (starts with where the build stands) · README.md · CLAUDE.md · scdash.py (`timeline`, `run`, `start`, `stop`, `status`, `replay`) · scdash/ · web/ · design/ · reference/ · tests/
+├─ dashboard/                ← side-screen dashboard: every feature built (where the build stands is at the top of CLAUDE.md; setup in README.md)
+│   └─ CLAUDE.md (starts with where the build stands) · README.md · DECISIONS.md · BUILD-HISTORY.md (the plan and its sessions' record) · scdash.py (`timeline`, `run`, `start`, `stop`, `status`, `replay`) · scdash/ · web/ · design/ · reference/ · tests/
 ├─ prompts/                  ← the crew's role prompts, and the sources of what `tools/scbot.py install` puts under .claude/
 │   └─ SCBOT-ARCHITECT.md · SCBOT-WORKER.md · SCBOT-README.md · agents/ · settings/ · README.md · CLAUDE.md
 ├─ diagrams/                 ← manufacturer button-number maps (source art - do not delete)
@@ -565,7 +565,8 @@ Open or waiting on the user (the item has the detail):
   one.
 - **Item 12:** *Docking (Initiate)* on a tap of "AP" has not been tried in a ship (§4).
 - **Item 14:** shield faces work in the Corsair; whether the pilot seat owns them on the crewed
-  Liberator, Perseus and Ironclad Assault is open.
+  Liberator, Perseus and Ironclad Assault is open. Also asked, not answered: which seat the Corsair
+  test was flown from (the docs take it to be the pilot's).
 - **Item 15:** the Golem OX tractor distance on the MHG lower hat in Salvage mode is a trial,
   untried.
 - **Item 19:** the structural-field mode on the rocker center has not been tried on the Hyūn.
@@ -577,6 +578,10 @@ Open or waiting on the user (the item has the detail):
   `STRAY-PROFILE` relies on) is an inference from one look at the menu.
 - **Item 28:** whether holding the missile-launch button does more than a tap, with missiles fitted.
 - **Item 29:** the swapped AB6 wing buttons (js1 49 to 51, 53 to 55): loaded, not reported flown.
+  Asked on 2026-11-28, not answered, with no recommendation recorded: should *Shields - Set to Max*
+  (js1 56, a hold) move to the left wing with the other assignment buttons? The left wing is full
+  (49 to 51 the increases, 52 the reset), so 56 would trade places with one of them, most likely the
+  reset; a yes is a binding change like item 29, with the cards and the rig data.
 - **Item 30:** pin on a tap of the COM hat press: loaded, not reported flown.
 - **Item 32:** MTQ toggle A also unlocks (up) and locks (down) all ports since 2026-12-01: written
   and checked, not yet loaded or tried in a ship (with the ports unlocked by other means, the
@@ -721,7 +726,7 @@ The mode-tag colors are fixed: **`Mine:`** = amber `C_MINE`, **`Salv:`** = teal 
 
 Since 2026-11-27 `python tools/regen_cards.py` also writes `dashboard/web/rig/`: the data and
 diagram images for the dashboard's "Rig reference" section (the user asked for the cards inside
-the dashboard; [`dashboard/PLAN.md`](dashboard/PLAN.md) §4 item 18). Rebuilt on 2026-11-28 (schema 2)
+the dashboard; [`dashboard/BUILD-HISTORY.md`](dashboard/BUILD-HISTORY.md) §4 item 18). Rebuilt on 2026-11-28 (schema 2)
 so the page can be built from fields alone. Every field is described in
 [`dashboard/RIG.md`](dashboard/RIG.md).
 

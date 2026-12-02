@@ -589,6 +589,8 @@ still be recovered from that copy. A later damaged file goes to `state.damaged-2
 the first copy is never replaced. A file saved with a byte-order mark (as Windows PowerShell
 does) is read normally. The code that came from other open-source projects (CSR; xterm.js for the
 terminal; the Oklab color matrices behind the base color) is credited, with each license, in
-`THIRD_PARTY_NOTICES`. The design for the whole dashboard is `PLAN.md` in this folder.
+`THIRD_PARTY_NOTICES`. What was decided while the dashboard was built, and why, is in
+`DECISIONS.md` in this folder; the plan it was built from, with a record of each build session,
+is kept whole in `BUILD-HISTORY.md`.
 
 Back to the [project README](../README.md).

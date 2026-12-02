@@ -16,7 +16,7 @@ marked *mine* are open to change.
 ## What it is for, and what it is not
 
 The pilot pings and the scanner shows a number. The dashboard cannot read that number (the plan,
-`PLAN.md` §17, rules out reading the screen, drawing over the game and sending it input), so it
+`BUILD-HISTORY.md` §17, rules out reading the screen, drawing over the game and sending it input), so it
 shows the other half: **a sorted list of every number this place can give, with what each one
 is**, to be read at a glance from the seat.
 
@@ -468,7 +468,7 @@ of its own and no chance beside it; past 40 rows the first 40 stay.
 - **Salvage rows in `ores.json`'s spots:** see "The data".
 - **A list for hand and ROC rocks:** their clusters are 10 to 25 rocks and the rule is not known
   to hold for them; the foot gives the per-rock values.
-- **Reading the number from the screen:** out of scope (`PLAN.md` §17).
+- **Reading the number from the screen:** out of scope (`BUILD-HISTORY.md` §17).
 - **A chance beside a lone row** ("25% of the time"): the scale of the game's value is not known
   for the hull pieces (the facts), and the rows of the list carry no chance anywhere.
 - **A "not yet seen in a ship" mark on the lone rows:** every row rests on the sum rule, which is
@@ -522,7 +522,7 @@ the generator only), `dashboard/scdash/refdata.py`, `dashboard/scdash/views.py`,
 `dashboard/web/app.js`, `dashboard/web/style.css`, `dashboard/tests/test_reference.py`,
 `test_views.py`, `test_page_browser.py`, `test_page_static.py`, `dashboard/STATE.md`,
 `dashboard/CLAUDE.md` and `dashboard/README.md` where they list the tables.
-**Not owned:** `dashboard/PLAN.md` (the lead's: its "Reference data" table gains a row),
+**Not owned:** `dashboard/BUILD-HISTORY.md` (the lead's: its "Reference data" table gains a row),
 `dashboard/design/`, every other file.
 
 **Order.** (1) The generator and `salvage.json`; run it, then `--check`. (2) The lookups and the
