@@ -2,9 +2,9 @@
   "_meta": {
     "build": "4.10.201.48085",
     "change": "13220821",
-    "generated": "2026-12-01",
+    "generated": "2026-12-02",
     "generator": "0ba80d618702",
-    "inputs": "16cba582081e",
+    "inputs": "35f3ec916aa2",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in refineries.hand.json)",
     "sources": {
       "game": "Read from the installed game files for this build: Data\\Game2.dcb records, Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) in Data.p4k.",

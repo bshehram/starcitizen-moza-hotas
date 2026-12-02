@@ -394,9 +394,11 @@ the user agreed, Nov 28, about 7:50 PM. *Source:* BUILD-HISTORY [§15][p15], [§
 `uninstall`; done at 8:08 PM on Nov 28. *Who:* the user, Nov 27. *Turned down:* the user running
 `install`; no autostart. *Source:* BUILD-HISTORY [§15][p15].
 
-**WN-8. Never take the focus.** The game should run borderless; whether a launch takes the
-foreground with the game in front, and whether the game keeps the stick while another window has the
-keyboard, are the user's checks (each launch took the foreground in T008's probe, without the game).
+**WN-8. Never take the focus.** The game should run borderless. Each launch took the foreground in
+T008's probe, without the game. With the game, the launch check is done (stage 5, Dec 2): the window
+the service opened held the foreground for under a second, the game took it back in the same second
+and held it (the lead's focus log), and the user noticed nothing. Still the user's checks: whether
+the game keeps the stick while another window has the keyboard, and a service started mid-flight.
 *Who:* Claude's design. *Source:* BUILD-HISTORY [§11][p11], [Only the user can do these][ponly].
 
 ## 8. The rig reference
@@ -699,6 +701,19 @@ to the user as a choice, and each is open to change; for the logon task, a `<Pri
 is the change to try if the window is seen to redraw slowly after the game, and it is the user's
 decision. *Waits on them:* nothing. *Source:* BUILD-HISTORY [Questions waiting][pq], [Left
 open][pleft], [the work queue][pqueue] item 9.
+
+**OP-5. Toggle A's rows on the rig reference carry no date** (since Dec 2). The MTQ toggle A was
+confirmed in flight on 2026-12-02 (root `reference/ISSUES.md` item 32), and its two rows (js2 25,
+26) are marked flown without the date the docs give (`STATUS` in `tools/regen_cards.py`, no `When`;
+[`RIG.md`](RIG.md), "Status values"). *Who:* Claude's decision (T163's builder, kept by the lead).
+*Recommended:* undated, as built: only the small "Dec 2" beside the check is lost, and the docs keep
+the date. *The other way:* the date shown; then the dials page at 1920x1080 with the terminal and the
+ship band on puts 23 px of rows (one line) out of sight under Flight, Mining and Salvage
+(`test_page_rig.RigLayoutWithTheBand.test_every_row_in_sight_with_the_band_and_without` fails), so
+either that page scrolls there, as Grip front does by decision ([PASS.md, "Decisions"][passd], D1), or the layout
+is given room. The same figure means the dials page has less than 23 px to spare in that shape: a
+taller band (T164's mode indicator) would push its rows out of sight too. *Waits on it:* nothing.
+*Source:* `.claude/scbot/notes/T163/NOTES.md` (git-ignored); review T165, finding 1.
 
 ## Link targets
 

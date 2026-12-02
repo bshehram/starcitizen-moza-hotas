@@ -302,8 +302,8 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | Input | Control | Action → In-game label | What it does |
 | --- | --- | --- | --- |
 | `js2_button24` | MTQ 3-pos rocker (right) | `v_flightready` → *Flight / Systems Ready* | One-press full startup: power + avionics + engines + shields to flight-ready. Toggle - press again to spin down. |
-| `js2_button25` | MTQ **toggle A** up | `v_unlock_all_doors` + `v_open_all_doors` + `v_unlock_all_ports` → *Port Unlock All* | **All three** share this throw: unlocks **and** opens all doors/ramps, and unlocks all ports - "open up the ship". The ports were added on 2026-12-01 at the user's request (`reference/ISSUES.md` item 32): written, not yet loaded or tried in a ship. |
-| `js2_button26` | MTQ **toggle A** down | `v_lock_all_doors` + `v_close_all_doors` + `v_lock_all_ports` → *Port Lock All* | **All three** share this throw: closes **and** locks every door, and locks all ports - "seal the ship". Ports added with the unlock (item 32); the stock *Port Lock Toggle All* (Right Alt + K) stays on the keyboard. |
+| `js2_button25` | MTQ **toggle A** up | `v_unlock_all_doors` + `v_open_all_doors` + `v_unlock_all_ports` → *Port Unlock All* | **All three** share this throw: unlocks **and** opens all doors/ramps, and unlocks all ports - "open up the ship". The ports were added on 2026-12-01 at the user's request (`reference/ISSUES.md` item 32). **Confirmed in flight by the user on 2026-12-02: toggle A worked both ways, doors and ports.** |
+| `js2_button26` | MTQ **toggle A** down | `v_lock_all_doors` + `v_close_all_doors` + `v_lock_all_ports` → *Port Lock All* | **All three** share this throw: closes **and** locks every door, and locks all ports - "seal the ship". Ports added with the unlock (item 32), and confirmed with it (2026-12-02, above); the stock *Port Lock Toggle All* (Right Alt + K) stays on the keyboard. |
 
 ### Lights - `lights_controller`
 
@@ -583,10 +583,8 @@ Open or waiting on the user (the item has the detail):
   (49 to 51 the increases, 52 the reset), so 56 would trade places with one of them, most likely the
   reset; a yes is a binding change like item 29, with the cards and the rig data.
 - **Item 30:** pin on a tap of the COM hat press: loaded, not reported flown.
-- **Item 32:** MTQ toggle A also unlocks (up) and locks (down) all ports since 2026-12-01: written
-  and checked, not yet loaded or tried in a ship (with the ports unlocked by other means, the
-  Golem's ore pods swapped, by the user's report). On the 5.0 PTU build the door and port actions
-  sit in `seat_general`, a LIVE-day check.
+- **Item 32:** MTQ toggle A's doors and ports worked in flight (the user, 2026-12-02). Left open: on
+  the 5.0 PTU build the door and port actions sit in `seat_general`, a LIVE-day check.
 
 ---
 
@@ -761,7 +759,10 @@ so the page can be built from fields alone. Every field is described in
 - **Statuses** come from `STATUS` alone. Each entry quotes the whole sentences of this file or of the
   issue log it rests on and names where each sits (a section or a heading here, or
   `reference/ISSUES.md item N`), with the date or build of a confirmation where the docs give one
-  (`When`). The test checks that every quote occurs exactly once in this file and
+  (`When`). One exception: toggle A's two rows (js2 25, 26) carry no `When` although the docs date
+  their confirmation (2026-12-02), because the date beside the mark pushed the dials page's rows out
+  of sight at 1920x1080 with the terminal and the band on; it can be added once the layout has room
+  (`dashboard/DECISIONS.md` OP-5). The test checks that every quote occurs exactly once in this file and
   `reference/ISSUES.md` together, in the place named, as whole sentences: it starts where a sentence starts (not after a colon
   or a mid-line dash) and ends where one ends. Whether a quote uses a word of its status
   (`STATUS_WORDS`, and `MODE_WORDS` for `MAPS`) is advisory: the generator prints a warning, and
@@ -955,6 +956,15 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 > any load: 126 OK, 0 mismatch, 0 input-diff, 0 leftover, and 7 `NOT-IN-EXPORT`: the usual 5, and
 > the two new port actions, which the game does not hold yet. After the next load both should be
 > `OK`.
+>
+> **State after the user's 8:25 AM quit on 2026-12-02:** both steps pass. Step 1: 133 OK, 0
+> unknown, 0 wrong-map, 0 multi-bind. Step 2, against the export the game wrote at 8:25:50 AM: 128
+> OK, 0 mismatch, 0 input-diff, 0 leftover, and the usual 5 `NOT-IN-EXPORT` (3 stock-equal, the two
+> clears of `reference/ISSUES.md` item 30) **[seen]**: the two port actions are now held on their
+> buttons. No log since 2026-12-01 has a `MOZA.xml loaded` line, so which session loaded the profile
+> is not shown. The session's log lists the Razer keyboard as joystick 0, the MTQ as 1 and the AB6
+> as 2, and the export gives instance 1 = AB6, 2 = MTQ, 3 = Razer (§1) **[seen]**. Toggle A, ports
+> included, worked in that session by the user's report (`reference/ISSUES.md` item 32).
 
 ---
 

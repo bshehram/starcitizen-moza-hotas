@@ -53,7 +53,7 @@
   <!-- ================================================================ -->
   <!-- SHIP SYSTEMS & UTILITIES                                         -->
   <!-- ================================================================ -->
-  <!-- MTQ lower-strip toggle A (metal 2-pos): UP (25) "opens up the ship", DOWN (26) "seals the ship"; each throw fires THREE actions at once (by design): the doors' unlock+open / lock+close, and since 2026-12-01 the ports' unlock / lock (the user's request: they expect to need the ports unlocked to swap the Golem's ore pods, and wanted it on the same switch; not yet loaded or tried in a ship). -->
+  <!-- MTQ lower-strip toggle A (metal 2-pos): UP (25) "opens up the ship", DOWN (26) "seals the ship"; each throw fires THREE actions at once (by design): the doors' unlock+open / lock+close, and since 2026-12-01 the ports' unlock / lock (the user's request: they expect to need the ports unlocked to swap the Golem's ore pods, and wanted it on the same switch; worked in flight, doors and ports, by the user's report of 2026-12-02). -->
   <actionmap name="spaceship_general">
     <action name="v_flightready">
       <rebind input="js2_button24"/>  <!-- MTQ 3-pos rocker RIGHT - Flight Ready / power ON: one-press startup (power+avionics+engines+shields). Toggle - press again to spin down. Pairs with master-OFF on rocker LEFT (23). -->
@@ -65,7 +65,7 @@
       <rebind input="js2_button25"/>  <!-- MTQ toggle A UP - open all doors/ramps (shares this throw with v_unlock_all_doors and v_unlock_all_ports) -->
     </action>
     <action name="v_unlock_all_ports">
-      <rebind input="js2_button25"/>  <!-- MTQ toggle A UP - "Port Unlock All" (shares this throw with the two door actions). Added 2026-12-01 at the user's request: they expect to need the ports unlocked to swap the Golem's ore pods. Stock mode press, no stock binding. Not yet loaded or tried in a ship. -->
+      <rebind input="js2_button25"/>  <!-- MTQ toggle A UP - "Port Unlock All" (shares this throw with the two door actions). Added 2026-12-01 at the user's request: they expect to need the ports unlocked to swap the Golem's ore pods. Stock mode press, no stock binding. Loaded, and worked in flight by the user's report of 2026-12-02. -->
     </action>
     <action name="v_lock_all_doors">
       <rebind input="js2_button26"/>  <!-- MTQ toggle A DOWN - lock all doors (shares this throw with v_close_all_doors and v_lock_all_ports) -->
@@ -74,7 +74,7 @@
       <rebind input="js2_button26"/>  <!-- MTQ toggle A DOWN - close all doors/ramps (shares this throw with v_lock_all_doors and v_lock_all_ports) -->
     </action>
     <action name="v_lock_all_ports">
-      <rebind input="js2_button26"/>  <!-- MTQ toggle A DOWN - "Port Lock All" (shares this throw with the two door actions). Added 2026-12-01 with its unlock twin on toggle A UP. Stock mode press, no stock binding; the stock "Port Lock Toggle All" (v_toggle_all_portlocks, Right Alt + K) stays on the keyboard only. Not yet loaded or tried in a ship. -->
+      <rebind input="js2_button26"/>  <!-- MTQ toggle A DOWN - "Port Lock All" (shares this throw with the two door actions). Added 2026-12-01 with its unlock twin on toggle A UP. Stock mode press, no stock binding; the stock "Port Lock Toggle All" (v_toggle_all_portlocks, Right Alt + K) stays on the keyboard only. Loaded, and worked in flight by the user's report of 2026-12-02. -->
     </action>
   </actionmap>
 

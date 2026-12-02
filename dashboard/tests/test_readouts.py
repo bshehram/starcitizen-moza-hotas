@@ -37,6 +37,21 @@ SHIP_KEYS = {"class", "speed", "jump", "fuel", "qt_fuel", "gear", "vtol", "coupl
              "power", "decoys", "noise"}
 POWER_KEYS = {"main", "weapons", "thrusters", "shields"}
 BALANCE = 4321987                            # invented
+# The readings the user has compared with the cockpit (telemetry_readings.VERIFIED): the countermeasure
+# counts on 2026-12-01 in the Liberator, and 12 readings of the band in stage 5 on 2026-12-02 in the
+# Golem OX (H2, speed, decoupled, gear, VTOL, lights, LAMP, the WPN / THR / SHD lamps, the balance).
+# Not checked in stage 5: QT fuel (it never showed), MAIN, the speed's dash during a jump, H2's dash
+# with the power off, the decoy and noise counts dropping, SHD going off in NAV. Written out here so
+# that a reading dropped from VERIFIED, or one added that the user did not check, fails
+# test_verified_follows_the_table.
+CHECKED = frozenset({"decoys", "noise",
+                     "fuel_hydrogen_frac", "speed_mps", "coupled", "gear", "vtol", "lights_on",
+                     "light_amplification", "power_weapons", "power_engines",
+                     "power_shield_generators", "power_shield_emitters", "balance_auec"})
+# What readouts.USED holds that the user has not compared: QT fuel, the main power lamp, the seat
+# and the vehicle's class, and the jump rule's two flags.
+NOT_CHECKED = {"fuel_quantum_frac", "power_powerplants", "locomotion", "in_vehicle", "crew_role",
+               "vehicle_class", "speed_limiter", "esp"}
 
 
 # --------------------------------------------------------------------------- synthetic stream
@@ -357,16 +372,24 @@ class CleanTest(unittest.TestCase):
             self.assertIs(ro.clean(s)["verified"], True)
         with mock.patch.object(tr, "VERIFIED", frozenset(ro.USED[1:])):
             self.assertIs(ro.clean(s)["verified"], False)
-        # The user's one check so far (2026-12-01, the Liberator): the countermeasure counts. It
-        # marks those two readings and leaves the block's `verified`, all or nothing, False.
-        self.assertEqual(tr.VERIFIED, frozenset({"decoys", "noise"}))
-        self.assertEqual(sorted(n for n, v in READINGS.info.items() if v["verified"] is True), ["decoys", "noise"])
-        self.assertTrue(all(v["verified"] is False for n, v in READINGS.info.items() if n not in ("decoys", "noise")))
-        self.assertTrue({"decoys", "noise"} <= set(ro.USED))
+        # The user's checks so far: the countermeasure counts (2026-12-01, the Liberator), and 12
+        # readings of the band against the cockpit in stage 5 (2026-12-02, the Golem OX; CHECKED above
+        # lists them and what was not checked). They mark those readings and leave the block's
+        # `verified`, all or nothing, False.
+        self.assertEqual(tr.VERIFIED, CHECKED, "exactly the readings the user compared with the cockpit")
+        self.assertEqual(sorted(n for n, v in READINGS.info.items() if v["verified"] is True), sorted(CHECKED))
+        self.assertTrue(all(v["verified"] is False for n, v in READINGS.info.items() if n not in CHECKED))
+        self.assertTrue(CHECKED <= set(ro.USED), "every reading checked is one the model uses")
         self.assertIs(ro.clean(snap(seated(cm=(97, 96))))["verified"], False)
-        for n in ("fuel_quantum_frac", "lights_on", "light_amplification"):
-            self.assertIn(n, ro.USED, "a reading the band shows counts toward `verified`")
-            self.assertNotIn(n, tr.VERIFIED, "not compared with the cockpit yet")
+        # QT fuel never showed in stage 5 (the user: "i did not see gauge for QT"): not checked.
+        self.assertIn("fuel_quantum_frac", ro.USED, "a reading the band shows counts toward `verified`")
+        self.assertNotIn("fuel_quantum_frac", tr.VERIFIED, "QT fuel was never compared with the cockpit")
+        self.assertFalse(READINGS.info["fuel_quantum_frac"]["verified"])
+        # What the model uses and the user has not compared: QT, the main power lamp, and the readings
+        # behind the seat and the jump rule. While any is left, `verified` stays False.
+        self.assertEqual(set(ro.USED) - tr.VERIFIED, NOT_CHECKED)
+        with mock.patch.object(tr, "VERIFIED", frozenset(set(ro.USED) - {"fuel_quantum_frac"})):
+            self.assertIs(ro.clean(s)["verified"], False, "QT alone unchecked keeps the block unchecked")
         with mock.patch.object(tr, "VERIFIED", frozenset({"speed_mps"})):
             info = tr.Readings(SCHEMA, fake.RESPONSE).info
         self.assertIs(info["speed_mps"]["verified"], True)

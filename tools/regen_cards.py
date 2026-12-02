@@ -884,10 +884,16 @@ STATUS = [
         {'In': '§4 Flight & movement',
          'Text': 'Confirmed in flight by the user (2026-11-28: Autoland worked on the Golem runs of 2026-11-27).'},
         {'In': 'reference/ISSUES.md item 23', 'Text': 'Autoland on the "AP" hold works (the user, 2026-11-28, after the Golem runs of 2026-11-27).'}]},
-    {'Control': 'js2 25', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': 'reference/ISSUES.md item 32', 'Text': 'The ports half is written and checked, not yet loaded or tried in a ship.'}]},
-    {'Control': 'js2 26', 'Part': None, 'Status': 'unverified', 'Quote': [
-        {'In': 'reference/ISSUES.md item 32', 'Text': 'The ports half is written and checked, not yet loaded or tried in a ship.'}]},
+    # js2 25 / 26: flown on 2026-12-02 (the quotes say so) and left without a When on purpose: why, and
+    # what showing the date would take, is dashboard/DECISIONS.md OP-5.
+    {'Control': 'js2 25', 'Part': None, 'Status': 'flown', 'Quote': [
+        {'In': '§4 Ship systems', 'Text': 'Confirmed in flight by the user on 2026-12-02: toggle A worked both ways, doors and ports.'},
+        {'In': 'reference/ISSUES.md item 32', 'Text': ('Loaded, accepted by the game, and confirmed in flight by the user on 2026-12-02: '
+                                     '"Worked", the doors and the ports both.')}]},
+    {'Control': 'js2 26', 'Part': None, 'Status': 'flown', 'Quote': [
+        {'In': '§4 Ship systems', 'Text': 'Confirmed in flight by the user on 2026-12-02: toggle A worked both ways, doors and ports.'},
+        {'In': 'reference/ISSUES.md item 32', 'Text': ('Loaded, accepted by the game, and confirmed in flight by the user on 2026-12-02: '
+                                     '"Worked", the doors and the ports both.')}]},
     {'Control': 'js2 52', 'Part': None, 'Status': 'flown', 'When': '2026-11-28', 'Quote': [
         {'In': '§4 Countermeasures & shield faces',
          'Text': 'Confirmed in flight by the user (2026-11-28): the four raises and the reset all work in the Corsair.'},

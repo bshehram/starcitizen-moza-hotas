@@ -172,8 +172,10 @@ it reads the game's own log (and the game's local telemetry stream, when that is
 shows where I am, the next step of my plan, the numbers for the job in hand, timers and alerts,
 plus a reference of this rig's controls and an optional Claude Code terminal. It runs on Windows
 with Python 3, listens only on this PC, and changes nothing in the game. Every part of it is
-built; a full test session in the game comes next. Its README has the commands and a step-by-step
-setup for a fresh Windows install.
+built, and its full test session in the game was flown on December 2: at launch the game took the
+foreground within a second of the dashboard's window opening and kept it, most of the ship readings matched the cockpit, and a few checks are left for later
+sessions; the changes asked for after it are being designed. Its README has the commands and a
+step-by-step setup for a fresh Windows install.
 
 ---
 
@@ -220,7 +222,8 @@ setup for a fresh Windows install.
   narrows the scan cone and down widens it, the opposite of what the game's labels suggest.
   On December 1 the MTQ's toggle A gained the ports: up now also unlocks all ports, and down
   also locks them, beside the doors it already unlocked and opened, or closed and locked. That
-  change is written and checked against the game data, but not yet loaded or tried in a ship.
+  change was loaded and the game accepted it, and on December 2 it worked in a ship, doors and
+  ports both.
 
 > Badges are self-reported — this is my personal config repo, not a CI'd codebase. The XML
 > "passing" claim is reproducible locally with the `xmllint` command above, and the game-data

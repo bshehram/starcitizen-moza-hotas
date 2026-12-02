@@ -10,7 +10,11 @@ alone.
 **What exists now: every part of the plan is built.** The log reader, the background service, the
 page with its views and the rig reference, the dashboard's own window, starting by itself at
 sign-in, the readings from the game's telemetry stream, the settings pop-up and the Claude
-terminal. What is left is a full test session with the game, and its verdict. The log reader prints a short, readable
+terminal. The full test session with the game was flown on December 2, 2026: the dashboard's
+window took the foreground for under a second as it opened, and the game took it back in the same
+second and kept it (nothing noticed at launch; a focus log shows it), most of the ship band's readings matched the cockpit (the
+quantum fuel row never showed), and the MTQ's toggle A worked. A few checks are still to come in
+later sessions, and the changes asked for after it are being designed. The log reader prints a short, readable
 account of a session in your local time: the joystick check (are both the AB6 base and the MTQ
 throttle connected? a different order in the list is only a note), where you went, ships, quantum
 jumps, contracts, refinery orders, trades, deaths, and how the session ended. The service follows
@@ -288,8 +292,10 @@ Two settings in `data/config.json`, under `"window"`, make the service follow th
   1920x1080 either way up, beside the main one; with any other screens it opens nothing, so it
   never goes full screen over the game) or `"always"` (with one screen too, on the main screen,
   shaped by the layout setting as `open` shapes it).
-  The service does nothing to bring the window to the front, but whether the game keeps the
-  focus and the stick input when the window opens has not been tried in a session yet.
+  The service does nothing to bring the window to the front. At the launch of December 2 the
+  window held the foreground for under a second as it opened, then the game took it back and
+  kept it, and the user noticed nothing; whether the stick and throttle still reach the game
+  while another window has the keyboard has not been tried yet.
 - Only a game start the service sees opens the window. A service that starts while the game is
   already running (after a restart) opens nothing by itself: open the window with the shortcut
   then.

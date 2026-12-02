@@ -5,12 +5,14 @@ are stage 7's docs and routines (`T011`). The eleventh session (2026-12-02) land
 reader no longer names a carried ship for its carrier, `299057e`), [`DECISIONS.md`](DECISIONS.md)
 (`a433ea0`) and the plan's rename to [`BUILD-HISTORY.md`](BUILD-HISTORY.md) (`T161`). Left:
 
-- **Stage 5,** the user's final test session: a session flown with everything on, and their
-  verdict. Its steps are in the git-ignored `data/stage5-checklist.md`; what it is to show is in
-  *Only the user can check* below. Still owed with it (BUILD-HISTORY, "The work queue, in order",
-  item 8): a session's summary compared with Claude's own reading of the same log, and, as chances
-  come, the 16 checks at the end of [`SURVEY.md`](SURVEY.md) (a hauling contract, a salvage
-  contract, a bounty, and a contract allowed to fail).
+- **Stage 5,** the user's final test session, was flown on 2026-12-02 (8:00 to 8:25 AM, the Golem
+  OX), and their verdict is "Done, with changes I want": those changes, and why the QT fuel row
+  never showed, are task `T164`'s. What it settled and the checks it left are in *Only the user can
+  check* below (its steps are in the git-ignored `data/stage5-checklist.md`). Still owed with it
+  (BUILD-HISTORY, "The work queue, in order", item 8): a session's summary compared with Claude's
+  own reading of the same log, and, as chances come, the 16 checks at the end of
+  [`SURVEY.md`](SURVEY.md) (a hauling contract, a salvage contract, a bounty, and a contract allowed
+  to fail).
 - **The 5.0 watch** (memory `sc-5-0-watch`): Star Citizen 5.0 is on the PTU, with no LIVE date; on
   LIVE day, its routine.
 
@@ -78,38 +80,46 @@ Only what is still open came over: what was settled stays in the history. Correc
 fact touches it, and take it out when it is settled.
 
 **Questions for the user** live in one place each: the dashboard's in [`DECISIONS.md`](DECISIONS.md)
-§13 (the look's default turning blue, the light look's toast shadow, the builders' choices), the
+§13 (the look's default turning blue, the light look's toast shadow, the builders' choices, toggle
+A's undated rows on the rig reference), the
 crew's in [`../prompts/CLAUDE.md`](../prompts/CLAUDE.md#questions-waiting-for-the-user), and the
 bindings' in the root [`../CLAUDE.md`](../CLAUDE.md) §6.
 
 ### Only the user can check
 
-Most of these are steps of the user's final test session (stage 5, the git-ignored
-`data/stage5-checklist.md`). The profile's own flight reports are in the root `../CLAUDE.md` §6.
+Most of these were steps of the user's final test session (stage 5, the git-ignored
+`data/stage5-checklist.md`), flown on 2026-12-02: what it settled is under *Settled by stage 5*
+below, and what it left is here. The profile's own flight reports are in the root `../CLAUDE.md` §6.
 
-- **The focus, with the game in front:** that the window the service opens takes neither the focus
-  nor stick input (BUILD-HISTORY §12 stage 4). Launch the game touching neither mouse nor keyboard
-  while `fg_log.py` (read only, no window; steps in `.claude/scbot/notes/T008/`) logs which program
-  has the foreground, then check keys, stick and throttle on the ground. Seen without the game
-  (T008, 2026-11-30): every window started from the crew's shell took the foreground, which says
-  nothing about the service under the Task Scheduler ("Stage 4: the window"). A service started
-  mid-flight opens nothing by itself (`OPEN_AT_SERVICE_START`, since T041): check that case before
-  switching it on.
+- **A service started mid-flight** opens nothing by itself (`OPEN_AT_SERVICE_START`, since T041):
+  check that case with the game in front before switching it on (`fg_log.py`, read only, no window;
+  steps in `.claude/scbot/notes/T008/`). The launch case is settled (below).
 - **Stick and throttle while another window has the keyboard** (on the ground): whether the game
   still takes them. It decides how the Claude terminal may be used in flight.
-- **With the game running:** the ship band against the cockpit (the ten steps in
-  `.claude/scbot/notes/T029/briefs/6b-C.brief.md`, and T135's Lights, LAMP and QT under H2), and
+- **With the game running:** what stage 5 left of the ship band's checks (the ten steps in
+  `.claude/scbot/notes/T029/briefs/6b-C.brief.md`): QT fuel under H2 (it never showed on 2026-12-02,
+  by the user's report, though the session had a quantum jump **[seen in `Game.log`]**; why is task
+  T164's), MAIN against the master power rocker, SHD going off in NAV, the speed's dash in a quantum
+  jump and H2's with the power off, a decoy and a noise launched (each count drops), a seat change (stand up and sit down: the ship's name comes back; leave the ship: "On
+  foot"), no VTOL cell in a ship without VTOL, a turret seat (whether the band shows at all), and
   whether "No new readings" shows in a loading screen or a jump; typing into the real terminal panel
-  (a question, a snowman and an emoji); the scan readings against a real scan, in Mining and Salvage;
-  a window held open by a busy terminal.
+  (a question, a snowman and an emoji); the scan readings against a real scan, in Mining and Salvage
+  (the user means to test them on their next Golem mining session); a window held open by a busy
+  terminal.
 - **The side monitor:** the rig reference there (the five drawings above their rows, quiet rows
-  under Mining and Salvage: T144) and in portrait; the views; a "+N more" line where a view cut rows
-  (T142); full screen in landscape (the side monitor stands in portrait, where it was seen).
-- **The terminal and the window:** the S4 switch's six checks (`design/settings/S4-terminal-switch.md`,
-  "The user's checks after the build"); the panel's Claude with no working folder and no prompt
-  suggestions (T110); a second panel conversation closing the first (T105); `open --main` with Layout
-  forced each way (T059); pinning the shortcut to the taskbar; the message box under pythonw (the
-  tests patch it).
+  under Mining and Salvage: T144; on the user's next Golem mining session) and in portrait; the
+  views; a "+N more" line where a view cut rows (T142); full screen in landscape (the side monitor
+  stands in portrait, where it was seen).
+- **The terminal and the window:** the S4 switch worked on and off in the user's own use on
+  2026-12-01 (their report of 2026-12-02: "from the testing i did yesterday with the terminal claude
+  switch, it was working fine"), but its six checks (`design/settings/S4-terminal-switch.md`, "The
+  user's checks after the build") were not walked one by one: left are those plain use does not
+  cover, no `claude.exe` left after Off (Task Manager), `/resume` after On listing the conversation
+  from before the switch, the switch from a plain tab, and the pop-up at the side monitor (all four
+  parts in sight, the switch readable from the seat). Also: the panel's Claude with no working
+  folder and no prompt suggestions (T110); a second panel conversation closing the first (T105);
+  `open --main` with Layout forced each way (T059); pinning the shortcut to the taskbar; the message
+  box under pythonw (the tests patch it).
 - **Not yet looked at by the user:** the theme's captures (`data/design/theme/`, `index.html` lists
   them); the light look; the game's actions in Find (`data/design/actions/c1/fix1/index.html`); the
   4K tab by eye.
@@ -118,7 +128,31 @@ Most of these are steps of the user's final test session (stage 5, the git-ignor
   `dashboard/data/rig/actions.state.json`, `python dashboard/scdash.py start`, then read
   `actions.took_ms` from `status --json` and the "actions list: built" line in
   `dashboard/data/service.log`. Targets: under 3 s and 100 MB (over 3 s is reported, not a failure).
-- **The verdict:** a session flown with the dashboard running, and what to change.
+
+**Settled by stage 5**, flown on 2026-12-02 from 8:00:57 to 8:25:54 AM in the Golem OX, MIC-L1 to
+New Babbage with a quantum jump (arrival 8:10:50 AM **[seen in `Game.log`]**), the dashboard running
+and its window on the side monitor; the
+user reported at about 8:27 to 8:31 AM (the lead's notes, `.claude/scbot/notes/STAGE5/NOTES.md`):
+
+- **The focus at launch.** The foreground log [seen]: the service opened the window at 8:00:58,
+  which held the foreground for under a second, and the game took it back in the same second and
+  held it to the end of the log, 8:14:05. The user, launching with their hands off: "nothing
+  noticed". They flew the session with the window open; the checklist's step 5 (a key in the menu,
+  stick and throttle on the ground) was not reported on its own.
+- **The ship band against the cockpit, in part:** the user ticked H2; gear, VTOL, Lights; speed
+  and Decoupled; the WPN, THR and SHD lamps, LAMP and the balance ("the gauge indicators all seemed
+  to work, except i did not see gauge for QT", "all the switches seemed to work"). So 12 readings
+  are checked and in `telemetry_readings.VERIFIED` since then: `fuel_hydrogen_frac`, `speed_mps`,
+  `coupled`, `gear`, `vtol`, `lights_on`, `light_amplification`, `power_weapons`,
+  `power_engines`, `power_shield_generators` and `power_shield_emitters` (the one SHD lamp), and
+  `balance_auec`. Not checked: QT fuel (it never showed), MAIN, the speed's dash during a jump,
+  H2's dash with the power off, the decoy and noise counts dropping, and SHD going off in NAV
+  (above). The band's key still says "Not yet checked in a ship", because `verified` is all or
+  nothing (QT, MAIN and the readings behind the seat and the jump rule are not checked).
+- **MTQ toggle A** (doors and ports): "Worked" (root `../CLAUDE.md` §6 and `reference/ISSUES.md`
+  item 32).
+- **The verdict:** "Done, with changes I want": a mode indicator, the dashboard ending when the RSI
+  Launcher exits, and why QT never showed are task T164's.
 
 Not to ask for: **a rotation while the window is open,** by the user's choice (2026-11-30, about
 11:28 AM: setting portrait just right took a while, and they don't want to change it). Settled: a
@@ -1952,16 +1986,19 @@ check", at the top of this file):
   foreground, from another Edge window and from a plain Tk window, also with a `SW_SHOWNOACTIVATE`
   start-up state, so that is not the remedy. The Tk window, started the same way, took it too:
   that shell's processes may set the foreground, and nothing is shown about the service under
-  the Task Scheduler.]** The case with the game in front is the user's check (its steps are in
-  T008's notes). The harder case, a service started mid-flight, opens nothing by itself since T041
-  (`OPEN_AT_SERVICE_START`): check that case before switching it on.
+  the Task Scheduler.]** The case with the game in front was seen in stage 5 **[seen 2026-12-02,
+  the lead's foreground log]**: the window the service opened at 8:00:58 held the foreground for
+  under a second, the game took it back in the same second and held it to the log's end (8:14:05),
+  and the user, hands off at launch, noticed nothing ("What is still open"). The harder case, a
+  service started mid-flight, opens nothing by itself since T041 (`OPEN_AT_SERVICE_START`): check
+  that case before switching it on.
 - The second display: full screen in landscape (the side monitor stood in portrait, where it was
   seen): the user's check. Whether a full-screen window follows a rotation made while it is open
   (BUILD-HISTORY §11) is not checked, by the user's choice (2026-11-30). Whether Chromium reads the
   switches in physical or scaled pixels (above).
 - Pinning the shortcut to the taskbar, and the message box under pythonw (the tests patch it).
 
-**Left in stage 4:** the user's checks above (the game in front, full screen in landscape). The logon task was
+**Left in stage 4:** the user's checks above (full screen in landscape, a service started mid-flight; the game in front at launch was seen on 2026-12-02). The logon task was
 installed for real on 2026-11-28 ("Stage 4: the logon task" below).
 
 ### A browser tab instead of the window

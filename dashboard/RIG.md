@@ -159,7 +159,7 @@ whole throttle panel: the cards' `cards/*.svg` hold it.
 | `unbound` | `true` or absent | Nothing is bound to the control. Absent = bound. An unbound row has no status and is "none" in every mode. | Table, checked against `MOZA.xml`. |
 | `status` | string or absent | The primary function's status: `flown`, `unverified` or `trial` (`_meta.status` says what each means). Absent = the docs record neither a flight report nor a doubt about how that binding behaves (doubts about which physical control carries a number, and about the game defaults the profile clears, are not statuses). On a row with `jobs`, the more doubtful of its jobs' statuses (flown < absent < unverified < trial). | `STATUS` in the script, each entry quoting whole sentences of root `CLAUDE.md`. |
 | `status_ref` | string or absent | Where the status's sentences sit: places in root `CLAUDE.md` ("§4 Mining; §11.1") or items of its issue log ("reference/ISSUES.md item 24"); present with `status`, except on a row whose jobs carry their own (read the jobs'). | The quotes' places in `STATUS`. |
-| `status_when` | string or absent | When a `flown` confirmation was made, where the docs say: a date ("2026-11-26") or a month and build ("June 2026, Alpha 4.8"). Absent = the docs give no date. So a page can say how old a confirmation is. | `STATUS` (`When`), checked to sit beside a quote. |
+| `status_when` | string or absent | When a `flown` confirmation was made, where the docs say: a date ("2026-11-26") or a month and build ("June 2026, Alpha 4.8"). Absent = the docs give no date (one exception, toggle A's two rows: "Status values" below). So a page can say how old a confirmation is. | `STATUS` (`When`), checked to sit beside a quote. |
 | `jobs` | list or absent | Only where a tap and a hold on one press do different things (js2 8, js2 10): `[{press: "tap" or "hold", text, actions: [action], modes: {mode: "live" / "none" / "unknown"}, status?, status_ref?, status_when?}]`. | Table (`Jobs`), checked against the actions' activation modes. |
 | `variants` | list or absent | The other operator modes' jobs on the same press: `[{mode, text, card, status?, status_ref?, status_when?}]`, in card order. `text` is the screen wording ("Salvage beam spacing wider (step)"), `card` the printed one ("gap +"). | Table (`ScreenVariants`, `Variants`, `VariantActions`), `STATUS`. |
 | `card` | object | The printed card's wording: `{primary, hint?}` (hint absent when the card prints none). The card's variants are `variants[].card`. | Table. |
@@ -211,7 +211,10 @@ rows carry `status_when`: js1 17 and 19, the scan-angle buttons (2026-11-28), js
 the five WPN-hat shield-face buttons js2 52 to 56 (2026-11-28),
 js2 Slider and Dial ("June 2026, Alpha 4.8"); so do three variants (the Mining jobs of js1 12, 13
 and 24, 2026-11-27) and one job (the js2 10 hold, 2026-11-27). js1 3's confirmation has no date in
-the docs.
+the docs. One exception to "absent = no date": toggle A's two rows, js2 25 and 26 (flown since
+2026-12-02), carry no `status_when` although the docs date their confirmation, because "Dec 2" beside
+the mark put 23 px of the dials page's rows out of sight at 1920x1080 with the terminal and the ship
+band on (T163); the date can be added once the layout has room (`DECISIONS.md` OP-5).
 
 ## Guarantees the test makes
 

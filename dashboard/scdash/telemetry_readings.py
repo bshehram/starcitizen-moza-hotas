@@ -19,9 +19,12 @@ quirks are **[ref]** (CSR's docs/telemetry/NOTES.md, Starglance's docs/FIELDS.md
 BUILD-HISTORY §3), my own reading, or, where a note says `[seen 2026-11-27, recordings]`, what the two
 recordings of that evening show (the Golem, the pilot's seat, one quantum jump; read offline
 with telemetry.read_capture, BUILD-HISTORY §3). A recording shows how a value moves, not that it is
-what the cockpit shows: only the countermeasure counts have been compared with the cockpit (the
-user, 2026-12-01), so VERIFIED (below) holds those two and `verified` is False for every other
-reading until the user has checked it.
+what the cockpit shows. The user compared the countermeasure counts with the cockpit on 2026-12-01,
+and on 2026-12-02 (the dashboard's final test session, stage 5) H2, speed, coupled, gear, VTOL,
+Lights, LAMP, the weapons, thrusters and shields power lamps, and the balance. VERIFIED (below)
+holds those, and `verified` is False for every other reading until the user has checked it: QT fuel
+never showed, and the main power lamp and the readings behind the seat and the jump rule were not
+compared.
 
 Proto3 sends no field that holds its default (0, false, ""), so a field missing from a message
 that is present means that default, while a missing *message* means "no data". A reading is
@@ -61,7 +64,25 @@ _50 = "5.0 test builds only [ref: CSR schema-ptu-5.0.201.txt]; not in build 4.10
 # - decoys, noise: the user, 2026-12-01, with the dashboard open in the Liberator ("it does look
 #   like its getting the right values because i was in liberator and it has the 90 something
 #   noisemakers and chaffs"). The seat is taken to be the pilot's [verify: not stated].
-VERIFIED = frozenset({"decoys", "noise"})
+# - The rest: the user, 2026-12-02, the dashboard's final test session (stage 5, 8:00 to 8:25 AM, the
+#   Golem OX, MIC-L1 to New Babbage, with a quantum jump that arrived at 8:10:50 AM [seen 2026-12-02,
+#   Game.log]), the ship band against the cockpit
+#   with the steps of stage 5's checklist (step 7). Their words, relayed by the lead: "the gauge
+#   indicators all seemed to work, except i did not see gauge for QT" and "all the switches seemed
+#   to work"; they ticked as compared H2; gear, VTOL, lights; speed and decoupled; the power toggles
+#   (WPN, THR, SHD), LAMP and the balance. So: fuel_hydrogen_frac (H2), speed_mps (speed),
+#   coupled (decoupled), gear, vtol, lights_on (lights), light_amplification (LAMP), power_weapons
+#   (WPN), power_engines (THR), power_shield_generators and power_shield_emitters (SHD: the one
+#   lamp needs both, so the two were checked together as that lamp), balance_auec (the balance).
+#   The seat is taken to be the pilot's [verify: not stated].
+# Not in it, on purpose: fuel_quantum_frac (QT never showed: not checked; why is task T164's),
+# power_powerplants (the "Main" lamp: not among the toggles checked), and the readings the band is
+# chosen by rather than shows (locomotion, in_vehicle, crew_role, vehicle_class; speed_limiter and
+# esp, the jump rule: whether the speed read a dash in the jump was not reported).
+VERIFIED = frozenset({"decoys", "noise",
+                      "fuel_hydrogen_frac", "speed_mps", "coupled", "gear", "vtol", "lights_on",
+                      "light_amplification", "power_weapons", "power_engines",
+                      "power_shield_generators", "power_shield_emitters", "balance_auec"})
 
 # Rules, applied in this order: unspecified_none, empty_none, flt_max_none, zero_none, fraction,
 # withhold. Each is a quirk recorded by another tool, or my reading, and unverified.
@@ -92,7 +113,8 @@ TABLE = [
     _e("vehicle_manufacturer", "vehicle.state.manufacturer", "text", ("empty_none",),
        "always empty on 4.10 " + _SG),
     _e("lights_on", "vehicle.state.lights_enabled", "bool", (),
-       "the ship band's Lights cell (the MTQ toggle B); not compared with the cockpit yet"),
+       "the ship band's Lights cell (the MTQ toggle B); compared with the cockpit by the user in the "
+       "Golem OX, 2026-12-02"),
     _e("doors_open", "vehicle.state.doors.open_state", "state", ("unspecified_none",),
        "OPENED or CLOSED; never sent in CSR's captures"),
     _e("doors_locked", "vehicle.state.doors.lock_state", "state", ("unspecified_none",),
@@ -119,7 +141,9 @@ TABLE = [
     _e("fuel_quantum_frac", "vehicle.state.flight.instruments.quantum_fuel", "fraction",
        ("zero_none", "fraction"), "always 0 on 4.10 " + _SG + ", so 0 shows as none; never "
        "sent at all in the recordings, the quantum jump included " + _REC + "; the ship band "
-       "draws its QT row, under H2, only above 0"),
+       "draws its QT row, under H2, only above 0, and the user saw none in the Golem OX on "
+       "2026-12-02 (their report), through a quantum jump to New Babbage (arrival 8:10:50 AM) "
+       "[seen 2026-12-02, Game.log]"),
     _e("g_force", "vehicle.state.flight.instruments.g_meter.current", "G", (),
        "spikes far past the limit on mode switches and contact " + _CSR),
     _e("g_limit", "vehicle.state.flight.instruments.g_meter.max", "G", (),
@@ -150,8 +174,8 @@ TABLE = [
        "readouts.py's jump rule (one jump, one ship) " + _REC + "; not the user's limiter, "
        "not shown on the page"),
     _e("light_amplification", "vehicle.state.flight.settings.flight_light_amplification",
-       "bool", (), "my reading of the name, not checked: the cockpit LAMP (the MTQ keypad A4); "
-       "the ship band's LAMP cell"),
+       "bool", (), "the cockpit LAMP (the MTQ keypad A4), first a reading of the name; the ship "
+       "band's LAMP cell, compared with the cockpit by the user in the Golem OX, 2026-12-02"),
 ] + [
     # --- power on/off flags (the AB6 wing panel) ----------------------------------------
     _e("power_" + f, "vehicle.state.power." + f, "bool", (), "")

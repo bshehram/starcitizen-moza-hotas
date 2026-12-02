@@ -64,8 +64,9 @@ POWER = (("main", ("power_powerplants",)), ("weapons", ("power_weapons",)),
          ("thrusters", ("power_engines",)),
          ("shields", ("power_shield_generators", "power_shield_emitters")))
 # Every reading the model is made from: `verified` is True only when the user has compared all
-# of them with the cockpit (telemetry_readings.VERIFIED), so one reading checked (decoys and
-# noise, 2026-12-01) leaves it False.
+# of them with the cockpit (telemetry_readings.VERIFIED), so the readings checked so far (decoys and
+# noise on 2026-12-01, most of the band on 2026-12-02) leave it False: QT fuel, the main power
+# lamp and the readings behind the seat and the jump rule are not checked.
 USED = ("balance_auec", "locomotion", "in_vehicle", "crew_role", "vehicle_class", "speed_mps",
         "speed_limiter", "esp", "fuel_hydrogen_frac", "fuel_quantum_frac", "gear", "vtol",
         "coupled", "lights_on", "light_amplification",

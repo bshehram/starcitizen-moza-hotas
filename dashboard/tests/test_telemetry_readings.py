@@ -29,8 +29,14 @@ class ReadingsTest(unittest.TestCase):
             self.assertTrue(e.unit, e.name)
             self.assertNotIn("verified", e.note.lower().replace("unverified", ""), e.name)
         self.assertEqual(len(names), len(set(names)))
-        # the user's one check so far, 2026-12-01: the countermeasure counts (T135)
-        self.assertEqual(sorted(n for n, v in self.r.info.items() if v["verified"] is not False), ["decoys", "noise"])
+        # the user's checks: the countermeasure counts (2026-12-01, T135) and 12 readings of the ship
+        # band in stage 5 (2026-12-02); not QT fuel, which never showed, nor MAIN
+        # (test_readouts.CHECKED lists what stage 5 did not check)
+        self.assertEqual(sorted(n for n, v in self.r.info.items() if v["verified"] is not False),
+                         ["balance_auec", "coupled", "decoys", "fuel_hydrogen_frac", "gear", "light_amplification",
+                          "lights_on", "noise", "power_engines", "power_shield_emitters", "power_shield_generators",
+                          "power_weapons", "speed_mps", "vtol"])
+        self.assertIs(self.r.info["fuel_quantum_frac"]["verified"], False, "QT fuel was never compared with the cockpit")
         self.assertTrue(rd.VERIFIED <= set(names), "VERIFIED names only the table's readings")
 
     def test_defaults_and_absence(self):
