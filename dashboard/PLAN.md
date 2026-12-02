@@ -72,6 +72,19 @@ means its ore pods swapped, by the user's report, `4bb4d23`). The privacy scan
 helper leaves out only a PNG's image data since `T141`'s fix round (a first version that read text
 chunks only missed names, review `T143`), so a scan of the whole root is clean again.
 
+**The eleventh session** (SCBOT-1, from 5:21 AM on 2026-12-02). Landed: **`T145`**, the log reader
+no longer names a carried ship for its carrier (`299057e`: fix rounds 1 and 2 by a Worker, confirmed
+by `T159`; 34 real logs, only the four affected change, each a correction; whole suite 1,952 OK on
+the staged tree); the live service restarted on it at 6:21 AM, and the branch `wip-dashboard` is
+no longer needed. **`dashboard/DECISIONS.md`** (`a433ea0`, `T158`, reviewed by `T160`): what was
+decided, why, when and by whom. **The user's decision on this file** (about 5:31 AM): it stays whole
+as the build's history under a clearer name, with DECISIONS.md giving the reasons; the rename and its
+links are the next task (`T158`'s `PHASE2.md`). The logon task's ten-minute stop check is settled
+("Only the user can do these"). The 5.0 PTU was removed by the user (disk space), its control list
+and text kept on `D:\SC-backup\PTU-5.0.203.25460` (memory `sc-5-0-watch`). **Next:** the rename,
+then the user's final test session (stage 5) today, by their choice, with the checklist in the
+git-ignored `data/stage5-checklist.md`.
+
 **Next session, in order** (the queue, `python tools/scbot.py queue list`, has each with its notes):
 1. **The 5.0 watch** (memory `sc-5-0-watch`): read `T138`'s PTU findings (provisional), keep the
    watch routine, and on LIVE day run its routine.
@@ -468,7 +481,11 @@ For the dashboard:
   minutes later. **Seen in part on 2026-11-29:** the user ran `stop` at 11:29:40 AM, the task's
   relaunches at 11:30:59 and 11:35:59 each logged "not starting: stopped on purpose", and the
   service was started again at 11:36:52 at the user's word: seven minutes and two relaunches,
-  not ten **[seen in `data/service.log`]**. (That a sign-in brings the dashboard back is seen: the PC started at 5:00:46 AM
+  not ten **[seen in `data/service.log`]**. **Settled on 2026-12-02** by the lead (no one at the
+  desk, the service unused): `stop` at 5:35:16 AM, the task's relaunches at 5:35:47, 5:40:47 and
+  5:45:47 AM each logged "not starting: stopped on purpose", `status` at 5:46:00 AM still "Not
+  running ... Stopped on purpose": ten and a half minutes, three relaunches; `start` at 5:46 AM went
+  through the task **[seen in `data/service.log` and `status`]**. (That a sign-in brings the dashboard back is seen: the PC started at 5:00:46 AM
   on 2026-11-29, and the service's `pythonw.exe` was created at 5:00:58 AM with `svchost.exe` as
   its parent **[seen in the process table and `status` at about 5:04 AM]**.)
 - Time the actions list's start-up step three times: right after a Windows restart (a cold
@@ -2566,7 +2583,7 @@ answered in substance, and the second is still to be put to them, with captures:
 | Question | Recommendation | The other way, and what it costs | Answer |
 | --- | --- | --- | --- |
 | The same setting as a field on the desk panel, as a second step? | **Yes:** type a color, see the page change, as in MOZA Cockpit. It writes the same key, so there is still one setting. | No: the color is changed in `config.json`, by hand or by asking Claude. Saying yes means the service writes one key of that file, which it only reads today. | **Yes to setting it from the page, in a settings pop-up** (the request below, about 11:03 AM). So the field goes in that pop-up and not on the desk panel, and THEME.md's stage B is taken over by the pop-up's design. |
-| On a rig near a status color (green, red, orange, yellow), what is the accent? | **The rig's own hue, pale,** so the page stays one color family and the accent cannot be read as a status. | A strong accent in the look's cyan on those rigs: emphasis as strong as on blue, but two colors on the page where the request was for one. With the pale accent, emphasis is weaker on red, orange and yellow rigs. | open |
+| On a rig near a status color (green, red, orange, yellow), what is the accent? | **The rig's own hue, pale,** so the page stays one color family and the accent cannot be read as a status. | A strong accent in the look's cyan on those rigs: emphasis as strong as on blue, but two colors on the page where the request was for one. With the pale accent, emphasis is weaker on red, orange and yellow rigs. | Answered at about 2:15 PM the same day: the recommendation, with the ring (`design/settings/SETTINGS.md` question 5, `design/theme/THEME.md`; this cell said "open" until 2026-12-02, review `T160`) |
 
 One more is to be put to them with the same captures: that the default look turns from the
 cyan accent it was chosen with to the rig's blue (the designer's decision, open to change).
