@@ -49,11 +49,24 @@ Citizen 5.0** is upkeep now: memory `sc-5-0-watch` (T137's research,
 `D:\SC-backup\2026-12-01` (with the user's OK), and the PTU installed by the user for read-only
 checks (`T138`, `.claude/scbot/notes/T138/`). No worktree is left.
 
+**The tenth session** (SCBOT-1, from 2:54 PM on 2026-12-01; another session, SCBOT-2, works on the
+game plan page and the game memory meanwhile). Landed: **stage 7's docs** (`8fc02bb`, `T011`: the
+fresh-install list in `README.md`, eleven steps each with a check; `021f965`: root `CLAUDE.md`,
+`SCBOT.md`'s row, `config.example.json`) and **the rig reference's design pass** (`65598ee`, `T013`,
+[`design/rig/PASS.md`](design/rig/PASS.md); the user's three answers in §15). The live
+`config.json`'s two brief keys are gone (they equaled the defaults). **In flight:** the loose ends
+split in two, `T141` (the service, tests and tools: built, in review by `T143` on a frozen copy) and
+`T142` (the page, building); the rig pass's build, `T144`, in the worktree `.claude/worktrees/T144`
+(branch `T144`, from `65598ee`; merged three ways onto `main` after `T142` lands). The privacy scan
+helper reads a PNG's text chunks only since `T141`, so a scan of the whole root is clean again (218
+files, 0 hits, 4:13 PM).
+
 **Next session, in order** (the queue, `python tools/scbot.py queue list`, has each with its notes):
 1. **The 5.0 watch** (memory `sc-5-0-watch`): read `T138`'s PTU findings (provisional), keep the
    watch routine, and on LIVE day run its routine.
-2. **Loose ends** (`T012`), then `T013` (the rig reference's rough spots, a design pass) and docs
-   and routines (`T011`).
+2. **Loose ends** (`T012`, split into `T141` and `T142`) and the rig pass's build (`T144`), each
+   reviewed and on `main`. Done in the tenth session: the docs and routines (`T011`) and the rig
+   pass's design (`T013`).
 3. **The user's final test session** (stage 5), with the checks gathered so far: the S4 switch's six
    (`design/settings/S4-terminal-switch.md`, "The user's checks after the build"), the panel's
    Claude with no working folder and no prompt suggestions (`T110`), a second panel conversation
@@ -445,7 +458,6 @@ fourth session; answered ones are gone (they are in §15).
 | 2 | Should a typed `/compact` be blocked as well? | **No, keep it** (the same review). With the install, compaction is off in the user's other projects too, where no guard runs, and there a typed `/compact` is the way out of a full session. | Blocked: "no compacting" holds without exception in this project, and a session at its line can only close. | Nothing. |
 | 3 | Should js1 56 (shields to max, a hold) move to the left wing with the other power-assignment buttons? Asked on 2026-11-28, not answered. | None recorded. The left wing is full (49 to 51 the three increases, 52 the reset), so 56 would trade places with one of them, most likely the reset (root `reference/ISSUES.md` item 29). | Staying: the hold sits under the three power toggles on the right wing. | Nothing. A yes is a binding change like root `reference/ISSUES.md` item 29, with the cards and the rig data. |
 | 5 | Theme: is it right that the default look turns from cyan to blue? Not put to the user yet. | **Yes** (the designer's decision, open to change; THEME.md, "Decided by the design session and the review"): with the default base `0,0,255` the rig's blue replaces the cyan accent the look was chosen with, and the ground barely changes. It is what the request asks for, and stage A is built that way. | Keeping cyan by default: the page does not match the rig's lights until the user sets a base. | Nothing; a no changes one default. |
-| 9 | Rig reference: the five layout questions put to them at about 6:40 AM on 2026-11-28 with the mockup's captures (unchanged rows gray or white, Find's text box, the feed while the reference is open, missile in the filter, unbound controls on the drawings). No answer is in the notes. | The designer's five recommendations (`data/design/rig/NOTES.md`, "For the user to decide"). The built section follows them except in two places its builder chose otherwise (`data/handoff/session4/views-rig/NOTES.md`, "Decisions to confirm"). | - | The rig reference's design pass (`T013`). |
 | 10 | Shield faces: which seat were they in when the faces worked in the Corsair? Asked, not answered; the docs assume the pilot seat. | - | - | Nothing. |
 | 11 | `SCBOT.md` grew from 255 to about 490 lines with the crew rules. Do they want an Architect to trim it? | An offer, not a recommendation. Nothing of theirs may be lost; the prompts' review audited that once. | - | `T016`. |
 | 12 | Light look: the toast's shadow stays black at 55 % on the light page (the desk panel's follows the look). Change it? Not put to the user yet. | None recorded: S1's review (`T049`, F6) left it as the design owner's call; its capture is `.claude/scbot/notes/T049/captures/toast_light_0-255-0.png`. | The shadow follows the look, as the desk panel's does (`rgba(24, 32, 48, .22)`). | Nothing. |
@@ -2650,6 +2662,15 @@ at `f5450ec` and never run; the notes are in `.claude/scbot/notes/T060/`, the ve
 | The terminal's switch (S4, shortly before 11:59 AM) | **On starts a new conversation; off ends it at once, with no confirmation** (the help line says the conversation stays in Claude Code's `/resume` list); **closer spacing below 1200 px high** in the pop-up. | Ask "continue or new" at On; a confirmation before Off (the designer's recommendation). |
 | A prompt of its own for the dashboard's Claude | Asked for by the user ("we should probably craft a specific prompt for the dashboard-terminal-claude so it just uses that when it comes up and is ready to go"); `prompts/SCBOT-DASHBOARD.md` (`c9d29b0`). Its three questions: **writes memory and the game plan page when asked**, through the queue's claims; **keeps play notes**; **the guard learns its own label (DASH-N)**, after the panel is on (`T105`). | Answers only; no play notes; the guard as it is. |
 | Timing of the in-game checks | "no rush, we can tgest with game running once telemetry and terminal is done and anythijng else": one session once 6b-C, 4b-D and S4 are on `main`. | - |
+
+**2026-12-01** (the ninth and tenth sessions; each asked with AskUserQuestion unless quoted; the
+ninth session's earlier choices are in "Where the build stands"):
+
+| Decision | Their answer | What was turned down |
+| --- | --- | --- |
+| The rig reference's drawings on the side monitor with the terminal on (`T013`'s Q1, about 4 PM) | **Five of the eight sit above their rows** (grip side, base, levers, right module, left module), drawn 12 to 66 % larger, the rows under them in two columns ([`design/rig/PASS.md`](design/rig/PASS.md), D2). | Beside the rows, as built (the base at 0.99x with half its pane empty). |
+| Rows that do nothing in the mode, under Mining and Salvage (`T013`'s Q2) | **One line each**, no hint, no tag; a click still shows the row whole (D1), so grip front fits. | Full rows; grip front scrolls by about a row. |
+| Unbound buttons on the drawings (`T013`'s Q3; the old question 9's fifth part) | **Keep the dim, dashed numbers** (D3). | Hollow marks without numbers; no mark. |
 
 What "permanent" means, so nobody is surprised later: while the game runs, any program on this PC
 can read the stream, not only the dashboard. To undo it, delete the variable
