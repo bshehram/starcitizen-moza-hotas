@@ -1096,6 +1096,7 @@ class Service:
                                             hold=self.terminal.busy if wk else None,
                                             drop_ticket=wk.drop_ticket if wk else None,
                                             orientation=lambda: self.page_orientation)   # T059: the live Layout setting
+        self._setup_after_quit()         # stage LW: the launcher's window after a game quit (a block of its own)
         self._setup_readouts(readouts)   # stage 6b-B: the game's stream, live with telemetry.enabled (or a test's)
         self._setup_rig(riginput)        # stage M2: the rig's buttons, live with rig_input.enabled (or a test's)
 
@@ -2873,6 +2874,7 @@ class Service:
             self._queue_summary(sm, "a new session began in the same file")
         if self.reader.take_lines() or status == "read":
             self._dirty = True
+        self._quit_look()                              # stage LW: a game quit just read, live
         read_now = f.offset - (before_offset if f.sessions == before_sessions else 0)
         return status == "read" and read_now >= budget
 
@@ -2931,6 +2933,46 @@ class Service:
             self.gamewin.launcher_seen(pids)
         except Exception:                              # noqa: BLE001 - never stops the turn
             self._error("the RSI Launcher's look")
+
+    # ------------------------------------------------------------------ stage LW: the launcher's window after a quit
+
+    def _setup_after_quit(self):
+        """Stage LW (design/modes/MODES.md §3b): the watch on the RSI Launcher's main window after a
+        game quit (`window.LauncherWatch`), made in every instance (a replay's never starts one),
+        with stage L1's launcher name (`launcher_process`, fenced under the tests) and the game's
+        name as the probe looks for it (fenced the same way). The window's `status()` shows it as
+        `after_quit`, and its `stop()` ends a watch that runs."""
+        self.after_quit = windowlib.LauncherWatch(self.settings, live=(self.mode == "live"), log=self.log,
+                                                 launcher=self.launcher_process,
+                                                 game=fenced_game_name(self.settings["game_process"]))
+        self.gamewin.after_quit = self.after_quit
+        self._quit_taken = None          # (session id, log time) of the last quit looked at
+
+    def _quit_look(self):
+        """Stage LW, after each piece `_read` reads: a quit of the followed session just read
+        (`state.session["ended"]["how"] == "quit"`, the game's `<SystemQuit>` line). Each quit is
+        looked at once, by (session id, log time). Only one read in a live instance (checked here
+        and again by the watch), while the game is followed (`game_running`, which `_game_gone`
+        sets false only after reading the rest) and past the first read (`_first_read_done` was set
+        before this read: the catch-up after a restart, and the last log read at the start, have
+        it unset) goes to the watch, which acts only on a quit whose log time is at most
+        QUIT_FRESH_SECONDS before the wall clock. A crash writes no quit: nothing. Never stops the read."""
+        if self.mode != "live":
+            return
+        try:
+            s = self.reader.state.session
+            end = s.get("ended")
+            if not isinstance(end, dict) or end.get("how") != "quit":
+                return
+            key = (s.get("id"), end.get("t"))
+            if key == self._quit_taken:
+                return
+            self._quit_taken = key
+            if self.game_running is not True or not self._first_read_done:
+                return                                 # a catch-up: the quit is not today's news
+            self.after_quit.quit_read(end.get("t"))
+        except Exception:                              # noqa: BLE001 - never stops the read
+            self._error("the launcher's window after a quit")
 
     def _session_reset(self, reader):
         f = reader.follower

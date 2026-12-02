@@ -29,11 +29,19 @@ Not in it: anything that writes to the game, reads its memory or screen, or send
 
 ## Where it stands
 
-Designed and decided, not built, not reviewed. The three findings are complete as far as the code,
+**On `main` (2026-12-02), each built, reviewed and confirmed:** M1 SCM/NAV in the model (`0786c57`,
+review T169), L1 the window closed when the launcher exits (`bf81771`, T170; on in the live
+config), M2 the operator tracker and rig reader (`5f0e1d5`, T175; `rig_input` off until an HID
+backend, task T174, replaces winmm's 2 to 4.5 % of a core), LW the launcher's window closed after a
+quit (this commit, T176). **Left:** M3, the band's MODE cell and the key-ring rule (task T173;
+line-count changes go to the user with captures first), and the HID reader's design (T174). The
+design below was reviewed by T166 before the builds. The three findings are complete as far as the code,
 the stream's layout, two recordings and the logs can show without the game. The user's five
 answers (2026-12-02, about 8:55 AM) are in "Decided" below and the body follows them; the options
 not taken are in "Considered and rejected". Five stages (M1, M2, M3, L1, LW) have Worker briefs in
-the T164 notes (`.claude/scbot/notes/T164/briefs/`, git-ignored).
+the T164 notes (`.claude/scbot/notes/T164/briefs/`, git-ignored). Stage LW: built (T172), reviewed
+(T176: "commit after named fixes") and fixed in its worktree; not yet seen with a real quit. Its
+post rule follows the lead's direction after T172's probe of the real launcher (§3b).
 
 ## Decided (2026-12-02, about 8:55 AM)
 
@@ -235,6 +243,13 @@ build of Nov 9]**; no setting stops it coming to the front. The game writes `<Sy
 last line, in the same millisecond **[seen: 2026-12-02 and 2026-12-01 logs]**; the launcher noticed
 the game's exit 2.7 s after that line on 2026-12-02 **[seen: its log]**, and the user says it comes
 back about a second after the quit. The reader polls the log once a second while the game runs.
+T172's read-only probe of the real launcher (1:50 PM on 2026-12-02, the game not running) **[seen]**:
+seven `RSI Launcher.exe` processes; one visible, unowned top-level window that is not a tool window,
+class `Chrome_WidgetWin_1` (1040x908); hidden beside it a second `Chrome_WidgetWin_1` with
+`NOACTIVATE | TOPMOST | LAYERED | TRANSPARENT` at the screen's bottom-right corner (a toast, by its
+look), `Chrome_WidgetWin_0` tool windows, one hidden non-tool `Chrome_WidgetWin_0`, the tray's
+`Electron_NotifyIconHostWindow`, owned IME windows, and message-only windows (not listed by
+`EnumWindows`).
 
 **A deliberate exception, exactly this wide.** Today the service's one message to another program is
 `WM_CLOSE` to the window of a browser it started itself. Added: one `WM_CLOSE` to the RSI Launcher's
@@ -257,19 +272,23 @@ review). It shares `window.launcher_process` with L1.
   `AFTER_QUIT_WATCH_SECONDS` (20) after the quit, a look every 0.25 s: one snapshot of the process
   table and one pass of `EnumWindows` (about 3 ms) [inferred from stage 2's 2.6 ms snapshot]. One
   watch at a time; a newer quit replaces it.
-- **Post only when, in one look (amended after review T166, finding 1):** no process has the game's
-  name, and none has for at least 1 s (the quitting one gone, none new); the launcher's main window
-  is the foreground window (`GetForegroundWindow` returns it and it is not minimized: a launcher
-  minimized, behind the game or in the tray never qualifies, so the one post is not spent before the
-  pop-up); and that window is exactly one launcher main window: top level, visible (`IsWindowVisible`), not
-  owned (`GetWindow(GW_OWNER)` null), not a tool window (no `WS_EX_TOOLWINDOW`), of a class beginning
-  `Chrome_WidgetWin_` [ref: Chromium's window class; verify with the probe below], whose process,
-  read again just before the post, has the launcher's name in a fresh snapshot. Never by title;
-  never this process, ids 0 or 4, or a process with the game's name. Electron's hidden windows (the
-  tray's, message-only ones) are not visible or not enumerated, so they never count [verify: the
-  probe]. Then `PostMessageW(WM_CLOSE)` once, one log line, and the watch ends.
-- **No post, and why it is logged in one line:** none or two or more such windows (the launcher in
-  the tray that stays there; an unexpected second window); a game process appearing during the
+- **Post only when, in one look (amended after review T166, finding 1, and by the lead after T172's
+  probe):** no process has the game's name, and none has for at least 1 s (the quitting one gone, none
+  new); the foreground window (`GetForegroundWindow`) is a launcher main window and is not minimized: a
+  launcher minimized, behind the game or in the tray never qualifies, so the one post is not spent
+  before the pop-up. A launcher main window: top level, visible (`IsWindowVisible`), not owned
+  (`GetWindow(GW_OWNER)` null), with none of `WS_EX_TOOLWINDOW`, `WS_EX_NOACTIVATE` or
+  `WS_EX_TRANSPARENT` (the probe's toast has the last two, so it never counts even when it shows), of a
+  class beginning `Chrome_WidgetWin_` **[seen: T172's probe]**, whose process, read again just before
+  the post, has the launcher's name in a fresh snapshot. **The target is the foreground window itself:**
+  other shown main windows of the launcher do not stop the post, since only the window in the front can
+  take a stray key, and `GetForegroundWindow` names one window (the lead's direction after T172's probe;
+  this text said "exactly one such window" before). Never by title; never this process, ids 0 or 4, or
+  a process with the game's name. Electron's hidden windows (the tray's, message-only ones) are not
+  visible or not enumerated, so they never count **[seen: T172's probe]**. Then `PostMessageW(WM_CLOSE)`
+  once, one log line, and the watch ends.
+- **No post, and why it is logged in one line:** no launcher main window in the front (the launcher in
+  the tray that stays there, minimized, or behind another window); a game process appearing during the
   watch (the user started the game again): the watch ends at once; 20 s with the game still running.
 - **Residual** [verify]: a Launch clicked in the quarter second between the window showing and the
   post (the launcher takes about 2 s from its launch line to the game's first line, 8:00:48 to
@@ -285,14 +304,17 @@ review). It shares `window.launcher_process` with L1.
   the RSI Launcher's main window after a game quit read in the log, with
   `window.close_launcher_after_quit` (stage LW)". The module map's `winutil.py` and `window.py` rows
   and `test_service.NothingEndsAProcess`'s docstring say the same.
-- `NothingEndsAProcess`: `FORBIDDEN` unchanged (no `SendMessage`, `PostThreadMessage`, `WM_QUIT`,
-  `DestroyWindow`, no ending of anything). `test_the_one_posted_message_is_wm_close_in_close_windows`
-  becomes: `PostMessageW` is called in exactly two functions of `winutil.py`, `close_windows` and the
+- `NothingEndsAProcess`: `FORBIDDEN` keeps all it had (no `SendMessage`, `PostThreadMessage`, `WM_QUIT`,
+  `DestroyWindow`, no ending of anything) and gains `SendInput`, `keybd_event` and
+  `SetForegroundWindow` (review T176, F2; none is used), and the call scan matches any name beginning
+  `PostMessage` (`PostMessageA` too). `test_the_one_posted_message_is_wm_close_in_close_windows` became
+  `test_the_posted_messages_are_wm_close_in_two_functions`: `PostMessageW` is called in exactly two functions of `winutil.py`, `close_windows` and the
   new `close_launcher_window`, each with `_WM_CLOSE` as its message; `close_windows` is called only
   where it is today; `close_launcher_window` is called from exactly one place (the watch); no other
   module names `PostMessageW`. A new test: `close_launcher_window` refuses a name equal to the
-  game's, and posts to nothing with two candidates, an owned one, a hidden one, a tool window, or
-  one of another process.
+  game's; with two shown it posts only to the one in the front, and nothing with neither; it posts to
+  nothing owned, hidden, a tool, `NOACTIVATE` or `TRANSPARENT` window, one of another class, or one of
+  another process; and one post goes to the main window with the probe's toast shown beside it.
 
 ## 4. The QT finding
 

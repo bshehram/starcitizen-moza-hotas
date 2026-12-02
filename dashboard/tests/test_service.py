@@ -1230,10 +1230,13 @@ class NothingEndsAProcess(unittest.TestCase):
     AssignProcessToJobObject, which nothing uses: the job holds the program from birth) are in
     winutil.py alone, and the winutil functions that use them are called from terminal.py alone.
     The one process handle scdash holds is the one CreateProcessW returned for that program;
-    otherwise it uses `GetCurrentProcess()`, this process's own pseudo-handle. Its one message to
-    another program is `WM_CLOSE`, the request Alt+F4 makes, posted by `winutil.close_windows` to
-    the visible windows of a browser the service started itself (`window.GameWindow`, stage 4):
-    the window decides, and nothing waits for it. No other way of sending a window or a thread a
+    otherwise it uses `GetCurrentProcess()`, this process's own pseudo-handle. Its messages to
+    other programs are two, both `WM_CLOSE`, the request Alt+F4 (or a click on a window's X) makes:
+    posted by `winutil.close_windows` to the visible windows of a browser the service started itself
+    (`window.GameWindow`, stage 4), and by `winutil.close_launcher_window` to the RSI Launcher's
+    main window, once, after a game quit read in the log, with `window.close_launcher_after_quit`
+    (`window.LauncherWatch`, stage LW, design/modes/MODES.md §3b). Each is called from one place.
+    The window decides, and nothing waits for it. No other way of sending a window or a thread a
     message is used."""
 
     TERMINAL_CALLS = ("TerminateJobObject", "CreateProcessW", "CreatePseudoConsole", "AssignProcessToJobObject")
@@ -1242,7 +1245,8 @@ class NothingEndsAProcess(unittest.TestCase):
                            r"send_signal|taskkill|raise_signal|DebugActiveProcess|CreateRemoteThread|"
                            r"WriteProcessMemory|ReadProcessMemory|"
                            r"SendMessage|PostThreadMessage|SendNotifyMessage|BroadcastSystemMessage|EndTask|"
-                           r"PostQuitMessage|WM_QUIT|WM_DESTROY|DestroyWindow|ExitProcess")
+                           r"PostQuitMessage|WM_QUIT|WM_DESTROY|DestroyWindow|ExitProcess|"
+                           r"SendInput|keybd_event|SetForegroundWindow")      # T176: no key sent, no focus taken
 
     def files(self):
         return sorted((lib.DASHBOARD / "scdash").glob("*.py")) + [lib.DASHBOARD / "scdash.py"]
@@ -1256,9 +1260,11 @@ class NothingEndsAProcess(unittest.TestCase):
                     hits.append("%s:%d" % (f.name, i))
         self.assertEqual(hits, [])
 
-    def test_the_one_posted_message_is_wm_close_in_close_windows(self):
-        """`PostMessageW` is called in one place, `winutil.close_windows`, with `_WM_CLOSE`, which
-        is 0x0010 (T037: nothing pinned it before)."""
+    def test_the_posted_messages_are_wm_close_in_two_functions(self):
+        """`PostMessageW` is called in exactly two places, `winutil.close_windows` (stage 4) and
+        `winutil.close_launcher_window` (stage LW), each with `_WM_CLOSE`, which is 0x0010 (T037:
+        nothing pinned it before); no other module names `PostMessageW`, and nothing calls or names
+        any other `PostMessage` function (`PostMessageA`; T176)."""
         import ast
 
         class Finder(ast.NodeVisitor):
@@ -1272,8 +1278,9 @@ class NothingEndsAProcess(unittest.TestCase):
             visit_AsyncFunctionDef = visit_FunctionDef
 
             def visit_Call(self, node):
-                if getattr(node.func, "attr", None) == "PostMessageW" or getattr(node.func, "id", None) == "PostMessageW":
-                    self.calls.append((self.name, self.stack[0] if self.stack else "<module>",
+                called = getattr(node.func, "attr", None) or getattr(node.func, "id", None) or ""
+                if called.startswith("PostMessage"):      # T176: PostMessageA and the bare name too
+                    self.calls.append((self.name, self.stack[0] if self.stack else "<module>", called,
                                        ast.unparse(node.args[1]) if len(node.args) > 1 else None))
                     for part in [node.func.value] if isinstance(node.func, ast.Attribute) else []:
                         self.visit(part)
@@ -1284,15 +1291,15 @@ class NothingEndsAProcess(unittest.TestCase):
 
             def visit_Attribute(self, node):
                 # Anything else that names it, but setting its argtypes and restype, could call it.
-                if node.attr in ("argtypes", "restype") and getattr(node.value, "attr", None) == "PostMessageW":
+                if node.attr in ("argtypes", "restype") and str(getattr(node.value, "attr", "")).startswith("PostMessage"):
                     self.visit(node.value.value)
                     return
-                if node.attr == "PostMessageW":
+                if node.attr.startswith("PostMessage"):
                     self.other.append("%s:%d" % (self.name, node.lineno))
                 self.generic_visit(node)
 
             def visit_Name(self, node):
-                if node.id == "PostMessageW":
+                if node.id.startswith("PostMessage"):
                     self.other.append("%s:%d" % (self.name, node.lineno))
 
             def visit_Assign(self, node):
@@ -1306,9 +1313,66 @@ class NothingEndsAProcess(unittest.TestCase):
             calls += v.calls
             other += v.other
             wm_close += v.wm_close
-        self.assertEqual(calls, [("winutil.py", "close_windows", "_WM_CLOSE")])
-        self.assertEqual(other, [], "PostMessageW named somewhere it could be called from")
+        self.assertEqual(calls, [("winutil.py", "close_windows", "PostMessageW", "_WM_CLOSE"),
+                                 ("winutil.py", "close_launcher_window", "PostMessageW", "_WM_CLOSE")])
+        self.assertEqual(other, [], "a PostMessage function named somewhere it could be called from")
         self.assertEqual(wm_close, [0x0010])
+
+    def test_each_closer_is_called_from_its_one_place(self):
+        """Stage LW: `close_windows` is used only where it was before (the service's close of the
+        window it opened, `GameWindow._close`), and `close_launcher_window` only by the watch after a
+        quit (`LauncherWatch._watch_loop`): any other name of either, a second caller (inside one
+        of the two closers included), an import under another name, or a mention outside a
+        function, fails here."""
+        import ast
+
+        class Users(ast.NodeVisitor):
+            def __init__(self, name):
+                self.name, self.stack, self.found = name, [], []
+
+            def visit_FunctionDef(self, node):
+                # A definition's own name is not a use (it is no Name node); its body is scanned like
+                # any other, so one closer calling the other is caught too (T176, F3).
+                self.stack.append(node.name)
+                self.generic_visit(node)
+                self.stack.pop()
+            visit_AsyncFunctionDef = visit_FunctionDef
+            visit_ClassDef = visit_FunctionDef
+
+            def note(self, what):
+                if what in TARGETS:
+                    self.found.append((what, self.name, ".".join(self.stack) or "<module>"))
+
+            def visit_Attribute(self, node):
+                self.note(node.attr)
+                self.generic_visit(node)
+
+            def visit_Name(self, node):
+                self.note(node.id)
+
+            def visit_ImportFrom(self, node):
+                for a in node.names:
+                    self.note(a.name)
+                    self.note(a.asname)
+
+            def visit_Constant(self, node):             # getattr(winutil, "close_windows") and the like
+                if isinstance(node.value, str):
+                    self.note(node.value)
+
+        TARGETS = ("close_windows", "close_launcher_window")
+        found = []
+        for f in self.files():
+            tree = ast.parse(f.read_text(encoding="utf-8"), f.name)
+            for node in ast.walk(tree):                 # docstrings are text, not uses
+                body = getattr(node, "body", None)
+                if isinstance(body, list) and body and isinstance(body[0], ast.Expr) \
+                        and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
+                    body[0].value.value = ""
+            v = Users(f.name)
+            v.visit(tree)
+            found += v.found
+        self.assertEqual(sorted(found), [("close_launcher_window", "window.py", "LauncherWatch._watch_loop"),
+                                         ("close_windows", "window.py", "GameWindow._close")])
 
     def test_no_process_handle_is_ever_opened(self):
         for f in sorted((lib.DASHBOARD / "scdash").glob("*.py")) + [lib.DASHBOARD / "scdash.py"]:

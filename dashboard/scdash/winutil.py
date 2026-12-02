@@ -652,6 +652,131 @@ def visible_window_count(pids):
     return count[0]
 
 
+# ------------------------------------------------------------------------- stage LW: the launcher's window after a quit
+# design/modes/MODES.md §3b. After a game quit the service read in the log, the RSI Launcher comes
+# back to the front with the focus on Launch, so a stray spacebar starts the game again. The service
+# then posts one WM_CLOSE (the request a click on the window's X makes) to the launcher's main window,
+# once, and only when that window is the foreground window: the one a stray key would reach. It is
+# the second and last message scdash sends another program (tests/test_service.py,
+# NothingEndsAProcess). Read only up to that post: the process table (no handle to any process) and
+# one pass of EnumWindows. Never by title.
+#
+# A launcher main window: top level, visible, not owned, none of WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE
+# or WS_EX_TRANSPARENT, of a class beginning LAUNCHER_CLASS_PREFIX. Seen on the real launcher at
+# 1:50 PM on 2026-12-02 (T172's read-only probe, the game not running) [seen]: seven processes, one
+# such window (Chrome_WidgetWin_1); hidden beside it a second Chrome_WidgetWin_1 with
+# NOACTIVATE|TOPMOST|LAYERED|TRANSPARENT at the screen's bottom-right corner (a toast, by its look),
+# tool windows of class Chrome_WidgetWin_0, the tray's window, owned IME windows, and message-only
+# windows (which EnumWindows does not list). The three styles keep the toast out even when it shows.
+
+if IS_WINDOWS:
+    _user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+    _user32.GetWindow.restype = wintypes.HWND
+    _user32.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    _user32.GetClassNameW.restype = ctypes.c_int
+    _user32.IsIconic.argtypes = [wintypes.HWND]
+    _user32.IsIconic.restype = wintypes.BOOL
+    _user32.GetForegroundWindow.argtypes = []
+    _user32.GetForegroundWindow.restype = wintypes.HWND
+    _GetWindowLong = getattr(_user32, "GetWindowLongPtrW", None) or _user32.GetWindowLongW   # 32-bit: no Ptr export
+    _GetWindowLong.argtypes = [wintypes.HWND, ctypes.c_int]
+    _GetWindowLong.restype = ctypes.c_ssize_t
+
+LAUNCHER_CLASS_PREFIX = "Chrome_WidgetWin_"        # Chromium's (and so Electron's) window class
+_GW_OWNER = 4
+_GWL_EXSTYLE = -20
+_WS_EX_TOOLWINDOW, _WS_EX_NOACTIVATE, _WS_EX_TRANSPARENT = 0x00000080, 0x08000000, 0x00000020
+_NOT_A_MAIN_WINDOW = _WS_EX_TOOLWINDOW | _WS_EX_NOACTIVATE | _WS_EX_TRANSPARENT
+
+
+def _foreground_window():
+    """The foreground window's handle (`GetForegroundWindow`), 0 for none. The tests' seam: no test
+    may make a window the foreground, which would take the focus from the user's own window."""
+    return _user32.GetForegroundWindow() or 0
+
+
+def _main_window(hwnd):
+    """Whether a visible top-level window is a launcher main window by its own marks: not owned,
+    none of the three extended styles, a class beginning LAUNCHER_CLASS_PREFIX."""
+    if _user32.GetWindow(hwnd, _GW_OWNER):
+        return False
+    if _GetWindowLong(hwnd, _GWL_EXSTYLE) & _NOT_A_MAIN_WINDOW:
+        return False
+    buf = ctypes.create_unicode_buffer(64)
+    n = _user32.GetClassNameW(hwnd, buf, 64)
+    return n > 0 and buf.value[:n].startswith(LAUNCHER_CLASS_PREFIX)
+
+
+def launcher_look(launcher, game):
+    """Stage LW, read only: one snapshot of the process table and one pass of EnumWindows.
+    `{"game_pids", "launcher_pids", "windows", "foreground"}`: the ids of the processes named
+    `game` and `launcher` (any case; never 0 or 4), the launcher's main windows that are shown,
+    each `{"hwnd", "pid", "minimized", "foreground"}`, and the foreground window's handle (0 for
+    none). None when it cannot be told (off Windows, the table or EnumWindows failed). Nothing is
+    sent to any window and no process is opened."""
+    if not IS_WINDOWS or not isinstance(launcher, str) or not isinstance(game, str):
+        return None
+    try:
+        plist = process_list()
+    except OSError:
+        return None
+    lw, gw = launcher.lower(), game.lower()
+    lp = {p for p, n in plist if (n or "").lower() == lw and p not in (0, SYSTEM_PID)}
+    gp = tuple(sorted(p for p, n in plist if (n or "").lower() == gw))
+    fg = _foreground_window()
+    wins = []
+
+    def one(hwnd, _data):
+        pid = _window_pid(hwnd)
+        if pid in lp and _user32.IsWindowVisible(hwnd) and _main_window(hwnd):
+            wins.append({"hwnd": hwnd, "pid": pid, "minimized": bool(_user32.IsIconic(hwnd)),
+                         "foreground": bool(fg) and hwnd == fg})
+        return True
+
+    if lp and not _user32.EnumWindows(_WNDENUMPROC(one), 0):
+        return None
+    return {"game_pids": gp, "launcher_pids": tuple(sorted(lp)), "windows": wins, "foreground": fg}
+
+
+def close_launcher_window(launcher, game, hwnd):
+    """Stage LW: post `WM_CLOSE` once to the RSI Launcher's main window `hwnd` (the one the
+    service's watch saw in the foreground), when a fresh look (`launcher_look`, read just before the
+    post) still says: no process has the game's name; `hwnd` is the foreground window, a launcher
+    main window, not minimized, of a process with the launcher's name, not this process and not
+    ids 0 or 4; and its process, read again right before the message, is the same. Refused when the
+    launcher's name is the game's. Other shown main windows of the launcher (a second window) do not
+    stop it: only the foreground window can take a stray key. Returns (True, words) when the
+    message went, else (False, why); nothing waits for an answer and no process is ever ended."""
+    if not IS_WINDOWS:
+        return False, "not on Windows"
+    if not isinstance(launcher, str) or not isinstance(game, str) or not launcher.strip() or not game.strip():
+        return False, "no launcher or game name"
+    if launcher.strip().lower() == game.strip().lower():
+        return False, "the launcher's name is the game's"
+    if isinstance(hwnd, bool) or not isinstance(hwnd, int) or hwnd <= 0:
+        return False, "no window"
+    look = launcher_look(launcher, game)
+    if look is None:
+        return False, "the process list or the windows could not be read"
+    if look["game_pids"]:
+        return False, "a game process runs"
+    if look["foreground"] != hwnd:
+        return False, "the window is not the foreground window"
+    mine = [w for w in look["windows"] if w["hwnd"] == hwnd]
+    if len(mine) != 1:
+        return False, "the foreground window is not a main window of the launcher"
+    pid = mine[0]["pid"]
+    if mine[0]["minimized"]:
+        return False, "the window is minimized"
+    if pid in (0, SYSTEM_PID) or pid == os.getpid() or pid not in look["launcher_pids"]:
+        return False, "the window's process is not the launcher's"
+    if _window_pid(hwnd) != pid:
+        return False, "the window's process changed"
+    if not _user32.PostMessageW(hwnd, _WM_CLOSE, 0, 0):
+        return False, "PostMessageW failed"
+    return True, "WM_CLOSE posted to the launcher's window (pid %d)" % pid
+
+
 # ------------------------------------------------------------------------- shortcuts
 
 if IS_WINDOWS:

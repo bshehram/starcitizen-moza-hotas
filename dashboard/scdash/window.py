@@ -46,6 +46,11 @@ while the terminal is in use (`GameWindow(hold=)`).
 
 Stage L1 (design/modes/MODES.md §3): with `window.close_with_launcher`, the window the service
 opened is also asked to close, once, when the RSI Launcher exits (`GameWindow.launcher_seen`).
+
+Stage LW (design/modes/MODES.md §3b): with `window.close_launcher_after_quit`, after a game quit the
+service read live in the log, the RSI Launcher's main window is asked to close, once, when it is the
+foreground window (`LauncherWatch`, `winutil.close_launcher_window`): the one message the service
+sends a window it did not open.
 """
 import hashlib
 import math
@@ -983,6 +988,9 @@ class GameWindow:
         self._l_close = False            # it exited while the game ran or an opener decided: the next close is at once
         self._l_bare_since = None        # (mono) its processes have shown no visible window since
         self._l_bare_said = False        # the line for that stretch is written
+        # Stage LW: the watch on the launcher's window after a game quit (`LauncherWatch`), given by
+        # the service; `status()` shows it as `after_quit`, and `stop()` ends a watch that runs.
+        self.after_quit = None
 
     # -------------------------------------------------------------- what the service calls
 
@@ -1073,8 +1081,11 @@ class GameWindow:
         return min(due) if due else None
 
     def stop(self):
-        """The service is stopping: a wait in the opener ends. Nothing is closed."""
+        """The service is stopping: a wait in the opener ends, and so does a watch after a quit
+        (stage LW). Nothing is closed."""
         self._cancel.set()
+        if self.after_quit is not None:
+            self.after_quit.stop()
 
     def status(self):
         """The `window` block of `/api/status`."""
@@ -1098,7 +1109,8 @@ class GameWindow:
                 "own": ({"pid": own["pid"], "name": own["name"], "opened": iso(own["opened"])} if own else None),
                 "own_open": alive, "close_due": iso(close_due) if close_due else None,
                 "last": hide_home(last), "last_at": iso(last_at) if last_at else None, "held": held,
-                "launcher": launcher}
+                "launcher": launcher,
+                "after_quit": self.after_quit.status() if self.after_quit is not None else None}   # stage LW
 
     # -------------------------------------------------------------- inside
 
@@ -1360,3 +1372,215 @@ class GameWindow:
                            % (rec["label"], rec["pid"], self.CLOSE_CHECK_SECONDS))
             else:
                 self._note("the window it opened (%s, pid %d) has closed" % (rec["label"], rec["pid"]))
+
+
+# ---------------------------------------------------------------------------- stage LW: the launcher's window after a quit
+
+# design/modes/MODES.md §3b (the user's Q6, 2026-12-02; amended after review T166, finding 1, and
+# by the lead after T172's probe). After a game quit the RSI Launcher comes back to the front with the
+# focus on Launch, so a stray spacebar starts the game again. The service asks its main window to
+# close (WM_CLOSE, a click on its X), once per quit it read live in the log, and only while that
+# window is the foreground window: the cost the user accepted is that every quit closes the launcher,
+# a quit meant to relaunch too.
+QUIT_FRESH_SECONDS = 10.0          # a quit read more than this after its log time (UTC) is a catch-up: not acted on
+QUIT_AHEAD_SECONDS = 2.0           # a quit time more than this ahead of the wall clock is not believed either
+AFTER_QUIT_WATCH_SECONDS = 20.0    # the watch ends this long after the quit's log time
+AFTER_QUIT_LOOK_SECONDS = 0.25     # one look (a process snapshot and one EnumWindows pass) this often
+AFTER_QUIT_GAME_GONE_SECONDS = 1.0  # no process of the game's name for this long before a post
+AFTER_QUIT_LINES = 20              # at most this many lines of one watch in service.log
+
+
+class LauncherWatch:
+    """Stage LW (design/modes/MODES.md §3b): the RSI Launcher's main window after a game quit.
+
+    `quit_read(t)`: the service read a quit of the session it follows, live (the game followed, past
+    the first read), whose log time is `t` (UTC seconds). In a live instance only (an explicit check:
+    a replay never starts one), and only when `t` is at most QUIT_FRESH_SECONDS before the wall clock
+    (`time.time`, never a replay's clock), a watch starts in a thread of its own, in place of one that
+    runs; the main loop never waits on it. Each look, every AFTER_QUIT_LOOK_SECONDS, is one read-only
+    `winutil.launcher_look`; the watch ends AFTER_QUIT_WATCH_SECONDS after the quit.
+
+    With `window.close_launcher_after_quit` true it posts once, through
+    `winutil.close_launcher_window`, when in one look: no process has the game's name, and none has
+    for AFTER_QUIT_GAME_GONE_SECONDS; the foreground window is one of the launcher's main windows and
+    is not minimized. Then the watch ends. A game process that was not there at its first look (the
+    game started again) ends it at once, with nothing posted. A post the fresh look of
+    `close_launcher_window` refuses (the window left the front in between) posts nothing and the
+    watch goes on. With the setting false (the code's default) it looks all the same and posts
+    nothing: its lines show the user's next quit as it happens.
+
+    What it saw goes to the log, read only, whatever the setting: one line at its start, one per
+    change of what a look sees (seconds since the quit; a game process or not; the launcher running
+    or not; its main windows shown; what is in the front), never a title, and one at its end: at most
+    AFTER_QUIT_LINES in all. `status()` is `{"watching", "last"}` (`window.after_quit` in
+    `/api/status`). Seams: `look`, `mono`, `wall`, and the four seconds as attributes."""
+
+    WATCH_SECONDS = AFTER_QUIT_WATCH_SECONDS
+    LOOK_SECONDS = AFTER_QUIT_LOOK_SECONDS
+    GAME_GONE_SECONDS = AFTER_QUIT_GAME_GONE_SECONDS
+    FRESH_SECONDS = QUIT_FRESH_SECONDS
+
+    def __init__(self, settings, live, log, launcher, game, mono=None, wall=None):
+        w = settings.get("window") if isinstance(settings.get("window"), dict) else {}
+        self.post = w.get("close_launcher_after_quit") is True
+        self.enabled = bool(live)
+        self.launcher = launcher if isinstance(launcher, str) else ""
+        self.game = game if isinstance(game, str) else ""
+        self.log = log
+        self.mono = mono or time.monotonic
+        self.wall = wall or time.time
+        self.look = winutil.launcher_look      # seam: the read-only look
+        self._lk = threading.Lock()
+        self._watch = None                     # the watch that runs: {"n", "cancel", "thread"}
+        self._n = 0                            # watches started
+        self._last = "nothing yet" if self.enabled else "not in a replay"
+
+    # -------------------------------------------------------------- what the service calls
+
+    def quit_read(self, quit_t):
+        """A quit read in the log just now (see the class). True when a watch started."""
+        if not self.enabled:                   # live only, whatever the caller checked
+            return False
+        try:
+            t = float(quit_t)
+        except (TypeError, ValueError):
+            return False
+        age = self.wall() - t
+        if not math.isfinite(age) or age > self.FRESH_SECONDS or age < -QUIT_AHEAD_SECONDS:
+            self._say(None, "a game quit was read %s its time in the log: not acted on, the launcher's window is "
+                            "left alone" % ("%.1f s after" % age if math.isfinite(age) and age > 0
+                                            else "with a time ahead of this PC's clock in"))
+            return False
+        if not self.launcher.strip() or not self.game.strip() or self.launcher.strip().lower() == self.game.strip().lower():
+            self._say(None, "a game quit was read, but window.launcher_process is the game's own name (or empty): "
+                            "the launcher's window is left alone")
+            return False
+        with self._lk:
+            if self._watch is not None:
+                self._watch["cancel"].set()    # one watch at a time: the newer quit replaces it
+            self._n += 1
+            cancel = threading.Event()
+            th = threading.Thread(target=self._run, args=(self._n, t, age, cancel), name="scdash-after-quit",
+                                  daemon=True)
+            self._watch = {"n": self._n, "cancel": cancel, "thread": th}
+            try:
+                th.start()
+            except RuntimeError:
+                self._watch = None
+                raise
+        return True
+
+    def stop(self):
+        """The service is stopping: a watch that runs ends at its next look. Nothing is posted."""
+        with self._lk:
+            w = self._watch
+        if w is not None:
+            w["cancel"].set()
+
+    def status(self):
+        """`{"watching": a watch runs, "last": its last line, in words}`."""
+        with self._lk:
+            w = self._watch
+            return {"watching": bool(w is not None and w["thread"].is_alive() and not w["cancel"].is_set()),
+                    "last": self._last}
+
+    # -------------------------------------------------------------- inside
+
+    def _say(self, n, text):
+        """One line in the log (`window: after the quit: ...`); `status()`'s `last` when it is the
+        newest watch's (or no watch's)."""
+        self.log.info("window: after the quit: %s", text)
+        with self._lk:
+            if n is None or n == self._n:
+                self._last = text
+
+    def _run(self, n, quit_t, age, cancel):
+        try:
+            self._watch_loop(n, quit_t, age, cancel)
+        except Exception:                              # noqa: BLE001 - a thread of its own: log it, never raise
+            self.log.exception("window: the watch after the quit failed")
+            self._say(n, "the watch failed (the error is logged): nothing more is posted")
+        finally:
+            with self._lk:
+                if self._watch is not None and self._watch["n"] == n:
+                    self._watch = None
+
+    @staticmethod
+    def _seen(look):
+        """What one look saw, in words without the time: a change of the words is a line."""
+        if look is None:
+            return "the process list or the windows could not be read"
+        wins = look["windows"]
+        front = next((w for w in wins if w["foreground"]), None)
+        if front is not None:
+            front_words = "the launcher's main window%s" % (", minimized" if front["minimized"] else "")
+        else:
+            front_words = "another window" if look["foreground"] else "no window"
+        return ("game process %s; launcher %s; %d main window%s of it shown; in the front: %s"
+                % ("running" if look["game_pids"] else "gone", "running" if look["launcher_pids"] else "not running",
+                   len(wins), "" if len(wins) == 1 else "s", front_words))
+
+    def _watch_loop(self, n, quit_t, age, cancel):
+        start = self.mono()
+        end = start + max(0.0, self.WATCH_SECONDS - max(0.0, age))
+        said, dropped = [0], [0]
+
+        def say(text, last=False):
+            # At most AFTER_QUIT_LINES in all, one kept for the last line.
+            if said[0] >= AFTER_QUIT_LINES - (0 if last else 1):
+                dropped[0] += 1
+                return
+            said[0] += 1
+            self._say(n, text)
+
+        def finish(text):
+            more = " (%d more change%s not written)" % (dropped[0], "" if dropped[0] == 1 else "s") if dropped[0] else ""
+            say(text + more, last=True)
+
+        say("a game quit read %.1f s after its time in the log: watching the RSI Launcher's window for %.0f s; %s"
+            % (max(0.0, age), end - start,
+               "it is asked to close once it is in the front" if self.post
+               else "window.close_launcher_after_quit is off, so nothing is posted"))
+        first_game = None                      # the game's processes at the first readable look (the quitting one)
+        gone_since = None                      # (mono) no game process since
+        seen = None
+        why = "the launcher's main window never came to the front"
+        while not cancel.is_set():
+            now = self.mono()
+            if now >= end:
+                finish("%.0f s after the quit: nothing was posted (%s)" % (self.wall() - quit_t, why))
+                return
+            look = self.look(self.launcher, self.game)
+            words = self._seen(look)
+            if words != seen:
+                seen = words
+                say("+%.2f s: %s" % (self.wall() - quit_t, words))
+            if look is None:
+                gone_since = None              # not known: the game's absence starts again at a readable look
+            else:
+                game = set(look["game_pids"])
+                if first_game is None:
+                    first_game = game
+                elif game - first_game:
+                    finish("+%.2f s: a game process started during the watch: nothing is posted"
+                           % (self.wall() - quit_t))
+                    return
+                if game:
+                    gone_since = None
+                    why = "the game process still ran"
+                elif gone_since is None:
+                    gone_since = now
+                front = next((w for w in look["windows"] if w["foreground"]), None)
+                if not game and front is not None and not front["minimized"] and now - gone_since >= self.GAME_GONE_SECONDS:
+                    if not self.post:
+                        finish("+%.2f s: the launcher's main window is in the front, the game gone %.2f s; "
+                               "window.close_launcher_after_quit is off, so nothing is posted"
+                               % (self.wall() - quit_t, now - gone_since))
+                        return
+                    posted, words = winutil.close_launcher_window(self.launcher, self.game, front["hwnd"])
+                    if posted:
+                        finish("+%.2f s: asked the RSI Launcher's main window to close: %s" % (self.wall() - quit_t, words))
+                        return
+                    why = "the last try was refused: %s" % words
+            cancel.wait(self.LOOK_SECONDS)
+        finish("the watch ended before its time (a newer quit, or the service stopping): nothing more is posted")

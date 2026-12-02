@@ -137,6 +137,14 @@ def bare_file_name(value):
           and value not in (".", "..") and not any(c in value for c in "\\/:") and all(ord(c) >= 32 for c in value))
     return ok, value
 
+
+# Stage LW (design/modes/MODES.md §3b): after a game quit read live in the log, the service asks the
+# RSI Launcher's main window to close, once, when it is the foreground window (window.LauncherWatch,
+# winutil.close_launcher_window). True or false; false, the code's default, posts nothing (the watch
+# still writes what it saw at a quit); a value that is not true or false is false, with a note. It
+# shares window.launcher_process with stage L1. The lead turns it on in the live config after review.
+DEFAULTS["window"]["close_launcher_after_quit"] = False
+
 # Every number's allowed range, both ends included. A value outside it is a mistake in the file:
 # it takes the default, with a note in the log. (A tiny poll would spin the loop; a zero log size
 # or zero backups would stop the log from ever rotating.)
