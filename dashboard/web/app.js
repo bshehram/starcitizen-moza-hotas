@@ -1721,8 +1721,17 @@
   const RIG_FIND_LEAD = true;          // Find opens with the controls the current filter changes
   const RIG_TAB_NAMES = { dials: "Dials" };   // tab names shorter than the file's title
   const RIG_ROWS_GROW = 160;           // px the rows column may take from the diagram beside it when its rows do not fit (0: never)
-  const RIG_ART_MIN = 1;               // ...but the diagram stays at this scale or more, at the file's scale_18,
-  const RIG_DISC_GAP = 14;             // ...and where two round numbers keep this many px between them (the art's arrows stay in sight)
+  const RIG_ROWS_MIN = 400;            // px the rows column beside the diagram may narrow to, to keep the diagram at its floor
+  const RIG_STACK_GAIN = 1.1;          // the diagram above its rows when that draws it this much larger, every row in sight (terminal on)
+  const RIG_FITTED = ["flight", "mining", "salvage"];   // the filters a page's layout is decided under, one layout for all
+  // The floor, the smallest scale a diagram is drawn at (design/rig/PASS.md, D4): RIG_ART_MIN and the
+  // scale at which the numbers the page draws keep apart (the file's scale_18 no longer counts: the
+  // page draws its own discs, never under RIG_DISC_MIN, over the art's):
+  const RIG_ART_MIN = 1;
+  const RIG_DISC_GAP = 14;             // px between two bound round numbers (the art's arrows stay in sight)
+  const RIG_DISC_GAP_LEAST = 8;        // ...given way to, and no further, where holding 14 would put rows out of sight beside the diagram
+  const RIG_BOX_GAP = 3;               // px between two bound numbers when one is a box (switch positions sit side by side)
+  const RIG_UNBOUND_GAP = 2;           // px between an unbound number and any other: never touching, never more
   const RIG_DISC_MIN = 30;             // px: a number the page draws is never in a smaller disc (18 px digits)
   const RIG_BOX_MIN = 28;              // px: the same for a switch position, which the art draws as a box
   const RIG_MARKS = {                  // status -> icon, word, what it means (rig.json's own meaning replaces the third when it has one)
@@ -1808,7 +1817,7 @@
        model  {modes [{id, name, detent}], modeName {id: name}, live {filter: [mode id]},
                pages [page], rows [row] (in card order), total, lost (rows no page holds)}
        page   {id, device, devName, title, tab, caption, image, w, h, notes, numbers,
-               rows [row with buttons], axes [row without]}
+               rows [row with buttons], axes [row without], floor, least (the diagram's floors: fit())}
        row    {id, label, nums, text, where, group, unbound, status, when, modes {mode: primary |
                variant | none | unknown}, variants [{mode, text, status, when}], jobs [{press, text,
                modes {mode: live | none | unknown}, status, when}], discs [{n, word, x, y, w, h, box}],
@@ -1861,16 +1870,25 @@
       const p = { id: str(v.id), device: str(v.device), devName: devName[v.device] || str(v.device), title: str(v.title),
                   tab: RIG_TAB_NAMES[v.id] || str(v.title), caption: str(v.caption),
                   image: RIG_IMAGE.test(str(v.image)) ? v.image : null, w: num(v.w) ? v.w : 0, h: num(v.h) ? v.h : 0,
-                  scale18: num(v.scale_18) ? v.scale_18 : 1,
                   notes: list(v.notes).map(str).filter(Boolean),
                   rows: own.filter((r) => r.nums.length), axes: own.filter((r) => !r.nums.length) };
       for (const r of own) r.page = p;
       for (const rows of [p.rows, p.axes]) rows.forEach((r, i) => { r.brk = i > 0 && r.group !== rows[i - 1].group; });
-      const round = [];                  // the closest two round numbers, for the smallest scale that keeps them apart
-      for (const r of own) for (const d of r.discs) if (d.n !== null && !d.box) round.push(d);
-      let close = Infinity;
-      round.forEach((a, i) => { for (const b of round.slice(i + 1)) close = Math.min(close, Math.hypot(a.x - b.x, a.y - b.y)); });
-      p.floor = Math.max(RIG_ART_MIN, p.scale18, isFinite(close) && close > 0 ? (RIG_DISC_MIN + RIG_DISC_GAP) / close : 0);
+      // the smallest scale at which every two numbers keep their gap (bound ones only set it beyond
+      // RIG_UNBOUND_GAP); an axis word has no number and sets nothing. `least`: the same with two
+      // bound round numbers at RIG_DISC_GAP_LEAST, what the floor gives way to (fit())
+      const marks = [];
+      for (const r of own) for (const d of r.discs) if (d.n !== null) marks.push({ d: d, bound: !r.unbound });
+      let apart = 0, least = 0;
+      marks.forEach((a, i) => {
+        for (const b of marks.slice(i + 1)) {
+          const both = a.bound && b.bound, box = a.d.box || b.d.box;
+          apart = Math.max(apart, rigApart(a.d, b.d, both ? (box ? RIG_BOX_GAP : RIG_DISC_GAP) : RIG_UNBOUND_GAP));
+          least = Math.max(least, rigApart(a.d, b.d, both ? (box ? RIG_BOX_GAP : RIG_DISC_GAP_LEAST) : RIG_UNBOUND_GAP));
+        }
+      });
+      p.floor = Math.max(RIG_ART_MIN, apart);
+      p.least = Math.max(RIG_ART_MIN, least);
       const nums = rigRanges(list(v.buttons));
       p.numbers = p.axes.length ? (nums ? nums + " + axes" : "axes") : nums;
       return p;
@@ -1879,6 +1897,48 @@
     for (const r of byId.values()) if (r.page) rows.push(r);
     return { modes: modes, modeName: modeName, live: live, pages: pages, rows: rows, total: rows.length,
              lost: byId.size - rows.length, devName: devName };
+  }
+
+  /* A number's mark as fit() draws it at scale s, [w, h] in px: a box for a switch position, else a
+     disc, never under RIG_BOX_MIN / RIG_DISC_MIN, a little over the art's own. `upper`: its largest
+     drawn size (fit() rounds), for the floor. */
+  function rigMarkSize(d, s, upper) {
+    const side = (v, min) => Math.max(min, upper ? v * s + 2.5 : Math.round(v * s) + 2);
+    if (d.box) return [side(d.w, RIG_BOX_MIN), side(d.h, RIG_BOX_MIN)];
+    const w = side(Math.max(d.w, d.h), RIG_DISC_MIN);
+    return [w, w];
+  }
+  /* The px between two marks at scale s: between two discs, along the line of their centers; with a
+     box, between their boxes (the larger of the two axes' gaps; negative: they overlap). */
+  function rigGap(a, b, s, upper) {
+    const [aw, ah] = rigMarkSize(a, s, upper), [bw, bh] = rigMarkSize(b, s, upper);
+    if (a.box || b.box) return Math.max(Math.abs(a.x - b.x) * s - (aw + bw) / 2, Math.abs(a.y - b.y) * s - (ah + bh) / 2);
+    return Math.hypot(a.x - b.x, a.y - b.y) * s - aw / 2 - bw / 2;
+  }
+  /* The smallest scale at which two marks keep `gap` px apart, at their largest drawn size (so the
+     gap only grows with the scale while the art's own marks do not touch). */
+  function rigApart(a, b, gap) {
+    let lo = 0.05, hi = 8;
+    if (rigGap(a, b, hi, true) < gap) return hi;
+    for (let i = 0; i < 40; i++) {
+      const m = (lo + hi) / 2;
+      if (rigGap(a, b, m, true) >= gap) hi = m;
+      else lo = m;
+    }
+    return hi;
+  }
+  /* How a page is laid out in the terminal-on shape (PASS.md D2, the lead's Q-C as amended after
+     review T148): above its rows when, every row in sight under each filter (`ss`: the stacked
+     scale under each of RIG_FITTED, the rows at their own height), stacking draws the diagram
+     RIG_STACK_GAIN times larger than beside under its best filter and no smaller under its worst;
+     else beside, when that holds its floor (p.least where it gave way); else above its rows when
+     that holds the floor; else the section scrolls. beside: {s, gave}. Pure. */
+  function rigChoose(floor, least, beside, ss) {
+    const holds = (s, f) => s >= f - 0.0005;
+    const worst = Math.min(...ss), best = Math.max(...ss);
+    const sideOk = holds(beside.s, beside.gave ? least : floor);
+    if (holds(worst, floor) && (worst >= beside.s && best >= RIG_STACK_GAIN * beside.s || !sideOk)) return "stacked";
+    return sideOk ? "beside" : "scroll";
   }
 
   function rigRanges(nums) {             // [1, 3, 4, 6, 22, 23, 24] -> "1 · 3–4 · 6 · 22–24"
@@ -2002,17 +2062,23 @@
   }
 
   /* One row: the number as the diagram prints it, the job, where the control is, a mark; then
-     more lines (other modes, every mode when opened). */
-  function rigRow(r, f, M, opened, every) {
+     more lines (other modes, every mode when opened). `line` (a part's page, PASS.md D1): under
+     Mining or Salvage a row that does nothing there takes one line, its job cut short (whole in its
+     title), without its place and its mode's name; opened, it is whole again. */
+  function rigRow(r, f, M, opened, every, line) {
     const o = rigJob(r, f, M);
     const kind = o.kind === "change" || o.kind === "own" ? " rr--em" : o.kind === "none" ? " rr--quiet" : "";
-    const li = h("li", "rr" + kind + (r.unbound ? " rr--unbound" : "") + (opened ? " rr--sel" : "") + (r.brk ? " rr--brk" : ""));
+    const short = !!line && !opened && o.kind === "none" && (f === "mining" || f === "salvage");
+    const li = h("li", "rr" + kind + (short ? " rr--line" : "") + (r.unbound ? " rr--unbound" : "") + (opened ? " rr--sel" : "") +
+                       (r.brk ? " rr--brk" : ""));
     li.dataset.key = r.id;
     li.appendChild(h("b", "rr__n" + (/^\d{1,2}$/.test(r.label) ? "" : " rr__n--wide"), rigDashes(r.label)));
     const shown = rigWhere(r.where);
-    const where = r.where ? h("span", "rr__h" + (/[↑↓←→]$/.test(shown) ? " rr__h--dir" : ""), shown) : null;   // a direction is never cut off
+    const where = r.where && !short ? h("span", "rr__h" + (/[↑↓←→]$/.test(shown) ? " rr__h--dir" : ""), shown) : null;   // a direction is never cut off
     if (where) where.title = r.where;                  // whole, when the row cuts it short
-    li.appendChild(h("div", "rr__l", h("span", "rr__f", o.text), o.tag ? h("span", "rr__tag", o.tag) : null, where));
+    const job = h("span", "rr__f", o.text);
+    if (short) job.title = o.text;
+    li.appendChild(h("div", "rr__l", job, o.tag && !short ? h("span", "rr__tag", o.tag) : null, where));
     const all = opened || every;
     const mk = rigMark(o.status, o.when, false, false);
     if (mk) li.appendChild(mk);
@@ -2025,10 +2091,10 @@
     }
     return li;
   }
-  function rigList(rows, f, M, sel, every) {
+  function rigList(rows, f, M, sel, every, line) {
     const ol = h("ol", "rr-list" + (rows.length > 11 ? " rr-list--long" : "") +
                        (rows.some((r) => !/^\d{1,2}$/.test(r.label)) ? " rr-list--wide" : ""));
-    for (const r of rows) ol.appendChild(rigRow(r, f, M, sel === r.id, every));
+    for (const r of rows) ol.appendChild(rigRow(r, f, M, sel === r.id, every, line));
     return ol;
   }
 
@@ -2323,13 +2389,18 @@
   function rigMount(root, M, mode) {
     // Find's list (controls or actions); on Actions: the rail entry (ship, off, or "g:" + a group),
     // the state key, part 3 unfolded, the open action, and the entry clicked while text is typed
+    // arr: how the page shown is laid out ("beside", "stacked", "scroll"; null on Find); gave: its
+    // diagram under the floor, at p.least, to keep its rows in sight (both fit()'s, in drawPage)
     const st = { page: M.pages.length ? M.pages[0].id : "find", mode: mode, q: "", sel: null,
-                 list: "controls", grp: "ship", key: "all", fold: false, asel: null, qgrp: null };
+                 list: "controls", grp: "ship", key: "all", fold: false, asel: null, qgrp: null, arr: null, gave: false };
+    // fit()'s choice for a page and view-region size, kept while the reference is mounted: a filter,
+    // opening a row, pointing and the service's messages never change a page's layout
+    const layouts = new Map();
     // the actions list, once fetched: wanted (asked for by Find once: nothing is fetched before),
     // rev (the service's `rev` the last fetch was made under); heard: the service's last word (rigHear)
     const acts = { model: null, loading: null, error: null, wanted: false, rev: null };
     let heard = rig.heard;
-    let hot = null, fitWatch = null, moreWatch = null;
+    let hot = null, fitWatch = null, moreWatch = null, pageFit = null;   // pageFit: the page drawn's fit()
     root.textContent = "";
     const head = h("header", "rig__head");
     const body = h("div", "rig__main");
@@ -2407,11 +2478,9 @@
       const all = p.rows.concat(p.axes);
       const pane = h("div", "rows");
       const scroll = h("div", "rows__scroll");
-      scroll.appendChild(rigList(p.rows, st.mode, M, st.sel, false));
-      if (p.axes.length) {
-        scroll.appendChild(h("h3", "cap rows__k", "Axes"));
-        scroll.appendChild(rigList(p.axes, st.mode, M, st.sel, false));
-      }
+      const lists = (f, sel) => [rigList(p.rows, f, M, sel, false, true)].concat(   // the rows as drawn under a filter
+        p.axes.length ? [h("h3", "cap rows__k", "Axes"), rigList(p.axes, f, M, sel, false, true)] : []);
+      scroll.append(...lists(st.mode, st.sel));
       pane.appendChild(scroll);
       const notes = RIG_NOTES && p.notes.length ? pane.appendChild(rigNotes(p, "rnote rnote--rows")) : null;
       pane.appendChild(more(scroll, pane, notes));
@@ -2446,37 +2515,194 @@
         const dnotes = RIG_NOTES && p.notes.length ? fig.appendChild(rigNotes(p, "rnote rnote--dg")) : null;
         wrap.appendChild(fig);
 
-        /* The diagram at the largest scale its pane allows (up to --dg-max), the numbers over it.
-           A page note under the diagram never costs the diagram its size. Beside the diagram, rows
-           that would scroll first take width from it (RIG_ROWS_GROW), down to the page's floor
-           (RIG_ART_MIN, scale_18, RIG_DISC_GAP). Run when the page's region changes size, never on
-           the tick. */
-        const max = () => parseFloat(getComputedStyle(fig).getPropertyValue("--dg-max")) || 2.4;
+        /* The layout and the diagram's scale (design/rig/PASS.md, D2 and D4): the diagram at the
+           largest scale its place allows (up to --dg-max), the numbers over it, never under the
+           page's floor (p.floor). One layout serves the page under every filter, decided with the
+           rows as each of RIG_FITTED draws them (none opened). The stylesheet names the view region's
+           arrangement (--rig-arr):
+             duo     terminal on: the diagram beside its rows, whose column first takes width from it
+                     while rows would scroll under a filter (RIG_ROWS_GROW), then gives width back,
+                     down to RIG_ROWS_MIN, while the diagram is under its floor; where that would put
+                     rows out of sight it stops, and the floor gives way to p.least (RIG_DISC_GAP_LEAST
+                     between round numbers: `gave`); where no width brings every row into sight, it
+                     stays beside at p.least or above with the most rows in sight (most(), `gave`).
+                     Or the diagram above its rows (rig__body--stack,
+                     the rows in two columns from 900 px), drawn at the scale that keeps every row in
+                     sight under each filter, and kept when under one of them stacking draws the
+                     diagram RIG_STACK_GAIN times larger than beside
+             wide    landscape, terminal off: beside, 40 / 60
+             tall    portrait, terminal off: above the rows, held as stacked is
+             narrow  under 860 px: scrolled, below
+           Where no arrangement holds the floor (in duo, beside not even at p.least), the section scrolls as a
+           whole (rig--scroll; draw() brings an opened row into sight in it, each page from its top): the
+           diagram at its floor, or larger by width up to --dg-max, its rows under it. A note under
+           the diagram never costs it its size. The choice is kept per page and room (`layouts`: the
+           view region's size and the head's height), so a filter, a row opened, a pointer or a
+           message never moves it; fit() runs when a page is drawn and when the view region changes
+           size, never on the tick. */
+        const max = () => parseFloat(getComputedStyle(fig).getPropertyValue("--dg-max")) || 2;
         const room = discs.length ? 16 : 0;            // a number at the art's edge overhangs it a little
         const widthScale = () => Math.min((stage.clientWidth - room) / p.w, max());
-        const grow = () => {
-          wrap.style.removeProperty("--rows-w");
-          if (!RIG_ROWS_GROW || getComputedStyle(wrap).gridTemplateColumns.split(" ").length !== 2) return;
-          const base = pane.offsetWidth, floor = p.floor;
-          for (let w = base + 20; w <= base + RIG_ROWS_GROW && scroll.scrollHeight > scroll.clientHeight + 1; w += 20) {
-            wrap.style.setProperty("--rows-w", w + "px");
-            if (pane.offsetWidth !== w || widthScale() < floor) {   // not a column that takes it, or the diagram too small
-              if (w === base + 20) wrap.style.removeProperty("--rows-w");
-              else wrap.style.setProperty("--rows-w", (w - 20) + "px");
-              break;
+        const scaleNow = () => Math.max(0.25, Math.min(widthScale(), (stage.clientHeight - room) / p.h));
+        const rowsIn = () => scroll.scrollHeight <= scroll.clientHeight + 1;
+        const holds = (s, floor) => s >= floor - 0.0005;
+        const rowsW = () => parseFloat(wrap.style.getPropertyValue("--rows-w")) || null;
+        const apply = (L) => {
+          root.classList.toggle("rig--scroll", L.arr === "scroll");
+          wrap.classList.toggle("rig__body--stack", !!L.stack);
+          for (const k of ["--rows-w", "--dg-h", "--rows-h"]) wrap.style.removeProperty(k);
+          if (L.rowsW) wrap.style.setProperty("--rows-w", L.rowsW + "px");
+          if (L.dgH) wrap.style.setProperty("--dg-h", L.dgH + "px");             // the diagram's row, held at its art
+          if (L.dgH && L.arr === "stacked") wrap.style.setProperty("--rows-h", "minmax(0, 1fr)");   // the rows: the rest
+        };
+        // the figure's height with its art at scale s: all that is not the stage, then the art and its overhang
+        const tight = (s) => fig.offsetHeight - stage.clientHeight + Math.ceil(p.h * s + room);
+        const measure = () => {
+          const shown = Array.from(scroll.childNodes), top = scroll.scrollTop;
+          const each = new Map(RIG_FITTED.map((f) => [f, lists(f, null)]));
+          const under = (f) => scroll.replaceChildren(...each.get(f));
+          const every = (fn) => RIG_FITTED.map((f) => { under(f); return fn(); });
+          const allIn = () => every(rowsIn).every(Boolean);
+          const setW = (w) => (w ? wrap.style.setProperty("--rows-w", w + "px") : wrap.style.removeProperty("--rows-w"));
+          let base = 0;                                  // the rows column's own width (the stylesheet's)
+          // rows that would scroll under a filter take width from the diagram, up to RIG_ROWS_GROW
+          // past the column's own width and never past `floor`; true when every row is then in sight
+          const grow = (floor) => {
+            if (!RIG_ROWS_GROW || getComputedStyle(wrap).gridTemplateColumns.split(" ").length !== 2) return false;
+            for (let w = pane.offsetWidth + 20; w <= base + RIG_ROWS_GROW && !allIn(); w += 20) {
+              const was = rowsW();
+              setW(w);
+              if (pane.offsetWidth !== w || widthScale() < floor) {   // not a column that takes it, or the diagram too small
+                setW(was);
+                break;
+              }
             }
+            return allIn();
+          };
+          // with every row in sight and the width holding the diagram under its floor, the rows give
+          // width back, unless that puts a row out of sight: then it stops, and says so (true); never
+          // while a row is out of sight (review T148)
+          const narrow = () => {
+            for (let w = pane.offsetWidth; w > RIG_ROWS_MIN && !holds(scaleNow(), p.floor) && widthScale() < (stage.clientHeight - room) / p.h;) {
+              if (!allIn()) return false;
+              const was = rowsW();
+              w = Math.max(RIG_ROWS_MIN, w - 20);
+              setW(w);
+              if (pane.offsetWidth !== w) {             // not a column that takes it
+                setW(was);
+                break;
+              }
+              if (!allIn()) {
+                setW(was);
+                return true;
+              }
+            }
+            return false;
+          };
+          // rows fully in sight from the list's top, under the filter drawn
+          const seen = () => {
+            const z = drawnScale(), b = scroll.getBoundingClientRect().bottom / z + 1;
+            return Array.from(scroll.querySelectorAll(".rr")).filter((r) => r.getBoundingClientRect().bottom / z <= b).length;
+          };
+          // the diagram under its floor beside its rows, with rows out of sight at every width that
+          // holds the floor or even p.least: the rows column takes the width, between RIG_ROWS_MIN and
+          // RIG_ROWS_GROW past its own, that leaves the most rows in sight under the worst filter
+          // (then under all three, then the larger diagram), the diagram at p.least or above; false
+          // when no width holds p.least (review T148's second round: the section scrolled, every
+          // row below the diagram)
+          const most = () => {
+            if (getComputedStyle(wrap).gridTemplateColumns.split(" ").length !== 2) return false;
+            const was = rowsW();
+            const better = (a, b) => { const i = a.findIndex((v, k) => v !== b[k]); return i >= 0 && a[i] > b[i]; };
+            let pick = null;
+            for (let w = base + RIG_ROWS_GROW; ; w = Math.max(RIG_ROWS_MIN, w - 20)) {
+              setW(w);
+              const s = scaleNow();
+              if (pane.offsetWidth === w && holds(s, p.least)) {   // a column that takes it, the diagram at p.least or above
+                const n = every(seen), score = [Math.min(...n), n.reduce((a, b) => a + b, 0), s];
+                if (!pick || better(score, pick.score)) pick = { w: w, score: score };
+              }
+              if (w <= RIG_ROWS_MIN) break;
+            }
+            setW(pick ? pick.w : was);
+            return !!pick;
+          };
+          try {
+            scroll.scrollTop = 0;                        // rows counted from the list's top (seen)
+            apply({ arr: "beside" });
+            if (dnotes) dnotes.hidden = true;          // measured without the notes, which come back where they cost nothing
+            if (notes) notes.hidden = true;
+            const css = getComputedStyle(root).getPropertyValue("--rig-arr").trim() || "duo";
+            // the section scrolled: the diagram as large as the width and the section's height allow
+            // (seen whole when scrolled to), up to --dg-max, never under its floor
+            const scrolled = () => {
+              apply({ arr: "scroll" });
+              const chrome = fig.offsetHeight - stage.clientHeight;
+              const s = Math.max(p.floor, Math.min(widthScale(), (root.clientHeight - chrome - room) / p.h));
+              return { arr: "scroll", s: s, dgH: tight(s) };
+            };
+            if (css === "narrow") return scrolled();
+            if (css === "wide") return holds(scaleNow(), p.floor) ? { arr: "beside" } : scrolled();
+            if (css === "tall") {                        // above the rows already: held at the smallest scale of the filters
+              const s = Math.min(...every(scaleNow));
+              return holds(s, p.floor) ? { arr: "stacked", dgH: tight(s) } : scrolled();
+            }
+            base = pane.offsetWidth;
+            let gave = false;
+            if (!grow(p.floor)) {                        // rows still out of sight at the floor: past it, down to p.least,
+              const held = rowsW();                      // only when that brings every row into sight
+              if (grow(p.least)) gave = !holds(scaleNow(), p.floor);
+              else setW(held);
+            } else {
+              gave = narrow() && !holds(scaleNow(), p.floor);
+            }
+            // still under the floor: beside keeps it at p.least or above, marked `gave`, with every row
+            // in sight where it has them, else at the width that leaves the most in sight (most());
+            // the section scrolls only when beside cannot hold even p.least (rigChoose)
+            if (!holds(scaleNow(), p.floor)) {
+              if (!holds(scaleNow(), p.least) || !allIn()) most();
+              gave = !holds(scaleNow(), p.floor) && holds(scaleNow(), p.least);
+            }
+            const beside = { arr: "beside", rowsW: rowsW(), gave: gave, s: scaleNow() };
+            apply({ arr: "stacked", stack: true });
+            const ss = every(scaleNow), s = Math.min(...ss);   // the rows at their own height: every row in sight
+            const pick = rigChoose(p.floor, p.least, beside, ss);
+            if (pick === "stacked") return { arr: "stacked", stack: true, dgH: tight(s) };
+            if (pick === "beside") return beside;
+            return scrolled();
+          } finally {
+            scroll.replaceChildren(...shown);
+            scroll.scrollTop = top;                      // where the rows were scrolled to (review T148)
           }
         };
         const fit = () => {
-          if (!wrap.isConnected || !wrap.clientWidth) return;
-          grow();
+          if (!wrap.isConnected) return;
+          // the page's room: the view region less the head, whose height can follow the filter's tab
+          // words in the roomy landscape shape (where the arrangement is the stylesheet's alone)
+          const key = p.id + "|" + ui.view.clientWidth + "x" + ui.view.clientHeight + "|" + head.offsetHeight;
+          // where the rows were scrolled to, and the section (rig--scroll), kept through a new layout (review T148)
+          const top = scroll.scrollTop, rtop = root.scrollTop;
+          let L = layouts.get(key);
+          if (!L) {
+            if (layouts.size > 400) layouts.clear();
+            L = measure();
+            layouts.set(key, L);
+          }
+          apply(L);
+          scroll.scrollTop = top;
+          root.scrollTop = rtop;
+          st.arr = L.arr;
+          st.gave = !!L.gave;
           const byWidth = widthScale();
-          const scale = () => Math.max(0.25, Math.min(byWidth, (stage.clientHeight - room) / p.h));
           if (dnotes) {
             dnotes.hidden = false;
-            if (scale() < byWidth - 0.004) dnotes.hidden = true;
+            if (L.arr === "scroll" || scaleNow() < byWidth - 0.004) dnotes.hidden = true;
           }
-          const s = scale();
+          if (notes) {
+            notes.hidden = false;
+            notes.hidden = !rowsIn();
+          }
+          const s = L.arr === "scroll" ? L.s : scaleNow();
           const px = (v) => (Math.round(v * s * 100) / 100) + "px";
           art.style.width = px(p.w);
           art.style.height = px(p.h);
@@ -2499,11 +2725,12 @@
           art.dataset.scale = s.toFixed(3);
         };
         let seen = "";
-        fitWatch = new ResizeObserver(() => {          // the region's size, not what fit() itself moves
-          const size = wrap.clientWidth + "x" + wrap.clientHeight;
+        fitWatch = new ResizeObserver(() => {          // the view region's size, never what fit() itself moves
+          const size = ui.view.clientWidth + "x" + ui.view.clientHeight;
           if (size !== seen) { seen = size; fit(); }
         });
-        fitWatch.observe(wrap);
+        fitWatch.observe(ui.view);
+        pageFit = fit;
       }
       wrap.appendChild(pane);
       return wrap;
@@ -3192,25 +3419,37 @@
       return true;
     }
 
-    let drawnAt = 0;
+    let drawnAt = 0, drawnPage = null;                 // drawnPage: the page the last draw() showed
     function draw(keepFind) {
       drawnAt = Date.now();
       if (fitWatch) { fitWatch.disconnect(); fitWatch = null; }
+      pageFit = null;
+      const same = st.page === drawnPage, rtop = root.scrollTop;
       drawHead();
       root.dataset.page = st.page === "find" ? "find" : "part";
       root.dataset.mode = st.mode;
       if (st.page === "find") {
+        root.classList.remove("rig--scroll");            // a part's layout (fit() in drawPage)
+        st.arr = null;
+        st.gave = false;
         const page = drawFind(keepFind);
         if (!page.isConnected) { body.textContent = ""; body.appendChild(page); }
+        if (!same) root.scrollTop = 0;
       } else {
         const p = M.pages.find((x) => x.id === st.page) || M.pages[0];
         st.page = p.id;
         body.textContent = "";
         body.appendChild(drawPage(p));
+        if (pageFit) pageFit();                        // laid out as shown before an opened row is brought into sight
+        // a scrolled section (rig--scroll) starts each page at its top, and stays where it was when
+        // its page is drawn again (a row opened, a filter): review T148's second round
+        root.scrollTop = same ? rtop : 0;
       }
+      drawnPage = st.page;
       const sel = st.sel && body.querySelector(".rr--sel");
       if (sel) {                                       // the opened row in sight, without moving the page
-        const sc = sel.closest(".rows__scroll");
+        // its list, or the section where the section scrolls as a whole (rig--scroll)
+        const sc = st.arr === "scroll" ? root : sel.closest(".rows__scroll");
         if (sc) {
           const z = drawnScale(), a = sel.getBoundingClientRect(), b = sc.getBoundingClientRect();
           if (a.bottom > b.bottom) sc.scrollTop += Math.min(a.bottom - b.bottom, a.top - b.top) / z;
@@ -3257,6 +3496,7 @@
       summary: () => ({
         total: M.total, lost: M.lost, state: Object.assign({}, st),
         pages: M.pages.map((p) => ({ id: p.id, device: p.device, rows: p.rows.map((r) => r.id), axes: p.axes.map((r) => r.id),
+                                     floor: p.floor, least: p.least,
                                      discs: p.rows.concat(p.axes).reduce((n, r) => n + r.discs.length, 0) })),
         actions: Object.assign(acts.model ? { total: Object.assign({}, acts.model.total), groups: acts.model.groups.length }
                                           : { loading: !!acts.loading, error: acts.error },
@@ -4499,7 +4739,8 @@
 
   // For the page's own tests: the names it can draw. Not a way in: nothing here changes anything.
   window.scdash = Object.freeze({ post: post, openPrivateStream: openPrivateStream, views: Object.freeze(Object.keys(RENDERERS)),
-                                  rig: () => (rig.api ? rig.api.summary() : null), term: termSummary });
+                                  rig: () => (rig.api ? rig.api.summary() : null), term: termSummary,
+                                  rigChoose: rigChoose });   // the rig layout's rule (pure), for its test
 
   guarded("terminal", termWire);            // stage 4b-D: before the first message, the ticket first of all
   guarded("terminal", () => { termStart().catch((err) => guarded("terminal", () => { throw err; })); });

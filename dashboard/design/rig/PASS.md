@@ -118,8 +118,13 @@ region is at least 900 px wide (one below that). It keeps the stacked arrangemen
 at least 10 % larger than side by side and every row is in sight, otherwise side by side. The 10 %
 keeps a page where it is on a small difference.
 
+*As built (T144 and its fix round after review T148, 2026-12-01), with the lead's Q-C:* one layout
+per page and room for every filter. A page stacks when, every row in sight under each of Flight,
+Mining and Salvage, stacking draws it at least 1.10 times larger than side by side under its best
+filter and no smaller under its worst; the stacked diagram is drawn at its worst filter's scale.
+
 - Measured (`proto/stack_all_*`, band on, side-on, side by side then stacked): grip side 1.69 to
-  1.90, base 0.99 to 1.64, levers 1.24 to 1.83, right module 1.34 to 1.67, left module 1.58 to 2.00;
+  1.90 (as built: 1.83x against 1.69x beside, about 8 %, drawn at Flight's scale; 1.90 was Mining's), base 0.99 to 1.64, levers 1.24 to 1.83, right module 1.34 to 1.67, left module 1.58 to 2.00;
   dials 1.74 to 1.78 and keypad 2.00 to 2.00 (stay beside); grip front 1.18 to 0.84 (stays). In
   main-on stacking lost on every page (base 1.07 to 0.97), so nothing changes there. With the
   terminal off nothing changes: side-off is already stacked, and main-off keeps its 40 / 60 split
@@ -167,6 +172,16 @@ rule of the drawing:
   terminal-on arrangement and type. The 1280x720 tab with the terminal off then reads like the
   terminal-on shape instead of 26 px rows in a 418 px region.
 - The small tabs matter least (the brief); this is the smallest rule that stops the pile-ups there.
+
+*As built (T144, its fix rounds after review T148, and T150, 2026-12-01), with the lead's Q-A:* beside
+its rows, where holding the floor would put rows out of sight, the diagram gives way down to `p.least`
+(round numbers 8 px apart, `gave`), first to bring every row into sight; where no rows width does
+that, it stays beside at `p.least` or above with the rows width that leaves the most rows in sight,
+and the section scrolls only when side by side cannot hold even `p.least`. Grip front on the side
+monitor with the terminal and the band on: 1.177x with every row in sight; 1.128x (rows 470 px) with
+a 48 px alert, every row; with 80 or 120 px, 20 to 22 of its 22 rows (it scrolled at 2x with none in
+sight before T150); in a 1080x1700 window 19 to 22. Main screen with the terminal on: 1.278x as
+before; with a 120 px alert 1.170x beside, `gave`.
 
 ### D5. The right module's 49 / 50 / 51 (mine)
 
@@ -236,6 +251,7 @@ Each stands alone, recommendation first. The sheets are in `dashboard/data/desig
 **Q1. On the side monitor with the terminal on, should five of the rig reference's eight drawings
 sit above their rows instead of beside them, so each is drawn larger?**
 - **Yes, recommended:** stick side, base, levers, right module and left module draw 12 to 66 %
+  (as built, T144: stick side about 8 %, 1.69x to 1.83x; the user answered yes on the 12 %)
   larger (the base from 0.99x to 1.64x, the levers 1.24x to 1.83x), and the levers' and right
   module's numbers stop touching. Their rows move under the drawing, in two columns. Grip front,
   keypad and dials stay as they are; nothing changes with the terminal off or on the main screen.

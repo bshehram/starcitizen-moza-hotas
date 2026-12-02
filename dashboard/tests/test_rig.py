@@ -79,7 +79,8 @@ ROW_IDS = (
 # READINGS would otherwise come back on screen with the data regenerated to match.
 READING_NAMES = ("Dial reading 65535", "RX reading 0", "RY reading 0", "Slider reading 65535", "Dial level bar, lit",
                  "Slider level bar, lit", "mini-stick reading 0, top", "mini-stick reading 0, left",
-                 "mini-stick X reading 32767", "mini-stick Y reading 32767")
+                 "mini-stick X reading 32767", "mini-stick Y reading 32767",
+                 "caption Right Module", "caption Left Module")     # MOZA's own captions (design/rig/PASS.md, D6)
 FIRST_DAY = "2026-11-27"          # the rig files' first day; `generated` cannot be earlier, nor after today
 
 # The service hands these files out as they are, so they stay small. On 2026-11-28 the largest image

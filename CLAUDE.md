@@ -762,9 +762,10 @@ so the page can be built from fields alone. Every field is described in
   says so.
 - **Eight PNGs**, named after their views: `grip_front`, `grip_side`, `base`, `keypad`, `dials`,
   `levers` (the throttle panel cut in three), `right_module`, `left_module`. One light color in 16
-  opacity steps (`RIG_ART`), at native size, with MOZA's sample readings painted out (`READINGS`:
-  the numbers "65535", "0" and "32767", and the lit level bars dimmed; the axis words X and Y stay).
-  The printed cards keep the readings.
+  opacity steps (`RIG_ART`), at native size, with MOZA's software annotations painted out
+  (`READINGS`: the sample readings "65535", "0" and "32767", the lit level bars dimmed, and since
+  2026-12-01 the captions "Right Module" and "Left Module", which the page prints itself; the axis
+  words X and Y and the device's own engravings stay). The printed cards keep them all.
 - **Number discs:** `DISCS` names each disc by a rough position read off the art; the generator
   finds the discs itself and refuses a view where a claimed number has no disc, two share one, or a
   disc is unclaimed. `FINGERPRINTS` pins the names as they were read by eye (all 103, on contact

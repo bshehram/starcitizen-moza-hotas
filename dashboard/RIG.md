@@ -108,14 +108,17 @@ targeting maps in missile and scan mode (the docs conflict).
 | `buttons` | list of int | Every number drawn in the view, ascending. Each has exactly one disc in the image, and the image has no other disc. |
 | `disc_min` | int | The smallest disc's shorter side, in pixels. |
 | `digit_min` | int | The shortest digit height inside a disc, in pixels (7 to 9). |
-| `scale_18` | number | `18 / disc_min`: the smallest scale at which every disc is at least 18 px across. |
+| `scale_18` | number | `18 / disc_min`: the smallest scale at which every disc is at least 18 px across. A fact of the art: since 2026-12-01 (T144) the page reads it for nothing, and its diagram's floor is the gaps between the numbers it draws over the discs, each at least 30 px (`dashboard/CLAUDE.md`, "The layout"). |
 | `notes` | list of string | The card footer's sentences about this view, in card order; may be empty. Each is whole sentences, without the tag key. |
 | `rows` | list of string | The ids of the rows on this view, in card order. |
 
 **How large to draw a view.** No page text goes under 18 px. The art's own digits are `digit_min`
 px tall at 1x; an 18 px label's digits are about 13 px tall, so the art's numbers reach that at
 `13 / digit_min` and are smaller below it. A page that draws its own numbers over the discs (the
-designer's plan) needs only `scale_18` for the discs to hold them. Measured 2026-11-28:
+designer's plan) needs only `scale_18` for the discs to hold them; the page as built draws its own
+discs at 30 px or more whatever the scale, so `scale_18` sets nothing there (since 2026-12-01).
+Measured 2026-11-28 (the two modules' images since 2026-12-01: 362 x 330 and 308 x 236, their
+captions painted out):
 
 | View | Image | `disc_min` | `digit_min` | `scale_18` | Art digits at 13 px | Rows |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -131,9 +134,13 @@ designer's plan) needs only `scale_18` for the discs to hold them. Measured 2026
 The PNGs are 4-bit palette images: one color (`#E4ECF2`) in 16 opacity steps on a transparent
 ground, made for the page's dark panel. MOZA's sample readings are painted out: the numbers
 ("65535", "0", "32767"; the axis words X and Y beside two of them stay), and the two lit level bars
-are dimmed to match the unlit ones. The printed cards keep them.
-The text MOZA drew (A1 to A4, the knob's 1 to 5, "Slider", "Dial", "Left Module") is raster and
-under 18 px. There is no ninth image of the whole throttle panel: the cards' `cards/*.svg` hold it.
+are dimmed to match the unlit ones. So are MOZA's captions "Right Module" and "Left Module"
+(since 2026-12-01, `design/rig/PASS.md` D6): the page prints its own above each diagram. The
+printed cards keep them all (`READINGS` in `tools/regen_cards.py` lists what is painted out). The
+device's own engravings stay as drawing: A1 to A4, the knob's 1 to 5, the lever detents, "Slider"
+and "Dial" are raster and under 18 px at some scales, and each fact they carry is also in the page's
+own type (a row's place, the numbers over the discs, the axis rows). There is no ninth image of the
+whole throttle panel: the cards' `cards/*.svg` hold it.
 
 ## `rows[]`
 

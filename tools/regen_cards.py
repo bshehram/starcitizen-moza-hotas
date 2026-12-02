@@ -995,10 +995,14 @@ VIEWS = [
      'Axes': {'X / Y': [('X', (943, 540, 955, 556)), ('Y', (883, 591, 896, 607))]}},
 ]
 
-# MOZA's sample readings, painted out of the screen views (a number on a live dashboard reads as live):
-# the numbers only, so the axis words beside two of them ("X 32767", "Y 32767") keep their X and Y.
-# Box in source pixels; the pixels go transparent, or with Cap are dimmed to that brightness (the two
-# lit level bars to the unlit ones' 142, so all four bars look alike). The printed cards keep them.
+# MOZA's software annotations, painted out of the screen views: its sample readings (a number on a live
+# dashboard reads as live; the numbers only, so the axis words beside two of them, "X 32767" and
+# "Y 32767", keep their X and Y) and its captions "Right Module" and "Left Module", which the page
+# prints above each diagram itself (design/rig/PASS.md, D6). The device's own engravings (A1 to A4, the
+# knob's 1 to 5, the lever detents, "Slider", "Dial") are drawing and stay. Box in source pixels (a
+# caption's ink box padded by 2); the pixels go transparent, or with Cap are dimmed to that brightness
+# (the two lit level bars to the unlit ones' 142, so all four bars look alike). The printed cards keep
+# them all.
 READINGS = [
     {'File': 'MOZA_MTQ.png', 'What': 'Dial reading 65535', 'Box': (144, 191, 179, 204)},
     {'File': 'MOZA_MTQ.png', 'What': 'RX reading 0', 'Box': (225, 191, 235, 204)},
@@ -1010,6 +1014,8 @@ READINGS = [
     {'File': 'MOZA_MTQ.png', 'What': 'mini-stick reading 0, left', 'Box': (847, 543, 856, 553)},
     {'File': 'MOZA_MTQ.png', 'What': 'mini-stick X reading 32767', 'Box': (956, 542, 993, 553)},
     {'File': 'MOZA_MTQ.png', 'What': 'mini-stick Y reading 32767', 'Box': (897, 593, 933, 604)},
+    {'File': 'MOZA_MTQ.png', 'What': 'caption Right Module', 'Box': (735, 444, 809, 461)},
+    {'File': 'MOZA_MTQ.png', 'What': 'caption Left Module', 'Box': (735, 775, 802, 790)},
 ]
 
 # Where each number disc is, roughly, in source pixels (read off the art): the generator finds the

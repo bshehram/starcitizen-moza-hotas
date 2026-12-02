@@ -43,6 +43,7 @@ RIG = json.loads((lib.DASHBOARD / "web" / "rig" / "rig.json").read_text(encoding
 ROWS = {r["id"]: r for r in RIG["rows"]}
 FILTERS = ("all", "flight", "mining", "salvage")
 SHAPES = ((1920, 1080, "on"), (1920, 1080, "off"), (1080, 1920, "on"), (1080, 1920, "off"))
+SMALL_TABS = ((1280, 720, "on"), (1280, 720, "off"), (820, 1000, "on"), (820, 1000, "off"))
 UNTIL_MINING = "2026-11-26T23:23:00.000Z"        # run_a.log at the ARC-L4 field: the Mining view
 
 # The numbers drawn over the diagram: each one's center, from the art's corner.
@@ -143,6 +144,105 @@ FETCHES = r"""
   const real = window.fetch, seen = window.__fetches = [];
   window.fetch = function (input, init) { seen.push(String(input && input.url ? input.url : input)); return real.apply(this, arguments); };
 })();
+"""
+
+# ---- what each row says under a filter (design/rig/PASS.md, D8): app.js's rigJob, rigWhere, rigDashes
+# and rigMark written again from RIG.md's reading rule, so the page cannot show another row's words, a
+# stale variant or a wrong mark without a test failing. No wording is pinned: it is the generator's.
+MODE_NAME = {m["id"]: m["name"] for m in RIG["modes"]}
+FILTER_LABEL = {"all": "All", "flight": "Flight", "mining": "Mining", "salvage": "Salvage"}
+MARKS = ("flown", "unverified", "trial")         # app.js RIG_MARKS: any other status draws no mark
+ARROW = {"up": "↑", "down": "↓", "left": "←", "right": "→"}
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def where_text(s):
+    """rigWhere: "Right hat up" -> "Right hat ↑" (never in a place that names two, with a slash)."""
+    return s if "/" in s else re.sub(r" (up|down|left|right)$", lambda m: " " + ARROW[m.group(1).lower()], s, flags=re.I)
+
+
+def label_text(s):
+    """rigDashes: the badge's ranges with an en dash."""
+    return re.sub(r"(\d)-(\d)", "\\1\u2013\\2", s)
+
+
+def mark_of(status, when):
+    """rigMark of an unopened row's line: (status, the date beside it or None), or None for no mark."""
+    if status not in MARKS:
+        return None
+    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", when or "")
+    return [status, "%s %d" % (MONTHS[int(m.group(2)) - 1], int(m.group(3))) if m else None]
+
+
+def job(row, f):
+    """rigJob: what a row shows under a filter: kind, text, status, when, tag and the lines under it."""
+    def line(tag, text, status=None, when=None, off=None):
+        return {"tag": tag, "text": text, "off": off, "mark": mark_of(status, when)}
+    o = {"kind": "all", "text": row["text"], "status": row.get("status"), "when": row.get("status_when"), "tag": None, "subs": []}
+    if row.get("unbound"):
+        o["kind"] = "unbound"
+        return o
+    st, variants = row["modes"], row.get("variants", [])
+    acts = lambda s: s in ("primary", "variant")                                   # noqa: E731
+    home = st.get("combat") == "primary"
+    if f == "all":
+        prim = [m["id"] for m in RIG["modes"] if st.get(m["id"]) == "primary"]
+        if not home and prim:
+            o["tag"] = ", ".join(MODE_NAME[m] for m in prim)
+        o["subs"] = [line(MODE_NAME.get(v["mode"], v["mode"]), v["text"], v.get("status"), v.get("status_when")) for v in variants]
+        return o
+    live = [m for m in RIG["live_modes"][f] if m in MODE_NAME]
+    first = next((m for m in live if acts(st.get(m))), None)
+    if first:
+        v = next((x for x in variants if x["mode"] == first), None) if st[first] == "variant" else None
+        if v:
+            o.update(kind="change", text=v["text"], status=v.get("status"), when=v.get("status_when"))
+        else:
+            o["kind"] = "keep" if home or f == "flight" else "own"
+        if first != live[0]:
+            o["tag"] = MODE_NAME[first]
+        o["subs"] = [line(MODE_NAME[x["mode"]], x["text"], x.get("status"), x.get("status_when"))
+                     for x in variants if x["mode"] != first and x["mode"] in live]
+    elif any(st.get(m) == "unknown" for m in live):
+        o["kind"] = "keep"                                                          # app.js RIG_UNKNOWN "keep"
+    else:
+        o["kind"] = "none"
+        a = [m["id"] for m in RIG["modes"] if acts(st.get(m["id"]))]
+        if not home and a:
+            o["tag"] = ", ".join(MODE_NAME[m] for m in a) + (" only" if len(a) == 1 else "")
+    if o["kind"] != "none":
+        for j in row.get("jobs", []):
+            if live and all(j["modes"].get(m) == "none" for m in live):
+                o["subs"].append(line(j["press"], j["text"], off="not in %s mode" % FILTER_LABEL[f].lower()))
+    return o
+
+
+def row_as_drawn(row, f):
+    """What an unopened row on its part's page draws under a filter (rigRow with `line`): under Mining
+    or Salvage a row that does nothing there is one line, its job whole in its title, with neither its
+    place nor its mode's name (PASS.md D1)."""
+    o = job(row, f)
+    short = o["kind"] == "none" and f in ("mining", "salvage")
+    return {"k": row["id"], "n": label_text(row["label"]), "f": o["text"], "title": o["text"] if short else "",
+            "tag": None if short else o["tag"], "hint": where_text(row["where"]) if row["where"] and not short else None,
+            "line": short, "mark": mark_of(o["status"], o["when"]), "subs": o["subs"]}
+
+
+# Every row of the page shown, as drawn: the badge, the job, its title, the tag, the place, one line or
+# not, the mark (its status and the date beside it), and each line under it with its own mark.
+ROWS_DRAWN = r"""
+Array.from(document.querySelectorAll('.rig .rig__body .rr')).map((li) => {
+  const q = (s) => li.querySelector(s), t = (n) => (n ? n.textContent : null);
+  const mark = (n) => [Array.from(n.classList).find((c) => /^rmk--/.test(c) && c !== 'rmk--bare').slice(5), t(n.querySelector('.rmk__when'))];
+  const out = { k: li.dataset.key, n: t(q('.rr__n')), f: t(q('.rr__l .rr__f')), title: q('.rr__l .rr__f').title,
+                tag: t(q('.rr__l .rr__tag')), hint: t(q('.rr__l .rr__h')), line: li.classList.contains('rr--line'), mark: null, subs: [] };
+  let cur = out;
+  for (const c of li.children) {
+    if (c.matches('.rr__v')) { cur = { tag: t(c.querySelector('.rr__t')), text: t(c.querySelector('.rr__vt')), off: t(c.querySelector('.rr__off')), mark: null }; out.subs.push(cur); }
+    else if (c.matches('.rmk')) cur.mark = mark(c);
+  }
+  return out;
+})
 """
 
 
@@ -380,6 +480,36 @@ class RigInTheBrowser(unittest.TestCase):
         self.assertEqual(tags["js1-18"], "Scan")
         self.assertIsNone(tags["js1-12"])
 
+    def test_every_row_on_its_page_says_what_the_reading_rule_gives(self):
+        """D8 (design/rig/PASS.md): for every row of rig.json on its part's page, under each filter, the
+        badge, the job (and its title), the mode's name beside it, the place, one line or not, the
+        mark with its date, and every line under it with its mark, as `row_as_drawn` gives them."""
+        p = self.page
+        self.go("find")
+        wrong = []
+        for f in FILTERS:
+            self.mode(f)
+            for v in RIG["views"]:
+                p.js("document.querySelector('.rig .tab[data-page=%s]').click()" % json.dumps(v["id"]))
+                self.assertTrue(p.wait("window.scdash.rig().state.page === %s && window.scdash.rig().state.sel === null"
+                                       % json.dumps(v["id"]), 5), v["id"])
+                got = {r["k"]: r for r in p.js(ROWS_DRAWN)}
+                self.assertEqual(sorted(got), sorted(v["rows"]), (f, v["id"]))
+                for rid in v["rows"]:
+                    want = row_as_drawn(ROWS[rid], f)
+                    if got[rid] != want:
+                        wrong.append("%s %s: drawn %r, the rule gives %r" % (f, rid, got[rid], want))
+        self.assertEqual(wrong[:6], [], "%d rows differ" % len(wrong))
+        # the rule is not idle: each part of it shows somewhere (a tap or hold half that does nothing
+        # under a filter, "not in ... mode", has no case in the rig.json of 2026-12-01)
+        drawn = [row_as_drawn(r, f) for r in ROWS.values() for f in FILTERS]
+        for what, n in (("one line", sum(d["line"] for d in drawn)), ("a tag", sum(bool(d["tag"]) for d in drawn)),
+                        ("a dated mark", sum(bool(d["mark"] and d["mark"][1]) for d in drawn)),
+                        ("a line under it", sum(bool(d["subs"]) for d in drawn)),
+                        ("an arrow", sum(bool(d["hint"]) and d["hint"][-1] in "↑↓←→" for d in drawn)),
+                        ("a range", sum("–" in d["n"] for d in drawn))):
+            self.assertGreater(n, 0, what)
+
     def test_each_row_carries_the_mark_of_the_job_it_shows(self):
         """Under each filter, every row in Find draws the mark of the job it shows, right after its words
         (a flown, unverified or trial binding), and none for any other status (T142: the review's mutation
@@ -487,13 +617,14 @@ class RigInTheBrowser(unittest.TestCase):
         """The user's first look at the real window (2026-11-28): at 1920x1080 with the terminal
         off, the marks' key was drawn on top of the Find tab (the tabs had grown with "+ axes").
         Every part of the head (each tab, Find, each entry of the key, the filter's label and each
-        of its buttons) is measured on every page under every filter, in the four shapes and the
-        2560x1300 tab: no two may intersect (neighboring tabs and buttons share a 1 px border) and
-        none may leave the section."""
+        of its buttons) is measured on every page under every filter, in the four shapes, the
+        2560x1300 tab and the small tabs (1280x720, 820x1000; PASS.md D4: the 1280 tab with the
+        terminal off is laid out as with it on): no two may intersect (neighboring tabs and buttons
+        share a 1 px border) and none may leave the section."""
         p = self.page
         problems = []
         pages = [v["id"] for v in RIG["views"]] + ["find"]
-        for w, h, term in SHAPES + ((2560, 1300, "off"), (2560, 1300, "on")):
+        for w, h, term in SHAPES + ((2560, 1300, "off"), (2560, 1300, "on")) + SMALL_TABS:
             p.size(w, h)
             p.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
             for f in FILTERS:
@@ -534,8 +665,12 @@ class RigInTheBrowser(unittest.TestCase):
         self.assertEqual(problems[:20], [], "%d problems" % len(problems))
 
     def test_still_while_untouched_and_refits_when_the_view_loses_height(self):
+        """Nothing moves while nothing is done; an alert that takes height draws the diagram smaller,
+        and its going draws it as before (the layout kept for that room). The keypad: drawn at 2x
+        beside its rows, it has room above its floor to shrink into (PASS.md D4: a diagram that would
+        go under its floor is not drawn smaller, the section scrolls instead)."""
         p = self.page
-        self.go("grip_front")
+        self.go("keypad")
         time.sleep(0.6)                                       # the page's own first fit, after it is drawn
         p.js("window.__rigMut = 0; window.__rigObs = new MutationObserver((l) => { window.__rigMut += l.length; });"
              "window.__rigObs.observe(document.querySelector('.rig'), {subtree: true, childList: true, attributes: true, characterData: true});")
@@ -543,7 +678,7 @@ class RigInTheBrowser(unittest.TestCase):
         self.assertEqual(p.js("window.__rigObs.disconnect(), window.__rigMut"), 0)
         before = float(p.js("document.querySelector('.rig .dg__art').dataset.scale"))
         p.js("(() => { const d = document.createElement('div'); d.id = 'probe-alert'; d.className = 'alert alert--bad';"
-             " d.textContent = 'probe'; document.getElementById('alerts').appendChild(d); d.style.height = '220px'; })()")
+             " d.textContent = 'probe'; document.getElementById('alerts').appendChild(d); d.style.height = '320px'; })()")
         self.assertTrue(p.wait("parseFloat(document.querySelector('.rig .dg__art').dataset.scale) < %r" % (before - 0.01), 5),
                         "the diagram did not refit")
         p.js("(() => { const n = document.getElementById('probe-alert'); if (n) n.remove(); })()")
@@ -808,6 +943,527 @@ class RigInAFrame(unittest.TestCase):
                 time.sleep(T.SETTLE)
 
 
+# ---- the layout pass (design/rig/PASS.md D1, D2, D4, with the lead's three decisions of 2026-12-01):
+# the floor, the arrangements, the rows in sight and the one-line rows, with the ship band shown
+APP_JS = (lib.DASHBOARD / "web" / "app.js").read_text(encoding="utf-8")
+
+
+def app_const(name):
+    return float(re.search(r"const %s = ([\d.]+);" % name, APP_JS).group(1))
+
+
+GAP = {"round": app_const("RIG_DISC_GAP"), "box": app_const("RIG_BOX_GAP"), "unbound": app_const("RIG_UNBOUND_GAP")}
+GAP_LEAST = app_const("RIG_DISC_GAP_LEAST")
+DISC_MIN, BOX_MIN, ART_MIN = app_const("RIG_DISC_MIN"), app_const("RIG_BOX_MIN"), app_const("RIG_ART_MIN")
+FITTED_FILTERS = ("flight", "mining", "salvage")
+
+
+def mark_size(d, s):
+    """A number's mark at scale s at its largest drawn size (app.js rigMarkSize, `upper`)."""
+    side = lambda v, least: max(least, v * s + 2.5)                                 # noqa: E731
+    if d.get("box"):
+        return side(d["w"], BOX_MIN), side(d["h"], BOX_MIN)
+    w = side(max(d["w"], d["h"]), DISC_MIN)
+    return w, w
+
+
+def gap_at(a, b, s):
+    (aw, ah), (bw, bh) = mark_size(a, s), mark_size(b, s)
+    if a.get("box") or b.get("box"):
+        return max(abs(a["x"] - b["x"]) * s - (aw + bw) / 2, abs(a["y"] - b["y"]) * s - (ah + bh) / 2)
+    return math.hypot(a["x"] - b["x"], a["y"] - b["y"]) * s - aw / 2 - bw / 2
+
+
+def apart(a, b, need):
+    """The smallest scale at which two marks keep `need` px apart (the gap only grows with the scale)."""
+    lo, hi = 0.05, 8.0
+    if gap_at(a, b, hi) < need:
+        return hi
+    for _ in range(40):
+        m = (lo + hi) / 2
+        lo, hi = (lo, m) if gap_at(a, b, m) >= need else (m, hi)
+    return hi
+
+
+def page_floors(view):
+    """PASS.md D4 with the lead's Q-A and Q-B: (floor, least) of a view from its numbers alone."""
+    marks = [(d, not ROWS[rid].get("unbound")) for rid in view["rows"] for d in ROWS[rid]["discs"] if d.get("n") is not None]
+    floor = least = ART_MIN
+    for i, (a, bound_a) in enumerate(marks):
+        for b, bound_b in marks[i + 1:]:
+            both, box = bound_a and bound_b, a.get("box") or b.get("box")
+            floor = max(floor, apart(a, b, (GAP["box"] if box else GAP["round"]) if both else GAP["unbound"]))
+            least = max(least, apart(a, b, (GAP["box"] if box else GAP_LEAST) if both else GAP["unbound"]))
+    return floor, least
+STACKED_SIDE_ON = {"grip_side", "base", "levers", "right_module", "left_module"}   # the user's Q1 yes: five above their rows
+
+# The page shown, as laid out: its arrangement and whether its floor gave way (the section's state),
+# its scale and floors, its rows out of sight (in px, and the rows wholly in its list's sight, of
+# rows_n: on a scrolled section the list does not scroll, so all), and every pair of the numbers drawn over the diagram:
+# their kind (both bound and round, one a box, one unbound) and their gap in layout px (between two
+# discs along their centers' line, else between their boxes: the larger axis's gap; negative: overlap).
+LAYOUT = r"""
+(() => {
+  const s = window.scdash.rig(), st = s.state, pg = s.pages.find((x) => x.id === st.page);
+  const art = document.querySelector('.rig .dg__art'), sc = document.querySelector('.rig .rows__scroll');
+  const rig = document.querySelector('.rig'), fig = document.querySelector('.rig .dg'), rows = sc.querySelectorAll('.rr'), last = rows[rows.length - 1];
+  const z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+  const dn = Array.from(document.querySelectorAll('.rig .dn:not(.dn--axis)')).map((n) => ({ n: n.textContent.trim(),
+               r: n.getBoundingClientRect(), box: n.classList.contains('dn--box'), off: n.classList.contains('dn--off') }));
+  const pairs = [];
+  for (let i = 0; i < dn.length; i++) for (let j = i + 1; j < dn.length; j++) {
+    const a = dn[i], b = dn[j], A = a.r, B = b.r;
+    const gap = a.box || b.box
+      ? Math.max(Math.max(A.left, B.left) - Math.min(A.right, B.right), Math.max(A.top, B.top) - Math.min(A.bottom, B.bottom))
+      : Math.hypot(A.left + A.width / 2 - B.left - B.width / 2, A.top + A.height / 2 - B.top - B.height / 2) - A.width / 2 - B.width / 2;
+    pairs.push([a.n + '/' + b.n, a.off || b.off ? 'unbound' : a.box || b.box ? 'box' : 'round', gap / z]);
+  }
+  const sb = sc.getBoundingClientRect().bottom + 1;
+  return { page: st.page, arr: st.arr, gave: st.gave, scale: +art.dataset.scale, floor: pg.floor, least: pg.least,
+           rows_over: sc.scrollHeight - sc.clientHeight, scroll: document.querySelector('.rig').classList.contains('rig--scroll'),
+           in_sight: Array.from(rows).filter((r) => r.getBoundingClientRect().bottom <= sb).length, rows_n: rows.length,
+           hints_cut: Array.from(sc.querySelectorAll('.rr__h')).filter((n) => n.scrollWidth > n.clientWidth + 1).length,
+           oy: getComputedStyle(rig).overflowY, sh: rig.scrollHeight, rig_h: rig.clientHeight, fig_h: fig.offsetHeight,
+           dg_bottom: (fig.getBoundingClientRect().bottom - rig.getBoundingClientRect().top) / z + rig.scrollTop,
+           last_bottom: (last.getBoundingClientRect().bottom - rig.getBoundingClientRect().top) / z + rig.scrollTop,
+           cols: getComputedStyle(sc.querySelector('.rr-list')).columnCount, pairs: pairs };
+})()
+"""
+# The page shown beside its rows: the rows column's width as laid out, and for each width the page
+# may give it (its own plus RIG_ROWS_GROW, down to RIG_ROWS_MIN, by 20 px) the rows wholly in sight
+# under the filter drawn, or null where the column does not take it or the diagram falls under
+# p.least (fit()'s scale, written again; `%s`: the view's art size). The layout is put back after.
+TRY_WIDTHS = r"""
+(() => {
+  const wrap = document.querySelector('.rig .rig__body'), pane = wrap.querySelector(':scope > .rows'), sc = pane.querySelector('.rows__scroll');
+  const stage = wrap.querySelector('.dg__stage'), s0 = window.scdash.rig(), pg = s0.pages.find((x) => x.id === s0.state.page), v = %s;
+  const keep = wrap.style.getPropertyValue('--rows-w'), chosen = pane.offsetWidth, top = sc.scrollTop;
+  const max = parseFloat(getComputedStyle(wrap.querySelector('.dg')).getPropertyValue('--dg-max')) || 2;
+  const count = () => { const b = sc.getBoundingClientRect().bottom + 1; return Array.from(sc.querySelectorAll('.rr')).filter((r) => r.getBoundingClientRect().bottom <= b).length; };
+  sc.scrollTop = 0;
+  wrap.style.removeProperty('--rows-w');
+  const base = pane.offsetWidth, out = {};
+  for (let w = base + %d; ; w = Math.max(%d, w - 20)) {
+    wrap.style.setProperty('--rows-w', w + 'px');
+    const s = Math.min((stage.clientWidth - 16) / v.w, max, (stage.clientHeight - 16) / v.h);
+    out[w] = pane.offsetWidth === w && s >= pg.least - 0.0005 ? count() : null;
+    if (w <= %d) break;
+  }
+  if (keep) wrap.style.setProperty('--rows-w', keep); else wrap.style.removeProperty('--rows-w');
+  sc.scrollTop = top;
+  return { chosen: chosen, counts: out };
+})()
+"""
+ROWS_GROW, ROWS_MIN = int(app_const("RIG_ROWS_GROW")), int(app_const("RIG_ROWS_MIN"))
+# The rows of the page shown that do nothing in the filter's mode (gray), as drawn.
+QUIET_ROWS = r"""
+Array.from(document.querySelectorAll('.rig .rig__body .rr.rr--quiet')).map((li) => {
+  const l = li.querySelector('.rr__l'), f = li.querySelector('.rr__f');
+  return { k: li.dataset.key, line: li.classList.contains('rr--line'), sel: li.classList.contains('rr--sel'),
+           lines: f.getClientRects().length, h: l.offsetHeight, bh: parseFloat(getComputedStyle(li).getPropertyValue('--bh')),
+           hint: !!l.querySelector('.rr__h'), tag: !!l.querySelector('.rr__tag'), title: f.title, text: f.textContent,
+           cut: f.scrollWidth > f.clientWidth };
+})
+"""
+
+
+@unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class RigLayoutWithTheBand(unittest.TestCase):
+    """The rig reference's layout (design/rig/PASS.md D1, D2, D4) on a service with a played stream,
+    seated in a Golem at 186 m/s, so the ship band takes its room as it does in a ship (`band("off")`:
+    on foot, no band). The lead's decisions of 2026-12-01: where holding the floor beside the diagram
+    would put rows out of sight the floor gives way to RIG_DISC_GAP_LEAST between round numbers
+    (`gave`), and where no rows width brings every row into sight the page stays beside at p.least
+    or above with the most rows in sight (the section scrolls only when beside cannot hold p.least);
+    scale_18 sets no floor; a page's arrangement is one for every filter."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scene = T.Scene("run_a.log", until=UNTIL_MINING, plan=T.RUN_A_PLAN, terminal=True, stream=True).start()
+        cls.edge = None
+        try:
+            cls.edge = T.Edge(T.find_edge())
+            cls.page = cls.edge.new_page(cls.scene.url)
+            if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
+                raise AssertionError("the page drew nothing")
+            cls.page.click("#sw-rig")
+            if not cls.page.wait("window.scdash.rig() !== null", 20):
+                raise AssertionError("the reference did not load")
+        except Exception:
+            cls.tearDownClass()
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            if getattr(cls, "page", None):
+                cls.page.close()
+            if cls.edge:
+                cls.edge.close()
+        finally:
+            cls.scene.stop()
+
+    def setUp(self):
+        self.band("on")
+        self.shape(1080, 1920, "on")
+
+    def band(self, on):
+        if on == "on":
+            self.scene.stream.seat(speed=186.0, gear="RETRACTED", vtol="RETRACTED", power=T._power_all())
+            want = "document.getElementById('band').getClientRects().length > 0"
+        else:
+            self.scene.stream.foot()
+            want = "document.getElementById('band').getClientRects().length === 0"
+        self.assertTrue(self.page.wait(want, 20), "the band is not %s" % on)
+        time.sleep(0.3)
+
+    def shape(self, w, h, term):
+        self.page.size(w, h)
+        self.page.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
+        time.sleep(0.3)
+
+    def mode(self, f):
+        self.page.js("document.querySelector('.rig .mode[data-mode=%s]').click()" % json.dumps(f))
+        self.assertTrue(self.page.wait("window.scdash.rig().state.mode === %s" % json.dumps(f), 5))
+
+    def show(self, page_id):
+        """The page drawn and fitted, no row open; what LAYOUT reads of it."""
+        p = self.page
+        if p.js("window.scdash.rig().state.page") == page_id:
+            p.js("document.querySelector('.rig .tab[data-page=\"find\"]').click()")
+        p.js("document.querySelector('.rig .tab[data-page=%s]').click()" % json.dumps(page_id))
+        self.assertTrue(p.wait(FITTED % json.dumps(page_id), 5), "%s was never fitted" % page_id)
+        return p.js(LAYOUT)
+
+    def test_each_page_s_floors_are_the_gaps_between_its_numbers(self):
+        """D4 with the lead's Q-B: a page's floor is RIG_ART_MIN or the smallest scale at which every
+        two of its numbers keep their gap (bound round RIG_DISC_GAP, a box RIG_BOX_GAP, an unbound one
+        RIG_UNBOUND_GAP), each mark at its largest drawn size; `least` the same with round pairs at
+        RIG_DISC_GAP_LEAST. The file's scale_18 sets nothing (Base's would be 1.29). Then the shapes
+        the stylesheet names: the roomy landscape shape only in a region 640 px high or more."""
+        got = {pg["id"]: (pg["floor"], pg["least"]) for pg in self.page.js("window.scdash.rig().pages")}
+        for v in RIG["views"]:
+            want = page_floors(v)
+            self.assertAlmostEqual(got[v["id"]][0], want[0], delta=0.002, msg=v["id"])
+            self.assertAlmostEqual(got[v["id"]][1], want[1], delta=0.002, msg=v["id"])
+        self.assertLess(got["base"][0], next(v["scale_18"] for v in RIG["views"] if v["id"] == "base"))
+        self.assertLess(got["grip_front"][1], got["grip_front"][0])
+        arr = "getComputedStyle(document.querySelector('.rig')).getPropertyValue('--rig-arr').trim()"
+        for (w, h, term), want in (((1920, 1080, "off"), "wide"), ((1280, 720, "off"), "duo"), ((1080, 1920, "off"), "tall"),
+                                   ((1080, 1920, "on"), "duo"), ((820, 1000, "off"), "narrow")):
+            self.shape(w, h, term)
+            self.show("keypad")
+            self.assertEqual(self.page.js(arr), want, (w, h, term))
+
+    def test_the_floor_holds_and_no_two_numbers_come_close_in_eight_shapes(self):
+        """In the four main shapes and the four small tabs, every page under every filter: the
+        diagram at its floor or above (at p.least where it gave way, in these shapes with every row in
+        sight under the three filters; with less room it may give way with rows out of sight, below),
+        every two bound round numbers RIG_DISC_GAP apart (RIG_DISC_GAP_LEAST
+        where it gave way), two bound numbers with a box RIG_BOX_GAP, an unbound one RIG_UNBOUND_GAP
+        from any other (0.5 px for rounding), so none touch; one arrangement per page and shape for
+        every filter. Grip front on the side monitor with the terminal on gives way (the lead's Q-A)."""
+        problems, arrs, gave = [], {}, set()
+        for w, h, term in SHAPES + SMALL_TABS:
+            self.shape(w, h, term)
+            for f in FILTERS:
+                self.mode(f)
+                for v in RIG["views"]:
+                    m = self.show(v["id"])
+                    at = "%dx%d %s %s %s" % (w, h, term, f, v["id"])
+                    arrs.setdefault((w, h, term, v["id"]), set()).add(m["arr"])
+                    floor = m["least"] if m["gave"] else m["floor"]
+                    if m["scale"] < floor - 0.005:
+                        problems.append("%s: drawn at %.3f, under %.3f" % (at, m["scale"], floor))
+                    for name, kind, gap in m["pairs"]:
+                        need = GAP_LEAST if m["gave"] and kind == "round" else GAP[kind]
+                        if gap < need - 0.5:
+                            problems.append("%s: %s (%s) %.1f px apart, under %s" % (at, name, kind, gap, need))
+                    if m["scroll"]:                     # the section scrolls, and reaches the diagram's bottom and the last row
+                        if m["oy"] not in ("auto", "scroll") or max(m["dg_bottom"], m["last_bottom"]) > m["sh"] + 1:
+                            problems.append("%s: scrolled, yet overflow %s, the diagram's bottom at %.0f and the last row's at %.0f of %d"
+                                            % (at, m["oy"], m["dg_bottom"], m["last_bottom"], m["sh"]))
+                        if m["fig_h"] > m["rig_h"] + 1 and m["scale"] > m["floor"] + 0.005:   # seen whole where the floor allows
+                            problems.append("%s: scrolled, the diagram %d px tall in %d at %.3f, above its floor"
+                                            % (at, m["fig_h"], m["rig_h"], m["scale"]))
+                    if m["gave"]:
+                        gave.add((w, h, term, v["id"]))
+                        if m["arr"] != "beside" or f != "all" and m["rows_over"] > 1:
+                            problems.append("%s: gave way, yet %s with %s px of rows out of sight" % (at, m["arr"], m["rows_over"]))
+        self.assertEqual(problems[:20], [], "%d problems" % len(problems))
+        self.assertEqual({k: a for k, a in arrs.items() if len(a) != 1}, {}, "an arrangement that follows the filter")
+        self.assertIn((1080, 1920, "on", "grip_front"), gave)
+
+    def test_every_row_in_sight_with_the_band_and_without(self):
+        """Every page under Flight, Mining and Salvage, in the side monitor's two shapes and the
+        main screen's with the terminal off, and every page but Grip front with it on (which scrolls,
+        PASS.md D1): no row out of sight, with the ship band shown and with it gone."""
+        problems = []
+        for band in ("on", "off"):
+            self.band(band)
+            for w, h, term in ((1080, 1920, "on"), (1080, 1920, "off"), (1920, 1080, "off"), (1920, 1080, "on")):
+                self.shape(w, h, term)
+                for f in FITTED_FILTERS:
+                    self.mode(f)
+                    for v in RIG["views"]:
+                        if (w, h, term) == (1920, 1080, "on") and v["id"] == "grip_front":
+                            continue
+                        m = self.show(v["id"])
+                        if m["rows_over"] > 1:
+                            problems.append("band %s, %dx%d %s, %s, %s (%s): %d px of rows out of sight"
+                                            % (band, w, h, term, f, v["id"], m["arr"], m["rows_over"]))
+        self.assertEqual(problems, [])
+
+    def test_five_drawings_above_their_rows_on_the_side_monitor(self):
+        """The user's Q1 yes: on the side monitor with the terminal and the band on, Grip side, Base,
+        Levers, Right module and Left module are drawn above their rows and the other three beside,
+        under each filter alike; Base at 1.5x or more. Opening a row on Base, and a filter, change
+        neither its arrangement nor its scale."""
+        p = self.page
+        for f in FILTERS:
+            self.mode(f)
+            shown = {v["id"]: self.show(v["id"]) for v in RIG["views"]}
+            self.assertEqual({k: m["arr"] for k, m in shown.items()},
+                             {v["id"]: "stacked" if v["id"] in STACKED_SIDE_ON else "beside" for v in RIG["views"]}, f)
+            # stacked: the rows in two columns (a region 900 px wide or more), no place cut short
+            self.assertEqual({k: (m["cols"], m["hints_cut"]) for k, m in shown.items() if k in STACKED_SIDE_ON},
+                             {k: ("2", 0) for k in STACKED_SIDE_ON}, f)
+        self.mode("mining")
+        m = self.show("base")
+        self.assertGreaterEqual(m["scale"], 1.5)
+        time.sleep(T.SETTLE)
+        p.click('.rig .rig__body .rr[data-key="js1-50"]')
+        self.assertTrue(p.wait("!!document.querySelector('.rig .rr--sel[data-key=\"js1-50\"]')", 5))
+        time.sleep(0.3)
+        opened = p.js(LAYOUT)
+        self.assertEqual((opened["arr"], opened["scale"]), (m["arr"], m["scale"]), "opening a row moved Base")
+        self.mode("salvage")
+        time.sleep(0.3)
+        later = p.js(LAYOUT)
+        self.assertEqual((later["arr"], later["scale"]), (m["arr"], m["scale"]), "a filter moved Base")
+
+    def test_a_row_opened_from_find_is_in_sight_on_a_stacked_page(self):
+        """A row low on a page drawn above its rows, opened from Find, is in its list's sight: the page
+        is laid out as it is shown before draw() brings the opened row into view."""
+        p = self.page
+        problems = []
+        for pid in sorted(STACKED_SIDE_ON):
+            rid = next(v for v in RIG["views"] if v["id"] == pid)["rows"][-1]
+            p.js("document.querySelector('.rig .tab[data-page=\"find\"]').click()")
+            self.assertTrue(p.wait("window.scdash.rig().state.page === 'find'", 5))
+            time.sleep(T.SETTLE)
+            sel = '.rig .find .rr[data-key="%s"]' % rid
+            p.js("document.querySelector(%s).scrollIntoView({block: 'center'})" % json.dumps(sel))
+            time.sleep(0.2)
+            p.click(sel)
+            self.assertTrue(p.wait("!!document.querySelector('.rig .rr--sel[data-key=%s]')" % json.dumps(rid), 5), rid)
+            time.sleep(0.3)
+            m = p.js(LAYOUT)
+            box = p.js("(() => { const r = document.querySelector('.rig .rr--sel').getBoundingClientRect(),"
+                       " b = document.querySelector('.rig .rr--sel').closest('.rows__scroll').getBoundingClientRect();"
+                       " return [r.top - b.top, b.bottom - r.bottom]; })()")
+            if m["arr"] != "stacked" or box[0] < -1 or box[1] < -1:
+                problems.append("%s %s: %s, the opened row %s px from its list's top and bottom" % (pid, rid, m["arr"], box))
+            time.sleep(T.SETTLE)
+        self.assertEqual(problems, [])
+
+    def alert(self, height):
+        """A probe alert of `height` px above the view (None takes it away), and the page refitted."""
+        if height is None:
+            self.page.js("(() => { const n = document.getElementById('probe-alert'); if (n) n.remove(); })()")
+        else:
+            self.page.js("(() => { const d = document.createElement('div'); d.id = 'probe-alert'; d.className = 'alert alert--bad';"
+                         " d.textContent = 'probe'; document.getElementById('alerts').appendChild(d);"
+                         " d.style.setProperty('height', '%dpx'); })()" % height)
+        time.sleep(0.4)
+
+    def test_grip_front_gives_way_by_growing_its_rows_with_less_room(self):
+        """Review T148: on the side monitor with the band on and 48 px less height (an alert, or a band
+        on three lines), Grip front's rows were narrowed to 410 px with 114 to 188 px of them out of
+        sight. Its rows column grows past the floor instead, down to p.least, so every row is in
+        sight under Flight, Mining and Salvage, the numbers at least RIG_DISC_GAP_LEAST apart."""
+        self.alert(48)
+        try:
+            problems = []
+            for f in FITTED_FILTERS:
+                self.mode(f)
+                m = self.show("grip_front")
+                close = min(g for _, kind, g in m["pairs"] if kind == "round")
+                if m["rows_over"] > 1 or m["scale"] < m["least"] - 0.005 or close < GAP_LEAST - 0.5 or not m["gave"]:
+                    problems.append("%s: %s, gave %s, %.3f (least %.3f), %d px of rows out, closest %.1f px"
+                                    % (f, m["arr"], m["gave"], m["scale"], m["least"], m["rows_over"], close))
+            self.assertEqual(problems, [])
+        finally:
+            self.alert(None)
+
+    def test_grip_front_keeps_its_rows_beside_it_with_much_less_room(self):
+        """Review T148's second round: on the side monitor with the band on and 80 px or more less
+        height (an alert of 80 or 120 px, or a 1080x1700 window), no rows width brings every row of
+        Grip front into sight, and the section scrolled as a whole at about 2x with all 22 rows below
+        the diagram. It stays beside its rows (the lead's rule: the section scrolls only when side by
+        side cannot hold even p.least), the diagram at p.least or above (gave), round numbers at least
+        RIG_DISC_GAP_LEAST apart, at the width that leaves the most rows in sight: 10 or more under
+        each of Flight, Mining and Salvage, and no width the page may give the rows column leaving more
+        in sight under the worst of the three."""
+        view = next(v for v in RIG["views"] if v["id"] == "grip_front")
+        js = TRY_WIDTHS % (json.dumps({"w": view["w"], "h": view["h"]}), ROWS_GROW, ROWS_MIN, ROWS_MIN)
+        problems = []
+        for (w, h), height in (((1080, 1920), 80), ((1080, 1920), 120), ((1080, 1700), None)):
+            self.shape(w, h, "on")
+            if height:
+                self.alert(height)
+            try:
+                tried = []
+                for f in FITTED_FILTERS:
+                    self.mode(f)
+                    m = self.show("grip_front")
+                    close = min(g for _, kind, g in m["pairs"] if kind == "round")
+                    if (m["arr"] != "beside" or not m["gave"] or m["scale"] < m["least"] - 0.005 or close < GAP_LEAST - 0.5
+                            or m["in_sight"] < 10):
+                        problems.append("%dx%d, alert %s, %s: %s, gave %s, %.3f (least %.3f), %d of %d rows in sight, closest %.1f px"
+                                        % (w, h, height, f, m["arr"], m["gave"], m["scale"], m["least"], m["in_sight"],
+                                           m["rows_n"], close))
+                    tried.append(self.page.js(js))
+                worst = {k: min(t["counts"][k] for t in tried) for k in tried[0]["counts"]
+                         if all(t["counts"][k] is not None for t in tried)}
+                chosen = str(tried[0]["chosen"])
+                if chosen not in worst or worst[chosen] < max(worst.values()):
+                    problems.append("%dx%d, alert %s: rows %s px wide, the rows in sight under the worst filter by width %s"
+                                    % (w, h, height, chosen, worst))
+            finally:
+                if height:
+                    self.alert(None)
+        self.assertEqual(problems, [])
+
+    def test_a_scrolled_section_brings_an_opened_row_into_sight_and_starts_each_page_at_its_top(self):
+        """Review T148's second round: where the section scrolls as a whole (rig--scroll; 1280x720
+        with the terminal on), draw() scrolled the rows' list, which does not scroll there, so a row
+        opened from Find was never brought into sight; the section's place was lost when the page was
+        laid out again; and it was carried from page to page. The section is scrolled to the opened
+        row, keeps its place through a new layout, and starts each page at its top."""
+        p = self.page
+        # a size no other test of the class uses, so the band going measures the page again
+        self.shape(1280, 710, "on")
+        self.mode("flight")
+        # a row from the middle of the list: the last one sits at the end of the section's range, which
+        # shrinks when the band goes and the region grows, so its place there could not be kept
+        rows = next(v for v in RIG["views"] if v["id"] == "grip_front")["rows"]
+        rid = rows[len(rows) // 2]
+        where = ("(() => { const rig = document.querySelector('.rig'), r = rig.getBoundingClientRect(),"
+                 " s = document.querySelector('.rig .rr--sel'), b = s && s.getBoundingClientRect();"
+                 " return [rig.scrollTop, !!b && b.top >= r.top - 1 && b.bottom <= r.bottom + 1]; })()")
+        p.js("document.querySelector('.rig .tab[data-page=\"find\"]').click()")
+        self.assertTrue(p.wait("window.scdash.rig().state.page === 'find'", 5))
+        time.sleep(T.SETTLE)
+        sel = '.rig .find .rr[data-key="%s"]' % rid
+        p.js("document.querySelector(%s).scrollIntoView({block: 'center'})" % json.dumps(sel))
+        time.sleep(0.2)
+        p.click(sel)
+        self.assertTrue(p.wait("!!document.querySelector('.rig .rig__body .rr--sel[data-key=%s]')" % json.dumps(rid), 5), rid)
+        time.sleep(0.3)
+        self.assertTrue(p.js(LAYOUT)["scroll"], "Grip front does not scroll as a whole at 1280x710")
+        before = p.js(where)
+        self.assertGreater(before[0], 0, "the section was not scrolled to the opened row")
+        self.assertTrue(before[1], "the opened row is out of sight: %s" % before)
+        try:
+            self.band("off")
+            gone = p.js(where)
+            self.band("on")
+            back = p.js(where)
+        finally:
+            self.band("on")
+        self.assertEqual((gone[1], back[1]), (True, True), "the opened row went out of sight: %s, %s, %s" % (before, gone, back))
+        self.assertLessEqual(max(abs(gone[0] - before[0]), abs(back[0] - before[0])), 1, (before, gone, back))
+        p.js("document.querySelector('.rig .tab[data-page=\"base\"]').click()")
+        self.assertTrue(p.wait(FITTED % json.dumps("base"), 5))
+        time.sleep(0.3)
+        self.assertEqual(p.js(where)[0], 0, "Base did not start at its top")
+        p.js("document.querySelector('.rig .tab[data-page=\"grip_front\"]').click()")
+        self.assertTrue(p.wait(FITTED % json.dumps("grip_front"), 5))
+        time.sleep(0.3)
+        self.assertEqual(p.js(where)[0], 0, "Grip front did not start at its top")
+
+    def test_an_opened_row_stays_in_sight_through_a_new_layout(self):
+        """Review T148: on the main screen with the terminal on, an opened Grip front row scrolled
+        into sight dropped out of it when the band went and came back (the layout measured again
+        and the rows' scroll position was lost). The position is kept."""
+        p = self.page
+        # a size no other test of the class uses: the band-off layout of a size seen before is kept
+        # (layouts), and only a new one is measured, which is where the position was lost
+        self.shape(1920, 1060, "on")
+        self.mode("flight")
+        self.show("grip_front")
+        p.js("document.querySelector('.rig .rr[data-key=\"js1-27\"]').click()")
+        self.assertTrue(p.wait("!!document.querySelector('.rig .rr--sel[data-key=\"js1-27\"]')", 5))
+        time.sleep(0.3)
+        seen = "(() => { const r = document.querySelector('.rig .rr--sel').getBoundingClientRect(), s = document.querySelector('.rig .rows__scroll'), b = s.getBoundingClientRect(); return [s.scrollTop, r.top >= b.top - 1 && r.bottom <= b.bottom + 1]; })()"
+        before = p.js(seen)
+        self.assertGreater(before[0], 0, "the opened row was not scrolled to")
+        self.assertTrue(before[1], "the opened row is out of sight")
+        self.band("off")
+        self.band("on")
+        after = p.js(seen)
+        self.assertTrue(after[1], "the opened row went out of sight: %s, then %s" % (before, after))
+        self.assertLessEqual(abs(after[0] - before[0]), 1, (before, after))
+        p.js("document.querySelector('.rig .rr--sel').click()")
+
+    def test_the_stacking_rule_never_draws_a_page_smaller(self):
+        """The lead's amended Q-C (after review T148), rigChoose: above its rows only when that is
+        RIG_STACK_GAIN times larger under the best filter and no smaller under the worst."""
+        cases = [((1.5, False), [1.4, 1.7, 1.7], "beside"),      # larger under two filters, smaller under one
+                 ((1.5, False), [1.6, 1.7, 1.7], "stacked"),
+                 ((1.5, False), [1.6, 1.6, 1.6], "beside"),      # larger, not by 1.1
+                 ((0.9, False), [1.05, 1.1, 1.1], "stacked"),    # beside under its floor, stacked holds it
+                 ((0.9, True), [0.95, 0.95, 0.95], "beside"),    # gave way: beside holds p.least
+                 ((0.8, False), [0.9, 0.9, 0.9], "scroll")]
+        for (s, gave), ss, want in cases:
+            got = self.page.js("window.scdash.rigChoose(1, 0.85, %s, %s)" % (json.dumps({"s": s, "gave": gave}), json.dumps(ss)))
+            self.assertEqual(got, want, (s, gave, ss))
+
+    def test_the_scrolled_section_adds_no_sideways_scroll_from_its_tabs(self):
+        """Review T148: at 1600x900 with the terminal on a scrolled section took a 2 to 15 px sideways
+        range from its tabs row. The tabs are clipped as before; only a diagram wider than the
+        section may scroll sideways."""
+        self.shape(1600, 900, "on")
+        p, scrolled, problems = self.page, 0, []
+        for v in RIG["views"]:
+            m = self.show(v["id"])
+            if not m["scroll"]:
+                continue
+            scrolled += 1
+            w = p.js("(() => { const r = document.querySelector('.rig'), a = document.querySelector('.rig .dg__art');"
+                     " return [r.scrollWidth, r.clientWidth, a.getBoundingClientRect().width]; })()")
+            if w[2] <= w[1] and w[0] > w[1] + 1:
+                problems.append("%s: %d px wide in %d" % (v["id"], w[0], w[1]))
+        self.assertGreater(scrolled, 0, "no page scrolled at 1600x900")
+        self.assertEqual(problems, [])
+
+    def test_rows_that_do_nothing_take_one_line_and_open_whole(self):
+        """The user's Q2 yes: on the side monitor with the terminal and the band on, under Mining (and
+        Salvage), every gray row of Grip front is one line tall, its job whole in its title, with no
+        place and no mode's name; opened, its place shows again. Grip front's rows are all in sight."""
+        p = self.page
+        for f in ("mining", "salvage"):
+            self.mode(f)
+            m = self.show("grip_front")
+            self.assertLessEqual(m["rows_over"], 1, f)
+            rows = p.js(QUIET_ROWS)
+            self.assertGreater(len(rows), 2, f)                 # 3 under Salvage, more under Mining (rig.json of 2026-12-01)
+            bad = [r for r in rows if not (r["line"] and r["lines"] == 1 and r["h"] <= r["bh"] + 1 and not r["hint"]
+                                           and not r["tag"] and r["title"] == r["text"])]
+            self.assertEqual(bad, [], f)
+            self.assertTrue(any(ROWS[r["k"]]["where"] for r in rows), "no gray row with a place to drop")
+        rid = next(r["k"] for r in p.js(QUIET_ROWS) if ROWS[r["k"]]["where"])
+        time.sleep(T.SETTLE)
+        p.click('.rig .rig__body .rr[data-key="%s"]' % rid)
+        self.assertTrue(p.wait("!!document.querySelector('.rig .rr--sel[data-key=%s]')" % json.dumps(rid), 5))
+        got = next(r for r in p.js(QUIET_ROWS) if r["k"] == rid)
+        self.assertEqual((got["sel"], got["line"], got["hint"]), (True, False, True), got)
+        time.sleep(T.SETTLE)
+        p.click('.rig .rig__body .rr[data-key="%s"]' % rid)
+        self.assertTrue(p.wait("!document.querySelector('.rig .rr--sel')", 5))
+
+
 # ---- the game's actions in Find (design/actions/ACTIONS.md §6, §10 "The page, the lists": stage C1)
 # The list the page reads here is built from the invented game part of the builder's own tests
 # (samples/actions_game.json, as build B of its patch path, so one action is new, plus a few actions
@@ -889,6 +1545,21 @@ def act(gid, aid):
 
 def act_sel(gid, aid):
     return '.rig .ar[data-act="%s/%s"]' % (gid, aid)
+
+
+class TheLayoutHelpersInOrder(unittest.TestCase):
+    """Review T148's second round: rigChoose and its comment were put between rigApart's comment and
+    rigApart. Each of the floor's helpers has its own comment straight above it (app.js read as text)."""
+
+    def test_each_helper_s_comment_is_above_it(self):
+        for name, opening in (("rigMarkSize", "A number's mark as fit() draws it"),
+                              ("rigGap", "The px between two marks"),
+                              ("rigApart", "The smallest scale at which two marks keep"),
+                              ("rigChoose", "How a page is laid out in the terminal-on shape")):
+            before = APP_JS[:APP_JS.index("  function %s(" % name)].rstrip()
+            self.assertTrue(before.endswith("*/"), "%s has no comment straight above it" % name)
+            comment = before[before.rindex("/*") + 2:].strip()
+            self.assertTrue(comment.startswith(opening), "the comment above %s: %r" % (name, comment[:60]))
 
 
 class TheListAsThePageReadsIt(unittest.TestCase):

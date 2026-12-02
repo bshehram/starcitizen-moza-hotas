@@ -1213,7 +1213,10 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .app[data-view="reference"] .view { padding-top: 12px; padding-bottom: 12px; }
 .app[data-view="reference"]:not(.has-alerts) .tops { padding-top: 0; }   /* no alert: the rows get the room */
 .v.v--reference { height: 100%; min-height: 0; gap: 0; }
-.rig { --t-cap: 18px; --t-s: 18px; --t-m: 21px; --t-l: 26px;
+/* --rig-arr names the arrangement for app.js's fit() (design/rig/PASS.md, D2 and D4): duo (terminal
+   on: the diagram beside its rows, or above them where that draws it larger), wide (landscape, terminal
+   off), tall (portrait, terminal off), narrow (under 860 px) */
+.rig { --t-cap: 18px; --t-s: 18px; --t-m: 21px; --t-l: 26px; --rig-arr: duo;
        --rr-f: var(--t-m); --rr-h: var(--t-s); --rr-n: 19px; --bw: 44px; --bh: 26px; --rr-pad: 3px; --rows-w: 460px; --dg-max: 2;   /* the art is raster: past 2x it goes soft */
        flex: 1 1 auto; min-height: 0; height: 100%; display: flex; flex-direction: column; gap: 12px; }
 .rig__wait { color: var(--c-text-3); font-size: var(--t-l); }
@@ -1363,6 +1366,9 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .rr--sel, .rr--sel.is-hot { background: var(--c-pane-2); outline: 1px solid var(--c-accent); outline-offset: -1px; }
 .rr--sel .rr__f { color: var(--c-text); }
 .rr--sel .rr__n { box-shadow: 0 0 0 2px var(--c-accent); }
+/* under Mining or Salvage, a row that does nothing there on one line: its job cut short (whole in its
+   title), no place and no mode's name (design/rig/PASS.md, D1); opened, it is drawn whole */
+.rr--line .rr__f { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* a page's notes: under the diagram in the near-square shapes, under the rows in the two roomy
    ones; left out wherever they do not fit */
@@ -1397,32 +1403,63 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .fg .rr:hover { background: var(--c-pane-2); }
 .find__none { padding: var(--s-5) 10px; color: var(--c-text-2); font-size: var(--t-l); font-stretch: var(--w-semi); }
 
+/* The diagram above its rows (app.js fit(), design/rig/PASS.md D2): in the terminal-on arrangement,
+   where it draws the diagram larger. fit() measures it with the rows' own height, then holds the
+   diagram's row at its art (--dg-h) and gives the rows the rest (--rows-h). A hint is never cut: it
+   takes a line of its own. The page's notes go under the rows, where they fit. */
+.rig__body--stack { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--dg-h, minmax(0, 1fr)) var(--rows-h, auto); }
+.rig__body--stack .rr__h { flex: 0 1 auto; max-width: 100%; overflow: visible; white-space: normal; }
+.rig__body--stack .rnote--dg { display: none; }
+.rig__body--stack .rnote--rows { display: grid; }
+@container view (width >= 900px) {                                     /* the rows in two columns */
+  .rig__body--stack .rr-list { columns: 2; column-gap: var(--s-6); }
+  .rig__body--stack .rr-list .rr--brk::before { display: none; }
+}
+/* No arrangement holds the diagram's floor (app.js fit(), PASS.md D4): the section scrolls as a whole,
+   the diagram at its floor or larger (its row held at the art, --dg-h), its rows under it, as under
+   860 px (where fit() always does this) */
+:root[data-terminal] .rig.rig--scroll { overflow-y: auto; }
+:root[data-terminal] .rig--scroll .rig__head { overflow-x: clip; }   /* a tabs row wider than the section is clipped, as before; it adds no sideways scroll */
+:root[data-terminal] .rig--scroll .rig__main { flex: none; }
+:root[data-terminal] .rig--scroll .rig__body { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--dg-h, 420px) auto; }
+:root[data-terminal] .rig--scroll .rig__body .rows { max-height: none; }
+:root[data-terminal] .rig--scroll .rows__scroll { overflow: visible; }
+:root[data-terminal] .rig--scroll .rows__more { display: none; }
+:root[data-terminal] .rig--scroll .rnote--dg { display: none; }
+:root[data-terminal] .rig--scroll .rnote--rows { display: grid; }
+
 @container page (orientation: portrait) {                                      /* portrait, terminal on: a little narrower */
   .rig { --rows-w: 450px; }
   .tab { padding: 0 8px; letter-spacing: .06em; }
   .tabs { gap: 8px; }
 }
 @container page (orientation: landscape) {                                     /* landscape, terminal off: wide and short */
-  :root[data-terminal="off"] .rig { --rr-f: var(--t-l); --rr-h: var(--t-m); --rr-n: 24px; --bw: 54px; --bh: 34px; --rr-pad: 5px; --dg-max: 2; }
-  /* one row when the tabs, the key and the filter all fit; else the key and the filter wrap to a
-     row of their own, together and to the right. Nothing shrinks, so nothing can sit on top. */
-  :root[data-terminal="off"] .rig__head { display: flex; flex-wrap: wrap; align-items: flex-end; }
-  :root[data-terminal="off"] .tabs { flex: 0 0 auto; gap: var(--s-3); }
-  :root[data-terminal="off"] .rig__tools { display: flex; flex: 0 0 auto; align-items: center; gap: var(--s-5); margin-left: auto; }
-  :root[data-terminal="off"] .tabs__g:last-child { margin-left: 0; }
-  :root[data-terminal="off"] .legend { justify-content: flex-end; height: 54px; }
-  :root[data-terminal="off"] .modes { height: 54px; }
-  :root[data-terminal="off"] .rig__body { grid-template-columns: minmax(0, 40%) minmax(0, 1fr); gap: var(--s-6); }
-  :root[data-terminal="off"] .rig__body--bare { grid-template-columns: minmax(0, 1fr); }
-  :root[data-terminal="off"] .rig__body .rr-list--long { columns: 2; column-gap: var(--s-6); }
-  :root[data-terminal="off"] .rig__body .rr-list--long .rr--brk::before { display: none; }
-  :root[data-terminal="off"] .rr__v { line-height: 28px; }
-  :root[data-terminal="off"] .rr-list--wide .rr { grid-template-columns: 90px minmax(0, 1fr) auto; }
-  :root[data-terminal="off"] .fg .rr-list { columns: 3; }
+  /* only with the room for it: a view region 640 px high or more (PASS.md D4); under that (a 1280x720
+     tab) the section is laid out and set as with the terminal on */
+  @container view (height >= 640px) {
+    :root[data-terminal="off"] .rig { --rr-f: var(--t-l); --rr-h: var(--t-m); --rr-n: 24px; --bw: 54px; --bh: 34px; --rr-pad: 5px; --dg-max: 2;
+                                      --rig-arr: wide; }
+    /* one row when the tabs, the key and the filter all fit; else the key and the filter wrap to a
+       row of their own, together and to the right. Nothing shrinks, so nothing can sit on top. */
+    :root[data-terminal="off"] .rig__head { display: flex; flex-wrap: wrap; align-items: flex-end; }
+    :root[data-terminal="off"] .tabs { flex: 0 0 auto; gap: var(--s-3); }
+    :root[data-terminal="off"] .rig__tools { display: flex; flex: 0 0 auto; align-items: center; gap: var(--s-5); margin-left: auto; }
+    :root[data-terminal="off"] .tabs__g:last-child { margin-left: 0; }
+    :root[data-terminal="off"] .legend { justify-content: flex-end; height: 54px; }
+    :root[data-terminal="off"] .modes { height: 54px; }
+    :root[data-terminal="off"] .rig__body { grid-template-columns: minmax(0, 40%) minmax(0, 1fr); gap: var(--s-6); }
+    :root[data-terminal="off"] .rig__body--bare { grid-template-columns: minmax(0, 1fr); }
+    :root[data-terminal="off"] .rig__body .rr-list--long { columns: 2; column-gap: var(--s-6); }
+    :root[data-terminal="off"] .rig__body .rr-list--long .rr--brk::before { display: none; }
+    :root[data-terminal="off"] .rr__v { line-height: 28px; }
+    :root[data-terminal="off"] .rr-list--wide .rr { grid-template-columns: 90px minmax(0, 1fr) auto; }
+    :root[data-terminal="off"] .fg .rr-list { columns: 3; }
+  }
 }
 @container page (orientation: portrait) {                                      /* portrait, terminal off: narrow and tall */
-  :root[data-terminal="off"] .rig { --rr-f: var(--t-l); --rr-h: var(--t-s); --rr-n: 24px; --bw: 50px; --bh: 34px; --rr-pad: 5px; --dg-max: 2; gap: var(--s-4); }
-  :root[data-terminal="off"] .rig__body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  :root[data-terminal="off"] .rig { --rr-f: var(--t-l); --rr-h: var(--t-s); --rr-n: 24px; --bw: 50px; --bh: 34px; --rr-pad: 5px; --dg-max: 2; gap: var(--s-4);
+                                    --rig-arr: tall; }
+  :root[data-terminal="off"] .rig__body { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--dg-h, minmax(0, 1fr)) var(--rows-h, auto); }   /* fit() holds the diagram's row */
   :root[data-terminal="off"] .rig__body--bare { grid-template-rows: minmax(0, 1fr); }
   :root[data-terminal="off"] .rig__body .rows { max-height: 760px; }
   :root[data-terminal="off"] .rig__body .rr-list--long { columns: 2; column-gap: var(--s-5); }
@@ -1441,12 +1478,12 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
   :root[data-terminal] .legend, :root[data-terminal] .modes { height: 40px; }
 }
 @container view (width < 860px) {                                     /* the diagram above the rows; the section scrolls */
-  :root[data-terminal] .rig { overflow-y: auto; }
+  :root[data-terminal] .rig { overflow-y: auto; --rig-arr: narrow; }
   :root[data-terminal] .rig__main, :root[data-terminal] .find, :root[data-terminal] .find .rows,
   :root[data-terminal] .find .rows__scroll { flex: none; }
   :root[data-terminal] .rig__head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "tabs" "legend" "modes"; }
   :root[data-terminal] .tabs { flex-wrap: wrap; }
-  :root[data-terminal] .rig__body { grid-template-columns: minmax(0, 1fr); grid-template-rows: 420px auto; }
+  :root[data-terminal] .rig__body { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--dg-h, 420px) auto; }   /* fit() holds the row at the art */
   :root[data-terminal] .rig__body .rows { max-height: none; }
   :root[data-terminal] .rows__scroll { overflow: visible; }
   :root[data-terminal] .rows__more { display: none; }
