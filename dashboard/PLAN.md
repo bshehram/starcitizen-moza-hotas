@@ -59,10 +59,14 @@ split in two) landed in one commit: `T141`, the service, tests and tools (a hung
 as no connection; Cargo's next step; tests fenced off the real game; the parallel runner's faults;
 the window texts), reviewed by `T143` with a fix round and a confirming round, and a lead's one-line
 lock fix; `T142`, the page, reviewed by `T147`, fixed by a fresh Worker (`T149`), confirmed. The
-whole suite: 1,913 tests, OK, on that tree (5:41 PM, -j 8, 363 s). **In flight:** the rig pass's
-build, `T144`, in the worktree `.claude/worktrees/T144` (branch `T144`, from `65598ee`), reviewed by
-`T148` (one fix round confirmed; a second round, `T150`, for a hole the first opened); merged three
-ways onto `main` once confirmed. The privacy scan
+whole suite: 1,913 tests, OK, on that tree (5:41 PM, -j 8, 363 s). **The rig pass, built** (`d4b6af1`,
+`T144` with fix rounds by `T144` and a fresh Worker `T150`, reviewed by `T148` over three rounds,
+merged three ways onto the loose ends; the worktree and its branch removed): the five drawings above
+their rows on the side monitor, quiet rows, the floor from the numbers' gaps with rows in sight first,
+the captions out of the art, a row-content test. The whole suite: 1,927 tests, OK, on that tree.
+**In flight:** `T151`, the rig follow-up (Right module with 100 px or more of alerts on the side
+monitor shows 3 of 13 rows; the wide and tall arrangements' fallback; rows in sight before the 1.1x
+gain), in the main tree. The privacy scan
 helper leaves out only a PNG's image data since `T141`'s fix round (a first version that read text
 chunks only missed names, review `T143`), so a scan of the whole root is clean again.
 
@@ -523,18 +527,18 @@ timer each caught by a test):
 - Fixed but not looked at again: nine quick timers in the panel (the list now scrolls at
   280 px), a change that is never answered (an 8 s limit now).
 
-**The rig reference** (`T013`):
+**The rig reference** (`T013`'s design pass, built as `d4b6af1`; [`design/rig/PASS.md`](design/rig/PASS.md)
+has every decision, kept or changed, with its measurement):
 
-- The grip-front page scrolls with the terminal on (by about three rows in landscape under
-  Flight, more under Mining and Salvage): the screen wording is longer than the mockup's.
-- The Levers page is crowded by 13 dim numbers of unbound controls. The right module's boxes
-  for 49, 50 and 51 sit close together. Base is drawn small in the near-square shapes.
-- Text inside the art is raster and under 18 px (A1 to A4, the knob's 1 to 5, "Slider" and
-  "Dial"), and the caption under a drawing ("Left Module") is in the image itself. Diagrams
-  drawn at twice their size are soft.
-- Small plain browser tabs (1280x720, 820x1000) draw the diagram at 0.6 to 0.76 of its size.
-- No real mouse has been on it beyond the user's own use, which found one overlap in the
-  section's head (fixed in `6fa5dd9`, with a test). No page test pins a row's content.
+- Being fixed (`T151`): Right module on the side monitor with 100 px or more of alerts shows 3 of
+  13 rows or fewer (the whole-section scroll draws its diagram the section's height); the wide and
+  tall arrangements scroll the section under the floor where `p.least` would hold; stacking is not
+  preferred when side by side leaves rows out of sight without the 1.1x gain.
+- Kept by decision: text inside the art stays raster (the device's own engravings; every fact is
+  also in type at 18 px or more); diagrams at 2x stay soft; Grip front on the main screen with the
+  terminal on scrolls by a few rows (PASS.md D1).
+- Not proven: nothing seen on the real panel; a real three-line band (a 48 px alert stood in);
+  no real mouse beyond the user's own use.
 
 **The window and the logon task** (`T019`, `T037`, `T051`):
 
