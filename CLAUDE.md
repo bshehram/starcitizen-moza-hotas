@@ -579,7 +579,8 @@ Open or waiting on the user (the item has the detail):
 - **Item 29:** the swapped AB6 wing buttons (js1 49 to 51, 53 to 55): loaded, not reported flown.
 - **Item 30:** pin on a tap of the COM hat press: loaded, not reported flown.
 - **Item 32:** MTQ toggle A also unlocks (up) and locks (down) all ports since 2026-12-01: written
-  and checked, not yet loaded or tried in a ship. On the 5.0 PTU build the door and port actions
+  and checked, not yet loaded or tried in a ship (with the ports unlocked by other means, the
+  Golem's ore pods swapped, by the user's report). On the 5.0 PTU build the door and port actions
   sit in `seat_general`, a LIVE-day check.
 
 ---
