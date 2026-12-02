@@ -556,10 +556,12 @@ MTQ_L = [
      'Screen': 'Master power off', 'Where': 'Power rocker left', 'Group': 'power rocker', 'Actions': ['v_power_set_off']},
     {'Label': '24', 'Primary': 'Flight ready / power ON', 'Hint': 'rocker right',
      'Screen': 'Flight ready: power and systems on; press again to spin down', 'Where': 'Power rocker right', 'Group': 'power rocker', 'Actions': ['v_flightready']},
-    {'Label': '25', 'Primary': 'Unlock + open all doors', 'Hint': 'toggle A up',
-     'Screen': 'Unlock and open all doors', 'Where': 'Toggle A up', 'Group': 'toggle A', 'Actions': ['v_unlock_all_doors', 'v_open_all_doors']},
-    {'Label': '26', 'Primary': 'Lock + close all doors', 'Hint': 'toggle A down',
-     'Screen': 'Close and lock all doors', 'Where': 'Toggle A down', 'Group': 'toggle A', 'Actions': ['v_lock_all_doors', 'v_close_all_doors']},
+    {'Label': '25', 'Primary': 'Unlock doors + ports, open doors', 'Hint': 'toggle A up',
+     'Screen': 'Unlock all doors and ports, open all doors', 'Where': 'Toggle A up', 'Group': 'toggle A',
+     'Actions': ['v_unlock_all_doors', 'v_open_all_doors', 'v_unlock_all_ports']},
+    {'Label': '26', 'Primary': 'Lock doors + ports, close doors', 'Hint': 'toggle A down',
+     'Screen': 'Close and lock all doors, lock all ports', 'Where': 'Toggle A down', 'Group': 'toggle A',
+     'Actions': ['v_lock_all_doors', 'v_close_all_doors', 'v_lock_all_ports']},
     {'Label': '27', 'Primary': 'Lights on', 'Hint': 'toggle B up',
      'Screen': 'Lights on', 'Where': 'Toggle B up', 'Group': 'toggle B', 'Actions': ['v_lights_on']},
     {'Label': '28', 'Primary': 'Lights off', 'Hint': 'toggle B down',
@@ -882,6 +884,10 @@ STATUS = [
         {'In': '§4 Flight & movement',
          'Text': 'Confirmed in flight by the user (2026-11-28: Autoland worked on the Golem runs of 2026-11-27).'},
         {'In': 'reference/ISSUES.md item 23', 'Text': 'Autoland on the "AP" hold works (the user, 2026-11-28, after the Golem runs of 2026-11-27).'}]},
+    {'Control': 'js2 25', 'Part': None, 'Status': 'unverified', 'Quote': [
+        {'In': 'reference/ISSUES.md item 32', 'Text': 'The ports half is written and checked, not yet loaded or tried in a ship.'}]},
+    {'Control': 'js2 26', 'Part': None, 'Status': 'unverified', 'Quote': [
+        {'In': 'reference/ISSUES.md item 32', 'Text': 'The ports half is written and checked, not yet loaded or tried in a ship.'}]},
     {'Control': 'js2 52', 'Part': None, 'Status': 'flown', 'When': '2026-11-28', 'Quote': [
         {'In': '§4 Countermeasures & shield faces',
          'Text': 'Confirmed in flight by the user (2026-11-28): the four raises and the reset all work in the Corsair.'},

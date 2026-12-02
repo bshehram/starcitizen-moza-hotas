@@ -275,7 +275,7 @@ Button indices come directly from the MOZA configurator diagrams (`diagrams/MOZA
 
 ## 4. Complete binding reference
 
-Every binding currently in `MOZA.xml`, grouped by action map, with the official in-game label and what it does. **Input** = the XML `input=` value; **Control** = where that is on the hardware. The file holds **119 bindings + 12 clears across 21 actionmaps** (10 clears of game defaults, and 2 that empty slots an earlier version of this profile filled), one `<rebind>` per action (the clears have their own tables at the end of this section).
+Every binding currently in `MOZA.xml`, grouped by action map, with the official in-game label and what it does. **Input** = the XML `input=` value; **Control** = where that is on the hardware. The file holds **121 bindings + 12 clears across 21 actionmaps** (10 clears of game defaults, and 2 that empty slots an earlier version of this profile filled), one `<rebind>` per action (the clears have their own tables at the end of this section).
 
 > **Labels are the exact strings the 4.10 Keybindings menu shows** (from `global.ini`), so you can find an action in-game by searching for it. Two are worth knowing because the game's wording is unhelpful: `v_starmap` is listed simply as *Map*, and the game labels **both** `v_lights_on` and `v_lights_off` *Headlights (Enable)* - a CIG label slip; the tables below keep "Off" for the second one.
 
@@ -302,8 +302,8 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | Input | Control | Action → In-game label | What it does |
 | --- | --- | --- | --- |
 | `js2_button24` | MTQ 3-pos rocker (right) | `v_flightready` → *Flight / Systems Ready* | One-press full startup: power + avionics + engines + shields to flight-ready. Toggle - press again to spin down. |
-| `js2_button25` | MTQ **toggle A** up | `v_unlock_all_doors` + `v_open_all_doors` | **Both** actions share this throw: unlocks **and** opens all doors/ramps - "open up the ship". |
-| `js2_button26` | MTQ **toggle A** down | `v_lock_all_doors` + `v_close_all_doors` | **Both** share this throw: closes **and** locks everything - "seal the ship". |
+| `js2_button25` | MTQ **toggle A** up | `v_unlock_all_doors` + `v_open_all_doors` + `v_unlock_all_ports` → *Port Unlock All* | **All three** share this throw: unlocks **and** opens all doors/ramps, and unlocks all ports - "open up the ship". The ports were added on 2026-12-01 at the user's request (`reference/ISSUES.md` item 32): written, not yet loaded or tried in a ship. |
+| `js2_button26` | MTQ **toggle A** down | `v_lock_all_doors` + `v_close_all_doors` + `v_lock_all_ports` → *Port Lock All* | **All three** share this throw: closes **and** locks every door, and locks all ports - "seal the ship". Ports added with the unlock (item 32); the stock *Port Lock Toggle All* (Right Alt + K) stays on the keyboard. |
 
 ### Lights - `lights_controller`
 
@@ -553,9 +553,9 @@ This is normal and intended - only one of these action maps is "live" at a time.
 
 ## 6. Issues & recommendations found in `MOZA.xml`
 
-The dated issue log, items 1 to 31 (every finding and change to the profile since June 2026, with
+The dated issue log, items 1 to 32 (every finding and change to the profile since June 2026, with
 its reason, what was tried and dropped, and how each thing is known), is
-[`reference/ISSUES.md`](reference/ISSUES.md); it was this section until 2026-11-30.
+[`reference/ISSUES.md`](reference/ISSUES.md); items 1 to 31 were this section until 2026-11-30.
 "`reference/ISSUES.md` item N" in this file is item N there. **New items go there, numbered on**,
 and an item that leaves something open or waiting on the user also gets a line here.
 
@@ -578,6 +578,9 @@ Open or waiting on the user (the item has the detail):
 - **Item 28:** whether holding the missile-launch button does more than a tap, with missiles fitted.
 - **Item 29:** the swapped AB6 wing buttons (js1 49 to 51, 53 to 55): loaded, not reported flown.
 - **Item 30:** pin on a tap of the COM hat press: loaded, not reported flown.
+- **Item 32:** MTQ toggle A also unlocks (up) and locks (down) all ports since 2026-12-01: written
+  and checked, not yet loaded or tried in a ship. On the 5.0 PTU build the door and port actions
+  sit in `seat_general`, a LIVE-day check.
 
 ---
 
@@ -939,6 +942,13 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 > `MOZA.xml loaded` line, so the log does not show which, or how. Both logs list the Razer keyboard
 > as joystick 0, the MTQ as 1 and the AB6 as 2, and the export written at 2:09 PM gives instance
 > 1 = AB6, 2 = MTQ, 3 = Razer (§1) **[seen]**.
+>
+> **State on 2026-12-01:** `MOZA.xml` changed after the last load: MTQ toggle A also unlocks and
+> locks all ports (`reference/ISSUES.md` item 32). Step 1 passes (133 OK, 0 unknown, 0 wrong-map,
+> 0 multi-bind, the same ghost list). Step 2, against the saved profile of 12:47 PM that day, before
+> any load: 126 OK, 0 mismatch, 0 input-diff, 0 leftover, and 7 `NOT-IN-EXPORT`: the usual 5, and
+> the two new port actions, which the game does not hold yet. After the next load both should be
+> `OK`.
 
 ---
 
@@ -1000,8 +1010,9 @@ Cargo figures are the Wiki API's `cargo_capacity` **[ref]**.
 
 Per-ship notes:
 
-- **Liberator - doors.** MTQ toggle A up fires *Unlock All Doors* + *Open All Doors*. On this ship that
-  is both ramps, the vehicle-bay door and the pad and elevator doors **[game]**, and CIG's IAE 2956 Q&A
+- **Liberator - doors.** MTQ toggle A up fires *Unlock All Doors* + *Open All Doors* (and, since
+  2026-12-01, *Port Unlock All*, `reference/ISSUES.md` item 32). On this ship the doors it opens
+  are both ramps, the vehicle-bay door and the pad and elevator doors **[game]**, and CIG's IAE 2956 Q&A
   says opening the front or rear garage doors **vents that space** **[ref]**. Don't flip it in vacuum
   with people or loose vehicles inside.
 - **Liberator - services and stowage.** CIG's IAE 2956 Q&A says repair / refuel / rearm is currently

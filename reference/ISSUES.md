@@ -231,3 +231,18 @@ with their numbers and their words, to keep that file under Claude Code's size l
       mode and no trigger flag **[game]**. That an action has no trigger is a fact of the file, not
       a rule about what a button can fire: two on-foot actions without one (`prone_rollleft`,
       `prone_rollright`) have a keyboard key as their default.
+
+32. **MTQ toggle A also unlocks and locks all ports (2026-12-01; written, not yet loaded).**
+    - **The user's request (about 6:44 PM), in their words:** "please update the key bindings so the switch for unlock all doors also unlcoks all ports and same for when lock all doors it locks all ports. that way its same switch on mtq panel." Their reason, as the session relayed it: they expect to need the ports unlocked to swap the Drake Golem's ore pods.
+    - **Change:**
+      - `js2_button25` (toggle A up) also fires *Port Unlock All* (`v_unlock_all_ports`), beside *Unlock All Doors* and *Open All Doors*.
+      - `js2_button26` (toggle A down) also fires *Port Lock All* (`v_lock_all_ports`), beside *Lock All Doors* and *Close All Doors*.
+      - Both in `spaceship_general`, one `<rebind>` each, no activation attribute. **[game]** Both have the stock mode `press` and no stock binding on any device.
+      - `spaceship_general` is always live and toggle A carries nothing else, so each throw now fires three actions on purpose, as it fired the door pair before (§2.4, §5). No other control moved.
+      - *Port Lock Toggle All* (`v_toggle_all_portlocks`, stock Right Alt + K) stays on the keyboard; the rig does not bind it.
+    - **What a port lock does [verify]:** the game's text names it and says no more. **[game, `global.ini`]** The cockpit's lock panel offers *Ports (Lock All)* and *Ports (Unlock All)*, and a notice reads *Ship Ports Unlocked*; none of the three actions has a description. That the ports have to be unlocked to swap the Golem's ore pods is the user's expectation, not checked.
+    - **Counts:** 121 bindings + 12 clears (10 of game defaults, 2 of old bindings) across 21 actionmaps. `gamedata.py check`: 133 OK, 0 unknown, 0 wrong-map, 0 multi-bind, and the same ghost list.
+    - **Carried over to** the XML comments, the cards, `reference/MOZA_BINDINGS.html`, `README.md`, the dashboard's rig data and its Landing and loading strip.
+    - **Status.** The ports half is written and checked, not yet loaded or tried in a ship. The door actions on the same throws did not change.
+    - **Before the load [seen]:** `validate_actionmaps.py` against the saved profile of 12:47 PM that day lists both new actions as `NOT-IN-EXPORT` and nothing else new (126 OK, 0 mismatch, 0 input-diff, 0 leftover). After the next load and quit, both should be listed as `OK` on their buttons: they differ from stock, so the export holds them.
+    - **LIVE-day check for 5.0 [PTU, provisional]:** on the PTU build `5.0.203.25460` (change 13329268, its `Data.p4k` of 2026-12-01 2:20 PM), `gamedata.py check --p4k <PTU>\Data.p4k` gives 127 OK and 6 `WRONG-MAP`: the four door actions and both port actions are defined in `seat_general` there, not in `spaceship_general` (queue task T138 found the nine door and port actions moved in that build's catalog). On that build the game would drop all six, and toggle A would do nothing. Nothing was changed on it. On LIVE day, run `check` first; if the six are still in `seat_general`, which actionmap they go in is the user's binding decision (`seat_general` is live in every operator mode, §5).

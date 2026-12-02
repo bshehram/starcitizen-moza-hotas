@@ -61,7 +61,7 @@
     {"where": "AP key (hold)", "controls": ["js2 10"], "press": "hold", "status": "flown", "note": "Autoland: confirmed in flight by the user on 2026-11-28, after the Golem runs of 2026-11-27 (CLAUDE.md section 4 and reference/ISSUES.md item 23)."},
     {"where": "AP key (tap)", "controls": ["js2 10"], "press": "tap", "status": "unverified", "note": "Docking, added 2026-11 for the Liberator's docking collar (reference/ISSUES.md item 12): never tried, by the user's report of 2026-11-28."},
     {"where": "Gear lever up / down", "controls": ["js2 29", "js2 30"]},
-    {"where": "Toggle A up / down", "controls": ["js2 25", "js2 26"], "note": "On the Liberator, opening the garage doors vents that space (CLAUDE.md section 11)."},
+    {"where": "Toggle A up / down", "controls": ["js2 25", "js2 26"], "status": "unverified", "note": "Since 2026-12-01 up also unlocks all ports and down locks them: not yet loaded or tried in a ship (reference/ISSUES.md item 32). On the Liberator, opening the garage doors vents that space (CLAUDE.md section 11)."},
     {"where": "Right Module switch forward / rest", "controls": ["js2 50", "js2 49"]},
     {"where": "Right Module switch back", "controls": ["js2 51"]},
     {"where": "Top mini-stick press (hold)", "controls": ["js1 29"], "status": "flown", "note": "Confirmed in flight 2026-11-26 (reference/ISSUES.md item 24)."},

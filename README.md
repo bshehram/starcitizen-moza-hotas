@@ -3,7 +3,7 @@
 [![XML parsing](https://img.shields.io/badge/XML_parsing-passing-brightgreen)](MOZA.xml)
 [![Validated](https://img.shields.io/badge/validated-against_4.10_game_data-brightgreen)](#status)
 [![Star Citizen](https://img.shields.io/badge/Star_Citizen-Alpha_4.10.3-1f6fb2)](https://robertsspaceindustries.com/)
-[![Bindings](https://img.shields.io/badge/bindings-119_%2B_12_clears-informational)](MOZA.xml)
+[![Bindings](https://img.shields.io/badge/bindings-121_%2B_12_clears-informational)](MOZA.xml)
 [![Devices](https://img.shields.io/badge/devices-MHG_%C2%B7_AB6_%C2%B7_MTQ-orange)](#requirements)
 [![Platform](https://img.shields.io/badge/platform-Windows_%7C_DirectInput-lightgrey)](#requirements)
 [![License: MIT](https://img.shields.io/badge/license-MIT-success)](LICENSE)
@@ -180,7 +180,7 @@ setup for a fresh Windows install.
 ## Status
 
 - **XML parsing — passing.** `MOZA.xml` is well-formed (`xmllint --noout MOZA.xml` is clean):
-  131 actions, each with one `<rebind>`, across 21 action maps — 119 bindings plus 12 clears
+  133 actions, each with one `<rebind>`, across 21 action maps — 121 bindings plus 12 clears
   (10 of game defaults, and 2 that empty slots an earlier version of the profile filled). The
   game keeps a single joystick input per action, so no action carries two.
   Buttons that appear in several maps (the trigger, rocker and stick hats) are intentional
@@ -218,6 +218,9 @@ setup for a fresh Windows install.
   were loaded that afternoon and the game accepted every entry; neither has been reported from a
   flight yet. The same day the scan-angle buttons were tried in a ship: the stick's lower hat up
   narrows the scan cone and down widens it, the opposite of what the game's labels suggest.
+  On December 1 the MTQ's toggle A gained the ports: up now also unlocks all ports, and down
+  also locks them, beside the doors it already unlocked and opened, or closed and locked. That
+  change is written and checked against the game data, but not yet loaded or tried in a ship.
 
 > Badges are self-reported — this is my personal config repo, not a CI'd codebase. The XML
 > "passing" claim is reproducible locally with the `xmllint` command above, and the game-data
