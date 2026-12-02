@@ -299,6 +299,13 @@ POWER_LAMPS = (("main", "Main"), ("weapons", "Wpn"), ("thrusters", "Thr"), ("shi
 GEAR_WORDS = {"up": ("Up", None), "down": ("Down", None), "moving": ("Moving", "warn")}
 VTOL_WORDS = {"in": ("In", None), "out": ("Out", None), "moving": ("Moving", "warn")}
 ON_OFF = {True: ("On", None), False: ("Off", None)}     # the lights and LAMP: neither is a warning
+# The master mode's words (stage M1; readouts._master has the rule): this table's own strings, so
+# nothing the stream sent is ever the text.
+MASTER_WORDS = {"SCM": "SCM", "NAV": "NAV"}
+# The ships table's kind for a vehicle that has no master mode (review T169, finding 1): in one,
+# the rule's lights and power flags would still say SCM. Read as the strip reads the table
+# (`_seat_ship_name`); a class the table does not know keeps the rule.
+GROUND_KIND = "ground vehicle"
 
 
 def readouts(ctx):
@@ -311,10 +318,16 @@ def readouts(ctx):
     sh = m.get("ship")
     return {"stale": m.get("stale") is True, "verified": m.get("verified") is True,
             "balance": _figure(m.get("balance"), MAX_BALANCE),
-            "ship": _ship_readouts(sh) if isinstance(sh, dict) else None}
+            "ship": _ship_readouts(sh, _ground_vehicle(ctx)) if isinstance(sh, dict) else None}
 
 
-def _ship_readouts(sh):
+def _ground_vehicle(ctx):
+    """Whether the stream's vehicle class is one the ships table calls a ground vehicle."""
+    cls = ctx.f.stream_class
+    return bool(cls) and (ctx.ref.ship(cls) or {}).get("kind") == GROUND_KIND
+
+
+def _ship_readouts(sh, ground=False):
     power = sh.get("power") if isinstance(sh.get("power"), dict) else {}
     speed = sh.get("speed")
     qt = sh.get("qt_fuel")
@@ -329,6 +342,7 @@ def _ship_readouts(sh):
                        {"text": "Decoupled", "tone": "warn"} if sh.get("coupled") is False else None),
             "lights": _on_off(sh.get("lights")),
             "lamp": _on_off(sh.get("lamp")),
+            "mode": _mode(None if ground else sh.get("master")),
             "power": [{"label": label, "on": power.get(key) is True} for key, label in POWER_LAMPS],
             "decoys": _figure(sh.get("decoys"), MAX_COUNT),
             "noise": _figure(sh.get("noise"), MAX_COUNT)}
@@ -362,6 +376,15 @@ def _state_words(v, table):
 
 def _number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _mode(v):
+    """The MODE cell: the master mode's word, or null text when it is not known (and in a ground
+    vehicle, which has none: `_ground_vehicle`). `operator` is
+    always null until stage M2 reads the rig, and the composite words ("SCM/GUN") are stage M3's.
+    Always an object, so the page has one shape to draw."""
+    word = MASTER_WORDS.get(v) if isinstance(v, str) else None
+    return {"text": word, "master": word, "operator": None}
 
 
 def _on_off(v):

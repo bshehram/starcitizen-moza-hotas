@@ -63,15 +63,43 @@ VTOL = {"RETRACTED": "in", "DEPLOYED": "out", "RETRACTING": "moving", "DEPLOYING
 POWER = (("main", ("power_powerplants",)), ("weapons", ("power_weapons",)),
          ("thrusters", ("power_engines",)),
          ("shields", ("power_shield_generators", "power_shield_emitters")))
+# The master mode (stage M1, dashboard/design/modes/MODES.md §2, "The master rule"). This build's
+# stream has no field for it [game: the layout of 4.10.201], so it is read from the quantum drive's
+# warning light and the power flags: `warn_qdrv` lit with both shield power flags off and the
+# engines or the power plant on is NAV; `warn_qdrv` OFF with the shield generators, the shield
+# emitters or the engines powered is SCM; anything else is not known. Seen once: the Golem,
+# recording 1 of 2026-11-27 (on its own clock: SCM from 207.75 s, when the shields powered up; the
+# light on at 231.03 s and the shield power off 0.17 s later, so neither word for that moment; NAV
+# to 433.35 s, the engines and the power plant on throughout, then SCM) [seen 2026-11-27,
+# recordings; ref: CSR NOTES.md, "NAV mode shows as shld OFF with qdrv NOMINAL"]; [verify] in
+# other ships. A powered ship that is not flight ready (the power plant alone, every light OFF)
+# is not known, never SCM; a lit light with nothing powered (a fault light, or a snapshot without
+# the power message) is not known, never NAV; a quantum-drive warning in SCM with the shields up is
+# not known either. Accepted, as no recording has them (review T169, finding 6): a quantum-drive
+# fault in SCM with the shields off reads NAV, and NAV with the quantum drive's light dark and the
+# engines on reads SCM. A ground vehicle has no master mode: the view drops the word for a class
+# the ships table calls one (`views._mode`); this module has no table.
+QDRV_LIT = ("NOMINAL", "MINOR_FLASHING", "MINOR_ON", "MAJOR_FLASHING", "MAJOR_ON")
+# 5.0's own field (`vehicle.state.master_mode.mode`, NAVIGATION, SCM or STEALTH [ref: CSR's 5.0
+# layout]) decides alone for a snapshot that carries it: any other value (STEALTH, or the
+# `master_mode` message sent without its mode, which the table reads as None) is not known, never
+# the rule's guess. A snapshot without the reading falls back to the rule: on 4.10, whose layout
+# lacks the field, and on a build that declares it whenever a snapshot has no `master_mode`
+# message (the table drops a reading whose parent message is missing) [verify on 5.0].
+MASTER_MODES = {"NAVIGATION": "NAV", "SCM": "SCM"}
+# The stream's event that starts the operator mode afresh (MODES.md §2, "The operator rule"; read
+# by stage M2): counted in the model as `seat_entries`, never kept.
+SEAT_EVENT = "ACTOR_ENTER_SEAT"
 # Every reading the model is made from: `verified` is True only when the user has compared all
 # of them with the cockpit (telemetry_readings.VERIFIED), so the readings checked so far (decoys and
 # noise on 2026-12-01, most of the band on 2026-12-02) leave it False: QT fuel, the main power
-# lamp and the readings behind the seat and the jump rule are not checked.
+# lamp, the readings behind the seat and the jump rule, and the master mode's are not checked.
+# `warn_shld` is not used: the shield power flags say the same, and the rule reads them.
 USED = ("balance_auec", "locomotion", "in_vehicle", "crew_role", "vehicle_class", "speed_mps",
         "speed_limiter", "esp", "fuel_hydrogen_frac", "fuel_quantum_frac", "gear", "vtol",
         "coupled", "lights_on", "light_amplification",
         "power_powerplants", "power_weapons", "power_engines", "power_shield_generators",
-        "power_shield_emitters", "decoys", "noise")
+        "power_shield_emitters", "decoys", "noise", "warn_qdrv", "master_mode")
 
 
 # --------------------------------------------------------------------------- the model
@@ -81,18 +109,35 @@ def clean(snapshot, vtol_ok=False):
     `locomotion`, no balance and no vehicle part. Pure; never raises.
 
         {"seat": "pilot" | "seat" | "foot" | None, "balance": int or None,
-         "verified": bool, "stale": False,
+         "verified": bool, "stale": False, "seat_entries": int,
          "ship": None or {"class", "speed", "jump", "fuel", "qt_fuel", "gear", "vtol", "coupled",
-                          "lights", "lamp",
+                          "lights", "lamp", "master",
                           "power": {"main", "weapons", "thrusters", "shields"},
                           "decoys", "noise"}}
 
-    `vtol_ok`: show the VTOL state (`Readouts` says when). dashboard/STATE.md, "`readouts`",
+    `vtol_ok`: show the VTOL state (`Readouts` says when). `seat_entries` is 0 here: one snapshot
+    carries no count, and `Readouts.sample()` puts its own in. dashboard/STATE.md, "`readouts`",
     has each value's range and words."""
     try:
         return _clean(snapshot, vtol_ok is True, False)
     except Exception:                      # noqa: BLE001 - hostile data never reaches the caller
         return None
+
+
+def _master(r):
+    """The master mode from one snapshot's readings: "SCM", "NAV" or None (QDRV_LIT and
+    MASTER_MODES above have the rule and how it is known). Pure."""
+    if "master_mode" in r:                 # a snapshot carrying 5.0's field: it alone decides
+        return _word(r.get("master_mode"), MASTER_MODES)
+    qdrv = r.get("warn_qdrv")
+    shields = r.get("power_shield_generators") is True or r.get("power_shield_emitters") is True
+    engines = r.get("power_engines") is True
+    if qdrv == "OFF":
+        return "SCM" if shields or engines else None
+    powered = engines or r.get("power_powerplants") is True
+    if isinstance(qdrv, str) and qdrv in QDRV_LIT and not shields and powered:
+        return "NAV"
+    return None
 
 
 def _clean(snapshot, vtol_ok, hide_ship):
@@ -131,12 +176,13 @@ def _clean(snapshot, vtol_ok, hide_ship):
                 "coupled": _bool(r.get("coupled")),
                 "lights": _bool(r.get("lights_on")),
                 "lamp": _bool(r.get("light_amplification")),
+                "master": _master(r),
                 "power": {k: all(r.get(n) is True for n in names) for k, names in POWER},
                 "decoys": _int(r.get("decoys"), MAX_COUNT),
                 "noise": _int(r.get("noise"), MAX_COUNT)}
     return {"seat": seat, "balance": balance,
             "verified": all(n in telemetry_readings.VERIFIED for n in USED),
-            "stale": False, "ship": ship}
+            "stale": False, "seat_entries": 0, "ship": ship}
 
 
 def _word(v, table):
@@ -230,6 +276,7 @@ class Readouts:
         self._vehicle = None          # that vehicle's key (`_key`)
         self._vtol_moved = False      # the stream has shown its VTOL other than DEPLOYED
         self._events = 0              # stream events taken (counted, not used: BUILD-HISTORY §4 item 15)
+        self._seat_entries = 0        # of them, ACTOR_ENTER_SEAT: the model's `seat_entries` (stage M1)
         if reader is None:
             reader = telemetry.TelemetryReader(exe_path=exe_path, cache_path=cache_path,
                                                game_running=self.allowed, cache_write=cache_write,
@@ -277,9 +324,15 @@ class Readouts:
     # -- the model -----------------------------------------------------------
 
     def sample(self):
-        """The model now, or None. Call once a second."""
+        """The model now, or None. Call once a second. Its `seat_entries` is the number of
+        ACTOR_ENTER_SEAT events this object has taken from the stream, ever: a count only, so a
+        caller (stage M2's operator mode) sees a seat entry as the number moving; the events
+        themselves are never kept."""
         events = self._reader.take_events()
-        self._events += len(events) if isinstance(events, list) else 0
+        if isinstance(events, list):
+            self._events += len(events)
+            self._seat_entries += sum(1 for e in events
+                                      if isinstance(e, dict) and e.get("name") == SEAT_EVENT)
         m, snap = None, None
         if self._on:
             snap, age = self._reader.latest()
@@ -293,6 +346,8 @@ class Readouts:
         if snap is None and m is None:      # no stream, the gate shut, or silent past HOLD_S
             self._fresh = None
             self._forget_vehicle()
+        if m is not None:
+            m = dict(m, seat_entries=self._seat_entries)
         if m != self.model:
             self.model = m
             self.version += 1

@@ -32,9 +32,9 @@ from scdash import telemetry_readings as tr
 from scdash.words import ship_class
 
 NAMES = timeline.load_names()
-MODEL_KEYS = {"seat", "balance", "verified", "stale", "ship"}
+MODEL_KEYS = {"seat", "balance", "verified", "stale", "seat_entries", "ship"}
 SHIP_KEYS = {"class", "speed", "jump", "fuel", "qt_fuel", "gear", "vtol", "coupled", "lights", "lamp",
-             "power", "decoys", "noise"}
+             "master", "power", "decoys", "noise"}
 POWER_KEYS = {"main", "weapons", "thrusters", "shields"}
 BALANCE = 4321987                            # invented
 # The readings the user has compared with the cockpit (telemetry_readings.VERIFIED): the countermeasure
@@ -49,27 +49,41 @@ CHECKED = frozenset({"decoys", "noise",
                      "light_amplification", "power_weapons", "power_engines",
                      "power_shield_generators", "power_shield_emitters", "balance_auec"})
 # What readouts.USED holds that the user has not compared: QT fuel, the main power lamp, the seat
-# and the vehicle's class, and the jump rule's two flags.
+# and the vehicle's class, the jump rule's two flags, and since stage M1 the master mode's
+# quantum-drive light and 5.0's master mode field (`warn_shld` is not used: MODES.md §2, T166 F5).
 NOT_CHECKED = {"fuel_quantum_frac", "power_powerplants", "locomotion", "in_vehicle", "crew_role",
-               "vehicle_class", "speed_limiter", "esp"}
+               "vehicle_class", "speed_limiter", "esp", "warn_qdrv", "master_mode"}
 
 
 # --------------------------------------------------------------------------- synthetic stream
 
-def _schema_with_role():
+def _schema_with_role(master_mode=False):
     """The fake's schema (build 4.10.201's names and numbers) plus `actor.state.crew_role`,
-    which the fake leaves out: the seat rule needs it. Built through the fake's own helpers."""
+    which the fake leaves out: the seat rule needs it. Built through the fake's own helpers.
+    `master_mode` also declares a 5.0-style `vehicle.state.master_mode` message (`mode`,
+    NAVIGATION, SCM or STEALTH [ref: CSR's 5.0 layout]; the field numbers are invented)."""
     real_m, real_f = fake.mdesc, fake.file_desc
 
     def mdesc(name, fields, *a, **k):
         if name == "ActorState":
             fields = list(fields) + [fake.fdesc("crew_role", 2, proto.T_ENUM, "ActorCrewRole")]
+        if name == "VehicleState" and master_mode:
+            fields = list(fields) + [fake.fdesc("master_mode", 12, proto.T_MESSAGE, "VehicleMasterMode",
+                                                optional=len(k.get("oneofs", ())))]
+            k = dict(k, oneofs=tuple(k.get("oneofs", ())) + ("_master_mode",))
         return real_m(name, fields, *a, **k)
 
     def file_desc(name, messages=(), enums=(), *a, **k):
         if name.endswith("types.proto"):
             enums = list(enums) + [fake._enum("ActorCrewRole", "ACTOR_CREW_ROLE_",
                                               ("UNSPECIFIED", "PILOT", "GUNNER", "CREW"))]
+            if master_mode:
+                messages = list(messages) + [real_m(
+                    "VehicleMasterMode",
+                    [fake.fdesc("mode", 1, proto.T_ENUM, "VehicleMasterMode.MasterMode"),
+                     fake.fdesc("spooled", 2, proto.T_BOOL)],
+                    enums=[fake._enum("MasterMode", "MASTER_MODE_",
+                                      ("UNSPECIFIED", "NAVIGATION", "SCM", "STEALTH"))])]
         return real_f(name, messages, enums, *a, **k)
 
     with mock.patch.object(fake, "mdesc", mdesc), mock.patch.object(fake, "file_desc", file_desc):
@@ -104,11 +118,12 @@ POWER_ALL = ("powerplants", "engines", "weapons", "life_support", "sensors", "sh
 
 def ship_msg(entity="TEST_Golem_1000", cls="DRAK_Golem", speed=0.0, fuel=None, gear="DEPLOYED",
              vtol="DEPLOYED", coupled=True, limiter=False, esp=True, power=(), cm=(48, 5),
-             lights=None, lamp=None, qt=None):
+             lights=None, lamp=None, qt=None, annun=None):
     """The vehicle and weapons parts. `coupled` False sends `ifcs_coupled` empty, as the game
     does when decoupled [seen 2026-11-27, recordings]. `lights`, `lamp` and `qt` (the quantum
     fuel) None send nothing, which proto3 reads as off, off and 0: as the recordings show the
-    quantum fuel, never sent [seen 2026-11-27]."""
+    quantum fuel, never sent [seen 2026-11-27]. `annun`, the warning lights by short name
+    ({"qdrv": "OFF", "shld": "NOMINAL"}); None sends no annunciator message at all."""
     instruments = {"speed": speed}
     if fuel is not None:
         instruments["hydrogen_fuel"] = fuel
@@ -129,6 +144,8 @@ def ship_msg(entity="TEST_Golem_1000", cls="DRAK_Golem", speed=0.0, fuel=None, g
           "power": {p: True for p in power}}
     if lights is not None:
         vs["lights_enabled"] = lights
+    if annun is not None:
+        vs["annunciators"] = dict(annun)
     return {"vehicle": {"state": vs},
             "weapons": {"countermeasures": [{"type": "DECOY", "amount": cm[0]},
                                             {"type": "NOISE", "amount": cm[1]}]}}
@@ -198,11 +215,11 @@ def held(reader=None, clock=None, on=True):
 def model(seat="pilot", cls="DRAK_Golem", stale=False, balance=BALANCE, **ship):
     """A model as clean() makes it (the board's input)."""
     sh = {"class": cls, "speed": 187, "jump": False, "fuel": 0.9964, "qt_fuel": None, "gear": "up",
-          "vtol": None, "coupled": True, "lights": True, "lamp": False,
+          "vtol": None, "coupled": True, "lights": True, "lamp": False, "master": "SCM",
           "power": {"main": True, "weapons": True, "thrusters": True, "shields": False},
           "decoys": 48, "noise": 5}
     sh.update(ship)
-    return {"seat": seat, "balance": balance, "verified": False, "stale": stale,
+    return {"seat": seat, "balance": balance, "verified": False, "stale": stale, "seat_entries": 0,
             "ship": sh if seat in ("pilot", "seat") else None}
 
 
@@ -250,6 +267,7 @@ class CleanTest(unittest.TestCase):
         self.assertEqual(m["ship"], {"class": "DRAK_Golem", "speed": 187, "jump": False, "fuel": 0.9964,
                                      "qt_fuel": None, "gear": "up", "vtol": "in", "coupled": True,
                                      "lights": False, "lamp": False,       # not sent: proto3's false
+                                     "master": None,                       # no warning lights sent
                                      "power": {"main": True, "weapons": True, "thrusters": True,
                                                "shields": False},     # the emitters are off
                                      "decoys": 48, "noise": 5})
@@ -308,6 +326,11 @@ class CleanTest(unittest.TestCase):
                 for k in ("coupled", "lights", "lamp"):
                     self.assertEqual(sh[k], v if isinstance(v, bool) else None, k)
                 self.assertEqual(sh["power"], {k: v is True for k in POWER_KEYS})
+                # `master_mode` is in the readings (a hostile value), so it alone decides: never known.
+                self.assertIsNone(sh["master"])
+                r2 = dict(r)
+                del r2["master_mode"]                           # the rule, on the hostile light
+                self.assertIsNone(ro.clean({"readings": r2})["ship"]["master"])
         # Numbers are not flags (review T136, F4: 1 and 0 passed for a bool unseen): coupled, lights, LAMP.
         for v in (1, 0, 1.0, 0.0, -1, 2):
             r = {"in_vehicle": True, "locomotion": "SEATED", "crew_role": "PILOT",
@@ -414,12 +437,12 @@ class ScriptedStreamTest(unittest.TestCase):
             ("first vehicle message, partial", seated(esp=False, cm=(0, 0)), False,
              {"seat": "pilot", "ship": {"class": "DRAK_Golem", "speed": 0, "jump": False, "fuel": None,
                                         "qt_fuel": None, "gear": "down", "vtol": None, "coupled": True,
-                                        "lights": False, "lamp": False,
+                                        "lights": False, "lamp": False, "master": None,
                                         "power": dict.fromkeys(POWER_KEYS, False), "decoys": 0, "noise": 0}}),
             ("power on", seated(fuel=1.0, vtol="RETRACTED", power=POWER_ALL), True,
              {"seat": "pilot", "ship": {"class": "DRAK_Golem", "speed": 0, "jump": False, "fuel": 1.0,
                                         "qt_fuel": None, "gear": "down", "vtol": "in", "coupled": True,
-                                        "lights": False, "lamp": False,
+                                        "lights": False, "lamp": False, "master": None,   # no lights sent
                                         "power": dict.fromkeys(POWER_KEYS, True), "decoys": 48, "noise": 5}}),
             ("NAV mode: shields off", seated(fuel=0.9990, vtol="RETRACTED", power=on), True,
              {"ship.power": {"main": True, "weapons": True, "thrusters": True, "shields": False}}),
@@ -445,6 +468,199 @@ class ScriptedStreamTest(unittest.TestCase):
                     for part in k.split("."):
                         got = got[part]
                     self.assertEqual(got, v, k)
+
+
+# --------------------------------------------------------------------------- 2b. the master mode
+
+# The ten warning lights as recording 1 first sent them, seated, the power plant on, nothing else
+# [seen 2026-11-27, recordings; .claude/scbot/notes/T164/capdiff.txt, t = 190.72 s].
+LIGHTS_SEATED = {"pwr": "NOMINAL", "wpn": "OFF", "thr": "OFF", "shld": "OFF", "cool": "OFF",
+                 "qdrv": "OFF", "radr": "OFF", "prox": "NOMINAL", "hit": "NOMINAL", "misl": "NOMINAL"}
+LIT = ("NOMINAL", "MINOR_FLASHING", "MINOR_ON", "MAJOR_FLASHING", "MAJOR_ON")
+
+
+def lights(**kw):
+    out = dict(LIGHTS_SEATED)
+    out.update(kw)
+    return out
+
+
+def with_master_mode(s, value):
+    """A snapshot as a build that declares 5.0's `vehicle.state.master_mode.mode` would give it:
+    the reading in the readings (the fake's layout is 4.10's, which has no such field)."""
+    return dict(s, readings=dict(s["readings"], master_mode=value))
+
+
+class MasterModeTest(unittest.TestCase):
+    """Stage M1: `ship.master` by MODES.md §2's rule as amended after review T166 (finding 5)."""
+
+    def master(self, obj, mode=None, has_mode=False):
+        s = snap(obj)
+        if has_mode:
+            s = with_master_mode(s, mode)
+        m = ro.clean(s)
+        self.assertEqual(set(m), MODEL_KEYS)
+        return m["ship"]["master"] if m["ship"] is not None else "no ship"
+
+    def test_every_row_of_the_rule(self):
+        shields = ("powerplants", "shield_generators", "shield_emitters")
+        cases = [
+            ("all off: no power, every light OFF", dict(power=(), annun=lights(pwr="OFF", prox="OFF",
+                                                                              hit="OFF", misl="OFF")), None),
+            ("power plant only, not flight ready", dict(power=("powerplants",), annun=lights()), None),
+            ("power plant, weapons and coolers: still not flight ready",
+             dict(power=("powerplants", "weapons", "coolers", "life_support", "sensors"), annun=lights()), None),
+            ("qdrv OFF, shields on", dict(power=shields, annun=lights(shld="NOMINAL")), "SCM"),
+            ("qdrv OFF, shield generators alone", dict(power=("shield_generators",), annun=lights()), "SCM"),
+            ("qdrv OFF, shield emitters alone", dict(power=("shield_emitters",), annun=lights()), "SCM"),
+            ("qdrv OFF, engines only (the AB6 wing cut the shields)",
+             dict(power=("powerplants", "engines"), annun=lights()), "SCM"),
+            ("qdrv OFF, everything on", dict(power=POWER_ALL, annun=lights(shld="NOMINAL", thr="NOMINAL")), "SCM"),
+            ("qdrv NOMINAL, shields off: NAV", dict(power=("powerplants", "engines", "weapons"),
+                                                    annun=lights(qdrv="NOMINAL")), "NAV"),
+            ("qdrv MAJOR_ON, shields off", dict(power=("powerplants", "engines"), annun=lights(qdrv="MAJOR_ON")), "NAV"),
+            ("qdrv lit, the power plant alone", dict(power=("powerplants",), annun=lights(qdrv="NOMINAL")), "NAV"),
+            ("qdrv lit, the engines alone", dict(power=("engines",), annun=lights(qdrv="NOMINAL")), "NAV"),
+            # review T169, finding 5: NAV needs the engines or the power plant on
+            ("qdrv lit, nothing powered (a fault light)", dict(power=(), annun=lights(qdrv="NOMINAL")), None),
+            ("qdrv lit, weapons and coolers only", dict(power=("weapons", "coolers", "life_support", "sensors"),
+                                                       annun=lights(qdrv="MAJOR_ON")), None),
+            ("qdrv NOMINAL with the shields on (a quantum drive warning in SCM)",
+             dict(power=POWER_ALL, annun=lights(qdrv="NOMINAL", shld="NOMINAL")), None),
+            ("qdrv MAJOR_ON with the shield generators on", dict(power=("engines", "shield_generators"),
+                                                               annun=lights(qdrv="MAJOR_ON")), None),
+            ("qdrv MINOR_ON with the shield emitters on", dict(power=("engines", "shield_emitters"),
+                                                             annun=lights(qdrv="MINOR_ON")), None),
+            ("qdrv missing: no warning lights sent", dict(power=POWER_ALL, annun=None), None),
+            ("qdrv not sent in the message (UNSPECIFIED)",
+             dict(power=POWER_ALL, annun={k: v for k, v in lights().items() if k != "qdrv"}), None),
+        ]
+        for name, kw, want in cases:
+            with self.subTest(case=name):
+                self.assertEqual(self.master(seated(**kw)), want)
+        for state in LIT:
+            with self.subTest(qdrv=state):
+                self.assertEqual(self.master(seated(power=("powerplants", "engines"), annun=lights(qdrv=state))), "NAV")
+                self.assertIsNone(self.master(seated(power=POWER_ALL, annun=lights(qdrv=state))))
+                self.assertIsNone(self.master(seated(power=(), annun=lights(qdrv=state))))
+        # Each seat of a ship has it; no ship part, no master (the block's ship is null).
+        self.assertEqual(self.master(seated("GUNNER", power=POWER_ALL, annun=lights())), "SCM")
+        self.assertEqual(self.master(dict(ship_msg(power=POWER_ALL, annun=lights()), actor=actor("ON_FOOT"))),
+                         "no ship")
+        self.assertEqual(self.master({"actor": actor("SEATED")}), "no ship")
+
+    def test_the_readings_alone(self):
+        """The rule on readings as the table gives them, the cases the fake's encoder cannot send."""
+        def m(**r):
+            base = {"locomotion": "SEATED", "in_vehicle": True, "crew_role": "PILOT"}
+            base.update(r)
+            return ro.clean({"readings": base})["ship"]["master"]
+        self.assertEqual(m(warn_qdrv="OFF", power_engines=True), "SCM")
+        self.assertIsNone(m(warn_qdrv=None, power_engines=True))           # UNSPECIFIED, after the table
+        self.assertIsNone(m(power_engines=True, power_shield_generators=True))   # no light at all
+        # A light in no known lit state is not lit, the ship powered as NAV needs it.
+        self.assertIsNone(m(warn_qdrv="UNSPECIFIED", power_engines=True, power_powerplants=True))
+        self.assertIsNone(m(warn_qdrv="BLINKING_BLUE", power_engines=True, power_powerplants=True))
+        self.assertIsNone(m(warn_qdrv=4, power_engines=True, power_powerplants=True))   # an enum number
+        self.assertIsNone(m(warn_qdrv="off", power_engines=True))
+        self.assertIsNone(m(warn_qdrv="NOMINAL ", power_engines=True))
+        self.assertIsNone(m(warn_qdrv="OFF", power_engines=1, power_shield_generators="True"))   # not flags
+        self.assertEqual(m(warn_qdrv="NOMINAL", power_engines=True, power_shield_generators=1,
+                           power_shield_emitters="yes"), "NAV")
+        self.assertIsNone(m(warn_qdrv="OFF", power_powerplants=True, power_weapons=True))
+        # NAV needs the engines or the power plant, as flags (review T169, finding 5).
+        self.assertEqual(m(warn_qdrv="NOMINAL", power_powerplants=True), "NAV")
+        self.assertEqual(m(warn_qdrv="NOMINAL", power_engines=True), "NAV")
+        self.assertIsNone(m(warn_qdrv="NOMINAL"))                            # no power message at all
+        self.assertIsNone(m(warn_qdrv="NOMINAL", power_powerplants=1, power_engines="True"))
+        self.assertIsNone(m(warn_qdrv="NOMINAL", power_weapons=True, power_coolers=True))
+
+    def test_5_0s_own_field_decides_alone(self):
+        rule_scm = seated(power=POWER_ALL, annun=lights(shld="NOMINAL"))         # the rule: SCM
+        rule_nav = seated(power=("powerplants", "engines"), annun=lights(qdrv="NOMINAL"))   # the rule: NAV
+        rule_none = seated(power=("powerplants",), annun=lights())               # the rule: not known
+        for obj in (rule_scm, rule_nav, rule_none, seated(annun=None)):
+            self.assertEqual(self.master(obj, "NAVIGATION", True), "NAV")
+            self.assertEqual(self.master(obj, "SCM", True), "SCM")
+            # STEALTH, nothing sent (UNSPECIFIED is None after the table), or anything else: not known,
+            # never the rule's guess.
+            for v in ("STEALTH", None, "NAV", "scm", "Navigation", 1, True, "", "SCM ", ["SCM"], {"mode": "SCM"}):
+                self.assertIsNone(self.master(obj, v, True), repr(v))
+        # 5.0 NAVIGATION over a quantum drive light that is OFF with the shields on.
+        self.assertEqual(self.master(rule_scm, "NAVIGATION", True), "NAV")
+        # On 4.10 the field is not declared: the name is not in the readings, and the rule decides.
+        self.assertIn("master_mode", READINGS.missing)
+        self.assertNotIn("master_mode", snap(rule_scm)["readings"])
+        self.assertEqual(self.master(rule_scm), "SCM")
+        self.assertEqual(self.master(rule_nav), "NAV")
+
+    def test_5_0s_field_decides_only_for_a_snapshot_that_carries_it(self):
+        """Review T169, finding 2: on a layout that declares `vehicle.state.master_mode`, the
+        readings table drops the reading when a snapshot has no `master_mode` message, so that
+        snapshot falls back to the rule; a message sent without its mode reads None, and decides."""
+        schema = _schema_with_role(master_mode=True)
+        readings = tr.Readings(schema, fake.RESPONSE)
+        self.assertNotIn("master_mode", readings.missing)
+
+        def master(obj, mm=None):
+            obj = json.loads(json.dumps(obj))
+            if mm is not None:
+                obj["vehicle"]["state"]["master_mode"] = mm
+            s = readings.build(schema.decode(fake.RESPONSE, fake.encode(schema, fake.RESPONSE, obj)))
+            s.pop("events", None)
+            return ro.clean(s)["ship"]["master"]
+        rule_scm = seated(power=POWER_ALL, annun=lights(shld="NOMINAL"))
+        rule_nav = seated(power=("powerplants", "engines"), annun=lights(qdrv="NOMINAL"))
+        self.assertEqual(master(rule_scm), "SCM")                     # no message: the rule
+        self.assertEqual(master(rule_nav), "NAV")
+        self.assertEqual(master(rule_scm, {"mode": "NAVIGATION"}), "NAV")
+        self.assertEqual(master(rule_nav, {"mode": "SCM"}), "SCM")
+        self.assertIsNone(master(rule_scm, {"mode": "STEALTH"}))
+        self.assertIsNone(master(rule_scm, {"spooled": True}))        # the message, no mode: None
+        self.assertIsNone(master(rule_nav, {"spooled": True}))
+
+    def test_recording_1s_change_points_in_order(self):
+        """Recording 1's change points (capdiff.txt, the Golem, 2026-11-27) as synthetic snapshots,
+        each with what the snapshot then held; the times are capdiff.txt's, which counts from the
+        recording's first message (0.094 s in). The light comes on 0.17 s before the shield power goes
+        off (230.94 to 231.11 s): a quantum drive light with a shield flag on is not known, so the
+        word is null for that moment between SCM and NAV."""
+        plant = ("powerplants", "coolers")
+        ready = plant + ("life_support", "sensors", "shield_emitters", "shield_generators", "weapons")
+        flying = ready + ("engines",)
+        nav = tuple(p for p in flying if not p.startswith("shield"))
+        steps = [
+            (0.00, {"actor": actor("ON_FOOT")}, "no ship"),
+            (176.66, {"actor": actor("SEATED")}, "no ship"),
+            (190.72, seated(power=plant, annun=lights()), None),
+            (207.48, seated(power=plant, annun=lights(radr="NOMINAL", thr="MAJOR_ON")), None),
+            (207.59, seated(power=plant, annun=lights(radr="NOMINAL", shld="MAJOR_ON")), None),
+            (207.66, seated(power=ready, annun=lights(radr="NOMINAL", shld="MAJOR_ON", wpn="MAJOR_ON")), "SCM"),
+            (209.51, seated(power=flying, annun=lights(radr="NOMINAL", shld="MAJOR_ON", wpn="NOMINAL")), "SCM"),
+            (212.48, seated(power=flying, annun=lights(radr="NOMINAL", shld="NOMINAL", wpn="NOMINAL")), "SCM"),
+            (230.94, seated(power=flying, annun=lights(radr="NOMINAL", qdrv="NOMINAL", wpn="NOMINAL")), None),
+            (231.11, seated(power=nav, annun=lights(radr="NOMINAL", qdrv="NOMINAL", wpn="NOMINAL")), "NAV"),
+            (281.75, seated(power=nav, limiter=True, esp=False,
+                            annun=lights(radr="NOMINAL", qdrv="NOMINAL", wpn="NOMINAL", thr="MAJOR_ON")), "NAV"),
+            (289.26, seated(power=nav, limiter=True, esp=False,
+                            annun=lights(radr="NOMINAL", qdrv="NOMINAL", wpn="NOMINAL", thr="NOMINAL")), "NAV"),
+            (428.88, seated(power=nav, annun=lights(radr="NOMINAL", qdrv="NOMINAL", wpn="NOMINAL", thr="NOMINAL")), "NAV"),
+            (433.26, seated(power=flying, annun=lights(radr="NOMINAL", shld="MAJOR_ON", wpn="NOMINAL",
+                                                       thr="NOMINAL")), "SCM"),
+            (433.59, seated(power=flying, annun=lights(radr="NOMINAL", shld="NOMINAL", wpn="NOMINAL",
+                                                       thr="NOMINAL")), "SCM"),
+        ]
+        got = []
+        for t, obj, want in steps:
+            with self.subTest(t=t):
+                self.assertEqual(self.master(obj), want)
+            got.append(self.master(obj))
+        words = [w for w in got if w in ("SCM", "NAV")]
+        changes = [w for i, w in enumerate(words) if i == 0 or w != words[i - 1]]
+        self.assertEqual(changes, ["SCM", "NAV", "SCM"])
+        self.assertEqual(next(t for (t, _, _), w in zip(steps, got) if w == "SCM"), 207.66)
+        self.assertEqual(next(t for (t, _, _), w in zip(steps, got) if w == "NAV"), 231.11)
+        self.assertEqual(steps[got.index("SCM", got.index("NAV"))][0], 433.26)
 
 
 # --------------------------------------------------------------------------- 3. Readouts
@@ -689,6 +905,47 @@ class ReadoutsTest(unittest.TestCase):
         r.sample()
         self.assertEqual(r.status()["events_seen"], 3)
 
+    def test_seat_entries_are_counted_in_the_model(self):
+        """Stage M1 for M2 (review T166, finding 8): the ACTOR_ENTER_SEAT events, counted in the
+        model's `seat_entries` over the object's life; the events themselves are kept nowhere."""
+        def ev(name):
+            return {"source": "telemetry", "kind": "telemetry." + str(name), "name": name, "t": 1.0}
+        r, rd, clock = held()
+        rd.snap, rd.age = snap(seated(power=POWER_ALL, annun=lights())), 0.0
+        self.assertEqual(r.sample()["seat_entries"], 0)
+        v = r.version
+        rd.events = [ev("ACTOR_ENTER_SEAT")]
+        m = r.sample()
+        self.assertEqual(m["seat_entries"], 1)
+        self.assertEqual(r.version, v + 1, "a seat entry alone moves the model")
+        rd.events = [ev("ACTOR_LEAVE_SEAT"), ev("ACTOR_ENTER_SEAT"), ev("ACTOR_SPAWN"), ev("ACTOR_ENTER_SEAT")]
+        self.assertEqual(r.sample()["seat_entries"], 3)
+        # Only the reader's own shape counts: the name, exactly.
+        rd.events = [{"kind": "telemetry.ACTOR_ENTER_SEAT"}, ev("actor_enter_seat"), ev(3), "ACTOR_ENTER_SEAT",
+                     None, ["ACTOR_ENTER_SEAT"], {"name": ["ACTOR_ENTER_SEAT"]}]
+        self.assertEqual(r.sample()["seat_entries"], 3)
+        rd.events = "ACTOR_ENTER_SEAT"                       # not a list: nothing counted
+        self.assertEqual(r.sample()["seat_entries"], 3)
+        self.assertEqual(r.status()["events_seen"], 12)
+        # Counted while no model is handed out (the gate shut), and carried by the next model.
+        r.allow(False)
+        rd.events = [ev("ACTOR_ENTER_SEAT")]
+        self.assertIsNone(r.sample())
+        r.allow(True, port=PORT)
+        self.assertEqual(r.sample()["seat_entries"], 4)
+        # A stale model carries the count too.
+        rd.snap, rd.age = None, 3.0
+        rd.events = [ev("ACTOR_ENTER_SEAT")]
+        m = r.sample()
+        self.assertEqual((m["stale"], m["seat_entries"]), (True, 5))
+        # Nothing of an event is in the model, the status or the board's payload.
+        text = json.dumps([m, r.status()])
+        self.assertNotIn("ACTOR", text)
+        st = run_a_state(BOARDED)
+        p = board.build(st, None, {}, st.session["last_t"] + 5, True, readouts=m)
+        self.assertIsNotNone(p["readouts"])
+        self.assertNotIn("seat_entries", json.dumps(p))
+
     def test_status_holds_no_reading_value(self):
         r, rd, clock = held()
         rd.snap, rd.age = snap(seated(entity="ZQENTITY_Unique_778899", cls="ZQCLASS_Unique",
@@ -811,8 +1068,9 @@ class Replay(StandIn):
 
 @unittest.skipUnless(len(_captures()) >= 2, "the user's two recordings are not here (dashboard/data/telemetry)")
 class RecordingsTest(unittest.TestCase):
-    """Sampled once a second, as the service will. Compares only the seat, the jump flag and the
-    coupled flag: nothing else from the recordings is asserted on, so no value can be printed."""
+    """Sampled once a second, as the service will. Compares only the seat, the jump flag, the
+    coupled flag and the master mode's word (stage M1): nothing else from the recordings is
+    asserted on, so no value can be printed."""
 
     def run_capture(self, name):
         caps = _captures()
@@ -830,7 +1088,8 @@ class RecordingsTest(unittest.TestCase):
             snap_, _ = rep.latest()
             self.assertTrue(snap_ is None or ro.clean(snap_) is not None)     # no exception, a model
             sh = m["ship"] if m else None
-            out[t] = (m["seat"] if m else None, sh["jump"] if sh else None, sh["coupled"] if sh else None)
+            out[t] = (m["seat"] if m else None, sh["jump"] if sh else None, sh["coupled"] if sh else None,
+                      sh["master"] if sh else None)
         return out
 
     def test_the_first_recording(self):
@@ -838,16 +1097,25 @@ class RecordingsTest(unittest.TestCase):
         self.assertEqual(out[10][0], "foot")
         first_pilot = min(t for t, v in out.items() if v[0] == "pilot")
         self.assertTrue(190 <= first_pilot <= 193, "the seat turned pilot at %d s" % first_pilot)
-        for t, (seat, jump, _) in out.items():
+        for t, (seat, jump, _, _) in out.items():
             if 283 <= t <= 428:
                 self.assertIs(jump, True, "no jump at %d s" % t)
             elif not 281 <= t <= 430:
                 self.assertIsNot(jump, True, "a jump at %d s" % t)
+        # The master mode (stage M1), on the capture's own clock (capdiff.txt counts from its first
+        # message, 0.094 s in): not known until the shields power up at 207.75 s, SCM until the
+        # quantum drive's light at 231.03 s (the shield power off at 231.20 s), NAV until 433.35 s,
+        # SCM after. Sampled on whole seconds, so the 0.17 s with neither word is never sampled here.
+        for t, (seat, _, _, master) in out.items():
+            want = None if t <= 207 else "SCM" if t <= 231 else "NAV" if t <= 433 else "SCM"
+            self.assertEqual(master, want, "the master mode at %d s" % t)
 
     def test_the_second_recording(self):
         out = self.run_capture("capture-20261128-020307.sctlm")
         # Its first message is at 0.02 s, so 1 s is the settle second: the ship part shows from 2 s.
-        self.assertEqual(out[1], (None, None, None))
+        self.assertEqual(out[1], (None, None, None, None))
+        # Seated in SCM from its start: the quantum drive's light OFF, the shields up.
+        self.assertTrue(all(v[3] == "SCM" for t, v in out.items() if t >= 2))
         for t in range(2, 18):
             self.assertIs(out[t][2], True, "not coupled at %d s" % t)
         for t in list(range(20, 32)) + list(range(44, 51)):
@@ -1168,9 +1436,57 @@ class PayloadTest(unittest.TestCase):
                      "flight": {"text": "Coupled", "tone": None},
                      "lights": {"text": "On", "tone": None},
                      "lamp": {"text": "Off", "tone": None},
+                     "mode": {"text": "SCM", "master": "SCM", "operator": None},
                      "power": [{"label": "Main", "on": True}, {"label": "Wpn", "on": True},
                                {"label": "Thr", "on": True}, {"label": "Shd", "on": False}],
                      "decoys": "48", "noise": "5"}})
+
+    def test_the_mode(self):
+        """Stage M1: `ship.mode`, always an object; its text a fixed word of views.MASTER_WORDS,
+        never the model's value; `operator` null until stage M2."""
+        def mode(master):
+            return self.ro_of(model("pilot", master=master))["ship"]["mode"]
+        self.assertEqual(mode("SCM"), {"text": "SCM", "master": "SCM", "operator": None})
+        self.assertEqual(mode("NAV"), {"text": "NAV", "master": "NAV", "operator": None})
+        for v in (None, "NAVIGATION", "STEALTH", "scm", "SCM ", "", 1, True, ["SCM"], {"SCM": 1}):
+            self.assertEqual(mode(v), {"text": None, "master": None, "operator": None}, repr(v))
+        self.assertEqual(self.ro_of(model("seat", master="NAV"))["ship"]["mode"]["text"], "NAV")
+        self.assertIsNone(self.ro_of(model("foot"))["ship"])          # no ship part, no mode
+        self.assertEqual(self.ro_of(model("pilot", stale=True, master="NAV"))["ship"]["mode"]["text"], "NAV")
+        sh = dict(model("pilot"))
+        sh["ship"] = {k: v for k, v in sh["ship"].items() if k != "master"}
+        self.assertEqual(self.ro_of(sh)["ship"]["mode"], {"text": None, "master": None, "operator": None})
+        # The text is the table's own string object, not the model's.
+        word = "".join(["S", "C", "M"])
+        self.assertIsNot(word, views.MASTER_WORDS["SCM"])
+        self.assertIs(views._mode(word)["text"], views.MASTER_WORDS["SCM"])
+        self.assertIs(views._mode(word)["master"], views.MASTER_WORDS["SCM"])
+        # From the stream to the page: the readings' rule, then the words.
+        s = snap(seated(power=("powerplants", "engines"), annun=lights(qdrv="NOMINAL")))
+        self.assertEqual(self.ro_of(ro.clean(s))["ship"]["mode"]["text"], "NAV")
+
+    def test_no_mode_in_a_ground_vehicle(self):
+        """Review T169, finding 1: a class the ships table calls a ground vehicle has no master mode,
+        whatever the rule says; read as the strip reads the table. A class it does not know keeps
+        the rule."""
+        table = json.loads((Path(views.__file__).resolve().parent.parent / "reference" / "ships.json")
+                           .read_text(encoding="utf-8"))["ships"]
+        ground = sorted(c for c, v in table.items() if v.get("kind") == views.GROUND_KIND)
+        self.assertIn("RSI_Ursa_Medivac", ground)                    # the fleet's Ursa
+        self.assertGreater(len(ground), 10)
+        none = {"text": None, "master": None, "operator": None}
+        for cls in ground + ["rsi_ursa_medivac", "RSI_URSA_ROVER"]:  # the table's lookup ignores case
+            for master in ("SCM", "NAV"):
+                with self.subTest(cls=cls, master=master):
+                    self.assertEqual(self.ro_of(model("pilot", cls=cls, master=master))["ship"]["mode"], none)
+        self.assertEqual(self.ro_of(model("seat", cls="RSI_Ursa_Medivac"))["ship"]["mode"], none)
+        for cls in ("DRAK_Golem", "ANVL_Liberator", "RSI_Ursa_Medivac_X9", "TEST_Unknown_Rover_1", None):
+            with self.subTest(cls=cls):
+                self.assertEqual(self.ro_of(model("pilot", cls=cls, master="NAV"))["ship"]["mode"]["text"], "NAV")
+        # Only the mode goes: the rest of the band is drawn in a ground vehicle as before.
+        sh = self.ro_of(model("pilot", cls="RSI_Ursa_Medivac"))["ship"]
+        self.assertEqual(sh["gear"], {"text": "Up", "tone": None})
+        self.assertEqual(sh["speed"], {"text": "187", "unit": "m/s"})
 
     def test_every_row(self):
         def sh(**kw):
@@ -1228,7 +1544,7 @@ class PayloadTest(unittest.TestCase):
 
     def test_only_its_own_words(self):
         allowed = {"m/s", "Up", "Down", "Moving", "In", "Out", "Coupled", "Decoupled", "On", "Off", "Main",
-                   "Wpn", "Thr", "Shd", "warn", "bad"}
+                   "Wpn", "Thr", "Shd", "warn", "bad", "SCM", "NAV"}
         import re
         figure = re.compile(r"\d{1,3}(,\d{3})*%?")
         rnd = random.Random(3)
@@ -1238,6 +1554,7 @@ class PayloadTest(unittest.TestCase):
                       vtol=rnd.choice(["in", "out", "moving", None]), coupled=rnd.choice([True, False, None]),
                       qt_fuel=rnd.choice([None, rnd.random()]), lights=rnd.choice([True, False, None]),
                       lamp=rnd.choice([True, False, None]),
+                      master=rnd.choice(["SCM", "NAV", None, "NAVIGATION", "STEALTH"]),
                       decoys=rnd.randint(0, 9999), balance=rnd.randint(0, 10 ** 15))
             block = self.ro_of(m)
             for s in _strings(block):
@@ -1246,7 +1563,8 @@ class PayloadTest(unittest.TestCase):
     def test_text_from_a_model_never_reaches_the_page(self):
         evil = "<img src=x onerror=alert(1)>‮Someone_Else"
         m = model("pilot", gear=evil, vtol=evil, coupled=evil, decoys=evil, fuel=evil, speed=evil,
-                  balance=evil, power={"main": evil}, cls=evil, qt_fuel=evil, lights=evil, lamp=evil)
+                  balance=evil, power={"main": evil}, cls=evil, qt_fuel=evil, lights=evil, lamp=evil,
+                  master=evil)
         text = json.dumps(self.payload(m))
         self.assertNotIn("img", text)
         self.assertNotIn("Someone_Else", text)

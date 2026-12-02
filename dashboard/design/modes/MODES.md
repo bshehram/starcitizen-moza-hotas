@@ -147,7 +147,7 @@ user confirms it in a ship. Not yet seen on the real rig.
   | VTOL | `vtol` | only while the VTOL cell is drawn |
   | Pwr's four lamps | `power_powerplants`, `power_weapons`, `power_engines`, `power_shield_generators`, `power_shield_emitters` | always with the band |
   | Decoy, Noise | `decoys`, `noise` | always with the band |
-  | MODE, master part | what the rule reads: `warn_qdrv`, `power_shield_generators`, `power_shield_emitters`, `power_engines`; with a 5.0 `master_mode` reading, that name alone | while the master part is shown |
+  | MODE, master part | what the rule reads: `warn_qdrv`, `power_shield_generators`, `power_shield_emitters`, `power_engines`, `power_powerplants`; with a 5.0 `master_mode` reading, that name alone | while the master part is shown |
   | MODE, operator part | the rig's own check, `operator.CHECKED` (False until the user confirms) | while the operator part is shown |
 
   Never counted: `locomotion`, `in_vehicle`, `crew_role` and `vehicle_class`, which choose whether
@@ -160,12 +160,17 @@ user confirms it in a ship. Not yet seen on the real rig.
 - **The master rule** (stage M1; [verify] beyond the Golem; amended after review T166, finding 5),
   only while `ship` is drawn: `qdrv` OFF with any of shield generators, shield emitters or engines
   on: **SCM**. `qdrv` lit (any state but OFF or UNSPECIFIED) with both shield power flags off:
-  **NAV** (shields are offline in NAV, root `CLAUDE.md` §4). `qdrv` lit with a shield flag on (a
+  **NAV** (shields are offline in NAV, root `CLAUDE.md` §4), if the engines or the power plant are
+  on (review T169, finding 5: "lit, nothing powered" is unknown). `qdrv` lit with a shield flag on (a
   quantum-drive warning in SCM, say), and everything else (all off, power plant only, the message
-  missing): unknown. Recording 1 reads the same under this rule. A 5.0 `master_mode` reading, once
-  the layout declares it (`vehicle.state.master_mode.mode` in CSR's 5.0 layout [ref]; the name must
-  be read from 5.0's own layout), decides alone: NAVIGATION is NAV, SCM is SCM, any other value
-  (STEALTH) unknown, never the rule's guess.
+  missing): unknown. A ground vehicle's class (`reference/ships.json` `kind: "ground vehicle"`) is
+  always unknown: it has no master mode (review T169, finding 1). Recording 1 reads the same under
+  this rule but for 0.17 s at SCM to NAV (231.03 to 231.20 s on the capture's clock), when the light
+  is lit before the shield power is off: unknown then, so one sample may show the dash. A 5.0
+  `master_mode` reading (`vehicle.state.master_mode.mode` in CSR's 5.0 layout [ref]; the name must
+  be read from 5.0's own layout) decides alone for a snapshot that carries it: NAVIGATION is NAV,
+  SCM is SCM, any other value (STEALTH) unknown, never the rule's guess; a snapshot without it falls
+  back to the rule (review T169, finding 2).
 - **The operator rule** (stage M2): a knob detent press sets GUN, MSL, SCN, MINE or
   SALV; `js1_button4` turns GUN into MSL and MSL into GUN, anything else into unknown. Behind
   `operator.LASER_TRACKING` (False until the user's report, Q7): `js1_button24` in MINE turns the
