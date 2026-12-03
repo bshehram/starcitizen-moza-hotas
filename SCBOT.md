@@ -130,6 +130,9 @@ at `LIVE\user\client\0\controls\mappings`.
 - **The rig is for ships only.** On foot and in ground vehicles I use an Xbox controller on the
   game's stock layout, so on-foot and ground bindings would be clutter. The few entries in those
   actionmaps are clears of stock defaults, and they stay.
+- **The dashboard runs in portrait.** I use it on the 15.6" side monitor turned upright, a
+  1080x1920 page, so every dashboard design, measurement and capture is made for portrait first,
+  and landscape is kept working (`dashboard/DECISIONS.md` PG-9).
 - **My fleet changes often.** I melt and re-pledge ships regularly. Treat the fleet list as a
   snapshot, and change the docs when I confirm a change, not while I'm considering one. I don't
   want housekeeping reminders about claiming, retrieving or refitting ships. A step in a plan we
