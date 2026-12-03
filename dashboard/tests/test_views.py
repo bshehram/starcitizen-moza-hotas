@@ -479,6 +479,81 @@ class ReferenceViewsTest(unittest.TestCase):
         self.assertEqual(rows[0]["value"], "218,400")
 
 
+class SoldLinesTest(unittest.TestCase):
+    """T186, from T185's review of T183: the Selling view's "Sold here this session" lines word a
+    sale's quantity as the feed does. A commodity sale's line prints a bare number (`quantity[8]`,
+    no unit), so the view gives it as logged, not as SCU; only a quantity the line gives in cSCU
+    reads "N SCU of". The note on sale quantities comes only with a line shown that needs it."""
+
+    AGRICIUM = "dc6fbcbb-5990-4ed5-82ee-93152dab7845"     # the game's resource id (reference/resources.json)
+    NB = ("Stanton4_NewBabbage", "SCShop_CommEx_TDD_NewBabbage")    # the TDD: one place only in shops.json
+    CRU = ("RR_CRU_L1", "SCShop_Admin_lt_base_g")         # a chain's name: placed by the inventory line before it
+    BARE, CSCU = "8", "800.000000 cSCU"
+
+    def selling(self, *sales):
+        """The Selling view at New Babbage (the example plan sells there) after `sales`, each
+        ((inventory code, shop), quantity) with an inventory line at its place first; and the
+        feed's sale lines."""
+        from scdash import events as E
+        s, t = "s", 1.8e9
+        st = State(NAMES)
+        for ev in [E.SessionStart(s, 0, t, s, None, None), E.JoinServer(s, 1, t + 1, "x"), E.Spawned(s, 2, t + 2)]:
+            st.apply(ev)
+        n = 3
+        for (code, shop), quantity in sales:
+            st.apply(E.LocationInventory(s, n, t + n, code))
+            st.apply(E.CommoditySell(s, n + 1, t + n + 1, shop, self.AGRICIUM, 75942.0, quantity, None))
+            n += 2
+        st.apply(E.LocationInventory(s, n, t + n, self.NB[0]))
+        raw = json.loads((lib.DASHBOARD / "plan.example.json").read_text(encoding="utf-8"))
+        p = board.build(st, plan_of(raw), {}, t + n + 1)
+        self.assertEqual(p["view"]["name"], "selling")
+        return p["model"], [x["text"] for x in st.feed if x["text"].startswith("Sold ")]
+
+    def lines(self, m):
+        return [x["text"] for x in m["sold"]]
+
+    def test_a_bare_number_is_given_as_logged_as_in_the_feed(self):
+        # the shape of the sale of 2026-12-02 8:24 AM [seen], listed before as "Sold 8 SCU of Agricium"
+        m, feed = self.selling((self.NB, self.BARE))
+        self.assertEqual(self.lines(m), ["Sold Agricium (8 as logged) for 75,942 aUEC"])
+        self.assertEqual(feed, ["Sold Agricium (8 as logged) for 75,942 aUEC at New Babbage"])
+        self.assertEqual(len(m["unverified"]), 1)
+        self.assertIn("as logged", m["unverified"][0])       # the note explains the line's words
+        self.assertNotIn("read as SCU", m["unverified"][0])
+
+    def test_a_commodity_the_table_does_not_know_is_a_commodity_as_in_the_feed(self):
+        self.AGRICIUM = "00000000-0000-0000-0000-000000000000"     # in no table: not its id on the page
+        m, feed = self.selling((self.NB, self.BARE))
+        self.assertEqual(self.lines(m), ["Sold a commodity (8 as logged) for 75,942 aUEC"])
+        self.assertEqual(feed, ["Sold a commodity (8 as logged) for 75,942 aUEC at New Babbage"])
+
+    def test_scu_only_for_a_quantity_in_cscu_and_the_note_only_with_a_number_as_logged(self):
+        for quantity, line, noted in (
+                (self.CSCU, "Sold 8 SCU of Agricium for 75,942 aUEC", False),
+                ("8 SCU", "Sold Agricium (8 SCU as logged) for 75,942 aUEC", True),   # a unit is not proof (T183)
+                ("x", "Sold Agricium for 75,942 aUEC", False)):                       # no number, nothing to note
+            with self.subTest(quantity=quantity):
+                m, feed = self.selling((self.NB, quantity))
+                self.assertEqual(self.lines(m), [line])
+                self.assertEqual(feed, [line + " at New Babbage"])                    # the feed's words, its place cut
+                self.assertEqual(len(m["unverified"]), 1 if noted else 0)
+
+    def test_the_note_comes_only_with_a_line_shown_that_needs_it(self):
+        # a number as logged sold elsewhere is not listed here, so it brings no note
+        m, _ = self.selling((self.CRU, self.BARE), (self.NB, self.CSCU))
+        self.assertEqual(self.lines(m), ["Sold 8 SCU of Agricium for 75,942 aUEC"])
+        self.assertEqual(m["unverified"], [])
+        # one here among the six lines shown: the note
+        m, _ = self.selling((self.NB, self.BARE), *[(self.NB, self.CSCU)] * 5)
+        self.assertEqual(self.lines(m)[0], "Sold Agricium (8 as logged) for 75,942 aUEC")
+        self.assertEqual(len(m["unverified"]), 1)
+        # pushed out of the six by later sales: no note
+        m, _ = self.selling((self.NB, self.BARE), *[(self.NB, self.CSCU)] * 6)
+        self.assertEqual(self.lines(m), ["Sold 8 SCU of Agricium for 75,942 aUEC"] * 6)
+        self.assertEqual(m["unverified"], [])
+
+
 BUILD = ("4.10.201.48085", "13220821")      # the build the pinned counts below were read from
 
 

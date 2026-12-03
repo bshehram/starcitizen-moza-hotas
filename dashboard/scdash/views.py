@@ -18,6 +18,7 @@ from . import readouts as readoutslib
 from .alerts import earned, preflight_alert, when
 from .names import norm
 from .rules import SHIP_SEATS, leg_places, same_ship
+from .state import _quantity            # a sale's logged unit, read as the feed reads it (T186)
 from .words import hours_minutes, money, number, scu, ship_class, signed_percent, week_day
 
 MAX_OBJS = 8                # objectives shown in a contract block (the mockup was drawn for 2 to 5)
@@ -27,7 +28,7 @@ UNVERIFIED = {
                "haul is in the project's record of the user's logs yet.",
     "kills": "Ships you destroyed are counted from the killer's id on the destroyed line; no "
              "kill by the user is in the project's record yet.",
-    "sell_scu": "A commodity sale's quantity is read as SCU; the log does not print the unit.",
+    "sell_scu": "A commodity sale's quantity is given as logged: its unit is not proven.",
 }
 
 
@@ -1206,19 +1207,28 @@ def selling_view(ctx):
                      "price": money(x["price"]) if x.get("price") is not None else None,
                      "uex": money(p["sell"]) if p and p.get("sell") is not None else None,
                      "value": money(value) if value else None, "note": x.get("note")})
-    sold = []
+    sold, as_logged = [], []
     for r in st.trade:
         if r["kind"] in ("commodity_sell", "sell") and r.get("at") and st.names.place(r["at"]) == here:
-            what = r.get("commodity") or r.get("item") or "a commodity"
-            q = "%s SCU of %s" % (scu(r["scu"]), what) if r.get("scu") is not None else what
+            what = r.get("commodity") or ("a commodity" if r.get("kind") == "commodity_sell" else r.get("item")) or "a commodity"
+            # SCU only for a quantity the line gives in cSCU (`scu_verified`); a sale's bare number is
+            # given as logged, in the feed's words (State._on_commodity_sell; T183, T186)
+            logged = r.get("scu") is not None and r.get("scu_verified") is not True
+            if logged:
+                unit = _quantity(r["quantity"] if isinstance(r.get("quantity"), str) else None)[1]
+                q = "%s (%s%s as logged)" % (what, scu(r["scu"]), " " + unit if unit else "")
+            else:
+                q = "%s SCU of %s" % (scu(r["scu"]), what) if r.get("scu") is not None else what
             sold.append({"text": "Sold %s for %s aUEC" % (q, money(r["price"])), "time": ctx.when(r["t"])})
+            as_logged.append(logged)
     return {"view": "selling",
             "where": ctx.names.place_name(here) if here else None,
             "rows": rows,
             "total": "%s aUEC" % money(total) if total else None,
             "sold": sold[-6:],
             "prices_from": "UEX, %s" % _date_words(max(dates)) if dates else None,
-            "unverified": [UNVERIFIED["sell_scu"]] if any(r["kind"] == "commodity_sell" for r in st.trade) else []}
+            # the note only with a line shown that gives its number as logged
+            "unverified": [UNVERIFIED["sell_scu"]] if any(as_logged[-6:]) else []}
 
 
 ROLE = {"AB6": "stick base", "MTQ": "throttle"}

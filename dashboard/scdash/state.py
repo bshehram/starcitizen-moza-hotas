@@ -1758,7 +1758,9 @@ class State:
     # `quantity[3200.000000 cSCU]` for 25,025 aUEC at `shopPricePerCentiSCU[7.82]`, which is
     # 32 SCU at 782 a SCU [seen: markers.log, the figures agree]. The sell line prints a bare
     # number, `quantity[9]`, read as SCU as other tools do [ref: SC-Game-log-Parser]; unverified:
-    # the one sample's box data lists a single 2 SCU box beside it, which does not fit 9 SCU.
+    # the box data beside it fitted that reading in neither sale looked at, 2026-11-26 and
+    # 2026-12-02, while the price of 2026-12-02 fits it: 9,493 a SCU against UEX's 10,000, its
+    # row of 2026-11-27.
     def _on_commodity_sell(self, ev):
         name = self.ref.resource(ev.resource_id)
         amount, unit = _quantity(ev.quantity)
