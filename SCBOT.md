@@ -222,7 +222,9 @@ So the docs, memory and the page all mark how each thing is known, and I want th
 
 - **Loaded is not flown.** A binding passes through four states: written in `MOZA.xml`, passing
   `gamedata.py check`, accepted by the game (its export matches after I load the profile and
-  quit), and working in a ship. Say which state a thing is in. Only I can report the last one.
+  quit), and working in a ship. Say which state a thing is in. The last one comes from my report,
+  or since 2026-12-03 from the dashboard's recording when it shows the press and the game's
+  matching reading changing together (both ways for a toggle); its evidence goes in the issue log.
 - **Say where a game fact comes from.** Read from the game's files (`[game]` in the docs), taken
   from a community source (`[ref]`), seen in my log or a screenshot, or told to you by me.
   Second-hand stays labeled second-hand until it has been checked.
