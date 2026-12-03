@@ -19,7 +19,7 @@ date; **[ref]** from documentation, named; **[verify]** reasoning or an open poi
 - **Not:** a change to what counts as a press, to the operator rule (`scdash/operatormode.py`), to
   the page, or to the switch. `rig_input.enabled` stays false in code; switching it on in the live
   config is the user's step after this is built and measured. The fence for presses made while
-  another window is in front is a separate stage, H2, waiting on the user's answer (§6).
+  another window is in front is a separate stage, H2 (§6), built after the user's answer.
 
 ## Where it stands
 
@@ -56,7 +56,11 @@ date; **[ref]** from documentation, named; **[verify]** reasoning or an open poi
 - **The user's word on switching on** (2026-12-02, 6:58 PM): "if the new rig reader is optimized and
   ready to go, we can turn it switching on", read by the lead as: on once H1 and H2 are reviewed and
   on `main`, then a flight.
-- **Next:** H1's commit; H2; then `rig_input` on and a flight.
+- **Built (stage H2, T189, 2026-12-02 evening), not yet reviewed:** in the worktree `H2` from `main`
+  `32d7d43` (`changes.patch` in `.claude/scbot/notes/T189/`): §6 as designed, with the points the
+  design left open decided there (§6, "Built"). The tests and the mutations are in §6; `rig_input`
+  stays off.
+- **Next:** H2's review and commit; then `rig_input` on and a flight.
 - **Open:** the first run with the game running, which needs the user's OK (`HID-INPUT.md` item 8,
   T171 notes).
 
@@ -603,13 +607,84 @@ event for "a press outside the game". Not built in H1; H1 leaves room for it (ed
    `GetWindowThreadProcessId(hwnd, byref(DWORD))`.
 4. **No process id reaches a log line or `status`:** only a count of presses made outside the game.
 
+**Built (stage H2, T189, 2026-12-02 evening; not yet reviewed).** As above, in four places:
+
+- **The backend's sixth member, `foreground()`** (`HidBackend`): `GetForegroundWindow`, and only
+  when it gives a window, `GetWindowThreadProcessId(hwnd, byref(DWORD))`; the id, or None for no
+  window, a thread id of 0 (the window gone between the two calls) or an id of 0. user32 is loaded
+  at the first look, not at the first `find()`, through the backend's `loader` (None: `ctypes.WinDLL`
+  looked up then), with `use_last_error=True`, its two signatures in `_SIGNATURES["user32"]` (HWND
+  `c_void_p` both ways). No window or process handle is opened, nothing is sent. `FencedBackend`'s
+  gives None and loads nothing. A backend without the member (a test's stand-in) gives None.
+- **The thread** (`RigReader._loop`, `_look`): at a poll that found one or more rising edges, one
+  look, and every edge of that poll is queued with it: `take()` gives `(device, button, pid)`. A look
+  that raises is counted in `errors` and gives None; anything but a positive int is None. `looks`
+  counts them, for the tests and a measurement only.
+- **The probe** (`ProcessProbe.game_pids`): the ids of the processes with the game's name, from the
+  same snapshot as the game check (and the launcher's ids), a tuple; None from the start of each look
+  until it has read the list, so a failed look leaves None.
+- **The service** (`_rig_turn`): each press whose id is among the probe's last `game_pids` takes the
+  table's step; any other (an id not the game's, None, or game ids not known: no look, an empty
+  look, a probe without the field) calls `Tracker.outside()`, which is `reset()`, and is counted in
+  `status`'s `rig_input.outside` (since the service started). The first such press of a run of the
+  game logs one INFO line with fixed words and no id.
+
+Decided in the build (*the builder's*, open to review):
+
+- **One look per poll with edges, not one per edge.** The edges of one poll were found at one
+  moment (the same `ReadFile` batch), so a second look would read the same window; a quick knob
+  turn handed on as two edges costs one look. Calls: at most two per edge, none at a poll without an
+  edge.
+- **The look is taken when the poll finds the edge,** up to a poll after the press (about 50 ms;
+  more when a wake is late, §3.3 step 6). A window switch inside that time is read as the window
+  of the press. Accepted: a press and a switch of window within 50 ms is not a usual input
+  [inferred].
+- **`outside` counts since the service started**, not per run of the game; the log line is once a
+  run of the game (its flag cleared where the condition lines' count is, at a new run).
+- **Rule 2 taken literally:** every press made outside makes the mode unknown, also one whose step
+  would not have changed it (AB6 24 outside Mining, or the detent of the mode already shown). A
+  narrower rule ("unknown only when the press would have
+  changed the mode") would keep a known mode through a background press of the rocker center; not
+  built: §6's rule 2 says "acts like `Tracker.reset`".
+
+**Tests** [seen 2026-12-02, game closed]: `test_riginput.py` (`TheForegroundLook`, `TheLookOverFakes`:
+the look at a poll with an edge and at no other, one for a poll's edges, user32 at the first look
+through the seam with the signatures above, no window, a failed call, an id of 0, a look that
+raises; `TheSeam.test_17` and `TheFence` for the seam and the fence) and `test_riginput_service.py`
+(`PressesOutsideTheGame`, `TheProbesGameIds`: a knob press in front sets the mode, one outside makes
+it unknown and a detent in front sets it again, a toggle from unknown stays unknown, no window and
+unknown game ids count as outside, the turn's order, no id in `status`, the log or `state.json` and a
+count in `status`, the real reader with its look; the probe's ids from its one snapshot). Every new
+test fails on H1's code but `test_no_call_without_an_edge`, which H1 passes by never looking (it
+holds the mutation "a look at every poll"); `.claude/scbot/notes/T189/new_tests_on_h1.txt`. The two
+files: 123 tests. **Mutations:** 29 of H2 and H1's 33 again, each alone in a scratch copy, every one
+caught (`dashboard/CLAUDE.md`, "Stage H2's rules"; `.claude/scbot/notes/T189/mutate.py`).
+
+**The cost** [seen 2026-12-02, 8:51 PM, game closed; `.claude/scbot/notes/T189/time_look.py` and
+`timing.txt`]: nothing at a poll without an edge (no call is made). The two calls alone, real, through
+the backend's own user32 instance: `GetForegroundWindow` 0.22 us, `GetWindowThreadProcessId` 0.52
+us (on the desktop window: in the shell the measure ran from, `GetForegroundWindow` gave no window
+every time, so a real foreground window could not be read there [seen by T201: the screen saver was
+the input desktop; GetForegroundWindow gives null while the screen saver or the lock screen is up]); so
+a look is about 1 us with its Python. On the fakes, the thread's poll: 1.57 us at rest with or
+without the look, 2.20 us with an edge every other poll and no look, 2.49 us with the look (about
+0.6 us of Python a look). **A turn of the knob** from detent 1 to 5 is four edges, so at most four
+looks, about 4 us of CPU in all (one look when the turn comes in one batch), against about 140 us
+for one poll of the HID read itself (§4, probe G). No change to §4's figures follows.
+
+That the game's window belongs to the process the probe names (`StarCitizen.exe`), so a press made
+with the game in front counts as in front, is [seen 2026-12-02 8:00:59 to 8:14:05, T008's focus log].
+Still to see, by the user (the first flight with `rig_input` on): with the reader on, `outside` stays
+0 through a flight where every press is made with the game in front (`python dashboard/scdash.py
+status --json`, `rig_input.outside`).
+
 ## 7. Stages
 
 | Stage | What | Needs first | Files |
 | --- | --- | --- | --- |
 | H1 | §3 and §5: the interface change, `HidBackend`, the thread's changes, the game gate, `WinmmBackend` removed, the tests, the measure step, the docs rows | this file reviewed (T182) | `scdash/riginput.py`, `scdash/service.py` (`_rig_turn` with the gate, reading `_ro_base` and `reader.follower.sessions`; `_rig_condition_of`; `_rig_note`), `tests/test_riginput.py`, `tests/test_riginput_service.py`, `../../CLAUDE.md` (module map rows, "The rig's inputs"), `MODES.md` (where it stands, §5's table) |
 | The hands-on check (review T182, finding 9) | Before any flight, game closed: the lead runs `.claude/scbot/notes/T174/handson_probe.py` (read only, shared, nothing sent; it prints the decoded buttons) while the user turns the MTQ knob through its five detents and back, and presses AB6 4 and 24, slow and in quick taps. Both decode paths are then seen on real presses: the newest state (`HidP_GetUsages`) and the seen bits (`HidP_SetUsages`' places). No probe has yet read a pressed button through HID | H1 built (the probe itself needs nothing of it) | none |
-| H2 | §6 ("Show unknown") | H1 on `main` | `scdash/riginput.py`, `scdash/operatormode.py`, `scdash/service.py`, the two test files |
+| H2 | §6 ("Show unknown"); built (T189), not yet reviewed | H1 on `main` (`32d7d43`) | `scdash/riginput.py`, `scdash/operatormode.py`, `scdash/service.py` (the rig block, `ProcessProbe.game_pids`), the two test files, `STATE.md`, this file, `MODES.md`, `../../CLAUDE.md` |
 | The user's | `rig_input.enabled` true in the live config, a flight, and their word that the stick and throttle worked and the cell followed the knob; the first game-running run's counters (§4) | H1, the hands-on check (and M3 for the cell) | the live config, with the user's OK |
 
 ## 8. How it will be attacked

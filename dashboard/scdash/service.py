@@ -356,19 +356,28 @@ class ProcessProbe:
 
     Stage L1: with `launcher` (a name, already fenced), the same snapshot of the list also gives
     the ids of the processes with that name, in `launcher_pids` (a tuple; None until a look has
-    read the list, and again from the start of each look, so a failed look leaves None)."""
+    read the list, and again from the start of each look, so a failed look leaves None).
+
+    Stage H2 (design/modes/HID.md §6): the same snapshot gives the game's own ids, in `game_pids`
+    (a tuple, the same rule: None until a look has read the list and from the start of each look),
+    which the rig's reader compares a press's foreground window with. Never logged or in `status`."""
 
     def __init__(self, name, launcher=None):
         self.name = fenced_game_name(name)
         self.launcher = launcher
         self.launcher_pids = None
+        self.game_pids = None
 
     def running(self):
+        self.game_pids = None
         if not self.launcher:
-            return winutil.process_running(self.name)
+            plist = winutil.process_list()
+            self.game_pids = tuple(pid for pid, exe in plist if (exe or "").lower() == self.name.lower())
+            return winutil.process_running(self.name, plist)
         self.launcher_pids = None
         plist = winutil.process_list()
         self.launcher_pids = self._launcher_ids(plist)
+        self.game_pids = tuple(pid for pid, exe in plist if (exe or "").lower() == self.name.lower())
         return winutil.process_running(self.name, plist)
 
     def look_for_launcher(self):
@@ -2254,7 +2263,9 @@ class Service:
 
         The operator mode (`operatormode.Tracker`) is made in every instance; its model goes to
         `board.build` and `board.pick` (`_rig_model`) and nowhere else. `_rig_why_off` says why there
-        is no reader ("config" or "replay"); `_rig_refused` holds config.rig_input_setting's words."""
+        is no reader ("config" or "replay"); `_rig_refused` holds config.rig_input_setting's words.
+        `_rig_outside` counts the presses made while another window was in front (stage H2), since
+        the service started: the one thing of them `status` shows."""
         block = self.settings.get("rig_input") or {}
         self._rig_enabled = block.get("enabled") is True if isinstance(block, dict) else False
         self._rig_refused = block.get("refused") if isinstance(block, dict) and isinstance(block.get("refused"), str) else None
@@ -2276,6 +2287,8 @@ class Service:
         self._rig_condition = "idle"     # the last condition word (the log line); a first idle turn logs nothing
         self._rig_lines = 0              # condition lines logged for this run of the game
         self._rig_leak_said = False      # the full leak list logged (once in the service's life)
+        self._rig_outside = 0            # stage H2: presses made while another window was in front (a count)
+        self._rig_outside_said = False   # ... the first of a run of the game logged
 
     def _rig_model(self):
         """The operator mode for board.build and board.pick: the tracker's model (a dict replaced
@@ -2305,6 +2318,15 @@ class Service:
         in order. A reset comes before the turn's presses: a press made in the second before a seat
         change is lost with it, and one made right after a seat entry the stream reports late is
         dropped by that report [verify: how late the stream reports a seat]. One guarded step.
+
+        **A press made outside the game** (stage H2, design/modes/HID.md §6, the user's "Show
+        unknown"): each press carries the foreground window's process id as the reader's thread read
+        it when it found the press; one that is not among the game's (`_rig_game_ids`, the probe's
+        `game_pids` from its last look) makes the operator mode unknown (`Tracker.outside`, as a
+        reset) instead of taking the table's step. No foreground window, and game ids not known (no
+        look has read them, or the probe has none), count as outside (rule 1). The id is compared
+        here and dropped: only a count reaches `status` (`outside`), and the log says the first of a
+        run of the game, without an id.
 
         **The game opens its devices first** (stage H1, design/modes/HID.md §3.5): the thread starts
         only once the log session being read began after the game process appeared (the stream's
@@ -2337,14 +2359,39 @@ class Service:
                 self._rig_entries = entries
             changed = self.operator.reset() if reset else False
             if want:
-                for device, button in presses:
-                    changed = self.operator.press(device, button) or changed
+                game = self._rig_game_ids()
+                for device, button, pid in presses:
+                    if pid is not None and pid in game:
+                        changed = self.operator.press(device, button) or changed
+                    else:
+                        changed = self.operator.outside() or changed
+                        self._rig_outside += 1
+                        self._rig_outside_note()
             if changed:
                 self._rig_version += 1
                 self._dirty = True
             self._rig_note(self._rig_condition_of())
         except Exception:                              # noqa: BLE001 - the turn goes on without the rig
             self._error("the rig's inputs")
+
+    def _rig_game_ids(self):
+        """The game's process ids from the probe's last look (`ProcessProbe.game_pids`), as a frozenset
+        of ints; empty when no look has read them or the probe has none (a press then counts as
+        outside the game, HID.md §6 rule 1)."""
+        ids = getattr(self.probe, "game_pids", None)
+        if not isinstance(ids, (tuple, list, set, frozenset)):
+            return frozenset()
+        return frozenset(i for i in ids if isinstance(i, int) and not isinstance(i, bool) and i > 0)
+
+    def _rig_outside_note(self):
+        """The first press made outside the game in a run of the game: one INFO line, no id (the
+        count is in `status`)."""
+        if self._rig_outside_said:
+            return
+        self._rig_outside_said = True
+        self.log.info("rig input: a press was made while another window was in front: the operator mode is "
+                      "unknown until a press made with the game in front (logged once a run of the game; "
+                      "status counts them)")
 
     def _rig_condition_of(self):
         """One word: "off" (no reader: `why_off` says why), "idle" (the game is not running),
@@ -2391,6 +2438,7 @@ class Service:
             return
         if condition != "idle" and self._rig_condition == "idle":
             self._rig_lines = 0                        # a new run of the game
+            self._rig_outside_said = False             # stage H2: its first press outside is logged again
         self._rig_condition = word
         if self._rig_lines > RIG_LOG_LINES:
             return
@@ -2416,14 +2464,17 @@ class Service:
     def _rig_status(self):
         """`status`'s `rig_input` block (dashboard/STATE.md, the `GET /api/status` row): the setting,
         why there is no reader, whether its thread runs, which devices it found (yes or no each), the
-        condition and fixed words on why. Never a button state, never the operator mode."""
+        condition, fixed words on why, and (stage H2) how many presses were made while another window
+        was in front since the service started. Never a button state, never the operator mode, never
+        a process id."""
         st = self.riginput.status() if self.riginput is not None else {}
         found = st.get("found") or {}
         return {"enabled": self._rig_enabled, "why_off": self._rig_why_off,
                 "running": bool(st.get("running")),
                 "found": {riginputlib.MTQ: bool(found.get(riginputlib.MTQ)),
                           riginputlib.AB6: bool(found.get(riginputlib.AB6))},
-                "condition": self._rig_condition_of(), "detail": self._rig_detail()}
+                "condition": self._rig_condition_of(), "detail": self._rig_detail(),
+                "outside": self._rig_outside}
 
     def _stop_rig(self):
         """At the stop, right after `_closing` is set: the reader's thread asked to end. Never blocks."""

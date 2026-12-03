@@ -14,12 +14,20 @@ The rule, every state and every event (`step`):
 | MTQ knob detent 17 to 21 (`js2_button17..21`) | the detent's mode | the detent's | the detent's | the detent's | the detent's | the detent's |
 | AB6 4, *Toggle Missile Operator Mode* (`js1_button4`) | MSL | GUN | unknown | unknown | unknown | unknown |
 | AB6 24, the rocker center (`js1_button24`) | - | - | - | the laser turned over (behind `LASER_TRACKING`) | - | - |
+| any of these made while another window is in front (`Tracker.outside`, stage H2) | unknown | unknown | unknown | unknown | unknown | unknown |
 | anything else | - | - | - | - | - | - |
 
 The knob's detents set a mode (`v_set_*_mode`, root CLAUDE.md §4: 17 guns, 18 missile, 19 scan,
 20 mining, 21 salvage); the missile toggle flips guns and missile, and from scan, mining or salvage
 it is not known what the game does [verify], so the mode is unknown then. Only rising edges reach
 this: the knob's resting detent was never sent to the game (riginput's baseline).
+
+A press made while another window is in front (stage H2, design/modes/HID.md §6, the user's choice
+"Show unknown", 2026-12-02): whether the game takes the stick's and the throttle's buttons then is
+not known [verify: dashboard/CLAUDE.md, "Only the user can check"], so the mode is unknown, as after
+`reset`, until the next press made with the game in front takes the table's path from unknown: a
+knob detent sets a mode again, while the missile toggle (or the rocker center in Mining) from unknown
+stays unknown. The service decides which presses were made outside the game; this only takes them.
 """
 
 # True once the user has checked the rule in a ship (as telemetry_readings.VERIFIED is for the
@@ -97,3 +105,8 @@ class Tracker:
             return False
         self.model = dict(EMPTY)
         return True
+
+    def outside(self):
+        """A press made while another window was in front (stage H2): unknown again, exactly as
+        `reset` (HID.md §6, rule 2), whatever the button. True when it changed."""
+        return self.reset()

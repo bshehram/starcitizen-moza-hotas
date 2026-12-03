@@ -5,7 +5,8 @@
 until a cheaper reader is designed, built and measured. The first backend, winmm's, cost about 2 to
 4.5 % of one core while its thread ran [seen 2026-12-02, T171] and is gone (its code is in the
 history, `5f0e1d5`). `HidBackend` (stage H1, design/modes/HID.md) reads the MTQ and the AB6 as USB HID
-devices instead; switching it on in the live config is the user's step, after the hands-on check.
+devices instead. The hands-on check is done (2026-12-02); switching it on in the live config waits
+for stages H1 and H2 on `main` (the user's word, 2026-12-02, 6:58 PM, read by the lead).
 
 **The backend** is the only part that touches a device. Its interface (HID.md §3.1, review T175's
 four gaps closed):
@@ -23,6 +24,10 @@ four gaps closed):
   It may raise, counted as a failed read.
 - `release(key)`: the thread calls it every time it drops a device; a key not held is a no-op.
 - `close()`: called once, in a `finally` at the end of the thread, whatever ends it; idempotent.
+- `foreground()` (stage H2, HID.md §6): the foreground window's process id, or None (no foreground
+  window, or the look failed). Called by the thread only at a poll that found a rising edge, never at
+  any other poll. It may raise, counted, and the poll's edges then carry None. A backend without it
+  gives None for every edge.
 - `fenced`: True only for the tests' `FencedBackend`.
 
 **The thread** makes its backend at each start, on itself (`backend_factory`), so nothing is loaded
@@ -48,6 +53,14 @@ before the game runs.
   service's next turn (`take`); `status()` says only whether the thread runs and which devices are
   found. No button state and no key reaches a file, a log or `status`. The poll intervals
   (`intervals`, `interval_max`, `interval_stats()`) are kept for a measurement only.
+- **Each edge carries the foreground window's process id** (stage H2, design/modes/HID.md §6, the
+  user's "Show unknown"): at a poll that found one or more rising edges the thread asks the backend
+  once (`foreground()`: two read-only user32 calls, no handle to any process) and queues every edge of
+  that poll with the answer, so `take()` gives (device, button, process id or None). The edges of
+  one poll were found at one moment, so they share the look; a poll without an edge makes no call.
+  The service compares the id with the game's (`ProcessProbe.game_pids`); the id is never logged,
+  stored or in `status`. The look is taken when the poll finds the edge, up to a poll (about 50 ms,
+  more when a wake is late) after the press: a window switched in that time is the one read.
 - **The tests' fence** (`FENCE_ENV`, the variable `service.GAME_FENCE_ENV` names, set by
   tests/scdash_testlib.py for the whole run and every process it starts): with it set,
   `default_backend()` gives `FencedBackend`, which finds no device and loads no DLL, so no test can
@@ -154,8 +167,9 @@ _P = ctypes.POINTER
 _USAGE_ARGS = [ctypes.c_int, wt.USHORT, wt.USHORT, _P(wt.USHORT), _P(wt.ULONG), ctypes.c_void_p,
                ctypes.c_char_p, wt.ULONG]
 # Every function the backend calls, with its (restype, argtypes), set once at the load: handles and
-# pointers pointer-wide (HANDLE and c_void_p). Nothing else is ever looked up in the three DLLs: no
-# function that writes to a device or asks it for anything (HID.md §3.3).
+# pointers pointer-wide (HANDLE and c_void_p). Nothing else is ever looked up in these DLLs: no
+# function that writes to a device or asks it for anything (HID.md §3.3), and in user32 nothing that
+# sends a window or a process anything (stage H2).
 _SIGNATURES = {
     "cfgmgr32": {
         "CM_Get_Device_Interface_List_SizeW": (wt.DWORD, [_P(wt.ULONG), _P(_GUID), wt.LPCWSTR, wt.ULONG]),
@@ -184,6 +198,13 @@ _SIGNATURES = {
         "CancelIoEx": (wt.BOOL, [wt.HANDLE, _P(_OVERLAPPED)]),
         "WaitForSingleObject": (wt.DWORD, [wt.HANDLE, wt.DWORD]),
     },
+    # Stage H2 (HID.md §6, rule 3): the foreground window's process id, read only. Loaded on its own,
+    # at the first `foreground()` (a poll that found an edge), through the same `loader` seam; an
+    # HWND is pointer-wide (c_void_p), the id comes back through a DWORD given by reference.
+    "user32": {
+        "GetForegroundWindow": (ctypes.c_void_p, []),
+        "GetWindowThreadProcessId": (wt.DWORD, [ctypes.c_void_p, _P(wt.DWORD)]),
+    },
 }
 
 # Records whose cancelled read never completed within RELEASE_WAIT_SECONDS: each kept whole (its
@@ -208,10 +229,15 @@ class _Api:
         self.k32 = loader("kernel32", use_last_error=True)
         for dll, table in ((self.cfg, _SIGNATURES["cfgmgr32"]), (self.hid, _SIGNATURES["hid"]),
                            (self.k32, _SIGNATURES["kernel32"])):
-            for fname, (restype, argtypes) in table.items():
-                fn = getattr(dll, fname)
-                fn.argtypes = list(argtypes)
-                fn.restype = restype
+            _sign(dll, table)
+
+
+def _sign(dll, table):
+    """Every function of `table` looked up in `dll` once, its argtypes and restype set."""
+    for fname, (restype, argtypes) in table.items():
+        fn = getattr(dll, fname)
+        fn.argtypes = list(argtypes)
+        fn.restype = restype
 
 
 class _Device:
@@ -267,6 +293,10 @@ class HidBackend:
     - **Never called:** `WriteFile`, `HidD_SetOutputReport`, `HidD_SetFeature`, `HidD_GetFeature`,
       `HidD_GetInputReport`, `HidD_SetNumInputBuffers`, `HidD_FlushQueue`, `DeviceIoControl`; no open
       asks for more than read access or shares less than read and write.
+    - **The foreground look** (`foreground()`, stage H2, HID.md §6): `GetForegroundWindow` and
+      `GetWindowThreadProcessId` from user32, loaded at the first look through the same `loader`;
+      no handle to any window or process is opened, nothing is sent. The id is handed to the thread
+      and nowhere else.
     - **One thread:** used from the reader's thread only; no lock. A key is the path's text, never
       logged, in `status` or in an exception's words.
 
@@ -280,6 +310,7 @@ class HidBackend:
         self._ids = {name: (int(vid), int(pid)) for name, (vid, pid) in self.devices}
         self._loader = loader
         self._api = None
+        self._user = None               # user32, loaded at the first foreground() (stage H2)
         self._held = {}                 # name -> _Device
         self.reads = self.reports = self.batches = self.full_batches = self.parses = self.pends = 0
         self.handles_opened = self.handles_closed = self.errors = 0
@@ -292,6 +323,26 @@ class HidBackend:
             loader = self._loader if self._loader is not None else ctypes.WinDLL   # off Windows: AttributeError
             self._api = _Api(loader)
         return self._api
+
+    # -- the foreground look (stage H2) -------------------------------------------
+
+    def foreground(self):
+        """The foreground window's process id, or None: no foreground window (a desktop switch, a
+        locked screen) or no id for it. Two read-only calls; user32 is loaded at the first, through
+        `loader` (None: `ctypes.WinDLL`, looked up then), with `use_last_error=True`. May raise (the
+        load failing, off Windows): the thread counts it and the poll's edges carry None."""
+        if self._user is None:
+            loader = self._loader if self._loader is not None else ctypes.WinDLL   # off Windows: AttributeError
+            user = loader("user32", use_last_error=True)
+            _sign(user, _SIGNATURES["user32"])
+            self._user = user
+        hwnd = self._user.GetForegroundWindow()
+        if not hwnd:
+            return None
+        pid = wt.DWORD(0)
+        if not self._user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)):
+            return None                                 # thread id 0: the window is gone, no id
+        return int(pid.value) or None
 
     # -- finding -------------------------------------------------------------
 
@@ -671,6 +722,9 @@ class FencedBackend:
     def close(self):
         pass
 
+    def foreground(self):
+        return None
+
 
 def fenced():
     return bool(os.environ.get(FENCE_ENV))
@@ -725,6 +779,7 @@ class RigReader:
         self.fenced = None                    # the last backend's `fenced` (None before a start)
         self.polls = 0                        # buttons() calls (for a measurement; never in `status`)
         self.lookups = 0
+        self.looks = 0                        # foreground looks (stage H2; for the tests and a measurement)
         self.errors = 0
         self.intervals = [0] * (INTERVAL_MS + 1)  # poll intervals, a count per whole ms (a measurement's)
         self.interval_max = 0.0               # the longest poll interval, s
@@ -775,7 +830,8 @@ class RigReader:
         return t is not None and t.is_alive()
 
     def take(self):
-        """The rising edges since the last call, oldest first: [(device, button), ...]."""
+        """The rising edges since the last call, oldest first: [(device, button, pid), ...], `pid` the
+        foreground window's process id when the poll found the edge, or None (stage H2)."""
         with self._lock:
             out = list(self._presses)
             self._presses.clear()
@@ -882,7 +938,8 @@ class RigReader:
                     if rose:
                         edges.extend((name, b) for b in WATCHED[name] if rose >> (b - 1) & 1)
             if edges:
-                self._queue(gen, edges)
+                pid = self._look(backend)     # once for this poll's edges, never at a poll without one
+                self._queue(gen, [(name, b, pid) for name, b in edges])
             next_poll += self.period
             wait = next_poll - self._clock()
             if wait < -self.period:           # fell behind (a suspended PC): no burst to catch up
@@ -890,6 +947,21 @@ class RigReader:
                 wait = 0.0
             if wait > 0:
                 self._sleep(wait)
+
+    def _look(self, backend):
+        """The foreground window's process id for this poll's edges (stage H2, HID.md §6), or None: a
+        backend without the look, no foreground window, or a look that raised (counted in errors).
+        Anything but a positive int is None."""
+        look = getattr(backend, "foreground", None)
+        if look is None:
+            return None
+        self.looks += 1
+        try:
+            pid = look()
+        except Exception:                     # noqa: BLE001 - the edges go on, outside the game
+            self.errors += 1
+            return None
+        return pid if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0 else None
 
     def _set_found(self, gen, keys, looked=False):
         with self._lock:

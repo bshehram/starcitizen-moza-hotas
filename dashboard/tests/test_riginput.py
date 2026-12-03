@@ -5,8 +5,8 @@ dashboard/CLAUDE.md, "The rig's inputs"). The service's side is tests/test_rigin
 **No test here reaches the real stick or throttle.** The run sets the tests' fence
 (SCDASH_TEST_NO_GAME, tests/scdash_testlib.py), under which `riginput.default_backend()` gives the
 fenced backend, which loads no DLL (`TheFence`); every other test hands the reader a stand-in
-backend, or an `HidBackend` whose loader gives fakes of cfgmgr32.dll, hid.dll and kernel32.dll
-(`World`: every function refuses a call unless the backend set the probe's signature, and any
+backend, or an `HidBackend` whose loader gives fakes of cfgmgr32.dll, hid.dll and kernel32.dll,
+and since stage H2 user32.dll for the foreground look (`World`: every function refuses a call unless the backend set the probe's signature, and any
 function they do not define is a fault). Where a test could reach a real DLL by mistake,
 `ctypes.WinDLL`, and ctypes' own `_dlopen` under it, are replaced by recorders that refuse
 (`no_dll`). The numbered tests are design/modes/HID.md §5's."""
@@ -37,6 +37,15 @@ def m(*buttons):
 
 
 REST = m(17, 22, 26, 28, 30)                     # the MTQ at rest, as T171's probe read it
+GAME, OTHER = 4242, 5151                         # made-up process ids: the game's, another program's (stage H2)
+
+
+def pairs(edges):
+    """The (device, button) of each edge `take()` gave; each must be a triple whose third part is a
+    process id or None (stage H2: every edge carries its poll's foreground look)."""
+    for e in edges:
+        assert len(e) == 3 and (e[2] is None or (isinstance(e[2], int) and e[2] > 0)), e
+    return [(d, b) for d, b, _ in edges]
 
 
 # ---------------------------------------------------------------------------- the operator rule
@@ -168,8 +177,11 @@ class Script:
     did not is empty, as T171's probe saw winmm's first read in a process [seen 2026-12-02]. Every
     `find`, `release` and `close` is recorded."""
 
-    def __init__(self, frames, present=lambda i: {MTQ: 0, AB6: 3}, glitch=False, offer_all=False):
+    def __init__(self, frames, present=lambda i: {MTQ: 0, AB6: 3}, glitch=False, offer_all=False, fg=None):
         self.frames = frames
+        self.looked_at = []                     # stage H2: the poll of each foreground look
+        if fg is not None:                      # a backend with the look: `fg(i)` gives poll i's id
+            self.foreground = lambda: (self.looked_at.append(self.i), fg(self.i))[1]
         self.present = present
         self.offer_all = offer_all              # find() also names keys for names not asked for
         self.read_keys = []
@@ -268,14 +280,14 @@ class TheEdges(unittest.TestCase):
             (5, {MTQ: m(17, 18, 19, 20, 21)}),                   # every detent at once (the new ones, in order)
             (3, {MTQ: 0, AB6: 0})))                              # everything let go: no edge
         r = sc.run()
-        self.assertEqual(r.take(), [(MTQ, 18), (MTQ, 19), (AB6, 4), (AB6, 24), (MTQ, 17), (MTQ, 18), (MTQ, 20),
+        self.assertEqual(pairs(r.take()), [(MTQ, 18), (MTQ, 19), (AB6, 4), (AB6, 24), (MTQ, 17), (MTQ, 18), (MTQ, 20),
                                     (MTQ, 21)])
         self.assertEqual(r.take(), [], "taken once")
 
     def test_a_held_button_is_one_press(self):
         sc = Script(frames((SETTLE, {MTQ: REST}), (polls(1), {MTQ: REST | m(18)}), (3, {MTQ: REST}),
                            (3, {MTQ: REST | m(18)})))
-        self.assertEqual(sc.run().take(), [(MTQ, 18), (MTQ, 18)])
+        self.assertEqual(pairs(sc.run().take()), [(MTQ, 18), (MTQ, 18)])
 
     def test_the_watched_lists(self):
         self.assertEqual(ri.WATCHED, {MTQ: (17, 18, 19, 20, 21), AB6: (4, 24)})
@@ -311,7 +323,7 @@ class TheBaseline(unittest.TestCase):
 
     def test_a_press_after_the_settle_window_counts(self):
         sc = Script(frames((SETTLE, {MTQ: REST}), (3, {MTQ: m(20, 22, 26, 28, 30)})))
-        self.assertEqual(sc.run().take(), [(MTQ, 20)])
+        self.assertEqual(pairs(sc.run().take()), [(MTQ, 20)])
 
     def test_a_new_baseline_at_every_reacquire(self):
         """Review T166, finding 4: a device lost and found again gives its held buttons as a new
@@ -329,7 +341,7 @@ class TheBaseline(unittest.TestCase):
             (polls(21.7), {AB6: m(4)}),                             # found again at the lookup at 20 s, 4 held
             (3, {AB6: 0}), (3, {AB6: m(4)})), present=present)       # then a real press
         r = sc.run()
-        self.assertEqual(r.take(), [(AB6, 4)])
+        self.assertEqual(pairs(r.take()), [(AB6, 4)])
         self.every_10_s(sc.finds, 3)
         self.assertEqual(r.status()["found"], {MTQ: True, AB6: True})
         self.assertEqual(sc.released, [(gone, 3)], "released once, at the drop")
@@ -380,7 +392,7 @@ class TheBaseline(unittest.TestCase):
     def test_a_device_is_found_by_its_ids_whatever_its_place(self):
         sc = Script(frames((SETTLE, {MTQ: REST}), (3, {MTQ: m(19)})), present=lambda i: {MTQ: 0, AB6: None})
         r = sc.run()
-        self.assertEqual(r.take(), [(MTQ, 19)])
+        self.assertEqual(pairs(r.take()), [(MTQ, 19)])
         self.assertEqual(r.status()["found"], {MTQ: True, AB6: False})
 
 
@@ -392,7 +404,7 @@ class TheNewInterface(unittest.TestCase):
         keys = {MTQ: "\\\\?\\hid#vid_346e&pid_1101#one", AB6: "\\\\?\\hid#vid_346e&pid_1002#two"}
         sc = Script(frames((SETTLE, {MTQ: REST, AB6: 0}), (3, {MTQ: m(18), AB6: m(24)})), present=lambda i: dict(keys))
         r = sc.run()
-        self.assertEqual(r.take(), [(MTQ, 18), (AB6, 24)])
+        self.assertEqual(pairs(r.take()), [(MTQ, 18), (AB6, 24)])
         self.assertEqual(r.status()["found"], {MTQ: True, AB6: True})
         self.assertNotIn("hid#", json.dumps(r.status()), "no key in status")
 
@@ -414,7 +426,7 @@ class TheNewInterface(unittest.TestCase):
         sc = Script(frames((40, {MTQ: ri.NOT_YET, AB6: ri.NOT_YET}), (1, {MTQ: m(19, 22), AB6: m(4)}),
                            (SETTLE + 5, {}), (3, {MTQ: m(20, 22)})))
         r = sc.run()
-        self.assertEqual(r.take(), [(MTQ, 20)], "the first state (19, 4 held) is the baseline, 40 polls late")
+        self.assertEqual(pairs(r.take()), [(MTQ, 20)], "the first state (19, 4 held) is the baseline, 40 polls late")
         self.assertEqual(sc.released, [], "NOT_YET is not a failure")
         self.assertEqual(sc.finds, [0])
         self.assertEqual(r.status()["found"], {MTQ: True, AB6: True})
@@ -427,7 +439,7 @@ class TheNewInterface(unittest.TestCase):
         sc = Script(frames((late, {MTQ: ri.NOT_YET}), (polls(0.2), {MTQ: m(19)}), (polls(0.2), {MTQ: m(20)}),
                            (SETTLE, {}), (3, {MTQ: m(21)})), present=lambda i: {MTQ: 0})
         r = sc.run()
-        self.assertEqual(r.take(), [(MTQ, 21)])
+        self.assertEqual(pairs(r.take()), [(MTQ, 21)])
 
     def test_release_once_per_drop_and_close_once_per_run(self):
         drops = [SETTLE + 3, SETTLE + 3 + polls(10) + SETTLE + 5]
@@ -485,6 +497,80 @@ class TheNewInterface(unittest.TestCase):
         self.assertIsNone(ri.interval_percentile([0] * 5, 0.95))
 
 
+# ---------------------------------------------------------------------------- stage H2: the foreground look
+
+class TheForegroundLook(unittest.TestCase):
+    """Stage H2 (design/modes/HID.md §6): each edge carries the foreground window's process id, read
+    once at a poll that found an edge, never at a poll without one (the two user32 calls)."""
+
+    def test_each_edge_carries_its_poll_s_look(self):
+        turn = SETTLE + 3
+        sc = Script(frames((SETTLE, {MTQ: REST}), (3, {MTQ: m(18, 22)}), (3, {MTQ: m(19, 22)}), (2, {})),
+                    fg=lambda i: GAME if i < turn else OTHER)
+        r = sc.run()
+        self.assertEqual(r.take(), [(MTQ, 18, GAME), (MTQ, 19, OTHER)])
+        self.assertEqual(sc.looked_at, [SETTLE, turn], "one look at each poll that found an edge")
+        self.assertEqual(r.looks, 2)
+
+    def test_the_edges_of_one_poll_share_one_look(self):
+        """A quick knob turn handed on in order (a tuple) and the missile toggle in the same poll."""
+        sc = Script(frames((SETTLE, {MTQ: m(19), AB6: 0}), (1, {MTQ: (m(18), m(17)), AB6: m(4)}),
+                           (3, {MTQ: m(17), AB6: 0})), fg=lambda i: GAME)
+        r = sc.run()
+        self.assertEqual(r.take(), [(MTQ, 18, GAME), (MTQ, 17, GAME), (AB6, 4, GAME)])
+        self.assertEqual(sc.looked_at, [SETTLE])
+
+    def test_no_look_at_a_poll_without_an_edge(self):
+        """The knob moving inside the settle window (the baseline), watched buttons let go, buttons
+        not watched pressed, a state not yet read, a failed read and its reacquire: no call at all."""
+        sc = Script(frames((3, {MTQ: ri.NOT_YET, AB6: ri.NOT_YET}), (3, {MTQ: m(19), AB6: m(4)}),
+                           (SETTLE, {MTQ: m(20), AB6: m(4, 24)}),          # in the window: a baseline
+                           (5, {MTQ: m(20, 22, 23, 1, 2), AB6: m(4, 24, 5)}),   # not watched
+                           (5, {MTQ: 0, AB6: 0}),                         # let go: falling edges only
+                           (1, {MTQ: None}), (polls(12), {MTQ: m(21)})),  # lost; at the reacquire 21 held
+                    fg=lambda i: GAME)
+        r = sc.run()
+        self.assertEqual(r.take(), [])
+        self.assertEqual((sc.looked_at, r.looks), ([], 0))
+        self.assertGreater(r.polls, 100)
+
+    def test_a_backend_without_the_look_gives_none(self):
+        sc = Script(frames((SETTLE, {MTQ: REST}), (3, {MTQ: m(20)})))
+        self.assertFalse(hasattr(sc, "foreground"))
+        r = sc.run()
+        self.assertEqual(r.take(), [(MTQ, 20, None)])
+        self.assertEqual((r.looks, r.errors), (0, 0))
+
+    def test_a_look_that_raises_or_gives_no_id_gives_none(self):
+        def boom(i):
+            raise OSError("user32 refused")
+
+        sc = Script(frames((SETTLE, {MTQ: REST}), (3, {MTQ: m(20)})), fg=boom)
+        r = sc.run()
+        self.assertEqual(r.take(), [(MTQ, 20, None)], "the press is kept, outside the game")
+        self.assertEqual((r.looks, r.errors), (1, 1))
+        for bad in (0, -5, True, "4242", 4242.0, None, [GAME]):
+            sc = Script(frames((SETTLE, {MTQ: REST}), (3, {MTQ: m(20)})), fg=lambda i, bad=bad: bad)
+            self.assertEqual(sc.run().take(), [(MTQ, 20, None)], repr(bad))
+
+    def test_the_look_reaches_take_through_a_real_thread(self):
+        be = Live()
+        r = ri.RigReader(backend_factory=lambda: be, settle_seconds=0.05)
+        r.start()
+        try:
+            self.assertTrue(until(lambda: r.status()["found"][MTQ]))
+            time.sleep(0.2)
+            self.assertEqual(be.looks, 0, "no look while nothing is pressed")
+            be.fg = OTHER
+            be.masks[MTQ] = m(21, 22)
+            self.assertTrue(until(r.pending))
+            self.assertEqual(r.take(), [(MTQ, 21, OTHER)])
+            self.assertEqual(be.looks, 1)
+        finally:
+            r.stop()
+            r.join(2.0)
+
+
 # ---------------------------------------------------------------------------- the thread
 
 class Live:
@@ -502,9 +588,15 @@ class Live:
         self.made = 0
         self.released = []
         self.closed = 0
+        self.fg = GAME                  # stage H2: the foreground window's process id the look gives
+        self.looks = 0
 
     def find(self, names):
         return {n: self.ids.get(n) for n in names}
+
+    def foreground(self):
+        self.looks += 1
+        return self.fg
 
     def buttons(self, key):
         self.reads += 1
@@ -568,7 +660,7 @@ class TheThread(unittest.TestCase):
         self.assertFalse(r.pending(), "the resting knob is no press")
         be.masks[MTQ] = m(20, 22, 26, 28, 30)
         self.assertTrue(until(woke.is_set, 2.0), "on_press called")
-        self.assertEqual(r.take(), [(MTQ, 20)])
+        self.assertEqual(pairs(r.take()), [(MTQ, 20)])
         t0 = time.monotonic()
         r.stop()
         self.assertLess(time.monotonic() - t0, 0.05, "stop never blocks")
@@ -599,7 +691,7 @@ class TheThread(unittest.TestCase):
             time.sleep(2.5 / ri.POLL_HZ)
             be.masks[AB6] = 0
             time.sleep(3.0 / ri.POLL_HZ)
-        self.assertEqual(r.take(), [(AB6, 4)] * 4)
+        self.assertEqual(pairs(r.take()), [(AB6, 4)] * 4)
         be.masks[AB6] = m(4)
         self.assertTrue(until(r.pending))
         r.stop()
@@ -613,7 +705,7 @@ class TheThread(unittest.TestCase):
         for _ in range(4):
             be.flash(AB6, m(4))                     # down and up again between two polls
             time.sleep(3.0 / ri.POLL_HZ)
-        self.assertEqual(r.take(), [(AB6, 4)] * 4, "one rising edge each")
+        self.assertEqual(pairs(r.take()), [(AB6, 4)] * 4, "one rising edge each")
 
     def test_an_old_thread_queues_nothing_after_a_restart(self):
         be = Live()
@@ -697,6 +789,12 @@ SIGNATURES = {
         "GetOverlappedResult": (wt.BOOL, [wt.HANDLE, P(ri._OVERLAPPED), P(wt.DWORD), wt.BOOL]),
         "CancelIoEx": (wt.BOOL, [wt.HANDLE, P(ri._OVERLAPPED)]),
         "WaitForSingleObject": (wt.DWORD, [wt.HANDLE, wt.DWORD]),
+    },
+    # Stage H2 (HID.md §6, rule 3): an HWND pointer-wide, the id through a DWORD by reference
+    # [ref: Microsoft Learn, GetForegroundWindow and GetWindowThreadProcessId, read 2026-12-02].
+    "user32": {
+        "GetForegroundWindow": (ctypes.c_void_p, []),
+        "GetWindowThreadProcessId": (wt.DWORD, [ctypes.c_void_p, P(wt.DWORD)]),
     },
 }
 
@@ -818,6 +916,15 @@ class World:
         c = {"CM_Get_Device_Interface_List_SizeW": self.CM_Size, "CM_Get_Device_Interface_ListW": self.CM_List}
         self.dlls = {"kernel32": FakeDll(self, "kernel32", k), "hid": FakeDll(self, "hid", h),
                      "cfgmgr32": FakeDll(self, "cfgmgr32", c)}
+        # Stage H2: the foreground window (a handle value above 32 bits on 64-bit Python, so a
+        # 32-bit HWND would lose it), its process id, and the thread id GetWindowThreadProcessId gives
+        self.fg_hwnd = 0x1_0000_5150 if PTR == 8 else 0x5150
+        self.fg_pid = GAME
+        self.fg_thread = 77
+        self.fg_fail_writes = None       # a failed call that still writes this id (not to be trusted)
+        u = {"GetForegroundWindow": self.GetForegroundWindow,
+             "GetWindowThreadProcessId": self.GetWindowThreadProcessId}
+        self.dlls["user32"] = FakeDll(self, "user32", u)
 
     # -- the seam ---------------------------------------------------------------
     def loader(self, name, **kw):
@@ -1109,6 +1216,20 @@ class World:
     def _multi(self):
         return "".join(p + "\0" for p in self.paths) + "\0"
 
+    def GetForegroundWindow(self):
+        return self.fg_hwnd or None                 # ctypes gives None for a null c_void_p
+
+    def GetWindowThreadProcessId(self, hwnd, ref):
+        if hwnd != self.fg_hwnd or not hwnd:
+            self.fault("GetWindowThreadProcessId given another window than the foreground one")
+            return 0
+        if not self.fg_thread:
+            if self.fg_fail_writes is not None:
+                ref._obj.value = self.fg_fail_writes
+            return 0                                # the window went away: no thread, no id
+        ref._obj.value = self.fg_pid
+        return self.fg_thread
+
     def CM_Size(self, nref, gref, devid, flags):
         if flags != 0 or devid is not None:
             self.fault("an interface list other than the present ones")
@@ -1398,7 +1519,7 @@ class Reading(FakesCase):
                 w.feed(ab6, ab6.report())
 
         r = Steps(SETTLE + 20, each).run(w.backend)
-        self.assertEqual(r.take(), [(AB6, 4), (MTQ, 19)])
+        self.assertEqual(pairs(r.take()), [(AB6, 4), (MTQ, 19)])
         self.assertBalanced(w)
 
     def test_07_the_first_report_is_the_baseline_and_a_detent_turn_one_press(self):
@@ -1413,7 +1534,7 @@ class Reading(FakesCase):
                 w.feed(mtq, *[mtq.report(18, *rest[1:])] * 3)
 
         r = Steps(SETTLE + 10, each).run(w.backend)
-        self.assertEqual(r.take(), [(MTQ, 18)])
+        self.assertEqual(pairs(r.take()), [(MTQ, 18)])
         self.assertBalanced(w)
 
     def test_08_not_yet_until_the_first_report_and_the_window_from_it(self):
@@ -1431,7 +1552,7 @@ class Reading(FakesCase):
 
         b = []
         r = Steps(first + SETTLE + 6, each).run(lambda: b.append(w.backend()) or b[0])
-        self.assertEqual(r.take(), [(MTQ, 19)])
+        self.assertEqual(pairs(r.take()), [(MTQ, 19)])
         self.assertEqual(r.lookups, 1, "still found: NOT_YET is not a failure")
         self.assertEqual(len(w.opened(MTQ_PATH, GENERIC_READ)), 1)
         self.assertBalanced(w)
@@ -1458,7 +1579,7 @@ class Reading(FakesCase):
                     w.feed(mtq, mtq.report(20, 22))             # the knob moved while it was gone
 
             r = Steps(back + SETTLE + 10, each).run(w.backend)
-            self.assertEqual(r.take(), [(MTQ, 21)], how + ": detent 4 held at the reopen is a baseline")
+            self.assertEqual(pairs(r.take()), [(MTQ, 21)], how + ": detent 4 held at the reopen is a baseline")
             self.assertEqual(len(w.opened(MTQ_PATH, GENERIC_READ)), 2, how)
             self.assertEqual(r.lookups, 2, how)                     # the start, and 10 s on (the AB6 is missing)
             self.assertBalanced(w)
@@ -1511,10 +1632,10 @@ class InOrder(FakesCase):
         edges = Steps(SETTLE + 12, each).run(w.backend).take()
         t = om.Tracker()
         t.press(MTQ, 19)
-        for device, button in edges:
+        for device, button, _pid in edges:
             t.press(device, button)
         self.assertBalanced(w)
-        return [b for _, b in edges], t.model["operator"]
+        return [b for _, b in pairs(edges)], t.model["operator"]
 
     def test_a_quick_turn_down_ends_on_the_detent_it_rests_on(self):
         self.assertEqual(self.knob([19, 18, 17]), ([18, 17], "GUN"))
@@ -1538,7 +1659,7 @@ class InOrder(FakesCase):
 
         edges = Steps(SETTLE + 10, each).run(w.backend).take()
         self.assertBalanced(w)
-        return edges
+        return pairs(edges)
 
     def test_a_double_tap_with_a_short_release_is_two_presses(self):
         edges = self.taps(lambda d: self.tap_batch(d, (3, ()), (4, (4,)), (3, ()), (4, (4,)), (3, ())))
@@ -1556,6 +1677,98 @@ class InOrder(FakesCase):
         junk = bytes([18]) + bytes([0xFF] * 33)
         edges = self.taps(lambda d: [d.report(), d.report(24), junk, d.report(), junk, d.report(4), d.report()])
         self.assertEqual(edges, [(AB6, 24), (AB6, 4)])
+
+
+class TheLookOverFakes(FakesCase):
+    """Stage H2 over the fakes of the DLLs: user32 loaded at the first look through the same seam,
+    with the probe-style signatures; its two calls only at a poll that found an edge (HID.md §6)."""
+
+    def knob_run(self, w, mtq, turns):
+        """Settled on detent 3; at each poll in `turns` the knob moves to the detent given (None:
+        between two detents, no button)."""
+        state = {"d": 19}
+
+        def each(i):
+            if i in turns:
+                state["d"] = turns[i]
+            held = (22, 26, 28, 30) if state["d"] is None else (state["d"], 22, 26, 28, 30)
+            w.feed(mtq, *[mtq.report(*held)] * 3)
+
+        return Steps(SETTLE + 20, each).run(w.backend)
+
+    def test_user32_at_the_first_look_through_the_seam(self):
+        mtq = mtq_dev()
+        w = self.world(mtq)
+        r = self.knob_run(w, mtq, {SETTLE + 4: 20, SETTLE + 10: 21})
+        self.assertEqual(r.take(), [(MTQ, 20, GAME), (MTQ, 21, GAME)])
+        self.assertEqual([n for n, _ in w.loads], ["cfgmgr32", "hid", "kernel32", "user32"], "user32 last, once")
+        self.assertTrue(all(kw == {"use_last_error": True} for _, kw in w.loads), w.loads)
+        self.assertEqual((w.calls.count("GetForegroundWindow"), w.calls.count("GetWindowThreadProcessId")), (2, 2),
+                         "two calls at each of the two polls that found an edge")
+        self.assertBalanced(w)
+
+    def test_no_call_without_an_edge(self):
+        mtq = mtq_dev()
+        w = self.world(mtq)
+        r = self.knob_run(w, mtq, {3: 20, SETTLE + 4: None})     # in the window: a baseline; then a release
+        self.assertEqual(r.take(), [])
+        self.assertNotIn("user32", [n for n, _ in w.loads], "not even loaded")
+        self.assertEqual([c for c in w.calls if c in ("GetForegroundWindow", "GetWindowThreadProcessId")], [])
+
+    def test_a_quick_turn_is_one_look(self):
+        mtq = mtq_dev()
+        w = self.world(mtq)
+
+        def each(i):
+            if i == SETTLE + 5:
+                w.feed(mtq, *[mtq.report(d, 22) for d in (19, 18, 17) for _ in range(4)])
+            else:
+                w.feed(mtq, *[mtq.report(19 if i < SETTLE + 5 else 17, 22)] * 3)
+
+        r = Steps(SETTLE + 12, each).run(w.backend)
+        self.assertEqual(r.take(), [(MTQ, 18, GAME), (MTQ, 17, GAME)])
+        self.assertEqual(w.calls.count("GetForegroundWindow"), 1)
+
+    def test_the_window_and_its_id(self):
+        w = self.world()
+        b = w.backend()
+        self.assertEqual(b.foreground(), GAME)
+        w.fg_pid = OTHER
+        self.assertEqual(b.foreground(), OTHER)
+        w.fg_thread = 0                                       # the window is gone between the two calls
+        self.assertIsNone(b.foreground())
+        w.fg_fail_writes = OTHER
+        self.assertIsNone(b.foreground(), "a failed call: whatever it wrote is not an id")
+        w.fg_thread, w.fg_pid = 77, 0
+        self.assertIsNone(b.foreground(), "no id")
+        calls = len(w.calls)
+        w.fg_hwnd = 0                                         # no foreground window (a desktop switch)
+        self.assertIsNone(b.foreground())
+        self.assertEqual(w.calls[calls:], ["GetForegroundWindow"], "no second call without a window")
+        self.assertEqual([n for n, _ in w.loads], ["user32"], "loaded once, and nothing else for a look")
+
+    def test_the_fakes_refuse_a_look_without_the_signatures(self):
+        for name, wrong in (("GetForegroundWindow", (wt.HWND if PTR == 4 else wt.DWORD, [])),
+                            ("GetWindowThreadProcessId", (wt.DWORD, [wt.DWORD, P(wt.DWORD)]))):
+            w = self.world()
+            with mock.patch.dict(ri._SIGNATURES["user32"], {name: wrong}):
+                with self.assertRaises(AssertionError):
+                    w.backend().foreground()
+            self.assertEqual(w.faults, ["%s called without the probe's signature" % name])
+            w.faults.clear()
+
+    def test_a_look_never_opens_or_sends_anything(self):
+        """Only the two functions are ever asked of user32 (FakeDll faults on any other), and a whole
+        knob run with looks opens nothing but the device."""
+        mtq = mtq_dev()
+        w = self.world(mtq)
+        self.knob_run(w, mtq, {SETTLE + 4: 20})
+        user = [c for c in w.calls if c in ("GetForegroundWindow", "GetWindowThreadProcessId")]
+        self.assertEqual(user, ["GetForegroundWindow", "GetWindowThreadProcessId"])
+        self.assertEqual({c[0] for c in w.creates}, {MTQ_PATH})
+        source = Path(ri.__file__).read_text(encoding="utf-8")
+        for never in ("OpenProcess", "PostMessage", "SendMessage", "AttachThreadInput", "SetForegroundWindow"):
+            self.assertNotIn(never, source)
 
 
 class Releasing(FakesCase):
@@ -1695,6 +1908,12 @@ class TheSeam(FakesCase):
         w.backend().find([MTQ])
         self.assertEqual(sorted(n for n, _ in w.loads), ["cfgmgr32", "hid", "kernel32"])
         self.assertTrue(all(kw == {"use_last_error": True} for _, kw in w.loads), w.loads)
+        with no_dll() as (refuse, dlopen):
+            b = ri.HidBackend()
+            with self.assertRaises(OSError):
+                b.foreground()                                   # stage H2: user32, looked up at the look
+            self.assertEqual(([c[0] for c in refuse.calls], refuse.kw), (["user32"], [{"use_last_error": True}]))
+            self.assertEqual(dlopen.calls, [])
         source = Path(ri.__file__).read_text(encoding="utf-8")
         self.assertNotIn("windll", source, "never the shared loader")
         self.assertNotIn("loader=ctypes", source)
@@ -1793,6 +2012,9 @@ class TheFence(unittest.TestCase):
         self.assertIsNone(b.buttons("x"))
         self.assertIsNone(b.release("x"))
         self.assertIsNone(b.close())
+        with no_dll() as (refuse, dlopen):
+            self.assertIsNone(b.foreground(), "stage H2: no window read under the fence")
+        self.assertEqual((refuse.calls, dlopen.calls), ([], []))
 
 
 if __name__ == "__main__":

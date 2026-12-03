@@ -1,7 +1,9 @@
 """Stage M2: the rig's inputs inside the service (dashboard/CLAUDE.md, "The rig's inputs";
 design/modes/MODES.md §2). The service starts the reader's thread only while the game runs and
 `rig_input.enabled` is true, takes its rising edges each turn into the operator mode
-(`operatormode.Tracker`), resets that mode at every seat change and when the game goes, and hands it
+(`operatormode.Tracker`), each with the foreground window's process id: a press made while another
+window is in front makes the mode unknown (stage H2, `PressesOutsideTheGame`); it resets that mode at
+every seat change and when the game goes, and hands it
 to `board.build` and `board.pick` and nowhere else: not to `state.json`, `status`, the service's
 log or a summary. The reader alone is tests/test_riginput.py.
 
@@ -24,11 +26,12 @@ from scdash import board as boardlib, config, operatormode as om, riginput as ri
 from scdash.pipeline import read_whole
 from scdash.service import Service
 from test_readouts_service import RUN_A, Req, RoCase, Scripted, board
-from test_riginput import REST, Live, Refuse, m, rig_threads, until
+from test_riginput import GAME, OTHER, REST, Live, Refuse, m, rig_threads, until
 from test_service import Clock, Probe, run_in_thread, settings
 
 MTQ, AB6 = ri.MTQ, ri.AB6
 NOTHING = {"operator": None, "laser": None}
+UNSET = object()
 
 
 class StubRig:
@@ -69,7 +72,9 @@ class StubRig:
         return {"running": self.on, "looked": self.looked and self.on, "found": found, "fenced": False}
 
     def press(self, *edges):
-        self.queue.extend(edges)
+        """Edges as `take()` gives them: (device, button, pid); a pair is a press made with the game
+        in front (stage H2: the pid the test's probe gives as the game's)."""
+        self.queue.extend(tuple(e) if len(e) == 3 else (e[0], e[1], GAME) for e in edges)
 
 
 def seated(cls="DRAK_Golem", seat="pilot", entries=0, **ship):
@@ -77,15 +82,18 @@ def seated(cls="DRAK_Golem", seat="pilot", entries=0, **ship):
 
 
 class RigCase(RoCase):
-    def rig(self, rig=None, ro=None, running=True, mode="live", rig_input=None, **kw):
+    def rig(self, rig=None, ro=None, running=True, mode="live", rig_input=None, game_pids=(GAME,), **kw):
         """A service in this process with a stand-in reader (or a real one over a stand-in backend),
-        the stream's stand-in `ro` (Scripted: its `model` set by the test), the game `running`."""
+        the stream's stand-in `ro` (Scripted: its `model` set by the test), the game `running`, its
+        process ids `game_pids` as the probe's look gives them (stage H2; UNSET: no such field)."""
         s = settings(**kw)
         if rig_input is not None:
             s["rig_input"] = rig_input
         self.inst.write_log(RUN_A)
         self.ro = ro or Scripted()
         self.probe = Probe(running)
+        if game_pids is not UNSET:
+            self.probe.game_pids = game_pids
         svc = Service(self.inst.data, self.inst.log, s, mode=mode, probe=self.probe, names=lib.NAMES,
                       clock=Clock(time.time()), readouts=self.ro, riginput=rig)
         self.services.append(svc)
@@ -440,6 +448,7 @@ class ThePressReachesThePage(RigCase):
             s = settings(poll_seconds=5.0, process_check_seconds=5.0, rig_input={"enabled": True})
             self.inst.write_log(RUN_A)
             probe = Probe(True)
+            probe.game_pids = (GAME,)                     # stage H2: the stand-in backend's look gives GAME
             svc = Service(self.inst.data, self.inst.log, s, probe=probe, names=lib.NAMES, readouts=ro)
             self.services.append(svc)
             reader = svc.riginput
@@ -479,7 +488,7 @@ class ThePressReachesThePage(RigCase):
 
 # ---------------------------------------------------------------------------- 5. status and the log
 
-STATUS_KEYS = {"enabled", "why_off", "running", "found", "condition", "detail"}
+STATUS_KEYS = {"enabled", "why_off", "running", "found", "condition", "detail", "outside"}
 
 
 class StatusAndLog(RigCase):
@@ -490,7 +499,7 @@ class StatusAndLog(RigCase):
         st = svc.status()["rig_input"]
         self.assertEqual(set(st), STATUS_KEYS)
         self.assertEqual(st, {"enabled": False, "why_off": None, "running": True, "found": {MTQ: True, AB6: False},
-                              "condition": "reading", "detail": None})
+                              "condition": "reading", "detail": None, "outside": 0})
         stub.found = {MTQ: False, AB6: False}
         self.assertEqual(svc.status()["rig_input"]["condition"], "devices not found")
         stub.looked = False
@@ -560,7 +569,7 @@ class ThePlainFence(RigCase):
             st = svc.status()["rig_input"]
             self.assertEqual(st, {"enabled": True, "why_off": None, "running": True,
                                   "found": {MTQ: False, AB6: False}, "condition": "devices not found",
-                                  "detail": "the tests' fence: no device is read"})
+                                  "detail": "the tests' fence: no device is read", "outside": 0})
             svc._rig_at_start()
             svc.riginput.stop()
             svc.riginput.join(1.0)
@@ -694,6 +703,182 @@ class TheLeakList(RigCase):
         self.assertEqual([x.split("WARNING ")[1] for x in lines], ["rig input: " + service.RIG_LEAK_WORDS],
                          "once in the service's life")
         self.assertNotIn("hid#", service.RIG_LEAK_WORDS.lower())
+
+
+# ---------------------------------------------------------------------------- 8. stage H2: presses made outside the game
+
+class PressesOutsideTheGame(RigCase):
+    """Stage H2 (design/modes/HID.md §6, the user's "Show unknown"): a press made while another window
+    is in front makes the operator mode unknown (as `Tracker.reset`) until the next press made with
+    the game in front; no foreground window, and game ids not known, count as outside; only a count
+    reaches `status`, and no process id reaches the log."""
+
+    def started(self, **kw):
+        stub = StubRig()
+        ro = Scripted()
+        ro.model = seated()
+        svc = self.rig(stub, ro=ro, **kw)
+        self.turn(svc)
+        return svc, stub
+
+    def test_a_knob_press_with_the_game_in_front_sets_the_mode(self):
+        svc, stub = self.started()
+        stub.press((MTQ, 20, GAME))
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "MINE")
+        self.assertEqual(svc.status()["rig_input"]["outside"], 0)
+
+    def test_a_press_outside_makes_it_unknown_and_a_detent_in_front_sets_it_again(self):
+        svc, stub = self.started()
+        stub.press((MTQ, 17, GAME))
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "GUN")
+        v = svc._rig_version
+        stub.press((MTQ, 20, OTHER))
+        self.turn(svc)
+        self.assertEqual(svc.operator.model, NOTHING, "unknown, not MINE and not GUN")
+        self.assertEqual(svc._rig_version, v + 1, "a change of the mode: the board is built again")
+        self.assertEqual(svc.status()["rig_input"]["outside"], 1)
+        stub.press((MTQ, 18, GAME))
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "MSL")
+
+    def test_a_toggle_from_unknown_stays_unknown(self):
+        svc, stub = self.started()
+        stub.press((MTQ, 17, GAME), (AB6, 4, OTHER))
+        self.turn(svc)
+        self.assertIsNone(self.op(svc))
+        stub.press((AB6, 4, GAME))
+        self.turn(svc)
+        self.assertIsNone(self.op(svc), "the missile toggle from unknown")
+        stub.press((MTQ, 20, GAME), (AB6, 24, OTHER))
+        self.turn(svc)
+        self.assertIsNone(self.op(svc), "the rocker center outside, in Mining: unknown (rule 2, as a reset)")
+        stub.press((AB6, 24, GAME))
+        self.turn(svc)
+        self.assertIsNone(self.op(svc))
+        stub.press((MTQ, 19, GAME))
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "SCN")
+
+    def test_no_foreground_window_counts_as_outside(self):
+        svc, stub = self.started()
+        stub.press((MTQ, 21, GAME))
+        self.turn(svc)
+        stub.press((MTQ, 18, None))
+        self.turn(svc)
+        self.assertIsNone(self.op(svc))
+        self.assertEqual(svc.status()["rig_input"]["outside"], 1)
+
+    def test_game_ids_not_known_count_as_outside(self):
+        for why, ids in (("no look has read them", None), ("no game process in the look", ()),
+                         ("the probe has no such field", UNSET), ("not ids", ("4242",)), ("not ids", (True,))):
+            with self.subTest(why):
+                svc, stub = self.started(game_pids=ids)
+                stub.press((MTQ, 20, GAME))
+                self.turn(svc)
+                self.assertIsNone(self.op(svc), why)
+                self.assertEqual(svc.status()["rig_input"]["outside"], 1)
+        svc, stub = self.started(game_pids=(OTHER, GAME))
+        stub.press((MTQ, 20, GAME))
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "MINE", "any of the game's ids")
+        self.probe.game_pids = None                              # a look that failed: its ids not known
+        stub.press((MTQ, 21, GAME))
+        self.turn(svc)
+        self.assertIsNone(self.op(svc))
+
+    def test_the_presses_of_a_turn_in_order(self):
+        svc, stub = self.started()
+        stub.press((MTQ, 20, OTHER), (MTQ, 17, GAME))
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "GUN", "outside, then in front")
+        stub.press((MTQ, 18, GAME), (MTQ, 21, OTHER))
+        self.turn(svc)
+        self.assertIsNone(self.op(svc), "in front, then outside")
+        self.assertEqual(svc.status()["rig_input"]["outside"], 2)
+
+    def test_no_id_in_status_or_the_log_a_count_only(self):
+        marks = (734561, 912873)                                  # ids that appear nowhere else
+        svc, stub = self.started(game_pids=(marks[0],))
+        stub.press((MTQ, 20, marks[0]), (MTQ, 21, marks[1]), (MTQ, 19, marks[1]), (AB6, 4, None))
+        self.turn(svc)
+        st = svc.status()["rig_input"]
+        self.assertEqual(st["outside"], 3)
+        svc._save_state()
+        self.probe.on = False
+        self.turn(svc)
+        self.probe.on = True
+        new_game_log(self.inst)
+        self.turn(svc)
+        stub.press((MTQ, 18, marks[1]))
+        self.turn(svc)
+        self.assertEqual(svc.status()["rig_input"]["outside"], 4, "counted since the service started")
+        texts = [json.dumps(svc.status()), svc.paths.log.read_text(encoding="utf-8"),
+                 svc.paths.state.read_text(encoding="utf-8")]
+        for text in texts:
+            for mark in marks:
+                self.assertNotIn(str(mark), text)
+        lines = [x.split("INFO ")[1] for x in self.log_lines(svc, r" INFO rig input: a press was made")]
+        self.assertEqual(len(lines), 2, "the first press outside in each run of the game, no more")
+        self.assertTrue(lines[0].startswith("rig input: a press was made while another window was in front"))
+
+    def test_with_the_real_reader_and_its_look(self):
+        """The real reader over a stand-in backend whose look gives another program, then the game."""
+        be = Live()
+        reader = ri.RigReader(backend_factory=lambda: be, settle_seconds=0.05)
+        ro = Scripted()
+        ro.model = seated()
+        svc = self.rig(reader, ro=ro)
+        self.assertTrue(until(lambda: reader.status()["found"][MTQ]))
+        time.sleep(0.2)
+        be.masks[MTQ] = m(17, 22, 26, 28, 30)          # REST holds 17: between detents, then back on 17
+        self.turn(svc)
+        be.masks[MTQ] = m(22, 26, 28, 30)
+        time.sleep(0.1)
+        be.masks[MTQ] = m(20, 22, 26, 28, 30)
+        self.assertTrue(until(reader.pending))
+        self.turn(svc)
+        self.assertEqual(svc.operator.model, {"operator": "MINE", "laser": None})
+        be.fg = OTHER
+        be.masks[MTQ] = m(21, 22, 26, 28, 30)
+        self.assertTrue(until(reader.pending))
+        self.turn(svc)
+        self.assertEqual(svc.operator.model, NOTHING)
+        self.assertEqual(svc.status()["rig_input"]["outside"], 1)
+        self.assertEqual(be.looks, 2, "one look a press")
+
+
+class TheProbesGameIds(unittest.TestCase):
+    """Stage H2: `ProcessProbe.game_pids`, from the same snapshot as the game check (and the
+    launcher's ids), None until a look has read the list and from the start of each look."""
+
+    def test_one_snapshot_gives_the_game_s_ids(self):
+        from scdash import winutil
+        table = [(10, "StarCitizen_Launcher.exe"), (11, "scdashfake-h2-game.EXE"), (12, "scdashfake-h2-game.exe"),
+                 (13, "scdashfake-h2-launcher.exe"), (14, None), (15, "other scdashfake-h2-game.exe")]
+        with mock.patch.object(winutil, "process_list", return_value=table) as plist:
+            for launcher in (None, "scdashfake-h2-launcher.exe"):
+                with self.subTest(launcher=launcher):
+                    plist.reset_mock(side_effect=True)
+                    plist.return_value = table
+                    p = service.ProcessProbe("scdashfake-h2-game.exe", launcher=launcher)
+                    self.assertIsNone(p.game_pids, "none before a look")
+                    self.assertTrue(p.running())
+                    self.assertEqual((p.game_pids, plist.call_count), ((11, 12), 1), "one snapshot")
+                    if launcher:
+                        self.assertEqual(p.launcher_pids, (13,))
+                        plist.return_value = table[3:4]          # the launcher alone: no game in this look
+                        p.look_for_launcher()
+                        self.assertEqual(p.game_pids, (11, 12), "the launcher's own look leaves the game's ids")
+                        plist.return_value = table
+                    plist.return_value = table[:1]
+                    self.assertFalse(p.running())
+                    self.assertEqual(p.game_pids, ())
+                    plist.side_effect = OSError("no list")
+                    with self.assertRaises(OSError):
+                        p.running()
+                    self.assertIsNone(p.game_pids, "a look that failed found nothing, not \"none\"")
 
 
 if __name__ == "__main__":
