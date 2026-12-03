@@ -1738,6 +1738,8 @@ class State:
         self._trade(ev, "commodity_sell", ev.shop, ev.resource_id, ev.amount, ev.quantity,
                     {"box": ev.box, "commodity": name, "scu": scu_, "scu_verified": unit == "cSCU"})
         what = "%s SCU of %s" % (scu(scu_), name or "a commodity") if scu_ is not None else (name or "a commodity")
+        if scu_ is not None and unit != "cSCU":     # unverified: the number as logged, not called SCU (T183)
+            what = "%s (%s%s as logged)" % (name or "a commodity", scu(amount), " " + unit if unit else "")
         return MAJOR, "Sold %s for %s aUEC%s" % (what, money(ev.amount), self._where(ev.shop))
 
     def _on_commodity_buy(self, ev):

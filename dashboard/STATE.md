@@ -814,7 +814,7 @@ Lean on them lightly in the design.
 | Objective failed or withdrawn | Contract objectives, `state: "failed"` | none |
 | The law notices: CrimeStat, crime committed, a crime against the user, fined, impounded, monitored space down | Alerts, Combat `law` | none |
 | Pay ("Awarded <n> aUEC") | Contract `reward`, Cargo `earned`, alerts | none |
-| A commodity sale's quantity read as SCU (the line prints no unit; the one sample's box data does not fit) | Selling `sold`, the feed | `selling.unverified` |
+| A commodity sale's quantity read as SCU (the line prints no unit; the box data beside it fitted that reading in neither sale looked at, 2026-11-26 and 2026-12-02) | Selling `sold`; a session summary's `trade` rows. The feed gives the number as logged, not as SCU: "Sold Agricium (8 as logged) for 75,942 aUEC" (T183) | `selling.unverified`; a summary trade row's `scu_verified: false` |
 | A death read from the body item, which starts a burst of its own (gear lost alone is no death) | Deaths, the Dead alert | none |
 | The telemetry readouts the user has not compared with the cockpit: QT fuel (below), the Main power lamp (`power.main`, the master power rocker), and the readings the band is chosen by (the seat and the vehicle's class). All were read from two recordings of one ship, the Golem, in the pilot's seat [seen 2026-11-27]. Compared and found right by the user: the Decoy and Noise counts in the Liberator (2026-12-01; the seat is taken to be the pilot's), and in stage 5 in the Golem OX (2026-12-02: "the gauge indicators all seemed to work, except i did not see gauge for QT", "all the switches seemed to work") H2, speed, decoupled, gear, VTOL, Lights, LAMP, the Wpn, Thr and Shd lamps and the balance | `readouts`, Combat `telemetry` | `readouts.verified: false` until the user has checked them all (`telemetry_readings.VERIFIED`: every reading named here as compared) |
 | That the quantum fuel is ever sent: never in the recordings, a quantum jump included [seen 2026-11-27], other tools read it as 0 on 4.10 [ref], and no QT row showed in the user's session of 2026-12-02 in the Golem OX (their report), through a quantum jump to New Babbage (8:08 to 8:10:50 AM [seen in `Game.log`]; why is task T164's); the page has no QT row until a patch sends it above 0 | the QT row under H2 | none: no row at all |
@@ -848,7 +848,10 @@ from the stream is ever in the state. `server` is
 `shards`), which say which servers the user was on, are in the private form only
 (`to_dict(private=True)`); the feed line reads "Joining a server", and the summary's `servers`
 (in `data/sessions/`) is the count. `timeline` still prints the shard names (a local console
-tool).
+tool). The summary's fields are listed in `scdash/summary.py`, whose docstring says what three
+of them do not prove: `start_local` is the launch time from the log's backup name, not `start`
+in local time; a null `profile_loaded` means no load line was seen, not that no profile was
+loaded; and a trade row's `scu` is unverified unless its `scu_verified` is true.
 
 ## The message and the endpoints
 

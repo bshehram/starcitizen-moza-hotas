@@ -9,7 +9,9 @@ from datetime import timedelta, timezone
 
 import scdash_testlib as lib
 import scdash
+from scdash import events as E
 from scdash import timeline
+from scdash.state import build_state
 from scdash.summary import build_summary
 
 PACIFIC = timezone(timedelta(hours=-8), "PST")
@@ -112,6 +114,49 @@ class Stage3LinesTest(unittest.TestCase):
         for name in ("OtherPilot_2", "OtherPilot_3"):
             self.assertNotIn(name, text)
             self.assertNotIn(name, js)
+
+
+class SaleQuantityTest(unittest.TestCase):
+    """T183, from T179's check of a real summary: a commodity sale's line prints a bare number
+    with no unit (`quantity[8]`), so neither the feed line `timeline` prints nor the summary may
+    state it as SCU. A purchase's line gives its unit (cSCU), and keeps "N SCU of"."""
+
+    AGRICIUM = "dc6fbcbb-5990-4ed5-82ee-93152dab7845"     # the game's resource id (reference/resources.json)
+    TDD = "SCShop_CommEx_TDD_NewBabbage"                   # one place only in reference/shops.json
+
+    @classmethod
+    def setUpClass(cls):
+        cls.reader, cls.summary = timeline.run(lib.sample_path("markers.log"), lib.NAMES)
+        cls.text = timeline.render_text(cls.reader, cls.summary, tz=PACIFIC)
+
+    def test_a_summary_s_trade_rows_carry_the_scu_mark(self):
+        for trade in (self.summary["trade"],
+                      timeline.render_json(self.reader, self.summary, tz=PACIFIC)["summary"]["trade"]):
+            rows = [(r["kind"], r["scu"], r["scu_verified"]) for r in trade]
+            self.assertIn(("commodity_buy", 32.0, True), rows)        # quantity[3200.000000 cSCU]
+            self.assertIn(("commodity_sell", 9.0, False), rows)       # quantity[9]
+            self.assertIn(("commodity_sell", 1.0, False), rows)       # quantity[1]
+            others = [r["scu_verified"] for r in trade if not r["kind"].startswith("commodity_")]
+            self.assertTrue(others)
+            self.assertEqual(set(others), {None})                     # no commodity, nothing to verify
+
+    def test_the_timeline_gives_a_sale_s_number_as_logged(self):
+        self.assertIn("5:54:04 PM  Sold a commodity (9 as logged) for 240,279 aUEC at New Babbage", self.text)
+        self.assertIn("5:54:29 PM  Sold a commodity (1 as logged) for 97 aUEC at New Babbage", self.text)
+        self.assertNotIn("SCU of a commodity for 240,279", self.text)
+        self.assertIn("7:33:40 PM  Bought 32 SCU of a commodity for 25,025 aUEC at New Babbage", self.text)
+
+    def test_the_feed_line_says_scu_only_for_a_stated_unit(self):
+        def sold(quantity):
+            st = build_state([E.SessionStart("s", 0, 0.0, "s", None, None),
+                              E.CommoditySell("s", 1, 10.0, self.TDD, self.AGRICIUM, 75942.0, quantity, None)],
+                             timeline.load_names())
+            return st.feed[-1]["text"], st.trade[-1]["scu_verified"]
+        # the shape of the sale of 2026-12-02 8:24 AM [seen], read before as "Sold 8 SCU of Agricium"
+        self.assertEqual(sold("8"), ("Sold Agricium (8 as logged) for 75,942 aUEC at New Babbage", False))
+        self.assertEqual(sold("800.000000 cSCU"), ("Sold 8 SCU of Agricium for 75,942 aUEC at New Babbage", True))
+        self.assertEqual(sold("8 SCU"), ("Sold Agricium (8 SCU as logged) for 75,942 aUEC at New Babbage", False))
+        self.assertEqual(sold("x"), ("Sold Agricium for 75,942 aUEC at New Babbage", False))
 
 
 class SessionListTest(unittest.TestCase):

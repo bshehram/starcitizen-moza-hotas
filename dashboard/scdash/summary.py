@@ -5,6 +5,24 @@ It holds no player's name: not the user's handle, not other players' (BUILD-HIST
 player id live in `State.me`, which this never touches; and every other player's name the
 session saw (killers, ship channel owners, actors) is replaced in every text by "another
 player", so a contract title or an objective cannot carry one either.
+
+Three fields say less than they seem to (T179's check of two summaries against their logs, T183):
+
+- `start_local` is the launch time the game writes into the log's backup name (its first line,
+  `BackupNameAttachment`, the same text as the backup file's name: "02 Dec 26 (08 00 50)"), in
+  local time as text. It is not `start` in local time: `start` is the first line's own time, 7 s
+  and 8 s later in the two sessions of 2026-12-02 [seen].
+- `profile_loaded` is the profile file named by a `... MOZA.xml loaded. Enjoy!` line, or null
+  when the session has no such line. Null means no load line was seen, not that no profile was
+  loaded: on 2026-11-28 the game's saved profile shows MOZA.xml loaded in the 12:28 PM or the
+  1:25 PM session, and neither log has the line (root CLAUDE.md §10.3) [seen].
+- A `trade` row's `scu` is unverified unless `scu_verified` is true: a commodity sale's line
+  prints a bare `quantity[8]` with no unit, read as SCU as other tools read it [ref], and the
+  box data beside it fitted that reading in neither sale looked at, 2026-11-26 and 2026-12-02
+  [seen] (STATE.md, "What is unverified"). `scu_verified` is true only for a line that gives its
+  unit (cSCU, a purchase), false on other commodity rows, and null on a row that is not a
+  commodity's. The feed line of such a sale gives the number as logged: "Sold Agricium (8 as
+  logged) for 75,942 aUEC" (`State._on_commodity_sell`).
 """
 from .words import iso
 
@@ -45,6 +63,10 @@ def build_summary(state, complete=False, last_line_t=None):
         trade.append({"t": iso(r["t"]), "kind": r["kind"], "shop": r["shop"], "item": r["item"],
                       "price": r["price"], "quantity": r["quantity"], "result": r["result"],
                       "commodity": r.get("commodity"), "scu": r.get("scu"),
+                      # true when the line gave its unit (cSCU: a purchase); false on any other
+                      # commodity row (a sale's bare number, read as SCU, not proven); null on a
+                      # row that is not a commodity's (T183)
+                      "scu_verified": r.get("scu_verified"),
                       "shop_name": shop["name"], "shop_kind": shop["kind"], "place": shop["place"]})
         if ok and r["price"] is not None:
             if r["kind"] in SPEND:
