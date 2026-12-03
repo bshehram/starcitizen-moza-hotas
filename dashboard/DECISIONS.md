@@ -33,7 +33,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-9
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-8
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-8
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-9
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-10
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-6
@@ -41,7 +41,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 10. [Telemetry](#10-telemetry): TM-1 to TM-8
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-11
 12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-13
-13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): OP-1 to OP-4
+13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): OP-1 to OP-5
 14. [Link targets](#link-targets)
 
 ## 1. Scope and platform
@@ -291,6 +291,14 @@ window is 1536x864. *Who:* the user's plan (Nov 29), carried out on Nov 30, when
 
 **PG-8. No sound.** Browsers block it until someone clicks the page. *Who:* Claude's design.
 *Source:* BUILD-HISTORY [§11][p11].
+
+**PG-9. Portrait on the side monitor is the layout that must be perfect.** The user runs the
+dashboard in portrait on the 15.6" side monitor (1080x1920 at 100 %, the window full screen there),
+so every design is made, measured and captured for that page first, with the terminal's band on and
+off; landscape (PG-4) is still kept working and checked. A change that looks right only in landscape
+is not done. *Who:* the user, Dec 2 (about 4:27 PM): "i use SC Dashboard in portrait mode on the
+15.6" side monitor so we need to always make sure our design is perfect for that orientation".
+*Source:* this entry; memory `dashboard-portrait-first`.
 
 ## 6. Settings: color, light look, layout
 

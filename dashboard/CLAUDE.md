@@ -61,7 +61,12 @@ A plain browser tab at `http://127.0.0.1:<port>/` is a full client but for the t
 browser tab instead of the window"). The human-facing page is [`README.md`](README.md), with the
 set-up list for a fresh Windows install.
 
-Three rules that hold for everything in this folder:
+Four rules that hold for everything in this folder:
+
+- **Portrait on the side monitor comes first** ([`DECISIONS.md`](DECISIONS.md) PG-9, the user,
+  2026-12-02). The user runs the dashboard full screen in portrait on the 15.6" side monitor, a
+  1080x1920 page at 100 %, so every change to what the page shows is designed, measured and
+  captured there first, with the terminal's band on and off. Landscape is still kept working.
 
 - **The repo is public.** The user's handle, Windows user name, PC name, account id, player id,
   session ids, server addresses and other players' names never go into a tracked file: not code,
