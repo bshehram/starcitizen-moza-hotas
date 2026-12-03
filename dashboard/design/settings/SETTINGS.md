@@ -600,7 +600,9 @@ ran them through the record-form module: they are the same. With the lighter ink
   their roles (plain in `--c-text`, changed in `--c-accent`, quiet in `--c-line-2`). Capture:
   `sheets/look_landscape.png`, bottom row.
 - **The two shadows** take a token, `--c-shadow: light-dark(rgba(24, 32, 48, .22), rgba(0, 0, 0,
-  .55))`: a black shadow at 55 % is a smudge on a light page. The pop-up's scrim is
+  .55))`: a black shadow at 55 % is a smudge on a light page. (Since 2026-12-02 the toast, a
+  signal surface whose tokens otherwise take their dark half, takes the page's shadow through
+  `--c-shadow-page`, resolved on `:root`: `dashboard/DECISIONS.md` ST-9.) The pop-up's scrim is
   `--c-scrim: light-dark(rgba(36, 44, 60, .34), rgba(0, 0, 0, .52))`. Both are constants in
   `style.css`.
 - **The other fixed tokens** (`--c-warn-tint`, `--c-bad-tint`, `--c-bad-hatch`,

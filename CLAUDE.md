@@ -761,8 +761,8 @@ so the page can be built from fields alone. Every field is described in
   `reference/ISSUES.md item N`), with the date or build of a confirmation where the docs give one
   (`When`). One exception: toggle A's two rows (js2 25, 26) carry no `When` although the docs date
   their confirmation (2026-12-02), because the date beside the mark pushed the dials page's rows out
-  of sight at 1920x1080 with the terminal and the band on; it can be added once the layout has room
-  (`dashboard/DECISIONS.md` OP-5). The test checks that every quote occurs exactly once in this file and
+  of sight at 1920x1080 with the terminal and the band on; the user kept them undated on 2026-12-02
+  (`dashboard/DECISIONS.md` RG-3). The test checks that every quote occurs exactly once in this file and
   `reference/ISSUES.md` together, in the place named, as whole sentences: it starts where a sentence starts (not after a colon
   or a mid-line dash) and ends where one ends. Whether a quote uses a word of its status
   (`STATUS_WORDS`, and `MODE_WORDS` for `MAPS`) is advisory: the generator prints a warning, and

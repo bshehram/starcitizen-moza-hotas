@@ -214,7 +214,7 @@ and 24, 2026-11-27) and one job (the js2 10 hold, 2026-11-27). js1 3's confirmat
 the docs. One exception to "absent = no date": toggle A's two rows, js2 25 and 26 (flown since
 2026-12-02), carry no `status_when` although the docs date their confirmation, because "Dec 2" beside
 the mark put 23 px of the dials page's rows out of sight at 1920x1080 with the terminal and the ship
-band on (T163); the date can be added once the layout has room (`DECISIONS.md` OP-5).
+band on (T163); the user kept them undated on 2026-12-02 (`DECISIONS.md` RG-3; it was OP-5).
 
 ## Guarantees the test makes
 

@@ -218,20 +218,14 @@ prompts.
 The crew's open questions, moved here on 2026-12-02 from the dashboard history's "Questions waiting
 for the user" (its numbers kept). Each goes to the user with AskUserQuestion when it is asked, the
 recommendation first; an answered one goes into the place its answer changes, and out of this list.
-The dashboard's open questions are in `../dashboard/DECISIONS.md` §13, the bindings' in the root
-`../CLAUDE.md` §6.
+The dashboard's open questions are in `../dashboard/DECISIONS.md` §13 (none since 2026-12-02), the
+bindings' in the root `../CLAUDE.md` §6.
 
-- **1. Do reviews go to the Architect by default, or stay with Workers?** Recommended: the
-  Architect (the review of the prompts, 2026-11-28): the user's description of that role names
-  review, `../SCBOT.md` and the prompts say so, and the fifth and sixth sessions ran it that way. The other
-  way: Workers again, as on every stage before 2026-11-28, which is one paragraph in `../SCBOT.md`
-  ("Who reviews") and one bullet in each role prompt. Nothing waits on it; until it is answered, a
-  review goes to an Architect.
-- **2. Should a typed `/compact` be blocked as well?** Recommended: no, keep it (the same review).
-  With the install, compaction is off in the user's other projects too, where no guard runs, and
-  there a typed `/compact` is the way out of a full session. The other way: blocked, so "no
-  compacting" holds without exception in this project, and a session at its line can only close.
-  Nothing waits on it.
+Questions 1 and 2 were answered on 2026-12-02 (about 4:32 PM, through AskUserQuestion, each the
+recommended option): reviews go to the Architect by default, a pass that is mostly running things
+to a Worker (*Who reviews* above), and a typed `/compact` is not blocked. Both are recorded in
+`../dashboard/DECISIONS.md`, BP-5 and BP-3.
+
 - **11. `../SCBOT.md` grew from 255 to about 490 lines with the crew rules: should an Architect trim
   it?** An offer, not a recommendation; nothing of the user's may be lost (the prompts' review
   audited that once). Queue entry `T016` waits on it.

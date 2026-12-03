@@ -41,7 +41,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 10. [Telemetry](#10-telemetry): TM-1 to TM-8
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-11
 12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-13
-13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): OP-1 to OP-5
+13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): none open since Dec 2 (OP-1 to OP-5 answered, each in its group)
 14. [Link targets](#link-targets)
 
 ## 1. Scope and platform
@@ -94,9 +94,13 @@ the reviews of Nov 27. *Source:* BUILD-HISTORY [§6][p6].
 **SV-2. Started at sign-in by a logon task.** Named for the user's own account (the only form a
 non-admin may register), in the desktop session, no time limit, no battery rules, a second copy
 ignored, repeated every five minutes as a backstop; a Startup shortcut if the scheduler refuses,
-never elevation. *Who:* "start at logon" was Claude's default and stood (the user turned down "no
-autostart" in WN-7); the task's form is Claude's design from Microsoft's documentation; who
-registers it was the user's call (WN-7). *Source:* BUILD-HISTORY [§6][p6], [§15][p15].
+never elevation. No `Priority` in its definition (the scheduler's default): a builder's choice, kept by
+the user, Dec 2 (OP-4); a `<Priority>6</Priority>` is the change to try if the window is seen to
+redraw slowly after the game, and it is the user's decision. *Who:* "start at logon" was Claude's
+default and stood (the user turned down "no autostart" in WN-7); the task's form is Claude's design
+from Microsoft's documentation; who registers it was the user's call (WN-7); no priority, kept by the
+user, Dec 2, about 4:32 PM (the recommendation). *Source:* BUILD-HISTORY [§6][p6], [§15][p15],
+[Questions waiting][pq]; [`CLAUDE.md`][claude], "Stage 4: the logon task".
 
 **SV-3. `start` goes through the task, and a `stop` stays stopped.** `stop` leaves a marker that a
 background start obeys; `start` removes it. *Why:* the repetition would undo a `stop`, and a copy the
@@ -147,9 +151,13 @@ decision, which ACTIONS.md records as not yet seen by the lead. *Source:* BUILD-
 [ACTIONS.md §13][act13].
 
 **SV-12. A stuck main loop shows as no connection.** After about 30 s without a turn of the main
-loop, the page's streams end and its banner goes up. *Why:* keepalives from each page's own thread
-made a hung loop look alive. *Who:* a follow-up of the page review (Nov 28), built by T141 (Dec 1);
-its cost, 0.16 % of a core at idle against 0.08 %, accepted. *Source:* BUILD-HISTORY [Left open][pleft].
+loop, the page's streams end and its banner goes up. On its side the page counts the service as gone
+when its stream carries neither a state nor a keepalive for two keepalive intervals and 3 s (33 s at
+the default, `QUIET_INTERVALS` and `QUIET_EXTRA_MS` in `web/app.js`): a builder's choice, kept by the
+user, Dec 2 (OP-4). *Why:* keepalives from each page's own thread made a hung loop look alive. *Who:*
+a follow-up of the page review (Nov 28), built by T141 (Dec 1); its cost, 0.16 % of a core at idle
+against 0.08 %, accepted; the page's 33 s, a builder's choice kept by the user, Dec 2, about 4:32 PM
+(the recommendation). *Source:* BUILD-HISTORY [Left open][pleft], [Questions waiting][pq].
 
 ## 3. Data and privacy
 
@@ -166,9 +174,10 @@ BUILD-HISTORY [§8][p8], [How the build is run][prun].
 
 **DP-3. Other players' names stay in the live log.** Everywhere else another player reads "another
 player" and the user's handle "you"; a notice that can name a player and has an unknown shape is
-withheld. `timeline` still prints shard names: a builder's choice in the stage 3 fix round, never
-put to the user (OP-4). *Who:* Claude's design, tightened over five review rounds. *Source:* BUILD-HISTORY
-[What exists][pexist], [Left open][pleft].
+withheld. `timeline` still prints shard names: a builder's choice in the stage 3 fix round, kept by
+the user, Dec 2 (one of OP-4's builders' choices). *Who:* Claude's design, tightened over five review
+rounds; the shard names, kept by the user, Dec 2, about 4:32 PM (the recommendation). *Source:*
+BUILD-HISTORY [What exists][pexist], [Left open][pleft].
 
 **DP-4. Generic game data is committed and read from the game.** `reference/` is generated from the
 installed game's files by `build_reference.py`; typed data goes only in a `.hand.json`, and the
@@ -232,9 +241,13 @@ same hour, from the user's report. *Source:* BUILD-HISTORY [§4][p4first] item 2
 quality, so no gauge shows them (telemetry later adds speed and fuel); held amounts from the plan
 carry their `updated` time. *Who:* Claude's design; it stood. *Source:* BUILD-HISTORY [§3][p3], [§10][p10].
 
-**VW-6. Alerts across the top, timers inside the views.** *Why:* in landscape the side is the
-terminal's, and the mockups showed a full-width alert reads better. **Replaced:** a side rail.
-*Who:* Claude's design. *Source:* BUILD-HISTORY [§11][p11].
+**VW-6. Alerts across the top, timers inside the views.** At most three are drawn, the most severe
+first: the first in full, the next as one line each, the rest as one "+N more" line (`ALERTS_SHOWN`,
+`FULL_ALERTS` in `web/app.js`): a builder's choice, kept by the user, Dec 2 (OP-4). *Why:* in
+landscape the side is the terminal's, and the mockups showed a full-width alert reads better.
+**Replaced:** a side rail. *Who:* Claude's design; the three alerts, a builder's choice kept by the
+user, Dec 2, about 4:32 PM (the recommendation). *Source:* BUILD-HISTORY [§11][p11], [Questions
+waiting][pq]; [`CLAUDE.md`][claude], "The alerts".
 
 **VW-7. Scan readings on Mining and Salvage, from the game's data.** Every reading the current spot
 can give, sorted. The idea came from a community app the user found (sc-signature, audited by T060):
@@ -246,10 +259,13 @@ named in the key (the user, Dec 1). *Who:* the user, each step as marked; design
 T063. *Source:* BUILD-HISTORY [§15][p15]; [SCAN.md][scanu].
 
 **VW-8. Combat's figures.** Decoys and noise are not large figures on Combat; the ship band shows
-them everywhere. In portrait with the terminal and a contract, the band takes the tally's room and
-Combat drops the tally: accepted for now. *Who:* the user: the figures on Nov 28, about 7:50 PM (the
-recommendation); the tally on Nov 30. *Turned down:* large figures where the hero is 1,200 px wide;
-dropping the controls first; a thinner band on Combat. *Source:* BUILD-HISTORY [§15][p15].
+them everywhere. With a contract, Combat puts the contract above the tally, its objective the
+largest type on the view: a builder's choice, kept by the user, Dec 2 (OP-4). In portrait with the
+terminal and a contract, the band takes the tally's room and Combat drops the tally: accepted for
+now. *Who:* the user: the figures on Nov 28, about 7:50 PM (the recommendation); the tally on Nov 30;
+the contract above the tally, a builder's choice kept by the user, Dec 2, about 4:32 PM (the
+recommendation). *Turned down:* large figures where the hero is 1,200 px wide; dropping the controls
+first; a thinner band on Combat. *Source:* BUILD-HISTORY [§15][p15], [Questions waiting][pq].
 
 ## 5. The page and its look
 
@@ -276,14 +292,20 @@ a landscape-only plan. A setting to force one came later (ST-7). *Source:* BUILD
 
 **PG-5. Room for what is acted on, not a scale.** Type sizes are set per layout, never by the
 window's width, and the numbers acted on are the largest; a view drops its least important blocks to
-fit and says how many rows it cut ("+N more", T142, Dec 1). *Who:* Claude's design. *Source:* BUILD-HISTORY
-[§11][p11]; [`CLAUDE.md`][claude], "The page (stage 3)".
+fit and says how many rows it cut ("+N more", T142, Dec 1). On Now a running countdown more than 3
+hours away steps back and the next step leads (`FAR_TIMER_HOURS` in `web/app.js`): a builder's choice,
+kept by the user, Dec 2 (OP-4). *Who:* Claude's design; the 3 hours, a builder's, kept by the user,
+Dec 2, about 4:32 PM (the recommendation). *Source:* BUILD-HISTORY [§11][p11], [Questions
+waiting][pq]; [`CLAUDE.md`][claude], "The page (stage 3)".
 
 **PG-6. The status strip keeps its names whole.** Two rows below 1554 px (the gear took 54 px of the
 old 1500 px edge): from 1500 to 1553 px two rows, nothing cut; with the balance shown, two rows
-below 1800 px. No strip text paints past its box (T142). *Who:* the user, the two-row rules (Nov 29;
-Nov 30); the boxes rule, Claude's design. *Turned down:* one row, long names cut; one row from 1554
-px, the place cut. *Source:* BUILD-HISTORY [§15][p15]; [`CLAUDE.md`][claude], "The arrangements".
+below 1800 px. No strip text paints past its box (T142). The mockup's icons in the place and ship
+cells are not drawn (T142's choice, [`STATE.md`][state], "`strip`"), kept by the user, Dec 2 (OP-4).
+*Who:* the user, the two-row rules (Nov 29; Nov 30); the boxes rule, Claude's design; the icons left
+out, a builder's choice kept by the user, Dec 2, about 4:32 PM (the recommendation). *Turned down:*
+one row, long names cut; one row from 1554 px, the place cut. *Source:* BUILD-HISTORY [§15][p15];
+[`CLAUDE.md`][claude], "The arrangements" and "Known limits and open points".
 
 **PG-7. The side monitor at 100 % scale.** The layouts were designed for 1920x1080; at 125 % the
 window is 1536x864. *Who:* the user's plan (Nov 29), carried out on Nov 30, when Windows had put it at
@@ -304,9 +326,12 @@ is not done. *Who:* the user, Dec 2 (about 4:27 PM): "i use SC Dashboard in port
 
 **ST-1. One base color, as MOZA Cockpit sets an LED.** `theme.base`, default `0,0,255`, so the screen
 matches the rig's lights. **Replaced:** the fixed colors of the look as chosen on Nov 27; the ink-blue
-ground stays and the cyan accent gives way to the rig's blue (the designer's default, not yet put to
-the user: OP-1). *Who:* the user asked for it, Nov 28, about 10:25 AM. *Source:* BUILD-HISTORY
-[§15][p15], [§4 item 19][p4base].
+ground stays and the cyan accent gives way to the rig's blue (the theme designer's default, which the
+user confirmed on Dec 2: "yea i want the default color to be the rigs blue i have in moza"; it was
+OP-1). *Who:* the user asked for it, Nov 28, about 10:25 AM; the blue default, the user, Dec 2, about
+4:30 PM, in a message (the recommendation). *Turned down:* cyan by default, the page not matching the
+rig's lights until a base is set. *Source:* BUILD-HISTORY [§15][p15], [§4 item 19][p4base], [Questions
+waiting][pq] row 5; [THEME.md][themeu], "Decided by the design session and the review".
 
 **ST-2. How the base color works.** It gives a hue and a saturation; every token keeps its own
 luminance, so contrast is the same under every base; red, amber and green are fixed; `/theme.css` is
@@ -352,9 +377,16 @@ Nov 29, about 5:07 AM, each as recommended. *Turned down:* full size and scrolle
 
 **ST-9. A light look in the first version.** Dark stays the default (so the page does not change on
 a PC in light mode until the user chooses: the design's); the light look mirrors each color's
-contrast around a ground at luminance 0.90. *Who:* the user, Nov 28, about 12:05 PM. *Turned down:*
-Claude's recommendation of dark only, a light look later. *Source:* BUILD-HISTORY [§15][p15];
-[SETTINGS.md][setd].
+contrast around a ground at luminance 0.90. The refused-change toast keeps its dark fill in both
+looks (a signal surface, ST-10), but its shadow, which falls on the page, follows the look as the
+desk panel's does (`--c-shadow-page` in `web/style.css`, built by T180 on Dec 2). **Replaced:** the
+toast's shadow black at 55 % on the light page too, as S1 built it (review T049's F6, left for the
+design owner; it was OP-2, the history's question 12). *Who:* the user, Nov 28, about 12:05 PM; the
+toast's shadow, the user, Dec 2, about 4:32 PM (the recommendation). *Turned down:* Claude's
+recommendation of dark only, a light look later; the toast's shadow black in both looks. *Source:*
+BUILD-HISTORY [§15][p15], [Questions waiting][pq] row 12; [SETTINGS.md][setd]; the capture of F6,
+`.claude/scbot/notes/T049/captures/toast_light_0-255-0.png`, and T180's before and after,
+`.claude/scbot/notes/T180/captures/index.html` (both git-ignored).
 
 **ST-10. Status marks on the light ground at 4.6:1** (`#007845`, `#905E00`, `#D30013`); alerts, the
 failed preflight and the "no connection" banner keep their exact colors on their own dark fills.
@@ -365,9 +397,13 @@ review T025. *Turned down:* 7.6:1; every mark on a dark chip. *Source:* BUILD-HI
 ## 7. The window, the side monitor and autostart
 
 **WN-1. Edge's app mode with a profile of its own**, with placement switches, full screen and the
-switches that keep a new profile offline; never `--kiosk`. *Why:* without its own profile the launch
-goes to the browser already running and the placement is dropped. *Who:* Claude's design, from
-Chromium's source. *Source:* BUILD-HISTORY [§11][p11], [§14][p14] item 2.
+switches that keep a new profile offline; never `--kiosk`. A browser tab does not count as the
+window; "already open" from the shortcut is a message box and does not bring the window forward; the
+window's icon is the dashboard's own: three builders' choices, kept by the user, Dec 2 (OP-4). *Why:*
+without its own profile the launch goes to the browser already running and the placement is dropped.
+*Who:* Claude's design, from Chromium's source; the three choices, builders', kept by the user, Dec 2,
+about 4:32 PM (the recommendation). *Source:* BUILD-HISTORY [§11][p11], [§14][p14] item 2,
+[Questions waiting][pq]; [`CLAUDE.md`][claude], "Stage 4: the window".
 
 **WN-2. The build did not wait for the side monitor.** Stage 4 was built and tested on the main
 screen at the monitor's pixel size (Claude's idea), then checked again once it was connected. *Who:*
@@ -424,8 +460,19 @@ scrolling and filter, are Claude's design. *Source:* BUILD-HISTORY [§4 item 18]
 **RG-3. It cannot drift from the cards or the profile.** Its rows come from the card generator's
 tables in `tools/regen_cards.py`, its diagrams are the generator's own crops, each row names the
 `MOZA.xml` actions its words describe, and each status quotes the root docs; tests fail on drift.
-*Who:* Claude's design, tightened by two reviews of the rig data. *Source:* BUILD-HISTORY [§4 item
-18][p4rig]; root `CLAUDE.md` §8.5.
+One exception, by decision: MTQ toggle A's two rows (js2 25, 26), confirmed in flight on Dec 2 (root
+`reference/ISSUES.md` item 32), are marked flown without the date the docs give (`STATUS` in
+`tools/regen_cards.py`, no `When`; [`RIG.md`](RIG.md), "Status values"). Only the small "Dec 2"
+beside the check is lost, and the docs keep the date. Shown, it put 23 px of rows (one line) of the
+dials page out of sight at 1920x1080 with the terminal and the ship band on, under Flight, Mining and
+Salvage (`test_page_rig.RigLayoutWithTheBand.test_every_row_in_sight_with_the_band_and_without`
+fails); the same figure means the dials page has less than 23 px to spare in that shape, so a taller
+band would push its rows out of sight too. *Who:* Claude's design, tightened by two reviews of the rig
+data; toggle A undated, T163's builder, kept by the lead, then by the user, Dec 2, about 4:32 PM (the
+recommendation; it was OP-5). *Turned down:* the date shown, with the dials page scrolling in that
+shape (as Grip front does by decision, [PASS.md, "Decisions"][passd], D1) or the layout given room.
+*Source:* BUILD-HISTORY [§4 item 18][p4rig]; root `CLAUDE.md` §8.5; `.claude/scbot/notes/T163/NOTES.md`
+(git-ignored); review T165, finding 1.
 
 **RG-4. Pages and filter.** Eight pages, one per diagram view, and Find. The filter (All, Flight,
 Mining, Salvage) takes the live views' mode at each open (a builder's departure from "first open
@@ -476,10 +523,11 @@ default counts as not bound (Decoupled); the test switch in the environment, nev
 stands][pwhere]; [`CLAUDE.md`][claude], the rig reference.
 
 **AC-6. No count in Find's bar.** It cut the hint in three of four shapes (review T064); since C2
-the Controls list starts with "N of 96 controls match". Two builders' choices, not shown to the
-user: no retry after a fetch that ran out of time; hiding the gamepad's groups while one is chosen
-chooses "On foot, ground, menus". *Who:* review T064 for the count; two builders for the rest.
-*Source:* [`CLAUDE.md`][claude]; BUILD-HISTORY [Questions waiting][pq].
+the Controls list starts with "N of 96 controls match". Two builders' choices, kept by the user, Dec
+2 (OP-4): no retry after a fetch that ran out of time; hiding the gamepad's groups while one is chosen
+chooses "On foot, ground, menus". *Who:* review T064 for the count; two builders for the rest, kept by
+the user, Dec 2, about 4:32 PM (the recommendation). *Source:* [`CLAUDE.md`][claude]; BUILD-HISTORY
+[Questions waiting][pq].
 
 ## 10. Telemetry
 
@@ -516,7 +564,8 @@ asked shortly before 1:58 PM, from review T077's finding C. *Turned down:* the d
 
 **TM-7. Where the readings go.** The balance is a strip cell; the rest a band under the strip while
 seated; VTOL only on a ship whose VTOL the stream has shown moving. *Who:* T029's design; the VTOL
-rule is "the recommendation, kept, not formally asked". *Source:* BUILD-HISTORY [§4 item 14][p4tel], [the
+rule, "the recommendation, kept, not formally asked" until it was put to the user with OP-4's builders'
+choices and kept by the user, Dec 2, about 4:32 PM. *Source:* BUILD-HISTORY [§4 item 14][p4tel], [the
 work queue][pqueue] item 9.
 
 **TM-8. The band's later cells and shape (Dec 1).** Lights, LAMP and a QT fuel bar under H2; the
@@ -607,9 +656,15 @@ rule as it stands: `SCBOT.md`, `prompts/`.
 
 **BP-3. The crew's limits.** The lead hands the work to a crew; nothing compacts by itself; each
 context stops at a line and hands over in files; only a few crew members at once, none starting its
-own. A guard installed on Nov 28 holds them. *Why:* the lead's context is for handing out the work,
-not doing it; no reason was given for the exact numbers. *Who:* the user, Nov 28, about 7:35 AM.
-*Source:* memory `scbot-crew-and-context-limits`; the rules as they stand: `SCBOT.md`, `prompts/`.
+own. A guard installed on Nov 28 holds them. A typed `/compact` is not blocked: with the install,
+automatic compaction is off in the user's other projects too, where no guard runs, and there it is
+the way out of a full session (it was OP-3, the crew's question 2). *Why:* the lead's context is for
+handing out the work, not doing it; no reason was given for the exact numbers. *Who:* the user, Nov
+28, about 7:35 AM; `/compact` left open, Claude's default from the review of the prompts (Nov 28),
+kept by the user, Dec 2, about 4:32 PM (the recommendation). *Turned down:* blocking a typed
+`/compact` too, so that a session at its line can only close. *Source:* memory
+`scbot-crew-and-context-limits`; BUILD-HISTORY [Questions waiting][pq] row 2; the rules as they stand:
+`SCBOT.md`, `prompts/`.
 
 **BP-4. One piece, one fresh builder, one reviewer, one commit.** Builder, the lead's checks, a
 reviewer that tries to break it on a frozen copy, a fix round, the reviewer's confirmation by running,
@@ -618,13 +673,16 @@ running it; a commit per stage is the user's ("keep shipping to git as you appro
 one huge commit", Nov 27). *Source:* BUILD-HISTORY [How the build is run][prun].
 
 **BP-5. Reviews go to the Architect; security code as conformance.** Reviews moved from Workers to
-the Architect on Nov 28, because the user's description of that role names review; whether that
-default stands is OP-3's question. After an Architect reviewing the window key was stopped by the
+the Architect on Nov 28, because the user's description of that role names review; the user kept that
+default on Dec 2 (a pass that is mostly running things may still go to a Worker; it was OP-3, the
+crew's question 1). After an Architect reviewing the window key was stopped by the
 model's safeguards (Nov 29, about 6:15 PM), a review of security code is briefed as conformance
-against the written design. *Who:* the move, Claude's reading of the user's role description; for
+against the written design. *Who:* the move, Claude's reading of the user's role description, kept
+by the user, Dec 2, about 4:32 PM (the recommendation); for
 that one review, the user chose a conformance review on a Worker (T083, Nov 29); briefing every
-security review as conformance from the start is Claude's rule drawn from it. *Source:* BUILD-HISTORY [Questions waiting][pq]; memory
-`subagent-models`; the rules as they stand: `SCBOT.md`, `prompts/`.
+security review as conformance from the start is Claude's rule drawn from it. *Turned down:* reviews
+back with Workers, as on every stage before Nov 28. *Source:* BUILD-HISTORY [Questions waiting][pq]
+row 1; memory `subagent-models`; the rules as they stand: `SCBOT.md`, `prompts/`.
 
 **BP-6. Habits the build learned.** A fix round goes to a fresh builder once the old one is past
 about 60 % of its context; the lead tests exactly the tree it commits; parallel builders work in git
@@ -672,56 +730,29 @@ the user's instruction. *Source:* BUILD-HISTORY [§16][p16].
 
 ## 13. Standing by default, not yet put to the user
 
-This group is the one list of the dashboard's questions still open for the user (since Dec 2; the
-history's [Questions waiting][pq] keeps the table they came from, with the answered ones gone to its
-§15). Each stands by default meanwhile, in force as built, and goes to the user with
-AskUserQuestion when it is asked, the recommendation first; an answered one moves into its group. The crew's open
-questions are in [`prompts/CLAUDE.md`][promptsq], and the bindings' in the root `CLAUDE.md` §6.
+This group is the one list of the dashboard's questions still open for the user. **None is open
+since Dec 2, about 4:32 PM.** The user answered the last five that afternoon, OP-1 in a message
+(about 4:30 PM) and OP-2 to OP-5 through AskUserQuestion, each the recommended option, and each
+answer is in the entry it changes, with *Who:* the user, Dec 2:
 
-**OP-1. The default look turns from cyan to the rig's blue** with the base color (ST-1); to be shown
-to the user with the theme's captures (question 5). *Who:* the theme's designer. *Recommended:* yes
-(the designer's decision, open to change): with the default base `0,0,255` the rig's blue replaces
-the cyan accent the look was chosen with and the ground barely changes; it is what the request asks
-for, and stage A is built that way. *The other way:* cyan by default, and the page does not match
-the rig's lights until the user sets a base. *Waits on it:* nothing; a no changes one default.
-*Source:* BUILD-HISTORY [Questions waiting][pq]; [THEME.md][themeu], "Decided by the design session
-and the review".
+- OP-1, the default look turns from cyan to the rig's blue: ST-1.
+- OP-2, the light look's toast shadow follows the look: ST-9 (built by T180).
+- OP-3, the crew's defaults, both kept: BP-5 (reviews go to the Architect) and BP-3 (a typed
+  `/compact` is not blocked).
+- OP-4, the builders' choices, all kept as built: PG-5 (a countdown over 3 hours away steps back),
+  VW-8 (Combat's contract above the tally), VW-6 (three alerts, the first in full), SV-12 (the page's
+  33 s), WN-1 (a browser tab is not the window, "already open" is a message box, the window's own
+  icon), SV-2 (no priority in the logon task), PG-6 (the strip's mockup icons not drawn), DP-3
+  (`timeline` printing shard names), AC-6 (its two) and TM-7 (the VTOL rule).
+- OP-5, toggle A's rows on the rig reference kept undated: RG-3.
 
-**OP-2. The light look's toast shadow stays black at 55 %** while the desk panel's follows the look
-(question 12). *Who:* S1's review (T049, F6), left for the design owner. *Recommended:* none
-recorded; the capture is `.claude/scbot/notes/T049/captures/toast_light_0-255-0.png` (git-ignored).
-*The other way:* the shadow follows the look, as the desk panel's does (`rgba(24, 32, 48, .22)`).
-*Waits on it:* nothing. *Source:* BUILD-HISTORY [Questions waiting][pq].
-
-**OP-3. Crew defaults.** Reviews go to the Architect (question 1; BP-5); a typed `/compact` is not
-blocked, being the way out of a full session in projects without the guard (question 2). *Who:*
-Claude's defaults. Both are crew questions, kept open in [`prompts/CLAUDE.md`][promptsq]. *Source:*
-BUILD-HISTORY [Questions waiting][pq]; memory `scbot-crew-and-context-limits`.
-
-**OP-4. Builders' choices.** On Now, a countdown over 3 hours away steps back; Combat puts a
-contract above the tally; three alerts, the first in full; the service counted as gone after 33 s; a
-browser tab is not the window; "already open" is a message box; the window's icon is the
-dashboard's own; no priority in the logon task; the strip's mockup icons not drawn (T142);
-`timeline` printing shard names (DP-3); AC-6's two; and TM-7's VTOL rule (VTOL shown only on a
-ship whose VTOL the stream has shown moving: "the recommendation, kept, not formally asked").
-*Who:* builders, recorded by reviews and notes; the VTOL rule T029's design. None has been shown
-to the user as a choice, and each is open to change; for the logon task, a `<Priority>6</Priority>`
-is the change to try if the window is seen to redraw slowly after the game, and it is the user's
-decision. *Waits on them:* nothing. *Source:* BUILD-HISTORY [Questions waiting][pq], [Left
-open][pleft], [the work queue][pqueue] item 9.
-
-**OP-5. Toggle A's rows on the rig reference carry no date** (since Dec 2). The MTQ toggle A was
-confirmed in flight on 2026-12-02 (root `reference/ISSUES.md` item 32), and its two rows (js2 25,
-26) are marked flown without the date the docs give (`STATUS` in `tools/regen_cards.py`, no `When`;
-[`RIG.md`](RIG.md), "Status values"). *Who:* Claude's decision (T163's builder, kept by the lead).
-*Recommended:* undated, as built: only the small "Dec 2" beside the check is lost, and the docs keep
-the date. *The other way:* the date shown; then the dials page at 1920x1080 with the terminal and the
-ship band on puts 23 px of rows (one line) out of sight under Flight, Mining and Salvage
-(`test_page_rig.RigLayoutWithTheBand.test_every_row_in_sight_with_the_band_and_without` fails), so
-either that page scrolls there, as Grip front does by decision ([PASS.md, "Decisions"][passd], D1), or the layout
-is given room. The same figure means the dials page has less than 23 px to spare in that shape: a
-taller band (T164's mode indicator) would push its rows out of sight too. *Waits on it:* nothing.
-*Source:* `.claude/scbot/notes/T163/NOTES.md` (git-ignored); review T165, finding 1.
+The history's [Questions waiting][pq] keeps the table they came from. **A new question** is added here
+as the next number, OP-6 on (a number is not used twice), in the shape the five had: what stands, then
+*Who* made it, *Recommended* (and whose), *The other way* (and what it costs), *Waits on it* and
+*Source*. It stands by default meanwhile, in force as built, and goes to the user with
+AskUserQuestion when it is asked, the recommendation first; an answered one moves into its group, and
+out of this list. The crew's open questions are in [`prompts/CLAUDE.md`][promptsq], and the bindings'
+in the root `CLAUDE.md` §6.
 
 ## Link targets
 

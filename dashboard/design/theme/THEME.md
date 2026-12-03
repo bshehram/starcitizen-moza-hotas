@@ -912,7 +912,7 @@ Decided by the design session and the review, open to change:
 
 | Decision | Why |
 | --- | --- |
-| The default is `0,0,255`, so the look as chosen on 2026-11-27 (ink-blue ground, cyan accent) is no longer the default: its cyan gives way to the rig's blue. The ground barely changes. | It is what the request asks for. No base gives the old pair exactly (they are two hues); a base with no color keeps the cyan on a gray ground. |
+| The default is `0,0,255`, so the look as chosen on 2026-11-27 (ink-blue ground, cyan accent) is no longer the default: its cyan gives way to the rig's blue. The ground barely changes. **Confirmed by the user on 2026-12-02** (`dashboard/DECISIONS.md` ST-1). | It is what the request asks for. No base gives the old pair exactly (they are two hues); a base with no color keeps the cyan on a gray ground. |
 | Brightness of the base is ignored. | It is an LED's brightness, not a color. A dim LED is still a blue rig. |
 | A base with no color keeps the look's cyan accent. | With a white accent, the highlighted buttons of the rig reference and every "now" mark would differ from text only by a little brightness. |
 | The values are computed in the service, not in the page and not in CSS. | One implementation that the unit tests can sweep. A browser clips an out-of-range `oklch()` color in its own way, which would move luminance. |

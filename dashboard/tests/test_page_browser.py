@@ -1565,7 +1565,8 @@ def differing(a, b, tolerance=0):
 class LightLookInTheBrowser(unittest.TestCase):
     """theme.appearance on the page (SETTINGS.md, S1's browser tests): the look's tokens on the
     ground, a pane and a label for each appearance under each emulated scheme; the signal surfaces
-    the same in both looks to the pixel; a status mark on the ground takes the ink and keeps the
+    the same in both looks to the pixel, and the toast's shadow the page's (the desk panel's) in
+    each look (the user's answer of 2026-12-02); a status mark on the ground takes the ink and keeps the
     fixed color inside an alert; "system" follows the scheme with no message; no type under 18 px
     in the light look; every drawn element of every view walked in both looks (the light page
     outside the surfaces, the dark look inside them); and the ring on a changed number of the rig
@@ -1797,6 +1798,41 @@ class LightLookInTheBrowser(unittest.TestCase):
                 darks.append(a)
                 lights.append(b)
                 n = min(count(d, l) for d in darks for l in lights)
+
+    def test_the_toast_s_shadow_follows_the_look(self):
+        """The refused-change toast's shadow falls on the page, so it is the page's (the user's
+        answer of 2026-12-02, DECISIONS.md ST-9; review T049's F6): the desk panel's shadow in both
+        looks, which is --c-shadow's light half, rgba(24, 32, 48, .22), in the light one, and its
+        dark half, black at 55 %, in the dark one as before; under "system" it follows the emulated
+        scheme. The toast itself stays a signal surface: its color-scheme is dark, and its text, fill
+        and borders are the same in every case (the pixel test above holds its inside). So the toast's
+        shadow is the one color of a signal surface that is not the dark look's: the walk of every
+        drawn element stages no toast."""
+        import test_page_static as S
+        lt, dk = S.halves(stylesheet_root()["--c-shadow"])
+        want = {True: css_color(lt) + " 0px 18px 48px 0px", False: css_color(dk) + " 0px 18px 48px 0px"}
+        self.assertNotEqual(want[True], want[False], "the two halves differ, or this proves nothing")
+        read = ("(() => { const t = getComputedStyle(document.getElementById('toast')),"
+                " q = getComputedStyle(document.getElementById('panel'));"
+                " return { toast: t.boxShadow, panel: q.boxShadow, scheme: t.colorScheme,"
+                " own: [t.color, t.backgroundColor, t.borderTopColor, t.borderLeftColor].join(' | ') }; })()")
+        first_layer = re.compile(r"rgba?\([^)]*\) [^,]*")
+        own = set()
+        for word, scheme, light in (("light", None, True), ("dark", None, False),
+                                    ("system", "light", True), ("system", "dark", False)):
+            self.appearance(word)
+            if scheme:
+                self.scheme(scheme)
+            self.show_toast()
+            got = self.page.js(read)
+            self.hide_toast_and_panel()
+            case = "%s%s" % (word, " under a %s scheme" % scheme if scheme else "")
+            self.assertEqual(got["toast"], want[light], "%s: the toast's shadow" % case)
+            self.assertEqual(got["toast"], first_layer.match(got["panel"]).group(0).strip(),
+                             "%s: the toast's shadow is the desk panel's (%s)" % (case, got["panel"]))
+            self.assertEqual(got["scheme"], "dark", "%s: the toast stays a signal surface" % case)
+            own.add(got["own"])
+        self.assertEqual(len(own), 1, "the toast's own colors are the same in both looks: %s" % own)
 
     def test_a_status_mark_takes_the_ink_on_the_ground_and_the_fixed_color_in_an_alert(self):
         p = self.page

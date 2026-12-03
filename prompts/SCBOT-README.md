@@ -271,7 +271,7 @@ copies match.
 One thing to know about my other projects: after step 3 compaction is off there too, and the
 guard does not run there. A long session in another project gets no warning and stops at
 "Context limit reached". The typed `/compact` command is not blocked by this setup, and there
-it is the way out. Whether it should be blocked too is still an open question.
+it is the way out. I decided on 2026-12-02 to keep it that way.
 
 ### After the install: the first-install checklist
 

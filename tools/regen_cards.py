@@ -884,8 +884,8 @@ STATUS = [
         {'In': '§4 Flight & movement',
          'Text': 'Confirmed in flight by the user (2026-11-28: Autoland worked on the Golem runs of 2026-11-27).'},
         {'In': 'reference/ISSUES.md item 23', 'Text': 'Autoland on the "AP" hold works (the user, 2026-11-28, after the Golem runs of 2026-11-27).'}]},
-    # js2 25 / 26: flown on 2026-12-02 (the quotes say so) and left without a When on purpose: why, and
-    # what showing the date would take, is dashboard/DECISIONS.md OP-5.
+    # js2 25 / 26: flown on 2026-12-02 (the quotes say so) and left without a When on purpose, as the user
+    # kept it that day: why, and what showing the date would take, is dashboard/DECISIONS.md RG-3.
     {'Control': 'js2 25', 'Part': None, 'Status': 'flown', 'Quote': [
         {'In': '§4 Ship systems', 'Text': 'Confirmed in flight by the user on 2026-12-02: toggle A worked both ways, doors and ports.'},
         {'In': 'reference/ISSUES.md item 32', 'Text': ('Loaded, accepted by the game, and confirmed in flight by the user on 2026-12-02: '

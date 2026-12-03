@@ -21,7 +21,7 @@ by correcting the part a new fact touches; `git log` has the order things happen
 
 **Where the rest is.** What was decided while the dashboard was built, and why, is in
 [`DECISIONS.md`](DECISIONS.md), whose §13 is the list of the dashboard's questions still open for
-the user. The plan the build followed, with every session's account, measurement and review, is
+the user (none since 2026-12-02, when the user answered the last five). The plan the build followed, with every session's account, measurement and review, is
 [`BUILD-HISTORY.md`](BUILD-HISTORY.md): kept whole and no longer kept current (it was `PLAN.md`
 until 2026-12-02; "BUILD-HISTORY §n" in this folder's code and docs, and "PLAN §n" in older notes,
 is its section n). How a crew build is run, and its traps, is in
@@ -86,8 +86,10 @@ Only what is still open came over: what was settled stays in the history. Correc
 fact touches it, and take it out when it is settled.
 
 **Questions for the user** live in one place each: the dashboard's in [`DECISIONS.md`](DECISIONS.md)
-§13 (the look's default turning blue, the light look's toast shadow, the builders' choices, toggle
-A's undated rows on the rig reference), the
+§13 (none open: the user answered the last five on 2026-12-02, about 4:30 to 4:32 PM, each in the
+entry it changes: the look's default turning blue in ST-1, the light look's toast shadow following
+the look in ST-9, the crew's two defaults in BP-5 and BP-3, the builders' choices kept as built in
+their own entries, toggle A's rows kept undated in RG-3), the
 crew's in [`../prompts/CLAUDE.md`](../prompts/CLAUDE.md#questions-waiting-for-the-user), and the
 bindings' in the root [`../CLAUDE.md`](../CLAUDE.md) §6.
 
@@ -202,7 +204,8 @@ notes each came from.
 - The ship band's figures stay proportional: this face's tabular digits are wider than its "8", and
   at 1080 the widest speed would take a third line (T142, measured).
 - **The mockup's icons in the strip's place and ship cells** are not drawn, by T142's choice
-  ([`STATE.md`](STATE.md), "`strip`"): not yet put to the user.
+  ([`STATE.md`](STATE.md), "`strip`"), kept by the user on 2026-12-02 ([`DECISIONS.md`](DECISIONS.md)
+  PG-6).
 - Fixed but not looked at again: nine quick timers in the panel (the list scrolls at 280 px), a
   change that is never answered (an 8 s limit).
 - Salvage has no real data: no log of a salvage session exists, so it is seen only as a hand pick.
@@ -3572,6 +3575,20 @@ file.
   `:where(.app.is-fail .view)` and the red alert's under `:where(.alert)`, which add no
   specificity (`.alert.alert--bad` would have beaten `.offline`'s padding), so the static test can
   prove the containment from the source.
+- **The toast's shadow is the page's** (the user's answer of 2026-12-02, [`DECISIONS.md`](DECISIONS.md)
+  ST-9; T180). The toast stays a signal surface, but its shadow falls on the page, so it follows the
+  look as the desk panel's does: `rgba(24, 32, 48, .22)` in the light look, black at 55 % in the dark
+  one as before. `var(--c-shadow)` on the toast would resolve under its own `color-scheme: dark`, so
+  it takes `--c-shadow-page`, registered with `@property` as an inherited `<color>` and set on `:root`
+  from `--c-shadow`: a registered color holds the color `light-dark()` chose on `:root`, and the toast
+  inherits that color. Unregistered, the property would carry the pair to the toast and resolve it
+  dark there [seen 2026-12-02 in headless Edge: T180's prototype, and its mutation that took the
+  `@property` out, which both tests below catch]. So the toast's shadow is the one color of a signal
+  surface that is not the dark look's; the walk of every drawn element stages no toast. Held by
+  `test_page_static.BaseColor.test_the_toast_s_shadow_is_the_page_s` (the rule as text) and
+  `test_page_browser.LightLookInTheBrowser.test_the_toast_s_shadow_follows_the_look` (the computed
+  shadow against the desk panel's under "light", "dark" and "system" with either scheme, the toast's
+  own colors unchanged).
 - **Each key of a settings group is judged alone** (`config._check` with its notes): a refused
   `theme.appearance` takes `"dark"` and leaves `theme.base`, and the other way round; this holds
   for `window` and `terminal` too, and a key a group does not have is noted (stage 4's `_check`,
@@ -3684,8 +3701,9 @@ each with a test that fails without it; the mutation run is in the git-ignored
   fails after every pair; a strip that never holds fails), and `capture` on a page whose strip
   changes during the shot.
 
-Not taken (F6, the toast's dark shadow on the light page, the design owner's or the user's call)
-and not done here: THEME.md's reference module is still stage A's, so `TheReferenceModule` still
+F6 (the toast's dark shadow on the light page) was left for the user's call, and settled on
+2026-12-02: the shadow follows the look ("The toast's shadow is the page's" above). Not done here:
+THEME.md's reference module is still stage A's, so `TheReferenceModule` still
 compares only up to `sheet()`; the day THEME.md is brought up to date (SETTINGS.md "What changes in
 THEME.md" 2), restore its whole-text comparison in the same change.
 

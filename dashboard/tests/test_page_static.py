@@ -23,8 +23,9 @@ policy and its type floor, proven from the source.
 - The light look (design/settings/SETTINGS.md, stage S1): red, amber and green, the shadow and the
   scrim are light-dark() pairs whose halves are the module's (the dark halves unchanged), the
   :root block falls back to the dark scheme, one rule makes the signal surfaces dark and a second
-  says their text color again, every fixed fill is used only inside a signal surface, and a changed
-  number on the rig diagram has its ring.
+  says their text color again, every fixed fill is used only inside a signal surface, the toast's
+  shadow is the page's (`--c-shadow-page`, the user's answer of 2026-12-02), and a changed number on
+  the rig diagram has its ring.
 
 test_page_browser.py measures the same floor in the browser, in every view."""
 import re
@@ -656,6 +657,31 @@ class BaseColor(unittest.TestCase):
         self.assertEqual(fills_outside(self.rest, first), [])
         used = sum(1 for _, body in rules(self.rest) if FIXED_FILL.search(body))
         self.assertGreaterEqual(used, 8, "the check sees the stylesheet's fills")
+
+    def test_the_toast_s_shadow_is_the_page_s(self):
+        """The user's answer of 2026-12-02 (DECISIONS.md ST-9; review T049's F6): the toast stays a
+        signal surface, but its shadow falls on the page and follows the look, as the desk panel's
+        does. var(--c-shadow) on the toast resolves under its own `color-scheme: dark`, so it takes
+        `--c-shadow-page`: registered as an inherited <color> and set on :root from --c-shadow, so it
+        holds the color :root's scheme chose. Only the toast takes it, and nothing else sets it."""
+        css = strip_css_comments(self.css)
+        found = {tuple(s): body for s, body in rules(self.rest)}
+        shadow = lambda sel: [d.split(":", 1)[1].strip() for d in found.get((sel,), "").split(";")
+                              if d.strip().startswith("box-shadow")]
+        self.assertEqual(shadow(".toast"), ["0 18px 48px var(--c-shadow-page)"], "the toast's shadow is the page's")
+        self.assertEqual(shadow(".panel"), ["0 18px 48px var(--c-shadow), inset 0 2px 0 var(--c-accent-dim)"],
+                         "the desk panel's, which the toast's matches, is unchanged")
+        reg = re.findall(r"@property\s+--c-shadow-page\s*\{([^{}]*)\}", css)
+        self.assertEqual(len(reg), 1, "registered once")
+        decl = {k.strip(): v.strip() for k, v in re.findall(r"([\w-]+)\s*:\s*([^;]+)", reg[0])}
+        self.assertEqual(decl, {"syntax": '"<color>"', "inherits": "true", "initial-value": "transparent"},
+                         "a registered <color> resolves light-dark() where it is set; an unregistered one "
+                         "would carry the pair to the toast and resolve it dark there")
+        sets = [(s, body.strip()) for s, body in rules(self.rest) if re.search(r"--c-shadow-page\s*:", body)]
+        self.assertEqual(sets, [([":root"], "--c-shadow-page: var(--c-shadow);")], "set on :root alone")
+        self.assertEqual(token_uses(self.rest, "--c-shadow-page"), {(".toast", "box-shadow")})
+        self.assertNotIn((".toast", "box-shadow"), token_uses(self.rest, "--c-shadow"))
+        self.assertIn(".toast", surface_rules(self.rest)[0][0], "the toast itself stays a signal surface")
 
     def test_the_ring_on_a_changed_number(self):
         """The user's yes (2026-11-28): a number whose job changes in the chosen mode gets a 2 px

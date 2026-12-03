@@ -496,10 +496,19 @@ body.is-offline .band { display: none; }
 .qmins { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; }
 .qmin { justify-content: center; }
 
+/* The toast is a signal surface (color-scheme: dark, "signal surfaces" below), so var(--c-shadow)
+   on it takes the dark half, black at 55 %: a smudge on the light page (review T049, F6). Its shadow
+   falls on the page, not on its own fill, so it takes the page's, as the desk panel's does: the
+   user's answer of 2026-12-02 (dashboard/DECISIONS.md ST-9). --c-shadow-page is --c-shadow resolved
+   on :root, whose color-scheme is the page's (the appearance's, from /theme.css): a property
+   registered as a <color> holds the color light-dark() chose there, and the toast inherits that
+   color, not the pair. Nothing else of the toast follows the look. */
+@property --c-shadow-page { syntax: "<color>"; inherits: true; initial-value: transparent; }
+:root { --c-shadow-page: var(--c-shadow); }
 .toast { position: fixed; z-index: 30; bottom: 24px; right: var(--right, 40px); max-width: min(620px, calc(100cqw - 16px));
          display: flex; align-items: flex-start; gap: var(--s-3); margin: 0; padding: var(--s-4) var(--s-5);
          background: var(--c-warn-tint); border: 1px solid var(--c-warn); border-left-width: 4px; color: var(--c-text);
-         font-size: var(--t-s); font-stretch: var(--w-semi); box-shadow: 0 18px 48px var(--c-shadow); cursor: pointer;
+         font-size: var(--t-s); font-stretch: var(--w-semi); box-shadow: 0 18px 48px var(--c-shadow-page); cursor: pointer;
          animation: arrive var(--ease) both; }
 .toast .i { font-size: 24px; color: var(--c-warn); stroke-linejoin: round; margin-top: 1px; }
 
