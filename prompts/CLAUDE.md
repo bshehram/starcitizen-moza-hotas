@@ -144,6 +144,11 @@ prompts.
     `--force` when the worktree still holds changes: use it once the work is confirmed on `main`.
     Since 2026-12-02 cleaning up after the crew needs no approval, the user's word (`../SCBOT.md`,
     "What needs no approval, and what does"); until then it waited for their OK.
+- **The lead's scratchpad is shared by its whole crew, so each crew member works under
+  `<scratchpad>/<task id>/` only, and deletes only a folder it made.** Seen on 2026-12-03: two
+  Workers both used `<scratchpad>/mut` and `<scratchpad>/export`, one `rmtree`d the other's export
+  in the middle of its mutation run, and the run broke after 7 of 20 mutations. Say it in every
+  brief that has a crew member write scratch files.
 - **Edit files with the Edit and Write tools.** A Bash heredoc in this harness altered
   backslashes, and Python's `read_text()` with `write_text()` turned two CRLF files to LF (seen by
   builders on 2026-11-29). A script that rewrites a file reads it with `newline=""`, or as bytes.
