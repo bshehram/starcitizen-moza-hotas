@@ -33,8 +33,10 @@ Not in it: anything that writes to the game, reads its memory or screen, or send
 review T169), L1 the window closed when the launcher exits (`bf81771`, T170; on in the live
 config), M2 the operator tracker and rig reader (`5f0e1d5`, T175; `rig_input` off until an HID
 backend, task T174, replaces winmm's 2 to 4.5 % of a core), LW the launcher's window closed after a
-quit (this commit, T176). **Left:** M3, the band's MODE cell and the key-ring rule (task T173;
-line-count changes go to the user with captures first), and the HID reader's design (T174). The
+quit (`a669406`, T176; on in the live config). **Left:** M3, the band's MODE cell and the key-ring
+rule: built (T173), not reviewed, kept on the branch `wip-dashboard`; the cell adds a band line for
+VTOL ships, and the user chose (2026-12-02, about 4:20 PM) to redesign it to fit the old line counts
+(task T177); and the HID reader's design (T174). The
 design below was reviewed by T166 before the builds. The three findings are complete as far as the code,
 the stream's layout, two recordings and the logs can show without the game. The user's five
 answers (2026-12-02, about 8:55 AM) are in "Decided" below and the body follows them; the options
