@@ -59,6 +59,9 @@ END_STATUS = {"complete": "complete", "abandon": "abandoned", "fail": "failed", 
               "deactivate": "withdrawn", "withdrawn": "withdrawn"}
 ENDED = {"complete", "abandoned", "failed", "withdrawn"}
 
+# T207: `preflight.text` while the joystick check is off (an empty `joysticks.expected`).
+JOY_OFF_TEXT = "the joystick check is off: joysticks.expected is empty in config.json"
+
 # Objective texts that name a stop (SURVEY.md §2). Courier pickups and drop-offs are seen in the
 # user's logs (samples/courier.log); the hauling manifest is in the game's text and other tools'
 # parsers only [ref], so a stop read from it is marked unverified.
@@ -206,9 +209,17 @@ class State:
     give contracts their kind and view, ships their job and cargo grid, shops their kind and
     place, and commodities their names: generic game data, the same on every reread."""
 
-    def __init__(self, names=None, ref=None):
+    def __init__(self, names=None, ref=None, joysticks=None, joysticks_refused=False):
         self.names = names if names is not None else LocationNames()
         self.ref = ref if ref is not None else refdata.shared()
+        # The preflight check's devices (T207: `joysticks.expected` in config.json, judged by
+        # config.judge_joysticks): None is the default, the MOZA pair; an empty list turns it off.
+        # `joysticks_refused`: the file's list was refused and the default stands in (the Preflight
+        # view says so, review T210 N1). Both kept across sessions (reset() leaves them), never in
+        # to_dict().
+        self.expected_joysticks = ([dict(w) for w in joysticks] if joysticks is not None
+                                   else config.default_joysticks())
+        self.joysticks_refused = joysticks_refused is True
         # Called with the names of each forgetting pass, after the state's own texts lost them
         # (the reader holds every feed line for `timeline` and takes them out of those too).
         self.forget_hook = None
@@ -236,6 +247,8 @@ class State:
         self.server = {"shard": None, "joined": None, "shards": []}
         self.joysticks = []
         self.preflight = {"ok": None, "text": "no joysticks logged yet", "order": None, "missing": []}
+        if not self.expected_joysticks:               # T207: the check is off (the key only then)
+            self.preflight = {"ok": None, "text": JOY_OFF_TEXT, "order": None, "missing": [], "off": True}
         self._joy_final = False
         self.profile = None
         # Stage 6: whether the game started its telemetry stream, and on which port: the log's
@@ -629,12 +642,19 @@ class State:
         return MINOR, "Joystick %d: %s" % (ev.index + 1, ev.name)
 
     def _joy_missing(self):
-        return [w for w in config.EXPECTED_JOYSTICKS
-                if not any(_is_device(j, w) for j in self.joysticks)]
+        expected = self.expected_joysticks
+        return [w for w, at in zip(expected, match_joysticks(self.joysticks, expected)) if at is None]
 
     def _check_joysticks(self):
         """The preflight check (BUILD-HISTORY §4, item 2): both the AB6 base and the MTQ throttle must be
         connected. Their order in the `Connected joystick<n>` lines does not matter.
+
+        Since T207 the devices are a setting (`self.expected_joysticks`, the MOZA pair by default),
+        each matched to at most one listed joystick (`match_joysticks`): every device in the list
+        must be connected, and its texts take the labels (`_and`). The MOZA pair's texts are the
+        same, word for word, as before. An empty list turns the check off: the verdict, at the
+        first joystick line, is a pass that says so (`off`), so the rig reader's gate (the
+        service's `_rig_condition_of`, which waits for `ok` to be set) still opens with the list.
 
         - Either one missing is a failure, the red alert. When the AB6 is missing, the keyboard or
           the MTQ takes the first slot and the stick does not work [seen: 12 launches in
@@ -648,26 +668,34 @@ class State:
 
         A verdict is shown at once when both are listed; a failure only once the joystick lines
         have had their moment (the first other event after them)."""
-        expected = config.EXPECTED_JOYSTICKS
-        where = {w["label"]: next((j["index"] for j in self.joysticks if _is_device(j, w)), None)
-                 for w in expected}
-        missing = [w for w in expected if where[w["label"]] is None]
-        usual = all(where[w["label"]] == i for i, w in enumerate(expected))
+        expected = self.expected_joysticks
+        if not expected:
+            self.preflight = {"ok": True, "text": JOY_OFF_TEXT, "order": None, "missing": [], "off": True}
+            return
+        where = match_joysticks(self.joysticks, expected)
+        missing = [w for w, at in zip(expected, where) if at is None]
+        usual = all(at == i for i, at in enumerate(where))
         order = "usual" if usual else "differs"
+        labels = [w["label"] for w in expected]
         if missing:
             first = next((j for j in self.joysticks if j["index"] == 0), None)
             text = "%s not connected; joystick 1 is %s" % (
-                " and ".join(w["label"] for w in missing), first["name"] if first else "not listed")
+                _and([w["label"] for w in missing]), first["name"] if first else "not listed")
             self.preflight = {"ok": False, "text": text, "order": order,
                               "missing": [w["name"] for w in missing]}
         elif usual:
-            self.preflight = {"ok": True, "text": "AB6 is joystick 1 and MTQ joystick 2, as usual",
+            places = ["%s joystick %d" % (label, i + 1) for i, label in enumerate(labels)]
+            places[0] = "%s is joystick 1" % labels[0]
+            self.preflight = {"ok": True, "text": "%s, as usual" % _and(places),
                               "order": order, "missing": []}
         else:
-            places = ", ".join("%s is joystick %d" % (w["label"], where[w["label"]] + 1) for w in expected)
+            places = ", ".join("%s is joystick %d" % (w["label"], at + 1) for w, at in zip(expected, where))
+            # "which has worked" is the user's rig's (root CLAUDE.md §1); another list is told the
+            # order only (review T210 S2)
+            worked = ", which has worked" if config.is_default_joysticks(expected) else ""
             self.preflight = {"ok": True, "order": order, "missing": [],
-                              "text": "AB6 and MTQ both connected; listed in a different order than usual "
-                                      "(%s), which has worked" % places}
+                              "text": "%s connected; listed in a different order than usual "
+                                      "(%s)%s" % (_all_of(labels), places, worked)}
 
     def _on_login(self, ev):
         handle = clean_text(ev.handle).strip()      # as the scrubber meets it in cleaned text
@@ -2044,9 +2072,65 @@ def _stop(text, objective_id):
 
 
 def _is_device(j, want):
-    if j.get("name", "").strip().lower() == want["name"].lower():
+    """A listed joystick is the device wanted when its name is the entry's (case-insensitive) or its
+    GUID starts with the entry's prefix (an entry may have none: then the name alone)."""
+    if (j.get("name") or "").strip().lower() == want["name"].lower():
         return True
-    return bool(j.get("guid")) and j["guid"].upper().startswith(want["guid_prefix"])
+    prefix = want.get("guid_prefix")
+    return bool(prefix) and bool(j.get("guid")) and j["guid"].upper().startswith(prefix.upper())
+
+
+def match_joysticks(joysticks, expected):
+    """For each entry of `expected`, in order, the index of the listed joystick that is it, or None:
+    each joystick stands for one entry at most (T207: two identical sticks need two lines). As many
+    entries as can be are matched (augmenting paths), the entries tried in the list's order and the
+    joysticks in their own (`joysticks` is sorted by index), each entry taking a free joystick
+    before it moves another entry off one: so each entry gets the first joystick that is it whenever
+    that leaves the rest matchable (two identical sticks keep the list's order), and the MOZA pair's
+    match is the one before T207, word for word. Small by bound: at most config.JOYSTICKS_MAX entries."""
+    joys = list(joysticks or [])
+    wants = [[k for k, j in enumerate(joys) if _is_device(j, w)] for w in expected]
+    owner = {}                                     # joystick position -> entry position
+
+    def take(e, seen):
+        for k in wants[e]:                         # a free joystick first, so nobody moves needlessly
+            if k not in owner:
+                seen.add(k)
+                owner[k] = e
+                return True
+        for k in wants[e]:                         # else move the entry that holds one, if it can go
+            if k in seen:
+                continue
+            seen.add(k)
+            if take(owner[k], seen):
+                owner[k] = e
+                return True
+        return False
+
+    for e in range(len(wants)):
+        take(e, set())
+    got = {e: joys[k]["index"] for k, e in owner.items()}
+    return [got.get(e) for e in range(len(wants))]
+
+
+def expected_of(state):
+    """The list a state checks (`State.expected_joysticks`), or the default for an object without one."""
+    got = getattr(state, "expected_joysticks", None)
+    return config.default_joysticks() if got is None else got
+
+
+def _and(words):
+    """'A', 'A and B', 'A, B and C'."""
+    words = list(words)
+    if len(words) <= 2:
+        return " and ".join(words)
+    return "%s and %s" % (", ".join(words[:-1]), words[-1])
+
+
+def _all_of(words):
+    """'A', 'A and B both', 'A, B and C all': the devices of a pass in another order."""
+    words = list(words)
+    return _and(words) + ("" if len(words) < 2 else " both" if len(words) == 2 else " all")
 
 
 def disconnect_kind(cause, reason):
@@ -2063,9 +2147,9 @@ def disconnect_kind(cause, reason):
     return "disconnected"
 
 
-def build_state(events, names=None):
+def build_state(events, names=None, joysticks=None):
     """The pure function: the state after these events, in order."""
-    st = State(names)
+    st = State(names, joysticks=joysticks)
     for ev in events:
         st.apply(ev)
     return st

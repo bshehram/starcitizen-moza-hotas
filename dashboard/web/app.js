@@ -539,14 +539,16 @@
     }
 
     const pf = st.preflight || {};
-    const ok = pf.ok;
+    const off = pf.off === true;              // T207: joysticks.expected is empty, the check is off
+    const ok = off ? null : pf.ok;            // a quiet word, never the green Pass nor the red Fail
     const differs = ok === true && pf.order === "differs";
     show(ui.sticksNote, differs);
-    const sticksKey = String(ok);
+    const sticksKey = off ? "off" : String(ok);
     if (ui.sticks.dataset.key !== sticksKey) {
       ui.sticks.dataset.key = sticksKey;
       ui.sticks.textContent = "";
-      if (ok === true) { ui.sticks.append(icon("check"), "Pass"); }
+      if (off) { ui.sticks.append("Off"); }
+      else if (ok === true) { ui.sticks.append(icon("check"), "Pass"); }
       else if (ok === false) { ui.sticks.append(icon("x"), "Fail"); }
       else { ui.sticks.append("–"); }
       setClass(ui.sticks, "sticks" + (ok === true ? " sticks--ok" : ok === false ? "" : " sticks--none"));
@@ -1677,11 +1679,15 @@
 
   function vPreflight(m) {
     const out = [];
-    const verdict = m.verdict === "fail" ? "fail" : m.verdict === "pass" ? "pass" : "waiting";
+    // "off" (T207): joysticks.expected is empty; drawn in the waiting head's quiet colors, with the stick
+    const verdict = m.verdict === "fail" ? "fail" : m.verdict === "pass" ? "pass" : m.verdict === "off" ? "off" : "waiting";
     out.push(B("head", "fail__head fail__head--" + verdict, { k: m.kicker, t: m.title, w: m.why, v: verdict }, (d) => h("div", "",
-      icon(d.v === "fail" ? "stop" : d.v === "pass" ? "ok" : "clock", "fail__icon"),
+      icon(d.v === "fail" ? "stop" : d.v === "pass" ? "ok" : d.v === "off" ? "stick" : "clock", "fail__icon"),
       h("div", "fail__words", t("p", "fail__kicker", d.k || "Preflight"), t("h1", "fail__title", d.t || "", 2), d.w ? t("p", "fail__why", d.w, 3) : null))));
     if (m.note) out.push(B("note", "pfnote", m.note, (d) => h("p", "", icon("check"), t("span", "", d, 2))));
+    // review T210 N1: the joysticks list in config.json was refused and the default stands in; a quiet
+    // line in the note's style, with no icon (the model has `setting` only then)
+    if (m.setting) out.push(B("setting", "pfnote", m.setting, (d) => h("p", "", t("span", "", d, 2))));
     const devs = m.devices || [];
     if (devs.length) {
       out.push(B("devs", "devs frame devs--" + verdict, devs, (d) => h("ol", "", d.map((x) => h("li", "dev dev--" + (x.mark === "bad" ? "bad" : x.mark === "ok" ? "ok" : "info"),

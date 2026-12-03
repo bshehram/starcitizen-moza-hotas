@@ -96,7 +96,9 @@ def build_summary(state, complete=False, last_line_t=None):
         "ended": ended,
         "preflight": {"ok": state.preflight["ok"], "text": state.preflight["text"],
                       "order": state.preflight.get("order"), "missing": list(state.preflight.get("missing") or []),
-                      "joysticks": [j["name"] for j in state.joysticks]},
+                      "joysticks": [j["name"] for j in state.joysticks],
+                      # T207, review T210 N4: the check off reads so here too (the key only then)
+                      **({"off": True} if state.preflight.get("off") is True else {})},
         "profile_loaded": state.profile["name"] if state.profile else None,
         # how many servers were joined: their shard names stay in the private form (state.py)
         "servers": len(state.server["shards"]),

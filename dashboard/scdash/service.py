@@ -1017,8 +1017,12 @@ class Service:
         self.exit_when_done = exit_when_done
         self.names = names if names is not None else LocationNames.load(config.LOCATIONS_FILE)
         self.log = self._make_logger(console)
+        # T207: the preflight check's devices, `joysticks.expected`, read at the start (a change needs
+        # a restart; the live look says so); the MOZA pair when the settings hold none.
+        self.expected_joysticks = config.expected_joysticks(self.settings)
         self.reader = _Reader(self.log_path or (self.paths.data / "no-log-configured"), self.names,
-                              on_reset=self._session_reset)
+                              on_reset=self._session_reset, joysticks=self.expected_joysticks,
+                              joysticks_refused=config.joysticks_refused(self.settings))
         s = self.settings
         # The main loop's heartbeat (T141, LOOP_STALE_SECONDS): real time, never self.mono (tests
         # move that one by hand). Stamped here, again when the server starts, then by the loop.
@@ -1201,6 +1205,12 @@ class Service:
                 self.mode, self.paths.data, self.log_path, self.port)
         for note in self.notes:
             lg.warning("config: %s", note)
+        if not config.is_default_joysticks(self.expected_joysticks):     # T207: said only when not the MOZA pair
+            if self.expected_joysticks:
+                lg.info("preflight: the joysticks expected are %s (joysticks.expected)",
+                        ", ".join(w["label"] for w in self.expected_joysticks))
+            else:
+                lg.info("preflight: the joystick check is off (joysticks.expected is empty)")
         if isinstance(self.probe, ProcessProbe) and self.probe.name != self.settings["game_process"]:
             # T141 (review T143): a run that is not a test but has the tests' variable set would
             # never see the game, and nothing else says so (`status` names the setting).

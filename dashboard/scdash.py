@@ -1229,7 +1229,12 @@ def cmd_timeline(args):
         if live is None:
             raise SystemExit("LIVE folder unknown: pass a log path, --live, or set %s" % config.LIVE_ENV)
         path = config.game_log(live)
-    reader, summary = timeline.run(path)
+    # T207: the preflight check's devices from dashboard/data/config.json, read as the service reads
+    # them (a refused list is the default, said here on stderr so --json stays JSON).
+    joysticks, notes = config.load_joysticks(config.DATA_DIR)
+    for note in notes:
+        print("config: %s" % note, file=sys.stderr)
+    reader, summary = timeline.run(path, joysticks=joysticks)
     if args.json:
         print(timeline.dumps(timeline.render_json(reader, summary, show_all=args.all)))
     else:

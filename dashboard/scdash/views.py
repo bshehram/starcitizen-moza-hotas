@@ -15,10 +15,11 @@ from . import config
 from . import operatormode
 from . import plan as planlib
 from . import readouts as readoutslib
-from .alerts import earned, preflight_alert, when
+from .alerts import JOY_OFF_WHY, JOY_REFUSED_LINE, earned, missing_why, preflight_alert, when
 from .names import norm
 from .rules import SHIP_SEATS, leg_places, same_ship
 from .state import _quantity            # a sale's logged unit, read as the feed reads it (T186)
+from .state import expected_of, match_joysticks     # T207: the preflight check's devices
 from .words import hours_minutes, money, number, scu, ship_class, signed_percent, week_day
 
 MAX_OBJS = 8                # objectives shown in a contract block (the mockup was drawn for 2 to 5)
@@ -1235,13 +1236,18 @@ ROLE = {"AB6": "stick base", "MTQ": "throttle"}
 
 
 def preflight_view(ctx):
+    """The Preflight view (dashboard/STATE.md, "`preflight`"). Since T207 the devices checked are the
+    state's (`joysticks.expected`): the MOZA pair keeps its words exactly; any other list is worded
+    from its labels; an empty one is the check turned off (verdict "off", never a failure)."""
     st = ctx.state
     pf = st.preflight
-    expected = config.EXPECTED_JOYSTICKS
+    expected = expected_of(st)
+    moza = config.is_default_joysticks(expected)
+    where = match_joysticks(st.joysticks, expected)
+    by_index = {at: w for w, at in zip(expected, where) if at is not None}
     devices = []
     for j in st.joysticks:
-        w = next((w for w in expected if j["name"].strip().lower() == w["name"].lower()
-                  or (j.get("guid") or "").upper().startswith(w["guid_prefix"])), None)
+        w = by_index.get(j["index"])
         if w:
             role, mark, mark_text = ROLE.get(w["label"], w["label"]), "ok", "Found"
         else:
@@ -1250,12 +1256,18 @@ def preflight_view(ctx):
             mark, mark_text = "info", ""
         devices.append({"slot": "Joystick %d" % (j["index"] + 1), "name": j["name"], "role": role,
                         "mark": mark, "mark_text": mark_text})
+    unmatched = [w for w, at in zip(expected, where) if at is None]
     for name in pf.get("missing") or []:
-        w = next((w for w in expected if w["name"] == name), None)
-        devices.append({"slot": "Not found", "name": name, "role": ROLE.get(w["label"], "") if w else "",
+        w = next((w for w in unmatched if w["name"] == name), None)
+        if w is not None:
+            unmatched.remove(w)
+        devices.append({"slot": "Not found", "name": name, "role": ROLE.get(w["label"], w["label"]) if w else "",
                         "mark": "bad", "mark_text": "Missing"})
-    if pf.get("ok") is False:
-        title, do = preflight_alert(pf)
+    if pf.get("off") is True:
+        title, do, why = "Joystick check off", None, JOY_OFF_WHY
+        verdict, kicker = "off", "Preflight"
+    elif pf.get("ok") is False and moza:
+        title, do = preflight_alert(pf, st)
         missing = " ".join(pf.get("missing") or [])
         first = next((d for d in devices if d["slot"] == "Joystick 1"), None)
         if "AB6" in missing and first:
@@ -1266,19 +1278,35 @@ def preflight_view(ctx):
         else:
             why = "The throttle is not in the list: its bindings do nothing."
         verdict, kicker = "fail", "Preflight failed"
+    elif pf.get("ok") is False:
+        title, do = preflight_alert(pf, st)
+        why = missing_why(st, pf)
+        verdict, kicker = "fail", "Preflight failed"
     elif pf.get("ok") is True:
-        title, do, why = "Stick base and throttle connected", None, None
+        # another list: its one label, or a count (review T210 S1: eight labels outgrew the title)
+        title = ("Stick base and throttle connected" if moza else "%s connected" % expected[0]["label"]
+                 if len(expected) == 1 else "Both devices connected" if len(expected) == 2
+                 else "All %d devices connected" % len(expected))
+        do, why = None, None
         verdict, kicker = "pass", "Preflight passed"
     else:
         title, do, why = "Waiting for the joystick list", None, None
         verdict, kicker = "waiting", "Preflight"
-    note = "Listed in a different order than usual; this has worked." if pf.get("ok") and pf.get("order") == "differs" else None
+    note = None
+    if pf.get("ok") and pf.get("order") == "differs":
+        # "this has worked" is the user's rig's (root CLAUDE.md §1); another list is told the order
+        # only (review T210 S2)
+        note = ("Listed in a different order than usual; this has worked." if moza
+                else "Listed in a different order than in your joysticks list.")
     prof = st.profile
-    return {"view": "preflight",
-            "verdict": verdict, "kicker": kicker, "title": title, "why": why, "note": note,
-            "devices": devices, "do": do,
-            "plan_notes": list((ctx.plan or {}).get("preflight") or []),
-            "profile": "%s loaded at %s" % (prof["name"], ctx.when(prof["t"])) if prof else None}
+    out = {"view": "preflight",
+           "verdict": verdict, "kicker": kicker, "title": title, "why": why, "note": note,
+           "devices": devices, "do": do,
+           "plan_notes": list((ctx.plan or {}).get("preflight") or []),
+           "profile": "%s loaded at %s" % (prof["name"], ctx.when(prof["t"])) if prof else None}
+    if getattr(st, "joysticks_refused", False) is True:
+        out["setting"] = JOY_REFUSED_LINE      # only then: the default's model keeps its keys (T210 N1)
+    return out
 
 
 def idle_view(ctx):

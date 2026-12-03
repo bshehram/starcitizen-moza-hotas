@@ -32,7 +32,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 1. [Scope and platform](#1-scope-and-platform): SP-1 to SP-6
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-9
-4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-8
+4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-9
 5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-9
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-10
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
@@ -266,6 +266,29 @@ now. *Who:* the user: the figures on Nov 28, about 7:50 PM (the recommendation);
 the contract above the tally, a builder's choice kept by the user, Dec 2, about 4:32 PM (the
 recommendation). *Turned down:* large figures where the hero is 1,200 px wide; dropping the controls
 first; a thinner band on Combat. *Source:* BUILD-HISTORY [§15][p15], [Questions waiting][pq].
+
+**VW-9. The expected joysticks are a setting.** `joysticks.expected` in `config.json`: a list of at
+most 8 devices, each a label, a name and a GUID prefix (8 hex digits, or null for the name alone),
+matched as before (the name whatever its case, or the GUID's start), each listed joystick standing
+for one entry at most so that two identical sticks can be listed. The default is the MOZA pair, so
+the user's Preflight view, strip and alerts are unchanged, word for word (a test pins them). Any
+other list names one missing device by its label and counts two or more ("2 devices not
+detected"; the rows name each one), and its different-order note makes no claim ("this has worked"
+was seen on the user's rig only). An empty list turns the
+check off: no failure, no alert, the Preflight view says "Joystick check off", and the strip's
+Joysticks cell says a quiet **Off** in the gray of its dash (three letters, narrower than "Pass"
+with its check mark, at 1080 and 1920 alike). A list that cannot be used is refused whole: the
+default stands, with one note in the service's log and one quiet line on the Preflight view saying
+the list was refused (not an alert). Read when the service starts. *Why:* the guide
+is being written for any player (T204's design, Q1), and with the constant every other player met a
+red Preflight and a red alert at every launch. *Who:* the user chose the setting, Dec 3, about 7:33
+AM (T204's recommendation (a)); its name, shape, bounds and the word Off are T207's choices; the
+count, the neutral note and the refused line are review T210's findings S1, S2 and N1, the last the
+lead's decision (the user's screen is unaffected). *Replaced:* the first build listed every label in
+the title, the why and the do, and three 24-character labels lost "not detected" to the clamps
+(T210). *Turned down:* the guide only saying the check is made for the author's rig (Q1 (b)); the word
+"Not checked" (longer, and the cell's label already says what is off). *Source:* [`STATE.md`][state],
+"`preflight`".
 
 ## 5. The page and its look
 

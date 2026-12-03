@@ -23,8 +23,11 @@ from .winutil import open_shared
 
 
 class LogReader:
-    def __init__(self, path, names=None, opener=open_shared, keep_events=False, **follower_args):
+    def __init__(self, path, names=None, opener=open_shared, keep_events=False, joysticks=None,
+                 joysticks_refused=False, **follower_args):
         self.names = names if names is not None else LocationNames()
+        self.joysticks = joysticks    # T207: the preflight check's devices (None: the default), for every State
+        self.joysticks_refused = joysticks_refused    # the file's list was refused (T210 N1), for every State
         self.follower = Follower(path, opener, **follower_args)
         self.parser = EventParser()
         self.keep_events = keep_events
@@ -39,7 +42,7 @@ class LogReader:
         self._forgotten = 0
 
     def _new_state(self):
-        st = State(self.names)
+        st = State(self.names, joysticks=self.joysticks, joysticks_refused=self.joysticks_refused)
         if self.keep_events:
             st.forget_hook = self._held_names.extend
         return st
@@ -157,9 +160,10 @@ class LogReader:
                     del self._new_lines[:-100]
 
 
-def read_whole(path, names=None, opener=open_shared, keep_events=True, **follower_args):
-    """Read a whole log (to its current end) and return the LogReader."""
-    reader = LogReader(path, names, opener, keep_events, **follower_args)
+def read_whole(path, names=None, opener=open_shared, keep_events=True, joysticks=None, **follower_args):
+    """Read a whole log (to its current end) and return the LogReader. `joysticks`: the preflight
+    check's devices (config.judge_joysticks' list; None is the default, the MOZA pair)."""
+    reader = LogReader(path, names, opener, keep_events, joysticks=joysticks, **follower_args)
     while reader.poll() == "read":
         pass
     reader.finish()

@@ -37,13 +37,20 @@ MAX_PLACES = 100
 MAX_TRADES = 200
 MAX_LIST = 100                # refinery notices, blueprints, screenshots, deaths, jumps
 
-# Preflight (root CLAUDE.md §1): the AB6 base must be joystick 1 and the MTQ joystick 2.
-# The game numbers them from 0 in `Connected joystick<n>`, so joystick0 is the game's js1.
-# Matched on the device name or on the first part of its GUID (USB VID/PID), either is enough.
+# Preflight (root CLAUDE.md §1): the devices that must be in the game's `Connected joystick<n>`
+# lines, in the order the game usually lists them (the game numbers them from 0, so joystick0 is
+# the game's js1). Matched on the device name (case-insensitive) or on the first part of its GUID
+# (USB product and vendor id), either is enough. Since T207 a setting, `joysticks.expected`
+# (`joysticks_setting` below); this pair, the user's MOZA rig, is its default, and an empty list
+# turns the check off.
 EXPECTED_JOYSTICKS = (
     {"label": "AB6", "name": "MOZA AB6 FFB Base", "guid_prefix": "1002346E"},
     {"label": "MTQ", "name": "MOZA MTQ Throttle Panel", "guid_prefix": "1101346E"},
 )
+JOYSTICKS_MAX = 8                 # entries in joysticks.expected (the game binds js1 to js8)
+JOYSTICK_LABEL_CHARS = 24         # a label stands in the page's texts ("AB6 not connected")
+JOYSTICK_NAME_CHARS = 128         # a device name as the log gives it (the longest seen: 33)
+JOYSTICK_GUID_DIGITS = 8          # the GUID's first part, before its first dash
 
 PORT = 47826                  # the live service (BUILD-HISTORY §15)
 REPLAY_PORT = 47827           # `replay`, so it never meets the live instance
@@ -100,6 +107,9 @@ DEFAULTS = {
     # (design/settings/SETTINGS.md): "dark", "light", or "system", which each browser resolves.
     # Unlike the other settings both are also looked at while the service runs (Service._refresh_theme).
     "theme": {"base": "0,0,255", "appearance": "dark"},
+    # T207: the Preflight check's devices (`EXPECTED_JOYSTICKS` is the default; an empty list turns
+    # the check off). Read when the service starts; judged alone by `joysticks_setting`.
+    "joysticks": {"expected": [dict(w) for w in EXPECTED_JOYSTICKS]},
 }
 
 # Settings that take one of a few words. Anything else takes the default, with a note.
@@ -419,6 +429,132 @@ def _refused(key):
     return "setting %r has the wrong type or is out of range; using %r" % (key, DEFAULTS[key])
 
 
+# T207: the expected joysticks (dashboard/STATE.md, "`preflight`"). A list of at most JOYSTICKS_MAX
+# entries, each {"label", "name", "guid_prefix"}; an empty list turns the check off. A list that
+# cannot be used is refused whole and the default (the MOZA pair) stands, with one note that names
+# no value from the file.
+JOYSTICK_KEYS = ("label", "name", "guid_prefix")
+_HEX = frozenset("0123456789abcdefABCDEF")
+
+
+def default_joysticks():
+    """A fresh copy of the default list (the MOZA pair)."""
+    return [dict(w) for w in EXPECTED_JOYSTICKS]
+
+
+def is_default_joysticks(expected):
+    """True when `expected` is the MOZA pair, entry for entry (the page's MOZA words go with it)."""
+    return isinstance(expected, (list, tuple)) and [dict(w) for w in expected] == default_joysticks()
+
+
+def _joystick_text(value, most):
+    """A label or a name: a text of 1 to `most` characters once its outer spaces are taken off, with
+    no control or format character (a bidi mark included) and at least one character that shows on
+    its own (a letter, digit, punctuation or symbol: the rule of `service.visible`, so a combining
+    mark alone is refused, review T210 N6). The stripped text, or None."""
+    import unicodedata
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not 0 < len(text) <= most:
+        return None
+    if any(unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp") for c in text):
+        return None
+    if not any(unicodedata.category(c)[0] in "LNPS" for c in text):
+        return None
+    return text
+
+
+def judge_joysticks(value):
+    """(list, None) for a usable `joysticks.expected`, the entries as fresh dicts with exactly the
+    keys JOYSTICK_KEYS (label and name stripped, guid_prefix in upper case or None), or (None, why)
+    with a few fixed words. Usable: a list of at most JOYSTICKS_MAX objects; each with a `label` of
+    1 to JOYSTICK_LABEL_CHARS characters, unique in the list whatever its case; a `name` of 1 to
+    JOYSTICK_NAME_CHARS characters; and a `guid_prefix` of exactly JOYSTICK_GUID_DIGITS hex digits,
+    or null or left out (the name alone then matches); no other key but "_" comments."""
+    if not isinstance(value, list):
+        return None, "it is not a list"
+    if len(value) > JOYSTICKS_MAX:
+        return None, "it has more than %d entries" % JOYSTICKS_MAX
+    out, labels = [], set()
+    for n, entry in enumerate(value, 1):
+        if not isinstance(entry, dict):
+            return None, "entry %d is not an object" % n
+        if any(not (isinstance(k, str) and (k in JOYSTICK_KEYS or k.startswith("_"))) for k in entry):
+            return None, "entry %d has a key other than label, name and guid_prefix" % n
+        label = _joystick_text(entry.get("label"), JOYSTICK_LABEL_CHARS)
+        if label is None:
+            return None, "entry %d's label is not a text of 1 to %d characters" % (n, JOYSTICK_LABEL_CHARS)
+        name = _joystick_text(entry.get("name"), JOYSTICK_NAME_CHARS)
+        if name is None:
+            return None, "entry %d's name is not a text of 1 to %d characters" % (n, JOYSTICK_NAME_CHARS)
+        prefix = entry.get("guid_prefix")
+        if prefix is not None:
+            if not (isinstance(prefix, str) and len(prefix) == JOYSTICK_GUID_DIGITS and all(c in _HEX for c in prefix)):
+                return None, "entry %d's guid_prefix is not %d hex digits or null" % (n, JOYSTICK_GUID_DIGITS)
+            prefix = prefix.upper()
+        if label.casefold() in labels:
+            return None, "entry %d's label is the label of an entry before it" % n
+        labels.add(label.casefold())
+        out.append({"label": label, "name": name, "guid_prefix": prefix})
+    return out, None
+
+
+def joysticks_setting(obj):
+    """The `joysticks` block of a config.json object (`read_config`'s, or None for no file):
+    ({"expected": [...]}, notes). No block, or no `expected` in it, is the default. A block that is
+    not an object, or an `expected` `judge_joysticks` refuses, takes the default with one note and
+    `"refused": True` in the block (`joysticks_refused`); a key of the block other than `expected`
+    is noted and ignored, as in any other block."""
+    default = {"expected": default_joysticks()}
+    if not isinstance(obj, dict) or "joysticks" not in obj:
+        return default, []
+    block = obj["joysticks"]
+    refused = {"expected": default_joysticks(), "refused": True}     # the Preflight view says so (T210 N1)
+    if not isinstance(block, dict):
+        return refused, ["setting 'joysticks' is not an object; using the default list (AB6, MTQ)"]
+    notes = ["unknown setting %r ignored" % ("joysticks." + k) for k in block
+             if isinstance(k, str) and k != "expected" and not k.startswith("_")]
+    if "expected" not in block:
+        return default, notes
+    expected, why = judge_joysticks(block["expected"])
+    if expected is None:
+        notes.append("setting 'joysticks.expected' refused (%s); using the default list (AB6, MTQ)" % why)
+        return refused, notes
+    return {"expected": expected}, notes
+
+
+def joysticks_refused(settings):
+    """True when the settings' `joysticks` block was refused at the start (`joysticks_setting`
+    marks it), so the Preflight view can say the default list stands in (review T210 N1)."""
+    block = settings.get("joysticks") if isinstance(settings, dict) else None
+    return isinstance(block, dict) and block.get("refused") is True
+
+
+def expected_joysticks(settings):
+    """The list a service runs with, from its settings (`load_settings`' dict, or one a test made):
+    the judged `joysticks.expected`, else the default (a fresh copy)."""
+    block = settings.get("joysticks") if isinstance(settings, dict) else None
+    if isinstance(block, dict) and "expected" in block:
+        expected, _ = judge_joysticks(block["expected"])
+        if expected is not None:
+            return expected
+    return default_joysticks()
+
+
+def load_joysticks(data_dir):
+    """(expected list, notes) from data_dir/config.json alone, read as `load_settings` reads it: for
+    `timeline`, which runs without a service. A file that cannot be read gives the default, noted."""
+    kind, raw = read_config(Path(data_dir) / CONFIG_NAME)
+    notes = []
+    if kind != "object":
+        if kind != "missing":
+            notes.append("%s could not be read (%s); using the default list (AB6, MTQ)" % (CONFIG_NAME, raw))
+        raw = None
+    block, more = joysticks_setting(raw)
+    return block["expected"], notes + more
+
+
 def load_settings(data_dir, overrides=None):
     """The settings: defaults, then data_dir/config.json (through `read_config`), then
     `overrides` (command-line flags). Returns (settings, notes): `notes` are plain-words problems
@@ -434,8 +570,10 @@ def load_settings(data_dir, overrides=None):
         if kind != "missing":
             notes.append("%s could not be read (%s); using the defaults" % (CONFIG_NAME, raw))
         raw = None
+    joysticks, joy_notes = joysticks_setting(raw)     # T207: judged alone, a refused list noted once
+    notes.extend(joy_notes)
     for k, v in (raw or {}).items():
-        if k.startswith("_") or k in ("telemetry", "rig_input"):    # each judged alone, above
+        if k.startswith("_") or k in ("telemetry", "rig_input", "joysticks"):    # each judged alone
             continue
         if k not in DEFAULTS:
             notes.append("unknown setting %r ignored" % k)
@@ -447,6 +585,7 @@ def load_settings(data_dir, overrides=None):
             notes.append(_refused(k))
     s["telemetry"] = telemetry
     s["rig_input"] = rig_input
+    s["joysticks"] = joysticks
     for k, v in (overrides or {}).items():
         if v is None:
             continue

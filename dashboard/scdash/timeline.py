@@ -33,11 +33,13 @@ def is_session_log(path):
     return not Path(path).name.startswith("PSOCacheGen")
 
 
-def run(path, names=None):
-    """Read one whole log. Returns (reader, summary)."""
+def run(path, names=None, joysticks=None):
+    """Read one whole log. Returns (reader, summary). `joysticks`: the preflight check's devices
+    (T207; `config.load_joysticks` gives the command's from config.json); None is the default, the
+    MOZA pair, so a call that passes none never depends on a config.json."""
     if not is_session_log(path):
         raise SystemExit("%s is a launcher shader-cache run, not a game session" % Path(path).name)
-    reader = read_whole(path, names if names is not None else load_names())
+    reader = read_whole(path, names if names is not None else load_names(), joysticks=joysticks)
     return reader, reader.summary(complete=not _is_live(path, reader))
 
 
@@ -83,7 +85,8 @@ def render_text(reader, summary, tz=None, show_all=False):
     else:
         out.append("Sticks    none logged")
     pf = st.preflight
-    out.append("          %s: %s" % ({True: "PASS", False: "FAIL", None: "UNKNOWN"}[pf["ok"]], pf["text"]))
+    verdict = "OFF" if pf.get("off") is True else {True: "PASS", False: "FAIL", None: "UNKNOWN"}[pf["ok"]]
+    out.append("          %s: %s" % (verdict, pf["text"]))
     if st.profile:
         out.append("Profile   %s loaded at %s" % (st.profile["name"], clock(st.profile["t"], tz)))
     out.append("")

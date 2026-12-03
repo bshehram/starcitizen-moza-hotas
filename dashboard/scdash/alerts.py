@@ -18,8 +18,9 @@ clears a refinery timer only when the timer's `ready_at` is at or before the not
 or take a few minutes, and with two orders at one station it clears the earliest that fits
 (BUILD-HISTORY §7): an old notice read again after a restart cannot clear a newer timer.
 """
+from .config import is_default_joysticks
 from .names import norm
-from .state import clock_facts
+from .state import clock_facts, expected_of, match_joysticks
 from .words import clock, day_clock, duration, iso, local, money
 
 BAD, WARN, OK = "bad", "warn", "ok"
@@ -69,8 +70,54 @@ def when(t, now, tz=None):
     return day_clock(t, tz)
 
 
-def preflight_alert(pf):
-    """The red alert for a missing device: its title and what to do, from `missing`."""
+# T207: the Preflight view's line while the joystick check is off (an empty `joysticks.expected`).
+JOY_OFF_WHY = "No joysticks are expected: joysticks.expected is empty in config.json."
+# Review T210 N1: the Preflight view's quiet line when the file's joysticks list was refused at the
+# start. Names no value from the file; the service's log has the reason.
+JOY_REFUSED_LINE = ("Your joysticks list in config.json was refused, so the default list is used. "
+                    "The service's log says why.")
+
+
+def missing_labels(state):
+    """The labels of the expected devices no listed joystick stands for (state.py's
+    `match_joysticks`), in the list's order."""
+    expected = expected_of(state)
+    return [w["label"] for w, at in zip(expected, match_joysticks(state.joysticks, expected)) if at is None]
+
+
+def _missing_of(pf, state):
+    """The missing devices' labels: from the match, else (a state that no longer shows them) from
+    `missing`'s names."""
+    labels = missing_labels(state)
+    if not labels:
+        names = pf.get("missing") or []
+        labels = [w["label"] for w in expected_of(state) if w["name"] in names]
+    return labels
+
+
+def missing_why(state, pf=None):
+    """The Preflight view's `why` (and the alert's text) for a list other than the MOZA pair. One
+    device missing is named by its label; more are counted, since the view's rows name each one
+    and a list of labels outgrew the clamps (review T210 S1). Worded so a plural label reads right."""
+    labels = _missing_of(pf or {}, state)
+    if len(labels) == 1:
+        return "The game did not list %s, so the bindings on that device do nothing." % labels[0]
+    return "The game did not list %d of your devices, so the bindings on them do nothing." % len(labels)
+
+
+def preflight_alert(pf, state=None):
+    """The red alert for a missing device: its title and what to do. `state` gives the devices
+    checked (T207, `joysticks.expected`): the MOZA pair, or no state, keeps the MOZA words, from
+    `missing`; any other list names the one missing device by its label, or counts them (review
+    T210 S1: the labels of eight devices did not fit the title or the Do-this box)."""
+    expected = expected_of(state) if state is not None else None
+    if expected is not None and not is_default_joysticks(expected):
+        labels = _missing_of(pf, state)
+        if len(labels) == 1:
+            return ("%s not detected" % labels[0],
+                    "Quit the game. Connect %s, then start the game again" % labels[0])
+        return ("%d devices not detected" % len(labels),
+                "Quit the game. Connect the devices marked Missing on the Preflight view, then start the game again")
     missing = " ".join(pf.get("missing") or [])
     ab6, mtq = "AB6" in missing, "MTQ" in missing
     if ab6 and mtq:
@@ -94,9 +141,11 @@ def build_alerts(state, now, game_running, tz=None):
     # What is true now.
     pf = state.preflight
     if live and pf.get("ok") is False:
-        title, do = preflight_alert(pf)
+        title, do = preflight_alert(pf, state)
         first = next((j for j in state.joysticks if j["index"] == 0), None)
         text = ("Joystick 1 is %s: every stick binding points at it." % first["name"]) if first else None
+        if not is_default_joysticks(expected_of(state)):          # T207: another list's own words
+            text = missing_why(state, pf)
         out.append(_alert("preflight:%s" % s["id"], BAD, "Preflight failed", title, text, do, t=s["start"]))
     h = state.health
     if live and h["status"] == "downed":

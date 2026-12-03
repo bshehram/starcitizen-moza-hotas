@@ -6,6 +6,21 @@
   "live": null,
   "_game_process": "The program whose presence in the process list means the game is running. Only its name is looked for; the process is never opened.",
   "game_process": "StarCitizen.exe",
+  "_joysticks": "The devices the Preflight check wants to see in the game's joystick list, the `Connected joystick` lines near the top of Game.log, written in the order the game usually lists them (joystick 1 first). Shown here is the default: the author's MOZA rig, the AB6 stick base and the MTQ throttle. An empty list, \"expected\": [], turns the check off: Preflight then never fails on joysticks and raises no joystick alert, and the status strip's Joysticks cell says Off. Each entry has a label, the short name the page uses for the device (1 to 24 characters, a different one for each entry); a name, the device's name as the game's log gives it (1 to 128 characters, matched whatever its case); and a guid_prefix, the first 8 characters of the GUID in braces after the name (hex digits), or null to match by the name alone. A device matches an entry when its name, or the start of its GUID, is the entry's, and each device stands for one entry only, so two identical sticks take two entries. To find your devices: `python dashboard/scdash.py timeline` prints their names on its Sticks line, and Game.log's own lines read `Connected joystick0: <name>  {<GUID>}`. Every device in the list must be there for a pass; listed in another order than the list's, it is still a pass, with a note. At most 8 entries. Keys starting with _ are comments, inside an entry too. A list that cannot be used (not a list, more than 8 entries, a label or a name missing or too long, a label or a name holding a control or format character, a label or a name with no letter, digit, punctuation or symbol, a guid_prefix that is not 8 hex digits, a key other than these three, two entries with one label) is refused whole: the default stands, the Preflight view says the list was refused, and the service's log says why. Read when the service starts, so run `stop` and `start` after a change.",
+  "joysticks": {
+    "expected": [
+      {
+        "label": "AB6",
+        "name": "MOZA AB6 FFB Base",
+        "guid_prefix": "1002346E"
+      },
+      {
+        "label": "MTQ",
+        "name": "MOZA MTQ Throttle Panel",
+        "guid_prefix": "1101346E"
+      }
+    ]
+  },
   "_poll_seconds": "While the game runs, how often the log is read for new lines. Allowed: 0.25 to 10.",
   "poll_seconds": 1.0,
   "_process_check_seconds": "How often the process list is read to see whether the game has started or ended. Each look takes about 5 ms. Allowed: 2 to 300.",

@@ -278,7 +278,8 @@ whose block differs from the last one drawn:
 | `since_ms` | On every alert; null except on the hangar alert, where it is when the user joined the queue. The text gives the estimate ("The estimate was 2 min 00 s."); the page counts the wait up from `since_ms`. |
 
 What raises one (`scdash/alerts.py`). While the game runs and the condition holds: a missing
-stick base or throttle (red; a different order is not an alert, see Preflight), downed (red),
+stick base or throttle (red; a different order is not an alert, see Preflight; since T207 any
+device of `joysticks.expected`, and none with the check off), downed (red),
 dead (red), the hangar queue past twice its estimate (amber), monitored space down (amber). For
 a fixed time after the event, counted from the event's time so that a reread raises nothing old:
 quantum destination obstructed (amber, 2 min), a crime against the user (red, 5 min), CrimeStat
@@ -644,8 +645,8 @@ No figure for what is aboard: the log cannot see cargo (BUILD-HISTORY §3).
 
 | Key | Notes |
 | --- | --- |
-| `verdict` | `pass`, `fail` or `waiting` (no joystick lines yet). |
-| `kicker`, `title`, `why` | The words of the head: `"Preflight failed"`, `"Stick base not detected"`, `"The keyboard took joystick 1. Every stick binding points at it."`; `why` null on a pass. |
+| `verdict` | `pass`, `fail`, `waiting` (no joystick lines yet) or `off` (T207: the check is off, `joysticks.expected` empty; never a failure). |
+| `kicker`, `title`, `why` | The words of the head: `"Preflight failed"`, `"Stick base not detected"`, `"The keyboard took joystick 1. Every stick binding points at it."`; `why` null on a pass. With the check off: `"Preflight"`, `"Joystick check off"`, `"No joysticks are expected: joysticks.expected is empty in config.json."`. |
 | `note` | `"Listed in a different order than usual; this has worked."` when both devices are there in another order (a pass: no alert), else null. |
 | `devices` | `{"slot", "name", "role", "mark", "mark_text"}`: every listed joystick, then each missing device with `slot` "Not found". `role`: `stick base`, `throttle`, `keyboard`, `other device`. `mark`: `ok` (found), `bad` (missing), `info` (anything else: not wrong, since the order does not matter). |
 | `do` | What to do on a failure, or null. |
@@ -661,6 +662,24 @@ No figure for what is aboard: the log cannot see cargo (BUILD-HISTORY §3).
  "do": "Quit the game. Switch on the AB6 base, wait until MOZA Cockpit shows it, then start the game again",
  "plan_notes": ["Switch on the AB6 base before you start the game"], "profile": null}
 ```
+
+**The devices checked are a setting** (T207, `joysticks.expected` in `config.json`,
+`config.example.json` explains it; read when the service starts). The words above are the default
+list's, the MOZA pair (AB6 and MTQ), and stay exactly so for it. Any other list names one missing
+device by its label and counts two or more, since the rows name each one (review T210 S1): the
+title `"Stick not detected"` or `"2 devices not detected"`, `why` `"The game did not list Stick, so
+the bindings on that device do nothing."` or `"The game did not list 2 of your devices, so the
+bindings on them do nothing."`, `do` `"Quit the game. Connect Stick, then start the game again"` or
+`"Quit the game. Connect the devices marked Missing on the Preflight view, then start the game
+again"` (the red alert has the same title, `do`, and the `why` as its text); a pass titled `"Stick
+connected"`, `"Both devices connected"` or `"All 3 devices connected"`; the order note `"Listed in a
+different order than in your joysticks list."` (the MOZA pair's "this has worked" is its own: review
+T210 S2); and a device's `role` its label. Each listed joystick stands for one entry at most, so two
+identical sticks need two lines. An empty list is the check turned off: `verdict` `off`, every
+listed joystick `info`, no `do`, no alert. A list the service refused at its start (the default
+stands in) adds `setting`, `"Your joysticks list in config.json was refused, so the default list is
+used. The service's log says why."`, drawn as a quiet line under the head; the key is there only
+then (review T210 N1).
 
 ### `idle`
 
@@ -914,7 +933,12 @@ on `GET /api/state`:
   both listed), false (one is missing) or null (no joystick lines yet); `order` is `"usual"`,
   `"differs"` (both there in another order: a pass, shown as a quiet "other order") or null;
   `missing` lists the missing devices' names. The strip's Pass or Fail comes from `ok`; the red
-  alert and the Preflight view come from `board`.
+  alert and the Preflight view come from `board`. Since T207 the devices are the setting
+  `joysticks.expected` (the AB6 and the MTQ by default; "the devices checked" under `preflight`
+  above), and with an empty list the block also holds `"off": true` (the key is there only then):
+  `ok` null until the first joystick line and true from it (nothing can be missing), `order` null,
+  `text` `"the joystick check is off: joysticks.expected is empty in config.json"`, and the strip's
+  Joysticks cell says a quiet `Off` instead of Pass or Fail.
 
 **`service.theme`** (since the base color, `design/theme/THEME.md`, and the light look,
 `design/settings/SETTINGS.md`): `{"base", "rev", "accent", "pale", "pale_light", "appearance",
