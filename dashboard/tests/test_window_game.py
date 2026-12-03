@@ -661,18 +661,29 @@ LAUNCHER_EXITED = "window: the RSI Launcher has exited: "
 class LauncherProbe(ts.Probe):
     """ts.Probe that also gives the RSI Launcher's processes of each look (stage L1): `launcher` is
     the ids the next look finds (empty: none), set in `launcher_pids` by `running()`, as the real
-    probe does from the same snapshot of the process list. `looks` counts the looks."""
+    probe does from the same snapshot of the process list. `looks` counts the looks. T191: a look
+    for the launcher alone (`look_for_launcher`, between the game checks) is counted in `alone`,
+    and raises while `fail_alone` is set."""
 
     def __init__(self, running=False, launcher=()):
         super().__init__(running)
         self.launcher = tuple(launcher)
         self.launcher_pids = None
         self.looks = 0
+        self.alone = 0
+        self.fail_alone = False
 
     def running(self):
         self.launcher_pids = tuple(self.launcher)
         self.looks += 1
         return super().running()
+
+    def look_for_launcher(self):
+        self.launcher_pids = None
+        self.alone += 1
+        if self.fail_alone:
+            raise OSError("no list")
+        self.launcher_pids = tuple(self.launcher)
 
     def wait_looks(self, n, seconds=15.0):
         start = self.looks
@@ -1602,16 +1613,17 @@ class LauncherExit(unittest.TestCase):
 
     def test_3b_fast_looks_still_ride_through_a_restart(self):
         """Review T170 F3: with process_check_seconds at 2, two looks fit inside the 3.4 s restart
-        seen on 2026-12-02; the exit also needs 10 s since a look last found the launcher."""
+        seen on 2026-12-02; the exit also needs 5 s between the first look without the launcher and
+        the last (T191; it was 10 s since a look last found it)."""
         asked, gw = launcher_window(self.mono)
         gw.launcher_seen((11,))
-        self.gone(gw, 2, step=2.0)                                # 4 s without it: a restart, not an exit
+        self.gone(gw, 2, step=2.0)                                # two looks 2 s apart without it: a restart, not an exit
         self.mono.t += 2.0
         gw.launcher_seen((12,))                                   # back after the restart
-        self.gone(gw, 4, step=2.0)                                # 8 s since it was last seen
+        self.gone(gw, 3, step=2.0)                                # three looks without it, the last 4 s after the first
         gw.tick()
         self.assertEqual((asked, self.exited_lines(gw)), ([], []))
-        self.gone(gw, 1, step=2.0)                                # 10 s: its exit
+        self.gone(gw, 1, step=2.0)                                # 6 s after the first: its exit
         self.assertEqual(len(self.exited_lines(gw)), 1)
         gw.tick()
         self.assertEqual(asked, [(REC["pid"], "launcher")])
@@ -1808,13 +1820,21 @@ class LauncherSettings(unittest.TestCase):
             p = service.ProcessProbe("scdashfake-l1-game.exe", launcher="scdashfake-l1-launcher.exe")
             self.assertTrue(p.running())
             self.assertEqual((p.launcher_pids, plist.call_count), ((11, 12), 1), "one snapshot for both")
+            p.look_for_launcher()                                 # T191's look alone: the same match (review T196)
+            self.assertEqual((p.launcher_pids, plist.call_count), ((11, 12), 2), "the same ids, one snapshot")
             plist.return_value = table[:1]
             self.assertFalse(p.running())
+            self.assertEqual(p.launcher_pids, ())
+            p.look_for_launcher()
             self.assertEqual(p.launcher_pids, ())
             plist.side_effect = OSError("no list")
             with self.assertRaises(OSError):
                 p.running()
             self.assertIsNone(p.launcher_pids, "a look that failed found nothing, not \"none\"")
+            p.launcher_pids = ()
+            with self.assertRaises(OSError):
+                p.look_for_launcher()
+            self.assertIsNone(p.launcher_pids, "nor does a look alone that failed")
             q = service.ProcessProbe("scdashfake-l1-game.exe")
             self.assertIsNone(q.launcher)
             self.assertIsNone(q.launcher_pids)
@@ -1875,6 +1895,143 @@ class LauncherSettings(unittest.TestCase):
         finally:
             for svc in made:
                 svc.close()
+
+
+def l1_turns(svc, until, stop=None):
+    """The service's turns, run at the times its own `_next_wait()` gives on its simulated clock
+    (`svc.mono`, a Mono; each time rounded to the microsecond, so a due time is reached exactly),
+    until the clock reaches `until` (set there, no turn) or `stop()` is true after a turn (True)."""
+    mono = svc.mono
+    while True:
+        at = round(mono.t + svc._next_wait(), 6)
+        if at > until:
+            mono.t = until
+            return False
+        mono.t = at
+        svc.tick()
+        if stop is not None and stop():
+            return True
+
+
+class LauncherTiming(unittest.TestCase):
+    """T191 (the user, 7:10 PM on 2026-12-02, after the first real quit: "cut that timeout down in
+    half"): through the service, its turns run on a simulated clock at the times its own
+    `_next_wait()` gives, the RSI Launcher's exit is taken 5 to 10 s after its last process ended,
+    at any process_check_seconds, and an absence shorter than 5 s (a close and restart: 3.4 s was
+    seen) is ridden through wherever it falls between the looks. The launcher's processes are
+    LauncherProbe's to give; the game is not running. The service owns a window (REC; its close is
+    recorded, nothing reaches Windows), and what is timed is that window's close."""
+
+    PHASES = (0.0, 0.01, 1.0, 2.5, 4.99, 5.0, 5.01, 7.5, 9.99)      # where the end falls after a look that found it
+    CHECKS = (10.0, 5.0, 2.0, 7.0, 30.0)                            # process_check_seconds: the default first
+
+    def make(self, check):
+        inst = h.Instance()
+        self.addCleanup(inst.cleanup)
+        inst.write_log(h.log_bytes())
+        s = ts.settings(process_check_seconds=check)
+        s["window"] = dict(config.DEFAULTS["window"], close_with_launcher=True)
+        probe = LauncherProbe(False, (11,))
+        svc = Service(inst.data, inst.log, s, probe=probe, names=lib.NAMES)
+        self.addCleanup(svc.close)
+        svc.gamewin.launcher_windows = lambda pids: 1
+        svc.mono = Mono()
+        exits = []                                                # (mono) each close of its window, after the launcher's exit
+        svc.gamewin._close = lambda rec, why="game": exits.append(svc.mono.t) if why == "launcher" else None
+        svc.start_reading()
+        svc.gamewin._own = dict(REC)                              # a window of its own: the launcher's exit closes it
+        l1_turns(svc, svc.mono.t + 60)                            # a minute with the launcher running
+        self.assertTrue(svc.gamewin.status()["launcher"]["running"])
+        self.assertTrue(l1_turns(svc, svc.mono.t + 60, lambda: svc.gamewin._l_last_seen == svc.mono.t),
+                        "a look that found it")
+        return svc, probe, exits
+
+    def ends_at(self, svc, probe, at):
+        """The launcher's last process ends at `at` (the turns before it run)."""
+        l1_turns(svc, at)
+        probe.launcher = ()
+
+    def took(self, svc, exits, since):
+        self.assertTrue(l1_turns(svc, since + 60, lambda: exits), "its exit was taken within a minute")
+        return round(exits[0] - since, 6)
+
+    def test_the_exit_is_taken_5_to_10_s_after_its_last_process_ended(self):
+        for check in self.CHECKS:
+            for phase in self.PHASES:
+                with self.subTest(check=check, phase=phase):
+                    svc, probe, exits = self.make(check)
+                    gone_at = svc.mono.t + phase
+                    self.ends_at(svc, probe, gone_at)
+                    took = self.took(svc, exits, gone_at)
+                    self.assertTrue(5.0 <= took <= 10.0, "%g s after it ended" % took)
+                    self.assertEqual(len(exits), 1)
+
+    def test_an_absence_under_5_s_is_ridden_through_and_the_next_exit_still_taken_in_time(self):
+        for check in self.CHECKS:
+            for phase in self.PHASES:
+                for gap in (3.4, 4.0, 4.9):
+                    with self.subTest(check=check, phase=phase, gap=gap):
+                        svc, probe, exits = self.make(check)
+                        gone_at = svc.mono.t + phase
+                        self.ends_at(svc, probe, gone_at)
+                        l1_turns(svc, gone_at + gap)
+                        probe.launcher = (12,)                    # the launcher back: a close and restart
+                        l1_turns(svc, svc.mono.t + 60)
+                        self.assertEqual(exits, [], "ridden through")
+                        self.assertTrue(svc.gamewin.status()["launcher"]["running"])
+                        gone_at = svc.mono.t + phase
+                        self.ends_at(svc, probe, gone_at)         # then it really exits
+                        took = self.took(svc, exits, gone_at)
+                        self.assertTrue(5.0 <= took <= 10.0, "%g s after it ended" % took)
+
+    def test_the_game_check_keeps_its_cadence_and_looks_alone_come_only_while_it_is_armed(self):
+        svc, probe, exits = self.make(10.0)
+        looks, alone = probe.looks, probe.alone
+        l1_turns(svc, svc.mono.t + 60)
+        self.assertEqual(probe.looks - looks, 6, "the game check: every 10 s, as before")
+        self.assertEqual(probe.alone - alone, 6, "a look for the launcher alone between each two")
+        self.ends_at(svc, probe, svc.mono.t)
+        self.took(svc, exits, svc.mono.t)
+        looks, alone = probe.looks, probe.alone
+        l1_turns(svc, svc.mono.t + 60)
+        self.assertEqual((probe.looks - looks, probe.alone - alone), (6, 0), "its exit taken: the game check's looks alone")
+        probe.launcher = (13,)                                    # seen again by the game check: armed again
+        l1_turns(svc, svc.mono.t + 10)
+        self.assertTrue(svc.gamewin.status()["launcher"]["running"])
+        alone = probe.alone
+        l1_turns(svc, svc.mono.t + 20)
+        self.assertGreaterEqual(probe.alone - alone, 2)
+
+    def test_never_seen_or_off_or_a_replay_no_look_alone(self):
+        for value, mode in ((True, "live"), (False, "live"), (True, "replay")):
+            with self.subTest(close_with_launcher=value, mode=mode):
+                inst = h.Instance()
+                self.addCleanup(inst.cleanup)
+                inst.write_log(h.log_bytes())
+                s = ts.settings(process_check_seconds=10.0)
+                s["window"] = dict(config.DEFAULTS["window"], close_with_launcher=value)
+                probe = LauncherProbe(False, () if value and mode == "live" else (11,))
+                svc = Service(inst.data, inst.log, s, mode=mode, probe=probe, names=lib.NAMES)
+                self.addCleanup(svc.close)
+                svc.mono = Mono()
+                svc.start_reading()
+                l1_turns(svc, svc.mono.t + 60)
+                self.assertEqual(probe.alone, 0, "no look for the launcher alone")
+                self.assertIsNone(svc._launcher_due())
+                if mode == "live":
+                    self.assertEqual(probe.looks, 7, "the game check, every 10 s")
+
+    def test_a_look_alone_that_fails_is_tried_again_5_s_later_not_at_every_turn(self):
+        svc, probe, exits = self.make(10.0)
+        probe.fail_alone = True
+        alone, errors = probe.alone, svc.errors
+        l1_turns(svc, svc.mono.t + 60)
+        self.assertEqual(probe.alone - alone, 6, "one try between each two game checks, not one at every turn")
+        self.assertEqual(svc.errors - errors, 6, "each counted as an error")
+        self.assertEqual(exits, [], "a look that failed counts for nothing")
+        probe.fail_alone = False
+        probe.launcher = ()
+        self.assertTrue(5.0 <= self.took(svc, exits, svc.mono.t) <= 10.0)
 
 
 # ---------------------------------------------------------------------------- the tests' own settings

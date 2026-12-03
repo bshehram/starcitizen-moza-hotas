@@ -2009,7 +2009,8 @@ the process's creation), so a left-over file does not spoil ownership.
 - **Closing with the RSI Launcher** (stage L1, 2026-12-02, [`design/modes/MODES.md`](design/modes/MODES.md)
   §3; the user's words: "SC Dashboard should exit when RSI Launcher exits only at that time"; Q3
   and Q4 decided that morning). Built (T168), reviewed (T170: "commit after three small fixes")
-  and fixed in a worktree; not yet seen with the real launcher.
+  and fixed in a worktree; seen working with the real launcher at two real quits (below), its
+  timing cut to 5 to 10 s since (T191).
   - **Settings:** `window.close_with_launcher`, true or false (false, the code's default, looks
     for no launcher at all; anything but true or false is false with a note: `config._check`'s
     rule for a switch); `window.launcher_process`, default `"RSI Launcher.exe"`, a bare file name
@@ -2019,16 +2020,34 @@ the process's creation), so a left-over file does not spoil ownership.
     10 s) also gives the ids of the processes with the launcher's name, any case, no process opened
     (`service.ProcessProbe(launcher=)`, `launcher_pids`, None for a look that failed), only in a
     live instance with the setting on. `Service._launcher_look()`, after the game's change in
-    `_tick` and once in `start_reading`, hands them to `GameWindow.launcher_seen(pids)`. Under the
+    `_tick` and once in `start_reading`, hands them to `GameWindow.launcher_seen(pids)`. Since T191,
+    between the game checks, a look for the launcher alone (`Service._launcher_alone`, the probe's
+    `look_for_launcher`: the same kind of snapshot, the game's part unused, its check left at
+    `process_check_seconds`) whenever `GameWindow.launcher_look_due()` says one is due: while the
+    launcher has been seen and its exit is not taken, `LAUNCHER_LOOK_SECONDS` (5 s) after the last
+    look, and, once a look found none, no later than the moment the exit can be taken; `_next_wait`
+    wakes for it (`Service._launcher_due`). A look that fails is tried again 5 s later
+    (`_l_retry`), not at every turn. **What it costs** **[seen, T191, 2026-12-02 about 7:50 PM,
+    the game closed]**: two instances side by side (`cfcca78` and this), a stand-in launcher
+    running, no game, 300 s: 0.391 s of CPU (0.130 % of one core) against 0.234 s (0.078 %), about
+    5 ms for each extra look and wake-up; with no launcher, 0.062 s (0.035 %) for both over 180 s.
+    One look is 3.3 to 3.5 ms with 336 to 376 processes (`.claude/scbot/notes/T191/measure.py`,
+    git-ignored). Under the
     tests' `SCDASH_TEST_NO_GAME` the launcher's real name is fenced as the game's is
     (`service.fenced_launcher_name`, `FENCED_LAUNCHER`), and a run with the fence says so once in
     its log. `Service.launcher_process` is the fenced name, the one place every look at the
     launcher takes it from (stage LW reuses it).
   - **The exit, once:** this service saw the launcher at least once, then `window.LAUNCHER_GONE_LOOKS`
-    (2) looks in a row find none, and at least `GameWindow.LAUNCHER_GONE_SECONDS` (10 s) have
-    passed since the last look that found it (10 to 20 s at the default: a close and restart like
-    the 3.4 s one seen on 2026-12-02 is ridden through, also with `process_check_seconds` at 2,
-    where two looks alone fit inside it: review T170, F3). It is taken once; only a look that finds
+    (2) looks in a row find none, the last at least `GameWindow.LAUNCHER_GONE_SECONDS` (5 s) after
+    the first. With a look at least every 5 s, that is 5 to 10 s after the launcher's last process
+    ended, at any `process_check_seconds`, and two looks 5 s apart cannot both fall inside an
+    absence under 5 s, however the looks are spaced, so a close and restart like the 3.4 s one seen
+    on 2026-12-02 is ridden through (review T170, F3, was about two looks inside it at
+    `process_check_seconds` 2). Until T191 it was 10 s since the last look that found it, 10 to 20 s
+    at the default; the user asked at 7:10 PM on 2026-12-02, after the first real quit, to cut it
+    in half. `test_window_game.LauncherTiming` (every phase, `process_check_seconds` 10, 5, 2, 7
+    and 30, a simulated clock through the service) and `test_launcher_window.LauncherExitTiming`
+    (a real stand-in process) hold it. It is taken once; only a look that finds
     the launcher again arms the next. A service started after the launcher closed sees none, and a
     failed look counts for nothing.
   - **What it does** (`_launcher_exited`, one note `window: the RSI Launcher has exited: ...`):
@@ -2055,13 +2074,32 @@ the process's creation), so a left-over file does not spoil ownership.
     running (in the tray, or a process that stays after a quit), so its exit is seen only once none
     is left`. A window shown again, or a look without the launcher, ends the stretch. So the user's
     first quit shows which it is.
-  - **Still to see** (the user's check): quit the launcher after a session; the window should close
-    within about 20 s, and `service.log` should hold the exit's line and the close's.
+  - **Seen working at two real quits** (2026-12-02, `data/service.log` **[seen]**, both with the
+    10 s rule):
+    - **7:09 PM:** LW posted `WM_CLOSE` to the launcher's window 2.44 s after the quit (7:09:12.96;
+      when the launcher itself ended is not logged), the game check saw
+      the game gone at 7:09:16.8, and L1 took the exit at 7:09:26.8. That needed two looks without
+      the launcher, so the look at 7:09:16.8 already found none [read from the code]: the exit came
+      10 to 14 s after its last process ended (after 7:09:12.96, by 7:09:16.8). Its close found
+      the window gone: the user had closed it by hand (their report, through the lead). Their
+      words, about 7:10 PM: "yea i think we need to cut that timeout down in half" (T191).
+    - **7:48 PM, end to end:** LW posted to the launcher 3.15 s after the quit (7:48:10.38); the
+      game check saw the game gone at 7:48:09.76, and the launcher still running then [read from the
+      code: an exit taken 20 s later, not 10, means that look found it; LW's own look at 7:48:09.85
+      logged it running]; L1 took the exit
+      at 7:48:29.76 and asked the window to close in the same turn (7:48:29.77), and the look 15 s
+      later (7:48:44.78) found it closed (when, in between, is not logged). So the exit came 10 to
+      19 s after the launcher's last process ended (after 7:48:10.38, by 7:48:19.76), and 22 s
+      after the quit.
+  - **Still to see** (the user's check): the 5 to 10 s rule (T191) at a real quit: the window
+    asked to close 5 to 10 s after the launcher's last process ends (how long the launcher takes
+    to end after LW's post is not logged), and `service.log` holding the exit's line and the
+    close's.
 - **Closing the RSI Launcher's window after a quit** (stage LW, 2026-12-02,
   [`design/modes/MODES.md`](design/modes/MODES.md) §3b; the user's Q6: after a quit from the game's
   menu the launcher comes back to the front about a second later with the focus on Launch, so a stray
-  spacebar starts the game again). Built by T172 in a worktree, reviewed by T176 ("commit after named fixes") and fixed there; not yet seen with a
-  real quit. **A deliberate exception, exactly this wide:** the second message scdash sends another
+  spacebar starts the game again). Built by T172 in a worktree, reviewed by T176 ("commit after named fixes") and fixed there; seen working at two
+  real quits (below). **A deliberate exception, exactly this wide:** the second message scdash sends another
   program, and the only one to a window the service did not open. **The cost the user accepted:**
   every quit closes the launcher, a quit meant to relaunch too.
   - **The setting:** `window.close_launcher_after_quit`, true or false; false, the code's default,
@@ -2114,9 +2152,17 @@ the process's creation), so a left-over file does not spoil ownership.
     post (the launcher takes about 2 s from its launch line to the game's first line [seen 2026-12-02]),
     so the game is not yet a process: the launcher gets the close while launching. Whether it then
     refuses, as it does while the game runs, is not known.
+  - **Seen working at two real quits** (2026-12-02, `data/service.log` **[seen]**): at 7:09 PM the
+    quit read 0.3 s after its time in the log; at +0.32 s the game process running and another
+    window in the front; at +1.38 s the game process gone; at +1.90 s the launcher's main window in
+    the front; at +2.44 s `WM_CLOSE` posted to it. At 7:48 PM: read 0.5 s after; the game gone at
+    +2.08 s; the launcher's main window in the front at +2.62 s; posted at +3.15 s. Each time the
+    launcher then exited (L1 saw its exit, above). Whether it showed in the front visibly in those
+    half seconds was not reported.
   - **The user's checks after it:** set the launcher's Window Behavior to quit on close; quit the game
     from its menu: the launcher does not come to the front (or goes at once), it exits, and the
-    dashboard's window closes about 20 s later (L1); `service.log` has the watch's lines.
+    dashboard's window closes 5 to 10 s after the launcher's last process ends (L1, since T191);
+    `service.log` has the watch's lines.
 - **The ticket of a window it opens** (stage 4b-C): `ticket` (the key's `make_ticket`) is handed
   to `open_window`; a ticket that went on no command line started (`res["ticket"]` false: a launch
   that failed or was refused) is given to `drop_ticket` at once, so it does not stand for its two
@@ -2171,12 +2217,18 @@ gives the launcher's ids per look: the exit closes the window once, the line and
 `LauncherExit` (no process, `_close` recorded: one look without it, never seen, fast looks over a
 restart, the game running and its exit, the game back first, the launcher back (also during a
 hold), the hold, a pending close replaced, an opener deciding (also across the game's exit), the
-close's note, off and a replay, the line for a launcher with no window) and `LauncherSettings`
-(the two settings, one snapshot for the game and the launcher, never a part of a name, the window
-count, the first look at the start, the service off or in a replay); `test_service.GameFence` has
+close's note, off and a replay, the line for a launcher with no window), `LauncherSettings`
+(the two settings, one snapshot for the game and the launcher, never a part of a name, for the game
+check's look and the look alone, the window count, the first look at the start, the service off or
+in a replay) and, since T191, `LauncherTiming` (through the service on a simulated clock at the
+turns `_next_wait()` gives, `process_check_seconds` 10, 5, 2, 7 and 30: the window's close 5 to 10 s
+after the launcher's end wherever it falls between looks, absences of 3.4, 4.0 and 4.9 s ridden
+through and the next exit still in time, the game check's cadence kept, no look alone unless armed,
+a failed look tried again 5 s later); `test_service.GameFence` has
 the launcher's fence. Each piece was mutated (the builder's 42 mutations,
 `.claude/scbot/notes/T168/mutate.py`, and review T170's own, `mutate2.py`).
-Stage LW's are `test_launcher_window.py` (41 tests, about 55 s): a stand-in launcher that is a copy of
+Stage LW's are `test_launcher_window.py` (43 tests since T191, about 60 s; its two T191 tests,
+`LauncherExitTiming`, time L1 with a real stand-in launcher process): a stand-in launcher that is a copy of
 this Python under a name no other program has (beside its DLLs, with a `._pth` naming the standard
 library), making the windows a test asks for (class `Chrome_WidgetWin_1` unless told otherwise, one
 pixel off every display, disabled, cloaked, off the taskbar, shown with `SW_SHOWNOACTIVATE`: never

@@ -368,9 +368,23 @@ class ProcessProbe:
             return winutil.process_running(self.name)
         self.launcher_pids = None
         plist = winutil.process_list()
-        want = self.launcher.lower()
-        self.launcher_pids = tuple(pid for pid, exe in plist if (exe or "").lower() == want)
+        self.launcher_pids = self._launcher_ids(plist)
         return winutil.process_running(self.name, plist)
+
+    def look_for_launcher(self):
+        """Stage L1 (T191): a look for the launcher alone, between the game checks: the same kind of
+        snapshot as `running()`'s, no process opened, `launcher_pids` set the same way; what it says
+        of the game is not used. Nothing without a launcher name."""
+        self.launcher_pids = None
+        if not self.launcher:
+            return
+        self.launcher_pids = self._launcher_ids(winutil.process_list())
+
+    def _launcher_ids(self, plist):
+        """The ids of the processes in `plist` with the launcher's name: the whole name, in any case,
+        never a part of one. The one match both looks use (review T196)."""
+        want = self.launcher.lower()
+        return tuple(pid for pid, exe in plist if (exe or "").lower() == want)
 
 
 def line_time(line):
@@ -985,6 +999,7 @@ class Service:
         self.launcher_process = fenced_launcher_name(lname if config.bare_file_name(lname)[0]
                                                      else config.LAUNCHER_PROCESS)
         self.launcher_looked = mode == "live" and wset.get("close_with_launcher") is True
+        self._l_retry = 0.0              # stage L1 (T191): no look for the launcher alone before this (mono): one failed
         self.probe = probe or ProcessProbe(self.settings["game_process"],
                                            launcher=self.launcher_process if self.launcher_looked else None)
         self.feeder = feeder
@@ -2587,6 +2602,9 @@ class Service:
         due = self.gamewin.next_due()                  # the window's close, and the look after it
         if due is not None:
             wait = min(wait, max(0.05, due - mono))
+        due = self._launcher_due()                     # stage L1 (T191): a look for the launcher alone
+        if due is not None:
+            wait = min(wait, max(0.05, due - mono))
         if self.riginput is not None and self.riginput.pending():
             wait = min(wait, RIG_PRESS_WAIT_SECONDS)   # stage M2: a press is taken by a turn this soon
         # The server is looked at every turn: at least every SERVER_CHECK_SECONDS.
@@ -2788,6 +2806,8 @@ class Service:
             elif not running and self.game_running:
                 self._game_gone()
             self._launcher_look()                      # stage L1: the same snapshot's launcher, after the game's change
+        else:
+            self._launcher_alone(mono)                 # stage L1 (T191): between the game checks, when one is due
         try:
             self.gamewin.tick()                        # a close that is due (fast: no waiting)
         except Exception:                              # noqa: BLE001 - never stops the turn
@@ -2943,8 +2963,9 @@ class Service:
     # ------------------------------------------------------------------ stage L1: the RSI Launcher
 
     def _launcher_look(self):
-        """Stage L1 (design/modes/MODES.md §3): what the game check's own snapshot found of the RSI
-        Launcher (the probe's `launcher_pids`, taken once), handed to the window
+        """Stage L1 (design/modes/MODES.md §3): what the game check's own snapshot (or, since T191, a
+        look for the launcher alone, `_launcher_alone`) found of the RSI Launcher (the probe's
+        `launcher_pids`, taken once), handed to the window
         (`GameWindow.launcher_seen`). Nothing in a replay or with window.close_with_launcher off,
         and nothing for a look that did not read the list (a probe that raised, or one without
         the field): only a look that found no launcher counts toward its exit. Never stops the turn."""
@@ -2958,6 +2979,35 @@ class Service:
             self.gamewin.launcher_seen(pids)
         except Exception:                              # noqa: BLE001 - never stops the turn
             self._error("the RSI Launcher's look")
+
+    def _launcher_due(self):
+        """Stage L1 (T191): when the next look for the launcher alone is due (mono), or None: none is
+        made (a replay, the setting off, a probe that cannot look for it alone) or wanted
+        (`GameWindow.launcher_look_due`: while the launcher is seen and its exit not taken). Never
+        before `_l_retry`, which a look that failed sets."""
+        if not self.launcher_looked or not callable(getattr(self.probe, "look_for_launcher", None)):
+            return None
+        due = self.gamewin.launcher_look_due()
+        return None if due is None else max(due, self._l_retry)
+
+    def _launcher_alone(self, mono):
+        """Stage L1 (T191): between the game checks, a look for the launcher alone when one is due
+        (`_launcher_due`), handed to the window as the game check's is (`_launcher_look`). The
+        probe's `look_for_launcher`: one snapshot of the process list, no process opened; the game's
+        state is not touched (its own check keeps `process_check_seconds`). A look that fails counts
+        for nothing and is tried again GameWindow.LAUNCHER_LOOK_SECONDS later. Never stops the turn."""
+        due = self._launcher_due()
+        if due is None or mono < due:
+            return
+        try:
+            self.probe.look_for_launcher()
+        except Exception:                              # noqa: BLE001 - never stops the turn
+            self.probe.launcher_pids = None
+            self._error("the RSI Launcher's look")
+        if getattr(self.probe, "launcher_pids", None) is None:
+            self._l_retry = mono + self.gamewin.LAUNCHER_LOOK_SECONDS
+            return
+        self._launcher_look()
 
     # ------------------------------------------------------------------ stage LW: the launcher's window after a quit
 

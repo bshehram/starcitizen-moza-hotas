@@ -46,7 +46,8 @@ the stream's layout, two recordings and the logs can show without the game. The 
 answers (2026-12-02, about 8:55 AM) are in "Decided" below and the body follows them; the options
 not taken are in "Considered and rejected". Five stages (M1, M2, M3, L1, LW) have Worker briefs in
 the T164 notes (`.claude/scbot/notes/T164/briefs/`, git-ignored). Stage LW: built (T172), reviewed
-(T176: "commit after named fixes") and fixed in its worktree; not yet seen with a real quit. Its
+(T176: "commit after named fixes") and fixed in its worktree; seen working at two real quits on
+2026-12-02 (7:09 and 7:48 PM); L1's timing cut to 5 to 10 s by T191. Its
 post rule follows the lead's direction after T172's probe of the real launcher (§3b).
 
 ## Decided (2026-12-02, about 8:55 AM)
@@ -227,10 +228,15 @@ user confirms it in a ship. Not yet seen on the real rig.
   `window.launcher_process`, default `"RSI Launcher.exe"`. The lead sets the live value to true
   after review.
 - **Seeing it:** the same process-table snapshot as the game check (`process_check_seconds`, 10 s),
-  by name, case-insensitive, no process opened. Under the tests' `SCDASH_TEST_NO_GAME` the name is
+  by name, case-insensitive, no process opened; since T191, while the launcher has been seen and its
+  exit is not taken, also a look for it alone between the game checks, at least every 5 s
+  (`LAUNCHER_LOOK_SECONDS`), the same kind of snapshot. Under the tests' `SCDASH_TEST_NO_GAME` the name is
   fenced as the game's is (`fenced_game_name`), so no test sees the user's launcher.
 - **The event, once:** this service saw the launcher running at least once, then two looks in a row
-  find none (`LAUNCHER_GONE_LOOKS` = 2, so 10 to 20 s; a 3.4 s restart is ridden through). The
+  find none (`LAUNCHER_GONE_LOOKS` = 2), the second at least 5 s after the first
+  (`LAUNCHER_GONE_SECONDS`), so 5 to 10 s after its last process ended; any absence under 5 s, like
+  the 3.4 s restart, is ridden through. (It was 10 to 20 s, 10 s after the last look that found it,
+  until the user asked on 2026-12-02 after the first real quit to cut it in half: T191.) The
   event fires once; a service started after the launcher closed sees none; a window opened by hand
   afterwards stays; the launcher started and quit again is a new event.
 - **What it does:** with the game not running and a window owned, the close is due now, replacing a
@@ -377,7 +383,7 @@ The user's own step, not a stage: the launcher's Window Behavior set to quit on 
 A reviewer tries first: the master rule on a powered ship that is not flight ready (must be unknown,
 never SCM); shields switched off by the AB6 wing in SCM (`qdrv` OFF: still SCM); a damaged quantum
 drive in SCM lighting `qdrv` (read as NAV: [verify], no recording has one); the launcher's 3.4 s
-restart while a window is owned, and an update restart longer than one look (10 s) [verify: its
+restart while a window is owned, and an update restart of 5 s or more (an exit since T191) [verify: its
 length]; a launcher exit with the game running; a test instance that can see the real launcher or
 the real stick; a knob resting on Mining at seat entry (must show nothing until a press); QT counted
 in the shown set while its row is hidden; the jump rule counted while not in a jump; a reading or a

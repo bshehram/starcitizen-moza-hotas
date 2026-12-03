@@ -305,8 +305,8 @@ Settings in `data/config.json`, under `"window"`, make the service follow the ga
   the shortcut, or one the service found already open, is left alone. Nothing is ever forced
   shut.
 - `"close_with_launcher"`: `true` also asks the window the service opened to close when the RSI
-  Launcher exits: once per exit, 10 to 20 seconds after its last process has gone (a launcher that
-  restarts within a few seconds is ignored, and one that comes back undoes its exit). If the game
+  Launcher exits: once per exit, 5 to 10 seconds after its last process has gone (a launcher that
+  restarts within 5 seconds is ignored, and one that comes back undoes its exit). If the game
   is still running then, nothing happens until the game exits, and the window closes at once
   instead of after the delay above. A launcher that only hides in the tray is still running.
   `false` (the default) never looks for it. `"launcher_process"` names its program

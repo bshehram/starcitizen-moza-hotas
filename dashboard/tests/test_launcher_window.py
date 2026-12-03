@@ -876,6 +876,88 @@ class ThroughTheService(LWCase):
         self.assertEqual((look["launcher_pids"], look["game_pids"], look["windows"]), ((), (), []))
 
 
+# ---------------------------------------------------------------------------- stage L1's timing, with a real stand-in
+
+class LauncherExitTiming(LWCase):
+    """T191 (the user, 7:10 PM on 2026-12-02: "cut that timeout down in half"): stage L1 through the
+    service with its real look at the process list (`service.ProcessProbe`, `look_for_launcher`
+    between the game checks) and the stand-in launcher a real process, ended through its handle; the
+    service's turns run on a simulated clock at the times its own `_next_wait()` gives, the clock
+    standing still while a stand-in ends or starts. process_check_seconds is the default, 10 s."""
+
+    def make(self):
+        inst = h.Instance()
+        self.addCleanup(inst.cleanup)
+        inst.write_log(h.log_bytes())
+        s = ts.settings(game_process=self.game, process_check_seconds=10.0)
+        s["window"] = dict(config.DEFAULTS["window"], close_with_launcher=True, launcher_process=launcher_name())
+        svc = Service(inst.data, inst.log, s, names=lib.NAMES, clock=ts.Clock(time.time()))
+        self.addCleanup(svc.close)
+        self.addCleanup(svc.after_quit.stop)
+        self.assertIsInstance(svc.probe, service.ProcessProbe)
+        self.assertEqual(svc.probe.launcher, launcher_name())
+        svc.mono = ts.Mono(1000.0)
+        exits = []                                                 # (mono) each exit taken
+        taken = svc.gamewin._launcher_exited
+        svc.gamewin._launcher_exited = lambda: (exits.append(svc.mono.t), taken())[1]
+        svc.start_reading()
+        self.assertTrue(svc.gamewin.status()["launcher"]["running"], "the stand-in is seen")
+        return svc, exits
+
+    def turns(self, svc, until, stop=None):
+        mono = svc.mono
+        while True:
+            at = round(mono.t + svc._next_wait(), 6)
+            if at > until:
+                mono.t = until
+                return False
+            mono.t = at
+            svc.tick()
+            if stop is not None and stop():
+                return True
+
+    def end(self, s):
+        s.proc.terminate()                                         # through the handle this test holds
+        s.proc.wait(10)
+
+    def after_a_look(self, svc):
+        self.turns(svc, svc.mono.t + 30)
+        self.assertTrue(self.turns(svc, svc.mono.t + 30, lambda: svc.gamewin._l_last_seen == svc.mono.t))
+
+    def test_the_exit_is_taken_5_to_10_s_after_the_stand_ins_process_ended(self):
+        for phase in (0.01, 2.5, 4.99, 7.5):
+            with self.subTest(phase=phase):
+                s = self.start([{"name": "main", "show": "hidden"}])
+                svc, exits = self.make()
+                self.after_a_look(svc)
+                ended = svc.mono.t + phase
+                self.turns(svc, ended)
+                self.end(s)
+                self.assertTrue(self.turns(svc, ended + 60, lambda: exits), "its exit was taken")
+                took = round(exits[0] - ended, 6)
+                self.assertTrue(5.0 <= took <= 10.0, "%g s after its process ended" % took)
+
+    def test_a_close_and_restart_of_4_s_is_ridden_through(self):
+        for phase in (0.01, 2.5, 4.99, 7.5):
+            with self.subTest(phase=phase):
+                first = self.start([{"name": "main", "show": "hidden"}])
+                svc, exits = self.make()
+                self.after_a_look(svc)
+                ended = svc.mono.t + phase
+                self.turns(svc, ended)
+                self.end(first)
+                self.turns(svc, ended + 4.0)
+                second = self.start([{"name": "main", "show": "hidden"}])     # the launcher again, 4 s later
+                self.turns(svc, svc.mono.t + 60)
+                self.assertEqual(exits, [], "ridden through")
+                self.assertTrue(svc.gamewin.status()["launcher"]["running"])
+                ended = svc.mono.t
+                self.end(second)
+                self.assertTrue(self.turns(svc, ended + 60, lambda: exits), "its real exit was taken")
+                took = round(exits[0] - ended, 6)
+                self.assertTrue(5.0 <= took <= 10.0, "%g s after its process ended" % took)
+
+
 class TheSetting(unittest.TestCase):
     def test_true_or_false_and_anything_else_is_false_with_a_note(self):
         self.assertIs(config.DEFAULTS["window"]["close_launcher_after_quit"], False)

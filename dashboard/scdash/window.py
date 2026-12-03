@@ -108,11 +108,14 @@ WITH_GAME = ("off", "side", "always")
 # opening back, with its wait for the old page to reconnect (BUILD-HISTORY §11).
 OPEN_AT_SERVICE_START = False
 
-# Stage L1: the RSI Launcher's exit is this many looks in a row (process_check_seconds apart, 10 s)
-# that find no process of its name, after this service saw one, and at least
-# GameWindow.LAUNCHER_GONE_SECONDS (10 s) after the last look that found one: 10 to 20 s by
-# default, so a close and restart like the 3.4 s one seen on 2026-12-02 before the game is ridden
-# through, also with process_check_seconds as low as 2 (review T170, F3; MODES.md §3).
+# Stage L1: the RSI Launcher's exit is this many looks in a row that find no process of its name,
+# after this service saw one, the last of them at least GameWindow.LAUNCHER_GONE_SECONDS (5 s)
+# after the first. While the launcher is seen and its exit not taken, a look is made at least every
+# GameWindow.LAUNCHER_LOOK_SECONDS (5 s; between the game checks, a look for the launcher alone),
+# and one at the moment the exit can be taken: so the exit is taken 5 to 10 s after its last
+# process ended (T191: the user's "cut that timeout down in half" after the first real quit, where
+# it was 10 to 20 s), and an absence shorter than 5 s, like the 3.4 s close and restart seen on
+# 2026-12-02, is ridden through however the looks fall (review T170, F3; MODES.md §3).
 LAUNCHER_GONE_LOOKS = 2
 # Stage L1, review T166 finding 8: whether every one of the launcher's processes ends at a quit has
 # not been seen; one that stays keeps the launcher "running". When its processes have shown no
@@ -919,8 +922,10 @@ class GameWindow:
     Stage L1 (design/modes/MODES.md §3), with `close_with_launcher` true (false, the default, does
     nothing): `launcher_seen(pids)` after each look at the process list, given the processes of
     the launcher's name in that look. Its exit is LAUNCHER_GONE_LOOKS looks in a row with none
-    after this service saw one, and at least LAUNCHER_GONE_SECONDS after the last look that found
-    one; it counts once, and only a launcher seen again arms it again. Then, with a window of its
+    after this service saw one, the last at least LAUNCHER_GONE_SECONDS after the first; it counts
+    once, and only a launcher seen again arms it again. While it is armed, `launcher_look_due()`
+    says when the service makes the next look (every LAUNCHER_LOOK_SECONDS, and at the moment the
+    exit can be taken: 5 to 10 s after the launcher's last process ended). Then, with a window of its
     own: the game not running, the close is due now (in place of a close set for the game's exit,
     whatever `close_after_game_minutes` says, 0 included); the game running, nothing, and the game's
     exit sets the close at once (`_l_close`), unless the game comes back first; an opener still
@@ -932,7 +937,8 @@ class GameWindow:
 
     CLOSE_CHECK_SECONDS = 15.0
     HOLD_SECONDS = 60.0                    # stage 4b-C: a held close is looked at again this much later
-    LAUNCHER_GONE_SECONDS = 10.0           # stage L1: an exit needs this long since a look last found the launcher
+    LAUNCHER_GONE_SECONDS = 5.0            # stage L1: an exit needs this long from the first look without the launcher
+    LAUNCHER_LOOK_SECONDS = 5.0            # stage L1 (T191): while it is armed, a look at least this often
 
     def __init__(self, settings, live, port, pages, log, mono=None, ticket=None, hold=None, drop_ticket=None,
                  orientation=None):
@@ -984,6 +990,8 @@ class GameWindow:
         self._l_running = None           # the last look found one (None before any look)
         self._l_missing = 0              # looks in a row with none, while armed
         self._l_last_seen = None         # (mono) the last look that found it
+        self._l_first_missing = None     # (mono) the first look of the present run without it
+        self._l_last_look = None         # (mono) the last look, whatever it found (T191: when the next is due)
         self._l_exited = None            # (wall clock) its last exit
         self._l_close = False            # it exited while the game ran or an opener decided: the next close is at once
         self._l_bare_since = None        # (mono) its processes have shown no visible window since
@@ -1274,8 +1282,9 @@ class GameWindow:
         """Stage L1 (design/modes/MODES.md §3): one look at the process list, the game check's own
         snapshot, found these processes with the launcher's name (`pids`; empty: none). Nothing with
         `close_with_launcher` off, or in a replay. The exit, LAUNCHER_GONE_LOOKS looks in a row with
-        none after a look that found one, and LAUNCHER_GONE_SECONDS since that look (review T170,
-        F3: with `process_check_seconds` at 2, two looks fit inside a 3.4 s restart), is taken once
+        none after a look that found one, the last at least LAUNCHER_GONE_SECONDS after the first
+        (review T170, F3: two looks can fall inside a 3.4 s restart; two looks 5 s apart cannot fall
+        inside an absence shorter than 5 s, however the looks are spaced; T191), is taken once
         (`_launcher_exited`); a look that finds one again undoes it (`_launcher_back`) and arms the
         next. Fast: with a launcher running, one pass over the top-level windows (`launcher_windows`,
         0.17 ms median measured by review T170), for the line LAUNCHER_BARE_SECONDS gives."""
@@ -1291,6 +1300,7 @@ class GameWindow:
         mono = self.mono()
         with self._lk:
             self._l_running = bool(pids)
+            self._l_last_look = mono
             if pids:
                 if not self._l_armed:
                     self._launcher_back()
@@ -1302,12 +1312,34 @@ class GameWindow:
             self._l_bare_since, self._l_bare_said = None, False
             if not self._l_armed:
                 return                                 # never seen by this service, or its exit already taken
+            if not self._l_missing:
+                self._l_first_missing = mono
             self._l_missing += 1
-            if self._l_missing < LAUNCHER_GONE_LOOKS or mono - self._l_last_seen < self.LAUNCHER_GONE_SECONDS:
+            if self._l_missing < LAUNCHER_GONE_LOOKS or mono - self._l_first_missing < self.LAUNCHER_GONE_SECONDS:
                 return                                 # a restart (3.4 s seen) is ridden through, however fast the looks
             self._l_armed, self._l_missing = False, 0
             self._l_exited = time.time()
             self._launcher_exited()
+
+    def launcher_look_due(self):
+        """Stage L1 (T191): when (`mono`) the service makes its next look for the launcher, between
+        its game checks if need be, or None: no look is wanted (the setting off, a replay, the
+        launcher not seen, or its exit taken: the game check's looks alone then, which see it come).
+        While it is armed: LAUNCHER_LOOK_SECONDS after the last look, whatever it found, and, once
+        a look found none, no later than the moment the exit can be taken (the first look without
+        it and LAUNCHER_GONE_SECONDS). So the exit is taken 5 to 10 s after the launcher's last
+        process ended, at any `process_check_seconds`."""
+        if not self.with_launcher or not self.enabled:
+            return None
+        with self._lk:
+            if not self._l_armed or self._l_last_look is None:
+                return None
+            due = self._l_last_look + self.LAUNCHER_LOOK_SECONDS
+            if self._l_missing:
+                exit_at = self._l_first_missing + self.LAUNCHER_GONE_SECONDS
+                if exit_at > self._l_last_look:
+                    due = min(due, exit_at)
+            return due
 
     def _launcher_back(self):
         """Under the lock: the launcher running again after an exit was taken. That exit is undone
