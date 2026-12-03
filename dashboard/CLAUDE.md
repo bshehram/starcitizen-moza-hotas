@@ -211,12 +211,9 @@ notes each came from.
   (1920x1080, terminal on) by 4 px (review T100; scrolling is the designed fallback). At 760 to 820
   px wide with the longest names and no balance, the strip's ship takes a fourth row; nothing paints
   past its box (T142).
-- The ship band's figures are proportional, so a cell's width moves with its digits as the speed
-  changes. Measured by review T187 on M3's band (design AB, 2026-12-02): with tabular figures the
-  longest state, QT included, still takes 2 lines at 1080 (about 13 px spare), and the extra width of
-  tabular figures comes from "1" (6.53 px proportional against 10.00 tabular), not from a digit
-  wider than "8" (10.43; "4" is the widest, 10.72), as T142 had it. Whether the band takes tabular
-  figures is a separate question, the lead's to raise.
+- The ship band's figures are tabular since T202 (2026-12-02), so the cells after Speed hold still
+  while the speed's digits change within one length. A change of length still moves them: 999 to
+  1,000 m/s by 14.36 px (a figure and a comma; 11.58 px with the proportional figures before).
 - **The mockup's icons in the strip's place and ship cells** are not drawn, by T142's choice
   ([`STATE.md`](STATE.md), "`strip`"), kept by the user on 2026-12-02 ([`DECISIONS.md`](DECISIONS.md)
   PG-6).
@@ -1337,25 +1334,33 @@ was; hidden, the Gear cell is Gear alone, exactly as wide as before. Every count
 line at 1920 and two at 1080, the longest included ("Measured (the ship band, stage M3)" below), so
 the band never changes height with today's values; the tests hold the counts with MODE's dash and
 with FRACTURE, its widest word, the longest values at 1,888 m/s and at 1,444 ("4" is this face's
-widest proportional digit, not "8": review T187) (`test_the_band_s_lines_at_1920_and_1080_nothing_cut`), and the
+widest proportional digit, not "8": review T187; since T202 every figure is 10.00 px wide)
+(`test_the_band_s_lines_at_1920_and_1080_nothing_cut`), and the
 rows' geometry and tones (`test_the_two_row_cells`, `test_page_static.ShipBand.test_two_cells_of_two_rows`).
 Measure any new MODE word over T177's matrix before it ships (`MODE-CELL.md`, "The design", 10): a
 word wider than Flight's value (81 px coupled, 132 with the triangle and Decoupled, at 1920) widens
-the first cell, and the coupled states' least room is about 65 px in portrait (66 measured by review
-T187: gear and VTOL moving at 1,444 m/s with FRACTURE).
+the first cell, and the coupled states' least room in portrait is 54.8 px (T202, tabular figures:
+gear and VTOL moving with H2 at 100%, FRACTURE; 64.8 with H2 under 100%, where review T187 measured
+66 with proportional figures).
 Lights and LAMP are words drawn as Flight is (`drawWord`, no triangle). QT is stacked under H2 in
 the H2 cell, as the user asked ("a QT fuel bar underneath it"): the cell is a grid of three columns
 and QT's row (`.rd__qt`, `display: contents`) shares H2's columns, so it adds no width and, the two
 rows fitting one line, no height; it is shown only while `qt_fuel` is not null, and never says
 "0%" (`drawGauge`). A tone colors only its own element's value and meter (`.rd--warn > .rd__v`),
-so H2's red never reaches QT's row, and the two percentages take tabular figures (the `font`
-shorthand of `.rd__v` resets the page's `tabular-nums`; the band's other figures are still
-proportional, which is why a speed's width moves with its digits). T142 (2026-12-01) kept them
-proportional after measuring every band value in tabular figures on the band before M3 (a scratch
-probe not kept in the repo): the longest values grew by 7 px, typical ones by 2 to 28 px, and at
-1080 px "1,887 m/s" in the longest state took three lines instead of two. Its reason, tabular digits
-wider than "8", does not hold for this face, and with AB the band has the room (Known limits above:
-review T187's measurement); switching is a separate question. With the balance shown the
+so H2's red never reaches QT's row. Every figure of the band (the speed, H2 and QT, the two counts,
+each one element with the classes `rd__v rd__v--num`) takes tabular figures since T202 (2026-12-02, the lead's
+decision under [`DECISIONS.md`](DECISIONS.md) TM-8): the `font` shorthand of `.rd__v` resets the
+page's `tabular-nums`, so the rule sets it again after the shorthand, as the clock's does
+(`test_page_static.ShipBand.test_the_band_s_figures_are_tabular`), and the cells after Speed hold
+still while its digits change within a length (`test_the_cells_after_speed_hold_still_as_its_digits_change`).
+Proportional, they moved up to 10.08 px from 1,000 to 1,111 m/s and 7.25 px from 100 to 111, every
+second in flight. Until then only H2 and QT were tabular (`.rd--h2 .rd__v`, folded into `.rd__v`).
+T142 (2026-12-01) had kept the figures proportional after measuring every band value in tabular
+figures on the band before M3 (a scratch probe not kept in the repo): the longest values grew by 7
+px, typical ones by 2 to 28 px, and at 1080 px "1,887 m/s" in the longest state took three lines
+instead of two. Its reason, tabular digits wider than "8", does not hold for this face (the extra
+width comes from "1": 6.53 px proportional against 10.00 tabular; review T187), and with AB the band
+has the room: "Measured (the band's figures tabular, T202)" below. With the balance shown the
 place takes the room that is left (`flex-basis: 0`, only then) and the strip takes its two rows
 below 1800 px instead of 1554 (a block of its own, held equal to the two-row rules by
 `test_page_static.ShipBand`): at 1554 with a 15-digit balance the place had no room and its
@@ -1663,8 +1668,8 @@ at 1,888 m/s, 188 / 188, Lights and LAMP on; no VTOL, gear moving, decoupled, 1,
 or more of room at 1920 and 26 or more at 1080. These are the figures T177 measured on its AB mockup
 (`design/modes/MODE-CELL.md`, "Measured"), to the pixel. Review T187 (2026-12-02, evening) then found "4"
 this face's widest digit (10.72 px against 10.43 for "8"): the longest with QT keeps 15 px at 1080
-at 1,444 m/s (16 at 1,888), and the coupled states' least room in portrait is 66 px (gear and VTOL
-moving, 1,444 m/s, FRACTURE); every count held, at 1,111, 1,236, 1,444 and 1,888 m/s, with counts
+at 1,444 m/s (16 at 1,888), and the coupled states' least room in portrait is 66 px with H2 under 100 % (gear and VTOL
+moving, 1,444 m/s, FRACTURE; 56.1 px with H2 at 100 %: T202); every count held, at 1,111, 1,236, 1,444 and 1,888 m/s, with counts
 of 444, in both forced layouts and at 4K. The captures (both looks, both shapes, the
 terminal on and off, portrait first, beside the mockup's) and the scripts are in the rework's notes,
 `.claude/scbot/notes/T173/rework/` (`captures/index.html`, `measure-rework.json` and `.md`).
@@ -1675,6 +1680,52 @@ VTOL kept 6b-D's 1 / 2 and the longest values their 2 / 3, but every VTOL state 
 1920 (Noise alone, 128 px, with the key) for every word, the dash included, and at 1080 most of them a
 third: the user chose to redesign it to fit (above). T173's notes keep that measurement and its
 captures (`.claude/scbot/notes/T173/`, `measure-after.json`, `captures/index.html`).
+
+### Measured (the band's figures tabular, T202, 2026-12-02, the game not running) [seen]
+
+Its rows are at H2 99 % unless they say 100 % (the longest rows are at 100 %). By T202's Worker, 9:03 to 9:38 PM, as M3's band was measured (headless Edge, `samples/run_a.log`, a
+played stream, the 16 MODE words written in through EDIT, each cell's box read with
+`getBoundingClientRect`), on two frozen copies side by side: 44208af as it was (proportional figures,
+H2 and QT already tabular) and 44208af with the change. 21 states (M3's, and the wide-digit states of
+T173's rework and of review T187), each with the 16 words, both looks, the terminal on and off: 2,688
+probes a side. On both sides every state took 2 lines at 1080 and 1 at 1920, no cell or text was cut,
+the key never took a line of its own and showed its words only at 87 px or more, the first cell's
+words started at `--pad` and the key's ended there, and the looks and the terminal changed nothing;
+after the change every figure shown read `tabular-nums`. "Room" is the least room left on a full line
+(the first at 1080, the one at 1920) over the 16 words, proportional, then tabular. Portrait first:
+
+| Values | 1080 x 1920: lines; room | 1920 x 1080: lines; room; key |
+| --- | --- | --- |
+| A ship without VTOL, gear up, coupled, 186 m/s, QT or not | 2; 128.0, 124.6 px | 1; 241.4, 239.3 px; words |
+| VTOL In, gear up, coupled, 1,236 m/s, 96 / 96 | 2; 114.3, 110.2 | 1; 222.1, 215.0; words |
+| VTOL Out, gear down, coupled, 12 m/s (landing) | 2; 109.2, 105.5 | 1; 217.0, 210.3; words |
+| The same, Lights and LAMP on | 2; 117.6, 114.0 | 1; 233.9, 227.3; words |
+| VTOL In, gear moving, coupled, 88 m/s | 2; 88.3, 89.1 | 1; 196.0, 193.9; words |
+| Gear and VTOL moving, coupled, 187 m/s | 2; 82.7, 79.1 | 1; 190.5, 183.9; words |
+| The same at 1,237 m/s | 2; 69.0, 64.8 | 1; 176.8, 169.5; words |
+| The same at 1,888 m/s, 96 / 96 | 2; 66.9, 64.8 | 1; 174.7, 169.5; words |
+| The same at 1,887 m/s, 188 / 188 | 2; 67.9, 64.8 | 1; 157.8, 149.5; words |
+| The same at 1,444 m/s, 444 / 444, H2 at 100% | 2; 56.1, 54.8 | 1; 136.5, 139.5; ring or words |
+| VTOL Out, gear down, decoupled, 16 m/s | 2; 68.1, 64.2 | 1; 175.9, 169.0; words |
+| VTOL In, gear moving, decoupled, 89 m/s | 2; 47.7, 47.8 | 1; 155.5, 152.6; words |
+| VTOL In, gear up, coupled, Lights and LAMP on, 1,886 m/s, 188 / 188 | 2; 121.6, 118.7 | 1; 220.1, 211.9; words |
+| The same at 1,444 m/s, 444 / 444, H2 at 100% | 2; 110.0, 108.7 | 1; 198.9, 201.9; words |
+| No VTOL, gear moving, decoupled, 1,885 m/s, 188 / 188 | 2; 25.8, 23.4 | 1; 115.8, 108.2; ring |
+| The same at 1,444 m/s, 444 / 444 | 2; 24.8, 23.4 | 1; 105.2, 108.2; ring |
+| The longest (decoupled, gear and VTOL moving, 1,888 m/s, 188 / 188), QT or not | 2; 15.6, 13.4 | 1; 105.6, 98.2; ring |
+| The longest at 1,444 m/s, 444 / 444, QT or not | 2; 14.8, 13.4 | 1; 95.2, 98.2; ring |
+
+Tabular figures cost the longest state 2.2 px of its room in portrait (1.4 at 1,444 m/s) and 7.4 px
+at 1920; with them 1,444 and 1,888 m/s are as wide as each other, as are any two speeds or counts of
+one length. The least room in portrait is now 13.4 px (the longest) and, in a coupled state, 54.8 px
+(gear and VTOL moving with H2 at 100%, FRACTURE).
+
+**The reason, measured** (T202's shift probe: an everyday state and the longest, both shapes, the dark
+look, the terminal on): proportional, the cells after Speed moved up to 10.08 px between 1,000 and
+1,111 m/s and 7.25 px between 100 and 111, and the cells after Decoy up to 14.50 px (the key, counts
+100 to 111); tabular, 0.00 px in every step within one length. A change of length still moves them:
+999 to 1,000 m/s by 14.36 px tabular (11.58 proportional). The scripts, the JSON and the two tables
+(`matrix.md`, `shift.md`) are in T202's notes (`.claude/scbot/notes/T202/`).
 
 ### Replayed with the page open (2026-11-28) [seen]
 

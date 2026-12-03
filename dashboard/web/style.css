@@ -403,7 +403,13 @@ body { position: relative; }
       border-right: var(--hair); white-space: nowrap; }
 .rd__k { font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .16em;
          text-transform: uppercase; color: var(--c-text-3); }
+/* The band's figures (the speed, H2 and QT, the two counts: every one an element with the classes rd__v and rd__v--num) take
+   the page's tabular figures again after this `font` shorthand, which resets them, as the clock's do
+   (T202, 2026-12-02): proportional, every cell after Speed moved sideways as the speed's digits changed,
+   every second in flight. Every state measured still takes one line at 1920 and two at 1080
+   (dashboard/CLAUDE.md, "Measured (the band's figures tabular, T202)"). */
 .rd__v { display: flex; align-items: center; gap: var(--s-2); font: 600 var(--t-m)/1 var(--f-ui);
+         font-variant-numeric: tabular-nums;
          font-stretch: var(--w-semi); letter-spacing: .04em; text-transform: uppercase; color: var(--c-text); }
 .rd__v--num { font-weight: 500; letter-spacing: .01em; text-transform: none; }
 .rd__u { font: 400 var(--t-s)/1 var(--f-ui); color: var(--c-text-2); letter-spacing: 0; text-transform: none; }
@@ -417,11 +423,10 @@ body { position: relative; }
 /* the fuel cell (stage 6b-D): H2, and QT stacked under it in the same three columns while the game
    sends it (never on 4.10). Two rows of 21 px with 4 px between them fit the band's 48 px line, so
    the band keeps its height and no other cell moves; hidden, QT's row takes no room. Its two
-   percentages take the page's tabular figures again (the `font` shorthand of .rd__v resets them), so
-   a QT value as long as H2's does not widen the cell. */
+   percentages take tabular figures, as every figure of the band does (.rd__v above), so a QT value
+   as long as H2's does not widen the cell. */
 .rd--h2 { display: grid; grid-template-columns: auto auto auto; align-items: center; align-content: center; row-gap: var(--s-1); }
 .rd__qt { display: contents; }
-.rd--h2 .rd__v { font-variant-numeric: tabular-nums; }
 /* two cells of two rows in the same form (M3's rework): MODE with Flight's row under it, and Gear with
    VTOL's on a VTOL ship. Two columns, label and value, so the two labels share one and the two words
    start at the same x; the column gap is the cell's own --s-3. A row (`.rd__row`, display: contents)

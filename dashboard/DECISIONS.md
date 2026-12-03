@@ -571,11 +571,17 @@ work queue][pqueue] item 9.
 **TM-8. The band's later cells and shape (Dec 1).** Lights, LAMP and a QT fuel bar under H2; the
 band wraps when values are long (since TM-9's rework that matters only past the values measured:
 every one of them takes 1 line at 1920 px and 2 at 1080); tighter cells at 1920 px and a key that
-shrinks away, after review T136 found a line holding the key alone. Its figures stay proportional: tabular ones measured wider
-(T142; under M3's design AB that reason no longer holds, review T187: the longest state still fits with
-tabular figures, `CLAUDE.md` Known limits, and whether to switch is open). *Who:* the user, each change (the cells from their flight feedback); the figures, Claude's,
-from T142's measurement. *Source:* BUILD-HISTORY [Where the build stands][pwhere]; [`CLAUDE.md`][claude],
-"The ship band and the balance".
+shrinks away, after review T136 found a line holding the key alone. Its figures are tabular (Dec 2),
+so the cells after Speed hold still while the speed's digits change: proportional, they moved up to
+10 px between 1,000 and 1,111 m/s, every second in flight. Every state measured still takes 1 line at
+1920 px and 2 at 1080 (T202: 2,688 probes, the 16 MODE words, both looks, the terminal on and off; the
+least room in portrait 13.4 px, the longest, and 54.8 in a coupled state). **Replaced:** proportional
+figures (Dec 1), kept because tabular ones measured wider (T142); under M3's design AB that no longer
+held (review T187). *Who:* the user, each change (the cells from their flight feedback); the figures,
+Claude's: proportional from T142's measurement, tabular by the lead's decision (Dec 2, 8:57 PM) on
+the condition that every state still fit, which T202 measured. *Source:* BUILD-HISTORY [Where the
+build stands][pwhere]; [`CLAUDE.md`][claude], "The ship band and the balance" and "Measured (the
+band's figures tabular, T202)".
 
 **TM-9. A mode indicator in the band (Dec 2).** The band's first cell, MODE, shows the ship's master
 mode (SCM or NAV, inferred from the stream) and the seat's operator mode (GUN, MSL, SCN, MINING,

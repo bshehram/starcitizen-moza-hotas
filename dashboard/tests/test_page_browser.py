@@ -3806,9 +3806,10 @@ KEY_CONTRAST = r"""
 })()
 """
 
-# The longest values, with wide digits (review T136, F2: the speed and the counts use proportional figures).
-# Not the widest: in this face "4" is (10.72 px against 10.43 for "8"; "1" the narrowest), so the band's
-# line test also draws 1,444 m/s and 444 / 444 (review T187, finding 3).
+# The longest values, with wide digits (review T136, F2: the speed and the counts used proportional figures).
+# Not the widest proportional ones: in this face "4" is (10.72 px against 10.43 for "8"; "1" the narrowest),
+# so the band's line test also draws 1,444 m/s and 444 / 444 (review T187, finding 3). Since T202 the
+# band's figures are tabular, every digit 10.00 px, and these hold the line counts should they go back.
 LONGEST = dict(balance=999999999999, cls="DRAK_Ironclad_Assault", entity="TEST_Ironclad_9", speed=1888.0, fuel=1.0,
                gear="RETRACTING", vtol="RETRACTING", coupled=False, cm=(188, 188), qt=1.0, lights=False, lamp=False)
 FOUR_SHAPES = ((1920, 1080, "on"), (1920, 1080, "off"), (1080, 1920, "on"), (1080, 1920, "off"))
@@ -4090,7 +4091,8 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
     # put Flight under MODE and VTOL under Gear, so the longest values (decoupled, gear and VTOL moving,
     # 1,888 m/s, 188 / 188), which took two lines at 1920 and three at 1080 from stage 6b-D (review T136,
     # F2), take one and two as well, and so do they at 1,444 m/s, 444 / 444 ("4" is this face's widest
-    # proportional digit, not "8": review T187, finding 3). QT, under H2, adds no line. Each state is drawn twice: with MODE's
+    # proportional digit, not "8": review T187, finding 3), with the band's figures tabular since T202
+    # (2026-12-02). QT, under H2, adds no line. Each state is drawn twice: with MODE's
     # dash (the played stream sends no warning lights, so no master word) and with FRACTURE, the widest
     # word measured, written into each message through EDIT (a test instance has no rig; a new message
     # comes by moving the balance, which is in the strip). Cells wrap whole, nothing is cut, the key
@@ -4189,6 +4191,50 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
             faults = self.page.js(STRIP_FAULTS)
             self.assertEqual([f for f in faults if not f.startswith("cut si si--state") and not f.startswith("cut si si--session")
                               and not f.startswith("cut si si--ship")], [], "%d wide: %s" % (w, faults))
+
+    # T202 (the lead's decision, 2026-12-02, under DECISIONS TM-8): the band's figures are tabular, so
+    # the cells after Speed hold still while the speed's digits change within one length, as they do
+    # every second in flight, and the cells after Decoy while the counts change. Proportional (44208af)
+    # they moved up to 10.08 px from 1,000 to 1,111 m/s, 7.25 px from 100 to 111, and 14.5 px (the key)
+    # from 100 / 100 to 111 / 111 counts (T202's shift probe). A change of length (999 -> 1,000) still
+    # moves them, figures of either kind. Portrait first; each step waits on its own balance and counts.
+    def test_the_cells_after_speed_hold_still_as_its_digits_change(self):
+        cells = r"""(() => { const band = document.getElementById('band'), br = band.getBoundingClientRect();
+          return Array.from(band.children).filter((c) => c.getClientRects().length).map((c) => {
+            const r = c.getBoundingClientRect();
+            return [c.classList.contains('rd--key') ? 'key' : c.querySelector(':scope > .rd__k').textContent,
+                    r.left - br.left, r.top - br.top, r.width]; }); })()"""
+        figs = ("Array.from(document.querySelectorAll('#band .rd__v--num')).filter((n) => n.getClientRects().length > 0)"
+                ".map((n) => [n.textContent, getComputedStyle(n).fontVariantNumeric])")
+        kw = dict(entity="TEST_Golem_202", fuel=0.9964, gear="RETRACTED", qt=0.42)
+        series = (("speed", "Speed", [(s, 96) for s in (100, 111, 144, 188, 999)]),
+                  ("speed", "Speed", [(s, 96) for s in (1000, 1111, 1444, 1888)]),
+                  ("counts", "Decoy", [(1887, c) for c in (100, 111, 144, 188)]))
+        balance = [H.STREAM_BALANCE + 2020000]
+        seen = {}
+        for kind, anchor, steps in series:
+            for speed, count in steps:
+                self.shape(1080, 1920, "on")
+                balance[0] += 1
+                self.scene.stream.seat(speed=float(speed), power=_power_all(), balance=balance[0], cm=(count, count), **kw)
+                self.until("(() => { const n = document.querySelector('#band .rd__n'), d = document.querySelector('#band .rd--decoys .rd__v');"
+                           " return !!n && n.textContent === %s && !!d && d.textContent === %s"
+                           " && document.getElementById('s-bal').textContent === %s; })()"
+                           % (json.dumps("{:,}".format(speed)), json.dumps(str(count)), json.dumps("{:,}".format(balance[0]))),
+                           "%d m/s, %d / %d" % (speed, count, count))
+                for w, h in ((1080, 1920), (1920, 1080)):
+                    self.shape(w, h, "on")
+                    tag = "%d m/s, %d / %d, %dx%d" % (speed, count, count, w, h)
+                    shown = self.page.js(figs)
+                    self.assertEqual(len(shown), 5, "speed, H2, QT and the two counts: %s: %s" % (tag, shown))
+                    self.assertEqual({f for _, f in shown}, {"tabular-nums"}, "%s: %s" % (tag, shown))
+                    got = self.page.js(cells)
+                    names = [c[0] for c in got]
+                    after = {c[0]: (round(c[1], 2), round(c[2])) for c in got[names.index(anchor) + 1:]}
+                    self.assertGreaterEqual(len(after), 2, tag)
+                    first = seen.setdefault((kind, len("{:,}".format(speed)), w), (tag, after))
+                    self.assertEqual(after, first[1], "the cells after %s moved: %s against %s" % (anchor, tag, first[0]))
+        self.assertEqual(len(seen), 6, "three series in two shapes")
 
     # 5. nothing under 18 px with the band shown
     def test_nothing_under_18_px_with_the_band(self):

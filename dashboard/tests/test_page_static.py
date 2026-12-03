@@ -1472,15 +1472,52 @@ class ShipBand(unittest.TestCase):
 
     def test_the_fuel_cell_stacks_qt_under_h2_with_its_own_tone(self):
         """T135: the H2 cell is a grid of three columns whose second row is QT's (display: contents, so
-        its parts share H2's columns), and a tone colors only its own element's value and meter."""
+        its parts share H2's columns), and a tone colors only its own element's value and meter. Its two
+        percentages take tabular figures with every figure of the band (test_the_band_s_figures_are_tabular)."""
         decl = {sel[0]: " ".join(body.split()) for sel, body in rules(self.css)}
         self.assertIn("display: grid; grid-template-columns: auto auto auto;", decl[".rd--h2"])
         self.assertEqual(decl[".rd__qt"], "display: contents;")
-        self.assertIn("font-variant-numeric: tabular-nums;", decl[".rd--h2 .rd__v"])
         for tone in ("warn", "bad"):
             self.assertIn(".rd--%s > .rd__v" % tone, decl)
             self.assertIn(".rd--%s > .meter > i" % tone, decl)
             self.assertNotIn(".rd--%s .rd__v" % tone, decl, "a descendant tone would color QT's row with H2's")
+
+    def test_the_band_s_figures_are_tabular(self):
+        """T202 (the lead's decision, 2026-12-02, under DECISIONS TM-8): the band's figures (the speed,
+        H2 and QT, the two counts) take tabular figures, so the cells after Speed hold still while the
+        speed's digits change (proportional, they moved up to 10 px between 1,000 and 1,111 m/s, every
+        second in flight). Every figure is made as a `.rd__v--num` inside the `.rd__v` rule, whose `font`
+        shorthand resets the page's tabular-nums: the rule sets it again after the shorthand, and no rule
+        that reaches a band value gives another font shorthand without it or another value."""
+        made = re.findall(r'"([^"]*\brd__v--num\b[^"]*)"', self.js)
+        self.assertEqual(sorted(set(made)), ["rd__v rd__v--num"], "every figure is a .rd__v: %s" % made)
+        make = function_at(self.js, self.js.index("function makeBand("))[1]
+        self.assertEqual(make.count('h("b", "rd__v rd__v--num"'), 4, "the counts' figure(), H2, QT and the speed")
+
+        def decls(body):
+            return [(p.strip(), v.strip()) for p, v in re.findall(r"([\w-]+)\s*:\s*([^;]+)", body)]
+        top = {}
+        for sel, body in rules(self.css):                 # the first rule of each selector: the top-level one
+            top.setdefault(tuple(sel), decls(body))
+        v = top[(".rd__v",)]
+        props = [p for p, _ in v]
+        self.assertIn("font", props)
+        self.assertIn(("font-variant-numeric", "tabular-nums"), v[props.index("font") + 1:],
+                      "tabular figures again after .rd__v's font shorthand: %s" % v)
+        reach = re.compile(r"\.rd__(?:v|n)(?![\w])")       # .rd__v, .rd__v--num, .rd__v--none, .rd__n
+        checked = 0
+        for sel, body in rules(self.css):
+            if not any(reach.search(s) for s in sel):
+                continue
+            checked += 1
+            d = decls(body)
+            p = [x for x, _ in d]
+            if "font" in p:
+                self.assertIn(("font-variant-numeric", "tabular-nums"), d[p.index("font") + 1:], "%s: %s" % (sel, d))
+            for x, val in d:
+                if x == "font-variant-numeric" or x == "font-feature-settings" or x == "font-variant":
+                    self.assertEqual((x, val), ("font-variant-numeric", "tabular-nums"), "%s: %s" % (sel, d))
+        self.assertGreaterEqual(checked, 5, "the walk saw .rd__v, its two modifiers and the two tones")
 
     def test_the_cells_padding_and_a_key_that_never_forces_a_line(self):
         """Review T136, F1 and F3 (the user's choices, 2026-12-01): the cells' side padding is 20 px at
