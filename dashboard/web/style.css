@@ -1169,11 +1169,16 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .fail__kicker { font: 600 var(--t-s)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .2em; text-transform: uppercase; color: var(--c-text-3); }
 .fail__head--fail .fail__kicker { color: var(--c-bad); }
 .fail__head--pass .fail__kicker { color: var(--c-ok); }
+/* The verdict takes up to three lines, where app.js's t() asks for two (same specificity, later rule):
+   at two, "Stick base and throttle connected" and "... not detected" were cut on the side monitor in
+   portrait and in small landscape tabs with the terminal on (T211). A custom list's longer labels
+   may still clamp at three, its whole text in the tooltip. */
 .fail__title { margin-top: var(--s-2); font: 600 var(--t-3xl)/1 var(--f-ui); font-stretch: var(--w-semi); text-transform: uppercase;
-               letter-spacing: .01em; }
+               letter-spacing: .01em; -webkit-line-clamp: 3; }
 .fail__why { margin-top: var(--s-3); font-size: var(--t-m); font-stretch: var(--w-semi); color: var(--c-text-2); }
 .pfnote { display: flex; align-items: center; gap: var(--s-3); color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); }
 .pfnote > p { display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
+.pfnote .clamp2 { -webkit-line-clamp: 3; }   /* a refused list's line needs three in a narrow region, 448 to 590 px wide (T211) */
 .pfnote .i { font-size: 22px; color: var(--c-ok); }
 .devs { --fill: var(--c-pane); padding: var(--s-2) var(--s-5); }
 :where(.app.is-fail .view) .devs--fail { --fill: var(--c-fail-pane); --b: var(--c-bad); }
@@ -1802,6 +1807,13 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
   .empty__t { font-size: var(--t-3xl); }
   .empty__sub { font-size: var(--t-l); }
 }
+/* a tall region under 960 px wide (a portrait tab narrower than the side monitor's 1008) or under 1300
+   px high: the verdict a step down. At 112 px "Stick base and throttle not detected" needs four lines
+   below about 884 px wide, and in three lines that failure with a refused list's line needs 1,189 px
+   of height, where a tall region can be 1,129 (measured, T211). The side monitor keeps 112 px. */
+@container view (aspect-ratio <= .85) and ((width < 960px) or (height < 1300px)) {
+  .fail__title { font-size: var(--t-3xl); }
+}
 /* a large wide tab (2560 x 1300 shows a region of about 2480 x 900 to 1100): the tall shape's type
    step, the figures a step more */
 @container view (aspect-ratio >= 1.7) and (width >= 2200px) and (height >= 860px) {
@@ -1864,6 +1876,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
   .fail__head { grid-template-columns: minmax(0, 1fr); }
   .fail__icon { font-size: 64px; }
   .fail__title { font-size: var(--t-2xl); }
+  .do__text { font-size: var(--t-xl); }        /* under the verdict: tall and narrow set both to 52 px (T211) */
   .stop { grid-template-columns: 40px minmax(0, 1fr) auto auto; }
   .stop__kind { display: none; }
   .ore__rule { margin-left: 0; }
