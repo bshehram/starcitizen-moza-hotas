@@ -1800,14 +1800,23 @@ class ShownSetTest(unittest.TestCase):
 
     def test_the_mode_with_and_without_each_part(self):
         rule = set(ro.MASTER_RULE)
-        # master drawn: what the rule reads
+        # master drawn, the rule checked in a ship (T209, the user's flight of 2026-12-03): its word
+        # counts as checked and adds no reading; the rule's readings that Pwr draws stay in BASE
+        self.assertIs(ro.MASTER_RULE_CHECKED, True)
         block, names, op = self.read(model("pilot", master="SCM"))
-        self.assertEqual((names, op), (self.BASE | rule, False))
-        self.assertEqual(self.read(model("pilot", master="NAV"))[1], self.BASE | rule)
-        # 5.0's own reading decided: that name alone
-        names = self.read(model("pilot", master="NAV", master_field=True))[1]
-        self.assertEqual(names, self.BASE | {"master_mode"})
-        self.assertNotIn("warn_qdrv", names)
+        self.assertEqual((names, op), (self.BASE, False))
+        self.assertEqual(self.read(model("pilot", master="NAV"))[1], self.BASE)
+        self.assertTrue(rule - {"warn_qdrv"} <= self.BASE, "every rule reading but the light is a lamp of Pwr")
+        # the rule not checked (as from stage M3 to T209): what the rule reads
+        with mock.patch.object(ro, "MASTER_RULE_CHECKED", False):
+            self.assertEqual(self.read(model("pilot", master="SCM"))[1:], (self.BASE | rule, False))
+            self.assertEqual(self.read(model("pilot", master="NAV"))[1], self.BASE | rule)
+        # 5.0's own reading decided: that name alone, whether or not the rule is checked
+        for checked in (True, False):
+            with mock.patch.object(ro, "MASTER_RULE_CHECKED", checked):
+                names = self.read(model("pilot", master="NAV", master_field=True))[1]
+                self.assertEqual(names, self.BASE | {"master_mode"}, checked)
+                self.assertNotIn("warn_qdrv", names)
         # no master word: none of the master part (MAIN and the shield and engine lamps stay: Pwr)
         for kw in (dict(master=None), dict(master=None, master_field=True), dict(master="STEALTH")):
             self.assertEqual(self.read(model("pilot", **kw))[1], self.BASE, kw)
@@ -1817,15 +1826,22 @@ class ShownSetTest(unittest.TestCase):
         self.assertEqual(names, self.BASE, "the master part from the view's word, never the model's")
         # the operator part drawn: the rig's own check counts
         block, names, op = self.read(model("pilot", master="SCM"), rig=GUN)
-        self.assertEqual((names, op), (self.BASE | rule, True))
+        self.assertEqual((names, op), (self.BASE, True))
+        with mock.patch.object(ro, "MASTER_RULE_CHECKED", False):
+            self.assertEqual(self.read(model("pilot", master="SCM"), rig=GUN)[1:], (self.BASE | rule, True))
         self.assertEqual(self.read(model("pilot", master=None), rig=GUN)[1:], (self.BASE, True))
         # Mining and Salvage leave the master out: its readings are not counted then
-        for o in ("MINE", "SALV"):
-            block, names, op = self.read(model("pilot", master="SCM"), rig={"operator": o, "laser": None})
-            self.assertEqual((block["ship"]["mode"]["master"], names, op), (None, self.BASE, True), o)
+        for checked in (True, False):
+            with mock.patch.object(ro, "MASTER_RULE_CHECKED", checked):
+                for o in ("MINE", "SALV"):
+                    block, names, op = self.read(model("pilot", master="SCM"), rig={"operator": o, "laser": None})
+                    self.assertEqual((block["ship"]["mode"]["master"], names, op), (None, self.BASE, True), o)
         # an operator the view does not draw does not count
-        self.assertEqual(self.read(model("pilot", master="SCM"), rig={"operator": "X"})[1:], (self.BASE | rule, False))
-        self.assertEqual(self.read(model("pilot", master="SCM"), rig={"operator": None})[1:], (self.BASE | rule, False))
+        with mock.patch.object(ro, "MASTER_RULE_CHECKED", False):
+            for rig in ({"operator": "X"}, {"operator": None}):
+                self.assertEqual(self.read(model("pilot", master="SCM"), rig=rig)[1:], (self.BASE | rule, False), rig)
+        for rig in ({"operator": "X"}, {"operator": None}):
+            self.assertEqual(self.read(model("pilot", master="SCM"), rig=rig)[1:], (self.BASE, False), rig)
 
     def test_the_seat_and_class_readings_never(self):
         rnd = random.Random(11)
@@ -1858,17 +1874,22 @@ class ShownSetTest(unittest.TestCase):
         self.assertEqual(self.read(s)[1], before)
 
     def test_today_unverified_only_main_and_the_mode(self):
-        """Done-when 2 of M3's brief: with today's VERIFIED, a fresh model without QT and with a
-        mode is unverified only for MAIN and the mode's names; with a complete set (the test's own),
-        `verified` is true, so the page draws no ring (`test_page_browser.ReadoutsInTheBrowser.
-        test_the_key_goes_when_checked_and_fresh` holds the page to that)."""
+        """Done-when 2 of M3's brief, under the flags of its time (neither rule checked in a ship
+        until 2026-12-03: patched so here; today's flags are CheckedInFlightTest's): with today's
+        VERIFIED, a fresh model without QT and with a mode is unverified only for MAIN and the mode's
+        names; with a complete set (the test's own), `verified` is true, so the page draws no ring
+        (`test_page_browser.ReadoutsInTheBrowser.test_the_key_goes_when_checked_and_fresh` holds the
+        page to that)."""
+        with mock.patch.object(ro, "MASTER_RULE_CHECKED", False), mock.patch.object(operatormode, "CHECKED", False):
+            self._unverified_only_main_and_the_mode()
+
+    def _unverified_only_main_and_the_mode(self):
         m = model("pilot", master="SCM", qt_fuel=None)
         block, names, op = self.read(m)
         self.assertEqual(names - tr.VERIFIED, {"power_powerplants", "warn_qdrv"})
         self.assertIs(block["verified"], False)
         block, names, op = self.read(m, rig=GUN)
         self.assertEqual((names - tr.VERIFIED, op), ({"power_powerplants", "warn_qdrv"}, True))
-        self.assertIs(operatormode.CHECKED, False, "the operator rule is not yet checked in a ship")
         # 5.0's field: MAIN and that name
         self.assertEqual(self.read(model("pilot", master="NAV", master_field=True))[1] - tr.VERIFIED,
                          {"power_powerplants", "master_mode"})
@@ -1892,6 +1913,128 @@ class ShownSetTest(unittest.TestCase):
         with mock.patch.object(tr, "VERIFIED", frozenset(tr.VERIFIED | {"power_powerplants"})):
             self.assertIs(self.read(model("pilot", master=None))[0]["verified"], True, "MAIN was the last one")
             self.assertIs(self.read(m)[0]["verified"], False, "the mode's names still unchecked")
+
+
+class CheckedInFlightTest(unittest.TestCase):
+    """T209: the MODE cell checked in a ship. The user's flight of 2026-12-03 (7:41 to 8:11 AM, the
+    Golem on Daymar, the rig's reader on): "when i switched modes the dashboard updated", with the
+    mode knob and the NAV key (relayed by the lead). So the operator rule (operatormode.CHECKED) and
+    the master rule's word (readouts.MASTER_RULE_CHECKED) are checked; the rule's readings each stay
+    as unchecked as they were (MAIN keeps the ring; `warn_qdrv` stays out of VERIFIED), and so does
+    5.0's own reading. Read through the payload, as ShownSetTest reads it."""
+
+    BASE = ShownSetTest.BASE
+    read = ShownSetTest.read
+    MAIN = frozenset(tr.VERIFIED | {"power_powerplants"})    # every other shown reading checked
+
+    def test_the_flags_and_what_they_leave_unchecked(self):
+        self.assertIs(operatormode.CHECKED, True)
+        self.assertIs(ro.MASTER_RULE_CHECKED, True)
+        # what is separately unchecked stays so: no reading went into VERIFIED with the flags
+        self.assertEqual(tr.VERIFIED, CHECKED)
+        for n in ("warn_qdrv", "power_powerplants", "master_mode", "fuel_quantum_frac", "speed_limiter", "esp"):
+            self.assertNotIn(n, tr.VERIFIED, n)
+            if n in READINGS.info:
+                self.assertIs(READINGS.info[n]["verified"], False, n)
+        self.assertIn("warn_qdrv", READINGS.info, "the light is a reading of this build")
+
+    def test_scm_gun_and_nav_with_every_other_reading_checked_give_the_checked_key(self):
+        """Done-when 1a: the MODE cell drawing SCM/GUN or NAV, every other shown reading checked
+        (MAIN added to VERIFIED by the test alone): `verified` true, so the page draws no ring."""
+        cases = [(model("pilot", master="SCM"), GUN, "SCM/GUN"),
+                 (model("pilot", master="NAV"), None, "NAV"),
+                 (model("pilot", master="NAV"), {"operator": "MSL", "laser": None}, "NAV/MSL"),
+                 (model("pilot", master="SCM"), {"operator": "SCN", "laser": None}, "SCM/SCN"),
+                 (model("pilot", master="SCM"), None, "SCM"),
+                 (model("pilot", master=None), GUN, "GUN"),
+                 (model("pilot", master="SCM"), {"operator": "MINE", "laser": None}, "MINING"),
+                 (model("seat", master="NAV"), {"operator": "SALV", "laser": None}, "SALVAGE")]
+        with mock.patch.object(tr, "VERIFIED", self.MAIN):
+            for m, rig, text in cases:
+                with self.subTest(text=text):
+                    block, names, op = self.read(m, rig=rig)
+                    self.assertEqual(block["ship"]["mode"]["text"], text)
+                    self.assertEqual(names, self.BASE, "the mode adds no reading to the shown set")
+                    self.assertIs(block["verified"], True)
+
+    def test_an_unchecked_reading_shown_keeps_the_ring(self):
+        """Done-when 1b: with today's VERIFIED, MAIN keeps the ring in every mode; and with MAIN
+        checked by the test, any other unchecked reading the band shows keeps it too."""
+        for master, rig in (("SCM", GUN), ("NAV", None), ("SCM", None), (None, GUN), ("NAV", {"operator": "MINE"})):
+            with self.subTest(master=master, rig=rig):
+                block, names, _ = self.read(model("pilot", master=master), rig=rig)
+                self.assertEqual(names - tr.VERIFIED, {"power_powerplants"}, "MAIN alone, unchecked")
+                self.assertIs(block["verified"], False)
+        with mock.patch.object(tr, "VERIFIED", self.MAIN):
+            for kw, why in ((dict(qt_fuel=0.5), "QT shown"), (dict(jump=True, speed=None), "the jump rule's two"),
+                            (dict(master_field=True), "5.0's own reading is not covered by the rule's check")):
+                with self.subTest(why=why):
+                    self.assertIs(self.read(model("pilot", master="NAV", **kw), rig=GUN)[0]["verified"], False)
+
+    def test_from_the_stream_scm_and_nav(self):
+        """The same through `clean()`: the Golem's SCM and NAV as the rule reads them; the master
+        word adds nothing but MAIN stays, the power plant being on in both."""
+        scm = ro.clean(snap(seated(fuel=0.9, power=POWER_ALL, annun=lights(shld="NOMINAL", thr="NOMINAL"))))
+        nav = ro.clean(snap(seated(fuel=0.9, power=("powerplants", "engines"), annun=lights(qdrv="NOMINAL"))))
+        for m, master, rig, text in ((scm, "SCM", GUN, "SCM/GUN"), (nav, "NAV", None, "NAV")):
+            with self.subTest(text=text):
+                self.assertEqual(m["ship"]["master"], master)
+                block, names, _ = self.read(m, rig=rig)
+                self.assertEqual(block["ship"]["mode"]["text"], text)
+                self.assertNotIn("warn_qdrv", names)
+                self.assertEqual(names - tr.VERIFIED, {"power_powerplants"})
+                self.assertIs(block["verified"], False)
+                with mock.patch.object(tr, "VERIFIED", self.MAIN):
+                    self.assertIs(self.read(m, rig=rig)[0]["verified"], True)
+        # 5.0's field in the snapshot: its reading counts, unchecked
+        m = ro.clean(with_master_mode(snap(seated(fuel=0.9, power=POWER_ALL, annun=lights())), "NAVIGATION"))
+        with mock.patch.object(tr, "VERIFIED", self.MAIN):
+            block, names, _ = self.read(m)
+        self.assertEqual((block["ship"]["mode"]["text"], names - self.MAIN), ("NAV", {"master_mode"}))
+        self.assertIs(block["verified"], False)
+
+    @staticmethod
+    def main_checked_before_the_toggle():
+        """The guard's question (review T212, finding 2): MAIN compared with the cockpit while the
+        missile toggle's flip is not reported right, so the ring would go for a MSL nobody checked."""
+        return "power_powerplants" in tr.VERIFIED and operatormode.TOGGLE_REPORTED is not True
+
+    def test_main_checked_waits_on_the_missile_toggle(self):
+        """MAIN is all that keeps the ring up today. The day it goes into VERIFIED, this fails until
+        the user has reported the missile toggle working (operatormode.TOGGLE_REPORTED True) or its
+        presses get a check of their own, so an unchecked GUN / MSL flip never loses the ring
+        unnoticed. On 2026-12-03 the user reported that at some point in many knob and toggle presses
+        the MODE cell did not reflect the game, the case not pinned down (task T216)."""
+        self.assertIs(operatormode.TOGGLE_REPORTED, False,
+                      "the missile toggle is not settled: at some point the cell did not reflect the game (T216)")
+        self.assertFalse(self.main_checked_before_the_toggle(),
+                         "power_powerplants is in VERIFIED while the missile toggle is not settled: the ring "
+                         "would go for a MSL the toggle set; settle it first, or split the operator check")
+        # the guard can fail: MAIN checked, the toggle not settled
+        with mock.patch.object(tr, "VERIFIED", self.MAIN):
+            self.assertTrue(self.main_checked_before_the_toggle())
+            with mock.patch.object(operatormode, "TOGGLE_REPORTED", True):
+                self.assertFalse(self.main_checked_before_the_toggle())
+            with mock.patch.object(operatormode, "TOGGLE_REPORTED", 1):
+                self.assertTrue(self.main_checked_before_the_toggle(), "True only")
+
+    def test_each_flag_off_brings_its_ring_back(self):
+        """The mutations of T209's done-when 2, as patches: each flag back to False (or any value but
+        True) keeps the ring where its part is drawn, and only there."""
+        with mock.patch.object(tr, "VERIFIED", self.MAIN):
+            for value in (False, 1, "True", None):
+                with self.subTest(CHECKED=value), mock.patch.object(operatormode, "CHECKED", value):
+                    self.assertIs(self.read(model("pilot", master="SCM"), rig=GUN)[0]["verified"], False, "SCM/GUN")
+                    self.assertIs(self.read(model("pilot", master="NAV"))[0]["verified"], True, "NAV: no operator part")
+                with self.subTest(MASTER_RULE_CHECKED=value), mock.patch.object(ro, "MASTER_RULE_CHECKED", value):
+                    block, names, _ = self.read(model("pilot", master="NAV"))
+                    self.assertIn("warn_qdrv", names)
+                    self.assertIs(block["verified"], False, "NAV")
+                    self.assertIs(self.read(model("pilot", master="SCM"), rig=GUN)[0]["verified"], False, "SCM/GUN")
+                    self.assertIs(self.read(model("pilot", master=None), rig=GUN)[0]["verified"], True,
+                                  "GUN: no master part")
+                    self.assertIs(self.read(model("pilot", master="SCM"), rig={"operator": "MINE"})[0]["verified"], True,
+                                  "MINING: the master left out")
 
 
 class FixRoundTest(unittest.TestCase):

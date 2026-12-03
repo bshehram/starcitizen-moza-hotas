@@ -73,14 +73,17 @@ POWER = (("main", ("power_powerplants",)), ("weapons", ("power_weapons",)),
 # recording 1 of 2026-11-27 (on its own clock: SCM from 207.75 s, when the shields powered up; the
 # light on at 231.03 s and the shield power off 0.17 s later, so neither word for that moment; NAV
 # to 433.35 s, the engines and the power plant on throughout, then SCM) [seen 2026-11-27,
-# recordings; ref: CSR NOTES.md, "NAV mode shows as shld OFF with qdrv NOMINAL"]; [verify] in
-# other ships. A powered ship that is not flight ready (the power plant alone, every light OFF)
-# is not known, never SCM; a lit light with nothing powered (a fault light, or a snapshot without
-# the power message) is not known, never NAV; a quantum-drive warning in SCM with the shields up is
-# not known either. Accepted, as no recording has them (review T169, finding 6): a quantum-drive
-# fault in SCM with the shields off reads NAV, and NAV with the quantum drive's light dark and the
-# engines on reads SCM. A ground vehicle has no master mode: the view drops the word for a class
-# the ships table calls one (`views._mode`); this module has no table.
+# recordings; ref: CSR NOTES.md, "NAV mode shows as shld OFF with qdrv NOMINAL"]. In the Golem on
+# 2026-12-03 the user switched the master mode with the NAV key and "the dashboard updated" (their
+# word; that the word followed the key is the lead's reading: MASTER_RULE_CHECKED below); [verify]
+# in other ships, in a quantum jump and in a ground vehicle. A powered ship that is not flight
+# ready (the power plant alone, every light OFF) is not known, never SCM; a lit light with nothing
+# powered (a fault light, or a snapshot without the power message) is not known, never NAV; a
+# quantum-drive warning in SCM with the shields up is not known either. Accepted, as no recording
+# has them (review T169, finding 6): a quantum-drive fault in SCM with the shields off reads NAV,
+# and NAV with the quantum drive's light dark and the engines on reads SCM. A ground vehicle has no
+# master mode: the view drops the word for a class the ships table calls one (`views._mode`); this
+# module has no table.
 QDRV_LIT = ("NOMINAL", "MINOR_FLASHING", "MINOR_ON", "MAJOR_FLASHING", "MAJOR_ON")
 # 5.0's own field (`vehicle.state.master_mode.mode`, NAVIGATION, SCM or STEALTH [ref: CSR's 5.0
 # layout]) decides alone for a snapshot that carries it: any other value (STEALTH, or the
@@ -110,11 +113,28 @@ BAND = ("fuel_hydrogen_frac", "gear", "coupled", "lights_on", "light_amplificati
         "power_powerplants", "power_weapons", "power_engines", "power_shield_generators",
         "power_shield_emitters", "decoys", "noise")
 # ... the MODE cell's master part, while it is drawn: what the master rule reads (`_master`; review
-# T166, finding 5, and T169's note: the power plant too), or 5.0's own reading alone for a snapshot
-# that carries it (the ship part's `master_field`) ...
+# T166, finding 5, and T169's note: the power plant too) while the rule is not yet checked in a ship
+# (MASTER_RULE_CHECKED below), or 5.0's own reading alone for a snapshot that carries it (the ship
+# part's `master_field`) ...
 MASTER_RULE = ("warn_qdrv", "power_shield_generators", "power_shield_emitters", "power_engines",
                "power_powerplants")
 MASTER_FIELD = ("master_mode",)
+# True once the user has checked the master rule's word in a ship, as operatormode.CHECKED is for
+# the operator rule: then a master word the rule made counts as one checked thing, its word, and
+# `shown()` adds none of MASTER_RULE for it. Each of those readings is still counted wherever the
+# band draws it on its own (Pwr's lamps, BAND: so MAIN, `power_powerplants`, which the user has not
+# compared with the cockpit, keeps the ring), and none goes into telemetry_readings.VERIFIED:
+# `warn_qdrv` is drawn nowhere else, and the SHD lamp going off in NAV is still an open check of
+# stage 5's (dashboard/CLAUDE.md, "Only the user can check"). It means the rule was checked in a
+# ship, not that every word it gives is right: the cases above that no recording has (a
+# quantum-drive fault, a ship without a quantum drive) are as accepted as before. It covers every
+# ship and class, though only the Golem was flown. 5.0's own reading (MASTER_FIELD) is not
+# covered: still counted, unchecked.
+# Checked: the user's flight of 2026-12-03, 7:41 to 8:11 AM, in the Golem on Daymar (4.10, so the
+# rule, not 5.0's field), the rig's reader on: "when i switched modes the dashboard updated", and
+# asked which switches, the mode knob and the NAV key, the MTQ key that cycles the master mode
+# (relayed by the lead). One ship; a quantum jump and a ground vehicle were not reported.
+MASTER_RULE_CHECKED = True
 # ... and never these, which choose whether the band is drawn and which ship the strip names but
 # show no value of their own (MODES.md §2: a wrong class shows as a wrong name, which the user sees).
 NEVER_SHOWN = ("locomotion", "in_vehicle", "crew_role", "vehicle_class")
@@ -212,9 +232,11 @@ def shown(model, balance=False, qt=False, vtol=False, master=False):
     table counts them (stage M3): BAND always while the ship part is there; `balance_auec` while
     the balance is drawn; `fuel_quantum_frac` only while QT's row is drawn; `speed_mps` outside a
     jump and, in one, `speed_limiter` and `esp` instead (the speed's dash comes from them); `vtol`
-    only while its row (under Gear) is drawn; the master part's names (MASTER_RULE, or MASTER_FIELD when the
-    ship part's `master_field` is True) only while the MODE cell draws a master word. NEVER_SHOWN
-    never. With no ship part there is no band and no ring: nothing.
+    only while its row (under Gear) is drawn; the master part's names only while the MODE cell draws
+    a master word: MASTER_FIELD when the ship part's `master_field` is True, else MASTER_RULE while
+    MASTER_RULE_CHECKED is not True (read at each call; once it is, the rule's check stands for its
+    word, and its readings count only where BAND draws them). NEVER_SHOWN never. With no ship part
+    there is no band and no ring: nothing.
 
     `balance`, `qt`, `vtol` and `master` say what the view draws (`views.readouts`): the master
     part from the view's word, never the model's `master` (a ground vehicle's model still carries
@@ -235,7 +257,10 @@ def shown(model, balance=False, qt=False, vtol=False, master=False):
     if vtol is True:
         names.add("vtol")
     if master is True:
-        names.update(MASTER_FIELD if sh.get("master_field") is True else MASTER_RULE)
+        if sh.get("master_field") is True:
+            names.update(MASTER_FIELD)
+        elif MASTER_RULE_CHECKED is not True:
+            names.update(MASTER_RULE)
     return tuple(n for n in USED if n in names)
 
 
@@ -243,7 +268,8 @@ def verified(names, operator=False):
     """Whether the key ring can go: every name of a shown set (`shown()`) is one the user has
     compared with the cockpit (telemetry_readings.VERIFIED), and, while the MODE cell draws the
     operator part, the user has checked the operator rule in a ship (operatormode.CHECKED). Both
-    read at each call. Pure."""
+    read at each call. The master part's own check (MASTER_RULE_CHECKED) is in `shown()`, which
+    then counts no reading for the rule's word. Pure."""
     if operator is True and operatormode.CHECKED is not True:
         return False
     return all(n in telemetry_readings.VERIFIED for n in names)

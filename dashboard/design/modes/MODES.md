@@ -49,7 +49,10 @@ not taken are in "Considered and rejected". Five stages (M1, M2, M3, L1, LW) hav
 the T164 notes (`.claude/scbot/notes/T164/briefs/`, git-ignored). Stage LW: built (T172), reviewed
 (T176: "commit after named fixes") and fixed in its worktree; seen working at two real quits on
 2026-12-02 (7:09 and 7:48 PM); L1's timing cut to 5 to 10 s by T191. Its
-post rule follows the lead's direction after T172's probe of the real launcher (§3b).
+post rule follows the lead's direction after T172's probe of the real launcher (§3b). The MODE
+cell's two rules were checked in a ship on 2026-12-03, with the mode knob and the NAV key, the
+missile toggle not settled: at some point in many knob and toggle presses the cell did not reflect
+the game, the case not pinned down (§2, "Checked in a ship"; T209, T216).
 
 ## Decided (2026-12-02, about 8:55 AM)
 
@@ -124,7 +127,9 @@ extract on `js1_button24`.
 A new reader in the service reads the stick and throttle through Windows' joystick functions:
 read-only, shared, nothing sent to a device (stage M2). It bends VW-5 ("a gap rather than a
 guess"): it is a guess with a stated rule, shown under the band's "not yet checked" ring until the
-user confirms it in a ship. Not yet seen on the real rig.
+user confirms it in a ship. Confirmed on 2026-12-03 with the mode knob (§2, "Checked in a ship"); the
+missile toggle not settled (at some point in many knob and toggle presses the cell did not reflect
+the game [user]; task T216).
 
 ## 2. The indicator
 
@@ -143,8 +148,9 @@ user confirms it in a ship. Not yet seen on the real rig.
   | Operator known, master not (not flight ready; a stream gone stale keeps its last master word, dimmed, as "Marks" says) | `GUN`, `MSL`, `SCN` |
   | Neither | the band's dimmed dash |
 
-- **Marks:** no tone (a mode is never a fault). Stale: dimmed with the band. Until the user has
-  checked it in a ship, the band's key ring ("Not yet checked in a ship") stays, by the rule below.
+- **Marks:** no tone (a mode is never a fault). Stale: dimmed with the band. Until the user had
+  checked it in a ship, the band's key ring ("Not yet checked in a ship") stayed for it, by the rule
+  below; since 2026-12-03 it does not (below, "Checked in a ship").
 - **The key ring follows what the band shows** (stage M3; from T163's finding on stage 5's results).
   Today `verified` is all or nothing over `readouts.USED`, which holds readings the band never shows
   (the seat and class readings, the jump rule) and QT, which never shows on 4.10; so the ring stays
@@ -163,17 +169,42 @@ user confirms it in a ship. Not yet seen on the real rig.
   | VTOL | `vtol` | only while the VTOL row (under Gear, since M3's rework) is drawn |
   | Pwr's four lamps | `power_powerplants`, `power_weapons`, `power_engines`, `power_shield_generators`, `power_shield_emitters` | always with the band |
   | Decoy, Noise | `decoys`, `noise` | always with the band |
-  | MODE, master part | what the rule reads: `warn_qdrv`, `power_shield_generators`, `power_shield_emitters`, `power_engines`, `power_powerplants`; with a 5.0 `master_mode` reading, that name alone | while the master part is shown |
-  | MODE, operator part | the rig's own check, `operatormode.CHECKED` (False until the user confirms) | while the operator part is shown |
+  | MODE, master part | what the rule reads: `warn_qdrv`, `power_shield_generators`, `power_shield_emitters`, `power_engines`, `power_powerplants`, while the rule is not yet checked; since it is (`readouts.MASTER_RULE_CHECKED`, True from 2026-12-03, T209), none: the rule's own check stands for its word; with a 5.0 `master_mode` reading, that name alone, checked or not | while the master part is shown |
+  | MODE, operator part | the rig's own check, `operatormode.CHECKED` (False until the user confirmed; True from 2026-12-03, T209) | while the operator part is shown |
 
   Never counted: `locomotion`, `in_vehicle`, `crew_role` and `vehicle_class`, which choose whether
   the band is drawn and which ship the strip names but show no value of their own (*mine*: the strip's
   ship name follows the class; a wrong class shows as a wrong name, which the user would see). The
-  key's other state ("No new readings") is unchanged. With today's `VERIFIED` the ring then stays
-  only for MAIN (`power_powerplants`) and the new MODE readings; it goes when the user has checked
-  those. `USED` stays as the list of every reading the model is made from, for its comment and the
+  key's other state ("No new readings") is unchanged. With today's `VERIFIED` and both rules
+  checked in a ship (since 2026-12-03: "Checked in a ship" below) the ring stays only for MAIN
+  (`power_powerplants`), and for QT, the jump rule or 5.0's `master_mode` while they are drawn; from
+  M3 to then it stayed for MAIN and the MODE cell's readings too. `USED` stays as the list of every reading the model is made from, for its comment and the
   tests that pin `USED` minus `VERIFIED`.
-- **The master rule** (stage M1; [verify] beyond the Golem; amended after review T166, finding 5),
+- **Checked in a ship** (2026-12-03, T209; the user's flight from 7:41 AM, 30 min, in the Golem on
+  Daymar, the rig's reader on for the first time): "when i switched modes the dashboard updated",
+  and, asked which switches, the mode knob and the NAV key (relayed by the lead). So
+  `operatormode.CHECKED` is True, and a new flag beside the master rule,
+  `readouts.MASTER_RULE_CHECKED`, is True: a master word the rule made counts as one checked thing,
+  its word, and the shown set takes none of the rule's readings for it. *Mine*, the narrowest honest
+  reading of the report: it checks the rule's output, not each reading on its own, so no name went
+  into `VERIFIED` (`warn_qdrv` is drawn nowhere else; MAIN is still unchecked as a lamp, and the
+  SHD lamp going off in NAV is still an open check), and 5.0's own `master_mode` reading still
+  counts, unchecked. With today's
+  `VERIFIED` the ring stays only for MAIN, in every ship. Not covered by the report: which of the
+  knob's detents were turned; the missile toggle's GUN / MSL flip (`js1_button4`), which
+  `CHECKED` covers too, since it gates the whole operator part (a split by the press that set the
+  mode would be narrower: proposed in T209's report, not built); the master word in other ships, in
+  a quantum jump and in a ground vehicle. **Beside it, from later that morning:** during many
+  combinations of knob and stick-toggle presses, at some point the MODE cell did not reflect the
+  game (the user, about 11:22 AM: "there was some strangeness with the SC Dashboard when selecting
+  the mode selector and switching with the knob vs the button missile/gun on the stick - the SC
+  Dashboard was not showing the correct change i think only after a refresh of redoing the button
+  action", then "honestly i am not exactly sure" and "i did alot of combos of button presses and i
+  just noticed that at some point the SC dashboard did not reflect correctly"). The case is not
+  pinned down (their closest guess when asked: the toggle with the knob on Scan or Mining); under
+  investigation, task T216. `operatormode.TOGGLE_REPORTED` stays False.
+- **The master rule** (stage M1; [verify] beyond the Golem, where on 2026-12-03 "the dashboard
+  updated" as the user switched with the NAV key; amended after review T166, finding 5),
   only while `ship` is drawn: `qdrv` OFF with any of shield generators, shield emitters or engines
   on: **SCM**. `qdrv` lit (any state but OFF or UNSPECIFIED) with both shield power flags off:
   **NAV** (shields are offline in NAV, root `CLAUDE.md` §4), if the engines or the power plant are
@@ -195,7 +226,8 @@ user confirms it in a ship. Not yet seen on the real rig.
   seat, and the game process gone. A baseline is taken at the reader's first read and at every
   reacquire of a device (a USB drop and reconnect; review T166, finding 4): buttons held then are
   never presses. Nothing of it is stored or logged (TM-5's rule for readings). `operatormode.CHECKED`
-  True will mean the user has checked the rule in a ship, not that every value is right.
+  True (since 2026-12-03, "Checked in a ship" above) means the user has checked the rule in a ship,
+  not that every value is right.
 - **Fit** [inferred before M3; since measured, and the cell redesigned as AB, VTOL a row under Gear:
   `MODE-CELL.md`; this estimate is kept as history]: the VTOL cell with its short word, and a speed four
   digits longer, added 138 px to the band (measured), so `SCM/GUN` is perhaps 150 to 190 px. At 1920 wide, ships without VTOL stay

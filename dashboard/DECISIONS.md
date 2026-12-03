@@ -38,7 +38,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-6
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-6
-10. [Telemetry](#10-telemetry): TM-1 to TM-9
+10. [Telemetry](#10-telemetry): TM-1 to TM-10
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-11
 12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-13
 13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): none open since Dec 2 (OP-1 to OP-5 answered, each in its group)
@@ -619,6 +619,29 @@ the lead AB under PG-9. The words' forms, the master rule and the ring's rule ar
 *Turned down:* accepting the wrap; A; VTOL under Gear with MODE alone, other pairs of cells, tighter
 cells, and MODE outside the band. *Source:* [`design/modes/MODES.md`][modesd],
 [`design/modes/MODE-CELL.md`][modecell]; [`CLAUDE.md`][claude], "The ship band and the balance".
+
+**TM-10. The MODE cell checked in a ship (Dec 3).** The user flew the Golem on Daymar from 7:41 AM
+with the rig's reader on, and reported "when i switched modes the dashboard updated", with the mode
+knob and the NAV key. The operator rule's flag (`operatormode.CHECKED`) went True, and the master
+rule got a flag of its own beside it (`readouts.MASTER_RULE_CHECKED`, True): a master word the rule
+made counts as one checked thing, and the key ring takes none of the rule's readings for it. Each
+reading still counts where the band draws it on its own, so MAIN keeps the ring in every ship.
+*Why:* the report ("updated") checks the rule's output, the word changing with the key, not each
+reading it is made from, so none went into `VERIFIED`: the quantum drive's light is drawn nowhere
+else, and MAIN, and the SHD lamp going off in NAV, are still open checks. 5.0's own `master_mode`
+reading is not covered; the master flag covers every ship, though only the Golem was flown.
+*Turned down:* adding the rule's readings to `VERIFIED`, which would mark MAIN and the quantum
+drive's light as compared with the cockpit when nobody compared them. *Left open:* the missile
+toggle's GUN / MSL flip, though the operator flag covers it too. Later that morning the user added
+that during many combinations of knob and stick-toggle presses, at some point the MODE cell did not
+reflect the game ("i did alot of combos of button presses and i just noticed that at some point the
+SC dashboard did not reflect correctly"); the case is not pinned down (their closest guess: the
+toggle with the knob on Scan or Mining), under investigation in task T216. A split of the operator
+check by the press that set the mode was proposed, not built. While MAIN holds the ring that costs
+nothing on the page; a test fails the day MAIN goes into `VERIFIED` with the toggle not settled (`operatormode.TOGGLE_REPORTED`, review T212). *Who:* the checks, the user's report;
+the flag and its reach, Claude's design (T209, from the lead's brief). *Source:*
+[`design/modes/MODES.md`][modesd] §2, "Checked in a ship"; [`CLAUDE.md`][claude], "Settled since
+stage 5".
 
 ## 11. The Claude terminal
 

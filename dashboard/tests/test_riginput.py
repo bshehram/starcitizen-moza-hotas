@@ -58,7 +58,10 @@ class TheRule(unittest.TestCase):
     """Every event in every state, the laser left out (LASER_TRACKING False, the shipped value)."""
 
     def test_the_shipped_flags(self):
-        self.assertIs(om.CHECKED, False)
+        # Checked in a ship since the user's flight of 2026-12-03 (the mode knob; the missile toggle
+        # not settled, task T216): test_readouts.CheckedInFlightTest holds what it changes on the
+        # band's key.
+        self.assertIs(om.CHECKED, True)
         self.assertIs(om.LASER_TRACKING, False)
         self.assertIsNone(om.LASER_START)
         self.assertEqual(om.KNOB, KNOB)

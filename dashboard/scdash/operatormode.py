@@ -5,7 +5,8 @@ service hands each rising edge to a `Tracker` and its model to `board.build` (st
 The game sends no operator mode (MODES.md §1 [game]), so this is an inference with a stated rule,
 wrong in known cases (the game can change the mode without the rig: a seat entry, a keyboard key,
 a mode the ship lacks): it shows an operator mode only after a press this seat has seen, and drops
-it at every seat change (the service's resets), and it is marked not yet checked (`CHECKED`).
+it at every seat change (the service's resets). It was marked not yet checked until the user's
+flight of 2026-12-03 (`CHECKED`, with what that check covers and what it does not).
 
 The rule, every state and every event (`step`):
 
@@ -31,9 +32,28 @@ stays unknown. The service decides which presses were made outside the game; thi
 """
 
 # True once the user has checked the rule in a ship (as telemetry_readings.VERIFIED is for the
-# stream; stage M3 reads it for the band's key ring). It will mean that the rule was checked in a
-# ship, not that every value it gives is right: the rule is wrong in known cases (the docstring).
-CHECKED = False
+# stream; `readouts.verified` reads it for the band's key ring while the MODE cell draws an operator
+# part). It means that the rule was checked in a ship, not that every value it gives is right: the
+# rule is wrong in known cases (the docstring).
+# Checked: the user's flight of 2026-12-03, 7:41 to 8:11 AM, in the Golem on Daymar, with the rig's
+# reader on for the first time. Their words, relayed by the lead: "when i switched modes the
+# dashboard updated", and asked which switches, the mode knob and the NAV key (the NAV key is the
+# master part's: readouts.MASTER_RULE_CHECKED). Which of the knob's five detents were turned was not
+# said. Not settled: the missile toggle (AB6 4, the MHG upper thumb button), whose GUN / MSL flip
+# this flag covers too, since it gates the whole operator part (TOGGLE_REPORTED below).
+CHECKED = True
+
+# Whether the user has reported the missile toggle's GUN / MSL flip right in a ship. False: it is
+# not. Later that morning (about 11:22 AM) the user added that during many combinations of knob and
+# stick-toggle presses, at some point the MODE cell did not reflect the game ("i did alot of combos
+# of button presses and i just noticed that at some point the SC dashboard did not reflect
+# correctly"); the case is not pinned down (their closest guess: the toggle with the knob on Scan
+# or Mining), under investigation in task T216. Today MAIN (`power_powerplants`, unchecked) keeps
+# the band's key ring up in every ship, so CHECKED covering the toggle changes nothing on the page;
+# the day MAIN goes into telemetry_readings.VERIFIED the ring would go for a MSL the toggle set
+# too. test_readouts.CheckedInFlightTest fails then until this is True after a report that the
+# toggle works, or the toggle's presses get a check of their own (review T212, finding 2).
+TOGGLE_REPORTED = False
 
 # Q7 (the user, by about 12:35 PM on 2026-12-02): "MINING until checked". While False (the shipped
 # value) the model's `laser` stays None in Mining and the page shows MINING. The fracture and

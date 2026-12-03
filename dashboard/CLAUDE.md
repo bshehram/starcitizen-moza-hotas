@@ -13,9 +13,11 @@ exits (`599d0c8`). Also that evening: a death needs the user's own body (`a9aee6
 `Game.log` by its session's name (`44208af`). Left:
 
 - **The user's next flight** with `data/flight-checklist.md` (git-ignored; written 2026-12-02 by T200):
-  the MODE cell against the knob and the cockpit, the rig reader with the game running (its counters
-  and `rig_input.outside`), the faster close at a real quit, and what stage 5 left (*Only the user can
-  check* below).
+  the faster close at a real quit, the missile toggle in the MODE cell (on 2026-12-03, at some point
+  in many knob and toggle presses, the cell did not reflect the game [user]; task T216), and what
+  stage 5 left (*Only the user can check* below). The MODE cell against the knob and the NAV key is settled since the
+  flight of 2026-12-03 (*Settled since stage 5* below), and so are the rig reader's first counters
+  with the game running (*Known limits* below).
 - **Still owed from stage 5** (BUILD-HISTORY, "The work queue, in order", item 8): as chances come,
   the 16 checks at the end of [`SURVEY.md`](SURVEY.md) (a hauling contract, a salvage contract, a
   bounty, and a contract allowed to fail). The summary check against Claude's own reading was met
@@ -121,12 +123,23 @@ below, and what it left is here. The profile's own flight reports are in the roo
   (a question, a snowman and an emoji); the scan readings against a real scan, in Mining and Salvage
   (the user means to test them on their next Golem mining session); a window held open by a busy
   terminal.
-- **The MODE cell (stage M3) against the cockpit:** that the band's SCM and NAV follow the ship's
-  own master mode (the MTQ "NAV" key cycles it) in a ship with a quantum drive and shields, and that
-  a quantum jump or a ground vehicle shows what MODES.md §2 says. The master word is inferred from
-  the stream (the quantum drive's warning light and the shield, engine and power-plant flags), and
-  those readings are not in `telemetry_readings.VERIFIED`, so the key's ring stays whenever the cell
-  draws SCM or NAV: with the rig's reader off (today), every time it shows a word.
+- **The MODE cell (stage M3): what the flight of 2026-12-03 left.** The mode knob and the NAV key
+  are settled (*Settled since stage 5* below), with this report beside them: **during many
+  combinations of knob and stick-toggle presses, at some point the MODE cell did not reflect the
+  game** (the user, about 11:22 AM on 2026-12-03, of that session: "there was some strangeness with
+  the SC Dashboard when selecting the mode selector and switching with the knob vs the button
+  missile/gun on the stick - the SC Dashboard was not showing the correct change i think only after a
+  refresh of redoing the button action"; then "honestly i am not exactly sure" and "i did alot of
+  combos of button presses and i just noticed that at some point the SC dashboard did not reflect
+  correctly"). The case is not pinned down (their closest guess when asked: the stick's missile
+  toggle, AB6 4, with the knob on Scan or Mining); under investigation, task T216. The toggle is
+  under the same `operatormode.CHECKED` as the knob, now True; `operatormode.TOGGLE_REPORTED` stays
+  False. Also left: a quantum jump and a ground vehicle showing what MODES.md §2 says, and the master
+  word in a ship other than the Golem. The key's ring still shows in every ship, for MAIN (the ship
+  band's item above), not for the MODE cell. So the day MAIN is checked, the ring goes for a MSL the
+  toggle set too, and for a master word in any ship (`readouts.MASTER_RULE_CHECKED` covers ships
+  other than the Golem): a test fails then until the toggle is reported right
+  (`operatormode.TOGGLE_REPORTED`) or gets a check of its own (review T212).
 - **The side monitor:** the rig reference there (the five drawings above their rows, quiet rows
   under Mining and Salvage: T144; on the user's next Golem mining session) and in portrait; the
   views; a "+N more" line where a view cut rows (T142); full screen in landscape (the side monitor
@@ -169,11 +182,27 @@ user reported at about 8:27 to 8:31 AM (the lead's notes, `.claude/scbot/notes/S
   `balance_auec`. Not checked: QT fuel (it never showed), MAIN, the speed's dash during a jump,
   H2's dash with the power off, the decoy and noise counts dropping, and SHD going off in NAV
   (above). The band's key still says "Not yet checked in a ship", because MAIN and the MODE cell's
-  readings are not checked (since stage M3 the ring counts only what the band shows).
+  readings are not checked (since stage M3 the ring counts only what the band shows; since
+  2026-12-03, MAIN alone: below).
 - **MTQ toggle A** (doors and ports): "Worked" (root `../CLAUDE.md` §6 and `reference/ISSUES.md`
   item 32).
 - **The verdict:** "Done, with changes I want": a mode indicator, the dashboard ending when the RSI
   Launcher exits, and why QT never showed are task T164's.
+
+**Settled since stage 5:**
+
+- **The MODE cell against the mode knob and the NAV key** (2026-12-03): the user flew from 7:41 AM
+  for 30 min 28 s **[seen: `timeline --list`]**, in the Golem on Daymar with the rig's reader on for
+  the first time, and reported (relayed by the lead, by 8:20 AM) "when i switched modes the dashboard
+  updated"; asked which switches, the mode knob and the NAV key. So the operator rule
+  (`operatormode.CHECKED`) and the master rule's word (`readouts.MASTER_RULE_CHECKED`, T209) count
+  as checked in a ship, and the key's ring no longer waits on the MODE cell
+  ([`DECISIONS.md`](DECISIONS.md) TM-10). The rule's readings each stay as unchecked as they were:
+  `warn_qdrv` is not in `telemetry_readings.VERIFIED`, MAIN still keeps the ring, and SHD going off
+  in NAV is still open. Not said: which of the knob's detents were turned. Beside it, from later
+  that morning: during many combinations of knob and stick-toggle presses, at some point the MODE
+  cell did not reflect the game [user]; the case is not pinned down (task T216; *Only the user can
+  check* above). The missile toggle is not settled.
 
 Not to ask for: **a rotation while the window is open,** by the user's choice (2026-11-30, about
 11:28 AM: setting portrait just right took a while, and they don't want to change it). Settled: a
@@ -188,7 +217,7 @@ notes each came from.
 
 **The service and the logic:**
 
-- **The rig's inputs are on in the live config since 2026-12-02, about 9:20 PM** (the user's approval, 6:58 PM: "if the new rig reader is optimized and ready to go, we can turn it switching on", read as on once H1 and H2 are reviewed and on `main`): the HID backend (stage H1, `32d7d43`) at 0.18 to 0.25 % of one core by the PC's load, game closed (T174, review T188), and stage H2 (`9b856a6`, a press made while another window is in front shown as unknown, HID.md §6). Not yet seen with the game running: the first flight checks the MODE cell against the knob and `status --json`'s `rig_input.outside` staying 0 (`data/flight-checklist.md`; the first game-running run's counters, HID.md §4).
+- **The rig's inputs are on in the live config since 2026-12-02, about 9:20 PM** (the user's approval, 6:58 PM: "if the new rig reader is optimized and ready to go, we can turn it switching on", read as on once H1 and H2 are reviewed and on `main`): the HID backend (stage H1, `32d7d43`) at 0.18 to 0.25 % of one core by the PC's load, game closed (T174, review T188), and stage H2 (`9b856a6`, a press made while another window is in front shown as unknown, HID.md §6). Seen with the game running since the flight of 2026-12-03 (7:41 to 8:11 AM): with the mode knob and the NAV key, "when i switched modes the dashboard updated" (the user's report; *Settled since stage 5* above), the reader logged "reading (MTQ found, AB6 found)" at 7:41:27 AM and "idle" at 8:11:52 AM in `data/service.log` **[seen, T208]**, and `status --json`'s `rig_input.outside` read 0 after the session (read by the lead at 8:14 AM **[seen]**; the first game-running run's counters, HID.md §4). Still open: the missile toggle in the MODE cell (at some point in many knob and toggle presses the cell did not reflect the game [user], the case not pinned down: task T216; *Only the user can check* above), and presses made outside the game in real use beyond that one session (`data/flight-checklist.md`).
 - **Liveness costs a little at idle** (T141, measured by its review T143 **[seen]**): about 3 more
   wake-ups a second, 0.16 % of one core quiet against 0.08 % before, within "effectively zero". One
   timer doing both jobs would take one back ("Liveness follows the main loop").
@@ -333,9 +362,9 @@ measurement):
 | `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the four changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`; the page's layout: `page_orientation`, `_take_page` (in the live look), `orient` in `_page_vars`, `service.page`; stage 4b-B: the terminal's settings, stream, deciding object and four routes, made in every live instance since stage S4-A (`_setup_terminal`; before, only with `terminal.enabled`), the switch `term_on` and `_take_terminal` ("Stage S4-A" below), `status`'s `terminal` block, the terminal ended first at the stop; stage 4b-C, in a block of its own after the terminal's routes: the window's key (`_setup_window_key`, the `WindowKey`; `_register_window_key`: `enter`, `window.json` read, the stream's `admit`, `serve_xterm`), and `GameWindow` made after the terminal so that it gets the key's `ticket` and `drop_ticket` and the terminal's `busy` as `hold` through its constructor, `PrivateFiles.remove`; stage 6b-B, in a block of its own: the game's stream, `readouts.Readouts` made only in a live instance with `telemetry.enabled` (`_setup_readouts`, its program file beside the followed log), the gate (`_ro_gate`), one sample a turn (`_readouts_turn`), the layout writer (`_write_layout`), `status`'s `telemetry` block, and `state.json` saved only when the state or the user block changed); T141, in a block of its own after `_server_gone`: the main loop's heartbeat (`_beat` at each turn and each read piece, the watchdog `_watchdog_run` / `_watch` and its verdict `_stalled`, `_loop_stalled` as the state Hub's `stalled`, `LOOP_STALE_SECONDS`, `LOOP_CONFIRM_SECONDS`, `WATCH_SECONDS`, `_wait`'s `WAIT_SLICE_SECONDS`, `status`'s `loop`; a start-up warning when the tests' `SCDASH_TEST_NO_GAME` fences the probe), `user_block_from_file()` (the block as stored, bounded), `ProcessProbe` with `fenced_game_name()` (T141: under the tests' `SCDASH_TEST_NO_GAME` a probe never looks for the real game's name), and with `fenced_launcher_name()` (stage L1: the RSI Launcher's name fenced the same way, `Service.launcher_process`; `ProcessProbe(launcher=)` gives its processes' ids from the game check's own snapshot, `launcher_pids`, which `Service._launcher_look`, in a block of its own after the summaries, hands to the window), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), `private_folder()` and `PrivateFiles` (the terminal's own folder, `SCDASH_PRIVATE` or `%LOCALAPPDATA%\scdash\instances\<hex>`, never through a link); settings stage S3, in blocks of their own: the settings pop-up's write (`setting_value`, `unwritable`, `settings_text`, `replace_if_unchanged` before `Service`; `_api_settings`, `_write_setting`, `_look_now`, `_theme_block` with `fixed` in it); clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). Stage M2, in a block of its own after `_telemetry_status`: the rig's reader and the operator mode (`_setup_rig`, `_rig_model`, `_rig_at_start`, `_rig_turn`, `_rig_condition_of`, `_rig_note`, `_rig_detail`, `_rig_status`, `_stop_rig`, `_join_rig`; `RIG_JOIN_SECONDS`, `RIG_LOG_LINES`, `RIG_PRESS_WAIT_SECONDS`), with one line each in `_run`, `_tick`, `_board_inputs`, `_build_board`, `_api_view`, `_next_wait` and `status` ("The rig's inputs"). T207: `expected_joysticks`, from the settings at the start, handed to the reader; a list other than the MOZA pair is said once in the log at the start ("preflight: the joysticks expected are ..." or "... the joystick check is off"). |
 | `scdash/telemetry*.py` | Stage 6's telemetry reader, written by another agent. Held for the service by `readouts.py` (stage 6b-A); the service runs it since stage 6b-B ("Stage 6 in the service" below). |
 | `scdash/actions.py` | The actions list's start-up step (`design/actions/ACTIONS.md` §5.5, §5.6): `switch()` (`SCDASH_ACTIONS`, read once), `Step` (the record's rule, the builder run as a child on the `scdash-actions` thread, its exit code turned into the page's reason word, the record written), `serve()` (the route `GET /rig/actions.json`, rig.json's rules), `list_facts()` (the three facts taken from a list), `replay_block()`. Standard library only; the game's files are read in the child. "The actions list's start-up step" below. |
-| `scdash/readouts.py` | The stream held for the service: `Readouts` (the gate: a valid announced port and the game running; `sample()` once a second; `status()`) and `clean()`, the whitelist model. Since stage M3 the key ring's rule (`design/modes/MODES.md` §2): `shown()` (the names of the readings the band shows, from `BAND`, the balance, QT's and VTOL's rows, the speed or the jump rule's two, and `MASTER_RULE` or `MASTER_FIELD` while the MODE cell draws a master word; `NEVER_SHOWN` never) and `verified()` (every shown name in `telemetry_readings.VERIFIED`, and `operatormode.CHECKED` while the cell draws an operator part). The only non-telemetry file that imports a telemetry module. The stream's text never reaches the page: a ship's name comes from the reference table, the log, or the fixed word "Ship". |
+| `scdash/readouts.py` | The stream held for the service: `Readouts` (the gate: a valid announced port and the game running; `sample()` once a second; `status()`) and `clean()`, the whitelist model. Since stage M3 the key ring's rule (`design/modes/MODES.md` §2): `shown()` (the names of the readings the band shows, from `BAND`, the balance, QT's and VTOL's rows, the speed or the jump rule's two, and, while the MODE cell draws a master word, `MASTER_FIELD`, or `MASTER_RULE` while `MASTER_RULE_CHECKED` is not True (True since T209, 2026-12-03: the rule's word counts as checked, its readings only where `BAND` draws them); `NEVER_SHOWN` never) and `verified()` (every shown name in `telemetry_readings.VERIFIED`, and `operatormode.CHECKED` while the cell draws an operator part). The only non-telemetry file that imports a telemetry module. The stream's text never reaches the page: a ship's name comes from the reference table, the log, or the fixed word "Ship". |
 | `scdash/riginput.py` | Stage M2, the rig's own buttons, read only; since stage H1 (`design/modes/HID.md`) as USB HID devices (ctypes on cfgmgr32, hid and kernel32; standard library only): the backend interface `find(names)`, `buttons(key)` (a mask, `NOT_YET` or a failure), `release(key)`, `close()`, `fenced`; `HidBackend` (MOZA paths only, by the path's text; opened shared, read only; one overlapped `ReadFile` a poll, the newest report of the watched buttons' report id the state, the watched buttons' changes inside a batch handed on in order (fix round 1); the DLLs loaded at the first `find()` through its `loader` seam, every signature in `_SIGNATURES`; cancelled reads that never complete kept in `_LEAKED`, at most `MAX_LEAKED`; since stage H2 `foreground()`, the foreground window's process id through user32, loaded at the first look through the same seam), `FencedBackend` and `default_backend()` (the fenced one under the tests' `SCDASH_TEST_NO_GAME`), `RigReader` (the thread at `POLL_HZ` 20, lookups every `LOOKUP_SECONDS` while a device is missing, a baseline over `SETTLE_SECONDS` from a device's first state, rising edges of `WATCHED` into a queue of `MAX_PRESSES`, each with its poll's foreground look (stage H2: one look at a poll with an edge, none at any other), the backend closed once at its end; `start`, `stop`, `join`, `take`, `pending`, `status`, and for a measurement only `interval_stats()`) ("The rig's inputs"). `WinmmBackend` is gone (its code: `5f0e1d5`). |
-| `scdash/operatormode.py` | Stage M2, the operator rule (`design/modes/MODES.md` §2), pure: `step()` (the table in its docstring), `Tracker` (`press`, `reset`, `outside` (stage H2: a press made while another window is in front, as `reset`), `model`), `CHECKED` (False: the user's confirmation, for stage M3), `LASER_TRACKING` (False, Q7) and `LASER_START` (unset). Named so because `operator.py` shadowed the standard library's `operator` for any Python started in `scdash/` (seen 2026-12-02). |
+| `scdash/operatormode.py` | Stage M2, the operator rule (`design/modes/MODES.md` §2), pure: `step()` (the table in its docstring), `Tracker` (`press`, `reset`, `outside` (stage H2: a press made while another window is in front, as `reset`), `model`), `CHECKED` (True since T209: the user's flight of 2026-12-03, the mode knob; the missile toggle not settled, task T216), `TOGGLE_REPORTED` (False: the toggle's GUN/MSL flip not yet reported; `test_readouts` fails when MAIN enters `VERIFIED` while it is False, review T212), `LASER_TRACKING` (False, Q7) and `LASER_START` (unset). Named so because `operator.py` shadowed the standard library's `operator` for any Python started in `scdash/` (seen 2026-12-02). |
 | `web/` | The page: `index.html` (the frame `.stage` around `.app`, the regions, the icon sprite, the switcher and the settings gear in the strip's last cell, the desk panel, the fit note and the settings `<dialog>` outside the frame; it links `/theme.css` after `/style.css`), `app.js` (the stream, the one-second timer, the strip, the alerts, one renderer per view in `RENDERERS`, the fit, the rig reference section, the desk panel, `request()` / `window.scdash.post()`, `applyTheme`, the frame's `applyPage`, `writeFitNote` and `drawnScale()`, the settings pop-up's block: `openSettings`, `renderSettings`, `fillSettings`, `sendSetting`, `windowWords`), `style.css` (the design system, every view's arrangement and the rig section's, every page-level query a container query on the frame `page`, and the fit of a forced layout; its `:root` colors are the default base's and the fixed tokens). No framework, nothing from outside. |
 | `config.example.json` | Every setting with its default and an explanation; copied to `data/config.json` to change one. |
 | `scdash/tail.py` | `Follower`: each poll opens the log, compares its first line, reads past the saved offset in pieces of at most 1 MB, closes it. Holds a partial last line; cuts lines over 64 KB. Part adapted from CSR. |
@@ -1339,8 +1368,11 @@ there, review T048). Stale: the band and the balance at opacity .45 and the key'
 service's `verified` over the readings the band shows (`readouts.shown` and `readouts.verified`, called
 by `views.readouts`; [`STATE.md`](STATE.md), "`verified`"), not over every reading the model uses: QT
 counts only while its row is drawn, the jump rule's two only in a jump, VTOL only while its row is,
-the master rule's readings only while the MODE cell draws a master word, the rig's own check only
-while it draws an operator, and the seat and class readings never. The band goes under the "no
+the master rule's readings only while the MODE cell draws a master word and the rule is not yet
+checked in a ship (since 2026-12-03 it is, `readouts.MASTER_RULE_CHECKED`, so they count only as
+Pwr's lamps; 5.0's own reading still counts), the rig's own check only while it draws an operator
+(`operatormode.CHECKED`, True since the same flight), and the seat and class readings never. With
+today's checks the ring stays in a ship for MAIN alone, and for QT or the jump rule while drawn. The band goes under the "no
 connection" banner (`body.is-offline .band`) and stays with the rig reference open. Layout: cells
 wrap whole. Everyday values take one line of 52 px at 1920 wide and two of 48 px at 1080, a VTOL
 ship's too, and since M3's rework (below) so do the longest values measured, with every MODE word.
@@ -3485,7 +3517,8 @@ and the setting since the fix round.
 
 The operator part of the band's coming `MODE` cell (guns, missile, scan, mining, salvage), read from
 the rig's own controls, as the user chose (`design/modes/MODES.md`, Q1): read only, shown only after
-a press in the current seat, cleared at a seat change, marked not yet checked. Built in a worktree
+a press in the current seat, cleared at a seat change, marked not yet checked (until the user's
+flight of 2026-12-03: `operatormode.CHECKED`). Built in a worktree
 (T171) from `.claude/scbot/notes/T164/briefs/M2.brief.md`. Since stage M3 the band's MODE cell draws
 it (`mode.operator`).
 
@@ -3589,9 +3622,11 @@ change moves `_rig_version`, the last of `_board_inputs()`, so the board is rebu
 with the stream held still (review T166 finding 3). The model (`{"operator", "laser"}`, the laser
 null while `operatormode.LASER_TRACKING` is False: the user's Q7, "MINING until checked") goes to
 `board.build` and `board.pick` as `rig` (`_rig_model`; None without a reader) and nowhere else:
-`board.build` puts it in the views' context as `ctx.rig`. `operatormode.CHECKED` is False until the
-user has checked the rule in a ship; True will mean the rule was checked, not that every value is
-right.
+`board.build` puts it in the views' context as `ctx.rig`. `operatormode.CHECKED` is True since the
+user's flight of 2026-12-03 (the mode knob, T209; *Settled since stage 5* above): the rule was
+checked, not that every value is right; and at some point in many knob and toggle presses the cell
+did not reflect the game [user], the case not pinned down (task T216; *Only the user can check*
+above).
 
 **A press made outside the game** (stage H2, HID.md §6, the user's "Show unknown", 2026-12-02; built
 by T189, not yet reviewed). Whether the game takes the stick's and the throttle's buttons while
