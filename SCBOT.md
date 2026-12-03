@@ -137,6 +137,11 @@ at `LIVE\user\client\0\controls\mappings`.
   snapshot, and change the docs when I confirm a change, not while I'm considering one. I don't
   want housekeeping reminders about claiming, retrieving or refitting ships. A step in a plan we
   made, such as fitting a drive I crafted for a ship, is part of the plan and not a reminder.
+- **No checklists for me to follow in game.** I play fullscreen, and written steps mean alt-tabbing
+  again and again. Build things to check themselves: from the game's log, the dashboard's own
+  records, and my Game Bar captures (Win+Alt+PrtScn, which needs no alt-tab). I'll press rig
+  buttons as I play. If one specific input is needed, ask me for it in a line. What can't be
+  known shows as unknown, never as a guess.
 - **When a crash or a bug costs me progress, that's the game's fault.** Read what happened before
   you advise, and suggest a precaution only if it would have changed the outcome.
 - **My ore is for crafting first.** Recommend Pyrometric Chromalysis by default: it gives
