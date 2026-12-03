@@ -202,7 +202,9 @@ Go ahead with these without asking:
   `main`), their branches, the work-in-progress branch on GitHub, and scratch copies;
 - restarting the dashboard's live service (`python dashboard/scdash.py stop`, then `start`) when a
   change needs it, even while it runs: tell me afterwards, since it ends the panel's Claude
-  conversation (it comes back from the panel or `/resume`).
+  conversation (it comes back from the panel or `/resume`). It runs from the working tree, so restart
+  it only when no crew member has unfinished changes in `dashboard/scdash/` or `dashboard/web/`: on
+  2026-12-03 a restart put three builds' unreviewed code live.
 
 Ask me before these:
 
