@@ -254,13 +254,13 @@ def _scan(path):
         return None
     try:
         size = os.fstat(f.fileno()).st_size
-        head = f.read(4096)
+        head = f.read(config.HEAD_BYTES)
         f.seek(max(0, size - TAIL_BYTES))
         tail = f.read(TAIL_BYTES)
     finally:
         f.close()
-    first = head.split(b"\n", 1)[0].rstrip(b"\r")
-    if b"BackupNameAttachment=" not in first:
+    first = _first_line(head)
+    if first is None:
         return None
     m = TS_RE.match(first)
     start = parse_ts(m.group(1).decode()) if m else None
@@ -276,6 +276,34 @@ def _scan(path):
     return {"session": session_id(first), "file": path.name, "start": start, "end": end,
             "length_s": (end - start) if (start is not None and end is not None) else None,
             "size": size, "ended": ended, "current": path.name == "Game.log"}
+
+
+def _first_line(head):
+    """A session log's first line, from the first `config.HEAD_BYTES` of the file, or None when the
+    line carries no `BackupNameAttachment=` (`--list` and the lookup by name make the same test)."""
+    first = head.split(b"\n", 1)[0].rstrip(b"\r")
+    return first if b"BackupNameAttachment=" in first else None
+
+
+def _current_name(path):
+    """The name the current Game.log's backup will take, 'Game <session>.log', read from its first
+    line as `--list` reads it (the first 4 KB, opened shared, so a game writing the log changes
+    nothing), or None: no file, or a first line that names no session (an emptied log, or one
+    whose first line is still half written: `session_id` needs the closing quote). Every backup's
+    name is 'Game <session of its first line>.log' [seen: all 38 in logbackups, 2026-12-02]."""
+    try:
+        f = open_shared(path)
+    except OSError:
+        return None
+    try:
+        head = f.read(config.HEAD_BYTES)
+    finally:
+        f.close()
+    first = _first_line(head)
+    if first is None:
+        return None
+    sid = session_id(first)
+    return "Game %s.log" % sid if sid.startswith("Build(") else None
 
 
 def render_list(rows, tz=None):
@@ -297,18 +325,36 @@ def rows_json(rows, tz=None):
 
 
 def find_log(arg, live):
-    """A path, or a piece of a backup's name such as '26 Nov 26 (15 11 12)'."""
+    """A path, or a piece of a session's name such as '26 Nov 26 (15 11 12)': a backup in
+    logbackups, or the current Game.log when the name its backup will take matches (T193: a
+    session stays Game.log until the next launch moves it to logbackups).
+
+    A backup and Game.log of the same session can both be there only at the next launch: the game
+    then copies the log to a new file in logbackups and empties Game.log for the new session (each
+    backup's creation time equals the next session's first-line time to the second, and its
+    last-write time is older [seen 2026-12-02, inferred from the file times of all 38 backups]).
+    The backup is then the one found: it is the file that stays, and Game.log is emptied next.
+    During the copy itself the backup can still be unfinished, for a moment at a launch. Game.log's
+    first line is read before the backups are listed, so a copy made in between still finds the
+    session: the copy holds the old session, so it is made before the log is emptied [inferred].
+    The log growing changes nothing: only its first line is read."""
     p = Path(arg)
     if p.exists():
         return p
     if live is not None:
+        gl = config.game_log(live)
+        current = _current_name(gl)
         d = config.backups_dir(live)
+        names = []
         if d.is_dir():
-            hits = sorted(n for n in os.listdir(d) if arg in n and n.startswith("Game "))
-            if len(hits) == 1:
-                return d / hits[0]
-            if len(hits) > 1:
-                raise SystemExit("More than one log matches %r:\n  %s" % (arg, "\n  ".join(hits)))
+            names = sorted(n for n in os.listdir(d) if arg in n and n.startswith("Game "))
+        hits = [(d / n, n) for n in names]
+        if current is not None and arg in current and current not in names:
+            hits.append((gl, "Game.log (%s)" % clean_text(current[len("Game "):-len(".log")])))
+        if len(hits) == 1:
+            return hits[0][0]
+        if len(hits) > 1:
+            raise SystemExit("More than one log matches %r:\n  %s" % (arg, "\n  ".join(s for _, s in hits)))
     raise SystemExit("No log found for %r" % arg)
 
 

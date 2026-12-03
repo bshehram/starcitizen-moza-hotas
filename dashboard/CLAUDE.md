@@ -363,7 +363,7 @@ python dashboard/tests/run_parallel.py                  # the whole suite, in pa
 python dashboard/tests/run_parallel.py -p "test_page*.py"   # some files, in parallel
 python -m unittest discover -s dashboard/tests -p test_cli.py   # one file; without -p, the whole suite in one process
 python dashboard/scdash.py timeline                     # the current Game.log
-python dashboard/scdash.py timeline "26 Nov 26 (15 11 12)"   # a backup, by a piece of its name
+python dashboard/scdash.py timeline "26 Nov 26 (15 11 12)"   # a session by a piece of its name: a backup, or Game.log until the next launch
 python dashboard/scdash.py timeline <log> --json        # the same as data; --all adds minor lines
 python dashboard/scdash.py timeline --list --since 2026-11-26   # sessions: local start, length, how it ended
 ```
@@ -414,7 +414,9 @@ T113, its review's findings 1 and 2 fixed by T141):
 
 `--list` reads only each file's first 4 KB and last 64 KB (`<SystemQuit>` was always in the last
 714 bytes), so it lists all 409 backups in about 0.2 s. A `PSOCacheGen ...log` is skipped by name:
-its first line looks like a session's. `tests/test_reference.py` belongs to the agent that builds
+its first line looks like a session's. A lookup by name (`timeline "<piece>"`, and `replay`) reads
+the current Game.log's first line the same way, so a session is found while it is still Game.log;
+a backup of the same session, there only while the next launch copies the log, wins (T193). `tests/test_reference.py` belongs to the agent that builds
 `reference/`.
 
 The suite is 1615 tests (counted, not run, with T098's second fix round on its tree on 201559f, 2026-11-30; its last whole run was 1611 in 1681 s) and took 6 to 31 min with the

@@ -1,6 +1,7 @@
 """The timeline command: its text and JSON, the session list, the PSOCacheGen skip, and the
 `scdash.py` beside `scdash/` import trap (run from the project root and from inside dashboard/)."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -184,6 +185,117 @@ class SessionListTest(unittest.TestCase):
         r = pipeline.LogReader("x.log", lib.NAMES, opener=mem.opener)
         r.poll()
         self.assertEqual(build_summary(r.state, complete=True)["ended"]["how"], "no quit line (crash or kill)")
+
+
+class FindByNameTest(unittest.TestCase):
+    """T193: a piece of a session's name finds the current Game.log too, by the name its backup will
+    take, read from its first line as `--list` reads it: a session stays Game.log until the next
+    launch moves it to logbackups. Each LIVE folder here is a temporary one."""
+
+    BACKUP = "Game Build(13220821) 26 Nov 26 (15 11 12).log"     # run_a.log's session
+    CURRENT = "Build(13220821) 21 Nov 26 (11 15 16)"             # menu_return.log's session
+
+    def make_live(self, d, game_log=None, backups=(("run_a.log", BACKUP),)):
+        if backups is not None:
+            (d / "logbackups").mkdir()
+            for sample, name in backups:
+                shutil.copy(lib.sample_path(sample), d / "logbackups" / name)
+        if game_log is not None:
+            lib.write(d / "Game.log", game_log)
+        return d
+
+    def assert_not_found(self, arg, live):
+        with self.assertRaises(SystemExit) as cm:
+            timeline.find_log(arg, live)
+        self.assertEqual(cm.exception.code, "No log found for %r" % arg)
+
+    def test_the_current_game_log_by_a_piece_of_its_name(self):
+        with lib.TempDir() as d:
+            live = self.make_live(d, lib.sample_bytes("menu_return.log"))
+            self.assertEqual(timeline.find_log("21 Nov 26 (11 15 16)", live), live / "Game.log")
+            self.assertEqual(timeline.find_log("Game %s.log" % self.CURRENT, live), live / "Game.log")
+            reader, sm = timeline.run(timeline.find_log("21 Nov 26 (11 15 16)", live), lib.NAMES)
+            self.assertEqual(sm["session"], self.CURRENT)
+            # a backup is found as before, and a name that matches nothing is still not found
+            self.assertEqual(timeline.find_log("26 Nov 26 (15 11 12)", live), live / "logbackups" / self.BACKUP)
+            self.assert_not_found("01 Jan 26 (00 00 00)", live)
+
+    def test_with_no_logbackups_folder(self):
+        with lib.TempDir() as d:
+            live = self.make_live(d, lib.sample_bytes("menu_return.log"), backups=None)
+            self.assertEqual(timeline.find_log("21 Nov 26 (11 15 16)", live), live / "Game.log")
+            self.assert_not_found("26 Nov 26 (15 11 12)", live)
+
+    def test_with_no_game_log(self):
+        with lib.TempDir() as d:
+            live = self.make_live(d)
+            self.assertEqual(timeline.find_log("26 Nov 26 (15 11 12)", live), live / "logbackups" / self.BACKUP)
+            self.assert_not_found("21 Nov 26 (11 15 16)", live)
+
+    def test_a_backup_of_the_same_session_is_the_one_found(self):
+        """Both are there only at the next launch, when the game copies the log to a new file in
+        logbackups and then empties Game.log [seen 2026-12-02, inferred from the backups' file
+        times]: the backup is the file that stays, so it is the one found."""
+        with lib.TempDir() as d:
+            name = "Game %s.log" % self.CURRENT
+            live = self.make_live(d, lib.sample_bytes("menu_return.log"),
+                                  backups=(("run_a.log", self.BACKUP), ("menu_return.log", name)))
+            self.assertEqual(timeline.find_log("21 Nov 26 (11 15 16)", live), live / "logbackups" / name)
+
+    def test_a_piece_that_matches_a_backup_and_game_log_names_both(self):
+        with lib.TempDir() as d:
+            live = self.make_live(d, lib.sample_bytes("menu_return.log"))
+            with self.assertRaises(SystemExit) as cm:
+                timeline.find_log("Nov 26", live)
+            self.assertEqual(cm.exception.code.splitlines(),
+                             ["More than one log matches 'Nov 26':", "  " + self.BACKUP,
+                              "  Game.log (%s)" % self.CURRENT])
+
+    def test_a_game_log_whose_first_line_names_no_session(self):
+        first = b'<2026-11-21T19:15:24.592Z> BackupNameAttachment=" Build(13220821) 21 Nov 26 (11 15 16)"  -- used by backup system\r\n'
+        cases = {
+            "emptied": b"",
+            "first line half written": first[:first.index(b' 16)"')],   # no closing quote yet
+            "the name on the second line": b"<2026-11-21T19:15:24.592Z> Log started\r\n" + first,
+            "the name past the first 4 KB": b"<2026-11-21T19:15:24.592Z> " + b"x" * 5000 + first,
+        }
+        for case, data in cases.items():
+            with self.subTest(case), lib.TempDir() as d:
+                live = self.make_live(d, data)
+                self.assert_not_found("21 Nov 26 (11 15", live)
+                self.assert_not_found("log-", live)        # session_id's fallback is no session name
+        with lib.TempDir() as d:                                   # the same first line, whole
+            live = self.make_live(d, first)
+            self.assertEqual(timeline.find_log("21 Nov 26 (11 15", live), live / "Game.log")
+
+    def test_a_log_the_game_is_still_writing_gives_the_same_answer(self):
+        """The file held open for writing, as the game holds it, and growing between lookups."""
+        data = lib.sample_bytes("menu_return.log")
+        quit_at = data.index(b"<SystemQuit>")
+        cuts = [200, 4000, 4096, 30000, quit_at - 40]
+        with lib.TempDir() as d:
+            live = self.make_live(d)
+            with open(live / "Game.log", "wb", buffering=0) as game:
+                done = 0
+                for cut in cuts:
+                    game.write(data[done:cut])
+                    done = cut
+                    self.assertEqual(timeline.find_log("21 Nov 26 (11 15 16)", live), live / "Game.log", cut)
+                reader, sm = timeline.run(live / "Game.log", lib.NAMES)
+                self.assertEqual(sm["ended"]["how"], "running")
+                game.write(data[done:])
+                self.assertEqual(timeline.find_log("21 Nov 26 (11 15 16)", live), live / "Game.log")
+
+    def test_the_command_line_finds_the_current_session(self):
+        with lib.TempDir() as d:
+            live = self.make_live(d, lib.sample_bytes("menu_return.log"))
+            for args, extra in ((["--live", str(live)], {}), ([], {"SCDASH_LIVE": str(live)})):
+                env = dict(os.environ, **extra)
+                out = subprocess.run([sys.executable, "dashboard/scdash.py", "timeline", "21 Nov 26 (11 15 16)"] + args,
+                                     cwd=str(lib.DASHBOARD.parent), capture_output=True, text=True,
+                                     encoding="utf-8", timeout=60, env=env)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                self.assertIn("Session   %s" % self.CURRENT, out.stdout)
 
 
 class CommandLineTest(unittest.TestCase):

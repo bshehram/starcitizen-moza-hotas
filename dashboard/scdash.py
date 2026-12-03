@@ -65,7 +65,8 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="command", required=True)
 
     tl = sub.add_parser("timeline", help="print a compact account of one log, or list the sessions")
-    tl.add_argument("log", nargs="?", help="a log file, or a piece of a backup's name (default: LIVE\\Game.log)")
+    tl.add_argument("log", nargs="?", help="a log file, or a piece of a session's name: a backup's, or the "
+                                           "current Game.log's (default: LIVE\\Game.log)")
     tl.add_argument("--json", action="store_true", help="the same as data")
     tl.add_argument("--all", action="store_true", help="also the minor events (zones, menus, storage)")
     tl.add_argument("--list", action="store_true", help="list the sessions in logbackups and Game.log")
@@ -94,7 +95,8 @@ def main(argv=None):
     ss.add_argument("--json", action="store_true", help="the same as data, for scripts")
 
     rp = sub.add_parser("replay", help="serve the dashboard from a past log, at speed, on a port of its own")
-    rp.add_argument("log", help="a log file, or a piece of a backup's name such as \"26 Nov 26 (15 11 12)\"")
+    rp.add_argument("log", help="a log file, or a piece of a session's name (a backup's, or the current "
+                                "Game.log's) such as \"26 Nov 26 (15 11 12)\"")
     speed = rp.add_mutually_exclusive_group()
     speed.add_argument("--speed", type=float, help="how many times faster than it was played")
     speed.add_argument("--minutes", type=float, default=1.5,
@@ -104,7 +106,7 @@ def main(argv=None):
     rp.add_argument("--keep", action="store_true", help="keep the temporary data folder")
     rp.add_argument("--terminal", action="store_true", help="lay the page out with the terminal region")
     rp.add_argument("--exit-at-end", action="store_true", help="stop when the log has been fed")
-    rp.add_argument("--live", help="the game's LIVE folder, to find a backup by name")
+    rp.add_argument("--live", help="the game's LIVE folder, to find a session by name")
     rp.add_argument("--plan", help="a plan.json to replay with (copied into the replay's own folder; "
                                    "for example dashboard/plan.example.json). Without it there is no plan")
     _base_args(rp)

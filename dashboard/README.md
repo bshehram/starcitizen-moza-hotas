@@ -64,7 +64,7 @@ Run these from the repo's root folder (Python 3; the set-up list at the end says
 
 ```sh
 python dashboard/scdash.py timeline                           # the current Game.log
-python dashboard/scdash.py timeline "26 Nov 26 (15 11 12)"    # an older session, by part of its name
+python dashboard/scdash.py timeline "26 Nov 26 (15 11 12)"    # a session, by part of its name (the current one too)
 python dashboard/scdash.py timeline --list --since 2026-11-26 # the sessions since a date
 python dashboard/scdash.py timeline --json                    # the same as data
 python dashboard/tests/run_parallel.py                        # the tests, several at once (about four minutes)

@@ -449,9 +449,9 @@ came up in the right order. Say what the evidence can't show. Read the dashboard
 entry are what I told the dashboard's Claude in play, each counted as told by me. Then update
 memory and the page in the same turn. Start from the repo's own reader instead of writing a scratch parser:
 `python dashboard/scdash.py timeline --list --since <date>` lists the sessions with their local
-start, length and how each ended, and `python dashboard/scdash.py timeline <part of a backup's
-name>` prints one session's timeline. It shows what its parser knows; go to the raw log for
-anything it leaves out.
+start, length and how each ended, and `python dashboard/scdash.py timeline <part of a session's
+name>` (a backup, or Game.log until the next launch) prints one session's timeline. It shows
+what its parser knows; go to the raw log for anything it leaves out.
 
 **Changing a binding.** `CLAUDE.md` §10.3 has the workflow. The change is done when all of this
 is true:
