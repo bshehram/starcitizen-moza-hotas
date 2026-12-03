@@ -417,5 +417,155 @@ class BurstOwnerTest(unittest.TestCase):
         self.assertIsNone(st._body_id)
 
 
+SOLD = "Sold ore to the refinery (what and for how much is not logged)"
+REFUSED = "Ore not sold to the refinery: the sale did not go through (InvalidQuantityError)"
+MARKER = "UnattendedVehicleMarker_900000000021"
+
+
+class KioskMarkerTest(unittest.TestCase):
+    """T215, from the log checks of 2026-12-03 (T213): samples/kiosk_marker.log, sanitized from the
+    session of that morning. At MIC-L1 the user pressed "sell to refinery" twice: the first request
+    went through (no answer line), the second was refused (`RmToken_RefineryTransactionResponse ...
+    result[InvalidQuantityError] type[Selling]`), and both were taken for sales. Then the Golem OX
+    jumped to `UnattendedVehicleMarker_<id>`, the marker of the user's parked Liberator, which was
+    shown as a raw code with its id. The sample's marker id is its Liberator's invented id plus one,
+    as in the real log (the sanitizer numbers ids in the order it meets them, so that relation was
+    put back by hand: ...020 and ...021)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.r = read("kiosk_marker.log")
+        cls.st = cls.r.state
+
+    def texts(self, kind=None):
+        return [x["text"] for x in self.r.all_lines if kind is None or x["kind"] == kind]
+
+    # ---- the refused request
+
+    def test_a_refused_refinery_request_is_not_a_sale(self):
+        self.assertEqual([(t["kind"], t["result"]) for t in self.st.trade],
+                         [("refinery_sell", None), ("refinery_sell", "InvalidQuantityError")])
+        self.assertEqual(self.texts("refinery_sell"), [SOLD, REFUSED])
+
+    def test_the_refusal_changes_its_request_s_line_in_place(self):
+        """No line of its own: the request's line is handed out again with the same id and a new
+        `rev`, as a jump's line is when its route arrives."""
+        st = State(lib.NAMES)
+        out = {}
+        for ev in self.r.events:
+            lines = st.apply(ev)
+            if ev.kind in ("refinery_sell", "refinery_result"):
+                out.setdefault(ev.kind, []).append([(x["id"], x["rev"], x["text"]) for x in lines])
+        asks, answers = out["refinery_sell"], out["refinery_result"]
+        self.assertEqual([a[0][1:] for a in asks], [(0, SOLD), (0, SOLD)])
+        self.assertEqual(answers, [[(asks[1][0][0], 1, REFUSED)]])
+
+    def answered(self, *after):
+        """A request at t=10, then `after`: events built from the sample's shapes."""
+        evs = [E.SessionStart("s", 0, 0.0, "s", None, None), E.RefinerySell("s", 1, 10.0, "SCShop_RefineryAdmin_ORE")]
+        evs += [e for e in after]
+        st = build_state(evs, lib.NAMES)
+        return st.trade[-1]["result"], [x["text"] for x in st.feed if x["kind"] == "refinery_sell"]
+
+    def test_which_answer_counts(self):
+        res = lambda t, result="InvalidQuantityError", trade="Selling": E.RefineryResult("s", 2, t, result, trade)
+        self.assertEqual(self.answered(res(10.5)), ("InvalidQuantityError", [REFUSED]))
+        self.assertEqual(self.answered(res(10.5, trade=None)), ("InvalidQuantityError", [REFUSED]))
+        self.assertEqual(self.answered(res(10.5, result="Success")), ("Success", [SOLD]))
+        self.assertEqual(self.answered(res(10.0 + 120)), (None, [SOLD]), "two minutes later: not its answer")
+        self.assertEqual(self.answered(res(10.0 + 119)), ("InvalidQuantityError", [REFUSED]), "inside two minutes")
+        self.assertEqual(self.answered(res(10.5, trade="Buying")), (None, [SOLD]), "not a sale's answer")
+        st = build_state([E.SessionStart("s", 0, 0.0, "s", None, None), res(10.5)], lib.NAMES)
+        self.assertEqual((st.trade, [x["text"] for x in st.feed if x["kind"] != "session_start"]), ([], []),
+                         "an answer to nothing changes nothing")
+        # The newest request still unanswered gets it; one answer per request.
+        evs = [E.SessionStart("s", 0, 0.0, "s", None, None),
+               E.RefinerySell("s", 1, 10.0, "SCShop_RefineryAdmin_ORE"), res(10.5),
+               E.RefinerySell("s", 3, 20.0, "SCShop_RefineryAdmin_ORE"),
+               E.RefinerySell("s", 4, 30.0, "SCShop_RefineryAdmin_ORE"), E.RefineryResult("s", 5, 30.4, "InvalidQuantityError", "Selling")]
+        st = build_state(evs, lib.NAMES)
+        self.assertEqual([t["result"] for t in st.trade], ["InvalidQuantityError", None, "InvalidQuantityError"])
+        self.assertEqual([x["text"] for x in st.feed if x["kind"] == "refinery_sell"], [REFUSED, SOLD, REFUSED])
+        # A later answer when the newest is answered goes nowhere: never back to an older request.
+        st = build_state(evs + [E.RefineryResult("s", 6, 30.5, "InvalidQuantityError", "Selling")], lib.NAMES)
+        self.assertEqual([t["result"] for t in st.trade], ["InvalidQuantityError", None, "InvalidQuantityError"])
+        # So many requests are remembered for an answer, no more.
+        st = build_state([E.SessionStart("s", 0, 0.0, "s", None, None)]
+                         + [E.RefinerySell("s", 1 + k, 10.0 + k, "SCShop_RefineryAdmin_ORE") for k in range(25)], lib.NAMES)
+        self.assertEqual(len(st._refinery_asks), 10)
+
+    def test_an_answer_logged_twice_never_reaches_the_sale_before(self):
+        """Review T224, finding 1: the sample's refusal line logged twice, 1 ms apart (not seen in
+        41 logs; a failure by reasoning). Only the newest request is refused: the 10:51:37 sale
+        that went through stays a sale, and the timeline still counts it."""
+        lines = lib.sample_path("kiosk_marker.log").read_bytes().splitlines(True)
+        out = []
+        for ln in lines:
+            out.append(ln)
+            if b"RmToken_RefineryTransactionResponse" in ln:
+                out.append(ln.replace(b"18:51:48.331Z", b"18:51:48.332Z"))
+        with lib.TempDir() as d:
+            path = d / "Game.log"
+            path.write_bytes(b"".join(out))
+            r = pipeline.read_whole(path, lib.NAMES)
+        self.assertEqual(len(out), len(lines) + 1)
+        self.assertEqual([e.kind for e in r.events].count("refinery_result"), 2)
+        self.assertEqual([(t["kind"], t["result"]) for t in r.state.trade],
+                         [("refinery_sell", None), ("refinery_sell", "InvalidQuantityError")])
+        self.assertEqual([x["text"] for x in r.all_lines if x["kind"] == "refinery_sell"], [SOLD, REFUSED])
+
+    # ---- the parked ship's marker
+
+    def test_the_marker_is_named_for_the_ship_it_stands_for(self):
+        texts = self.texts()
+        self.assertIn("Quantum target: your parked Anvil Liberator, from MIC L1, fuel estimate 0", texts)
+        self.assertIn("Arrived at your parked Anvil Liberator", texts)
+        self.assertEqual(self.st.places[-1]["code"], MARKER)
+        self.assertEqual(self.st.place_word(MARKER), "your parked Anvil Liberator")
+        self.assertEqual(self.st.place_word(MARKER, short=True), "your parked Anvil Liberator")
+        d = self.st.to_dict()
+        self.assertEqual((d["location"]["name"], d["location"]["short"]),
+                         ("your parked Anvil Liberator", "your parked Anvil Liberator"))
+        self.assertEqual(d["places"][-1]["name"], "your parked Anvil Liberator")
+
+    def test_the_marker_s_id_is_never_in_a_text(self):
+        self.assertNotIn(MARKER, self.st.unmapped(), "a marker is not a place the names table lacks")
+        for text in self.texts():
+            self.assertNotIn("900000000021", text)
+            self.assertNotIn("Unattended", text)
+        d = self.st.to_dict()
+        sm = build_summary(self.st, True, None)
+        shown = ([d["location"]["name"], d["location"]["short"]] + [p["name"] for p in d["places"]]
+                 + [p["name"] for p in sm["places"]] + [sm["jumps"][-1]["target"]["name"]])
+        self.assertEqual(shown[-1], "your parked Anvil Liberator", "the summary's jump")
+        for text in shown:
+            self.assertNotIn("900000000021", text)
+            self.assertNotIn("Unattended", text)
+
+    def test_a_marker_of_a_ship_this_state_never_saw_is_your_parked_ship(self):
+        st = build_state([E.SessionStart("s", 0, 0.0, "s", None, None),
+                          E.QuantumTarget("s", 1, 10.0, "DRAK_Golem_OX", "900000000007", "UnattendedVehicleMarker_900000000031"),
+                          E.QuantumArrived("s", 2, 30.0, "DRAK_Golem_OX", "900000000007")], lib.NAMES)
+        self.assertEqual([x["text"] for x in st.feed][-2:],
+                         ["Quantum target: your parked ship", "Arrived at your parked ship"])
+        self.assertEqual(lib.NAMES.name("UnattendedVehicleMarker_900000000031"), "your parked ship")
+        self.assertTrue(lib.NAMES.dynamic("UnattendedVehicleMarker_900000000031"))
+        self.assertEqual(st.unmapped(), [])
+        # the id one below is the OX's own: it is named for it (the jump is from the OX itself, so
+        # this is only the rule, not a case seen)
+        st = build_state([E.SessionStart("s", 0, 0.0, "s", None, None),
+                          E.QuantumTarget("s", 1, 10.0, "DRAK_Golem_OX", "900000000007", "UnattendedVehicleMarker_900000000008")],
+                         lib.NAMES)
+        self.assertEqual(st.feed[-1]["text"], "Quantum target: your parked Drake Golem OX")
+
+    def test_only_the_marker_shape_is_read_as_one(self):
+        from scdash.names import marker_vehicle
+        self.assertEqual(marker_vehicle("UnattendedVehicleMarker_900000000021"), "900000000020")
+        for code in ("UnattendedVehicleMarker_", "UnattendedVehicleMarker_x1", "UnattendedVehicleMarker_0",
+                     "LOC_RR_S4_L1", None, "", "xUnattendedVehicleMarker_12", "UnattendedVehicleMarker_12 ",
+                     "UnattendedVehicleMarker_" + "9" * 31):
+            self.assertIsNone(marker_vehicle(code), code)
+
+
 if __name__ == "__main__":
     unittest.main()

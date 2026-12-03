@@ -496,6 +496,25 @@ class Closing(GameCase):
         self.fake.wait(proc, "closed", 15)
         self.assertLess(time.monotonic() - t0, 4.0, "the close waited for the next process check")
 
+    def test_t215_a_window_that_closes_at_once_is_seen_gone_within_seconds_not_15(self):
+        """T215: the live service's CLOSE_CHECK_SECONDS (15 s), not the tests' 1.5 s. A stand-in that
+        closes on WM_CLOSE is seen gone within a few seconds of the request; before, the one look
+        made 15 s after it was the first, and the log said "has closed" 15.0 s after (2026-12-03,
+        twice)."""
+        svc, probe = self.service(close=0.02)
+        svc.gamewin.CLOSE_CHECK_SECONDS = window.GameWindow.CLOSE_CHECK_SECONDS
+        self.assertEqual(svc.gamewin.CLOSE_CHECK_SECONDS, 15.0)
+        probe.on = True
+        proc = self.owned(svc)
+        probe.on = False
+        self.fake.wait(proc, "closed", 20)
+        t0 = time.monotonic()
+        self.fake.wait(proc, "exited", 10)
+        self.assertTrue(h.wait_until(lambda: "has closed" in self.win(svc)["last"], 20, 0.05), self.win(svc))
+        self.assertLess(time.monotonic() - t0, 5.0, "seen gone within seconds of going")
+        self.assertRegex(self.win(svc)["last"], r"has closed, \d+\.\d s after the close request$")
+        self.assertIsNone(self.win(svc)["own"])
+
     def test_a_browser_that_stays_is_left_alone_and_forgotten(self):
         self.fake.behave(lockfile=True, page=True, ignore_close=True)
         svc, probe = self.service(close=0.02)
@@ -2065,6 +2084,135 @@ def with_game_problems(source, name="<test>"):
                 if kw.arg == "with_game" and not (isinstance(kw.value, ast.Constant) and kw.value.value == "off"):
                     problems.append("%s:%d (keyword)" % (name, node.lineno))
     return problems
+
+
+@unittest.skipUnless(winutil.IS_WINDOWS, "Windows")
+class CloseSeen(unittest.TestCase):
+    """T215 (the log checks of 2026-12-03, T208 and T213): twice the window "closed" exactly 15.0 s
+    after it was asked to, 8:11:57.18 to 8:12:12.22 AM and 11:01:05.97 to 11:01:20.97 AM, where stage
+    L1 promises 5 to 10 s after the RSI Launcher's exit. The 15 s was the one look made
+    CLOSE_CHECK_SECONDS after the close request, not the window: the request itself went out in the
+    turn the launcher's exit was taken, 5 to 10 s after its last process ended, and when the window
+    went was never looked at. Now a look every CLOSE_LOOK_SECONDS until it has gone (its process, or
+    its windows), at most CLOSE_CHECK_SECONDS, so the line comes within a second and says when.
+    `GameWindow` alone on a simulated clock, its turns at the times `next_due()` gives; nothing
+    reaches Windows (the process table and the window count are the test's)."""
+
+    def setUp(self):
+        self.mono = Mono()
+        self.gw = game_window(self.mono)
+        self.gw._own = dict(REC)
+        self.alive, self.shown, self.counted = True, 1, []
+        self.gw.browser_windows = lambda pids: (self.counted.append(tuple(pids)), self.shown if self.alive else 0)[1]
+        self.at = {}                                          # note -> the time it was written
+        info = self.gw.log.info
+        self.gw.log.info = lambda fmt, *a: (self.at.setdefault(fmt % a, self.mono.t), info(fmt, *a))[1]
+
+    def table(self):
+        return [(REC["pid"], "msedge.exe", 50.0)] if self.alive else []
+
+    def close(self, n=1):
+        with mock.patch.object(winutil, "process_table", side_effect=self.table), \
+                mock.patch.object(winutil, "close_windows", return_value=n):
+            self.gw._close(dict(REC), "launcher")
+        self.asked = self.mono.t
+
+    def turns(self, until, stop=None):
+        with mock.patch.object(winutil, "process_table", side_effect=self.table):
+            while True:
+                due = self.gw.next_due()
+                if due is None or due > until:
+                    self.mono.t = max(self.mono.t, until)
+                    return False
+                self.mono.t = due
+                self.gw.tick()
+                if stop is not None and stop():
+                    return True
+
+    def ends(self):
+        return [x for x in notes(self.gw) if "has closed" in x or "left alone" in x]
+
+    def test_a_window_that_goes_is_seen_gone_within_a_second_and_the_line_says_when(self):
+        for phase in (0.0, 0.3, 0.99, 1.0, 1.01, 4.5, 13.99, 14.5):
+            with self.subTest(phase=phase):
+                self.setUp()
+                self.close()
+                self.turns(self.asked + phase)
+                self.assertEqual(self.ends(), [])
+                self.alive = False                                # its process ends: the window went with it
+                self.assertTrue(self.turns(self.asked + phase + 5, self.ends), "seen")
+                line = self.ends()[0]
+                seen = self.at[line] - self.asked
+                self.assertTrue(phase < seen <= phase + 1.0, "%g s, gone at %g" % (seen, phase))
+                self.assertEqual(line, "window: the window it opened (Edge, pid %d) has closed, %.1f s after the close "
+                                       "request" % (REC["pid"], seen))
+                self.assertIsNone(self.gw._own)
+                self.assertIsNone(self.gw.next_due(), "no more looks")
+                self.turns(self.asked + 30)
+                self.assertEqual(len(self.ends()), 1)
+
+    def test_its_window_gone_counts_while_its_process_still_ends(self):
+        self.close()
+        self.turns(self.asked + 2.5)
+        self.shown = 0                                        # the window gone, the browser still shutting down
+        self.assertTrue(self.turns(self.asked + 10, self.ends))
+        self.assertEqual(self.at[self.ends()[0]] - self.asked, 3.0)
+        self.assertIn("has closed, 3.0 s after the close request", self.ends()[0])
+        self.assertEqual(set(self.counted), {(REC["pid"],)}, "only its own process's windows are counted")
+
+    def test_a_browser_that_stays_is_looked_at_each_second_then_left_alone_once_at_15_s(self):
+        self.close()
+        self.assertFalse(self.turns(self.asked + 14.99, self.ends))
+        self.assertEqual(len(self.counted), 14, "a look each second")
+        self.assertTrue(self.turns(self.asked + 15.0, self.ends))
+        self.assertEqual(self.ends(), ["window: the browser it opened (Edge, pid %d) still runs 15 s after the close "
+                                       "request: left alone" % REC["pid"]])
+        self.assertIsNone(self.gw._own)
+        self.assertIsNone(self.gw.next_due())
+
+    def test_with_no_window_asked_only_its_process_ending_counts(self):
+        """`close_windows` found no window to post to: a process showing none is not a window that
+        closed (it was not asked); its end is."""
+        self.shown = 0
+        self.close(n=0)
+        self.assertFalse(self.turns(self.asked + 6.5, self.ends))
+        self.alive = False
+        self.assertTrue(self.turns(self.asked + 8, self.ends))
+        self.assertIn("has closed, 7.0 s after the close request", self.ends()[0])
+        self.assertEqual(self.counted, [], "its windows are not counted")
+
+    def test_a_window_count_that_fails_leaves_its_process_to_tell(self):
+        self.gw.browser_windows = lambda pids: None
+        self.close()
+        self.assertFalse(self.turns(self.asked + 3.5, self.ends))
+        self.alive = False
+        self.assertTrue(self.turns(self.asked + 5, self.ends))
+        self.gw.browser_windows = mock.Mock(side_effect=OSError("no"))
+        self.gw._own = dict(REC)
+        self.alive = True
+        self.close()
+        # a count that raises counts for nothing, and is no fault of the look
+        self.assertFalse(self.turns(self.asked + 3.5, lambda: len(self.ends()) > 1))
+        self.assertEqual(self.gw.browser_windows.call_count, 3)
+        self.alive = False
+        self.assertTrue(self.turns(self.asked + 5, lambda: len(self.ends()) > 1))
+        self.assertIn("has closed, 4.0 s after the close request", self.ends()[1])
+
+    def test_a_newer_close_takes_the_looks_over(self):
+        """T037 finding 3 kept: a look is for the record its close went to. A window B opened and
+        closed while A's looks still run: B's looks replace A's (A was forgotten when B was opened)."""
+        self.close()
+        b = dict(REC, pid=434343, created=60.0)
+        self.gw._own = dict(b)
+        self.turns(self.asked + 2.0)
+        with mock.patch.object(winutil, "process_table", return_value=[(b["pid"], "msedge.exe", 60.0)]), \
+                mock.patch.object(winutil, "close_windows", return_value=1):
+            self.gw._close(dict(b), "game")
+        self.turns(self.asked + 20)                           # A still runs; B is not in the table: gone
+        self.assertEqual(self.ends(), ["window: the window it opened (Edge, pid %d) has closed, 1.0 s after the close "
+                                       "request" % b["pid"]])
+        self.assertIsNone(self.gw._own)
+        self.assertIsNone(self.gw.next_due())
 
 
 class LayoutWithTheGame(unittest.TestCase):

@@ -46,7 +46,7 @@ from collections import deque
 from . import config
 from . import law
 from . import refdata
-from .names import LocationNames, norm
+from .names import LocationNames, marker_vehicle, norm
 from .words import clean_all, clean_text, compatible, duration, fit, iso, money, scu, ship_class
 
 ALERT, MAJOR, MINOR = "alert", "major", "minor"
@@ -88,6 +88,12 @@ GAME_STATES = ("not_running", "menu", "in_game", "ended")
 ACTIVE_KINDS = {"quantum_target", "seat_left", "channel_joined", "ship_retrieved", "shop_buy",
                 "shop_sell", "hangar_queue", "commodity_sell", "commodity_buy", "rental",
                 "refinery_sell"}
+
+# T215: a refinery kiosk's answer belongs to the newest request still unanswered no older than this
+# (the one answer seen came 0.46 s after its request; a shop's answer is looked for as far back), and
+# so many requests are remembered for it.
+REFINERY_ANSWER_SECONDS = 120.0
+REFINERY_ASKS = 10
 
 # Names that are not anyone's, when a killer or an actor is logged [my reasoning]; "you" is the
 # word the law notices put where the user is ("... against you").
@@ -270,6 +276,7 @@ class State:
         self.hangar = {"queue": None, "ready": None, "waits": []}
         self.refinery = []
         self.trade = []
+        self._refinery_asks = []                    # T215: (trade row, feed line) of the last requests to sell to a refinery
         self.blueprints = []
         self.health = {"status": "ok", "t": None, "injuries": []}
         self._incident = None
@@ -350,7 +357,17 @@ class State:
     # ------------------------------------------------------------------ helpers
 
     def _place(self, code):
-        return self.names.name(code) if code else "somewhere unknown"
+        return self.place_word(code) if code else "somewhere unknown"
+
+    def place_word(self, code, short=False):
+        """A location code in words: the names table's name (`short`: its short form), except
+        that a parked ship's marker (names.MARKER_PREFIX) is named for the ship it stands for when
+        this state has seen that ship ("your parked Anvil Liberator"), else "your parked ship".
+        Never the marker's id (T215)."""
+        vid = marker_vehicle(code)
+        if vid is not None and vid in self.vehicles:
+            return "your parked %s" % self._ship_word(vid)
+        return self.names.short(code) if short else self.names.name(code)
 
     def _mine(self, name):
         """Is this name the user's? Before the login line (a log fragment) any name counts."""
@@ -1811,8 +1828,36 @@ class State:
         return MAJOR, "Bought %s for %s aUEC%s" % (what, money(ev.price), self._where(ev.shop))
 
     def _on_refinery_sell(self, ev):
-        self._trade(ev, "refinery_sell", ev.shop, None, None)
-        return MAJOR, "Sold ore to the refinery (what and for how much is not logged)"
+        # The line is made here, not returned, so that the kiosk's answer can change it in place
+        # (`_on_refinery_result`); its id and place among the event's lines are as before.
+        row = self._trade(ev, "refinery_sell", ev.shop, None, None)
+        line = self._line(ev, "refinery_sell", MAJOR, "Sold ore to the refinery (what and for how much is not logged)")
+        self._extra_lines.append(line)
+        self._refinery_asks.append((row, line))
+        del self._refinery_asks[:-REFINERY_ASKS]
+        return None
+
+    def _on_refinery_result(self, ev):
+        """T215: the refinery kiosk's answer to a sale, which names no shop and no request. It is
+        the answer to the newest request only, when that has no answer yet and is at most
+        REFINERY_ANSWER_SECONDS old (seen: 0.46 s); otherwise, and for an answer of another kind
+        than a sale (`type`), it is left alone. Never an older request: an answer logged twice
+        would then turn a sale that went through into a refusal (review T224, finding 1), while
+        newest-only can at worst miss a refusal, as before T215. A refusal is not a sale: the row
+        keeps the result (as a shop's does), so it is not counted, and the request's line is
+        changed in place, with the same id, rather than followed by a second line. A request that
+        went through logged no answer at all [seen 2026-12-03]."""
+        if ev.trade not in (None, "Selling") or not self._refinery_asks:
+            return None
+        row, line = self._refinery_asks[-1]
+        if row["result"] is not None or ev.t - row["t"] >= REFINERY_ANSWER_SECONDS:
+            return None
+        row["result"] = ev.result
+        if ev.result != "Success":
+            line["text"] = "Ore not sold to the refinery: the sale did not go through (%s)" % ev.result
+            line["rev"] += 1
+            self._extra_lines.append(line)
+        return None
 
     def _on_rental(self, ev):
         self._trade(ev, "rental", ev.shop, ev.item, ev.price)
@@ -1922,7 +1967,7 @@ class State:
             if not code:
                 return None
             e = n.entry(code)
-            return {"code": code, "name": n.name(code), "short": n.short(code),
+            return {"code": code, "name": self.place_word(code), "short": self.place_word(code, short=True),
                     "kind": e.get("kind"), "body": e.get("body"), "place": n.place(code)}
 
         s = self.session

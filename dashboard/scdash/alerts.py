@@ -221,7 +221,7 @@ def _downed_text(state, now, tz):
     where = None
     loc = state.location
     if loc and loc["left"] is None:
-        where = state.names.name(loc["code"])
+        where = state.place_word(loc["code"])          # a parked ship's marker by its ship (T215, review T224)
     elif state.body:
         where = state.names.name(state.body["name"])
     t = state.health["t"]

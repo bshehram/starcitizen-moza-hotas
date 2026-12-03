@@ -16,8 +16,32 @@ import re
 
 # Codes made up per mission or per player, which no table can hold [seen 2026-11:
 # MISSION_QT_Quantum_Beacon_LongRange_<n> (36 routes), NavPoint_Dynamic_<n>]. Not "unmapped".
-DYNAMIC_RE = re.compile(r"^(?:MISSION_QT_|NavPoint_Dynamic_)")
-DYNAMIC_NAMES = (("MISSION_QT_", "Mission beacon"), ("NavPoint_Dynamic_", "Nav point"))
+# T215: `UnattendedVehicleMarker_<entity id>`, the marker of a ship left parked, which the game offers
+# as a quantum target [seen in the 41 logs on this PC, 2026-11-27 to 12-03: 23 markers in 25 logs; as
+# a quantum target in 5 of them (3 markers), and in the other 20 only in `CEntity::OnOwnerRemoved`
+# lines, which scdash does not read (review T224)]. Its id is never shown: the name is "your parked
+# ship", or, where the state knows the ship (`marker_vehicle`, `State.place_word`), that ship's.
+MARKER_PREFIX = "UnattendedVehicleMarker_"
+DYNAMIC_RE = re.compile(r"^(?:MISSION_QT_|NavPoint_Dynamic_|UnattendedVehicleMarker_)")
+DYNAMIC_NAMES = (("MISSION_QT_", "Mission beacon"), ("NavPoint_Dynamic_", "Nav point"),
+                 (MARKER_PREFIX, "your parked ship"))
+MARKER_RE = re.compile(r"UnattendedVehicleMarker_([1-9][0-9]{0,19})")
+
+
+def marker_vehicle(code):
+    """The entity id (text) of the vehicle an unattended-vehicle marker stands for, or None for any
+    other code. It is the marker's own id less one [seen: of the 38 logs-and-marker pairs above, 37
+    name a ship at exactly that id in the same log (Liberator, Golem, Golem OX, C8R Pisces,
+    Salvation), one names no vehicle there, and none names one at another id within three]: a
+    pattern read from the logs, not a rule the game states."""
+    m = MARKER_RE.fullmatch(code) if isinstance(code, str) else None
+    return str(int(m.group(1)) - 1) if m else None
+
+
+def is_marker(code):
+    """Is this code a parked ship's marker (any code with the prefix, which `name()` calls "your
+    parked ship")?"""
+    return isinstance(code, str) and code.startswith(MARKER_PREFIX)
 
 
 _NORM_RE = re.compile(r"[^a-z0-9]+")

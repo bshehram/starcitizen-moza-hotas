@@ -896,12 +896,19 @@ class GameWindow:
     - `game_ended()` sets the close for `close_after_game_minutes` later; the game coming back
       drops it. `tick()` (each turn of the main loop) carries it out: the recorded process looked
       up in one snapshot of the process table, `WM_CLOSE` posted to its visible top-level windows
-      (`winutil.close_windows`), and 15 s later, if it is still there, one line in the log and the
-      record forgotten. Nothing ends a process, and nothing is ever shown or printed: a refusal
-      is a line in the log and the `last` field of `status()`.
+      (`winutil.close_windows`), then a look every CLOSE_LOOK_SECONDS (T215) until the window has
+      gone: one line in the log saying how long after the request ("has closed, 0.8 s after the
+      close request"), or, CLOSE_CHECK_SECONDS (15 s) after it with the browser still there, the
+      line that leaves it alone; either way the record is forgotten. Gone is its process gone, or,
+      when the close was posted to a window, its process showing no visible top-level window
+      (`browser_windows`: the window is gone while the browser still shuts down). Until T215 there
+      was one look, 15 s after the request, and the line said "has closed" 15 s after it whenever
+      the window went (2026-12-03, twice). Nothing ends a process, and nothing is ever shown or
+      printed: a refusal is a line in the log and the `last` field of `status()`.
 
     Seams for the tests: `launcher` (starts the command line), `monitors` (the displays),
-    `mono` (the interval clock), `CLOSE_CHECK_SECONDS`, `HOLD_SECONDS`.
+    `mono` (the interval clock), `CLOSE_CHECK_SECONDS`, `CLOSE_LOOK_SECONDS`, `HOLD_SECONDS`,
+    `browser_windows` (the visible windows of some processes, read only).
 
     Stage 4b-C, all three None with the terminal off (then nothing here changes): `ticket`, a
     function that gives the terminal's ticket for a window it opens (handed on to `open_window`);
@@ -935,7 +942,8 @@ class GameWindow:
     opened afterwards stays). Seam: `launcher_windows` (the visible windows of some processes, for
     the line LAUNCHER_BARE_SECONDS gives)."""
 
-    CLOSE_CHECK_SECONDS = 15.0
+    CLOSE_CHECK_SECONDS = 15.0             # after a close: looks end this long after it, the browser left alone
+    CLOSE_LOOK_SECONDS = 1.0               # T215: after a close, a look this often until the window has gone
     HOLD_SECONDS = 60.0                    # stage 4b-C: a held close is looked at again this much later
     LAUNCHER_GONE_SECONDS = 5.0            # stage L1: an exit needs this long from the first look without the launcher
     LAUNCHER_LOOK_SECONDS = 5.0            # stage L1 (T191): while it is armed, a look at least this often
@@ -970,7 +978,9 @@ class GameWindow:
         self._own = None                 # {"pid", "created", "name", "opened" (wall clock), "label"}
         self._close_due = None           # (mono) when WM_CLOSE goes out
         self._check_due = None           # (mono) when to look whether the process is gone
-        self._check_rec = None           # the record that look is for (a newer window may be _own by then)
+        self._check_rec = None           # the record that look is for (a newer window may be _own by then),
+                                         # with "asked" and "until" (mono) and "posted" (windows asked) since T215
+        self.browser_windows = winutil.visible_window_count    # T215 seam: visible windows of some processes, or None
         self._close_due_wall = None
         self._last = "nothing yet" if self.enabled else "not in a replay"
         self._last_at = None
@@ -1039,8 +1049,9 @@ class GameWindow:
                 self._l_close = False                  # stage L1: used by the close above, or nothing to close
 
     def tick(self):
-        """One turn of the main loop: a close that is due, and the look 15 s after it. Fast: one
-        snapshot of the process table and one pass over the top-level windows at most."""
+        """One turn of the main loop: a close that is due, and the looks after it (each second, at
+        most 15 s). Fast: a look and a close each take a snapshot or two of the process table and
+        one pass over the top-level windows."""
         mono = self.mono()
         with self._lk:
             close = self._close_due is not None and mono >= self._close_due and not self._game
@@ -1055,7 +1066,7 @@ class GameWindow:
                 # window opened inside the 15 s is another record (T037).
                 look, self._check_due, self._check_rec = self._check_rec, None, None
         if look:
-            self._look_after_close(look)
+            self._look_after_close(look, mono)
         if close:
             with self._lk:
                 rec = dict(self._own) if self._own else None
@@ -1269,8 +1280,9 @@ class GameWindow:
             return
         n = winutil.close_windows(rec["pid"], verify=lambda: _same_process(rec, winutil.process_table()) is not None)
         with self._lk:
-            self._check_due = self.mono() + self.CLOSE_CHECK_SECONDS
-            self._check_rec = dict(rec)
+            asked = self.mono()
+            self._check_due = asked + min(self.CLOSE_LOOK_SECONDS, self.CLOSE_CHECK_SECONDS)
+            self._check_rec = dict(rec, asked=asked, until=asked + self.CLOSE_CHECK_SECONDS, posted=n)
             self._note("asked the window it opened (%s, pid %d) to close: WM_CLOSE to %d window%s, %s"
                        % (rec["label"], rec["pid"], n, "" if n == 1 else "s",
                           "after the RSI Launcher exited" if why == "launcher"
@@ -1394,16 +1406,33 @@ class GameWindow:
                           "so its exit is seen only once none is left",
                           mono - self._l_bare_since, n, "" if n == 1 else "es", "s" if n == 1 else "")
 
-    def _look_after_close(self, rec):
+    def _look_after_close(self, rec, mono):
+        """One look after a close (T215): gone is the browser's process gone, or, when WM_CLOSE went
+        to at least one window, its process showing no visible top-level window. Not gone and
+        CLOSE_CHECK_SECONDS not yet up: the next look CLOSE_LOOK_SECONDS later, unless a newer close
+        has taken the looks over. A window count that fails tells nothing (its process still can)."""
         still = _same_process(rec, winutil.process_table()) is not None
+        if still and rec.get("posted"):
+            try:
+                shown = self.browser_windows((rec["pid"],))
+            except Exception:                          # noqa: BLE001 - only for an earlier line; never stops the look
+                shown = None
+            if shown == 0:
+                still = False
         with self._lk:
+            if still and mono < rec["until"]:
+                if self._check_due is None:            # else a newer close took the looks over (T037)
+                    self._check_due = min(mono + self.CLOSE_LOOK_SECONDS, rec["until"])
+                    self._check_rec = rec
+                return
             if self._own and self._own.get("pid") == rec["pid"] and self._own.get("created") == rec["created"]:
                 self._own = None
             if still:
                 self._note("the browser it opened (%s, pid %d) still runs %g s after the close request: left alone"
                            % (rec["label"], rec["pid"], self.CLOSE_CHECK_SECONDS))
             else:
-                self._note("the window it opened (%s, pid %d) has closed" % (rec["label"], rec["pid"]))
+                self._note("the window it opened (%s, pid %d) has closed, %.1f s after the close request"
+                           % (rec["label"], rec["pid"], mono - rec["asked"]))
 
 
 # ---------------------------------------------------------------------------- stage LW: the launcher's window after a quit

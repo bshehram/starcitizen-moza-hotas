@@ -383,7 +383,7 @@ Examples are invented or from the sanitized samples; lists are cut where marked 
 | `here` | `{"place", "do", "run"}`: what the plan says to do at the current place, or null. |
 | `contract` | The most recently active contract, compact, or null. |
 | `notes` | The plan's notes. |
-| `location` | `{"code", "name", "short", "body"}` of the current place, or null. |
+| `location` | `{"code", "name", "short", "body"}` of the current place, or null. A parked ship's marker is named "Your parked <ship>" or "Your parked ship" (T215, as `dest` in Travel; the strip's `where` too, and "To your parked ..." in a sentence). |
 
 ```json
 {"view": "now", "next": "Run B: mine Agricium and Beryl at CRU-L5",
@@ -405,7 +405,7 @@ Examples are invented or from the sanitized samples; lists are cut where marked 
 
 | Key | Notes |
 | --- | --- |
-| `dest` | `{"short": "ARC-L4", "name", "code", "sub"}` (show `short` large, `name` below); `sub` such as `"ARC-L4 field · leg 1 of 3"`, or null. Null only when no target is known (a hand pick). |
+| `dest` | `{"short": "ARC-L4", "name", "code", "sub"}` (show `short` large, `name` below); `sub` such as `"ARC-L4 field · leg 1 of 3"`, or null. Null only when no target is known (a hand pick). A parked ship's marker (`UnattendedVehicleMarker_<id>`, T215) has `short` and `name` "Your parked Anvil Liberator" (the ship this session saw at the marker's id less one), else "Your parked ship". The marker's code, with its id, stays only in `code` and `place` fields (here, in the state's `location`, `places`, `quantum` and `jumps`, in the session summary and in `state.json`), which the page never prints. |
 | `since_ms`, `since_text` | When the target was set; `clock_label` is the words for that clock ("Since the target was set": the log has no moment the drive spools). |
 | `from` | The route's start as the game names it, or null. |
 | `fuel` | The route's fuel estimate, worded, or null. |
@@ -612,7 +612,7 @@ No figure for what is aboard: the log cannot see cargo (BUILD-HISTORY §3).
 | `leave` | `{"ore", "why"}` for the ores to leave out; `why` such as `"refine at MIC-L1 Shallow Frontier Station (+8%)"`, or null. |
 | `timers` | The refinery timers at this station. |
 | `done_here` | `{"text", "count"}`: completion notices here this session, at most 5. |
-| `sold_ore` | True when ore was sold to this refinery this session (the log does not say what or how much). |
+| `sold_ore` | True when ore was sold to this refinery this session (the log does not say what or how much). A request the kiosk refused does not count (T215: its trade row's `result` is the refusal, `InvalidQuantityError` seen). |
 | `note` | The leg's `do`, or null. |
 
 ```json
@@ -925,7 +925,9 @@ on `GET /api/state`:
 - `state.feed`: the session's last 50 feed lines (`config.FEED_LEN`), oldest first, each
   `{"id", "rev", "t", "session", "offset", "kind", "level", "text"}`. `id` is unique in the
   session and stable across rereads; `rev` goes up when a line already sent changes (a jump's
-  line gets its route and fuel a moment later): replace the line drawn under that `id`. `t` is
+  line gets its route and fuel a moment later; since T215 a refinery sale's line becomes "Ore not
+  sold to the refinery: the sale did not go through (<result>)" when the kiosk refuses it): replace
+  the line drawn under that `id`. `t` is
   ISO 8601 UTC with milliseconds; `level` is `alert`, `major` or `minor` (the page leaves minor
   lines out); `kind` is the event's kind, which picks the line's icon; `text` is scrubbed like
   every other text.

@@ -241,5 +241,26 @@ class NoticeTextTest(unittest.TestCase):
         self.assertTrue(events.session_id(b"<2026> something else").startswith("log-"))
 
 
+class KioskMarkerEventsTest(unittest.TestCase):
+    """T215, samples/kiosk_marker.log (2026-12-03, MIC-L1, sanitized): two presses of "sell to
+    refinery", the second refused by the game 0.46 s after its request, and a quantum target that
+    is a parked ship's marker."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ev = by_kind(parse("kiosk_marker.log"))
+
+    def test_the_refinery_s_refusal_is_an_event_of_its_own(self):
+        asks = self.ev["refinery_sell"]
+        self.assertEqual([a.shop for a in asks], ["SCShop_RefineryAdmin_ORE"] * 2)
+        answers = self.ev.get("refinery_result", [])
+        self.assertEqual([(a.result, a.trade) for a in answers], [("InvalidQuantityError", "Selling")])
+        self.assertAlmostEqual(answers[0].t - asks[1].t, 0.463, places=3)
+
+    def test_the_marker_is_read_as_a_quantum_target(self):
+        q = self.ev["quantum_target"][-1]
+        self.assertEqual((q.vehicle_class, q.code), ("DRAK_Golem_OX", "UnattendedVehicleMarker_900000000021"))
+
+
 if __name__ == "__main__":
     unittest.main()

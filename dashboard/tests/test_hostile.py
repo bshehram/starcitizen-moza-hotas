@@ -90,6 +90,8 @@ def hostile_lines():
         "CEntityComponentShoppingProvider::SendRentalRequest": [rep("shopName[x] client_price[1] ")],
         "CEntityComponentCommodityUIProvider::LoadShopInventoryData::<lambda_1": [rep("shopName[x] ")],
         "CEntityComponentMiningShopUIProvider::OnRefineryRequest": [rep("SShopRefineryRequest shopName[")],
+        "CEntityComponentMiningShopUIProvider::RmToken_RefineryTransactionResponse": [rep("result["),
+                                                                                       rep("result[x] type[")],
         "Calculate Route": [rep("Projected Start Location is "), "| " + rep("a_1"), rep("Successfully calculated route to ")],
         "Player Selected Quantum Target - Local": [rep("selected point "), "| " + rep("a_1") + "selected point x"],
         "Quantum Drive Arrived - Arrived at Final Destination": ["| " + rep("a_1")],

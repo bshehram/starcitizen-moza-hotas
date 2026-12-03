@@ -164,7 +164,8 @@ def render_summary(sm, st, tz=None):
     if priced:
         parts.append("%d with a price: spent %s, earned %s aUEC" % (
             len(priced), money(sm["trade_totals"]["spent"]), money(sm["trade_totals"]["earned"])))
-    refinery = sum(1 for r in tr if r["kind"] == "refinery_sell")
+    # a request the kiosk refused is not a sale (T215); it is counted below with what did not go through
+    refinery = sum(1 for r in tr if r["kind"] == "refinery_sell" and r["result"] in (None, "Success"))
     if refinery:
         parts.append("ore sold to a refinery %d time%s (amount not logged)" % (refinery, "s" if refinery > 1 else ""))
     failed = sum(1 for r in tr if r["result"] not in (None, "Success"))

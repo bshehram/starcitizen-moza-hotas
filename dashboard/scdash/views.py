@@ -16,7 +16,7 @@ from . import operatormode
 from . import plan as planlib
 from . import readouts as readoutslib
 from .alerts import JOY_OFF_WHY, JOY_REFUSED_LINE, earned, missing_why, preflight_alert, when
-from .names import norm
+from .names import is_marker, norm
 from .rules import SHIP_SEATS, leg_places, same_ship
 from .state import _quantity            # a sale's logged unit, read as the feed reads it (T186)
 from .state import expected_of, match_joysticks     # T207: the preflight check's devices
@@ -59,11 +59,20 @@ class Ctx:
 
 # ---------------------------------------------------------------------------- shared blocks
 
+def alone(st, code, short=False):
+    """A place's name where it stands alone (a heading, a cell, the start of a line): a parked
+    ship's marker with a capital ("Your parked Anvil Liberator"); in a sentence ("To ...", "Left
+    ...", the feed's lines) `State.place_word` keeps the small letter (T215, review T224)."""
+    w = st.place_word(code, short=short)
+    return w[:1].upper() + w[1:] if is_marker(code) and w else w
+
+
 def place_words(ctx, code):
     if not code:
         return None
     n = ctx.names
-    return {"code": code, "name": n.name(code), "short": n.short(code), "body": n.entry(code).get("body")}
+    return {"code": code, "name": alone(ctx.state, code), "short": alone(ctx.state, code, short=True),
+            "body": n.entry(code).get("body")}
 
 
 def controls(ctx, mode):
@@ -246,13 +255,13 @@ def strip(ctx, view):
     else:
         session = {"label": "Session", "since_ms": None, "text": "none yet"}
     if f.jump is not None:
-        where = {"icon": "jump", "text": "To %s" % ctx.names.short(f.jump["target"])}
+        where = {"icon": "jump", "text": "To %s" % st.place_word(f.jump["target"], short=True)}   # T215: a marker too
     elif s["game"] == "menu" and f.live:
         where = {"icon": "pin", "text": "Main menu"}
     elif st.location:
         loc = st.location
-        name = ctx.names.name(loc["code"])
-        where = {"icon": "pin", "text": name if loc["left"] is None else "Left %s" % ctx.names.short(loc["code"])}
+        name = alone(st, loc["code"])
+        where = {"icon": "pin", "text": name if loc["left"] is None else "Left %s" % st.place_word(loc["code"], short=True)}
     elif st.body:
         where = {"icon": "pin", "text": "Near %s" % ctx.names.name(st.body["name"])}
     else:
@@ -549,8 +558,8 @@ def travel_view(ctx):
             sub.append("%s near %s" % (e["kind"].capitalize(), e["body"]) if e["kind"] != "planet" else e["body"])
         if leg:
             sub.append("leg %d of %d" % (leg["index"] + 1, len(ctx.run["legs"])))
-        dest = {"short": n.short(q["target"]), "name": n.name(q["target"]), "code": q["target"],
-                "sub": " · ".join(sub) or None}
+        dest = {"short": alone(ctx.state, q["target"], short=True), "name": alone(ctx.state, q["target"]),
+                "code": q["target"], "sub": " · ".join(sub) or None}       # T215: a parked ship's marker too
     return {"view": "travel",
             "dest": dest,
             "since_ms": ctx.ms(q["selected"]) if q else None,
@@ -956,7 +965,7 @@ def _date_words(d):
 def _here_name(ctx):
     loc = ctx.state.location
     if loc and loc["left"] is None:
-        return ctx.names.name(loc["code"])
+        return alone(ctx.state, loc["code"])
     if ctx.state.body:
         return "Near %s" % ctx.names.name(ctx.state.body["name"])
     return None
@@ -985,7 +994,7 @@ def combat_view(ctx):
     left = st.ship_left
     ship_left = None
     if on_foot and left:
-        where_left = ctx.names.name(left["code"]) if left.get("code") else (
+        where_left = alone(st, left["code"]) if left.get("code") else (
             ctx.names.name(left["body"]) if left.get("body") else None)
         ship_left = {"name": left["name"], "where": where_left, "when": ctx.when(left["t"])}
     health = None
@@ -1180,7 +1189,8 @@ def refinery_view(ctx):
     done = [{"text": "%s at %s" % ("Work order complete" if r["count"] == 1 else "%d work orders complete" % r["count"],
                                    ctx.when(r["t"])), "count": r["count"]}
             for r in st.refinery if here and ctx.names.find_place(r["station"]) == here]
-    sold = any(r["kind"] == "refinery_sell" and r.get("at") and st.names.place(r["at"]) == here for r in st.trade)
+    sold = any(r["kind"] == "refinery_sell" and r["result"] in (None, "Success") and r.get("at")   # T215: not a refused one
+               and st.names.place(r["at"]) == here for r in st.trade)
     return {"view": "refinery",
             "station": {"name": name, "short": ctx.names.place_short(here) if here else None},
             "method": {"name": method["name"], "detail": method.get("detail")},
@@ -1322,7 +1332,9 @@ def idle_view(ctx):
         played = (end - s["start"]) if end else None
         places = []
         for p in st.places:
-            name = st.names.place_name(st.names.place(p["code"])) or st.names.name(p["code"])
+            # a parked ship's marker by its ship (T215, review T224 note 5); every other place by its place
+            name = (st.place_word(p["code"]) if is_marker(p["code"])
+                    else st.names.place_name(st.names.place(p["code"])) or st.names.name(p["code"]))
             if not places or places[-1] != name:
                 places.append(name)
         done = sum(1 for c in st.contracts.values() if c["status"] == "complete")

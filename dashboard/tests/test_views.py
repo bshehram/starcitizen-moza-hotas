@@ -901,5 +901,78 @@ class ScanReadingsTest(unittest.TestCase):
         self.assertFalse(any(r["target"] or r["near"] for g in m["scan"]["groups"] for r in g["rows"]), "no marks")
 
 
+class KioskMarkerViewsTest(unittest.TestCase):
+    """T215 (samples/kiosk_marker.log, 2026-12-03 at MIC-L1): the parked ship's marker in the strip
+    and the Travel view, named for the ship and never by its id; and a refinery request the game
+    refused is not ore sold to that refinery."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.r = read("kiosk_marker.log")
+
+    def at(self, kind, when):
+        st = State(NAMES)
+        for ev in self.r.events:
+            st.apply(ev)
+            if ev.kind == kind and clock(ev.t, PACIFIC) == when:
+                return st, board.build(st, None, {}, ev.t, game_running=True, tz=PACIFIC)
+        raise AssertionError("no %s at %s" % (kind, when))
+
+    def test_the_marker_in_the_strip_and_the_travel_view(self):
+        _, p = self.at("quantum_target", "10:56:52 AM")
+        self.assertEqual(p["view"]["name"], "travel")
+        self.assertEqual(p["strip"]["where"]["text"], "To your parked Anvil Liberator")
+        d = p["model"]["dest"]
+        self.assertEqual((d["short"], d["name"]), ("Your parked Anvil Liberator", "Your parked Anvil Liberator"))
+        travel = p
+        st, p = self.at("quantum_arrived", "10:57:09 AM")
+        # Standing alone it takes a capital (review T224, finding 2); in a sentence it does not.
+        self.assertEqual(p["view"]["name"], "now")
+        self.assertEqual(p["strip"]["where"]["text"], "Your parked Anvil Liberator")
+        self.assertEqual((p["model"]["location"]["name"], p["model"]["location"]["short"]),
+                         ("Your parked Anvil Liberator", "Your parked Anvil Liberator"))
+        from scdash import alerts, rules, views
+        _, facts = rules.choose(st, None, None, True, None)
+        self.assertEqual(views._here_name(views.Ctx(st, None, facts, st.session["last_t"], PACIFIC, [])),
+                         "Your parked Anvil Liberator", "the mining and salvage headings")
+        self.assertTrue(alerts._downed_text(st, st.session["last_t"], PACIFIC).startswith(
+            "Near your parked Anvil Liberator at "), "a sentence: the small letter, the ship named")
+        self.assertEqual(st.feed[-1]["text"], "Arrived at your parked Anvil Liberator")
+        end = State(NAMES)
+        for ev in self.r.events:
+            end.apply(ev)
+        idle = board.build(end, None, {}, end.session["last_t"], game_running=False, tz=PACIFIC)
+        self.assertEqual(idle["view"]["name"], "idle")
+        places = [x["text"] for x in idle["model"]["lists"] if x["label"] == "Places"]
+        self.assertEqual(places, ["MIC-L1 Shallow Frontier Station, your parked Anvil Liberator"], "the last session's places")
+
+        def words(x, key=None):
+            """Every text in a payload but the codes the page never prints (a code, the pick's context)."""
+            if isinstance(x, dict):
+                return [w for k, v in x.items() if k not in ("code", "context") for w in words(v, k)]
+            if isinstance(x, list):
+                return [w for v in x for w in words(v)]
+            return [x] if isinstance(x, str) else []
+        for payload in (travel, p):
+            texts = words(payload)
+            self.assertIn("your parked Anvil Liberator", " ".join(texts).replace("Your", "your"))
+            self.assertFalse([w for w in texts if "900000000021" in w or "Unattended" in w])
+
+    def test_a_refused_request_is_not_ore_sold_here(self):
+        from scdash import events as E
+        from scdash import rules, views
+
+        def sold(*answers):
+            evs = [E.SessionStart("s", 0, 0.0, "s", None, None), E.LocationInventory("s", 1, 5.0, "RR_MIC_L1"),
+                   E.RefinerySell("s", 2, 10.0, "SCShop_RefineryAdmin_ORE")] + list(answers)
+            st = State(NAMES)
+            for ev in evs:
+                st.apply(ev)
+            _, facts = rules.choose(st, None, None, True, None)
+            return views.refinery_view(views.Ctx(st, None, facts, 20.0, PACIFIC, []))["sold_ore"]
+        self.assertTrue(sold())
+        self.assertFalse(sold(E.RefineryResult("s", 3, 10.5, "InvalidQuantityError", "Selling")))
+
+
 if __name__ == "__main__":
     unittest.main()

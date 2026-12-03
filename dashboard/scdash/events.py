@@ -312,6 +312,12 @@ class RefinerySell(Event):          # `OnRefineryRequest ... shopName[SCShop_Ref
     shop: str
 
 
+@_event("refinery_result")
+class RefineryResult(Event):        # `RmToken_RefineryTransactionResponse> Commodity Refinery Response Error - ... result[..] type[Selling]`
+    result: str                     # 'InvalidQuantityError' [seen 2026-12-03]; a request that went through logged no answer
+    trade: Optional[str]            # 'Selling' [seen]; no shop is named, so the state ties it to the newest request
+
+
 @_event("rental")
 class Rental(Event):                # `SendRentalRequest ... client_price[..] itemName[..]`
     shop: str
@@ -543,7 +549,7 @@ EVENT_TYPES = {cls.kind: cls for cls in [
     QuantumArrived,
     InventoryLocation, LocationInventory, PlanetCells, TerrainLoaded, ShipRetrieved, SeatLeft,
     VehicleDestroyed, FatalCollision, Stowed, ThrownOut, ItemLost, BodyReceived, MissionEnded, MissionMarker,
-    ShopBuy, ShopSell, ShopResult, CommoditySell, CommodityBuy, RefinerySell, Rental, ShopOffer,
+    ShopBuy, ShopSell, ShopResult, CommoditySell, CommodityBuy, RefinerySell, RefineryResult, Rental, ShopOffer,
     FabricatorOpened, StorageCount, GadgetPlaced, Screenshot, Notice, ContractAccepted,
     ContractComplete, ObjectiveNew, ObjectiveComplete, ContractFailed, ContractWithdrawn,
     ObjectiveFailed, ObjectiveWithdrawn, Reward, CrimeStat, CrimeCommitted, CrimeAgainstYou, Fined,
@@ -971,6 +977,15 @@ def _h_refinery_sell(rec, base):
     shop = _field("shopName", rec.text)
     if shop is not None and "SShopRefineryRequest" in rec.text:
         return RefinerySell(*base, shop)
+
+
+def _h_refinery_result(rec, base):
+    # T215: the refinery kiosk's answer to a sale. Seen once, a refusal 0.46 s after its request
+    # (2026-12-03, MIC-L1: "invalid quantity" on the screen); the request before it went through
+    # and logged no answer at all.
+    result = _field("result", rec.text)
+    if result is not None:
+        return RefineryResult(*base, result, _field("type", rec.text))
 
 
 def _h_rental(rec, base):
@@ -1407,6 +1422,7 @@ TAG_HANDLERS = {
     "CEntityComponentCommodityUIProvider::SendCommoditySellRequest": _h_commodity_sell,
     "CEntityComponentCommodityUIProvider::SendCommodityBuyRequest": _h_commodity_buy,
     "CEntityComponentMiningShopUIProvider::OnRefineryRequest": _h_refinery_sell,
+    "CEntityComponentMiningShopUIProvider::RmToken_RefineryTransactionResponse": _h_refinery_result,
     "CEntityComponentShoppingProvider::SendRentalRequest": _h_rental,
     "CEntityComponentCommodityUIProvider::LoadShopInventoryData::<lambda_1": _h_offer,
     "ReuseChannel": _h_reuse_channel,

@@ -56,7 +56,8 @@ def build_summary(state, complete=False, last_line_t=None):
         in_game += max(0.0, end_t - s["in_game_since"])
 
     def place(code):
-        return {"code": code, "name": n.name(code), "place": n.place(code)}
+        # a parked ship's marker is named for its ship, never by its id (T215, State.place_word)
+        return {"code": code, "name": state.place_word(code), "place": n.place(code)}
 
     trade = []
     spent = earned = 0.0

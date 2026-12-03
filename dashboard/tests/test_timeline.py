@@ -326,5 +326,36 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(len(data["summary"]["contracts"]), 5)
 
 
+class KioskMarkerTimelineTest(unittest.TestCase):
+    """T215 (samples/kiosk_marker.log, the morning of 2026-12-03 at MIC-L1): a refinery request the
+    game refused printed as a sale, and the summary counted it ("ore sold to a refinery 2 times");
+    a parked ship's marker printed as its raw code, id and all, in the lines, the places and
+    "Unnamed"."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.reader, cls.summary = timeline.run(lib.sample_path("kiosk_marker.log"), timeline.load_names())
+        cls.text = timeline.render_text(cls.reader, cls.summary, tz=PACIFIC)
+
+    def test_the_refused_request_prints_as_refused_and_is_not_counted(self):
+        self.assertIn("10:51:37 AM  Sold ore to the refinery (what and for how much is not logged)", self.text)
+        self.assertIn("10:51:47 AM  Ore not sold to the refinery: the sale did not go through (InvalidQuantityError)",
+                      self.text)
+        self.assertIn("  Trade       ore sold to a refinery 1 time (amount not logged); 1 did not go through", self.text)
+        rows = [(r["kind"], r["result"]) for r in self.summary["trade"]]
+        self.assertEqual(rows, [("refinery_sell", None), ("refinery_sell", "InvalidQuantityError")])
+
+    def test_the_marker_is_named_and_its_id_never_printed(self):
+        self.assertIn("10:56:52 AM  Quantum target: your parked Anvil Liberator, from MIC L1, fuel estimate 0", self.text)
+        self.assertIn("10:57:09 AM  Arrived at your parked Anvil Liberator", self.text)
+        self.assertIn("  Places      MIC-L1 Shallow Frontier Station -> your parked Anvil Liberator", self.text)
+        self.assertNotIn("Unnamed", self.text)
+        self.assertNotIn("900000000021", self.text)
+        self.assertNotIn("Unattended", self.text)
+        lines = timeline.render_json(self.reader, self.summary, tz=PACIFIC, show_all=True)["events"]
+        self.assertTrue(lines)
+        self.assertFalse([x["text"] for x in lines if "900000000021" in x["text"]])
+
+
 if __name__ == "__main__":
     unittest.main()
