@@ -39,7 +39,7 @@ row under MODE, VTOL a row under Gear; every state measured 1 line at 1920 and 2
 included, every MODE word, equal to T177's AB mockup), reviewed (T187), fixed and confirmed; on main
 (2026-12-02, about 8 PM); and the HID reader ([`HID.md`](HID.md), reviewed by T182): its stage H1 built in a
 worktree (T174's build, 2026-12-02; reviewed by T188, fixed and confirmed the same evening, on main (about 8:15 PM); the hands-on
-check done with the user; `rig_input` still off, to go on once H1 and H2 are on `main`, the user's
+check done with the user; `rig_input` switched on in the live config on 2026-12-02 about 9:20 PM, once H1 and H2 were on `main`, the user's
 word), then H2, a press made while another window is in front shown as unknown (HID.md §6, the
 user's "Show unknown"): built in the worktree `H2` (T189, 2026-12-02 evening), not yet reviewed. The
 design below was reviewed by T166 before the builds. The three findings are complete as far as the code,

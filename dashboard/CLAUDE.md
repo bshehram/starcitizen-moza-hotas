@@ -1,18 +1,25 @@
 # `dashboard/` — working notes for Claude
 
-**Where the build stands (2026-12-02).** Every feature is built and on `main` (2026-12-01), and so
-are stage 7's docs and routines (`T011`). The eleventh session (2026-12-02) landed `T145` (the log
-reader no longer names a carried ship for its carrier, `299057e`), [`DECISIONS.md`](DECISIONS.md)
-(`a433ea0`) and the plan's rename to [`BUILD-HISTORY.md`](BUILD-HISTORY.md) (`T161`). Left:
+**Where the build stands (2026-12-02, about 9:20 PM).** Every feature is built and on `main`, and so
+are stage 7's docs and routines (`T011`). Stage 5, the user's final test session, was flown on
+2026-12-02 (8:00 to 8:25 AM, the Golem OX); their verdict, "Done, with changes I want", asked for a mode
+indicator and the dashboard ending with the RSI Launcher. Those are built from
+[`design/modes/MODES.md`](design/modes/MODES.md) and all on `main` since the twelfth session
+(2026-12-02 evening): M1, L1, M2, LW, M3 (the band's MODE cell, design AB, `674dbf5`), the rig reader
+read as USB HID (H1, `32d7d43`) with presses outside the game shown as unknown (H2, `9b856a6`), switched
+on in the live config (the user's approval), and L1 closing the window 5 to 10 s after the launcher
+exits (`599d0c8`). Also that evening: a death needs the user's own body (`a9aee61`, a false death at
+7:40 PM), the Selling view's sale quantities "as logged" (`bb08e71`), and `timeline` finding the current
+`Game.log` by its session's name (`44208af`). Left:
 
-- **Stage 5,** the user's final test session, was flown on 2026-12-02 (8:00 to 8:25 AM, the Golem
-  OX), and their verdict is "Done, with changes I want": those changes, and why the QT fuel row
-  never showed, are task `T164`'s. What it settled and the checks it left are in *Only the user can
-  check* below (its steps are in the git-ignored `data/stage5-checklist.md`). Still owed with it
-  (BUILD-HISTORY, "The work queue, in order", item 8): a session's summary compared with Claude's
-  own reading of the same log, and, as chances come, the 16 checks at the end of
-  [`SURVEY.md`](SURVEY.md) (a hauling contract, a salvage contract, a bounty, and a contract allowed
-  to fail).
+- **The user's next flight** with `data/flight-checklist.md` (git-ignored; written 2026-12-02 by T200):
+  the MODE cell against the knob and the cockpit, the rig reader with the game running (its counters
+  and `rig_input.outside`), the faster close at a real quit, and what stage 5 left (*Only the user can
+  check* below).
+- **Still owed from stage 5** (BUILD-HISTORY, "The work queue, in order", item 8): as chances come,
+  the 16 checks at the end of [`SURVEY.md`](SURVEY.md) (a hauling contract, a salvage contract, a
+  bounty, and a contract allowed to fail). The summary check against Claude's own reading was met
+  (T179, fixed by T183 and T186).
 - **The 5.0 watch** (memory `sc-5-0-watch`): Star Citizen 5.0 is on the PTU, with no LIVE date; on
   LIVE day, its routine.
 
@@ -181,12 +188,7 @@ notes each came from.
 
 **The service and the logic:**
 
-- **The rig's inputs (stage M2) are built and not yet switched on:** the HID backend (stage H1)
-  that replaced winmm's 2 to 4.5 % is built and measured (0.18 to 0.25 % of one core by the PC's load, game closed: T174, review T188; "The rig's
-  inputs"); stage H2 (a press made while another window is in front shown as unknown, HID.md §6) is
-  built in the worktree `H2` (T189), not yet reviewed; switching it on was approved by the user
-  (2026-12-02, 6:58 PM: on once H1 and H2 are reviewed and on `main`, then a flight). Until then the band's operator part
-  has no source, and `rig` is None in the live service.
+- **The rig's inputs are on in the live config since 2026-12-02, about 9:20 PM** (the user's approval, 6:58 PM: "if the new rig reader is optimized and ready to go, we can turn it switching on", read as on once H1 and H2 are reviewed and on `main`): the HID backend (stage H1, `32d7d43`) at 0.18 to 0.25 % of one core by the PC's load, game closed (T174, review T188), and stage H2 (`9b856a6`, a press made while another window is in front shown as unknown, HID.md §6). Not yet seen with the game running: the first flight checks the MODE cell against the knob and `status --json`'s `rig_input.outside` staying 0 (`data/flight-checklist.md`; the first game-running run's counters, HID.md §4).
 - **Liveness costs a little at idle** (T141, measured by its review T143 **[seen]**): about 3 more
   wake-ups a second, 0.16 % of one core quiet against 0.08 % before, within "effectively zero". One
   timer doing both jobs would take one back ("Liveness follows the main loop").
