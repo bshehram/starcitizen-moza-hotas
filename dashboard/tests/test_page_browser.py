@@ -3631,11 +3631,15 @@ READ_BAND = r"""
               ell: getComputedStyle(c.querySelector('.rd__k')).textOverflow };
       continue;
     }
-    const k = c.querySelector('.rd__k').textContent;
-    order.push(k);
-    const v = Array.from(c.querySelectorAll('.rd__v')).filter(box)[0] || null;
+    const k = c.querySelector(':scope > .rd__k').textContent;
+    // the cell's own value (a direct child: a row's under it is the row's)
+    const v = Array.from(c.querySelectorAll(':scope > .rd__v')).filter(box)[0] || null;
+    // cut: the cell's own box, or any value or label drawn inside it (a row's too), wider than its box
+    // (review T187, finding 1: a word clipped inside its own value box left the cell's box whole)
+    const cut = c.scrollWidth > c.clientWidth + 1 ||
+      Array.from(c.querySelectorAll('.rd__v, .rd__k')).some((t) => t.getClientRects().length > 0 && t.scrollWidth > t.clientWidth + 1);
     const d = { cls: c.className, none: !!v && v.classList.contains('rd__v--none'),
-                icon: !!v && Array.from(v.querySelectorAll('svg')).some(box), cut: c.scrollWidth > c.clientWidth + 1 };
+                icon: !!v && Array.from(v.querySelectorAll('svg')).some(box), cut: cut };
     const n = c.querySelector('.rd__n'), u = c.querySelector('.rd__u');
     if (n) { d.v = n.textContent; d.unit = box(u) ? u.textContent : null; }
     else if (v) d.v = (v.querySelector('.rd__t') || v).textContent;
@@ -3649,6 +3653,20 @@ READ_BAND = r"""
       { k: q.querySelector('.rd__k').textContent, v: q.querySelector('.rd__v').textContent, cls: q.className,
         none: q.querySelector('.rd__v').classList.contains('rd__v--none'), fill: q.querySelector('.meter').style.getPropertyValue('--v') };
     cells[k] = d;
+    // the cell's label and a word's rows in it (M3's rework: Flight under MODE, VTOL under Gear), in
+    // document order; a row is keyed by its label like a cell, its value, icon and none its own, its
+    // class the row's, `cut` its cell's (a row has no box of its own: display: contents), `row_of` the
+    // cell's label; hidden, it is not listed
+    for (const w of c.children) {
+      if (w.matches('.rd__k')) { order.push(k); continue; }
+      if (!w.matches('.rd__row')) continue;
+      const wv = w.querySelector(':scope > .rd__v');
+      if (w.hidden || !box(wv)) continue;
+      const wk = w.querySelector(':scope > .rd__k').textContent;
+      order.push(wk);
+      cells[wk] = { cls: w.className, none: wv.classList.contains('rd__v--none'), icon: Array.from(wv.querySelectorAll('svg')).some(box),
+                    cut: d.cut, v: (wv.querySelector('.rd__t') || wv).textContent, row_of: k };
+    }
   }
   out.band = { height: r.height, stale: band.classList.contains('is-stale'),
                order: order, cells: cells, key: key, children: band.children.length };
@@ -3788,7 +3806,9 @@ KEY_CONTRAST = r"""
 })()
 """
 
-# The widest digits (review T136, F2: the speed and the counts use proportional figures, "1" narrower than "8")
+# The longest values, with wide digits (review T136, F2: the speed and the counts use proportional figures).
+# Not the widest: in this face "4" is (10.72 px against 10.43 for "8"; "1" the narrowest), so the band's
+# line test also draws 1,444 m/s and 444 / 444 (review T187, finding 3).
 LONGEST = dict(balance=999999999999, cls="DRAK_Ironclad_Assault", entity="TEST_Ironclad_9", speed=1888.0, fuel=1.0,
                gear="RETRACTING", vtol="RETRACTING", coupled=False, cm=(188, 188), qt=1.0, lights=False, lamp=False)
 FOUR_SHAPES = ((1920, 1080, "on"), (1920, 1080, "off"), (1080, 1920, "on"), (1080, 1920, "off"))
@@ -3908,13 +3928,15 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         self.assertEqual(b["bal"], {"text": "918,273,645,546", "stale": False, "none": False})
         self.assertEqual(b["ship"], "Drake Golem")
         band = b["band"]
-        self.assertEqual(band["order"], ["H2", "Speed", "Gear", "Flight", "Lights", "LAMP", "Pwr", "Decoy", "Noise"],
-                         "no VTOL cell before it moved; QT is never a cell of its own (a row of H2's, none sent here)")
+        self.assertEqual(band["order"], ["Mode", "Flight", "H2", "Speed", "Gear", "Lights", "LAMP", "Pwr", "Decoy", "Noise"],
+                         "Flight a row under MODE in the first cell (M3's rework); no VTOL row before it moved; QT is never"
+                         " a cell of its own (a row of H2's, none sent here)")
         c = band["cells"]
         self.assertEqual((c["H2"]["v"], c["H2"]["fill"], c["H2"]["cls"], c["H2"]["qt"]), ("99%", "0.9964", "rd rd--h2", None))
         self.assertEqual((c["Speed"]["v"], c["Speed"]["unit"], c["Speed"]["none"]), ("187", "m/s", False))
         self.assertEqual((c["Gear"]["v"], c["Gear"]["cls"], c["Gear"]["icon"]), ("Up", "rd rd--gear", False))
-        self.assertEqual((c["Flight"]["v"], c["Flight"]["cls"], c["Flight"]["icon"]), ("Coupled", "rd rd--flight", False))
+        self.assertEqual((c["Flight"]["v"], c["Flight"]["cls"], c["Flight"]["icon"], c["Flight"]["row_of"]),
+                         ("Coupled", "rd__row rd--flight", False, "Mode"))
         # not sent: proto3's false, so both read off
         self.assertEqual((c["Lights"]["v"], c["Lights"]["cls"], c["Lights"]["none"]), ("Off", "rd rd--lights", False))
         self.assertEqual((c["LAMP"]["v"], c["LAMP"]["cls"], c["LAMP"]["none"]), ("Off", "rd rd--lamp", False))
@@ -3943,8 +3965,9 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
 
     def test_decoupled_and_gear_moving_amber_the_flight_with_the_triangle(self):
         c = self.seat_until(279, coupled=False, gear="RETRACTING")["band"]["cells"]
-        self.assertEqual((c["Flight"]["v"], c["Flight"]["cls"], c["Flight"]["icon"]), ("Decoupled", "rd rd--flight rd--warn", True))
+        self.assertEqual((c["Flight"]["v"], c["Flight"]["cls"], c["Flight"]["icon"]), ("Decoupled", "rd__row rd--flight rd--warn", True))
         self.assertEqual((c["Gear"]["v"], c["Gear"]["cls"], c["Gear"]["icon"]), ("Moving", "rd rd--gear rd--warn", False))
+        self.assertEqual(c["Mode"]["cls"], "rd rd--mode", "Flight's tone is its row's, never its cell's")
 
     def test_low_fuel_amber_then_red(self):
         c = self.seat_until(321, fuel=0.15)["band"]["cells"]["H2"]
@@ -3957,10 +3980,12 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         b = self.seat_until(12, entity=e, vtol="DEPLOYED", gear="DEPLOYED")
         self.assertNotIn("VTOL", b["band"]["order"])
         b = self.seat_until(13, entity=e, vtol="RETRACTING", gear="DEPLOYED")
-        self.assertEqual(b["band"]["order"], ["H2", "Speed", "Gear", "VTOL", "Flight", "Lights", "LAMP", "Pwr", "Decoy", "Noise"])
-        self.assertEqual((b["band"]["cells"]["VTOL"]["v"], b["band"]["cells"]["VTOL"]["cls"]), ("Moving", "rd rd--vtol rd--warn"))
+        self.assertEqual(b["band"]["order"], ["Mode", "Flight", "H2", "Speed", "Gear", "VTOL", "Lights", "LAMP", "Pwr", "Decoy", "Noise"])
+        v = b["band"]["cells"]["VTOL"]
+        self.assertEqual((v["v"], v["cls"], v["row_of"]), ("Moving", "rd__row rd--vtol rd--warn", "Gear"), "a row under Gear (design AB)")
+        self.assertEqual(b["band"]["cells"]["Gear"]["cls"], "rd rd--gear", "VTOL's amber is its row's, not Gear's")
         b = self.seat_until(14, entity=e, vtol="DEPLOYED", gear="DEPLOYED")
-        self.assertEqual((b["band"]["cells"]["VTOL"]["v"], b["band"]["cells"]["VTOL"]["cls"]), ("Out", "rd rd--vtol"))
+        self.assertEqual((b["band"]["cells"]["VTOL"]["v"], b["band"]["cells"]["VTOL"]["cls"]), ("Out", "rd__row rd--vtol"))
 
     # T135 (stage 6b-D): the lights and LAMP, as Flight is drawn, with no tone either way
     def test_lights_and_lamp_on_and_off(self):
@@ -4057,14 +4082,24 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         self.assertEqual(b["bal"]["text"], "918,273,645,546")
         self.assertEqual(b["ship"], "On foot")
 
-    # 6. the band's lines: everyday values one line at 1920 wide and two at 1080, a VTOL ship's too (the
-    # four states of review T136, F1, which took a second line holding the key alone until the cells'
-    # padding went to 20 px at 1920 and the key's base to 0: the user's choices, 2026-12-01). The longest
-    # values (decoupled, gear and VTOL moving, the widest digits) take two lines at 1920 with cells on
-    # both (the user chose to let it wrap) and three at 1080 (review T136, F2). QT, under H2, adds no
-    # line. Cells wrap whole, nothing is cut, the key never takes a line of its own, and its words show
-    # at least "NOT YET..." or give way to the ring alone (F3), or to nothing.
+    # 6. the band's lines: every value measured one line at 1920 wide and two at 1080, a VTOL ship's too,
+    # the longest included, with MODE's widest word as with its dash. Review T136, F1 found a VTOL ship's
+    # everyday states taking a second line that held the key alone, until the cells' padding went to 20
+    # px at 1920 and the key's base to 0 (the user's choices, 2026-12-01); stage M3's MODE cell then cost
+    # a VTOL ship a line, and its rework (design/modes/MODE-CELL.md, the user's choice AB, 2026-12-02)
+    # put Flight under MODE and VTOL under Gear, so the longest values (decoupled, gear and VTOL moving,
+    # 1,888 m/s, 188 / 188), which took two lines at 1920 and three at 1080 from stage 6b-D (review T136,
+    # F2), take one and two as well, and so do they at 1,444 m/s, 444 / 444 ("4" is this face's widest
+    # proportional digit, not "8": review T187, finding 3). QT, under H2, adds no line. Each state is drawn twice: with MODE's
+    # dash (the played stream sends no warning lights, so no master word) and with FRACTURE, the widest
+    # word measured, written into each message through EDIT (a test instance has no rig; a new message
+    # comes by moving the balance, which is in the strip). Cells wrap whole, nothing is cut, the key
+    # never takes a line of its own, and its words show at least "NOT YET..." or give way to the ring
+    # alone (F3), or to nothing.
     def test_the_band_s_lines_at_1920_and_1080_nothing_cut(self):
+        # the widest MODE word (MODE-CELL.md, "Measured"), then the dash: each state's last message carries its
+        # own balance
+        words = ("FRACTURE", None)
         typical = dict(fuel=0.9964, gear="RETRACTED")
         v = dict(entity="TEST_Liberator_%d" % int(time.time()), fuel=0.9964, cm=(96, 96))
         no_qt = {k: x for k, x in LONGEST.items() if k not in ("speed", "qt")}
@@ -4074,43 +4109,61 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
                   ("VTOL Out, gear down, landing", 12, dict(v, gear="DEPLOYED", vtol="DEPLOYED"), {1920: 1, 1080: 2}),
                   ("VTOL In, gear moving", 88, dict(v, gear="RETRACTING", vtol="RETRACTED"), {1920: 1, 1080: 2}),
                   ("gear and VTOL moving, coupled", 187, dict(v, gear="RETRACTING", vtol="RETRACTING"), {1920: 1, 1080: 2}),
-                  ("the longest, no QT", int(LONGEST["speed"]), no_qt, {1920: 2, 1080: 3}),
-                  ("the longest", int(LONGEST["speed"]), {k: x for k, x in LONGEST.items() if k != "speed"}, {1920: 2, 1080: 3}))
+                  ("gear and VTOL moving, coupled, 1,237 m/s", 1237, dict(v, gear="RETRACTING", vtol="RETRACTING"), {1920: 1, 1080: 2}),
+                  ("VTOL Out, gear down, decoupled, 16 m/s", 16, dict(v, gear="DEPLOYED", vtol="DEPLOYED", coupled=False), {1920: 1, 1080: 2}),
+                  ("VTOL In, gear moving, decoupled, 89 m/s", 89, dict(v, gear="RETRACTING", vtol="RETRACTED", coupled=False), {1920: 1, 1080: 2}),
+                  ("the longest at 1,444 m/s, 444 / 444 (the widest digit)", 1444,
+                   dict({k: x for k, x in LONGEST.items() if k != "speed"}, cm=(444, 444)), {1920: 1, 1080: 2}),
+                  ("the longest, no QT", int(LONGEST["speed"]), no_qt, {1920: 1, 1080: 2}),
+                  ("the longest", int(LONGEST["speed"]), {k: x for k, x in LONGEST.items() if k != "speed"}, {1920: 1, 1080: 2}))
+        mode_edit = "(p) => { if (p.board && p.board.readouts && p.board.readouts.ship) p.board.readouts.ship.mode = {text: %s}; return p; }"
+        drawn = []
         for what, speed, kw, want in states:
-            self.shape(1920, 1080, "on")
-            if what == "the longest":       # the same speed as the state before: wait for QT's row instead
-                self.scene.stream.seat(speed=float(speed), power=_power_all(), **kw)
-                self.until("!document.querySelector('#band .rd__qt').hidden", what)
-            else:
-                self.seat_until(speed, **kw)
-            if want is None:
-                continue
-            for w, h, term in FOUR_SHAPES:
-                self.shape(w, h, term)
-                b = self.band()["band"]
-                lines = self.page.js(BAND_LINES)
-                tag = "%s, %dx%d %s: %s" % (what, w, h, term, lines)
-                per = 52 if w == 1920 else 48
-                self.assertEqual(lines["tops"], want[w], tag)
-                self.assertLessEqual(abs(b["height"] - (want[w] * per + 1)), 1.5, tag)
-                self.assertEqual([k for k, c in b["cells"].items() if c["cut"]], [], tag)
-                self.assertEqual(lines["key"], lines["last"], "the key never takes a line of its own: %s" % tag)
-                if b["key"]["cut"]:
-                    self.assertEqual(b["key"]["ell"], "ellipsis", tag)
-                # F3: words only with room for at least "NOT YET..." (88 px); else the ring alone, or nothing
-                if lines["key_w"] > 142:
-                    self.assertTrue(lines["words"] and lines["words_w"] >= 87, "the key's words: %s" % tag)
-                else:
-                    self.assertFalse(lines["words"], "no lone letter: the ring alone: %s" % tag)
-                    self.assertEqual(lines["ring"], lines["key_w"] > 44, "the ring, or nothing at all: %s" % tag)
-                self.assertEqual((lines["first_left"], lines["text_right"] if lines["words"] else lines["first_left"]),
-                                 (40 if w == 1920 else 36,) * 2, "the words line up with the strip's: %s" % tag)
+            for word in words:
+                self.shape(1920, 1080, "on")
+                self.page.js("window.__edit = %s" % (mode_edit % json.dumps(word) if word else "null"))
+                # a new message for each pass: FRACTURE's with the balance one lower than the state's own, the dash's with it
+                balance = kw.get("balance", H.STREAM_BALANCE) - (1 if word else 0)
+                self.scene.stream.seat(speed=float(speed), power=_power_all(), **dict(kw, balance=balance))
+                mode = ("document.querySelector('#band .rd--mode > .rd__v').classList.contains('rd__v--none')" if word is None else
+                        "document.querySelector('#band .rd--mode .rd__t').textContent === %s" % json.dumps(word))
+                qt = "!document.querySelector('#band .rd__qt').hidden" if "qt" in kw else "document.querySelector('#band .rd__qt').hidden"
+                self.until("(() => { const n = document.querySelector('#band .rd__n'); return !!n && n.textContent === %s"
+                           " && document.getElementById('s-bal').textContent === %s && %s && %s; })()"
+                           % (json.dumps("{:,}".format(speed)), json.dumps("{:,}".format(balance)), mode, qt), "%s, %s" % (what, word))
+                if want is None:
+                    break
+                drawn.append((what, word))
+                for w, h, term in FOUR_SHAPES:
+                    self.shape(w, h, term)
+                    b = self.band()["band"]
+                    lines = self.page.js(BAND_LINES)
+                    tag = "%s, MODE %s, %dx%d %s: %s" % (what, word or "the dash", w, h, term, lines)
+                    per = 52 if w == 1920 else 48
+                    self.assertEqual(b["cells"]["Mode"]["v"], word or "–", tag)
+                    self.assertEqual(lines["tops"], want[w], tag)
+                    self.assertLessEqual(abs(b["height"] - (want[w] * per + 1)), 1.5, tag)
+                    self.assertEqual([k for k, c in b["cells"].items() if c["cut"]], [], tag)
+                    self.assertEqual(lines["key"], lines["last"], "the key never takes a line of its own: %s" % tag)
+                    if b["key"]["cut"]:
+                        self.assertEqual(b["key"]["ell"], "ellipsis", tag)
+                    # F3: words only with room for at least "NOT YET..." (88 px); else the ring alone, or nothing
+                    if lines["key_w"] > 142:
+                        self.assertTrue(lines["words"] and lines["words_w"] >= 87, "the key's words: %s" % tag)
+                    else:
+                        self.assertFalse(lines["words"], "no lone letter: the ring alone: %s" % tag)
+                        self.assertEqual(lines["ring"], lines["key_w"] > 44, "the ring, or nothing at all: %s" % tag)
+                    self.assertEqual((lines["first_left"], lines["text_right"] if lines["words"] else lines["first_left"]),
+                                     (40 if w == 1920 else 36,) * 2, "the words line up with the strip's: %s" % tag)
+        self.assertEqual((len(drawn), {w for _, w in drawn}), (2 * 11, {None, "FRACTURE"}),
+                         "every pinned state with the dash and with FRACTURE: %s" % drawn)
+        self.page.js("window.__edit = null")
         b = self.band()
         self.assertEqual(b["bal"]["text"], "999,999,999,999")
         self.assertEqual(b["ship"], "Drake Ironclad Assault")
         self.assertEqual((b["band"]["cells"]["Speed"]["v"], b["band"]["cells"]["Decoy"]["v"], b["band"]["cells"]["Noise"]["v"]),
-                         ("1,888", "188", "188"), "the widest digits (review T136, F2)")
-        self.assertEqual(b["band"]["order"], ["H2", "Speed", "Gear", "VTOL", "Flight", "Lights", "LAMP", "Pwr", "Decoy", "Noise"])
+                         ("1,888", "188", "188"), "LONGEST's digits (review T136, F2)")
+        self.assertEqual(b["band"]["order"], ["Mode", "Flight", "H2", "Speed", "Gear", "VTOL", "Lights", "LAMP", "Pwr", "Decoy", "Noise"])
         self.assertEqual((b["band"]["cells"]["H2"]["qt"]["v"], b["band"]["cells"]["Lights"]["v"], b["band"]["cells"]["LAMP"]["v"]),
                          ("100%", "Off", "Off"), "the longest words of the three cells")
         for w, h, term in FOUR_SHAPES:
@@ -4407,6 +4460,112 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         self.edited("(p) => { p.board.readouts.verified = true; p.board.readouts.stale = true; return p; }",
                     "document.getElementById('band').classList.contains('is-stale')", "verified and stale")
         self.assertEqual(self.band()["band"]["key"]["text"], "No new readings")
+
+    # Stage M3: the MODE cell, the band's first. Its master part comes from the stream; the operator
+    # part from the rig, which a test instance never reads (riginput is fenced and off), so the
+    # operator's words reach the page through EDIT, as the service would send them.
+    def test_the_mode_cell(self):
+        import test_readouts as rd
+        mode = "document.querySelector('#band .rd--mode > .rd__v .rd__t').textContent === %s"
+        c = self.seat_until(611)["band"]["cells"]["Mode"]
+        self.assertEqual((c["v"], c["none"], c["cls"], c["icon"], c["cut"]), ("–", True, "rd rd--mode", False, False),
+                         "no warning lights sent: no master word, the band's dimmed dash")
+        self.scene.stream.seat(speed=612.0, power=_power_all(), annun=rd.lights(qdrv="OFF"))
+        self.until(mode % json.dumps("SCM"), "SCM: the quantum drive's light off, the shields powered")
+        self.scene.stream.seat(speed=613.0, power=("powerplants", "engines"), annun=rd.lights(qdrv="NOMINAL"))
+        self.until(mode % json.dumps("NAV"), "NAV: the light lit, the shields off, the engines on")
+        b = self.band()["band"]
+        self.assertEqual((b["order"][0], b["cells"]["Mode"]["none"], b["cells"]["Mode"]["cls"]), ("Mode", False, "rd rd--mode"))
+        self.flowing(1501)
+        for text in ("SCM/GUN", "SCM/MSL", "NAV/SCN", "MINING", "FRACTURE", "EXTRACT", "SALVAGE", "GUN", "NAV"):
+            self.edited("(p) => { p.board.readouts.ship.mode = {text: %s, master: null, operator: null}; return p; }" % json.dumps(text),
+                        mode % json.dumps(text), text)
+            c = self.band()["band"]["cells"]["Mode"]
+            self.assertEqual((c["v"], c["none"], c["cls"], c["icon"], c["cut"]), (text, False, "rd rd--mode", False, False), text)
+        # never a tone, never the triangle, whatever the block says; Flight's amber, on the row under it in
+        # the same cell (M3's rework), stays Flight's: MODE's word keeps the plain ink
+        self.edited("(p) => { p.board.readouts.ship.mode = {text: 'SCM/GUN', tone: 'warn'}; p.board.readouts.ship.flight.tone = 'warn'; return p; }",
+                    "document.querySelector('#band .rd--flight').classList.contains('rd--warn')", "a tone in the block")
+        b = self.band()["band"]
+        c = b["cells"]["Mode"]
+        self.assertEqual((c["v"], c["cls"], c["icon"]), ("SCM/GUN", "rd rd--mode", False))
+        self.assertEqual((b["order"][:2], b["cells"]["Flight"]["cls"], b["cells"]["Flight"]["row_of"]),
+                         (["Mode", "Flight"], "rd__row rd--flight rd--warn", "Mode"), "MODE's row first, Flight's under it")
+        ink = self.page.js("(() => { const c = (s) => getComputedStyle(document.querySelector('#band ' + s)).color;"
+                           " return { mode: c('.rd--mode > .rd__v'), flight: c('.rd--flight > .rd__v'), speed: c('.rd--speed > .rd__v') }; })()")
+        self.assertEqual(ink["mode"], ink["speed"], "MODE's word in the plain ink beside Flight's amber: %s" % ink)
+        self.assertNotEqual(ink["flight"], ink["speed"], "Flight's word amber: %s" % ink)
+        # a value the page does not take is the dimmed dash, and a null mode too
+        for bad in ("x" * 25, 7, None, "", ["SCM"]):
+            self.edited("(p) => { p.board.readouts.ship.mode = {text: %s}; return p; }" % json.dumps(bad),
+                        "document.querySelector('#band .rd--mode > .rd__v').classList.contains('rd__v--none')", repr(bad))
+            self.assertEqual(self.band()["band"]["cells"]["Mode"]["v"], "–", repr(bad))
+            self.edited("(p) => { p.board.readouts.ship.mode = {text: 'NAV'}; return p; }", mode % json.dumps("NAV"), "back")
+        for bad in ("null", "'SCM'", "[]"):
+            self.edited("(p) => { p.board.readouts.ship.mode = %s; return p; }" % bad,
+                        "document.querySelector('#band .rd--mode > .rd__v').classList.contains('rd__v--none')", bad)
+            self.edited("(p) => { p.board.readouts.ship.mode = {text: 'NAV'}; return p; }", mode % json.dumps("NAV"), "back")
+        # stale: dimmed with the band
+        self.edited("(p) => { p.board.readouts.ship.mode = {text: 'SCM/GUN'}; p.board.readouts.stale = true; return p; }",
+                    "document.getElementById('band').classList.contains('is-stale')", "stale")
+        self.assertTrue(self.page.wait("getComputedStyle(document.querySelector('#band .rd--mode')).opacity === '0.45'", 2))
+
+    # M3's rework (design/modes/MODE-CELL.md, the user's choice AB): two cells of two rows in the H2 cell's
+    # form. In each, the labels share a column and so do the words, the second row is under the first
+    # inside the cell, and each row's tone is its own. With VTOL's row hidden the Gear cell is exactly as
+    # wide as Gear alone in the flex form every word cell has ("How it will be attacked", 5).
+    def test_the_two_row_cells(self):
+        rows = r"""(() => { const R = (s) => { const n = document.querySelector('#band ' + s);
+                       if (!n || !n.getClientRects().length) return null; const b = n.getBoundingClientRect();
+                       return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
+                     const ink = (s) => getComputedStyle(document.querySelector('#band ' + s)).color;
+                     const gear = document.querySelector('#band .rd--gear');
+                     const grid = gear.getBoundingClientRect().width;
+                     gear.style.setProperty('display', 'flex');
+                     const flex = gear.getBoundingClientRect().width;
+                     gear.style.removeProperty('display');
+                     return { mode: R('.rd--mode'), mode_k: R('.rd--mode > .rd__k'), mode_v: R('.rd--mode > .rd__v'),
+                              flight_k: R('.rd--flight > .rd__k'), flight_v: R('.rd--flight > .rd__v'),
+                              gear: R('.rd--gear'), gear_k: R('.rd--gear > .rd__k'), gear_v: R('.rd--gear > .rd__v'),
+                              vtol_k: R('.rd--vtol > .rd__k'), vtol_v: R('.rd--vtol > .rd__v'), speed: R('.rd--speed'),
+                              grid: grid, flex: flex,
+                              ink: { mode: ink('.rd--mode > .rd__v'), flight: ink('.rd--flight > .rd__v'), gear: ink('.rd--gear > .rd__v'),
+                                     vtol: ink('.rd--vtol > .rd__v'), speed: ink('.rd--speed > .rd__v') } }; })()"""
+
+        def stacked(top, k, v, cell, tag):
+            g = self.page.js(rows)
+            self.assertAlmostEqual(g[k[1]]["l"], g[k[0]]["l"], delta=0.5, msg="the labels share a column: %s %s" % (tag, g))
+            self.assertAlmostEqual(g[v[1]]["l"], g[v[0]]["l"], delta=0.5, msg="the words start at the same x: %s %s" % (tag, g))
+            self.assertGreaterEqual(g[v[1]]["t"], g[v[0]]["b"] - 0.5, "the second row under the first: %s %s" % (tag, g))
+            self.assertLessEqual(g[v[1]]["b"], g[cell]["b"] + 0.5, "inside the cell: %s %s" % (tag, g))
+            self.assertGreaterEqual(g[v[0]]["t"], g[cell]["t"] - 0.5, "inside the cell: %s %s" % (tag, g))
+            self.assertAlmostEqual(g[cell]["t"], g[top]["t"], delta=0.5, msg="on the line of the cell beside it: %s %s" % (tag, g))
+            return g
+
+        # a ship without VTOL: Gear one row, as wide as in the flex form
+        b = self.seat_until(751, entity="TEST_Golem_rows_%d" % int(time.time()), gear="RETRACTED")
+        self.assertNotIn("VTOL", b["band"]["order"])
+        for w, h, term in FOUR_SHAPES:
+            self.shape(w, h, term)
+            g = stacked("speed", ("mode_k", "flight_k"), ("mode_v", "flight_v"), "mode", "no VTOL, %dx%d %s" % (w, h, term))
+            self.assertAlmostEqual(g["grid"], g["flex"], delta=0.5, msg="the Gear cell as wide as Gear alone: %dx%d %s %s" % (w, h, term, g))
+            self.assertIsNone(g["vtol_v"])
+        # a VTOL ship: VTOL's row under Gear, each row's tone its own
+        e = "TEST_Liberator_rows_%d" % int(time.time())
+        self.seat_until(752, entity=e, vtol="RETRACTING", gear="RETRACTED")
+        for w, h, term in FOUR_SHAPES:
+            self.shape(w, h, term)
+            stacked("speed", ("gear_k", "vtol_k"), ("gear_v", "vtol_v"), "gear", "VTOL, %dx%d %s" % (w, h, term))
+        self.shape(1920, 1080, "on")
+        g = self.page.js(rows)
+        self.assertEqual((g["ink"]["gear"], g["ink"]["flight"]), (g["ink"]["speed"],) * 2, "VTOL amber alone: %s" % g)
+        self.assertNotEqual(g["ink"]["vtol"], g["ink"]["speed"], "VTOL moving is amber: %s" % g)
+        self.seat_until(753, entity=e, vtol="RETRACTED", gear="RETRACTING", coupled=False)
+        g = self.page.js(rows)
+        self.assertEqual(g["ink"]["vtol"], g["ink"]["speed"], "Gear's amber stays Gear's: %s" % g)
+        self.assertNotEqual(g["ink"]["mode"], g["ink"]["flight"], "Flight's amber stays Flight's (MODE's dash dimmed, not amber): %s" % g)
+        self.assertNotEqual(g["ink"]["gear"], g["ink"]["speed"])
+        self.assertNotEqual(g["ink"]["flight"], g["ink"]["speed"])
 
     def test_nothing_drawn_outside_the_game_world(self):
         """At the main menu and while the game starts (view.rule "menu") and with no game (no_game)

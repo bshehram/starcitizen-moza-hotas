@@ -38,7 +38,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-6
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-6
-10. [Telemetry](#10-telemetry): TM-1 to TM-8
+10. [Telemetry](#10-telemetry): TM-1 to TM-9
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-11
 12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-13
 13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): none open since Dec 2 (OP-1 to OP-5 answered, each in its group)
@@ -569,11 +569,27 @@ choices and kept by the user, Dec 2, about 4:32 PM. *Source:* BUILD-HISTORY [§4
 work queue][pqueue] item 9.
 
 **TM-8. The band's later cells and shape (Dec 1).** Lights, LAMP and a QT fuel bar under H2; the
-band wraps when values are long; tighter cells at 1920 px and a key that shrinks away, after review
-T136 found a line holding the key alone. Its figures stay proportional: tabular ones measured wider
-(T142). *Who:* the user, each change (the cells from their flight feedback); the figures, Claude's,
+band wraps when values are long (since TM-9's rework that matters only past the values measured:
+every one of them takes 1 line at 1920 px and 2 at 1080); tighter cells at 1920 px and a key that
+shrinks away, after review T136 found a line holding the key alone. Its figures stay proportional: tabular ones measured wider
+(T142; under M3's design AB that reason no longer holds, review T187: the longest state still fits with
+tabular figures, `CLAUDE.md` Known limits, and whether to switch is open). *Who:* the user, each change (the cells from their flight feedback); the figures, Claude's,
 from T142's measurement. *Source:* BUILD-HISTORY [Where the build stands][pwhere]; [`CLAUDE.md`][claude],
 "The ship band and the balance".
+
+**TM-9. A mode indicator in the band (Dec 2).** The band's first cell, MODE, shows the ship's master
+mode (SCM or NAV, inferred from the stream) and the seat's operator mode (GUN, MSL, SCN, MINING,
+SALVAGE, from the rig's own controls, off until an HID reader replaces winmm), in the user's own
+words, never toned; the key's ring now follows only what the band shows. As first built (T173) the
+cell cost a VTOL ship's band a line; the user chose to redesign it to fit (about 4:20 PM), then
+design AB (about 5:52 PM): Flight a row under MODE in the first cell, and VTOL a row under Gear, so
+every value measured takes 1 line at 1920 px and 2 at 1080, the longest included, and the band no
+longer changes height. *Who:* the user: the indicator and its place (Q2, about 8:55 AM), the
+redesign, and AB, asked through the lead; T177's Architect recommended A (Flight under MODE alone),
+the lead AB under PG-9. The words' forms, the master rule and the ring's rule are Claude's design.
+*Turned down:* accepting the wrap; A; VTOL under Gear with MODE alone, other pairs of cells, tighter
+cells, and MODE outside the band. *Source:* [`design/modes/MODES.md`][modesd],
+[`design/modes/MODE-CELL.md`][modecell]; [`CLAUDE.md`][claude], "The ship band and the balance".
 
 ## 11. The Claude terminal
 
@@ -807,3 +823,5 @@ renamed file changes one block.
 [passd]: design/rig/PASS.md#decisions
 [passq]: design/rig/PASS.md#questions-for-the-user
 [pass5]: design/rig/PASS.md#the-five-questions-of-2026-11-28-row-9
+[modesd]: design/modes/MODES.md#decided-2026-12-02-about-855-am
+[modecell]: design/modes/MODE-CELL.md#decisions

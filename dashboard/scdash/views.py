@@ -12,7 +12,9 @@ Prices come from data/reference/prices.json when it exists, always with their da
 Every function takes a `Ctx` (below) and returns a dict. dashboard/STATE.md describes each key.
 """
 from . import config
+from . import operatormode
 from . import plan as planlib
+from . import readouts as readoutslib
 from .alerts import earned, preflight_alert, when
 from .names import norm
 from .rules import SHIP_SEATS, leg_places, same_ship
@@ -44,6 +46,7 @@ class Ctx:
         self.timers = timers or []
         self.run = facts.run
         self.progress = facts.progress
+        self.rig = None               # stage M2's operator mode, set by board.build (the MODE cell's operator part)
 
     def when(self, t):
         return when(t, self.now, self.tz)
@@ -302,6 +305,15 @@ ON_OFF = {True: ("On", None), False: ("Off", None)}     # the lights and LAMP: n
 # The master mode's words (stage M1; readouts._master has the rule): this table's own strings, so
 # nothing the stream sent is ever the text.
 MASTER_WORDS = {"SCM": "SCM", "NAV": "NAV"}
+# The operator mode's words (stage M3, design/modes/MODES.md §2, the wording table; the rig's rule is
+# operatormode's): the user's own forms. Mining is MINING until the user has reported the laser's
+# start state (Q7): FRACTURE or EXTRACT only while operatormode.LASER_TRACKING is True.
+OPERATOR_WORDS = {"GUN": "GUN", "MSL": "MSL", "SCN": "SCN", "MINE": "MINING", "SALV": "SALVAGE"}
+LASER_WORDS = {"FRACTURE": "FRACTURE", "EXTRACT": "EXTRACT"}
+# The operator modes the master joins with a slash and no spaces ("SCM/GUN", as the user wrote it);
+# Mining and Salvage stand alone, the master left out, as in the user's examples. Made once here,
+# so every text is this table's own string.
+MODE_WORDS = {(m, o): m + "/" + o for m in MASTER_WORDS.values() for o in ("GUN", "MSL", "SCN")}
 # The ships table's kind for a vehicle that has no master mode (review T169, finding 1): in one,
 # the rule's lights and power flags would still say SCM. Read as the strip reads the table
 # (`_seat_ship_name`); a class the table does not know keeps the rule.
@@ -316,9 +328,19 @@ def readouts(ctx):
     if not isinstance(m, dict):
         return None
     sh = m.get("ship")
-    return {"stale": m.get("stale") is True, "verified": m.get("verified") is True,
-            "balance": _figure(m.get("balance"), MAX_BALANCE),
-            "ship": _ship_readouts(sh, _ground_vehicle(ctx)) if isinstance(sh, dict) else None}
+    ship = _ship_readouts(sh, _ground_vehicle(ctx), ctx.rig) if isinstance(sh, dict) else None
+    balance = _figure(m.get("balance"), MAX_BALANCE)
+    # The key ring follows what the band draws (stage M3): the shown set from the cells as worded
+    # here, the master part from the MODE cell's word (not the model's), the operator's own check
+    # while its part is drawn.
+    mode = ship["mode"] if ship else {}
+    names = readoutslib.shown(m, balance=balance is not None,
+                              qt=bool(ship) and ship["qt_fuel"] is not None,
+                              vtol=bool(ship) and ship["vtol"] is not None,
+                              master=mode.get("master") is not None)
+    return {"stale": m.get("stale") is True,
+            "verified": readoutslib.verified(names, operator=mode.get("operator") is not None),
+            "balance": balance, "ship": ship}
 
 
 def _ground_vehicle(ctx):
@@ -327,7 +349,7 @@ def _ground_vehicle(ctx):
     return bool(cls) and (ctx.ref.ship(cls) or {}).get("kind") == GROUND_KIND
 
 
-def _ship_readouts(sh, ground=False):
+def _ship_readouts(sh, ground=False, rig=None):
     power = sh.get("power") if isinstance(sh.get("power"), dict) else {}
     speed = sh.get("speed")
     qt = sh.get("qt_fuel")
@@ -342,7 +364,7 @@ def _ship_readouts(sh, ground=False):
                        {"text": "Decoupled", "tone": "warn"} if sh.get("coupled") is False else None),
             "lights": _on_off(sh.get("lights")),
             "lamp": _on_off(sh.get("lamp")),
-            "mode": _mode(None if ground else sh.get("master")),
+            "mode": _mode(None if ground else sh.get("master"), rig),
             "power": [{"label": label, "on": power.get(key) is True} for key, label in POWER_LAMPS],
             "decoys": _figure(sh.get("decoys"), MAX_COUNT),
             "noise": _figure(sh.get("noise"), MAX_COUNT)}
@@ -378,13 +400,30 @@ def _number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def _mode(v):
-    """The MODE cell: the master mode's word, or null text when it is not known (and in a ground
-    vehicle, which has none: `_ground_vehicle`). `operator` is
-    always null until stage M2 reads the rig, and the composite words ("SCM/GUN") are stage M3's.
-    Always an object, so the page has one shape to draw."""
+def _mode(v, rig=None):
+    """The MODE cell (stage M3, design/modes/MODES.md §2's wording table): `v` the model's master
+    mode (None in a ground vehicle, which has none: `_ground_vehicle`), `rig` stage M2's operator
+    mode (`operatormode.Tracker`'s model, or None when the rig is not read).
+
+    `text`: "SCM/GUN" and the like with both parts; MINING (or, while
+    operatormode.LASER_TRACKING is True, FRACTURE or EXTRACT) and SALVAGE alone, the master left out;
+    the master alone ("SCM", "NAV") before an operator press in this seat; the operator alone
+    ("GUN", "MSL", "SCN") with no master word; null with neither. `master` and `operator` are the
+    two parts as `text` draws them, each null when it is not drawn: so in Mining and Salvage
+    `master` is null, and the key ring then counts no master reading (`readouts.shown`). Every
+    string is one of this module's own tables. Always an object, so the page has one shape to draw."""
     word = MASTER_WORDS.get(v) if isinstance(v, str) else None
-    return {"text": word, "master": word, "operator": None}
+    op = rig.get("operator") if isinstance(rig, dict) else None
+    op = op if isinstance(op, str) and op in OPERATOR_WORDS else None
+    if op is None:
+        return {"text": word, "master": word, "operator": None}
+    said = OPERATOR_WORDS[op]
+    laser = rig.get("laser")
+    if op == "MINE" and operatormode.LASER_TRACKING is True and isinstance(laser, str) and laser in LASER_WORDS:
+        said = LASER_WORDS[laser]
+    if op in ("MINE", "SALV") or word is None:
+        return {"text": said, "master": None, "operator": said}
+    return {"text": MODE_WORDS[(word, said)], "master": word, "operator": said}
 
 
 def _on_off(v):

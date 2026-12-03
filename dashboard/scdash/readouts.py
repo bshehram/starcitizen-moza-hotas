@@ -33,6 +33,7 @@ import math
 import re
 import time
 
+from . import operatormode
 from . import telemetry
 from . import telemetry_readings
 
@@ -42,7 +43,8 @@ from . import telemetry_readings
 SETTLE_S = 1.0
 # A stream that is connected but silent: its last model stays this long, marked stale, then goes.
 HOLD_S = 10.0
-# The VTOL cell, on a vehicle whose VTOL the stream has shown moving. The one switch for it: the
+# The VTOL row (under Gear in the band since M3's rework; a cell of its own before), on a vehicle
+# whose VTOL the stream has shown moving. The one switch for it: the
 # Architect's reading of BUILD-HISTORY §4 item 14, which the lead puts to the user (False hides it).
 SHOW_VTOL = True
 
@@ -90,16 +92,32 @@ MASTER_MODES = {"NAVIGATION": "NAV", "SCM": "SCM"}
 # The stream's event that starts the operator mode afresh (MODES.md §2, "The operator rule"; read
 # by stage M2): counted in the model as `seat_entries`, never kept.
 SEAT_EVENT = "ACTOR_ENTER_SEAT"
-# Every reading the model is made from: `verified` is True only when the user has compared all
-# of them with the cockpit (telemetry_readings.VERIFIED), so the readings checked so far (decoys and
-# noise on 2026-12-01, most of the band on 2026-12-02) leave it False: QT fuel, the main power
-# lamp, the readings behind the seat and the jump rule, and the master mode's are not checked.
+# Every reading the model is made from. Since stage M3 the band's key ring no longer counts them all:
+# it counts the shown set (`shown()` below), the readings behind what the band draws for one model,
+# so a reading the band never shows (the seat and the class) or does not show now (QT's row while
+# it is hidden, the jump rule outside a jump) cannot keep the ring up. This list stays as the record
+# of what the model reads; the tests pin which of it the user has not compared with the cockpit.
 # `warn_shld` is not used: the shield power flags say the same, and the rule reads them.
 USED = ("balance_auec", "locomotion", "in_vehicle", "crew_role", "vehicle_class", "speed_mps",
         "speed_limiter", "esp", "fuel_hydrogen_frac", "fuel_quantum_frac", "gear", "vtol",
         "coupled", "lights_on", "light_amplification",
         "power_powerplants", "power_weapons", "power_engines", "power_shield_generators",
         "power_shield_emitters", "decoys", "noise", "warn_qdrv", "master_mode")
+# The key ring's shown set (stage M3, dashboard/design/modes/MODES.md §2, "The key ring follows what
+# the band shows"): the readings behind the cells the band always draws while it is there (H2, Gear,
+# Flight, Lights, LAMP, Pwr's four lamps, Decoy, Noise), ...
+BAND = ("fuel_hydrogen_frac", "gear", "coupled", "lights_on", "light_amplification",
+        "power_powerplants", "power_weapons", "power_engines", "power_shield_generators",
+        "power_shield_emitters", "decoys", "noise")
+# ... the MODE cell's master part, while it is drawn: what the master rule reads (`_master`; review
+# T166, finding 5, and T169's note: the power plant too), or 5.0's own reading alone for a snapshot
+# that carries it (the ship part's `master_field`) ...
+MASTER_RULE = ("warn_qdrv", "power_shield_generators", "power_shield_emitters", "power_engines",
+               "power_powerplants")
+MASTER_FIELD = ("master_mode",)
+# ... and never these, which choose whether the band is drawn and which ship the strip names but
+# show no value of their own (MODES.md §2: a wrong class shows as a wrong name, which the user sees).
+NEVER_SHOWN = ("locomotion", "in_vehicle", "crew_role", "vehicle_class")
 
 
 # --------------------------------------------------------------------------- the model
@@ -109,15 +127,18 @@ def clean(snapshot, vtol_ok=False):
     `locomotion`, no balance and no vehicle part. Pure; never raises.
 
         {"seat": "pilot" | "seat" | "foot" | None, "balance": int or None,
-         "verified": bool, "stale": False, "seat_entries": int,
+         "stale": False, "seat_entries": int,
          "ship": None or {"class", "speed", "jump", "fuel", "qt_fuel", "gear", "vtol", "coupled",
-                          "lights", "lamp", "master",
+                          "lights", "lamp", "master", "master_field",
                           "power": {"main", "weapons", "thrusters", "shields"},
                           "decoys", "noise"}}
 
     `vtol_ok`: show the VTOL state (`Readouts` says when). `seat_entries` is 0 here: one snapshot
-    carries no count, and `Readouts.sample()` puts its own in. dashboard/STATE.md, "`readouts`",
-    has each value's range and words."""
+    carries no count, and `Readouts.sample()` puts its own in. `master_field`: True when the
+    snapshot carries 5.0's `master_mode` reading, which then decides `master` alone (for the key
+    ring's shown set, `shown()`). Whether the readings are checked is not in the model: it depends
+    on what the band draws, which the view decides (`shown()`, `verified()`). dashboard/STATE.md,
+    "`readouts`", has each value's range and words."""
     try:
         return _clean(snapshot, vtol_ok is True, False)
     except Exception:                      # noqa: BLE001 - hostile data never reaches the caller
@@ -177,12 +198,55 @@ def _clean(snapshot, vtol_ok, hide_ship):
                 "lights": _bool(r.get("lights_on")),
                 "lamp": _bool(r.get("light_amplification")),
                 "master": _master(r),
+                "master_field": "master_mode" in r,
                 "power": {k: all(r.get(n) is True for n in names) for k, names in POWER},
                 "decoys": _int(r.get("decoys"), MAX_COUNT),
                 "noise": _int(r.get("noise"), MAX_COUNT)}
-    return {"seat": seat, "balance": balance,
-            "verified": all(n in telemetry_readings.VERIFIED for n in USED),
-            "stale": False, "seat_entries": 0, "ship": ship}
+    return {"seat": seat, "balance": balance, "stale": False, "seat_entries": 0, "ship": ship}
+
+
+# --------------------------------------------------------------------------- the key ring
+
+def shown(model, balance=False, qt=False, vtol=False, master=False):
+    """The names of the readings the band shows for `model` (one `clean()` made), as MODES.md §2's
+    table counts them (stage M3): BAND always while the ship part is there; `balance_auec` while
+    the balance is drawn; `fuel_quantum_frac` only while QT's row is drawn; `speed_mps` outside a
+    jump and, in one, `speed_limiter` and `esp` instead (the speed's dash comes from them); `vtol`
+    only while its row (under Gear) is drawn; the master part's names (MASTER_RULE, or MASTER_FIELD when the
+    ship part's `master_field` is True) only while the MODE cell draws a master word. NEVER_SHOWN
+    never. With no ship part there is no band and no ring: nothing.
+
+    `balance`, `qt`, `vtol` and `master` say what the view draws (`views.readouts`): the master
+    part from the view's word, never the model's `master` (a ground vehicle's model still carries
+    the rule's word: review T169). A stale model is the last fresh one marked stale, so it keeps
+    its last shown set. A tuple in USED's order, each name once. Pure; never raises."""
+    if not isinstance(model, dict) or not isinstance(model.get("ship"), dict):
+        return ()
+    sh = model["ship"]
+    names = set(BAND)
+    if balance is True:
+        names.add("balance_auec")
+    if qt is True:
+        names.add("fuel_quantum_frac")
+    if sh.get("jump") is True:
+        names.update(("speed_limiter", "esp"))
+    else:
+        names.add("speed_mps")
+    if vtol is True:
+        names.add("vtol")
+    if master is True:
+        names.update(MASTER_FIELD if sh.get("master_field") is True else MASTER_RULE)
+    return tuple(n for n in USED if n in names)
+
+
+def verified(names, operator=False):
+    """Whether the key ring can go: every name of a shown set (`shown()`) is one the user has
+    compared with the cockpit (telemetry_readings.VERIFIED), and, while the MODE cell draws the
+    operator part, the user has checked the operator rule in a ship (operatormode.CHECKED). Both
+    read at each call. Pure."""
+    if operator is True and operatormode.CHECKED is not True:
+        return False
+    return all(n in telemetry_readings.VERIFIED for n in names)
 
 
 def _word(v, table):

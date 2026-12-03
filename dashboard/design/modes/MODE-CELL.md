@@ -145,7 +145,7 @@ holds Noise and the key (before M3: Decoy, Noise and the key).
 17 px of room at 1080, 106 at 1920); the everyday VTOL states keep 48 to 118 px at 1080 and 156 to 234
 at 1920, and the key keeps its words in all of them at 1920 but the longest.
 
-**Beyond the pins** (the widest digits in coupled states, which no test pins; dark look, terminal on,
+**Beyond the pins** (wide digits in coupled states, which no test pins; dark look, terminal on,
 all 16 words; lines at 1920 / 1080):
 
 | Values | Before M3 | M3 as built | A | AB |
@@ -194,7 +194,7 @@ What a reviewer should try first, and what the tests must catch:
 1. **The widest word in the tightest state at 1920:** FRACTURE with gear and VTOL moving at 1,237 m/s,
    coupled: 7 px to spare. The line test must run its states with FRACTURE as well as the dash (today
    it runs only the dash, because its stream sends no annunciators).
-2. **States outside the pins** with the widest digits (1,888 m/s, 188 / 188) in coupled states: see
+2. **States outside the pins** with wide digits (1,888 m/s, 188 / 188; "4" is this face's widest, review T187) in coupled states: see
    "Measured", "Beyond the pins".
 3. **The tone leaking:** Flight amber must not color MODE's word (the class on the row, not the cell).
 4. **The row read as a cell:** the tests' band reader must list Flight as a row of the first cell, so a

@@ -394,7 +394,11 @@ class TheBoard(unittest.TestCase):
             a = boardlib.build(r.state, None, {}, now, True, readouts=seated())
             b = boardlib.build(r.state, None, {}, now, True, readouts=seated(), rig={"operator": "GUN", "laser": None})
         self.assertEqual(seen, [None, {"operator": "GUN", "laser": None}])
-        self.assertEqual(a, b, "nothing of it in the payload yet (stage M3 draws it)")
+        # Stage M3 draws it: the MODE cell's operator part, and nothing else of the payload moves
+        ma, mb = a["readouts"]["ship"].pop("mode"), b["readouts"]["ship"].pop("mode")
+        self.assertEqual((ma["operator"], mb["operator"]), (None, "GUN"))
+        self.assertEqual(mb["text"], "GUN" if ma["master"] is None else ma["master"] + "/GUN")
+        self.assertEqual(a, b, "only the MODE cell takes the operator (the key's `verified` is false either way today)")
         self.assertEqual(boardlib.pick(r.state, None, "mining", True, now, readouts=None, rig={"operator": "MINE"}),
                          boardlib.pick(r.state, None, "mining", True, now))
 

@@ -565,13 +565,19 @@
      it is drawn (review T048; a session the log has ended is "no_game" too, rules.py). The block is
      redrawn only when it differs from the last one drawn (compared as JSON), cell by cell with the nodes kept, so a speed that changes every second does
      not rebuild the row; nothing here runs on the tick. QT's row in the H2 cell (stage 6b-D) is
-     made with the cells and only shown or hidden, like the VTOL cell. The band is drawn before the view, whose
+     made with the cells and only shown or hidden. The MODE cell (stage M3) is the band's first,
+     always drawn while the band is: the block's word, or the dimmed dash; the service decides
+     whether the key's ring stays (`verified` follows the readings the band shows). Since M3's rework
+     (design/modes/MODE-CELL.md, the user's choice AB) two cells hold two rows each, in the H2 cell's
+     form: Flight is a row under MODE in the first cell, and VTOL a row under Gear, shown and hidden
+     as QT's is, so the band keeps the line counts it had before MODE came. A row (`rd__row`, a span
+     with display: contents) takes its own tone class, never its cell's. The band is drawn before the view, whose
      fit then measures the region with it, and the view region's ResizeObserver fits the view again
      when the band wraps. The stylesheet hides the band under the "no connection" banner. */
   const RO_OFF_RULES = new Set(["no_game", "menu"]);
   const RO_FIGURE = /^\d{1,3}(?:,\d{3}){0,5}$/;       // "48", "1,236", "999,999,999,999"
   const RO_PERCENT = /^\d{1,3}%$/;                     // "99%"
-  const RO_WORD_MAX = 24;                              // the block's words ("Decoupled", "m/s", "Main") are short
+  const RO_WORD_MAX = 24;                              // the block's words ("Decoupled", "m/s", "Main", "SCM/GUN") are short
   const RO_KEY_UNCHECKED = "Not yet checked in a ship";
   const RO_KEY_STALE = "No new readings";
   const RO_DASH = "–";
@@ -620,10 +626,20 @@
 
   function makeBand() {
     const cell = (cls, key, ...kids) => h("span", "rd " + cls, h("span", "rd__k", key), ...kids);
-    const word = (cls, key) => {
+    // a word cell: its label, then its value (the triangle, then the text), then any rows under it
+    const word = (cls, key, ...rows) => {
       const c = { icon: icon("warn"), t: h("span", "rd__t") };
       c.v = h("b", "rd__v", c.icon, c.t);
-      c.cell = cell(cls, key, c.v);
+      c.cell = cell(cls, key, c.v, ...rows);
+      return c;
+    };
+    // a word as a row under another cell's (M3's rework): a span with display: contents, so its label
+    // and value take that cell's two columns (the H2/QT form); `c.cell` is the row, the element that
+    // takes its tone and is shown or hidden
+    const row = (cls, key) => {
+      const c = { icon: icon("warn"), t: h("span", "rd__t"), row: true };
+      c.v = h("b", "rd__v", c.icon, c.t);
+      c.cell = h("span", "rd__row " + cls, h("span", "rd__k", key), c.v);
       return c;
     };
     const figure = (cls, key) => {
@@ -633,6 +649,13 @@
       return c;
     };
     const c = {};
+    // MODE (stage M3), the first cell: its word on the first row, never toned and never with the
+    // triangle (a mode is never a fault); Flight on the second row, with its own tone and triangle
+    // (M3's rework: Flight's own cell went, so that MODE costs the band no line)
+    c.mode = { t: h("span", "rd__t") };
+    c.mode.v = h("b", "rd__v", c.mode.t);
+    c.flight = row("rd--flight", "Flight");
+    c.mode.cell = cell("rd--mode", "Mode", c.mode.v, c.flight.cell);
     // H2, and QT stacked under it in the same cell and the same columns: QT's row (`c.qt.cell`, the
     // element that takes its tone) is made here with the rest and only shown or hidden
     c.fuel = { meter: meter(0, "meter--live"), v: h("b", "rd__v rd__v--num") };
@@ -642,9 +665,10 @@
     c.speed = { n: h("span", "rd__n"), u: h("span", "rd__u") };
     c.speed.v = h("b", "rd__v rd__v--num", c.speed.n, c.speed.u);
     c.speed.cell = cell("rd--speed", "Speed", c.speed.v);
-    c.gear = word("rd--gear", "Gear");
-    c.vtol = word("rd--vtol", "VTOL");
-    c.flight = word("rd--flight", "Flight");
+    // Gear, and VTOL on a row under it (M3's rework, design AB), there only on a VTOL ship: hidden, the
+    // cell is Gear alone, as wide as it was as a cell of one word
+    c.vtol = row("rd--vtol", "VTOL");
+    c.gear = word("rd--gear", "Gear", c.vtol.cell);
     c.lights = word("rd--lights", "Lights");
     c.lamp = word("rd--lamp", "LAMP");
     c.pwr = { lamp: [0, 1, 2, 3].map(() => h("span", "lamp lamp--off")), dash: h("b", "rd__v rd__v--none", RO_DASH) };
@@ -654,7 +678,7 @@
     c.noise = figure("rd--noise", "Noise");
     c.key = { ring: icon("ring"), warn: icon("warn"), t: h("span", "rd__k") };
     c.key.cell = h("span", "rd rd--key", c.key.ring, c.key.warn, c.key.t);
-    roUi.band.append(c.fuel.cell, c.speed.cell, c.gear.cell, c.vtol.cell, c.flight.cell,
+    roUi.band.append(c.mode.cell, c.fuel.cell, c.speed.cell, c.gear.cell,
                      c.lights.cell, c.lamp.cell, c.pwr.cell, c.decoys.cell, c.noise.cell, c.key.cell);
     return c;
   }
@@ -672,9 +696,11 @@
     roValue(g.v, g.v, text);
   }
 
+  /* A word, a cell's or a row's (`c.row`): the tone goes on its own element, so a row's amber never
+     reaches its cell's word, nor the cell's tone the row's. */
   function drawWord(c, base, o, mark) {
     const text = roObj(o) ? roWord(o.text) : null;
-    setClass(c.cell, "rd " + base + (text ? roTone(o.tone) : ""));
+    setClass(c.cell, (c.row ? "rd__row " : "rd ") + base + (text ? roTone(o.tone) : ""));
     roShow(c.icon, !!text && mark && o.tone === "warn");
     roValue(c.v, c.t, text);
   }
@@ -682,6 +708,9 @@
   function drawBand(sh, block, stale) {
     if (!roCells) roCells = makeBand();
     const c = roCells;
+    // MODE: the block's word as it is ("SCM/GUN", "MINING", "NAV"), or the dimmed dash when it has
+    // none; no tone, whatever the block says
+    roValue(c.mode.v, c.mode.t, roObj(sh.mode) ? roWord(sh.mode.text) : null);
     // H2, then QT under it in the same form: QT has no row when the block has none (the stream
     // sends no quantum fuel on 4.10, and a 0 is not sent on), and never says "0%"
     drawGauge(c.fuel, "rd rd--h2", sh.fuel, true);
@@ -694,7 +723,8 @@
     roValue(c.speed.v, c.speed.n, stext);
     setText(c.speed.u, unit || "");
     show(c.speed.u, !!unit);
-    // Gear, VTOL (no cell when the block has none), Flight (the triangle when amber)
+    // Gear, VTOL's row under it (none when the block has no VTOL), Flight's row under MODE (the
+    // triangle when amber)
     drawWord(c.gear, "rd--gear", sh.gear, false);
     show(c.vtol.cell, sh.vtol !== null && sh.vtol !== undefined);
     drawWord(c.vtol, "rd--vtol", sh.vtol, false);

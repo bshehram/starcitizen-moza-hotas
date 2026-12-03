@@ -1397,7 +1397,8 @@ class ShipBand(unittest.TestCase):
         make = function_at(self.js, self.js.index("function makeBand("))[1]
         order = re.search(r"roUi\.band\.append\(([^;]+)\);", make).group(1)
         self.assertEqual(re.findall(r"c\.(\w+)\.cell", order),
-                         ["fuel", "speed", "gear", "vtol", "flight", "lights", "lamp", "pwr", "decoys", "noise", "key"])
+                         ["mode", "fuel", "speed", "gear", "lights", "lamp", "pwr", "decoys", "noise", "key"],
+                         "MODE first (stage M3), with Flight's row in it, and VTOL's row in Gear's (M3's rework, design AB)")
         self.assertIn('c.qt.cell = h("span", "rd__qt", h("span", "rd__k", "QT"), c.qt.meter, c.qt.v);', make)
         self.assertIn('c.fuel.cell = cell("rd--h2", "H2", c.fuel.meter, c.fuel.v, c.qt.cell);', make, "QT's row in the H2 cell, after H2's parts")
         self.assertIn('c.lights = word("rd--lights", "Lights");', make)
@@ -1408,6 +1409,66 @@ class ShipBand(unittest.TestCase):
                          r"(?<![\w$.])(?:meter|icon)\("):
                 self.assertIsNone(re.search(call, body), "%s: %s" % (name, call))
         self.assertIn('if (text === "0%" && !zero) text = null;', function_at(self.js, self.js.index("function drawGauge("))[1])
+
+    def test_the_mode_cell_is_a_word_with_no_tone(self):
+        """Stage M3 (design/modes/MODES.md §2, "Marks"): the MODE cell is made once in makeBand,
+        labeled Mode, and drawn from the block's word with no tone and no triangle: a mode is never a
+        fault. A word the page does not take (over RO_WORD_MAX, not a text) is the dimmed dash."""
+        make = function_at(self.js, self.js.index("function makeBand("))[1]
+        self.assertIn('c.mode.cell = cell("rd--mode", "Mode", c.mode.v, c.flight.cell);', make,
+                      "MODE's word first, then Flight's row (M3's rework)")
+        self.assertNotIn("c.mode.icon", self.js)
+        self.assertNotIn('word("rd--mode"', make, "a word cell carries the triangle; the mode has none")
+        draw = function_at(self.js, self.js.index("function drawBand("))[1]
+        self.assertIn("roValue(c.mode.v, c.mode.t, roObj(sh.mode) ? roWord(sh.mode.text) : null);", draw)
+        self.assertNotIn("sh.mode.tone", draw)
+        self.assertEqual(len(re.findall(r"c\.mode\.cell", draw)), 0, "drawn with no class of its own: no tone")
+        # its only rule is the two-row grid it shares with Gear's cell (below): no tone of its own
+        decl = [(sel, " ".join(body.split())) for sel, body in rules(self.css) if any("rd--mode" in s for s in sel)]
+        self.assertEqual([tuple(sel) for sel, body in decl], [(".rd--mode", ".rd--gear")], decl)
+
+    def test_two_cells_of_two_rows(self):
+        """M3's rework (design/modes/MODE-CELL.md, the user's choice AB, 2026-12-02): Flight is a row
+        under MODE in the first cell and VTOL a row under Gear, in the H2 cell's form. Each cell is a
+        grid of two columns (label, value) with H2's row gap; a row is a span with display: contents
+        whose tone class is its own (`rd__row ...`, set by drawWord), and the tone rules color a direct
+        child's value only, so a row's amber never reaches its cell's word, nor the cell's the row's.
+        Flight's and VTOL's own cells are gone; VTOL's row is shown and hidden as its cell was."""
+        decl = {}
+        for sel, body in rules(self.css):            # the first rule of each selector list: the top-level one
+            decl.setdefault(tuple(sel), " ".join(body.split()))
+        self.assertEqual(decl[(".rd--mode", ".rd--gear")],
+                         "display: grid; grid-template-columns: auto auto; align-items: center; align-content: center; row-gap: var(--s-1);")
+        self.assertEqual(decl[(".rd__row",)], "display: contents;")
+        self.assertIn("gap: var(--s-3);", decl[(".rd",)], "the column gap, the cell's own")
+        self.assertFalse([s for s in decl if any(".rd__row" in x for x in s) and s != (".rd__row",)],
+                         "no rule of the rows' own but display: contents: their tone is the cells' `>` rules")
+        for tone in ("warn", "bad"):
+            self.assertIn((".rd--%s > .rd__v" % tone,), decl)
+        make = function_at(self.js, self.js.index("function makeBand("))[1]
+        self.assertIn('c.cell = h("span", "rd__row " + cls, h("span", "rd__k", key), c.v);', make)
+        self.assertIn('c.flight = row("rd--flight", "Flight");', make)
+        self.assertIn('c.vtol = row("rd--vtol", "VTOL");', make)
+        self.assertIn('c.gear = word("rd--gear", "Gear", c.vtol.cell);', make, "VTOL's row in the Gear cell, after Gear's word")
+        self.assertLess(make.index("c.flight = row("), make.index("c.mode.cell = "), "the row made before the cell that holds it")
+        self.assertNotIn('word("rd--flight"', make)
+        self.assertNotIn('word("rd--vtol"', make)
+        word = function_at(self.js, self.js.index("function drawWord("))[1]
+        self.assertIn('setClass(c.cell, (c.row ? "rd__row " : "rd ") + base + (text ? roTone(o.tone) : ""));', word,
+                      "the tone on the word's own element, a row's on the row")
+        draw = function_at(self.js, self.js.index("function drawBand("))[1]
+        self.assertIn("show(c.vtol.cell, sh.vtol !== null && sh.vtol !== undefined);", draw)
+        self.assertIn('drawWord(c.flight, "rd--flight", sh.flight, true);', draw)
+
+    def test_the_line_test_draws_the_widest_mode_word(self):
+        """The band's line test must draw each state with MODE's widest measured word as well as the dash
+        (MODE-CELL.md, "How it will be attacked", 1): the played stream sends no warning lights, so
+        without it the test sees the dash alone."""
+        src = (lib.DASHBOARD / "tests" / "test_page_browser.py").read_text(encoding="utf-8")
+        body = src[src.index("    def test_the_band_s_lines_at_1920_and_1080_nothing_cut(self):"):]
+        body = body[:body.index("\n    def ", 10)]
+        self.assertIn('words = ("FRACTURE", None)', body)
+        self.assertIn("for word in words:", body)
 
     def test_the_fuel_cell_stacks_qt_under_h2_with_its_own_tone(self):
         """T135: the H2 cell is a grid of three columns whose second row is QT's (display: contents, so

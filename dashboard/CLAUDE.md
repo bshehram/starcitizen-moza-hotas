@@ -109,11 +109,17 @@ below, and what it left is here. The profile's own flight reports are in the roo
   by the user's report, though the session had a quantum jump **[seen in `Game.log`]**; why is task
   T164's), MAIN against the master power rocker, SHD going off in NAV, the speed's dash in a quantum
   jump and H2's with the power off, a decoy and a noise launched (each count drops), a seat change (stand up and sit down: the ship's name comes back; leave the ship: "On
-  foot"), no VTOL cell in a ship without VTOL, a turret seat (whether the band shows at all), and
+  foot"), no VTOL row under Gear in a ship without VTOL, a turret seat (whether the band shows at all), and
   whether "No new readings" shows in a loading screen or a jump; typing into the real terminal panel
   (a question, a snowman and an emoji); the scan readings against a real scan, in Mining and Salvage
   (the user means to test them on their next Golem mining session); a window held open by a busy
   terminal.
+- **The MODE cell (stage M3) against the cockpit:** that the band's SCM and NAV follow the ship's
+  own master mode (the MTQ "NAV" key cycles it) in a ship with a quantum drive and shields, and that
+  a quantum jump or a ground vehicle shows what MODES.md §2 says. The master word is inferred from
+  the stream (the quantum drive's warning light and the shield, engine and power-plant flags), and
+  those readings are not in `telemetry_readings.VERIFIED`, so the key's ring stays whenever the cell
+  draws SCM or NAV: with the rig's reader off (today), every time it shows a word.
 - **The side monitor:** the rig reference there (the five drawings above their rows, quiet rows
   under Mining and Salvage: T144; on the user's next Golem mining session) and in portrait; the
   views; a "+N more" line where a view cut rows (T142); full screen in landscape (the side monitor
@@ -155,8 +161,8 @@ user reported at about 8:27 to 8:31 AM (the lead's notes, `.claude/scbot/notes/S
   `power_engines`, `power_shield_generators` and `power_shield_emitters` (the one SHD lamp), and
   `balance_auec`. Not checked: QT fuel (it never showed), MAIN, the speed's dash during a jump,
   H2's dash with the power off, the decoy and noise counts dropping, and SHD going off in NAV
-  (above). The band's key still says "Not yet checked in a ship", because `verified` is all or
-  nothing (QT, MAIN and the readings behind the seat and the jump rule are not checked).
+  (above). The band's key still says "Not yet checked in a ship", because MAIN and the MODE cell's
+  readings are not checked (since stage M3 the ring counts only what the band shows).
 - **MTQ toggle A** (doors and ports): "Worked" (root `../CLAUDE.md` §6 and `reference/ISSUES.md`
   item 32).
 - **The verdict:** "Done, with changes I want": a mode indicator, the dashboard ending when the RSI
@@ -201,8 +207,12 @@ notes each came from.
   (1920x1080, terminal on) by 4 px (review T100; scrolling is the designed fallback). At 760 to 820
   px wide with the longest names and no balance, the strip's ship takes a fourth row; nothing paints
   past its box (T142).
-- The ship band's figures stay proportional: this face's tabular digits are wider than its "8", and
-  at 1080 the widest speed would take a third line (T142, measured).
+- The ship band's figures are proportional, so a cell's width moves with its digits as the speed
+  changes. Measured by review T187 on M3's band (design AB, 2026-12-02): with tabular figures the
+  longest state, QT included, still takes 2 lines at 1080 (about 13 px spare), and the extra width of
+  tabular figures comes from "1" (6.53 px proportional against 10.00 tabular), not from a digit
+  wider than "8" (10.43; "4" is the widest, 10.72), as T142 had it. Whether the band takes tabular
+  figures is a separate question, the lead's to raise.
 - **The mockup's icons in the strip's place and ship cells** are not drawn, by T142's choice
   ([`STATE.md`](STATE.md), "`strip`"), kept by the user on 2026-12-02 ([`DECISIONS.md`](DECISIONS.md)
   PG-6).
@@ -295,7 +305,7 @@ measurement):
 | `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the four changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`; the page's layout: `page_orientation`, `_take_page` (in the live look), `orient` in `_page_vars`, `service.page`; stage 4b-B: the terminal's settings, stream, deciding object and four routes, made in every live instance since stage S4-A (`_setup_terminal`; before, only with `terminal.enabled`), the switch `term_on` and `_take_terminal` ("Stage S4-A" below), `status`'s `terminal` block, the terminal ended first at the stop; stage 4b-C, in a block of its own after the terminal's routes: the window's key (`_setup_window_key`, the `WindowKey`; `_register_window_key`: `enter`, `window.json` read, the stream's `admit`, `serve_xterm`), and `GameWindow` made after the terminal so that it gets the key's `ticket` and `drop_ticket` and the terminal's `busy` as `hold` through its constructor, `PrivateFiles.remove`; stage 6b-B, in a block of its own: the game's stream, `readouts.Readouts` made only in a live instance with `telemetry.enabled` (`_setup_readouts`, its program file beside the followed log), the gate (`_ro_gate`), one sample a turn (`_readouts_turn`), the layout writer (`_write_layout`), `status`'s `telemetry` block, and `state.json` saved only when the state or the user block changed); T141, in a block of its own after `_server_gone`: the main loop's heartbeat (`_beat` at each turn and each read piece, the watchdog `_watchdog_run` / `_watch` and its verdict `_stalled`, `_loop_stalled` as the state Hub's `stalled`, `LOOP_STALE_SECONDS`, `LOOP_CONFIRM_SECONDS`, `WATCH_SECONDS`, `_wait`'s `WAIT_SLICE_SECONDS`, `status`'s `loop`; a start-up warning when the tests' `SCDASH_TEST_NO_GAME` fences the probe), `user_block_from_file()` (the block as stored, bounded), `ProcessProbe` with `fenced_game_name()` (T141: under the tests' `SCDASH_TEST_NO_GAME` a probe never looks for the real game's name), and with `fenced_launcher_name()` (stage L1: the RSI Launcher's name fenced the same way, `Service.launcher_process`; `ProcessProbe(launcher=)` gives its processes' ids from the game check's own snapshot, `launcher_pids`, which `Service._launcher_look`, in a block of its own after the summaries, hands to the window), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), `private_folder()` and `PrivateFiles` (the terminal's own folder, `SCDASH_PRIVATE` or `%LOCALAPPDATA%\scdash\instances\<hex>`, never through a link); settings stage S3, in blocks of their own: the settings pop-up's write (`setting_value`, `unwritable`, `settings_text`, `replace_if_unchanged` before `Service`; `_api_settings`, `_write_setting`, `_look_now`, `_theme_block` with `fixed` in it); clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). Stage M2, in a block of its own after `_telemetry_status`: the rig's reader and the operator mode (`_setup_rig`, `_rig_model`, `_rig_at_start`, `_rig_turn`, `_rig_condition_of`, `_rig_note`, `_rig_detail`, `_rig_status`, `_stop_rig`, `_join_rig`; `RIG_JOIN_SECONDS`, `RIG_LOG_LINES`, `RIG_PRESS_WAIT_SECONDS`), with one line each in `_run`, `_tick`, `_board_inputs`, `_build_board`, `_api_view`, `_next_wait` and `status` ("The rig's inputs"). |
 | `scdash/telemetry*.py` | Stage 6's telemetry reader, written by another agent. Held for the service by `readouts.py` (stage 6b-A); the service runs it since stage 6b-B ("Stage 6 in the service" below). |
 | `scdash/actions.py` | The actions list's start-up step (`design/actions/ACTIONS.md` §5.5, §5.6): `switch()` (`SCDASH_ACTIONS`, read once), `Step` (the record's rule, the builder run as a child on the `scdash-actions` thread, its exit code turned into the page's reason word, the record written), `serve()` (the route `GET /rig/actions.json`, rig.json's rules), `list_facts()` (the three facts taken from a list), `replay_block()`. Standard library only; the game's files are read in the child. "The actions list's start-up step" below. |
-| `scdash/readouts.py` | The stream held for the service: `Readouts` (the gate: a valid announced port and the game running; `sample()` once a second; `status()`) and `clean()`, the whitelist model. The only non-telemetry file that imports a telemetry module. The stream's text never reaches the page: a ship's name comes from the reference table, the log, or the fixed word "Ship". |
+| `scdash/readouts.py` | The stream held for the service: `Readouts` (the gate: a valid announced port and the game running; `sample()` once a second; `status()`) and `clean()`, the whitelist model. Since stage M3 the key ring's rule (`design/modes/MODES.md` §2): `shown()` (the names of the readings the band shows, from `BAND`, the balance, QT's and VTOL's rows, the speed or the jump rule's two, and `MASTER_RULE` or `MASTER_FIELD` while the MODE cell draws a master word; `NEVER_SHOWN` never) and `verified()` (every shown name in `telemetry_readings.VERIFIED`, and `operatormode.CHECKED` while the cell draws an operator part). The only non-telemetry file that imports a telemetry module. The stream's text never reaches the page: a ship's name comes from the reference table, the log, or the fixed word "Ship". |
 | `scdash/riginput.py` | Stage M2, the rig's own buttons, read only through winmm.dll (ctypes; standard library only): `WinmmBackend` (`find()` by `wMid`/`wPid` alone, `buttons()` with JOY_RETURNBUTTONS; loads the DLL at the first `find()`), `FencedBackend` and `default_backend()` (the fenced one under the tests' `SCDASH_TEST_NO_GAME`), `RigReader` (the thread at `POLL_HZ`, lookups every `LOOKUP_SECONDS` while a device is missing, a baseline over `SETTLE_SECONDS` after every (re)acquire, rising edges of `WATCHED` into a queue of `MAX_PRESSES`; `start`, `stop`, `join`, `take`, `pending`, `status`) ("The rig's inputs"). |
 | `scdash/operatormode.py` | Stage M2, the operator rule (`design/modes/MODES.md` §2), pure: `step()` (the table in its docstring), `Tracker` (`press`, `reset`, `model`), `CHECKED` (False: the user's confirmation, for stage M3), `LASER_TRACKING` (False, Q7) and `LASER_START` (unset). Named so because `operator.py` shadowed the standard library's `operator` for any Python started in `scdash/` (seen 2026-12-02). |
 | `web/` | The page: `index.html` (the frame `.stage` around `.app`, the regions, the icon sprite, the switcher and the settings gear in the strip's last cell, the desk panel, the fit note and the settings `<dialog>` outside the frame; it links `/theme.css` after `/style.css`), `app.js` (the stream, the one-second timer, the strip, the alerts, one renderer per view in `RENDERERS`, the fit, the rig reference section, the desk panel, `request()` / `window.scdash.post()`, `applyTheme`, the frame's `applyPage`, `writeFitNote` and `drawnScale()`, the settings pop-up's block: `openSettings`, `renderSettings`, `fillSettings`, `sendSetting`, `windowWords`), `style.css` (the design system, every view's arrangement and the rig section's, every page-level query a container query on the frame `page`, and the fit of a forced layout; its `:root` colors are the default base's and the fixed tokens). No framework, nothing from outside. |
@@ -313,7 +323,7 @@ measurement):
 | `scdash/plan.py` | `PlanStore(path).refresh()` and `normalize()`: `data/plan.json` read with bounds on everything, the last good copy kept, and a short notice that counts what was left out. `clean_user()` for the user block. `plan.example.json` has one run of each kind. |
 | `scdash/rules.py` | The view rules as a table (`RULES`, first fit wins), the hand pick and the context that keeps or drops it, and the "reference" pick, which nothing drops. |
 | `scdash/alerts.py` | Alerts (held while their condition holds, or timed from their event's own time) and timers (the plan's and the user's quick ones; a completion notice clears the earliest refinery timer it can belong to). |
-| `scdash/views.py` | One ready-to-draw model per view, already worded and in display units. |
+| `scdash/views.py` | One ready-to-draw model per view, already worded and in display units. Since stage M3 `readouts(ctx)` also words the MODE cell (`_mode`: the master part from the stream's model, the operator part from `ctx.rig`, through `MASTER_WORDS`, `OPERATOR_WORDS`, `MODE_WORDS` for the joined words such as "SCM/GUN", and `LASER_WORDS` while `operatormode.LASER_TRACKING` is on) and sets `verified` from `readouts.shown()` and `readouts.verified()` over what the band draws. |
 | `scdash/board.py` | **Stage 3's entry point:** `board.build(state, plans, user, now, game_running, tz=None, readouts=None, rig=None)` (stage 6b-B's stream model; stage M2's operator mode, put in the views' context as `ctx.rig` and nothing more) returns the chosen view and why, its model, the strip, alerts, timers, the plan notice and the unmapped contracts. Pure, no clock, scrubbed, every text bounded; a part that fails is left empty and named in `problems`. `pick()`, `add_quick_timer()` and `remove_quick_timer()` make what the service saves in the user block. **[`STATE.md`](STATE.md) describes the payload exactly, with what is unverified:** the page is built from it. Called by the service (`Service._update_board`). |
 | `web/rig/` | The rig reference section's data and diagram images, written by `../tools/regen_cards.py` (root [`../CLAUDE.md`](../CLAUDE.md) §8.5): `rig.json` (schema 2; every field is described in [`RIG.md`](RIG.md)) and eight PNGs named after their views (`grip_front`, `grip_side`, `base`, `keypad`, `dials`, `levers`, `right_module`, `left_module`). `tests/test_rig.py` fails until they are regenerated after a card change. Served under `/rig/` by the folder's own contents (`server.rig_files()`): **a new or renamed image needs a restart of the service**. Read by the page's rig reference section, which fetches `rig.json` when it is first opened and an image when its page is drawn. |
 | `scdash/words.py` | Local time, durations, money, ship class names, `fit` and `compatible` (channel name against class; Mk forms normalized), `clean_text`/`clean_all` (control and bidi characters out). |
@@ -1277,13 +1287,20 @@ characters) is a dimmed dash, and a block that is not an object is no block. Wit
 "no_game" or "menu" nothing of the block is drawn (`RO_OFF_RULES`: the block is left-over data
 there, review T048). Stale: the band and the balance at opacity .45 and the key's words
 `RO_KEY_STALE` ("No new readings") with the triangle; otherwise, until the readings are checked,
-`RO_KEY_UNCHECKED` ("Not yet checked in a ship") with the ring. The band goes under the "no
+`RO_KEY_UNCHECKED` ("Not yet checked in a ship") with the ring. Since stage M3 "checked" is the
+service's `verified` over the readings the band shows (`readouts.shown` and `readouts.verified`, called
+by `views.readouts`; [`STATE.md`](STATE.md), "`verified`"), not over every reading the model uses: QT
+counts only while its row is drawn, the jump rule's two only in a jump, VTOL only while its row is,
+the master rule's readings only while the MODE cell draws a master word, the rig's own check only
+while it draws an operator, and the seat and class readings never. The band goes under the "no
 connection" banner (`body.is-offline .band`) and stays with the rig reference open. Layout: cells
 wrap whole. Everyday values take one line of 52 px at 1920 wide and two of 48 px at 1080, a VTOL
-ship's too. Since stage 6b-D (T135, 2026-12-01: Lights, LAMP and QT) the longest values (decoupled,
-gear and VTOL moving) take two lines at 1920, with cells on both, and with the widest digits (1,888
-m/s, 188 / 188) three at 1080 (145 px): the user chose (2026-12-01, before noon) to let the band wrap
-when its values are long. Review T136 then found a VTOL ship's everyday states (VTOL In at 1,236
+ship's too, and since M3's rework (below) so do the longest values measured, with every MODE word.
+From stage 6b-D (T135, 2026-12-01: Lights, LAMP and QT) until that rework the longest values
+(decoupled, gear and VTOL moving) took two lines at 1920, with cells on both, and with wide digits
+(1,888 m/s, 188 / 188) three at 1080 (145 px): the user chose (2026-12-01, before noon) to let
+the band wrap when its values are long, and it still wraps for a value wider than any measured.
+Review T136 then found a VTOL ship's everyday states (VTOL In at 1,236
 m/s, landing with VTOL Out, the gear moving, gear and VTOL moving together) taking a second line
 that held the key alone, and the user chose (early afternoon) to tighten the cells and let the key
 shrink away: the cells' side padding is `--rd-pad`, 20 px at 1920 (no token is 20 px) and 24
@@ -1295,6 +1312,31 @@ nothing at 44 or less, with `--rd-pad` on its last shown part so its words end a
 "Measured (the ship band, stage 6b-D)" below; the tests hold the line counts and the key's three
 widths, `test_the_band_s_lines_at_1920_and_1080_nothing_cut`, and the rules as text,
 `test_page_static.ShipBand`).
+The MODE cell (stage M3, 2026-12-02, the user's choice of place: `design/modes/MODES.md` §2) is the
+band's first, made once with the others and always drawn while the band is: `mode.text` as the block
+sends it ("SCM/GUN", "MINING", "NAV"), or the band's dimmed dash; it takes no tone and no triangle
+(a mode is never a fault: it is not a `word()` cell, and `drawBand` sets no class on it), and it dims
+with the band when stale. With the rig's reader off (`rig_input`, until an HID backend) the block
+carries the master part alone, so the cell shows SCM, NAV or the dash. As first built, a cell of its
+own (116 px with the dash at 1920, 195 with FRACTURE) cost a VTOL ship's everyday states a line at
+1920 and most of them one at 1080; the user chose (2026-12-02, about 4:20 PM) to redesign it to fit,
+and then (about 5:52 PM) design AB of [`design/modes/MODE-CELL.md`](design/modes/MODE-CELL.md): Flight
+is a row under MODE in the first cell, and VTOL a row under Gear, both in the H2 cell's form. Each of
+the two cells (`.rd--mode`, `.rd--gear`) is a grid of two columns, label and value, with H2's row gap
+and the cell's own `--s-3` between the columns, so its labels share a column and its words start at
+the same x; a row is a span of class `rd__row` with `display: contents` (`row()` in `makeBand`), and
+`drawWord` puts a row's tone class on the row, never on its cell, so `.rd--warn > .rd__v` colors
+Flight's word and never MODE's, Gear's and never VTOL's. VTOL's row is shown and hidden as its cell
+was; hidden, the Gear cell is Gear alone, exactly as wide as before. Every count measured is then one
+line at 1920 and two at 1080, the longest included ("Measured (the ship band, stage M3)" below), so
+the band never changes height with today's values; the tests hold the counts with MODE's dash and
+with FRACTURE, its widest word, the longest values at 1,888 m/s and at 1,444 ("4" is this face's
+widest proportional digit, not "8": review T187) (`test_the_band_s_lines_at_1920_and_1080_nothing_cut`), and the
+rows' geometry and tones (`test_the_two_row_cells`, `test_page_static.ShipBand.test_two_cells_of_two_rows`).
+Measure any new MODE word over T177's matrix before it ships (`MODE-CELL.md`, "The design", 10): a
+word wider than Flight's value (81 px coupled, 132 with the triangle and Decoupled, at 1920) widens
+the first cell, and the coupled states' least room is about 65 px in portrait (66 measured by review
+T187: gear and VTOL moving at 1,444 m/s with FRACTURE).
 Lights and LAMP are words drawn as Flight is (`drawWord`, no triangle). QT is stacked under H2 in
 the H2 cell, as the user asked ("a QT fuel bar underneath it"): the cell is a grid of three columns
 and QT's row (`.rd__qt`, `display: contents`) shares H2's columns, so it adds no width and, the two
@@ -1302,11 +1344,12 @@ rows fitting one line, no height; it is shown only while `qt_fuel` is not null, 
 "0%" (`drawGauge`). A tone colors only its own element's value and meter (`.rd--warn > .rd__v`),
 so H2's red never reaches QT's row, and the two percentages take tabular figures (the `font`
 shorthand of `.rd__v` resets the page's `tabular-nums`; the band's other figures are still
-proportional, which is why a speed's width moves with its digits). They stay proportional on
-purpose (T142, 2026-12-01, measured with every band value in tabular figures by a scratch probe not
-kept in the repo): this face's tabular figures are wider than even its "8",
-so the widest values (1,888 m/s, 188 / 188) grow by 7 px, typical ones by 2 to 28 px, and at 1080 px
-"1,887 m/s" in the longest state takes three lines instead of two. With the balance shown the
+proportional, which is why a speed's width moves with its digits). T142 (2026-12-01) kept them
+proportional after measuring every band value in tabular figures on the band before M3 (a scratch
+probe not kept in the repo): the longest values grew by 7 px, typical ones by 2 to 28 px, and at
+1080 px "1,887 m/s" in the longest state took three lines instead of two. Its reason, tabular digits
+wider than "8", does not hold for this face, and with AB the band has the room (Known limits above:
+review T187's measurement); switching is a separate question. With the balance shown the
 place takes the room that is left (`flex-basis: 0`, only then) and the strip takes its two rows
 below 1800 px instead of 1554 (a block of its own, held equal to the two-row rules by
 `test_page_static.ShipBand`): at 1554 with a 15-digit balance the place had no room and its
@@ -1580,6 +1623,52 @@ first build, replaced the same day) typical values with QT took two lines at 192
 words start at `--pad` (40 px at 1920, 36 in portrait) and the key's words end there. The captures
 (both looks, both shapes, the terminal on and off) are in `data/design/band/6b-d/` (`index.html`
 lists them with the band's height); the scripts are in T135's notes (`.claude/scbot/notes/T135/`).
+
+### Measured (the ship band, stage M3, 2026-12-02, the game not running) [seen]
+
+**As built, with M3's rework (design AB), 6:05 to 6:25 PM**, by the rework's builder, as 6b-D was
+measured (headless Edge, `samples/run_a.log`, a played stream, each cell's box read with
+`getBoundingClientRect`), in 6b-D's states, with each of the MODE cell's 16 words written into the
+messages through the tests' EDIT hook (a test instance has no rig): the dash, SCM, NAV, GUN, MSL, SCN,
+SCM/GUN, SCM/MSL, SCM/SCN, NAV/GUN, NAV/MSL, NAV/SCN, MINING, FRACTURE, EXTRACT, SALVAGE. 1,536 probes,
+both looks, the terminal on and off: the looks and the terminal changed nothing, no cell was cut, the
+first cell's words start at `--pad` (36 px in portrait, 40 at 1920) and the key's end there, and the
+key never took a line of its own. "Room" is the least room left on a full line over all 16 words.
+Portrait first:
+
+| Values | 6b-D's (1080 / 1920) | 1080 x 1920: lines; room; key | 1920 x 1080: lines; room; key |
+| --- | --- | --- | --- |
+| A ship without VTOL, gear up, coupled, 186 m/s, QT or not | 2 / 1 | 2; 127 px; words | 1; 241 px; words |
+| VTOL In, gear up, coupled, 1,236 m/s, 96 / 96 | 2 / 1 | 2; 114 px; words | 1; 222 px; words |
+| VTOL Out, gear down, coupled, 12 m/s (landing) | 2 / 1 | 2; 109 px; words | 1; 217 px; words |
+| The same, Lights and LAMP on | 2 / 1 | 2; 118 px; words | 1; 234 px; words |
+| VTOL In, gear moving, coupled, 88 m/s | 2 / 1 | 2; 88 px; words | 1; 196 px; words |
+| Gear and VTOL moving, coupled, 187 m/s | 2 / 1 | 2; 83 px; words | 1; 190 px; words |
+| The same at 1,237 m/s | 2 / 1 | 2; 69 px; words | 1; 177 px; words |
+| VTOL Out, gear down, decoupled, 16 m/s | 2 / 1 | 2; 68 px; words | 1; 176 px; words |
+| VTOL In, gear moving, decoupled, 89 m/s | 2 / 1 | 2; 48 px; words | 1; 156 px; words |
+| The longest (decoupled, gear and VTOL moving, 1,888 m/s, 188 / 188), QT or not | 3 / 2 | **2**; 16 px; words | **1**; 106 px; ring |
+
+The first cell is 200 px at 1920 when coupled (SCM/SCN 201, SCM/MSL and SCM/GUN 202, FRACTURE 210)
+and 251 when decoupled, whatever the word; 8 px more at 1080. Beyond the states above, with wide
+digits in coupled states (gear and VTOL moving at 1,888 m/s with 96 / 96 and with 188 / 188; VTOL In
+at 1,888 m/s, 188 / 188, Lights and LAMP on; no VTOL, gear moving, decoupled, 1,888 m/s, 188 / 188;
+128 probes, the dark look, the terminal on): 1 line at 1920 and 2 at 1080 for every word, with 116 px
+or more of room at 1920 and 26 or more at 1080. These are the figures T177 measured on its AB mockup
+(`design/modes/MODE-CELL.md`, "Measured"), to the pixel. Review T187 (2026-12-02, evening) then found "4"
+this face's widest digit (10.72 px against 10.43 for "8"): the longest with QT keeps 15 px at 1080
+at 1,444 m/s (16 at 1,888), and the coupled states' least room in portrait is 66 px (gear and VTOL
+moving, 1,444 m/s, FRACTURE); every count held, at 1,111, 1,236, 1,444 and 1,888 m/s, with counts
+of 444, in both forced layouts and at 4K. The captures (both looks, both shapes, the
+terminal on and off, portrait first, beside the mockup's) and the scripts are in the rework's notes,
+`.claude/scbot/notes/T173/rework/` (`captures/index.html`, `measure-rework.json` and `.md`).
+
+**As first built (3:42 to 3:54 PM, by T173's builder; 960 probes over ten words):** the MODE cell a
+cell of its own, 116 px with the dash at 1920 to 195 with FRACTURE, 8 px more at 1080. A ship without
+VTOL kept 6b-D's 1 / 2 and the longest values their 2 / 3, but every VTOL state took a second line at
+1920 (Noise alone, 128 px, with the key) for every word, the dash included, and at 1080 most of them a
+third: the user chose to redesign it to fit (above). T173's notes keep that measurement and its
+captures (`.claude/scbot/notes/T173/`, `measure-after.json`, `captures/index.html`).
 
 ### Replayed with the page open (2026-11-28) [seen]
 

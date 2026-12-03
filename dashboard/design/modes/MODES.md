@@ -34,9 +34,10 @@ review T169), L1 the window closed when the launcher exits (`bf81771`, T170; on 
 config), M2 the operator tracker and rig reader (`5f0e1d5`, T175; `rig_input` off until an HID
 backend, task T174, replaces winmm's 2 to 4.5 % of a core), LW the launcher's window closed after a
 quit (`a669406`, T176; on in the live config). **Left:** M3, the band's MODE cell and the key-ring
-rule: built (T173), not reviewed, kept on the branch `wip-dashboard`; the cell adds a band line for
-VTOL ships, and the user chose (2026-12-02, about 4:20 PM) to redesign it to fit the old line counts
-(task T177); and the HID reader's design (T174). The
+rule: built (T173) and reworked to design AB of `MODE-CELL.md` (2026-12-02, about 6:30 PM: Flight a
+row under MODE, VTOL a row under Gear; every state measured 1 line at 1920 and 2 at 1080, the longest
+included, every MODE word, equal to T177's AB mockup), reviewed (T187), fixed and confirmed; on main
+(2026-12-02, about 8 PM); and the HID reader's design (T174). The
 design below was reviewed by T166 before the builds. The three findings are complete as far as the code,
 the stream's layout, two recordings and the logs can show without the game. The user's five
 answers (2026-12-02, about 8:55 AM) are in "Decided" below and the body follows them; the options
@@ -134,7 +135,7 @@ user confirms it in a ship. Not yet seen on the real rig.
   | Mining, once `LASER_TRACKING` is switched on after that report | `FRACTURE`, `EXTRACT` |
   | Salvage | `SALVAGE` |
   | Master known, operator not (after a seat change, before a press) | `SCM`, `NAV` |
-  | Operator known, master not (not flight ready, stream stale) | `GUN`, `MSL`, `SCN` |
+  | Operator known, master not (not flight ready; a stream gone stale keeps its last master word, dimmed, as "Marks" says) | `GUN`, `MSL`, `SCN` |
   | Neither | the band's dimmed dash |
 
 - **Marks:** no tone (a mode is never a fault). Stale: dimmed with the band. Until the user has
@@ -154,7 +155,7 @@ user confirms it in a ship. Not yet seen on the real rig.
   | Speed | `speed_mps` | while not in a jump |
   | Speed's dash in a jump | `speed_limiter`, `esp` | only while `jump` is true (the dash comes from them); `speed_mps` not counted then |
   | Gear, Flight, Lights, LAMP | `gear`, `coupled`, `lights_on`, `light_amplification` | always with the band |
-  | VTOL | `vtol` | only while the VTOL cell is drawn |
+  | VTOL | `vtol` | only while the VTOL row (under Gear, since M3's rework) is drawn |
   | Pwr's four lamps | `power_powerplants`, `power_weapons`, `power_engines`, `power_shield_generators`, `power_shield_emitters` | always with the band |
   | Decoy, Noise | `decoys`, `noise` | always with the band |
   | MODE, master part | what the rule reads: `warn_qdrv`, `power_shield_generators`, `power_shield_emitters`, `power_engines`, `power_powerplants`; with a 5.0 `master_mode` reading, that name alone | while the master part is shown |
@@ -190,7 +191,8 @@ user confirms it in a ship. Not yet seen on the real rig.
   reacquire of a device (a USB drop and reconnect; review T166, finding 4): buttons held then are
   never presses. Nothing of it is stored or logged (TM-5's rule for readings). `operatormode.CHECKED`
   True will mean the user has checked the rule in a ship, not that every value is right.
-- **Fit** [inferred, to be measured in M3]: the VTOL cell with its short word, and a speed four
+- **Fit** [inferred before M3; since measured, and the cell redesigned as AB, VTOL a row under Gear:
+  `MODE-CELL.md`; this estimate is kept as history]: the VTOL cell with its short word, and a speed four
   digits longer, added 138 px to the band (measured), so `SCM/GUN` is perhaps 150 to 190 px. At 1920 wide, ships without VTOL stay
   on one line (1,629 + ~170 of 1,880) and VTOL ships' everyday states (1,767 to 1,863) take two
   lines, with cells on both (TM-8 lets the band wrap). At 1080 wide (the side monitor's portrait),

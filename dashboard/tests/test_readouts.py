@@ -23,7 +23,7 @@ import test_telemetry_fake as fake          # noqa: F401 - also refuses port 294
 from test_incremental import grown
 from test_telemetry_proto import synthetic_exe
 
-from scdash import board, config, events, pipeline, rules, summary, timeline, views
+from scdash import board, config, events, operatormode, pipeline, rules, summary, timeline, views
 from scdash import readouts as ro
 from scdash import telemetry as tm
 from scdash import telemetry_h2 as h2
@@ -32,9 +32,9 @@ from scdash import telemetry_readings as tr
 from scdash.words import ship_class
 
 NAMES = timeline.load_names()
-MODEL_KEYS = {"seat", "balance", "verified", "stale", "seat_entries", "ship"}
+MODEL_KEYS = {"seat", "balance", "stale", "seat_entries", "ship"}
 SHIP_KEYS = {"class", "speed", "jump", "fuel", "qt_fuel", "gear", "vtol", "coupled", "lights", "lamp",
-             "master", "power", "decoys", "noise"}
+             "master", "master_field", "power", "decoys", "noise"}
 POWER_KEYS = {"main", "weapons", "thrusters", "shields"}
 BALANCE = 4321987                            # invented
 # The readings the user has compared with the cockpit (telemetry_readings.VERIFIED): the countermeasure
@@ -215,11 +215,11 @@ def held(reader=None, clock=None, on=True):
 def model(seat="pilot", cls="DRAK_Golem", stale=False, balance=BALANCE, **ship):
     """A model as clean() makes it (the board's input)."""
     sh = {"class": cls, "speed": 187, "jump": False, "fuel": 0.9964, "qt_fuel": None, "gear": "up",
-          "vtol": None, "coupled": True, "lights": True, "lamp": False, "master": "SCM",
+          "vtol": None, "coupled": True, "lights": True, "lamp": False, "master": "SCM", "master_field": False,
           "power": {"main": True, "weapons": True, "thrusters": True, "shields": False},
           "decoys": 48, "noise": 5}
     sh.update(ship)
-    return {"seat": seat, "balance": balance, "verified": False, "stale": stale, "seat_entries": 0,
+    return {"seat": seat, "balance": balance, "stale": stale, "seat_entries": 0,
             "ship": sh if seat in ("pilot", "seat") else None}
 
 
@@ -252,7 +252,7 @@ class CleanTest(unittest.TestCase):
                 self.assertEqual(m["seat"], want)
                 self.assertEqual(m["balance"], BALANCE)
                 self.assertIs(m["stale"], False)
-                self.assertIs(m["verified"], False)
+                self.assertNotIn("verified", m, "the view decides it, from what the band draws (stage M3)")
                 self.assertEqual(m["ship"] is not None, want in ("pilot", "seat"))
         self.assertIsNone(ro.clean(snap({})))                            # nothing at all
         vonly = ro.clean(snap(ship_msg()))                               # a vehicle part alone
@@ -268,6 +268,7 @@ class CleanTest(unittest.TestCase):
                                      "qt_fuel": None, "gear": "up", "vtol": "in", "coupled": True,
                                      "lights": False, "lamp": False,       # not sent: proto3's false
                                      "master": None,                       # no warning lights sent
+                                     "master_field": False,                # 4.10's layout: no master_mode
                                      "power": {"main": True, "weapons": True, "thrusters": True,
                                                "shields": False},     # the emitters are off
                                      "decoys": 48, "noise": 5})
@@ -389,30 +390,33 @@ class CleanTest(unittest.TestCase):
         self.assertEqual(ro.clean(dict(s, readings=r, extra={"a": 1}), vtol_ok=True), want)
 
     def test_verified_follows_the_table(self):
-        s = snap(seated())
-        self.assertIs(ro.clean(s)["verified"], False)
+        # Since stage M3 `verified` is the view's, over the shown set (ShownSetTest); here, that
+        # readouts.verified reads the table at each call, and the table's record.
+        names = ro.shown(ro.clean(snap(seated(power=POWER_ALL))), balance=True)
+        self.assertIn("power_powerplants", names)
+        self.assertIs(ro.verified(names), False)
         with mock.patch.object(tr, "VERIFIED", frozenset(ro.USED)):
-            self.assertIs(ro.clean(s)["verified"], True)
-        with mock.patch.object(tr, "VERIFIED", frozenset(ro.USED[1:])):
-            self.assertIs(ro.clean(s)["verified"], False)
+            self.assertIs(ro.verified(names), True)
+        with mock.patch.object(tr, "VERIFIED", frozenset(set(ro.USED) - {"power_powerplants"})):
+            self.assertIs(ro.verified(names), False, "one shown name unchecked keeps the ring")
         # The user's checks so far: the countermeasure counts (2026-12-01, the Liberator), and 12
         # readings of the band against the cockpit in stage 5 (2026-12-02, the Golem OX; CHECKED above
-        # lists them and what was not checked). They mark those readings and leave the block's
-        # `verified`, all or nothing, False.
+        # lists them and what was not checked).
         self.assertEqual(tr.VERIFIED, CHECKED, "exactly the readings the user compared with the cockpit")
         self.assertEqual(sorted(n for n, v in READINGS.info.items() if v["verified"] is True), sorted(CHECKED))
         self.assertTrue(all(v["verified"] is False for n, v in READINGS.info.items() if n not in CHECKED))
         self.assertTrue(CHECKED <= set(ro.USED), "every reading checked is one the model uses")
-        self.assertIs(ro.clean(snap(seated(cm=(97, 96))))["verified"], False)
         # QT fuel never showed in stage 5 (the user: "i did not see gauge for QT"): not checked.
-        self.assertIn("fuel_quantum_frac", ro.USED, "a reading the band shows counts toward `verified`")
+        self.assertIn("fuel_quantum_frac", ro.USED)
         self.assertNotIn("fuel_quantum_frac", tr.VERIFIED, "QT fuel was never compared with the cockpit")
         self.assertFalse(READINGS.info["fuel_quantum_frac"]["verified"])
-        # What the model uses and the user has not compared: QT, the main power lamp, and the readings
-        # behind the seat and the jump rule. While any is left, `verified` stays False.
+        # What the model uses and the user has not compared: QT, the main power lamp, the readings
+        # behind the seat and the jump rule, and the master mode's (USED stays the record of it).
         self.assertEqual(set(ro.USED) - tr.VERIFIED, NOT_CHECKED)
-        with mock.patch.object(tr, "VERIFIED", frozenset(set(ro.USED) - {"fuel_quantum_frac"})):
-            self.assertIs(ro.clean(s)["verified"], False, "QT alone unchecked keeps the block unchecked")
+        # The shown set's parts are all readings the model uses, and cover it but for nothing.
+        self.assertEqual(set(ro.BAND) | set(ro.MASTER_RULE) | set(ro.MASTER_FIELD) | set(ro.NEVER_SHOWN)
+                         | {"balance_auec", "fuel_quantum_frac", "speed_mps", "speed_limiter", "esp", "vtol"},
+                         set(ro.USED))
         with mock.patch.object(tr, "VERIFIED", frozenset({"speed_mps"})):
             info = tr.Readings(SCHEMA, fake.RESPONSE).info
         self.assertIs(info["speed_mps"]["verified"], True)
@@ -437,12 +441,12 @@ class ScriptedStreamTest(unittest.TestCase):
             ("first vehicle message, partial", seated(esp=False, cm=(0, 0)), False,
              {"seat": "pilot", "ship": {"class": "DRAK_Golem", "speed": 0, "jump": False, "fuel": None,
                                         "qt_fuel": None, "gear": "down", "vtol": None, "coupled": True,
-                                        "lights": False, "lamp": False, "master": None,
+                                        "lights": False, "lamp": False, "master": None, "master_field": False,
                                         "power": dict.fromkeys(POWER_KEYS, False), "decoys": 0, "noise": 0}}),
             ("power on", seated(fuel=1.0, vtol="RETRACTED", power=POWER_ALL), True,
              {"seat": "pilot", "ship": {"class": "DRAK_Golem", "speed": 0, "jump": False, "fuel": 1.0,
                                         "qt_fuel": None, "gear": "down", "vtol": "in", "coupled": True,
-                                        "lights": False, "lamp": False, "master": None,   # no lights sent
+                                        "lights": False, "lamp": False, "master": None, "master_field": False,   # no lights sent
                                         "power": dict.fromkeys(POWER_KEYS, True), "decoys": 48, "noise": 5}}),
             ("NAV mode: shields off", seated(fuel=0.9990, vtol="RETRACTED", power=on), True,
              {"ship.power": {"main": True, "weapons": True, "thrusters": True, "shields": False}}),
@@ -1497,7 +1501,10 @@ class PayloadTest(unittest.TestCase):
         self.assertIsNone(self.ro_of(None))
         self.assertIsNone(self.payload(None)["readouts"])
         self.assertIs(self.ro_of(model("pilot", stale=True))["stale"], True)
-        self.assertIs(self.ro_of(dict(model("pilot"), verified=True))["verified"], True)
+        # `verified` is the view's (ShownSetTest): a model's own key is not read
+        self.assertIs(self.ro_of(dict(model("pilot"), verified=True))["verified"], False)
+        with mock.patch.object(tr, "VERIFIED", frozenset(ro.USED)):
+            self.assertIs(self.ro_of(model("pilot"))["verified"], True)
         self.assertEqual(self.ro_of(model("foot", balance=0))["balance"], "0")
         # fuel
         for fuel, text, tone in ((1.0, "100%", None), (0.9964, "99%", None), (0.2, "20%", None),
@@ -1602,6 +1609,289 @@ class PayloadTest(unittest.TestCase):
         self.assertIsNone(combat(model("foot")))
         self.assertIsNone(combat(None))
         self.assertIsNone(combat(model(None)))
+
+
+GUN = {"operator": "GUN", "laser": None}
+
+
+class ModeCellTest(unittest.TestCase):
+    """Stage M3: the MODE cell's words (design/modes/MODES.md §2, the wording table), from the
+    model's master mode and stage M2's operator mode (`rig`, operatormode.Tracker's model)."""
+
+    def mode(self, master="SCM", rig=None, cls="DRAK_Golem", seat="pilot"):
+        st = run_a_state(BOARDED)
+        p = board.build(st, None, {}, st.session["last_t"] + 5, True,
+                        readouts=model(seat, cls=cls, master=master), rig=rig)
+        return p["readouts"]["ship"]["mode"]
+
+    def test_every_row_of_the_table(self):
+        def op(o, laser=None):
+            return {"operator": o, "laser": laser}
+        rows = [("SCM", op("GUN"), "SCM/GUN", "SCM", "GUN"), ("SCM", op("MSL"), "SCM/MSL", "SCM", "MSL"),
+                ("SCM", op("SCN"), "SCM/SCN", "SCM", "SCN"), ("NAV", op("GUN"), "NAV/GUN", "NAV", "GUN"),
+                ("NAV", op("MSL"), "NAV/MSL", "NAV", "MSL"), ("NAV", op("SCN"), "NAV/SCN", "NAV", "SCN"),
+                # Mining and Salvage stand alone, the master left out (the user's examples)
+                ("SCM", op("MINE"), "MINING", None, "MINING"), ("NAV", op("MINE"), "MINING", None, "MINING"),
+                (None, op("MINE"), "MINING", None, "MINING"),
+                ("SCM", op("SALV"), "SALVAGE", None, "SALVAGE"), (None, op("SALV"), "SALVAGE", None, "SALVAGE"),
+                # the master alone: after a seat change, before a press (or the rig not read)
+                ("SCM", None, "SCM", "SCM", None), ("NAV", op(None), "NAV", "NAV", None),
+                # the operator alone: not flight ready
+                (None, op("GUN"), "GUN", None, "GUN"), (None, op("MSL"), "MSL", None, "MSL"),
+                (None, op("SCN"), "SCN", None, "SCN"),
+                # neither
+                (None, None, None, None, None), (None, op(None), None, None, None)]
+        for master, rig, text, m, o in rows:
+            with self.subTest(master=master, rig=rig):
+                self.assertEqual(self.mode(master, rig), {"text": text, "master": m, "operator": o})
+
+    def test_mining_is_mining_until_the_laser_is_tracked(self):
+        """Q7: MINING while operatormode.LASER_TRACKING is False, whatever laser the model carries;
+        FRACTURE or EXTRACT only once it is True."""
+        self.assertIs(operatormode.LASER_TRACKING, False, "shipped off until the user's report")
+        for laser in ("FRACTURE", "EXTRACT", None, "fracture", 1):
+            self.assertEqual(self.mode("SCM", {"operator": "MINE", "laser": laser})["text"], "MINING", laser)
+        with mock.patch.object(operatormode, "LASER_TRACKING", True):
+            for laser, text in (("FRACTURE", "FRACTURE"), ("EXTRACT", "EXTRACT"), (None, "MINING"),
+                                ("fracture", "MINING"), ("FRACTURE ", "MINING"), (1, "MINING")):
+                with self.subTest(laser=laser):
+                    self.assertEqual(self.mode("NAV", {"operator": "MINE", "laser": laser}),
+                                     {"text": text, "master": None, "operator": text})
+            self.assertEqual(self.mode("SCM", {"operator": "GUN", "laser": "FRACTURE"})["text"], "SCM/GUN",
+                             "a laser word only in Mining")
+        with mock.patch.object(operatormode, "LASER_TRACKING", 1):
+            self.assertEqual(self.mode("SCM", {"operator": "MINE", "laser": "EXTRACT"})["text"], "MINING")
+
+    def test_a_ground_vehicle_keeps_the_operator_alone(self):
+        self.assertEqual(self.mode("SCM", GUN, cls="RSI_Ursa_Medivac"), {"text": "GUN", "master": None, "operator": "GUN"})
+        self.assertEqual(self.mode("SCM", None, cls="RSI_Ursa_Medivac"), {"text": None, "master": None, "operator": None})
+
+    def test_only_fixed_words(self):
+        """No text the rig's model or the stream carried is ever the cell's: hostile operator and
+        laser values give the master alone (or nothing), and every text is one of views' own strings."""
+        own = set(views.MASTER_WORDS.values()) | set(views.OPERATOR_WORDS.values()) | set(views.LASER_WORDS.values()) \
+            | set(views.MODE_WORDS.values())
+        evil = "<img src=x onerror=alert(1)>‮Someone_Else"
+        for rig in ({"operator": evil}, {"operator": "gun"}, {"operator": "GUN "}, {"operator": ["GUN"]},
+                    {"operator": {"GUN": 1}}, {"operator": 1}, {"operator": True}, {"operator": "MINE", "laser": evil},
+                    "GUN", ["GUN"], 7, {"laser": "FRACTURE"}):
+            for master in ("SCM", None):
+                with self.subTest(rig=rig, master=master):
+                    got = self.mode(master, rig)
+                    want = {"text": "MINING", "master": None, "operator": "MINING"} if isinstance(rig, dict) and rig.get("operator") == "MINE" \
+                        else {"text": master, "master": master, "operator": None}
+                    self.assertEqual(got, want)
+        with mock.patch.object(operatormode, "LASER_TRACKING", True):
+            self.assertEqual(self.mode("SCM", {"operator": "MINE", "laser": evil})["text"], "MINING")
+        rnd = random.Random(5)
+        for _ in range(300):
+            rig = rnd.choice([None, {"operator": rnd.choice([None, "GUN", "MSL", "SCN", "MINE", "SALV", "X"]),
+                                     "laser": rnd.choice([None, "FRACTURE", "EXTRACT", "X"])}])
+            with mock.patch.object(operatormode, "LASER_TRACKING", rnd.choice([True, False])):
+                got = self.mode(rnd.choice(["SCM", "NAV", None, "STEALTH"]), rig)
+            for v in got.values():
+                self.assertTrue(v is None or v in own, v)
+        # each text is the table's own string object, not one the model carried
+        word = "".join(["G", "U", "N"])
+        got = views._mode("SCM", {"operator": word})
+        self.assertIs(got["text"], views.MODE_WORDS[("SCM", "GUN")])
+        self.assertIs(got["operator"], views.OPERATOR_WORDS["GUN"])
+        self.assertIs(views._mode(None, {"operator": word})["text"], views.OPERATOR_WORDS["GUN"])
+        self.assertTrue(all(len(w) <= 24 for w in own), "every word within the page's RO_WORD_MAX")
+
+    def test_the_context_has_no_rig_by_default(self):
+        st = run_a_state(BOARDED)
+        ctx = views.Ctx(st, None, rules.choose(st, None, None, True, model("pilot"))[1], st.session["last_t"] + 5)
+        self.assertIsNone(ctx.rig)
+        self.assertEqual(views.readouts(ctx)["ship"]["mode"]["text"], "SCM")
+
+
+class ShownSetTest(unittest.TestCase):
+    """Stage M3: the key ring follows what the band shows (design/modes/MODES.md §2's table): the
+    names `readouts.shown` gives for the model as `views.readouts` draws it, and `verified` over
+    them. Each test reads the shown set the way the payload's `verified` is made, through a spy
+    on readouts.verified."""
+
+    BASE = set(ro.BAND) | {"balance_auec", "speed_mps"}
+
+    def read(self, m, rig=None, cls=None):
+        """(block, the shown set, whether the operator part counted) for one model."""
+        if cls is not None and isinstance(m, dict) and m.get("ship"):
+            m = dict(m, ship=dict(m["ship"], **{"class": cls}))
+        got = []
+        real = ro.verified
+
+        def spy(names, operator=False):
+            got.append((tuple(names), operator))
+            return real(names, operator)
+        st = run_a_state(BOARDED)
+        with mock.patch.object(ro, "verified", spy):
+            p = board.build(st, None, {}, st.session["last_t"] + 5, True, readouts=m, rig=rig)
+        if not got:
+            return p["readouts"], None, None
+        names, op = got[-1]
+        self.assertEqual(len(names), len(set(names)), "each name once")
+        self.assertEqual(list(names), [n for n in ro.USED if n in names], "in USED's order")
+        return p["readouts"], set(names), op
+
+    def test_no_ship(self):
+        for m in (model("foot"), model("foot", balance=None), model(None), dict(model("pilot"), ship=None)):
+            block, names, op = self.read(m)
+            self.assertEqual((names, op), (set(), False), "no band, no ring: nothing counted")
+            self.assertIs(block["verified"], True)
+        self.assertEqual(self.read(None)[0], None)
+
+    def test_seated_plain(self):
+        block, names, op = self.read(model("pilot", master=None))
+        self.assertEqual(names, self.BASE)
+        self.assertIs(op, False)
+        self.assertIn("power_powerplants", names, "MAIN is a lamp the band always draws")
+        for n in ro.NEVER_SHOWN:
+            self.assertNotIn(n, names)
+        self.assertEqual(self.read(model("seat", master=None))[1], self.BASE, "any seat of a ship")
+        self.assertEqual(self.read(model("pilot", master=None, balance=None))[1], self.BASE - {"balance_auec"},
+                         "the balance only while it is drawn")
+        # a value the band draws as a dash still counts: its cell is drawn
+        self.assertEqual(self.read(model("pilot", master=None, fuel=None, gear=None, coupled=None, decoys=None,
+                                         speed=None, lights=None, lamp=None, power=None))[1], self.BASE)
+
+    def test_qt_only_while_its_row_is_drawn(self):
+        self.assertIn("fuel_quantum_frac", self.read(model("pilot", master=None, qt_fuel=0.42))[1])
+        self.assertIn("fuel_quantum_frac", self.read(model("pilot", master=None, qt_fuel=1.5))[1],
+                      "an out-of-range value is a row with a dash: drawn")
+        for qt in (None, 0, 0.0, -0.1, "0.42", True):
+            with self.subTest(qt=qt):
+                block, names, _ = self.read(model("pilot", master=None, qt_fuel=qt))
+                self.assertIsNone(block["ship"]["qt_fuel"])
+                self.assertNotIn("fuel_quantum_frac", names, "QT never holds the ring while its row is hidden")
+        # from the stream: 4.10 sends no quantum fuel (or 0): never counted
+        for qt in (None, 0.0):
+            m = ro.clean(snap(seated(fuel=0.9, power=POWER_ALL, qt=qt)))
+            self.assertNotIn("fuel_quantum_frac", self.read(m)[1])
+        self.assertIn("fuel_quantum_frac", self.read(ro.clean(snap(seated(fuel=0.9, power=POWER_ALL, qt=0.5))))[1])
+
+    def test_the_jump_rule_only_in_a_jump(self):
+        names = self.read(model("pilot", master=None, jump=True, speed=None))[1]
+        self.assertEqual(names, (self.BASE - {"speed_mps"}) | {"speed_limiter", "esp"}, "the dash comes from them")
+        for jump in (False, None):
+            names = self.read(model("pilot", master=None, jump=jump))[1]
+            self.assertFalse(names & {"speed_limiter", "esp"}, jump)
+            self.assertIn("speed_mps", names)
+        # from the stream
+        m = ro.clean(snap(seated(speed=204.0, limiter=True, esp=False, power=POWER_ALL)))
+        self.assertIs(m["ship"]["jump"], True)
+        self.assertTrue({"speed_limiter", "esp"} <= self.read(m)[1])
+        self.assertNotIn("speed_mps", self.read(m)[1])
+        m = ro.clean(snap(seated(speed=204.0, limiter=True, esp=True, power=POWER_ALL)))
+        self.assertFalse(self.read(m)[1] & {"speed_limiter", "esp"}, "the limiter alone is no jump")
+
+    def test_vtol_only_while_its_row_is_drawn(self):
+        for v in ("in", "out", "moving"):
+            self.assertIn("vtol", self.read(model("pilot", master=None, vtol=v))[1])
+        for v in (None, "In", 1):
+            with self.subTest(vtol=v):
+                block, names, _ = self.read(model("pilot", master=None, vtol=v))
+                self.assertIsNone(block["ship"]["vtol"])
+                self.assertNotIn("vtol", names)
+        # from the stream: the VTOL state is shown only once it has moved (vtol_ok)
+        s = snap(seated(vtol="RETRACTED", power=POWER_ALL))
+        self.assertNotIn("vtol", self.read(ro.clean(s))[1])
+        self.assertIn("vtol", self.read(ro.clean(s, vtol_ok=True))[1])
+
+    def test_the_mode_with_and_without_each_part(self):
+        rule = set(ro.MASTER_RULE)
+        # master drawn: what the rule reads
+        block, names, op = self.read(model("pilot", master="SCM"))
+        self.assertEqual((names, op), (self.BASE | rule, False))
+        self.assertEqual(self.read(model("pilot", master="NAV"))[1], self.BASE | rule)
+        # 5.0's own reading decided: that name alone
+        names = self.read(model("pilot", master="NAV", master_field=True))[1]
+        self.assertEqual(names, self.BASE | {"master_mode"})
+        self.assertNotIn("warn_qdrv", names)
+        # no master word: none of the master part (MAIN and the shield and engine lamps stay: Pwr)
+        for kw in (dict(master=None), dict(master=None, master_field=True), dict(master="STEALTH")):
+            self.assertEqual(self.read(model("pilot", **kw))[1], self.BASE, kw)
+        # a ground vehicle: the model still carries the rule's word, the view draws none (review T169)
+        block, names, _ = self.read(model("pilot", master="SCM"), cls="RSI_Ursa_Medivac")
+        self.assertIsNone(block["ship"]["mode"]["master"])
+        self.assertEqual(names, self.BASE, "the master part from the view's word, never the model's")
+        # the operator part drawn: the rig's own check counts
+        block, names, op = self.read(model("pilot", master="SCM"), rig=GUN)
+        self.assertEqual((names, op), (self.BASE | rule, True))
+        self.assertEqual(self.read(model("pilot", master=None), rig=GUN)[1:], (self.BASE, True))
+        # Mining and Salvage leave the master out: its readings are not counted then
+        for o in ("MINE", "SALV"):
+            block, names, op = self.read(model("pilot", master="SCM"), rig={"operator": o, "laser": None})
+            self.assertEqual((block["ship"]["mode"]["master"], names, op), (None, self.BASE, True), o)
+        # an operator the view does not draw does not count
+        self.assertEqual(self.read(model("pilot", master="SCM"), rig={"operator": "X"})[1:], (self.BASE | rule, False))
+        self.assertEqual(self.read(model("pilot", master="SCM"), rig={"operator": None})[1:], (self.BASE | rule, False))
+
+    def test_the_seat_and_class_readings_never(self):
+        rnd = random.Random(11)
+        for _ in range(300):
+            m = model(rnd.choice(["pilot", "seat", "foot", None]), cls=rnd.choice(["DRAK_Golem", "RSI_Ursa_Medivac", None]),
+                      jump=rnd.choice([True, False]), qt_fuel=rnd.choice([None, 0.5]), vtol=rnd.choice([None, "in"]),
+                      master=rnd.choice(["SCM", "NAV", None]), master_field=rnd.choice([True, False]),
+                      balance=rnd.choice([None, 5]), stale=rnd.choice([True, False]))
+            rig = rnd.choice([None, GUN, {"operator": "MINE"}])
+            names = self.read(m, rig)[1]
+            self.assertFalse(names & set(ro.NEVER_SHOWN), names)
+            self.assertTrue(names <= set(ro.USED))
+
+    def test_a_stale_model_keeps_its_last_shown_set(self):
+        fresh = model("pilot", master="NAV", qt_fuel=0.3, vtol="in", jump=True)
+        self.assertEqual(self.read(dict(fresh, stale=True))[1], self.read(fresh)[1])
+        # through Readouts: the held model is the last fresh one marked stale
+        r, rd, clock = held()
+        rd.snap, rd.age = snap(seated(fuel=0.5, qt=0.4, power=("powerplants", "engines"), annun=lights(qdrv="NOMINAL"))), 0.0
+        r.sample()
+        clock.t += 2.0
+        m = r.sample()
+        self.assertEqual(m["ship"]["master"], "NAV")
+        before = self.read(m)[1]
+        self.assertIn("fuel_quantum_frac", before)
+        rd.snap, rd.age = None, 3.0
+        clock.t += 3.0
+        s = r.sample()
+        self.assertIs(s["stale"], True)
+        self.assertEqual(self.read(s)[1], before)
+
+    def test_today_unverified_only_main_and_the_mode(self):
+        """Done-when 2 of M3's brief: with today's VERIFIED, a fresh model without QT and with a
+        mode is unverified only for MAIN and the mode's names; with a complete set (the test's own),
+        `verified` is true, so the page draws no ring (`test_page_browser.ReadoutsInTheBrowser.
+        test_the_key_goes_when_checked_and_fresh` holds the page to that)."""
+        m = model("pilot", master="SCM", qt_fuel=None)
+        block, names, op = self.read(m)
+        self.assertEqual(names - tr.VERIFIED, {"power_powerplants", "warn_qdrv"})
+        self.assertIs(block["verified"], False)
+        block, names, op = self.read(m, rig=GUN)
+        self.assertEqual((names - tr.VERIFIED, op), ({"power_powerplants", "warn_qdrv"}, True))
+        self.assertIs(operatormode.CHECKED, False, "the operator rule is not yet checked in a ship")
+        # 5.0's field: MAIN and that name
+        self.assertEqual(self.read(model("pilot", master="NAV", master_field=True))[1] - tr.VERIFIED,
+                         {"power_powerplants", "master_mode"})
+        # QT shown is QT unchecked too; without the mode, MAIN alone
+        self.assertEqual(self.read(model("pilot", master="SCM", qt_fuel=0.5))[1] - tr.VERIFIED,
+                         {"power_powerplants", "warn_qdrv", "fuel_quantum_frac"})
+        self.assertEqual(self.read(model("pilot", master=None))[1] - tr.VERIFIED, {"power_powerplants"})
+        # the test's own complete set: every shown name checked
+        full = frozenset(tr.VERIFIED | {"power_powerplants", "warn_qdrv"})
+        with mock.patch.object(tr, "VERIFIED", full):
+            self.assertIs(self.read(m)[0]["verified"], True)
+            self.assertIs(self.read(model("pilot", master="SCM", qt_fuel=0.5))[0]["verified"], False, "QT shown, unchecked")
+            self.assertIs(self.read(model("pilot", master="SCM", qt_fuel=None, jump=True))[0]["verified"], False,
+                          "in a jump the jump rule's two count, unchecked")
+            # the operator part drawn: the rig's own check too
+            self.assertIs(self.read(m, rig=GUN)[0]["verified"], False, "CHECKED False keeps the ring")
+            with mock.patch.object(operatormode, "CHECKED", True):
+                self.assertIs(self.read(m, rig=GUN)[0]["verified"], True)
+            with mock.patch.object(operatormode, "CHECKED", 1):
+                self.assertIs(self.read(m, rig=GUN)[0]["verified"], False, "True only")
+        with mock.patch.object(tr, "VERIFIED", frozenset(tr.VERIFIED | {"power_powerplants"})):
+            self.assertIs(self.read(model("pilot", master=None))[0]["verified"], True, "MAIN was the last one")
+            self.assertIs(self.read(m)[0]["verified"], False, "the mode's names still unchecked")
 
 
 class FixRoundTest(unittest.TestCase):

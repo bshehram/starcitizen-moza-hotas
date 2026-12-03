@@ -385,12 +385,16 @@ body { position: relative; }
 
 /* The band: a row of its own in the shell's grid between the strip and the alerts, across the
    terminal's column too in landscape. Hidden, it takes no room (its grid row is empty). Lines of
-   52 px at 1920 wide, 48 px at 1080; cells wrap whole. Typical values take one line at 1920 and two
-   at 1080; since stage 6b-D (Lights and LAMP) the longest take two at 1920 too (dashboard/CLAUDE.md,
-   "Measured (the ship band, stage 6b-D)"). --rd-pad is a cell's side padding: 20 px at 1920 (no
+   52 px at 1920 wide, 48 px at 1080; cells wrap whole. Every value measured takes one line at 1920
+   and two at 1080, the longest too since M3's rework (from stage 6b-D's Lights and LAMP until then
+   the longest took two at 1920 and three at 1080: dashboard/CLAUDE.md, "Measured (the ship band,
+   stage 6b-D)"); a value wider than any measured still wraps. --rd-pad is a cell's side padding: 20 px at 1920 (no
    token is 20 px: between --s-4 and --s-5; the user's "tighten the cells", 2026-12-01, so that a VTOL
    ship's everyday states keep one line), 24 px (--s-5) in the narrow block below. The band's own
-   padding moves with it, so the first cell's words stay at --pad, in line with the strip's. */
+   padding moves with it, so the first cell's words stay at --pad, in line with the strip's. The
+   first cell is MODE's (stage M3), with Flight in it as a second row, and Gear holds VTOL's row (M3's
+   rework, design AB: design/modes/MODE-CELL.md), so the band keeps the lines above for every MODE
+   word, the longest values included (dashboard/CLAUDE.md, "Measured (the ship band, stage M3)"). */
 .band { grid-area: band; display: flex; flex-wrap: wrap; align-items: stretch; min-width: 0;
         --rd-pad: 20px;
         padding: 0 calc(var(--pad) - var(--rd-pad)); border-bottom: var(--hair-2); background: var(--c-pane);
@@ -418,6 +422,13 @@ body { position: relative; }
 .rd--h2 { display: grid; grid-template-columns: auto auto auto; align-items: center; align-content: center; row-gap: var(--s-1); }
 .rd__qt { display: contents; }
 .rd--h2 .rd__v { font-variant-numeric: tabular-nums; }
+/* two cells of two rows in the same form (M3's rework): MODE with Flight's row under it, and Gear with
+   VTOL's on a VTOL ship. Two columns, label and value, so the two labels share one and the two words
+   start at the same x; the column gap is the cell's own --s-3. A row (`.rd__row`, display: contents)
+   takes its own tone, and `.rd--warn > .rd__v` colors its word alone: Flight's amber is never MODE's,
+   and Gear's never VTOL's. With VTOL's row hidden the Gear cell is one row, as wide as before. */
+.rd--mode, .rd--gear { display: grid; grid-template-columns: auto auto; align-items: center; align-content: center; row-gap: var(--s-1); }
+.rd__row { display: contents; }
 .rd .i { font-size: 20px; }
 /* a power lamp: lit is the text color with a filled square in the accent; off is dim with an
    empty one. Never red: the shields are off in NAV mode by design. */
