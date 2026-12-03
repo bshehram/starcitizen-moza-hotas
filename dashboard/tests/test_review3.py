@@ -229,12 +229,14 @@ class DeathBurstTest(unittest.TestCase):
     def test_a_body_right_after_a_gear_burst_is_a_death(self):
         """Review 8: a gear burst from another body, then the user's body 1 s later."""
         s = "s"
-        evs = [E.SessionStart(s, 0, 0.0, s, None, None), E.JoinServer(s, 1, 1.0, "x"), E.Spawned(s, 2, 2.0),
-               E.ItemLost(s, 3, 10.0, "rifle_gear", "Weapon_ItemPort"),
-               E.ItemLost(s, 4, 10.5, "helmet_gear", "Helmet_ItemPort"),
-               E.ItemLost(s, 5, 11.5, "body_01_noMagicPocket", "Body_ItemPort"),
-               E.ItemLost(s, 6, 11.6, "undersuit", "Undersuit_ItemPort"),
-               E.Spawned(s, 7, 40.0)]
+        # The user's body has the id of the body the game gave the user (T194).
+        evs = [E.SessionStart(s, 0, 0.0, s, None, None), E.JoinServer(s, 1, 1.0, "x"),
+               E.BodyReceived(s, 2, 1.5, "Pilot_Example", "900000000050"), E.Spawned(s, 3, 2.0),
+               E.ItemLost(s, 4, 10.0, "rifle_gear", "Weapon_ItemPort"),
+               E.ItemLost(s, 5, 10.5, "helmet_gear", "Helmet_ItemPort"),
+               E.ItemLost(s, 6, 11.5, "body_01_noMagicPocket", "Body_ItemPort", "900000000050"),
+               E.ItemLost(s, 7, 11.6, "undersuit", "Undersuit_ItemPort"),
+               E.Spawned(s, 8, 40.0)]
         st = State(NAMES)
         for ev in evs:
             st.apply(ev)

@@ -188,7 +188,9 @@ class DeathTest(unittest.TestCase):
                  at(E.ItemLost, 11, 100, "grin_tractor_01", "wep_stocked_2"))
         self.assertEqual(st.health["status"], "ok")
         self.assertIsNone(st._incident)
-        st = run(at(E.ItemLost, 10, 100, "body_01_noMagicPocket", "Body_ItemPort"),
+        # the user's own body (its id is the body the game gave the user: T194)
+        st = run(at(E.BodyReceived, 9, 50, HANDLE, "900000000050"),
+                 at(E.ItemLost, 10, 100, "body_01_noMagicPocket", "Body_ItemPort", "900000000050"),
                  at(E.ItemLost, 11, 100, "grin_tractor_01", "wep_stocked_2"),
                  at(E.Spawned, 12, 130))
         self.assertEqual([d["items_lost"] for d in st.deaths], [2])

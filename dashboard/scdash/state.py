@@ -282,6 +282,7 @@ class State:
         self.rewards = []
         self.ship_left = None
         self._burst = None                                    # the item-recovery burst being read
+        self._body_id = None                                  # the id of the user's body item (T194)
         self._last_inv = None                                 # the last inventory location code
         # Stage 3 fills these from the plan data; kept here so the shape does not change.
         self.plan = None
@@ -1218,20 +1219,47 @@ class State:
         return ALERT if ev.severity in ("Severe", "Critical") else MAJOR, \
             "%s injury: %s, tier %d" % (ev.severity, ev.part.lower(), ev.tier)
 
+    def _on_body_received(self, ev):
+        # The body the game gave the user at a spawn (events.BodyReceived): its id is the one
+        # the user's own item-recovery burst carries on its body line [seen 2026-12-02: 3 bursts
+        # of 3 that were deaths]. Only the user's name counts; any other is kept private.
+        if self._mine(ev.player):
+            self._body_id = ev.item_id
+        return None
+
+    def _users_body(self, ev):
+        """Is this body item of a recovery burst the user's own? (T194)
+
+        By its id, when both ids are known: the body item of the user's burst has the id of the
+        body the game last gave the user [seen 2026-12-02: 3 of 3 deaths, each with 31 of 31 item
+        ids given to the user earlier in its log], and another character's body has another id
+        [seen 2026-12-02 at 7:40 PM: a
+        burst of 37 items with no id of the user's, while the user sat alive in a ship]. Without
+        an id (no body line yet in this log, or a line with no number), only when another death
+        marker has already opened an incident (thrown out, downed, emergency services, a crash):
+        in every death seen, the burst came about 30 s after the user was thrown out of a
+        destroyed ship [seen: 3 deaths in the logs and the 3 in the samples]. Never on the body
+        line alone: a burst for someone else's body starts with a body too."""
+        if ev.item_id and self._body_id:
+            return ev.item_id == self._body_id
+        return self._incident is not None
+
     def _on_item_lost(self, ev):
-        # A death is the body item, not the burst (SURVEY.md §5): the first line of the user's
-        # own burst is always 'body_01_noMagicPocket' [seen: markers.log, courier.log], and a
-        # burst for a corpse nearby starts with gear instead [ref: star-citizen-live, 4.7-4.8].
-        # So a burst counts only when it starts with a body; its other items are counted with it.
-        # A body item always starts a burst of its own: a gear burst from another body just
-        # before must not swallow the user's death (stage 3 review).
+        # A death is the body item, not the burst (SURVEY.md §5): the user's own burst starts
+        # with the body ('body_01_noMagicPocket') [seen: 3 deaths in the logs, markers.log,
+        # courier.log], and a burst for a corpse nearby can start with gear [ref:
+        # star-citizen-live, 4.7-4.8]. A body line starts a burst of its own (a gear burst from
+        # another body just before must not swallow the user's death: stage 3 review), and the
+        # burst counts only when that body is the user's (_users_body): a burst for another
+        # character's body starts with a body too [seen 2026-12-02, T194]. Its other items are
+        # counted with it.
         is_body = ev.item_class.lower().startswith("body_")
         b = self._burst
         if b is None or is_body or ev.t - b["t"] > BURST_GAP:
-            self._burst = b = {"t": ev.t, "body": is_body}
+            self._burst = b = {"t": ev.t, "body": is_body and self._users_body(ev)}
         b["t"] = ev.t
         if not b["body"]:
-            return None                            # not the user's body: someone else's gear
+            return None                            # not the user's body: someone else's
         inc = self._open_incident(ev, "died")
         last = inc["_last_item"]
         inc["items_lost"] += 1

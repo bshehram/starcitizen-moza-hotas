@@ -81,6 +81,13 @@ Added notification "<text>: " [<n>] to queue. ..., MissionId: [<guid>], Objectiv
    drop-offs with the SCU at each stop". Drop-offs get a notice with commodity, place and SCU, but
    only on about half the hauls. Hauling pickups get no notice at all; courier pickups do
    (section 2).
+9. **A burst that starts with a body is not always the user's** (T194, 2026-12-02). The rule of
+   section 5 took any burst whose first line is a body for the user's death. At 7:40 PM on
+   2026-12-02 the game logged a burst of 37 items starting with `body_01_noMagicPocket` while the
+   user sat alive in the Golem's pilot seat (their report), and the dashboard said they had died.
+   Its items were another character's: none of the 37 ids was one the user had been given, and the
+   body's id was not the user's [seen: `Game.log` of 2026-12-02, 7:16 PM]. Whose body a burst is for
+   is now read from the body's id (section 5, "The user's body").
 
 ---
 
@@ -218,7 +225,8 @@ on foot inside a ship), `NorthRock_PVP` and `CDF_Generator`.
 | What | Line shape | How known | events.py today | Recommendation |
 | --- | --- | --- | --- | --- |
 | Downed, emergency services, injury | as BUILD-HISTORY §3 | [seen] | `incapacitated`, `emergency`, `injury` | Nothing |
-| Death marker | the first line of the item burst is the body: `<Adding non kept item [CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement]> Item 'body_01_noMagicPocket_900000000004 - Class(body_01_noMagicPocket) - ...', Recorded data is: Port Name 'Body_ItemPort', ...` | [seen: markers.log:59, courier.log:287]; [ref: star-citizen-live app/parser.js:113-124, 4.7.175 to 4.8.180: "the FIRST line of that burst is ALWAYS the body", and a loot burst from a corpse starts with gear] | `item_lost`, one per item | **Add now in the state**: a death is the `body_01_noMagicPocket` item, not the burst |
+| Death marker | the first line of the item burst is the body: `<Adding non kept item [CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement]> Item 'body_01_noMagicPocket_900000000004 - Class(body_01_noMagicPocket) - ...', Recorded data is: Port Name 'Body_ItemPort', ...` | [seen: markers.log:59, courier.log:287]; [ref: star-citizen-live app/parser.js:113-124, 4.7.175 to 4.8.180: "the FIRST line of that burst is ALWAYS the body", and a loot burst from a corpse starts with gear]. A burst for **another character's** body starts with a body too [seen 2026-12-02, T194: section 0 item 9; `samples/body_nearby.log`] | `item_lost`, one per item, with the item's id (`item_id`, the number that ends its name) | **Built (T194)**: a death is the body item of a burst, and only the user's: its id is the id of the user's body (next row). With no id of the user's body known, the burst counts only when a death marker came before it (thrown out, downed, emergency services, a crash) |
+| The user's body | `<AttachmentReceived> Player[Pilot_Example] Attachment[body_01_noMagicPocket_900000000004, body_01_noMagicPocket, 900000000004] Status[persistent] Port[Body_ItemPort] Elapsed[..]`, at every spawn | [seen 2026-12-02, counted over the 39 logs of 2026-11-27 to 2026-12-02: 4,264 `AttachmentReceived` lines, all for the login handle; 96 of them for the body, 52 in the menu (three ids of the 2000000xxxxx kind, the same in every log, by the order of the menu visit: 38 lines the first, 13 the second, 1 the third) and 44 in the world, the 44 all carrying one id, the same at every spawn, respawn and launch; 44 of 44 world spawns had one within 120 s]. The 4 bursts in those logs: 3 deaths, each body the user's id and 31 of 31 item ids ones the user had been given earlier in the same log (any `AttachmentReceived` line), the user thrown out of a destroyed ship 30 s before and a respawn 12 to 30 s after; 1 not the user's (section 0 item 9), nothing else logged around it (no death marker, no corpse line, no actor line, no disconnect within 6 minutes) | `body_received` (only the body's line; the other attachments are not read) | **Built (T194)**: the state keeps the id of the body last given to the user (`_body_id`, private) |
 | Mission progress label | `uiDisplay[Priority=1][Text=Hostiles Remaining]` | [seen: records.log:23]; [game] `Blood_HostilesRemaining_HUD`, `bounty_fps_boss_obj_HUD` "Hostiles Remaining: " | not read | Nothing: no count, no mission id |
 | On-foot objectives | `"New Objective: Neutralize <name>: "`, `Draw out <name> by eliminating enough hostile forces` | [game] `bounty_fps_boss_obj_kill_HUD`, `bounty_fps_boss_obj_long` | `objective_new` | Nothing new |
 | Med bed surgery | `<MED BED HEAL> Actor: Pilot_Example ... Perform surgery event Success, med bed name: <bed>, vehicle name: <ship or none>, head: true, ...` | [ref: CSR sc_stats.py:2172-2173] | not read | Wait |
@@ -311,8 +319,11 @@ Each item, and the line that settles it. Grep the session's `Game.log` (or its b
 11. **Crime.** After any crime or fine, expect `"CrimeStat Rating Increased: "`,
     `"Crime Committed: ..."` and `"Fined <n> UEC: "`. Note the exact text and its line split.
 12. **Attacked by a player.** Expect `"<name> committed <crime> against you: "`.
-13. **Death on foot.** Expect the first item line `body_01_noMagicPocket_...`, and see whether a
-    loot burst from another body starts differently.
+13. **Death on foot.** Expect the first item line `body_01_noMagicPocket_...` with the id of the
+    user's body (the last `<AttachmentReceived> ... Port[Body_ItemPort]` before it), and see which
+    markers come before it: every death seen so far was in a ship, the user thrown out 30 s before
+    the burst. A burst for another body can start with a body too (section 0 item 9); whether one
+    can also start with gear is still only star-citizen-live's word (section 5).
 14. **Bounty contract.** Expect a `New Objective: Neutralize <name>` text, a
     `CompletionType[Complete]`, and possibly a `Journal Entry Added:` license notice.
 15. **Insurance.** After losing a ship, look for `<CWallet::ProcessClaimToNextStep> New Insurance

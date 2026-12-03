@@ -172,6 +172,66 @@ class MarkerEventsTest(unittest.TestCase):
             self.assertEqual(events.event_from_dict(e.to_dict()), e)
 
 
+FIRST = '<2026-12-03T03:16:36.300Z> BackupNameAttachment=" Build(13220821) 02 Dec 26 (19 16 29)"  -- used by backup system'
+T = "<2026-12-03T03:17:36.070Z> [Notice] "
+
+
+def parse_lines(lines):
+    p = events.EventParser()
+    p.begin(FIRST.encode())
+    data = [x.encode("utf-8") for x in lines]
+    offs, pos = [], 0
+    for x in data:
+        offs.append(pos)
+        pos += len(x) + 1
+    p.lines(data, offs)
+    p.flush()
+    return p.take()
+
+
+class BodyEventsTest(unittest.TestCase):
+    """T194: the body the game gives the user, and each lost item's id (samples/body_nearby.log,
+    the burst for another character's body of 2026-12-02; samples/ship_death.log, the user's)."""
+
+    def test_the_users_bodies_and_the_items_ids(self):
+        ev = by_kind(parse("body_nearby.log"))
+        self.assertEqual([(b.player, b.item_id) for b in ev["body_received"]],
+                         [("Pilot_Example", "900000000002"), ("Pilot_Example", "900000000004")])
+        lost = ev["item_lost"]
+        self.assertEqual(len(lost), 8)
+        self.assertEqual((lost[0].item_class, lost[0].port, lost[0].item_id),
+                         ("body_01_noMagicPocket", "Body_ItemPort", "900000000005"))
+        self.assertEqual([i.item_id for i in lost[1:3]], ["900000000006", "900000000007"])
+        self.assertTrue(all(i.item_id for i in lost))
+
+    def test_the_users_burst_carries_the_users_body_id(self):
+        ev = by_kind(parse("ship_death.log"))
+        world = ev["body_received"][1].item_id
+        self.assertEqual(ev["item_lost"][0].item_id, world)
+        self.assertEqual(ev["body_received"][-1].item_id, world)      # the respawn's: the same id
+
+    def test_only_the_body_line_makes_an_event(self):
+        body = (T + "<AttachmentReceived> Player[Pilot_Example] Attachment[body_01_noMagicPocket_900000000004, "
+                "body_01_noMagicPocket, 900000000004] Status[persistent] Port[Body_ItemPort] Elapsed[66.4] "
+                "[Team_CoreGameplayFeatures][Inventory]")
+        other = (T + "<AttachmentReceived> Player[Pilot_Example] Attachment[grin_tractor_01_900000000020, "
+                 "grin_tractor_01, 900000000020] Status[persistent] Port[wep_stocked_2] Elapsed[66.4] "
+                 "[Team_CoreGameplayFeatures][Inventory]")
+        evs = [e for e in parse_lines([FIRST, body, other]) if e.kind != "session_start"]
+        self.assertEqual([(e.kind, e.player, e.item_id) for e in evs],
+                         [("body_received", "Pilot_Example", "900000000004")])
+
+    def test_an_item_name_without_an_id_still_reads(self):
+        line = (T + "<Adding non kept item [CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement]> "
+                "Item '%s - Class(body_01_noMagicPocket) - Context(Streamable Runtime-spawned) - Socpak()', "
+                "Recorded data is: Port Name 'Body_ItemPort', Class GUID: 'e0000001-0000-4000-8000-000000000001' "
+                "[Team_CoreGameplayFeatures][Unknown]")
+        for name, want in [("body_01_noMagicPocket", None), ("body 01_900000000005", None),
+                           ("body_01_noMagicPocket_900000000005", "900000000005")]:
+            evs = [e for e in parse_lines([FIRST, line % name]) if e.kind == "item_lost"]
+            self.assertEqual([(e.item_class, e.item_id) for e in evs], [("body_01_noMagicPocket", want)], name)
+
+
 class NoticeTextTest(unittest.TestCase):
     def test_markup_is_stripped(self):
         self.assertEqual(events.notice_text("<EM4>Contract Accepted</EM4>:  Haul [BP] [50/150 Rep]: "),

@@ -99,7 +99,10 @@ def hostile_lines():
         "FatalCollision": ["for vehicle a_1 [" + rep("Zone: x")],
         "LandingArea_UnregisterFromExternalSystems_StowingVehicle": [rep("[STOWING ON UNREGISTER] ")],
         "[ActorState] Dead": ["Actor 'a' [1] ejected from zone '" + rep("a_1")],
-        "Adding non kept item [CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement]": ["Item '" + rep(" - Class(a)")],
+        "Adding non kept item [CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement]": [
+            "Item '" + rep(" - Class(a)"), rep("Item 'a_1"), "Item '" + rep("_1") + " - Class(a)"],
+        "AttachmentReceived": ["Port[Body_ItemPort] " + rep("Player[a] Attachment[a, 1"),
+                               "Player[a] Attachment[" + rep("a, 1") + "] Port[Body_ItemPort]"],
         "[ActorState] Place": ["placed 'Mining_Gadget_" + rep("a_1")],
         "AccountLoginCharacterStatus_Character": ["geid 1 " + rep(" state")],
         "Legacy login response": ["User Login Success - Handle[" + rep("a")],

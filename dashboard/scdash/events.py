@@ -234,6 +234,21 @@ class ThrownOut(Event):             # `<[ActorState] Dead> ... Actor '<name>' ..
 class ItemLost(Event):              # `... PopulateItemPortForItemRecoveryEntitlement]> Item '...'`, one per item
     item_class: str
     port: Optional[str]
+    # The item's own id, the number after its class in `Item '<class>_<id> - ...'` (T194): a
+    # body's id says whose body it is (BodyReceived). None when the name has no such number.
+    item_id: Optional[str] = None
+
+
+@_event("body_received")
+class BodyReceived(Event):          # `<AttachmentReceived> Player[<name>] Attachment[<item>, <class>, <id>] ... Port[Body_ItemPort]`
+    # The game gives the player a body item at every spawn: the menu's (three ids of the
+    # 2000000xxxxx kind, the same in every log, by the order of the menu visit) and the world's,
+    # which carries the same id at every spawn and respawn and in every log [seen 2026-12-02: 96
+    # body lines in 39 logs, all for the login handle; the 52 in the menu 3 ids, 38 first visits,
+    # 13 second, 1 third; the 44 in the world all one id; 44 of 44 world spawns had one within
+    # 120 s]. Only the body's line makes an event; the player's other attachments are not read.
+    player: str                     # the user's handle: checked by the state, never shown
+    item_id: str
 
 
 # Missions
@@ -527,7 +542,7 @@ EVENT_TYPES = {cls.kind: cls for cls in [
     StreamAnnounced, JoinServer, Spawned, Disconnected, Quit, QuantumTarget, RouteStart, RouteFuel,
     QuantumArrived,
     InventoryLocation, LocationInventory, PlanetCells, TerrainLoaded, ShipRetrieved, SeatLeft,
-    VehicleDestroyed, FatalCollision, Stowed, ThrownOut, ItemLost, MissionEnded, MissionMarker,
+    VehicleDestroyed, FatalCollision, Stowed, ThrownOut, ItemLost, BodyReceived, MissionEnded, MissionMarker,
     ShopBuy, ShopSell, ShopResult, CommoditySell, CommodityBuy, RefinerySell, Rental, ShopOffer,
     FabricatorOpened, StorageCount, GadgetPlaced, Screenshot, Notice, ContractAccepted,
     ContractComplete, ObjectiveNew, ObjectiveComplete, ContractFailed, ContractWithdrawn,
@@ -633,6 +648,10 @@ FATAL_RE = re.compile(r"for vehicle ([A-Za-z0-9_]{1,120}?)_(\d{1,20}) \[[^\]]{0,
 STOW_RE = re.compile(r"\[STOWING ON UNREGISTER\] (.{0,300}?) \[\d{1,20}\] - Attempting to stow current vehicle \[(\d{1,20})\]")
 THROWN_RE = re.compile(r"Actor '([^']{0,200})' \[\d{1,20}\] ejected from zone '([A-Za-z0-9_]{1,120}?)_(\d{1,20})' \[(\d{1,20})\]")
 ITEM_LOST_RE = re.compile(r"Item '[^']{0,300}? - Class\(([^)]{0,200})\).{0,300}?Port Name '([^']{0,200})'")
+# The item's id: the digits that end its name, before " - Class(" (T194). A name has no space or
+# quote in it [seen: all 130 item lines of 2026-11-27 to 2026-12-02], so the run stops at the first.
+ITEM_ID_RE = re.compile(r"Item '[^' ]{0,300}?_(\d{1,20}) - Class\(")
+BODY_RE = re.compile(r"Player\[([^\]]{1,200})\] Attachment\[[^\]]{0,300}?, (\d{1,20})\] Status\[[^\]]{0,50}\] Port\[Body_ItemPort\]")
 # From CSR sc_livelog.py line 35 (MISSION_RE). Changed: the reason captured too, and bounded.
 END_MISSION_RE = re.compile(r"MissionId\[([^\]]{1,100})\].{0,300}?CompletionType\[([^\]]{1,50})\](?: Reason\[([^\]]{0,200})\])?")
 MARKER_RE = re.compile(r"missionId \[([^\]]{1,100})\], generator name \[([^\]]*)\], contract \[([^\]]*)\]")
@@ -892,7 +911,16 @@ def _h_thrown(rec, base):
 def _h_item_lost(rec, base):
     m = ITEM_LOST_RE.search(rec.text)
     if m:
-        return ItemLost(*base, m.group(1), m.group(2) or None)
+        i = ITEM_ID_RE.search(rec.text)
+        return ItemLost(*base, m.group(1), m.group(2) or None, i.group(1) if i else None)
+
+
+def _h_body_received(rec, base):
+    if "Port[Body_ItemPort]" not in rec.text:      # every other attachment: not read
+        return None
+    m = BODY_RE.search(rec.text)
+    if m:
+        return BodyReceived(*base, m.group(1), m.group(2))
 
 
 def _h_end_mission(rec, base):
@@ -1368,6 +1396,7 @@ TAG_HANDLERS = {
     "LandingArea_UnregisterFromExternalSystems_StowingVehicle": _h_stow,
     "[ActorState] Dead": _h_thrown,
     "Adding non kept item [CSCActorCorpseUtils::PopulateItemPortForItemRecoveryEntitlement]": _h_item_lost,
+    "AttachmentReceived": _h_body_received,
     "[ActorState] Place": _h_gadget,
     "EndMission": _h_end_mission,
     "CLocalMissionPhaseMarker::CreateMarker": _h_marker,

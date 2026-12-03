@@ -289,5 +289,133 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(st.health["status"], "ok")
 
 
+def _died_lines(reader):
+    return [x for x in reader.all_lines if x["text"].startswith("Died")]
+
+
+class BodyNearbyTest(unittest.TestCase):
+    """T194: an item-recovery burst for another character's body is not the user's death.
+
+    samples/body_nearby.log is the session of 2026-12-02, 7:16 PM, sanitized: the user sat in the
+    Golem's pilot seat from 7:18 to 7:46 PM, alive (their report), and at 7:40 PM the game logged a
+    burst of 37 items for a body whose id is not the user's (8 of them kept in the sample)."""
+
+    def test_another_characters_body_raises_no_death(self):
+        r = read("body_nearby.log")
+        st = State(lib.NAMES)
+        for ev in r.events:
+            st.apply(ev)
+            if ev.kind == "item_lost":
+                self.assertEqual(st.health["status"], "ok", ev.offset)
+                self.assertIsNone(st._incident)
+        self.assertEqual(_died_lines(r), [])
+        self.assertEqual((r.state.deaths, r.state.recoveries), ([], []))
+        self.assertFalse(any(x["kind"] == "recovered" for x in r.all_lines))
+        self.assertEqual(build_summary(r.state, complete=True)["deaths"], [])
+
+    def test_the_users_own_body_still_reads_as_a_death(self):
+        r = read("ship_death.log")
+        self.assertEqual([(d["cause"], d["items_lost"]) for d in r.state.deaths], [("ship destroyed", 7)])
+        self.assertEqual(len(_died_lines(r)), 1)
+        self.assertEqual(_died_lines(r)[0]["level"], "alert")
+        self.assertEqual(r.state.recoveries, [])
+        self.assertEqual(r.state.health["status"], "ok")
+
+
+class BurstOwnerTest(unittest.TestCase):
+    """T194: whose body a burst is for. By the body's id when the user's is known; otherwise only
+    with another death marker already open."""
+
+    S = "s"
+
+    def run_events(self, *evs):
+        s = self.S
+        head = [E.SessionStart(s, 0, 0.0, s, None, None), E.Login(s, 1, 1.0, "Pilot_Example"),
+                E.JoinServer(s, 2, 2.0, "x")]
+        st = State(lib.NAMES)
+        out = []
+        for ev in head + list(evs):
+            out.extend(st.apply(ev))
+        return st, out
+
+    def at(self, cls, offset, t, *args):
+        return cls(self.S, offset, float(t), *args)
+
+    def body(self, offset, t, item_id, cls="body_01_noMagicPocket", port="Body_ItemPort"):
+        return self.at(E.ItemLost, offset, t, cls, port, item_id)
+
+    def test_the_users_body_alone_is_a_death(self):
+        st, out = self.run_events(self.at(E.BodyReceived, 3, 3.0, "Pilot_Example", "900000000004"),
+                                  self.at(E.Spawned, 4, 3.1),
+                                  self.body(5, 100, "900000000004"),
+                                  self.body(6, 100, "900000000006", "vgl_undersuit_01_02_01", "Armor_Undersuit"))
+        self.assertEqual(st.health["status"], "dead")
+        self.assertEqual([x["text"] for x in out if x["level"] == "alert"],
+                         ["Died: gear left on the body (a respawn confirms it)"])
+        st.apply(self.at(E.Spawned, 7, 120))
+        self.assertEqual([(d["cause"], d["items_lost"]) for d in st.deaths], [("died", 2)])
+
+    def test_another_body_while_downed_is_not_counted(self):
+        st, out = self.run_events(self.at(E.BodyReceived, 3, 3.0, "Pilot_Example", "900000000004"),
+                                  self.at(E.Spawned, 4, 3.1),
+                                  self.at(E.Incapacitated, 5, 50),
+                                  self.body(6, 100, "900000000099"),
+                                  self.body(7, 100, "900000000098", "vgl_undersuit_01_02_01", "Armor_Undersuit"))
+        self.assertEqual(st.health["status"], "downed")
+        self.assertFalse(any(x["text"].startswith("Died") for x in out))
+        st.apply(self.at(E.Spawned, 8, 120))
+        self.assertEqual([(d["cause"], d["items_lost"]) for d in st.deaths], [("downed", 0)])
+
+    def test_another_players_body_line_does_not_name_the_users_body(self):
+        st, out = self.run_events(self.at(E.BodyReceived, 3, 3.0, "Pilot_Example", "900000000004"),
+                                  self.at(E.Spawned, 4, 3.1),
+                                  self.at(E.BodyReceived, 5, 50, "OtherPilot_1", "900000000099"),
+                                  self.body(6, 100, "900000000099"))
+        self.assertEqual(st.health["status"], "ok")
+        self.assertFalse(any(x["text"].startswith("Died") for x in out))
+
+    def test_unknown_body_with_no_other_marker_is_not_a_death_yet(self):
+        # No body line in this log (a fragment, an older log): the burst alone says nothing...
+        st, out = self.run_events(self.at(E.Spawned, 3, 3.1), self.body(4, 100, "900000000004"))
+        self.assertEqual(st.health["status"], "ok")
+        self.assertIsNone(st._incident)
+        self.assertFalse(any(x["text"].startswith("Died") for x in out))
+        # ...and a respawn still records the death
+        st.apply(self.at(E.Spawned, 5, 120))
+        self.assertEqual([(d["cause"], d["items_lost"]) for d in st.deaths], [("unknown", 0)])
+
+    def test_unknown_body_after_being_thrown_out_is_counted(self):
+        st, out = self.run_events(self.at(E.Spawned, 3, 3.1),
+                                  self.at(E.ThrownOut, 4, 70, "Pilot_Example", "ORIG_m80", "900000000007"),
+                                  self.body(5, 100, None),
+                                  self.body(6, 100, None, "vgl_undersuit_01_02_01", "Armor_Undersuit"))
+        self.assertEqual(st.health["status"], "dead")
+        st.apply(self.at(E.Spawned, 7, 120))
+        self.assertEqual([(d["cause"], d["items_lost"]) for d in st.deaths], [("ship destroyed", 2)])
+
+    def test_a_body_line_without_an_id_falls_back_to_the_markers(self):
+        """Review T197 F3 (its mutation M7): the user's body id known, the burst's body line with
+        no number. Thrown out first: a death; no marker: nothing."""
+        st, out = self.run_events(self.at(E.BodyReceived, 3, 3.0, "Pilot_Example", "900000000004"),
+                                  self.at(E.Spawned, 4, 3.1),
+                                  self.at(E.ThrownOut, 5, 70, "Pilot_Example", "ORIG_m80", "900000000007"),
+                                  self.body(6, 100, None),
+                                  self.body(7, 100, None, "vgl_undersuit_01_02_01", "Armor_Undersuit"))
+        self.assertEqual(st.health["status"], "dead")
+        self.assertEqual(st._incident["items_lost"], 2)
+        st, out = self.run_events(self.at(E.BodyReceived, 3, 3.0, "Pilot_Example", "900000000004"),
+                                  self.at(E.Spawned, 4, 3.1),
+                                  self.body(5, 100, None),
+                                  self.body(6, 100, None, "vgl_undersuit_01_02_01", "Armor_Undersuit"))
+        self.assertEqual(st.health["status"], "ok")
+        self.assertIsNone(st._incident)
+
+    def test_a_new_session_forgets_the_body(self):
+        st, out = self.run_events(self.at(E.BodyReceived, 3, 3.0, "Pilot_Example", "900000000004"))
+        self.assertEqual(st._body_id, "900000000004")
+        st.apply(E.SessionStart("t", 0, 500.0, "t", None, None))
+        self.assertIsNone(st._body_id)
+
+
 if __name__ == "__main__":
     unittest.main()
