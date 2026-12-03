@@ -181,10 +181,11 @@ notes each came from.
 
 **The service and the logic:**
 
-- **The rig's inputs (stage M2) are built and not to be switched on** (the user, 2026-12-02): the
-  winmm backend costs about 2 to 4.5 % of one core while the game runs; an HID backend is to be
-  designed, built and measured first ("The rig's inputs"). Until then the band's operator part has
-  no source, and `rig` is None in the live service.
+- **The rig's inputs (stage M2) are built and not yet switched on:** the HID backend (stage H1)
+  that replaced winmm's 2 to 4.5 % is built and measured (0.18 to 0.25 % of one core by the PC's load, game closed: T174, review T188; "The rig's
+  inputs"); switching it on waits for stage H2 and was approved by the user (2026-12-02, 6:58 PM:
+  on once H1 and H2 are reviewed and on `main`, then a flight). Until then the band's operator part
+  has no source, and `rig` is None in the live service.
 - **Liveness costs a little at idle** (T141, measured by its review T143 **[seen]**): about 3 more
   wake-ups a second, 0.16 % of one core quiet against 0.08 % before, within "effectively zero". One
   timer doing both jobs would take one back ("Liveness follows the main loop").
@@ -306,7 +307,7 @@ measurement):
 | `scdash/telemetry*.py` | Stage 6's telemetry reader, written by another agent. Held for the service by `readouts.py` (stage 6b-A); the service runs it since stage 6b-B ("Stage 6 in the service" below). |
 | `scdash/actions.py` | The actions list's start-up step (`design/actions/ACTIONS.md` §5.5, §5.6): `switch()` (`SCDASH_ACTIONS`, read once), `Step` (the record's rule, the builder run as a child on the `scdash-actions` thread, its exit code turned into the page's reason word, the record written), `serve()` (the route `GET /rig/actions.json`, rig.json's rules), `list_facts()` (the three facts taken from a list), `replay_block()`. Standard library only; the game's files are read in the child. "The actions list's start-up step" below. |
 | `scdash/readouts.py` | The stream held for the service: `Readouts` (the gate: a valid announced port and the game running; `sample()` once a second; `status()`) and `clean()`, the whitelist model. Since stage M3 the key ring's rule (`design/modes/MODES.md` §2): `shown()` (the names of the readings the band shows, from `BAND`, the balance, QT's and VTOL's rows, the speed or the jump rule's two, and `MASTER_RULE` or `MASTER_FIELD` while the MODE cell draws a master word; `NEVER_SHOWN` never) and `verified()` (every shown name in `telemetry_readings.VERIFIED`, and `operatormode.CHECKED` while the cell draws an operator part). The only non-telemetry file that imports a telemetry module. The stream's text never reaches the page: a ship's name comes from the reference table, the log, or the fixed word "Ship". |
-| `scdash/riginput.py` | Stage M2, the rig's own buttons, read only through winmm.dll (ctypes; standard library only): `WinmmBackend` (`find()` by `wMid`/`wPid` alone, `buttons()` with JOY_RETURNBUTTONS; loads the DLL at the first `find()`), `FencedBackend` and `default_backend()` (the fenced one under the tests' `SCDASH_TEST_NO_GAME`), `RigReader` (the thread at `POLL_HZ`, lookups every `LOOKUP_SECONDS` while a device is missing, a baseline over `SETTLE_SECONDS` after every (re)acquire, rising edges of `WATCHED` into a queue of `MAX_PRESSES`; `start`, `stop`, `join`, `take`, `pending`, `status`) ("The rig's inputs"). |
+| `scdash/riginput.py` | Stage M2, the rig's own buttons, read only; since stage H1 (`design/modes/HID.md`) as USB HID devices (ctypes on cfgmgr32, hid and kernel32; standard library only): the backend interface `find(names)`, `buttons(key)` (a mask, `NOT_YET` or a failure), `release(key)`, `close()`, `fenced`; `HidBackend` (MOZA paths only, by the path's text; opened shared, read only; one overlapped `ReadFile` a poll, the newest report of the watched buttons' report id the state, the watched buttons' changes inside a batch handed on in order (fix round 1); the DLLs loaded at the first `find()` through its `loader` seam, every signature in `_SIGNATURES`; cancelled reads that never complete kept in `_LEAKED`, at most `MAX_LEAKED`), `FencedBackend` and `default_backend()` (the fenced one under the tests' `SCDASH_TEST_NO_GAME`), `RigReader` (the thread at `POLL_HZ` 20, lookups every `LOOKUP_SECONDS` while a device is missing, a baseline over `SETTLE_SECONDS` from a device's first state, rising edges of `WATCHED` into a queue of `MAX_PRESSES`, the backend closed once at its end; `start`, `stop`, `join`, `take`, `pending`, `status`, and for a measurement only `interval_stats()`) ("The rig's inputs"). `WinmmBackend` is gone (its code: `5f0e1d5`). |
 | `scdash/operatormode.py` | Stage M2, the operator rule (`design/modes/MODES.md` §2), pure: `step()` (the table in its docstring), `Tracker` (`press`, `reset`, `model`), `CHECKED` (False: the user's confirmation, for stage M3), `LASER_TRACKING` (False, Q7) and `LASER_START` (unset). Named so because `operator.py` shadowed the standard library's `operator` for any Python started in `scdash/` (seen 2026-12-02). |
 | `web/` | The page: `index.html` (the frame `.stage` around `.app`, the regions, the icon sprite, the switcher and the settings gear in the strip's last cell, the desk panel, the fit note and the settings `<dialog>` outside the frame; it links `/theme.css` after `/style.css`), `app.js` (the stream, the one-second timer, the strip, the alerts, one renderer per view in `RENDERERS`, the fit, the rig reference section, the desk panel, `request()` / `window.scdash.post()`, `applyTheme`, the frame's `applyPage`, `writeFitNote` and `drawnScale()`, the settings pop-up's block: `openSettings`, `renderSettings`, `fillSettings`, `sendSetting`, `windowWords`), `style.css` (the design system, every view's arrangement and the rig section's, every page-level query a container query on the frame `page`, and the fit of a forced layout; its `:root` colors are the default base's and the fixed tokens). No framework, nothing from outside. |
 | `config.example.json` | Every setting with its default and an explanation; copied to `data/config.json` to change one. |
@@ -331,7 +332,7 @@ measurement):
 | `scdash/pipeline.py` | `LogReader`: follower -> records -> events -> state. What the stage 2 service drives. `read_whole()`. |
 | `scdash/timeline.py` | The `timeline` text and JSON, and the session list (`--list`). |
 | `THIRD_PARTY_NOTICES` | CSR's MIT license and what was adapted where. `tests/test_credit.py` keeps it honest: a file with a "From CSR" mark must be listed, and a listed file must carry the copyright line. |
-| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests; on import it puts the run in its job object, see "Stage 2" below); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started) and `test_window_game.py` (the service following the game, with a stand-in window started directly). Stage 4's logon task is `test_task.py` (70 tests, about 70 s, one skipped where the account cannot make a symbolic link: no real scheduler, a stand-in that records its calls; "Stage 4: the logon task" below). Stage 4b-A's is `test_terminal.py` (91 tests since T131, about 20 s): every program it starts is `terminal_standin.py` (a stand-in for Claude Code that prints its arguments, environment names, terminal state, size and priority as JSON, a color line and a non-ASCII line, then echoes keys, floods, starts two children or exits by mode; stages B and D start it too), never the real `claude`; the first six checks and the priority run twice, in the test process and in a helper parent started the way the service is (this file run as a script under pythonw); the helper writes its progress as it goes, so a helper that hangs or ends early is named with its scenario, that scenario's output and its threads' stacks, and its rename is tried again while the test reads the file (`TheHelpersProgress`, T131: on Windows a rename onto a file another process has open fails, and before T131 that ended the helper, the test then waiting out its 180 s: 4 runs in 170 on an idle PC, by the builder and the review T132 **[seen 2026-12-01]**). Stage 4b-B's is `test_terminal_service.py` (73 tests, about 75 s): the stream alone on a `Server`, the endpoints off and on, the guard, the program a request cannot choose, keys and output end to end, the life cycle, resume, interrupted and the clean stop in instances of their own (`terminal_host.py`, which gives the service the stand-in's lead in code and runs `scdash.py`'s command line; `Instance.spawn(terminal=...)` starts one), the brief, missing, `status --json`, nothing kept at DEBUG, stage A's ordering and the deciding object's rules one by one with a made-up `Session` and a clock the test moves (`StageAOrdering`, `TheRules`), the stream's two callbacks with real readers (`CallbackOrder`), the settings and the private folder; with `KeyBytes` and `TheStuckWriter` in `test_terminal.py`. Stage 4b-C's is `test_window_key.py` (41 tests since its fix round, about 40 s, two of them in headless Edge, skipped without it): the key on every route from outside (raw requests), `enter` (the cookie's exact attributes, used once, 120 s, five in a row, a `ticket.json` that is a junction, too large, not a record or holds a time too large for a float, twenty posts of one ticket at once), a second window, the service's wiring of the stream's second look (`NewKey.test_5b`), a restart, a `window.json` that cannot be written (`NewKey.test_6d`), only the private folder, the key in no file, log, status or stream, `window_ok` and the stream's second look alone (`GuardAlone`, with a static check for `hmac.compare_digest`; `StreamKey`), the keeper with no server (`WindowKeyAlone`), off and a replay, the nonce, the vendor files with a web folder of its own; with `OpenerTicket` and `TicketThroughOpen` in `test_open.py` and `TicketWithTheGame`, `HeldWithTheGame`, `Hold` and `OwnTicketOfAFailedLaunch` in `test_window_game.py`. Stage B's tests get the key the way a window does (`test_service_helpers.window_cookie`, `TermCase.cookie`). `scdash_testlib` sets `SCDASH_PRIVATE` to a temporary folder for the whole run, and drops every PATH folder holding a `claude.exe`, so no test can reach the real one through `terminal.program` null (`TheRealClaudeIsFenced`); since T141 it also sets `SCDASH_TEST_NO_GAME`, so no test instance (in process, spawned or run, with or without `--process`) can take the user's running game for its own: its probe looks for a name no program has instead of StarCitizen.exe, and a stand-in game is looked for by its own name (`test_service.GameFence`; before, about two dozen instances started without `--process` looked for the real game). The base color's are `test_theme.py` (pure: what a base may be, the vectors, a sweep of 723 bases against every contrast and distance floor, and the module the same text as THEME.md's), the `Theme*` classes at the end of `test_wiring.py` (the one reader, `/theme.css`, the live look's every case, the first look before the server answers, a file held then let go, a start that could not use the file, `--base` on `run`, `start` and `replay`), `BaseColor` in `test_page_static.py` (also which rule takes each new token), `ThemeInTheBrowser` in `test_page_browser.py` (colors read through a probe element's computed `color`, never `getPropertyValue`, which returns a later `light-dark()` as text; requests counted through the Network domain, a load held with the Fetch domain; each test closes its tab, since from the fifth the service refuses the stream) and the two mask tests in `test_page_rig.py`. Stage 6b-B's is `test_readouts_service.py` (44 tests since its fix round, about 70 s): the service in this process with a stand-in for `Readouts` (`Scripted`, or the real one holding `test_readouts.StandIn`), and two kinds of background instance with the real reader against `test_service_helpers.PlayedStream` (a `FakeServer` in the test process, a synthetic program file at `<log's folder>/Bin64/<FakeGame.name>`, the log line that announces its port; `seat()`, `foot()`, `silent()`, `resume()`, `close()`, `reopen()`), which stage 6b-C's page tests use too; `FakeServer` gained `port=`, `play()` and `hold()` for it ("Stage 6 in the service" below). The actions list's start-up step is `test_actions_step.py` (with `actions_standin.py`, a stand-in builder that reads no game file and does what a plan file named in `SCDASH_STANDIN` says) and `ActionsRoute` in `test_server.py`. `EdgeHarness` in `test_page_browser.py` tests the harness with no browser: the port file read while Edge holds it, and a launch that fails after `Popen` leaving no process and no profile; `LightLookHarness` beside it, the light-look pixel test's tolerance, its alerts' fixed time and its retakes. Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes; since T144 each row's words on its page against `row_as_drawn`, and `RigLayoutWithTheBand`: the floor and the numbers' gaps in eight shapes, the rows in sight with the band and without, the five drawings above their rows, the one-line gray rows, Grip front with less room (48, 80 and 120 px alerts, 1080x1700), Right module scrolled with less room (T151), the terminal-off give-way at 1280x1024 and 1000x1200 (T151), the scrolled section's place (opened row, a new layout, each page at its top); `TheLayoutHelpersInOrder` reads the floor helpers' comments as text). Its last block is the Actions list (stage C1): `TheListAsThePageReadsIt` (the cases the list holds, no browser) and `ActionsInTheBrowser` (41 tests, about 3 minutes): a list built, when a test of it first runs (not at import), from test_actions' invented game part (as build B of its patch path, plus a few actions the page needs: one with no trigger and no analog value, a long name, a second "On Foot - All" group, an emote, a gamepad group with all three of its states), test_actions' profile and the real `web/rig/rig.json`, served by a real instance whose `SCDASH_ACTIONS` names `actions_standin.py` (`ActScene`; the instance gets an empty `live` folder in its `config.json`, because a service started from a worktree finds no LIVE folder from its own place and reports `no-game` without starting the stand-in). Expected values come from the file through small Python copies of the page's rules (`act_matches`, `act_dead`, `act_mark`); lists the builder never writes (a group named "constructor", text with no space, no group, schema 2, room on a gamepad group, a rail of 71 groups) are written over the instance's list for a second page (`alt_page`), and a fetch that never answers is a stub put in with `Edge.new_page(url, before=(...))`. `test_page_static.ActionsList` reads the section as text: one fetch of the list, made only where Find is drawn; no room computed; never "free" or "cannot fire"; only `--fill` set as a style; no `append()` of a child that can be null; the rules' floor and colors. The two browser files skip without Edge (`SCDASH_EDGE` names it). Stage M2's are `test_riginput.py` (the operator rule's table, the reader's edges, baseline, reacquire and lookups driven step by step, the thread, the winmm backend's logic over a stand-in DLL, the fence) and `test_riginput_service.py` (the setting, the thread following the game, the resets, the press reaching the page with the stream held still, `status` and the log, the fence in a service) ("The rig's inputs"). |
+| `tests/` | `unittest` suite, sanitized samples in `tests/samples/` (kept byte-exact by their `.gitattributes`), `sanitize.py` to make new ones. Stage 2's are `test_server.py`, `test_service.py`, `test_cli.py`, `test_replay.py`, with `test_service_helpers.py` (helpers, no tests; on import it puts the run in its job object, see "Stage 2" below); stage 3's wiring is `test_wiring.py` (and `RigFiles`, `RigFolderRule` in `test_server.py`); stage 4's window is `test_open.py` (a stand-in browser behind a `.cmd` records its command line; no real browser is started) and `test_window_game.py` (the service following the game, with a stand-in window started directly). Stage 4's logon task is `test_task.py` (70 tests, about 70 s, one skipped where the account cannot make a symbolic link: no real scheduler, a stand-in that records its calls; "Stage 4: the logon task" below). Stage 4b-A's is `test_terminal.py` (91 tests since T131, about 20 s): every program it starts is `terminal_standin.py` (a stand-in for Claude Code that prints its arguments, environment names, terminal state, size and priority as JSON, a color line and a non-ASCII line, then echoes keys, floods, starts two children or exits by mode; stages B and D start it too), never the real `claude`; the first six checks and the priority run twice, in the test process and in a helper parent started the way the service is (this file run as a script under pythonw); the helper writes its progress as it goes, so a helper that hangs or ends early is named with its scenario, that scenario's output and its threads' stacks, and its rename is tried again while the test reads the file (`TheHelpersProgress`, T131: on Windows a rename onto a file another process has open fails, and before T131 that ended the helper, the test then waiting out its 180 s: 4 runs in 170 on an idle PC, by the builder and the review T132 **[seen 2026-12-01]**). Stage 4b-B's is `test_terminal_service.py` (73 tests, about 75 s): the stream alone on a `Server`, the endpoints off and on, the guard, the program a request cannot choose, keys and output end to end, the life cycle, resume, interrupted and the clean stop in instances of their own (`terminal_host.py`, which gives the service the stand-in's lead in code and runs `scdash.py`'s command line; `Instance.spawn(terminal=...)` starts one), the brief, missing, `status --json`, nothing kept at DEBUG, stage A's ordering and the deciding object's rules one by one with a made-up `Session` and a clock the test moves (`StageAOrdering`, `TheRules`), the stream's two callbacks with real readers (`CallbackOrder`), the settings and the private folder; with `KeyBytes` and `TheStuckWriter` in `test_terminal.py`. Stage 4b-C's is `test_window_key.py` (41 tests since its fix round, about 40 s, two of them in headless Edge, skipped without it): the key on every route from outside (raw requests), `enter` (the cookie's exact attributes, used once, 120 s, five in a row, a `ticket.json` that is a junction, too large, not a record or holds a time too large for a float, twenty posts of one ticket at once), a second window, the service's wiring of the stream's second look (`NewKey.test_5b`), a restart, a `window.json` that cannot be written (`NewKey.test_6d`), only the private folder, the key in no file, log, status or stream, `window_ok` and the stream's second look alone (`GuardAlone`, with a static check for `hmac.compare_digest`; `StreamKey`), the keeper with no server (`WindowKeyAlone`), off and a replay, the nonce, the vendor files with a web folder of its own; with `OpenerTicket` and `TicketThroughOpen` in `test_open.py` and `TicketWithTheGame`, `HeldWithTheGame`, `Hold` and `OwnTicketOfAFailedLaunch` in `test_window_game.py`. Stage B's tests get the key the way a window does (`test_service_helpers.window_cookie`, `TermCase.cookie`). `scdash_testlib` sets `SCDASH_PRIVATE` to a temporary folder for the whole run, and drops every PATH folder holding a `claude.exe`, so no test can reach the real one through `terminal.program` null (`TheRealClaudeIsFenced`); since T141 it also sets `SCDASH_TEST_NO_GAME`, so no test instance (in process, spawned or run, with or without `--process`) can take the user's running game for its own: its probe looks for a name no program has instead of StarCitizen.exe, and a stand-in game is looked for by its own name (`test_service.GameFence`; before, about two dozen instances started without `--process` looked for the real game). The base color's are `test_theme.py` (pure: what a base may be, the vectors, a sweep of 723 bases against every contrast and distance floor, and the module the same text as THEME.md's), the `Theme*` classes at the end of `test_wiring.py` (the one reader, `/theme.css`, the live look's every case, the first look before the server answers, a file held then let go, a start that could not use the file, `--base` on `run`, `start` and `replay`), `BaseColor` in `test_page_static.py` (also which rule takes each new token), `ThemeInTheBrowser` in `test_page_browser.py` (colors read through a probe element's computed `color`, never `getPropertyValue`, which returns a later `light-dark()` as text; requests counted through the Network domain, a load held with the Fetch domain; each test closes its tab, since from the fifth the service refuses the stream) and the two mask tests in `test_page_rig.py`. Stage 6b-B's is `test_readouts_service.py` (44 tests since its fix round, about 70 s): the service in this process with a stand-in for `Readouts` (`Scripted`, or the real one holding `test_readouts.StandIn`), and two kinds of background instance with the real reader against `test_service_helpers.PlayedStream` (a `FakeServer` in the test process, a synthetic program file at `<log's folder>/Bin64/<FakeGame.name>`, the log line that announces its port; `seat()`, `foot()`, `silent()`, `resume()`, `close()`, `reopen()`), which stage 6b-C's page tests use too; `FakeServer` gained `port=`, `play()` and `hold()` for it ("Stage 6 in the service" below). The actions list's start-up step is `test_actions_step.py` (with `actions_standin.py`, a stand-in builder that reads no game file and does what a plan file named in `SCDASH_STANDIN` says) and `ActionsRoute` in `test_server.py`. `EdgeHarness` in `test_page_browser.py` tests the harness with no browser: the port file read while Edge holds it, and a launch that fails after `Popen` leaving no process and no profile; `LightLookHarness` beside it, the light-look pixel test's tolerance, its alerts' fixed time and its retakes. Stage 3's page is `test_page_static.py` (the three files read as text: a renderer for every view, the content policy, no markup from text, the 18 px floor through the stylesheet's tokens), `test_page_browser.py` (headless Edge over the DevTools protocol on a real instance: every view draws, no computed type under 18 px in any view either way up with the terminal region on and off, markup in a plan stays text, the hand pick, Live, a quick timer and the rig switcher with real pointer events, a refused change shown, the red screen and alert for a missing stick base; its `Edge`, `Scene` and `shift_log` are what the capture scripts use; `Scene(..., settings={...})` merges settings into the scene's `config.json`, its `terminal` argument still setting `terminal`, and `Edge.new_page(url, before=(script, ...))` runs scripts ahead of the page's own on every load) and `test_page_rig.py` (the rig reference in the browser: fetched only when opened, all 96 rows under each filter against the reading rule written again in Python, pointer, filter and Find, the 18 px floor across pages, filters and the four shapes; since T144 each row's words on its page against `row_as_drawn`, and `RigLayoutWithTheBand`: the floor and the numbers' gaps in eight shapes, the rows in sight with the band and without, the five drawings above their rows, the one-line gray rows, Grip front with less room (48, 80 and 120 px alerts, 1080x1700), Right module scrolled with less room (T151), the terminal-off give-way at 1280x1024 and 1000x1200 (T151), the scrolled section's place (opened row, a new layout, each page at its top); `TheLayoutHelpersInOrder` reads the floor helpers' comments as text). Its last block is the Actions list (stage C1): `TheListAsThePageReadsIt` (the cases the list holds, no browser) and `ActionsInTheBrowser` (41 tests, about 3 minutes): a list built, when a test of it first runs (not at import), from test_actions' invented game part (as build B of its patch path, plus a few actions the page needs: one with no trigger and no analog value, a long name, a second "On Foot - All" group, an emote, a gamepad group with all three of its states), test_actions' profile and the real `web/rig/rig.json`, served by a real instance whose `SCDASH_ACTIONS` names `actions_standin.py` (`ActScene`; the instance gets an empty `live` folder in its `config.json`, because a service started from a worktree finds no LIVE folder from its own place and reports `no-game` without starting the stand-in). Expected values come from the file through small Python copies of the page's rules (`act_matches`, `act_dead`, `act_mark`); lists the builder never writes (a group named "constructor", text with no space, no group, schema 2, room on a gamepad group, a rail of 71 groups) are written over the instance's list for a second page (`alt_page`), and a fetch that never answers is a stub put in with `Edge.new_page(url, before=(...))`. `test_page_static.ActionsList` reads the section as text: one fetch of the list, made only where Find is drawn; no room computed; never "free" or "cannot fire"; only `--fill` set as a style; no `append()` of a child that can be null; the rules' floor and colors. The two browser files skip without Edge (`SCDASH_EDGE` names it). Stage M2's are `test_riginput.py` (the operator rule's table, the reader's edges, baseline, reacquire and lookups driven step by step, the new interface, the thread, the HID backend over fakes of its three DLLs (`World`, `Fn`: a fake refuses a call without the probe's signature, and a function it does not define is a fault), the loader seam, the fence; the tests numbered after HID.md §5) and `test_riginput_service.py` (the setting, the thread following the game, the resets, the press reaching the page with the stream held still, `status` and the log, the fence in a service; stage H1's game gate, `TheGate`, and no key anywhere, `NoKeyAnywhere`) ("The rig's inputs"). |
 
 `scdash.py` sits beside the package folder `scdash/`. With `dashboard/` on `sys.path`, `import
 scdash` finds the package because a package directory wins over a module file of the same name;
@@ -3327,7 +3328,7 @@ it is stopped and started (the lead's step, at a quiet moment); the first real s
 is the first time the reader meets the game inside the service. `README.md` names the connection
 and the setting since the fix round.
 
-## The rig's inputs (stage M2, 2026-12-02)
+## The rig's inputs (stage M2, 2026-12-02; the HID backend, stage H1, the same day)
 
 The operator part of the band's coming `MODE` cell (guns, missile, scan, mining, salvage), read from
 the rig's own controls, as the user chose (`design/modes/MODES.md`, Q1): read only, shown only after
@@ -3335,28 +3336,66 @@ a press in the current seat, cleared at a seat change, marked not yet checked. B
 (T171) from `.claude/scbot/notes/T164/briefs/M2.brief.md`. The page draws nothing of it yet (stage
 M3).
 
-**Not to be switched on** (the user, 2026-12-02, about 2 PM): `rig_input.enabled` is false in the
-code and in `config.example.json`, and stays false in the live config, until an HID backend is
-designed, built and measured. The one backend so far, Windows' joystick functions (winmm), costs
-about 2 to 4.5 % of one core while its thread runs: Windows' joystick layer's own cost, measured
-2026-12-02 (below), not the poll rate's. An HID backend is the planned replacement; what was learned
-about the devices, and what such a backend must do, is in T171's notes
-(`.claude/scbot/notes/T171/HID-INPUT.md`, git-ignored).
+**Not to be switched on yet** (the user, 2026-12-02, about 2 PM): `rig_input.enabled` is false in the
+code and in `config.example.json`, and stays false in the live config, "until a cheaper reader is
+designed, built and measured". The first backend, Windows' joystick functions (winmm), cost about 2
+to 4.5 % of one core while its thread ran: Windows' joystick layer's own cost, measured 2026-12-02
+(below), not the poll rate's. Stage H1 (T174, [`design/modes/HID.md`](design/modes/HID.md), reviewed
+by T182) replaced it with `HidBackend` and removed `WinmmBackend` (its code is in `5f0e1d5`).
+Switching it on is the user's step, after the hands-on check (HID.md §7: the knob and AB6 4 and 24
+pressed while a read-only probe prints them, game closed) and with their OK; then a flight and the
+first game-running run's counters. H2 (presses made with another window in front: "Show unknown",
+HID.md §6) comes after H1 is on `main`.
 
-**Two modules.** `scdash/riginput.py` reads the buttons (`RigReader`, its thread, and a backend
-behind three members: `find()`, `buttons(id)`, `fenced`; enough for winmm's, and four gaps short of an
-HID backend, listed in the module's docstring for the HID design, T174: no close member, `find()`
-reopening a held device, `int` ids only, no "no state yet" result); `scdash/operatormode.py` turns rising edges
-into the mode, pure (its docstring has the rule's whole table). It is not `operator.py`, the design's
-first name: that shadowed the standard library's `operator` for any Python started in `scdash/`
-(`ImportError: cannot import name 'or_'`, seen 2026-12-02; the lead's decision).
+**Two modules.** `scdash/riginput.py` reads the buttons (`RigReader`, its thread, and a backend behind
+five members, HID.md §3.1: `find(names)` for the names given only, a held one answered with its key
+and never opened again; `buttons(key)`, a mask, `NOT_YET` (held, no state yet) or a failure;
+`release(key)` at every drop; `close()` once at the thread's end; `fenced`. A key is any hashable
+value but None; HID's is the device's interface path, never logged or shown); `scdash/operatormode.py`
+turns rising edges into the mode, pure (its docstring has the rule's whole table). It is not
+`operator.py`, the design's first name: that shadowed the standard library's `operator` for any Python
+started in `scdash/` (`ImportError: cannot import name 'or_'`, seen 2026-12-02; the lead's decision).
+
+**The HID backend** (`HidBackend`, HID.md §3.3; ctypes on cfgmgr32, hid and kernel32, loaded at the
+first `find()` on the reader's thread through its `loader` seam, each DLL its own instance with
+`use_last_error=True`, every signature set from `_SIGNATURES`, pointer-wide handles). Finding:
+cfgmgr32's list of present HID interface paths, read again when it grew between the size call and
+the list call; a path is a candidate only when its text holds `vid_346e&pid_1101` or
+`vid_346e&pid_1002` (any case), so the Razer keyboard's controller and every other device are never
+opened; a candidate is opened with access 0, shared for read and write, and checked (its attributes'
+ids, a joystick collection, page-9 buttons, every watched button in one report id's caps, each with a
+single bit of its own in that report, found with `HidP_SetUsages` on a blank report), closed, then
+opened for reading (`GENERIC_READ`, the same sharing, overlapped) and checked again; a failed check
+counts its fixed words in `refusals`, never a path. Reading: one overlapped `ReadFile` per device per
+poll with room for the handle's whole queue (`HidD_GetNumInputBuffers`: 32 [seen]); it completes at
+once with every queued report (the devices send about 1,000 a second, so at 20 Hz the batch is
+always full) or stays pending; a read completed since the last poll is taken and a new one started
+in the same call. The newest report of the watched buttons' report id is the state (the AB6's
+force-feedback reports, id 18, skipped; `HidP_GetUsages` only when its bytes changed). Since fix
+round 1 (review T188, finding 1) every report of that id is read in order at the watched buttons'
+places and each change is handed on in that order (`buttons()` gives a tuple, the state last), so a
+press shorter than a poll is one rising edge, a double tap two, and a quick knob turn's detents
+come in the order they were passed (before, 19 to 18 to 17 in one batch gave 17, 18 and showed MSL
+on GUN). Releasing: every pending read cancelled (both devices' before any wait), waited for
+within `RELEASE_WAIT_SECONDS` (0.5) in all, then the preparsed data freed and the event and handle
+closed; a record whose cancel never completes stays whole in the module's `_LEAKED` (event open), and
+while the records kept and the ones held reach `MAX_LEAKED` (4), `find()` opens nothing. Never
+called: `WriteFile`, `HidD_SetOutputReport`, `HidD_SetFeature`, `HidD_GetFeature`,
+`HidD_GetInputReport`, `HidD_SetNumInputBuffers` (not in H1, the lead's D7), `HidD_FlushQueue`,
+`DeviceIoControl`. Known limit (HID.md §3.3 step 7): what the full queue dropped (about 18 ms of
+each 50 ms poll) is never seen, so a press, or a release between two taps, wholly inside it is lost.
+A full leak list is said in `status`'s `detail` and logged once (`RIG_LEAK_WORDS`, review T188
+finding 3).
 
 **The reader** (`RigReader`): one thread, made and started from the service's turn only while the
-game process runs and a reader exists (a live instance with `rig_input.enabled`), stopped in the turn
-that sees the game gone (it ends within one poll; the stop never blocks; the service's own stop joins
-it for at most `RIG_JOIN_SECONDS`, after the last save). At `POLL_HZ` (60, so a press of 35 ms or more
-is seen [inferred]) it reads the MTQ and the AB6, found by USB ids alone (`DEVICES`), never by name or
-order; a device missing, or whose read failed, is looked up again every `LOOKUP_SECONDS` (10). Rising
+game process runs, the game's joystick list is logged (below) and a reader exists (a live instance
+with `rig_input.enabled`), stopped in the turn that sees the game gone or the gate shut (it ends
+within one poll; the stop never blocks; the service's own stop joins it for at most
+`RIG_JOIN_SECONDS`, after the last save; the backend's `close()` runs once in a `finally`). At
+`POLL_HZ` (20: the thread's own wake-ups were most of the cost, and the backend's seen buttons catch
+a press shorter than a poll; HID.md D2) it reads the MTQ and the AB6, found by USB ids alone
+(`DEVICES`), never by name or order; a device missing, or whose read failed (dropped with
+`release(key)`), is looked up again every `LOOKUP_SECONDS` (10), only the missing one. Rising
 edges only, of the knob's detents 17 to 21 and the AB6's 4 and 24 (`WATCHED`), queued (at most
 `MAX_PRESSES`) for the service's turn; the service's own reader is made with `on_press` setting the
 loop's `_wake`, and `_next_wait` gives a turn within `RIG_PRESS_WAIT_SECONDS` while a press waits.
@@ -3365,13 +3404,24 @@ own reader over a stand-in backend, `poll_seconds` and `process_check_seconds` 5
 so it fails without the wake or without `_next_wait`'s line (review T175 finding 2; its probe: 0.11 s
 with the wake, 4.5 s without, the next regular turn).
 
-**The baseline: a settle window, not one read.** After every (re)acquire of a device, every read for
-`SETTLE_SECONDS` (0.5) replaces the baseline and no edge counts, so a knob resting on a detent is
-never a press, at the start or after a USB drop. Why a window [seen 2026-12-02, T171's probe, game
-closed]: the first `joyGetPosEx` in a fresh process returned success with no button held in 4 of 5
-processes, and the held buttons about 21 ms later; a baseline of one read would have made the
-resting knob a press on the next read. A press made within half a second of a device being found is
-lost with it.
+**The game gate** (stage H1, HID.md §3.5, `_rig_turn` and `_rig_condition_of`): the thread starts
+only once the log session being read began after the game process appeared (the stream's rule:
+`follower.sessions` past `_ro_base`, which `_game_appeared` sets whatever `telemetry.enabled`; a
+service started with the game running has no base, and the log read from the top counts) and that
+session has logged its `Connected joystick` lines (`state.preflight["ok"]` not None). So the game
+opens its devices before our handles exist, and the last session's list, already in the state when
+the game appears, never opens the gate. The gate is part of `want`, checked every turn. Meanwhile
+`status`'s condition is "waiting for the game's joystick list", logged once (`TheGate`).
+
+**The baseline: a settle window from the first state.** After every (re)acquire of a device, every
+state for `SETTLE_SECONDS` (0.5) from the first state the backend gives replaces the baseline and no
+edge counts, so a knob resting on a detent is never a press, at the start or after a USB drop, even
+from a device whose first state comes late (`NOT_YET` until then is neither a failure nor a
+baseline). The HID first report comes within about 1 ms of the open and carries the held buttons
+[seen, HID.md §1]; the window was first made for winmm, whose first `joyGetPosEx` in a fresh process
+returned success with no button held in 4 of 5 processes [seen 2026-12-02, T171's probe], and it
+still covers a device that sends odd reports after a reconnect [verify: not seen]. A press made
+within half a second of a device's first state is lost with it.
 
 **The operator mode in the service** (`_rig_turn`, under the lock, right after the stream's turn):
 the thread started or stopped; the tracker made unknown when the game is gone, when the stream's
@@ -3393,7 +3443,8 @@ is not an object, a key in it other than `enabled`, an `enabled` that is not tru
 `config.json` that cannot be read at the start gives `{"enabled": false, "refused": <fixed words>}`;
 `load_settings` judges the block alone. The service logs one line at its start (`rig input: not read
 (...)`, a WARNING for refused words; with a reader, `rig input: on; ...`), and a line per change of
-condition (`rig input: reading (MTQ found, AB6 found)`, `devices not found (...)`, `idle`), at most
+condition (`rig input: reading (MTQ found, AB6 found)`, `devices not found (...)`, `idle`, since H1
+`waiting for the game's joystick list`), at most
 `RIG_LOG_LINES` (20) for one run of the game. `status`'s `rig_input` block is
 `{enabled, why_off, running, found, condition, detail}` ([`STATE.md`](STATE.md), the `GET /api/status`
 row). No button state and no operator mode is in `status`, `service.log`, `state.json` or a summary
@@ -3404,10 +3455,13 @@ for the whole run and every process it starts) `riginput.default_backend()` give
 which finds nothing and loads no DLL; a service's own reader takes that default, says "the tests'
 fence: no device is read" in `status` and a WARNING at its start. `test_riginput.TheFence` and
 `test_riginput_service.ThePlainFence` show it with `ctypes.WinDLL` replaced by a recorder that
-refuses. Every other test hands in a stand-in backend (`Live`, `Script`) or a stand-in reader
-(`StubRig`).
+refuses (`no_dll` also refuses ctypes' own `_dlopen`, so even a loader bound before the patch loads
+nothing). Every other test hands in a stand-in backend (`Live`, `Script`), a stand-in reader
+(`StubRig`), or an `HidBackend` whose loader gives fakes of the three DLLs (`World`): each fake
+function refuses a call unless the backend set the T174 probe's signature, and a function they do
+not define (`HidD_GetInputReport`, `WriteFile`, ...) is a fault every test checks.
 
-**Measured** [seen 2026-12-02, game closed; `.claude/scbot/notes/T171/measure.py`, a `Service` in
+**Measured, winmm** (why it was replaced) [seen 2026-12-02, game closed; `.claude/scbot/notes/T171/measure.py`, a `Service` in
 its own process with a stand-in probe saying the game runs, so the thread ran throughout; CPU from
 `os.times`, the private working set from `winutil.own_memory`; the four runs side by side, 300 s
 each after 10 s of warm-up; outputs in `measure300/`]:
@@ -3430,6 +3484,25 @@ about 1 % for each joystick it has touched (a lookup touches all five on this PC
 thread too, for the rest of the service's life [inferred from the bare process; not measured after a
 stop].
 
+**Measured, the HID backend** [seen 2026-12-02, 6:32 to 6:38 PM, game closed; the same way, four side
+by side, the built backend; `.claude/scbot/notes/T174/build/measure_hid.py`, outputs in `batch1/`;
+HID.md §4 has the rest]:
+
+| Run | CPU, % of one core | Private working set | Reads a second |
+| --- | --- | --- | --- |
+| No reader (the baseline) | 0.052 | 23.5 MB | 0 |
+| A stand-in backend at 20 Hz | 0.109 | 23.6 MB | 40 |
+| HID, both devices found | 0.177 | 23.7 MB | 40 |
+| HID, the AB6 looked for under a product id no device has (a lookup every 10 s) | 0.156 | 23.7 MB | 20 |
+
+Against the lead's target (HID.md §4: at most 0.43 points over the baseline beside it, and 0.5 %
+absolute): 0.125 and 0.104 points over it, about twenty times cheaper than winmm. No error; 12,374 of
+12,400 batches full (the normal case); the poll interval's 95th percentile 63 ms, its maximum 78 ms
+(a measurement's counters, `RigReader.interval_stats()` and the backend's, never in `status`). After a
+stop the backend has closed every handle it opened (6 of 6), and the process spends 0.0 % over the
+next 20 s. Not measured: with the game running (the user's OK first; the first such run records
+those counters and whether every designed open succeeded).
+
 **Rules the code keeps, with the test that fails without each** [seen 2026-12-02: each mutation
 alone in a scratch copy, both test files run there; `.claude/scbot/notes/T171/mutate.py` and
 `mutations.json`; the unmutated copy passed]:
@@ -3451,6 +3524,31 @@ alone in a scratch copy, both test files run there; `.claude/scbot/notes/T171/mu
 | The service's reader wakes the loop (review T175 finding 2) | made without `on_press` | `ThePressReachesThePage.test_end_to_end_with_the_loop_and_a_real_reader` |
 | No reader with the setting off | the setting read as on | `TheSetting`, `StatusAndLog` |
 | The reset before the turn's presses | after them | `TheResets.test_a_reset_comes_before_the_turn_s_presses` |
+
+**Stage H1's rules** (HID.md §5's mutations, and a few of the thread's) [seen 2026-12-02: each alone
+in a scratch copy, both test files run there; `.claude/scbot/notes/T174/build/mutate.py` and
+`mutations.json`; 28 mutations, every one caught; the unmutated copy passed]:
+
+| Rule | Mutation | Fails (among others) |
+| --- | --- | --- |
+| Only MOZA paths opened | the path filter removed | `Finding.test_01`, `test_04` |
+| Shared for read and write | the share mode without write | `Finding.test_02` and 27 more |
+| `release` at every drop; `close` at the end | either call removed | `Reading.test_09`, `TheNewInterface`; `Finding.test_02`, `Reading.test_07` and 11 more |
+| The settle window from the first state | from the acquire again | `TheNewInterface.test_the_settle_window_starts_at_the_first_state` |
+| `NOT_YET` is not a failure; is not 0 | treated as a failure; 0 before the first state | `Reading.test_08` and 6 more; `Reading.test_05`, `test_22` |
+| The newest report of the button id | the newest whatever its id; the front of the batch | `Reading.test_05` |
+| A held device never opened again | answered with None; opened a second time | `Finding.test_04`, `test_21` |
+| The game gate, with its session rule | removed; the preflight alone | `TheGate.test_16_*`, `TheThreadFollowsTheGame.test_started_only_while_the_game_runs` |
+| Nothing asked of the device | a `HidD_GetInputReport` call in `buttons()` | `Reading` (28 tests: the fake has no such function) |
+| The batch's seen buttons, forgotten after a call | dropped; kept | `Reading.test_06a_*`, `test_22` |
+| Fix round 1: the changes in order, the state last; said when the leak list is full | the changes dropped, kept, reversed, cut to the last; one look for a moving batch; the leak words removed (`fix1/mutate.py`, 33 mutations) | `InOrder`, `Reading.test_06a_*`, `TheLeakList` |
+| Fix round 1: the single-bit check; the leak bound counts held devices | removed; held devices left out (review T188's `mutate2.py`) | `Finding.test_06b` (two bits in one byte), `Releasing.test_the_leak_bound_counts_the_devices_held` |
+| The loader resolved at the first `find()`, `use_last_error` | `loader=ctypes.WinDLL`; dropped | `TheSeam.test_17`, `TheFence.test_14_without_the_fence_the_default_is_hid` |
+| Every watched button in one report id | the check removed | `Finding.test_19` |
+| Both cancels before any wait, one shared 0.5 s | a wait before the next cancel; a wait each | `Releasing.test_10`, `test_20` |
+| A record whose cancel never completes kept whole, at most `MAX_LEAKED` | its event closed; the bound removed | `Releasing.test_20` |
+| A completed read followed by a new one in the same call | left to the next poll | `Reading.test_22`, `test_09` |
+| Rising edges; keys only for names asked for; lookups only for the missing; `POLL_HZ` 20 | level; every name; every device; 60 | `Reading` and `TheEdges` (22); `TheNewInterface.test_a_key_only_for_a_name_asked_for`; `TheBaseline` (3); `TheEdges.test_the_watched_lists` |
 
 ## The base color (2026-11-28)
 

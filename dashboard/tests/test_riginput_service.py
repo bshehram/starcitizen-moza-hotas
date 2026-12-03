@@ -205,6 +205,9 @@ class TheThreadFollowsTheGame(RigCase):
         self.assertEqual(stub.calls, [], "no game: never started")
         self.probe.on = True
         self.turn(svc)
+        self.assertEqual(stub.calls, [], "not before this run's joystick list (HID.md §3.5, `TheGate`)")
+        new_game_log(self.inst)
+        self.turn(svc)
         self.assertEqual(stub.calls, ["start"])
         self.turn(svc, 3)
         self.assertEqual(stub.calls, ["start"])
@@ -533,6 +536,7 @@ class StatusAndLog(RigCase):
         self.turn(svc)
         self.probe.on = True
         self.turn(svc)
+        new_game_log(self.inst)                        # this run's joystick list (the gate, `TheGate`)
         stub.found = {MTQ: False, AB6: False}
         self.turn(svc)
         lines = self.log_lines(svc, r" INFO rig input: ")
@@ -546,7 +550,7 @@ class ThePlainFence(RigCase):
     """The service's own reader under the tests: the fenced backend, no DLL loaded, and status and the
     log say so (as test_service.GameFence for the game's name)."""
 
-    def test_the_service_s_reader_never_loads_winmm(self):
+    def test_the_service_s_reader_never_loads_a_dll(self):
         refuse = Refuse()
         with mock.patch.object(ri.ctypes, "WinDLL", refuse):
             svc = self.rig(rig_input={"enabled": True}, running=True)
@@ -564,6 +568,132 @@ class ThePlainFence(RigCase):
         self.assertIn("SCDASH_TEST_NO_GAME is set: the rig's buttons are never read (the tests' fence)",
                       svc.paths.log.read_text(encoding="utf-8"))
         self.assertEqual(os.environ.get(service.GAME_FENCE_ENV), "1")
+
+
+# ---------------------------------------------------------------------------- 7. stage H1: the gate, and no key anywhere
+
+WAITING = "waiting for the game's joystick list"
+
+
+def new_game_log(inst, stamp="2026-11-27T01:00:00.000Z", joysticks=True):
+    """The game empties its log and starts this run's session: its first line, and (with `joysticks`)
+    the `Connected joystick` lines RUN_A has, retimed into it."""
+    from test_readouts_service import first_line
+    inst.write_log(b"")
+    lines = [x for x in RUN_A.split(b"\n") if b"Connected joystick" in x]
+    retimed = b"".join(b"<%s.%03dZ>%s\n" % (stamp[:19].encode(), 100 + i, x.split(b">", 1)[1])
+                       for i, x in enumerate(lines))
+    inst.write_log(first_line(stamp) + (retimed if joysticks else b""))
+
+
+class TheGate(RigCase):
+    """HID.md §3.5 and §5 test 16 (review T182 finding 1): the reader starts only once the log session
+    that began after the game appeared has logged its joystick list."""
+
+    def test_16_the_last_session_s_joystick_list_never_starts_the_reader(self):
+        stub = StubRig()
+        svc = self.rig(stub, running=False)                   # the last log read once, no game
+        self.assertTrue(svc.reader.state.preflight["ok"], "the last session's joystick list is in the state")
+        self.turn(svc, 2)
+        self.probe.on = True                                   # the game appears; the log still holds it
+        self.turn(svc, 3)
+        self.assertEqual(stub.calls, [])
+        self.assertEqual(svc.status()["rig_input"]["condition"], WAITING)
+        self.inst.write_log(b"")                               # the game empties its log
+        self.turn(svc, 2)
+        self.assertEqual(stub.calls, [])
+        from test_readouts_service import first_line
+        self.inst.write_log(first_line("2026-11-27T01:00:00.000Z"))   # its new session: no joystick list yet
+        self.turn(svc, 2)
+        self.assertEqual(stub.calls, [], "a new session without its joystick list")
+        self.assertEqual(svc.status()["rig_input"]["condition"], WAITING)
+        new_game_log(self.inst)
+        self.turn(svc)
+        self.assertEqual(stub.calls, ["start"])
+        self.assertEqual(svc.status()["rig_input"]["condition"], "reading")
+        lines = [x.split("INFO ")[1] for x in self.log_lines(svc, r" INFO rig input: ")]
+        self.assertEqual(lines, ["rig input: " + WAITING, "rig input: reading (MTQ found, AB6 found)"],
+                         "the wait logged once")
+        new_game_log(self.inst, "2026-11-27T02:00:00.000Z", joysticks=False)   # a session that has no list yet
+        self.turn(svc)
+        self.assertEqual(stub.calls, ["start", "stop"], "the gate is part of `want`, every turn")
+
+    def test_16_a_service_started_with_the_game_running_reads_the_log_from_the_top(self):
+        stub = StubRig()
+        svc = self.rig(stub, running=True)
+        self.assertIsNone(svc._ro_base)
+        self.assertEqual(stub.calls, ["start"], "no base: the log read from the top counts")
+
+    def test_16_a_log_with_no_joystick_list_keeps_it_waiting(self):
+        stub = StubRig()
+        s = settings()
+        self.inst.write_log(RUN_A.split(b"Connected joystick")[0].rsplit(b"\n", 1)[0] + b"\n")
+        self.probe = Probe(True)
+        svc = Service(self.inst.data, self.inst.log, s, probe=self.probe, names=lib.NAMES,
+                      clock=Clock(time.time()), readouts=Scripted(), riginput=stub)
+        self.services.append(svc)
+        svc.start_reading()
+        self.drain(svc)
+        self.turn(svc, 2)
+        self.assertIsNone(svc.reader.state.preflight["ok"])
+        self.assertEqual(stub.calls, [])
+        self.assertEqual(svc.status()["rig_input"]["condition"], WAITING)
+
+
+class NoKeyAnywhere(RigCase):
+    """HID.md §5 test 12: a key (a device's interface path) never reaches the service's log, `status`
+    or `state.json`: a real reader over `HidBackend` on test_riginput's fakes, its paths marked."""
+
+    def test_12_a_key_is_never_logged_or_in_status(self):
+        from test_riginput import AB6_PATH, MTQ_PATH, World, ab6_dev, mtq_dev
+        marker = "QX7KEYMARKER"
+        mtq = mtq_dev(MTQ_PATH.replace("aa11bb2", marker))
+        ab6 = ab6_dev(AB6_PATH.replace("cc33dd4", marker))
+        odd = mtq_dev(MTQ_PATH.replace("aa11bb2", marker + "2"))
+        odd.ids = (0x346E, 0x1002)                                  # refused: its attributes name the AB6
+        mtq.queue = [mtq.report(17, 22, 26, 28, 30)] * 40
+        ab6.queue = [ab6.report()] * 40
+        w = World((odd, mtq, ab6), order=[odd.path, mtq.path, ab6.path])
+        with mock.patch.object(ri, "_LEAKED", []):
+            reader = ri.RigReader(backend_factory=w.backend, settle_seconds=0.05)
+            svc = self.rig(reader, running=True)
+            self.assertTrue(until(lambda: reader.status()["found"] == {MTQ: True, AB6: True}))
+            self.turn(svc, 2)
+            svc._save_state()
+            st = json.dumps(svc.status())
+            reader.stop()
+            self.assertTrue(reader.join(2.0))
+        texts = [st, svc.paths.log.read_text(encoding="utf-8"), svc.paths.state.read_text(encoding="utf-8")]
+        self.assertIn("rig input: reading (MTQ found, AB6 found)", texts[1])
+        for text in texts:
+            self.assertNotIn(marker.lower(), text.lower())
+            self.assertNotIn("vid_346e", text.lower())
+        self.assertEqual(w.faults, [])
+        self.assertEqual(w.open_handles(), [], "every handle closed at the thread's end")
+
+
+class TheLeakList(RigCase):
+    """Review T188 finding 3: a full leak list (reads whose cancel never completed) is said in
+    `status` and logged once, with fixed words: no handle value, no path."""
+
+    def test_a_full_leak_list_is_said_once(self):
+        stub = StubRig()
+        with mock.patch.object(ri, "_LEAKED", []):
+            svc = self.rig(stub)
+            self.turn(svc)
+            self.assertIsNone(svc.status()["rig_input"]["detail"])
+            ri._LEAKED.extend([object()] * ri.MAX_LEAKED)
+            self.turn(svc, 3)
+            self.assertEqual(svc.status()["rig_input"]["detail"], service.RIG_LEAK_WORDS)
+            self.probe.on = False
+            self.turn(svc)
+            self.probe.on = True
+            new_game_log(self.inst)
+            self.turn(svc, 2)
+        lines = self.log_lines(svc, r" WARNING rig input: ")
+        self.assertEqual([x.split("WARNING ")[1] for x in lines], ["rig input: " + service.RIG_LEAK_WORDS],
+                         "once in the service's life")
+        self.assertNotIn("hid#", service.RIG_LEAK_WORDS.lower())
 
 
 if __name__ == "__main__":

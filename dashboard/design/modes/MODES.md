@@ -37,7 +37,10 @@ quit (`a669406`, T176; on in the live config). **Left:** M3, the band's MODE cel
 rule: built (T173) and reworked to design AB of `MODE-CELL.md` (2026-12-02, about 6:30 PM: Flight a
 row under MODE, VTOL a row under Gear; every state measured 1 line at 1920 and 2 at 1080, the longest
 included, every MODE word, equal to T177's AB mockup), reviewed (T187), fixed and confirmed; on main
-(2026-12-02, about 8 PM); and the HID reader's design (T174). The
+(2026-12-02, about 8 PM); and the HID reader ([`HID.md`](HID.md), reviewed by T182): its stage H1 built in a
+worktree (T174's build, 2026-12-02; reviewed by T188, fixed and confirmed the same evening, on main (about 8:15 PM); the hands-on
+check done with the user; `rig_input` still off, to go on once H1 and H2 are on `main`, the user's
+word), then H2. The
 design below was reviewed by T166 before the builds. The three findings are complete as far as the code,
 the stream's layout, two recordings and the logs can show without the game. The user's five
 answers (2026-12-02, about 8:55 AM) are in "Decided" below and the body follows them; the options
@@ -359,6 +362,7 @@ Each for one Worker in one context, from its brief in `.claude/scbot/notes/T164/
 | L1 | Closing with the launcher (§3) | nothing | `scdash/window.py`, `scdash/service.py`, `scdash/config.py`, `config.example.json`, `test_window_game.py` |
 | M3 | The band's `MODE` cell, the operator part merged in, and the key ring's shown set; any change of the band's pinned line counts goes to the user with captures first (T166 finding 6, TM-8) | M1 and M2 on `main` | `web/app.js`, `web/style.css`, `scdash/readouts.py` (`verified`), `scdash/views.py` (the merge), the page tests |
 | LW | Closing the launcher's window after a quit (§3b) | L1 on `main` | `scdash/winutil.py`, `scdash/window.py`, `scdash/service.py`, `scdash/config.py`, `config.example.json`, `test_service.py` (`NothingEndsAProcess`), a new `test_launcher_window.py` |
+| H1 | The rig reader's HID backend in place of winmm's, the game gate, `POLL_HZ` 20 ([`HID.md`](HID.md) §3, §5, §7; H2 there is the fence for presses made with another window in front) | M2 on `main`, HID.md reviewed (T182) | `scdash/riginput.py`, `scdash/service.py` (`_rig_turn`, `_rig_condition_of`), `test_riginput.py`, `test_riginput_service.py` |
 
 **Order (after review T166, finding 8).** First M1 and L1 side by side (they meet only in different
 sections of STATE.md and `dashboard/CLAUDE.md`); then M2 (it needs M1's seat-entry count and edits

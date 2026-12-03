@@ -5,13 +5,21 @@ dashboard/CLAUDE.md, "The rig's inputs"). The service's side is tests/test_rigin
 **No test here reaches the real stick or throttle.** The run sets the tests' fence
 (SCDASH_TEST_NO_GAME, tests/scdash_testlib.py), under which `riginput.default_backend()` gives the
 fenced backend, which loads no DLL (`TheFence`); every other test hands the reader a stand-in
-backend, and the one test of the winmm backend's own logic gives it a stand-in DLL. Where a test
-could reach winmm by mistake, `ctypes.WinDLL` is replaced by a recorder that refuses."""
+backend, or an `HidBackend` whose loader gives fakes of cfgmgr32.dll, hid.dll and kernel32.dll
+(`World`: every function refuses a call unless the backend set the probe's signature, and any
+function they do not define is a fault). Where a test could reach a real DLL by mistake,
+`ctypes.WinDLL`, and ctypes' own `_dlopen` under it, are replaced by recorders that refuse
+(`no_dll`). The numbered tests are design/modes/HID.md §5's."""
+import contextlib
 import ctypes
+import ctypes.wintypes as wt
+import json
 import os
+import random
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import scdash_testlib as lib
@@ -29,17 +37,6 @@ def m(*buttons):
 
 
 REST = m(17, 22, 26, 28, 30)                     # the MTQ at rest, as T171's probe read it
-
-
-class Refuse:
-    """Stands for ctypes.WinDLL: records the call and refuses, so nothing real is ever loaded."""
-
-    def __init__(self):
-        self.calls = []
-
-    def __call__(self, *a, **kw):
-        self.calls.append(a)
-        raise OSError("a test may not load winmm")
 
 
 # ---------------------------------------------------------------------------- the operator rule
@@ -164,22 +161,28 @@ class TheTracker(unittest.TestCase):
 
 class Script:
     """A stand-in backend and clock for `RigReader._run` driven in this thread. `frames` is one dict
-    per poll ({device: mask, or None for a failed read}; a device missing from a frame keeps its last
-    mask); `present(i)` gives the devices `find()` finds at poll i. The fake `sleep` moves the clock
-    and the frame on; after the last frame it sets the stop event. With `glitch`, the first read of a
-    device that a `find()` gives and the one before did not is empty, as T171's probe saw winmm's
-    first read in a process [seen 2026-12-02]."""
+    per poll ({device: mask, None for a failed read, or NOT_YET}; a device missing from a frame keeps
+    its last value); `present(i)` gives the devices `find()` finds at poll i (a key each, any hashable
+    value but None). The fake `sleep` moves the clock and the frame on; after the last frame it sets
+    the stop event. With `glitch`, the first read of a device that a `find()` gives and the one before
+    did not is empty, as T171's probe saw winmm's first read in a process [seen 2026-12-02]. Every
+    `find`, `release` and `close` is recorded."""
 
-    def __init__(self, frames, present=lambda i: {MTQ: 0, AB6: 3}, hz=60.0, glitch=False):
+    def __init__(self, frames, present=lambda i: {MTQ: 0, AB6: 3}, glitch=False, offer_all=False):
         self.frames = frames
         self.present = present
+        self.offer_all = offer_all              # find() also names keys for names not asked for
+        self.read_keys = []
         self.i = 0
         self.t = 1000.0
         self.finds = []
+        self.asked = []
         self.reads = []
+        self.released = []
+        self.closed = 0
+        self.names = {}
         self.masks = {MTQ: 0, AB6: 0}
         self.stop = threading.Event()
-        self.period = 1.0 / hz
         self.glitch = glitch
         self.found_before = set()
         self.fresh = set()
@@ -194,26 +197,41 @@ class Script:
         if self.i >= len(self.frames):
             self.stop.set()
 
-    def find(self):
+    def find(self, names):
         self.finds.append(self.i)
+        self.asked.append(tuple(names))
         got = self.present(self.i)
-        now = {n for n in (MTQ, AB6) if got.get(n) is not None}
+        now = {n for n in names if got.get(n) is not None}
         if self.glitch:
             self.fresh |= now - self.found_before
-        self.found_before = now
-        return {MTQ: got.get(MTQ), AB6: got.get(AB6)}
+        self.found_before = (self.found_before | now)
+        out = {}
+        for n in ((MTQ, AB6) if self.offer_all else names):
+            out[n] = got.get(n)
+            if out[n] is not None:
+                self.names[out[n]] = n
+        return out
 
-    def buttons(self, jid):
-        name = MTQ if jid == 0 else AB6
+    def buttons(self, key):
+        self.read_keys.append(key)
+        name = self.names[key]
         frame = self.frames[min(self.i, len(self.frames) - 1)]
         if name in frame:
             self.masks[name] = frame[name]
         self.reads.append((self.i, name))
-        if name in self.fresh and self.masks[name] is not None:
+        value = self.masks[name]
+        if name in self.fresh and isinstance(value, int):
             self.fresh.discard(name)
             self.empty_reads.append((self.i, name))
             return 0
-        return self.masks[name]
+        return value
+
+    def release(self, key):
+        self.released.append((self.i, key))
+        self.found_before.discard(self.names.get(key))
+
+    def close(self):
+        self.closed += 1
 
     def run(self, reader=None, **kw):
         r = reader or ri.RigReader(backend_factory=lambda: self, clock=self.clock, sleep=self.sleep, **kw)
@@ -221,7 +239,12 @@ class Script:
         return r
 
 
-SETTLE = int(ri.SETTLE_SECONDS * 60) + 2            # polls in the settle window, and two more
+def polls(seconds):
+    """Polls in `seconds` at the reader's rate."""
+    return int(round(seconds * ri.POLL_HZ))
+
+
+SETTLE = int(ri.SETTLE_SECONDS * ri.POLL_HZ) + 2      # polls in the settle window, and two more
 
 
 def frames(*parts):
@@ -250,24 +273,28 @@ class TheEdges(unittest.TestCase):
         self.assertEqual(r.take(), [], "taken once")
 
     def test_a_held_button_is_one_press(self):
-        sc = Script(frames((SETTLE, {MTQ: REST}), (60, {MTQ: REST | m(18)}), (3, {MTQ: REST}),
+        sc = Script(frames((SETTLE, {MTQ: REST}), (polls(1), {MTQ: REST | m(18)}), (3, {MTQ: REST}),
                            (3, {MTQ: REST | m(18)})))
         self.assertEqual(sc.run().take(), [(MTQ, 18), (MTQ, 18)])
 
     def test_the_watched_lists(self):
         self.assertEqual(ri.WATCHED, {MTQ: (17, 18, 19, 20, 21), AB6: (4, 24)})
         self.assertEqual(dict(ri.DEVICES), {MTQ: (0x346E, 0x1101), AB6: (0x346E, 0x1002)})
-        self.assertEqual(ri.POLL_HZ, 60.0)
+        self.assertEqual(ri.POLL_HZ, 20.0, "HID.md D2")
         self.assertEqual(ri.LOOKUP_SECONDS, 10.0)
         self.assertEqual(ri.SETTLE_SECONDS, 0.5)
+        self.assertEqual(ri.RELEASE_WAIT_SECONDS, 0.5)
+        self.assertLess(ri.RELEASE_WAIT_SECONDS, service.RIG_JOIN_SECONDS, "the service's join is not outrun")
+        self.assertEqual(ri.MAX_LEAKED, 4)
 
 
 class TheBaseline(unittest.TestCase):
     def every_10_s(self, finds, n):
-        """Looked up `n` times, about 10 s (600 polls; float steps make it 601 or 602) apart."""
+        """Looked up `n` times, about 10 s apart (float steps make it a poll more or less)."""
         self.assertEqual(len(finds), n, finds)
         self.assertEqual(finds[0], 0)
-        self.assertTrue(all(599 <= b - a <= 603 for a, b in zip(finds, finds[1:])), finds)
+        ten = polls(10)
+        self.assertTrue(all(ten - 1 <= b - a <= ten + 3 for a, b in zip(finds, finds[1:])), finds)
 
     def test_a_knob_resting_on_a_detent_is_never_a_press(self):
         for detent in (17, 18, 19, 20, 21):
@@ -293,26 +320,28 @@ class TheBaseline(unittest.TestCase):
         gone = SETTLE + 10
 
         def present(i):
-            return {MTQ: 0, AB6: None if gone <= i < gone + 700 else 3}
+            return {MTQ: 0, AB6: None if gone <= i < gone + polls(11.7) else 3}
 
         sc = Script(frames(
             (SETTLE, {MTQ: REST, AB6: 0}),
             (10, {}),
             (1, {AB6: None}),                                      # the read fails: lost
-            (1300, {AB6: m(4)}),                                    # found again at the lookup at 20 s, 4 held
+            (polls(21.7), {AB6: m(4)}),                             # found again at the lookup at 20 s, 4 held
             (3, {AB6: 0}), (3, {AB6: m(4)})), present=present)       # then a real press
         r = sc.run()
         self.assertEqual(r.take(), [(AB6, 4)])
         self.every_10_s(sc.finds, 3)
         self.assertEqual(r.status()["found"], {MTQ: True, AB6: True})
+        self.assertEqual(sc.released, [(gone, 3)], "released once, at the drop")
+        self.assertEqual(sc.asked, [(MTQ, AB6), (AB6,), (AB6,)], "only the missing device is looked up")
 
     def test_a_failed_read_of_the_mtq_then_the_knob_moved(self):
         gone = SETTLE + 5
 
         def present(i):
-            return {MTQ: None if gone <= i < gone + 650 else 0, AB6: 3}
+            return {MTQ: None if gone <= i < gone + polls(10.8) else 0, AB6: 3}
 
-        sc = Script(frames((SETTLE, {MTQ: REST}), (5, {}), (1, {MTQ: None}), (1300, {MTQ: m(21, 22, 26, 28, 30)})),
+        sc = Script(frames((SETTLE, {MTQ: REST}), (5, {}), (1, {MTQ: None}), (polls(21.7), {MTQ: m(21, 22, 26, 28, 30)})),
                     present=present)
         r = sc.run()
         self.assertEqual(r.take(), [], "detent 5 found held after the reacquire is a baseline")
@@ -327,23 +356,24 @@ class TheBaseline(unittest.TestCase):
         gone = SETTLE + 5
 
         def present(i):
-            return {MTQ: None if gone <= i < gone + 650 else 0, AB6: 3}
+            return {MTQ: None if gone <= i < gone + polls(10.8) else 0, AB6: 3}
 
-        sc = Script(frames((SETTLE, {MTQ: REST}), (5, {}), (1, {MTQ: None}), (1300, {MTQ: m(21, 22, 26, 28, 30)})),
+        sc = Script(frames((SETTLE, {MTQ: REST}), (5, {}), (1, {MTQ: None}), (polls(21.7), {MTQ: m(21, 22, 26, 28, 30)})),
                     present=present, glitch=True)
         r = sc.run()
         self.assertEqual(r.take(), [], "detent 5 after an empty first read is still a baseline")
         self.every_10_s(sc.finds, 3)
         self.assertEqual([n for _, n in sc.empty_reads], [MTQ, AB6, MTQ],
                          "an empty first read at the start (both) and after the reacquire (the MTQ)")
-        self.assertGreater(sc.empty_reads[-1][0], gone + 650, "the last one after the reacquire")
+        self.assertGreater(sc.empty_reads[-1][0], gone + polls(10.8), "the last one after the reacquire")
         self.assertEqual(r.status()["found"], {MTQ: True, AB6: True})
 
     def test_lookups_while_one_is_missing_and_none_when_both_are_found(self):
-        sc = Script(frames((3000, {MTQ: REST})), present=lambda i: {MTQ: 0})          # 50 s, no AB6
+        sc = Script(frames((polls(50), {MTQ: REST})), present=lambda i: {MTQ: 0})          # 50 s, no AB6
         sc.run()
         self.assertEqual(len(sc.finds), 5, sc.finds)                                    # at 0, 10, 20, 30, 40 s
-        sc = Script(frames((3000, {MTQ: REST})))
+        self.assertEqual(sc.asked[1:], [(AB6,)] * 4, "the held MTQ is never asked for again")
+        sc = Script(frames((polls(50), {MTQ: REST})))
         sc.run()
         self.assertEqual(sc.finds, [0], "both found: never looked up again")
 
@@ -354,87 +384,145 @@ class TheBaseline(unittest.TestCase):
         self.assertEqual(r.status()["found"], {MTQ: True, AB6: False})
 
 
-# ---------------------------------------------------------------------------- the winmm backend's own logic
+class TheNewInterface(unittest.TestCase):
+    """HID.md §3.1 and §3.2 (test 15's new ones): keys of any kind, NOT_YET, the settle window from the
+    first state, `release` once per drop, `close` once per run."""
 
-class FakeWinmm:
-    """A stand-in for winmm.dll: joystick ids with (wMid, wPid, name) and a buttons mask each."""
+    def test_keys_that_are_strings(self):
+        keys = {MTQ: "\\\\?\\hid#vid_346e&pid_1101#one", AB6: "\\\\?\\hid#vid_346e&pid_1002#two"}
+        sc = Script(frames((SETTLE, {MTQ: REST, AB6: 0}), (3, {MTQ: m(18), AB6: m(24)})), present=lambda i: dict(keys))
+        r = sc.run()
+        self.assertEqual(r.take(), [(MTQ, 18), (AB6, 24)])
+        self.assertEqual(r.status()["found"], {MTQ: True, AB6: True})
+        self.assertNotIn("hid#", json.dumps(r.status()), "no key in status")
 
-    def __init__(self, devices, num=16):
-        self.devices = devices
-        self.num = num
-        self.calls = []
+    def test_a_key_only_for_a_name_asked_for(self):
+        """The AB6 is held; at the MTQ's lookup the backend also names a key for the AB6: not taken."""
+        n = [0]
 
-    def joyGetNumDevs(self):
-        self.calls.append(("num",))
-        return self.num
+        def present(i):
+            n[0] += 1
+            return {MTQ: None if n[0] == 1 else 0, AB6: 3 if n[0] == 1 else 99}
 
-    def joyGetDevCapsW(self, jid, ref, size):
-        self.calls.append(("caps", jid))
-        d = self.devices.get(jid)
-        if d is None:
-            return 165
-        caps = ref._obj
-        caps.wMid, caps.wPid, caps.szPname = d[0], d[1], d[2]
-        return 0
+        sc = Script(frames((polls(12), {MTQ: REST, AB6: 0})), present=present, offer_all=True)
+        sc.run()
+        self.assertEqual(sc.asked, [(MTQ, AB6), (MTQ,)])
+        self.assertIn(3, sc.read_keys)
+        self.assertNotIn(99, sc.read_keys, "99 was offered only for a name not asked for")
 
-    def joyGetPosEx(self, jid, ref):
-        self.calls.append(("pos", jid))
-        d = self.devices.get(jid)
-        if d is None or d[3] is None:
-            return 167
-        info = ref._obj
-        assert info.dwFlags == 0x80 and info.dwSize == ctypes.sizeof(info)
-        info.dwButtons = d[3]
-        return 0
+    def test_not_yet_for_n_polls_is_neither_a_failure_nor_a_baseline(self):
+        sc = Script(frames((40, {MTQ: ri.NOT_YET, AB6: ri.NOT_YET}), (1, {MTQ: m(19, 22), AB6: m(4)}),
+                           (SETTLE + 5, {}), (3, {MTQ: m(20, 22)})))
+        r = sc.run()
+        self.assertEqual(r.take(), [(MTQ, 20)], "the first state (19, 4 held) is the baseline, 40 polls late")
+        self.assertEqual(sc.released, [], "NOT_YET is not a failure")
+        self.assertEqual(sc.finds, [0])
+        self.assertEqual(r.status()["found"], {MTQ: True, AB6: True})
 
+    def test_the_settle_window_starts_at_the_first_state(self):
+        """A device that reports only on change: no state for 2 s after its acquire, then its first,
+        with the knob resting on detent 3; a change 0.2 s later is still in the window (a baseline),
+        and one after the window is a press."""
+        late = polls(2)
+        sc = Script(frames((late, {MTQ: ri.NOT_YET}), (polls(0.2), {MTQ: m(19)}), (polls(0.2), {MTQ: m(20)}),
+                           (SETTLE, {}), (3, {MTQ: m(21)})), present=lambda i: {MTQ: 0})
+        r = sc.run()
+        self.assertEqual(r.take(), [(MTQ, 21)])
 
-class WinmmLogic(unittest.TestCase):
-    def backend(self, fake):
-        b = ri.WinmmBackend()
-        b._dll, b._info = fake, ri._JOYINFOEX()
-        return b
+    def test_release_once_per_drop_and_close_once_per_run(self):
+        drops = [SETTLE + 3, SETTLE + 3 + polls(10) + SETTLE + 5]
 
-    def test_found_by_ids_alone(self):
-        fake = FakeWinmm({0: (0x1532, 0x02A6, "MOZA MTQ Throttle Panel", 0),        # the right name, wrong ids
-                          2: (0x346E, 0x1002, "Joystick", m(4)),                     # the AB6 under another name
-                          5: (0x346E, 0x1101, "Something", REST),                    # the MTQ, later in the list
-                          9: (0x346E, 0x1101, "A second MTQ", 0)}, num=200)
-        b = self.backend(fake)
-        self.assertEqual(b.find(), {MTQ: 5, AB6: 2})
-        self.assertEqual(max(c[1] for c in fake.calls if c[0] == "caps"), 15, "at most 16 ids")
-        self.assertEqual(b.buttons(5), REST)
-        self.assertEqual(b.buttons(2), m(4))
-        self.assertIsNone(b.buttons(3), "a failed read is None")
-        self.assertEqual(b.find(), {MTQ: 5, AB6: 2})
+        def frame(i):
+            return {MTQ: None} if i in drops else {MTQ: REST}
 
-    def test_nothing_found(self):
-        self.assertEqual(self.backend(FakeWinmm({})).find(), {MTQ: None, AB6: None})
+        sc = Script([frame(i) for i in range(polls(25))], present=lambda i: {MTQ: "k%d" % (i // 100)})
+        r = sc.run()
+        self.assertEqual([k for _, k in sc.released], ["k%d" % (drops[0] // 100), "k%d" % (drops[1] // 100)])
+        self.assertEqual([i for i, _ in sc.released], drops)
+        self.assertEqual(sc.closed, 1)
+        self.assertEqual(r.take(), [])
+        for bad in (True and "text", 1.5, [1], None):
+            sc2 = Script(frames((SETTLE, {MTQ: REST}), (2, {MTQ: bad}), (3, {})), present=lambda i: {MTQ: 0})
+            sc2.run()
+            self.assertEqual(len(sc2.released), 1, repr(bad))
 
-    def test_making_one_loads_nothing(self):
-        with mock.patch.object(ri.ctypes, "WinDLL", Refuse()) as refuse:
-            ri.WinmmBackend()
-            self.assertEqual(refuse.calls, [])
+    def test_close_once_after_a_stop_and_after_an_exception_in_the_loop(self):
+        sc = Script(frames((5, {MTQ: REST})))
+        sc.run()
+        self.assertEqual(sc.closed, 1, "after the stop")
+
+        sc = Script(frames((50, {MTQ: REST})))
+        calls = [0]
+
+        def clock():
+            calls[0] += 1
+            if calls[0] > 20:
+                raise RuntimeError("the clock fails")
+            return sc.t
+
+        r = ri.RigReader(backend_factory=lambda: sc, clock=clock, sleep=sc.sleep)
+        with self.assertRaises(RuntimeError):
+            r._run(r._gen, sc.stop)
+        self.assertEqual(sc.closed, 1, "after the exception")
+
+    def test_a_factory_that_raises_closes_nothing_and_a_close_that_raises_is_counted(self):
+        r = ri.RigReader(backend_factory=lambda: (_ for _ in ()).throw(OSError("no backend")))
+        r._run(r._gen, threading.Event())
+        self.assertEqual(r.errors, 1)
+        sc = Script(frames((3, {MTQ: REST})))
+        sc.close = lambda: (_ for _ in ()).throw(OSError("close failed"))
+        r = sc.run()
+        self.assertEqual(r.errors, 1)
+
+    def test_the_poll_intervals_are_kept_for_a_measurement(self):
+        sc = Script(frames((polls(3), {MTQ: REST})))
+        r = sc.run()
+        st = r.interval_stats()
+        self.assertEqual(st["count"], polls(3) - 1)
+        self.assertIn(st["p95_ms"], (49, 50))
+        self.assertAlmostEqual(st["max_ms"], 50.0, delta=1.0)
+        self.assertNotIn("p95", json.dumps(r.status()))
+        self.assertIsNone(ri.interval_percentile([0] * 5, 0.95))
 
 
 # ---------------------------------------------------------------------------- the thread
 
 class Live:
-    """A thread-safe stand-in backend for a real reader thread: `masks` set by the test."""
+    """A thread-safe stand-in backend for a real reader thread: `masks` set by the test; `flash()`
+    adds buttons to the next read only, as the HID backend's batch adds a press shorter than a poll."""
 
     fenced = False
 
     def __init__(self, ids=None):
         self.ids = ids if ids is not None else {MTQ: 0, AB6: 3}
         self.masks = {MTQ: REST, AB6: 0}
+        self.flashes = {MTQ: 0, AB6: 0}
+        self.lock = threading.Lock()
         self.reads = 0
         self.made = 0
+        self.released = []
+        self.closed = 0
 
-    def find(self):
-        return dict(self.ids)
+    def find(self, names):
+        return {n: self.ids.get(n) for n in names}
 
-    def buttons(self, jid):
+    def buttons(self, key):
         self.reads += 1
-        return self.masks[MTQ if jid == 0 else AB6]
+        name = MTQ if key == self.ids.get(MTQ) else AB6
+        with self.lock:
+            extra, self.flashes[name] = self.flashes[name], 0
+        state = self.masks[name]
+        return (state | extra, state) if extra else state
+
+    def flash(self, name, mask):
+        with self.lock:
+            self.flashes[name] |= mask
+
+    def release(self, key):
+        self.released.append(key)
+
+    def close(self):
+        self.closed += 1
 
 
 def until(cond, timeout=3.0):
@@ -476,7 +564,7 @@ class TheThread(unittest.TestCase):
         self.assertTrue(until(lambda: r.status()["found"] == {MTQ: True, AB6: True}))
         self.assertEqual(r.status()["looked"], True)
         self.assertEqual(r.status()["fenced"], False)
-        time.sleep(0.15)
+        time.sleep(0.25)
         self.assertFalse(r.pending(), "the resting knob is no press")
         be.masks[MTQ] = m(20, 22, 26, 28, 30)
         self.assertTrue(until(woke.is_set, 2.0), "on_press called")
@@ -486,35 +574,46 @@ class TheThread(unittest.TestCase):
         self.assertLess(time.monotonic() - t0, 0.05, "stop never blocks")
         self.assertTrue(r.join(1.0), "ended within a second")
         self.assertEqual(rig_threads(), [])
+        self.assertEqual(be.closed, 1, "the backend closed once, at the thread's end")
         self.assertEqual(r.status(), {"running": False, "looked": False, "found": {MTQ: False, AB6: False},
                                       "fenced": False})
 
-    def test_about_sixty_reads_a_second(self):
+    def test_about_poll_hz_reads_a_second(self):
         be = Live()
         r = self.reader(be)
         r.start()
-        time.sleep(0.2)
+        time.sleep(0.3)
         n0, t0 = be.reads, time.monotonic()
-        time.sleep(1.0)
+        time.sleep(1.5)
         rate = (be.reads - n0) / (time.monotonic() - t0) / 2       # two devices a poll
         r.stop()
-        self.assertTrue(45 <= rate <= 66, rate)
+        self.assertTrue(0.75 * ri.POLL_HZ <= rate <= 1.1 * ri.POLL_HZ, rate)
 
-    def test_a_press_of_35_ms_is_seen_and_a_stop_drops_what_waits(self):
+    def test_a_press_longer_than_a_poll_is_seen_through_the_newest_state(self):
         be = Live()
         r = self.reader(be)
         r.start()
-        time.sleep(0.2)
-        for _ in range(5):
+        time.sleep(0.3)
+        for _ in range(4):
             be.masks[AB6] = m(4)
-            time.sleep(0.035)
+            time.sleep(2.5 / ri.POLL_HZ)
             be.masks[AB6] = 0
-            time.sleep(0.1)
-        self.assertEqual(r.take(), [(AB6, 4)] * 5)
+            time.sleep(3.0 / ri.POLL_HZ)
+        self.assertEqual(r.take(), [(AB6, 4)] * 4)
         be.masks[AB6] = m(4)
         self.assertTrue(until(r.pending))
         r.stop()
         self.assertEqual(r.take(), [], "a stop drops the edges not yet taken")
+
+    def test_a_press_shorter_than_a_poll_is_seen_through_the_backend_s_seen_bits(self):
+        be = Live()
+        r = self.reader(be)
+        r.start()
+        time.sleep(0.3)
+        for _ in range(4):
+            be.flash(AB6, m(4))                     # down and up again between two polls
+            time.sleep(3.0 / ri.POLL_HZ)
+        self.assertEqual(r.take(), [(AB6, 4)] * 4, "one rising edge each")
 
     def test_an_old_thread_queues_nothing_after_a_restart(self):
         be = Live()
@@ -535,12 +634,19 @@ class TheThread(unittest.TestCase):
     def test_a_backend_that_raises_is_nothing_found(self):
         class Broken:
             fenced = False
+            closed = 0
 
-            def find(self):
-                raise OSError("winmm missing")
+            def find(self, names):
+                raise OSError("the lookup failed")
 
-            def buttons(self, jid):
+            def buttons(self, key):
                 raise AssertionError("never read")
+
+            def release(self, key):
+                raise AssertionError("nothing to release")
+
+            def close(self):
+                Broken.closed += 1
 
         r = self.reader(Broken())
         r.start()
@@ -549,6 +655,1095 @@ class TheThread(unittest.TestCase):
         self.assertEqual(r.status()["found"], {MTQ: False, AB6: False})
         self.assertTrue(r.running(), "the thread goes on, looking again every 10 s")
         self.assertGreaterEqual(r.errors, 1)
+        r.stop()
+        self.assertTrue(r.join(1.0))
+        self.assertEqual(Broken.closed, 1)
+
+
+# ---------------------------------------------------------------------------- the HID backend, over fakes of its DLLs
+
+UNSET = object()
+PTR = ctypes.sizeof(ctypes.c_void_p)
+P = ctypes.POINTER
+SUCCESS = 0x00110000
+GENERIC_READ = 0x80000000
+INVALID = ctypes.c_void_p(-1).value
+_USAGES = [ctypes.c_int, wt.USHORT, wt.USHORT, P(wt.USHORT), P(wt.ULONG), ctypes.c_void_p, ctypes.c_char_p, wt.ULONG]
+# The T174 probe's signatures (`.claude/scbot/notes/T174/hidlib.py` and `probe_e.py`, which read the
+# real devices [seen 2026-12-02]), written out again here so that the backend's own table is checked
+# against them, not against itself.
+SIGNATURES = {
+    "cfgmgr32": {
+        "CM_Get_Device_Interface_List_SizeW": (wt.DWORD, [P(wt.ULONG), P(ri._GUID), wt.LPCWSTR, wt.ULONG]),
+        "CM_Get_Device_Interface_ListW": (wt.DWORD, [P(ri._GUID), wt.LPCWSTR, ctypes.c_void_p, wt.ULONG, wt.ULONG]),
+    },
+    "hid": {
+        "HidD_GetHidGuid": (None, [P(ri._GUID)]),
+        "HidD_GetAttributes": (wt.BOOLEAN, [wt.HANDLE, P(ri._HIDD_ATTRIBUTES)]),
+        "HidD_GetPreparsedData": (wt.BOOLEAN, [wt.HANDLE, P(ctypes.c_void_p)]),
+        "HidD_FreePreparsedData": (wt.BOOLEAN, [ctypes.c_void_p]),
+        "HidD_GetNumInputBuffers": (wt.BOOLEAN, [wt.HANDLE, P(wt.ULONG)]),
+        "HidP_GetCaps": (ctypes.c_long, [ctypes.c_void_p, P(ri._HIDP_CAPS)]),
+        "HidP_GetButtonCaps": (ctypes.c_long, [ctypes.c_int, P(ri._HIDP_BUTTON_CAPS), P(wt.USHORT), ctypes.c_void_p]),
+        "HidP_GetUsages": (ctypes.c_long, _USAGES),
+        "HidP_SetUsages": (ctypes.c_long, _USAGES),
+        "HidP_MaxUsageListLength": (wt.ULONG, [ctypes.c_int, wt.USHORT, ctypes.c_void_p]),
+    },
+    "kernel32": {
+        "CreateFileW": (wt.HANDLE, [wt.LPCWSTR, wt.DWORD, wt.DWORD, ctypes.c_void_p, wt.DWORD, wt.DWORD, wt.HANDLE]),
+        "CloseHandle": (wt.BOOL, [wt.HANDLE]),
+        "CreateEventW": (wt.HANDLE, [ctypes.c_void_p, wt.BOOL, wt.BOOL, wt.LPCWSTR]),
+        "ReadFile": (wt.BOOL, [wt.HANDLE, ctypes.c_void_p, wt.DWORD, P(wt.DWORD), P(ri._OVERLAPPED)]),
+        "GetOverlappedResult": (wt.BOOL, [wt.HANDLE, P(ri._OVERLAPPED), P(wt.DWORD), wt.BOOL]),
+        "CancelIoEx": (wt.BOOL, [wt.HANDLE, P(ri._OVERLAPPED)]),
+        "WaitForSingleObject": (wt.DWORD, [wt.HANDLE, wt.DWORD]),
+    },
+}
+
+GUID_TAIL = "#{4d1e55b2-f16f-11cf-88cb-001111000030}"
+MTQ_PATH = "\\\\?\\hid#vid_346e&pid_1101&mi_02#7&aa11bb2&0&0000" + GUID_TAIL
+AB6_PATH = "\\\\?\\hid#vid_346e&pid_1002&mi_02#7&cc33dd4&0&0000" + GUID_TAIL
+# The Razer keyboard's 15 interfaces, a Bluetooth-shaped path, one with no ids: never to be opened.
+RAZER = ["\\\\?\\hid#vid_1532&pid_02a6&mi_%02d&col%02d#8&ee55ff%d&0&%04d" % (i % 4, i, i, i) + GUID_TAIL
+         for i in range(15)]
+OTHERS = RAZER + ["\\\\?\\hid#{00001124-0000-1000-8000-00805f9b34fb}_vid&0002045e_pid&0b13#9&aa&0&0000" + GUID_TAIL,
+                  "\\\\?\\hid#odd_device#1&2&3" + GUID_TAIL]
+
+
+class Dev:
+    """A fake HID device behind one interface path. A button's place is a byte and a bit (`places`):
+    by default button b at byte `first + (b - 1) // 8`, bit `(b - 1) % 8` (the MTQ's 17 at byte 19,
+    bit 0, as the scan check read it [seen 2026-12-02])."""
+
+    def __init__(self, path, ids, page=1, usage=4, length=33, bcaps=((9, 1, 1, 128),), first=17, buffers=32):
+        self.path, self.ids, self.page, self.usage, self.length = path, ids, page, usage, length
+        self.bcaps = list(bcaps)
+        self.buffers = buffers
+        self.places = {b: (first + (b - 1) // 8, 1 << ((b - 1) % 8)) for b in range(1, 129)
+                       if first + (b - 1) // 8 < length}
+        self.queue = []
+        self.mode = "now"                # ReadFile: "now" (the queue at once, pending when empty), "fail"
+        self.cancel = "now"              # a cancelled read completes "now", "late" (after `late` s) or "never"
+        self.late = 0.0
+        self.getusages = SUCCESS
+        self.setusages = None            # None: the place; "two", "twobits", "none" or "error"
+        self.ring = False                # a pending read takes the first report alone, the queue the newest `buffers"
+        self.refuse = None               # CreateFileW's error for this path
+        self.raise_open = False
+        self.parses = 0
+        self.reads = 0
+
+    def report(self, *buttons, rid=1, axis=0):
+        r = bytearray(self.length)
+        r[0] = rid
+        r[1] = axis & 0xFF
+        for b in buttons:
+            off, bit = self.places[b]
+            r[off] |= bit
+        return bytes(r)
+
+
+def mtq_dev(path=MTQ_PATH, **kw):
+    return Dev(path, (0x346E, 0x1101), **kw)
+
+
+def ab6_dev(path=AB6_PATH, **kw):
+    kw.setdefault("length", 34)
+    kw.setdefault("bcaps", ((9, 1, 1, 128), (0x0F, 18, 0x66, 0x6E)))   # the force-feedback (PID) report too
+    return Dev(path, (0x346E, 0x1002), **kw)
+
+
+class Fn:
+    """A fake DLL function: it refuses every call unless the backend set its `argtypes` and `restype`
+    to the probe's, handles and pointers pointer-wide (review T182 finding 3)."""
+
+    def __init__(self, world, dll, name, impl):
+        self.world, self.dll, self.name, self.impl = world, dll, name, impl
+        self.argtypes = UNSET
+        self.restype = UNSET
+
+    def __call__(self, *args):
+        restype, argtypes = SIGNATURES[self.dll][self.name]
+        ok = (self.restype is not UNSET and self.argtypes is not UNSET and self.restype == restype
+              and list(self.argtypes) == list(argtypes)
+              and all(ctypes.sizeof(t) == PTR for t in self.argtypes
+                      if t is ctypes.c_void_p or (isinstance(t, type) and issubclass(t, ctypes._Pointer))))
+        if not ok:
+            self.world.fault("%s called without the probe's signature" % self.name)
+            raise AssertionError("%s called without the probe's signature" % self.name)
+        if len(args) != len(argtypes):
+            self.world.fault("%s called with %d arguments" % (self.name, len(args)))
+        self.world.calls.append(self.name)
+        return self.impl(*args)
+
+
+class FakeDll:
+    """Only the functions given; anything else asked for is a fault and raises."""
+
+    def __init__(self, world, name, impls):
+        self._world, self._name = world, name
+        for fname, impl in impls.items():
+            object.__setattr__(self, fname, Fn(world, name, fname, impl))
+
+    def __getattr__(self, attr):
+        if attr.startswith("__"):
+            raise AttributeError(attr)
+        self._world.fault("%s.%s is not an allowed function" % (self._name, attr))
+        raise AttributeError("the fake %s has no %s" % (self._name, attr))
+
+
+class World:
+    """Fakes of cfgmgr32.dll, hid.dll and kernel32.dll over a few `Dev`s and other interface paths,
+    as `loader` hands them to `HidBackend`. Every open, close, read, cancel and wait is recorded;
+    `faults` collects anything the backend must never do (asserted empty by every test)."""
+
+    def __init__(self, devices=(), others=OTHERS, order=None):
+        self.devices = {d.path: d for d in devices}
+        self.paths = list(order) if order is not None else list(others) + [d.path for d in devices]
+        self.grow = None                 # a path added after the size call, once (the list grew)
+        self.small = 0
+        self.calls, self.faults, self.loads, self.creates, self.waits = [], [], [], [], []
+        self.handles = {}
+        self.next = 0x100
+        self.pp = {}
+        self.pp_made = self.pp_freed = 0
+        k = {"CreateFileW": self.CreateFileW, "CloseHandle": self.CloseHandle, "CreateEventW": self.CreateEventW,
+             "ReadFile": self.ReadFile, "GetOverlappedResult": self.GetOverlappedResult,
+             "CancelIoEx": self.CancelIoEx, "WaitForSingleObject": self.WaitForSingleObject}
+        h = {"HidD_GetHidGuid": self.HidD_GetHidGuid, "HidD_GetAttributes": self.HidD_GetAttributes,
+             "HidD_GetPreparsedData": self.HidD_GetPreparsedData, "HidD_FreePreparsedData": self.HidD_FreePreparsedData,
+             "HidD_GetNumInputBuffers": self.HidD_GetNumInputBuffers, "HidP_GetCaps": self.HidP_GetCaps,
+             "HidP_GetButtonCaps": self.HidP_GetButtonCaps, "HidP_GetUsages": self.HidP_GetUsages,
+             "HidP_SetUsages": self.HidP_SetUsages, "HidP_MaxUsageListLength": self.HidP_MaxUsageListLength}
+        c = {"CM_Get_Device_Interface_List_SizeW": self.CM_Size, "CM_Get_Device_Interface_ListW": self.CM_List}
+        self.dlls = {"kernel32": FakeDll(self, "kernel32", k), "hid": FakeDll(self, "hid", h),
+                     "cfgmgr32": FakeDll(self, "cfgmgr32", c)}
+
+    # -- the seam ---------------------------------------------------------------
+    def loader(self, name, **kw):
+        self.loads.append((name, kw))
+        if name not in self.dlls:
+            self.fault("a load of " + name)
+            raise OSError("no such fake DLL")
+        return self.dlls[name]
+
+    def backend(self, **kw):
+        return ri.HidBackend(loader=self.loader, **kw)
+
+    def fault(self, words):
+        self.faults.append(words)
+
+    # -- what the tests read ---------------------------------------------------
+    def opened(self, path, access=None):
+        return [c for c in self.creates if c[0] == path and (access is None or c[1] == access)]
+
+    def open_handles(self):
+        return [h for h, r in self.handles.items() if r["open"]]
+
+    def read_handle(self, dev):
+        for h, r in self.handles.items():
+            if r["kind"] == "file" and r["dev"] is dev and r["open"] and r["access"] == GENERIC_READ:
+                return h
+        return None
+
+    def feed(self, dev, *reports):
+        """Reports arriving from the device: queued, and a pending read completes with them."""
+        h = self.read_handle(dev)
+        rec = self.handles.get(h)
+        waiting = (rec is not None and rec["read"] is not None and rec["read"]["state"] == "pending"
+                   and not rec["read"].get("cancelled"))
+        if dev.ring and waiting and reports:
+            dev.queue.append(reports[0])                # the first report completes the read alone ...
+            self._fill(rec)
+            dev.queue.extend(reports[1:])
+            del dev.queue[:max(0, len(dev.queue) - dev.buffers)]   # ... and the queue keeps the newest
+            return
+        dev.queue.extend(reports)
+        if dev.ring:
+            del dev.queue[:max(0, len(dev.queue) - dev.buffers)]
+        if waiting:
+            self._fill(rec)
+
+    def fail_pending(self, dev, code=1167):
+        rec = self.handles[self.read_handle(dev)]
+        rec["read"].update(state="done", n=0, err=code)
+        self.handles[rec["read"]["ev"]]["signaled"] = True
+
+    def _fill(self, rec):
+        r, dev = rec["read"], rec["dev"]
+        k = min(len(dev.queue), r["size"] // dev.length)
+        data = b"".join(dev.queue[:k])
+        del dev.queue[:k]
+        ctypes.memmove(r["buf"], data, len(data))
+        r.update(state="done", n=len(data), err=0)
+        self.handles[r["ev"]]["signaled"] = True
+
+    def _new(self, kind, **kw):
+        self.next += 4
+        self.handles[self.next] = dict(kind=kind, open=True, read=None, signaled=False, **kw)
+        return self.next
+
+    def _file(self, h):
+        rec = self.handles.get(h)
+        if rec is None or rec["kind"] != "file" or not rec["open"]:
+            self.fault("a call on a handle that is not an open file")
+            raise AssertionError("not an open file handle")
+        return rec
+
+    # -- kernel32 --------------------------------------------------------------
+    def CreateFileW(self, path, access, share, sa, disposition, flags, template):
+        self.creates.append((path, access, share, flags))
+        if access not in (0, GENERIC_READ) or share != 3 or disposition != 3 or sa is not None or template is not None:
+            self.fault("an open other than the designed ones")
+        if access == GENERIC_READ and flags != 0x40000000:
+            self.fault("a read handle without the overlapped flag")
+        if access == 0 and flags != 0:
+            self.fault("a check handle with flags")
+        dev = self.devices.get(path)
+        if dev is None:
+            ctypes.set_last_error(2)
+            return INVALID
+        if dev.raise_open:
+            raise RuntimeError("a fault in the open")
+        if dev.refuse:
+            ctypes.set_last_error(dev.refuse)
+            return INVALID
+        return self._new("file", dev=dev, access=access)
+
+    def CloseHandle(self, h):
+        rec = self.handles.get(h)
+        if rec is None or not rec["open"]:
+            self.fault("a handle closed twice, or never opened")
+            return 0
+        if rec["kind"] == "event":
+            for f in self.handles.values():
+                if f["kind"] == "file" and f["read"] is not None and f["read"].get("ev") == h \
+                        and f["read"]["state"] == "pending":
+                    self.fault("an event closed while its read was pending")
+        rec["open"] = False
+        return 1
+
+    def CreateEventW(self, sa, manual, initial, name):
+        if not manual or initial or sa is not None or name is not None:
+            self.fault("an event other than a nameless manual-reset one")
+        return self._new("event")
+
+    def ReadFile(self, h, buf, size, nread, ov):
+        rec = self._file(h)
+        if rec["access"] != GENERIC_READ:
+            self.fault("a read on a check handle")
+        if nread is not None:
+            self.fault("the byte count not through the OVERLAPPED")
+        if rec["read"] is not None and rec["read"]["state"] == "pending":
+            self.fault("a second read while one is pending")
+        ev = ov._obj.hEvent
+        if ev not in self.handles or not self.handles[ev]["open"]:
+            self.fault("a read with no open event")
+        self.handles[ev]["signaled"] = False
+        dev = rec["dev"]
+        dev.reads += 1
+        if dev.mode == "fail":
+            rec["read"] = None
+            ctypes.set_last_error(1167)
+            return 0
+        rec["read"] = {"state": "pending", "buf": buf, "size": size, "ev": ev}
+        if dev.queue:
+            self._fill(rec)
+            return 1
+        ctypes.set_last_error(997)
+        return 0
+
+    def GetOverlappedResult(self, h, ov, n, wait):
+        rec = self._file(h)
+        if wait:
+            self.fault("GetOverlappedResult told to wait")
+        r = rec["read"]
+        if r is None:
+            self.fault("GetOverlappedResult with no read")
+            ctypes.set_last_error(1168)
+            return 0
+        if r["state"] == "pending":
+            ctypes.set_last_error(996)
+            return 0
+        rec["read"] = None
+        if r["err"]:
+            ctypes.set_last_error(r["err"])
+            return 0
+        n._obj.value = r["n"]
+        return 1
+
+    def CancelIoEx(self, h, ov):
+        rec = self._file(h)
+        self.calls.append(("cancel", rec["dev"].path))
+        r = rec["read"]
+        if r is None or r["state"] != "pending":
+            ctypes.set_last_error(1168)
+            return 0
+        dev = rec["dev"]
+        r["cancelled"] = True
+        if dev.cancel == "now":
+            r.update(state="done", n=0, err=995)
+            self.handles[r["ev"]]["signaled"] = True
+        elif dev.cancel == "late":
+            r["late_at"] = time.monotonic() + dev.late
+        return 1
+
+    def WaitForSingleObject(self, ev, ms):
+        self.waits.append((ev, ms))
+        self.calls.append(("wait", ev))
+        rec = self.handles.get(ev)
+        if rec is None or rec["kind"] != "event" or not rec["open"]:
+            self.fault("a wait on a handle that is not an open event")
+            return 0xFFFFFFFF
+        if rec["signaled"]:
+            return 0
+        read = None
+        for f in self.handles.values():
+            if f["kind"] == "file" and f["read"] is not None and f["read"].get("ev") == ev:
+                read = f["read"]
+        if read is not None and read.get("late_at") is not None:
+            left = read["late_at"] - time.monotonic()
+            if left * 1000 <= ms:
+                time.sleep(max(0.0, left))
+                read.update(state="done", n=0, err=995)
+                rec["signaled"] = True
+                return 0
+        time.sleep(ms / 1000.0)                 # a cancel that never completes: the whole wait
+        return 0x102
+
+    # -- hid -------------------------------------------------------------------
+    def HidD_GetHidGuid(self, ref):
+        ref._obj.Data1 = 0x4D1E55B2
+        return None
+
+    def HidD_GetAttributes(self, h, ref):
+        dev = self._file(h)["dev"]
+        a = ref._obj
+        if a.Size != ctypes.sizeof(a):
+            self.fault("HIDD_ATTRIBUTES.Size not set")
+        a.VendorID, a.ProductID = dev.ids
+        return 1
+
+    def HidD_GetPreparsedData(self, h, ref):
+        dev = self._file(h)["dev"]
+        self.next += 4
+        self.pp[0x50000 + self.next] = dev
+        self.pp_made += 1
+        ref._obj.value = 0x50000 + self.next
+        return 1
+
+    def _dev_of(self, pp):
+        token = pp.value if isinstance(pp, ctypes.c_void_p) else pp
+        if token not in self.pp:
+            self.fault("preparsed data used after it was freed, or never made")
+            raise AssertionError("no such preparsed data")
+        return self.pp[token], token
+
+    def HidD_FreePreparsedData(self, pp):
+        dev, token = self._dev_of(pp)
+        del self.pp[token]
+        self.pp_freed += 1
+        return 1
+
+    def HidD_GetNumInputBuffers(self, h, ref):
+        dev = self._file(h)["dev"]
+        if dev.buffers is None:
+            return 0
+        ref._obj.value = dev.buffers
+        return 1
+
+    def HidP_GetCaps(self, pp, ref):
+        dev, _ = self._dev_of(pp)
+        c = ref._obj
+        c.UsagePage, c.Usage, c.InputReportByteLength = dev.page, dev.usage, dev.length
+        c.NumberInputButtonCaps = len(dev.bcaps)
+        return SUCCESS
+
+    def HidP_GetButtonCaps(self, kind, arr, nref, pp):
+        dev, _ = self._dev_of(pp)
+        if kind != 0:
+            self.fault("button caps of a report other than input")
+        n = min(nref._obj.value, len(dev.bcaps))
+        for i, (page, rid, lo, hi) in enumerate(dev.bcaps[:n]):
+            arr[i].UsagePage, arr[i].ReportID, arr[i].IsRange, arr[i].UsageMin, arr[i].UsageMax = page, rid, 1, lo, hi
+        nref._obj.value = n
+        return SUCCESS
+
+    def HidP_GetUsages(self, kind, page, link, ulist, nref, pp, report, length):
+        dev, _ = self._dev_of(pp)
+        dev.parses += 1
+        if (kind, page, link) != (0, 9, 0) or len(report) != length:
+            self.fault("HidP_GetUsages asked for something else")
+        if dev.getusages != SUCCESS:
+            return dev.getusages
+        us = [b for b, (off, bit) in sorted(dev.places.items()) if report[off] & bit]
+        if len(us) > nref._obj.value:
+            return -1072627705                  # HIDP_STATUS_BUFFER_TOO_SMALL
+        for i, u in enumerate(us):
+            ulist[i] = u
+        nref._obj.value = len(us)
+        return SUCCESS
+
+    def HidP_SetUsages(self, kind, page, link, ulist, nref, pp, buf, length):
+        dev, _ = self._dev_of(pp)
+        if (kind, page, link) != (0, 9, 0) or nref._obj.value != 1:
+            self.fault("HidP_SetUsages asked for something else")
+        if dev.setusages == "error":
+            return -1072627708                  # HIDP_STATUS_USAGE_NOT_FOUND
+        raw = bytearray(buf.raw)
+        if dev.setusages != "none":
+            off, bit = dev.places[ulist[0]]
+            raw[off] |= bit
+            if dev.setusages == "two":
+                raw[off + 1 if off + 1 < length else off - 1] |= 1
+            elif dev.setusages == "twobits":
+                raw[off] |= (bit << 1) & 0xFF or bit >> 1      # a second bit in the same byte
+        ctypes.memmove(buf, bytes(raw), len(raw))
+        return SUCCESS
+
+    def HidP_MaxUsageListLength(self, kind, page, pp):
+        self._dev_of(pp)
+        return 128
+
+    # -- cfgmgr32 --------------------------------------------------------------
+    def _multi(self):
+        return "".join(p + "\0" for p in self.paths) + "\0"
+
+    def CM_Size(self, nref, gref, devid, flags):
+        if flags != 0 or devid is not None:
+            self.fault("an interface list other than the present ones")
+        nref._obj.value = len(self._multi())
+        if self.grow is not None:
+            self.paths.insert(0, self.grow)
+            self.grow = None
+        return 0
+
+    def CM_List(self, gref, devid, buf, n, flags):
+        text = self._multi()
+        if len(text) > n:
+            self.small += 1
+            return 0x1A
+        data = text.encode("utf-16-le")
+        ctypes.memmove(buf, data, len(data))
+        return 0
+
+
+class Steps:
+    """A fake clock and sleep for `RigReader._run` in this thread over an HidBackend on fakes: `each(i)`
+    runs between poll i and poll i + 1 (reports arriving); the run ends after `n` polls."""
+
+    def __init__(self, n, each=None):
+        self.t, self.i, self.n, self.each = 1000.0, 0, n, each
+        self.stop = threading.Event()
+
+    def clock(self):
+        return self.t
+
+    def sleep(self, d):
+        self.t += d
+        self.i += 1
+        if self.each is not None:
+            self.each(self.i)
+        if self.i >= self.n:
+            self.stop.set()
+
+    def run(self, factory, **kw):
+        r = ri.RigReader(backend_factory=factory, clock=self.clock, sleep=self.sleep, **kw)
+        r._run(r._gen, self.stop)
+        return r
+
+
+class FakesCase(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch.object(ri, "_LEAKED", [])
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.worlds = []
+
+    def world(self, *devices, **kw):
+        w = World(devices, **kw)
+        self.worlds.append(w)
+        return w
+
+    def tearDown(self):
+        for w in self.worlds:
+            self.assertEqual(w.faults, [], "nothing the backend may never do")
+
+    def assertBalanced(self, w):
+        self.assertEqual(w.open_handles(), [], "every handle opened is closed")
+        self.assertEqual(w.pp_made, w.pp_freed, "every preparsed data freed")
+
+    def held(self, w, b):
+        """Both devices found, their first reads made (pending)."""
+        got = b.find([MTQ, AB6])
+        return got
+
+
+class Finding(FakesCase):
+    def test_01_only_moza_paths_are_opened_whatever_the_order_case_or_count_of_the_others(self):
+        upper = MTQ_PATH.upper()
+        for seed in range(6):
+            mtq, mtq2, ab6 = mtq_dev(upper), mtq_dev(MTQ_PATH.replace("0000#", "0001#")), ab6_dev()
+            order = OTHERS + [upper, mtq2.path, ab6.path]
+            random.Random(seed).shuffle(order)
+            w = self.world(mtq, mtq2, ab6, order=order)
+            w.grow = RAZER[0].replace("col00", "col99")         # the list grows once between the two calls
+            b = w.backend()
+            got = b.find([MTQ, AB6])
+            self.assertEqual(got[AB6], ab6.path)
+            self.assertIn(got[MTQ], (upper, mtq2.path))
+            for path, *_ in w.creates:
+                self.assertTrue("vid_346e&pid_1101" in path.lower() or "vid_346e&pid_1002" in path.lower(), path)
+            self.assertFalse(any(p in RAZER for p, *_ in w.creates), "the Razer's paths never reach CreateFileW")
+            self.assertEqual(w.small, 1, "the grown list read again")
+            b.close()
+            self.assertBalanced(w)
+
+    def test_02_every_open_is_read_only_shared_and_nothing_else_is_called(self):
+        mtq, ab6 = mtq_dev(), ab6_dev()
+        w = self.world(mtq, ab6)
+        steps = Steps(polls(3), lambda i: (w.feed(mtq, mtq.report(17, axis=i)), w.feed(ab6, ab6.report())))
+        steps.run(w.backend, settle_seconds=0.1)
+        self.assertTrue(w.creates)
+        for path, access, share, flags in w.creates:
+            self.assertIn(access, (0, GENERIC_READ))
+            self.assertEqual(share, 3, "shared for read and write")
+            self.assertEqual(flags, 0x40000000 if access == GENERIC_READ else 0)
+        allowed = {n for table in SIGNATURES.values() for n in table}
+        self.assertEqual({c for c in w.calls if isinstance(c, str)} - allowed, set())
+        self.assertBalanced(w)
+
+    def test_03_a_path_whose_attributes_or_caps_differ_is_closed_and_skipped(self):
+        bad = [mtq_dev(MTQ_PATH.replace("0000#", "000%d#" % i)) for i in range(1, 4)]
+        bad[0].ids = (0x346E, 0x1002)                                # wrong ids in its attributes
+        bad[1].page = 12                                             # another collection
+        bad[2].bcaps = [(0x0F, 18, 1, 20)]                           # no page-9 buttons
+        good = mtq_dev()
+        w = self.world(*bad, good, order=[d.path for d in bad] + [good.path])
+        b = w.backend()
+        self.assertEqual(b.find([MTQ]), {MTQ: good.path})
+        for d in bad:
+            self.assertEqual([c[1] for c in w.opened(d.path)], [0], "checked with access 0, never read")
+        self.assertEqual(sorted(b.refusals), sorted(["the attributes name another device", "not a joystick collection",
+                                                     "no buttons"]))
+        self.assertEqual([h for h in w.open_handles() if w.handles[h].get("dev") in bad], [])
+        b.close()
+        self.assertBalanced(w)
+
+    def test_04_find_opens_only_the_names_given_and_never_a_held_one_again(self):
+        mtq, ab6 = mtq_dev(), ab6_dev()
+        w = self.world(mtq, ab6)
+        b = w.backend()
+        self.assertEqual(b.find([MTQ]), {MTQ: mtq.path})
+        self.assertEqual(w.opened(ab6.path), [], "the AB6 was not asked for")
+        n = len(w.opened(mtq.path))
+        self.assertEqual(b.find([MTQ, AB6]), {MTQ: mtq.path, AB6: ab6.path})
+        self.assertEqual(b.find([AB6, MTQ]), {MTQ: mtq.path, AB6: ab6.path})
+        self.assertEqual(len(w.opened(mtq.path)), n, "the held MTQ's open count does not rise")
+        self.assertEqual(len(w.opened(ab6.path)), 2, "the AB6: one check, one read handle")
+        self.assertEqual(b.find(["something else"]), {"something else": None})
+        b.close()
+        self.assertBalanced(w)
+
+    def test_19_the_watched_buttons_in_two_report_ids_fail_the_open_with_fixed_words(self):
+        split = mtq_dev(MTQ_PATH.replace("0000#", "0009#"), bcaps=((9, 1, 1, 18), (9, 2, 19, 128)))
+        good = mtq_dev()
+        w = self.world(split, good, order=[split.path, good.path])
+        b = w.backend()
+        self.assertEqual(b.find([MTQ]), {MTQ: good.path}, "the next candidate is tried")
+        self.assertEqual(b.refusals, {"the watched buttons are not in one report": 1})
+        for words in b.refusals:
+            self.assertNotIn("hid#", words.lower())
+        b.close()
+        self.assertBalanced(w)
+
+    def test_06b_each_watched_button_needs_a_single_bit_of_its_own(self):
+        for how in ("two", "twobits", "none", "error"):
+            mtq = mtq_dev()
+            mtq.setusages = how
+            w = self.world(mtq)
+            b = w.backend()
+            self.assertEqual(b.find([MTQ]), {MTQ: None}, how)
+            self.assertEqual(b.refusals, {"a watched button has no single place in its report": 1}, how)
+            self.assertBalanced(w)
+            mtq.setusages = None                                     # a lookup later tries again
+            self.assertEqual(b.find([MTQ]), {MTQ: mtq.path}, how)
+            b.close()
+            self.assertBalanced(w)
+        # Review T188 finding 4: two bits in one byte. The MTQ's watched bits sit side by side, so
+        # there the second bit also lands on its neighbour's place; the AB6's do not.
+        ab6 = ab6_dev()
+        ab6.setusages = "twobits"
+        w = self.world(ab6)
+        b = w.backend()
+        self.assertEqual(b.find([AB6]), {AB6: None})
+        self.assertEqual(b.refusals, {"a watched button has no single place in its report": 1})
+        self.assertBalanced(w)
+
+    def test_a_refused_open_and_a_failed_list_are_nothing_found_with_no_path_in_the_words(self):
+        mtq = mtq_dev()
+        mtq.refuse = 32                                              # a sharing violation
+        w = self.world(mtq)
+        b = w.backend()
+        self.assertEqual(b.find([MTQ, AB6]), {MTQ: None, AB6: None})
+        self.assertBalanced(w)
+        w.dlls["cfgmgr32"].CM_Get_Device_Interface_ListW.impl = lambda *a: 0x3B   # CR_FAILURE... any error
+        with self.assertRaises(OSError) as e:
+            b.find([MTQ])
+        self.assertNotIn("hid#", str(e.exception).lower())
+
+    def test_21_no_second_handle_for_a_name_held(self):
+        mtq, ab6 = mtq_dev(), ab6_dev()
+        ab6.raise_open = True
+        w = self.world(mtq, ab6, order=[mtq.path, ab6.path])
+        b = w.backend()
+        with self.assertRaises(RuntimeError):
+            b.find([MTQ, AB6])                                       # the MTQ opened, then the AB6's open raised
+        self.assertEqual(len(w.opened(mtq.path, GENERIC_READ)), 1)
+        ab6.raise_open = False
+        self.assertEqual(b.find([MTQ, AB6]), {MTQ: mtq.path, AB6: ab6.path}, "the key held, opening nothing")
+        self.assertEqual(len(w.opened(mtq.path, GENERIC_READ)), 1, "the MTQ's open count stays 1")
+        b.close()
+        self.assertBalanced(w)
+
+    def test_a_failed_queue_query_gives_room_for_64(self):
+        mtq = mtq_dev(buffers=None)
+        w = self.world(mtq)
+        b = w.backend()
+        b.find([MTQ])
+        self.assertEqual(b._held[MTQ].reports, ri.DEFAULT_REPORTS)
+        self.assertEqual(len(b._held[MTQ].buf), 64 * mtq.length)
+        b.close()
+        self.assertBalanced(w)
+
+
+class Reading(FakesCase):
+    def found(self, *devs):
+        w = self.world(*devs)
+        b = w.backend()
+        b.find([MTQ, AB6])
+        return w, b
+
+    def test_05_the_newest_report_of_the_button_id_is_the_state(self):
+        ab6 = ab6_dev()
+        w, b = self.found(ab6)
+        junk = bytes([18]) + bytes([0xFF] * (ab6.length - 1))       # force feedback: every byte set
+        self.assertIs(b.buttons(AB6_PATH), ri.NOT_YET)
+        w.feed(ab6, ab6.report(5), ab6.report(6), junk, junk)
+        self.assertEqual(b.buttons(AB6_PATH), m(6), "the last id-1 report, not the front, not the id-18 ones")
+        w.feed(ab6, junk, junk, junk)
+        self.assertEqual(b.buttons(AB6_PATH), m(6), "a batch of force feedback only keeps the last state")
+        w.feed(ab6, ab6.report(), junk)
+        self.assertEqual(b.buttons(AB6_PATH), 0)
+        b.close()
+        self.assertBalanced(w)
+
+    def test_06_get_usages_only_when_the_report_changes(self):
+        mtq = mtq_dev()
+        w, b = self.found(mtq)
+        b.buttons(MTQ_PATH)
+        for _ in range(5):
+            w.feed(mtq, *[mtq.report(17, 22)] * 8)
+            self.assertEqual(b.buttons(MTQ_PATH), m(17, 22))
+        self.assertEqual(mtq.parses, 1)
+        w.feed(mtq, mtq.report(17, 22, axis=7))
+        self.assertEqual(b.buttons(MTQ_PATH), m(17, 22))
+        self.assertEqual(mtq.parses, 2, "an axis moved: parsed again")
+        b.close()
+
+    def test_06_a_failed_parse_keeps_the_last_state_and_is_tried_again(self):
+        mtq = mtq_dev()
+        w, b = self.found(mtq)
+        b.buttons(MTQ_PATH)
+        w.feed(mtq, mtq.report(17))
+        self.assertEqual(b.buttons(MTQ_PATH), m(17))
+        mtq.getusages = -1072627711
+        w.feed(mtq, mtq.report(17, 23))
+        self.assertEqual(b.buttons(MTQ_PATH), m(17))
+        self.assertEqual(b.errors, 1)
+        mtq.getusages = SUCCESS
+        w.feed(mtq, mtq.report(17, 23))
+        self.assertEqual(b.buttons(MTQ_PATH), m(17, 23), "the report was not remembered: parsed again")
+        b.close()
+
+    def test_06a_a_press_inside_one_batch_is_in_that_call_only(self):
+        mtq, ab6 = mtq_dev(), ab6_dev()
+        w, b = self.found(mtq, ab6)
+        b.buttons(MTQ_PATH), b.buttons(AB6_PATH)
+        w.feed(mtq, mtq.report(17), mtq.report(17, 18), mtq.report(17, 18), mtq.report(17))
+        self.assertEqual(b.buttons(MTQ_PATH), (m(17, 18), m(17)), "18 down in the middle: in order, the state last")
+        w.feed(mtq, mtq.report(17))
+        self.assertEqual(b.buttons(MTQ_PATH), m(17), "and forgotten after the call")
+        junk = bytes([18]) + bytes([0xFF] * (ab6.length - 1))
+        w.feed(ab6, ab6.report(), ab6.report(4), junk, ab6.report())  # with force feedback between
+        self.assertEqual(b.buttons(AB6_PATH), (m(4), 0))
+        w.feed(ab6, ab6.report(), junk)
+        self.assertEqual(b.buttons(AB6_PATH), 0)
+        w.feed(ab6, ab6.report(), ab6.report(5), ab6.report())      # not watched: never seen
+        self.assertEqual(b.buttons(AB6_PATH), 0)
+        b.close()
+
+    def test_06a_one_rising_edge_through_the_thread(self):
+        mtq, ab6 = mtq_dev(), ab6_dev()
+        w = self.world(mtq, ab6)
+        junk = bytes([18]) + bytes([0xFF] * (ab6.length - 1))
+
+        def each(i):
+            w.feed(mtq, mtq.report(17, 22, axis=i))
+            if i == SETTLE + 5:
+                w.feed(ab6, ab6.report(), ab6.report(4), junk, ab6.report())   # a tap inside one poll
+            elif i == SETTLE + 10:
+                w.feed(mtq, mtq.report(17, 22), mtq.report(17, 19, 22), mtq.report(17, 22))
+            else:
+                w.feed(ab6, ab6.report())
+
+        r = Steps(SETTLE + 20, each).run(w.backend)
+        self.assertEqual(r.take(), [(AB6, 4), (MTQ, 19)])
+        self.assertBalanced(w)
+
+    def test_07_the_first_report_is_the_baseline_and_a_detent_turn_one_press(self):
+        mtq = mtq_dev()
+        w = self.world(mtq)
+        rest = (17, 22, 26, 28, 30, 43, 49)
+
+        def each(i):
+            if i < SETTLE + 5:
+                w.feed(mtq, *[mtq.report(*rest)] * 3)
+            else:
+                w.feed(mtq, *[mtq.report(18, *rest[1:])] * 3)
+
+        r = Steps(SETTLE + 10, each).run(w.backend)
+        self.assertEqual(r.take(), [(MTQ, 18)])
+        self.assertBalanced(w)
+
+    def test_08_not_yet_until_the_first_report_and_the_window_from_it(self):
+        """A device that reports only on change, the knob resting on detent 2: nothing for 2 s, then its
+        first report; no press at it, and a turn after the window is one press."""
+        mtq = mtq_dev()
+        w = self.world(mtq)
+        first = polls(2)
+
+        def each(i):
+            if i == first:
+                w.feed(mtq, mtq.report(18, 22))
+            elif i == first + SETTLE + 2:
+                w.feed(mtq, mtq.report(19, 22))
+
+        b = []
+        r = Steps(first + SETTLE + 6, each).run(lambda: b.append(w.backend()) or b[0])
+        self.assertEqual(r.take(), [(MTQ, 19)])
+        self.assertEqual(r.lookups, 1, "still found: NOT_YET is not a failure")
+        self.assertEqual(len(w.opened(MTQ_PATH, GENERIC_READ)), 1)
+        self.assertBalanced(w)
+
+    def test_09_a_failed_read_releases_the_device_and_a_lookup_reopens_it(self):
+        for how in ("now", "pending"):
+            mtq = mtq_dev()
+            w = self.world(mtq)
+            drop, back = SETTLE + 3, polls(10)
+
+            def each(i, how=how, mtq=mtq, w=w):
+                if i < drop:
+                    w.feed(mtq, mtq.report(17, 22))
+                elif i == drop:
+                    if how == "now":
+                        w.feed(mtq, mtq.report(17, 22))
+                        mtq.mode = "fail"                       # the next ReadFile fails (1167)
+                    else:
+                        w.fail_pending(mtq)                     # the pending read completes with 1167
+                elif i >= back + SETTLE + 5:
+                    w.feed(mtq, mtq.report(21, 22))
+                else:
+                    mtq.mode = "now"
+                    w.feed(mtq, mtq.report(20, 22))             # the knob moved while it was gone
+
+            r = Steps(back + SETTLE + 10, each).run(w.backend)
+            self.assertEqual(r.take(), [(MTQ, 21)], how + ": detent 4 held at the reopen is a baseline")
+            self.assertEqual(len(w.opened(MTQ_PATH, GENERIC_READ)), 2, how)
+            self.assertEqual(r.lookups, 2, how)                     # the start, and 10 s on (the AB6 is missing)
+            self.assertBalanced(w)
+
+    def test_22_a_completed_read_is_followed_by_a_new_one_in_the_same_call(self):
+        mtq = mtq_dev()
+        w, b = self.found(mtq)
+        self.assertIs(b.buttons(MTQ_PATH), ri.NOT_YET)
+        self.assertEqual(mtq.reads, 1)
+        self.assertIs(b.buttons(MTQ_PATH), ri.NOT_YET, "still pending: no new read")
+        self.assertEqual(mtq.reads, 1)
+        w.feed(mtq, mtq.report(19))                                 # the pending read completes between polls
+        self.assertEqual(b.buttons(MTQ_PATH), m(19))
+        self.assertEqual(mtq.reads, 2, "taken, then a new ReadFile in the same call")
+        w.feed(mtq, mtq.report(20))
+        self.assertEqual(b.buttons(MTQ_PATH), m(20), "the state is never a poll old")
+        b.close()
+        self.assertBalanced(w)
+
+    def test_23_an_unknown_key_gives_none_and_does_nothing(self):
+        mtq = mtq_dev()
+        w, b = self.found(mtq)
+        before = list(w.calls)
+        for key in ("\\\\?\\hid#vid_dead&pid_beef#x", 12345, ("a", 1), None):
+            self.assertIsNone(b.buttons(key))
+            self.assertIsNone(b.release(key))
+        self.assertEqual(w.calls, before, "nothing called")
+        self.assertIsNone(ri.HidBackend(loader=w.loader).buttons(MTQ_PATH), "nothing held, nothing loaded")
+        b.close()
+
+
+class InOrder(FakesCase):
+    """Fix round 1 of review T188 (finding 1, with 2 and D8): the watched buttons' changes inside one
+    batch reach the thread in the order the device reported them."""
+
+    RESTING = (22, 26, 28, 30, 43, 49)
+
+    def knob(self, sequence):
+        """Settled on detent 3, then one batch passing `sequence` (4 reports each); the edges, and the
+        operator the tracker shows after them (it knew SCN before)."""
+        mtq = mtq_dev()
+        w = self.world(mtq)
+
+        def each(i):
+            if i == SETTLE + 5:
+                w.feed(mtq, *[mtq.report(d, *self.RESTING) for d in sequence for _ in range(4)])
+            else:
+                w.feed(mtq, *[mtq.report(19 if i < SETTLE + 5 else sequence[-1], *self.RESTING)] * 3)
+
+        edges = Steps(SETTLE + 12, each).run(w.backend).take()
+        t = om.Tracker()
+        t.press(MTQ, 19)
+        for device, button in edges:
+            t.press(device, button)
+        self.assertBalanced(w)
+        return [b for _, b in edges], t.model["operator"]
+
+    def test_a_quick_turn_down_ends_on_the_detent_it_rests_on(self):
+        self.assertEqual(self.knob([19, 18, 17]), ([18, 17], "GUN"))
+
+    def test_a_quick_turn_up(self):
+        self.assertEqual(self.knob([19, 20, 21]), ([20, 21], "SALV"))
+
+    def tap_batch(self, ab6, *parts):
+        out = []
+        for n, held in parts:
+            out += [ab6.report(*held)] * n
+        return out
+
+    def taps(self, batch, ring=False):
+        ab6 = ab6_dev()
+        ab6.ring = ring
+        w = self.world(ab6)
+
+        def each(i):
+            w.feed(ab6, *(batch(ab6) if i == SETTLE + 5 else [ab6.report()] * 3))
+
+        edges = Steps(SETTLE + 10, each).run(w.backend).take()
+        self.assertBalanced(w)
+        return edges
+
+    def test_a_double_tap_with_a_short_release_is_two_presses(self):
+        edges = self.taps(lambda d: self.tap_batch(d, (3, ()), (4, (4,)), (3, ()), (4, (4,)), (3, ())))
+        self.assertEqual(edges, [(AB6, 4), (AB6, 4)])
+
+    def test_a_tap_wholly_in_the_reports_a_full_queue_dropped_is_not_seen(self):
+        """The fake's ring: a pending read takes the first report alone, the queue keeps the newest 32
+        of the 50 a poll brings (the class driver's end is [verify]; HID.md §3.3 step 6)."""
+        dropped = self.taps(lambda d: self.tap_batch(d, (6, ()), (5, (4,)), (39, ())), ring=True)
+        self.assertEqual(dropped, [], "reports 7 to 11 of 50: dropped with the queue's oldest")
+        kept = self.taps(lambda d: self.tap_batch(d, (30, ()), (5, (4,)), (15, ())), ring=True)
+        self.assertEqual(kept, [(AB6, 4)], "inside the newest 32: seen")
+
+    def test_a_force_feedback_report_between_keeps_the_order(self):
+        junk = bytes([18]) + bytes([0xFF] * 33)
+        edges = self.taps(lambda d: [d.report(), d.report(24), junk, d.report(), junk, d.report(4), d.report()])
+        self.assertEqual(edges, [(AB6, 24), (AB6, 4)])
+
+
+class Releasing(FakesCase):
+    def test_10_close_at_the_thread_s_end_after_a_stop_and_after_an_exception(self):
+        mtq, ab6 = mtq_dev(), ab6_dev()
+        w = self.world(mtq, ab6)
+        Steps(5).run(w.backend)                                      # nothing ever reported: both reads pending
+        self.assertBalanced(w)
+        for path in (MTQ_PATH, AB6_PATH):
+            cancel = w.calls.index(("cancel", path))
+            fh = [h for h, r in w.handles.items() if r["kind"] == "file" and r["dev"].path == path
+                  and r["access"] == GENERIC_READ][0]
+            self.assertGreater(len(w.calls), cancel)
+            self.assertFalse(w.handles[fh]["open"])
+        waits = [i for i, c in enumerate(w.calls) if isinstance(c, tuple) and c[0] == "wait"]
+        cancels = [i for i, c in enumerate(w.calls) if isinstance(c, tuple) and c[0] == "cancel"]
+        self.assertEqual(len(cancels), 2)
+        self.assertLess(max(cancels), min(waits), "every cancel before any wait")
+
+        mtq, ab6 = mtq_dev(), ab6_dev()
+        w = self.world(mtq, ab6)
+        n = [0]
+
+        def clock():
+            n[0] += 1
+            if n[0] > 8:
+                raise RuntimeError("the loop fails")
+            return 1000.0 + n[0]
+
+        r = ri.RigReader(backend_factory=w.backend, clock=clock, sleep=lambda d: None)
+        with self.assertRaises(RuntimeError):
+            r._run(r._gen, threading.Event())
+        self.assertBalanced(w)
+
+    def test_11_release_and_close_twice_are_harmless(self):
+        mtq, ab6 = mtq_dev(), ab6_dev()
+        w = self.world(mtq, ab6)
+        b = w.backend()
+        b.find([MTQ, AB6])
+        b.buttons(MTQ_PATH)
+        b.release(MTQ_PATH)
+        b.release(MTQ_PATH)
+        self.assertIsNone(b.buttons(MTQ_PATH))
+        b.close()
+        b.close()
+        self.assertBalanced(w)
+        self.assertEqual(b.handles_opened, b.handles_closed)
+        self.assertEqual(b.find([MTQ]), {MTQ: MTQ_PATH}, "released: found and opened afresh")
+        b.close()
+        self.assertBalanced(w)
+
+    def test_20_both_cancels_before_any_wait_one_shared_limit_and_a_record_kept_whole(self):
+        mtq, ab6 = mtq_dev(), ab6_dev()
+        mtq.cancel, mtq.late = "late", 0.15
+        ab6.cancel = "never"
+        w = self.world(mtq, ab6)
+        b = w.backend()
+        b.find([MTQ, AB6])
+        self.assertIs(b.buttons(MTQ_PATH), ri.NOT_YET)
+        self.assertIs(b.buttons(AB6_PATH), ri.NOT_YET)
+        kept = b._held[AB6]
+        t0 = time.monotonic()
+        b.close()
+        took = time.monotonic() - t0
+        tail = [c for c in w.calls if isinstance(c, tuple)]
+        self.assertEqual([c[0] for c in tail], ["cancel", "cancel", "wait", "wait"], "both cancels before either wait")
+        self.assertLessEqual(w.waits[0][1], 500)
+        self.assertLessEqual(w.waits[1][1], 500 - 120, "the second wait gets what is left of one 0.5 s")
+        self.assertLess(took, 0.65)
+        self.assertEqual(ri._LEAKED, [kept], "the AB6's record kept")
+        self.assertTrue(w.handles[kept.ev]["open"], "its event handle stays open")
+        self.assertIsNotNone(kept.buf)
+        fh = [h for h, r in w.handles.items() if r["kind"] == "file" and r["dev"] is ab6 and r["access"] == GENERIC_READ][0]
+        self.assertFalse(w.handles[fh]["open"], "its file handle closed (which cancels too)")
+        self.assertEqual(w.pp_made, w.pp_freed)
+        self.assertEqual([h for h in w.open_handles() if h != kept.ev], [], "the MTQ's all closed")
+        # With MAX_LEAKED records kept, find() opens nothing.
+        ri._LEAKED.extend([object()] * (ri.MAX_LEAKED - 1))
+        w2 = self.world(mtq_dev(), ab6_dev())
+        b2 = w2.backend()
+        self.assertEqual(b2.find([MTQ, AB6]), {MTQ: None, AB6: None})
+        self.assertEqual(w2.creates, [])
+        self.assertEqual(b2.errors, 1)
+        del ri._LEAKED[1:]
+        self.assertEqual(b2.find([MTQ, AB6]), {MTQ: MTQ_PATH, AB6: AB6_PATH}, "room again")
+        b2.close()
+
+    def test_the_leak_bound_counts_the_devices_held(self):
+        """Review T188 finding 4: three records kept and one device held reach MAX_LEAKED."""
+        ri._LEAKED.extend([object()] * (ri.MAX_LEAKED - 1))
+        w = self.world(mtq_dev(), ab6_dev())
+        b = w.backend()
+        self.assertEqual(b.find([MTQ]), {MTQ: MTQ_PATH})
+        lists = w.calls.count("CM_Get_Device_Interface_List_SizeW")
+        self.assertEqual(b.find([AB6]), {AB6: None}, "3 kept + 1 held: nothing more opened")
+        self.assertEqual(w.calls.count("CM_Get_Device_Interface_List_SizeW"), lists, "not even a lookup")
+        self.assertEqual(w.opened(AB6_PATH), [])
+        self.assertEqual(b.errors, 1)
+        b.close()
+        self.assertBalanced(w)
+
+    def test_the_handle_counts_balance(self):
+        mtq, ab6 = mtq_dev(), ab6_dev()
+        w = self.world(mtq, ab6)
+        b = []
+        Steps(polls(2), lambda i: (w.feed(mtq, mtq.report(17)), w.feed(ab6, ab6.report()))).run(
+            lambda: b.append(w.backend()) or b[0])
+        self.assertEqual(b[0].handles_opened, 6, "two checks, two read handles, two events")
+        self.assertEqual(b[0].handles_opened, b[0].handles_closed)
+        self.assertGreater(b[0].batches, 0)
+        self.assertEqual(b[0].full_batches, 0, "one report a poll: never the whole queue")
+        self.assertBalanced(w)
+
+
+class TheSeam(FakesCase):
+    def test_13_the_structures_sizes(self):
+        if PTR != 8:
+            self.skipTest("64-bit Python only")
+        self.assertEqual(ctypes.sizeof(ri._HIDP_CAPS), 64)
+        self.assertEqual(ctypes.sizeof(ri._HIDP_BUTTON_CAPS), 72)
+        self.assertEqual(ctypes.sizeof(ri._OVERLAPPED), 32)
+        self.assertEqual(ctypes.sizeof(ri._HIDD_ATTRIBUTES), 12)
+        self.assertEqual(ctypes.sizeof(ri._GUID), 16)
+
+    def test_17_the_loader_is_resolved_at_the_first_find(self):
+        with no_dll() as (refuse, dlopen):
+            b = ri.HidBackend()
+            self.assertEqual(refuse.calls, [], "making one loads nothing")
+            with mock.patch.dict(os.environ):
+                os.environ.pop(ri.FENCE_ENV, None)
+                with self.assertRaises(OSError):
+                    b.find([MTQ, AB6])
+            self.assertEqual([c[0] for c in refuse.calls], ["cfgmgr32"], "the recorder, looked up at the find")
+            self.assertEqual(refuse.kw[0], {"use_last_error": True})
+            self.assertEqual(dlopen.calls, [], "and nothing else")
+        w = self.world(mtq_dev())
+        w.backend().find([MTQ])
+        self.assertEqual(sorted(n for n, _ in w.loads), ["cfgmgr32", "hid", "kernel32"])
+        self.assertTrue(all(kw == {"use_last_error": True} for _, kw in w.loads), w.loads)
+        source = Path(ri.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("windll", source, "never the shared loader")
+        self.assertNotIn("loader=ctypes", source)
+
+    def test_18_the_fakes_refuse_a_function_without_its_signature(self):
+        w = self.world(mtq_dev())
+        with mock.patch.dict(ri._SIGNATURES["kernel32"], {"CloseHandle": (wt.BOOL, [wt.DWORD])}):
+            with self.assertRaises(AssertionError):
+                w.backend().find([MTQ])
+        self.assertEqual(w.faults, ["CloseHandle called without the probe's signature"])
+        w.faults.clear()
+        w2 = self.world(mtq_dev())
+        with mock.patch.dict(ri._SIGNATURES["hid"], {"HidD_FreePreparsedData": (wt.BOOLEAN, [wt.ULONG])}):
+            with self.assertRaises(AssertionError):
+                w2.backend().find([MTQ])
+        self.assertTrue(w2.faults)
+        w2.faults.clear()
+        w3 = self.world()
+        fn = w3.dlls["kernel32"].CloseHandle
+        with self.assertRaises(AssertionError):
+            fn(5)                                                    # never given a signature
+        w3.faults.clear()
+        w4 = self.world()
+        with self.assertRaises(AttributeError):
+            w4.dlls["hid"].HidD_GetInputReport                       # a function not allowed
+        self.assertEqual(w4.faults, ["hid.HidD_GetInputReport is not an allowed function"])
+        w4.faults.clear()
+
+
+class Refuse:
+    """Stands for ctypes.WinDLL (or its _dlopen): records the call and refuses, so nothing real is ever loaded."""
+
+    def __init__(self):
+        self.calls = []
+        self.kw = []
+
+    def __call__(self, *a, **kw):
+        self.calls.append(a)
+        self.kw.append(kw)
+        raise OSError("a test may not load a DLL")
+
+
+@contextlib.contextmanager
+def no_dll():
+    """`ctypes.WinDLL` replaced by a recorder that refuses, and under it ctypes' own `_dlopen` too, so
+    that even a loader bound before the patch (the mutation `loader=ctypes.WinDLL`) loads nothing real."""
+    refuse, dlopen = Refuse(), Refuse()
+    with mock.patch.object(ri.ctypes, "WinDLL", refuse), mock.patch.object(ctypes, "_dlopen", dlopen):
+        yield refuse, dlopen
 
 
 # ---------------------------------------------------------------------------- the fence
@@ -563,9 +1758,8 @@ class TheFence(unittest.TestCase):
         self.assertEqual(os.environ.get(ri.FENCE_ENV), "1")
         self.assertTrue(ri.fenced())
 
-    def test_a_reader_with_the_default_backend_loads_nothing(self):
-        refuse = Refuse()
-        with mock.patch.object(ri.ctypes, "WinDLL", refuse):
+    def test_14_a_reader_with_the_default_backend_loads_nothing(self):
+        with no_dll() as (refuse, dlopen):
             self.assertIsInstance(ri.default_backend(), ri.FencedBackend)
             r = ri.RigReader(settle_seconds=0.05)                 # the default backend factory
             r.start()
@@ -577,18 +1771,28 @@ class TheFence(unittest.TestCase):
             finally:
                 r.stop()
                 r.join(1.0)
-        self.assertEqual(refuse.calls, [], "winmm was never loaded")
+            ri.HidBackend()                                       # made alone: nothing loaded
+        self.assertEqual(refuse.calls, [], "no DLL was loaded")
+        self.assertEqual(dlopen.calls, [])
 
-    def test_without_the_fence_the_default_is_winmm(self):
-        refuse = Refuse()
-        with mock.patch.object(ri.ctypes, "WinDLL", refuse), mock.patch.dict(os.environ):
+    def test_14_without_the_fence_the_default_is_hid(self):
+        with no_dll() as (refuse, dlopen), mock.patch.dict(os.environ):
             del os.environ[ri.FENCE_ENV]
             self.assertFalse(ri.fenced())
             b = ri.default_backend()
-            self.assertIsInstance(b, ri.WinmmBackend)
+            self.assertIsInstance(b, ri.HidBackend)
+            self.assertEqual(refuse.calls, [])
             with self.assertRaises(OSError):
-                b.find()                                          # it would load winmm: the recorder refuses
+                b.find([MTQ])                                     # it would load cfgmgr32: the recorder refuses
         self.assertEqual(len(refuse.calls), 1)
+        self.assertEqual(dlopen.calls, [])
+
+    def test_the_fenced_backend_has_the_whole_interface(self):
+        b = ri.FencedBackend()
+        self.assertEqual(b.find([AB6]), {AB6: None})
+        self.assertIsNone(b.buttons("x"))
+        self.assertIsNone(b.release("x"))
+        self.assertIsNone(b.close())
 
 
 if __name__ == "__main__":

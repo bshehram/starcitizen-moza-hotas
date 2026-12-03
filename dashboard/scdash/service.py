@@ -87,7 +87,7 @@ from .server import WINDOW_CHANGE, WINDOW_PRIVATE
 # Stage 6b-B: the game's stream, held by readouts.py. The stream's own modules stay out of this file:
 # it calls getattr, which tests/test_telemetry_path.py forbids in a file that loads one of them.
 from . import readouts as readoutslib
-# Stage M2: the rig's own buttons (winmm, read only) and the operator mode made from them.
+# Stage M2: the rig's own buttons (HID since stage H1, read only) and the operator mode made from them.
 from . import operatormode as operatorlib, riginput as riginputlib
 
 EXIT_OK, EXIT_RUNNING, EXIT_PORT, EXIT_SETUP, EXIT_SERVER = 0, 1, 2, 3, 4
@@ -152,6 +152,7 @@ READOUTS_LOG_LINES = 20                          # ... and logs at most this man
 RIG_JOIN_SECONDS = 1.0                           # stage M2: the stop waits this long for the rig's reader (it ends within a poll)
 RIG_LOG_LINES = 20                               # ... and logs at most this many condition lines per run of the game
 RIG_PRESS_WAIT_SECONDS = 0.05                    # ... and a press waiting for the loop is taken this soon
+RIG_LEAK_WORDS = "stopped reading: a read could not be cancelled, restart the service to read the devices again"
 TEMP_PREFIX = ".scdash-tmp-"                      # atomic_write's temporary files, and only theirs
 _UNREADABLE = object()                            # Service._read_data_file: the file cannot be read now
 _DAMAGED = object()                               # ... it was read and is not a JSON object
@@ -2233,7 +2234,7 @@ class Service:
         the stick's and the throttle's buttons (`riginput.RigReader`), made only in a live instance with
         `rig_input.enabled` true; a test hands one in (`given`), used whatever the mode and the setting
         say. Made, it reads nothing: its thread starts and stops in `_rig_turn`, only while the game
-        process runs. Its backend is winmm's, or the fenced one under the tests' variable
+        process runs. Its backend is `HidBackend` (stage H1), or the fenced one under the tests' variable
         (`riginput.default_backend`), so no test instance can read the real devices.
 
         The operator mode (`operatormode.Tracker`) is made in every instance; its model goes to
@@ -2259,6 +2260,7 @@ class Service:
         self._rig_entries = None         # the stream's seat_entries the last turn saw
         self._rig_condition = "idle"     # the last condition word (the log line); a first idle turn logs nothing
         self._rig_lines = 0              # condition lines logged for this run of the game
+        self._rig_leak_said = False      # the full leak list logged (once in the service's life)
 
     def _rig_model(self):
         """The operator mode for board.build and board.pick: the tracker's model (a dict replaced
@@ -2287,12 +2289,20 @@ class Service:
         stream's `seat_entries` rose (an ACTOR_ENTER_SEAT); then the presses since the last turn,
         in order. A reset comes before the turn's presses: a press made in the second before a seat
         change is lost with it, and one made right after a seat entry the stream reports late is
-        dropped by that report [verify: how late the stream reports a seat]. One guarded step."""
+        dropped by that report [verify: how late the stream reports a seat]. One guarded step.
+
+        **The game opens its devices first** (stage H1, design/modes/HID.md §3.5): the thread starts
+        only once the log session being read began after the game process appeared (the stream's
+        rule, `_ro_announced`: `follower.sessions` past `_ro_base`; with no base, a service started
+        with the game running, the log read from the top counts) and that session has logged its
+        joystick list (`state.preflight["ok"]` not None); `_rig_condition_of` says so, and the
+        gate is part of `want`, checked every turn."""
         rd = self.riginput
         if rd is None:
             return
         try:
-            want = self.game_running is True and not self._closing
+            want = (self.game_running is True and not self._closing
+                    and self._rig_condition_of() != "waiting for the game's joystick list")
             if want and not rd.running():
                 rd.start()
             elif not want and rd.running():
@@ -2323,13 +2333,20 @@ class Service:
 
     def _rig_condition_of(self):
         """One word: "off" (no reader: `why_off` says why), "idle" (the game is not running),
-        "starting" (the thread has not looked for the devices yet), "devices not found" (it looked and
-        found neither), "reading" (it reads one or both: `found` says which)."""
+        "waiting for the game's joystick list" (the game runs, and the log session that began after it
+        appeared has not logged its `Connected joystick` lines yet: the gate, HID.md §3.5), "starting"
+        (the thread has not looked for the devices yet), "devices not found" (it looked and found
+        neither), "reading" (it reads one or both: `found` says which)."""
         rd = self.riginput
         if rd is None:
             return "off"
         if self.game_running is not True:
             return "idle"
+        base = self._ro_base
+        preflight = self.reader.state.preflight
+        if ((base is not None and self.reader.follower.sessions <= base)
+                or not isinstance(preflight, dict) or preflight.get("ok") is None):
+            return "waiting for the game's joystick list"
         st = rd.status()
         if not st.get("looked"):
             return "starting"
@@ -2344,7 +2361,11 @@ class Service:
     def _rig_note(self, condition):
         """One INFO line when the condition or the devices found change: at most RIG_LOG_LINES for one
         run of the game (counted afresh when the game appears), then one line saying no more are
-        logged. Never a button state. "starting" is not logged (it lasts one poll)."""
+        logged. Never a button state. "starting" is not logged (it lasts one poll). A full leak list
+        (`_rig_detail`'s words) is logged once, as a WARNING, for the service's life."""
+        if not self._rig_leak_said and self._rig_detail() == RIG_LEAK_WORDS:
+            self._rig_leak_said = True
+            self.log.warning("rig input: %s", RIG_LEAK_WORDS)
         if condition == "starting":
             return
         if condition == "reading" or condition == "devices not found":
@@ -2366,11 +2387,15 @@ class Service:
         self.log.info("rig input: %s", word)
 
     def _rig_detail(self):
-        """A few fixed words on why, for `status`: a refused setting, the tests' fence; else None."""
+        """A few fixed words on why, for `status`: a refused setting, the tests' fence, a full leak
+        list (review T188 finding 3: reads whose cancel never completed fill `riginput._LEAKED`,
+        module-wide, and the backend then opens nothing until the service restarts); else None."""
         if self.riginput is None:
             return self._rig_refused if self._rig_why_off == "config" else None
         if self.riginput.status().get("fenced") is True:
             return "the tests' fence: no device is read"
+        if len(riginputlib._LEAKED) >= riginputlib.MAX_LEAKED:
+            return RIG_LEAK_WORDS
         return None
 
     def _rig_status(self):

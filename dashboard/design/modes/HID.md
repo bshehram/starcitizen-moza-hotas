@@ -35,8 +35,28 @@ date; **[ref]** from documentation, named; **[verify]** reasoning or an open poi
   two known limits and a hands-on check (§3.3 step 7, §7); H2's four rules (§6).
 - **Decided:** Q-H1, the user (2026-12-02, about 5:52 PM): **"Show unknown"** (§6, built as H2).
   `HidD_SetNumInputBuffers` is not in H1, the lead's decision (§3.3, D7).
-- **Next:** stage H1 (§7), from the brief `.claude/scbot/queue/T174.build.brief.md`; then the
-  hands-on check with the user, game closed; then H2.
+- **Built (stage H1, T174's build, 2026-12-02 evening), not yet reviewed:** in the worktree `HID`
+  (`changes.patch` in `.claude/scbot/notes/T174/build/`); the tests 1 to 23 of §5 pass, every
+  mutation of §5 is caught, and the measure step's figures are in §4 ("The build"). `rig_input`
+  stays off. Decided in the build (*the builder's*, open to review): the state is the newest report
+  of the one report id that holds every watched button (§3.3 step 4's "button report ids" narrowed to
+  that one); the leak list is the module's, not the backend's (a backend is dropped with its thread),
+  and `find()` opens nothing while the records kept plus the devices held reach `MAX_LEAKED`, so
+  the list never passes it; the access-0 check runs the whole description (one report id and the
+  `HidP_SetUsages` places included), and the read open runs it again.
+- **The hands-on check, done** (2026-12-02, 6:47 to 6:58 PM, game closed, the user at the rig;
+  `.claude/scbot/notes/T174/handson/RESULT.md`): every knob detent 1 to 5 and back read in order;
+  AB6 24 six of six and three of three, quick taps among them; AB6 4 four presses as four; AB6 2 (not
+  watched) read as 2. So HID usage n is the profile's button n on both devices; every batch full,
+  errors 0, handles closed. The probe makes the build's calls (review T188).
+- **Reviewed (T188, 2026-12-02, "commit after named fixes") and fixed (fix round 1, the same
+  evening):** the knob's edges in the order they happened (§3.3 steps 4, 5 and 7, D8); a full leak
+  list said in `status` and logged once (`service._rig_detail`, `RIG_LEAK_WORDS`); two tests for the
+  two mutations that survived the review; the stale text.
+- **The user's word on switching on** (2026-12-02, 6:58 PM): "if the new rig reader is optimized and
+  ready to go, we can turn it switching on", read by the lead as: on once H1 and H2 are reviewed and
+  on `main`, then a flight.
+- **Next:** H1's commit; H2; then `rig_input` on and a flight.
 - **Open:** the first run with the game running, which needs the user's OK (`HID-INPUT.md` item 8,
   T171 notes).
 
@@ -97,7 +117,7 @@ each closed:
 | --- | --- | --- | --- |
 | `find(names)` | `find()` looks for both every time | looks up **only the names given** (the devices the thread does not hold); returns `{name: key or None}` for those names; never touches a held device | (b) |
 | keys | `int` only (`isinstance(jid, int)`) | **any hashable value but None** (HID: the interface path's text; winmm's ints are gone with it, §3.6); the thread checks `key is not None`, and takes a key only for a name it asked for | (c) |
-| `buttons(key)` | a mask, or None (failed) | a mask (an `int`, bit n-1 = button n, **any number of buttons**: the MTQ's 65 fit): the newest state, **with every watched button that was down in any report since the last call**; **`NOT_YET`** (held and healthy, no state read yet); or None or anything else (the read failed: the device is lost) | (d) |
+| `buttons(key)` | a mask, or None (failed) | a mask (an `int`, bit n-1 = button n, **any number of buttons**: the MTQ's 65 fit): the newest state, **or, since fix round 1, a tuple of masks: the watched buttons at each change since the last call in the order the device reported them, the state last** (§3.3 step 5); **`NOT_YET`** (held and healthy, no state read yet); or None or anything else (the read failed: the device is lost) | (d) |
 | `release(key)` | none | the thread calls it every time it drops a device (a None, a non-int, an exception); it closes what the backend holds for that key; a key it does not hold is a no-op; it may raise (the thread counts it and goes on) | (a) |
 | `close()` | none | called once, in a `finally` at the end of `_run`, whatever ends the thread; releases every key; idempotent | (a) |
 | `fenced` | as today | as today | |
@@ -231,11 +251,27 @@ and nothing shows yet that 32 reports at 20 Hz miss presses), `HidD_FlushQueue`,
      19, and 17 is set in the resting report, as `HidP_GetUsages` says; the AB6's 4 is byte 17 bit 7,
      24 byte 20 bit 3.] Per batch: when every report's first byte is the button report id (always,
      but for the AB6 with force feedback active), each watched byte is read down the batch as one
-     slice (`batch[offset : k * len : len]`) and the distinct values ORed; otherwise report by
-     report, skipping other ids. The bits found give the batch's "seen" buttons.
-5. Return the state ORed with the batch's seen buttons (then forgotten), or `NOT_YET` while no
-   report has been taken since the open. A watched button pressed and released between two polls is
-   in one result and not the next: one rising edge in the thread, which needs no change for it.
+     slice (`batch[offset : k * len : len]`); otherwise report by report, skipping other ids.
+     **Since fix round 1 (review T188, finding 1, the lead's choice of the reviewer's preferred
+     fix):** the watched buttons of every report of the id are read in order at their places (a
+     table of the 256 values of each watched byte), the first against the newest report of the batch
+     before, and each change is kept in that order. When every watched byte holds one value down the
+     batch (`slice.count(slice[0]) == k`: at rest, and while only an axis moves) one look does for the
+     whole batch. Before the fix the slices' values were ORed into "seen" buttons, so every detent a
+     quick turn passed rose in one poll, in ascending order: 19 to 18 to 17 inside one batch gave the
+     edges 17, 18 and the indicator showed MSL while the knob rested on GUN.
+5. Return the state, or, when the watched buttons changed more than once since the last call, a
+   tuple of masks: one for each change in the order the device reported it, the state last (the
+   changes then forgotten); or `NOT_YET` while no report has been taken since the open. The state's
+   watched buttons are the newest report's, read at their places (the report `HidP_GetUsages` parses,
+   and the same bits whenever it succeeds: every run so far, errors 0); its other buttons are
+   `HidP_GetUsages`'. The thread takes each mask's rising edges in turn, so 19 to 18 to 17 gives 18,
+   then 17, and the tracker ends on GUN; a double tap with a release of a few reports between gives
+   two edges. Cost [seen 2026-12-02, `.claude/scbot/notes/T174/fix1/timing.txt`, synthetic full
+   batches for both devices over the test fakes, microseconds a poll before and after]: at rest 6.9
+   and 6.8, an axis moving 48.0 and 51.9 (mostly the fakes' `HidP_GetUsages`), force feedback between
+   12.0 and 11.9, the watched bytes moving inside the batch 7.4 and 22.1 (0.03 points of one core at
+   20 Hz, and only while a watched button moves).
 6. **What a poll sees.** At 1 kHz the queue's 32 reports are the last (or the first) 32 ms of a 50
    ms interval [verify: which end the class driver keeps when the queue is full; either way the
    gap is one piece of about 18 ms]. A press that falls wholly in that gap is missed: about 18 ms or
@@ -251,12 +287,20 @@ and nothing shows yet that 32 reports at 20 Hz miss presses), `HidD_FlushQueue`,
    handle (64 to 128, so one queue covers a whole poll), after a read-only check that the setting
    is our handle's alone (two handles, one changed, the other read) and the lead's or the user's
    word (D7).
-7. **Known limit: two presses of one button within one poll are one edge** (review T182, finding
-   8). The seen bits say only that a button was down somewhere in the batch. For the knob this is
-   harmless (it rests on its last detent); AB6 4 (gun and missile) and 24 (the laser, behind its
-   flag) are toggles in the game, so a double tap inside 50 ms flips twice in the game and once in
-   the tracker, which then shows the wrong one until the next press. Accepted *mine*: two deliberate
-   presses inside 50 ms are not a usual input [inferred]; the hands-on check (§7) tries it.
+7. **Known limit: what no read sees** (review T182 finding 8, corrected by review T188 finding 2
+   and fix round 1). Every report the read gets is looked at in order, so two taps with a release
+   between them are two edges whenever that release lies in reports the read got. What is missed is
+   what the full queue dropped: of the about 50 reports of a 50 ms poll the read gets 32 (the oldest
+   or the newest: [verify] which end the class driver keeps; the tests' fake keeps the newest), so
+   about 18 ms of each poll is never seen (more when a wake is late, step 6). A press and release
+   wholly inside that piece is not seen at all; a release wholly inside it merges two taps into one
+   edge. Before the fix the limit was larger than written: a poll counted a button as up only when it
+   was up in every report of its batch, so two taps of AB6 4 merged whenever the release between
+   them was under about 32 ms, and sometimes under about 82 ms (the reviewer's figures). AB6 4 (gun
+   and missile) and 24 (the laser, behind its flag) are toggles in the game, so a merged double tap
+   flips twice in the game and once in the tracker, which then shows the wrong one until the next
+   press. Accepted *mine*: a release under about 18 ms between two deliberate presses is not a
+   usual input [inferred].
 
 **Releasing (`release(key)`, `close()`):** every pending read being released is cancelled first
 (`CancelIoEx(h, ov)`; `close()` cancels both devices' before it waits on either, review T182 finding
@@ -402,6 +446,31 @@ quiet-PC run of `probe_d2.py` would bound it more tightly.
 is the reader's own share, **`hid` minus `off` in the same batch, at most 0.43 points** (the
 lead's 0.5 % less the quiet baseline); the 0.5 % absolute is the second test. The design's probe:
 0.302 - 0.068 = 0.234 points (batch 3), 0.557 - 0.099 = 0.458 on the busy PC (batch 2).
+
+**The build** (stage H1, T174's build) [seen 2026-12-02, 6:32 to 6:38 PM, game closed, MOZA Cockpit
+running]: the same way, four side by side, the built `riginput.HidBackend` in a real `Service` from
+an export of the worktree (`.claude/scbot/notes/T174/build/measure_hid.py`, outputs in `batch1/`):
+
+| Run | CPU, % of one core | Private working set | Reads a second | Over `off` |
+| --- | --- | --- | --- | --- |
+| No reader (`off`) | 0.052 | 23.5 MB | 0 | - |
+| A stand-in backend at 20 Hz | 0.109 | 23.6 MB | 40 | 0.057 |
+| **HID, both devices** | **0.177** | 23.7 MB | 40 | **0.125** |
+| **HID, the AB6 under product id 0xFFFF** (30 lookups in the 300 s) | **0.156** | 23.7 MB | 20 | **0.104** |
+
+**Again after fix round 1** (review T188's confirmation, 2026-12-02, 8:01 to 8:07 PM, game closed, the PC busy with another review's browser tests, 31 % average CPU): `off` 0.042, stand-in 0.083, **HID both 0.245 (0.203 over `off`)**, HID with the AB6 absent 0.078; errors 0, 12,360 of 12,392 batches full, 6 handles opened and 6 closed, the poll interval's 95th percentile 63 ms and maximum 297 ms (the busy PC). So 0.18 to 0.25 % of one core by the PC's load; nothing was pressed, so the fix's walk did not run [inferred: the difference is the load].
+
+Both under both tests (at most 0.43 points over `off`, at most 0.5 % absolute). With both devices:
+both found, one lookup, no error, 396,708 reports read (12,400 reads), 12,374 of 12,400 batches full
+(the normal case at 20 Hz), `HidP_GetUsages` 2 times. The counters this section asked for, read by
+the measure script only: the poll interval's 95th percentile 63 ms and its maximum 78 ms (the
+stand-in's the same 63 ms, max 63), so the `time.sleep` wake comes on the system tick's steps around
+the 50 ms mean (6,000 intervals in 300 s). After a stop [seen, the bare check, twice in one process]:
+the backend's own count of handles opened equals those closed (6 and 6, three for the AB6 run alone);
+the process's handle count is 3 over its value before the start while the dropped backend object is
+still referenced (its three DLL instances), back to it exactly once that object is dropped (181 to
+181 on the second cycle; the first load of the DLLs in a process keeps 2 for good); 0.0 % of one core
+over the 20 s after the stop.
 
 **Not measured:** with the game running (the user's OK first, HID-INPUT item 8); a whole flight
 session; the process after a stop (the build's measure step checks that its handles are gone). The
@@ -568,7 +637,7 @@ absent (the lookups' cost).
 | D3 (*mine*) | Settle window | 0.5 s from the first state | from the acquire (today: a late first state would make a press) | - |
 | D4 (*mine*, amended after T182) | The game gate | start once a log session that began after the game appeared has logged its joystick list (§3.5) | the joystick list alone (opened on the last session's list: T182 finding 1); none (our handle can be open before the game's) | - |
 | D7 (the lead's) | `HidD_SetNumInputBuffers` | not in H1; the change to try only if the hands-on check or the game-running run shows a missed press or late wakes (§3.3 step 6) | 64 to 128 on our handle (closes the gap; whether the setting is our handle's alone is not established) | not in H1 (the lead, 2026-12-02) |
-| D8 (*mine*) | Two presses in one poll | one edge, a known limit (§3.3 step 7) | every report parsed (2,000 parses a second while the stick moves) | - |
+| D8 (*mine*, changed in fix round 1) | Two presses in one poll | since fix round 1, every report's watched buttons in order: two presses whose release the read got are two edges; what the full queue dropped stays unseen (§3.3 step 7). Before: one edge, the batch's seen bits ORed | every report parsed (2,000 parses a second while the stick moves) | - |
 | D5 (*mine*) | `WinmmBackend` | removed | kept and carried through the interface change, never to run | - |
 | D6 (*mine*) | The cost target | the lead's 0.5 % of one core, kept: the design measured 0.29 to 0.30 % four side by side as T171 ran, 0.56 % on a busier PC six side by side | - | - |
 

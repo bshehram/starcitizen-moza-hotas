@@ -75,10 +75,11 @@ DEFAULTS = {
     # started it and its log announced it (the user's launcher variable, BUILD-HISTORY §15); false leaves
     # the stream alone whatever the game does. The port comes from the game's log, never from here.
     "telemetry": {"enabled": True},
-    # Stage M2 (design/modes/MODES.md §2): the rig's own buttons read through Windows' joystick
-    # functions, read only, while the game runs, for the operator mode. Off, and not to be switched on
-    # (the user, 2026-12-02): the winmm backend costs about 2 to 4.5 % of one core; an HID backend is
-    # the planned replacement (scdash/riginput.py). Judged alone by `rig_input_setting`.
+    # Stage M2 (design/modes/MODES.md §2): the rig's own buttons, read only, while the game runs, for
+    # the operator mode; since stage H1 read as USB HID devices (scdash/riginput.py, design/modes/HID.md),
+    # built and measured at 0.18 to 0.25 % of one core (by the PC's load, game closed). Off: switching it on waits for stage H2 and is
+    # the user's (approved 2026-12-02, once H1 and H2 are reviewed and on main, then a flight).
+    # Judged alone by `rig_input_setting`.
     "rig_input": {"enabled": False},
     # The Claude terminal panel (stage 4b-B; dashboard/STATE.md, "The terminal"). Read once, when the
     # service starts, but for `enabled`, which since stage S4 is also looked at while the service runs
