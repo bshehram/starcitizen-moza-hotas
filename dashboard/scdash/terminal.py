@@ -815,7 +815,7 @@ class Terminal:
     (`scdash-terminal-off`), never under the caller's lock."""
 
     def __init__(self, settings, root, files, stream, lead=(), log=None, clock=time.monotonic, wall=time.time,
-                 environ=None, session_class=None, enabled=True):
+                 environ=None, session_class=None, enabled=True, on_event=None):
         self.settings = dict(settings)
         self.root = Path(root)
         self.files = files
@@ -827,6 +827,8 @@ class Terminal:
         self.environ = environ
         self.session_class = session_class or Session
         self.key_mode = self.settings.get("non_ascii_keys", "utf8")
+        self._on_event = on_event                # stage R3: the recorder's marks (`_event`), or None
+        self.event_errors = 0                    # ... an on_event that raised (counted, nothing else)
         self._lock = threading.Lock()
         self._file_lock = threading.Lock()       # one writer of terminal.json at a time: the newest state
         self._state = "idle"
@@ -966,6 +968,7 @@ class Terminal:
                 self._why = ""                       # not "switched off" while on (review T112)
                 self._publish()
         # no log line here: the service logs the one line of each flip ("terminal off (was on)")
+        self._event("terminal on" if on else "terminal off")
         if record:
             self._record()
         self._poke.set()
@@ -1199,6 +1202,7 @@ class Terminal:
                 self._running_flag = True
                 self.log.info("terminal: %s %s", "continued the conversation in" if resume else "started", self._program)
         if current:
+            self._event("terminal started", {"resume": resume})
             self._record()
         self._poke.set()
 
@@ -1216,6 +1220,8 @@ class Terminal:
     def _exited(self, rec, code, seconds):
         """On the Session's finisher thread. A run that is not the current one, or that this object
         stopped, changes nothing: its state was set by the stop."""
+        self._event("terminal ended", {"code": code if isinstance(code, int) and not isinstance(code, bool) else None,
+                                       "job_empty": self._job_empty(rec)})
         token = None
         with self._lock:
             if self._run is not rec or rec.stopped or self._closing:
@@ -1233,6 +1239,28 @@ class Terminal:
             self._launch(token, False)
         else:
             self._record()
+
+    @staticmethod
+    def _job_empty(rec):
+        """Stage R3: whether the run's job held no process once it ended (the session's last figures),
+        or None when the session cannot say."""
+        try:
+            n = rec.session.stats().get("processes")
+        except Exception:                        # noqa: BLE001 - a stand-in session, or no figures
+            return None
+        return n == 0 if isinstance(n, int) and not isinstance(n, bool) else None
+
+    def _event(self, what, fields=None):
+        """Stage R3, the session recorder: `on_event(what, fields)` with a fixed word and fixed words or
+        numbers, from whatever thread made the mark. Guarded: a raise is counted in `event_errors` and
+        changes nothing this class does."""
+        cb = self._on_event
+        if cb is None:
+            return
+        try:
+            cb(what, fields or {})
+        except Exception:                        # noqa: BLE001 - a mark never changes what this does
+            self.event_errors += 1
 
     # ------------------------------------------------------------------ the stream's callbacks
 

@@ -15,7 +15,8 @@ word and the Claude panel are staged.*
 - **It stays on your PC.** It listens on 127.0.0.1 alone, so only programs on your own PC can reach
   the page, and nothing goes online.
 - **The log is enough.** Everything else is optional: the ship band (the game's telemetry stream),
-  the rig reader (the MOZA throttle and stick), the Claude terminal (Claude Code), and a plan file.
+  the rig reader (the MOZA throttle and stick), the session recorder, the Claude terminal (Claude
+  Code), and a plan file.
 
 The author runs it full screen in portrait on a 1080 x 1920 side monitor, with a MOZA stick and
 throttle; that setup is the worked example below. It works for any player on Windows, MOZA rig or
@@ -37,6 +38,7 @@ not.
 [With the game and the launcher](#with-the-game-and-the-launcher) ·
 [Telemetry](#optional-the-telemetry-stream) ·
 [Rig reader](#optional-the-rig-reader-moza-only) ·
+[Session recorder](#optional-the-session-recorder) ·
 [Claude terminal](#optional-the-claude-terminal) ·
 [Plan file](#optional-a-plan-file) ·
 [Looking back](#looking-back-timeline-and-replay) ·
@@ -246,7 +248,7 @@ sections below); without them, they say why they are idle or off.
 
 **Optional, after the install:** [the telemetry stream](#optional-the-telemetry-stream) (the ship
 band), [the Claude terminal](#optional-the-claude-terminal), [the rig reader](#optional-the-rig-reader-moza-only)
-(MOZA only) and [a plan file](#optional-a-plan-file).
+(MOZA only), [the session recorder](#optional-the-session-recorder) and [a plan file](#optional-a-plan-file).
 
 ## The screen at a glance
 
@@ -656,6 +658,7 @@ player usually changes:
 | `page.orientation` | `"auto"` | The layout (above; also in the pop-up). |
 | `telemetry.enabled` | `true` | `false` leaves the game's telemetry stream alone ([Telemetry](#optional-the-telemetry-stream)). |
 | `rig_input.enabled` | `false` | `true` reads the MOZA rig's mode buttons ([Rig reader](#optional-the-rig-reader-moza-only)). |
+| `record.enabled` | `false` | `true` keeps a recording of each run of the game ([Session recorder](#optional-the-session-recorder)). |
 | `terminal.enabled` | `false` | The Claude terminal (also in the pop-up). `terminal.program`, `terminal.brief` and the rest are in [Claude terminal](#optional-the-claude-terminal). |
 
 ### Settings file details
@@ -883,7 +886,8 @@ are. It runs only while the game runs, after the game has found its joysticks, a
 It is a guess with a stated rule, not something the game sends: a mode shows only after a press in
 the current seat, and is dropped at every seat change. A press made while another window is in front
 makes the operator part unknown until the next knob detent made with the game in front. No button or
-process id is stored or logged.
+process id is stored or logged, unless you turn on the [session recorder](#optional-the-session-recorder),
+which keeps the presses (never a process id).
 
 It is off by default. To turn it on, set this in `data/config.json`, then `stop` and `start`:
 
@@ -894,6 +898,34 @@ It is off by default. To turn it on, set this in `data/config.json`, then `stop`
 A value that cannot be used leaves the devices alone, and `data/service.log` says why, as does
 `status --json` (its `rig_input` block's `detail`); plain `status` prints no rig line then.
 `status --json`'s `rig_input` block also has what it reads. A replay never reads it.
+
+## Optional: the session recorder
+
+The dashboard can keep a recording of each run of the game, to look back on afterwards with Claude:
+the rig's presses and releases and coarse axis movement (with the rig reader on), what the dashboard
+showed (the view, the MODE word, the band, the alerts' kinds), the game's telemetry readings as they
+change (with the telemetry stream on), and the service's own marks (the game starting and stopping,
+the window opening and closing, how many keys you typed in the Claude panel, never what). One file
+per run goes in `dashboard/data/record/`, which git ignores, and nothing is sent anywhere. A
+recording never holds the wallet balance, the stream's text fields (vehicle, seat, manufacturer,
+weapon names), process ids, window titles or anything you type.
+
+A recording starts when the game starts and ends about five and a half minutes after it exits. One
+holds at most 64 MB or a million lines, and the folder keeps at most 200 recordings, 512 MB in all,
+none older than 30 days. In a test with a stand-in for the game it added under 0.1 % of one
+processor core, within the measurement's noise.
+
+It is off by default. To turn it on, set this in `data/config.json`:
+
+```json
+"record": { "enabled": true }
+```
+
+Unlike most settings, this one is also read while the service runs: `false` ends a recording at
+once, and `true` starts one when the game is running. It is not in the settings pop-up. A value that
+cannot be used leaves it off, and `data/service.log` says why, as does `status --json` (its `record`
+block's `why_off`). `status --json`'s `record` block also shows the newest recording and its counts.
+A replay never records.
 
 ## Optional: the Claude terminal
 

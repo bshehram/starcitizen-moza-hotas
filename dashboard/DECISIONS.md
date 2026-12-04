@@ -221,7 +221,9 @@ titles, HID interface paths, the wallet balance, alert ids, the stream's text fi
 tree, raw log lines, the terminal's text or keystroke timing (counts only), capture contents; the
 file name holds only a UTC time. The writer judges every line, whatever its emitter sent, by shape,
 names and path-likeness; it cannot tell a place name from a handle written in the same shape, so for
-the page's texts and the service's kinds keeping such text out is the emitter's part (stage R3).
+the page's texts and the service's kinds keeping such text out is the emitter's part (stage R3: the
+board's scrubbed words, fixed words in `svc`, and the window's and terminal's marks kept only as
+null, bools, numbers and two fixed words).
 From a recording into a tracked file (`reference/ISSUES.md`, `dashboard/CLAUDE.md`) may go the date
 and local time, the control (button number and name), the reading's words, the verdict and the
 recording's file name; never a path, a window title, a process id or a balance. Recordings go after
@@ -753,10 +755,11 @@ have enough data"; off in code and on in their config, and no pop-up switch, the
 about 12:22 PM (review T223's recommendations). The recording's contents, bounds and file rules are
 T220's design (DP-10). *Turned down:* on in the code (every clone and test instance would record),
 the raw stream, axis values at the poll rate, rows in `service.log` or the summaries. *Built so
-far* (2026-12-04): the writer and the setting (stage R1) and the rig reader's part (R2); nothing
-calls them until the service's part (R3), so nothing is recorded yet, and the MODES.md line stands
-as written until then. *Source:* T220's design (git-ignored notes); [`CLAUDE.md`][claude], "The
-session recorder".
+far* (2026-12-04): the writer and the setting (stage R1), the rig reader's part (R2) and the
+service's part (R3), so a `config.json` with the switch on records each run of the game; the MODES.md
+line holds everywhere but the recording. The reader (`scdash.py record`, R4) is not built yet.
+*Source:* T220's design (git-ignored notes); [`CLAUDE.md`][claude], "The session recorder" and "The
+session recorder in the service".
 
 **TM-16. A recording may mark a binding flown (Dec 3).** When a direct control's reading follows it
 with every precondition of the design's §7.2 met (`agreed`), the recording's reader may say the

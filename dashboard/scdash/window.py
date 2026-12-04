@@ -949,7 +949,7 @@ class GameWindow:
     LAUNCHER_LOOK_SECONDS = 5.0            # stage L1 (T191): while it is armed, a look at least this often
 
     def __init__(self, settings, live, port, pages, log, mono=None, ticket=None, hold=None, drop_ticket=None,
-                 orientation=None):
+                 orientation=None, on_event=None):
         w = settings.get("window") if isinstance(settings.get("window"), dict) else {}
         self.with_game = w.get("with_game") if w.get("with_game") in WITH_GAME else "off"
         try:
@@ -988,6 +988,8 @@ class GameWindow:
         self.drop_ticket = drop_ticket   # stage 4b-C: forgets a ticket no launch carried, or None
         self.hold = hold                 # stage 4b-C: is the terminal in use (a due close waits), or None
         self._held_due = None            # the _close_due a hold set: held while _close_due is still this
+        self._on_event = on_event        # stage R3: the recorder's marks (`_event`), or None
+        self.event_errors = 0            # ... an on_event that raised (counted, nothing else)
         self._hold_fault_said = False
         self.orientation = orientation   # T059: the page's Layout setting, live (a function), or None
         self._orientation_fault_said = False
@@ -1079,6 +1081,7 @@ class GameWindow:
                             if not held:
                                 self._note("%s, but the terminal is in use: the window stays open"
                                            % ("the RSI Launcher has exited" if why == "launcher" else "the game has exited"))
+                                self._event("window close held")
                     return
                 self._close(rec, why)
 
@@ -1132,6 +1135,18 @@ class GameWindow:
                 "after_quit": self.after_quit.status() if self.after_quit is not None else None}   # stage LW
 
     # -------------------------------------------------------------- inside
+
+    def _event(self, what, fields=None):
+        """Stage R3, the session recorder: `on_event(what, fields)` with a fixed word and fixed words or
+        numbers, from whatever thread made the mark. Guarded: a raise is counted in `event_errors` and
+        changes nothing this class does."""
+        cb = self._on_event
+        if cb is None:
+            return
+        try:
+            cb(what, fields or {})
+        except Exception:                        # noqa: BLE001 - a mark never changes what this does
+            self.event_errors += 1
 
     def _note(self, text):
         """The last decision, in words (for `status`), and one line in the log: the line first, so
@@ -1252,6 +1267,7 @@ class GameWindow:
                 self._own = {"pid": res["pid"], "created": res["created"], "name": res["name"],
                              "opened": time.time(), "label": label}
                 self._note("%s: opened the window (%s, pid %d). %s" % (why, label, res["pid"], describe(place, label)))
+                self._event("window opened")
             elif out == "opened":
                 self._note("%s: started %s (pid %d), but the window is not its own (the launch was handed to a "
                            "browser already running from the profile, or it ended): it will not be closed by the "
@@ -1287,6 +1303,7 @@ class GameWindow:
                        % (rec["label"], rec["pid"], n, "" if n == 1 else "s",
                           "after the RSI Launcher exited" if why == "launcher"
                           else "%g min after the game exited" % self.close_after))
+            self._event("window close asked", {"why": "launcher" if why == "launcher" else "game", "windows": n})
 
     # -------------------------------------------------------------- stage L1: the RSI Launcher
 
@@ -1369,6 +1386,7 @@ class GameWindow:
 
     def _launcher_exited(self):
         """Under the lock: the launcher's exit, taken once. One note, `the RSI Launcher has exited: ...`."""
+        self._event("launcher gone")
         own = self._own
         what = "the window it opened (%s, pid %d)" % (own["label"], own["pid"]) if own else None
         if own is None and not self._opening:
@@ -1433,6 +1451,7 @@ class GameWindow:
             else:
                 self._note("the window it opened (%s, pid %d) has closed, %.1f s after the close request"
                            % (rec["label"], rec["pid"], mono - rec["asked"]))
+                self._event("window closed", {"after_s": round(mono - rec["asked"], 1)})
 
 
 # ---------------------------------------------------------------------------- stage LW: the launcher's window after a quit
@@ -1481,7 +1500,7 @@ class LauncherWatch:
     GAME_GONE_SECONDS = AFTER_QUIT_GAME_GONE_SECONDS
     FRESH_SECONDS = QUIT_FRESH_SECONDS
 
-    def __init__(self, settings, live, log, launcher, game, mono=None, wall=None):
+    def __init__(self, settings, live, log, launcher, game, mono=None, wall=None, on_event=None):
         w = settings.get("window") if isinstance(settings.get("window"), dict) else {}
         self.post = w.get("close_launcher_after_quit") is True
         self.enabled = bool(live)
@@ -1495,6 +1514,20 @@ class LauncherWatch:
         self._watch = None                     # the watch that runs: {"n", "cancel", "thread"}
         self._n = 0                            # watches started
         self._last = "nothing yet" if self.enabled else "not in a replay"
+        self._on_event = on_event              # stage R3: the recorder's marks (`_event`), or None
+        self.event_errors = 0                  # ... an on_event that raised (counted, nothing else)
+
+    def _event(self, what, fields=None):
+        """Stage R3, the session recorder: `on_event(what, fields)` with a fixed word and fixed words or
+        numbers, from whatever thread made the mark. Guarded: a raise is counted in `event_errors` and
+        changes nothing this class does."""
+        cb = self._on_event
+        if cb is None:
+            return
+        try:
+            cb(what, fields or {})
+        except Exception:                        # noqa: BLE001 - a mark never changes what this does
+            self.event_errors += 1
 
     # -------------------------------------------------------------- what the service calls
 
@@ -1640,6 +1673,7 @@ class LauncherWatch:
                         return
                     posted, words = winutil.close_launcher_window(self.launcher, self.game, front["hwnd"])
                     if posted:
+                        self._event("launcher post")
                         finish("+%.2f s: asked the RSI Launcher's main window to close: %s" % (self.wall() - quit_t, words))
                         return
                     why = "the last try was refused: %s" % words

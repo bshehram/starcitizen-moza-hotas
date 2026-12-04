@@ -89,6 +89,7 @@ from .server import WINDOW_CHANGE, WINDOW_PRIVATE
 from . import readouts as readoutslib
 # Stage M2: the rig's own buttons (HID since stage H1, read only) and the operator mode made from them.
 from . import operatormode as operatorlib, riginput as riginputlib
+from . import recorder as recorderlib                       # stage R3: the session recorder
 
 EXIT_OK, EXIT_RUNNING, EXIT_PORT, EXIT_SETUP, EXIT_SERVER = 0, 1, 2, 3, 4
 
@@ -152,6 +153,14 @@ READOUTS_LOG_LINES = 20                          # ... and logs at most this man
 RIG_JOIN_SECONDS = 1.0                           # stage M2: the stop waits this long for the rig's reader (it ends within a poll)
 RIG_LOG_LINES = 20                               # ... and logs at most this many condition lines per run of the game
 RIG_PRESS_WAIT_SECONDS = 0.05                    # ... and a press waiting for the loop is taken this soon
+# Stage R3, the session recorder (T220's DESIGN.md §6): why it is off with the code's default, the
+# longest pause between turns while a recording is asked for (the live switch and the tail's end are
+# taken within it with no game running), and the terminal's keys summed into one line this often.
+REC_OFF_WORDS = "record.enabled is false in %s" % config.CONFIG_NAME
+REC_LOOK_SECONDS = 1.0
+REC_KEYS_SECONDS = 10.0
+# The only texts a mark from window.py or terminal.py may carry (`_rec_event`): fixed words.
+REC_EVENT_WORDS = frozenset({"launcher", "game"})
 RIG_LEAK_WORDS = "stopped reading: a read could not be cancelled, restart the service to read the devices again"
 TEMP_PREFIX = ".scdash-tmp-"                      # atomic_write's temporary files, and only theirs
 _UNREADABLE = object()                            # Service._read_data_file: the file cannot be read now
@@ -965,6 +974,66 @@ def replace_if_unchanged(path, data, signature):
             pass
 
 
+# The session recorder in the service (stage R3, T220's DESIGN.md §4.6, §4.7; dashboard/CLAUDE.md, "The
+# session recorder in the service").
+
+def _cell_text(cell):
+    """A band cell's or the strip's words: its `text`, or None."""
+    return cell.get("text") if isinstance(cell, dict) and isinstance(cell.get("text"), str) else None
+
+
+def iso_ms(t):
+    """Epoch seconds as UTC to the millisecond, the way Game.log writes its times: 2026-12-03T15:41:20.512Z."""
+    ms = int(round(t * 1000))
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(ms // 1000)) + ".%03dZ" % (ms % 1000)
+
+
+def page_projection(b):
+    """What the page was sent, for a `page` line (DESIGN §4.6, about 30 lookups): the view's name, its
+    auto view, rule and whether it was picked; the strip's state, place and ship words; the readouts'
+    stale and verified marks, whether the balance is shown (never the figure), the MODE cell's word and
+    parts, and the band (null when it is not drawn) as its cells' words, the four power lamps, the decoys
+    and noise figures and whether the speed is a dash (the figure is in `tel`); the alerts as kind:level
+    (never their ids, titles or texts); in Mining and Salvage the scan readings' figures. Only the
+    board's own words, which the views made from the reference tables and the log; no key outside
+    recorder.PAGE_KEYS and BAND_KEYS."""
+    b = b if isinstance(b, dict) else {}
+    v = b.get("view") if isinstance(b.get("view"), dict) else {}
+    s = b.get("strip") if isinstance(b.get("strip"), dict) else {}
+    ro = b.get("readouts") if isinstance(b.get("readouts"), dict) else None
+    sh = ro.get("ship") if ro is not None and isinstance(ro.get("ship"), dict) else None
+    mode = sh.get("mode") if sh is not None and isinstance(sh.get("mode"), dict) else {}
+    band = None
+    if sh is not None:
+        speed = sh.get("speed") if isinstance(sh.get("speed"), dict) else {}
+        band = {"fuel": _cell_text(sh.get("fuel")), "qt": _cell_text(sh.get("qt_fuel")),
+                "dash": speed.get("text") is None,
+                "gear": _cell_text(sh.get("gear")), "vtol": _cell_text(sh.get("vtol")),
+                "flight": _cell_text(sh.get("flight")), "lights": _cell_text(sh.get("lights")),
+                "lamp": _cell_text(sh.get("lamp")),
+                "power": [1 if isinstance(p, dict) and p.get("on") is True else 0
+                          for p in (sh.get("power") if isinstance(sh.get("power"), list) else [])][:8],
+                "decoys": sh.get("decoys") if isinstance(sh.get("decoys"), str) else None,
+                "noise": sh.get("noise") if isinstance(sh.get("noise"), str) else None}
+    alerts = []
+    for a in b.get("alerts") if isinstance(b.get("alerts"), list) else []:
+        if isinstance(a, dict) and isinstance(a.get("kind"), str) and a.get("level") in ("bad", "warn", "ok"):
+            alerts.append("%s:%s" % (a["kind"], a["level"]))
+    scan = None
+    model = b.get("model") if isinstance(b.get("model"), dict) else {}
+    if model.get("view") in ("mining", "salvage") and isinstance(model.get("scan"), dict):
+        scan = [r["scan"] for g in model["scan"].get("groups") or [] if isinstance(g, dict)
+                for r in g.get("rows") or [] if isinstance(r, dict) and isinstance(r.get("scan"), str)][:recorderlib.PAGE_LIST]
+    return {"view": v.get("name"), "auto": v.get("auto"), "rule": v.get("rule"), "picked": bool(v.get("picked")),
+            "state": s.get("state") if isinstance(s.get("state"), str) else None,
+            "where": _cell_text(s.get("where")), "ship": _cell_text(s.get("ship")),
+            "mode": mode.get("text"), "master": mode.get("master"), "op": mode.get("operator"),
+            "stale": ro.get("stale") is True if ro is not None else None,
+            "verified": ro.get("verified") is True if ro is not None else None,
+            "balance": ro.get("balance") is not None if ro is not None else None,
+            "band": band, "alerts": alerts[:recorderlib.PAGE_LIST], "scan": scan}
+
+
 class Service:
     def __init__(self, data_dir, log_path, settings=None, mode="live", clock=None, probe=None,
                  names=None, feeder=None, background=False, notes=(), replay_info=None,
@@ -1105,6 +1174,7 @@ class Service:
         self._run_give_up = None         # when an instance nothing can find stops trying
         self._links_logged = set()       # junctions and links already reported
         self._exit_code = EXIT_OK        # what run() returns once the loop ends
+        self._setup_record()             # stage R3: the session recorder's switch (before anything gets on_event)
         self._setup_actions()            # the actions list's start-up step, or none (SCDASH_ACTIONS)
         # Stage S4 (design/settings/S4-terminal-switch.md): the terminal's switch in force, from
         # terminal.enabled at the start (load_settings' judgment), then from the live look in a live
@@ -1124,7 +1194,8 @@ class Service:
                                             ticket=wk.make_ticket if wk else None,
                                             hold=self.terminal.busy if wk else None,
                                             drop_ticket=wk.drop_ticket if wk else None,
-                                            orientation=lambda: self.page_orientation)   # T059: the live Layout setting
+                                            orientation=lambda: self.page_orientation,   # T059: the live Layout setting
+                                            on_event=self._rec_event)                    # stage R3: the recorder's marks
         self._setup_after_quit()         # stage LW: the launcher's window after a game quit (a block of its own)
         self._setup_readouts(readouts)   # stage 6b-B: the game's stream, live with telemetry.enabled (or a test's)
         self._setup_rig(riginput)        # stage M2: the rig's buttons, live with rig_input.enabled (or a test's)
@@ -1235,6 +1306,9 @@ class Service:
                 swept += sweep_temp_files(self.paths.sessions)
             if not self._linked(self.paths.telemetry, include_self=True):    # stage 6b-B: the stream's layout
                 swept += sweep_temp_files(self.paths.telemetry)
+            rec_dir = self.paths.data / recorderlib.FOLDER                    # stage R3: the recorder's index
+            if rec_dir.is_dir() and not self._linked(rec_dir, include_self=True):
+                swept += sweep_temp_files(rec_dir)
             if swept:
                 lg.info("removed %d temporary file(s) a stopped instance left half-written", swept)
             if port_answering(self.port):
@@ -1281,8 +1355,10 @@ class Service:
                 self._last_save_at_stop()
             except Exception:                          # noqa: BLE001
                 self._error("the last save")
+            self._rec_stop()                           # stage R3: the close queued, the writer asked to end (no wait)
             self._join_readouts()                      # stage 6b-B: at most READOUTS_JOIN_SECONDS, outside the lock
             self._join_rig()                           # stage M2: at most RIG_JOIN_SECONDS, outside the lock
+            self._rec_join()                           # stage R3: at most RECORD_JOIN_SECONDS, outside the lock
             self._remove_run()
             lock.release()
             lg.info("stopped")
@@ -1596,6 +1672,7 @@ class Service:
                 return 409, {"error": "a replay has no terminal"}
             try:
                 changed = self._write_setting(key, value)
+                self._rec_mark("setting", {"key": key, "value": value})   # stage R3: a key and a value
             except SettingRefused as e:
                 return e.status, {"error": e.error}
             except OSError as e:                       # the write itself: held past 2 s, a full disk
@@ -1770,6 +1847,7 @@ class Service:
             "terminal": self._terminal_status(),
             "telemetry": self._telemetry_status(),      # stage 6b-B: never a reading value
             "rig_input": self._rig_status(),            # stage M2: never a button state
+            "record": self._rec_status(),              # stage R3: the switch and counts, never a recorded value
         }))
 
     # ------------------------------------------------------------------ the actions list (ACTIONS.md §5.5, §5.6)
@@ -1860,7 +1938,7 @@ class Service:
         self.terminal_stream.set_gate(self.term_on)    # stage S4: closed while the switch is off
         self.terminal = terminallib.Terminal(block, config.REPO_ROOT, self.private, self.terminal_stream,
                                              lead=lead, log=self.log, clock=lambda: self.mono(),
-                                             enabled=self.term_on)
+                                             enabled=self.term_on, on_event=self._rec_event)   # stage R3
         self._setup_window_key()                       # stage 4b-C
 
     def _close_terminal(self):
@@ -1910,7 +1988,9 @@ class Service:
                 raise BadRequest("d must be a text of 1 to %d characters" % TERMINAL_KEYS_MAX)
             if SURROGATES.search(d):
                 raise BadRequest("d holds a lone surrogate")
-            return self.terminal.keys(seq, d)
+            out = self.terminal.keys(seq, d)
+            self._rec_keys_in(d)                       # stage R3: counted, never the text
+            return out
         return self._terminal_route(req, ("seq", "d"), check)
 
     def _terminal_size(self, req):
@@ -2289,7 +2369,7 @@ class Service:
         elif not self._rig_enabled:
             self._rig_why_off = "config"
         else:
-            self.riginput = riginputlib.RigReader(on_press=self._wake.set)   # a press ends the loop's wait
+            self.riginput = self._rec_reader()   # a press ends the loop's wait; stage R3: the recorder's sink while on
         self.operator = operatorlib.Tracker()
         self._rig_version = 0            # moves with every change of the operator mode (a board input)
         self._rig_key = None             # (seat, ship class) the last turn saw; None before the first turn
@@ -2347,7 +2427,7 @@ class Service:
         with the game running, the log read from the top counts) and that session has logged its
         joystick list (`state.preflight["ok"]` not None); `_rig_condition_of` says so, and the
         gate is part of `want`, checked every turn."""
-        rd = self.riginput
+        rd = self._rec_follow_reader()                 # stage R3: made again when the recorder's switch changed
         if rd is None:
             return
         try:
@@ -2357,11 +2437,12 @@ class Service:
                 rd.start()
             elif not want and rd.running():
                 rd.stop()                              # never blocks; the thread ends within a poll
-            presses = rd.take()
+            presses = rd.take(with_seq=True) if self._rec_sinked else rd.take()   # R3: with its btn line's seq
             m = self._ro_model if isinstance(self._ro_model, dict) else None
             ship = m.get("ship") if m is not None and isinstance(m.get("ship"), dict) else {}
             key = (m.get("seat") if m is not None else None, ship.get("class"))
             entries = m.get("seat_entries") if m is not None else None
+            self._rec_pre_reset(want, key, entries)    # stage R3: why it would reset, for the reset line
             reset = not want
             if self._rig_key is not None and key != self._rig_key:
                 reset = True
@@ -2371,18 +2452,23 @@ class Service:
                     reset = True
                 self._rig_entries = entries
             changed = self.operator.reset() if reset else False
+            self._rec_reset(reset)                     # stage R3
             if want:
                 # task T218: the seat's lists and the master word, before the turn's presses
                 self.operator.seat, word = self._rig_seat(m, ship)
+                was = self.operator.state              # stage R3: the master line
                 changed = self.operator.master(word) or changed
+                self._rec_master(was)
                 game = self._rig_game_ids()
-                for device, button, pid in presses:
+                for device, button, pid, *seq in presses:
+                    was = self.operator.state          # stage R3: the rule line's operator before
                     if pid is not None and pid in game:
                         changed = self.operator.press(device, button) or changed
                     else:
                         changed = self.operator.outside() or changed
                         self._rig_outside += 1
                         self._rig_outside_note()
+                    self._rec_rule(seq, pid is not None and pid in game, was)
             if changed:
                 self._rig_version += 1
                 self._dirty = True
@@ -2506,12 +2592,15 @@ class Service:
         a process id."""
         st = self.riginput.status() if self.riginput is not None else {}
         found = st.get("found") or {}
-        return {"enabled": self._rig_enabled, "why_off": self._rig_why_off,
-                "running": bool(st.get("running")),
-                "found": {riginputlib.MTQ: bool(found.get(riginputlib.MTQ)),
-                          riginputlib.AB6: bool(found.get(riginputlib.AB6))},
-                "condition": self._rig_condition_of(), "detail": self._rig_detail(),
-                "outside": self._rig_outside}
+        out = {"enabled": self._rig_enabled, "why_off": self._rig_why_off,
+               "running": bool(st.get("running")),
+               "found": {riginputlib.MTQ: bool(found.get(riginputlib.MTQ)),
+                         riginputlib.AB6: bool(found.get(riginputlib.AB6))},
+               "condition": self._rig_condition_of(), "detail": self._rig_detail(),
+               "outside": self._rig_outside}
+        if "record" in st:                             # stage R3: with the recorder's sink, what each device records
+            out["record"] = st["record"]
+        return out
 
     def _stop_rig(self):
         """At the stop, right after `_closing` is set: the reader's thread asked to end. Never blocks."""
@@ -2535,6 +2624,384 @@ class Service:
         if not ended:
             self.log.warning("rig input: the reader had not ended %.0f s after the stop; stopping without waiting",
                              RIG_JOIN_SECONDS)
+
+    # ------------------------------------------------------------------ the session recorder (stage R3)
+
+    def _setup_record(self):
+        """Stage R3 (T220's DESIGN.md §4.1, §4.2, §4.5 to §4.8, §6; dashboard/CLAUDE.md, "The session
+        recorder in the service"): the switch, `record.enabled`, as `config.record_setting` judged it at
+        the start, then as the live look reads it (`_rec_take_switch`). Off (the code's default, a
+        refused block, a replay, or switched off): no `Recorder` is made or called, the rig reader gets no
+        sink and no `classify`, nothing is written and no `data/record` folder is made. On: one recording
+        per run of the game, opened when the game process appears (or at the start, or when switched on,
+        with the game running) and closed RECORD_TAIL_SECONDS after it is gone, at the next appearance
+        (which opens the next one), when switched off, at the stop. Everything this block does under the
+        main lock is a `Recorder.emit`, `open` or `close`: each only enqueues (the writer thread does the
+        disk); the stop joins the writer outside the lock for at most RECORD_JOIN_SECONDS."""
+        block = self.settings.get("record") if isinstance(self.settings.get("record"), dict) else {}
+        refused = block.get("refused") if isinstance(block.get("refused"), str) else None
+        self.recorder = None             # made at the first time the switch is on, never before
+        self._rec_on = False             # the switch in force
+        self._rec_why_off = None         # fixed words while off
+        if self.mode != "live":
+            self._rec_why_off = "a replay"
+        elif refused:
+            self._rec_why_off = refused
+            self.log.warning("recorder: off (%s)", refused)
+        elif block.get("enabled") is True:
+            self._rec_on = True
+        else:
+            self._rec_why_off = REC_OFF_WORDS
+        self._rec_asked = False          # a recording asked for (an open queued, no close since)
+        self._rec_tail = None            # when the open recording closes, the game gone (self.mono())
+        self._rec_tel = None             # the readings dict last emitted (identity: one line a new snapshot)
+        self._rec_clients = None         # the page streams last emitted
+        self._rec_session = None         # the log session last emitted (its first line's time)
+        self._rec_conds = {}             # "rig" / "stream" -> the condition word last emitted
+        self._rec_actions = False        # the actions list's start-up time emitted (once a service)
+        self._rec_keys_lock = threading.Lock()
+        self._rec_keys = [0, 0, 0]       # terminal input since the last keys line: characters, non-ASCII, astral
+        self._rec_keys_due = None        # when the keys line is due (self.mono())
+        self._rec_game = frozenset()     # the game's process ids (the reader's thread reads it: classify)
+        self._rec_dash = None            # the process id of the window the service opened, or None
+        self._rec_sinked = False         # the service's own reader was made with the recorder's sink
+        self._rec_pre = None             # (why, the tracker's state) before this turn's reset
+        self._rec_events = 0             # marks that failed (on_event from another thread): status.record.errors
+        self._rec_refused = 0            # ... and the words and texts a mark carried that were not kept: refused
+        self._rec_started = False        # the first turn with the switch on has run (the start's own open)
+        # The foreground look for the start's mark: the rig backend's read-only look (fenced under the tests).
+        self._rec_look = lambda: riginputlib.default_backend().foreground()
+
+    def _rec_reader(self):
+        """The service's own rig reader (`_setup_rig`, and again when the switch changes): with the
+        recorder's sink, `classify` and the service's log for `say` while the switch is on (riginput has
+        no logger; the service's does not propagate), without any of them while it is off."""
+        kw = dict(sink=self._rec_sink, classify=self._rec_classify, say=self.log.warning) if self._rec_on else {}
+        self._rec_sinked = self._rec_on
+        return riginputlib.RigReader(on_press=self._wake.set, **kw)
+
+    def _rec_follow_reader(self):
+        """At the top of `_rig_turn`: the service's own reader made again when its sink differs from the
+        switch (stopped first: its thread ends within a poll; the new one starts in this turn when the
+        game runs, with a settle window of its own). A reader a test handed in is left as it is.
+        Returns the reader in force."""
+        rd = self.riginput
+        if rd is None or not self._rig_own or self._rec_sinked == self._rec_on:
+            return rd
+        try:
+            rd.stop()
+        except Exception:                              # noqa: BLE001 - the stop goes on
+            self._error("stopping the rig's reader")
+        self.riginput = self._rec_reader()
+        return self.riginput
+
+    def _rec_sink(self, kind, mono_ns, fields):
+        """The rig reader's sink (its thread): one line into the open recording, or nothing."""
+        rec = self.recorder
+        if rec is not None and self._rec_asked:
+            rec.emit(kind, mono_ns, fields)
+
+    def _rec_classify(self, pid):
+        """The foreground word for a process id (the reader's thread, once a poll with an edge; never
+        blocks: two references read). "none" for no foreground window, "game" for one of the probe's
+        `game_pids` (as the last turn read them), "dash" for the window this service opened (GameWindow's
+        own record of it [verify: a browser that hands its window to another process shows as "other"]),
+        "other" for anything else when the game's ids are known, "unknown" when they are not. No id
+        leaves it."""
+        if pid is None:
+            return "none"
+        if not isinstance(pid, int) or isinstance(pid, bool):
+            return "unknown"
+        if pid == self._rec_dash:
+            return "dash"
+        game = self._rec_game
+        if not game:
+            return "unknown"
+        return "game" if pid in game else "other"
+
+    def _rec_emit(self, kind, fields):
+        """One line of the service's own (under the main lock or from a server thread): an enqueue."""
+        rec = self.recorder
+        if rec is not None and self._rec_asked:
+            rec.emit(kind, time.monotonic_ns(), fields)
+
+    def _rec_mark(self, what, fields=None):
+        """One `svc` line: `what` a fixed word, `fields` fixed words and numbers."""
+        if self._rec_asked:
+            self._rec_emit("svc", dict(fields or {}, what=what))
+
+    def _rec_event(self, what, fields=None):
+        """`on_event` for GameWindow, LauncherWatch and Terminal (their own threads): one `svc` line
+        with the word, and of the fields only null, bools, numbers and the texts of REC_EVENT_WORDS (any
+        other text, a window title say, is dropped and counted in `status.record.refused`, as the writer
+        counts what its own rules refuse: a filter working, not a fault). A mark that fails is counted in
+        `status.record.errors`. Never raises."""
+        try:
+            if not self._rec_asked:
+                return
+            if not isinstance(what, str):
+                self._rec_refused += 1
+                return
+            kept = {}
+            for k, v in (fields or {}).items():
+                if not isinstance(k, str) or k == "what":
+                    continue
+                if v is None or isinstance(v, (bool, int, float)) or (isinstance(v, str) and v in REC_EVENT_WORDS):
+                    kept[k] = v                        # a text only when it is one of the marks' own words
+                else:
+                    self._rec_refused += 1             # a window title, a path, ...: never written
+            self._rec_emit("svc", dict(kept, what=what))
+        except Exception:                              # noqa: BLE001 - a mark never reaches its caller
+            self._rec_events += 1
+
+    def _rec_open(self, why):
+        """Queue a new recording (the one open is closed first by the writer)."""
+        if not self._rec_on:
+            return
+        if self.recorder is None:
+            self.recorder = recorderlib.Recorder(self.paths.data, self.log)
+        head = {"rig": "on" if self.riginput is not None and self._rec_sinked else "off",   # the reader records here
+                "tel": "on" if self.readouts is not None else "off",
+                "tz": recorderlib.utc_offset(int(time.time() * 1000))}
+        self.recorder.open(why, head)
+        self._rec_asked = True
+        self._rec_tail = None
+        self._rec_tel = None
+        self._rec_clients = None
+        self._rec_session = None
+        self._rec_conds = {}
+        with self._rec_keys_lock:
+            self._rec_keys = [0, 0, 0]
+        self._rec_keys_due = None
+        self._rec_page()                               # the page's projection as it stands (a keyframe)
+
+    def _rec_close(self, why):
+        if self.recorder is not None and self._rec_asked:
+            self._rec_flush_keys()
+            self.recorder.close(why)
+        self._rec_asked = False
+        self._rec_tail = None
+
+    def _rec_game_appeared(self):
+        """At the top of `_game_appeared`: the recording of this run of the game (the one in its tail
+        closed first, "game appeared"). A service started with the game running opens its first one in
+        `_rec_turn` ("service started"): `start_reading` sets `game_running` without this hook."""
+        if not self._rec_on:
+            return
+        if self._rec_asked:
+            self._rec_close("game appeared")
+        self._rec_open("game appeared")
+        self._rec_mark("game appeared")
+
+    def _rec_fg_now(self):
+        try:
+            return self._rec_classify(self._rec_look())
+        except Exception:                              # noqa: BLE001 - the look failed: a word for it
+            return "unknown"
+
+    def _rec_game_gone(self):
+        """In `_game_gone`: the mark, and the tail's end set."""
+        if self._rec_asked:
+            self._rec_mark("game gone")
+            self._rec_tail = self.mono() + recorderlib.RECORD_TAIL_SECONDS
+
+    def _rec_take_switch(self, value):
+        """From the live look (`_look_at_theme`), with the judged file's object (None for a missing file,
+        which changes nothing, as for the terminal): off closes the open recording at once
+        ("switched off"); on opens one at once when the game runs. Only in a live instance."""
+        if self.mode != "live" or value is None:
+            return
+        block = config.record_setting("object", value)
+        on = block.get("enabled") is True
+        refused = block.get("refused")
+        why = refused if refused else (None if on else REC_OFF_WORDS)
+        if on == self._rec_on:
+            self._rec_why_off = None if on else why
+            return
+        if on:
+            self._rec_on, self._rec_why_off = True, None
+            self.log.info("recorder: on (was off)")
+            self._rec_follow_reader()                  # the service's own reader made again, with the sink
+            if self.game_running is True:
+                self._rec_open("switched on")
+        else:
+            self._rec_close("switched off")
+            self._rec_on, self._rec_why_off = False, why
+            self._rec_follow_reader()                  # ... and without it: no sink, no classify
+            self.log.info("recorder: off (was on)%s", " (%s)" % refused if refused else "")
+
+    def _rec_turn(self):
+        """Each turn of the loop, under its lock, after the rig's turn: the ids `classify` reads, the
+        tail's end, and while a recording is asked for: the readings (one `tel` line a new snapshot,
+        while the game runs), the page streams, the log's new session, the rig's and the stream's
+        condition words, the actions list's start-up time, the terminal's keys (a line per
+        REC_KEYS_SECONDS). Nothing of it touches the disk."""
+        if not self._rec_on:
+            return
+        try:
+            self._rec_game = self._rig_game_ids()
+            own = getattr(self.gamewin, "_own", None)     # GameWindow's own record, replaced whole
+            pid = own.get("pid") if isinstance(own, dict) else None
+            self._rec_dash = pid if isinstance(pid, int) and not isinstance(pid, bool) else None
+            mono = self.mono()
+            if self._rec_tail is not None and mono >= self._rec_tail:
+                self._rec_close("tail over")
+            if not self._rec_asked and self.game_running is True:
+                # The game runs and nothing is asked for: the service's start with the game running
+                # (its first turn), or a recording a switch-on found no game for and the game since.
+                first = not self._rec_started
+                self._rec_open("service started" if first else "game running")
+                if first:
+                    self._rec_mark("service started", {"fg": self._rec_fg_now()})
+            self._rec_started = True
+            if not self._rec_asked:
+                return
+            if self.game_running is True and self.readouts is not None:
+                r, vtol = self.readouts.readings()
+                if r is not self._rec_tel:             # a new snapshot: told by its readings dict alone
+                    self._rec_tel = r
+                    # T262's L1: the snapshot's withheld vtol beside its readings (a copy; the reader's
+                    # dict is never changed). A vtol of None is no reading, as an absent one.
+                    self._rec_emit("tel", {"r": r if r is None or vtol is None else dict(r, vtol=vtol)})
+            n = self.hub.clients
+            if n != self._rec_clients:
+                self._rec_clients = n
+                self._rec_emit("page", {"clients": n})
+            s = self.reader.state.session
+            first = s.get("start")
+            if isinstance(first, (int, float)) and not isinstance(first, bool) and first != self._rec_session:
+                self._rec_session = first
+                build = s.get("build")
+                change = int(build) if isinstance(build, str) and build.isdigit() and len(build) <= 15 else None
+                self._rec_emit("log", {"what": "session", "first": iso_ms(first), "change": change})
+            for what, word in (("rig", self._rig_condition if self.riginput is not None else None),
+                               ("stream", getattr(self, "_ro_condition", None) if self.readouts is not None else None)):
+                if word is not None and self._rec_conds.get(what) != word:
+                    self._rec_conds[what] = word
+                    self._rec_mark(what, {"cond": word})
+            if not self._rec_actions:
+                took = (self._actions.outcome or {}).get("took_ms") if self._actions is not None else None
+                if isinstance(took, (int, float)) and not isinstance(took, bool):
+                    self._rec_actions = True
+                    self._rec_mark("actions", {"took_ms": took})
+            if self._rec_keys_due is not None and mono >= self._rec_keys_due:
+                self._rec_flush_keys()
+        except Exception:                              # noqa: BLE001 - the turn goes on without the recorder
+            self._error("the recorder")
+
+    def _rec_wait(self, wait, mono):
+        """`_next_wait`: while a recording is asked for, a turn at least every REC_LOOK_SECONDS (so the
+        switch and the tail's end are taken within it with no game running); else unchanged."""
+        if not self._rec_asked:
+            return wait
+        return min(wait, REC_LOOK_SECONDS)
+
+    def _rec_keys_in(self, text):
+        """`_terminal_in` (a server thread): the characters typed, counted (never the text)."""
+        if not self._rec_asked:
+            return
+        non_ascii = sum(1 for ch in text if ord(ch) > 127)
+        astral = sum(1 for ch in text if ord(ch) > 0xFFFF) if non_ascii else 0
+        with self._rec_keys_lock:
+            k = self._rec_keys
+            k[0] += len(text)
+            k[1] += non_ascii
+            k[2] += astral
+            if self._rec_keys_due is None:
+                self._rec_keys_due = self.mono() + REC_KEYS_SECONDS
+
+    def _rec_flush_keys(self):
+        with self._rec_keys_lock:
+            n, non_ascii, astral = self._rec_keys
+            self._rec_keys = [0, 0, 0]
+            self._rec_keys_due = None
+        if n:
+            self._rec_mark("keys", {"n": n, "non_ascii": non_ascii, "astral": astral})
+
+    def _rec_page(self):
+        """In `_publish`, when the message changed (and at an open): DESIGN §4.6's projection of the
+        board, the board's own words only. Alerts as kind:level (never an id, a title or a text), the
+        balance as whether it is shown, the scan readings as their figures."""
+        if not self._rec_asked:
+            return
+        try:
+            self._rec_emit("page", page_projection(self.board))
+        except Exception:                              # noqa: BLE001
+            self._error("the recorder's page line")
+
+    def _rec_rule(self, seq, inside, was):
+        """In `_rig_turn`, after each press the rule took: its `rule` line."""
+        if not self._rec_asked:
+            return
+        st = self.operator.state
+        self._rec_emit("rule", {"seq": seq[0] if seq and isinstance(seq[0], int) else None,
+                                "take": "in" if inside else "out",
+                                "op": [was.get("operator"), st.get("operator")], "master": st.get("master")})
+
+    def _rec_master(self, was):
+        """In `_rig_turn`, after the tracker got the stream's master word: a `master` line when it switched."""
+        if self._rec_asked and was.get("master") != self.operator.state.get("master"):
+            self._rec_emit("master", {"master": self.operator.state.get("master")})
+
+    def _rec_pre_reset(self, want, key, entries):
+        """In `_rig_turn`, before its reset is decided: why it would reset (the same tests, in order:
+        the game gone, a seat or ship change, a seat entry) and the tracker's state before."""
+        if not self._rec_asked:
+            self._rec_pre = None
+            return
+        if not want:
+            why = "game gone"
+        elif self._rig_key is not None and key != self._rig_key:
+            why = "seat"
+        elif (isinstance(entries, int) and not isinstance(entries, bool) and self._rig_entries is not None
+              and entries > self._rig_entries):
+            why = "entry"
+        else:
+            why = None
+        self._rec_pre = (why, self.operator.state)
+
+    def _rec_reset(self, reset):
+        """In `_rig_turn`, after the reset: a `reset` line for a seat change or entry, and for the game
+        gone when it changed the tracker (not once a turn while it stays gone)."""
+        pre, self._rec_pre = self._rec_pre, None
+        if not reset or pre is None or pre[0] is None or not self._rec_asked:
+            return
+        why, before = pre
+        if why != "game gone" or before != self.operator.state:
+            self._rec_emit("reset", {"why": why})
+
+    def _rec_stop(self):
+        """At the stop, after the last save (not under the lock): the stop's mark, the close queued, the
+        writer asked to end. Never blocks."""
+        if self.recorder is None:
+            return
+        try:
+            self._rec_mark("service stopped")
+            self._rec_close("service stopped")
+            self.recorder.stop()
+        except Exception:                              # noqa: BLE001 - the stop goes on
+            self._error("stopping the recorder")
+
+    def _rec_join(self):
+        """At the stop, outside the lock: the writer waited for, at most RECORD_JOIN_SECONDS. One still
+        alive (a stalled disk) is left behind; the recorder says so once in the log."""
+        if self.recorder is None:
+            return
+        try:
+            self.recorder.join(recorderlib.RECORD_JOIN_SECONDS)
+        except Exception:                              # noqa: BLE001
+            self._error("waiting for the recorder")
+
+    def _rec_status(self):
+        """`status`'s `record` (DESIGN §6): the switch and the recorder's counts. No recorded value."""
+        out = {"enabled": self._rec_on, "why_off": self._rec_why_off, "open": False, "file": None, "lines": 0,
+               "bytes": 0, "dropped": 0, "errors": self._rec_events, "refused": self._rec_refused, "wakeups": 0}
+        if self.recorder is not None:
+            st = self.recorder.status()
+            out.update(open=st["open"], file=shown_path(st["file"]) if st["file"] else None, lines=st["lines"],
+                       bytes=st["bytes"], dropped=st["dropped"], errors=st["errors"] + self._rec_events,
+                       refused=st["refused"] + self._rec_refused, wakeups=st["wakeups"])
+        return out
 
     # ------------------------------------------------------------------ the loop
 
@@ -2695,6 +3162,7 @@ class Service:
             wait = min(wait, max(0.05, due - mono))
         if self.riginput is not None and self.riginput.pending():
             wait = min(wait, RIG_PRESS_WAIT_SECONDS)   # stage M2: a press is taken by a turn this soon
+        wait = self._rec_wait(wait, mono)              # stage R3: a turn a second while a recording is asked for
         # The server is looked at every turn: at least every SERVER_CHECK_SECONDS.
         return min(wait, s["process_check_seconds"], config.SERVER_CHECK_SECONDS)
 
@@ -2934,6 +3402,7 @@ class Service:
         # Stage 6b-B: the stream's gate and one sample, after the read (the gate sees what the log
         # says now) and before a catch-up's early return (so the gate follows the log while it is read).
         self._readouts_turn()
+        self._rec_turn()                               # stage R3: the recorder's emits and its tail (enqueues only; before the rig's turn, so a recording is asked for before the reader starts)
         self._rig_turn()                               # stage M2: after the stream's turn (its seat is this turn's)
         if busy:
             # Catching up on a large log (a restart mid-session): a half-read state is not sent,
@@ -2960,6 +3429,7 @@ class Service:
         return running
 
     def _game_appeared(self, now):
+        self._rec_game_appeared()                     # stage R3: this run's recording (before game_running moves)
         self.game_running = True
         self.game_since = now
         self._finalized = None
@@ -2978,6 +3448,7 @@ class Service:
 
     def _game_gone(self):
         self.log.info("the game process is gone")
+        self._rec_game_gone()                          # stage R3: the mark, and the tail's end
         self._read_to_end()
         self._end_session("the game process went away")
         self.game_running = False
@@ -3107,7 +3578,8 @@ class Service:
         `after_quit`, and its `stop()` ends a watch that runs."""
         self.after_quit = windowlib.LauncherWatch(self.settings, live=(self.mode == "live"), log=self.log,
                                                  launcher=self.launcher_process,
-                                                 game=fenced_game_name(self.settings["game_process"]))
+                                                 game=fenced_game_name(self.settings["game_process"]),
+                                                 on_event=self._rec_event)              # stage R3
         self.gamewin.after_quit = self.after_quit
         self._quit_taken = None          # (session id, log time) of the last quit looked at
 
@@ -3356,6 +3828,7 @@ class Service:
         self._take_page(page, page_given)
         if term is not None:
             self._take_terminal(*term)
+        self._rec_take_switch(None if kind == "missing" else value)   # stage R3: record.enabled, read live
 
     def _take_terminal(self, on, given, refused=None):
         """Stage S4 (design/settings/S4-terminal-switch.md, "The service"): terminal.enabled from a
@@ -3429,7 +3902,7 @@ class Service:
         an object is digested whole, as before."""
         out = {}
         for k in config.DEFAULTS:
-            if k in ("theme", "page") or k not in obj:  # both are read live (SETTINGS.md): no restart
+            if k in ("theme", "page", "record") or k not in obj:  # read live (SETTINGS.md; R3): no restart
                 continue
             val = obj[k]
             if k == "terminal" and isinstance(val, dict):
@@ -3545,6 +4018,7 @@ class Service:
         self._last_text = text
         self._last_state = state
         self.hub.publish(text)
+        self._rec_page()                               # stage R3: the page line (only when the message changed)
         self.publishes += 1
         if changed:
             self._unsaved = True
