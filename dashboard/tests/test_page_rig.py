@@ -122,7 +122,9 @@ def css_kind(classes):
 
 
 EXPECT_CSS = {"change": "em", "own": "em", "none": "none", "unbound": "unbound", "keep": "plain", "all": "plain"}
-MARKED = ("flown", "unverified", "trial")         # the statuses a row draws a mark for (app.js RIG_MARKS)
+# the statuses a row draws a mark for (app.js RIG_MARKS): Trial alone since T221 (the user, 2026-12-03:
+# the Flown and Unverified marks went; rig.json keeps every status)
+MARKED = ("trial",)
 
 
 def job_status(row, f):
@@ -151,7 +153,7 @@ FETCHES = r"""
 # stale variant or a wrong mark without a test failing. No wording is pinned: it is the generator's.
 MODE_NAME = {m["id"]: m["name"] for m in RIG["modes"]}
 FILTER_LABEL = {"all": "All", "flight": "Flight", "mining": "Mining", "salvage": "Salvage"}
-MARKS = ("flown", "unverified", "trial")         # app.js RIG_MARKS: any other status draws no mark
+MARKS = MARKED                                   # app.js RIG_MARKS: any other status draws no mark
 ARROW = {"up": "↑", "down": "↓", "left": "←", "right": "→"}
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
@@ -504,16 +506,19 @@ class RigInTheBrowser(unittest.TestCase):
         # under a filter, "not in ... mode", has no case in the rig.json of 2026-12-01)
         drawn = [row_as_drawn(r, f) for r in ROWS.values() for f in FILTERS]
         for what, n in (("one line", sum(d["line"] for d in drawn)), ("a tag", sum(bool(d["tag"]) for d in drawn)),
-                        ("a dated mark", sum(bool(d["mark"] and d["mark"][1]) for d in drawn)),
                         ("a line under it", sum(bool(d["subs"]) for d in drawn)),
                         ("an arrow", sum(bool(d["hint"]) and d["hint"][-1] in "↑↓←→" for d in drawn)),
                         ("a range", sum("–" in d["n"] for d in drawn))):
             self.assertGreater(n, 0, what)
+        # T221: no mark carries a date (a flight report's date went with the Flown mark)
+        self.assertEqual([d["mark"] for d in drawn if d["mark"] and d["mark"][1]], [])
+        self.assertTrue(any(d["mark"] for d in drawn), "the Trial mark is drawn somewhere")
 
     def test_each_row_carries_the_mark_of_the_job_it_shows(self):
         """Under each filter, every row in Find draws the mark of the job it shows, right after its words
-        (a flown, unverified or trial binding), and none for any other status (T142: the review's mutation
-        `rig-mark-dropped`, a trial mark left out, was caught by no test)."""
+        (a trial binding), and none for any other status (T142: the review's mutation `rig-mark-dropped`,
+        a trial mark left out, was caught by no test). Since T221 flown and unverified draw nothing (the
+        user's choice, 2026-12-03), though rig.json still has rows of both."""
         self.go("find")
         self.find_query("")
         seen = set()
@@ -531,7 +536,9 @@ class RigInTheBrowser(unittest.TestCase):
                 if got[rid] != want:
                     wrong.append("%s: %s, drawn %s" % (rid, want, got[rid]))
             self.assertEqual(wrong, [], f)
-        self.assertTrue({"flown", "unverified", "trial"} <= seen, "every mark is drawn somewhere: %s" % seen)
+        self.assertIn("trial", seen, "the Trial mark is drawn somewhere: %s" % seen)
+        statuses = {job_status(row, f) for row in ROWS.values() for f in FILTERS}
+        self.assertTrue({"flown", "unverified"} <= statuses, "rows the data marks flown and unverified, drawn with no mark")
 
     def test_point_click_filter_and_find_with_the_pointer(self):
         p = self.page
@@ -1850,7 +1857,12 @@ def act_dead(g, f):
 
 def act_mark(g, a):
     """The status a bound action's mark shows (ACTIONS.md §6.3): its own job's, else its variant's,
-    else its row's; None for no mark."""
+    else its row's; None for no mark (and for a status that draws none: since T221 all but trial)."""
+    s = _act_status(g, a)
+    return s if s in MARKS else None
+
+
+def _act_status(g, a):
     row = ROWS.get(a.get("row") or "")
     if a["state"] != "bound" or not row:
         return None
@@ -2136,7 +2148,9 @@ class ActionsInTheBrowser(unittest.TestCase):
         self.assertIn("Throttle · ", p.js("document.querySelector(%s).textContent" % json.dumps(sel + " .rr__h")))
         tags = p.js("Array.from(document.querySelectorAll(%s)).map((n) => n.textContent)" % json.dumps(sel + " .rr__tag"))
         self.assertEqual(tags, ["hold"])                               # its job on the AP key is the hold
-        self.assertTrue(p.js("!!document.querySelector(%s)" % json.dumps(sel + " .rmk")), "its job's mark")
+        # its job (the AP key's hold, Autoland) is flown in rig.json: no mark since T221
+        self.assertEqual(row["jobs"][[j["press"] for j in row["jobs"]].index("hold")]["status"], "flown")
+        self.assertFalse(p.js("!!document.querySelector(%s)" % json.dumps(sel + " .rmk")), "no mark for a flown job")
         text = self.open("spaceship_movement", "v_autoland")
         self.assertIn("spaceship_movement / v_autoland", text)
         p.click(sel + " .rchip")

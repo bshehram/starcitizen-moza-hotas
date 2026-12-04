@@ -1523,7 +1523,8 @@ class ShipBand(unittest.TestCase):
         """Review T136, F1 and F3 (the user's choices, 2026-12-01): the cells' side padding is 20 px at
         1920 and 24 (--s-5) in the narrow block, the band's own padding moves with it so the first
         cell's words stay at --pad, and the key has a base of 0 and no padding, so it never forces a
-        line; at 142 px or less it drops its words for the ring, at 44 px or less the ring too."""
+        line; at 142 px or less it drops its words for its icon (the ring until T221, the stale
+        triangle since: the key is drawn only while stale), at 44 px or less the icon too."""
         decl = {}
         for sel, body in rules(self.css):            # the first rule of each selector: the top-level one
             decl.setdefault(sel[0], " ".join(body.split()))
@@ -1712,6 +1713,52 @@ class LiveFigures(unittest.TestCase):
         # and they are the figures the tick writes: each made with the class
         for cls in self.LIVE[1:]:
             self.assertRegex(js, r'"%s(?: num)?"' % re.escape(cls[1:]), cls)
+
+
+class NoCheckMarks(unittest.TestCase):
+    """T221 (the user, 2026-12-03: "can we also remove that stupid 'NOT YET TESTED IN GAME' label
+    thats on SC Dashboard", then "both, labels and rings"): the page shows what things do, never
+    whether they were checked in a ship. Read as text, so a marking put back fails here without a
+    browser (test_page_browser.ChecksAreNotDrawn draws the page): no ring icon anywhere, none of the
+    old keys' words or classes, and the rig reference's marks Trial alone."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.js = strip_js_comments(read("app.js"))
+        cls.css = strip_css_comments(read("style.css"))
+        cls.html = read("index.html")
+        cls.strings = string_literals(cls.js)
+
+    def test_no_ring_icon(self):
+        self.assertNotIn("ring", self.strings, 'an icon("ring") or a mark that draws the ring')
+        self.assertNotIn('id="i-ring"', self.html, "the sprite's ring: nothing draws it")
+
+    def test_no_words_of_a_check(self):
+        for text in self.strings + [self.html]:
+            for w in ("not yet checked", "not yet confirmed", "not yet tested", "confirmed in a ship", "checked in a ship"):
+                self.assertNotIn(w, text.lower(), text[:120])
+
+    def test_no_classes_of_the_old_marks(self):
+        for cls in ("ctl__key", "ctl--unv", "ctl__mark", "fig__mark", "unverified", "unv", "rmk--flown", "rmk--unverified"):
+            with self.subTest(cls=cls):
+                self.assertFalse(any(re.search(r"(?:^|\s)%s(?:$|\s)" % re.escape(cls), s) for s in self.strings), "app.js makes ." + cls)
+                self.assertNotRegex(self.css, r"\.%s(?![\w-])" % re.escape(cls), "style.css styles ." + cls)
+
+    def test_the_page_reads_no_check_field(self):
+        """The payload keeps `verified`, a row's `status`, `kills_verified` and Cargo's `unverified`
+        (the docs and the session recorder read them): the page reads none of them. Selling's
+        `unverified` (how to read a sale's quantity) is the one still drawn."""
+        for field in (r"\.verified\b", r"\.kills_verified\b"):
+            self.assertNotRegex(self.js, field)
+        ctl = re.search(r"\n  function controlsBlock\(.*?\n  }\n", self.js, re.S)
+        self.assertIsNotNone(ctl, "the controls block's renderer")
+        self.assertNotIn("status", ctl.group(0), "a controls row's status drawn")
+        self.assertEqual(len(re.findall(r"\bm\.unverified\b", self.js)), 1, "Selling's note alone")
+
+    def test_the_rig_reference_marks_trial_alone(self):
+        m = re.search(r"const RIG_MARKS = \{(.*?)\};", self.js, re.S)
+        self.assertIsNotNone(m)
+        self.assertEqual(re.findall(r"^\s*(\w+):", m.group(1), re.M), ["trial"])
 
 
 if __name__ == "__main__":

@@ -690,6 +690,14 @@ class RigReferenceTest(unittest.TestCase):
         self.assertEqual(counts["discs"], sum(len(v["buttons"]) for v in self.doc["views"]))
 
     # ------------------------------------------------------------------ rows
+    def test_no_status_word_in_a_card_header(self):
+        """A column header is printed on the card too: no trial, unverified or flown in it (review T231;
+        the generator refuses one, `rig_doc`)."""
+        headers = [r["Header"] for card in self.src["CARDS"] for t in card["Tables"] for r in self.src[t] if "Header" in r]
+        self.assertTrue(headers, "the cards have headers: the check proves something")
+        for w in headers:
+            self.assertNotRegex(w, r"(?i)\b(trial|unverified|flown)\b", "a status word in a card header")
+
     def test_rows_match_the_card_tables(self):
         expected_ids = []
         for card in self.src["CARDS"]:
@@ -719,9 +727,13 @@ class RigReferenceTest(unittest.TestCase):
                     got = [{k: x for k, x in v.items() if k in ("mode", "text", "card")} for v in row.get("variants", [])]
                     self.assertEqual(got, vs, REGEN)
                     self.assertEqual(sorted(r.get("ScreenVariants") or {}), sorted(v["mode"] for v in vs))
-                    words = [row["text"], row["where"]] + [v["text"] for v in vs] + [j["text"] for j in row.get("jobs", [])]
+                    # the card's wording too (T221: a variant's "tractor dist + (trial)" reached the card and
+                    # the dashboard's controls lists), its Hint included (review T231: a Hint got past the
+                    # generator's check onto the card); headers: test_no_status_word_in_a_card_header
+                    words = [row["text"], row["where"]] + [v["text"] for v in vs] + [j["text"] for j in row.get("jobs", [])] \
+                        + [r["Primary"]] + [v["Text"] for v in r.get("Variants") or []] + [r.get("Hint", "")]
                     for w in words:
-                        self.assertNotRegex(w, r"(?i)\b(trial|unverified|flown)\b", "a status word in the screen wording")
+                        self.assertNotRegex(w, r"(?i)\b(trial|unverified|flown)\b", "a status word in the wording")
                     if r.get("Jobs"):
                         self.assertEqual([(j["press"], j["text"], j["actions"]) for j in row["jobs"]],
                                          [(j["Press"], j["Screen"], j["Actions"]) for j in r["Jobs"]], REGEN)

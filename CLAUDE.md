@@ -692,7 +692,7 @@ It writes the four card files into `cards/` - `MOZA_MHG_AB6_ref.png/.svg` and `M
 | `'Variants'` | *(optional)* the operator-mode alternates for that **same physical button**, built with `V('<tag>', '<text>', color)`. Keep `<text>` short (see note below). | `[V('Mine:', 'module 1', C_MINE), V('Salv:', 'focus all', C_SALV)]` |
 | `'Unbound': True` | *(optional)* renders the row grayed (rest positions, reserved levers, absent axes). | rocker center `22`, levers `57-62` |
 | `'Header'` | A row that is actually a section header inside a column (no badge). | `{'Header': 'AXES'}` |
-| `'Screen'` | The primary function in whole words, for the dashboard (never printed). No status word in it. | `'Cycle sub-targets forward'` |
+| `'Screen'` | The primary function in whole words, for the dashboard (never printed). No status word in it, nor in any other wording of the row or a column header: the generator refuses trial, unverified and flown in `Screen`, `Where`, `ScreenVariants`, a job's `Screen`, `Primary`, `Hint`, a variant's text and `Header` (the card's wording since T221, 2026-12-03). | `'Cycle sub-targets forward'` |
 | `'Where'` | Where the control is, in words, for the dashboard. Every row has one. | `'Right hat up'` |
 | `'Group'` | The physical control the row belongs to, as §3 names it; a hat's five rows share one. | `'right hat'` |
 | `'ScreenVariants'` | *(with Variants)* the screen wording of each variant, keyed by mode. | `{'mining': 'Activate mining module, slot 1'}` |
@@ -762,7 +762,9 @@ so the page can be built from fields alone. Every field is described in
   (`When`). One exception: toggle A's two rows (js2 25, 26) carry no `When` although the docs date
   their confirmation (2026-12-02), because the date beside the mark pushed the dials page's rows out
   of sight at 1920x1080 with the terminal and the band on; the user kept them undated on 2026-12-02
-  (`dashboard/DECISIONS.md` RG-3). The test checks that every quote occurs exactly once in this file and
+  (`dashboard/DECISIONS.md` RG-3). That reason is history: since T221 (2026-12-03, `dashboard/DECISIONS.md`
+  VW-10) the page draws no Flown mark and no date beside one, so the exception changes nothing on
+  screen, and the data keeps it. The test checks that every quote occurs exactly once in this file and
   `reference/ISSUES.md` together, in the place named, as whole sentences: it starts where a sentence starts (not after a colon
   or a mid-line dash) and ends where one ends. Whether a quote uses a word of its status
   (`STATUS_WORDS`, and `MODE_WORDS` for `MAPS`) is advisory: the generator prints a warning, and

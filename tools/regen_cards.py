@@ -460,13 +460,13 @@ MHG_R = [
      'Screen': 'Gimbal lock on / off', 'Where': 'Right hat press', 'Group': 'right hat', 'Actions': ['v_weapon_gimbals_state_toggle'],
      'VariantActions': {'salvage': ['v_salvage_reset_gimbal']},
      'ScreenVariants': {'salvage': 'Reset the salvage gimbal to center'}},
-    {'Label': '17', 'Primary': 'Scan angle + (narrows)', 'Variants': [V('Salv:', 'tractor dist + (trial)', C_SALV)],
+    {'Label': '17', 'Primary': 'Scan angle + (narrows)', 'Variants': [V('Salv:', 'tractor dist +', C_SALV)],
      'Screen': 'Increase the scanning angle (narrows the scan cone)', 'Where': 'Lower hat up', 'Group': 'lower hat', 'Actions': ['v_inc_scan_focus_level'],
      'VariantActions': {'salvage': ['tractor_beam_vehicle_increase_distance']},
      'ScreenVariants': {'salvage': 'Vehicle tractor beam: push the held object further out'}},
     {'Label': '18', 'Primary': 'Activate scanning (hold)',
      'Screen': 'Scan the target under the reticle (hold)', 'Where': 'Lower hat right', 'Group': 'lower hat', 'Actions': ['v_scanning_trigger_scan']},
-    {'Label': '19', 'Primary': 'Scan angle - (widens)', 'Variants': [V('Salv:', 'tractor dist - (trial)', C_SALV)],
+    {'Label': '19', 'Primary': 'Scan angle - (widens)', 'Variants': [V('Salv:', 'tractor dist -', C_SALV)],
      'Screen': 'Decrease the scanning angle (widens the scan cone)', 'Where': 'Lower hat down', 'Group': 'lower hat', 'Actions': ['v_dec_scan_focus_level'],
      'VariantActions': {'salvage': ['tractor_beam_vehicle_decrease_distance']},
      'ScreenVariants': {'salvage': 'Vehicle tractor beam: pull the held object closer'}},
@@ -1496,8 +1496,10 @@ def rig_doc(images, pin=True):
         dev = card['Device']
         for t in card['Tables']:
             for r in tables[t]:
-                if 'Label' not in r:
-                    continue                                    # a column header on the card
+                if 'Label' not in r:                            # a column header on the card
+                    if re.search(r'\b(trial|unverified|flown)\b', r.get('Header', ''), re.I):
+                        problems.append('%s header %r: a status word in the wording' % (dev, r.get('Header')))
+                    continue
                 label, control = r['Label'], '%s %s' % (dev, r['Label'])
                 nums = label_numbers(label)
                 buttons = sorted(nums) if nums else []
@@ -1518,10 +1520,14 @@ def rig_doc(images, pin=True):
                 if sorted((r.get('ScreenVariants') or {})) != sorted(vmodes) or not r.get('Screen') \
                         or not r.get('Where') or not r.get('Group'):
                     problems.append('%s: Screen, Where, Group or ScreenVariants missing' % control)
+                # the card's wording too (T221: "tractor dist + (trial)" was a variant's Text, on the
+                # card and in the dashboard's controls lists), its Hint included (review T231); a
+                # header's is checked above
                 words = [r.get('Screen', ''), r.get('Where', '')] + list((r.get('ScreenVariants') or {}).values()) \
-                    + [j['Screen'] for j in r.get('Jobs') or []]
+                    + [j['Screen'] for j in r.get('Jobs') or []] + [r.get('Primary', '')] \
+                    + [v.get('Text', '') for v in r.get('Variants') or []] + [r.get('Hint', '')]
                 if any(re.search(r'\b(trial|unverified|flown)\b', w, re.I) for w in words):
-                    problems.append('%s: a status word in the screen wording' % control)
+                    problems.append('%s: a status word in the wording' % control)
 
                 acts = []
                 for inp in inputs:

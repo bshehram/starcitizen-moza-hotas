@@ -346,18 +346,38 @@ class ReferenceTables(unittest.TestCase):
                     self.assertIn(label, cards.get(dev, {}), '%s is not on the cards' % ref)
         out = self.t['controls']['modes']
         self.assertEqual(set(out), set(hand['modes']))
+        # the generator's own result, made now from the hand file and the card tables (no game file
+        # read), is the committed table: before, a press row's wording (`card_text`'s press branch) and
+        # `press` copied into the items were held only by the committed file (review T231)
+        self.assertEqual(import_generator().build_controls(hand), out)
         tags = {'mining': 'Mine:', 'salvage': 'Salv:', 'missile': 'Msl:'}
         for mode, m in out.items():
+            self.assertEqual([it.get('press') for it in m['items']], [it.get('press') for it in hand['modes'][mode]['items']], mode)
             for it in m['items']:
                 for p in it['parts']:
                     with self.subTest(mode=mode, control=p['control']):
                         dev, _, label = p['control'].partition(' ')
                         row = cards[dev][label]
                         self.assertEqual(p['primary'], row['Primary'])
-                        self.assertIn(p['text'], [row['Primary']] + [x['Text'] for x in row.get('Variants') or []
-                                                                     if x['Tag'] in tags.values()])
+                        if it.get('press'):
+                            # one press of a key that does two things: that job's own words (T221)
+                            self.assertEqual(p['text'], next(j['Screen'] for j in row.get('Jobs') or [] if j['Press'] == it['press']))
+                        else:
+                            self.assertIn(p['text'], [row['Primary']] + [x['Text'] for x in row.get('Variants') or []
+                                                                         if x['Tag'] in tags.values()])
                 self.assertIn(it['src'], SRC)
                 self.assertIn(it.get('status', 'flown'), ('flown', 'unverified', 'trial'))
+
+    def test_no_two_controls_of_a_mode_say_the_same(self):
+        """T221 (the README review T219 saw it in a published image): Cargo listed the AP key twice,
+        hold and tap, with the same words, because the hand file lists a key once per press only to
+        give each job its own status and both rows took the key's joint wording. Each row of a mode's
+        strip says something of its own."""
+        for mode, m in self.t['controls']['modes'].items():
+            with self.subTest(mode=mode):
+                texts = [it['text'] for it in m['items']]
+                self.assertEqual(sorted(texts), sorted(set(texts)), 'two rows with the same words')
+                self.assertEqual(len({it['where'] for it in m['items']}), len(m['items']), 'two rows with the same place')
 
     # ------------------------------------------------------------------ refining (places and methods)
     def test_refinery_places_and_methods(self):
@@ -1076,6 +1096,11 @@ class CardTablesInTheHash(unittest.TestCase):
         text = self.edit_in('MHG_R', r"V\('(?:Mine|Salv):', '([^'\\]+)'", lambda s: s + ' (edited)')
         self.assertNotEqual(self.hash_of(text), self.br.inputs_hash())
 
+    def test_a_changed_job_moves_it(self):
+        """A key's job wording is what its press rows in controls.json say (T221): the AP key's hold."""
+        text = self.edit_in('MTQ_L', r"\{'Press': 'hold', 'Screen': '([^'\\]+)'", lambda s: s + ' (edited)')
+        self.assertNotEqual(self.hash_of(text), self.br.inputs_hash())
+
     def test_fields_controls_json_does_not_read_do_not_move_it(self):
         """Only CARD_FIELDS (and the variants' VARIANT_FIELDS) count: a row's screen wording, place or
         actions, or a variant's color, is not what controls.json is made from."""
@@ -1093,7 +1118,7 @@ class CardTablesInTheHash(unittest.TestCase):
         variant's only from VARIANT_FIELDS, the lists read_card_tables cuts rows to and card_bytes
         hashes: a new key read there must be added to them, or the hash would miss its edits."""
         tree = ast.parse((REF / 'build_reference.py').read_text(encoding='utf-8'))
-        read = {'row': set(), 'v': set()}
+        read = {'row': set(), 'v': set(), 'j': set()}
         for fn in [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('build_controls', 'card_text')]:
             for node in ast.walk(fn):
                 if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and node.value.id in read \
@@ -1103,12 +1128,15 @@ class CardTablesInTheHash(unittest.TestCase):
                         and isinstance(node.func.value, ast.Name) and node.func.value.id in read and node.args \
                         and isinstance(node.args[0], ast.Constant):
                     read[node.func.value.id].add(node.args[0].value)
-        self.assertTrue({'Primary', 'Hint', 'Variants'} <= read['row'], read)     # the walk found the reads
+        self.assertTrue({'Primary', 'Hint', 'Variants', 'Jobs'} <= read['row'], read)     # the walk found the reads
+        self.assertTrue({'Press', 'Screen'} <= read['j'], read)
         self.assertLessEqual(read['row'], set(self.br.CARD_FIELDS))
         self.assertLessEqual(read['v'], set(self.br.VARIANT_FIELDS))
+        self.assertLessEqual(read['j'], set(self.br.JOB_FIELDS))
         rows = [r for d in self.br.read_card_tables().values() for r in d.values()]
         self.assertLessEqual({k for r in rows for k in r}, set(self.br.CARD_FIELDS))
         self.assertLessEqual({k for r in rows for v in r.get('Variants') or [] for k in v}, set(self.br.VARIANT_FIELDS))
+        self.assertLessEqual({k for r in rows for j in r.get('Jobs') or [] for k in j}, set(self.br.JOB_FIELDS))
 
 
 if __name__ == '__main__':

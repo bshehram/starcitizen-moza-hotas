@@ -216,6 +216,10 @@ the docs. One exception to "absent = no date": toggle A's two rows, js2 25 and 2
 the mark put 23 px of the dials page's rows out of sight at 1920x1080 with the terminal and the ship
 band on (T163); the user kept them undated on 2026-12-02 (`DECISIONS.md` RG-3; it was OP-5).
 
+The page draws only `trial`'s mark (since T221, 2026-12-03, the user's choice, `DECISIONS.md`
+VW-10): `flown` and `unverified`, and `status_when`, stay in the file for the docs, the tests and the
+session recorder, and draw nothing, in the rows, the Actions list and the key alike.
+
 ## Guarantees the test makes
 
 Every input `MOZA.xml` binds has a row; every row not `unbound` names a bound input, and an

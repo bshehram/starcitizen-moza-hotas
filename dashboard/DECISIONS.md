@@ -32,7 +32,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 1. [Scope and platform](#1-scope-and-platform): SP-1 to SP-6
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-9
-4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-9
+4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-10
 5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-9
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-10
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
@@ -290,6 +290,40 @@ the title, the why and the do, and three 24-character labels lost "not detected"
 "Not checked" (longer, and the cell's label already says what is off). *Source:* [`STATE.md`][state],
 "`preflight`".
 
+**VW-10. The page shows what things do, never whether they were checked in a ship (Dec 3).** The
+user, about 11:58 AM: "can we also remove that stupid 'NOT YET TESTED IN GAME' label thats on SC
+Dashboard"; asked which, they chose both, labels and rings: the ship band's key "Not yet checked in
+a ship" with its ring, and the controls lists' key "not yet confirmed in a ship" with the ring on
+each row it named (the row's dimmer words went with it). The other marks of the same kind went too:
+the ring on Cargo's drop-offs and on its "This stop" caption, Cargo's foot note that hauling had not
+been checked against a real haul, and the ring after Combat's "Destroyed". In the rig reference the
+Flown and Unverified marks went, with their dates and their two entries in its key, and Trial stays,
+a fact about the profile. The card wording of the Golem OX's trial tractor binding lost its
+"(trial)", on the printed cards too (the cards' rule: no status word in the wording; the generator
+and `test_rig.py` now refuse the words trial, unverified and flown in every wording of a card row,
+the card's `Primary`, `Hint` and variant texts as well as the screen's, and in the cards' column
+headers; `Hint` and headers since the review T231; other phrasing is not caught). The band's key now shows
+only "No new readings" with the triangle, when the stream has gone quiet; otherwise the band ends
+at its last cell, as it did when every reading was checked, and its line counts are unchanged (1 at
+1920 px, 2 at 1080). The statuses stay in the data and the docs (`telemetry_readings.VERIFIED`,
+`operatormode.CHECKED` and `TOGGLE_REPORTED`, `readouts.MASTER_RULE_CHECKED`, `STATUS` in
+`tools/regen_cards.py`, `controls.hand.json`, and the payload's `verified`, `status`,
+`kills_verified`, `unverified` and `stops[].verified`), for the docs, the tests and the session
+recorder being designed (T220). Selling's note that a sale's quantity is given as logged stays: it
+says how to read a figure. In the same build (T221) three faults the README review T219 saw in the
+published images were fixed: a control's name and job were cut short in portrait (Combat's "Left
+wing 1 / 2 / 3" lost its third job, and three of Cargo's rows were cut), and Idle's "aUEC from
+sales" too (now they wrap); and Cargo listed the AP key twice with the same words, because the hand
+file lists a key once per press only to give each job its own status (each row now says its own
+job, from the card's `Jobs`). Cargo's note was reworded for any player as well, in the payload ("the
+project's record of the user's logs"). *Who:* the user: the band's and the controls' labels and
+rings (about 11:58 AM), and the rig reference's marks (about 12:20 PM); the lead: Cargo's and
+Combat's marks, the "(trial)" wording and the three fixes, each the builder's recommendation.
+*Turned down:* keeping Cargo's note, reworded; merging the AP key's two rows into one (it would lose
+a status of the data); letting the band's cells take the key's room (it would change every cell's
+look). *Source:* `.claude/scbot/queue/T221.brief.md` (git-ignored); [`CLAUDE.md`][claude], "The
+ship band and the balance" and "The page (stage 3)".
+
 ## 5. The page and its look
 
 **PG-1. "Good and modern": direction B, "Avionics".** Three directions were mocked up as real HTML
@@ -490,7 +524,8 @@ beside the check is lost, and the docs keep the date. Shown, it put 23 px of row
 dials page out of sight at 1920x1080 with the terminal and the ship band on, under Flight, Mining and
 Salvage (`test_page_rig.RigLayoutWithTheBand.test_every_row_in_sight_with_the_band_and_without`
 fails); the same figure means the dials page has less than 23 px to spare in that shape, so a taller
-band would push its rows out of sight too. *Who:* Claude's design, tightened by two reviews of the rig
+band would push its rows out of sight too. Since VW-10 (Dec 3) the page draws no Flown mark and no
+date beside one, so the exception changes nothing on screen; the data keeps it. *Who:* Claude's design, tightened by two reviews of the rig
 data; toggle A undated, T163's builder, kept by the lead, then by the user, Dec 2, about 4:32 PM (the
 recommendation; it was OP-5). *Turned down:* the date shown, with the dials page scrolling in that
 shape (as Grip front does by decision, [PASS.md, "Decisions"][passd], D1) or the layout given room.
@@ -637,8 +672,8 @@ that during many combinations of knob and stick-toggle presses, at some point th
 reflect the game ("i did alot of combos of button presses and i just noticed that at some point the
 SC dashboard did not reflect correctly"); the case is not pinned down (their closest guess: the
 toggle with the knob on Scan or Mining), under investigation in task T216. A split of the operator
-check by the press that set the mode was proposed, not built. While MAIN holds the ring that costs
-nothing on the page; a test fails the day MAIN goes into `VERIFIED` with the toggle not settled (`operatormode.TOGGLE_REPORTED`, review T212). *Who:* the checks, the user's report;
+check by the press that set the mode was proposed, not built. While MAIN keeps `verified` false
+that costs nothing on the page (since VW-10 the page draws no ring for it at all); a test fails the day MAIN goes into `VERIFIED` with the toggle not settled (`operatormode.TOGGLE_REPORTED`, review T212). *Who:* the checks, the user's report;
 the flag and its reach, Claude's design (T209, from the lead's brief). *Source:*
 [`design/modes/MODES.md`][modesd] §2, "Checked in a ship"; [`CLAUDE.md`][claude], "Settled since
 stage 5".

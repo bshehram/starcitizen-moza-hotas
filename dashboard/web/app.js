@@ -568,8 +568,10 @@
      redrawn only when it differs from the last one drawn (compared as JSON), cell by cell with the nodes kept, so a speed that changes every second does
      not rebuild the row; nothing here runs on the tick. QT's row in the H2 cell (stage 6b-D) is
      made with the cells and only shown or hidden. The MODE cell (stage M3) is the band's first,
-     always drawn while the band is: the block's word, or the dimmed dash; the service decides
-     whether the key's ring stays (`verified` follows the readings the band shows). Since M3's rework
+     always drawn while the band is: the block's word, or the dimmed dash. The key at the band's end
+     says only "No new readings", with the triangle, while the block is stale; the block's `verified`
+     is not drawn (T221, DECISIONS VW-10: the page shows what things do, never whether they were
+     checked in a ship). Since M3's rework
      (design/modes/MODE-CELL.md, the user's choice AB) two cells hold two rows each, in the H2 cell's
      form: Flight is a row under MODE in the first cell, and VTOL a row under Gear, shown and hidden
      as QT's is, so the band keeps the line counts it had before MODE came. A row (`rd__row`, a span
@@ -580,7 +582,6 @@
   const RO_FIGURE = /^\d{1,3}(?:,\d{3}){0,5}$/;       // "48", "1,236", "999,999,999,999"
   const RO_PERCENT = /^\d{1,3}%$/;                     // "99%"
   const RO_WORD_MAX = 24;                              // the block's words ("Decoupled", "m/s", "Main", "SCM/GUN") are short
-  const RO_KEY_UNCHECKED = "Not yet checked in a ship";
   const RO_KEY_STALE = "No new readings";
   const RO_DASH = "–";
   const roUi = { bal: $("b-bal"), balV: $("s-bal"), band: $("band") };
@@ -678,8 +679,9 @@
     c.pwr.cell = cell("rd--pwr", "Pwr", c.pwr.lamps, c.pwr.dash);
     c.decoys = figure("rd--decoys", "Decoy");
     c.noise = figure("rd--noise", "Noise");
-    c.key = { ring: icon("ring"), warn: icon("warn"), t: h("span", "rd__k") };
-    c.key.cell = h("span", "rd rd--key", c.key.ring, c.key.warn, c.key.t);
+    c.key = { warn: icon("warn"), t: h("span", "rd__k", RO_KEY_STALE) };
+    c.key.cell = h("span", "rd rd--key", c.key.warn, c.key.t);
+    c.key.cell.title = RO_KEY_STALE;
     roUi.band.append(c.mode.cell, c.fuel.cell, c.speed.cell, c.gear.cell,
                      c.lights.cell, c.lamp.cell, c.pwr.cell, c.decoys.cell, c.noise.cell, c.key.cell);
     return c;
@@ -747,15 +749,9 @@
     }
     roValue(c.decoys.v, c.decoys.t, roForm(sh.decoys, RO_FIGURE));
     roValue(c.noise.v, c.noise.t, roForm(sh.noise, RO_FIGURE));
-    // The key: stale wins over unchecked; none when checked and fresh
-    const key = stale ? RO_KEY_STALE : block.verified === true ? null : RO_KEY_UNCHECKED;
-    show(c.key.cell, !!key);
-    if (key) {
-      setText(c.key.t, key);
-      if (c.key.cell.title !== key) c.key.cell.title = key;
-      roShow(c.key.ring, !stale);
-      roShow(c.key.warn, stale);
-    }
+    // The key: "No new readings" with the triangle while stale, else none (the line then ends at its
+    // last cell); the block's `verified` is never drawn (T221)
+    show(c.key.cell, stale);
   }
 
   // ---------------------------------------------------------------- the switcher
@@ -973,12 +969,6 @@
       }
       ui.view.classList.toggle("is-over", overflows());
     }
-    // A key explains marks on screen: the controls' "not yet confirmed" shows only while a row
-    // that carries the ring is still drawn (the cuts above can drop every one of them).
-    for (const k of ui.host.querySelectorAll(".ctl__key")) {
-      const pane = k.closest(".ctl");
-      show(k, !!(pane && pane.querySelector(".ctl--unv:not(.is-cut)")));
-    }
   }
   /* A row of large figures (the Mining view's scan readings) shares one size: the stylesheet's,
      or less when one of them is wider than its column, never under 18 px. */
@@ -1122,24 +1112,21 @@
                h("span", "obj__n", st === "done" ? icon("check") : two(i + 1)),
                h("span", "stop__kind", s.kind === "pickup" ? "Pick up" : "Drop off"),
                h("span", "stop__what", t("b", "stop__place", s.place || "A stop"), s.item ? t("span", "stop__item", s.item) : null),
-               amount ? h("span", "stop__scu num", amount, h("small", "", " SCU")) : null,
-               s.verified === false ? icon("ring", "unv") : null);
+               amount ? h("span", "stop__scu num", amount, h("small", "", " SCU")) : null);   // `verified` not drawn (T221)
     }));
   }
 
-  /* The controls strip: the handful of stick and throttle controls for this mode. A control not
-     yet confirmed in a ship (unverified, trial) is marked quietly. */
+  /* The controls strip: the handful of stick and throttle controls for this mode, each control's
+     name and job whole (they wrap: T221, the README review saw a third job and two names cut in
+     portrait). What they do, never whether they were checked in a ship: the rows' `status` is not
+     drawn (T221, DECISIONS VW-10). */
   function controlsBlock(c, prio) {
     return B("ctl", "ctl frame", c, (d) => {
-      const anyUnv = d.items.some((x) => x.status === "unverified" || x.status === "trial");
       const n = h("div", "",
                   h("h2", "ctl__title cap", icon("stick"), h("span", "", d.title),
-                    moreLine("span", "ctl__more", "below", 0),       // how many controls the fit dropped, in the head: no line of its own
-                    anyUnv ? h("span", "ctl__key", icon("ring"), "not yet confirmed in a ship") : null),
+                    moreLine("span", "ctl__more", "below", 0)),      // how many controls the fit dropped, in the head: no line of its own
                   h("dl", "ctl__list", d.items.map((x, i) => {
-                    const item = h("div", "ctl__item" + (x.status === "unverified" || x.status === "trial" ? " ctl--unv" : ""),
-                                   t("dt", "", x.where), t("dd", "", x.what, 2),
-                                   x.status === "unverified" || x.status === "trial" ? icon("ring", "ctl__mark") : null);
+                    const item = h("div", "ctl__item", h("dt", "", x.where || ""), h("dd", "", x.what || ""));
                     // past the first CTL_KEEP, a control is the first thing a crowded view drops
                     return i >= CTL_KEEP ? countRow(item, 7) : item;
                   })));
@@ -1166,7 +1153,7 @@
 
   function fig(capText, big, unit, sub, extra) {
     return h("div", "fig" + (extra && extra.cls ? " " + extra.cls : ""),
-             h("h2", "cap", capText, extra && extra.mark ? icon("ring", "fig__mark") : null),
+             h("h2", "cap", capText),
              h("p", "fig__line", h("b", "fig__num num", big), unit ? h("span", "fig__unit", unit) : null),
              extra && extra.meter !== undefined ? meter(extra.meter, extra.meterCls) : null,
              sub ? t("p", "fig__sub", sub, 2) : null,
@@ -1486,8 +1473,7 @@
         }
         if (d.tally) {
           const crip = tl.crippled > 0 ? " · " + tl.crippled + " crippled" : "";
-          n.appendChild(fig("Destroyed", String(tl.destroyed || 0), null, "ships this session" + crip,
-                            { mark: tl.kills_verified === false }));
+          n.appendChild(fig("Destroyed", String(tl.destroyed || 0), null, "ships this session" + crip));   // `kills_verified` not drawn (T221)
           n.appendChild(fig("Lost", String(tl.lost || 0), null, "ships", { cls: tl.lost > 0 ? "fig--bad" : "" }));
           n.appendChild(fig("Downed", String(tl.downed || 0), null, "times", { cls: tl.downed > 0 ? "fig--bad" : "" }));
         }
@@ -1533,8 +1519,7 @@
         const n = h("div", "");
         if (d.stop) {
           n.appendChild(fig(d.stop.here ? "This stop · you are here" : "This stop", d.stop.big, d.stop.unit, d.stop.sub,
-                            { cls: "fig--main" + (d.stop.here ? " fig--here" : "") + (/[^\d.,]/.test(d.stop.big || "") ? " fig--word" : ""),
-                              mark: d.stop.verified === false }));
+                            { cls: "fig--main" + (d.stop.here ? " fig--here" : "") + (/[^\d.,]/.test(d.stop.big || "") ? " fig--word" : "") }));   // `verified` not drawn (T221)
         }
         if (d.total) n.appendChild(fig("Contract", d.total.big, d.total.unit, d.total.sub));
         if (d.grid) n.appendChild(fig(d.grid.title || "Cargo grid", d.grid.big, d.grid.unit, d.grid.sub));
@@ -1566,9 +1551,7 @@
       const keys = new Set((m.keys || []).map((k) => k.where + "|" + k.what));
       out.push(controlsBlock(Object.assign({}, m.controls, { items: m.controls.items.filter((x) => !keys.has(x.where + "|" + x.what)) }), 3));
     }
-    if (m.unverified && m.unverified.length) {
-      out.push(B("unv", "unverified", m.unverified, (d) => cut(h("div", "", d.map((x) => h("p", "", icon("ring"), t("span", "", x, 2)))), 6)));
-    }
+    // `m.unverified` (a shape no log has shown yet) is not drawn: the page shows what things do (T221)
     return out;
   }
 
@@ -1709,7 +1692,8 @@
     out.push(B("hello", "idle__hello", { t: m.title, l: m.last }, (d) => h("div", "", t("h1", "idle__state", d.t || "Nothing running"), d.l ? t("p", "idle__since", d.l) : null)));
     const facts = m.facts || [];
     if (facts.length) {
-      out.push(B("facts", "facts figs frame", facts, (d) => h("div", "", d.map((x) => h("div", "fig", h("p", "fig__line", h("b", "fig__num num", x.value)), t("p", "fig__sub", x.label))))));
+      // a label on two lines where its fifth of a portrait view is too narrow ("aUEC from sales", T221)
+      out.push(B("facts", "facts figs frame", facts, (d) => h("div", "", d.map((x) => h("div", "fig", h("p", "fig__line", h("b", "fig__num num", x.value)), t("p", "fig__sub", x.label, 2))))));
     }
     const lists = m.lists || [];
     if (m.next || (m.notes || []).length || lists.length) {
@@ -1750,7 +1734,7 @@
   const RIG_UNKNOWN = "keep";          // a control the docs say nothing about in a mode is drawn as keeping its job ("none": as doing nothing)
   const RIG_FEED_LINES = "1";          // event lines kept under the open reference: "0", "1" or "all"
   const RIG_SHOW_UNBOUND = true;       // unbound controls drawn dim on the diagram (false: left off it)
-  const RIG_WHEN = true;               // when a flight report was made, small beside its mark
+  const RIG_WHEN = true;               // a mark's date, small beside it (since T221 only Trial is drawn, which has none)
   const RIG_ARROWS = true;             // "Right hat up" written "Right hat ↑"
   const RIG_NOTES = true;              // a page's notes, under the diagram or the rows, where they fit
   const RIG_FIND_BOX = true;           // Find has a text box (every control is reachable by clicks too)
@@ -1770,9 +1754,10 @@
   const RIG_UNBOUND_GAP = 2;           // px between an unbound number and any other: never touching, never more
   const RIG_DISC_MIN = 30;             // px: a number the page draws is never in a smaller disc (18 px digits)
   const RIG_BOX_MIN = 28;              // px: the same for a switch position, which the art draws as a box
-  const RIG_MARKS = {                  // status -> icon, word, what it means (rig.json's own meaning replaces the third when it has one)
-    flown: ["check", "Flown", "Confirmed in a ship"],
-    unverified: ["ring", "Unverified", "Bound, not yet confirmed in a ship"],
+  // status -> icon, word, what it means (rig.json's own meaning replaces the third when it has one).
+  // Trial alone, a fact about the profile: the file's flown and unverified (and a flight report's date,
+  // `status_when`) are not drawn, the user's choice of Dec 3 (T221, DECISIONS VW-10).
+  const RIG_MARKS = {
     trial: ["tri", "Trial", "The docs call this binding a trial"],
   };
   const rigMeaning = {};               // status -> the file's meaning (`_meta.status`), its first clause

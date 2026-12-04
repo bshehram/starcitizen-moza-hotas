@@ -444,11 +444,13 @@ body { position: relative; }
                 box-shadow: 0 0 0 1px var(--c-accent); }
 .lamp--off { color: var(--c-text-3); }
 .lamp--off::before { background: transparent; box-shadow: 0 0 0 1px var(--c-br); }
-/* the key takes the room left on its line and never forces a line of its own (review T136): its
-   base is 0 and its box has no padding, so at a full line it shrinks to nothing, and it comes back
-   when room returns. Its words end in an ellipsis; at 142 px or less (the ring, its gap, "NOT YET..."
-   at 88 px and --rd-pad need 138 to 142) it drops them for the ring (or the triangle) alone, and at
-   44 px or less it shows nothing. Its right edge keeps
+/* the key, drawn only while the readings are stale ("No new readings" with the triangle; since T221
+   never "Not yet checked in a ship", DECISIONS VW-10), takes the room left on its line and never
+   forces a line of its own (review T136): its base is 0 and its box has no padding, so at a full line
+   it shrinks to nothing, and it comes back when room returns. Its words end in an ellipsis; at 142 px
+   or less it drops them for the triangle alone (the thresholds were measured with the ring and "NOT
+   YET..." at 88 px, which needed 138 to 142; kept for the triangle and "NO NEW..."), and at 44 px or
+   less it shows nothing. Its right edge keeps
    --rd-pad on its last shown part, so its words end at --pad, as before. */
 .rd--key { flex: 1 1 0; min-width: 0; padding: 0; justify-content: flex-end; border-right: 0; color: var(--c-text-3);
            overflow: hidden; container: rd-key / inline-size; }
@@ -764,7 +766,6 @@ body.is-offline .band { display: none; }
 .fig__num { font: 300 var(--fig)/.9 var(--f-ui); font-stretch: var(--w-semi); letter-spacing: -0.01em; white-space: nowrap; }
 .fig__unit { color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); white-space: nowrap; }
 .fig__sub { margin-top: var(--s-2); color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
-.fig__mark { font-size: 18px; margin-left: var(--s-2); vertical-align: -2px; color: var(--c-text-3); }
 .fig__note { margin-top: var(--s-1); color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-cond); }
 .fig .meter { margin-top: var(--s-3); }
 .fig__name { margin-top: var(--s-2); font: 500 var(--t-2xl)/1.05 var(--f-ui); font-stretch: var(--w-semi); }
@@ -830,6 +831,7 @@ body.is-offline .band { display: none; }
                             padding: var(--s-3) 0; margin: var(--s-3) 0; }
 .contract--full .obj--now .obj__n { font-size: var(--t-m); }
 /* a haul's stops */
+/* the fifth track held a ring on a drop-off no log had shown until T221; kept, so the SCU column stays put */
 .stop { grid-template-columns: 40px 110px minmax(0, 1fr) auto auto; align-items: center; padding: 6px 0; }
 .stop + .stop { border-top: var(--hair); }
 .stop__kind { color: var(--c-text-3); font-size: var(--t-cap); font-stretch: var(--w-cond); letter-spacing: .12em; text-transform: uppercase; }
@@ -845,7 +847,6 @@ body.is-offline .band { display: none; }
 .stop--now .obj__n { color: var(--c-accent); padding-left: 14px; }
 .stop--now .stop__place { color: var(--c-text); font-size: var(--t-l); }
 .stop--now .stop__scu { font-size: var(--t-xl); color: var(--c-accent); }
-.unv { color: var(--c-text-3); font-size: 18px; align-self: center; }
 
 /* activity views (family) --------------------------------------------------- */
 .act__head { display: flex; align-items: center; gap: var(--s-4); min-height: 44px; min-width: 0; }
@@ -907,8 +908,6 @@ body.is-offline .band { display: none; }
 .ctl { padding: var(--s-3) var(--s-5) var(--s-4); --fill: var(--c-pane); }
 .ctl__title { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-2); color: var(--c-accent); }
 .ctl__title .i { font-size: 20px; }
-.ctl__key { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--c-text-3); letter-spacing: .08em; }
-.ctl__key .i { font-size: 18px; }
 /* "+N more": the rows of a list that the service or the fit left out (app.js moreLine, T142), quiet
    as the objectives' own line (.obj--cut); the controls' count rides in their head, on no line of its own */
 .ctl__more { margin-left: var(--s-2); color: var(--c-text-3); letter-spacing: .08em; white-space: nowrap; }
@@ -917,13 +916,13 @@ body.is-offline .band { display: none; }
 .note__more { margin: var(--s-2) 0 0; padding-left: var(--s-4); }
 .ctl__list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px var(--s-7); }
 .ctl__item { display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; font-stretch: var(--w-semi); }
-.ctl__item dt { flex: 0 0 auto; max-width: 55%; font-size: var(--t-s); color: var(--c-text-2); }
+/* a control's name and job wrap and are never cut (T221: in portrait a third job and two names were;
+   the view's fit drops whole rows, past the first six, when the view is crowded) */
+.ctl__item dt { flex: 0 0 auto; max-width: 55%; font-size: var(--t-s); color: var(--c-text-2); overflow-wrap: break-word; }
 .ctl__item::after { content: ""; order: 1; flex: 1 1 16px; min-width: 16px;
                     border-bottom: 2px dotted var(--c-line-2); transform: translateY(-4px); }
 .ctl__item dd { order: 2; flex: 0 1 auto; min-width: 0; font-size: var(--t-s); font-weight: 600; text-transform: uppercase; letter-spacing: .03em;
-                font-stretch: var(--w-cond); text-align: right; }
-.ctl__mark { order: 3; font-size: 18px; color: var(--c-text-3); align-self: center; }
-.ctl--unv dd { color: var(--c-text-2); }
+                font-stretch: var(--w-cond); text-align: right; overflow-wrap: break-word; }
 
 /* mining hero */
 .ores { display: grid; gap: var(--s-4); }
@@ -1008,9 +1007,6 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .earn .cap { flex-basis: 100%; }
 .earn .num { font: 300 var(--t-2xl)/1 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-ok); }
 .earn__u { color: var(--c-text-3); font-size: var(--t-s); }
-.unverified { display: grid; gap: 4px; color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
-.unverified p { display: flex; gap: var(--s-2); align-items: baseline; }
-.unverified .i { font-size: 18px; flex: none; align-self: center; }
 
 /* NOW ------------------------------------------------------------------------- */
 .now__top { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--s-5); align-items: start; }
@@ -1284,7 +1280,6 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .rmk { display: inline-flex; align-items: center; gap: 6px; color: var(--c-text-3); white-space: nowrap;
        font: 600 var(--t-cap)/1 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .1em; text-transform: uppercase; }
 .rmk .i { font-size: 18px; stroke-width: 2.4; }
-.rmk--flown .i { color: var(--c-ok); }
 .rmk--trial .i { color: var(--c-warn); stroke-linejoin: round; }
 .rmk__when { font-weight: 400; letter-spacing: .02em; text-transform: none; font-stretch: var(--w-semi); }
 .modes { grid-area: modes; display: flex; align-items: center; gap: var(--s-3); }

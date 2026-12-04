@@ -86,7 +86,11 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     memory, checks them, and writes **nothing** when the tables and the XML disagree: a bound input
     with no row, a row whose input is bound nowhere, a row whose `Actions` / `VariantActions` are
     not the actions bound on its input, a variant with no action in its mode, two jobs live in one
-    mode on one press. Files are written through a temporary file, retried while a reader (the
+    mode on one press, one of the words trial, unverified or flown (whole words, any case) in a
+    row's `Screen`, `Where`, `ScreenVariants`, its jobs' `Screen`, its `Primary`, its `Hint` or a
+    variant's `Text`, or in a column header (`Header`) (the card's wording since T221, 2026-12-03:
+    "tractor dist + (trial)" was printed and shown on the dashboard; `Hint` and headers since its
+    review T231). Other phrasing ("not yet tried") is not caught. Files are written through a temporary file, retried while a reader (the
     dashboard's service) holds the old one; a file that already holds the same thing is left alone
     (a PNG judged by `png_facts`: pixels, palette, chunk list), and `rig.json` goes last. A write
     that still fails can leave a mixed set, which `test_rig.py` catches and a rerun repairs. A
@@ -124,11 +128,12 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     full generator and commit `dashboard/web/rig/` with the cards.
   - **A change to what `controls.json` reads of the card tables moves the `inputs` hash of the
     dashboard's reference tables** (`dashboard/reference/*.json`): each row's `Label`, `Primary`,
-    `Hint` and `Unbound`, and its variants' tag and text (`CARD_FIELDS`, `VARIANT_FIELDS` in
-    `build_reference.py`, which `read_card_tables` cuts the rows to and `card_bytes` hashes, as
-    Python parses them). A comment, any other code and any other field (`Screen`, `Where`,
-    `Actions`, a variant's color) move nothing (since 2026-11-28; before, the whole file was
-    hashed). After a change to one of those fields rerun
+    `Hint` and `Unbound`, its variants' tag and text, and its jobs' press and screen wording (since
+    T221, 2026-12-03: a press row of `controls.hand.json` takes its job's own words) (`CARD_FIELDS`,
+    `VARIANT_FIELDS`, `JOB_FIELDS` in `build_reference.py`, which `read_card_tables` cuts the rows to
+    and `card_bytes` hashes, as Python parses them). A comment, any other code and any other field
+    (a row's own `Screen`, `Where`, `Actions`, a variant's color) move nothing (since 2026-11-28;
+    before, the whole file was hashed). After a change to one of those fields rerun
     `python dashboard/reference/build_reference.py` (35 s on 2026-11-28 with the game closed, 58 s
     with it running; it reads `Data.p4k`) and commit the tables. `--check` says whether they are current, and
     `dashboard/tests/test_reference.py` fails while a committed table's `inputs` is stale. An edit

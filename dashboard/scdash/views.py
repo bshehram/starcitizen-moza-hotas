@@ -24,11 +24,16 @@ from .words import hours_minutes, money, number, scu, ship_class, signed_percent
 
 MAX_OBJS = 8                # objectives shown in a contract block (the mockup was drawn for 2 to 5)
 MAX_OTHERS = 4
+# Sentences for a view that leans on a shape no real game log has shown yet. Kept in the payload
+# (`unverified`); since T221 the page draws only Selling's (how to read a figure), not Cargo's: it
+# shows what things do, never whether they were checked (DECISIONS VW-10). Worded for any player
+# (the README review T219 saw "the project's record of the user's logs" in a published image).
+# "kills" is used by no view.
 UNVERIFIED = {
-    "hauling": "Hauling drop-offs are read from the objective text the game has for them; no "
-               "haul is in the project's record of the user's logs yet.",
-    "kills": "Ships you destroyed are counted from the killer's id on the destroyed line; no "
-             "kill by the user is in the project's record yet.",
+    "hauling": "Hauling drop-offs are read from the objective text the game has for them; that "
+               "reading has not yet been checked against a real haul.",
+    "kills": "Ships you destroyed are counted from the killer's id on the destroyed line; that "
+             "count has not yet been checked against a real kill.",
     "sell_scu": "A commodity sale's quantity is given as logged: its unit is not proven.",
 }
 

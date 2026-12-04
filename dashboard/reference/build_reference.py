@@ -2140,28 +2140,34 @@ def build_prices(locs_entries, resources, shops, snap):
 CARD_FILE = ROOT / 'tools' / 'regen_cards.py'
 CARD_TABLES = {'js1': ('AB6', 'MHG_L', 'MHG_R'), 'js2': ('MTQ_L', 'MTQ_R')}
 VARIANT_TAGS = {'mining': 'Mine:', 'salvage': 'Salv:', 'missile': 'Msl:'}
-# What controls.json is made from: these fields of a card row, and of each of its variants. A row
+# What controls.json is made from: these fields of a card row, of each of its variants, and of each
+# of its jobs (a key's tap and hold, T221: a hand row with `press` takes its job's own words). A row
 # read here has only these, so build_controls cannot use another without its name being added; and
-# card_bytes hashes exactly them, so editing any other field (Screen, Where, Actions, a color...)
-# needs no rebuild of the tables. test_reference.py checks that build_controls reads no other key.
-CARD_FIELDS = ('Label', 'Primary', 'Hint', 'Unbound', 'Variants')
+# card_bytes hashes exactly them, so editing any other field (Where, Actions, a color, a row's own
+# Screen...) needs no rebuild of the tables. test_reference.py checks that build_controls reads no
+# other key.
+CARD_FIELDS = ('Label', 'Primary', 'Hint', 'Unbound', 'Variants', 'Jobs')
 VARIANT_FIELDS = ('Tag', 'Text')
+JOB_FIELDS = ('Press', 'Screen')
 
 
 def card_row(row):
-    """A card row cut down to CARD_FIELDS, its variants to VARIANT_FIELDS (a field the row lacks
-    stays absent)."""
+    """A card row cut down to CARD_FIELDS, its variants to VARIANT_FIELDS and its jobs to JOB_FIELDS
+    (a field the row lacks stays absent)."""
     out = {k: row[k] for k in CARD_FIELDS if k in row}
     if isinstance(out.get('Variants'), list):
         out['Variants'] = [{k: v[k] for k in VARIANT_FIELDS if k in v} if isinstance(v, dict) else v
                            for v in out['Variants']]
+    if isinstance(out.get('Jobs'), list):
+        out['Jobs'] = [{k: j[k] for k in JOB_FIELDS if k in j} if isinstance(j, dict) else j
+                       for j in out['Jobs']]
     return out
 
 
 def read_card_tables(path=CARD_FILE):
     """The card tables of tools/regen_cards.py, read with `ast` (nothing in that file is run).
     Returns {'js1': {label: row}, 'js2': {label: row}}; a row has only the CARD_FIELDS it gives
-    (Label, Primary, Hint, Unbound, Variants with Tag and Text)."""
+    (Label, Primary, Hint, Unbound, Variants with Tag and Text, Jobs with Press and Screen)."""
     import ast
     tree = ast.parse(Path(path).read_text(encoding='utf-8'))
     consts = {}
@@ -2204,8 +2210,16 @@ def read_card_tables(path=CARD_FILE):
     return out
 
 
-def card_text(row, variant):
-    """The card's wording for a row in a mode: the mode's variant if the row has one, else Primary."""
+def card_text(row, variant, press=None):
+    """The card's wording for a row in a mode: for one press of a key that does two things (`press`,
+    tap or hold, as controls.hand.json names it), that job's own words (its `Screen`; None when the row
+    has no such job); else the mode's variant if the row has one, else Primary. (Until T221 a press
+    row took the key's joint wording, so the strip listed the AP key twice with the same words.)"""
+    if press:
+        for j in row.get('Jobs') or []:
+            if j.get('Press') == press:
+                return j['Screen']
+        return None
     tag = VARIANT_TAGS.get(variant)
     for v in row.get('Variants') or []:
         if tag and v.get('Tag') == tag:
@@ -2228,7 +2242,11 @@ def build_controls(hand):
                 if row is None:
                     problems.append('%s: %r is not on the cards' % (mode, ref))
                     continue
-                p = {'control': ref, 'text': card_text(row, variant), 'primary': row['Primary']}
+                text = card_text(row, variant, it.get('press'))
+                if text is None:
+                    problems.append('%s: %r has no %s job on the cards' % (mode, ref, it.get('press')))
+                    continue
+                p = {'control': ref, 'text': text, 'primary': row['Primary']}
                 if row.get('Hint'):
                     p['hint'] = row['Hint']
                 if row.get('Unbound'):
@@ -2236,7 +2254,7 @@ def build_controls(hand):
                 parts.append(p)
             out = {'where': it['where'], 'controls': list(it['controls']),
                    'text': ' · '.join(p['text'] for p in parts), 'parts': parts}
-            for k in ('status', 'note'):
+            for k in ('press', 'status', 'note'):
                 if it.get(k):
                     out[k] = it[k]
             out['src'] = 'user'
@@ -2329,10 +2347,10 @@ GENERATOR_HASH = hashlib.sha256(text_bytes(__file__)).hexdigest()[:12]
 def card_bytes(path=CARD_FILE):
     """What the outputs take from tools/regen_cards.py, as bytes to hash: the card tables exactly as
     read_card_tables() returns them (the only thing build_controls gets from that file: each row's
-    CARD_FIELDS and its variants' VARIANT_FIELDS), as canonical JSON. A comment, a blank line, a
-    change of quotes, any code outside the tables and any other field of a row (Screen, Where,
-    Actions, a variant's color) leave these bytes alone; a changed label, primary text, hint,
-    unbound mark or variant tag or text does not. Raises OSError when the file cannot be read,
+    CARD_FIELDS, its variants' VARIANT_FIELDS and its jobs' JOB_FIELDS), as canonical JSON. A
+    comment, a blank line, a change of quotes, any code outside the tables and any other field of a
+    row (its own Screen, Where, Actions, a variant's color) leave these bytes alone; a changed label,
+    primary text, hint, unbound mark, variant tag or text, or a job's press or words does not. Raises OSError when the file cannot be read,
     ValueError or SyntaxError when its tables cannot."""
     return json.dumps(read_card_tables(path), sort_keys=True, ensure_ascii=False,
                       separators=(',', ':')).encode('utf-8')

@@ -605,11 +605,14 @@ LARGEST = r"""
 })()
 """
 
-# Each controls pane: is its key ("not yet confirmed") shown, and how many marked rows are drawn.
-CTL_KEYS = r"""
+# Each controls pane (T221): the names of the rows it draws, and any trace of the "not yet confirmed"
+# marking it had until then (its key, a marked row's class, a ring, the words).
+CTL_MARKS = r"""
 Array.from(document.querySelectorAll("#view-host .ctl")).filter((c) => c.getClientRects().length).map((c) => {
-  const k = c.querySelector(".ctl__key");
-  return [!!(k && k.getClientRects().length), Array.from(c.querySelectorAll(".ctl--unv")).filter((r) => r.getClientRects().length).length];
+  const marks = Array.from(c.querySelectorAll(".ctl__key, .ctl--unv, .ctl__mark")).map((n) => n.className);
+  for (const u of c.querySelectorAll("use")) if ((u.getAttribute("href") || "") === "#i-ring") marks.push("a ring");
+  if (/not yet|confirmed|unverified|\btrial\b/i.test(c.innerText)) marks.push("the words: " + c.innerText);
+  return [Array.from(c.querySelectorAll(".ctl__item")).filter((r) => r.getClientRects().length).map((r) => r.querySelector("dt").textContent), marks];
 })
 """
 
@@ -919,8 +922,8 @@ class StickBaseMissingInTheBrowser(unittest.TestCase):
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 class CombatInTheBrowser(unittest.TestCase):
     """samples/built_bounty.log: Combat with a bounty contract. The objective is the largest type
-    on the view, the tally smaller under it; the controls' key shows only while a row it explains
-    is on screen."""
+    on the view, the tally smaller under it; no controls row carries a "not yet confirmed" mark
+    (T221)."""
 
     @classmethod
     def setUpClass(cls):
@@ -959,21 +962,25 @@ class CombatInTheBrowser(unittest.TestCase):
             order = p.js("Array.from(document.querySelectorAll('#view-host > .blk')).map((n) => n.dataset.key)")
             self.assertLess(order.index("main"), order.index("hero"), "the contract comes before the tally: %s" % order)
 
-    def test_the_controls_key_shows_only_with_a_marked_row_on_screen(self):
-        """The marked rows here are all past the first six controls. A portrait window 1300 px high with
-        the terminal on cuts them all; until T108 (2026-11-30) 1080 x 1920 did too, with the terminal's band
-        720 px high, and since the band is a quarter of the page every control fits there."""
+    def test_no_controls_key_and_no_mark_on_a_row(self):
+        """T221 (the user, 2026-12-03: "can we also remove that stupid 'NOT YET TESTED IN GAME' label"):
+        rows the data calls not yet confirmed in a ship (unverified or trial) are drawn like the rest,
+        with no ring, no dimmer words and no key in the head. Until then the key showed while such a
+        row was on screen (the marked rows here are past the first six controls: a portrait window 1300
+        px high with the terminal on cuts them all)."""
         p = self.page
-        seen = set()
+        items = json.loads((lib.DASHBOARD / "reference" / "controls.json").read_text(encoding="utf-8"))["modes"]["combat"]["items"]
+        marked = {x["where"] for x in items if x.get("status") in ("unverified", "trial")}
+        self.assertTrue(marked, "the data has rows not yet confirmed")
+        drawn = set()
         for w, h, term in self.SHAPES + ((1080, 1300, "on"),):
             p.size(w, h)
             p.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
             time.sleep(0.25)
-            for key, rows in p.js(CTL_KEYS):
-                self.assertEqual(key, rows > 0, "%dx%d %s: key shown %s with %d marked rows on screen" % (w, h, term, key, rows))
-                seen.add((key, rows > 0))
-        self.assertIn((False, False), seen, "no shape cut every marked row: the check proves nothing")
-        self.assertIn((True, True), seen)
+            for rows, marks in p.js(CTL_MARKS):
+                self.assertEqual(marks, [], "%dx%d %s" % (w, h, term))
+                drawn |= set(rows) & marked
+        self.assertEqual(drawn, marked, "every row the data marks drawn in some shape: the check proves something")
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
@@ -3687,7 +3694,7 @@ BAND_LINES = r"""
   const words = !!k && getComputedStyle(k).display !== 'none';
   return { tops: new Set(cells.map(top)).size, key: key ? top(key) : null, last: rest.length ? top(rest[rest.length - 1]) : null,
            key_w: key ? key.getBoundingClientRect().width : null, words: words, words_w: words ? k.clientWidth : 0,
-           ring: !!key && Array.from(key.querySelectorAll('svg')).some((s) => getComputedStyle(s).display !== 'none'),
+           icon: !!key && Array.from(key.querySelectorAll('svg')).some((s) => getComputedStyle(s).display !== 'none'),
            first_left: rest.length ? Math.round(rest[0].querySelector('.rd__k').getBoundingClientRect().left - br.left) : null,
            text_right: words ? Math.round(br.right - k.getBoundingClientRect().right) : null };
 })()
@@ -3943,8 +3950,10 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         self.assertEqual((c["LAMP"]["v"], c["LAMP"]["cls"], c["LAMP"]["none"]), ("Off", "rd rd--lamp", False))
         self.assertEqual(c["Pwr"]["lamps"], [["Main", "lamp"], ["Wpn", "lamp"], ["Thr", "lamp"], ["Shd", "lamp"]])
         self.assertEqual((c["Decoy"]["v"], c["Noise"]["v"]), ("48", "5"))
-        # since T135 the key gives up some of its words at 1920 here (Lights and LAMP take its room)
-        self.assertEqual(band["key"], {"text": "Not yet checked in a ship", "icons": ["#i-ring"], "cut": True, "ell": "ellipsis"})
+        # fresh: no key, whatever `verified` says (T221: "Not yet checked in a ship" and its ring went;
+        # the key is only "No new readings", test_stale_dimmed_with_its_words_then_gone;
+        # ChecksAreNotDrawn holds that the data still says not checked here)
+        self.assertIsNone(band["key"])
         self.assertFalse(band["stale"])
         # the shield toggle off (generators and emitters off), the rest on
         b = self.seat_until(188, fuel=0.9964, gear="RETRACTED", power=("powerplants", "engines", "weapons"))
@@ -4092,12 +4101,14 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
     # 1,888 m/s, 188 / 188), which took two lines at 1920 and three at 1080 from stage 6b-D (review T136,
     # F2), take one and two as well, and so do they at 1,444 m/s, 444 / 444 ("4" is this face's widest
     # proportional digit, not "8": review T187, finding 3), with the band's figures tabular since T202
-    # (2026-12-02). QT, under H2, adds no line. Each state is drawn twice: with MODE's
+    # (2026-12-02). QT, under H2, adds no line. Each state is drawn four times: with MODE's
     # dash (the played stream sends no warning lights, so no master word) and with FRACTURE, the widest
     # word measured, written into each message through EDIT (a test instance has no rig; a new message
-    # comes by moving the balance, which is in the strip). Cells wrap whole, nothing is cut, the key
-    # never takes a line of its own, and its words show at least "NOT YET..." or give way to the ring
-    # alone (F3), or to nothing.
+    # comes by moving the balance, which is in the strip), each stale and fresh. Cells wrap whole,
+    # nothing is cut; fresh, no key is drawn (T221: "Not yet checked in a ship" and its ring went, the
+    # user's choice, 2026-12-03); stale, the key never takes a line of its own, and its words show at
+    # least "NO NEW..." or give way to the triangle alone (F3, measured with "NOT YET..." and the
+    # ring), or to nothing.
     def test_the_band_s_lines_at_1920_and_1080_nothing_cut(self):
         # the widest MODE word (MODE-CELL.md, "Measured"), then the dash: each state's last message carries its
         # own balance
@@ -4118,47 +4129,63 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
                    dict({k: x for k, x in LONGEST.items() if k != "speed"}, cm=(444, 444)), {1920: 1, 1080: 2}),
                   ("the longest, no QT", int(LONGEST["speed"]), no_qt, {1920: 1, 1080: 2}),
                   ("the longest", int(LONGEST["speed"]), {k: x for k, x in LONGEST.items() if k != "speed"}, {1920: 1, 1080: 2}))
-        mode_edit = "(p) => { if (p.board && p.board.readouts && p.board.readouts.ship) p.board.readouts.ship.mode = {text: %s}; return p; }"
-        drawn = []
+        def edit(word, stale):
+            parts = (["if (p.board.readouts.ship) p.board.readouts.ship.mode = {text: %s};" % json.dumps(word)] if word else []) \
+                + (["p.board.readouts.stale = true;"] if stale else [])
+            return "(p) => { if (p.board && p.board.readouts) { %s } return p; }" % " ".join(parts) if parts else "null"
+        drawn, gave = [], set()
         for what, speed, kw, want in states:
             for word in words:
-                self.shape(1920, 1080, "on")
-                self.page.js("window.__edit = %s" % (mode_edit % json.dumps(word) if word else "null"))
-                # a new message for each pass: FRACTURE's with the balance one lower than the state's own, the dash's with it
-                balance = kw.get("balance", H.STREAM_BALANCE) - (1 if word else 0)
-                self.scene.stream.seat(speed=float(speed), power=_power_all(), **dict(kw, balance=balance))
-                mode = ("document.querySelector('#band .rd--mode > .rd__v').classList.contains('rd__v--none')" if word is None else
-                        "document.querySelector('#band .rd--mode .rd__t').textContent === %s" % json.dumps(word))
-                qt = "!document.querySelector('#band .rd__qt').hidden" if "qt" in kw else "document.querySelector('#band .rd__qt').hidden"
-                self.until("(() => { const n = document.querySelector('#band .rd__n'); return !!n && n.textContent === %s"
-                           " && document.getElementById('s-bal').textContent === %s && %s && %s; })()"
-                           % (json.dumps("{:,}".format(speed)), json.dumps("{:,}".format(balance)), mode, qt), "%s, %s" % (what, word))
-                if want is None:
-                    break
-                drawn.append((what, word))
-                for w, h, term in FOUR_SHAPES:
-                    self.shape(w, h, term)
-                    b = self.band()["band"]
-                    lines = self.page.js(BAND_LINES)
-                    tag = "%s, MODE %s, %dx%d %s: %s" % (what, word or "the dash", w, h, term, lines)
-                    per = 52 if w == 1920 else 48
-                    self.assertEqual(b["cells"]["Mode"]["v"], word or "–", tag)
-                    self.assertEqual(lines["tops"], want[w], tag)
-                    self.assertLessEqual(abs(b["height"] - (want[w] * per + 1)), 1.5, tag)
-                    self.assertEqual([k for k, c in b["cells"].items() if c["cut"]], [], tag)
-                    self.assertEqual(lines["key"], lines["last"], "the key never takes a line of its own: %s" % tag)
-                    if b["key"]["cut"]:
-                        self.assertEqual(b["key"]["ell"], "ellipsis", tag)
-                    # F3: words only with room for at least "NOT YET..." (88 px); else the ring alone, or nothing
-                    if lines["key_w"] > 142:
-                        self.assertTrue(lines["words"] and lines["words_w"] >= 87, "the key's words: %s" % tag)
-                    else:
-                        self.assertFalse(lines["words"], "no lone letter: the ring alone: %s" % tag)
-                        self.assertEqual(lines["ring"], lines["key_w"] > 44, "the ring, or nothing at all: %s" % tag)
-                    self.assertEqual((lines["first_left"], lines["text_right"] if lines["words"] else lines["first_left"]),
-                                     (40 if w == 1920 else 36,) * 2, "the words line up with the strip's: %s" % tag)
-        self.assertEqual((len(drawn), {w for _, w in drawn}), (2 * 11, {None, "FRACTURE"}),
-                         "every pinned state with the dash and with FRACTURE: %s" % drawn)
+                for stale in (True, False):          # fresh last: the state's own balance is the last drawn
+                    self.shape(1920, 1080, "on")
+                    self.page.js("window.__edit = %s" % edit(word, stale))
+                    # a new message for each pass: the balance one lower than the state's own for FRACTURE, two for stale
+                    balance = kw.get("balance", H.STREAM_BALANCE) - (1 if word else 0) - (2 if stale else 0)
+                    self.scene.stream.seat(speed=float(speed), power=_power_all(), **dict(kw, balance=balance))
+                    mode = ("document.querySelector('#band .rd--mode > .rd__v').classList.contains('rd__v--none')" if word is None else
+                            "document.querySelector('#band .rd--mode .rd__t').textContent === %s" % json.dumps(word))
+                    qt = "!document.querySelector('#band .rd__qt').hidden" if "qt" in kw else "document.querySelector('#band .rd__qt').hidden"
+                    self.until("(() => { const n = document.querySelector('#band .rd__n'); return !!n && n.textContent === %s"
+                               " && document.getElementById('s-bal').textContent === %s && %s && %s"
+                               " && document.getElementById('band').classList.contains('is-stale') === %s; })()"
+                               % (json.dumps("{:,}".format(speed)), json.dumps("{:,}".format(balance)), mode, qt, json.dumps(stale)),
+                               "%s, %s, %s" % (what, word, "stale" if stale else "fresh"))
+                    if want is None:
+                        continue
+                    drawn.append((what, word, stale))
+                    for w, h, term in FOUR_SHAPES:
+                        self.shape(w, h, term)
+                        b = self.band()["band"]
+                        lines = self.page.js(BAND_LINES)
+                        tag = "%s, MODE %s, %s, %dx%d %s: %s" % (what, word or "the dash", "stale" if stale else "fresh", w, h, term, lines)
+                        per = 52 if w == 1920 else 48
+                        self.assertEqual(b["cells"]["Mode"]["v"], word or "–", tag)
+                        self.assertEqual(lines["tops"], want[w], tag)
+                        self.assertLessEqual(abs(b["height"] - (want[w] * per + 1)), 1.5, tag)
+                        self.assertEqual([k for k, c in b["cells"].items() if c["cut"]], [], tag)
+                        self.assertEqual(lines["first_left"], 40 if w == 1920 else 36, "the first cell's words line up with the strip's: %s" % tag)
+                        if not stale:
+                            self.assertIsNone(b["key"], "fresh: no key at all (T221): %s" % tag)
+                            continue
+                        self.assertEqual((b["key"]["text"], b["key"]["icons"]), ("No new readings", ["#i-warn"]), tag)
+                        self.assertEqual(lines["key"], lines["last"], "the key never takes a line of its own: %s" % tag)
+                        if b["key"]["cut"]:
+                            self.assertEqual(b["key"]["ell"], "ellipsis", tag)
+                        # F3: words only with room for at least "NO NEW..."; else the triangle alone, or nothing
+                        if lines["key_w"] > 142:
+                            self.assertTrue(lines["words"] and lines["words_w"] >= 87, "the key's words: %s" % tag)
+                            gave.add("words")
+                        else:
+                            self.assertFalse(lines["words"], "no lone letter: the triangle alone: %s" % tag)
+                            self.assertEqual(lines["icon"], lines["key_w"] > 44, "the triangle, or nothing at all: %s" % tag)
+                            gave.add("triangle" if lines["icon"] else "nothing")
+                        if lines["words"]:
+                            self.assertEqual(lines["text_right"], 40 if w == 1920 else 36, "the key's words end at --pad: %s" % tag)
+        self.assertEqual((len(drawn), {w for _, w, _ in drawn}, {s for _, _, s in drawn}), (2 * 2 * 11, {None, "FRACTURE"}, {True, False}),
+                         "every pinned state with the dash and with FRACTURE, stale and fresh: %s" % drawn)
+        # words and the triangle alone each seen (T221's run: no pinned state leaves the stale key 44 px or
+        # less any more, so "nothing" is checked when it comes; its rule is held as text, ShipBand)
+        self.assertLessEqual({"words", "triangle"}, gave, "the stale key's widths: the checks prove something")
         self.page.js("window.__edit = null")
         b = self.band()
         self.assertEqual(b["bal"]["text"], "999,999,999,999")
@@ -4231,7 +4258,9 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
                     got = self.page.js(cells)
                     names = [c[0] for c in got]
                     after = {c[0]: (round(c[1], 2), round(c[2])) for c in got[names.index(anchor) + 1:]}
-                    self.assertGreaterEqual(len(after), 2, tag)
+                    # after Decoy, Noise alone: the fresh band draws no key since T221
+                    self.assertGreaterEqual(len(after), 2 if anchor == "Speed" else 1, tag)
+                    self.assertNotIn("key", after, tag)
                     first = seen.setdefault((kind, len("{:,}".format(speed)), w), (tag, after))
                     self.assertEqual(after, first[1], "the cells after %s moved: %s against %s" % (anchor, tag, first[0]))
         self.assertEqual(len(seen), 6, "three series in two shapes")
@@ -4497,15 +4526,21 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
                 rows = self.page.js(STRIP_ROWS)
                 self.assertEqual(rows, 2, "%s, %dx%d: the strip in %d rows" % (state, w, h, rows))
 
-    def test_the_key_goes_when_checked_and_fresh(self):
+    def test_the_key_only_when_stale_checked_or_not(self):
+        """T221 (the user, 2026-12-03): the key is "No new readings" while stale and nothing while fresh,
+        whatever `verified` says; until then a fresh block not verified drew "Not yet checked in a ship"
+        with a ring."""
         self.flowing(1301)
-        self.edited("(p) => { p.board.readouts.verified = true; return p; }",
-                    "!!document.querySelector('#band .rd--key') && document.querySelector('#band .rd--key').getClientRects().length === 0",
-                    "verified and fresh")
-        self.assertIsNone(self.band()["band"]["key"])
-        self.edited("(p) => { p.board.readouts.verified = true; p.board.readouts.stale = true; return p; }",
-                    "document.getElementById('band').classList.contains('is-stale')", "verified and stale")
-        self.assertEqual(self.band()["band"]["key"]["text"], "No new readings")
+        for verified in (False, True, False):
+            v = json.dumps(verified)
+            self.edited("(p) => { p.board.readouts.verified = %s; return p; }" % v,
+                        "!!document.querySelector('#band .rd--key') && document.querySelector('#band .rd--key').getClientRects().length === 0"
+                        " && !document.getElementById('band').classList.contains('is-stale')", "verified %s and fresh" % v)
+            self.assertIsNone(self.band()["band"]["key"], "verified %s and fresh" % v)
+            self.edited("(p) => { p.board.readouts.verified = %s; p.board.readouts.stale = true; return p; }" % v,
+                        "document.getElementById('band').classList.contains('is-stale')", "verified %s and stale" % v)
+            key = self.band()["band"]["key"]
+            self.assertEqual((key["text"], key["icons"]), ("No new readings", ["#i-warn"]), "verified %s and stale" % v)
 
     # Stage M3: the MODE cell, the band's first. Its master part comes from the stream; the operator
     # part from the rig, which a test instance never reads (riginput is fenced and off), so the
@@ -4671,6 +4706,173 @@ class ReadoutsOnCombat(_StreamPage, unittest.TestCase):
             self.assertEqual([g[:2] for g in got], [g[:2] for g in before[(w, h, term)]], "%dx%d %s" % (w, h, term))
             self.assertEqual([g[0] for g in got if g[2]], [], "%dx%d %s: captions cut" % (w, h, term))
             self.assertNotIn("Decoys", [g[0] for g in got], "Combat draws no countermeasure figures")
+
+
+# T221 (the user, 2026-12-03): the page shows what things do, never whether they were checked in a
+# ship. What would draw such a marking anywhere on the page: the ring icon, the elements the old keys
+# and marks were made of, and their words. The rig reference's Trial mark stays (a fact about the
+# profile, the user's choice); its Flown and Unverified marks went.
+CHECK_MARKS = r"""
+(() => {
+  const box = (n) => !!n && n.getClientRects().length > 0;
+  const out = [];
+  for (const u of document.querySelectorAll('svg use')) {
+    const s = u.closest('svg');
+    if ((u.getAttribute('href') || '') === '#i-ring' && box(s)) out.push('a ring in ' + (s.parentElement ? s.parentElement.className : '?'));
+  }
+  for (const sel of ['.ctl__key', '.ctl--unv', '.ctl__mark', '.unverified', '.fig__mark', '.unv', '.rmk--flown', '.rmk--unverified'])
+    for (const n of document.querySelectorAll(sel)) out.push('an element ' + sel + (box(n) ? ', drawn' : ''));
+  const words = ['not yet checked', 'not yet confirmed', 'not yet tested', 'not yet tried', 'unverified', 'flown',
+                 "the project's record", 'checked in a ship', 'confirmed in a ship', 'checked against a real'];
+  const regions = [['the band', document.getElementById('band')], ['the view', document.getElementById('view-host')],
+                   ['the strip', document.querySelector('.strip')], ['the rig reference', document.querySelector('.rig')]];
+  for (const [name, n] of regions) {
+    const text = n && box(n) ? n.innerText.toLowerCase() : '';
+    for (const w of words) if (text.includes(w)) out.push(name + ' says "' + w + '"');
+  }
+  return out;
+})()
+"""
+
+# T221 (faults the README review T219 saw in the published images): a control's name and job, and
+# Idle's figures' labels, are drawn whole: no text cut by a clamp or an ellipsis, none drawn out of its
+# row, and a row's name never runs into its job. A row the view's fit dropped (and counted) is not drawn.
+CUT_WORDS = r"""
+(() => {
+  const host = document.getElementById('view-host'), out = [];
+  const shown = (n) => n.getClientRects().length > 0 && !n.closest('.is-cut');
+  for (const n of host.querySelectorAll('.ctl__list dt, .ctl__list dd, .facts .fig__sub')) {
+    if (!shown(n)) continue;
+    if (n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1) out.push('cut: ' + n.textContent);
+    const cs = getComputedStyle(n);
+    if (cs.textOverflow === 'ellipsis' && cs.whiteSpace === 'nowrap') out.push('one line with an ellipsis: ' + n.textContent);
+  }
+  for (const r of host.querySelectorAll('.ctl__item')) {
+    if (!shown(r)) continue;
+    const rb = r.getBoundingClientRect(), t = r.querySelector('dt').getBoundingClientRect(), d = r.querySelector('dd').getBoundingClientRect();
+    if (t.left < rb.left - 1 || d.right > rb.right + 1 || t.bottom > rb.bottom + 1 || d.bottom > rb.bottom + 1) out.push('out of its row: ' + r.textContent);
+    if (t.right > d.left + 1) out.push('its name runs into its job: ' + r.textContent);
+  }
+  return { cut: out, rows: Array.from(host.querySelectorAll('.ctl__item')).filter(shown).length,
+           facts: Array.from(host.querySelectorAll('.facts .fig__sub')).filter(shown).length };
+})()
+"""
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+class ChecksAreNotDrawn(unittest.TestCase):
+    """T221: no "not yet checked" marking anywhere on the page, in portrait 1080x1920 and landscape
+    1920x1080, the terminal on and off, while the data behind each one still says "not checked" (so a
+    marking drawn again shows); and every activity view's controls, and Idle's figures, drawn whole.
+    Scenes: the band (run_a at MIC-L2 with a played stream, seated: `verified` false, MAIN unchecked),
+    Mining, Salvage and (for the whole-words test, since review T231) Travel picked there; Combat (built_bounty: unverified rows, `kills_verified` false);
+    Cargo (built_hauling: drop-offs `verified` false, the hauling note, the AP key's tap and the
+    tractor row's trial); Idle (run_a after the quit, no game)."""
+
+    SEEN = "(p) => { window.__seen = p; return p; }"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.edge = Edge(find_edge())
+        cls.addClassCleanup(cls.edge.close)
+        cls.scenes = {}
+
+    def scene(self, key):
+        """A scene and its page, made once for the class."""
+        if key in self.scenes:
+            return self.scenes[key]
+        args = {"band": (("run_a.log",), dict(until="2026-11-27T00:03:10.000Z", plan=RUN_A_PLAN, stream=True,
+                                              settings={"keepalive_seconds": 2})),
+                "combat": (("built_bounty.log",), dict(until="2026-11-28T03:10:00.000Z")),
+                "cargo": (("built_hauling.log",), dict(until="2026-11-28T02:20:00.000Z")),
+                "idle": (("run_a.log",), dict(game=False))}[key]
+        sc = Scene(*args[0], terminal=True, **args[1])
+        type(self).addClassCleanup(sc.stop)
+        sc.start()
+        # every message the page draws kept as window.__seen, from the first (EDIT, then this, before the page's script)
+        page = self.edge.new_page(sc.url, before=(GUARD, EDIT, "window.__edit = %s;" % self.SEEN))
+        type(self).addClassCleanup(page.close)
+        self.assertTrue(page.wait("document.getElementById('view-host') && !document.getElementById('view-wait') && !!window.__seen", 20), key)
+        self.scenes[key] = (sc, page)
+        return sc, page
+
+    def shape(self, page, w, h, term):
+        page.size(w, h)
+        page.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
+        time.sleep(0.3)
+
+    def seated(self):
+        sc, page = self.scene("band")
+        sc.stream.seat(speed=611.0, fuel=0.9964, gear="RETRACTED", power=_power_all())
+        self.assertTrue(page.wait("(() => { const n = document.querySelector('#band .rd__n'); return !!n && n.textContent === '611'; })()", 20),
+                        "seated")
+        return page
+
+    def view(self, page, name, pick=True):
+        if pick:
+            a = page.js("window.scdash.post('/api/view', %s)" % json.dumps({"view": name}))
+            self.assertTrue(a.get("ok"), a)
+        self.assertTrue(page.wait("document.getElementById('view-host').className === 'v v--%s' && window.__seen.board.view.name === %s"
+                                  % (name, json.dumps(name)), 15), "the %s view" % name)
+        time.sleep(0.4)
+
+    def test_no_check_marking_anywhere(self):
+        page = self.seated()
+        self.assertIs(page.js("window.__seen.board.readouts.verified"), False, "the data still says not checked (MAIN)")
+        for name in ("mining", "salvage", "combat"):
+            self.view(page, name)
+            unv = page.js("(window.__seen.board.model.controls || {items: []}).items"
+                          ".filter((x) => x.status === 'unverified' || x.status === 'trial').length")
+            self.assertGreater(unv, 0, "%s: rows the data calls not confirmed" % name)
+            for w, h, term in FOUR_SHAPES:
+                self.shape(page, w, h, term)
+                self.assertTrue(page.js("document.getElementById('band').getClientRects().length > 0"), "%s: the band drawn" % name)
+                with self.subTest(view=name, shape="%dx%d %s" % (w, h, term)):
+                    self.assertEqual(page.js(CHECK_MARKS), [])
+        page.js("window.scdash.post('/api/view/live', {})")
+        # the rig reference: its Trial mark and that one key entry stay, nothing else
+        page.click("#sw-rig")
+        self.assertTrue(page.wait("!!document.querySelector('.rig .legend .rmk')", 20), "the rig reference drawn")
+        for w, h, term in FOUR_SHAPES:
+            self.shape(page, w, h, term)
+            with self.subTest(view="the rig reference", shape="%dx%d %s" % (w, h, term)):
+                self.assertEqual(page.js(CHECK_MARKS), [])
+            self.assertEqual(page.js("Array.from(document.querySelectorAll('.rig .legend .rmk')).map((n) => n.textContent.trim())"), ["Trial"])
+        page.js("window.scdash.post('/api/view/live', {})")
+        # Combat and Cargo from their own logs: the tally's and the stops' data say not checked
+        _, cpage = self.scene("combat")
+        self.view(cpage, "combat", pick=False)
+        self.assertIs(cpage.js("window.__seen.board.model.tally.kills_verified"), False)
+        _, gpage = self.scene("cargo")
+        self.view(gpage, "cargo", pick=False)
+        self.assertTrue(gpage.js("window.__seen.board.model.stops.some((s) => s.verified === false)"))
+        self.assertGreater(gpage.js("window.__seen.board.model.unverified.length"), 0, "the hauling note is in the data")
+        for p, name in ((cpage, "combat"), (gpage, "cargo")):
+            for w, h, term in FOUR_SHAPES:
+                self.shape(p, w, h, term)
+                with self.subTest(view=name, shape="%dx%d %s" % (w, h, term)):
+                    self.assertEqual(p.js(CHECK_MARKS), [])
+
+    def test_every_control_and_idle_figure_drawn_whole(self):
+        page = self.seated()
+        for name in ("mining", "salvage", "travel"):         # Travel since review T231
+            self.view(page, name)
+            self.check_whole(name, page)
+        page.js("window.scdash.post('/api/view/live', {})")
+        for key in ("combat", "cargo", "idle"):
+            _, p = self.scene(key)
+            self.view(p, key, pick=False)
+            self.check_whole(key, p)
+
+    def check_whole(self, name, page):
+        drawn = 0
+        for w, h, term in FOUR_SHAPES:
+            self.shape(page, w, h, term)
+            got = page.js(CUT_WORDS)
+            with self.subTest(view=name, shape="%dx%d %s" % (w, h, term)):     # every view and shape reported
+                self.assertEqual(got["cut"], [])
+            drawn += got["rows"] + got["facts"]
+        self.assertGreater(drawn, 0, "%s: the walk saw rows" % name)
 
 
 # Installed before the page's script: whenever the view region's scrollHeight is read (the fit reads

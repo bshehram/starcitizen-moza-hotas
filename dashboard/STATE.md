@@ -171,7 +171,7 @@ does not make the service save `state.json`.
 | Value | Wording | When it is not known |
 | --- | --- | --- |
 | `stale` | True while the stream is connected but silent: the last readings, kept for at most 10 s (`readouts.HOLD_S`), then the block goes. Draw them dimmed. The seat they came with holds as long ("The seat" below); Combat's countermeasure figures do not (they need a fresh model). | - |
-| `verified` | *Since stage M3 (2026-12-02, `design/modes/MODES.md` §2, "The key ring follows what the band shows").* True when every reading behind what the band draws for this block is one the user has compared with the cockpit (`telemetry_readings.VERIFIED`), and, while `mode.operator` is drawn, the user has checked the rig's operator rule in a ship (`operatormode.CHECKED`, true since 2026-12-03). The readings counted (`readouts.shown`): H2, gear, coupled, Lights, LAMP, the five power flags of the four lamps, decoys and noise always while `ship` is an object; the balance while `balance` is not null; QT fuel only while `qt_fuel` is not null; the speed outside a quantum jump and, in one, the speed limiter and ESP instead (the speed's dash comes from them); VTOL only while `vtol` is not null; while `mode.master` is not null, 5.0's `master_mode` alone for a snapshot that carries it, and otherwise what the master rule reads (`warn_qdrv`, the shield generators and emitters, the engines, the power plant) while the rule is not yet checked in a ship (`readouts.MASTER_RULE_CHECKED`), and nothing since it is (2026-12-03: the rule's word counts as checked, and its readings count only as the Pwr lamps that draw them). Never: the seat, the vehicle and the class readings (`readouts.NEVER_SHOWN`). With `ship` null no reading is counted and it is true: nothing then carries the key. Checked so far: the decoys and noise (the user, 2026-12-01, in the Liberator), and since 2026-12-02 (stage 5, the Golem OX) H2, speed, coupled, gear, VTOL, Lights, LAMP, the Wpn, Thr and Shd lamps and the balance. Since 2026-12-03 (the user's flight in the Golem, the rig's reader on: "when i switched modes the dashboard updated", with the mode knob and the NAV key) the operator rule and the master rule's word are checked in a ship. Not checked: QT fuel, the Main lamp, the jump rule's two, the quantum drive's light and 5.0's `master_mode` as readings, and the missile toggle's GUN / MSL flip (under the operator rule's check, but not settled: during many combinations of knob and stick-toggle presses, at some point the MODE cell did not reflect the game, by the user's report later that morning, the case not pinned down, task T216); so in a ship today it is false while the band draws Main (always): the ring stays for Main, not for the MODE cell. A stale block keeps its last fresh model, so it counts the same readings. | - |
+| `verified` | *Since stage M3 (2026-12-02, `design/modes/MODES.md` §2, "The key ring follows what the band shows").* True when every reading behind what the band draws for this block is one the user has compared with the cockpit (`telemetry_readings.VERIFIED`), and, while `mode.operator` is drawn, the user has checked the rig's operator rule in a ship (`operatormode.CHECKED`, true since 2026-12-03). The readings counted (`readouts.shown`): H2, gear, coupled, Lights, LAMP, the five power flags of the four lamps, decoys and noise always while `ship` is an object; the balance while `balance` is not null; QT fuel only while `qt_fuel` is not null; the speed outside a quantum jump and, in one, the speed limiter and ESP instead (the speed's dash comes from them); VTOL only while `vtol` is not null; while `mode.master` is not null, 5.0's `master_mode` alone for a snapshot that carries it, and otherwise what the master rule reads (`warn_qdrv`, the shield generators and emitters, the engines, the power plant) while the rule is not yet checked in a ship (`readouts.MASTER_RULE_CHECKED`), and nothing since it is (2026-12-03: the rule's word counts as checked, and its readings count only as the Pwr lamps that draw them). Never: the seat, the vehicle and the class readings (`readouts.NEVER_SHOWN`). With `ship` null no reading is counted and it is true. Checked so far: the decoys and noise (the user, 2026-12-01, in the Liberator), and since 2026-12-02 (stage 5, the Golem OX) H2, speed, coupled, gear, VTOL, Lights, LAMP, the Wpn, Thr and Shd lamps and the balance. Since 2026-12-03 (the user's flight in the Golem, the rig's reader on: "when i switched modes the dashboard updated", with the mode knob and the NAV key) the operator rule and the master rule's word are checked in a ship. Not checked: QT fuel, the Main lamp, the jump rule's two, the quantum drive's light and 5.0's `master_mode` as readings, and the missile toggle's GUN / MSL flip (under the operator rule's check, but not settled: during many combinations of knob and stick-toggle presses, at some point the MODE cell did not reflect the game, by the user's report later that morning, the case not pinned down, task T216); so in a ship today it is false while the band draws Main (always), for Main, not for the MODE cell. The page does not draw it (since T221, 2026-12-03, `DECISIONS.md` VW-10: until then it drew the key's "Not yet checked in a ship" and a ring); it is kept for the docs, the tests and the session recorder. A stale block keeps its last fresh model, so it counts the same readings. | - |
 | `balance` | The aUEC balance, thousands separated, no unit (the page's label is "aUEC"). Sent on foot too. | null: the cell is not drawn. |
 | `fuel.text` | Hydrogen, whole percent rounded down, never "0%" for a value above 0 (then "1%"). `tone` "warn" under 20% (`views.FUEL_WARN`), "bad" under 10% (`views.FUEL_BAD`). `fill` is the fraction, 0 to 1, for the meter. | `text` null, `fill` 0: an empty meter and a dash. The stream sends no fuel until the ship has power, and cannot tell that from an empty tank. |
 | `qt_fuel` | *Added 2026-12-01 (T135).* Quantum fuel, in the same form as `fuel` (text, fill, tone, the same thresholds), sent only for a value above 0, so it never says "0%". The page draws it as a row under H2 in the H2 cell. | null: no QT row at all. That is every snapshot today: the field was never sent in the recordings of 2026-11-27, a quantum jump included [seen], other tools read it as 0 on 4.10 [ref], which is null here too, and the user saw no QT row in the Golem OX on 2026-12-02 (their report), through a quantum jump to New Babbage (target set 8:08 AM, arrival 8:10:50 AM [seen in `Game.log`]); why is task T164's. |
@@ -250,9 +250,9 @@ whose block differs from the last one drawn:
   18 digits), a fuel text is one to three digits and "%", a word is a text of 1 to 24 characters;
   `power` must be a list of four objects with such a `label`. Anything else is a dimmed dash, and
   a block or a `ship` that is not an object (an array included) is no block.
-- **The key:** "No new readings" with the triangle while `stale` is true; else "Not yet checked in
-  a ship" with the ring while `verified` is not true (since stage M3 that follows the readings the
-  band shows, `verified` above); none when verified and fresh. It takes the room
+- **The key:** "No new readings" with the triangle while `stale` is true; else none, whatever
+  `verified` says (since T221, 2026-12-03, `DECISIONS.md` VW-10: until then a fresh block not verified
+  drew "Not yet checked in a ship" with a ring; the page no longer reads `verified`). It takes the room
   its line leaves and never a line of its own (since 2026-12-01, review T136): narrow, the icon alone
   (no lone letter); at a full line, nothing. While stale
   the band and the balance are dimmed and keep their values.
@@ -354,11 +354,13 @@ where it can be; `before` and `after` count the rows cut above and below it, `mo
 together. `count` ("Objective k of n") counts every objective not withdrawn, cut or not; it is null when there is one
 objective or none is open. `current`: the objective for large type, or null. `stop.amount`:
 `"0/8 SCU"` for a haul, null for a courier. `stop.verified`: false for the hauling shape, which
-no log has shown yet.
+no log has shown yet (not drawn since T221).
 
 **Controls** (`controls`): `{"mode", "title", "items": [{"where", "what", "status"}]}`, from
 `reference/controls.json`. `title` such as `"Mining mode · knob detent 4"`. `status`: null,
-`"flown"`, `"unverified"` or `"trial"` (mark the last two quietly). Null when the view has none.
+`"flown"`, `"unverified"` or `"trial"`, which the page does not draw (since T221, `DECISIONS.md`
+VW-10: until then the last two had a ring, dimmer words and a key; kept for the docs and the tests).
+Null when the view has none.
 
 **Law** (`law`): `{"jurisdiction": "UEE jurisdiction" or null, "marks": [{"on", "icon", "text"}]}`;
 `icon` `eye` (monitored space) or `noshield` (armistice). `on` true draws `mark--on`.
@@ -509,7 +511,7 @@ Examples are invented or from the sanitized samples; lists are cut where marked 
 | `downed` | True when downed or dead (the red alert is on top; draw the mockup's `#downed`). |
 | `where` | `"Pilot seat · Origin M80"`, or `"No ship · Origin M80 destroyed 8:21 PM"` after a loss. |
 | `ship` | `{"name", "note"}`; `note` from the plan's combat block, such as `"Trigger: S5 pair · stage 2: S4 pair"`, or null. |
-| `tally` | `{"destroyed", "crippled", "lost", "downed", "kills_verified"}`: integers for this session. `kills_verified` is false: the user's kills are read from the killer's id, which no log has shown yet. |
+| `tally` | `{"destroyed", "crippled", "lost", "downed", "kills_verified"}`: integers for this session. `kills_verified` is false: the user's kills are read from the killer's id, which no log has shown yet (not drawn since T221; until then a ring after "Destroyed"). |
 | `contract` | A combat contract, or null: a fight needs no contract. |
 | `law` | A law block. |
 | `health` | `"Severe injury: torso, tier 1"`, `"Downed"`, `"Dead"`, or null. |
@@ -552,7 +554,7 @@ null when the log named no place. The log records no kills on foot: show no tall
 | Key | Notes |
 | --- | --- |
 | `head` | `"Hauling Quartz · 2 stops"`, `"Courier · 2 stops"`, `"Trade run"`, or null. |
-| `this_stop` | `{"big", "unit", "kind", "here", "sub", "verified"}`: the current stop, `big` the SCU left to move (`"8"` with `unit` `"SCU off"` or `"SCU on"`) or the item for a courier (`"Data Probe"` with `"to pick up"` or `"to drop off"`); `here` true when the user is at it; null with no stop. |
+| `this_stop` | `{"big", "unit", "kind", "here", "sub", "verified"}`: the current stop, `big` the SCU left to move (`"8"` with `unit` `"SCU off"` or `"SCU on"`) or the item for a courier (`"Data Probe"` with `"to pick up"` or `"to drop off"`); `here` true when the user is at it; null with no stop. `verified` as a stop's (not drawn since T221). |
 | `contract_total` | `{"big": "24", "unit": "SCU", "sub": "in 2 stops"}`, or for a courier `{"big": "2", "unit": "stops", "sub": "1 pickup, 1 drop-off"}`, or null. |
 | `grid` | `{"title": "Drake Golem OX grid", "big": "64", "unit": "SCU", "sub"}` with `sub` `"room to spare"`, `"exactly full"`, `"8 SCU more than the grid"` or `"cargo grid"`; null without a grid figure. |
 | `next` | The plan's next step: the current leg's `do` (`"Haul the lots home"`), as Salvage sends it, or null (no plan, no current leg, or a leg with no `do`). The page leads with it when no stop is under way. |
@@ -562,7 +564,7 @@ null when the log named no place. The log records no kills on foot: show no tall
 | `trade` | `{"bought", "sell"}`, two sentences or nulls, from this session's last commodity purchase and the plan's trade, or null. |
 | `earned` | `{"big": "+46,250", "unit": "aUEC"}`: sales and pay the log shows this session, or null when none. |
 | `controls` | Landing and loading. |
-| `unverified` | Sentences to show small when the view leans on an unverified shape (a haul). |
+| `unverified` | Sentences for a view that leans on a shape no log has shown yet (a haul). Not drawn on Cargo since T221 (`DECISIONS.md` VW-10); Selling's (`selling`, below) is. |
 
 No figure for what is aboard: the log cannot see cargo (BUILD-HISTORY §3).
 
@@ -581,7 +583,7 @@ No figure for what is aboard: the log cannot see cargo (BUILD-HISTORY §3).
  "trade": {"bought": "Bought 30 SCU of Medical Supplies at New Babbage, 1,830/SCU.",
            "sell": "Sell at Orison: the plan says 2,140/SCU, about +9,300."},
  "earned": null, "controls": {"mode": "cargo", "title": "Landing and loading", "items": ["…"]},
- "unverified": ["Hauling drop-offs are read from the objective text the game has for them; no haul is in the project's record of the user's logs yet."]}
+ "unverified": ["Hauling drop-offs are read from the objective text the game has for them; that reading has not yet been checked against a real haul."]}
 ```
 
 ### `mission`
