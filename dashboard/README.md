@@ -1,150 +1,554 @@
-# `dashboard/`
+# SC Dashboard
 
-A small local dashboard for a second monitor: it reads Star Citizen's own log file while the game
-runs and shows the current location, the next step of the plan, the numbers needed for the job in
-hand, timers and alerts. It reads the game's files and, when the game has switched it on, the
-game's own local data stream on this PC (127.0.0.1); it only asks the game for those readings and
-changes nothing in it. `"telemetry": {"enabled": false}` in `data/config.json` leaves the stream
-alone.
+SC Dashboard is a page for a second monitor that keeps up with Star Citizen while you play. It
+follows the game's own log file, works out what you are doing, and shows the view that fits the
+moment: the place you are traveling to, the rocks you are scanning for, the refinery order you are
+waiting on, the contract you are flying, with the alerts that need you and your timers above it.
 
-**What exists now: every part of the plan is built.** The log reader, the background service, the
-page with its views and the rig reference, the dashboard's own window, starting by itself at
-sign-in, the readings from the game's telemetry stream, the settings pop-up and the Claude
-terminal. The full test session with the game was flown on December 2, 2026: the dashboard's
-window took the foreground for under a second as it opened, and the game took it back in the same
-second and kept it (nothing noticed at launch; a focus log shows it), most of the ship band's readings matched the cockpit (the
-quantum fuel row never showed), and the MTQ's toggle A worked. A few checks are still to come in
-later sessions, and the changes asked for after it are being designed. The log reader prints a short, readable
-account of a session in your local time: the joystick check (are both the AB6 base and the MTQ
-throttle connected? a different order in the list is only a note), where you went, ships, quantum
-jumps, contracts, refinery orders, trades, deaths, and how the session ended. The service follows
-the game's log while you play, works out which view fits the moment, the alerts and timers, and
-what your plan file says, and serves the page at http://127.0.0.1:47826/. `open` shows that page in
-a window of its own (see "The dashboard's own window" below); any browser tab at that address
-works too. The service can also open the window by itself when the game starts and close it a few
-minutes after the game exits (off until you switch it on: "The window with the game" below), and
-the service can start by itself when you sign in to Windows ("Starting by itself at sign-in"
-below).
+<a href="screenshots/hero-mining-portrait.png"><img src="screenshots/hero-mining-portrait.png" width="400" alt="SC Dashboard in portrait: the Mining view, the ship band under the status strip, and the Claude panel at the bottom"></a>
 
-**What the page shows.** Across the top, the status strip: the time, the game's state, the joystick
-check as a clear pass or fail, the session's length, where you are and your ship. Under it, one
-view at a time, chosen by the dashboard from what the game's log says and from the plan: Preflight
-at the main menu (red when the stick base or the throttle is missing), Travel during a quantum
-jump, Mining, Salvage, Combat, Cargo or Mission by the contract, the run's leg or the ship,
-Refinery and Selling at the plan's places, Now otherwise, and Idle when no game runs. Alerts run
-across the top of the view (at most three, the rest counted on one line); timers are inside the
-views; the latest events are at the bottom. Mining and Salvage also list every scan reading the
-place can give, from the game's own records, sorted so a number on the scanner can be looked up
-at a glance: on Mining each ore's rocks at each cluster size, with your targets and anything
-within 1% of them marked; on Salvage the hull pieces, scrap fields and derelicts. The dashboard
-cannot read the scanner itself. With the game's telemetry stream on (step 9 of the set-up list
-below), a band under the strip shows the ship's readings while you sit in a seat, and the strip
-your aUEC balance. With the Claude terminal on, its panel takes a column at the right (a band at
-the bottom in portrait).
+*Mining, from a real session with an example plan. The ship band (optional telemetry), its MODE
+word and the Claude panel are staged.*
 
-**With the mouse, at the desk.** The cells at the right end of the status strip: *Live* (the
-dashboard chooses), the menu button, and *Rig reference*. The menu picks a view by hand (it stays
-until the situation changes, or until *Back to Live*), and adds or removes a quick timer (type a
-name if you like, then a duration). A click the service could not take is said at the bottom
-right. Nothing needs the keyboard, and the page never takes focus by itself.
+- **It only reads.** It reads the game's log and, when the game serves it, the game's own local
+  data stream. It sends nothing to the game and changes nothing in it.
+- **It stays on your PC.** It listens on 127.0.0.1 alone, so only programs on your own PC can reach
+  the page, and nothing goes online.
+- **The log is enough.** Everything else is optional: the ship band (the game's telemetry stream),
+  the rig reader (the MOZA throttle and stick), the Claude terminal (Claude Code), and a plan file.
 
-**Rig reference.** *Rig reference* opens the MOZA stick and throttle: eight pages (grip front, grip
-side, base; keypad, dials, levers, right module, left module) and Find. Each page is the
-manufacturer's diagram, its buttons numbered, beside the list of what each control does. Point at
-a row to see its button ringed on the diagram, or the other way round; click either to see the
+The author runs it full screen in portrait on a 1080 x 1920 side monitor, with a MOZA stick and
+throttle; that setup is the worked example below. It works for any player on Windows, MOZA rig or
+not.
+
+**Contents:**
+[What you need](#what-you-need) ·
+[Install](#install) ·
+[The screen at a glance](#the-screen-at-a-glance) ·
+[The views](#the-views-and-when-each-shows) ·
+[Alerts and timers](#alerts-and-timers) ·
+[The desk panel](#the-desk-panel-and-hand-picks) ·
+[The rig reference](#the-rig-reference-and-find) ·
+[The ship band](#the-ship-band-and-its-mode-cell-optional) ·
+[Settings](#settings) ·
+[The joystick check](#the-joystick-check) ·
+[The service](#the-service-and-starting-at-sign-in) ·
+[The window](#the-window) ·
+[With the game and the launcher](#with-the-game-and-the-launcher) ·
+[Telemetry](#optional-the-telemetry-stream) ·
+[Rig reader](#optional-the-rig-reader-moza-only) ·
+[Claude terminal](#optional-the-claude-terminal) ·
+[Plan file](#optional-a-plan-file) ·
+[Looking back](#looking-back-timeline-and-replay) ·
+[Troubleshooting](#troubleshooting) ·
+[New PC](#moving-to-a-new-pc-or-reinstalling-windows) ·
+[Uninstalling](#uninstalling) ·
+[For developers](#for-developers)
+
+## What you need
+
+- **Windows 11.** The dashboard is built and used on Windows 11; Windows 10 has not been tried.
+- **Star Citizen**, installed with the RSI Launcher and started once, so that its `LIVE` folder
+  (usually `C:\Program Files\Roberts Space Industries\StarCitizen\LIVE`) holds a `Game.log`.
+  If the game will not start after a fresh Windows install, see [Troubleshooting](#troubleshooting).
+- **Python 3.12 or newer** from python.org (the dashboard is built and tested on 3.12), and the
+  two packages in `tools/requirements.txt`.
+- **Microsoft Edge**, which comes with Windows, or Google Chrome: the dashboard's window is one of
+  them in app mode. Any browser tab can show the page too.
+
+Nothing else is required. Optional:
+
+- **A second monitor**, standing in portrait (1080 x 1920) or lying flat (1920 x 1080). Without one
+  the window opens on your main screen.
+- **The game's telemetry stream**, for the ship band and your aUEC balance: one launcher setting,
+  with risks you should read first ([Optional: the telemetry stream](#optional-the-telemetry-stream)).
+- **The MOZA rig** (AB6 base with the MHG grip, and the MTQ throttle), for the rig reference's
+  pages and the rig reader. The joystick check at launch expects it by default; with other hardware
+  you list your own devices or turn the check off ([The joystick check](#the-joystick-check)).
+- **Claude Code**, for the terminal panel.
+
+## Install
+
+Every step below says how to check that it worked (*Check*) and what running it a second time
+does (*Again*): every step is safe to repeat. Run the `python` commands in PowerShell from the
+repo's root folder, with plain `python` (not `python -I`, which hides packages installed for your
+user).
+
+### 1. Python
+
+Install Python 3.12 or newer with the python.org installer, for your user, with **Add python.exe to
+PATH** ticked. It brings `pythonw.exe`, which the dashboard's shortcut and its logon task run (no
+console window).
+
+*Check:* `python --version` says 3.12 or newer. *Again:* nothing to do once it does.
+
+### 2. The repo
+
+Clone it anywhere. A public repo needs no sign-in:
+
+```powershell
+cd <the folder you want it in>
+git clone https://github.com/bshehram/starcitizen-moza-hotas.git
+cd starcitizen-moza-hotas
+```
+
+(`gh repo clone bshehram/starcitizen-moza-hotas` does the same if you use the GitHub CLI. Use the
+HTTPS address: an SSH one needs a key set up with GitHub.)
+
+**With the MOZA rig** you can instead clone it *as* the game's mappings folder, so the game loads
+the profile `MOZA.xml` from it and the dashboard finds the game by itself (the project README's
+*Installing*, Option B):
+
+```powershell
+cd "C:\Program Files\Roberts Space Industries\StarCitizen\LIVE\user\client\0\controls"
+git clone https://github.com/bshehram/starcitizen-moza-hotas.git mappings
+```
+
+The clone refuses a `mappings` folder that already holds files: move them out first. Never put a
+copy of `MOZA.xml` back anywhere inside it: the game lists every profile file it finds in the
+mappings folder, subfolders included, and shows a copy as a second "MOZA (1)".
+
+*Check:* `git status` in the repo says "On branch main". *Again:* the clone refuses the folder once
+it exists; update it with `git pull` instead.
+
+### 3. The packages
+
+From the repo's root folder:
+
+```powershell
+python -m pip install -r tools/requirements.txt
+```
+
+The dashboard itself uses Python's standard library only. When it starts, it builds the list of the
+game's actions for the rig reference's Find page from the game's own archive (again only when the
+game or the profile has changed), which needs the `zstandard` package on a Python older than 3.14
+(without it, Find's *Actions* list says why it could not be built). Pillow, the other package, is for the repo's reference cards.
+
+*Check:* `python -m pip show zstandard` names a version (on Python 3.14 or newer it is not
+needed). *Again:* pip says "Requirement already satisfied".
+
+### 4. Tell it where the game is
+
+Skip this step when the repo *is* the game's `controls\mappings` folder (step 2's second way): the
+dashboard then finds the `LIVE` folder from its own place. Anywhere else, give it the `LIVE` folder
+in its settings file:
+
+```powershell
+New-Item -ItemType Directory -Force dashboard\data | Out-Null
+Copy-Item dashboard\config.example.json dashboard\data\config.json
+notepad dashboard\data\config.json
+```
+
+and change `"live": null` to your `LIVE` folder, with forward slashes (or doubled backslashes):
+
+```json
+"live": "C:/Program Files/Roberts Space Industries/StarCitizen/LIVE",
+```
+
+[`config.example.json`](config.example.json) explains every setting; a key you leave out of
+`config.json` takes the value shown there. `dashboard\data\` is git-ignored: your settings and play
+data never leave your PC through the repo.
+
+*Check:* after step 5, `status`'s `Log` line names the `Game.log` in that folder. *Again:* copying
+the example again replaces your settings with the defaults: edit the file instead.
+
+### 5. Start it, and look
+
+```powershell
+python dashboard/scdash.py start
+python dashboard/scdash.py status
+```
+
+`start` runs the dashboard's service in the background (no window) and waits until it answers.
+Open http://127.0.0.1:47826/ in any browser to see the page; with no game running it shows Idle.
+
+*Check:* `status` begins `Running:` with the page's address. *Again:* a second `start` finds the
+running one; a second `stop` says it is not running.
+
+### 6. The window's shortcut
+
+```powershell
+python dashboard/scdash.py shortcut --desktop
+```
+
+writes `dashboard\SC Dashboard.lnk` and a copy on your Desktop; both run `open` through
+`pythonw`, which starts the service if needed and opens the dashboard's own window. Pin one to the
+taskbar: right-click it, **Show more options**, **Pin to taskbar** (the same menu has **Pin to
+Start**; dragging it onto the taskbar works too).
+
+*Check:* the shortcut opens the dashboard's window (with a second monitor connected, full screen on
+it). *Again:* both files are written again; a taskbar pin made before a reinstall has to be made
+again.
+
+### 7. Start at sign-in (recommended)
+
+```powershell
+python dashboard/scdash.py install --print   # the task it would register; changes nothing
+python dashboard/scdash.py install
+python dashboard/scdash.py start
+```
+
+`install` registers one task in the Windows Task Scheduler, **SC Dashboard**: at each sign-in, and
+every five minutes after it, it runs `pythonw.exe dashboard\scdash.py run --background` in the
+repo's folder, as you and with your ordinary rights; a copy that finds the service running exits at
+once. If the scheduler will not take the task without administrator rights, `install` puts
+`SC Dashboard service.lnk` in your Startup folder
+(`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`) instead and says so: that starts the
+service at sign-in, but nothing restarts it. It never asks for administrator rights. More in
+[The service, and starting at sign-in](#the-service-and-starting-at-sign-in).
+
+*Check:* `status`'s `Autostart` line reads `the logon task "SC Dashboard" (registered; installed
+...)`. The five-minute look begins at your next sign-in: sign out and in once, and the service runs
+without a `start`. *Again:* `install` replaces the task with the same one. `uninstall` takes it
+away (a running service keeps running).
+
+### 8. The side monitor
+
+In Windows' display settings, give the side monitor a scale of 100 % and the orientation it stands
+in (portrait for 1080 x 1920). The page is laid out for 1080 x 1920 or 1920 x 1080 at 100 %; other
+scales have not been tried. To have the window open on it by itself when the game starts, set
+`with_game` in the `"window"` block of `dashboard\data\config.json` (step 4 shows how to make the
+file), then run `stop` and `start`:
+
+```json
+"with_game": "side",
+```
+
+Change the value inside the `"window"` block the file already has (the copy of
+`config.example.json` holds one); do not add a second `"window"` block: with a key written twice,
+the settings pop-up refuses to save.
+
+`"side"` opens the window only on a second display of 1920 x 1080 or 1080 x 1920, never over the
+game ([With the game and the launcher](#with-the-game-and-the-launcher)).
+
+*Check:* `status`'s `Window` line begins `with the game side`. *Again:* nothing changes.
+
+### 9. A first look with the game running
+
+Start the game from the launcher. The window opens on the side monitor (with step 8), or open it
+with the shortcut. At the main menu the dashboard shows Preflight, with the joystick check; once
+you are in the game world it follows you. With hardware other than the author's MOZA pair, set up
+[the joystick check](#the-joystick-check) first, or Preflight stays red. `status` shows every part
+at work:
+
+```text
+Running: pid 9120, http://127.0.0.1:47826/, up 41 min (live mode)
+  Game      running since 7:02 PM
+  Window    with the game side; ...
+  Telemetry streaming on port 2942
+  Terminal  on (config.json); Claude running for 3 min 10 s, the window attached
+  Autostart the logon task "SC Dashboard" (registered; installed ...)
+  ...       (and about ten more lines: Log, Session, Memory and others)
+```
+
+The `Telemetry` and `Terminal` lines show those parts only once you have set them up (the optional
+sections below); without them, they say why they are idle or off.
+
+**Optional, after the install:** [the telemetry stream](#optional-the-telemetry-stream) (the ship
+band), [the Claude terminal](#optional-the-claude-terminal), [the rig reader](#optional-the-rig-reader-moza-only)
+(MOZA only) and [a plan file](#optional-a-plan-file).
+
+## The screen at a glance
+
+<a href="screenshots/view-now-portrait.png"><img src="screenshots/view-now-portrait.png" width="380" alt="The Now view in portrait, with the status strip at the top, the view in the middle and the event feed at the bottom"></a>
+
+*Now, from a real session with an example plan.*
+
+From the top:
+
+1. **The status strip.** The time and date; the game's state ("In game", "Quantum travel", "Main
+   menu", "Game starting", "Preflight failed", "Downed", "Dead", "No game running"); the joystick
+   check, PASS or FAIL (a quiet "other order" when the joysticks are listed in an unusual order,
+   and a gray "Off" when you have turned the check off);
+   the session's length, or "Last played" with a date when no game runs; where you are ("To ARC-L4"
+   while traveling); your aUEC balance (with the telemetry stream); and your ship, or "On foot". At
+   its right end, the controls you click: **Live**, the **menu** button, **Rig reference**, and the
+   **gear** for settings. In portrait, and in narrower windows, the strip takes two rows.
+2. **The ship band** (with the telemetry stream, while you sit in a seat): the ship's
+   readings, on one row in landscape and two in portrait ([The ship band](#the-ship-band-and-its-mode-cell-optional)).
+3. **The alerts.** At most three, the most severe first: the first in full, the next ones a line
+   each, and past three a single "+N more" line naming their kinds.
+4. **The view**, one at a time, chosen by the dashboard ([The views](#the-views-and-when-each-shows)).
+5. **The feed**: the latest events from the log, newest at the bottom (three to six lines, by the
+   view and the window).
+6. **The terminal region**, with the Claude terminal on: a band across the bottom in portrait (a
+   quarter of the height), a column at the right in landscape.
+
+When the page loses its connection to the service for 2 seconds, a red "no connection" banner takes
+the strip's place and the rest is dimmed, since its figures are then stale.
+
+The page never takes the keyboard's focus by itself, and nothing on it needs the keyboard.
+
+## The views, and when each shows
+
+The dashboard decides by a fixed order of rules, the first that fits winning:
+
+1. no game running: **Idle**;
+2. the game starting, or at the main menu: **Preflight**;
+3. downed or dead: **Combat** when a combat contract is active, otherwise **Now**, with a red alert
+   on top either way;
+4. a quantum target chosen and not yet reached: **Travel**;
+5. at a leg of your plan's current run: the view the leg names (plan file only);
+6. at a place your plan has a sell list for: **Selling** (plan file only);
+7. on an active contract: its kind's view (**Combat**, **Cargo**, **Salvage**, **Mining**, or
+   **Mission** for any other kind);
+8. in the pilot seat of a ship with one job (a mining ship, a salvage ship): that job's view;
+9. anything else: **Now**.
+
+**The control blocks are the author's MOZA bindings.** Travel, Mining, Salvage, Combat and Cargo
+list the controls for the job in hand, and Travel's arrival steps can say, for example, "Turn the
+mode knob to Mining (knob detent 4)". Those controls are this repo's MOZA profile (`MOZA.xml`), the
+same on every PC, whatever hardware and bindings you fly with, and no setting hides them yet: on
+other hardware, read them as the author's, not yours.
+
+You can always pick a view by hand ([The desk panel](#the-desk-panel-and-hand-picks)). Each view
+fits itself to its window: when room runs out it drops its least important blocks first, and a list
+it shortens says how many rows it left out ("+ 3 more"). Only a very small window makes a view
+scroll.
+
+**Preflight**, at the main menu: the joystick check, with the devices the game listed. Red, with
+an alert, when a device it expects is missing. Which devices it expects is a setting
+([The joystick check](#the-joystick-check)).
+
+<a href="screenshots/view-preflight-portrait.png"><img src="screenshots/view-preflight-portrait.png" width="360" alt="The Preflight view passing, with the list of joysticks"></a>
+<a href="screenshots/view-preflight-fail-portrait.png"><img src="screenshots/view-preflight-fail-portrait.png" width="360" alt="The Preflight view failing, red, with its alert"></a>
+
+*Left: passing, from a real session. Right: failing, staged from one of the repo's test logs.*
+
+**Travel**, during a quantum jump: the destination, a count-up "Since the target was set", and
+your plan's run legs.
+
+<a href="screenshots/view-travel-portrait.png"><img src="screenshots/view-travel-portrait.png" width="360" alt="The Travel view"></a>
+
+*From a real session with an example plan.*
+
+**Mining**, at a mining spot or in a mining ship: your plan's targets, and the scan readings the
+place can give, from the game's own records, sorted so that a number on your ship's scanner can be
+looked up at a glance: each ore's rocks at each cluster size, with your targets and anything within
+1 % of them marked. The dashboard cannot read the scanner itself: you read the number off the
+cockpit and find it in the list. The rig's mining controls are listed beside it.
+
+<a href="screenshots/view-mining-portrait.png"><img src="screenshots/view-mining-portrait.png" width="360" alt="The Mining view in portrait with its scan readings"></a>
+<a href="screenshots/view-mining-landscape.png"><img src="screenshots/view-mining-landscape.png" width="640" alt="The Mining view in landscape, with three columns of controls"></a>
+
+*From a real session with an example plan, in portrait and in landscape.*
+
+**Salvage**, at a salvage leg or in a salvage ship: the scan readings for salvage (hull pieces,
+scrap fields and derelicts) and the rig's salvage controls. No real log of a salvage session
+exists yet, so this view has been seen only staged.
+
+<a href="screenshots/view-salvage-portrait.png"><img src="screenshots/view-salvage-portrait.png" width="360" alt="The Salvage view"></a>
+
+*Staged from one of the repo's test logs, with an example plan.*
+
+**Combat**, on a combat contract: the contract's current objective first, then the tally. Downed
+or dead on a combat contract, it turns to the downed screen under the red alert; with no combat
+contract the dashboard shows Now under that alert instead.
+
+<a href="screenshots/view-combat-portrait.png"><img src="screenshots/view-combat-portrait.png" width="360" alt="The Combat view with a contract"></a>
+<a href="screenshots/view-combat-downed-portrait.png"><img src="screenshots/view-combat-downed-portrait.png" width="360" alt="The dashboard after a death: the red alert, and the ship that was lost"></a>
+
+*Both staged from the repo's test logs.*
+
+**Cargo**, on a hauling or courier contract: the current stop (what to load or unload there),
+the contract's stops, your ship's cargo grid against the haul, and what you earned this session.
+
+<a href="screenshots/view-cargo-portrait.png"><img src="screenshots/view-cargo-portrait.png" width="360" alt="The Cargo view"></a>
+
+*Staged from one of the repo's test logs.*
+
+**Mission**, on any other contract: the contract and its objectives with the current one marked,
+"Go next" (where the current objective sends you), and your other active contracts.
+
+<a href="screenshots/view-mission-portrait.png"><img src="screenshots/view-mission-portrait.png" width="360" alt="The Mission view"></a>
+
+*Staged from one of the repo's test logs.*
+
+**Refinery**, at a plan leg at a refinery: your refinery orders and their countdowns.
+
+<a href="screenshots/view-refinery-portrait.png"><img src="screenshots/view-refinery-portrait.png" width="360" alt="The Refinery view"></a>
+
+*From a real session with an example plan.*
+
+**Selling**, at a place your plan has a sell list for: the list, and what you sold there this
+session. The log gives a commodity sale's quantity as a bare number with no unit, so the view
+shows it "as logged" ("Sold Quantanium (12 as logged) for 104,300 aUEC").
+
+<a href="screenshots/view-selling-portrait.png"><img src="screenshots/view-selling-portrait.png" width="360" alt="The Selling view"></a>
+
+*From a real session with an example plan.*
+
+**Now**, everywhere else: your plan's next step, the materials it needs, what the plan says to do
+here, and the soonest timer. Without a plan it shows where you are, your latest contract and your
+timers.
+
+**Idle**, with no game running: a summary of your last session.
+
+<a href="screenshots/view-idle-portrait.png"><img src="screenshots/view-idle-portrait.png" width="360" alt="The Idle view with the last session's summary"></a>
+
+*From a real session's log, after the game had closed.*
+
+## Alerts and timers
+
+<a href="screenshots/alerts-strip.png"><img src="screenshots/alerts-strip.png" width="640" alt="The alerts row: one alert in full and the next ones a line each"></a>
+
+*Staged from one of the repo's test logs.*
+
+**Alerts** run across the top of the view. Some stay while their cause lasts, with the game
+running: a missing joystick at launch (red), downed (red), dead (red), the hangar queue past twice
+its estimate (amber), monitored space down (amber). The others stay for a fixed time, counted from
+the moment in the log, so a restart of the dashboard raises nothing old: quantum destination
+obstructed (amber, 2 min), a crime against you (red, 5 min), CrimeStat up (amber, 10 min), a crime
+committed or a fine (amber, 5 and 3 min), a vehicle impounded (amber, 10 min), a contract failed or
+withdrawn (amber, 5 min), a severe or critical injury (amber, 5 min), a ship lost (amber, 5 min),
+a server crash (red) or an inactivity kick (amber, 5 min), a refinery work order complete (green,
+10 min), a blueprint received (green, 5 min), and pay received (green, 2 min).
+
+**Timers** are of two kinds. Your plan's timers (a refinery order's ready time, for example) come
+from the plan file. **Quick timers** you add yourself from the desk panel, with a name if you like
+and a duration of 5, 10, 15, 30, 60 or 120 minutes; at most ten at once, each dropping out of the
+list 30 minutes after it is due. A "work order completed" notice in the log marks a refinery timer
+at that station done only when the timer was due by then (within about five minutes), the
+earliest such first; a timer still counting down stays as it is.
+
+## The desk panel and hand picks
+
+<a href="screenshots/desk-panel-portrait.png"><img src="screenshots/desk-panel-portrait.png" width="380" alt="The desk panel open, with the eleven views and a quick timer"></a>
+
+*From a real session; the quick timer was added for the picture.*
+
+The **menu** button in the status strip opens the desk panel:
+
+- **The eleven views**, to pick one by hand. The one shown is marked, and the one the rules would
+  choose is tagged "auto". A view you pick stays until the situation changes (a new jump, leg,
+  contract, ship, place or session) or until you click **Back to Live**. While it is shown, a quiet
+  bar above the alerts says what Live would show, with the way back.
+- **Quick timers**: type a name (or leave it as "Timer"), then click a duration. Each timer in the
+  list has a remove button.
+
+**Live**, in the strip, gives the choice back to the dashboard. A click the service could not
+take is said at the bottom right of the page for a few seconds, and the controls are free again.
+Nothing needs the keyboard, and the page never takes the focus by itself. A click on it does give
+its window the focus, as with any window: click back into the game (or Alt+Tab) for the game's
+keyboard and mouse.
+
+## The rig reference and Find
+
+<a href="screenshots/rig-reference-portrait.png"><img src="screenshots/rig-reference-portrait.png" width="380" alt="The rig reference: the grip's front diagram beside its list of controls, one row opened"></a>
+
+*Rig reference: the MOZA grip's front, one row opened.*
+
+**Rig reference**, in the strip, shows the controls of this repo's MOZA rig: eight pages (grip
+front, grip side, base; keypad, dials, levers, right module, left module) and **Find**. Each page is
+the manufacturer's diagram, its buttons numbered, beside the list of what each control does. Point
+at a row to see its button ringed on the diagram, or the other way round; click either to see the
 control's job in every mode. The mode filter (All, Flight, Mining, Salvage) opens on the mode the
-dashboard thinks you are in: under Mining or Salvage the controls that change job are cyan and the
-ones that do nothing there are gray. Find lists every control; type a button number or a word to
-narrow it. Its second list, *Actions*, has every action the game lists, bound on the rig or not,
-with the game's label, its default and, when the rig binds it, the control that carries it: the service checks it against
-the installed game's own files each time it starts (that needs the packages of step 1 of the
-set-up list below). The reference stays open until you click *Live*.
+dashboard thinks you are in: under Mining or Salvage the controls that change their job are drawn
+in the accent color (blue by default; it follows the base color) and the ones that do nothing there are gray. The reference stays open until you click **Live**.
 
-Run these from the repo's root folder (Python 3; the set-up list at the end says what to install):
+It shows the author's MOZA rig and profile. With other hardware, leave it closed: nothing else
+depends on it.
 
-```sh
-python dashboard/scdash.py timeline                           # the current Game.log
-python dashboard/scdash.py timeline "26 Nov 26 (15 11 12)"    # a session, by part of its name (the current one too)
-python dashboard/scdash.py timeline --list --since 2026-11-26 # the sessions since a date
-python dashboard/scdash.py timeline --json                    # the same as data
-python dashboard/tests/run_parallel.py                        # the tests, several at once (about four minutes)
-python -m unittest discover -s dashboard/tests                # the same, one at a time (over half an hour)
-```
+<a href="screenshots/rig-find-portrait.png"><img src="screenshots/rig-find-portrait.png" width="360" alt="Find with a search typed, listing the matching controls"></a>
+<a href="screenshots/rig-actions-portrait.png"><img src="screenshots/rig-actions-portrait.png" width="360" alt="Find's Actions list: the game's actions with their labels, defaults and the rig's bindings"></a>
 
-The service:
+**Find** lists every control; type a button number or a word to narrow it. Its second list,
+**Actions**, has every action the installed game lists, bound on the rig or not, with the game's
+own label, its default binding and, when the rig binds it, the control that carries it. The service
+builds that list from the installed game's own files: at each start it checks whether the game or
+the profile has changed since the list was built, and builds it again if so. On a Python older than
+3.14 that needs the `zstandard` package (step 3). This works for any player: the game's actions and defaults are the game's, only the "bound" marks
+are the MOZA profile's.
 
-```sh
-python dashboard/scdash.py start      # starts it in the background (no window) and waits until it answers
-python dashboard/scdash.py status     # is it running, is the game seen, its memory and CPU, the view and the plan
-python dashboard/scdash.py stop       # stops it; it stays stopped until the next `start`
-python dashboard/scdash.py run        # the same in the foreground, until Ctrl+C
-python dashboard/scdash.py replay "26 Nov 26 (15 11 12)"   # a past session, at speed, on port 47827
-python dashboard/scdash.py replay "26 Nov 26 (15 11 12)" --plan dashboard/plan.example.json   # with a plan
-```
+## The ship band and its MODE cell (optional)
 
-A replay never reads your own plan: it has none unless `--plan` names a file, which it copies into
-its own temporary folder.
+<a href="screenshots/band-portrait.png"><img src="screenshots/band-portrait.png" width="640" alt="The status strip and the ship band with every cell"></a>
 
-Repeating a command is safe: a second `start` finds the running one, a second `stop` says it is not
-running. With no game running it only looks for the game every 10 seconds. It reads the game's
-files, and connects to the game's own telemetry stream on 127.0.0.1 when the game's log announces
-it in that session, only to the port the log names and only while the game runs (see step 9 of the
-set-up list below; `telemetry.enabled` switches it off). It listens on this PC alone (127.0.0.1),
-and runs below normal priority. To change a setting
-(the port, for example), copy `config.example.json` to `data/config.json` and edit that copy; every
-setting is explained in the example. A `config.json` saved with a byte-order mark (as Windows
-PowerShell 5.1 saves) is read like any other.
+*The strip and the ship band; the readings are staged.*
 
-## Starting by itself at sign-in
+With [the telemetry stream](#optional-the-telemetry-stream) on, a band under the status strip shows
+your ship's readings while you sit in a seat, and the strip shows your aUEC balance. Its cells, in
+order:
 
-```sh
-python dashboard/scdash.py install           # the service starts when you sign in to Windows
-python dashboard/scdash.py install --print   # shows what it would register, and changes nothing
-python dashboard/scdash.py uninstall         # takes it away again
-```
+- **MODE**, with **Flight** under it: the ship's mode (below), and Coupled or Decoupled (amber when
+  decoupled).
+- **H2**: hydrogen fuel, a meter and a percentage (amber under 20 %, red under 10 %), with a **QT**
+  row for quantum fuel under it when the game sends that reading (so far it never has).
+- **Speed**, in m/s (a dash during a quantum jump, when the game's figure is frozen).
+- **Gear**: Up, Down or Moving, with a **VTOL** row under it on a ship whose VTOL the stream has
+  shown.
+- **Lights** and **LAMP** (light amplification): On or Off.
+- **Pwr**: four lamps, the master power and the weapons, thrusters and shields power. Shields read
+  off in NAV mode, which is normal. The master power lamp has not been compared with the cockpit
+  yet.
+- **Decoy** and **Noise**: the countermeasures left.
+- **No new readings**, with a triangle, at the end when the stream has gone quiet (the band then
+  dims, and goes after 10 seconds).
 
-`install` registers one task in the Windows Task Scheduler, called **SC Dashboard**. It runs the
-service (with `pythonw`, so no window) each time you sign in, as you and with your ordinary
-rights, and looks again every five minutes: if the service has stopped or crashed, it starts it
-again; if it is running, the extra start exits at once. The five-minute look begins at your next
-sign-in. A `stop` stays stopped: the five-minute look sees the stop marker and does nothing, until
-you `start` again. With the task installed, `start` and `open` ask the scheduler to start the
-service, so the scheduler always knows the copy that runs.
+**The MODE cell** shows the ship's master mode and, with [the rig reader](#optional-the-rig-reader-moza-only),
+the seat's operator mode: "SCM" or "NAV" alone until a mode control is pressed after you take the
+seat; "SCM/GUN", "SCM/MSL", "SCM/SCN", "NAV/GUN" and so on with both; "MINING" or "SALVAGE" in
+those modes. A question mark stands where the dashboard cannot tell what the game did: "SCM/?" or
+"NAV/?" after a press, or a switch between SCM and NAV, whose result the game's files do not
+settle, and "?" alone when the master mode is not known either. NAV's quantum mode will read
+"NAV/QTM"; until the game's behavior there is pinned down, it reads "NAV/?". The game's stream has
+no master mode on the current version, so "SCM" and "NAV" are worked out from the quantum drive's
+warning light and the power flags; the operator part comes from the rig's own button presses, read
+against the modes each ship's pilot seat has in the game's files. Both parts have been
+compared with the cockpit in one ship, the operator part with the MTQ's mode knob and the master
+part with switches between SCM and NAV. The stick's missile toggle has not been compared yet, and
+in one long run of many knob and toggle presses the cell at some point did not match the game, a
+case not yet pinned down: treat the cell as a guide, not a certainty. (The hero picture's
+"FRACTURE" is a word the cell will show once the mining laser's state is tracked; today Mining reads "MINING".)
 
-`install` reads the task back from the scheduler and checks every setting. If the scheduler will
-not take the task without administrator rights, `install` puts a shortcut in your Startup folder
-instead and says so: that starts the service at sign-in, but has no five-minute look. It never
-asks for administrator rights. Running `install` again replaces the task (a task of the same name
-that is not this dashboard's is left alone, and `install` says so); `uninstall` removes the
-task (or the shortcut) and the record of it in `data/task.json`, and leaves a running service
-running (`stop` stops it). `status` has an "Autostart" line, which says when the task points at a
-Python that is no longer there (after a Python upgrade that moved it): run `install` again then.
+Long values make the band wrap onto a second line rather than cut a reading. The band is not
+drawn at the main menu, on foot, or with no game running.
 
-## The base color
+## Settings
 
-The page takes its colors from one setting, `theme.base` in `data/config.json`: red, green and
-blue, each 0 to 255, written the way MOZA Cockpit shows an LED color. `"0,0,255"`, the default,
-is the blue of the rig's lights; `"0,255,0"` is green. Only the color's hue and saturation are
-used: how light each part of the page is stays as designed, so every text keeps its contrast,
-and red, amber and green keep their meanings under every base. A base with no color (white, any
-gray, black) gives a gray page with the look's own accent. `"rgb(0, 255, 0)"`, `"#00FF00"` and
-`[0, 255, 0]` are accepted too; anything else is refused with a note in `data/service.log`, and
-the page takes the default.
+### The settings pop-up
+
+<a href="screenshots/settings-portrait.png"><img src="screenshots/settings-portrait.png" width="380" alt="The settings pop-up with its four settings"></a>
+
+The **gear** at the end of the status strip (and the Settings button of the note beside a layout
+drawn smaller) opens a pop-up with four settings: the base color (type it and press Apply or
+Enter), Dark, Light or System, Follow the window, Landscape or Portrait, and the Claude terminal Off
+or On. Each choice goes to the dashboard's service, which writes that one key into
+`data/config.json` (making the file if there is none) and reads it back; every open dashboard
+window then follows. Nothing on the page changes until the service has it, and a choice it refuses
+is put back, with the reason under it. These four are taken while the service runs; every other
+setting is read when it starts, so run `stop` and `start` after changing one by hand.
+
+### The base color
+
+The page takes its colors from one setting, `theme.base`: red, green and blue, each 0 to 255,
+written the way MOZA Cockpit shows an LED color, so the screen can match your rig's lights.
+`"0,0,255"`, the default, is blue; `"0,255,0"` is green. Only the color's hue and saturation are
+used: how light each part of the page is stays as designed, so every text keeps its contrast, and
+red, amber and green keep their meanings under every base. A base with no color (white, any gray,
+black) gives a gray page with the look's own accent. `"rgb(0, 255, 0)"`, `"#00FF00"` and
+`[0, 255, 0]` are accepted too; anything else is refused with a note in `data/service.log`, and the
+page takes the default.
 
 ```json
 "theme": { "base": "0,255,0" }
 ```
 
-**Dark, light or system.** A second key beside it, `theme.appearance`, picks the look: `"dark"`
-(the default, the page as it has always been), `"light"` (a light page: the same layout and the
-same contrast between every pair of colors, the ground light and the text dark), or `"system"`,
-which follows the browser's light or dark setting, and so Windows' app mode in the dashboard's own
-window. Alerts, the failed preflight and the "no connection" banner look the same in every look:
-red, amber and green on their own dark fills. On the light page the small status marks (the
-joystick check's PASS, a red line in the event list, a gain or a loss) take a deeper shade of the
-same color, so they can be read on a light ground. A word other than these three is refused with a
-note, and the page takes the dark look; a refused `base` leaves the appearance as it is, and the other way
-round.
+### Dark, light or system
+
+<a href="screenshots/look-light-portrait.png"><img src="screenshots/look-light-portrait.png" width="360" alt="The Now view in the light look"></a>
+
+*The light look, from a real session with an example plan.*
+
+A second key beside it, `theme.appearance`, picks the look: `"dark"` (the default), `"light"` (a
+light page: the same layout and the same contrast between every pair of colors, the ground light
+and the text dark), or `"system"`, which follows the browser's light or dark setting, and so
+Windows' app mode in the dashboard's own window. Alerts, the failed preflight and the "no
+connection" banner look the same in every look: red, amber and green on their own dark fills. On
+the light page the small status marks (the joystick check's PASS, a red line in the feed, a gain or
+a loss) take a deeper shade of the same color, so they can be read on a light ground. A word other
+than these three is refused with a note, and the page takes the dark look; a refused `base` leaves
+the appearance as it is, and the other way round.
 
 ```json
 "theme": { "base": "0,255,0", "appearance": "light" }
@@ -153,22 +557,26 @@ round.
 The light look needs Microsoft Edge or Google Chrome 123 or later (Firefox 120, Safari 17.5): an
 older browser cannot read the stylesheet's two-look colors (current versions are far newer).
 
-Unlike the other settings, these two are picked up while the service runs: an open page recolors
-itself, with no reload, within a second or two while the game runs and within about ten seconds
-when it does not. `start --base 0,255,0` (and `run`, `replay`) uses a color for that run alone, and
-the file's base color is then not read (its appearance still is). While the service already runs,
-`start --base` starts nothing and says the color was not applied: stop the service first. `status`
-shows the base in use, where it came from, and the appearance.
+These two are picked up while the service runs: an open page recolors itself, with no reload,
+within a second or two while the game runs and within about ten seconds when it does not.
+`start --base 0,255,0` (and `run`, `replay`) uses a color for that run alone, and the file's base
+color is then not read (its appearance still is). While the service already runs, `start --base`
+starts nothing and says the color was not applied: stop the service first. `status` shows the base
+in use, where it came from, and the appearance.
 
-## Landscape or portrait
+### Landscape or portrait
 
 The page has a landscape and a portrait layout. By default it takes the one that fits the shape of
-its window. `page.orientation` in `data/config.json` can choose one instead: `"auto"` (the
-default, follow the window), `"landscape"` or `"portrait"`.
+its window. `page.orientation` can choose one instead: `"auto"` (the default, follow the window),
+`"landscape"` or `"portrait"`.
 
 ```json
 "page": { "orientation": "portrait" }
 ```
+
+<a href="screenshots/layout-note-landscape.png"><img src="screenshots/layout-note-landscape.png" width="640" alt="A portrait page drawn smaller in a landscape window, with its note"></a>
+
+*Portrait forced in a landscape window: drawn at 56 %, with its note.*
 
 In a window of that shape the page fills it as usual. In a window of the other shape (portrait in a
 landscape window) the page is drawn as it would be on the side monitor turned that way, 1080 x 1920
@@ -177,29 +585,93 @@ size: a portrait page in a 1920 x 1080 window is drawn at 56 %. Its text is then
 page's usual 18-pixel minimum. The picture is never turned on its side: for a monitor stood on end,
 turn the display in Windows' display settings, and the page follows the window by itself. A word
 other than these three is refused with a note in `data/service.log`, and the page follows the
-window.
+window. Like the theme, it is picked up while the service runs, and `status` prints it on its
+`Layout` line.
 
-Like the theme, it is picked up while the service runs: every open page changes its layout with no
-reload, within a second or two while the game runs and within about ten seconds when it does not.
-`status` prints it on its `Layout` line.
+### The joystick check
 
-## The settings pop-up
+When the game starts, it lists the joysticks it found (the `Connected joystick` lines near the top
+of `Game.log`). The dashboard checks that list against the devices you expect: PASS or FAIL in the
+strip's joystick cell and on Preflight, and a red alert when one is missing. A device that was
+switched off, or still starting, when the game started is not listed, and the game will not see it
+until you restart the game, so the check catches it before you fly. A different order in the list
+is only a quiet note.
 
-The gear at the end of the status strip (and the Settings button of the note beside a layout
-drawn smaller) opens a pop-up with the three settings above: the base color (type it and press
-Apply or Enter), Dark, Light or System, and Follow the window, Landscape or Portrait; and a fourth,
-the Claude terminal Off or On ("The Claude terminal", below). Each choice
-goes to the dashboard service, which writes that one key into `data/config.json` (making the file
-if there is none) and reads it back; every open dashboard window then follows. Nothing on the page
-changes until the service has it, and a choice it refuses is put back, with the reason under it.
+The devices it expects are a setting, `joysticks.expected` in `data/config.json`. Its default is
+the author's MOZA pair, the AB6 stick base and the MTQ throttle (leaving the key out keeps it), so
+with any other hardware Preflight stays red until you change it. You can:
 
-The service writes the whole file again: every value, every comment key and the order of the keys
-stay, but blank lines go, a group written on one line is spread over several, and a number may come
-back spelled another way (`1.50` as `1.5`). A file it cannot write back exactly is left alone, and
-the pop-up says why: one that is empty or not JSON, holds a key written twice or a `NaN`, has
-`"theme"` as something other than a group, or is over 1 MB, or would be once written out again
-(the indent makes a file written on one line larger). Fix or remove it, then try again. A service
-started with `--base` keeps its base color fixed, and the pop-up says so; the others still change.
+- **List your own devices.** To see their names, run `python dashboard/scdash.py timeline` after
+  a launch and read its `Sticks` line (with the repo outside the game's mappings folder, set
+  `live` first, step 4, or add `--live "<your LIVE folder>"`), or find the `Connected joystick0: <name>  {<GUID>}` lines
+  near the top of `Game.log`. Then list each device you want checked, in the order the game
+  usually lists them, for example:
+
+  ```json
+  "joysticks": { "expected": [
+    { "label": "Stick",    "name": "Example Flight Stick", "guid_prefix": null },
+    { "label": "Throttle", "name": "Example Throttle",     "guid_prefix": null }
+  ] }
+  ```
+
+  with your devices' own names in place of the examples. `label` is the short name the page uses
+  (in the alert too: "Throttle not detected" when one device is missing; two or more are counted,
+  "2 devices not detected"); 1 to 24 characters, no two the same, ignoring case. `name` is the
+  device's name as the game lists it, 1 to 128 characters, matched ignoring case. `guid_prefix` is
+  the first 8 hex digits of the GUID in braces on that line (any case), or `null` (or left out) to
+  match by the name alone; a device matches by its name or by its GUID prefix, either one
+  is enough. Keys that start with `_` are comments. At most 8 entries, and one joystick in the
+  game's list stands for one entry only, so two identical sticks need two entries. The list's order
+  is the usual order: another order still passes, with the quiet "other order" note.
+- **Or turn the check off** with an empty list, `"joysticks": { "expected": [] }`: Preflight then
+  never fails on joysticks, no alert is raised, the strip's joystick cell shows a gray "Off", the
+  Preflight view's head reads "Joystick check off", and `timeline` prints "OFF:".
+
+A list that breaks any of these rules is refused whole: the MOZA pair stands, the Preflight view
+says so in a quiet line under its head, and `data/service.log` gets one note saying why. The service reads the setting when it starts, so run
+`python dashboard/scdash.py stop` and then `start` after a change. `timeline` reads the same list
+from `dashboard/data/config.json`, and says on its error output when it refused one.
+
+### The settings you may want
+
+Every setting, with its default and a full explanation, is in
+[`config.example.json`](config.example.json). To change one by hand, copy that file to
+`data/config.json` (step 4) and edit the copy; a key you leave out takes its default. The settings
+on this page are shown with their block, such as `"theme": { ... }`: in a copy of the example, which
+has every block already, change the value inside the block that is there, and never add the block a
+second time (a key written twice makes the settings pop-up refuse to save). These are the ones a
+player usually changes:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `live` | `null` (the `SCDASH_LIVE` variable, else found from the repo's place) | The game's `LIVE` folder, when the repo is not the game's mappings folder (step 4). |
+| `port` | `47826` | The page's port on 127.0.0.1 (1,024 to 65,535). |
+| `joysticks.expected` | the MOZA AB6 and MTQ | The joysticks the launch check expects; an empty list turns it off ([The joystick check](#the-joystick-check)). |
+| `window.with_game` | `"off"` | `"side"` or `"always"` opens the window when the game starts ([With the game](#with-the-game-and-the-launcher)). |
+| `window.close_after_game_minutes` | `5` | Closes the window the service opened this long after the game exits; 0 never. |
+| `window.close_with_launcher` | `false` | Also closes it when the RSI Launcher exits. |
+| `window.close_launcher_after_quit` | `false` | Asks the launcher's window to close after you quit the game. |
+| `window.browser`, `window.profile` | `null` | The window's browser and its profile folder ([The window](#the-window)). |
+| `theme.base`, `theme.appearance` | `"0,0,255"`, `"dark"` | The colors (above; also in the pop-up). |
+| `page.orientation` | `"auto"` | The layout (above; also in the pop-up). |
+| `telemetry.enabled` | `true` | `false` leaves the game's telemetry stream alone ([Telemetry](#optional-the-telemetry-stream)). |
+| `rig_input.enabled` | `false` | `true` reads the MOZA rig's mode buttons ([Rig reader](#optional-the-rig-reader-moza-only)). |
+| `terminal.enabled` | `false` | The Claude terminal (also in the pop-up). `terminal.program`, `terminal.brief` and the rest are in [Claude terminal](#optional-the-claude-terminal). |
+
+### Settings file details
+
+The service reads `config.json` with or without a byte-order mark (Windows PowerShell 5.1 saves
+one). A value outside its allowed range, or of the wrong kind, takes the default, with a note in
+`data/service.log`.
+
+When the pop-up saves a choice, the service writes the whole file again: every value, every comment
+key and the order of the keys stay, but blank lines go, a group written on one line is spread over
+several, and a number may come back spelled another way (`1.50` as `1.5`). A file it cannot write
+back exactly is left alone, and the pop-up says why: one that is empty or not JSON, holds a key
+written twice or a `NaN`, has `"theme"` as something other than a group, or is over 1 MB, or would
+be once written out again (the indent makes a file written on one line larger). Fix or remove it,
+then try again. A service started with `--base` keeps its base color fixed, and the pop-up says so;
+the others still change.
 
 One choice goes out at a time: a click on another setting while one is on its way is not sent, and
 the pop-up says so under it. A refusal that arrives after the pop-up was closed is said at the
@@ -207,12 +679,54 @@ bottom right of the page. If you save `config.json` in an editor in the same few
 click in the pop-up, your save can be replaced by the service's copy with the one setting changed;
 a save made a moment apart from a click is never lost.
 
-## The dashboard's own window
+## The service, and starting at sign-in
 
-```sh
+```powershell
+python dashboard/scdash.py install           # the service starts when you sign in to Windows
+python dashboard/scdash.py install --print   # shows what it would register, and changes nothing
+python dashboard/scdash.py uninstall         # takes it away again
+```
+
+`install` registers one task in the Windows Task Scheduler, called **SC Dashboard**. It runs the
+service (with `pythonw`, so no window) each time you sign in, as you and with your ordinary rights,
+and looks again every five minutes: if the service has stopped or crashed, it starts it again; if it
+is running, the extra start exits at once. The five-minute look begins at your next sign-in. A
+`stop` stays stopped: the five-minute look sees the stop marker and does nothing, until you `start`
+again. With the task installed, `start` and `open` ask the scheduler to start the service, so the
+scheduler always knows the copy that runs.
+
+`install` reads the task back from the scheduler and checks every setting. If the scheduler will not
+take the task without administrator rights, `install` puts a shortcut in your Startup folder instead
+and says so: that starts the service at sign-in, but has no five-minute look. It never asks for
+administrator rights. Running `install` again replaces the task (a task of the same name that is not
+this dashboard's is left alone, and `install` says so); `uninstall` removes the task (or the
+shortcut) and the record of it in `data/task.json`, and leaves a running service running (`stop`
+stops it). `status` has an `Autostart` line, which says when the task points at a Python that is no
+longer there (after a Python upgrade that moved it): run `install` again then.
+
+**The service's commands:**
+
+```powershell
+python dashboard/scdash.py start      # starts it in the background (no window) and waits until it answers
+python dashboard/scdash.py status     # is it running, is the game seen, its memory and CPU, the view and the plan
+python dashboard/scdash.py stop       # stops it; it stays stopped until the next `start`
+python dashboard/scdash.py run        # the same in the foreground, until Ctrl+C
+```
+
+Repeating a command is safe: a second `start` finds the running one, a second `stop` says it is not
+running. With no game running the service only looks for the game every 10 seconds. It reads the
+game's files and never writes them, and connects to the game's own telemetry stream on 127.0.0.1
+only as [Telemetry](#optional-the-telemetry-stream) says. It listens on your PC alone (127.0.0.1),
+and runs below normal priority, so it gives way to the game. Each command's options are in its
+help: `python dashboard/scdash.py <command> --help`.
+
+## The window
+
+```powershell
 python dashboard/scdash.py open              # starts the service if needed, then opens the window
 python dashboard/scdash.py open --portrait   # the same, shaped for a monitor stood on its end
 python dashboard/scdash.py open --landscape  # the same, shaped for a monitor lying flat
+python dashboard/scdash.py open --main       # on the main screen even with a second display
 python dashboard/scdash.py shortcut          # writes dashboard/SC Dashboard.lnk, which runs `open`
 python dashboard/scdash.py shortcut --desktop   # ... and puts a copy on your Desktop
 ```
@@ -223,46 +737,43 @@ running, `open` starts it first, as `start` does (it also clears a stop marker).
 already open, it says so and opens nothing; a page open in an ordinary browser tab does not count,
 so the window still opens beside it.
 
-- **With one screen**, the window opens in the middle of
-  the main screen, sized so the page gets 1920x1080, the side monitor's own size, or as much as
-  the screen has room for. Move it and resize it as you like. With the layout set to Landscape or
-  Portrait (see *Landscape or portrait* above, or the settings pop-up), the window takes that
-  shape, so the page fills it at full size: 1080x1920 for Portrait. `--portrait` (1080x1920) and
-  `--landscape` (1920x1080) shape the window whatever the layout says; when that is the other
-  shape, `open` says the page is drawn smaller in it, and how much (in a message box when it runs
-  without a console, as from a shortcut you gave the flag; the usual shortcut passes none). On a
-  screen with no room for the layout's shape (Portrait on a 1920x1080 screen) the window is as
-  large as fits, the page is drawn smaller in it, and `open` prints that with no message box: the
-  page shows its own note. With "Follow the window" the window is 1920x1080 unless `--portrait`
-  is given, as before.
+- **With one screen**, the window opens in the middle of the main screen, sized so the page gets
+  1920 x 1080, or as much as the screen has room for. Move it and resize it as you like. With the
+  layout set to Landscape or Portrait ([Landscape or portrait](#landscape-or-portrait), or the
+  settings pop-up), the window takes that shape, so the page fills it at full size: 1080 x 1920 for
+  Portrait. `--portrait` (1080 x 1920) and `--landscape` (1920 x 1080) shape the window whatever the
+  layout says; when that is the other shape, `open` says the page is drawn smaller in it, and how
+  much (in a message box when it runs without a console, as from a shortcut you gave the flag; the
+  usual shortcut passes none). On a screen with no room for the layout's shape (Portrait on a
+  1920 x 1080 screen) the window is as large as fits, the page is drawn smaller in it, and `open`
+  prints that with no message box: the page shows its own note. With "Follow the window" the window
+  is 1920 x 1080 unless `--portrait` is given.
 - **With a second screen connected**, it fills that screen, in whichever way the screen stands
   (F11 leaves full screen, Alt+F4 closes the window), whatever the layout says: the layout only
   picks how the page is drawn there, and "Follow the window" is the one that fits the screen.
-  `--portrait` and `--landscape` mean nothing there. `--main` keeps it a window on the main
-  screen instead, shaped as with one screen. It was tried on 2026-11-30 with the side monitor standing in portrait: the
-  window filled it and the page got the whole 1080x1920. Landscape, and turning the monitor
-  while the window is open, have not been tried yet. If the dashboard's browser was already
-  running, the new window opens where that browser puts it, and `open` says so: close the
-  dashboard window and open it again to move it.
-- **Another browser:** `--browser chrome.exe` (or the full path to the program), or set it once
-  in `data/config.json` under `"window"` (see `config.example.json`); `--browser` wins over the
-  setting. It has to be a Chromium browser. A name without a folder is looked up where Windows
-  records installed programs and then in the folders of your PATH, never in the current folder,
-  and a drive letter with no folder after it (`C:chrome.exe`) is not taken either; a batch file (`.bat`, `.cmd`) is refused when one of its arguments holds a character the command
-  prompt would read as a command (`& | < > ^ %` or `"`).
-- **Two `open` at once** (a double click on the shortcut) open one window: the second waits for
-  the first and then finds the window open. If the window's browser is running but its page is
-  not connected yet (it is still loading, or the service has just restarted), `open` waits about
-  ten seconds for the page before it opens another.
+  `--portrait` and `--landscape` mean nothing there. `--main` keeps it a window on the main screen
+  instead, shaped as with one screen. It has been used on a side monitor standing in portrait,
+  where the page got the whole 1080 x 1920; full screen in landscape, and turning the monitor while
+  the window is open, have not been tried. If the dashboard's browser was already running, the new
+  window opens where that browser puts it, and `open` says so: close the dashboard window and open
+  it again to move it.
+- **Another browser:** `--browser chrome.exe` (or the full path to the program), or set it once as
+  `window.browser` in `data/config.json`; `--browser` wins over the setting. It has to be a Chromium
+  browser. A name without a folder is looked up where Windows records installed programs and then in
+  the folders of your PATH, never in the current folder, and a drive letter with no folder after it
+  (`C:chrome.exe`) is not taken either; a batch file (`.bat`, `.cmd`) is refused when one of its
+  arguments holds a character the command prompt would read as a command (`& | < > ^ %` or `"`).
+- **Two `open` at once** (a double click on the shortcut) open one window: the second waits for the
+  first and then finds the window open. If the window's browser is running but its page is not
+  connected yet (it is still loading, or the service has just restarted), `open` waits about ten
+  seconds for the page before it opens another.
 
 **The shortcut, for the taskbar.** `shortcut` writes `dashboard/SC Dashboard.lnk`. It runs `open`
-through `pythonw`, so no console window appears; if something goes wrong (no browser, the
-service will not start) you get a message box, and the problem is also written to
-`data/service.log`. To pin it to the taskbar, right-click the shortcut, choose **Show more
-options**, then **Pin to taskbar** (the same menu has **Pin to Start**); dragging it onto the
-taskbar works too. The window then gets a taskbar button of its own while it is open. A shortcut
-holds the full paths of Python and of this folder, so it is never committed (`*.lnk` is in the
-repo's `.gitignore`): make it again with `shortcut` after Python or the repo moves. Its icon is
+through `pythonw`, so no console window appears; if something goes wrong (no browser, the service
+will not start) you get a message box, and the problem is also written to `data/service.log`. Pin it
+to the taskbar as step 6 says; the window then gets a taskbar button of its own while it is open. A
+shortcut holds the full paths of Python and of this folder, so it is never committed (`*.lnk` is in
+the repo's `.gitignore`): make it again with `shortcut` after Python or the repo moves. Its icon is
 `scdash.ico`, made by `make_icon.py` (needs Pillow).
 
 **The window's browser profile.** The window runs from a browser profile of its own, in
@@ -276,307 +787,337 @@ for example in PowerShell:
 Remove-Item -Recurse -Force "$env:LOCALAPPDATA\scdash\browser"
 ```
 
-The next `open` makes a fresh one. A `"profile"` setting must be a full path outside this repo
+The next `open` makes a fresh one. A `window.profile` setting must be a full path outside this repo
 and the game folder, and not your browser's own profile (the `User Data` folder of Edge, Chrome,
-Brave, Vivaldi or Chromium, or any `User Data` folder a Chromium browser has used): anything else
-is refused with a message that names the setting. The window's browser starts below normal
-priority, so it gives way to the game, as the service does (the browser sets the priority of the
-helper processes it starts itself).
+Brave, Vivaldi or Chromium, or any `User Data` folder a Chromium browser has used): anything else is
+refused with a message that names the setting. The window's browser starts below normal priority,
+so it gives way to the game, as the service does (the browser sets the priority of the helper
+processes it starts itself).
 
-## The window with the game
+## With the game and the launcher
 
-Settings in `data/config.json`, under `"window"`, make the service follow the game:
+Settings under `"window"` in `data/config.json` make the service follow the game. The service
+reads them when it starts, so run `stop` and `start` after a change. `status` shows a `Window` line
+with what it decided last.
 
 - `"with_game"`: `"off"` (the default: only `open` and the shortcut open the window), `"side"`
-  (open it when the game starts, but only on a second screen of the side monitor's size,
-  1920x1080 either way up, beside the main one; with any other screens it opens nothing, so it
-  never goes full screen over the game) or `"always"` (with one screen too, on the main screen,
-  shaped by the layout setting as `open` shapes it).
-  The service does nothing to bring the window to the front. At the launch of December 2 the
-  window held the foreground for under a second as it opened, then the game took it back and
-  kept it, and the user noticed nothing; whether the stick and throttle still reach the game
-  while another window has the keyboard has not been tried yet.
+  (open it when the game starts, but only on a second screen of the side monitor's size, 1920 x 1080
+  either way up, beside the main one; with any other screens it opens nothing, so it never goes full
+  screen over the game) or `"always"` (with one screen too, on the main screen, shaped by the layout
+  setting as `open` shapes it). The service never brings the window to the front: the game keeps the
+  foreground. Whether the stick and throttle still reach the game while another window has the
+  keyboard has not been tried.
 - Only a game start the service sees opens the window. A service that starts while the game is
   already running (after a restart) opens nothing by itself: open the window with the shortcut
   then.
-- `"close_after_game_minutes"`: how long after the game exits the service asks the window to
-  close, as Alt+F4 would (default 5; 0 never). If the game starts again in the meantime, the
-  window stays. Only a window the service opened itself is closed: one you opened with `open` or
-  the shortcut, or one the service found already open, is left alone. Nothing is ever forced
-  shut.
+- `"close_after_game_minutes"`: how long after the game exits the service asks the window to close,
+  as Alt+F4 would (default 5; 0 never). If the game starts again in the meantime, the window stays.
+  Only a window the service opened itself is closed: one you opened with `open` or the shortcut, or
+  one the service found already open, is left alone. Nothing is ever forced shut.
 - `"close_with_launcher"`: `true` also asks the window the service opened to close when the RSI
-  Launcher exits: once per exit, 5 to 10 seconds after its last process has gone (a launcher that
-  restarts within 5 seconds is ignored, and one that comes back undoes its exit). If the game
-  is still running then, nothing happens until the game exits, and the window closes at once
-  instead of after the delay above. A launcher that only hides in the tray is still running.
-  `false` (the default) never looks for it. `"launcher_process"` names its program
-  (`"RSI Launcher.exe"`).
+  Launcher exits: once per exit, a few seconds after its last process has gone. The service looks
+  for the launcher every 5 seconds or so and takes it as gone once two looks, at least 5 seconds
+  apart, have found none of its processes (a launcher that restarts within 5 seconds is ignored,
+  and one that comes back undoes its exit). If the game is still running then, nothing happens
+  until the game exits, and the window closes at once instead of after the delay above. A launcher that only hides in the tray is still running. `false` (the
+  default) never looks for it. `"launcher_process"` names its program (`"RSI Launcher.exe"`).
+- `"close_launcher_after_quit"`: `true` asks the RSI Launcher's main window to close, as a click on
+  its X does, after you quit the game: once per quit the service read in the log as it happened
+  (never in a replay, and never a quit read later, after a restart), within 20 seconds of the quit,
+  once no game process is running and only while the launcher's window is in front and not
+  minimized. A game started again in those 20 seconds ends the wait with nothing sent. With the
+  launcher's Window Behavior set to quit when its window is closed, the launcher then exits (and
+  `close_with_launcher` closes the dashboard's window); with the launcher's default it hides to the
+  tray. Every quit closes it, a quit meant to relaunch too. It is the one message the service ever
+  sends to a window it did not open. `false` (the default) sends nothing.
 
-The service reads them when it starts, so run `stop` and `start` after a change. `status` shows
-a "Window" line with what it decided last.
+## Optional: the telemetry stream
 
-## The Claude terminal
+The game serves its own local data stream (your aUEC balance, and in a ship's seat fuel, speed,
+gear, power and countermeasures) only when the RSI Launcher was started with one environment
+variable set. The dashboard reads it for the ship band. The author runs with it on. Before you set
+it, know what it means:
+
+- The stream is undocumented, and the game's terms of service have a clause against using features
+  that are not documented for an advantage and one against connections that are not expressly
+  approved. Whether either reaches a read-only display on your own PC is unsettled; no trouble has
+  been reported.
+- While the game runs, any program on your PC can read the stream, not only the dashboard.
+- The publisher may change or remove it (some test builds of the next version have it switched
+  off). The dashboard works fully without it.
+
+To set it for your Windows user:
+
+```powershell
+setx GRPC_CLIENT_SERVER_ENABLED true
+```
+
+then quit the RSI Launcher completely (from the notification area too) and start it again: the game
+started from it serves the stream. To undo it, run
+`reg delete HKCU\Environment /v GRPC_CLIENT_SERVER_ENABLED` and restart the launcher.
+
+`"telemetry": {"enabled": false}` in `data/config.json` (then `stop` and `start`) makes the
+dashboard leave the stream alone whatever the game does; a `telemetry` value there that cannot be
+used, or a `config.json` that cannot be read when the service starts, leaves it alone too. The
+dashboard connects only to the port the game's log announces in that session, on 127.0.0.1, only
+while the game runs, and only reads. A replay never reads it.
+
+*Check:* in a new PowerShell window,
+`[Environment]::GetEnvironmentVariable("GRPC_CLIENT_SERVER_ENABLED", "User")` prints `true`. With
+the game started from the restarted launcher, its log announces the stream a few seconds after the
+start (`Select-String -Path "<your LIVE folder>\Game.log" -Pattern GameTelemetryService` finds
+`[sc.game.telemetry.v1.GameTelemetryService]: 127.0.0.1:2942 [Insecure]`), and `status`'s
+`Telemetry` line says `streaming on port 2942` (or `waiting: ...`). `not announced by the game this
+session` means the launcher was started without the variable; `off: ...` names the setting that
+turned it off. *Again:* `setx` writes the same value again.
+
+## Optional: the rig reader (MOZA only)
+
+With the MOZA rig, the dashboard can read which operator mode your seat is in from the rig's own
+buttons, for the band's MODE cell: the MTQ throttle's mode knob and the stick's missile and laser
+toggles. It reads the two devices as USB devices, found by their USB ids alone, opened shared and
+read only: nothing is ever sent to a device, and Windows, MOZA Cockpit and the game are left as they
+are. It runs only while the game runs, after the game has found its joysticks, and costs about
+0.2 % of one processor core.
+
+It is a guess with a stated rule, not something the game sends: a mode shows only after a press in
+the current seat, and is dropped at every seat change. A press made while another window is in front
+makes the operator part unknown until the next knob detent made with the game in front. No button or
+process id is stored or logged.
+
+It is off by default. To turn it on, set this in `data/config.json`, then `stop` and `start`:
+
+```json
+"rig_input": { "enabled": true }
+```
+
+A value that cannot be used leaves the devices alone, and `data/service.log` says why, as does
+`status --json` (its `rig_input` block's `detail`); plain `status` prints no rig line then.
+`status --json`'s `rig_input` block also has what it reads. A replay never reads it.
+
+## Optional: the Claude terminal
 
 The terminal region beside the views (below them in portrait) can run Claude Code in the repo's
-folder, with the dashboard's own brief (`prompts/SCBOT-DASHBOARD.md`). It is **off** until you turn
-it on: **Claude terminal** in the settings pop-up (the gear at the end of the status strip), Off or
-On. It needs Claude Code itself, installed with
-`winget install --id Anthropic.ClaudeCode -e --source winget --scope user` and signed in once
-(step 10 of the set-up list below).
+folder. It is **off** until you turn it on: **Claude terminal** in the settings pop-up, Off or On.
+
+**Install Claude Code.** First see whether it is already there: `claude --version` in a new
+PowerShell window. If not:
+
+```powershell
+winget install --id Anthropic.ClaudeCode -e --source winget --scope user
+```
+
+This installs one `claude.exe` and a link to it in a folder on your PATH
+(`%LOCALAPPDATA%\Microsoft\WinGet\Links`). It does not update itself:
+`winget upgrade Anthropic.ClaudeCode` does. Then sign in once, in an ordinary terminal, where its
+sign-in link can open your browser: open a new PowerShell window in the repo's root folder, run
+`claude`, follow its sign-in, answer its question about trusting the folder, and type `/exit`.
+(Whether the sign-in also works inside the dashboard's panel has not been tried: a link there does
+not open on a click.)
+
+The service looks for `claude.exe` in the folders of its own PATH each time it starts Claude, never
+in the current folder. A service that was started before the install does not have the new PATH
+entry: sign out of Windows and in again, so that the logon task starts it afresh (whether a `stop`
+and `start` through the task is enough has not been tried). If `claude.exe` is somewhere else
+(Anthropic's own install script puts it in `%USERPROFILE%\.local\bin`, which is not on PATH), give
+its full path as `"terminal": {"program": "<full path>"}` in `data/config.json`, then `stop` and
+`start`.
+
+*Check:* `claude --version` prints a version; after you turn the panel on, Claude starts in it, and
+`status`'s `Terminal` line says `on (config.json); Claude running for ..., the window attached`.
+`Claude Code was not found` there means the service's PATH does not have it (above). *Again:* a
+second `winget install` finds the package installed (and upgrades it when a newer one is out); the
+sign-in is kept; choosing On again changes nothing.
+
+**Using it:**
 
 - **Turning it on or off** works at once, with no restart and nothing asked first, from the
   dashboard's window or from any browser tab showing the dashboard. Every open dashboard page then
   reloads itself (the pop-up closes with it). On: Claude starts in the dashboard's window with a new
   conversation. Off: Claude ends at once, and the views take the terminal's room. Its conversation
-  is expected to stay in Claude Code's own `/resume` list, as after closing the window (not yet seen
-  in use). The help line under the switch says this before you click.
+  is expected to stay in Claude Code's own `/resume` list, as after closing the window (not yet
+  seen in use). The help
+  line under the switch says this before you click.
 - **By hand**, the switch is `"terminal": {"enabled": true}` (or `false`) in `data/config.json`,
   taken while the service runs (within about ten seconds, or a second or two while the game runs).
   Only `true` turns it on: any other value is off, and the service's log says why. The terminal's
-  other settings (the program, its arguments, the brief) are still read when the service starts,
-  so change those with `stop` and `start`. A window opened before this switch existed needs closing
-  and opening again with the shortcut, once.
+  other settings (the program, its arguments, the brief) are read when the service starts, so change
+  those with `stop` and `start`.
+- **The brief.** Claude starts with a session brief: by default `prompts/SCBOT-DASHBOARD.md`, the
+  one the author's own sessions use. `"brief": null` gives none, or name a file of your own inside
+  the repo (a path relative to the repo's root). **Unless you are the author, set `"brief": null`
+  (or your own file) in the `"terminal"` block of `data/config.json` before you turn the panel
+  on:** the default brief points Claude at the author's own game plan and memory files, which your
+  copy does not have.
 - **Only in the dashboard's own window** (the one the shortcut opens, or the one that opens with the
   game). A plain browser tab still shows every view, and its terminal region says where the
   terminal runs. If the window itself says that, close it and open it again with the shortcut.
 - **The keyboard.** The bar says where your keys go: "Typing here", "Click to type", or "Alt+Tab
   here to type". The dashboard never takes the focus by itself. While the window has the keyboard,
-  the game is running and you are in a ship, the bar also says "Keyboard is here, not in the
-  game". Whether the game still reads the stick and throttle then is something to try once on the
-  ground; if it does, `"caution": false` in the same `terminal` block hides that line.
+  the game is running and you are in a ship, the bar also says "Keyboard is here, not in the game".
+  Whether the game still reads the stick and throttle then has not been tried; if it does,
+  `"caution": false` in the same `terminal` block hides that line.
 - **Keys** work as in a normal terminal, with a few exceptions. Shift+Enter makes a new line, Ctrl+C
   copies when text is selected (otherwise it interrupts), Ctrl+V pastes, and F11 is the window's full
   screen. Ctrl+W, Ctrl+N and Ctrl+T belong to the browser, not to Claude: Ctrl+W (deleting a word in
   many terminals) closes the window, and Claude ends a minute later. Links in Claude's output are
-  not opened by a click. Selecting
-  with the mouse works when the page is shown at full size. In a layout forced on a window of the
-  other shape, or in a 4K browser tab, it is switched off, because it would select the wrong text there.
-- **When Claude is not running** the last screen stays, dimmed, with what happened and what you
-  can do, each choice a button and a key: start it, continue the last conversation, or start a new
-  one after the service restarted. The small "End" button in the bar ends a Claude that no longer
+  not opened by a click. Selecting with the mouse works when the page is shown at full size. In a
+  layout forced on a window of the other shape, or in a 4K browser tab, it is switched off, because
+  it would select the wrong text there.
+- **When Claude is not running** the last screen stays, dimmed, with what happened and what you can
+  do, each choice a button and a key: start it, continue the last conversation, or start a new one
+  after the service restarted. The small "End" button in the bar ends a Claude that no longer
   answers its own keys.
 - The panel is drawn by **xterm.js** 6.0.0 and its fit add-on 0.11.0, kept unchanged in
-  `web/vendor/xterm/` with their MIT licenses (`THIRD_PARTY_NOTICES`). Nothing is fetched from the
-  internet.
+  `web/vendor/xterm/` with their MIT licenses ([`THIRD_PARTY_NOTICES`](THIRD_PARTY_NOTICES)).
+  Nothing is fetched from the internet.
 
-## Setting up on a fresh Windows install
+## Optional: a plan file
 
-Everything the dashboard needs or changes outside this repo is in this section, in the order to
-do it. Each step says how to check that it took and what a second run does: every step is safe to
-repeat, so if a restore script has already done some of them, their checks say so and you go on.
-Run the `python` commands from the repo's root folder in PowerShell, with plain `python` (not
-`python -I`, which hides packages installed for your user).
+A plan file, `data/plan.json`, makes the dashboard follow what you mean to do: the Now view's next
+step and the materials it needs, a run's legs (each leg's place chooses a view), the sell lists
+that open Selling at their places, your plan's timers (a refinery order's ready time), and the
+targets Mining marks. [`plan.example.json`](plan.example.json) is an invented plan with one run of
+each kind, and shows the whole format; its `_about` explains it.
 
-### Before you wipe Windows, or delete the game's USER folder
+The dashboard only reads the file, and reads it again whenever it changes, with no restart. A file
+that is not valid keeps the last good copy, and a short notice on the page (and `status`'s `Notice`
+line) says what was wrong or left out. Your plan is your own play data: it stays in `data/`, which
+is never committed. Write yours by hand, starting from a copy of the example.
 
-The repo sits inside the game's folder (`...\StarCitizen\LIVE\user\client\0\controls\mappings`),
-so deleting the game's `USER` folder, which a game patch sometimes asks for, deletes the repo with
-it. Everything git tracks is on GitHub once it is pushed. These are not, and need a backup:
+## Looking back: `timeline` and `replay`
 
-- **`dashboard\data\`**, the whole folder: your settings (`config.json`), the saved state with
-  your quick timers, the session records, the plan (`plan.json`), the service's log and the record
-  of what `install` did.
-- **`gameplan\`** at the repo root, the game plan that `data\plan.json` is built from, if you
-  keep one there.
+`timeline` prints a short, readable account of a session in your local time: the joystick check,
+where you went, ships, quantum jumps, contracts, refinery orders, trades, deaths, and how the
+session ended.
+
+```powershell
+python dashboard/scdash.py timeline                           # the current Game.log
+python dashboard/scdash.py timeline "03 Dec 26 (18 05 42)"    # a session, by part of its backup's name
+python dashboard/scdash.py timeline --list --since 2026-12-01 # the sessions since a date
+python dashboard/scdash.py timeline --json                    # the same as data
+python dashboard/scdash.py timeline --all                     # with the minor events too
+```
+
+A session's name is its log backup's, such as `Build(13220821) 03 Dec 26 (18 05 42)`: the game's
+build, then the day and the time it started. `timeline --list` shows them. Any part of one will do;
+a part that more than one session's name holds is refused, with the matches listed.
+
+Printed from the repo's sanitized test log (`python dashboard/scdash.py timeline
+dashboard/tests/samples/run_a.log`), shortened:
+
+```text
+Session   Build(13220821) 26 Nov 26 (15 11 12)
+Started   Thu Nov 26, 2026 3:11:20 PM (Pacific Standard Time)    game 4.10.201.48085
+Server    pub_example_00000000_001
+Sticks    1 MOZA AB6 FFB Base  2 MOZA MTQ Throttle Panel  3 Joystick (Razer Huntsman V3 Pro)
+          PASS: AB6 is joystick 1 and MTQ joystick 2, as usual
+
+   3:11:20 PM  Game started (build 13220821)
+   3:13:32 PM  In the game world
+   3:14:18 PM  At New Babbage
+   3:16:55 PM  Boarded the Drake Golem
+   3:19:04 PM  Quantum target: ARC-L4 Faint Glen Station, from New Babbage, fuel estimate 153,453
+   3:22:51 PM  Arrived at ARC-L4 Faint Glen Station
+   ...
+   4:21:31 PM  Refinery order completed at MIC-L2 Long Forest Station
+   ...
+   4:37:29 PM  Left the server and quit the game
+
+Summary
+  Duration    1 h 26 min (in the game world 1 h 23 min)
+  Ended       quit at 4:37:29 PM
+```
+
+`timeline` is a console tool for you alone: run on a real log, it prints the game server's name,
+so don't paste its output anywhere public as it is.
+
+`replay` serves the dashboard from a past session, at speed, on a port of its own (47827, so it
+never meets the live one), in a temporary folder removed afterwards:
+
+```powershell
+python dashboard/scdash.py replay "03 Dec 26 (18 05 42)"                 # 1.5 minutes for the whole log
+python dashboard/scdash.py replay "03 Dec 26 (18 05 42)" --speed 20      # 20 times faster than played
+python dashboard/scdash.py replay "03 Dec 26 (18 05 42)" --plan dashboard/plan.example.json
+```
+
+Open http://127.0.0.1:47827/ to watch it. A replay never reads your own plan: it has none unless
+`--plan` names a file, which it copies into its own temporary folder. It never reads the telemetry
+stream or the rig.
+
+`timeline` and `replay` find the game folder the way the service does: `--live` when you give
+it, else the `live` setting of `config.json` (step 4), else the `SCDASH_LIVE` variable, else
+from where the repo sits inside the game folder. So in a copy of the repo anywhere else, set
+`live` once and every command above works as written. `--live "<your LIVE folder>"` on one
+command, or a log file's path, still wins:
+
+```powershell
+python dashboard/scdash.py timeline --live "C:/Program Files/Roberts Space Industries/StarCitizen/LIVE"
+python dashboard/scdash.py replay "03 Dec 26 (18 05 42)" --live "C:/Program Files/Roberts Space Industries/StarCitizen/LIVE"
+```
+
+A `live` value that is not a text (a number, say) is ignored with the line
+`config: setting 'live' has the wrong type or is out of range; using None`, the same line the
+service writes in its log.
+
+## Troubleshooting
+
+<a href="screenshots/offline-banner.png"><img src="screenshots/offline-banner.png" width="640" alt="The red no-connection banner in place of the status strip"></a>
+
+*The "no connection" banner, staged by stopping the service for the picture.*
+
+| What you see | Why | What to do |
+| --- | --- | --- |
+| A red "no connection" banner across the top of the page | The page has lost the service (stopped, restarting, or busy) | `python dashboard/scdash.py status`; if it is not running, `start` it, or open the shortcut. The page reconnects by itself and reloads after a restart. |
+| Preflight red, "Preflight failed" | A joystick the check expects was not connected when the game started (a force-feedback base that is powered off or still starting is not listed), or your devices are not the ones the check expects (by default the author's MOZA pair) | Power the device and let it finish starting, then restart the game. With other hardware, list your devices or empty the list ([The joystick check](#the-joystick-check)). |
+| The window opens on the wrong screen | The dashboard's browser was already running, so the window opened where that browser put it | Close the dashboard window and open it again with the shortcut. `--main` keeps it on the main screen. |
+| `status`'s `Autostart` line says the task points at a Python that is no longer there | Python was upgraded or moved | `python dashboard/scdash.py install` again. Make the shortcut again too (`shortcut --desktop`). |
+| Find's *Actions* list says it could not be built | No `zstandard` package (Python older than 3.14), or the game's folder was not found | `python -m pip install -r tools/requirements.txt`; set `live` (step 4); then `stop` and `start`. |
+| The ship band never shows | The launcher was not restarted after `setx`, or `telemetry.enabled` is false | `status`'s `Telemetry` line says which ([Telemetry](#optional-the-telemetry-stream)). The band shows only in a seat. |
+| The terminal says `Claude Code was not found` | The service's PATH does not have `claude.exe` | Sign out of Windows and in again, or set `terminal.program` ([Claude terminal](#optional-the-claude-terminal)). |
+| The game will not start after a fresh Windows install | Its anti-cheat is not installed | In PowerShell opened as administrator, run the game's own `EasyAntiCheat_EOS_Setup.exe install <productid>` from `<your LIVE folder>\EasyAntiCheat\`, the id being the `productid` in the `Settings.json` beside it. This is the game's, not the dashboard's. |
+| Your quick timers or hand pick are gone after a crash | The saved state was damaged | The dashboard renamed it to `data/state.damaged.json` and started afresh: your timers can be recovered from that copy. A later damaged file goes to `state.damaged-2.json` and so on; the first copy is never replaced. |
+| `start` says the port is taken | Another program uses port 47826 | Set another `port` in `data/config.json` (1,024 to 65,535), then `start`. |
+
+`data/service.log` has the service's own account of what it did and why; it is the first place to
+look when something else is wrong.
+
+## Moving to a new PC, or reinstalling Windows
+
+Everything git tracks is on GitHub. These are not, and need a backup:
+
+- **`dashboard\data\`**, the whole folder: your settings (`config.json`), the saved state with your
+  quick timers, the session records, your plan (`plan.json`), the service's log and the record of
+  what `install` did.
+- Anything else of your own you keep in the repo's git-ignored folders.
 
 `git status --ignored --short` lists everything in the repo that is not on GitHub. Stop the service
-first (`python dashboard\scdash.py stop`), so no file is copied half written. The `SC Dashboard.lnk`
-shortcut need not be kept: step 7 makes it again.
+first (`python dashboard\scdash.py stop`), so no file is copied half written. The
+`SC Dashboard.lnk` shortcut need not be kept: step 6 makes it again.
 
-### On the fresh install, in order
+If the repo sits inside the game's folder (step 2's second way), deleting the game's `USER` folder,
+which a game patch sometimes asks for, deletes the repo with it: back up first.
 
-1. **Python 3.12 or newer, and the packages.** This PC uses the python.org installer, installed
-   for the current user with "Add python.exe to PATH" ticked; it brings `pythonw.exe`, which the
-   logon task and the shortcut run. Then:
+On the new install, follow [Install](#install), and copy the backed-up `dashboard\data\` into the
+repo after step 2, before the service first starts. What in it refers to the old install sorts
+itself out: `task.json` names a logon task this Windows does not have (`status` says so until step
+7), a `stopped.json` left by the `stop` before the backup keeps automatic starts off until `start`
+(step 7 runs it), and an old `run.json` is ignored, since its process is gone. With no backup the
+dashboard starts with its defaults and makes the folder itself.
 
-   ```powershell
-   python -m pip install -r tools/requirements.txt
-   ```
+*Check:* `dashboard\data\` holds your `config.json`, if you had changed a setting. *Again:* the same
+files are copied over themselves; stop the service first if it runs.
 
-   The service itself uses the standard library only, but each time it starts it runs
-   `tools/gamedata.py` to list the game's actions for the rig reference's Find page, and on a
-   Python older than 3.14 that needs the `zstandard` package to read the game's archive (without
-   it, Find's Actions list says why it could not be built). Pillow, the other package, is for the
-   reference cards.
-   *Check:* `python --version` says 3.12 or newer, and `python -m pip show zstandard` names a
-   version (on 3.14 or newer it is not needed). *Again:* pip says "Requirement already satisfied".
+## Uninstalling
 
-2. **The game, and Easy Anti-Cheat.** Install Star Citizen with the RSI Launcher in the same
-   folder as before, so the repo's path inside it stays the same. After the Windows reinstall of 2026-11-27 the game would not start until its
-   anti-cheat was installed by hand: in PowerShell opened as administrator, run the game's own
-   `EasyAntiCheat_EOS_Setup.exe install <productid>` from `...\StarCitizen\LIVE\EasyAntiCheat\`,
-   the id being the `productid` in the `Settings.json` beside it. This is the game's, not the
-   dashboard's; it is here so it is not forgotten.
-   *Check:* the game starts. *Again:* not tried; it is needed only when the game will not start.
+```powershell
+python dashboard/scdash.py stop
+python dashboard/scdash.py uninstall
+```
 
-3. **GitHub, and the repo in its place.** This PC reaches GitHub over HTTPS only, signed in
-   through the GitHub CLI, and holds no SSH key: never use an SSH address. Sign in once:
-
-   ```powershell
-   gh auth login
-   ```
-
-   (GitHub.com, HTTPS, sign in with a web browser.) Then, if the repo is not there yet, clone it
-   as the game's `mappings` folder: the game loads `MOZA.xml` from there, and the dashboard finds
-   the game's log from there.
-
-   ```powershell
-   cd "<the game's folder>\StarCitizen\LIVE\user\client\0\controls"
-   gh repo clone bshehram/starcitizen-moza-hotas mappings
-   ```
-
-   (`git clone https://github.com/bshehram/starcitizen-moza-hotas.git mappings` does the same.)
-   The clone refuses a `mappings` folder that already holds files: move them out of it first, and
-   never put a copy of `MOZA.xml` back anywhere inside it (the game lists every profile file it
-   finds in the mappings folder, subfolders included, and shows a copy as a second "MOZA (1)").
-   *Check:* `gh auth status` says you are logged in; `git status` in the repo says "On branch
-   main". *Again:* `gh auth login` asks before it signs you in again; the clone refuses the folder
-   once it exists, so update it with `git pull` instead.
-
-4. **Your play data back.** Copy the backed-up `dashboard\data\` (and `gameplan\`) into the repo
-   before the service first starts. What in it refers to the old install sorts itself out with the
-   steps below: `task.json` names a logon task this Windows does not have (`status` says so until
-   step 6), a `stopped.json` left by the `stop` before the backup keeps automatic starts off until
-   `start` (step 6 runs it), and an old `run.json` is ignored, since its process is gone. With no
-   backup the dashboard starts with its defaults and makes the folder itself.
-   *Check:* `dashboard\data\` holds your `config.json`, if you had changed a setting. *Again:* the
-   same files are copied over themselves; stop the service first if it runs.
-
-5. **Check the repo.**
-
-   ```powershell
-   python dashboard/tests/run_parallel.py
-   ```
-
-   runs the dashboard's tests, several at once: about four minutes on this PC (one at a time,
-   `python -m unittest discover -s dashboard/tests` takes over half an hour). Every test should
-   pass. Some are skipped, each with its reason: for example the privacy tests until the game has
-   written a log, and the browser tests without Microsoft Edge. The tests never touch
-   `dashboard\data`, the dashboard's port or the real game log. *Again:* the same run.
-
-6. **Starting at sign-in: the logon task.**
-
-   ```powershell
-   python dashboard\scdash.py install --print   # the task it would register; changes nothing
-   python dashboard\scdash.py install
-   python dashboard\scdash.py start
-   ```
-
-   `install` registers one task in the Windows Task Scheduler, **SC Dashboard**: at each sign-in of
-   your account, and every five minutes after it, it runs `pythonw.exe dashboard\scdash.py run
-   --background` in the repo's folder, as you and not elevated; a copy that finds the service
-   running exits at once ("Starting by itself at sign-in" above has the rest). If the scheduler
-   refuses the task, `install` puts `SC Dashboard service.lnk` in your Startup folder
-   (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`) instead and says so: that starts the
-   service at sign-in, but nothing restarts it. `start` starts the service now, through the task,
-   and removes a stop marker the backup brought back.
-   *Check:* `python dashboard\scdash.py status` begins with `Running:`, and its `Autostart` line
-   reads `the logon task "SC Dashboard" (registered; installed ...)`. The five-minute look begins
-   at the next sign-in: sign out and in once, and the service runs without a `start`.
-   *Again:* `install` replaces the task with the same one, and `start` finds the service running.
-   `uninstall` takes the task away (a running service keeps running). After moving to another
-   Python, run `install` again: `status` says when.
-
-7. **The window's shortcut.**
-
-   ```powershell
-   python dashboard\scdash.py shortcut --desktop
-   ```
-
-   writes `dashboard\SC Dashboard.lnk` and a copy on your Desktop; both run `open` through
-   `pythonw`. Pin one to the taskbar (right-click it, **Show more options**, **Pin to taskbar**).
-   The window is Microsoft Edge in app mode (Google Chrome if Edge is missing), and Edge comes with
-   Windows. *Check:* the shortcut opens the dashboard's window (with the side monitor connected,
-   full screen on it). *Again:* both files are written again; a taskbar pin from before the
-   reinstall has to be made again.
-
-8. **The side monitor.** In Windows' display settings, give the side monitor a scale of 100 % and
-   the orientation it stands in (portrait for 1080 x 1920). The page is laid out for 1080 x 1920
-   or 1920 x 1080 at 100 %, and that is what it got on this PC on 2026-11-30, the monitor standing
-   in portrait; other scales have not been tried. To have the window open on it by itself when the
-   game starts, set `"window": {"with_game": "side"}` in `data\config.json` (a restored file keeps
-   your choice), then `stop` and `start` ("The window with the game" above).
-   *Check:* `status`'s `Window` line begins `with the game side`. *Again:* nothing changes.
-
-9. **The telemetry stream: optional, and your choice.** The game serves its own local data stream
-   (your aUEC balance, and in a ship's seat fuel, speed, gear, power and countermeasures) only
-   when the RSI Launcher was started with one environment variable set. This PC has it set for
-   its user, permanently, by the user's choice. Before you set it, know what it means:
-   - The stream is undocumented, and the game's terms of service have a clause against using
-     features that are not documented for an advantage and one against connections that are not
-     expressly approved. Whether either reaches a read-only display on your own PC is unsettled;
-     no trouble has been reported.
-   - While the game runs, any program on this PC can read the stream, not only the dashboard.
-   - The publisher may change or remove it (some test builds of the next version have it
-     switched off). The dashboard works fully without it.
-
-   To set it for your Windows user:
-
-   ```powershell
-   setx GRPC_CLIENT_SERVER_ENABLED true
-   ```
-
-   then quit the RSI Launcher completely (from the notification area too) and start it again: the
-   game started from it serves the stream. To undo it, run
-   `reg delete HKCU\Environment /v GRPC_CLIENT_SERVER_ENABLED` and restart the launcher.
-   `"telemetry": {"enabled": false}` in `data\config.json` (then `stop` and `start`) makes the
-   dashboard leave the stream alone whatever the game does; a `telemetry` value there that cannot
-   be used, or a `config.json` that cannot be read when the service starts, leaves it alone too.
-   The dashboard connects only to the port the game's log announces in that session, on
-   127.0.0.1, only while the game runs, and only reads.
-   *Check:* in a new PowerShell window,
-   `[Environment]::GetEnvironmentVariable("GRPC_CLIENT_SERVER_ENABLED", "User")` prints `true`.
-   With the game started from the restarted launcher, its log announces the stream a few seconds
-   after the start
-   (`Select-String -Path "<the game's folder>\StarCitizen\LIVE\Game.log" -Pattern GameTelemetryService`
-   finds `[sc.game.telemetry.v1.GameTelemetryService]: 127.0.0.1:2942 [Insecure]`), and `status`'s
-   `Telemetry` line says `streaming on port 2942` (or `waiting: ...`). `not announced by the game
-   this session` means the launcher was started without the variable; `off: ...` names the setting
-   that turned it off. *Again:* `setx` writes the same value again.
-
-10. **Claude Code, for the terminal panel: optional.** First see whether it is already there:
-    `claude --version` in a new PowerShell window. If not:
-
-    ```powershell
-    winget install --id Anthropic.ClaudeCode -e --source winget --scope user
-    ```
-
-    This installs one `claude.exe` and a link to it in a folder on your PATH
-    (`%LOCALAPPDATA%\Microsoft\WinGet\Links`, seen on this PC on 2026-11-28). It does not update
-    itself: `winget upgrade Anthropic.ClaudeCode` does. Then sign in once, in an ordinary terminal,
-    where its sign-in link can open your browser: open a new PowerShell window in the repo's root
-    folder, run `claude`, follow its sign-in, answer its question about trusting the folder, and
-    type `/exit`. (Whether the sign-in also works inside the dashboard's panel has not been tried:
-    a link there does not open on a click.)
-    The service looks for `claude.exe` in the folders of its own PATH each time it starts Claude,
-    never in the current folder. A service that was started before the install does not have the
-    new PATH entry: sign out of Windows and in again, so that the logon task starts it afresh
-    (whether a `stop` and `start` through the task is enough has not been tried). If `claude.exe`
-    is somewhere else (Anthropic's own install script puts it in `%USERPROFILE%\.local\bin`, which
-    is not on PATH), give its full path as `"terminal": {"program": "<full path>"}` in
-    `data\config.json`, then `stop` and `start`.
-    Then turn the panel on in the dashboard's own window (the shortcut's): the gear at the end of
-    the status strip, **Claude terminal**, **On**.
-    *Check:* `claude --version` prints a version; Claude starts in the panel; `status`'s `Terminal`
-    line says `on (config.json); Claude running for ..., the window attached`. `Claude Code was not
-    found` there means the service's PATH does not have it (above). *Again:* a second
-    `winget install` finds the package installed (and upgrades it when a newer one is out); the
-    sign-in is kept; choosing On again changes nothing.
-
-11. **A last look.** With the game running and you in a ship's seat, `python dashboard\scdash.py
-    status` shows every part working:
-
-    ```text
-      Window    with the game side; ...
-      Telemetry streaming on port 2942
-      Terminal  on (config.json); Claude running for 3 min 10 s, the window attached
-      Autostart the logon task "SC Dashboard" (registered; installed ...)
-    ```
-
-### What the dashboard keeps outside the repo
-
-Everything else it writes is in `dashboard\data\`. Outside the repo there are only these, all
-under your own user (nothing needs administrator rights):
+Then delete the repo's folder, and the items in the table below that you want gone. The dashboard
+writes everything else in `dashboard\data\`. Outside the repo there are only these, all under your
+own user (nothing needs administrator rights):
 
 | What | Where | Made by | To remove it |
 | --- | --- | --- | --- |
@@ -586,24 +1127,35 @@ under your own user (nothing needs administrator rights):
 | The shortcut's Desktop copy | your Desktop | `shortcut --desktop` | delete it; `shortcut --desktop` makes it again |
 | Temporary files | `%TEMP%`: the task's definition while `install` runs; the test runner's `scdash-tests` folder (its timings, and each run's logs) | `install`; the tests | `install` removes its file at once; the runner removes run logs older than 7 days; delete `scdash-tests` whenever you like |
 
-Not the dashboard's own, but set up for it: the launcher variable (step 9), and Claude Code with
-its sign-in, which live in Claude Code's own folders (step 10).
+Not the dashboard's own, but set up for it: the launcher variable
+([Telemetry](#optional-the-telemetry-stream); `reg delete` undoes it), and Claude Code with its
+sign-in, which live in Claude Code's own folders.
 
-`timeline` finds the game folder from where this repo sits inside it. In a copy of the repo
-somewhere else, add `--live <path to the LIVE folder>` or give the log file's path.
+## For developers
+
+```powershell
+python dashboard/tests/run_parallel.py                 # the tests, several at once: a few minutes
+python -m unittest discover -s dashboard/tests         # the same, one at a time: over half an hour
+```
+
+Every test should pass. Some are skipped, each with its reason: for example three of the privacy
+tests when they find no game log, and the browser tests without Microsoft Edge. The privacy tests
+look for the logs from where the repo sits inside the game folder, or in the folder the
+`SCDASH_LIVE` variable names, not in `config.json`'s `live`: in a copy of the repo anywhere else,
+set it first (`$env:SCDASH_LIVE = "<your LIVE folder>"` in PowerShell), or those three skip. The tests never touch
+`dashboard\data`, the dashboard's port or the real game log.
 
 Your own play data (settings, saved state with your quick timers, session records, the service's
-log, the list of the game's actions, and the plan in `data/plan.json`, which `tools/gameplan.py`
-builds from the game plan and the dashboard only reads) lives in `dashboard/data/`, which is never
-committed: this repo is public. The saved state is never
-overwritten before it has been read: if another program holds it, the dashboard waits, and if it
-is damaged, the dashboard renames it to `state.damaged.json` and starts afresh, so your timers can
-still be recovered from that copy. A later damaged file goes to `state.damaged-2.json` and so on:
-the first copy is never replaced. A file saved with a byte-order mark (as Windows PowerShell
-does) is read normally. The code that came from other open-source projects (CSR; xterm.js for the
-terminal; the Oklab color matrices behind the base color) is credited, with each license, in
-`THIRD_PARTY_NOTICES`. What was decided while the dashboard was built, and why, is in
-`DECISIONS.md` in this folder; the plan it was built from, with a record of each build session,
-is kept whole in `BUILD-HISTORY.md`.
+log, the list of the game's actions, and your plan) lives in `dashboard/data/`, which is never
+committed: this repo is public. The saved state is never overwritten before it has been read: if
+another program holds it, the dashboard waits.
+
+The code that came from other open-source projects (CSR; xterm.js for the terminal; the Oklab color
+matrices behind the base color) is credited, with each license, in
+[`THIRD_PARTY_NOTICES`](THIRD_PARTY_NOTICES). What was decided while the dashboard was built, and
+why, is in `DECISIONS.md` in this folder; the plan it was built from, with a record of each build
+session, is kept whole in `BUILD-HISTORY.md`; and the working notes for changing the code are in
+this folder's `CLAUDE.md`. How the screenshots in this guide are made, and checked for anything
+personal before they are committed, is in [the screenshots' README](screenshots/README.md).
 
 Back to the [project README](../README.md).

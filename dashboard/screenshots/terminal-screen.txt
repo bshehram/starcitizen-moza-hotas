@@ -1,0 +1,7 @@
+[2m>[0m [1mIs my Agricium order at MIC-L2 done yet?[0m
+
+[36m*[0m Not yet: it is ready in about 45 minutes, and its
+  timer counts it down. Mine the Tungsten until the hold
+  is full, then go back for both.
+
+[2m>[0m 

@@ -22,8 +22,8 @@ in-game.
 [`reference/`](reference/README.md) · [`tools/`](tools/README.md) ·
 [`prompts/`](prompts/README.md) · [`dashboard/`](dashboard/README.md).
 
-The repo also holds a **side-screen dashboard** for while I play; see
-[Side-screen dashboard](#side-screen-dashboard) below. It is not needed to use the profile.
+The repo also holds **SC Dashboard**, a side-screen companion for any Star Citizen player on
+Windows, MOZA rig or not: see [SC Dashboard](#sc-dashboard) below. It is not needed to use the profile.
 
 ---
 
@@ -46,6 +46,9 @@ Regenerating the docs and cards (not needed just to *use* the profile) takes Pyt
 Windows, macOS or Linux (`python -m pip install -r tools/requirements.txt`), plus Chrome, Edge
 or Chromium for the cards. The action catalog and the game-data check also need the game
 installed. No internet access is needed. See [`tools/`](tools/README.md).
+
+SC Dashboard has requirements of its own (Windows and Python 3.12 or newer; no MOZA hardware):
+see [its section](#sc-dashboard).
 
 ---
 
@@ -124,6 +127,89 @@ Full detail and how to print in [`cards/`](cards/README.md).
 
 ---
 
+## SC Dashboard
+
+**SC Dashboard** is a page for a second monitor that keeps up with Star Citizen while you play. It
+follows the game's own log file, works out what you are doing (at the main menu, in quantum
+travel, mining, at a refinery, in a fight, on a contract) and shows the view that fits the moment,
+with the alerts that need you, your timers, and the numbers for the job in hand. It only reads:
+it sends nothing to the game and changes nothing in it, it listens on your own PC alone
+(127.0.0.1), and nothing goes online. The game's log is all it needs; the ship band, the rig
+reader and the Claude terminal are optional extras. It runs on Windows with Python, MOZA rig or not.
+
+<table>
+<tr>
+<td><a href="dashboard/screenshots/hero-mining-portrait.png"><img src="dashboard/screenshots/hero-mining-portrait.png" width="360" alt="SC Dashboard in portrait: the Mining view with the ship band and the Claude panel"></a></td>
+<td><a href="dashboard/screenshots/hero-mining-landscape.png"><img src="dashboard/screenshots/hero-mining-landscape.png" width="560" alt="SC Dashboard in landscape: the Mining view with the Claude panel in a column at the right"></a></td>
+</tr>
+</table>
+
+*Mining, from a real session with an example plan. The ship band (optional telemetry), its MODE
+word and the Claude panel are staged.*
+
+<table>
+<tr>
+<td><a href="dashboard/screenshots/view-travel-portrait.png"><img src="dashboard/screenshots/view-travel-portrait.png" width="240" alt="The Travel view during a quantum jump"></a></td>
+<td><a href="dashboard/screenshots/view-now-portrait.png"><img src="dashboard/screenshots/view-now-portrait.png" width="240" alt="The Now view: the plan's next step and a timer"></a></td>
+<td><a href="dashboard/screenshots/rig-reference-portrait.png"><img src="dashboard/screenshots/rig-reference-portrait.png" width="240" alt="The rig reference: the MOZA grip's diagram beside its list of controls"></a></td>
+</tr>
+<tr>
+<td>Travel</td>
+<td>Now</td>
+<td>Rig reference</td>
+</tr>
+</table>
+
+- **Views that choose themselves:** Preflight, Travel, Mining, Salvage, Combat, Cargo, Mission,
+  Refinery, Selling, Now and Idle, each picked from what the log says; any of them by hand too.
+- **Alerts and timers:** a missing joystick, downed, a crime, a finished refinery order; your
+  plan's timers and quick timers you add with a click.
+- **The rig reference and Find:** this repo's MOZA rig, control by control, and every action the
+  installed game lists, bound or not.
+- **The ship band (optional):** fuel, speed, gear, power, countermeasures and your aUEC balance,
+  from the game's local telemetry stream.
+- **The Claude terminal (optional):** Claude Code in a panel beside the views.
+
+**Quick install**, from a fresh clone (the full steps, with a check for each, are in
+[the dashboard's README](dashboard/README.md)):
+
+1. Install Python 3.12 or newer from [python.org](https://www.python.org/downloads/), with
+   **Add python.exe to PATH** ticked.
+2. Clone the repo anywhere:
+   `git clone https://github.com/bshehram/starcitizen-moza-hotas.git`
+3. From the repo's root folder: `python -m pip install -r tools/requirements.txt`
+4. Unless the repo *is* the game's `controls\mappings` folder (Option B above, cloned with its
+   contents at the mappings root), tell the dashboard where the game is: make the folder
+   `dashboard/data` (a fresh clone has none: `New-Item -ItemType Directory -Force dashboard\data`),
+   copy `dashboard/config.example.json` into it as `config.json`, and set `"live"` there to the
+   game's `LIVE` folder, for example `"C:/Program Files/Roberts Space Industries/StarCitizen/LIVE"`.
+5. `python dashboard/scdash.py shortcut --desktop`, then open the **SC Dashboard** shortcut on your
+   Desktop: it starts the dashboard and opens its window.
+6. Optional: `python dashboard/scdash.py install` starts it each time you sign in to Windows, and
+   `"with_game": "side"` in the `"window"` block of `dashboard/data/config.json` (made as in step
+   4) opens the window
+   on your side monitor when the game starts (change the value inside the block the file already
+   has; a second `"window"` block makes the settings pop-up refuse to save), then
+   `python dashboard/scdash.py stop` and `start`.
+
+**Everyday use.** Start the game: the window opens by itself (with `with_game` set) or from the
+shortcut. Then look, don't touch: the dashboard changes the view as you play. The menu button in
+the status strip picks a view by hand and adds a quick timer, and *Rig reference* shows the MOZA
+rig's controls.
+
+The optional parts each need a step of their own: the telemetry stream for the ship band is
+undocumented by the game's publisher, so read the dashboard README's note on it before you switch
+it on; the Claude terminal needs Claude Code, and its default brief is my own session brief, so set
+`"brief": null` in the `"terminal"` block of `dashboard/data/config.json` (or name a brief of your
+own) before you turn it on; the rig reader needs the MOZA throttle and stick.
+
+**Not on a MOZA rig?** The joystick check at launch expects my MOZA stick base and throttle by
+default, so on other hardware its Preflight screen stays red until you change one setting: list
+your own devices in it, or empty the list to turn the check off
+([the dashboard's README](dashboard/README.md#the-joystick-check) has both).
+
+---
+
 ## Repo layout
 
 ```
@@ -134,7 +220,7 @@ diagrams/           manufacturer button-number maps (source art) + button-index 
 cards/              generated printable cheat sheets (PNG + editable SVG)
 reference/          action catalog read from the game files (v4.10) + an HTML binding sheet + the issue log
 tools/              regeneration and validation scripts (run from the project root)
-dashboard/          the side-screen dashboard: reads the game's log while I play (Windows, Python 3)
+dashboard/          SC Dashboard: a side-screen companion that reads the game's log (Windows, Python 3)
 prompts/            the role prompts and settings behind the Claude crew setup
 ```
 
@@ -161,21 +247,8 @@ python tools/regen_cards.py                       # rebuild the reference cards 
 ```
 
 The first four need the game installed. The card rebuild works anywhere, including a clone
-on a Mac.
-
----
-
-## Side-screen dashboard
-
-[`dashboard/`](dashboard/README.md) is a small local dashboard for a second monitor. While I play,
-it reads the game's own log (and the game's local telemetry stream, when that is switched on) and
-shows where I am, the next step of my plan, the numbers for the job in hand, timers and alerts,
-plus a reference of this rig's controls and an optional Claude Code terminal. It runs on Windows
-with Python 3, listens only on this PC, and changes nothing in the game. Every part of it is
-built, and its full test session in the game was flown on December 2: at launch the game took the
-foreground within a second of the dashboard's window opening and kept it, most of the ship readings matched the cockpit, and a few checks are left for later
-sessions; the changes asked for after it are being designed. Its README has the commands and a
-step-by-step setup for a fresh Windows install.
+on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
+[its README](dashboard/README.md).
 
 ---
 
@@ -249,17 +322,27 @@ Open an issue first if it's a big change, so we don't duplicate effort.
 
 Released under the [MIT License](LICENSE) — © 2026 Basit Shehram.
 
-Everything here is **original work**: I built the `MOZA.xml` profile, the reference cards, the
-regeneration scripts, the HTML binding sheet, and all the documentation for this repo. **No
-third-party profile generator is used anywhere** — the cards are built solely by the in-repo
-`tools/regen_cards.py`.
+I built the `MOZA.xml` profile, the reference cards, the regeneration scripts, the HTML binding
+sheet, SC Dashboard and all the documentation for this repo. **No third-party profile generator
+is used anywhere** — the cards are built solely by the in-repo `tools/regen_cards.py`.
 
-Two third-party *inputs* are **not** covered by the MIT license and remain their owners' property:
+SC Dashboard holds some code from other open-source projects, each credited with its license in
+`dashboard/THIRD_PARTY_NOTICES`: parts of its log reader adapted from
+[CSR](https://github.com/archelium/csr) (MIT), the terminal panel's
+[xterm.js](https://github.com/xtermjs/xterm.js) and its fit add-on, kept unchanged (MIT), and the
+color-conversion matrices of Björn Ottosson's [Oklab](https://bottosson.github.io/posts/oklab/)
+reference code (public domain).
+
+These third-party *inputs* are **not** covered by the MIT license and remain their owners' property:
 
 - the **manufacturer diagrams** (`diagrams/*.png`) — MOZA's own button-number art, used as the
-  source layer for the cards; and
+  source layer for the cards and the dashboard's rig reference;
 - the **action catalog** in `reference/` — a listing of action names, labels and default
-  bindings read from Star Citizen's own game data, which belongs to Cloud Imperium Games.
+  bindings read from Star Citizen's own game data, which belongs to Cloud Imperium Games;
+- the dashboard's **reference tables** in `dashboard/reference/` (places, ores, ships, contracts,
+  shops and more), read from the same game data; and
+- the **refinery yield rows** in `dashboard/reference/refineries.json`, from
+  [UEX](https://uexcorp.space/)'s player-reported data.
 
 Star Citizen is a trademark of Cloud Imperium Games. This is an unofficial, fan-made config and
 is not affiliated with or endorsed by CIG or MOZA.

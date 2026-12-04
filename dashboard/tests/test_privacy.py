@@ -6,12 +6,23 @@ server addresses.
 The values are learned at run time from every log of the newest builds it can read within a
 few seconds (newest first), using every context a name was found in (`sanitize.NAME_CONTEXTS`).
 They are never printed: a failure names the kind of value and the file, not the value. The test
-skips when there is no local game log (a clone on another machine)."""
+skips when there is no local game log (a clone on another machine).
+
+A PNG is read without its image data (`scannable`, the rule of the privacy scan helper privscan2.py
+since T141): the bodies of its IDAT and fdAT chunks are left out, every other byte is scanned raw,
+and so is the decompressed text of each zTXt and iTXt chunk. Compressed pixels hold every byte
+pattern sooner or later (that helper once found an "e-mail" in a card's image data), and the
+screenshots (dashboard/screenshots/) put megabytes of them here, against short learned names. It
+fails closed: a compressed text that cannot be read whole is a hit, and a PNG whose chunks cannot
+be walked is scanned whole. What a PNG shows on its pixels is checked by eye and, for the
+screenshots, through the page's own text when they are made (screenshots/CLAUDE.md)."""
 import os
 import re
+import struct
 import subprocess
 import time
 import unittest
+import zlib
 from pathlib import Path
 
 import scdash_testlib as lib
@@ -104,6 +115,74 @@ def matcher(kind, values):
     return re.compile(rb"(?<![A-Za-z0-9_])(?:" + alts + rb")(?![A-Za-z0-9_])", re.I)
 
 
+PNG_SIG = b"\x89PNG\r\n\x1a\n"
+IMAGE_DATA = (b"IDAT", b"fdAT")
+MAX_CHUNK_TEXT = 16 * 1024 * 1024
+
+
+def _inflate(raw):
+    """(bytes, None), or (None, why) for a compressed text that cannot be read whole."""
+    d = zlib.decompressobj()
+    try:
+        out = d.decompress(raw, MAX_CHUNK_TEXT)
+    except zlib.error:
+        return None, "cannot be decompressed"
+    if d.unconsumed_tail:
+        return None, "holds more than %d MB of text" % (MAX_CHUNK_TEXT >> 20)
+    return out + b"\n" + d.unused_data, None
+
+
+def png_scannable(data):
+    """(bytes, problems) of a PNG: every byte but the bodies of its image-data chunks, then the
+    decompressed text of each zTXt and iTXt (and what follows its compressed stream). A problem is a
+    compressed text that could not be read whole (the caller counts it as a hit). Raises ValueError
+    when the chunks cannot be walked."""
+    pos, n, keep, texts, problems = len(PNG_SIG), len(data), [data[:len(PNG_SIG)]], [], []
+    while pos < n:
+        if pos + 12 > n:
+            raise ValueError("a chunk runs past the end of the file")
+        length, ctype = struct.unpack(">I4s", data[pos:pos + 8])
+        if pos + 12 + length > n:
+            raise ValueError("a chunk runs past the end of the file")
+        body = data[pos + 8:pos + 8 + length]
+        if ctype in IMAGE_DATA:                       # its length and type, a break, its CRC: never its body
+            keep += [data[pos:pos + 8], b"\n", data[pos + 8 + length:pos + 12 + length]]
+        else:                                         # its body between breaks: a name right after the chunk's
+            keep += [data[pos:pos + 8], b"\n", body,  # type ("prVtName") is still a whole word to `matcher`
+                     b"\n", data[pos + 8 + length:pos + 12 + length]]
+        pos += 12 + length
+        _key, _, rest = body.partition(b"\0")
+        if ctype == b"zTXt":
+            got, why = _inflate(rest[1:]) if rest[:1] == b"\0" else (None, "uses an unknown compression method")
+            if why:
+                problems.append("zTXt " + why)
+            else:
+                texts.append(got)
+        elif ctype == b"iTXt" and len(rest) >= 2 and rest[0] == 1:
+            _lang, _, rest2 = rest[2:].partition(b"\0")
+            _tkey, _, txt = rest2.partition(b"\0")
+            got, why = _inflate(txt) if rest[1] == 0 else (None, "uses an unknown compression method")
+            if why:
+                problems.append("iTXt " + why)
+            else:
+                texts.append(got)
+        elif ctype == b"IEND":
+            break
+    keep.append(data[pos:])                           # bytes after IEND
+    return b"".join(keep) + b"\n" + b"\n".join(texts), problems
+
+
+def scannable(data):
+    """(bytes, problems): what the scan reads of a file. A PNG without its image data (above); one
+    whose chunks cannot be walked, and any other file, whole."""
+    if data.startswith(PNG_SIG):
+        try:
+            return png_scannable(data)
+        except ValueError:
+            return data, []
+    return data, []
+
+
 class PrivacyTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -118,12 +197,14 @@ class PrivacyTest(unittest.TestCase):
         hits = []
         for path in files:
             try:
-                data = path.read_bytes()
+                data, problems = scannable(path.read_bytes())
             except OSError:
                 continue
+            name = path.relative_to(lib.DASHBOARD.parent).as_posix()
+            hits += ["a PNG's compressed text that cannot be read (%s) in %s" % (why, name) for why in problems]
             for kind, rx in checks:
                 if rx.search(data):
-                    hits.append("%s in %s" % (kind, path.relative_to(lib.DASHBOARD.parent).as_posix()))
+                    hits.append("%s in %s" % (kind, name))
         self.assertEqual(hits, [], "personal values found (values not shown)")
 
     def test_identifiers_were_found(self):
@@ -147,6 +228,47 @@ class PrivacyTest(unittest.TestCase):
         finally:
             BUDGET_S = saved
         self.assertGreaterEqual(identifiers.logs_read, min(MIN_LOGS, identifiers.logs_available))
+
+
+def _chunk(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+
+
+def _png(*chunks):
+    ihdr = _chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 3, 0, 0, 0))
+    return PNG_SIG + ihdr + b"".join(chunks) + _chunk(b"IEND", b"")
+
+
+class PngRule(unittest.TestCase):
+    """A PNG is scanned without its image data, and every other part of it is still scanned."""
+
+    VALUES = ("Zed_Invented", "Quill_Invented")
+
+    def found(self, data):
+        got, problems = scannable(data)
+        return [v for v in self.VALUES if matcher("player name", {v}).search(got)], problems
+
+    def test_a_value_in_a_text_chunk_is_found_and_one_inside_the_image_data_is_not(self):
+        data = _png(_chunk(b"tEXt", b"Comment\0made by Zed_Invented"), _chunk(b"IDAT", b"\0Quill_Invented\0"))
+        self.assertEqual(self.found(data), (["Zed_Invented"], []))
+        self.assertTrue(matcher("player name", {"Quill_Invented"}).search(data), "read raw, the image data is a hit")
+
+    def test_compressed_text_is_read_and_one_that_cannot_be_is_a_problem(self):
+        z = _png(_chunk(b"zTXt", b"Comment\0\0" + zlib.compress(b"by Zed_Invented")))
+        self.assertEqual(self.found(z), (["Zed_Invented"], []))
+        i = _png(_chunk(b"iTXt", b"Comment\0\x01\x00en\0\0" + zlib.compress(b"by Quill_Invented")))
+        self.assertEqual(self.found(i), (["Quill_Invented"], []))
+        bad = _png(_chunk(b"zTXt", b"Comment\0\0not zlib at all"))
+        self.assertEqual(len(self.found(bad)[1]), 1, "it fails closed")
+
+    def test_other_chunks_a_png_that_cannot_be_walked_and_other_files_are_read_whole(self):
+        priv = _png(_chunk(b"prVt", b"Zed_Invented"), _chunk(b"fdAT", b"\0\0\0\1Quill_Invented"))
+        self.assertEqual(self.found(priv)[0], ["Zed_Invented"])
+        cut = _png(_chunk(b"IDAT", b"\0Quill_Invented\0"))[:-6]     # its IEND cut short
+        self.assertEqual(self.found(cut)[0], ["Quill_Invented"], "a PNG cut short is scanned whole")
+        after = _png(_chunk(b"IDAT", b"Quill_Invented")) + b" Zed_Invented"
+        self.assertEqual(self.found(after)[0], ["Zed_Invented"], "bytes after IEND")
+        self.assertEqual(self.found(b"plain Quill_Invented text")[0], ["Quill_Invented"])
 
 
 class SanitizerTest(unittest.TestCase):

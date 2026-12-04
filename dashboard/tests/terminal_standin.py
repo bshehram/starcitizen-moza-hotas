@@ -26,6 +26,12 @@ Then, by mode:
 - `exit`: exits at once with `code` (default 3).
 Every mode prints "READY" when it starts waiting, except:
 - `silent` (stage 4b-B): prints nothing at all, reads nothing, and sleeps until it is ended.
+- `screen` (the screenshots, dashboard/screenshots/capture.py): prints the file named by
+  SCDASH_STANDIN_SCREEN, each of its lines ended with CR LF and nothing else of its bytes changed,
+  and nothing more: no JSON line, no color or non-ASCII line, no READY. Then it sleeps until it is
+  ended and reads nothing. A screenshot shows that file, never this program's arguments or
+  environment, which carry temporary paths. No variable, or a file that cannot be read: it prints
+  nothing and sleeps.
 With SCDASH_STANDIN_REPORTS (stage 4b-B), the first line's JSON is also appended to that file, one
 line per start, so a test sees every start of a service's terminal, not only the last.
 
@@ -213,12 +219,40 @@ def command(ch, code):
         say("KEY " + ch.encode("utf-8", "surrogatepass").hex())
 
 
+def screen_bytes(path):
+    """The bytes the `screen` mode prints for the file at `path`: its lines, each ended with CR LF
+    (a line feed alone moves the cursor down without going back to the start of the row), the last
+    line ended too. b"" when there is no file to read."""
+    if not path:
+        return b""
+    try:
+        data = open(path, "rb").read()
+    except OSError:
+        return b""
+    lines = data.replace(b"\r\n", b"\n").split(b"\n")
+    if lines and lines[-1] == b"":
+        lines.pop()
+    return b"".join(ln + b"\r\n" for ln in lines)
+
+
+def screen():
+    data = screen_bytes(os.environ.get("SCDASH_STANDIN_SCREEN"))
+    if data:
+        with lock:
+            sys.stdout.buffer.write(data)
+            sys.stdout.flush()
+    while True:
+        time.sleep(60)
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "raw"
     code = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].lstrip("-").isdigit() else None
     if mode == "silent":
         while True:
             time.sleep(60)
+    if mode == "screen":
+        screen()
     hello(mode)
     if mode == "exit":
         sys.exit(3 if code is None else code)

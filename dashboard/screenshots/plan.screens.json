@@ -1,0 +1,74 @@
+{
+  "_about": "An invented plan for the screenshots (capture.py), in the shape of dashboard/plan.example.json. Its places fit the sessions the shots are cut from: an ARC-L4 mining leg, a MIC-L2 refinery leg, a New Babbage sell list, and a salvage run for the staged Salvage shot. No player's real plan.",
+  "_cut": "2026-11-27T12:00:00-08:00",
+  "_cut_about": "Every time in this file is moved by capture.py so that _cut falls on the moment a shot's log is cut at: the plan was updated an hour before, a refinery order started 30 minutes before and is ready 45 minutes after.",
+  "schema": 1,
+  "updated": "2026-11-27T11:00:00-08:00",
+  "preflight": ["Switch on the stick base before you start the game"],
+  "notes": ["Tungsten first, then the lots go to New Babbage"],
+  "refine_method": "Pyrometric Chromalysis",
+
+  "objectives": [
+    {
+      "id": "drive-ore",
+      "title": "Ore for a quantum drive",
+      "status": "in_progress",
+      "next_step": "Mine Tungsten at ARC-L4, then refine it at MIC-L2",
+      "materials": [
+        {"name": "Tungsten", "need_scu": 2.5, "held_scu": 0.6, "min_quality": 700},
+        {"name": "Beryl", "need_scu": 1.5, "held_scu": 0.45, "min_quality": 650},
+        {"name": "Agricium", "need_scu": 3.5, "held_scu": 1.25, "min_quality": 650}
+      ]
+    },
+    {"id": "repairs", "title": "RMC for repairs", "status": "planned"}
+  ],
+
+  "current_run": "ore-run",
+  "runs": [
+    {
+      "id": "ore-run",
+      "name": "Tungsten run",
+      "kind": "mining",
+      "status": "in_progress",
+      "ship": "Drake Golem",
+      "note": "Tungsten at ARC-L4, refined at MIC-L2, in the Golem",
+      "targets": [
+        {"ore": "Tungsten", "min_quality": 700}
+      ],
+      "legs": [
+        {"to": "MIC-L2", "codes": ["LOC_RR_S4_L2", "RR_MIC_L2"], "view": "refinery",
+         "do": "Check the Agricium order, then fly to ARC-L4", "refine": ["Agricium"]},
+        {"to": "ARC-L4 field", "codes": ["LOC_RR_S3_L4"], "view": "mining", "do": "Mine Tungsten"},
+        {"to": "MIC-L2", "codes": ["LOC_RR_S4_L2", "RR_MIC_L2"], "view": "refinery",
+         "do": "Refine the Tungsten", "refine": ["Tungsten"]}
+      ]
+    },
+    {
+      "id": "scrap-run",
+      "name": "Scrap run",
+      "kind": "salvage",
+      "status": "planned",
+      "ship": "RSI Salvation",
+      "salvage": {
+        "goal": {"name": "RMC", "for": "repairs", "need_scu": 12, "held_scu": 4.5},
+        "next": "Scrape the hull pieces, then tractor the scrap.",
+        "sell_at": "MIC-L2",
+        "keep": ["RMC"],
+        "sell": ["Construction Materials"]
+      },
+      "legs": [
+        {"to": "ARC-L4 field", "codes": ["LOC_RR_S3_L4"], "view": "salvage", "do": "Find hull pieces"}
+      ]
+    }
+  ],
+
+  "timers": [
+    {"id": "order", "kind": "refinery", "label": "Agricium", "location": "MIC-L2",
+     "started_at": "2026-11-27T11:30:00-08:00", "ready_at": "2026-11-27T12:45:00-08:00"}
+  ],
+
+  "sell": [
+    {"what": "Tungsten", "scu": 1.4, "quality": 310, "price": 9800, "where": "New Babbage", "note": "the low lots only"},
+    {"what": "Quartz", "scu": 3.1, "price": 4300, "where": "New Babbage"}
+  ]
+}

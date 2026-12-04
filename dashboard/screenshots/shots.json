@@ -1,0 +1,964 @@
+{
+ "_about": "The SC Dashboard's screenshots, one entry a shot: read by capture.py, which makes them, and by tests/test_screenshots.py, which checks the images against it. CLAUDE.md in this folder has every field.",
+ "folder_budget_kb": 2600,
+ "slots": {
+  "mining": "a real session cut while the Mining view shows (the ARC-L4 field in the screens plan)",
+  "travel": "a real session cut during a quantum jump",
+  "refinery": "a real session cut at MIC-L2, a refinery leg of the screens plan",
+  "preflight": "a real session cut at the game's menu, both joysticks found",
+  "now": "a real session cut at a place with no leg of the screens plan, not in a ship",
+  "selling": "a real session cut at New Babbage, where the screens plan has a sell list"
+ },
+ "shots": [
+  {
+   "id": "hero-mining-portrait",
+   "file": "hero-mining-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "mining"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "mining",
+    "rule": "leg"
+   },
+   "terminal": true,
+   "telemetry": true,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "stream",
+    "mode",
+    "terminal-screen"
+   ],
+   "steps": [
+    {
+     "do": "stream",
+     "balance": 2481350,
+     "readings": {
+      "cls": "DRAK_Golem",
+      "speed": 3.0,
+      "fuel": 0.83,
+      "gear": "RETRACTED",
+      "vtol": "RETRACTED",
+      "coupled": true,
+      "power": "all",
+      "cm": [
+       48,
+       5
+      ],
+      "lights": true,
+      "lamp": false
+     }
+    },
+    {
+     "do": "mode",
+     "word": "FRACTURE"
+    }
+   ],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Mining, from a real session. The ship band (optional telemetry) and the Claude panel are staged."
+  },
+  {
+   "id": "hero-mining-landscape",
+   "file": "hero-mining-landscape.png",
+   "size": [
+    1920,
+    1080
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "mining"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "mining",
+    "rule": "leg"
+   },
+   "terminal": true,
+   "telemetry": true,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "stream",
+    "mode",
+    "terminal-screen"
+   ],
+   "steps": [
+    {
+     "do": "stream",
+     "balance": 2481350,
+     "readings": {
+      "cls": "DRAK_Golem",
+      "speed": 3.0,
+      "fuel": 0.83,
+      "gear": "RETRACTED",
+      "vtol": "RETRACTED",
+      "coupled": true,
+      "power": "all",
+      "cm": [
+       48,
+       5
+      ],
+      "lights": true,
+      "lamp": false
+     }
+    },
+    {
+     "do": "mode",
+     "word": "FRACTURE"
+    }
+   ],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Mining, from a real session, on a landscape screen. The ship band (optional telemetry) and the Claude panel are staged."
+  },
+  {
+   "id": "view-mining-portrait",
+   "file": "view-mining-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "mining"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "mining",
+    "rule": "leg"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [],
+   "steps": [],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Mining, from a real session: the scan readings of the field, the plan's target marked."
+  },
+  {
+   "id": "view-mining-landscape",
+   "file": "view-mining-landscape.png",
+   "size": [
+    1920,
+    1080
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "mining"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "mining",
+    "rule": "leg"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [],
+   "steps": [],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Mining, from a real session, on a landscape screen."
+  },
+  {
+   "id": "view-travel-portrait",
+   "file": "view-travel-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "travel"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "travel",
+    "rule": "travel"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [],
+   "steps": [],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Travel, from a real session: the destination, the time since the target was set, the plan's legs."
+  },
+  {
+   "id": "view-refinery-portrait",
+   "file": "view-refinery-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "refinery"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "refinery",
+    "rule": "leg"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [],
+   "steps": [],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Refinery, from a real session, at a refinery leg of the plan, with the order's countdown."
+  },
+  {
+   "id": "view-now-portrait",
+   "file": "view-now-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "now"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "now",
+    "rule": "else"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [],
+   "steps": [],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Now, from a real session: the plan's next step, its materials and a refinery timer."
+  },
+  {
+   "id": "view-selling-portrait",
+   "file": "view-selling-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "selling"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "selling",
+    "rule": "sell"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [],
+   "steps": [],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Selling, from a real session: the plan's sell list for this place."
+  },
+  {
+   "id": "view-preflight-portrait",
+   "file": "view-preflight-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "preflight"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "preflight",
+    "rule": "menu"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [],
+   "steps": [],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Preflight, from a real session: the game at its menu, both joysticks found."
+  },
+  {
+   "id": "view-preflight-fail-portrait",
+   "file": "view-preflight-fail-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "sample",
+    "file": "preflight_no_mtq.log",
+    "until": null
+   },
+   "plan": null,
+   "expect": {
+    "view": "preflight",
+    "rule": "menu"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "sample-log"
+   ],
+   "steps": [],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Preflight failing (staged, from a sample log): the throttle was not found at launch."
+  },
+  {
+   "id": "view-idle-portrait",
+   "file": "view-idle-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "travel",
+    "cut": "end",
+    "game": false
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "idle",
+    "rule": "no_game"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [],
+   "steps": [],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Idle, from a real session: the game is closed, and the last session's summary shows."
+  },
+  {
+   "id": "view-salvage-portrait",
+   "file": "view-salvage-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "sample",
+    "file": "run_a.log",
+    "until": "2026-11-26T23:30:00Z"
+   },
+   "plan": {
+    "name": "screens",
+    "current_run": "scrap-run"
+   },
+   "expect": {
+    "view": "salvage",
+    "rule": "leg"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "sample-log"
+   ],
+   "steps": [],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Salvage (staged, from a sample log with the plan's salvage run): the scan readings and the run's goal."
+  },
+  {
+   "id": "view-combat-portrait",
+   "file": "view-combat-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "sample",
+    "file": "built_bounty.log",
+    "until": "2026-11-28T03:10:00Z"
+   },
+   "plan": null,
+   "expect": {
+    "view": "combat",
+    "rule": "contract"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "sample-log"
+   ],
+   "steps": [],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Combat (staged, from a sample log): a bounty contract's objective and its tally."
+  },
+  {
+   "id": "view-combat-downed-portrait",
+   "file": "view-combat-downed-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "sample",
+    "file": "ship_death.log",
+    "until": "2026-11-29T14:46:35Z"
+   },
+   "plan": null,
+   "expect": {
+    "view": "now",
+    "rule": "downed"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "sample-log"
+   ],
+   "steps": [],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Dead (staged, from a sample log): the red alert, and the ship that was lost."
+  },
+  {
+   "id": "view-cargo-portrait",
+   "file": "view-cargo-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "sample",
+    "file": "built_hauling.log",
+    "until": "2026-11-28T02:20:00Z"
+   },
+   "plan": null,
+   "expect": {
+    "view": "cargo",
+    "rule": "contract"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "sample-log"
+   ],
+   "steps": [],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Cargo (staged, from a sample log): a hauling contract's haul."
+  },
+  {
+   "id": "view-mission-portrait",
+   "file": "view-mission-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "sample",
+    "file": "built_unknown.log",
+    "until": "2026-11-28T05:05:30Z"
+   },
+   "plan": null,
+   "expect": {
+    "view": "mission",
+    "rule": "contract"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "sample-log"
+   ],
+   "steps": [],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Mission (staged, from a sample log): a contract the dashboard's tables do not know, with its objective and where to go next."
+  },
+  {
+   "id": "rig-reference-portrait",
+   "file": "rig-reference-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "travel"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "travel"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "click"
+   ],
+   "steps": [
+    {
+     "do": "rig"
+    },
+    {
+     "do": "rig-row",
+     "row": "js1-12"
+    }
+   ],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "The rig reference, opened over a real session, with one row clicked (staged): its job in each mode."
+  },
+  {
+   "id": "rig-find-portrait",
+   "file": "rig-find-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "travel"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "travel"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "click",
+    "type"
+   ],
+   "steps": [
+    {
+     "do": "rig"
+    },
+    {
+     "do": "find",
+     "text": "target"
+    }
+   ],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Find in the rig reference, with \"target\" typed (staged): every control whose words match."
+  },
+  {
+   "id": "rig-actions-portrait",
+   "file": "rig-actions-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "travel"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "travel"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "click"
+   ],
+   "steps": [
+    {
+     "do": "actions"
+    },
+    {
+     "do": "rig"
+    },
+    {
+     "do": "find"
+    },
+    {
+     "do": "actions-list"
+    }
+   ],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Find's Actions list (staged clicks): every action the installed game lists, bound or not."
+  },
+  {
+   "id": "desk-panel-portrait",
+   "file": "desk-panel-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "travel"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "travel"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "quick-timer",
+    "click"
+   ],
+   "steps": [
+    {
+     "do": "quick-timer",
+     "label": "Refinery check",
+     "button": "30 min"
+    },
+    {
+     "do": "panel"
+    }
+   ],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "The desk panel open over a real session, with a quick timer added (staged)."
+  },
+  {
+   "id": "settings-portrait",
+   "file": "settings-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "travel"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "travel"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "click"
+   ],
+   "steps": [
+    {
+     "do": "gear"
+    }
+   ],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "The settings pop-up open over a real session (staged click)."
+  },
+  {
+   "id": "look-light-portrait",
+   "file": "look-light-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "now"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "now",
+    "rule": "else"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "light"
+    }
+   },
+   "staged": [],
+   "steps": [],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "Now in the light look, from a real session."
+  },
+  {
+   "id": "layout-note-landscape",
+   "file": "layout-note-landscape.png",
+   "size": [
+    1920,
+    1080
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "travel"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "travel"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    },
+    "page": {
+     "orientation": "portrait"
+    }
+   },
+   "staged": [],
+   "steps": [
+    {
+     "do": "fitnote"
+    }
+   ],
+   "crop": null,
+   "budget_kb": 150,
+   "caption": "The portrait layout forced in a landscape window: drawn smaller, with its note."
+  },
+  {
+   "id": "band-portrait",
+   "file": "band-portrait.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "mining"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "mining",
+    "rule": "leg"
+   },
+   "terminal": false,
+   "telemetry": true,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "stream",
+    "mode"
+   ],
+   "steps": [
+    {
+     "do": "stream",
+     "balance": 2481350,
+     "readings": {
+      "cls": "DRAK_Golem",
+      "speed": 3.0,
+      "fuel": 0.83,
+      "gear": "RETRACTED",
+      "vtol": "RETRACTED",
+      "coupled": true,
+      "power": "all",
+      "cm": [
+       48,
+       5
+      ],
+      "lights": true,
+      "lamp": false
+     }
+    },
+    {
+     "do": "mode",
+     "word": "FRACTURE"
+    }
+   ],
+   "crop": "band",
+   "budget_kb": 60,
+   "caption": "The strip and the ship band (staged readings and MODE word), over a real session."
+  },
+  {
+   "id": "alerts-strip",
+   "file": "alerts-strip.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "sample",
+    "file": "built_law.log",
+    "until": "2026-11-28T07:06:00Z"
+   },
+   "plan": null,
+   "expect": {
+    "view": "now",
+    "rule": "else"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "sample-log"
+   ],
+   "steps": [],
+   "crop": "alerts",
+   "budget_kb": 60,
+   "caption": "Alerts (staged, from a sample log): the most severe in full, the next on one line each, the rest counted."
+  },
+  {
+   "id": "offline-banner",
+   "file": "offline-banner.png",
+   "size": [
+    1080,
+    1920
+   ],
+   "source": {
+    "kind": "session",
+    "slot": "travel"
+   },
+   "plan": "screens",
+   "expect": {
+    "view": "travel"
+   },
+   "terminal": false,
+   "telemetry": false,
+   "settings": {
+    "theme": {
+     "base": "0,0,255",
+     "appearance": "dark"
+    }
+   },
+   "staged": [
+    "stop"
+   ],
+   "steps": [
+    {
+     "do": "stop",
+     "seconds": 3
+    }
+   ],
+   "crop": "offline",
+   "budget_kb": 60,
+   "caption": "The red banner when the service cannot be reached (staged: the service stopped)."
+  }
+ ]
+}
