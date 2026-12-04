@@ -1,5 +1,8 @@
 """The timeline command: its text and JSON, the session list, the PSOCacheGen skip, and the
 `scdash.py` beside `scdash/` import trap (run from the project root and from inside dashboard/)."""
+import contextlib
+import importlib.util
+import io
 import json
 import os
 import shutil
@@ -7,9 +10,11 @@ import subprocess
 import sys
 import unittest
 from datetime import timedelta, timezone
+from unittest import mock
 
 import scdash_testlib as lib
 import scdash
+from scdash import config
 from scdash import events as E
 from scdash import timeline
 from scdash.state import build_state
@@ -287,15 +292,28 @@ class FindByNameTest(unittest.TestCase):
                 self.assertEqual(timeline.find_log("21 Nov 26 (11 15 16)", live), live / "Game.log")
 
     def test_the_command_line_finds_the_current_session(self):
+        """With --live in a process of its own; with SCDASH_LIVE in this process, config.DATA_DIR an
+        empty temporary folder: since T222 a `live` in the checkout's own dashboard/data/config.json
+        would come before the variable (review T236 S1)."""
         with lib.TempDir() as d:
             live = self.make_live(d, lib.sample_bytes("menu_return.log"))
-            for args, extra in ((["--live", str(live)], {}), ([], {"SCDASH_LIVE": str(live)})):
-                env = dict(os.environ, **extra)
-                out = subprocess.run([sys.executable, "dashboard/scdash.py", "timeline", "21 Nov 26 (11 15 16)"] + args,
-                                     cwd=str(lib.DASHBOARD.parent), capture_output=True, text=True,
-                                     encoding="utf-8", timeout=60, env=env)
-                self.assertEqual(out.returncode, 0, out.stderr)
-                self.assertIn("Session   %s" % self.CURRENT, out.stdout)
+            out = subprocess.run([sys.executable, "dashboard/scdash.py", "timeline", "21 Nov 26 (11 15 16)",
+                                  "--live", str(live)],
+                                 cwd=str(lib.DASHBOARD.parent), capture_output=True, text=True,
+                                 encoding="utf-8", timeout=60)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertIn("Session   %s" % self.CURRENT, out.stdout)
+            spec = importlib.util.spec_from_file_location("scdash_cli_timeline_test", str(lib.DASHBOARD / "scdash.py"))
+            cli = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(cli)
+            data = d / "data"
+            data.mkdir()
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with mock.patch.dict(os.environ, {config.LIVE_ENV: str(live)}), mock.patch.object(config, "DATA_DIR", data), \
+                    contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                code = cli.main(["timeline", "21 Nov 26 (11 15 16)"])
+            self.assertEqual((code, stderr.getvalue()), (0, ""))
+            self.assertIn("Session   %s" % self.CURRENT, stdout.getvalue())
 
 
 class CommandLineTest(unittest.TestCase):

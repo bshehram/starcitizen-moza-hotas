@@ -16,6 +16,11 @@ Every service command takes `--data <folder>` (default dashboard/data) and, wher
 `--port`, `--log`, `--live` and `--process`: an instance belongs to its data folder, so tests and
 replays run beside the live one. What each command does when repeated is in BUILD-HISTORY.md §6.
 
+The game's LIVE folder is found in one order by every command (`_live_folder`; T222 brought
+`timeline` and `replay` into it): `--live`, else `live` in the data folder's config.json, else
+the SCDASH_LIVE variable, else the repo's place in the game install. `timeline` and `replay`
+take no `--data` for it and read dashboard/data/config.json. A log path given to them wins.
+
 `install` registers a Task Scheduler task (scdash/task.py) that starts the service at each sign-in
 and again within five minutes when it has stopped; refused without elevation, it writes a shortcut
 in the Startup folder instead (no relaunch). While the task is installed, `start` (and so `open`)
@@ -51,6 +56,9 @@ if not hasattr(scdash, "__path__"):        # guard: we must have the package, no
 
 PLAN_COPY_MAX = 1 << 20          # `replay --plan`: a larger file is refused (the plan reader takes 256 KB)
 
+# `--live`'s help, the same for every command that takes it (`_live_folder` is the order).
+LIVE_DEFAULT = "default: data/config.json's \"live\", else %s, else found from the repo" % config.LIVE_ENV
+
 # Read before anything replaces the streams: under pythonw (the shortcut) there are none, so
 # `open` has nobody to print to and uses a message box instead.
 HAS_CONSOLE = sys.stdout is not None
@@ -71,7 +79,7 @@ def main(argv=None):
     tl.add_argument("--all", action="store_true", help="also the minor events (zones, menus, storage)")
     tl.add_argument("--list", action="store_true", help="list the sessions in logbackups and Game.log")
     tl.add_argument("--since", help="with --list: only sessions started on or after this date (YYYY-MM-DD, local)")
-    tl.add_argument("--live", help="the game's LIVE folder (default: found from the repo, or %s)" % config.LIVE_ENV)
+    tl.add_argument("--live", help="the game's LIVE folder (%s)" % LIVE_DEFAULT)
 
     run = sub.add_parser("run", help="run the service in the foreground until Ctrl+C (for development)")
     _instance_args(run)
@@ -106,7 +114,7 @@ def main(argv=None):
     rp.add_argument("--keep", action="store_true", help="keep the temporary data folder")
     rp.add_argument("--terminal", action="store_true", help="lay the page out with the terminal region")
     rp.add_argument("--exit-at-end", action="store_true", help="stop when the log has been fed")
-    rp.add_argument("--live", help="the game's LIVE folder, to find a session by name")
+    rp.add_argument("--live", help="the game's LIVE folder, to find a session by name (%s)" % LIVE_DEFAULT)
     rp.add_argument("--plan", help="a plan.json to replay with (copied into the replay's own folder; "
                                    "for example dashboard/plan.example.json). Without it there is no plan")
     _base_args(rp)
@@ -176,7 +184,7 @@ def _instance_args(p):
     p.add_argument("--data", help="the instance's data folder (default dashboard/data)")
     p.add_argument("--port", type=_port_arg, help="the port (default: data/config.json, else %d)" % config.PORT)
     p.add_argument("--log", help="the log to follow (default: LIVE\\Game.log)")
-    p.add_argument("--live", help="the game's LIVE folder (default: data/config.json, else found from the repo)")
+    p.add_argument("--live", help="the game's LIVE folder (%s)" % LIVE_DEFAULT)
     p.add_argument("--process", help="the game's process name (default StarCitizen.exe)")
 
 
@@ -191,9 +199,44 @@ def _resolve(args):
     if log:
         log = Path(log).resolve()
     else:
-        live = Path(settings["live"]) if settings["live"] else config.default_live()
+        live = _live_folder(settings)
         log = config.game_log(live) if live else None
     return paths, settings, notes, log
+
+
+def _live_folder(settings):
+    """The game's LIVE folder, in the one order every command finds it (T222): `--live` (given to
+    `config.load_settings` as an override), else `live` in the data folder's config.json, else
+    `config.default_live()` (the SCDASH_LIVE variable, else the repo's place in the game install).
+    `--live ""` skips config.json's `live`; an empty `live` in config.json counts as unset. None
+    when none is known."""
+    return Path(settings["live"]) if settings["live"] else config.default_live()
+
+
+# load_settings' notes that change the LIVE folder `timeline` and `replay` find: a `live` value it
+# refused, and a config.json it could not read (then no `live` was taken from it).
+_LIVE_NOTE = "setting 'live' "
+_UNREADABLE_NOTE = config.CONFIG_NAME + " could not be read"
+
+
+def _live_for_logs(flag, say_unreadable=True):
+    """`timeline`'s and `replay`'s LIVE folder (T222), found as `run` finds it (`_live_folder`):
+    `flag` (their `--live`), else dashboard/data/config.json's `live` (they take no `--data`; the
+    file is read by `config.load_settings`, as the service reads it), else SCDASH_LIVE, else the
+    repo's place. A `live` value the file holds and load_settings refuses is said on stderr in the
+    words `run` logs ("config: <note>"), with the flag given too, as `run` does; so is a file that
+    cannot be read, unless `say_unreadable` is False (`timeline`'s joystick read says that one)."""
+    settings, notes = config.load_settings(config.DATA_DIR, {"live": flag})
+    for note in notes:
+        if note.startswith(_LIVE_NOTE) or (say_unreadable and note.startswith(_UNREADABLE_NOTE)):
+            print("config: %s" % note, file=sys.stderr)
+    return _live_folder(settings)
+
+
+def _live_unknown(log_path_too):
+    """What `timeline` says when no LIVE folder is known and it needs one."""
+    return "LIVE folder unknown: pass %s--live, set \"live\" in dashboard/data/config.json, or set %s" % (
+        "a log path, " if log_path_too else "", config.LIVE_ENV)
 
 
 # ---------------------------------------------------------------------------- run, start, stop, status
@@ -687,7 +730,7 @@ def _window_words(w, clock):
 def cmd_replay(args):
     from scdash import service
     from scdash.words import iso
-    live = Path(args.live) if args.live else config.default_live()
+    live = _live_for_logs(args.live)
     src = timeline.find_log(args.log, live)
     if not timeline.is_session_log(src):
         raise SystemExit("%s is a launcher shader-cache run, not a game session" % src.name)
@@ -1210,10 +1253,10 @@ def cmd_uninstall(args):
 
 
 def cmd_timeline(args):
-    live = Path(args.live) if args.live else config.default_live()
-    if args.list:
+    if args.list:                                   # no joystick check here: only the LIVE folder is read
+        live = _live_for_logs(args.live)
         if live is None:
-            raise SystemExit("LIVE folder unknown: pass --live or set %s" % config.LIVE_ENV)
+            raise SystemExit(_live_unknown(False))
         since = None
         if args.since:
             since = datetime.strptime(args.since, "%Y-%m-%d").astimezone().timestamp()
@@ -1223,17 +1266,19 @@ def cmd_timeline(args):
         else:
             sys.stdout.write(timeline.render_list(rows))
         return 0
+    # T207: the preflight check's devices from dashboard/data/config.json, read as the service reads
+    # them (a refused list is the default, said here on stderr so --json stays JSON). Read before the
+    # LIVE folder, so a file that cannot be read is said once, in these words, whatever comes next.
+    joysticks, notes = config.load_joysticks(config.DATA_DIR)
+    for note in notes:
+        print("config: %s" % note, file=sys.stderr)
+    live = _live_for_logs(args.live, say_unreadable=False)
     if args.log:
         path = timeline.find_log(args.log, live)
     else:
         if live is None:
-            raise SystemExit("LIVE folder unknown: pass a log path, --live, or set %s" % config.LIVE_ENV)
+            raise SystemExit(_live_unknown(True))
         path = config.game_log(live)
-    # T207: the preflight check's devices from dashboard/data/config.json, read as the service reads
-    # them (a refused list is the default, said here on stderr so --json stays JSON).
-    joysticks, notes = config.load_joysticks(config.DATA_DIR)
-    for note in notes:
-        print("config: %s" % note, file=sys.stderr)
     reader, summary = timeline.run(path, joysticks=joysticks)
     if args.json:
         print(timeline.dumps(timeline.render_json(reader, summary, show_all=args.all)))
