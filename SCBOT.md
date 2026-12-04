@@ -443,10 +443,13 @@ no such notice, tell me once, and keep the rules by hand:
   xhigh effort. Make the first line of its prompt tell it to read its role prompt whole
   before anything else: the file of its role in `prompts/` (`SCBOT-ARCHITECT.md`,
   `SCBOT-DESIGNER.md`, `SCBOT-WORKER.md` or `SCBOT-REVIEWER.md`).
-- **A definition changed since the last install is not live either.** An installed type keeps
-  its old definition and model, and a new type does not exist, until the install is run
-  again: `python tools/scbot.py check` prints a FAIL line for each. Until then, start such a
-  crew member the same way, as the general-purpose type with its model named in the call.
+- **A changed definition is live only in a session started after its install.** Until the
+  install is run again, an installed type keeps its old definition and model and a new type
+  does not exist: `python tools/scbot.py check` prints a FAIL line for each. After the
+  install, a session that was already running still has the types it started with (seen on
+  2026-12-04: an Architect started by its type ran on the old model, and a new type was not
+  found). In both cases start that crew member as the general-purpose type with its model
+  named in the call, or start a new session.
 - **Compaction is still on.** Claude Code summarizes a conversation near the end of its
   window, and one over 200,000 tokens that sits idle for about an hour. Keep your notes
   current, and if you find a summary where your earlier conversation was, say so and reread

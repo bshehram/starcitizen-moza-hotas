@@ -30,7 +30,12 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   place, and the hooks then call the installed copy of the script at
   `.claude/scbot/bin/scbot.py`, so an edit to `tools/scbot.py` cannot break running sessions.
   After editing the script or a definition, run the tests, then `install --scope project`
-  again. `python tools/scbot.py check` fails until the copies match.
+  again. `python tools/scbot.py check` fails until the copies match. A session that was
+  running during the install picks up the hooks at once, but keeps the sub-agent types and
+  definitions it loaded at its start (seen 2026-12-04, 11:30 AM: in a running session
+  `scbot-architect` started by its type still ran on the old definition's model, and
+  `scbot-reviewer` was "not found"). A changed or new type is live only in sessions started
+  afterward.
 - **Installing changes Claude Code settings,** which needs the user's OK, and a changed hook
   reaches running sessions within seconds. Install only at a quiet moment.
 - **The definitions' bodies are short on purpose.** A sub-agent's system prompt is the
@@ -238,7 +243,7 @@ role prompts.
 
 - **The guard's first-install checklist** (moved here on 2026-12-02 from the dashboard history's
   "The work queue, in order", item 1). The guard is installed and its fixes are live (first
-  installed on 2026-11-28, installed again with the user's OK at 5:03 AM on 2026-12-01). Still to
+  installed on 2026-11-28, installed again with the user's OK at 5:03 AM on 2026-12-01, and at 11:29 AM on 2026-12-04 with the four crew types). Still to
   walk with the user: the twelve steps in `SCBOT-README.md`, "After the install: the first-install
   checklist", and then record what was seen in that file's "What is tested, and what is only
   documented". **The way out if a hook ever blocks everything:** `python tools/scbot.py
@@ -266,7 +271,7 @@ is not blocked. Both are recorded in
 ## What Claude Code does that this design leans on
 
 Read in the official documentation on 2026-11-28 (`https://code.claude.com/docs/en/`, the page
-named in each line). The guard has been installed since 2026-11-28 (installed again on 2026-12-01),
+named in each line). The guard has been installed since 2026-11-28 (installed again on 2026-12-01 and 2026-12-04),
 but the first-install checklist in `SCBOT-README.md` has not been walked with the user (*Still to do
 with the user* above), so a line here counts as seen working only where it says so.
 

@@ -414,12 +414,14 @@ variable reaches the guard, and a session's `--name` reaches the guard as its ti
 panel had ended still counted as a live session three hours later, holding SCBOT-5. Since then the
 panel's session has come up through the installed guard as DASH-1 (2026-12-01, above).
 
-Added on 2026-12-04 and not installed that day: the four crew types (the Designer and the
-Reviewer new, the Architect held to Fable 5.2), the Designer under the Architect's fence, and
-the Reviewer's fence. They are in `tools/scbot.py` and its tests since that day, and in the four
-definitions in `prompts/agents/`. None of it has yet been seen working in a live session: until
-the next install, the installed guard and definitions know only the Architect and the Worker,
-both held to Opus 5.5.
+Added on 2026-12-04 and installed that day at 11:29 AM: the four crew types (the Designer and
+the Reviewer new, the Architect held to Fable 5.2), the Designer under the Architect's fence,
+and the Reviewer's fence. They are in `tools/scbot.py` and its tests, and in the four
+definitions in `prompts/agents/`, and `check` passed on every line after the install. Seen
+that day, in the session that ran the install: a session that is already running keeps the
+sub-agent types it started with, so there the Architect's type still ran on Opus 5.5 and the
+Reviewer's type was not found. Not yet seen: a session started after the install starting
+each of the four types, and either fence refusing an edit in a live session.
 
 ## Sources
 
