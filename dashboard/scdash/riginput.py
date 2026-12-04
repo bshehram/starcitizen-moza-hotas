@@ -67,6 +67,41 @@ before the game runs.
   reach the real stick and throttle. A test that wants a reader hands in a stand-in backend, or an
   `HidBackend` whose loader gives fakes of the three DLLs.
 
+**The session recorder's rig part** (stage R2, `.claude/scbot/notes/T220/DESIGN.md` §4.4): only with
+a `sink` (`RigReader(..., sink=, classify=)`; the service hands it the recorder's `emit`).
+
+- **No sink: the reader runs today's code.** No span finder, no axis work, no extra look; `take()`
+  gives today's 3-tuples. Its edges are numbered (`take(with_seq=True)`), the watched rising edges
+  only.
+- **With a sink, every button's press and release** of both devices, in report order, a device after
+  the other within a poll (MTQ first): the HID backend learns at the open the run of 128 bits in report
+  id 1 holding usages 1 to 128 (`record_all()`: 16 bytes on the MTQ, 17 bytes with a shift of 4 on the
+  AB6, whose usage 1 sits at bit 4 of byte 17), compares it report by report (one comparison for a
+  batch of equal reports), and hands the changes on through `changes(key)`; `buttons()` gives what it
+  gives today, its watched steps taken from the same finder. `take()`'s watched rising edges come from
+  those edges and carry the `seq` of their `btn` line (one finder). A backend without `changes`
+  (a stand-in) gives its edges from its masks, at the poll's time (`est` 0); an HID device whose
+  button field is not that span records no buttons (`status()["record"]`, with the fixed words of
+  why) and `take()` works as today for it. A fault while learning (a raise) reads the same way, its
+  why naming the error's class (`LEARN_FAULT`); it is counted in `status()["record"]["errors"]` and
+  said once through `say` (`RigReader(say=)`, the service's log).
+- **The settle window holds for every button:** no edge in it, one `held` line at its end with the
+  buttons down, at every acquire after a `found` line (and a `lost` line at a drop).
+- **Times:** a `btn` line's stamp is the poll's `monotonic_ns` less the report's place in its batch at
+  the device's report rate (`REPORT_NS`), `est` 1; a read left pending at the last poll is anchored
+  there plus a report period; `gap` 1 for a change found at a full batch's first button report.
+- **Axis spans** (`AXIS_QUIET_SECONDS`): the newest report's axis bytes against the last poll's, a
+  span from the first change to 1 s without one, the value read once at its end
+  (`HidP_GetUsageValue`, scaled by the cap's logical range); no value while it runs.
+- **Bounds that never touch `take()`:** at most `RECORD_BTN_RATE` edges a second a device reach the
+  sink (a `drop` line for the rest); a button past `MUTE_EDGES` in `MUTE_WINDOW` is muted until
+  `MUTE_QUIET` passes with no edge of it. Every edge found after the settle window is numbered, so a
+  muted or dropped one leaves a gap in the `btn` lines' numbers.
+- **`rigstat`** every `RIGSTAT_SECONDS` a device; **`fg`** a word from `classify` (the process id goes
+  no further); a `sink` or `classify` that raises is counted in `errors` and never stops the thread.
+- **No new call to a device:** the recording's three functions (`_RECORD_SIGNATURES`) parse blank or
+  received buffers only, and are looked up at the first open with a sink.
+
 Standard library only.
 """
 import ctypes
@@ -90,6 +125,22 @@ MAX_PRESSES = 64                              # edges waiting for the service's 
 INTERVAL_MS = 1000                            # the poll intervals' record: a count per whole ms, the last 1 s and more
 
 NOT_YET = object()                            # buttons(): held and healthy, no state read yet (compared with `is`)
+
+# The session recorder's rig part (stage R2, T220's DESIGN.md §4.4): only with a sink.
+RECORD_BTN_RATE = 100                         # edges a second a device that reach the sink; the rest in a `drop` line
+MUTE_EDGES = 120                              # a button with more edges than this in MUTE_WINDOW is muted ...
+MUTE_WINDOW = 2.0
+MUTE_QUIET = 5.0                              # ... until this long with no edge of it
+AXIS_QUIET_SECONDS = 1.0                      # an axis span ends after this long with no change
+LEARN_FAULT = "the button field could not be read"   # a raise while learning a device's shape: its `why`
+RIGSTAT_SECONDS = 10                          # a `rigstat` line a device this often
+RECORD_BUTTONS = 128                          # usages 1 to 128 of report id 1, one run of 128 bits
+_ALL_BUTTONS = (1 << RECORD_BUTTONS) - 1
+REPORT_NS = {MTQ: 1_000_000, AB6: 1_036_000}  # a report's period [seen 2026-12-02, HID.md §1: 1,000.2 and 965.4 a second]
+DEVICE_WORDS = {MTQ: "MTQ", AB6: "AB6"}
+FG_WORDS = ("game", "dash", "other", "none", "unknown")
+AXIS_NAMES = {0x30: "X", 0x31: "Y", 0x32: "Z", 0x33: "RX", 0x34: "RY", 0x35: "RZ", 0x36: "SL0", 0x37: "SL1"}
+MAX_VALUE_CAPS = 64                           # HidP_GetValueCaps above this is not read
 
 
 def _mask(buttons):
@@ -158,6 +209,23 @@ class _HIDP_BUTTON_CAPS(ctypes.Structure):
                 ("DesignatorMax", wt.USHORT), ("DataIndexMin", wt.USHORT), ("DataIndexMax", wt.USHORT)]
 
 
+class _HIDP_VALUE_CAPS(ctypes.Structure):
+    # hidpi.h's HIDP_VALUE_CAPS, 72 bytes [ref: Microsoft Learn, "HIDP_VALUE_CAPS structure (hidpi.h)",
+    # written from the documented layout; no SDK header on this PC to compare]. The union's Range form:
+    # in its NotRange form UsageMin is the one Usage, at the same offset.
+    _fields_ = [("UsagePage", wt.USHORT), ("ReportID", ctypes.c_ubyte), ("IsAlias", ctypes.c_ubyte),
+                ("BitField", wt.USHORT), ("LinkCollection", wt.USHORT), ("LinkUsage", wt.USHORT),
+                ("LinkUsagePage", wt.USHORT), ("IsRange", ctypes.c_ubyte), ("IsStringRange", ctypes.c_ubyte),
+                ("IsDesignatorRange", ctypes.c_ubyte), ("IsAbsolute", ctypes.c_ubyte),
+                ("HasNull", ctypes.c_ubyte), ("Reserved", ctypes.c_ubyte), ("BitSize", wt.USHORT),
+                ("ReportCount", wt.USHORT), ("Reserved2", wt.USHORT * 5), ("UnitsExp", wt.ULONG),
+                ("Units", wt.ULONG), ("LogicalMin", wt.LONG), ("LogicalMax", wt.LONG),
+                ("PhysicalMin", wt.LONG), ("PhysicalMax", wt.LONG), ("UsageMin", wt.USHORT),
+                ("UsageMax", wt.USHORT), ("StringMin", wt.USHORT), ("StringMax", wt.USHORT),
+                ("DesignatorMin", wt.USHORT), ("DesignatorMax", wt.USHORT), ("DataIndexMin", wt.USHORT),
+                ("DataIndexMax", wt.USHORT)]
+
+
 class _OVERLAPPED(ctypes.Structure):
     _fields_ = [("Internal", ctypes.c_size_t), ("InternalHigh", ctypes.c_size_t),
                 ("Offset", wt.DWORD), ("OffsetHigh", wt.DWORD), ("hEvent", wt.HANDLE)]
@@ -204,6 +272,20 @@ _SIGNATURES = {
     "user32": {
         "GetForegroundWindow": (ctypes.c_void_p, []),
         "GetWindowThreadProcessId": (wt.DWORD, [ctypes.c_void_p, _P(wt.DWORD)]),
+    },
+}
+
+# Stage R2 (the session recorder): the three functions the recording adds, all parsing a blank report
+# made here or a report already received, nothing asked of a device. Looked up in hid.dll at the first
+# open with recording on (`record_all()`), never without it, so the reader without a sink loads and
+# signs exactly what it did before.
+_RECORD_SIGNATURES = {
+    "hid": {
+        "HidP_GetValueCaps": (ctypes.c_long, [ctypes.c_int, _P(_HIDP_VALUE_CAPS), _P(wt.USHORT), ctypes.c_void_p]),
+        "HidP_SetUsageValue": (ctypes.c_long, [ctypes.c_int, wt.USHORT, wt.USHORT, wt.USHORT, wt.ULONG,
+                                               ctypes.c_void_p, ctypes.c_char_p, wt.ULONG]),
+        "HidP_GetUsageValue": (ctypes.c_long, [ctypes.c_int, wt.USHORT, wt.USHORT, wt.USHORT, _P(wt.ULONG),
+                                               ctypes.c_void_p, ctypes.c_char_p, wt.ULONG]),
     },
 }
 
@@ -264,6 +346,19 @@ class _Device:
         self.wall = 0                   # every watched button
         self.wlast = None               # the watched buttons of the newest report taken; None before any
         self.steps = []                 # the watched buttons at each change since the last buttons(), in order
+        # Stage R2, only with recording on (`HidBackend.record_all()`):
+        self.bcap_ranges = ()           # (report id, first usage, last usage) of each page-9 cap
+        self.nvalue = 0                 # the caps' NumberInputValueCaps
+        self.span = None                # (first byte, end, shift) of usages 1 to 128 in report id 1; None: no buttons
+        self.span_words = None          # why there is no span (fixed words)
+        self.slast = None               # the span's bytes in the newest button report taken
+        self.found = []                 # every button's changes in the last buttons() call: (button, 1/0, pos, gap)
+        self.call_reports = 0           # reports taken in the last buttons() call
+        self.call_full = 0              # full batches in it
+        self.axes = ()                  # (name, usage, link collection, first byte, end, logical min, max, bits)
+        self.axis_range = (0, 0)        # the bytes from the first axis to the last
+        self.axis_seen = None           # those bytes at the last changes()
+        self.newest = None              # the newest button report taken
 
 
 class HidBackend:
@@ -300,8 +395,19 @@ class HidBackend:
     - **One thread:** used from the reader's thread only; no lock. A key is the path's text, never
       logged, in `status` or in an exception's words.
 
+    - **The recording** (stage R2, only after `record_all()`, which the reader calls when it has a
+      sink): at the open, the span of usages 1 to 128 in report id 1 (each usage's place found with
+      `HidP_SetUsages` on a blank report: one run of 128 bits, usage n at the run's bit n-1, 16 bytes
+      or, when the run starts inside a byte as the AB6's does, 17) and each axis's bytes
+      (`HidP_GetValueCaps`, then `HidP_SetUsageValue` on a blank report); a device whose span is not
+      that records no buttons and reads as before; an axis with no single place is left out. Then
+      every button report's span is compared with the one before and the changes kept for
+      `changes(key)`, and the watched steps `buttons()` gives are taken from them (the tables are not
+      used for that device).
+
     The counters (`reads`, `reports`, `batches`, `full_batches`, `parses`, `pends`, `handles_opened`,
-    `handles_closed`, `errors`, `refusals`) are for a measurement and the tests, never `status`."""
+    `handles_closed`, `errors`, `refusals`, and stage R2's `span_batches`) are for a measurement and
+    the tests, never `status`."""
 
     fenced = False
 
@@ -312,9 +418,179 @@ class HidBackend:
         self._api = None
         self._user = None               # user32, loaded at the first foreground() (stage H2)
         self._held = {}                 # name -> _Device
+        self._record = False            # stage R2: record_all() called
+        self._rec_signed = False        # the recording's functions looked up and signed
         self.reads = self.reports = self.batches = self.full_batches = self.parses = self.pends = 0
         self.handles_opened = self.handles_closed = self.errors = 0
+        self.span_batches = 0           # batches the recording's span finder took (stage R2)
         self.refusals = {}              # fixed words -> count (a candidate that failed a check)
+
+    # -- the recording (stage R2) ------------------------------------------------
+
+    def record_all(self):
+        """Every button and the axes from the next open on (the reader calls it, with a sink, before
+        its first find). Idempotent. True: this backend records."""
+        self._record = True
+        return True
+
+    def recorded(self, key):
+        """What a held device records: (fixed words, number of axes, why), or None (not held, recording
+        off). The words are "all buttons" or "no buttons"; `why` None with all buttons, else the fixed
+        words of why not (`_learn_span`'s, or LEARN_FAULT and the error's class name)."""
+        dev = self._held_by_key(key)
+        if dev is None or not self._record:
+            return None
+        if dev.span is not None:
+            return "all buttons", len(dev.axes), None
+        return "no buttons", len(dev.axes), (dev.span_words or "no button run was found")
+
+    def changes(self, key):
+        """With recording on, what the last `buttons(key)` call found: (found, moved, reports, full);
+        None when the key is not held or recording is off.
+
+        `found`: every button's change in report order, (button, 1 pressed or 0 released, pos, gap),
+        or None for a device that records no buttons. `pos` >= 0 is the report's place back from the
+        newest of the call's last batch (0: the newest); `pos` < 0 a read left pending at the last
+        call, -(i + 1) for its report i (the reader anchors it at the last poll). `gap` 1: found at a
+        full batch's first button report (the change may lie in the part the queue dropped).
+        `moved`: the axes whose bytes in the newest button report differ from those at the last call.
+        `reports`, `full`: the reports and the full batches the call took."""
+        dev = self._held_by_key(key)
+        if dev is None or not self._record:
+            return None
+        moved = ()
+        axes = dev.axes
+        if axes and dev.newest is not None:
+            a0, a1 = dev.axis_range
+            cur = dev.newest[a0:a1]
+            old = dev.axis_seen
+            if old is not None and cur != old:
+                moved = tuple(a[0] for a in axes if cur[a[3] - a0:a[4] - a0] != old[a[3] - a0:a[4] - a0])
+            dev.axis_seen = cur
+        return (dev.found if dev.span is not None else None), moved, dev.call_reports, dev.call_full
+
+    def axis_value(self, key, name):
+        """An axis's value in the newest button report, 0 to 1 by the cap's logical range (three
+        decimals), or None (not held, no such axis, no report yet, or the parse failed: counted)."""
+        dev = self._held_by_key(key)
+        if dev is None or dev.newest is None:
+            return None
+        for ax in dev.axes:
+            if ax[0] == name:
+                break
+        else:
+            return None
+        _, usage, link, _lo, _hi, lmin, lmax, bits = ax
+        v = wt.ULONG(0)
+        st = self._api.hid.HidP_GetUsageValue(_HIDP_INPUT, 1, link, usage, ctypes.byref(v), dev.pp, dev.newest,
+                                              dev.length)
+        if st != _HIDP_STATUS_SUCCESS:
+            self.errors += 1
+            return None
+        raw = int(v.value) & ((1 << bits) - 1)
+        if lmin < 0 and raw >= 1 << (bits - 1):
+            raw -= 1 << bits                          # a signed field
+        return round(min(1.0, max(0.0, (raw - lmin) / float(lmax - lmin))), 3)
+
+    def _learn(self, api, dev):
+        """The recording's shape of a device opened for reading: its button span and its axes. Never
+        refuses the device: what cannot be learned is left out (a fault counted)."""
+        dev.span, dev.axes = None, ()
+        try:
+            if not self._rec_signed:
+                _sign(api.hid, _RECORD_SIGNATURES["hid"])
+                self._rec_signed = True
+            dev.span_words = self._learn_span(api, dev)
+            dev.axes = self._learn_axes(api, dev)
+        except Exception as e:                        # noqa: BLE001 - the device reads as before, recording nothing
+            self.errors += 1
+            # The class name only (a fixed identifier): the reader counts it and says it once (T232 item 3).
+            dev.span, dev.axes, dev.span_words = None, (), "%s (%s)" % (LEARN_FAULT, e.__class__.__name__[:40])
+        if dev.axes:
+            dev.axis_range = (min(a[3] for a in dev.axes), max(a[4] for a in dev.axes))
+
+    def _learn_span(self, api, dev):
+        """Sets `dev.span` = (first byte, end, shift) when usages 1 to 128 are all in report id 1 and
+        lie in one run of 128 bits, usage n at the run's bit n-1 (each place found on a blank report):
+        16 bytes when the run starts on a byte, 17 when it starts inside one, as the AB6's does (usage
+        1 at bit 4 of byte 17 [seen 2026-12-03, read only], where the MTQ's is at bit 0). Else fixed
+        words. (T220's DESIGN §4.4 point 1 asks for 16 bytes; the AB6 would then record no buttons.)"""
+        if dev.rid != 1:
+            return "the buttons are not in report id 1"
+        have = set()
+        for rid, lo, hi in dev.bcap_ranges:
+            if rid == 1:
+                have.update(range(max(lo, 1), min(hi, RECORD_BUTTONS) + 1))
+        if len(have) != RECORD_BUTTONS:
+            return "the buttons 1 to 128 are not all in report id 1"
+        base = None                                   # the run's first bit, counted from the report's start
+        for b in range(1, RECORD_BUTTONS + 1):
+            place = self._place(api, dev, b)
+            if base is None and place is not None:
+                base = place[0] * 8 + place[1].bit_length() - 1
+            if place is None or place != ((base + b - 1) // 8, 1 << ((base + b - 1) % 8)):
+                return "the buttons are not one run of 128 bits in report id 1"
+        dev.span = (base // 8, (base + RECORD_BUTTONS - 1) // 8 + 1, base % 8)
+        return None
+
+    def _place(self, api, dev, usage):
+        """A button usage's (byte, bit) on a blank report of id 1, or None (no single bit of its own)."""
+        length = dev.length
+        blank = ctypes.create_string_buffer(length)
+        blank[0] = 1
+        before = blank.raw
+        one = wt.ULONG(1)
+        st = api.hid.HidP_SetUsages(_HIDP_INPUT, _BUTTON_PAGE, 0, (wt.USHORT * 1)(usage), ctypes.byref(one), dev.pp,
+                                    blank, length)
+        after = blank.raw
+        diff = [i for i in range(length) if after[i] != before[i]]
+        if st != _HIDP_STATUS_SUCCESS or len(diff) != 1 or diff[0] == 0:
+            return None
+        bit = after[diff[0]] ^ before[diff[0]]
+        return None if bit & (bit - 1) else (diff[0], bit)
+
+    def _learn_axes(self, api, dev):
+        """Each axis of the button report with a place of its own: one usage of page 1 (X to Dial) in one cap,
+        not a range, one field; its bytes found by setting its largest value on a blank report, in a
+        row, away from the report id and the button span. The rest left out."""
+        n = dev.nvalue
+        if not 1 <= n <= MAX_VALUE_CAPS:
+            return ()
+        arr = (_HIDP_VALUE_CAPS * n)()
+        got = wt.USHORT(n)
+        if api.hid.HidP_GetValueCaps(_HIDP_INPUT, arr, ctypes.byref(got), dev.pp) != _HIDP_STATUS_SUCCESS:
+            return ()
+        caps = [c for c in arr[:min(int(got.value), n)] if c.UsagePage == 1]
+        count = {}                                    # how many caps name each axis usage
+        for c in caps:
+            first, last = int(c.UsageMin), (int(c.UsageMax) if c.IsRange else int(c.UsageMin))
+            for u in range(max(first, 0x30), min(last, 0x37) + 1):
+                count[u] = count.get(u, 0) + 1
+        lo_b, hi_b = dev.span[:2] if dev.span is not None else (0, 0)
+        length = dev.length
+        out = []
+        for c in caps:
+            usage, bits = int(c.UsageMin), int(c.BitSize)
+            if (usage not in AXIS_NAMES or count.get(usage) != 1 or c.IsRange or int(c.ReportID) != dev.rid
+                    or int(c.ReportCount) != 1 or not 1 <= bits <= 32):
+                continue
+            blank = ctypes.create_string_buffer(length)
+            blank[0] = dev.rid
+            before = blank.raw
+            st = api.hid.HidP_SetUsageValue(_HIDP_INPUT, 1, int(c.LinkCollection), usage, (1 << bits) - 1, dev.pp,
+                                            blank, length)
+            after = blank.raw
+            diff = [i for i in range(length) if after[i] != before[i]]
+            if (st != _HIDP_STATUS_SUCCESS or not diff or diff[0] == 0 or diff[-1] - diff[0] + 1 != len(diff)
+                    or (diff[0] < hi_b and diff[-1] >= lo_b)):
+                continue
+            lmin, lmax = int(c.LogicalMin), int(c.LogicalMax)
+            if lmax < lmin and lmin >= 0 and bits < 32:
+                lmax &= (1 << bits) - 1                   # an unsigned maximum the descriptor wrote short
+            if lmax <= lmin:
+                continue
+            out.append((AXIS_NAMES[usage], usage, int(c.LinkCollection), diff[0], diff[-1] + 1, lmin, lmax, bits))
+        return tuple(sorted(out, key=lambda a: a[3]))
 
     # -- loading -------------------------------------------------------------
 
@@ -437,6 +713,8 @@ class HidBackend:
         dev = _Device(name, path, h)
         try:
             self._describe(api, dev, name, vid, pid)  # checked again on the handle that reads
+            if self._record:
+                self._learn(api, dev)                 # stage R2: the button span and the axes
             n = wt.ULONG(0)
             reports = int(n.value) if api.hid.HidD_GetNumInputBuffers(h, ctypes.byref(n)) else 0
             dev.reports = reports if 2 <= reports <= MAX_REPORTS else DEFAULT_REPORTS
@@ -487,6 +765,10 @@ class HidBackend:
                 bcaps = [c for c in arr[:min(int(got.value), count)] if c.UsagePage == _BUTTON_PAGE]
         if not bcaps:
             raise _Refused("no buttons")
+        if self._record:                              # stage R2: what _learn reads
+            dev.bcap_ranges = tuple((int(c.ReportID), int(c.UsageMin), int(c.UsageMax if c.IsRange else c.UsageMin))
+                                    for c in bcaps)
+            dev.nvalue = int(caps.NumberInputValueCaps)
         ids = None
         for button in WATCHED[name]:
             have = {int(c.ReportID) for c in bcaps
@@ -558,6 +840,8 @@ class HidBackend:
         dev = self._held_by_key(key)
         if dev is None:
             return None
+        if self._record:                              # stage R2: this call's changes, for changes()
+            dev.found, dev.call_reports, dev.call_full = [], 0, 0
         k32 = self._api.k32
         if dev.pending:
             if not k32.GetOverlappedResult(dev.h, ctypes.byref(dev.ov), ctypes.byref(dev.n), False):
@@ -566,7 +850,7 @@ class HidBackend:
                 dev.pending = False
                 return None
             dev.pending = False
-            self._take(dev, int(dev.n.value))         # then a new read in this same call
+            self._take(dev, int(dev.n.value), True)   # then a new read in this same call
         self.reads += 1
         if k32.ReadFile(dev.h, dev.buf, dev.length * dev.reports, None, ctypes.byref(dev.ov)):
             if not k32.GetOverlappedResult(dev.h, ctypes.byref(dev.ov), ctypes.byref(dev.n), False):
@@ -594,11 +878,13 @@ class HidBackend:
             return state
         return tuple(rest | w for w in steps[:-1]) + (state,)
 
-    def _take(self, dev, nbytes):
+    def _take(self, dev, nbytes, pending=False):
         """The reports of one completed read: the watched buttons' changes in order, and the newest
         state. Every report of the watched buttons' report id is looked at, in order, the first
         against the newest report of the batch before; when every watched byte holds one value
-        down the batch (at rest, and while only an axis moves), one look does for all of them."""
+        down the batch (at rest, and while only an axis moves), one look does for all of them.
+        With recording on and a button span (stage R2) the span finder (`_take_span`) does this
+        instead, for every button; `pending`: the read was left pending at the last call."""
         size = dev.length
         k = min(nbytes // size, dev.reports) if size else 0
         if k <= 0:
@@ -611,8 +897,13 @@ class HidBackend:
         raw = ctypes.string_at(dev.buf, end)
         rid = dev.rid
         ids = raw[0:end:size]
+        if self._record:
+            dev.call_reports += k
+            dev.call_full += k == dev.reports
         prev, steps, tables = dev.wlast, dev.steps, dev.tables
-        if ids.count(rid) == k:                       # every report is a button report: a slice a place
+        if dev.span is not None:                      # stage R2: one finder for every button
+            prev = self._take_span(dev, raw, k, ids, pending)
+        elif ids.count(rid) == k:                     # every report is a button report: a slice a place
             cols = [(tables[off], raw[off:end:size]) for off in tables]
             if all(col.count(col[0]) == k for _, col in cols):
                 w = 0                                 # the watched bytes held still: one look
@@ -646,6 +937,8 @@ class HidBackend:
         if i < 0:
             return                                    # no button report in the batch: the state stands
         rep = raw[i * size:(i + 1) * size]
+        if self._record:
+            dev.newest = rep                          # stage R2: the axes' report
         if rep == dev.last:
             return
         self.parses += 1
@@ -660,6 +953,43 @@ class HidBackend:
             if u >= 1:
                 mask |= 1 << (u - 1)
         dev.mask, dev.last = mask, rep
+
+    def _take_span(self, dev, raw, k, ids, pending):
+        """Stage R2's finder: every button report's span of usages 1 to 128 against the one before,
+        in report order; each changed bit one entry of `dev.found` (lowest button first within a
+        report), each change of the watched bits one of `dev.steps`. A batch of equal reports takes
+        one comparison. Gives the watched bits of the newest button report (`dev.wlast`)."""
+        size, rid = dev.length, dev.rid
+        lo, hi, shift = dev.span
+        full = k == dev.reports and not pending       # a read left pending lost nothing before its first report
+        self.span_batches += 1
+        if raw.count(raw[:size]) == k:                # k equal reports (at rest): only the first counts
+            where = ((0, raw[lo:hi]),) if raw[0] == rid else ()
+        elif ids.count(rid) == k:                     # every report a button report: one span each
+            where = enumerate([raw[j:j + hi - lo] for j in range(lo, k * size, size)])
+        else:                                         # other ids between (force feedback): skipped
+            where = [(i, raw[i * size + lo:i * size + hi]) for i in range(k) if ids[i] == rid]
+        prev, wprev, wall = dev.slast, dev.wlast, dev.wall
+        found, steps = dev.found, dev.steps
+        first = True                                  # the batch's first button report
+        for i, span in where:
+            if span != prev:
+                now = int.from_bytes(span, "little") >> shift & _ALL_BUTTONS
+                if prev is not None:
+                    diff = (int.from_bytes(prev, "little") >> shift & _ALL_BUTTONS) ^ now
+                    pos = -(i + 1) if pending else k - 1 - i
+                    gap = 1 if full and first else 0
+                    while diff:
+                        low = diff & -diff
+                        found.append((low.bit_length(), 1 if now & low else 0, pos, gap))
+                        diff ^= low
+                w = now & wall
+                if wprev is not None and w != wprev:
+                    steps.append(w)
+                wprev, prev = w, span
+            first = False
+        dev.slast, dev.wlast = prev, wprev
+        return wprev
 
     # -- releasing -----------------------------------------------------------
 
@@ -757,18 +1087,33 @@ class RigReader:
     a fraction of a second.
 
     `backend_factory` makes the backend on the thread at each start (`default_backend`: fenced under
-    the tests). `clock` and `sleep` are for the tests."""
+    the tests). `clock` and `sleep` are for the tests.
+
+    Stage R2, the session recorder: `sink(kind, mono_ns, fields)` gets every button's edges and the
+    rest of T220's DESIGN.md §4.4 ("The sink, exactly"); `classify(pid)` turns a foreground look into
+    one of `FG_WORDS`; `clock_ns` gives the sink's `mono_ns` (`time.monotonic_ns` with the real clock,
+    else `clock()` in ns). With no sink the reader runs as it did before them."""
 
     def __init__(self, backend_factory=default_backend, on_press=None, hz=POLL_HZ,
                  lookup_seconds=LOOKUP_SECONDS, settle_seconds=SETTLE_SECONDS,
-                 clock=time.monotonic, sleep=time.sleep):
+                 clock=time.monotonic, sleep=time.sleep, sink=None, classify=None, clock_ns=None, say=None):
         self._factory = backend_factory
+        self._say = say                       # with a sink: a callable(fmt, *args) for a fault said once (the log)
+        self._said = set()
         self._on_press = on_press
         self.period = 1.0 / float(hz)
         self.lookup_seconds = float(lookup_seconds)
         self.settle_seconds = float(settle_seconds)
         self._clock = clock
         self._sleep = sleep
+        self._sink = sink
+        self._classify = classify
+        if clock_ns is None:
+            clock_ns = time.monotonic_ns if clock is time.monotonic else (lambda: int(round(clock() * 1e9)))
+        self._clock_ns = clock_ns
+        self._seq = 0                         # the edges numbered so far (every reader thread's, in turn)
+        self._rec_info = {}                   # with a sink: device -> (fixed words, axes), for status()
+        self.record_errors = 0                # a sink or classify that raised (also counted in errors)
         self._lock = threading.Lock()
         self._presses = deque(maxlen=MAX_PRESSES)
         self._found = {name: False for name, _ in DEVICES}
@@ -800,6 +1145,7 @@ class RigReader:
             self._presses.clear()
             self._found = {name: False for name, _ in DEVICES}
             self._looked = False
+            self._rec_info = {}
             stop = threading.Event()
             self._stop = stop
         t = threading.Thread(target=self._run, args=(gen, stop), name="scdash-riginput", daemon=True)
@@ -816,6 +1162,7 @@ class RigReader:
             self._presses.clear()
             self._found = {name: False for name, _ in DEVICES}
             self._looked = False
+            self._rec_info = {}
 
     def join(self, timeout=None):
         """Wait for the thread to end, at most `timeout`. True when no thread is alive."""
@@ -829,13 +1176,18 @@ class RigReader:
         t = self._thread
         return t is not None and t.is_alive()
 
-    def take(self):
+    def take(self, with_seq=False):
         """The rising edges since the last call, oldest first: [(device, button, pid), ...], `pid` the
-        foreground window's process id when the poll found the edge, or None (stage H2)."""
+        foreground window's process id when the poll found the edge, or None (stage H2). With
+        `with_seq` (stage R2) each is (device, button, pid, seq): with a sink, the `seq` of the edge's
+        `btn` line (or of the edge a mute or the rate bound kept from the sink); without, the count of
+        watched rising edges."""
         with self._lock:
             out = list(self._presses)
             self._presses.clear()
-        return out
+        if with_seq:
+            return out
+        return [e[:3] for e in out]
 
     def pending(self):
         return bool(self._presses)
@@ -845,7 +1197,24 @@ class RigReader:
         (yes or no each). No button state, no key."""
         with self._lock:
             found, looked = dict(self._found), self._looked
-        return {"running": self.running(), "looked": looked, "found": found, "fenced": self.fenced}
+            info = dict(self._rec_info)
+        out = {"running": self.running(), "looked": looked, "found": found, "fenced": self.fenced}
+        if self._sink is not None:            # stage R2: what each device found records, in fixed words
+            rec = {name: ({"buttons": info[name][0], "axes": info[name][1], "why": info[name][2]}
+                          if name in info else None) for name, _ in DEVICES}
+            rec["errors"] = self.record_errors    # a sink, classify or recorded() that raised, a learning fault
+            out["record"] = rec
+        return out
+
+    def say_once(self, key, fmt, *args):
+        """A fault in the recording said once through `say` (at most 50 kinds); nothing without one."""
+        if self._say is None or key in self._said or len(self._said) >= 50:
+            return
+        self._said.add(key)
+        try:
+            self._say(fmt, *args)
+        except Exception:                     # noqa: BLE001 - a log that raises changes nothing here
+            pass
 
     def interval_stats(self):
         """For a measurement only (never `status` or the log): the poll intervals counted, their 95th
@@ -871,6 +1240,7 @@ class RigReader:
 
     def _loop(self, gen, stop, backend):
         self.fenced = bool(getattr(backend, "fenced", False))
+        rec = _Recording(self, gen, backend) if self._sink is not None else None   # stage R2
         names = [name for name, _ in DEVICES]
         keys = {name: None for name in names}
         prev = {name: None for name in names}
@@ -887,6 +1257,8 @@ class RigReader:
                 if gap > self.interval_max:
                     self.interval_max = gap
             last = now
+            if rec is not None:
+                rec.begin(now)
             missing = [name for name in names if keys[name] is None]
             if missing and now >= next_lookup:
                 next_lookup = now + self.lookup_seconds
@@ -902,6 +1274,8 @@ class RigReader:
                     key = got.get(name)
                     if key is not None:
                         keys[name], prev[name], settle[name] = key, None, None
+                        if rec is not None:
+                            rec.found(name, key)
                 self._set_found(gen, keys, looked=True)
             edges = []
             for name in names:
@@ -914,6 +1288,8 @@ class RigReader:
                     self.errors += 1
                     got = None
                 self.polls += 1
+                if rec is not None:
+                    rec.polled(name, key, now)
                 if got is NOT_YET:
                     continue                  # held and healthy, no state yet: not a baseline, not a failure
                 seq = got if isinstance(got, tuple) else (got,)
@@ -924,6 +1300,8 @@ class RigReader:
                     except Exception:         # noqa: BLE001 - counted; looked up again all the same
                         self.errors += 1
                     self._set_found(gen, keys)
+                    if rec is not None:
+                        rec.lost(name)
                     continue
                 if settle[name] is None:      # the first state: the settle window starts now
                     settle[name] = now + self.settle_seconds
@@ -932,14 +1310,24 @@ class RigReader:
                 if now < settle[name]:
                     prev[name] = seq[-1]      # the baseline: a button held now was never pressed
                     continue
+                if rec is not None:           # stage R2: every button's edges, the watched ones among them
+                    rec.device(name, key, seq, prev[name], now)
+                    prev[name] = seq[-1]
+                    continue
                 for state in seq:             # in the order the device reported them, the state last
                     rose = state & ~prev[name] & watched[name]
                     prev[name] = state
                     if rose:
                         edges.extend((name, b) for b in WATCHED[name] if rose >> (b - 1) & 1)
-            if edges:
+            if rec is not None:
+                rec.end(now)                  # the look, the sink's lines and the watched edges for take()
+            elif edges:
                 pid = self._look(backend)     # once for this poll's edges, never at a poll without one
-                self._queue(gen, [(name, b, pid) for name, b in edges])
+                out = []
+                for name, b in edges:
+                    self._seq += 1
+                    out.append((name, b, pid, self._seq))
+                self._queue(gen, out)
             next_poll += self.period
             wait = next_poll - self._clock()
             if wait < -self.period:           # fell behind (a suspended PC): no burst to catch up
@@ -979,3 +1367,279 @@ class RigReader:
                 self._on_press()
             except Exception:                 # noqa: BLE001 - the service's wake-up never stops the thread
                 self.errors += 1
+
+
+class _Recording:
+    """Stage R2 (T220's DESIGN.md §4.4): one run of the reader's thread with a sink. Made on the thread
+    at the run's start and used from it only: the `found`, `lost` and `held` lines, every button's
+    edges with their stamps, the axis spans, `rigstat`, the mute and the rate bound, the foreground
+    word, the numbering, and the watched rising edges for `take()`, taken from the same edges.
+
+    Each poll: `begin`, then for each device `polled` (every read: the backend's `changes()` and the
+    read figures) and, after its settle window, `device` (its edges, kept for the poll), then `end`
+    (one look for the poll's edges and axis starts, the numbers, the lines, `take()`'s edges). A sink
+    or `classify` that raises is counted in the reader's `errors` and `record_errors`; a fault in a
+    device's edges falls back to today's rule for its watched edges, so `take()` loses nothing."""
+
+    def __init__(self, reader, gen, backend):
+        self.r, self.gen, self.be = reader, gen, backend
+        self.sink, self.classify, self.clock_ns = reader._sink, reader._classify, reader._clock_ns
+        self.changes = getattr(backend, "changes", None)
+        self.axis_value = getattr(backend, "axis_value", None)
+        self.recorded = getattr(backend, "recorded", None)
+        on = getattr(backend, "record_all", None)
+        if on is not None:
+            try:
+                on()
+            except Exception:                 # noqa: BLE001 - counted; its devices then record no buttons
+                self.fault()
+        self.wmask = {name: _mask(WATCHED[name]) for name, _ in DEVICES}
+        self.ns = 0                           # this poll's monotonic_ns
+        self.now = 0.0                        # and its reader clock
+        self.ch = {}                          # device -> this poll's changes(), or None
+        self.last_ns = {}                     # device -> its last read's ns
+        self.prev_ns = {}                     # device -> the read before that (a pending read's anchor)
+        self.held_due = {}                    # device -> its `held` line still to come
+        self.spans = {}                       # device -> {axis: the time of its last change}
+        self.stat = {}                        # device -> its `rigstat` window
+        self.rate = {}                        # device -> [window start, edges handed on, edges dropped]
+        self.recent = {}                      # (device, button) -> the times of its edges in MUTE_WINDOW
+        self.muted = {}                       # (device, button) -> [the time of its last edge, edges not written]
+        self.edges = []                       # this poll's: (device, button, v, ns, est or None, gap, watched rising)
+        self.starts = []                      # this poll's axis spans begun: (device, axis)
+
+    def fault(self):
+        self.r.errors += 1
+        self.r.record_errors += 1
+
+    def emit(self, kind, ns, fields):
+        try:
+            self.sink(kind, ns, fields)
+        except Exception:                     # noqa: BLE001 - counted; the thread goes on
+            self.fault()
+
+    def word(self, pid):
+        """The foreground as one of FG_WORDS (`classify`'s, else "unknown"); the id goes no further."""
+        if self.classify is None:
+            return "unknown"
+        try:
+            w = self.classify(pid)
+        except Exception:                     # noqa: BLE001 - counted
+            self.fault()
+            return "unknown"
+        return w if isinstance(w, str) and w in FG_WORDS else "unknown"
+
+    def _window(self):
+        return {"start": self.now, "polls": 0, "full": 0, "reports": 0, "maxgap": 0.0, "iv": []}
+
+    # -- the poll ----------------------------------------------------------------
+
+    def begin(self, now):
+        self.now, self.ns = now, self.clock_ns()
+
+    def found(self, name, key):
+        self.emit("found", self.ns, {"d": DEVICE_WORDS[name]})
+        self.held_due[name] = True
+        self.spans[name] = {}
+        self.last_ns.pop(name, None)
+        self.prev_ns.pop(name, None)
+        self.stat[name] = self._window()
+        info = None
+        if self.recorded is not None:
+            try:
+                info = self.recorded(key)
+            except Exception:                 # noqa: BLE001 - counted
+                self.fault()
+        if isinstance(info, tuple) and len(info) == 2:
+            info = info + (None,)                 # a backend of the older form: no why
+        if not (isinstance(info, tuple) and len(info) == 3):
+            info = ("all buttons", 0, None) if self.changes is None else ("no buttons", 0, "not told")
+        why = info[2]
+        if isinstance(why, str) and why.startswith(LEARN_FAULT):
+            self.fault()                          # a code fault, not a layout: counted and said once
+            self.r.say_once(("learn", name, why), "rig reader: %s records no buttons: %s", DEVICE_WORDS[name], why)
+        with self.r._lock:
+            if self.gen == self.r._gen:
+                self.r._rec_info[name] = info
+
+    def lost(self, name):
+        self.emit("lost", self.ns, {"d": DEVICE_WORDS[name]})
+        self.spans[name] = {}
+        self.stat.pop(name, None)
+        self.held_due.pop(name, None)
+        self.ch[name] = None
+        with self.r._lock:
+            if self.gen == self.r._gen:
+                self.r._rec_info.pop(name, None)
+
+    def polled(self, name, key, now):
+        """Every read of a device: its changes and the read figures, a `rigstat` line when due."""
+        ch = None
+        if self.changes is not None:
+            try:
+                ch = self.changes(key)
+            except Exception:                 # noqa: BLE001 - counted; this poll's edges from the masks
+                self.fault()
+        self.ch[name] = ch = ch if isinstance(ch, tuple) and len(ch) == 4 else None
+        last = self.last_ns.get(name)
+        self.prev_ns[name], self.last_ns[name] = last, self.ns
+        st = self.stat.get(name)
+        if st is None:
+            return
+        try:
+            st["polls"] += 1
+            iv = None
+            if last is not None:
+                iv = (self.ns - last) / 1e6
+                st["iv"].append(iv)
+            if ch is not None:
+                st["reports"] += int(ch[2])
+                st["full"] += int(ch[3])
+                if ch[3] and iv is not None:
+                    st["maxgap"] = max(st["maxgap"], iv - int(ch[2]) * REPORT_NS.get(name, 1_000_000) / 1e6)
+            if now - st["start"] >= RIGSTAT_SECONDS:
+                ivs = sorted(st["iv"])
+                p95 = ivs[max(0, -(-95 * len(ivs) // 100) - 1)] if ivs else 0.0
+                self.emit("rigstat", self.ns, {"d": DEVICE_WORDS[name], "polls": st["polls"], "full": st["full"],
+                                               "reports": st["reports"], "maxgap": int(round(st["maxgap"])),
+                                               "p95": int(round(p95))})
+                self.stat[name] = self._window()
+        except Exception:                     # noqa: BLE001 - a stand-in's odd figures: counted
+            self.fault()
+            self.stat[name] = self._window()
+
+    def device(self, name, key, seq, base, now):
+        """A device's read after its settle window: the `held` line when due, its edges kept for the
+        poll, its axis spans. `seq` the masks `buttons()` gave, `base` the state before them."""
+        try:
+            self._device(name, key, seq, base, now)
+        except Exception:                     # noqa: BLE001 - counted; the watched edges by today's rule
+            self.fault()
+            self.edges.extend(self._watched(name, seq, base))
+
+    def _watched(self, name, seq, base):
+        """Today's rule: the watched rising edges over the masks, with no `btn` line (est None)."""
+        out, p, wmask = [], base, self.wmask[name]
+        for state in seq:
+            rose = state & ~p & wmask
+            p = state
+            if rose:
+                out.extend((name, b, 1, self.ns, None, 0, True) for b in WATCHED[name] if rose >> (b - 1) & 1)
+        return out
+
+    def _device(self, name, key, seq, base, now):
+        word = DEVICE_WORDS[name]
+        ch, wmask, out = self.ch.get(name), self.wmask[name], []
+        # the settle window's end: the buttons down, no edge for them (none from a device that records none)
+        if self.held_due.pop(name, False) and not (ch is not None and ch[0] is None):
+            self.emit("held", self.ns, {"d": word, "b": [b for b in range(1, base.bit_length() + 1)
+                                                          if base >> (b - 1) & 1]})
+        if ch is not None and ch[0] is not None:          # the backend's span finder: est 1
+            period, prev_ns = REPORT_NS.get(name, 1_000_000), self.prev_ns.get(name)
+            anchor = prev_ns if prev_ns is not None else self.ns
+            for b, v, pos, gap in ch[0]:
+                t = self.ns - pos * period if pos >= 0 else min(self.ns, anchor - pos * period)
+                out.append((name, b, v, t, 1, gap, v == 1 and bool(wmask >> (b - 1) & 1)))
+        elif ch is not None:                              # a device that records no buttons
+            out = self._watched(name, seq, base)
+        else:                                             # a backend without changes(): its masks, est 0
+            p = base
+            for state in seq:
+                diff = state ^ p
+                while diff:
+                    low = diff & -diff
+                    v = 1 if state & low else 0
+                    out.append((name, low.bit_length(), v, self.ns, 0, 0, v == 1 and (wmask & low) != 0))
+                    diff ^= low
+                p = state
+        moved = ch[1] if ch is not None else ()
+        spans = self.spans.setdefault(name, {})
+        for a in moved:
+            if a not in spans:
+                self.starts.append((name, a))
+            spans[a] = now
+        for a in [a for a, t in spans.items() if now - t >= AXIS_QUIET_SECONDS]:
+            del spans[a]
+            pos = None
+            if self.axis_value is not None:
+                try:
+                    pos = self.axis_value(key, a)
+                except Exception:             # noqa: BLE001 - counted
+                    self.fault()
+            ok = isinstance(pos, (int, float)) and not isinstance(pos, bool) and 0.0 <= pos <= 1.0
+            # A value that could not be read is null, a reading that is not there: the writer's one form
+            # for it (recorder._rig_value), so the line keeps its other fields and counts no fault.
+            self.emit("axis", self.ns, {"d": word, "a": a, "s": 0, "pos": round(float(pos), 3) if ok else None})
+        self.edges.extend(out)
+
+    def end(self, now):
+        """The poll's edges and axis starts: one look, the numbers, the watched rising edges to
+        `take()`, then the lines (each edge through the mute and the rate bound); unmutes and rate
+        drops when due."""
+        edges, starts = self.edges, self.starts
+        self.edges, self.starts = [], []
+        r = self.r
+        if self.gen != r._gen:                # a stopped run: nothing more
+            return
+        if edges or starts:
+            pid = r._look(self.be)            # once for the poll, never at a poll without an edge or a start
+            numbered, take = [], []
+            for e in edges:
+                r._seq += 1
+                numbered.append((e, r._seq))
+                if e[6]:
+                    take.append((e[0], e[1], pid, r._seq))
+            try:                              # the lines first, so a `btn` line is out before its take() edge
+                fg = self.word(pid)
+                for (name, b, v, t, est, gap, _w), s in numbered:
+                    if est is not None and self.admit(name, b, now):
+                        self.emit("btn", t, {"d": DEVICE_WORDS[name], "b": b, "v": v, "seq": s, "fg": fg,
+                                             "est": est, "gap": gap})
+                for name, a in starts:
+                    self.emit("axis", self.ns, {"d": DEVICE_WORDS[name], "a": a, "s": 1, "fg": fg})
+            except Exception:                 # noqa: BLE001 - counted; take() still gets its edges
+                self.fault()
+            if take:
+                r._queue(self.gen, take)
+        if self.muted:
+            for k in [k for k, m in self.muted.items() if now - m[0] >= MUTE_QUIET]:
+                n = self.muted.pop(k)[1]
+                self.emit("mute", self.ns, {"d": DEVICE_WORDS[k[0]], "b": k[1], "s": 0, "n": n})
+        for name, rt in self.rate.items():
+            if rt[2] and now - rt[0] >= 1.0:
+                self.emit("drop", self.ns, {"d": DEVICE_WORDS[name], "n": rt[2], "why": "rate"})
+                rt[0], rt[1], rt[2] = None, 0, 0
+
+    def admit(self, name, b, now):
+        """Whether an edge reaches the sink: not while its button is muted (a button past MUTE_EDGES
+        in MUTE_WINDOW, until MUTE_QUIET passes with no edge of it), and at most RECORD_BTN_RATE a
+        second a device (the rest counted for a `drop` line)."""
+        k = (name, b)
+        m = self.muted.get(k)
+        if m is not None:
+            m[0] = now
+            m[1] += 1
+            return False
+        q = self.recent.get(k)
+        if q is None:
+            q = self.recent[k] = deque()
+        q.append(now)
+        while now - q[0] > MUTE_WINDOW:
+            q.popleft()
+        if len(q) > MUTE_EDGES:
+            del self.recent[k]
+            self.muted[k] = [now, 1]
+            self.emit("mute", self.ns, {"d": DEVICE_WORDS[name], "b": b, "s": 1})
+            return False
+        rt = self.rate.get(name)
+        if rt is None:
+            rt = self.rate[name] = [None, 0, 0]
+        if rt[0] is None or now - rt[0] >= 1.0:
+            if rt[2]:
+                self.emit("drop", self.ns, {"d": DEVICE_WORDS[name], "n": rt[2], "why": "rate"})
+            rt[0], rt[1], rt[2] = now, 0, 0
+        if rt[1] >= RECORD_BTN_RATE:
+            rt[2] += 1
+            return False
+        rt[1] += 1
+        return True

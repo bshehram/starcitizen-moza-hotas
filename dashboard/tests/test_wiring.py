@@ -1965,8 +1965,8 @@ class ThemeSettings(unittest.TestCase):
             # Every default but the telemetry stream's, which a damaged file turns off (the user's
             # decision, 2026-11-29: tests/test_readouts_service.py, TheSwitch), and the rig's buttons',
             # off by default and off with the reason then (stage M2: tests/test_riginput_service.py).
-            self.assertEqual({k: v for k, v in s.items() if k not in ("telemetry", "rig_input")},
-                             {k: v for k, v in config.DEFAULTS.items() if k not in ("telemetry", "rig_input")}, why)
+            self.assertEqual({k: v for k, v in s.items() if k not in ("telemetry", "rig_input", "record")},
+                             {k: v for k, v in config.DEFAULTS.items() if k not in ("telemetry", "rig_input", "record")}, why)
             self.assertIs(s["telemetry"]["enabled"], False, why)
             self.assertIn(why, s["telemetry"]["refused"])
             self.assertIs(s["rig_input"]["enabled"], False, why)
@@ -2014,8 +2014,8 @@ class ThemeSettings(unittest.TestCase):
             self.assertEqual(s["telemetry"]["enabled"], False)
             self.assertEqual(s["rig_input"]["enabled"], False)
             self.assertIn("could not be read", s["rig_input"]["refused"])
-            self.assertEqual({k: v for k, v in s.items() if k not in ("telemetry", "rig_input")},
-                             {k: v for k, v in config.DEFAULTS.items() if k not in ("telemetry", "rig_input")})
+            self.assertEqual({k: v for k, v in s.items() if k not in ("telemetry", "rig_input", "record")},
+                             {k: v for k, v in config.DEFAULTS.items() if k not in ("telemetry", "rig_input", "record")})
             self.assertEqual(len(notes), 1)
             self.assertIn("could not be read", notes[0])
 

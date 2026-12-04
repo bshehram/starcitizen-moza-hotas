@@ -156,6 +156,13 @@ def bare_file_name(value):
 # shares window.launcher_process with stage L1. The lead turns it on in the live config after review.
 DEFAULTS["window"]["close_launcher_after_quit"] = False
 
+# The session recorder (scdash/recorder.py; the design is T220's, its §6): for every run of the game, the
+# rig's presses, what the page was sent, the game's readings and the service's own marks, in one file under
+# data/record/. Off in the code, so a clone of the public repo and every test instance record nothing
+# unless told to; on in the user's own config.json, their choice (2026-12-03, as rig_input). Judged alone
+# by `record_setting`, failing closed.
+DEFAULTS["record"] = {"enabled": False}
+
 # Every number's allowed range, both ends included. A value outside it is a mistake in the file:
 # it takes the default, with a note in the log. (A tiny poll would spin the loop; a zero log size
 # or zero backups would stop the log from ever rotating.)
@@ -425,6 +432,31 @@ def rig_input_setting(kind, raw):
     return {"enabled": False, "refused": why + "; a wrong value means off"}
 
 
+# The session recorder (T220's design §6): judged alone and failing closed, as the two switches above.
+# The words name no value and no key from the file.
+def record_setting(kind, raw):
+    """The `record` block from what `read_config` gave (`kind`, `raw`): {"enabled": bool}, and
+    "refused" (a few fixed words on why it is off) when the file's value could not be used. Off,
+    with "refused", for: a file that could not be read or is damaged; a `record` that is not an
+    object; a key in it other than `enabled` (keys starting with "_" are comments); an `enabled`
+    that is not true or false. No `record`, or one with no `enabled` key, is the default (off)."""
+    if kind in ("unreadable", "damaged"):
+        return {"enabled": False, "refused": "%s could not be read at the start (%s); with the file unusable "
+                                             "nothing is recorded" % (CONFIG_NAME, raw)}
+    if kind != "object" or not isinstance(raw, dict) or "record" not in raw:
+        return dict(DEFAULTS["record"])
+    block = raw["record"]
+    if not isinstance(block, dict):
+        why = "record in %s is not an object" % CONFIG_NAME
+    elif any(not (isinstance(k, str) and (k == "enabled" or k.startswith("_"))) for k in block):
+        why = "record in %s has a key other than enabled" % CONFIG_NAME
+    elif "enabled" in block and not isinstance(block["enabled"], bool):
+        why = "record.enabled in %s is not true or false" % CONFIG_NAME
+    else:
+        return {"enabled": block.get("enabled", DEFAULTS["record"]["enabled"])}
+    return {"enabled": False, "refused": why + "; a wrong value means off"}
+
+
 def _refused(key):
     return "setting %r has the wrong type or is out of range; using %r" % (key, DEFAULTS[key])
 
@@ -566,6 +598,7 @@ def load_settings(data_dir, overrides=None):
     # once, at its start, and `status` says it.
     telemetry = telemetry_setting(kind, raw)
     rig_input = rig_input_setting(kind, raw)          # stage M2: judged alone too, failing closed
+    record = record_setting(kind, raw)                # the session recorder: the same
     if kind != "object":
         if kind != "missing":
             notes.append("%s could not be read (%s); using the defaults" % (CONFIG_NAME, raw))
@@ -573,7 +606,7 @@ def load_settings(data_dir, overrides=None):
     joysticks, joy_notes = joysticks_setting(raw)     # T207: judged alone, a refused list noted once
     notes.extend(joy_notes)
     for k, v in (raw or {}).items():
-        if k.startswith("_") or k in ("telemetry", "rig_input", "joysticks"):    # each judged alone
+        if k.startswith("_") or k in ("telemetry", "rig_input", "joysticks", "record"):    # each judged alone
             continue
         if k not in DEFAULTS:
             notes.append("unknown setting %r ignored" % k)
@@ -585,6 +618,7 @@ def load_settings(data_dir, overrides=None):
             notes.append(_refused(k))
     s["telemetry"] = telemetry
     s["rig_input"] = rig_input
+    s["record"] = record
     s["joysticks"] = joysticks
     for k, v in (overrides or {}).items():
         if v is None:

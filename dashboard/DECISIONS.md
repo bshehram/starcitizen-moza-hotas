@@ -31,14 +31,14 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 
 1. [Scope and platform](#1-scope-and-platform): SP-1 to SP-6
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
-3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-9
+3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-10
 4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-10
 5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-9
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-10
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-6
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-6
-10. [Telemetry](#10-telemetry): TM-1 to TM-14
+10. [Telemetry](#10-telemetry): TM-1 to TM-16
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-11
 12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-13
 13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): none open since Dec 2 (OP-1 to OP-5 answered, each in its group)
@@ -209,6 +209,24 @@ one 35 s run left 284 files and 18 MB in the profile, which would sit in the gam
 terminal's brief and key need a folder only the user can write, which `data/` is not. *Who:* the
 profile's place, Claude's default (it stood); the private folder, Claude's design. *Source:* BUILD-HISTORY
 [§10][p10], [§15][p15], [§12][p12] stage 4b.
+
+**DP-10. What a session recording may hold, and what may leave it (Dec 3).** A recording, under
+`data/record/` only (TM-15), may hold button numbers and device words, times, the foreground as a
+word (game, dash, other, none, unknown), axis names and end positions, the readings in their kept
+shapes (enum words, bools, rounded numbers, the ship's class name, the weapon preset as a hash
+salted per recording), the page projection (the board's own words: place names, the ship's display
+name, the MODE word), alert kinds and levels, setting keys and values, counts. Never: the handle,
+account or player id, `Game.log` session ids, shard names, server addresses, process ids, window
+titles, HID interface paths, the wallet balance, alert ids, the stream's text fields and `other`
+tree, raw log lines, the terminal's text or keystroke timing (counts only), capture contents; the
+file name holds only a UTC time. The writer judges every line, whatever its emitter sent, by shape,
+names and path-likeness; it cannot tell a place name from a handle written in the same shape, so for
+the page's texts and the service's kinds keeping such text out is the emitter's part (stage R3).
+From a recording into a tracked file (`reference/ISSUES.md`, `dashboard/CLAUDE.md`) may go the date
+and local time, the control (button number and name), the reading's words, the verdict and the
+recording's file name; never a path, a window title, a process id or a balance. Recordings go after
+30 days: settled evidence is copied first. *Who:* T220's design, reviewed by T223 (finding 5).
+*Source:* T220's design §5, §7.4 (git-ignored notes); [`CLAUDE.md`][claude], "The session recorder".
 
 ## 4. Views and what they show
 
@@ -719,6 +737,32 @@ T218. *Why:* T216 §4.2's fallback (the knob's word, GUN and MSL "?" only in NAV
 SALVAGE in seats that may not allow them (review T235 item 3). *Turned down:* that fallback. *Who:*
 the lead's decision under the user's rule that unknown shows "?" (Dec 4). *Source:*
 [`design/modes/MODES.md`][modesd] §2, "The operator rule".
+
+**TM-15. The session recording holds readings and the operator mode (Dec 3).** For every run of the
+game the service writes a file of its own under `data/record/` with the rig's presses, what it sent
+the page (the MODE word among it), the game's readings as they change and its own marks, so that
+Claude can settle afterwards, from the recording, `Game.log` and the user's captures, what the
+retired flight checklist asked. TM-5 ("Readings stay beside the state, never in it") and MODES.md
+§2 ("Nothing of it is stored or logged") still hold for `state.json`, the summaries, `status` and
+`service.log`: the recording is the one exception. The switch, `record.enabled`, is off in the code
+and on in the user's own `config.json`, judged alone and failing closed; it is not in the settings
+pop-up. *Who:* the user, Dec 3: "just record all the stuff i do in all the sessions and leave that
+recording system on by default and we can turn it off in a few days or whatever once you feel you
+have enough data"; off in code and on in their config, and no pop-up switch, their answers relayed
+about 12:22 PM (review T223's recommendations). The recording's contents, bounds and file rules are
+T220's design (DP-10). *Turned down:* on in the code (every clone and test instance would record),
+the raw stream, axis values at the poll rate, rows in `service.log` or the summaries. *Built so
+far* (2026-12-04): the writer and the setting (stage R1) and the rig reader's part (R2); nothing
+calls them until the service's part (R3), so nothing is recorded yet, and the MODES.md line stands
+as written until then. *Source:* T220's design (git-ignored notes); [`CLAUDE.md`][claude], "The
+session recorder".
+
+**TM-16. A recording may mark a binding flown (Dec 3).** When a direct control's reading follows it
+with every precondition of the design's §7.2 met (`agreed`), the recording's reader may say the
+binding works in a ship, with its evidence lines; the lead writes it into `reference/ISSUES.md`
+("flown, by the recording of <date>"). *Who:* the user, Dec 3, about 12:22 PM (the recommendations
+of T223's questions). The preconditions are the design's. The reader (`scdash.py record`, stage R4)
+is not built yet. *Source:* T220's design §7.2, §7.3 (git-ignored notes).
 
 ## 11. The Claude terminal
 
