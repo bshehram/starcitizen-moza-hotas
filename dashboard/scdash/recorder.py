@@ -21,10 +21,11 @@ left behind, said once in the log (`join`).
 **Every line is judged by the writer**, whatever its emitter sent (DESIGN §5, §9's rules): a field
 of a shape its kind does not take is dropped and counted (`status()["refused"]`, apart from the disk's
 faults in `errors`; each kind said once in the log), never written. What the filters judge is shape,
-names and, for words and page texts, that they do not read as a path (PATH_RE: a drive letter, `//`
-or `\\`, `%NAME%`, `~/`, `/Users/` or `/home/`). They cannot tell a place name or a ship's name from a
-player's handle written in the same shape: for `page` and the service's kinds, keeping such text out
-is the emitter's part (R3: the board's scrubbed words, fixed words in `svc`).
+names and, for words, page texts and an alert's kind, that they do not read as a path (PATH_RE: a
+drive letter, `//` or `\\`, `%NAME%`, `~/`, `/Users/`, `/home/` or `/Documents and Settings/`, and a
+bare `users`, `home` or `documents and settings` too). They cannot tell a place name or a ship's
+name from a player's handle written in the same shape: for `page` and the service's kinds, keeping
+such text out is the emitter's part (R3: the board's scrubbed words, fixed words in `svc`).
 
 - The rig reader's kinds (`found`, `lost`, `held`, `btn`, `axis`, `rigstat`, `mute`, `drop`) take
   exactly DESIGN §4.4's fields and values: device words, button numbers 1 to 128, 0 or 1, counts,
@@ -40,9 +41,10 @@ is the emitter's part (R3: the board's scrubbed words, fixed words in `svc`).
   reading gone as null, and every RECORD_KEYFRAME_SECONDS a whole one (`full` 1).
 - `page` takes the service's projection of what it sent the page (DESIGN §4.6) and only its keys
   (PAGE_KEYS; any other, a window title say, is refused): plain values or a list of them, `band` the
-  one object (of BAND_KEYS), `balance` only a bool (shown or not: never the figure), each text
-  cleaned of control and bidi characters and cut to PAGE_TEXT characters, and `alerts` only as
-  `kind:level` with a level of bad, warn or ok. An emit's
+  one object (of BAND_KEYS) or null (a text, a list or a figure in its place is refused), `balance`
+  only a bool (shown or not: never the figure), each text cleaned of control and bidi characters and
+  cut to PAGE_TEXT characters, and `alerts` only as `kind:level` with a level of bad, warn or ok and a
+  kind that does not read as a path. An emit's
   top-level keys update the projection (a key not sent keeps its value, so `{"clients": 2}` alone is
   a change of `clients`); an object value replaces the one before whole, and the line holds only its
   keys that changed, a key gone as null. Every RECORD_KEYFRAME_SECONDS a whole one (`full` 1).
@@ -164,7 +166,8 @@ KEY_RE = re.compile(r"[a-z][a-z0-9_]{0,23}")
 WORD_RE = re.compile(r"[A-Za-z0-9 _.,:;/()+%#=?!'-]{0,80}")
 # A text that reads as a path is refused wherever a word or a page text is taken (T232 item 8): a
 # drive letter (`C:/`, `C:\`), a UNC or URL start (`//`, `\\`), an environment variable (`%NAME%`),
-# a home folder (`~/`, `/Users/`, `/home/`).
+# a home folder (`~/`, `/Users/`, `/home/`, `/Documents and Settings/`). An alert's kind is judged
+# by it too (T254 finding 1).
 PATH_RE = re.compile(r"(?i)(?:(?<![a-z0-9])[a-z]:[\\/]|[\\/]{2}|%[a-z_][a-z0-9_]*%|(?<![a-z0-9])~[\\/]"
                      r"|(?:^|[\\/])(?:users|home|documents and settings)(?:[\\/]|$))")
 # The page's projection (DESIGN §4.6), the only keys a `page` line takes: `balance` a bool (shown or
@@ -345,6 +348,9 @@ def _page(fields, faults):
             else:
                 faults[0] += 1                        # shown or not, never the figure
             continue
+        if k == "band" and not (v is None or isinstance(v, dict)):
+            faults[0] += 1                            # an object or null, never a text, a list or a figure (T254)
+            continue
         if k == "band" and isinstance(v, dict) and not all(isinstance(x, str) and x in BAND_KEYS for x in v):
             faults[0] += 1
             continue
@@ -360,11 +366,11 @@ def _page(fields, faults):
                 continue
             kept = []
             for a in v:
-                a = clean_text(a) if isinstance(a, str) else None
-                if a is None or ALERT_RE.fullmatch(a) is None:
-                    faults[0] += 1                    # an id, or a text that is not kind:level
+                a = server.encodable(clean_text(a)) if isinstance(a, str) else None
+                if a is None or ALERT_RE.fullmatch(a) is None or PATH_RE.search(a.rpartition(":")[0]) is not None:
+                    faults[0] += 1                    # an id, a text that is not kind:level, a kind that reads as a path
                     continue
-                kept.append(server.encodable(a))
+                kept.append(a)
             out[k] = kept
             continue
         ok, val = _page_value(v)

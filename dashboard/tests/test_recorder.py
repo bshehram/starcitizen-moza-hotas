@@ -366,6 +366,81 @@ class TheLines(Case):
             self.done(r)
         self.assertEqual(self.log.count("refused a field"), 2)
 
+    def test_an_emit_of_no_known_kind_is_refused_and_said_once(self):
+        """T254 finding 3: an emit whose kind is no word of EMIT_KINDS, or whose time is no int, is
+        lost whole: counted in `refused` (and `dropped`), said once as kind "emit", never an error."""
+        r = self.make()
+        r.open("game appeared", {})
+        r.emit("nonsense", self.at(1), {"what": "x"})
+        r.emit(5, self.at(2), {"what": "x"})
+        r.emit("svc", "not a time", {"what": "x"})
+        r.emit("svc", True, {"what": "x"})
+        r.emit("svc", self.at(3), {"what": "kept"})
+        self.done(r)
+        self.assertEqual([x["k"] for x in self.lines()], ["head", "svc", "end"])
+        st = r.status()
+        self.assertEqual((st["refused"], st["dropped"], st["errors"]), (4, 4, 0))
+        self.assertEqual(self.log.count("refused a field of a line of kind emit"), 1)
+
+    def test_an_emit_that_cannot_be_judged_is_lost_alone_counted_and_said_once(self):
+        """T254 finding 3: a raise while judging an emit loses that emit only; it is an error (and a
+        drop), and the log names its class once."""
+        class Unreadable(dict):
+            def items(self):
+                raise RuntimeError("cannot be read")
+
+        r = self.make()
+        r.open("game appeared", {})
+        r.emit("svc", self.at(1), Unreadable(what="x"))
+        r.emit("svc", self.at(2), {"what": "between"})
+        r.emit("svc", self.at(3), Unreadable(what="y"))
+        r.emit("svc", self.at(4), {"what": "after"})
+        self.done(r)
+        self.assertEqual([x.get("what") for x in self.lines() if x["k"] == "svc"], ["between", "after"])
+        st = r.status()
+        self.assertEqual((st["errors"], st["dropped"], st["refused"]), (2, 2, 0))
+        self.assertEqual(self.log.count("could not judge an emit (RuntimeError)"), 1)
+
+    def test_a_recording_that_cannot_be_flushed_or_closed_is_counted_and_said_once(self):
+        """T254 finding 3: a failed fsync and a failed close at the end of a recording each count an
+        error and are said once, however many recordings meet them; the recording is still ended."""
+        real_fsync, real_close = os.fsync, os.close
+        made = []
+
+        def the_recording(fd):                            # the open recording's own descriptor, nothing else
+            rec = made[-1]._rec if made else None         # (the index's atomic write has its own)
+            return rec is not None and fd == rec.fd
+
+        def no_fsync(fd):
+            if the_recording(fd):
+                raise OSError(5, "Input/output error")
+            return real_fsync(fd)
+
+        def close_then_fail(fd):
+            hit = the_recording(fd)
+            real_close(fd)                                # the descriptor is freed: no leak from the test
+            if hit:
+                raise OSError(5, "Input/output error")
+
+        for patched, fake, words in (("fsync", no_fsync, "could not be flushed (OSError)"),
+                                     ("close", close_then_fail, "could not be closed (OSError)")):
+            with self.subTest(patched):
+                self.log = Log()
+                r = self.make()
+                made.append(r)
+                with mock.patch.object(recorder.os, patched, fake):
+                    for n in (1, 2):
+                        r.open("game appeared", {})
+                        self.assertTrue(wait_until(lambda: r.status()["open"]))
+                        r.close("test over")
+                        self.assertTrue(wait_until(lambda n=n: r.status()["errors"] == n), r.status())
+                        self.clock.wall += 1.0
+                    self.finish(r)
+                self.assertEqual(self.log.count(words), 1)
+                self.assertEqual(r.status()["errors"], 2)
+                self.assertEqual(len(self.names()), 2 if patched == "fsync" else 4, "each recording ended")
+                self.assertEqual(read_lines(r.status()["file"])[-1]["k"], "end")
+
 
 # ---------------------------------------------------------------------------- 4: the folder
 
@@ -851,6 +926,7 @@ class ThePrivacy(Case):
         kinds, the head) or a page text; ordinary words with `:` and `/` still pass."""
         paths = ["C:/" "Users/CANARY/AppData", "d:/CANARY", "x C:/CANARY", "//server/CANARY", "%USER" "PROFILE%",
                  "~/CANARY", "/" "Users/CANARY", "/home/CANARY", "Users/CANARY",
+                 "/Documents and Settings/CANARY",   # only PATH_RE's "documents and settings" part refuses it (T256)
                  "CANARY\\Local"]                     # a backslash: WORD_RE's own rule (no path reads like it)
         fine = ["SCM/GUN", "terminal.enabled", "2026-12-03T15:41:20.512Z", "-08:00", "tail over", "a:b/c", "50% used"]
         r = self.make()
@@ -867,6 +943,74 @@ class ThePrivacy(Case):
         page = next(x for x in self.lines() if x["k"] == "page")
         self.assertEqual({k: v for k, v in page.items() if k not in ("t", "m", "k", "full")}, {"ship": "Drake Golem"})
         self.assertEqual(r.status()["refused"], len(paths) + 2)
+
+    # Every form PATH_RE knows, as a page text or an alert's kind would carry it. `~` is outside
+    # WORD_RE, so only a page text or an alert shows the `~/` part working (T254 finding 3).
+    PAGE_PATHS = ["~/CANARY", "~\\CANARY", "x ~/CANARY", "/" "Users/CANARY", "\\" "Users\\CANARY", "/home/CANARY",
+                  "/Documents and Settings/CANARY", "Documents and Settings\\CANARY", "%USER" "PROFILE%",
+                  "//server/CANARY", "\\\\server\\CANARY", "e:/CANARY",
+                  "home"]                             # PATH_RE's bare form (`|$`): review T257 point 1
+
+    def test_every_path_form_in_a_page_text_is_refused(self):
+        r = self.make()
+        r.open("game appeared", {})
+        r.emit("page", self.at(1), {"ship": "Drake Golem"})
+        for i, p in enumerate(self.PAGE_PATHS):
+            r.emit("page", self.at(2 + i), {"where": p})
+        r.emit("page", self.at(100), {"where": "Port Tressler, ~ 2 km/s"})   # a `~` that is no home folder
+        self.done(r)
+        raw = (self.folder / NAME).read_bytes()
+        self.assertNotIn(CANARY.encode(), raw)
+        self.assertNotIn(b"PROFILE", raw)
+        page = [{k: v for k, v in x.items() if k not in ("t", "m", "k", "full")} for x in self.lines() if x["k"] == "page"]
+        self.assertEqual(page, [{"ship": "Drake Golem"}, {"where": "Port Tressler, ~ 2 km/s"}])
+        self.assertEqual(r.status()["refused"], len(self.PAGE_PATHS))
+
+    def test_an_alert_kind_that_reads_as_a_path_is_refused(self):
+        """T254 finding 1: the kind part of a `kind:level` alert goes through PATH_RE like any page text
+        (alerts.py's kinds are fixed words today, so this guards a later change)."""
+        r = self.make()
+        r.open("game appeared", {})
+        alerts = [p + ":" + lv for p, lv in zip(self.PAGE_PATHS, ("bad", "warn", "ok") * len(self.PAGE_PATHS))
+                  if ":" not in p]                    # a drive letter's colon fails ALERT_RE already
+        self.assertEqual(len(alerts), len(self.PAGE_PATHS) - 1)
+        r.emit("page", self.at(1), {"alerts": ["Attention:warn"] + alerts + ["server crash:bad"]})
+        self.done(r)
+        raw = (self.folder / NAME).read_bytes()
+        self.assertNotIn(CANARY.encode(), raw)
+        self.assertNotIn(b"PROFILE", raw)
+        page = next(x for x in self.lines() if x["k"] == "page")
+        self.assertEqual(page["alerts"], ["Attention:warn", "server crash:bad"])
+        self.assertEqual(r.status()["refused"], len(alerts))
+
+    def test_an_alert_kind_loses_its_bidi_characters(self):
+        """Review T257 point 2: an alert's text goes through clean_text, so a direction mark in a kind
+        never reaches the file."""
+        r = self.make()
+        r.open("game appeared", {})
+        r.emit("page", self.at(1), {"alerts": ["La‮w:bad"]})
+        self.done(r)
+        page = next(x for x in self.lines() if x["k"] == "page")
+        self.assertEqual(len(page["alerts"]), 1)
+        self.assertNotIn("‮", page["alerts"][0])
+        self.assertNotIn("‮".encode("utf-8"), (self.folder / NAME).read_bytes())
+
+    def test_a_band_that_is_neither_an_object_nor_null_is_refused(self):
+        """T254 finding 2: DESIGN §4.6's `band` is an object of BAND_KEYS or null; a plain text, a list,
+        a number or a bool in its place is refused, not written."""
+        r = self.make()
+        r.open("game appeared", {})
+        r.emit("page", self.at(1), {"band": "BANDTEXT_" + CANARY, "ship": "Drake Golem"})
+        for i, bad in enumerate((["fuel", CANARY], 5, 0.5, True, False)):
+            r.emit("page", self.at(2 + i), {"band": bad})
+        r.emit("page", self.at(10), {"band": None})
+        r.emit("page", self.at(11), {"band": {"fuel": "97%"}})
+        self.done(r)
+        raw = (self.folder / NAME).read_bytes()
+        self.assertNotIn(CANARY.encode(), raw)
+        page = [{k: v for k, v in x.items() if k not in ("t", "m", "k", "full")} for x in self.lines() if x["k"] == "page"]
+        self.assertEqual(page, [{"ship": "Drake Golem"}, {"band": None}, {"band": {"fuel": "97%"}}])
+        self.assertEqual(r.status()["refused"], 6)
 
 
 # ---------------------------------------------------------------------------- 2 and 7: the threads

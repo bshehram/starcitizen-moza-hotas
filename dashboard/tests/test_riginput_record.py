@@ -872,6 +872,84 @@ class NoSpan(RecCase):
         self.assertBalanced(w)
 
 
+class TheRecordedWords(RecCase):
+    """T254 finding 3: what status() says for a backend whose recorded() is of the older form (two
+    names, no why), says nothing, or raises."""
+
+    def status_with(self, recorded):
+        with mock.patch.object(ri.HidBackend, "recorded", recorded):
+            w = self.world(tr.mtq_dev())
+            r, _rec, _b = self.drive(w, 3, lambda i: None)
+        return r.status()["record"]
+
+    def test_a_backend_of_the_older_form_has_no_why(self):
+        self.assertEqual(self.status_with(lambda self, key: ("all buttons", 8)),
+                         {MTQ: {"buttons": "all buttons", "axes": 8, "why": None}, AB6: None, "errors": 0})
+
+    def test_a_backend_that_tells_nothing_records_no_buttons_and_says_not_told(self):
+        not_told = {"buttons": "no buttons", "axes": 0, "why": "not told"}
+        for name, told in (("nothing", lambda self, key: None), ("four names", lambda self, key: ("a", 1, None, 2)),
+                           ("a list", lambda self, key: ["all buttons", 8, None])):
+            self.assertEqual(self.status_with(told), {MTQ: not_told, AB6: None, "errors": 0}, name)
+
+        def raises(self, key):
+            raise ValueError("recorded() failed")
+        self.assertEqual(self.status_with(raises), {MTQ: not_told, AB6: None, "errors": 1}, "a raise is counted")
+
+
+class TheSayOnce(RecCase):
+    """T254 finding 3: RigReader.say_once says each kind once, at most 50 kinds, and a `say` that
+    raises changes nothing: the reader's thread goes on (its loop has no except of its own)."""
+
+    def test_each_kind_once_and_at_most_fifty(self):
+        said = []
+        r = ri.RigReader(sink=lambda *a: None, say=lambda *a: said.append(a))
+        for i in range(60):
+            r.say_once(("k", i), "fault %s", i)
+            r.say_once(("k", i), "fault %s again", i)
+        self.assertEqual(said, [("fault %s", i) for i in range(50)])
+        ri.RigReader(sink=lambda *a: None).say_once("k", "no say: nothing")      # no say given: no raise
+
+    def test_a_say_that_raises_is_swallowed(self):
+        calls = []
+
+        def say(fmt, *args):
+            calls.append(fmt)
+            raise OSError("the log is gone")
+        r = ri.RigReader(sink=lambda *a: None, say=say)
+        self.assertIsNone(r.say_once("k", "x"))
+        self.assertIsNone(r.say_once("k", "x"))
+        self.assertEqual(calls, ["x"], "tried once, never again")
+
+    def test_a_learning_fault_with_a_say_that_raises_leaves_the_reader_running(self):
+        def broken(self, api, dev):
+            raise ValueError("too many values to unpack")
+
+        def say(fmt, *args):
+            raise OSError("the log is gone")
+
+        def make():
+            return [tr.mtq_dev()]
+
+        def each_of(w, mtq):
+            def each(i):
+                d = 19 if i < SETTLE + 3 else 20
+                w.feed(mtq, *[rep(mtq, d, 22)] * 3)
+            return each
+        outs = []
+        for sink in (None, True):
+            with mock.patch.object(ri.HidBackend, "_learn_span", broken):
+                devs = make()
+                w = self.world(*devs)
+                r, rec, _ = self.drive(w, SETTLE + 10, each_of(w, *devs), sink=sink, say=say)
+            outs.append((r.take(), r.polls))
+            self.assertBalanced(w)
+        self.assertEqual(outs[0], outs[1], "the same edges and polls with a raising say")
+        self.assertEqual(tr.pairs(outs[1][0]), [(MTQ, 20)])
+        self.assertEqual(r.status()["record"][MTQ]["why"], ri.LEARN_FAULT + " (ValueError)")
+        self.assertEqual(r.status()["record"]["errors"], 1)
+
+
 class AxisSpans(RecCase):
     """Done-when 6: a span starts at the first change, ends after AXIS_QUIET_SECONDS of none, `pos`
     read once at its end; no value while it moves."""

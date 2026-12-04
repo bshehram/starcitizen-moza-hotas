@@ -1112,7 +1112,7 @@ class RigReader:
             clock_ns = time.monotonic_ns if clock is time.monotonic else (lambda: int(round(clock() * 1e9)))
         self._clock_ns = clock_ns
         self._seq = 0                         # the edges numbered so far (every reader thread's, in turn)
-        self._rec_info = {}                   # with a sink: device -> (fixed words, axes), for status()
+        self._rec_info = {}                   # with a sink: device -> (fixed words, axes, why), for status()
         self.record_errors = 0                # a sink or classify that raised (also counted in errors)
         self._lock = threading.Lock()
         self._presses = deque(maxlen=MAX_PRESSES)
