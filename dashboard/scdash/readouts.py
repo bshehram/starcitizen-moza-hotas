@@ -17,7 +17,8 @@ instead (`tests/test_telemetry_path.py` decides what a file that imports telemet
 **The model is a whitelist.** `clean()` reads the reader's readings by name, checks each for
 type and range, and builds a small fixed dict of numbers, booleans and words from fixed sets.
 No text the game sent reaches it: the ship's class is kept only when it has the shape of a class
-name, as a key for the reference table, and is never shown as it is. The `other` tree, where a
+name, as a key for the reference table (and, in `Readouts`, for the VTOL row's memory, MAX_VTOL_CLASSES
+below), and is never shown as it is. The `other` tree, where a
 later build's new fields land (a 5.0 build may add some that name players), is never read.
 
 **The readings never enter the state.** The model goes to `board.build` beside the state; it is
@@ -47,6 +48,18 @@ HOLD_S = 10.0
 # whose VTOL the stream has shown moving. The one switch for it: the
 # Architect's reading of BUILD-HISTORY §4 item 14, which the lead puts to the user (False hides it).
 SHOW_VTOL = True
+# "Moving" is any VTOL word other than DEPLOYED: a ship without VTOL always reads DEPLOYED. Since
+# 2026-12-04 (DECISIONS.md TM-17, the user's choice) `Readouts` remembers, by the vehicle's class
+# (`_class`, what the band names the ship by; never an entity's or a player's id), every class whose
+# VTOL it has seen moving, for the life of the object (the service's run; nothing is written), so the
+# row survives a seat change, a message without the vehicle's name and a lost stream: before, it went
+# with the vehicle's key and came back only when the VTOL moved again (T265). At most
+# MAX_VTOL_CLASSES are kept, the one whose VTOL moved longest ago out first. A vehicle without a class
+# keeps the old rule: the row once its VTOL has moved since the vehicle's part appeared. The
+# Liberator draws no row: the likeliest reading (T265) is that its VTOL thrusters are fixed and always
+# on, so its reading never leaves DEPLOYED [inferred: its thrusters are FixedThruster, not
+# onlyActiveInVTOL, game data; no recording of a Liberator flight yet].
+MAX_VTOL_CLASSES = 64
 
 MAX_BALANCE = 10 ** 15
 MAX_SPEED = 299792458                 # m/s: anything faster is not a speed
@@ -365,6 +378,7 @@ class Readouts:
         self._since = None            # when the vehicle part was first seen (the clock's time)
         self._vehicle = None          # that vehicle's key (`_key`)
         self._vtol_moved = False      # the stream has shown its VTOL other than DEPLOYED
+        self._vtol_classes = {}       # the classes whose VTOL it has shown so, oldest first (kept for life)
         self._events = 0              # stream events taken (counted, not used: BUILD-HISTORY §4 item 15)
         self._seat_entries = 0        # of them, ACTOR_ENTER_SEAT: the model's `seat_entries` (stage M1)
         if reader is None:
@@ -449,22 +463,38 @@ class Readouts:
         w = snap.get("withheld") if isinstance(snap, dict) else None
         w = w if isinstance(w, dict) else {}
         hide = False
+        vtol_ok = False
         if r.get("in_vehicle") is True:
             key = _key(r.get("vehicle_entity"))
             if self._since is None or key != self._vehicle:
                 self._since, self._vehicle, self._vtol_moved = now - age, key, False
+            cls = _class(r.get("vehicle_class"))
             v = w.get("vtol") if "vtol" in w else r.get("vtol")
             if isinstance(v, str) and v in VTOL and v != "DEPLOYED":
                 self._vtol_moved = True
+                self._remember_vtol(cls)
             hide = now - self._since < SETTLE_S
+            vtol_ok = self._vtol_moved or (cls is not None and cls in self._vtol_classes)
         else:
             self._forget_vehicle()
         try:
-            return _clean(snap, SHOW_VTOL and self._vtol_moved, hide)
+            return _clean(snap, SHOW_VTOL and vtol_ok, hide)
         except Exception:                  # noqa: BLE001 - as clean()
             return None
 
+    def _remember_vtol(self, cls):
+        """Remember `cls` (a class `_class` passed, or None: nothing) as one whose VTOL has moved, as
+        the newest; past MAX_VTOL_CLASSES the oldest goes (MAX_VTOL_CLASSES above has the rule)."""
+        if cls is None:
+            return
+        self._vtol_classes.pop(cls, None)
+        self._vtol_classes[cls] = True
+        while len(self._vtol_classes) > MAX_VTOL_CLASSES:
+            del self._vtol_classes[next(iter(self._vtol_classes))]
+
     def _forget_vehicle(self):
+        """The vehicle's part is gone (the seat left, the stream lost): its key, its settle second
+        and its own VTOL flag go; the classes remembered stay (MAX_VTOL_CLASSES above)."""
         self._since, self._vehicle, self._vtol_moved = None, None, False
 
     # -- status --------------------------------------------------------------

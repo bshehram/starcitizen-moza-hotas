@@ -248,6 +248,18 @@ notes each came from.
 - **Two log lines for one MOZA device** (T207, read from the code; no sample has them): each listed
   joystick now stands for one entry at most (`state.match_joysticks`), so the second line reads
   "other device" on the Preflight view, where before T207 both read "Found".
+- **The Liberator draws no VTOL row** (T265, 2026-12-04): the band has shown none in the Liberator
+  (the user's report, Dec 4: "not for [the Liberator] but yes for golem etc"), though the stream
+  was connected in all three Liberator sessions (Dec 2 twice, Dec 4) **[seen in `service.log`,
+  read by T265]** and nothing kept its readings. The likeliest reading is that its
+  `vtol` never left DEPLOYED, because its four VTOL thrusters are fixed maneuvering thrusters,
+  always on, not a mode it switches (`FixedThruster`, `onlyActiveInVTOL` false **[game,
+  Game2.dcb]**), unlike the Golem's turning nacelles, whose reading moves even at power-on **[seen
+  2026-11-27, recordings]**: **[inferred]**. If so the band is right to draw nothing, and no rule
+  read from the stream can give the Liberator a truthful row ("When the VTOL row is drawn" above).
+  The first recorded Liberator flight settles it (the session recorder's writer keeps `vtol`; its
+  service part, stage R3, is not on `main` yet: "The session recorder" below). Whether the MTQ's
+  VTOL switch does anything in the Liberator is **[verify]**.
 
 **The page:**
 
@@ -1470,6 +1482,31 @@ label ran into the balance's. An `<svg>` has no `hidden` property, so the band's
 and hidden through the attribute (`roShow`). The tests are `ReadoutsWithoutAStream`,
 `ReadoutsInTheBrowser` and `ReadoutsOnCombat` in `test_page_browser.py` (on `Scene(stream=True)`,
 stage 6b-B's `PlayedStream`) and `ShipBand` in `test_page_static.py`.
+
+**When the VTOL row is drawn** (the service's rule, `readouts.Readouts._from`; [`DECISIONS.md`](DECISIONS.md)
+TM-7 and TM-17). The block's `vtol` is sent only for a vehicle whose class the stream has shown with
+a VTOL reading other than DEPLOYED (In, or either moving word) since the service started: a ship
+without VTOL always reads DEPLOYED, so it never gets the row. Since 2026-12-04 (the user's choice,
+TM-17) `Readouts` keeps those classes for its whole life, which is the service's run: the row
+survives leaving the seat and sitting down again with VTOL out, a seat of another role in the same
+ship, one message without the vehicle's name (the settle second still blanks the band, then the row
+comes back with it), a lost stream and a restart of the game, and another ship of the same class gets
+it at once. Before, the flag went with the vehicle's key and the row came back only when the VTOL
+moved again (T265). The key is the class as the band names the ship by (`_class`), never an entity's
+or a player's id; the classes live in the object alone, nothing is written to disk or to `status`,
+and at most `MAX_VTOL_CLASSES` (64) are kept, the one whose VTOL moved longest ago going first. A
+vehicle with no class keeps the old rule: the row once its VTOL has moved since its part appeared,
+gone with the seat. `SHOW_VTOL` False hides the row everywhere. Tests: in `test_readouts.py`,
+`test_vtol_only_after_it_has_moved`, `test_the_stream_lost_forgets_the_vehicle`, and six for TM-17
+(VTOL out with the seat left and taken again, a message without the vehicle's name, another class
+that has not moved, a class that never moved, a vehicle with no class, the cap) and one that only a
+class-shaped name is kept, each failing on main at `13e3713`; the one for no class keeps the old
+rule, so on main its behavior part passes and only its last line, which reads the memory, errors;
+and in the browser
+`ReadoutsInTheBrowser.test_vtol_absent_until_it_moved_then_it_stays` (a seat change at the end).
+Because the service remembers classes, a browser test that needs no VTOL row on a ship uses a class
+no test of its service moves (`TEST_Vtol_Probe`, `ORIG_m80`): the default Golem's VTOL moves in
+others. The Liberator draws no row (*Known limits*, "The Liberator draws no VTOL row").
 
 **The rig reference** (`app.js`, after the views and before `RENDERERS`; schema in
 [`RIG.md`](RIG.md)). `vReference` returns one block whose node is made once and kept, so the

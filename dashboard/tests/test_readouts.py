@@ -842,6 +842,8 @@ class ReadoutsTest(unittest.TestCase):
         self.assertEqual(tm.TelemetryReader().default_port, tm.DEFAULT_PORT)   # unchanged for capture tools
 
     def test_the_stream_lost_forgets_the_vehicle(self):
+        """The vehicle goes with the stream (its settle second comes again); since TM-17 (2026-12-04)
+        the classes whose VTOL moved stay, so its row comes back without the VTOL moving again."""
         r, rd, clock = held()
         rd.snap, rd.age = snap(seated(vtol="RETRACTED")), 0.0
         r.sample()
@@ -854,7 +856,15 @@ class ReadoutsTest(unittest.TestCase):
         clock.t += 1
         self.assertIsNone(r.sample()["ship"])                 # settles again
         clock.t += 1
-        self.assertIsNone(r.sample()["ship"]["vtol"])         # and has not shown VTOL moving yet
+        self.assertEqual(r.sample()["ship"]["vtol"], "out")   # its class's VTOL has moved (main: None)
+        rd.snap, rd.age = None, None                          # lost again, then another class
+        clock.t += 1
+        self.assertIsNone(r.sample())
+        rd.snap, rd.age = snap(seated(vtol="DEPLOYED", cls="ORIG_m80", entity="TEST_M80_1")), 0.0
+        clock.t += 1
+        self.assertIsNone(r.sample()["ship"])
+        clock.t += 1
+        self.assertIsNone(r.sample()["ship"]["vtol"])         # its VTOL has not moved: no row
 
     def test_the_gate_is_set_before_the_wake(self):
         seen = []
@@ -884,20 +894,167 @@ class ReadoutsTest(unittest.TestCase):
         self.assertEqual(at(vtol="RETRACTED"), "in")
         self.assertEqual(at(vtol="DEPLOYING"), "moving")
         self.assertEqual(at(vtol="DEPLOYED"), "out")           # stays shown once it has moved
-        self.assertEqual(at(vtol="DEPLOYED", entity="TEST_Other_2"), "hidden")   # another vehicle
-        self.assertIsNone(at(vtol="DEPLOYED", entity="TEST_Other_2"))
-        self.assertEqual(at(vtol="RETRACTED", entity="TEST_Other_2"), "in")
+        other = dict(entity="TEST_Other_2", cls="TEST_Other")  # another vehicle, of another class
+        self.assertEqual(at(vtol="DEPLOYED", **other), "hidden")
+        self.assertIsNone(at(vtol="DEPLOYED", **other))
+        self.assertEqual(at(vtol="RETRACTED", **other), "in")
         rd.snap = snap({"actor": actor("ON_FOOT")})             # the vehicle part stops
         clock.t += 1
         self.assertEqual(r.sample()["seat"], "foot")
-        self.assertEqual(at(vtol="DEPLOYED", entity="TEST_Other_2"), "hidden")
-        self.assertIsNone(at(vtol="DEPLOYED", entity="TEST_Other_2"))
-        self.assertEqual(at(vtol=None, entity="TEST_Other_2"), None)          # UNSPECIFIED is no move
-        self.assertIsNone(at(vtol="DEPLOYED", entity="TEST_Other_2"))
+        third = dict(entity="TEST_Third_3", cls="TEST_Third")  # a class not seen moving (TM-17: the class decides)
+        self.assertEqual(at(vtol="DEPLOYED", **third), "hidden")
+        self.assertIsNone(at(vtol="DEPLOYED", **third))
+        self.assertEqual(at(vtol=None, **third), None)          # UNSPECIFIED is no move
+        self.assertIsNone(at(vtol="DEPLOYED", **third))
         with mock.patch.object(ro, "SHOW_VTOL", False):
-            self.assertIsNone(at(vtol="RETRACTED", entity="TEST_Other_2"))
-            self.assertIsNone(at(vtol="RETRACTED", entity="TEST_Other_2"))
-        self.assertEqual(at(vtol="RETRACTED", entity="TEST_Other_2"), "in")
+            self.assertIsNone(at(vtol="RETRACTED", **third))
+            self.assertIsNone(at(vtol="RETRACTED", **third))
+        self.assertEqual(at(vtol="RETRACTED", **third), "in")
+
+    # TM-17 (2026-12-04, the user's choice; T265 found the losses): every class whose VTOL the stream
+    # has shown other than DEPLOYED is remembered for the object's life (the service's run), so the
+    # row survives a seat change. Each test below fails on main at 13e3713, where the row went with
+    # the vehicle's key, except the one for a vehicle without a class, which keeps that old rule.
+
+    def _at(self, r, rd, clock, **kw):
+        """One second in a seat (`seated`'s keywords): the model's VTOL word or None, and "hidden"
+        while the ship part is not shown (the settle second)."""
+        rd.snap, rd.age = snap(seated(**kw)), 0.0
+        clock.t += 1
+        m = r.sample()
+        return m["ship"]["vtol"] if m["ship"] else "hidden"
+
+    def _foot(self, r, rd, clock, seconds=3):
+        rd.snap, rd.age = snap({"actor": actor("ON_FOOT")}), 0.0
+        for _ in range(seconds):
+            clock.t += 1
+            self.assertEqual(r.sample()["seat"], "foot")
+
+    def _golem_moved(self, r, rd, clock):
+        """The Golem (the default `seated`) powered up: DEPLOYED, then RETRACTING to RETRACTED and
+        out again, as recording 1 of 2026-11-27 shows [seen]; it ends with VTOL out."""
+        for v, want in (("DEPLOYED", "hidden"), ("DEPLOYED", None), ("RETRACTING", "moving"),
+                        ("RETRACTED", "in"), ("DEPLOYING", "moving"), ("DEPLOYED", "out")):
+            self.assertEqual(self._at(r, rd, clock, vtol=v), want, v)
+
+    def test_vtol_out_the_seat_left_and_taken_again_keeps_the_row(self):
+        r, rd, clock = held()
+        self._golem_moved(r, rd, clock)
+        self._foot(r, rd, clock)
+        self.assertEqual(self._at(r, rd, clock, vtol="DEPLOYED"), "hidden")   # the settle second, as before
+        self.assertEqual(self._at(r, rd, clock, vtol="DEPLOYED"), "out")      # main: None until it moved again
+        self.assertEqual(self._at(r, rd, clock, vtol="DEPLOYED", role="GUNNER"), "out")   # another seat of it
+        self._foot(r, rd, clock, seconds=60)
+        golem2 = dict(entity="TEST_Golem_2000")               # another Golem: the class is the key, not the entity
+        self.assertEqual(self._at(r, rd, clock, vtol="DEPLOYED", **golem2), "hidden")
+        self.assertEqual(self._at(r, rd, clock, vtol="DEPLOYED", **golem2), "out")
+        self.assertEqual(list(r._vtol_classes), ["DRAK_Golem"])   # the class alone, as the band names it
+
+    def test_a_message_without_the_vehicle_s_name_brings_the_row_back_with_the_class(self):
+        r, rd, clock = held()
+        self._golem_moved(r, rd, clock)
+        for gone in (dict(entity=""), dict(entity="", cls="")):   # no name; neither name nor class
+            self.assertEqual(self._at(r, rd, clock, vtol="DEPLOYED", **gone), "hidden", gone)   # a new key
+            self.assertEqual(self._at(r, rd, clock, vtol="DEPLOYED"), "hidden", gone)   # the name again
+            self.assertEqual(self._at(r, rd, clock, vtol="DEPLOYED"), "out", gone)      # main: None
+        self.assertEqual(self._at(r, rd, clock, vtol="DEPLOYED", entity=""), "hidden")
+        self.assertEqual(self._at(r, rd, clock, vtol="DEPLOYED", entity=""), "out")     # still nameless: the class
+
+    def test_another_class_that_has_not_moved_shows_no_row(self):
+        r, rd, clock = held()
+        self._golem_moved(r, rd, clock)
+        m80 = dict(cls="ORIG_m80", entity="TEST_M80_1")
+        for _ in range(2):
+            self._foot(r, rd, clock)
+            self.assertEqual(self._at(r, rd, clock, **m80), "hidden")
+            for _ in range(5):
+                self.assertIsNone(self._at(r, rd, clock, **m80))
+            self._foot(r, rd, clock)
+            self.assertEqual(self._at(r, rd, clock, vtol="DEPLOYED"), "hidden")
+            self.assertEqual(self._at(r, rd, clock, vtol="DEPLOYED"), "out")   # main: None
+        self.assertEqual(self._at(r, rd, clock, **m80), "hidden")              # straight from one to the other
+        self.assertIsNone(self._at(r, rd, clock, **m80))
+        self.assertEqual(list(r._vtol_classes), ["DRAK_Golem"])
+
+    def test_a_class_whose_vtol_never_moved_never_shows_one(self):
+        """The Liberator (T265): its reading never left DEPLOYED, the likeliest reason its fixed VTOL
+        thrusters [inferred]. No seat change, lost stream, other class or UNSPECIFIED reading gives it
+        a row; the Golem's row comes back each time (main: None)."""
+        r, rd, clock = held()
+        lib_ = dict(cls="ANVL_Liberator", entity="TEST_Liberator_1")
+        self._golem_moved(r, rd, clock)
+        for round_ in range(3):
+            self._foot(r, rd, clock)
+            seen = [self._at(r, rd, clock, gear=g, vtol=v, **lib_)
+                    for g, v in (("DEPLOYED", "DEPLOYED"), ("DEPLOYED", "DEPLOYED"), ("RETRACTING", "DEPLOYED"),
+                                 ("RETRACTED", None), ("RETRACTED", "DEPLOYED"), ("DEPLOYING", "DEPLOYED"))]
+            self.assertEqual(seen, ["hidden", None, None, None, None, None], round_)
+            rd.snap, rd.age = None, None                      # the stream lost
+            clock.t += 1
+            self.assertIsNone(r.sample())
+            self.assertEqual(self._at(r, rd, clock, vtol="DEPLOYED"), "hidden")
+            self.assertEqual(self._at(r, rd, clock, vtol="DEPLOYED"), "out", round_)
+        self.assertNotIn("ANVL_Liberator", r._vtol_classes)
+
+    def test_a_vehicle_without_a_class_keeps_the_rule_of_its_seat(self):
+        """Nothing to remember it by: its row once its VTOL moved since its part appeared, gone with
+        the seat (the rule before TM-17). On main at 13e3713 its behavior part passes and its last
+        line errors (main has no `_vtol_classes`)."""
+        r, rd, clock = held()
+        bare = dict(cls="", entity="TEST_Bare_1")
+        seen = [self._at(r, rd, clock, vtol=v, **bare)
+                for v in ("DEPLOYED", "DEPLOYED", "RETRACTING", "RETRACTED", "DEPLOYED")]
+        self.assertEqual(seen, ["hidden", None, "moving", "in", "out"])
+        self._foot(r, rd, clock)
+        self.assertEqual([self._at(r, rd, clock, vtol="DEPLOYED", **bare) for _ in range(3)], ["hidden", None, None])
+        self.assertEqual(r._vtol_classes, {})
+
+    def test_only_a_class_shaped_name_is_remembered(self):
+        """The memory's key is `_class`'s, the name the band names the ship by (review T271, F3): a name
+        it refuses (65 characters; a character outside its set) is never kept, and that vehicle has
+        the rule of a vehicle with no class; 64 characters of the set are kept."""
+        r, rd, clock = held()
+        c64 = "C" * 64
+        for i, cls in enumerate(("C" * 65, "DRAK_Gölem", "DRAK Golem", "DRAK-Golem", c64)):
+            ship = dict(cls=cls, entity="TEST_Shape_%d" % i)
+            self._foot(r, rd, clock, seconds=1)
+            self.assertEqual([self._at(r, rd, clock, vtol="RETRACTED", **ship) for _ in range(2)], ["hidden", "in"], cls)
+            self._foot(r, rd, clock, seconds=1)
+            want = "out" if cls == c64 else None              # main: None for c64 too
+            self.assertEqual([self._at(r, rd, clock, vtol="DEPLOYED", **ship) for _ in range(2)], ["hidden", want], cls)
+        self.assertEqual(list(r._vtol_classes), [c64])
+
+    def test_the_memory_is_capped_the_oldest_out(self):
+        self.assertEqual(ro.MAX_VTOL_CLASSES, 64)
+        r, rd, clock = held()
+
+        def ship(i):
+            return dict(cls="TEST_Class_%d" % i, entity="TEST_Entity_%d" % i)
+
+        def moved(i):
+            self._foot(r, rd, clock, seconds=1)
+            self.assertEqual([self._at(r, rd, clock, vtol="RETRACTED", **ship(i)) for _ in range(2)], ["hidden", "in"])
+
+        def row(i):
+            self._foot(r, rd, clock, seconds=1)
+            self.assertEqual(self._at(r, rd, clock, vtol="DEPLOYED", **ship(i)), "hidden")
+            return self._at(r, rd, clock, vtol="DEPLOYED", **ship(i))
+        n = ro.MAX_VTOL_CLASSES
+        for i in range(n):
+            moved(i)
+        self.assertEqual(len(r._vtol_classes), n)
+        self.assertEqual(row(0), "out")                       # all 64 kept (main: None)
+        self.assertEqual(row(n - 1), "out")
+        moved(0)                                              # 0 moves again: the newest now
+        moved(n)                                              # one more: 1, now the oldest, goes
+        self.assertEqual(len(r._vtol_classes), n)
+        self.assertNotIn("TEST_Class_1", r._vtol_classes)
+        self.assertIsNone(row(1))                             # forgotten: as a class never seen moving
+        for i in (0, 2, n - 1, n):
+            self.assertEqual(row(i), "out", i)
+        moved(n + 1)                                          # and the next: 2 goes
+        self.assertIsNone(row(2))
+        self.assertEqual(row(3), "out")
 
     def test_events_are_drained_and_counted(self):
         r, rd, clock = held()
@@ -953,7 +1110,7 @@ class ReadoutsTest(unittest.TestCase):
     def test_status_holds_no_reading_value(self):
         r, rd, clock = held()
         rd.snap, rd.age = snap(seated(entity="ZQENTITY_Unique_778899", cls="ZQCLASS_Unique",
-                                      speed=4321.0, fuel=0.4321, cm=(77, 66))), 0.0
+                                      speed=4321.0, fuel=0.4321, cm=(77, 66), vtol="RETRACTED")), 0.0
         rd.snap["readings"]["balance_auec"] = 987654321
         clock.t += 2
         r.sample()

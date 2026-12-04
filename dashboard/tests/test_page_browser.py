@@ -3932,9 +3932,11 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
 
     # 3. seated
     def test_seated_every_cell_with_the_played_value(self):
-        b = self.seat_until(187, fuel=0.9964, gear="RETRACTED")
+        # The M80: a class whose VTOL no test here moves, so no VTOL row in any order of the tests (the
+        # service remembers every class whose VTOL moved, DECISIONS.md TM-17; review T271, F2)
+        b = self.seat_until(187, cls="ORIG_m80", entity="TEST_M80_cells_1", fuel=0.9964, gear="RETRACTED")
         self.assertEqual(b["bal"], {"text": "918,273,645,546", "stale": False, "none": False})
-        self.assertEqual(b["ship"], "Drake Golem")
+        self.assertEqual(b["ship"], "Origin M80")
         band = b["band"]
         self.assertEqual(band["order"], ["Mode", "Flight", "H2", "Speed", "Gear", "Lights", "LAMP", "Pwr", "Decoy", "Noise"],
                          "Flight a row under MODE in the first cell (M3's rework); no VTOL row before it moved; QT is never"
@@ -3986,16 +3988,23 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         self.assertEqual((c["v"], c["cls"], c["fill"]), ("8%", "rd rd--h2 rd--bad", "0.08"))
 
     def test_vtol_absent_until_it_moved_then_it_stays(self):
-        e = "TEST_Golem_vtol_%d" % int(time.time())
-        b = self.seat_until(12, entity=e, vtol="DEPLOYED", gear="DEPLOYED")
+        # A class of its own: the service remembers, for its run, every class whose VTOL has moved
+        # (DECISIONS.md TM-17), and other tests here move the default Golem's.
+        e, c = "TEST_Golem_vtol_%d" % int(time.time()), "TEST_Vtol_Probe"
+        b = self.seat_until(12, entity=e, cls=c, vtol="DEPLOYED", gear="DEPLOYED")
         self.assertNotIn("VTOL", b["band"]["order"])
-        b = self.seat_until(13, entity=e, vtol="RETRACTING", gear="DEPLOYED")
+        b = self.seat_until(13, entity=e, cls=c, vtol="RETRACTING", gear="DEPLOYED")
         self.assertEqual(b["band"]["order"], ["Mode", "Flight", "H2", "Speed", "Gear", "VTOL", "Lights", "LAMP", "Pwr", "Decoy", "Noise"])
         v = b["band"]["cells"]["VTOL"]
         self.assertEqual((v["v"], v["cls"], v["row_of"]), ("Moving", "rd__row rd--vtol rd--warn", "Gear"), "a row under Gear (design AB)")
         self.assertEqual(b["band"]["cells"]["Gear"]["cls"], "rd rd--gear", "VTOL's amber is its row's, not Gear's")
-        b = self.seat_until(14, entity=e, vtol="DEPLOYED", gear="DEPLOYED")
+        b = self.seat_until(14, entity=e, cls=c, vtol="DEPLOYED", gear="DEPLOYED")
         self.assertEqual((b["band"]["cells"]["VTOL"]["v"], b["band"]["cells"]["VTOL"]["cls"]), ("Out", "rd__row rd--vtol"))
+        # The seat left and taken again with VTOL still out (TM-17): the row comes back with the band.
+        self.scene.stream.foot()
+        self.until("document.getElementById('band').getClientRects().length === 0", "on foot", 10)
+        b = self.seat_until(15, entity=e, cls=c, vtol="DEPLOYED", gear="DEPLOYED")
+        self.assertEqual(b["band"]["cells"]["VTOL"]["v"], "Out", "the row survives a seat change")
 
     # T135 (stage 6b-D): the lights and LAMP, as Flight is drawn, with no tone either way
     def test_lights_and_lamp_on_and_off(self):
@@ -4625,8 +4634,9 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
             self.assertAlmostEqual(g[cell]["t"], g[top]["t"], delta=0.5, msg="on the line of the cell beside it: %s %s" % (tag, g))
             return g
 
-        # a ship without VTOL: Gear one row, as wide as in the flex form
-        b = self.seat_until(751, entity="TEST_Golem_rows_%d" % int(time.time()), gear="RETRACTED")
+        # a ship without VTOL: Gear one row, as wide as in the flex form (the M80: a class whose VTOL no
+        # test here moves, as the service remembers every class whose VTOL moved, DECISIONS.md TM-17)
+        b = self.seat_until(751, cls="ORIG_m80", entity="TEST_M80_rows_%d" % int(time.time()), gear="RETRACTED")
         self.assertNotIn("VTOL", b["band"]["order"])
         for w, h, term in FOUR_SHAPES:
             self.shape(w, h, term)
