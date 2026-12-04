@@ -5,10 +5,12 @@ One file, standard library only. It does three jobs:
 
   hook      Run by Claude Code hooks (JSON on stdin). It measures how full a session's or a
             sub-agent's context is from the transcript, tells the agent at set lines, refuses
-            what the user's rules refuse (new sub-agents past the session's line, a seventh
-            running sub-agent, a sub-agent starting sub-agents, reading past a sub-agent's cap,
-            an over-long final report from a crew role, automatic compaction), and saves every
-            sub-agent's final report to a file.
+            what the user's rules refuse (new sub-agents past the session's line, more running
+            sub-agents than the crew limit, a sub-agent starting sub-agents, reading past a
+            sub-agent's cap, an over-long final report from a crew role, a write to the
+            implementation by an Architect or a Designer, a write in the repo outside the notes
+            folder by a Reviewer, automatic compaction), and saves every sub-agent's final
+            report to a file.
   queue     A small board of task files that several sessions can claim from without colliding.
   install   Copies this script, the sub-agent definitions and the settings into place
             (uninstall, check, status, crew and meter go with it).
@@ -37,26 +39,33 @@ ONE_M = 1_000_000
 SMALL = 200_000
 USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens",
               "output_tokens")
-# The two crew roles: sub-agent type -> (the model the role is written for, the alias the Agent
+# The four crew roles: sub-agent type -> (the model the role is written for, the alias the Agent
 # tool takes). A role is only ever read from the agent type Claude Code puts in the hook input.
-# Both run on Opus 5.5 since 2026-11-29, the user's rule; the Architect ran on Fable 5.2 until
-# then. The user may still ask for Fable by name, but an Agent call cannot show whose request it
-# carries, so role_mismatch refuses any other model for a crew role either way: Fable then runs
-# as the general-purpose type with the model named in the call (prompts/CLAUDE.md, *The crew
-# model*). table_window still knows Fable's window, for that and for a session the user starts
-# on it. `check` holds the model: line of each sub-agent definition, the source in
-# prompts/agents/ and the installed copy, to this table (model_line), since 2026-11-29: before,
-# a definition could name one model and this table another, as one did that day, and nothing
-# said so.
+# History, the user's rules: the Architect ran on Fable 5.2 until 2026-11-29; from then until
+# 2026-12-04 the crew was two types, the Architect and the Worker, both on Opus 5.5. Since
+# 2026-12-04 it is four: the Architect on Fable 5.2 again, the Worker, and two new types on Opus
+# 5.5, the Designer (the look of a page) and the Reviewer (reviews what was built against its
+# plan). All four at xhigh effort. The user may ask for another model by name, but an Agent call
+# cannot show whose request it carries, so role_mismatch refuses any other model for a crew role
+# either way: that member then runs as the general-purpose type with the model named in the call
+# (prompts/CLAUDE.md, *The crew model*). The aliases are the Agent tool's own model choices
+# [seen 2026-12-04: sonnet, opus, haiku, fable]. `check` holds the model: line of each sub-agent
+# definition, the source in prompts/agents/ and the installed copy, to this table (model_line),
+# since 2026-11-29: before, a definition could name one model and this table another, as one did
+# that day, and nothing said so.
 CREW_ROLES = {
-    "scbot-architect": ("claude-opus-5-5", "opus"),
+    "scbot-architect": ("claude-fable-5-2", "fable"),
+    "scbot-designer": ("claude-opus-5-5", "opus"),
     "scbot-worker": ("claude-opus-5-5", "opus"),
+    "scbot-reviewer": ("claude-opus-5-5", "opus"),
 }
 # The documented way to start a lead is to type one of these first (prompts/SCBOT-README.md).
 # It only names the prompt in `status` and lets the guard mention a model mismatch; nothing is
-# refused because of it. SCBOT-DASHBOARD.md is never typed: see DASHBOARD_KIND.
+# refused because of it, and a lead is never fenced like its crew type (crew_pre_tool runs only
+# inside a sub-agent). SCBOT-DASHBOARD.md is never typed: see DASHBOARD_KIND.
 PROMPT_FILES = {"SCBOT.md": "", "SCBOT-ARCHITECT.md": "scbot-architect",
-                "SCBOT-WORKER.md": "scbot-worker", "SCBOT-DASHBOARD.md": ""}
+                "SCBOT-DESIGNER.md": "scbot-designer", "SCBOT-WORKER.md": "scbot-worker",
+                "SCBOT-REVIEWER.md": "scbot-reviewer", "SCBOT-DASHBOARD.md": ""}
 # The dashboard's terminal panel runs a Claude Code session with prompts/SCBOT-DASHBOARD.md
 # appended to its system prompt, so nothing typed names a prompt file, and the panel ends that
 # program through a job object, so SessionEnd does not run (Session.stop -> winutil.end_job, read
@@ -72,11 +81,32 @@ DASHBOARD_PROMPT = "SCBOT-DASHBOARD.md"
 SUPERSEDED_NOTE = "superseded by a new dashboard conversation"
 # Every tool the hook can see that starts an agent.
 AGENT_TOOLS = ("Agent", "Task", "Workflow")
-# Paths (relative to the repo root) that are implementation. A sub-agent of type
-# scbot-architect plans and designs; it does not edit these with Write or Edit.
-ARCHITECT_NO_WRITE = ("MOZA.xml", "tools/*.py", "dashboard/scdash.py", "dashboard/scdash/*",
-                      "dashboard/web/*", "dashboard/tests/*", "dashboard/reference/*.py",
-                      "cards/*", "reference/*")
+# Paths (relative to the repo root, or to a worktree's) that are implementation. A sub-agent of
+# a type in NO_IMPLEMENTATION does not edit these with Write, Edit, MultiEdit or NotebookEdit
+# (implementation_block): the Architect, and since 2026-12-04 the Designer.
+IMPLEMENTATION = ("MOZA.xml", "tools/*.py", "dashboard/scdash.py", "dashboard/scdash/*",
+                  "dashboard/web/*", "dashboard/tests/*", "dashboard/reference/*.py",
+                  "cards/*", "reference/*")
+# Type -> (the role's name, what its output is, what to do instead), for the refusal.
+NO_IMPLEMENTATION = {
+    "scbot-architect": ("Architect", "research notes, plans and briefs",
+                        "Write the change as a plan or as a brief for a Worker instead."),
+    "scbot-designer": ("Designer", "design files, mockups and captures",
+                       "Put your mockups and captures under a design/ folder (the one your "
+                       "brief gives you): the page itself is a Worker's, so describe the change "
+                       "in your design notes and your report instead."),
+}
+# A sub-agent of this type changes nothing in the repo (reviewer_block, since 2026-12-04): a
+# reviewer reports what it finds and does not fix it. Only the notes folder of the main checkout,
+# .claude/scbot/notes/, stays open to its write tools, for its notes. The rest of .claude/scbot/
+# is refused like any other path in the repo: bin/scbot.py is the installed guard every hook
+# runs, and state/, queue/, reports/ and installed.json are the guard's own records. The guard
+# saves a sub-agent's report itself (handback, on_subagent_stop): that is this hook writing, not
+# a write tool of the agent's, so the fence does not touch it. Until review T245 (2026-12-04,
+# finding F1) all of .claude/scbot/ was open. Commands stay open, as for every type: the fence
+# catches a slip, it is not a wall.
+REVIEWER = "scbot-reviewer"
+REVIEWER_OPEN = ".claude/scbot/notes/"
 
 # What stays open once a line is passed. Every tool not listed is refused in that state. "any"
 # means the call is open whatever it touches. "own" (a sub-agent) means only its own notes
@@ -1365,8 +1395,8 @@ def on_session_start(inp):
 def prompt_file_of(prompt):
     """The role prompt a lead was started with: the first thing typed is `@<file>` (the guide's
     way to start one). Anything else names none. A name somewhere inside a prompt never counts."""
-    found = re.match(r"\s*@(?:\./)?(?:prompts[/\\])?(SCBOT(?:-ARCHITECT|-WORKER)?\.md)\b",
-                     prompt or "")
+    found = re.match(r"\s*@(?:\./)?(?:prompts[/\\])?"
+                     r"(SCBOT(?:-ARCHITECT|-DESIGNER|-WORKER|-REVIEWER)?\.md)\b", prompt or "")
     return found.group(1) if found else ""
 
 
@@ -1490,9 +1520,19 @@ def fold_path(raw):
     return text
 
 
-def repo_path(raw, cwd=None):
+# What the fences (implementation_block, reviewer_block) do not fold, on purpose. Windows accepts
+# spellings of a path in the repo that repo_path takes as outside it, so both fences let them
+# through: an 8.3 short name (C:/PROGRA~1/...), the //?/C:/... prefix, and an admin share
+# (//localhost/c$/...). The implementation fence also lets through a name Windows trims or reads
+# as a stream of the same file: a trailing dot (MOZA.xml.) and an alternate data stream
+# (tools/scbot.py::$DATA); the Reviewer's fence refuses those two, since they are still in the
+# repo [seen 2026-12-04, review T245 and a probe of this function]. The fences are for an agent
+# that means well and slips, and commands stay open to every type anyway, so these are not
+# folded: do not take a fence to be a wall.
+def repo_path(raw, cwd=None, strip_worktree=True):
     """A tool's file path relative to the repo root (or to its worktree), lower case with
-    forward slashes; None for a path outside the repo."""
+    forward slashes; None for a path outside the repo. With strip_worktree False a path in a
+    worktree keeps its .claude/worktrees/<name>/ prefix: relative to the main checkout."""
     text = fold_path(raw)
     if not text:
         return None
@@ -1503,25 +1543,53 @@ def repo_path(raw, cwd=None):
         if text.startswith(root + "/"):
             text = text[len(root) + 1:]
             parts = text.split("/")
-            if len(parts) > 3 and parts[0] == ".claude" and parts[1] == "worktrees":
+            if strip_worktree and len(parts) > 3 and parts[0] == ".claude" and \
+                    parts[1] == "worktrees":
                 text = "/".join(parts[3:])
             return text
     return None
 
 
-def architect_write_block(tool, tool_input, cwd=None):
-    if tool not in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+def written_path(tool, tool_input):
+    """The file a write tool's call would change, as given; "" for any other tool."""
+    if tool not in WRITE_TOOLS:
+        return ""
+    return tool_input.get("file_path") or tool_input.get("notebook_path") or ""
+
+
+def implementation_block(kind, tool, tool_input, cwd=None):
+    """The refusal when a sub-agent of a type in NO_IMPLEMENTATION would change a file of
+    IMPLEMENTATION, in the repo or in a worktree; None otherwise."""
+    if kind not in NO_IMPLEMENTATION:
         return None
-    path = repo_path(tool_input.get("file_path") or tool_input.get("notebook_path"), cwd)
+    path = repo_path(written_path(tool, tool_input), cwd)
     if not path:
         return None
     from fnmatch import fnmatchcase
-    for pattern in ARCHITECT_NO_WRITE:
+    role, output, instead = NO_IMPLEMENTATION[kind]
+    for pattern in IMPLEMENTATION:
         if fnmatchcase(path, pattern.lower()):
-            return ("%s is part of the implementation, and the Architect role does not change "
-                    "it (the user's rule: its output is plans, designs, mockups and reviews). "
-                    "Write the change as a plan or as a brief for a Worker instead." % path)
+            return ("%s is part of the implementation, and the %s role does not change it (the "
+                    "user's rule: its output is %s). %s" % (path, role, output, instead))
     return None
+
+
+def reviewer_block(kind, tool, tool_input, cwd=None):
+    """The refusal when a sub-agent of type REVIEWER would change a file in the repo, a worktree
+    under .claude/worktrees/ included; None for a path under REVIEWER_OPEN (the main checkout's
+    notes folder), a path outside the repo, another type or another tool. The refusal names the
+    notes folder by its absolute path: a reviewer refused in a worktree's own .claude/scbot/
+    would otherwise be sent to the folder it just tried (review T245, finding F5)."""
+    if kind != REVIEWER:
+        return None
+    path = repo_path(written_path(tool, tool_input), cwd, strip_worktree=False)
+    if not path or path.startswith(REVIEWER_OPEN):
+        return None
+    return ("%s is in the repo, and the Reviewer role changes nothing in the repo (the user's "
+            "rule: a reviewer reports what it finds and does not fix it). Put probes, test "
+            "checkouts and mutated copies in your scratchpad, outside the repo, your notes "
+            "under %s (the main checkout's notes folder, in the folder your brief names), and "
+            "the change you want made in your report." % (path, NOTES.as_posix() + "/"))
 
 
 def is_note_path(raw, cwd=None):
@@ -1688,10 +1756,11 @@ def crew_pre_tool(inp, record, bare, tool, tool_input):
     if tool == "SendMessage" and finished_member(record, tool_input.get("to")):
         return out_deny("A message to a finished sub-agent starts it running again, and a "
                         "sub-agent does not start sub-agents (the user's rule). Ask your lead.")
-    if str(inp.get("agent_type") or "") == "scbot-architect":
-        blocked = architect_write_block(tool, tool_input, inp.get("cwd"))
-        if blocked:
-            return out_deny(blocked)
+    kind = str(inp.get("agent_type") or "")
+    blocked = implementation_block(kind, tool, tool_input, inp.get("cwd")) or \
+        reviewer_block(kind, tool, tool_input, inp.get("cwd"))
+    if blocked:
+        return out_deny(blocked)
     seen = crew_dir(record["id"]) / ("%s.seen" % bare)
     if now() - mtime(seen) > 60:
         set_marker(seen, now())
@@ -1782,8 +1851,8 @@ def lead_pre_tool(inp, record, tool, tool_input):
                 and pct is not None and pct >= FORK_MAX:
             return out_deny(
                 "A fork starts with this whole conversation, so it would begin at about %.0f%% "
-                "of its context against a cap of %d%%. Start a scbot-worker or scbot-architect "
-                "with a written brief instead." % (pct, CREW_LIMIT))
+                "of its context against a cap of %d%%. Start a crew member (%s) with a written "
+                "brief instead." % (pct, CREW_LIMIT, ", ".join(CREW_ROLES)))
         wrong = role_mismatch(tool_input) if tool != "Workflow" else None
         if wrong:
             return out_deny(wrong)
@@ -3034,6 +3103,7 @@ def cmd_check(args):
 
     line(sha_text(base / "bin" / "scbot.py") == sha_text(source / "tools" / "scbot.py"),
          "installed guard matches tools/scbot.py")
+    named = set()
     for src in sorted((source / "prompts" / "agents").glob("scbot-*.md")):
         installed = root / ".claude" / "agents" / src.name
         line(sha_text(installed) == sha_text(src),
@@ -3043,6 +3113,16 @@ def cmd_check(args):
         line(*model_line(src, "prompts/agents/" + src.name))
         if installed.is_file():
             line(*model_line(installed, ".claude/agents/" + src.name))
+        keys, _ = frontmatter(src)
+        named.add(((keys or {}).get("name") or [src.stem])[0])
+    # A crew type with no definition. The loop above walks the definition files, so it said
+    # nothing about a type of CREW_ROLES whose file is missing, and check passed (review T245,
+    # finding F3). The type is the definition's name: line, else its file name, as in
+    # model_line (a file with no frontmatter to read counts by its file name, and fails its
+    # model line). A type whose source is there and whose installed copy is not already fails
+    # the line "is installed and current" above (sha_text of a missing file is None).
+    for kind in sorted(CREW_ROLES):
+        line(kind in named, "crew type %s has a sub-agent definition in prompts/agents/" % kind)
     files = {"project local": root / ".claude" / "settings.local.json",
              "project": root / ".claude" / "settings.json",
              "user": home / ".claude" / "settings.json"}
@@ -3125,7 +3205,8 @@ USAGE = """usage: python tools/scbot.py <command>
                                         free the slot of a sub-agent that has really ended (one
                                         active in the last 5 minutes only with --force)
   queue list [--all]                    the work queue
-  queue add --title T [--role architect|worker] [--files a,b] [--after T001] [--session L]
+  queue add --title T [--role architect|designer|worker|reviewer] [--files a,b] [--after T001]
+            [--session L]
   queue show|claim|note|handover|block|unblock|done|drop <id> [--session L] ...
   close --session LABEL --note "TEXT"   close a session (TEXT is the closing note itself, a
                                         line or two) and hand over its claimed tasks

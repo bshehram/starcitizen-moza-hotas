@@ -864,24 +864,35 @@ class Lead(Sandbox):
         self.assertTrue(self.denied(self.tool("SendMessage", to="a3", message="more")))
 
     def test_each_role_runs_on_its_own_model_and_effort(self):
-        # Both roles on Opus 5.5 at xhigh since 2026-11-29 (the user's rule); the Architect was
-        # on Fable 5.2 until then.
-        self.assertEqual(scbot.CREW_ROLES, {"scbot-architect": (OPUS, "opus"),
-                                            "scbot-worker": (OPUS, "opus")})
+        # The user's rules: two types, both on Opus 5.5 at xhigh, from 2026-11-29 to 2026-12-04
+        # (the Architect was on Fable 5.2 until then). Since 2026-12-04 four types: the
+        # Architect on Fable 5.2, the Designer, the Worker and the Reviewer on Opus 5.5, all at
+        # xhigh. Changed on purpose in T244: this pinned both types to Opus.
+        self.assertEqual(scbot.CREW_ROLES, {"scbot-architect": (FABLE, "fable"),
+                                            "scbot-designer": (OPUS, "opus"),
+                                            "scbot-worker": (OPUS, "opus"),
+                                            "scbot-reviewer": (OPUS, "opus")})
         self.transcript("s1", 100_000)
         ok = [dict(subagent_type="scbot-architect"),
-              dict(subagent_type="scbot-architect", model="opus"),
-              dict(subagent_type="scbot-architect", model=OPUS, effort="xhigh"),
-              dict(subagent_type="scbot-worker", model="opus", effort="xhigh"),
-              dict(subagent_type="scbot-worker", model=OPUS),
+              dict(subagent_type="scbot-architect", model="fable"),
+              dict(subagent_type="scbot-architect", model=FABLE, effort="xhigh"),
               dict(subagent_type="general-purpose", model="haiku"),
+              dict(subagent_type="general-purpose", model="opus"),
               dict(subagent_type="general-purpose", model="fable")]
-        bad = [dict(subagent_type="scbot-architect", model="fable"),
-               dict(subagent_type="scbot-architect", model=FABLE),
+        bad = [dict(subagent_type="scbot-architect", model="opus"),
+               dict(subagent_type="scbot-architect", model=OPUS),
                dict(subagent_type="scbot-architect", model="sonnet"),
-               dict(subagent_type="scbot-architect", effort="high"),
-               dict(subagent_type="scbot-worker", model="fable"),
-               dict(subagent_type="scbot-worker", effort="high")]
+               dict(subagent_type="scbot-architect", effort="high")]
+        for kind in ("scbot-designer", "scbot-worker", "scbot-reviewer"):
+            ok += [dict(subagent_type=kind), dict(subagent_type=kind, model="opus"),
+                   dict(subagent_type=kind, model=OPUS, effort="xhigh")]
+            bad += [dict(subagent_type=kind, model="fable"), dict(subagent_type=kind, model=FABLE),
+                    dict(subagent_type=kind, model="sonnet"), dict(subagent_type=kind, effort="high")]
+        # Every effort but xhigh is refused, above it as below it (review T245, finding F2: its
+        # mutation M08, max let through, passed the suite).
+        for kind in scbot.CREW_ROLES:
+            bad += [dict(subagent_type=kind, effort="max"), dict(subagent_type=kind, effort="low"),
+                    dict(subagent_type=kind, model=scbot.CREW_ROLES[kind][1], effort="max")]
         for n, call in enumerate(ok):          # each start's slot is let go after its call
             token = "t%d" % n
             self.assertIsNone(self.tool("Agent", prompt="p", tool_use_id=token, **call), call)
@@ -890,28 +901,43 @@ class Lead(Sandbox):
         for call in bad:
             self.assertTrue(self.denied(self.tool("Agent", prompt="p", **call)), call)
 
-    def test_an_architect_asked_for_on_fable_is_refused_and_told_why(self):
-        # The user may still ask for Fable by name, but the Agent call does not show whose
+    def test_a_crew_type_asked_for_on_another_model_is_refused_and_told_why(self):
+        # The user may ask for another model by name, but the Agent call does not show whose
         # request it carries, so the guard refuses it for a crew type either way and names the
-        # model to use. Fable then runs as the general-purpose type, which the guard lets by.
+        # model to use. That member then runs as the general-purpose type, which the guard lets
+        # by. Changed on purpose in T244: this was the Architect asked for on Fable, refused
+        # while the Architect was held to Opus.
         self.transcript("s1", 100_000)
-        for asked in ("fable", FABLE):
-            result = self.tool("Agent", prompt="p", subagent_type="scbot-architect", model=asked)
-            self.assertTrue(self.denied(result), asked)
-            said = self.reason(result)
-            self.assertIn("scbot-architect role runs on %s only" % OPUS, said)
-            self.assertIn("model '%s'" % asked, said)
-            self.assertIn("Leave `model` out", said)
-            self.assertNotIn("claude-fable-5-2 only", said)
+        cases = [("scbot-architect", ("opus", OPUS), FABLE),
+                 ("scbot-designer", ("fable", FABLE), OPUS),
+                 ("scbot-reviewer", ("fable", FABLE), OPUS)]
+        # The Task tool starts an agent as Agent does, so it is held the same way (review T245,
+        # finding F2: its mutation M18, the rule checked for Agent alone, passed the suite).
+        for tool in ("Agent", "Task"):
+            for kind, asked_for, model in cases + [("scbot-worker", ("fable", FABLE), OPUS)]:
+                for asked in asked_for:
+                    result = self.tool(tool, prompt="p", subagent_type=kind, model=asked)
+                    self.assertTrue(self.denied(result), (tool, kind, asked))
+                    said = self.reason(result)
+                    self.assertIn("%s role runs on %s only" % (kind, model), said)
+                    self.assertIn("model '%s'" % asked, said)
+                    self.assertIn("Leave `model` out", said)
+            said = self.reason(self.tool(tool, prompt="p", subagent_type="scbot-reviewer",
+                                         effort="max"))
+            self.assertIn("scbot-reviewer role runs at xhigh effort only", said, tool)
         self.assertEqual(self.running(), 0)             # a refused start holds no slot
         self.assertIsNone(self.tool("Agent", prompt="p", subagent_type="general-purpose",
-                                    model=FABLE))
+                                    model=OPUS))
 
     def test_a_fork_is_refused_from_40_exactly(self):
         self.transcript("s1", 399_999)
         self.assertIsNone(self.tool("Agent", subagent_type="fork", prompt="p"))
         self.transcript("s2", 400_000)
-        self.assertTrue(self.denied(self.tool("Agent", "s2", subagent_type="fork", prompt="p")))
+        refused = self.tool("Agent", "s2", subagent_type="fork", prompt="p")
+        self.assertTrue(self.denied(refused))
+        # It names what to start instead: one of the four crew types (T244).
+        for kind in ("scbot-architect", "scbot-designer", "scbot-worker", "scbot-reviewer"):
+            self.assertIn(kind, self.reason(refused))
 
     def test_the_defaults_are_the_users_figures(self):
         # The user, 2026-12-04: eight running at once; a crew member's line at 45 (never past
@@ -1253,6 +1279,172 @@ class Crew(Sandbox):
                              agent_type="scbot-architect", file_path="%s/%s" % (root, path))))
         self.assertFalse(self.denied(self.tool("Write", agent="a2", agent_type="scbot-worker",
                                                file_path=root + "/tools/gamedata.py")))
+        said = self.reason(self.tool("Write", agent="a1", agent_type="scbot-architect",
+                                     file_path=root + "/MOZA.xml"))
+        self.assertIn("the Architect role does not change it", said)
+        self.assertIn("brief for a Worker", said)
+
+    # The fences of 2026-12-04 (T244): the Designer is kept off the implementation as the
+    # Architect is, and the Reviewer off the whole repo but .claude/scbot/notes/ (all of
+    # .claude/scbot/ until review T245, finding F1).
+    FENCED = ["tools/gamedata.py", "MOZA.xml", "dashboard/scdash/service.py",
+              "dashboard/web/app.js", ".claude/worktrees/agent-x/dashboard/web/style.css",
+              "cards/MOZA_MTQ_ref.svg", "reference/SC_KEYBINDS_DATABASE_v4.10.md",
+              "Tools/GameData.py", "dashboard/tests/test_rig.py", "dashboard/scdash.py"]
+
+    def test_the_designer_does_not_edit_the_implementation(self):
+        self.transcript("s1", 100_000)
+        root = self.root.as_posix()
+        for path in self.FENCED:
+            for tool, field in (("Write", "file_path"), ("Edit", "file_path"),
+                                ("MultiEdit", "file_path"), ("NotebookEdit", "notebook_path")):
+                result = self.tool(tool, agent="d1", agent_type="scbot-designer",
+                                   **{field: "%s/%s" % (root, path)})
+                self.assertTrue(self.denied(result), (tool, path))
+        said = self.reason(self.tool("Write", agent="d1", agent_type="scbot-designer",
+                                     file_path=root + "/dashboard/web/style.css"))
+        self.assertIn("dashboard/web/style.css is part of the implementation", said)
+        self.assertIn("the Designer role does not change it", said)
+        self.assertIn("design/ folder", said)
+        self.assertIn("a Worker's", said)
+        self.assertNotIn("Architect", said)
+        self.assertTrue(self.denied(self.tool("Edit", agent="d1", agent_type="scbot-designer",
+                                              file_path="dashboard\\web\\index.html")))
+        allowed = ["dashboard/design/modes/mockup.html", "dashboard/design/modes/shot.png",
+                   ".claude/scbot/notes/T001/NOTES.md", "dashboard/DECISIONS.md"]
+        for path in allowed:
+            self.assertFalse(self.denied(self.tool("Write", agent="d1", agent_type="scbot-designer",
+                                                   file_path="%s/%s" % (root, path))), path)
+        outside = (self.home / "scratch" / "tools" / "x.py").as_posix()
+        self.assertFalse(self.denied(self.tool("Write", agent="d1", agent_type="scbot-designer",
+                                               file_path=outside)))
+        for tool, extra in (("Read", dict(file_path=root + "/MOZA.xml")),
+                            ("Bash", dict(command="python tools/regen_cards.py"))):
+            self.assertFalse(self.denied(self.tool(tool, agent="d1", agent_type="scbot-designer",
+                                                   **extra)), tool)
+
+    def test_the_implementation_fence_reads_a_relative_path_from_the_calls_cwd(self):
+        # Review T245, finding F2 (its mutation M04, the fence handed no cwd, passed the suite):
+        # a relative path is the call's cwd joined to it, not the repo root joined to it.
+        self.transcript("s1", 100_000)
+
+        def write(kind, cwd, path):
+            return self.hook("PreToolUse", agent_id="x1", agent_type=kind, cwd=str(cwd),
+                             tool_name="Write", tool_input={"file_path": path})
+        scratch = self.home / "scratch"
+        for kind in ("scbot-designer", "scbot-architect"):
+            # Outside the repo: open, though the same name at the root is implementation.
+            for path in ("tools/scbot.py", "MOZA.xml", "dashboard\\web\\app.js"):
+                self.assertFalse(self.denied(write(kind, scratch, path)), (kind, path))
+            # Inside it, from a subfolder or a worktree: the cwd decides what the path is.
+            for cwd, path in ((self.root / "dashboard", "web/app.js"),
+                              (self.root / "dashboard", "scdash.py"),
+                              (self.root / "dashboard" / "web", "../scdash/service.py"),
+                              (self.root / ".claude/worktrees/T1", "MOZA.xml"),
+                              (self.root / ".claude/worktrees/T1/tools", "scbot.py")):
+                said = self.reason(write(kind, cwd, path))
+                self.assertIn("is part of the implementation", said, (kind, cwd, path))
+            # And a path that is implementation only from the root is open from a subfolder.
+            for cwd, path in ((self.root / "dashboard", "tools/scbot.py"),
+                              (self.root / "prompts", "MOZA.xml")):
+                self.assertFalse(self.denied(write(kind, cwd, path)), (kind, cwd, path))
+
+    def test_the_reviewer_changes_nothing_in_the_repo(self):
+        self.transcript("s1", 100_000)
+        root = self.root.as_posix()
+        blocked = self.FENCED + [
+            "README.md", "prompts/SCBOT-WORKER.md", "dashboard/design/modes/mockup.html",
+            "dashboard/DECISIONS.md", ".claude/settings.json", ".claude/agents/scbot-reviewer.md",
+            ".claude/worktrees/T1/tools/scbot.py", ".claude/worktrees/T1/README.md",
+            ".claude/worktrees/T1/.claude/scbot/notes/T1/NOTES.md",     # a worktree's own copy
+            ".claude/scbot/../../MOZA.xml", ".claude/scbotx/notes.md", ".claude/scbot",
+            # The rest of .claude/scbot/ (review T245, finding F1): the installed guard every
+            # hook runs, the guard's records, the queue, the saved reports.
+            ".claude/scbot/bin/scbot.py", ".claude/scbot/BIN/scbot.py",
+            ".claude/scbot/state/s1/session.json", ".claude/scbot/queue/T1.md",
+            ".claude/scbot/reports/SCBOT-1/r1.md", ".claude/scbot/installed.json",
+            ".claude/scbot/guard.log", ".claude/scbot/notes", ".claude/scbot/notesx/a.md",
+            ".claude/scbot/notes/../bin/scbot.py"]
+        for path in blocked:
+            for tool, field in (("Write", "file_path"), ("Edit", "file_path"),
+                                ("MultiEdit", "file_path"), ("NotebookEdit", "notebook_path")):
+                result = self.tool(tool, agent="r1", agent_type="scbot-reviewer",
+                                   **{field: "%s/%s" % (root, path)})
+                self.assertTrue(self.denied(result), (tool, path))
+        said = self.reason(self.tool("Write", agent="r1", agent_type="scbot-reviewer",
+                                     file_path=root + "/README.md"))
+        notes = self.root.as_posix() + "/.claude/scbot/notes/"
+        for part in ("readme.md is in the repo", "the Reviewer role changes nothing in the repo",
+                     "does not fix it", "scratchpad", "in your report",
+                     "your notes under %s (the main checkout's notes folder" % notes):
+            self.assertIn(part, said)
+        # Refused in a worktree's own .claude/scbot/, it is sent to the main checkout's notes
+        # folder by its absolute path, not to ".claude/scbot/", where it just tried (finding F5).
+        own = root + "/.claude/worktrees/T1/.claude/scbot/notes/a.md"
+        said = self.reason(self.tool("Write", agent="r1", agent_type="scbot-reviewer",
+                                     file_path=own))
+        self.assertIn("your notes under %s " % notes, said)
+        self.assertEqual(notes, scbot.NOTES.as_posix() + "/")
+        for relative in ("tools\\scbot.py", "README.md", "./dashboard/web/app.js"):
+            self.assertTrue(self.denied(self.tool("Edit", agent="r1", agent_type="scbot-reviewer",
+                                                  file_path=relative)), relative)
+        allowed = [".claude/scbot/notes/T001/NOTES.md", ".claude/scbot/notes/agent-r1/x.md",
+                   ".Claude/SCBOT/notes/T001/a.md", ".claude/scbot/notes/a.md"]
+        for path in allowed:
+            for tool, field in (("Write", "file_path"), ("Edit", "file_path"),
+                                ("NotebookEdit", "notebook_path")):
+                self.assertFalse(self.denied(self.tool(
+                    tool, agent="r1", agent_type="scbot-reviewer",
+                    **{field: "%s/%s" % (root, path)})), (tool, path))
+        self.assertFalse(self.denied(self.tool("Write", agent="r1", agent_type="scbot-reviewer",
+                                               file_path=".claude/scbot/notes/T001/b.md")))
+        # Outside the repo: the scratchpad, a frozen copy, memory.
+        outside = [self.home / "scratch" / "T1" / "export" / "MOZA.xml",
+                   self.home / ".claude/projects/p/memory/notes.md",
+                   Path(self.tmp.name) / "repo-copy" / "tools" / "scbot.py"]
+        for path in outside:
+            self.assertFalse(self.denied(self.tool("Write", agent="r1", agent_type="scbot-reviewer",
+                                                   file_path=path.as_posix())), path)
+        scratch = self.home / "scratch"
+        self.assertFalse(self.denied(self.hook(
+            "PreToolUse", agent_id="r1", agent_type="scbot-reviewer", cwd=str(scratch),
+            tool_name="Write", tool_input={"file_path": "tools/scbot.py"})))
+        # Reading, searching, commands and the report stay open.
+        for tool, extra in (("Read", dict(file_path=root + "/MOZA.xml")),
+                            ("Grep", dict(pattern="x", path=root)),
+                            ("Bash", dict(command="python tools/test_scbot.py")),
+                            ("PowerShell", dict(command="git diff")),
+                            ("SubagentHandback", dict(message="findings"))):
+            self.assertFalse(self.denied(self.tool(tool, agent="r1", agent_type="scbot-reviewer",
+                                                   **extra)), tool)
+        # The guard saves the report itself, under reports/, which the Reviewer's own write
+        # tools may not touch (finding F1): the hook writing is not the agent's Write call.
+        report = self.root / ".claude/scbot/reports/SCBOT-1/r1.md"
+        self.assertEqual(report.read_text(encoding="utf-8"), "findings")
+        self.start("r2", kind="scbot-reviewer")
+        self.assertIsNone(self.stop("r2", kind="scbot-reviewer", message="closing findings"))
+        self.assertEqual((report.parent / "r2.md").read_text(encoding="utf-8"),
+                         "closing findings")
+        # The other types are not held to it.
+        for kind in ("scbot-worker", "scbot-designer", "scbot-architect", "general-purpose"):
+            self.assertFalse(self.denied(self.tool("Write", agent="x1", agent_type=kind,
+                                                   file_path=root + "/README.md")), kind)
+
+    def test_a_fault_in_a_fence_lets_the_call_through(self):
+        # The guard fails open (T244: the new fences too).
+        self.transcript("s1", 100_000)
+        self.errors_ok = True
+        real = scbot.repo_path
+
+        def broken(*_args, **_kwargs):
+            raise RuntimeError("fence fault")
+        scbot.repo_path = broken
+        self.addCleanup(setattr, scbot, "repo_path", real)
+        root = self.root.as_posix()
+        for kind in ("scbot-reviewer", "scbot-designer", "scbot-architect"):
+            self.assertFalse(self.denied(self.tool("Write", agent="f1", agent_type=kind,
+                                                   file_path=root + "/MOZA.xml")), kind)
+        self.assertIn("fence fault", self.log())
 
     @unittest.skipUnless(WINDOWS, "/c/... is a drive only on Windows")
     def test_the_fence_knows_the_shell_spelling_of_a_drive(self):
@@ -1265,6 +1457,12 @@ class Crew(Sandbox):
         self.assertFalse(self.denied(self.tool("Write", agent="a1", agent_type="scbot-architect",
                                                file_path=shell + "/dashboard/PLAN.md")))
         self.assertEqual(scbot.repo_path(shell + "/MOZA.xml"), "moza.xml")
+        # The Reviewer's fence reads the same spelling (T244).
+        for path in ("MOZA.xml", "dashboard/PLAN.md", ".claude/worktrees/T1/README.md"):
+            self.assertTrue(self.denied(self.tool("Write", agent="r1", agent_type="scbot-reviewer",
+                                                  file_path="%s/%s" % (shell, path))), path)
+        self.assertFalse(self.denied(self.tool("Write", agent="r1", agent_type="scbot-reviewer",
+                                               file_path=shell + "/.claude/scbot/notes/x.md")))
 
 
 # ============================================================================================
@@ -1572,6 +1770,22 @@ class Reports(Sandbox):
         self.assertIsNone(self.stop("a1", message="closing words"))
         self.assertEqual(len((reports / "a1.md").read_text()), 6000)
 
+    def test_the_new_crew_types_have_the_length_rule_and_its_notice(self):
+        # T244: the rule and the start notice go by CREW_ROLES, so the two types of 2026-12-04
+        # get them with no code of their own.
+        self.transcript("s1", 100_000)
+        reports = self.root / ".claude/scbot/reports/SCBOT-1"
+        for n, kind in enumerate(("scbot-designer", "scbot-reviewer")):
+            one, two = "h%d" % n, "s%d" % n
+            self.assertIn("6,000 characters", self.context(self.start(one, kind=kind)), kind)
+            self.assertTrue(self.denied(self.tool("SubagentHandback", agent=one, agent_type=kind,
+                                                  message="z" * 6001)), kind)
+            self.assertEqual(len((reports / ("%s.full.md" % one)).read_text()), 6001)
+            self.assertIsNone(self.tool("SubagentHandback", agent=one, agent_type=kind,
+                                        message="y" * 6000))
+            self.start(two, kind=kind)
+            self.assertEqual(self.stop(two, kind=kind, message="w" * 7000)["decision"], "block")
+
     def test_other_agent_types_have_no_length_rule(self):
         self.transcript("s1", 100_000)
         self.start("e1", kind="Explore")
@@ -1647,32 +1861,79 @@ class Sessions(Sandbox):
             self.assertFalse(self.denied(self.tool("Write", "c",
                                                    file_path=self.root.as_posix() + "/" + f)))
         self.assertEqual(self.session("c")["prompt_file"], "SCBOT.md")
-        self.transcript("d", 100_000, FABLE)
+        # Changed on purpose in T244: "d" was on Fable and told its prompt is written for Opus.
+        self.transcript("d", 100_000, OPUS)
         said = self.context(self.hook("UserPromptSubmit", "d",
                                       prompt="@prompts/SCBOT-ARCHITECT.md design the page"))
-        self.assertIn("written for claude-opus-5-5", said)
+        self.assertIn("written for claude-fable-5-2", said)
         self.assertFalse(self.denied(self.tool("Write", "d",
                                                file_path=self.root.as_posix() + "/tools/x.py")))
+        # Nor a Designer or a Reviewer lead (T244): their fences hold for the sub-agent types.
+        for sid, prompt in (("g", "@prompts/SCBOT-DESIGNER.md draw the page"),
+                            ("r", "@prompts/SCBOT-REVIEWER.md review T1")):
+            self.transcript(sid, 100_000, OPUS)
+            self.hook("UserPromptSubmit", sid, prompt=prompt)
+            self.assertEqual(self.session(sid)["prompt_file"], prompt[9:prompt.index(" ")])
+            for f in ("MOZA.xml", "tools/x.py", "dashboard/web/app.js", "README.md",
+                      ".claude/worktrees/T1/tools/x.py"):
+                self.assertFalse(self.denied(self.tool(
+                    "Write", sid, file_path=self.root.as_posix() + "/" + f)), (sid, f))
         self.transcript("e", 100_000, OPUS)
         self.hook("UserPromptSubmit", "e", prompt="hi")
         self.hook("UserPromptSubmit", "e", prompt="read prompts/SCBOT-WORKER.md please")
         self.assertEqual(self.session("e")["prompt_file"], "")
 
+    def test_only_a_prompt_that_starts_with_a_whole_file_name_names_it(self):
+        # Review T245, finding F2: its mutations M10 (the file found anywhere in the prompt)
+        # and M09 (the name's end not checked) passed the suite.
+        none = ["please read @prompts/SCBOT-REVIEWER.md", "go: @SCBOT-ARCHITECT.md",
+                "x @SCBOT.md", "@SCBOT-REVIEWER.mdx", "@prompts/SCBOT-DESIGNER.mdown review",
+                "@SCBOT-WORKER.md_old", "@SCBOT-REVIEWER.md2", "@prompts/SCBOT-ARCHITECTS.md"]
+        for prompt in none:
+            self.assertEqual(scbot.prompt_file_of(prompt), "", prompt)
+        named = {"@prompts/SCBOT-REVIEWER.md": "SCBOT-REVIEWER.md",
+                 "  @SCBOT-REVIEWER.md review T1": "SCBOT-REVIEWER.md",
+                 "@./prompts/SCBOT-DESIGNER.md, then draw": "SCBOT-DESIGNER.md",
+                 "@prompts\\SCBOT-ARCHITECT.md\nplan it": "SCBOT-ARCHITECT.md",
+                 "@SCBOT.md": "SCBOT.md"}
+        for prompt, name in named.items():
+            self.assertEqual(scbot.prompt_file_of(prompt), name, prompt)
+        # Through the hook: such a session names no prompt, and its model is not compared.
+        for n, prompt in enumerate(("please read @prompts/SCBOT-REVIEWER.md",
+                                    "@SCBOT-REVIEWER.mdx")):
+            sid = "p%d" % n
+            self.transcript(sid, 100_000, FABLE)
+            said = self.context(self.hook("UserPromptSubmit", sid, prompt=prompt))
+            self.assertEqual(self.session(sid)["prompt_file"], "", prompt)
+            self.assertNotIn("written for", said, prompt)
+
     def test_a_lead_started_on_a_role_prompt_is_told_when_its_model_is_not_the_roles(self):
-        # Since 2026-11-29 both roles are written for Opus 5.5 at xhigh. A lead's model is the
+        # Since 2026-12-04 the Architect's prompt is written for Fable 5.2 and the Designer's,
+        # the Worker's and the Reviewer's for Opus 5.5, all at xhigh (from 2026-11-29 both
+        # roles were written for Opus; changed on purpose in T244). A lead's model is the
         # user's choice in the client, so the guard only says so, and only for a role prompt.
-        cases = [("a1", FABLE, "@prompts/SCBOT-ARCHITECT.md design the page", True),
-                 ("a2", FABLE, "@SCBOT-ARCHITECT.md", True),
-                 ("w1", FABLE, "@prompts/SCBOT-WORKER.md fix the test", True),
-                 ("a3", OPUS, "@prompts/SCBOT-ARCHITECT.md design the page", False),
-                 ("a4", OPUS + "[1m]", "@prompts/SCBOT-ARCHITECT.md", False),
-                 ("w2", OPUS, "@prompts/SCBOT-WORKER.md", False),
-                 ("s0", FABLE, "@SCBOT.md", False)]
+        cases = [("a1", OPUS, "@prompts/SCBOT-ARCHITECT.md design the page", FABLE),
+                 ("a2", OPUS, "@SCBOT-ARCHITECT.md", FABLE),
+                 ("a3", FABLE, "@prompts/SCBOT-ARCHITECT.md design the page", None),
+                 ("a4", FABLE + "[1m]", "@prompts/SCBOT-ARCHITECT.md", None),
+                 ("w1", FABLE, "@prompts/SCBOT-WORKER.md fix the test", OPUS),
+                 ("w2", OPUS, "@prompts/SCBOT-WORKER.md", None),
+                 ("d1", FABLE, "@prompts/SCBOT-DESIGNER.md draw the page", OPUS),
+                 ("d2", FABLE, "@SCBOT-DESIGNER.md", OPUS),
+                 ("d3", OPUS, "@./prompts/SCBOT-DESIGNER.md", None),
+                 ("r1", FABLE, "@prompts\\SCBOT-REVIEWER.md review T1", OPUS),
+                 ("r2", FABLE, "@SCBOT-REVIEWER.md", OPUS),
+                 ("r3", OPUS + "[1m]", "@prompts/SCBOT-REVIEWER.md", None),
+                 ("s0", FABLE, "@SCBOT.md", None),
+                 ("s1", OPUS, "@SCBOT.md", None)]
         for sid, model, prompt, told in cases:
             self.transcript(sid, 100_000, model)
             said = self.context(self.hook("UserPromptSubmit", sid, prompt=prompt))
+            named = re.search(r"SCBOT[A-Z-]*\.md", prompt).group(0)
+            self.assertEqual(self.session(sid)["prompt_file"], named, sid)
             if told:
-                self.assertIn("which is written for claude-opus-5-5 at xhigh effort", said, sid)
+                self.assertIn("%s, which is written for %s at xhigh effort" % (named, told),
+                              said, sid)
                 self.assertIn("Its model is %s" % model, said, sid)
                 self.assertIn("the user's choice in the client", said, sid)
             else:
@@ -1683,11 +1944,11 @@ class Sessions(Sandbox):
         self.assertFalse(self.denied(self.tool("Agent", "a1", subagent_type="scbot-worker",
                                                prompt="p")))
         # Without a reading yet, the model the session started with (SessionStart) is used.
-        self.hook("SessionStart", "a5", source="startup", model=FABLE)
+        self.hook("SessionStart", "a5", source="startup", model=OPUS)
         said = self.context(self.hook("UserPromptSubmit", "a5",
                                       prompt="@prompts/SCBOT-ARCHITECT.md"))
-        self.assertIn("written for claude-opus-5-5", said)
-        self.assertIn("Its model is %s" % FABLE, said)
+        self.assertIn("written for claude-fable-5-2", said)
+        self.assertIn("Its model is %s" % OPUS, said)
 
     def test_a_session_is_live_for_a_day_and_a_call_keeps_it_so(self):
         self.transcript("s1", 100_000)
@@ -2551,13 +2812,93 @@ class CrewModels(Sandbox):
         self.assertEqual(lines, [self.passed(label, k) for k in sorted(scbot.CREW_ROLES)
                                  for label in ("prompts/agents", ".claude/agents")])
 
-    def test_an_installed_copy_on_another_model_fails_and_names_both_models(self):
+    def test_the_four_definitions_are_installed_checked_and_uninstalled(self):
+        # T244: install, check and uninstall find the definitions by a glob. This pins that the
+        # four types of 2026-12-04 all go through them, each held to its own model.
+        models = {"scbot-architect": FABLE, "scbot-designer": OPUS, "scbot-reviewer": OPUS,
+                  "scbot-worker": OPUS}
+        kinds = sorted(models)
+        self.assertEqual(sorted(p.stem for p in (self.src / "prompts/agents").glob("scbot-*.md")),
+                         kinds)
+        self.assertEqual(self.cli("install", "--scope", "all", *self.where)[0], 0)
+        for kind in kinds:
+            self.assertTrue(self.installed(kind + ".md").is_file(), kind)
+        code, out, lines = self.check()
+        self.assertEqual(code, 0, out)
+        for kind in kinds:
+            self.assertIn("PASS  sub-agent definition %s.md is installed and current" % kind, out)
+            for label in ("prompts/agents", ".claude/agents"):
+                self.assertIn("PASS  model of %s/%s.md is %s, as CREW_ROLES gives type %s"
+                              % (label, kind, models[kind], kind), lines)
+        self.assertEqual(self.cli("uninstall", "--scope", "all", *self.where)[0], 0)
+        for kind in kinds:
+            self.assertFalse(self.installed(kind + ".md").exists(), kind)
+        self.assertFalse((self.root / ".claude/scbot/bin/scbot.py").exists())
+
+    def test_a_crew_type_with_no_definition_fails_check(self):
+        # Review T245, finding F3: check walked the definition files it found, so a type of
+        # CREW_ROLES whose file was missing from prompts/agents/ gave no line, and check passed.
+        def has(kind):
+            return "crew type %s has a sub-agent definition in prompts/agents/" % kind
+        self.sources_with("\n")
+        self.assertEqual(self.cli("install", "--scope", "all", *self.where)[0], 0)
+        code, out, _ = self.check()
+        self.assertEqual(code, 0, out)
+        for kind in scbot.CREW_ROLES:
+            self.assertIn("PASS  " + has(kind), out)
+        for kind in sorted(scbot.CREW_ROLES):
+            with self.subTest(kind=kind):
+                self.sources_with("\n")
+                self.cli("install", "--scope", "all", *self.where)
+                self.source(kind + ".md").unlink()       # the installed copy is still there
+                code, out, _ = self.check()
+                self.assertEqual(code, 1, out)
+                self.assertEqual([x for x in out.splitlines() if x.startswith("FAIL")],
+                                 ["FAIL  " + has(kind)])
+                for other in set(scbot.CREW_ROLES) - {kind}:
+                    self.assertIn("PASS  " + has(other), out)
+                self.installed(kind + ".md").unlink()    # and with no installed copy either
+                code, out, _ = self.check()
+                self.assertEqual(code, 1, out)
+                self.assertIn("FAIL  " + has(kind), out)
+        # The type is the definition's name: line, as for its model line: a file under another
+        # name that names the type counts, and one that names another type does not.
+        self.sources_with("\n")
         self.cli("install", "--scope", "all", *self.where)
-        self.set_model(self.installed("scbot-architect.md"), FABLE)
+        reviewer = self.read(self.source("scbot-reviewer.md"))
+        self.source("scbot-reviewer.md").unlink()
+        self.write(self.source("scbot-reviews.md"), reviewer)
+        self.assertIn("PASS  " + has("scbot-reviewer"), self.check()[1])
+        self.write(self.source("scbot-reviews.md"),
+                   reviewer.replace("name: scbot-reviewer", "name: scbot-surveyor"))
+        self.write(self.source("scbot-reviewer.md"),
+                   reviewer.replace("name: scbot-reviewer", "name: scbot-auditor"))
+        self.assertIn("FAIL  " + has("scbot-reviewer"), self.check()[1])
+
+    def test_an_installed_copy_that_is_missing_fails_check(self):
+        # F3's other half: a type whose source is there and whose installed copy is not fails
+        # the line that compares the two, for each of the four types.
+        for kind in sorted(scbot.CREW_ROLES):
+            with self.subTest(kind=kind):
+                self.sources_with("\n")
+                self.assertEqual(self.cli("install", "--scope", "all", *self.where)[0], 0)
+                self.installed(kind + ".md").unlink()
+                code, out, lines = self.check()
+                self.assertEqual(code, 1, out)
+                self.assertEqual([x for x in out.splitlines() if x.startswith("FAIL")],
+                                 ["FAIL  sub-agent definition %s.md is installed and current"
+                                  % kind])
+                self.assertIn(self.passed("prompts/agents", kind), lines)
+
+    def test_an_installed_copy_on_another_model_fails_and_names_both_models(self):
+        # Changed on purpose in T244: "another model" for the Architect is Opus since
+        # 2026-12-04 (it was Fable while the Architect was held to Opus).
+        self.cli("install", "--scope", "all", *self.where)
+        self.set_model(self.installed("scbot-architect.md"), OPUS)
         code, out, lines = self.check()
         self.assertEqual(code, 1)
         self.assertIn("FAIL  model of .claude/agents/scbot-architect.md is %s, but CREW_ROLES "
-                      "gives type scbot-architect %s" % (FABLE, OPUS), lines)
+                      "gives type scbot-architect %s" % (OPUS, FABLE), lines)
         self.assertIn(self.passed("prompts/agents", "scbot-architect"), lines)
         self.assertIn(self.passed(".claude/agents", "scbot-worker"), lines)
 
@@ -2572,17 +2913,23 @@ class CrewModels(Sandbox):
 
     def test_a_definition_and_its_copy_that_agree_on_another_model_fail_check(self):
         # The case the check was added for: copies current, settings right, model wrong.
-        self.set_model(self.source("scbot-architect.md"), FABLE)
-        self.assertEqual(self.cli("install", "--scope", "all", *self.where)[0], 0)
-        code, out, lines = self.check()
-        self.assertEqual(code, 1)
-        self.assertIn("PASS  sub-agent definition scbot-architect.md is installed and current",
-                      out)
-        failed = [x for x in out.splitlines() if x.startswith("FAIL")]
-        self.assertEqual(failed, [
-            "FAIL  model of %s/scbot-architect.md is %s, but CREW_ROLES gives type "
-            "scbot-architect %s" % (label, FABLE, OPUS)
-            for label in ("prompts/agents", ".claude/agents")])
+        # Changed on purpose in T244: the wrong model for the Architect is Opus since 2026-12-04.
+        for kind, wrong, right in (("scbot-architect", OPUS, FABLE),
+                                   ("scbot-reviewer", FABLE, OPUS),
+                                   ("scbot-designer", "claude-sonnet-5", OPUS)):
+            with self.subTest(kind=kind):
+                self.sources_with("\n")
+                self.set_model(self.source(kind + ".md"), wrong)
+                self.assertEqual(self.cli("install", "--scope", "all", *self.where)[0], 0)
+                code, out, lines = self.check()
+                self.assertEqual(code, 1)
+                self.assertIn("PASS  sub-agent definition %s.md is installed and current" % kind,
+                              out)
+                failed = [x for x in out.splitlines() if x.startswith("FAIL")]
+                self.assertEqual(failed, [
+                    "FAIL  model of %s/%s.md is %s, but CREW_ROLES gives type %s %s"
+                    % (label, kind, wrong, kind, right)
+                    for label in ("prompts/agents", ".claude/agents")])
 
     def test_no_model_line_fails_and_a_line_of_the_description_is_not_one(self):
         for nl in self.LINE_ENDS:
@@ -2621,8 +2968,10 @@ class CrewModels(Sandbox):
                 self.sources_with(nl)
                 worker = self.read(self.source("scbot-worker.md"))
                 self.assertIn("%sname: scbot-worker%s" % (nl, nl), worker)
-                self.write(self.source("scbot-reviewer.md"),
-                           worker.replace("name: scbot-worker", "name: scbot-reviewer"))
+                # A made-up type (until T244 the example was scbot-reviewer, a real type since
+                # 2026-12-04).
+                self.write(self.source("scbot-surveyor.md"),
+                           worker.replace("name: scbot-worker", "name: scbot-surveyor"))
                 self.write(self.source("scbot-other.md"), worker)              # names scbot-worker
                 architect = self.read(self.source("scbot-architect.md"))       # no name: the file's
                 self.assertIn("%sname: scbot-architect%s" % (nl, nl), architect)
@@ -2630,8 +2979,8 @@ class CrewModels(Sandbox):
                            re.sub(r"(?m)^name:[^\r\n]*" + re.escape(nl), "", architect))
                 self.assertNotIn("name:", self.read(self.source("scbot-architect.md")))
                 code, out, lines = self.check()
-                self.assertIn("FAIL  model of prompts/agents/scbot-reviewer.md is %s, but "
-                              "CREW_ROLES has no type scbot-reviewer" % OPUS, lines)
+                self.assertIn("FAIL  model of prompts/agents/scbot-surveyor.md is %s, but "
+                              "CREW_ROLES has no type scbot-surveyor" % OPUS, lines)
                 self.assertIn("PASS  model of prompts/agents/scbot-other.md is %s, as CREW_ROLES "
                               "gives type scbot-worker" % OPUS, lines)
                 self.assertIn(self.passed("prompts/agents", "scbot-architect"), lines)

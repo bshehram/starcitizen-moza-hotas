@@ -11,10 +11,10 @@ checklist, and *Questions waiting for the user* the crew's open questions.
 
 | File | Read by | Notes |
 | --- | --- | --- |
-| [`SCBOT-ARCHITECT.md`](SCBOT-ARCHITECT.md), [`SCBOT-WORKER.md`](SCBOT-WORKER.md) | Claude: a crew member of that role, or a lead the user starts with `@prompts/<file>` | Claude docs, like [`../SCBOT.md`](../SCBOT.md): they may link to `CLAUDE.md` files and to each other. Written in the user's voice. |
+| [`SCBOT-ARCHITECT.md`](SCBOT-ARCHITECT.md), [`SCBOT-DESIGNER.md`](SCBOT-DESIGNER.md), [`SCBOT-WORKER.md`](SCBOT-WORKER.md), [`SCBOT-REVIEWER.md`](SCBOT-REVIEWER.md) | Claude: a crew member of that role, or a lead the user starts with `@prompts/<file>` | Claude docs, like [`../SCBOT.md`](../SCBOT.md): they may link to `CLAUDE.md` files and to each other. Written in the user's voice. |
 | [`SCBOT-DASHBOARD.md`](SCBOT-DASHBOARD.md) | Claude: the session the dashboard's terminal panel starts, with the file appended to its system prompt (`terminal.brief`) | A Claude doc in the user's voice, read fresh at each start. Not a crew role. Nothing is typed, so the guard knows that session by `SCBOT_SESSION_KIND=dashboard` in its environment, which the panel sets, and labels it DASH-N (since 2026-11-30, T105; see *Labels* below). |
 | [`SCBOT-README.md`](SCBOT-README.md), [`README.md`](README.md) | The user | Human docs: they follow the README rule and link only to README files. They name the Claude docs without linking to them. |
-| [`agents/scbot-architect.md`](agents/scbot-architect.md), [`agents/scbot-worker.md`](agents/scbot-worker.md) | Claude Code, once installed | Sub-agent definitions. Sources only: the installed copies are in `.claude/agents/`. |
+| [`agents/scbot-architect.md`](agents/scbot-architect.md), [`agents/scbot-designer.md`](agents/scbot-designer.md), [`agents/scbot-worker.md`](agents/scbot-worker.md), [`agents/scbot-reviewer.md`](agents/scbot-reviewer.md) | Claude Code, once installed | Sub-agent definitions. Sources only: the installed copies are in `.claude/agents/`. |
 | `settings/scbot.project-settings.json`, `settings/scbot.user-settings.json` | Claude Code, once merged | Settings fragments. The `_about` key is left out at install. |
 
 The script is [`../tools/scbot.py`](../tools/scbot.py): the guard that the hooks run, the work
@@ -46,38 +46,50 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   65, 75: heads-up, pending closing, and reading closed at the line + 10, its hard closing), the
   crew's three steps (25 plan the rest to fit, 40 its pending closing and wrap up, 45 only the
   handoff note and the report, never past 50), a fork refused from 40, eight running at once,
-  and 6,000 characters for a crew member's report. They are defaults in `tools/scbot.py`, and
-  they are stated in both role
-  prompts, both definition bodies, `../SCBOT.md` (*Running a crew*, *Context budget*) and
-  `SCBOT-README.md`. The crew's three steps are worded the same in all five prompt files: keep
-  them so. The settings fragment carries the eight a second time, as
-  `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`. Running at once: 6 until 2026-12-04; 8 since, the
+  and 6,000 characters for a crew member's report. They apply to all four crew types alike.
+  They are defaults in `tools/scbot.py`, and they are stated in the four role prompts, the four
+  definition bodies, `../SCBOT.md` (*Running a crew*, *Context budget*) and `SCBOT-README.md`.
+  The crew's three steps are worded the same in all nine prompt files (the role prompts and the
+  definition bodies speak to "you", `../SCBOT.md` of "a crew member"): keep them so. The
+  settings fragment carries the eight a second time, as `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`. Running at once: 6 until 2026-12-04; 8 since, the
   user's choice. The lines: crew 80 / lead 90 (reading closed at 96, the line + 6) until
   2026-12-04; crew 45 (never past 50) / lead 65 (reading closed at 75, the line + 10) since,
   the user's choice.
 - **A few preferences are restated in the role prompts** because a crew member acts on them:
   the complete result, whose decision a layout is, nothing personal in a tracked file, source
   and license for community code, and the profile-copy rule. Their home is `../SCBOT.md`,
-  *How I work*. When one changes there, change it in both role prompts in the same commit.
+  *How I work*. When one changes there, change it in every role prompt that restates it, in the
+  same commit. All four role prompts restate them, each in the form its role acts on.
   `SCBOT-DASHBOARD.md` restates the ones a quick answer runs into (*What I prefer, in short*):
   change it there too.
 - **Say what the guard does as "when installed".** Until the user has run the install, every
-  limit is an instruction. `../SCBOT.md` and both role prompts each have an *Until the guard
-  is installed* part, and the guide has *Before the install*: keep the four in step, and
+  limit is an instruction. `../SCBOT.md` and the four role prompts each have an *Until the
+  guard is installed* part, and the guide has *Before the install*: keep the six in step, and
   keep every command they name true of the script.
-- **Who reviews:** the Architect by default, a Worker for a pass that is mostly running
-  things. It is stated in `../SCBOT.md` (*Running a crew*), both role prompts, both
-  definitions' descriptions and the guide. Until 2026-11-28 Workers ran every review here.
-- **The crew model:** Opus 5.5 at xhigh for both roles, the user's rule since 2026-11-29 (the
-  Architect ran on Fable 5.2 until then). Fable 5.2 runs only when the user asks for it by
-  name, as the general-purpose type with the model named in the call, because the guard holds
-  the two crew types to their model; the lead then puts the type-based rules (the Architect's
-  fence, the report's length) in the brief by hand. It is stated in `../SCBOT.md` (*Which
-  model*, *How I work*, *Running a crew*, *Until the guard is installed*), both role prompts,
-  both definitions (frontmatter and description), the guide, root `../CLAUDE.md` (*Crew
-  prompts*) and `CREW_ROLES` in `../tools/scbot.py`: change them together. `python
+- **Who reviews:** anything built or drawn goes to a Reviewer: a build against its plan and
+  brief, a mockup against its design brief, the confirming run after a fix round, and the
+  mutation run. A plan, or research a plan rests on, goes to a second Architect. The user's
+  rule since 2026-12-04. It is stated in `../SCBOT.md` (*Running a crew*), the four role
+  prompts, the descriptions of the four definitions and the guide. Until
+  2026-11-28 Workers ran every review here; from then until 2026-12-04 the Architect did by
+  default, and a Worker took the passes that were mostly running things (a mutation run, the
+  confirming run after a fix round).
+- **The crew model:** four types, the user's rule since 2026-12-04: the Architect on Fable 5.2
+  (`claude-fable-5-2`), and the Designer, the Worker and the Reviewer on Opus 5.5
+  (`claude-opus-5-5`), all four at xhigh. SCBOT orchestrator sessions stay on Opus 5.5 at
+  xhigh. Before: on 2026-11-28 two types, the Architect on Fable 5.2 and the Worker on Opus
+  5.5; from 2026-11-29 both on Opus 5.5, with Fable 5.2 only when the user asked for it by
+  name. Another model for a role runs only on the user's word, for one task, as the
+  general-purpose type with the model named in the call, because the guard holds the four crew
+  types to their model; the lead then puts the type-based rules (the Architect's and the
+  Designer's fence against the implementation, the Reviewer's fence against any edit in the
+  repo, the report's length) in the brief by hand. It is stated in `../SCBOT.md` (*Which
+  model*, *How I work*, *Running a crew*, *Until the guard is installed*), the four role
+  prompts, the four definitions (frontmatter and description), the guide, root `../CLAUDE.md`
+  (*Crew prompts*) and `CREW_ROLES` in `../tools/scbot.py`: change them together. `python
   tools/scbot.py check` fails when a definition's `model:` line, source or installed copy,
-  differs from `CREW_ROLES` (since 2026-11-29).
+  differs from `CREW_ROLES` (since 2026-11-29), and when a type of `CREW_ROLES` has no
+  definition in `prompts/agents/` (since 2026-12-04, review T245).
 - **A crew member never commits, pushes or stages; a stand-alone lead commits and pushes.**
   For a crew member the role prompt wins over the lead-only habits in `../SCBOT.md`.
 - **Dated state lives in two places:** the guide's *What is tested, and what is only
@@ -115,16 +127,20 @@ How a lead and its crew take a piece of building from brief to `main` in this re
 the dashboard's build met on the way. It was the dashboard plan's "How the build is run" until
 2026-12-02; that text stays in `../dashboard/BUILD-HISTORY.md` with its dates and cases, and this is
 its live part. The crew's rules themselves are not restated: they are in `../SCBOT.md` ("Running a
-crew", "Context budget", "Other sessions", "Leaving things for the next session") and the two role
-prompts.
+crew", "Context budget", "Other sessions", "Leaving things for the next session") and the four
+role prompts.
 
 - **One piece, one fresh builder, then the lead's checks, then a reviewer that tries to break it,
   then the fix round, the reviewer's confirmation by running, and one commit, pushed at once.**
-  Every review of the dashboard's build found real faults the tests had missed. Reviews go to an
-  Architect by default (*Who reviews* above).
+  Every review of the dashboard's build found real faults the tests had missed. The review, the
+  confirmation and any mutation run go to a Reviewer, and a review of the plan itself to a
+  second Architect (*Who reviews* above).
 - **A review returns its findings in its final report.** The harness refuses a sub-agent's
-  `REPORT.md`, so a reviewer keeps its working files in its notes folder and puts the findings in
-  the report, which the guard saves under `.claude/scbot/reports/<session>/`.
+  `REPORT.md`, and its `FINDINGS.md` too (seen 2026-12-04: "Subagents should return findings as
+  text, not write report files"), so a reviewer keeps its working files in its notes folder and
+  its scratchpad and puts the findings in the report, which the guard saves under
+  `.claude/scbot/reports/<session>/`. A report over the limit is saved whole beside it
+  (`<agent>.full.md`) before the guard asks for the short one.
 - **A fix round goes to a fresh builder once the old one is past its pending closing, 40 % of its
   context.** Seen on 2026-11-28, when the line was 80 % and the rule was "past about 60 %": three
   builders at 66, 70 and 88 % after two or three rounds each.
@@ -187,16 +203,21 @@ prompts.
   directly); it holds the data folder's lock, so the task's relaunch every five minutes should exit
   at once (the life cycle in `../dashboard/CLAUDE.md`, step 2) **[verify: not tried]**.
 - **The dashboard's suite uses temporary folders and free ports and never touches port 47826, the
-  live data folder or the real Task Scheduler,** so it can run while the user plays. The routine
+  live data folder or the real Task Scheduler,** so it cannot disturb the live service or its
+  data. Whether it may run while the user plays is the rule of *While the game runs* below. The routine
   (the user, 2026-11-30): for a small change, the test files it touches; the whole suite, `python
   dashboard/tests/run_parallel.py`, before any stage or fix round goes onto `main` (1,913 tests in
   363 s at `-j 8` on 2026-12-01; `../dashboard/CLAUDE.md`, "Running", has the rest). The game plan
   knowledge base's own tests are `python tools/test_gameplan.py`.
-- **While the game runs.** With 64 GB the old limits (a small flood test, no reference generator,
-  one headless browser at a time) are gone: at 12:39 PM on 2026-11-28, with the game running (about
-  21.7 GB) and six crew agents running suites, 26.7 GB of 63.9 GB was free, and the day's game
-  sessions all quit cleanly with no low-memory warning. Renders stay headless: a visible window can
-  take the focus from the game.
+- **While the game runs.** Since 2026-12-02 every brief says that while `StarCitizen.exe` runs a
+  crew member reads and edits and runs nothing heavy: no test runs, no browser runs, no reads of
+  `Data.p4k`, no device probes. That evening the user felt lag while adjusting the mining laser's
+  power during three crew test runs, and took them to be the cause. Before that, from 2026-11-28,
+  the older limits (a small flood test, no reference generator, one headless browser at a time)
+  had been dropped for the 64 GB: at 12:39 PM that day, with the game running (about 21.7 GB) and
+  six crew agents running suites, 26.7 GB of 63.9 GB was free, and the day's game sessions all
+  quit cleanly with no low-memory warning. Renders stay headless: a visible window can take the
+  focus from the game.
 - **Reports and meters.** The guard saves every final report under
   `.claude/scbot/reports/<session>/`; `python tools/scbot.py status --session SCBOT-1` and `meter`
   print how full each context is.
@@ -233,8 +254,9 @@ The dashboard's open questions are in `../dashboard/DECISIONS.md` §13 (none sin
 bindings' in the root `../CLAUDE.md` §6.
 
 Questions 1 and 2 were answered on 2026-12-02 (about 4:32 PM, through AskUserQuestion, each the
-recommended option): reviews go to the Architect by default, a pass that is mostly running things
-to a Worker (*Who reviews* above), and a typed `/compact` is not blocked. Both are recorded in
+recommended option): reviews to the Architect by default, a pass that is mostly running things
+to a Worker (replaced on 2026-12-04 by the Reviewer: *Who reviews* above), and a typed `/compact`
+is not blocked. Both are recorded in
 `../dashboard/DECISIONS.md`, BP-5 and BP-3.
 
 - **11. `../SCBOT.md` grew from 255 to about 490 lines with the crew rules: should an Architect trim
