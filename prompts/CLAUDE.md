@@ -1,6 +1,6 @@
 # `prompts/` — working notes for Claude
 
-The prompts and settings sources behind the SCBOT crew: one lead session, up to six sub-agents,
+The prompts and settings sources behind the SCBOT crew: one lead session, up to eight sub-agents,
 and a line on every context. The user's own guide is [`SCBOT-README.md`](SCBOT-README.md); it
 has the design, the table of what enforces each limit, and the install steps. This file is for
 whoever edits the folder, and for any lead or crew member building in this repo: *How a crew build
@@ -42,14 +42,19 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   IDs: an alias such as `opus` can resolve to the parent's version of that family. Do not
   suggest `claude --agent scbot-worker` for a stand-alone lead: it replaces the whole system
   prompt and, with `Agent` disallowed, such a session cannot run a crew.
-- **The numbers appear in several places and have to change together:** the lead's lines (70,
-  90, 96), the crew's three steps (60 plan the rest to fit, 75 wrap up, 80 only the handoff
-  note and the report), a fork refused from 40, six running at once, and 6,000 characters for a
-  crew member's report. They are defaults in `tools/scbot.py`, and they are stated in both role
+- **The numbers appear in several places and have to change together:** the lead's lines (45,
+  65, 75: heads-up, pending closing, and reading closed at the line + 10, its hard closing), the
+  crew's three steps (25 plan the rest to fit, 40 its pending closing and wrap up, 45 only the
+  handoff note and the report, never past 50), a fork refused from 40, eight running at once,
+  and 6,000 characters for a crew member's report. They are defaults in `tools/scbot.py`, and
+  they are stated in both role
   prompts, both definition bodies, `../SCBOT.md` (*Running a crew*, *Context budget*) and
   `SCBOT-README.md`. The crew's three steps are worded the same in all five prompt files: keep
-  them so. The settings fragment carries the six a second time, as
-  `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`.
+  them so. The settings fragment carries the eight a second time, as
+  `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`. Running at once: 6 until 2026-12-04; 8 since, the
+  user's choice. The lines: crew 80 / lead 90 (reading closed at 96, the line + 6) until
+  2026-12-04; crew 45 (never past 50) / lead 65 (reading closed at 75, the line + 10) since,
+  the user's choice.
 - **A few preferences are restated in the role prompts** because a crew member acts on them:
   the complete result, whose decision a layout is, nothing personal in a tracked file, source
   and license for community code, and the profile-copy rule. Their home is `../SCBOT.md`,
@@ -120,8 +125,9 @@ prompts.
 - **A review returns its findings in its final report.** The harness refuses a sub-agent's
   `REPORT.md`, so a reviewer keeps its working files in its notes folder and puts the findings in
   the report, which the guard saves under `.claude/scbot/reports/<session>/`.
-- **A fix round goes to a fresh builder once the old one is past about 60 % of its context.** Seen
-  on 2026-11-28: three builders at 66, 70 and 88 % after two or three rounds each.
+- **A fix round goes to a fresh builder once the old one is past its pending closing, 40 % of its
+  context.** Seen on 2026-11-28, when the line was 80 % and the rule was "past about 60 %": three
+  builders at 66, 70 and 88 % after two or three rounds each.
 - **The lead tests exactly what it is about to commit.** Stage the files by path, then `git
   checkout-index --prefix=<scratch>/ -a` exports the staged tree to a scratch folder outside the
   repo, and the suite runs there. A reviewer gets the same kind of frozen copy. A patch that passed

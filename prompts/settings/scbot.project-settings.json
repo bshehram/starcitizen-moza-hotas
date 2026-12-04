@@ -4,7 +4,7 @@
   "idleCompaction": false,
   "env": {
     "DISABLE_AUTO_COMPACT": "1",
-    "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "6",
+    "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "8",
     "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH": "1"
   },
   "hooks": {

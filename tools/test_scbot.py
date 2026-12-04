@@ -30,6 +30,17 @@ FABLE, OPUS = "claude-fable-5-2", "claude-opus-5-5"
 WINDOWS = os.name == "nt"
 MIN = 60.0
 HOUR = 3600.0
+# The two context lines' defaults, read from the script, so the band tests follow a change of
+# them: a lead's heads-up is LEAD - 20 and its reserve LEAD + 10; a crew member's heads-up is
+# CREW - 20 and its wrap-up CREW - 5.
+DEFAULTS = {name: value for name, value, _ in scbot.SETTINGS}
+LEAD = DEFAULTS["SCBOT_LEAD_LIMIT"]
+CREW = DEFAULTS["SCBOT_CREW_LIMIT"]
+
+
+def pct(percent, plus=0):
+    """The tokens at a whole percent of a 1,000,000 window, plus a few."""
+    return percent * 10_000 + plus
 
 
 def entry(tokens, model=FABLE, sidechain=False, kind="assistant", out=500):
@@ -224,8 +235,8 @@ class Measuring(Sandbox):
             self.assertNotIn("table is wrong", self.told_user(result))
         self.assertEqual(len(self.windows()["seen"][sonnet]), 2)      # the repeat is one reading
         self.assertNotIn(sonnet, self.windows()["windows"])
-        self.transcript("s3", 150_000, sonnet)
-        self.assertIn("75%", self.context(self.tool("Read", "s3", file_path="y")))  # the table's
+        self.transcript("s3", (LEAD - 10) * 2_000, sonnet)     # under the 200,000 of the table
+        self.assertIn("%d%%" % (LEAD - 10), self.context(self.tool("Read", "s3", file_path="y")))
         self.transcript("s2", 310_000, sonnet)                # another conversation: its own run
         self.assertNotIn("table is wrong", self.told_user(self.tool("Read", "s2", file_path="x")))
         self.assertNotIn(sonnet, self.windows()["windows"])
@@ -350,8 +361,8 @@ class Measuring(Sandbox):
         self.assertTrue(self.denied(self.tool("Agent", "s2", subagent_type="scbot-worker")))
         self.assertIsNone(self.windows())                      # ordinary readings write nothing
         os.environ["SCBOT_CONTEXT_WINDOW"] = "2000000"          # only the user can go higher
-        self.transcript("s3", 1_500_000, OPUS)
-        self.assertIn("75%", self.context(self.tool("Read", "s3", file_path="x")))
+        self.transcript("s3", (LEAD - 10) * 20_000, OPUS)      # over 1,000,000: believed
+        self.assertIn("%d%%" % (LEAD - 10), self.context(self.tool("Read", "s3", file_path="x")))
 
     def test_a_learned_window_is_never_above_one_million(self):
         path = self.root / ".claude/scbot/state/windows.json"
@@ -757,23 +768,23 @@ class Lead(Sandbox):
         self.assertIsNone(self.tool("Read", file_path="x"))
         self.assertIsNone(self.tool("Agent", subagent_type="scbot-worker", prompt="p"))
 
-    def test_heads_up_from_70_exactly_and_said_once(self):
-        self.transcript("s1", 699_999)
+    def test_heads_up_from_20_under_the_line_exactly_and_said_once(self):
+        self.transcript("s1", pct(LEAD - 20, -1))
         self.assertIsNone(self.tool("Read", file_path="x"))
-        self.transcript("s1", 700_000)
-        self.assertIn("70%", self.context(self.tool("Read", file_path="x")))
+        self.transcript("s1", pct(LEAD - 20))
+        self.assertIn("%d%%" % (LEAD - 20), self.context(self.tool("Read", file_path="x")))
         self.assertIsNone(self.tool("Read", file_path="y"))
-        self.transcript("s1", 720_000)
+        self.transcript("s1", pct(LEAD - 18))
         self.assertIsNone(self.tool("Read", file_path="y"))           # once per band
 
-    def test_pending_from_90_exactly(self):
-        self.transcript("s1", 899_999)
+    def test_pending_from_the_line_exactly(self):
+        self.transcript("s1", pct(LEAD, -1))
         self.assertIsNone(self.tool("Agent", subagent_type="scbot-worker", prompt="p"))
-        self.transcript("s2", 900_000)
+        self.transcript("s2", pct(LEAD))
         self.assertTrue(self.denied(self.tool("Agent", "s2", subagent_type="scbot-worker")))
 
     def test_pending_closing_refuses_new_sub_agents_and_lets_closing_work_through(self):
-        self.transcript("s1", 910_000)
+        self.transcript("s1", pct(LEAD + 1))
         self.start("a1")
         result = self.tool("Agent", subagent_type="scbot-worker", prompt="p")
         self.assertTrue(self.denied(result))
@@ -788,14 +799,14 @@ class Lead(Sandbox):
         self.assertTrue(self.session()["pending"])
 
     def test_the_pending_notice_comes_once_per_percent(self):
-        self.transcript("s1", 912_000)
-        self.assertIn("91%", self.context(self.tool("Write", file_path="n.md")))
+        self.transcript("s1", pct(LEAD + 1, 2_000))
+        self.assertIn("%d%%" % (LEAD + 1), self.context(self.tool("Write", file_path="n.md")))
         self.assertIsNone(self.tool("Write", file_path="n.md"))
-        self.transcript("s1", 922_000)
-        self.assertIn("92%", self.context(self.tool("Write", file_path="n.md")))
+        self.transcript("s1", pct(LEAD + 2, 2_000))
+        self.assertIn("%d%%" % (LEAD + 2), self.context(self.tool("Write", file_path="n.md")))
 
     def test_pending_follows_the_meter_down_again(self):
-        self.transcript("s1", 910_000)
+        self.transcript("s1", pct(LEAD + 1))
         self.assertTrue(self.denied(self.tool("Agent", subagent_type="scbot-worker")))
         self.transcript("s1", 100_000)                 # a typed /compact
         result = self.tool("Agent", subagent_type="scbot-worker", prompt="p")
@@ -806,9 +817,9 @@ class Lead(Sandbox):
             self.hook("UserPromptSubmit", prompt="next")))
 
     def test_pending_follows_the_meter_in_a_prompt_too(self):
-        self.transcript("s1", 910_000)
+        self.transcript("s1", pct(LEAD + 1))
         self.assertIn("pending closing", self.context(self.hook("UserPromptSubmit", prompt="a")))
-        self.transcript("s1", 600_000)
+        self.transcript("s1", pct(LEAD - 30))
         text = self.context(self.hook("UserPromptSubmit", prompt="b"))
         self.assertIn("no longer pending", text)
         self.assertNotIn("is pending closing", text)
@@ -822,7 +833,7 @@ class Lead(Sandbox):
         self.assertIn("no longer pending", self.context(result))
 
     def test_a_resume_of_a_finished_sub_agent_is_refused_when_pending_by_id_or_name(self):
-        self.transcript("s1", 905_000)
+        self.transcript("s1", pct(LEAD, 5_000))
         self.start("a1")
         self.start("a2")
         self.hook("PostToolUse", tool_name="Agent", tool_input={"name": "helper"},
@@ -832,19 +843,19 @@ class Lead(Sandbox):
         self.assertTrue(self.denied(self.tool("SendMessage", to="helper", message="go on")))
         self.assertFalse(self.denied(self.tool("SendMessage", to="a2", message="status?")))
 
-    def test_the_reserve_from_96_exactly(self):
-        self.transcript("s1", 959_999)
+    def test_the_reserve_from_10_past_the_line_exactly(self):
+        self.transcript("s1", pct(LEAD + 10, -1))
         self.assertFalse(self.denied(self.tool("Grep", pattern="x")))
-        self.transcript("s2", 960_000)
+        self.transcript("s2", pct(LEAD + 10))
         self.assertTrue(self.denied(self.tool("Grep", "s2", pattern="x")))
 
-    def test_six_running_is_the_most_and_a_slot_frees_when_one_stops(self):
+    def test_eight_running_is_the_most_and_a_slot_frees_when_one_stops(self):
         self.transcript("s1", 100_000)
-        for n in range(6):
+        for n in range(8):
             self.start("a%d" % n)
         result = self.tool("Agent", subagent_type="scbot-worker", prompt="p")
         self.assertTrue(self.denied(result))
-        self.assertIn("6 sub-agents are running", self.reason(result))
+        self.assertIn("8 sub-agents are running", self.reason(result))
         self.assertIn("crew --session SCBOT-1", self.reason(result))
         self.assertNotIn("crew clear", self.reason(result))
         self.stop("a3")
@@ -902,6 +913,14 @@ class Lead(Sandbox):
         self.transcript("s2", 400_000)
         self.assertTrue(self.denied(self.tool("Agent", "s2", subagent_type="fork", prompt="p")))
 
+    def test_the_defaults_are_the_users_figures(self):
+        # The user, 2026-12-04: eight running at once; a crew member's line at 45 (never past
+        # 50), a lead pending closing at 65 with its reading closed at 75. Until then 6, 80, 90
+        # and a reserve from 96.
+        self.assertEqual((DEFAULTS["SCBOT_CREW_MAX"], CREW, LEAD), (8, 45, 65))
+        scbot.load_limits()
+        self.assertEqual((scbot.CREW_WRAP, scbot.LEAD_HEADS_UP, scbot.LEAD_LOW), (40, 45, 75))
+
     def test_limits_come_from_the_environment(self):
         self.transcript("s1", 520_000)
         os.environ["SCBOT_LEAD_LIMIT"] = "50"
@@ -912,28 +931,28 @@ class Lead(Sandbox):
 class Counting(Sandbox):
     """Finding 3 and 7: the running count reserves, and heals itself."""
 
-    def test_four_starts_in_one_message_while_four_run_let_two_through(self):
+    def test_four_starts_in_one_message_while_six_run_let_two_through(self):
         self.transcript("s1", 100_000)
-        for n in range(4):
+        for n in range(6):
             self.start("p%d" % n)
         results = [self.tool("Agent", tool_use_id="t%d" % n, subagent_type="scbot-worker")
                    for n in range(4)]
         self.assertEqual([self.denied(r) for r in results], [False, False, True, True])
         self.assertIn("2 starting", self.reason(results[2]))
 
-    def test_four_resumes_while_four_run_let_two_through(self):
+    def test_four_resumes_while_six_run_let_two_through(self):
         self.transcript("s1", 100_000)
         for n in range(4):
             self.start("f%d" % n)
             self.stop("f%d" % n)
-        for n in range(4):
+        for n in range(6):
             self.start("p%d" % n)
         results = [self.tool("SendMessage", to="f%d" % n, message="go") for n in range(4)]
         self.assertEqual([self.denied(r) for r in results], [False, False, True, True])
 
     def test_workflow_counts_like_agent(self):
         self.transcript("s1", 100_000)
-        for n in range(6):
+        for n in range(8):
             self.start("a%d" % n)
         self.assertTrue(self.denied(self.tool("Workflow", script="x")))
         self.transcript("s1", 100_000, agent="a0")
@@ -941,12 +960,12 @@ class Counting(Sandbox):
 
     def test_a_start_takes_the_slot_held_for_it(self):
         self.transcript("s1", 100_000)
-        for n in range(5):
+        for n in range(7):
             self.start("a%d" % n)
         self.assertIsNone(self.tool("Agent", tool_use_id="t1", subagent_type="scbot-worker"))
-        self.assertEqual(self.running(), 6)
-        self.start("a5")
-        self.assertEqual(self.running(), 6)                 # not seven
+        self.assertEqual(self.running(), 8)
+        self.start("a7")
+        self.assertEqual(self.running(), 8)                 # not nine
         self.assertTrue(self.denied(self.tool("Agent", tool_use_id="t2",
                                               subagent_type="scbot-worker")))
 
@@ -987,7 +1006,7 @@ class Counting(Sandbox):
 
     def test_a_silent_member_stops_counting_and_a_busy_one_does_not(self):
         self.transcript("s1", 100_000)
-        for n in range(6):
+        for n in range(8):
             self.start("k%d" % n)
         busy = self.transcript("s1", 50_000, OPUS, agent="k0")
         self.shift = 31 * MIN
@@ -1013,13 +1032,13 @@ class Counting(Sandbox):
 
     def test_session_end_and_resume_end_the_crew(self):
         self.transcript("s1", 100_000)
-        for n in range(6):
+        for n in range(8):
             self.start("k%d" % n)
         self.hook("SessionEnd")
         self.assertEqual(self.session()["ended"][:2], "20")
         self.assertIn("ended", self.cli("status", "--all")[1])
         self.assertEqual(self.running(), 0)
-        for n in range(6):
+        for n in range(8):
             self.start("m%d" % n)
         self.hook("SessionStart", source="resume")
         self.assertEqual(self.running(), 0)
@@ -1027,14 +1046,14 @@ class Counting(Sandbox):
 
     def test_crew_clear_frees_a_stuck_slot_but_not_a_busy_one(self):
         self.transcript("s1", 100_000)
-        for n in range(6):
+        for n in range(8):
             self.start("k%d" % n)
         self.assertTrue(self.denied(self.tool("Agent", subagent_type="scbot-worker")))
         code, out = self.cli("crew", "clear", "--session", "SCBOT-1", "k3")
         self.assertEqual(code, 1)                           # active a moment ago
         self.assertIn("--force", out)
         self.assertEqual(self.cli("crew", "clear", "--session", "SCBOT-1", "--all")[0], 1)
-        self.assertEqual(self.running(), 6)
+        self.assertEqual(self.running(), 8)
         self.shift = 6 * MIN                                # quiet for six minutes
         self.assertEqual(self.cli("crew", "clear", "--session", "SCBOT-1", "k3")[0], 0)
         self.assertIsNone(self.tool("Agent", subagent_type="scbot-worker", prompt="p"))
@@ -1048,15 +1067,15 @@ class Counting(Sandbox):
 
     def test_a_cleared_or_silent_member_that_acts_again_counts_again(self):
         self.transcript("s1", 100_000)
-        for n in range(6):
+        for n in range(8):
             self.start("k%d" % n)
         self.cli("crew", "clear", "--session", "SCBOT-1", "k0", "--force")
-        self.assertEqual(self.running(), 5)
+        self.assertEqual(self.running(), 7)
         self.shift = 2 * MIN
         self.tool("Bash", agent="k0", command="ls")         # it was still at work
-        self.assertEqual(self.running(), 6)
+        self.assertEqual(self.running(), 8)
         self.assertTrue(self.denied(self.tool("Agent", subagent_type="scbot-worker")))
-        self.shift = 40 * MIN                               # all six silent past the bound
+        self.shift = 40 * MIN                               # all eight silent past the bound
         self.transcript("s1", 100_000)
         self.assertEqual(self.running(), 0)
         self.tool("Bash", agent="k1", command="ls")
@@ -1064,12 +1083,12 @@ class Counting(Sandbox):
 
     def test_a_workflow_that_fans_out_is_counted_and_blocks_the_next_start(self):
         self.transcript("s1", 100_000)
-        for n in range(5):
+        for n in range(7):
             self.start("q%d" % n)
         self.assertIsNone(self.tool("Workflow", tool_use_id="wf1", script="x"))
         for n in range(4):
             self.start("wf%d" % n, kind="general-purpose")
-        self.assertEqual(self.running(), 9)
+        self.assertEqual(self.running(), 11)
         self.assertTrue(self.denied(self.tool("Agent", subagent_type="scbot-worker")))
         self.assertTrue(self.denied(self.tool("Workflow", script="y")))
 
@@ -1140,7 +1159,7 @@ class Counting(Sandbox):
             results = list(pool.map(call, range(10)))
         allowed = [r for r in results if b'"deny"' not in r[1]]
         self.assertTrue(all(r[0] == 0 for r in results))
-        self.assertLessEqual(len(allowed), 6)
+        self.assertLessEqual(len(allowed), 8)
         self.assertGreaterEqual(len(allowed), 1)
 
 
@@ -1158,36 +1177,37 @@ class Crew(Sandbox):
         self.assertFalse(self.denied(self.tool("SendMessage", agent="a1", to="main",
                                                message="a question")))
 
-    def test_notices_at_60_and_75_exactly_then_the_cap_at_80_exactly(self):
+    def test_notices_at_20_and_5_under_the_cap_exactly_then_the_cap_exactly(self):
         self.transcript("s1", 100_000)
-        self.transcript("s1", 599_999, OPUS, agent="a1")
+        self.transcript("s1", pct(CREW - 20, -1), OPUS, agent="a1")
         self.assertIsNone(self.tool("Read", agent="a1", file_path="x"))
-        self.transcript("s1", 600_000, OPUS, agent="a1")
-        self.assertIn("60%", self.context(self.tool("Read", agent="a1", file_path="x")))
+        self.transcript("s1", pct(CREW - 20), OPUS, agent="a1")
+        self.assertIn("%d%%" % (CREW - 20), self.context(self.tool("Read", agent="a1",
+                                                                    file_path="x")))
         self.assertIsNone(self.tool("Read", agent="a1", file_path="x"))
-        self.transcript("s1", 749_999, OPUS, agent="a1")
+        self.transcript("s1", pct(CREW - 5, -1), OPUS, agent="a1")
         self.assertIsNone(self.tool("Read", agent="a1", file_path="x"))
-        self.transcript("s1", 750_000, OPUS, agent="a1")
+        self.transcript("s1", pct(CREW - 5), OPUS, agent="a1")
         wrap = self.tool("Grep", agent="a1", pattern="x")
         self.assertFalse(self.denied(wrap))
         self.assertIn("clean boundary", self.context(wrap))
-        self.transcript("s1", 799_999, OPUS, agent="a1")
+        self.transcript("s1", pct(CREW, -1), OPUS, agent="a1")
         self.assertFalse(self.denied(self.tool("Read", agent="a1", file_path="x")))
-        self.transcript("s1", 800_000, OPUS, agent="a1")
+        self.transcript("s1", pct(CREW), OPUS, agent="a1")
         self.assertTrue(self.denied(self.tool("Read", agent="a1", file_path="x")))
 
     def test_the_wrap_and_cap_notices_come_once_per_percent(self):
         self.transcript("s1", 100_000)
-        self.transcript("s1", 760_000, OPUS, agent="a1")
-        self.assertIn("76%", self.context(self.tool("Bash", agent="a1", command="x")))
+        self.transcript("s1", pct(CREW - 4), OPUS, agent="a1")
+        self.assertIn("%d%%" % (CREW - 4), self.context(self.tool("Bash", agent="a1", command="x")))
         self.assertIsNone(self.tool("Bash", agent="a1", command="x"))
-        self.transcript("s1", 770_000, OPUS, agent="a1")
-        self.assertIn("77%", self.context(self.tool("Bash", agent="a1", command="x")))
-        self.transcript("s1", 810_000, OPUS, agent="a1")
-        self.assertIn("81%", self.context(self.tool("Bash", agent="a1", command="x")))
+        self.transcript("s1", pct(CREW - 3), OPUS, agent="a1")
+        self.assertIn("%d%%" % (CREW - 3), self.context(self.tool("Bash", agent="a1", command="x")))
+        self.transcript("s1", pct(CREW + 1), OPUS, agent="a1")
+        self.assertIn("%d%%" % (CREW + 1), self.context(self.tool("Bash", agent="a1", command="x")))
         self.assertIsNone(self.tool("Bash", agent="a1", command="x"))
-        self.transcript("s1", 820_000, OPUS, agent="a1")
-        self.assertIn("82%", self.context(self.tool("Bash", agent="a1", command="x")))
+        self.transcript("s1", pct(CREW + 2), OPUS, agent="a1")
+        self.assertIn("%d%%" % (CREW + 2), self.context(self.tool("Bash", agent="a1", command="x")))
 
     def test_the_cap_is_measured_on_the_sub_agents_own_transcript(self):
         self.transcript("s1", 950_000)
@@ -1200,16 +1220,16 @@ class Crew(Sandbox):
     def test_start_notice_and_resume_counts_as_running_again(self):
         self.transcript("s1", 100_000)
         text = self.context(self.start("agent-a1", kind="scbot-architect"))
-        for part in ("crew member of session SCBOT-1", "cannot start sub-agents", "80%",
+        for part in ("crew member of session SCBOT-1", "cannot start sub-agents", "%d%%" % CREW,
                      ".claude/scbot/notes/agent-a1/", "SendMessage", "6,000 characters"):
             self.assertIn(part, text)
         self.assertNotIn("characters", self.context(self.start("e1", kind="Explore")))
         self.stop("e1", kind="Explore")
         self.stop("a1", kind="scbot-architect")
         code, out = self.cli("status", "--session", "SCBOT-1")
-        self.assertIn("running 0 of 6", out)
+        self.assertIn("running 0 of 8", out)
         self.start("a1", kind="scbot-architect")
-        self.assertIn("running 1 of 6", self.cli("status", "--session", "SCBOT-1")[1])
+        self.assertIn("running 1 of 8", self.cli("status", "--session", "SCBOT-1")[1])
 
     def test_the_architect_does_not_edit_the_implementation(self):
         self.transcript("s1", 100_000)
@@ -1282,7 +1302,7 @@ class AllowLists(Sandbox):
     def test_at_its_cap_a_sub_agent_reads_only_its_own_files(self):
         self.transcript("s1", 100_000)
         self.start("a1")
-        self.transcript("s1", 500_000, OPUS, agent="a1")
+        self.transcript("s1", pct(CREW - 25), OPUS, agent="a1")
         mine = str(self.root / ".claude/scbot/fix-x/NOTES.md")     # where its brief put them
         self.tool("Write", agent="a1", file_path=mine, content="n")
         Path(mine).parent.mkdir(parents=True)
@@ -2117,7 +2137,7 @@ class Queue(Sandbox):
         self.sessions()
         self.cli("queue", "add", "--title", "t")
         self.cli("queue", "claim", "T001", "--session", "SCBOT-1")
-        self.transcript("s1", 950_000)
+        self.transcript("s1", pct(LEAD + 1))
         self.tool("Read", "s1", file_path="x")                 # s1 is now pending closing
         self.assertEqual(self.cli("queue", "claim", "T001", "--session", "SCBOT-2")[0], 1)
         self.assertEqual(self.cli("queue", "claim", "T001", "--session", "SCBOT-2",
@@ -2187,7 +2207,7 @@ class Install(Sandbox):
         self.assertEqual(project["model"], "opus")
         self.assertIs(project["autoCompactEnabled"], False)
         self.assertEqual(project["env"]["KEEP"], "1")
-        self.assertEqual(project["env"]["CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"], "6")
+        self.assertEqual(project["env"]["CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS"], "8")
         self.assertEqual(len(project["hooks"]["PreToolUse"]), 2)
         self.assertNotIn("_about", project)
         hook = project["hooks"]["PreToolUse"][1]["hooks"][0]

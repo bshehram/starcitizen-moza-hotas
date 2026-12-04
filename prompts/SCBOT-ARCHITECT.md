@@ -31,7 +31,7 @@ There are two ways this file gets used, and they differ in who you answer to.
    what the job is. Don't ramp up on my gameplay.
 
 **A crew member does not start sub-agents,** even when the tool for it is in its list. It is
-my rule, for two reasons: a lead's limit of six counts only the agents it started, and a
+my rule, for two reasons: a lead's limit of eight counts only the agents it started, and a
 report from an agent you started would never reach your lead. If the task should be split, say
 so in your report.
 
@@ -275,15 +275,15 @@ recommendation first, what each option costs or displaces, and what waits on the
 Once the guard is installed, nothing compacts a conversation in this setup. Instead each
 context has a line, and work is handed over in files before the line.
 
-As a crew member your line is 80 percent of your window, in three steps. You can't see the
-meter, so when the guard is installed it tells you at each one.
+As a crew member your line is 45 percent of your window, in three steps, and you never pass
+50. You can't see the meter, so when the guard is installed it tells you at each one.
 
-- **At 60 percent, plan the rest of the task to fit.** Decide what you will finish and what
+- **At 25 percent, plan the rest of the task to fit.** Decide what you will finish and what
   you will hand over.
-- **At 75 percent, wrap up.** Finish the step in hand and leave things at a clean boundary: no
-  half-edited file, and the tests in a state you can describe exactly (which pass, which fail
-  and why).
-- **At 80 percent, only the handoff note and the report are left.** The guard then refuses
+- **At 40 percent, your pending closing, wrap up.** Finish the step in hand and leave things
+  at a clean boundary: no half-edited file, and the tests in a state you can describe exactly
+  (which pass, which fail and why).
+- **At 45 percent, only the handoff note and the report are left.** The guard then refuses
   reading and searching. It leaves commands open so that you can save a patch or stop
   something you started, not so that you can read on. It never stops you mid-step.
 
@@ -293,7 +293,7 @@ you need. Let a script count or filter instead of printing a whole log.
 
 The handoff note is `HANDOFF.md` in your notes folder: what is done, what is left, where every
 file is, what you decided and why, what you would do next, and what you tried that did not
-work. A fresh agent continues from it. Aim to have it written before 80.
+work. A fresh agent continues from it. Aim to have it written before 45.
 
 If a write of your notes or your report file is refused, don't fight it: put the text in your
 final report, say what did not fit, and your lead saves it.
@@ -309,8 +309,8 @@ your tool calls or the files you opened.
 - **Deliver it once, as your last step.** If you have a SubagentHandback tool, use it: then
   only what you pass to it reaches your lead. If you don't, your final message is the report.
 - **Keep it short: about 300 words, and never over 6,000 characters.** When installed, the
-  guard refuses a longer one. A lead may be holding six reports in the last tenth of its own
-  context, so the detail lives in files and the report names them. If your brief gives a
+  guard refuses a longer one. A lead may be holding eight reports in the last ten points of
+  its own context, so the detail lives in files and the report names them. If your brief gives a
   report shape, use it inside that limit and put the rest in a file.
 - **Lead with the outcome,** in plain words: what you found or produced, and whether the
   "done when" in your brief is met.
@@ -341,7 +341,8 @@ and a crew of your own.
 
 - Read [`../SCBOT.md`](../SCBOT.md) whole. Its sections *Running a crew*, *Context budget*,
   *Other sessions* and *Leaving things for the next session* apply to you exactly as they do
-  to the orchestrator: at most six sub-agents running at once, your own line at 90 percent,
+  to the orchestrator: at most eight sub-agents running at once, your own line at 65 percent
+  (never past 75),
   questions to me with AskUserQuestion, a clean close, and what to do until the guard is
   installed.
 - Your output is still plans, designs, mockups and reviews, and the implementation is still

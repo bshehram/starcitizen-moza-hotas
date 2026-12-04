@@ -19,11 +19,12 @@ context needs it:
 
 - **The lead** is the session I start. It talks to me, decides, writes briefs, checks what
   comes back and commits. It does as little of the reading and building as it can.
-- **The crew** is up to six sub-agents running at once, each in a fresh context of its own.
+- **The crew** is up to eight sub-agents running at once, each in a fresh context of its own.
   A sub-agent gets a written brief, does the work, leaves its detail in files, and hands back a
   short report.
-- **Every context has a line.** A sub-agent hands over at 80 percent of its window. A lead
-  stops taking new work at 90 percent, waits for its crew to finish, and closes itself. A new
+- **Every context has a line.** A sub-agent hands over at 45 percent of its window and never
+  passes 50. A lead stops taking new work at 65 percent, waits for its crew to finish, and
+  closes itself, never past 75. A new
   session picks up from the repo, the notes and the queue.
 
 ## The roles
@@ -103,12 +104,12 @@ only.
 | Rule | Enforced by | What happens at the edge |
 | --- | --- | --- |
 | No automatic compaction, in any project | Claude Code: `autoCompactEnabled` and `idleCompaction` set to `false` in the user settings and again in this project's settings, plus `DISABLE_AUTO_COMPACT=1`. Guard: refuses an automatic compaction if some settings file turns it back on | With compaction off, a context that fills completely stops with "Context limit reached". The lines below exist so that it never gets there. The typed `/compact` command is not blocked |
-| A lead stops at 90 percent of its context | Guard: from 90 percent it refuses to start or resume a sub-agent and tells the session it is pending closing. Instruction: the session takes on no new work, says "pending closing, waiting on N sub-agents", records each report, leaves notes, and closes | The session is never cut off. Work that comes back after 90 percent is not committed unreviewed: it stays uncommitted, is snapshotted to a work-in-progress branch, and is listed as "built, not reviewed". At 96 percent the guard also refuses to open more files beyond the session's own notes, memory and saved reports, so the rest of the reserve goes to the closing note. Pending closing follows the meter: if the context falls back under 90 percent (a `/compact` I type, for one), the session is told it is no longer pending |
+| A lead stops at 65 percent of its context | Guard: from 65 percent it refuses to start or resume a sub-agent and tells the session it is pending closing. Instruction: the session takes on no new work, says "pending closing, waiting on N sub-agents", records each report, leaves notes, and closes | The session is never cut off. Work that comes back after 65 percent is not committed unreviewed: it stays uncommitted, is snapshotted to a work-in-progress branch, and is listed as "built, not reviewed". At 75 percent, its hard closing, the guard also refuses to open more files beyond the session's own notes, memory and saved reports, so the rest of the reserve goes to the closing note. Pending closing follows the meter: if the context falls back under 65 percent (a `/compact` I type, for one), the session is told it is no longer pending |
 | A lead closes itself | Guard: after the session runs `scbot.py close`, every further prompt is refused with a message that says where its closing note is | Claude Code's own "end conversation" tool is not available in the VS Code panel, so the refusal is what makes the close real. `scbot.py reopen` undoes it |
-| A running sub-agent is never stopped to close sooner | By design: the guard only ever refuses a new tool call and never ends an agent. Instruction: the lead waits | The last 10 percent of a lead's context is the reserve for this. Reports are short so that six of them fit |
-| A sub-agent hands over at 80 percent of its context | Guard: tells it at 60, 75 and 80 percent, and at 80 refuses reading and searching while leaving writing, commands, messaging and reporting open. It may still read its own notes folder, its report files and the files it changed itself in that run; a write call that failed, and so changed nothing, opens nothing. Instruction: at 60 it plans the rest of the task to fit, at 75 it wraps up (finishes the step in hand, leaves no half-edited file, and can say exactly which tests pass and which fail), at 80 only the handoff note and the report are left | A fresh sub-agent continues from the handoff note. The guard sees tool calls only: a `cat` through the shell still reads a file, and a `claude` started from the shell is not counted. So the cap on reading is a prompt to wrap up, not a wall |
-| At most six sub-agents running at once per session | Claude Code: `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=6`. Guard: counts the running ones itself, for the sub-agent tool and the `Workflow` tool alike, and also refuses a message that would restart a finished sub-agent while six run. Each start it lets through holds a slot until the sub-agent is seen starting, so several starts in one message cannot all pass the count | When one finishes, the next may start. There is no limit on how many a session starts over its life. The count mends itself: a sub-agent whose transcript has been silent for 30 minutes, or whose session ended, no longer counts, and counts again as soon as it acts again. `python tools/scbot.py crew --session SCBOT-1` lists them, and `crew clear --session SCBOT-1 <id>` frees the slot of one that has really ended (one active in the last five minutes only with `--force`). The guard cannot stop a workflow from starting several agents at once: it counts each one and refuses the next start while six or more run |
-| A sub-agent does not start sub-agents | Instruction: it is a rule in both role prompts, because a lead's six count only what it started and a nested agent's report would never reach the lead. Claude Code: `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` withholds the tool, and the two definitions remove it. Guard: refuses the call if one ever gets through | Three locks behind the rule, any one of which is enough |
+| A running sub-agent is never stopped to close sooner | By design: the guard only ever refuses a new tool call and never ends an agent. Instruction: the lead waits | The ten points of a lead's context above its line, 65 to 75, are the reserve for this. Reports are short so that eight of them fit |
+| A sub-agent hands over at 45 percent of its context, and never passes 50 | Guard: tells it at 25, 40 and 45 percent, and at 45 refuses reading and searching while leaving writing, commands, messaging and reporting open. It may still read its own notes folder, its report files and the files it changed itself in that run; a write call that failed, and so changed nothing, opens nothing. Instruction: at 25 it plans the rest of the task to fit, at 40, its pending closing, it wraps up (finishes the step in hand, leaves no half-edited file, and can say exactly which tests pass and which fail), at 45 only the handoff note and the report are left | A fresh sub-agent continues from the handoff note. The guard sees tool calls only: a `cat` through the shell still reads a file, and a `claude` started from the shell is not counted. So the cap on reading is a prompt to wrap up, not a wall |
+| At most eight sub-agents running at once per session | Claude Code: `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=8`. Guard: counts the running ones itself, for the sub-agent tool and the `Workflow` tool alike, and also refuses a message that would restart a finished sub-agent while eight run. Each start it lets through holds a slot until the sub-agent is seen starting, so several starts in one message cannot all pass the count | When one finishes, the next may start. There is no limit on how many a session starts over its life. The count mends itself: a sub-agent whose transcript has been silent for 30 minutes, or whose session ended, no longer counts, and counts again as soon as it acts again. `python tools/scbot.py crew --session SCBOT-1` lists them, and `crew clear --session SCBOT-1 <id>` frees the slot of one that has really ended (one active in the last five minutes only with `--force`). The guard cannot stop a workflow from starting several agents at once: it counts each one and refuses the next start while eight or more run |
+| A sub-agent does not start sub-agents | Instruction: it is a rule in both role prompts, because a lead's eight count only what it started and a nested agent's report would never reach the lead. Claude Code: `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` withholds the tool, and the two definitions remove it. Guard: refuses the call if one ever gets through | Three locks behind the rule, any one of which is enough |
 | Architect and Worker on Opus 5.5 only, both at xhigh | Claude Code: each definition names its model and effort. Guard: refuses a call that asks for another model or effort for those two types | For a session I start myself, the model is my own choice. A crew member on Fable 5.2, which runs only when I ask for it, is started as the general-purpose type, which the guard does not hold to a model and does not fence by type |
 | The Architect does not write the implementation | Guard: refuses a `scbot-architect` sub-agent's file edits to the profile, the tools, the dashboard's code, page and tests, and the generated folders. Instruction: the rest, and all of it for a session I start with the Architect's prompt, which the guard treats as a lead like any other | It can still run commands, so this is a fence, not a wall |
 | A question for me reaches me | Claude Code: a lead has the question tool, a sub-agent does not. Instruction: a sub-agent sends its question to its lead and keeps working on what does not depend on it. The lead asks me and passes my answer back | A sub-agent with nothing else to do ends with the question at the top of its report, and the lead resumes it with the answer |
@@ -158,7 +159,7 @@ python tools/scbot.py crew clear --session SCBOT-1 <id>
 
 `meter` prints the context of the session and of each of its sub-agents. `crew` lists a
 session's sub-agents and whether each counts as running, which is where to look when a start
-is refused although fewer than six are at work. `crew clear` frees the slot of one that has
+is refused although fewer than eight are at work. `crew clear` frees the slot of one that has
 really ended and is still counted.
 
 ## Before the install
@@ -328,9 +329,9 @@ Set these in the `env` block of `.claude/settings.json`.
 
 | Value | Default | What it does |
 | --- | --- | --- |
-| `SCBOT_LEAD_LIMIT` | 90 | The percent at which a lead is pending closing |
-| `SCBOT_CREW_LIMIT` | 80 | The percent at which a sub-agent hands over |
-| `SCBOT_CREW_MAX` | 6 | Sub-agents running at once. Change `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` to match |
+| `SCBOT_LEAD_LIMIT` | 65 | The percent at which a lead is pending closing; its reading closes at this + 10 |
+| `SCBOT_CREW_LIMIT` | 45 | The percent at which a sub-agent hands over |
+| `SCBOT_CREW_MAX` | 8 | Sub-agents running at once. Change `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` to match |
 | `SCBOT_FORK_MAX` | 40 | The percent of a lead's context from which a fork of the lead is refused |
 | `SCBOT_REPORT_MAX_CHARS` | 6000 | The longest final report from an Architect or a Worker crew member |
 | `SCBOT_SILENT_MINUTES` | 30 | A sub-agent silent for this long stops counting as running |
@@ -375,7 +376,7 @@ Read in Anthropic's documentation the same day, and not yet tried in a live sess
   The VS Code extension bundles its own copy, whose version was not checked.
 - That the hooks run inside sub-agents with the sub-agent's id. The documentation says so.
 - That switching compaction off also covers sub-agents. The documentation does not say. The
-  guard holds a sub-agent at 80 percent, far below where compaction would start, and refuses
+  guard holds a sub-agent at 45 percent, far below where compaction would start, and refuses
   an automatic compaction if one is ever attempted.
 - That Claude Code may still clear old tool results from a long context. The documentation
   mentions it and names no switch for it.

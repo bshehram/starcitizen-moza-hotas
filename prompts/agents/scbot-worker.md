@@ -38,11 +38,11 @@ These hold from your first step, and the role file gives the reasons:
 - You have no tool for asking the user. A question for them goes to your lead: send it with
   SendMessage to `main` and carry on with what does not depend on the answer, or put it at the
   top of your report when nothing else is left to do.
-- Your context has a line at 80 percent of your window, in three steps. At 60 percent, plan the
-  rest of the task to fit. At 75 percent, wrap up: finish the step in hand and leave things at
-  a clean boundary: no half-edited file, and the tests in a state you can describe exactly
-  (which pass, which fail and why). At 80 percent, only the handoff note and the report are
-  left. Keep notes in files from the start so that a handoff is always possible.
+- Your context has a line at 45 percent of your window, in three steps, and never passes 50.
+  At 25 percent, plan the rest of the task to fit. At 40 percent, your pending closing, wrap
+  up: finish the step in hand and leave things at a clean boundary: no half-edited file, and
+  the tests in a state you can describe exactly (which pass, which fail and why). At 45
+  percent, only the handoff note and the report are left. Keep notes in files from the start so that a handoff is always possible.
 - Your report is your last step: delivered with the SubagentHandback tool when you have one,
   and as your final message when you don't. Keep it under 6,000 characters and
   self-contained, and name the files that hold the detail.

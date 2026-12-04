@@ -132,9 +132,9 @@ def env_int(name, default):
 # Every value a user can set, with its default: `check` prints them all with their current
 # values, so the guide's table can be held against the script.
 SETTINGS = (
-    ("SCBOT_LEAD_LIMIT", 90, "percent at which a lead is pending closing"),
-    ("SCBOT_CREW_LIMIT", 80, "percent at which a sub-agent is at its cap"),
-    ("SCBOT_CREW_MAX", 6, "sub-agents running at once per session"),
+    ("SCBOT_LEAD_LIMIT", 65, "percent at which a lead is pending closing"),
+    ("SCBOT_CREW_LIMIT", 45, "percent at which a sub-agent is at its cap"),
+    ("SCBOT_CREW_MAX", 8, "sub-agents running at once per session"),
     ("SCBOT_REPORT_MAX_CHARS", 6000, "longest final report from a crew role"),
     ("SCBOT_FORK_MAX", 40, "a fork is refused from this percent of the lead's context"),
     ("SCBOT_SILENT_MINUTES", 30, "a sub-agent silent this long no longer counts as running"),
@@ -145,7 +145,7 @@ SETTINGS = (
     ("SCBOT_ROOT", "", "the repo root (for tests; found from the script's path otherwise)"),
     ("CLAUDE_CODE_DISABLE_1M_CONTEXT", "", "Claude Code's own: 1 makes every window 200,000"),
 )
-DERIVED = ("lead heads-up = lead limit - 20; lead reserve = lead limit + 6 (at most 98); "
+DERIVED = ("lead heads-up = lead limit - 20; lead reserve = lead limit + 10 (at most 98); "
            "crew heads-up = crew limit - 20; crew wrap-up = crew limit - 5; a session is live "
            "for 24 h after its last call; a start that was let through holds a slot for 120 s "
            "until Claude Code reports it; `crew clear` needs --force for a sub-agent active in "
@@ -178,7 +178,7 @@ def load_limits():
     SILENT = 60 * env_int("SCBOT_SILENT_MINUTES", defaults["SCBOT_SILENT_MINUTES"])
     WARN_EVERY = 60 * env_int("SCBOT_WARN_MINUTES", defaults["SCBOT_WARN_MINUTES"])
     LEAD_HEADS_UP = LEAD_LIMIT - 20
-    LEAD_LOW = min(LEAD_LIMIT + 6, 98)                # the reserve is nearly used
+    LEAD_LOW = min(LEAD_LIMIT + 10, 98)               # the reserve is nearly used
     CREW_HEADS_UP = CREW_LIMIT - 20
     CREW_WRAP = CREW_LIMIT - 5
 

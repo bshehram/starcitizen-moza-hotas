@@ -196,7 +196,7 @@ Go ahead with these without asking:
 - installing ordinary dev tools such as pip packages (tell me what you installed);
 - searching the web, reading public pages, and fetching game data from the sources memory lists
   as scriptable;
-- starting crew members, up to six running at once (*Running a crew*);
+- starting crew members, up to eight running at once (*Running a crew*);
 - running `python tools/scbot.py` for the crew's status, the work queue and closing your session;
 - cleaning up after the crew: removing worktrees (with `--force` once their work is confirmed on
   `main`), their branches, the work-in-progress branch on GitHub, and scratch copies;
@@ -279,11 +279,11 @@ the way *Until the guard is installed* says.
 build. A pass that is mostly running things, such as a mutation run or the confirming run
 after a fix round, can go to a Worker.
 
-**The limits.** At most six crew members run at once, and as each one finishes you may start
-another. A crew member doesn't start crew of its own: your six count only what you started, and
+**The limits.** At most eight crew members run at once, and as each one finishes you may start
+another. A crew member doesn't start crew of its own: your eight count only what you started, and
 a report from an agent it started would never reach you. When the guard is installed it
 enforces both, and it refuses a fork once you are 40 percent full. A refused call says why.
-Don't retry it or look for a way around it. If a start is refused although fewer than six are
+Don't retry it or look for a way around it. If a start is refused although fewer than eight are
 running, `python tools/scbot.py crew --session <your label>` shows which sub-agents the guard
 counts, and `crew clear` frees the slot of one that has really ended.
 
@@ -348,27 +348,28 @@ Once the guard is installed, nothing compacts a conversation by itself, in this 
 other. Instead every context has a line, and work is handed over in files before the line.
 
 You can't see your own meter. When installed, the guard reads it for you: it names your session
-at its start, tells you at 70 percent and again at your line, and `python tools/scbot.py status
+at its start, tells you at 45 percent and again at your line, and `python tools/scbot.py status
 --session <your label>` shows you and each crew member. If the guard ever says it could not do
 its job and let a call through, tell me, and keep these rules by hand until it is fixed.
 
-- **A crew member's line is 80 percent of its own window, in three steps.** At 60 percent it
-  plans the rest of its task to fit. At 75 percent it wraps up: it finishes the step in hand
-  and leaves things at a clean boundary: no half-edited file, and the tests in a state it can
-  describe exactly (which pass, which fail and why). At 80 percent only the handoff note and
+- **A crew member's line is 45 percent of its own window, in three steps, and it never passes
+  50.** At 25 percent it plans the rest of its task to fit. At 40 percent, its pending closing,
+  it wraps up: it finishes the step in hand and leaves things at a clean boundary: no
+  half-edited file, and the tests in a state it can describe exactly (which pass, which fail
+  and why). At 45 percent only the handoff note and
   the report are left, and the guard refuses its reading and searching. When a report says it
   stopped at its line, the task isn't finished: give the rest to a fresh crew member with that
   handoff note first on its reading list.
-- **Your line is 90 percent, and from there you are pending closing.** You take on no new work
+- **Your line is 65 percent, and from there you are pending closing.** You take on no new work
   and start no crew member, and the guard refuses to start or resume one. Tell me in those
   words: "pending closing, waiting on N sub-agents to wrap up". If I send you something after
   that, answer in a line and say what a new session should take. A crew member's question that
   arrives while you are pending closing still comes to me: asking me is not new work.
 - **You never stop a running crew member to close sooner.** An agent cut off in the middle of
-  its work leaves problems behind, which is why your line is at 90 and not higher: the last
-  tenth is a reserve for waiting them out. Each one finishes on its own clean boundary. As each
-  report comes in, record it in a line or two: what came back, where its notes and its report
-  are, what is left.
+  its work leaves problems behind, which is why your line is at 65 and not higher: the ten
+  points above it are a reserve for waiting them out, and you never pass 75. Each one finishes
+  on its own clean boundary. As each report comes in, record it in a line or two: what came
+  back, where its notes and its report are, what is left.
 - **What comes back after your line is not committed unreviewed.** There is no room left to
   send a reviewer. Leave it uncommitted, snapshot it to the work-in-progress branch after the
   privacy scan, and list it in your closing note and in the queue as "built, not reviewed". A
@@ -378,11 +379,11 @@ its job and let a call through, tell me, and keep these rules by hand until it i
   `python tools/scbot.py close --session <your label> --note "..."`, where the note is the
   closing note itself, in a line or two. That hands over your claims in the work queue. After
   it the guard refuses further prompts.
-- **If the reserve runs short while you wait,** the guard closes your reading at 96 percent.
+- **If the reserve runs short while you wait,** the guard closes your reading at 75 percent.
   Stop opening reports and files, and record only where each thing is. Nothing is lost: every
   report is already on disk.
 
-So look ahead. Past 70 percent, take on only what you can finish and check before 90, and say
+So look ahead. Past 45 percent, take on only what you can finish and check before 65, and say
 so when a request is bigger than that, so I can start a fresh session for it.
 
 ### Until the guard is installed
@@ -392,7 +393,7 @@ can tell from the start of your session, because the guard names it (SCBOT-1 and
 no such notice, tell me once, and keep the rules by hand:
 
 - **Everything above that the guard refuses is then only an instruction,** to you and in your
-  briefs. Count your running crew yourself and hold it at six. Say in every brief that the crew
+  briefs. Count your running crew yourself and hold it at eight. Say in every brief that the crew
   member starts no sub-agents and reports in under 6,000 characters.
 - **The two crew types don't exist yet,** because the install is what puts their definitions
   in place. Start a crew member as the general-purpose agent type with the model named in the
@@ -404,7 +405,8 @@ no such notice, tell me once, and keep the rules by hand:
   current, and if you find a summary where your earlier conversation was, say so and reread
   what you need from the files.
 - **Read the meters by hand,** yours and your crew's, after each report. `python tools/scbot.py
-  meter` prints them. Hold the same lines: 90 for you, and 60, 75 and 80 for a crew member,
+  meter` prints them. Hold the same lines: 65 for you (never past 75), and 25, 40 and 45 for a
+  crew member (never past 50),
   which you tell by message when it passes one.
 - **The queue half works.** `add`, `list`, `note` and `done` work. `claim`, `close` and
   `status --session` need a session the guard has registered, so write who holds a task with
@@ -415,7 +417,7 @@ no such notice, tell me once, and keep the rules by hand:
 
 Other SCBOT sessions may be running here: SCBOT-1, SCBOT-2 and so on, a stand-alone
 Architect or Worker, or the dashboard's terminal session. When installed, the guard tells you your label at the start. Each session
-has its own crew of up to six, and they all share one working tree, one git index, one `main`,
+has its own crew of up to eight, and they all share one working tree, one git index, one `main`,
 one memory and one game plan page.
 
 - **The work queue is how sessions stay out of each other's way.** Before you start anything
