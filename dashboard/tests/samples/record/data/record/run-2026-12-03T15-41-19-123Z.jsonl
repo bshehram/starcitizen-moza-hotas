@@ -1,0 +1,32 @@
+{"t":1796312479123,"m":0,"k":"head","v":1,"why":"game appeared","rig":"on","tel":"on","tz":"-08:00"}
+{"t":1796312481002,"m":1879,"k":"log","what":"session","first":"2026-12-03T15:41:20.512Z","change":13220821}
+{"t":1796312481123,"m":2000,"k":"found","d":"MTQ"}
+{"t":1796312481223,"m":2100,"k":"found","d":"AB6"}
+{"t":1796312481623,"m":2500,"k":"held","d":"MTQ","b":[17,22,26,28,30,43,49]}
+{"t":1796312482123,"m":3000,"k":"tel","full":1,"r":{"locomotion":"SEATED","crew_role":"PILOT","in_vehicle":true,"vehicle_class":"DRAK_Golem","gear":"DEPLOYED","vtol":"RETRACTED","lights_on":false,"speed_mps":0.0,"landed":true,"power_engines":true,"power_powerplants":true,"power_shield_generators":true,"warn_qdrv":"OFF","decoys":48,"noise":5}}
+{"t":1796312482223,"m":3100,"k":"page","full":1,"view":"now","auto":"now","rule":"ship","picked":false,"state":"In game","where":"Daymar","ship":"Drake Golem","mode":"SCM","master":"SCM","op":null,"stale":false,"verified":false,"balance":true,"band":{"fuel":"99%","qt":null,"dash":false,"gear":"Down","vtol":null,"flight":"Coupled","lights":"Off","lamp":"Off","power":[1,1,1,1],"decoys":"48","noise":"5"},"alerts":[],"clients":1}
+{"t":1796312489123,"m":10000,"k":"btn","d":"MTQ","b":27,"v":1,"seq":1,"fg":"game","est":1,"gap":0}
+{"t":1796312489127,"m":10004,"k":"btn","d":"MTQ","b":28,"v":0,"seq":2,"fg":"game","est":1,"gap":0}
+{"t":1796312490023,"m":10900,"k":"tel","r":{"lights_on":true}}
+{"t":1796312490123,"m":11000,"k":"page","band":{"lights":"On"}}
+{"t":1796312499123,"m":20000,"k":"btn","d":"MTQ","b":18,"v":1,"seq":3,"fg":"game","est":1,"gap":0}
+{"t":1796312499128,"m":20005,"k":"btn","d":"MTQ","b":17,"v":0,"seq":4,"fg":"game","est":1,"gap":0}
+{"t":1796312499173,"m":20050,"k":"rule","seq":3,"take":"in","op":[null,"MSL"],"master":"SCM"}
+{"t":1796312499223,"m":20100,"k":"page","mode":"SCM/MSL","op":"MSL"}
+{"t":1796312500123,"m":21000,"k":"btn","d":"MTQ","b":19,"v":1,"seq":5,"fg":"game","est":1,"gap":0}
+{"t":1796312500127,"m":21004,"k":"btn","d":"MTQ","b":18,"v":0,"seq":6,"fg":"game","est":1,"gap":0}
+{"t":1796312500173,"m":21050,"k":"rule","seq":5,"take":"in","op":["MSL","SCN"],"master":"SCM"}
+{"t":1796312500223,"m":21100,"k":"page","mode":"SCM/SCN","op":"SCN"}
+{"t":1796312509123,"m":30000,"k":"btn","d":"AB6","b":4,"v":1,"seq":7,"fg":"game","est":1,"gap":0}
+{"t":1796312509173,"m":30050,"k":"rule","seq":7,"take":"in","op":["SCN","?"],"master":"SCM"}
+{"t":1796312509223,"m":30100,"k":"page","mode":"SCM/?","op":"?"}
+{"t":1796312509265,"m":30142,"k":"btn","d":"AB6","b":4,"v":0,"seq":8,"fg":"game","est":1,"gap":0}
+{"t":1796312519123,"m":40000,"k":"axis","d":"MTQ","a":"RY","s":1,"fg":"game"}
+{"t":1796312521323,"m":42200,"k":"axis","d":"MTQ","a":"RY","s":0,"pos":0.43}
+{"t":1796312529123,"m":50000,"k":"rigstat","d":"AB6","polls":200,"full":0,"reports":6400,"maxgap":31,"p95":61}
+{"t":1796312539123,"m":60000,"k":"sync"}
+{"t":1796312540123,"m":61000,"k":"tel","r":{"speed_mps":12.0,"landed":false}}
+{"t":1796312541123,"m":62000,"k":"tel","r":{"speed_mps":14.0}}
+{"t":1796312542123,"m":63000,"k":"tel","r":{"speed_mps":20.0}}
+{"t":1796312543123,"m":64000,"k":"svc","what":"window opened"}
+{"t":1796312549123,"m":70000,"k":"end","why":"service stopped","lines":32,"bytes":0,"dropped":0}

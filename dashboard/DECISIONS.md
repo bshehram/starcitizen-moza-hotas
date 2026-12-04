@@ -227,8 +227,11 @@ null, bools, numbers and two fixed words).
 From a recording into a tracked file (`reference/ISSUES.md`, `dashboard/CLAUDE.md`) may go the date
 and local time, the control (button number and name), the reading's words, the verdict and the
 recording's file name; never a path, a window title, a process id or a balance. Recordings go after
-30 days: settled evidence is copied first. *Who:* T220's design, reviewed by T223 (finding 5).
-*Source:* T220's design §5, §7.4 (git-ignored notes); [`CLAUDE.md`][claude], "The session recorder".
+30 days: settled evidence is copied first. The reader (`scdash.py record`, stage R4) prints a log
+entry's kind and time and a few fixed fields only, never its text (DESIGN §5); a capture's title
+only when it is the game's or the dashboard's. *Who:* T220's design, reviewed by T223 (finding 5).
+*Source:* T220's design §5, §7.4 (git-ignored notes); [`CLAUDE.md`][claude], "The session recorder"
+and "The session recorder's reader".
 
 ## 4. Views and what they show
 
@@ -756,17 +759,22 @@ about 12:22 PM (review T223's recommendations). The recording's contents, bounds
 T220's design (DP-10). *Turned down:* on in the code (every clone and test instance would record),
 the raw stream, axis values at the poll rate, rows in `service.log` or the summaries. *Built so
 far* (2026-12-04): the writer and the setting (stage R1), the rig reader's part (R2) and the
-service's part (R3), so a `config.json` with the switch on records each run of the game; the MODES.md
-line holds everywhere but the recording. The reader (`scdash.py record`, R4) is not built yet.
-*Source:* T220's design (git-ignored notes); [`CLAUDE.md`][claude], "The session recorder" and "The
+service's part (R3), so a `config.json` with the switch on records each run of the game, and the
+reader (`scdash.py record`, R4); the MODES.md line holds everywhere but the recording. *Source:* T220's design (git-ignored notes); [`CLAUDE.md`][claude], "The session recorder" and "The
 session recorder in the service".
 
 **TM-16. A recording may mark a binding flown (Dec 3).** When a direct control's reading follows it
 with every precondition of the design's §7.2 met (`agreed`), the recording's reader may say the
 binding works in a ship, with its evidence lines; the lead writes it into `reference/ISSUES.md`
 ("flown, by the recording of <date>"). *Who:* the user, Dec 3, about 12:22 PM (the recommendations
-of T223's questions). The preconditions are the design's. The reader (`scdash.py record`, stage R4)
-is not built yet. *Source:* T220's design §7.2, §7.3 (git-ignored notes).
+of T223's questions). The preconditions are the design's. The reader (`scdash.py record`, stage R4,
+built 2026-12-04) gives no `agreed`, `differed` or flown that the recording does not support: what
+it cannot settle reads `seen` or `not yet`. A verdict that rests on a reading not changing is watched
+5 s past its window (the page stays fresh only 3 s into a silence of the stream); an unexplained
+master flip and a skipped knob detent are never `differed` (a missed press, the keyboard and a fast
+turn look alike); a ship without VTOL is never `agreed` from the stream, which reads DEPLOYED on an
+unpowered VTOL ship too (T262's rulings, built by T261 and T270). *Source:* T220's design §7.2, §7.3
+(git-ignored notes); [`CLAUDE.md`][claude], "The session recorder's reader".
 
 **TM-17. The VTOL row remembers a ship's class for the service's run (Dec 4).** TM-7's row under
 Gear is drawn only for a vehicle whose VTOL the stream has shown other than DEPLOYED (a ship without

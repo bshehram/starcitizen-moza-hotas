@@ -1,0 +1,1313 @@
+"""The session recorder's reader (T220's design, stage R4): scdash/recordread.py, scdash/recordcheck.py and
+`scdash.py record`. Every recording here is invented: the sample in samples/record/ (a recording, a log
+with canaries, empty files named as Game Bar names its captures) and recordings built line by line in
+the writer's format (`Build`), one made by `recorder.Recorder` itself. No test reads the user's
+data/record or Videos folder."""
+import contextlib
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE))
+
+import scdash_testlib  # noqa: E402,F401  (the tests' fence: test_service.GameFence; the CLI test runs scdash.py's main)
+from scdash import recordcheck, recorder, recordread  # noqa: E402
+
+TZ = timezone(timedelta(hours=-8))
+SAMPLE = HERE / "samples" / "record"
+RUN = "run-2026-12-03T15-41-19-123Z.jsonl"
+T0 = int(datetime(2026, 12, 3, 15, 41, 19, 123000, tzinfo=timezone.utc).timestamp() * 1000)
+CANARIES = ("CanaryHandle_Q7", "canaryshard", "CanaryOther_9", "192.0.2.77", "SECRETTITLE", "03 Dec 26", "Build(")
+
+
+def copy_sample(test):
+    root = Path(tempfile.mkdtemp(prefix="scdash-rr-"))
+    test.addCleanup(shutil.rmtree, root, True)
+    shutil.copytree(SAMPLE, root / "s")
+    caps = root / "s" / "captures"
+    for n in os.listdir(caps):
+        m = recordread.CAPTURE_RE.fullmatch(n)
+        if m:
+            h = int(m["h"]) % 12 + (12 if m["ap"] == "PM" else 0)
+            t = datetime(int(m["y"]), int(m["mo"]), int(m["d"]), h, int(m["mi"]), int(m["s"]), tzinfo=TZ).timestamp()
+            os.utime(caps / n, (t, t))
+    return root / "s"
+
+
+def run_cmd(s, **kw):
+    return recordread.command(s / "data", captures_folder=s / "captures", live=s / "LIVE", tz=TZ, **kw)
+
+
+# ---------------------------------------------------------------------------- building recordings
+
+BASE_TEL = {"locomotion": "SEATED", "crew_role": "PILOT", "in_vehicle": True, "vehicle_class": "MISC_Test",
+            "gear": "DEPLOYED", "vtol": "RETRACTED", "lights_on": False, "speed_mps": 0.0, "landed": False,
+            "power_engines": True, "power_powerplants": True, "power_shield_generators": True,
+            "power_weapons": True, "warn_qdrv": "OFF", "decoys": 10, "noise": 5, "boost_engaged": False,
+            "boost_reserves_frac": 1.0, "speed_limiter": False, "g_safe": False, "light_amplification": False,
+            "doors_open": "CLOSED", "doors_locked": "LOCKED", "coupled": True}
+BASE_BAND = {"fuel": "99%", "qt": None, "dash": False, "gear": "Down", "vtol": None, "flight": "Coupled",
+             "lights": "Off", "lamp": "Off", "power": [1, 1, 1, 1], "decoys": "10", "noise": "5"}
+
+
+END_AFTER_MS = 10000     # the end line this long after the last line: past any window and watch
+
+
+class Build:
+    """A recording in the writer's format (DESIGN §4.2), line by line, on a clock starting at T0; the
+    `end` line END_AFTER_MS after the last (a window the recording does not cover reads `seen`)."""
+
+    def __init__(self, base=True, tel=None, end=True):
+        self.lines, self.seq, self.end = [], 0, end
+        if base:
+            self.add(0, "head", v=1, why="game appeared", rig="on", tel="on", tz="-08:00")
+            self.add(100, "tel", full=1, r=dict(BASE_TEL, **(tel or {})))
+            self.add(200, "page", full=1, view="now", auto="now", rule="ship", picked=False, state="In game",
+                     where="Daymar", ship="Test Ship", mode="SCM", master="SCM", op=None, stale=False,
+                     verified=False, balance=True, band=dict(BASE_BAND), alerts=[], clients=1)
+
+    def add(self, m, k, t=None, **f):
+        """A line at `m`. Its `t` is worked out at write() as the writer stamps it: T0 + m plus the step
+        of the latest `sync` at or before it (a sync given its own `t` steps the clock)."""
+        self.lines.append(dict({"t": t, "m": m, "k": k}, **f))
+        return self
+
+    def press(self, d, b, m, hold=100, fg="game"):
+        self.seq += 1
+        self.add(m, "btn", d=d, b=b, v=1, seq=self.seq, fg=fg, est=1, gap=0)
+        if hold is not None:
+            self.seq += 1
+            self.add(m + hold, "btn", d=d, b=b, v=0, seq=self.seq, fg=fg, est=1, gap=0)
+        return self
+
+    def tel(self, m, **r):
+        return self.add(m, "tel", r=r)
+
+    def page(self, m, **f):
+        return self.add(m, "page", **f)
+
+    def write(self, folder, name=RUN):
+        folder.mkdir(parents=True, exist_ok=True)
+        lines, shift = [], 0
+        for x in sorted(self.lines, key=lambda y: y["m"]):
+            if x["k"] == "sync" and x["t"] is not None:
+                shift = x["t"] - (T0 + x["m"])
+            lines.append(dict(x, t=T0 + x["m"] + shift if x["t"] is None else x["t"]))
+        if self.end:
+            last = max((x["m"] for x in lines), default=0) + END_AFTER_MS
+            lines.append({"t": T0 + last + shift, "m": last, "k": "end", "why": "tail over", "lines": len(lines) + 1,
+                          "bytes": 0, "dropped": 0})
+        p = folder / name
+        p.write_bytes("".join(json.dumps(x, separators=(",", ":")) + "\n" for x in lines).encode())
+        return p
+
+
+class Case(unittest.TestCase):
+    def folder(self):
+        d = Path(tempfile.mkdtemp(prefix="scdash-rr-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        return d
+
+    def ctx(self, b, log=None, preflight=None, caps=None, vtol_before=("MISC_Test",)):
+        rec = recordread.Recording(b.write(self.folder()))
+        return recordcheck.Context(rec, log, preflight, caps, TZ, vtol_before)
+
+
+# ---------------------------------------------------------------------------- the outputs, pinned
+
+EXPECTED_LIST = """\
+Recording                              Local start            Length          Lines Dropped  Ended                    Log                                Captures
+run-2026-12-03T15-41-19-123Z.jsonl     12/03/2026 7:41:19 AM  1 min 10 s         32       0  service stopped          by the recording's log line        3
+"""
+
+EXPECTED_TEXT = """\
+Recording run-2026-12-03T15-41-19-123Z.jsonl
+Started   12/03/2026 7:41:19 AM    ended 7:42:29 AM (service stopped)    1 min 10 s
+Rig on    Telemetry on    Lines 32
+Log       by the recording's log line
+Captures  <CAPTURES>
+
+SVC   07:41:19.123  recording opened (game appeared), rig on, telemetry on
+LOG   07:41:20.512  session start build 13220821
+LOG   07:41:21.000  joystick index 1, device AB6
+SVC   07:41:21.002  log session (build 13220821)
+LOG   07:41:21.100  joystick index 2, device MTQ
+RIG   07:41:21.123  MTQ found
+RIG   07:41:21.223  AB6 found
+RIG   07:41:21.623  MTQ held 17 22 26 28 30 43 49
+TEL   07:41:22.123  crew_role PILOT, decoys 48, gear DEPLOYED, in_vehicle true, landed true, lights_on false, \
+locomotion SEATED, noise 5, power_engines true, power_powerplants true, power_shield_generators true, speed_mps 0, \
+vehicle_class DRAK_Golem, vtol RETRACTED, warn_qdrv OFF
+PAGE  07:41:22.223  alerts [], auto now, balance true, band true, band.dash false, band.decoys 48, band.flight Coupled, \
+band.fuel 99%, band.gear Down, band.lamp Off, band.lights Off, band.noise 5, band.power 1 1 1 1, clients 1, master SCM, \
+mode SCM, picked false, rule ship, ship Drake Golem, stale false, state In game, verified false, view now, where Daymar
+LOG   07:41:23.000  spawned
+RIG   07:41:29.123  MTQ 27  no release  game
+TEL   07:41:30.023  lights_on true
+PAGE  07:41:30.123  band.lights On
+RIG   07:41:39.123  MTQ 18  held 1004 ms  game
+RULE  07:41:39.173  MTQ 18 in: - to MSL (SCM)
+PAGE  07:41:39.223  mode SCM/MSL, op MSL
+RIG   07:41:40.123  MTQ 19  no release  game
+RULE  07:41:40.173  MTQ 19 in: MSL to SCN (SCM)
+PAGE  07:41:40.223  mode SCM/SCN, op SCN
+CAP   07:41:45.000  capture: Star Citizen
+RIG   07:41:49.123  AB6 4  held 142 ms  game
+RULE  07:41:49.173  AB6 4 in: SCN to ? (SCM)
+PAGE  07:41:49.223  mode SCM/?, op ?
+LOG   07:41:50.000  crime against you
+RIG   07:41:59.123  MTQ RY moved to 0.43 (2.2 s)  game
+CAP   07:42:00.000  capture: another window
+CAP   07:42:10.000  capture: SC Dashboard
+TEL   07:42:20.123  landed false, speed_mps 12
+TEL   07:42:22.123  speed_mps 20
+SVC   07:42:23.123  window opened
+SVC   07:42:29.123  recording ended (service stopped), 32 lines, 0 dropped
+LOG   07:42:30.000  quit
+"""
+
+EXPECTED_STATS = {"buttons": {"AB6 4": {"count": 1, "shortest": 142, "median": 142, "longest": 142},
+                              "MTQ 18": {"count": 1, "shortest": 1004, "median": 1004, "longest": 1004},
+                              "MTQ 19": {"count": 1, "shortest": None, "median": None, "longest": None},
+                              "MTQ 27": {"count": 1, "shortest": None, "median": None, "longest": None}},
+                  "devices": {"AB6": {"polls": 200, "full": 0, "maxgap": 31, "p95": 61}},
+                  "knob_skips": [], "knob_unjudged": [], "unexplained_master_flips": [], "flips_unjudged": [],
+                  "vtol": {"DRAK_Golem": {"words": ["RETRACTED"], "went_out": 0, "to_deployed_unpowered": 0, "row": False}}}
+SAMPLE_CHECKS = {"1": "agreed", "2": "agreed", "5": "consistent", "7": "noted", "12": "consistent", "13": "seen",
+                 "14": "seen", "15": "agreed", "27": "seen", "28": "seen", "M1": "agreed", "M2": "seen", "M11": "agreed"}
+
+
+class Outputs(unittest.TestCase):
+    def setUp(self):
+        self.s = copy_sample(self)
+
+    def test_list_pinned(self):
+        self.assertEqual(run_cmd(self.s, list_=True), EXPECTED_LIST)
+
+    def test_text_pinned(self):
+        out = run_cmd(self.s).replace(recordread.shown(self.s / "captures"), "<CAPTURES>")
+        self.assertEqual(out, EXPECTED_TEXT)
+
+    def test_json_pinned(self):
+        doc = json.loads(run_cmd(self.s, json_=True))
+        self.assertEqual(set(doc), {"recording", "entries", "captures", "checks", "bindings", "stats"})
+        self.assertEqual(doc["recording"], {
+            "name": RUN, "start": "2026-12-03T07:41:19.123-08:00", "end": "2026-12-03T07:42:29.123-08:00",
+            "length_ms": 70000, "lines": 32, "dropped": 0, "ended": "service stopped", "clean": True,
+            "log": "by the recording's log line", "captures": 3, "problems": []})
+        texts = EXPECTED_TEXT.split("\n\n", 1)[1].rstrip("\n").split("\n")
+        self.assertEqual(["%-4s  %s  %s" % (e["src"], e["t"][11:23], e["text"]) for e in doc["entries"]], texts)
+        self.assertEqual(doc["stats"], EXPECTED_STATS)
+        self.assertEqual([(c["title"], c["file"], c["inside"]) for c in doc["captures"]],
+                         [("Star Citizen", "Star Citizen  12_3_2026 7_41_45 AM.png", True), ("another window", None, True),
+                          ("SC Dashboard", "SC Dashboard 12_3_2026 7_42_10 AM.png", True)])
+        # the press 7 s after the stream's first readings: the power plants' first value counts as a change
+        # inside SLOW_MS (T262 round 3: a power-up just before the recording began is not seen either)
+        lights = [b for b in doc["bindings"] if b["control"] == "js2_button27"][0]
+        self.assertEqual((lights["verdict"], lights["presses"][0]["why"]), ("seen", recordcheck.GUARD_WHY))
+        self.assertEqual(len(doc["checks"]), 54)
+        # T262 R8 test 34: the verdicts pinned, `noted` (item 7) among them; the rest `not yet`
+        self.assertEqual({c["id"]: c["verdict"] for c in doc["checks"] if c["verdict"] != "not yet"}, SAMPLE_CHECKS)
+
+    def test_no_canary_in_any_output(self):
+        outs = [run_cmd(self.s, **kw) for kw in ({}, {"json_": True}, {"list_": True}, {"checks": True},
+                                                  {"checks": True, "json_": True}, {"show_all": True})]
+        for out in outs:
+            for c in CANARIES:
+                self.assertNotIn(c, out)
+
+    def test_the_command_line(self):
+        sys.path.insert(0, str(HERE.parent))
+        import scdash as _pkg  # noqa: F401
+        spec = __import__("importlib.util").util.spec_from_file_location("scdash_cli", HERE.parent / "scdash.py")
+        cli = __import__("importlib.util").util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = cli.main(["record", "--data", str(self.s / "data"), "--live", str(self.s / "LIVE"),
+                             "--captures", str(self.s / "captures"), "--list"])
+        self.assertEqual(code, 0)
+        self.assertIn(RUN, buf.getvalue())
+        with self.assertRaises(SystemExit):
+            cli.main(["record", "nomatch", "--data", str(self.s / "data"), "--live", str(self.s / "LIVE"),
+                      "--captures", str(self.s / "captures")])
+
+
+class LogAndCaptures(unittest.TestCase):
+    def test_the_log_whitelist(self):
+        s = copy_sample(self)
+        entries, ok = recordread.log_entries(s / "LIVE" / "Game.log")
+        self.assertTrue(ok)
+        self.assertEqual([e["kind"] for e in entries], ["session_start", "joystick", "joystick", "spawned",
+                                                        "crime_against_you", "quit"])
+        for e in entries:
+            self.assertLessEqual(set(e), {"t", "kind"} | set(recordread.LOG_FIELDS[e["kind"]]))
+        self.assertNotIn("CanaryHandle", json.dumps(entries))
+
+    def test_captures(self):
+        s = copy_sample(self)
+        caps = recordread.captures(s / "captures", TZ)
+        self.assertEqual([c["title"] for c in caps], ["Star Citizen", "another window", "SC Dashboard"])
+        p = s / "captures" / "SC Dashboard 12_3_2026 7_42_10 AM.png"
+        os.utime(p, (time.time(), time.time()))
+        note = [c for c in recordread.captures(s / "captures", TZ) if c["title"] == "SC Dashboard"][0]["note"]
+        self.assertIn("differs from its name", note)
+
+
+# ---------------------------------------------------------------------------- the file's faults and the clock
+
+class FileAndClock(Case):
+    def test_torn_last_line_and_no_end(self):
+        p = Build(end=False).press("MTQ", 27, 3000).write(self.folder())
+        with open(p, "ab") as f:
+            f.write(b'{"t":1,"m":5000,"k":"btn","d":"MT')
+        rec = recordread.Recording(p)
+        self.assertTrue(any("cut short (" in x for x in rec.problems))
+        self.assertTrue(any("no end line" in x for x in rec.problems))
+        self.assertEqual(len(rec.presses), 1)
+
+    def test_an_open_span_is_cut_at_a_loss(self):
+        b = Build().add(1000, "axis", d="MTQ", a="RY", s=1, fg="game").add(1500, "lost", d="MTQ")
+        rec = recordread.Recording(b.write(self.folder()))
+        self.assertTrue(rec.axes[0]["cut"])
+        self.assertIn("cut (no end)", " ".join(e["text"] for e in recordread.entries(rec)))
+
+    def test_a_wall_step_of_an_hour(self):
+        b = Build().tel(500, lights_on=False)
+        b.press("MTQ", 27, 59500, hold=1000)
+        b.add(60000, "sync", t=T0 + 60000 + 3_600_000)
+        b.tel(60500, lights_on=True)
+        b.page(60600, band={"lights": "On"})
+        rec = recordread.Recording(b.write(self.folder()))
+        self.assertEqual(rec.steps, [(60000, 3_600_000)])
+        self.assertTrue(any("stepped by +1:00:00.000" in x for x in rec.problems))
+        self.assertEqual(rec.presses[-1]["hold"], 1000)
+        self.assertEqual(rec.wall(60500), T0 + 60500 + 3_600_000)
+        ctx = recordcheck.Context(rec, [{"t": T0 + 61000 + 3_600_000, "kind": "spawned"}], None, None, TZ)
+        self.assertEqual([r["verdict"] for r in ctx.results], ["agreed"])
+        self.assertEqual(ctx.log[0]["m"], 61000)
+
+    def test_a_step_back_keeps_the_order(self):
+        b = Build().press("MTQ", 27, 59000, hold=2000)
+        b.add(60000, "sync", t=T0 + 60000 - 3_600_000)
+        b.press("MTQ", 28, 62000)
+        rec = recordread.Recording(b.write(self.folder()))
+        ents = [e for e in recordread.entries(rec) if e["src"] == "RIG"]
+        self.assertEqual([e["data"]["b"] for e in ents], [27, 28])
+        self.assertEqual(rec.presses[0]["hold"], 2000)
+
+    def test_a_recording_the_writer_made(self):
+        data = self.folder()
+        clock = {"wall": T0 / 1000, "mono": 10**12}
+        r = recorder.Recorder(data, _Log(), clock=lambda: clock["wall"], mono_ns=lambda: clock["mono"])
+        r.open("game appeared", {"rig": "on", "tel": "on"})
+        mono = clock["mono"]
+        r.emit("tel", mono + 10**8, {"r": dict(BASE_TEL)})
+        r.emit("btn", mono + 2 * 10**9, {"d": "MTQ", "b": 27, "v": 1, "seq": 1, "fg": "game", "est": 1, "gap": 0})
+        r.emit("btn", mono + 2 * 10**9 + 120 * 10**6, {"d": "MTQ", "b": 27, "v": 0, "seq": 2, "fg": "game", "est": 1, "gap": 0})
+        r.close("tail over")
+        r.stop()
+        r.join(5)
+        rec = recordread.load(recordread.find_recording(None, data), data)
+        self.assertEqual(rec.problems, [])
+        self.assertEqual([(p["d"], p["b"], p["hold"]) for p in rec.presses], [("MTQ", 27, 120)])
+        self.assertEqual(recordread.value_at(rec.tel["vehicle_class"], 10**6), "MISC_Test")
+
+
+class _Log:
+    def warning(self, *a, **k):
+        pass
+
+    info = debug = error = warning
+
+
+# ---------------------------------------------------------------------------- the controls' rules
+
+PRESS = 10000            # past SLOW_MS (8 s) after the first readings at 100: the guard counts a first value as a change
+LATE = 12000             # a master flip is judged only with WATCH_MS of fresh page before it (T262 R6)
+
+
+def agreeing(rule, change=True):
+    """A recording where every precondition of `rule` holds; the reading changes when `change`."""
+    alt = rule["alts"][0]
+    b = Build()
+    name, before = alt[0], (alt[1][0] if alt[1] else 10)
+    hold = 2500 if rule["kind"] == "hold" else 100
+    if name == "master":
+        before_tel, after_tel = {}, {"warn_qdrv": "NOMINAL", "power_shield_generators": False}
+    else:
+        before_tel = {name: before}
+        if rule["kind"] == "toggle":
+            after = not before
+        elif rule["kind"] == "count":
+            after = before - 1
+        else:
+            after = alt[2][0] if alt[2] else "RETRACTING"
+        after_tel = {name: after}
+    if before_tel:
+        b.tel(1000, **before_tel)
+    b.press(rule["d"], rule["b"], PRESS, hold=hold)
+    if change:
+        b.tel(PRESS + 800, **after_tel)
+    return b
+
+
+class Rules(Case):
+    def verdicts(self, b, rule, **kw):
+        ctx = self.ctx(b, **kw)
+        return [r for r in ctx.results if r["control"] == rule["control"]]
+
+    def test_each_rule_agrees_and_differs(self):
+        for rule in recordcheck.BINDINGS:
+            with self.subTest(rule=rule["control"]):
+                agree, differ = ("agreed", "differed") if rule["kind"] != "none" else ("differed", "agreed")
+                got = self.verdicts(agreeing(rule), rule)
+                want = agree if rule["confirmed"] else "seen"
+                self.assertEqual([g["verdict"] for g in got], [want], got)
+                got = self.verdicts(agreeing(rule, change=False), rule)
+                self.assertEqual([g["verdict"] for g in got], [differ if rule["confirmed"] and rule["differed_ok"] else "seen"], got)
+
+    def test_each_precondition_broken_gives_seen(self):
+        for rule in recordcheck.BINDINGS:
+            for case in ("fg", "pilot", "pilot_end", "in_vehicle", "stale_at", "band_at", "stale_in", "after_state",
+                         "other", "refused", "quiet", "again", "cut", "drop"):
+                b = agreeing(rule)
+                if case == "fg":
+                    b.lines = [dict(x, fg="other") if x["k"] == "btn" else x for x in b.lines]
+                elif case == "pilot":
+                    b.tel(PRESS - 2000, crew_role="GUNNER")
+                elif case == "pilot_end":                      # left the seat after the change, inside the window
+                    b.tel(PRESS + 2000, crew_role="GUNNER")
+                elif case == "in_vehicle":
+                    b.tel(PRESS - 2000, in_vehicle=False)
+                elif case == "stale_at":
+                    b.page(PRESS - 500, stale=True)
+                elif case == "band_at":
+                    b.page(PRESS - 500, band=None)
+                elif case == "again":                          # the same control again inside the window
+                    b.press(rule["d"], rule["b"], PRESS + 600)
+                elif case == "cut":                            # the file ends inside the window, no end line
+                    b.end = False
+                    b.lines = [x for x in b.lines if x["m"] <= PRESS + 900]
+                elif case == "drop":                           # lines lost inside the window
+                    b.add(PRESS + 400, "drop", n=12, why="queue full")
+                elif case == "stale_in":
+                    b.page(PRESS + 1500, stale=True)
+                elif case == "after_state":
+                    if rule["kind"] in ("count", "hold") or rule["alts"][0][0] == "master":
+                        continue
+                    alt = rule["alts"][0]
+                    b.tel(1500, **{a[0]: (a[2][0] if a[2] else "RETRACTING") for a in rule["alts"]})
+                    if rule["kind"] == "toggle" or rule["kind"] == "none":
+                        b.tel(1500, **{alt[0]: None})
+                elif case == "other":
+                    other = [r for r in recordcheck.BINDINGS if r["control"] != rule["control"]][0]
+                    b.press(other["d"], other["b"], PRESS + 500)
+                elif case == "refused":
+                    if not rule["extra"]:
+                        continue
+                    x = rule["extra"][0]
+                    fix = {"not_landed": {"landed": True}, "engines_on": {"power_engines": False},
+                           "scm": {"warn_qdrv": "NOMINAL", "power_shield_generators": False},
+                           "reserves": {"boost_reserves_frac": 0.05}, "decoys_left": {"decoys": 0},
+                           "powered": {"power_engines": False},
+                           "noise_left": {"noise": 0}}.get(x)
+                    if x == "held_2s":
+                        b.lines = [dict(x2, m=PRESS + 500) if x2["k"] == "btn" and x2["v"] == 0 else x2 for x2 in b.lines]
+                    elif fix:
+                        b.tel(1200, **fix)
+                elif case == "quiet":
+                    if rule["kind"] in ("none", "count") or rule["alts"][0][0] == "master":
+                        continue
+                    b.lines = [x for x in b.lines if not (x["k"] == "tel" and x["m"] == 1000)]
+                    alt = rule["alts"][0]
+                    flip = {"set": alt[2][0] if alt[2] else None, "toggle": not alt[1][0], "hold": True}[rule["kind"]]
+                    b.tel(PRESS - 3000, **{alt[0]: flip}).tel(PRESS - 300, **{alt[0]: alt[1][0]})
+                with self.subTest(rule=rule["control"], case=case):
+                    got = self.verdicts(b, rule)
+                    self.assertEqual([g["verdict"] for g in got], ["seen"] * (2 if case == "again" else 1), got)
+                    self.assertTrue(got[0]["why"])
+
+    def test_a_parked_ship_with_an_old_tel_line(self):
+        b = Build()
+        b.tel(1000, lights_on=False)
+        b.page(590_000, clients=1)
+        b.press("MTQ", 27, 600_000)
+        b.tel(600_900, lights_on=True)
+        rule = [r for r in recordcheck.BINDINGS if r["control"] == "js2_button27"][0]
+        self.assertEqual([g["verdict"] for g in self.verdicts(b, rule)], ["agreed"])
+
+    def test_toggle_b_up_with_the_lights_on(self):
+        b = Build(tel={"lights_on": True}).press("MTQ", 27, PRESS)
+        rule = [r for r in recordcheck.BINDINGS if r["control"] == "js2_button27"][0]
+        got = self.verdicts(b, rule)
+        self.assertEqual([g["verdict"] for g in got], ["seen"])
+        self.assertIn("after-state", got[0]["why"])
+
+    def test_49_at_a_space_brake_release_with_vtol_in(self):
+        b = Build().press("MTQ", 51, PRESS - 3000, hold=2900).press("MTQ", 49, PRESS)
+        rule = [r for r in recordcheck.BINDINGS if r["control"] == "js2_button49"][0]
+        self.assertEqual([g["verdict"] for g in self.verdicts(b, rule)], ["seen"])
+
+    def test_flight_ready_stays_seen_while_unconfirmed(self):
+        rule = [r for r in recordcheck.BINDINGS if r["control"] == "js2_button24"][0]
+        self.assertFalse(rule["confirmed"])
+        got = self.verdicts(agreeing(rule), rule)
+        self.assertEqual(got[0]["verdict"], "seen")
+        self.assertIn("unconfirmed", got[0]["why"])
+
+    def test_21a_taken(self):
+        rule = [r for r in recordcheck.BINDINGS if r["control"] == "js2_button27"][0]
+        b = agreeing(rule)
+        b.lines = [dict(x, fg="dash") if x["k"] == "btn" else x for x in b.lines]
+        ctx = self.ctx(b)
+        self.assertEqual([r["verdict"] for r in ctx.taken], ["taken"])
+        self.assertEqual(recordcheck.c21(ctx)["parts"]["a"], "taken")
+
+
+# ---------------------------------------------------------------------------- the 54 items
+
+BUCKETS = {**{str(i): "Auto" for i in (1, 2, 4, 5, 7, 8, 9, 10, 12, 15, 16, 19, 20, 26, 27, 28)},
+           **{str(i): "Capture" for i in (6, 11, 13, 14, 17, 18, 23, 24)}, **{str(i): "Ask" for i in (3, 21, 22, 25)},
+           **{"U%d" % i: "Auto" for i in (1, 2, 3, 11, 12, 13)}, **{"U%d" % i: "Capture" for i in (4, 6, 7, 8, 10)},
+           "U5": "Ask", "U9": "Ask", "M1": "Auto", "M11": "Auto", "M12": "Auto", "M13": "Ask",
+           **{"M%d" % i: "Capture" for i in range(2, 11)}}
+
+
+def _joy(dev):
+    return [{"t": T0 + 50, "kind": "joystick", "index": 1, "device": dev}]
+
+
+def items():
+    """id -> (builder, extra Context arguments, the verdict it gives when it came up)."""
+    B = Build
+    golem = {"vehicle_class": "DRAK_Golem"}
+    lib = {"vehicle_class": "ANVL_Liberator"}
+    return {
+        "1": (B().add(300, "found", d="AB6"), {"log": _joy("AB6")}, "agreed"),
+        "2": (B(), {}, "agreed"),
+        "3": (B().add(500, "svc", what="setting", key="theme", value="blue"), {}, "seen"),
+        "4": (B().add(500, "svc", what="terminal off").add(900, "svc", what="terminal ended", code=0, job_empty=True), {}, "agreed"),
+        "5": (B(), {"preflight": True}, "consistent"),
+        "6": (B(), {"log": [{"t": T0 + 400, "kind": "profile_loaded", "profile": "MOZA"}]}, "seen"),
+        "7": (B().page(1000, stale=True), {"log": [{"t": T0 + 1500, "kind": "spawned"}]}, "noted"),
+        "8": (B().tel(1000, locomotion="ON_FOOT").page(1500, band=None), {}, "consistent"),
+        "9": (B().press("MTQ", 23, PRESS).tel(PRESS + 800, power_powerplants=False).page(PRESS + 900, band={"power": [0, 1, 1, 1]}), {}, "consistent"),
+        "10": (B().press("MTQ", 5, PRESS).tel(PRESS + 800, warn_qdrv="NOMINAL", power_shield_generators=False), {}, "seen"),
+        "11": (B(tel=lib).press("MTQ", 56, PRESS), {}, "seen"),
+        "12": (B(tel=golem), {}, "consistent"),
+        "13": (B().press("MTQ", 19, PRESS), {}, "seen"),
+        "14": (B().press("AB6", 4, PRESS), {}, "seen"),
+        "15": (B(tel={"landed": True}).add(2000, "axis", d="MTQ", a="RY", s=1, fg="game").add(3000, "axis", d="MTQ", a="RY", s=0, pos=0.5)
+               .tel(4000, landed=False).tel(5000, speed_mps=3.0), {}, "agreed"),
+        "16": (B().press("AB6", 12, PRESS), {}, "agreed"),
+        "17": (B().press("MTQ", 57, PRESS, hold=120), {}, "seen"),
+        "18": (B().press("AB6", 49, PRESS), {}, "seen"),
+        "19": (B().press("AB6", 25, PRESS).tel(PRESS + 900, speed_mps=2.0), {}, "agreed"),
+        "20": (B().press("AB6", 7, PRESS).tel(PRESS + 800, decoys=8).press("AB6", 9, PRESS + 20_000)
+               .tel(PRESS + 20_800, noise=4), {}, "agreed"),
+        "21": (B().add(500, "svc", what="keys", n=12, non_ascii=2, astral=1), {}, "seen"),
+        "22": (B().page(1000, view="reference", picked=True), {}, "seen"),
+        "23": (B().press("MTQ", 20, PRESS), {}, "seen"),
+        "24": (B().page(1000, view="mining", scan=[2000, 4000]), {}, "seen"),
+        "25": (B().page(1000, view="mining", auto="mining"), {}, "seen"),
+        "26": (B().page(1000, band={"dash": True}, master="NAV"), {}, "agreed"),
+        "27": (B().add(500, "svc", what="launcher post").add(2500, "svc", what="launcher gone")
+               .add(9500, "svc", what="window close asked").add(9900, "svc", what="window closed"),
+               {"log": [{"t": T0 + 100, "kind": "quit"}]}, "agreed"),
+        "28": (B(), {}, "seen"),
+        "U1": (B(tel={"in_vehicle": False}).tel(1000, in_vehicle=True, vehicle_class="ORIG_M80", vtol="DEPLOYED"), {}, "consistent"),
+        "U2": (B().tel(1000, crew_role="GUNNER"), {}, "noted"),
+        "U3": (B().tel(1000, vehicle_type="GROUND").page(1200, mode=None), {}, "consistent"),
+        "U4": (B(tel=lib).press("MTQ", 10, PRESS, hold=100), {}, "seen"),
+        "U5": (B().press("AB6", 2, PRESS, hold=900), {}, "seen"),
+        "U6": (B().press("MTQ", 21, 1000, hold=None).press("AB6", 1, PRESS), {}, "seen"),
+        "U7": (B(tel={"vehicle_class": "GAMA_Hyun"}).press("MTQ", 21, 1000, hold=None).press("AB6", 24, PRESS), {}, "seen"),
+        "U8": (B(tel={"vehicle_class": "DRAK_Golem_OX"}).press("MTQ", 21, 1000, hold=None).press("AB6", 17, PRESS), {}, "seen"),
+        "U9": (B().press("MTQ", 1, PRESS, hold=80), {}, "seen"),
+        "U10": (B(tel={"vehicle_class": "RSI_Perseus"}).press("MTQ", 53, PRESS), {}, "seen"),
+        "U11": (B().add(500, "svc", what="service started", fg="game").add(900, "svc", what="actions", took_ms=800), {}, "agreed"),
+        "U12": (B().add(500, "svc", what="window close held").add(4000, "svc", what="window closed"), {}, "agreed"),
+        "U13": (B(), {"log": [{"t": T0 + 600, "kind": "contract_accepted"}]}, "seen"),
+        "M1": (B().press("MTQ", 19, PRESS).page(PRESS + 100, op="SCN", mode="SCM/SCN"), {}, "agreed"),
+        "M2": (B().press("AB6", 4, PRESS).add(PRESS + 50, "rule", seq=1, take="in", op=["SCN", "?"], master="SCM"), {}, "seen"),
+        "M3": (B().press("AB6", 4, PRESS).add(PRESS + 50, "rule", seq=1, take="in", op=["MSL", "GUN"], master="SCM"), {}, "seen"),
+        "M4": (B().press("AB6", 4, PRESS).add(PRESS + 50, "rule", seq=1, take="in", op=["MINE", "?"], master="SCM"), {}, "seen"),
+        "M5": (B().press("MTQ", 18, 1000, hold=None).press("AB6", 4, PRESS)
+               .add(PRESS + 50, "rule", seq=2, take="in", op=["MSL", "GUN"], master="SCM"), {}, "seen"),
+        "M6": (B(tel=golem).press("MTQ", 21, PRESS), {}, "seen"),
+        "M7": (B().page(1000, op="MSL").tel(PRESS, warn_qdrv="NOMINAL", power_shield_generators=False), {}, "seen"),
+        "M8": (B(tel={"warn_qdrv": "NOMINAL", "power_shield_generators": False}).press("MTQ", 17, PRESS), {}, "seen"),
+        "M9": (B(tel={"warn_qdrv": "NOMINAL", "power_shield_generators": False}).tel(PRESS, warn_qdrv="OFF", power_shield_generators=True), {}, "seen"),
+        "M10": (B().tel(PRESS, warn_qdrv="NOMINAL", power_shield_generators=False), {}, "seen"),
+        "M11": (B().press("MTQ", 18, PRESS, hold=None).press("MTQ", 19, PRESS + 1000, hold=None), {}, "agreed"),
+        "M12": (B().press("MTQ", 5, LATE).tel(LATE + 800, warn_qdrv="NOMINAL", power_shield_generators=False), {}, "agreed"),
+        "M13": (B().page(1000, clients=0).page(1500, clients=1), {}, "seen"),
+    }
+
+
+class Items(Case):
+    def test_54_items_with_their_buckets(self):
+        self.assertEqual({c["id"]: c["bucket"] for c in recordcheck.CHECKS}, BUCKETS)
+        self.assertEqual(len(recordcheck.CHECKS), 54)
+
+    def test_each_item_came_up(self):
+        fns = {c["id"]: c for c in recordcheck.CHECKS}
+        for cid, (b, kw, want) in items().items():
+            with self.subTest(item=cid):
+                res = recordcheck.run_checks([self.ctx(b, **kw)])
+                got = [r for r in res if r["id"] == cid][0]
+                self.assertEqual(got["verdict"], want, got)
+                if fns[cid]["bucket"] in ("Ask",) and got["verdict"] == "seen":
+                    self.assertTrue(got["ask"], got)
+                if fns[cid]["bucket"] == "Capture" and got["verdict"] == "seen" and cid not in ("U6", "U7", "U8"):
+                    self.assertTrue(got["ask"] and ":" in got["ask"], got)
+
+    def test_each_item_not_yet(self):
+        b = Build(tel={"vehicle_class": "MISC_Test"})
+        res = {r["id"]: r["verdict"] for r in recordcheck.run_checks([self.ctx(b)])}
+        for cid in res:
+            with self.subTest(item=cid):
+                self.assertEqual(res[cid], {"2": "agreed", "28": "seen"}.get(cid, "not yet"))
+
+    def test_mode_11_and_12(self):
+        skip = Build().press("MTQ", 17, 1000, hold=None).press("MTQ", 19, 3000, hold=None)
+        ctx = self.ctx(skip)
+        self.assertEqual(len(recordcheck.knob_skips(ctx)), 1)
+        self.assertEqual(recordcheck.m11(ctx)["verdict"], "seen")             # T262 R7: the skip rule unconfirmed
+        flip = Build().press("AB6", 1, 1000).tel(LATE + 3000, warn_qdrv="NOMINAL", power_shield_generators=False)
+        ctx = self.ctx(flip)
+        self.assertEqual(len(recordcheck.unexplained_flips(ctx)), 1)
+        self.assertEqual(recordcheck.m12(ctx)["verdict"], "seen")             # T262 R6: never differed
+        self.assertIn("did you switch it from the keyboard?", recordcheck.m12(ctx)["ask"])
+        both = self.ctx(Build().press("AB6", 1, 1000))
+        self.assertIsNone(recordcheck.m11(both))         # no knob move, no flip: not yet
+        self.assertIsNone(recordcheck.m12(both))
+
+
+# ---------------------------------------------------------------------------- fix round T261 (review T258)
+
+def rule_of(control):
+    return [r for r in recordcheck.BINDINGS if r["control"] == control][0]
+
+
+def cap(m, title="Star Citizen"):
+    return {"t": T0 + m, "title": title, "file": None, "note": None}
+
+
+class FixRound(Case):
+    def verdicts(self, b, control, **kw):
+        return [r for r in self.ctx(b, **kw).results if r["control"] == control]
+
+    def test_f1_a_toggle_one_way_is_not_flown(self):
+        b = Build().press("MTQ", 4, PRESS).tel(PRESS + 800, light_amplification=True)
+        ctx = self.ctx(b)
+        lamp = [x for x in recordcheck.binding_verdicts([ctx]) if x["control"] == "js2_button4"][0]
+        self.assertEqual([r["verdict"] for r in ctx.results], ["agreed"])
+        self.assertEqual(lamp["verdict"], "seen")
+        self.assertIn("one way only", lamp["note"])
+        b.press("MTQ", 4, PRESS + 20_000).tel(PRESS + 20_800, light_amplification=False)
+        lamp = [x for x in recordcheck.binding_verdicts([self.ctx(b)]) if x["control"] == "js2_button4"][0]
+        self.assertEqual((lamp["verdict"], lamp["note"]), ("agreed", None))
+
+    def test_f2_a_window_the_recording_did_not_see(self):
+        cut = Build(end=False).press("MTQ", 4, PRESS)                      # no change, the file stops (T258 P1a)
+        drop = Build().press("MTQ", 4, PRESS).add(PRESS + 300, "drop", n=12, why="queue full")   # (P1b)
+        ends = Build(end=False).press("MTQ", 4, PRESS).tel(PRESS + 800, light_amplification=True)
+        ends.add(PRESS + 1500, "end", why="tail over", lines=9, bytes=0, dropped=0)
+        for b, word in ((cut, "cut short"), (drop, "dropped"), (ends, "ends inside")):
+            with self.subTest(word=word):
+                got = self.verdicts(b, "js2_button4")
+                self.assertEqual([g["verdict"] for g in got], ["seen"], got)
+                self.assertIn(word, got[0]["why"])
+
+    def test_f3_the_evidence_gives_the_after_value(self):
+        b = Build().press("AB6", 53, PRESS).tel(PRESS + 800, power_weapons=False)
+        b.press("AB6", 7, PRESS + 20_000).tel(PRESS + 20_800, decoys=8)
+        ev = [r["evidence"][0] for r in self.ctx(b).results]
+        self.assertIn("power_weapons from true to false at", ev[0])
+        self.assertIn("decoys from 10 to 8 at", ev[1])
+
+    def test_o2_the_same_control_twice_in_the_window(self):
+        b = Build().press("MTQ", 4, PRESS).press("MTQ", 4, PRESS + 600).tel(PRESS + 1300, light_amplification=True)
+        got = self.verdicts(b, "js2_button4")
+        self.assertEqual([g["verdict"] for g in got], ["seen", "seen"], got)
+
+    def test_o9_a_differed_part_is_not_hidden(self):
+        b = Build().press("MTQ", 23, PRESS).press("MTQ", 24, PRESS + 20_000)    # 23 nothing; 24 unconfirmed
+        r = recordcheck.c9(self.ctx(b))
+        self.assertEqual(r["parts"], {"left": "differed", "right": "seen"})
+        self.assertEqual(r["verdict"], "differed")
+
+    def test_o10_a_capture_covering_the_moment_drops_the_ask(self):
+        b = Build().press("MTQ", 19, PRESS)
+        cases = ((cap(PRESS + 2877), None), (cap(PRESS + 2877, "another window"), "ask"),
+                 (cap(PRESS - 123), "ask"), (cap(PRESS + 11_000), "ask"))
+        for c, want in cases:
+            with self.subTest(c=c):
+                got = [r for r in recordcheck.run_checks([self.ctx(b, caps=[c])]) if r["id"] == "13"][0]
+                self.assertEqual(got["verdict"], "seen")
+                self.assertEqual(bool(got["ask"]), want == "ask", got)
+                self.assertEqual(any("covers it" in e for e in got["evidence"]), want is None)
+
+    def test_o11_c17_c19_and_u3_have_the_preconditions(self):
+        c17 = Build().press("MTQ", 57, PRESS, hold=120).page(PRESS - 500, stale=True).tel(PRESS + 800, coupled=False)
+        self.assertEqual(recordcheck.c17(self.ctx(c17))["parts"]["coupled"], "seen")
+        c19 = Build().press("AB6", 25, PRESS).page(PRESS - 500, stale=True).tel(PRESS + 900, speed_mps=2.0)
+        self.assertEqual(recordcheck.c19(self.ctx(c19))["verdict"], "seen")
+        u3 = (Build(tel={"vehicle_type": "GROUND"}).page(1200, mode=None)
+              .add(2000, "axis", d="AB6", a="X", s=1, fg="other").add(3000, "axis", d="AB6", a="X", s=0, pos=0.5))
+        self.assertEqual(recordcheck.u3(self.ctx(u3))["parts"]["stick"], "seen")
+
+    def test_q1_c4_with_job_empty_null(self):
+        b = Build().add(500, "svc", what="terminal off").add(900, "svc", what="terminal ended", code=0, job_empty=None)
+        self.assertEqual(recordcheck.c4(self.ctx(b))["verdict"], "seen")
+
+    def test_q3_a_step_back_of_an_hour(self):
+        b = Build().add(60000, "sync", t=T0 + 60000 - 3_600_000).press("MTQ", 27, 62000)
+        rec = recordread.Recording(b.write(self.folder()))
+        log = [{"t": T0 + 1000, "kind": "spawned"}, {"t": T0 + 61000 - 3_600_000, "kind": "quit"}]
+        ctx = recordcheck.Context(rec, log, None, [cap(62500 - 3_600_000)], TZ)
+        self.assertEqual([e["m"] for e in ctx.log], [1000, 61000])
+        self.assertEqual([c["m"] for c in ctx.caps], [62500])
+        self.assertEqual(recordread.summary_row(rec)["length_ms"], rec.last_m)
+        self.assertGreater(rec.last_m, 60000)
+
+    def test_o5_a_hostile_line_is_skipped(self):
+        data = self.folder()
+        b = Build().press("MTQ", 27, PRESS)
+        for f in ({"k": "btn", "d": "MTQ", "b": [1], "v": 1, "seq": 99}, {"k": "btn", "d": {"x": 1}, "b": 3, "v": 1},
+                  {"k": "axis", "d": "MTQ", "a": ["RY"], "s": 1}, {"k": "btn", "d": "MTQ", "b": 4, "v": 1, "seq": {"a": 1}},
+                  {"k": "held", "d": "MTQ", "b": 17}, {"k": "tel", "r": {"speed_mps": 10 ** 400}},
+                  {"k": "tel", "r": {"speed_mps": float("inf")}}, {"k": "tel", "r": {"vehicle_class": {"a": 1}}},
+                  {"k": "btn", "d": "MTQ", "b": True, "v": 1}, {"k": "svc", "what": "x", "a": [[[[[1]]]]]},
+                  {"k": "tel", "r": {"speed_mps": "fast", "vehicle_class": 5}}, {"k": "page", "alerts": 5, "scan": "abc"},
+                  {"k": "rule", "seq": 1, "op": [["GUN"]]}):
+            b.add(PRESS + 50, f.pop("k"), **f)
+        b.write(recordread.record_dir(data))
+        caps = self.folder()
+        for kw in ({}, {"json_": True}, {"list_": True}, {"checks": True}, {"show_all": True}):
+            out = recordread.command(data, captures_folder=caps, live=None, tz=TZ, **kw)
+            self.assertTrue(out)
+        rec = recordread.Recording(recordread.record_dir(data) / RUN)
+        self.assertTrue(any("11 lines with values of an unexpected type" in x for x in rec.problems), rec.problems)
+
+    def test_o12_a_knob_turn_across_a_device_loss(self):
+        b = (Build().add(300, "found", d="MTQ").add(400, "held", d="MTQ", b=[17]).add(2000, "lost", d="MTQ")
+             .add(3000, "found", d="MTQ").add(3100, "held", d="MTQ", b=[19]).press("AB6", 1, PRESS))
+        ctx = self.ctx(b)
+        self.assertEqual(recordcheck.knob_skips(ctx), [])
+        got = recordcheck.m11(ctx)                       # T262 R7: no judged move, not yet; the move listed
+        self.assertEqual(got["verdict"], "not yet")
+        self.assertIn("not judged", got["evidence"][0])
+
+    def test_q5_r23_the_index_why(self):
+        for why, said in (("fault", "the index says: fault"), ("OSError someone wrote here", "the index says: other")):
+            with self.subTest(why=why):
+                data = self.folder()
+                p = Build(end=False).write(recordread.record_dir(data))
+                (recordread.record_dir(data) / recorder.INDEX).write_text(
+                    json.dumps({"recordings": [{"name": RUN, "end": None, "why": why}]}), encoding="utf-8")
+                probs = " ".join(recordread.load(p, data).problems)
+                self.assertIn(said, probs)
+                self.assertNotIn("someone", probs)
+
+    def test_q6_an_exact_name_wins(self):
+        data = self.folder()
+        for n in (RUN, RUN.replace(".jsonl", "-1.jsonl")):
+            Build().write(recordread.record_dir(data), name=n)
+        self.assertEqual(recordread.find_recording(RUN[:-6], data).name, RUN)
+        self.assertEqual(recordread.find_recording(RUN[:-6] + "-1", data).name, RUN.replace(".jsonl", "-1.jsonl"))
+
+    def test_r3s_svc_fields_are_read(self):
+        b = (Build().add(500, "svc", what="window close asked", why="launcher", windows=2)
+             .add(900, "svc", what="window closed", after_s=6.5).add(1200, "svc", what="terminal started", resume=True))
+        text = " ".join(e["text"] for e in recordread.entries(self.ctx(b).rec))
+        for w in ("window close asked, why launcher, windows 2", "window closed, after_s 6.5", "terminal started, resume true"):
+            self.assertIn(w, text)
+
+    def test_r8_r9_r10_a_reading_that_moves_elsewhere(self):
+        for control, d, btn, tel in (("js2_button4", "MTQ", 4, {"light_amplification": None}),   # toggle to gone (R8)
+                                     ("js1_button7", "AB6", 7, {"decoys": 20}),                 # a restock (R9)
+                                     ("js2_button29", "MTQ", 29, {"gear": "UNSPECIFIED"})):      # set elsewhere (R10)
+            with self.subTest(control=control):
+                got = self.verdicts(Build().press(d, btn, PRESS).tel(PRESS + 800, **tel), control)
+                self.assertEqual([g["verdict"] for g in got], ["seen"], got)
+                self.assertIn("moved to", got[0]["why"])
+
+    def test_r13_r14_r15_log_fields_never_raw(self):
+        from types import SimpleNamespace as NS
+        exp = [{"name": "MOZA AB6 FFB Base  {1002346E-0000-0000-0000-504944564944}", "label": "AB6"}]
+        self.assertEqual(recordread._log_field(NS(name="CanaryPad X {0}"), "device", exp), "other device")
+        self.assertEqual(recordread._log_field(NS(name="CanaryProfile"), "profile", exp), "another")
+        self.assertIsNone(recordread._log_field(NS(vehicle_class="Canary Ship <x>"), "vehicle_class", exp))
+        self.assertEqual(recordread._log_field(NS(vehicle_class="DRAK_Golem"), "vehicle_class", exp), "DRAK_Golem")
+
+    def test_r16_the_text_output_is_cleaned(self):
+        rec = recordread.Recording(Build().press("MTQ\u202e", 27, PRESS).write(self.folder()))
+        out = recordread.render_text(rec, recordread.entries(rec), tz=TZ)
+        self.assertIn("MTQ 27", out)
+        self.assertNotIn("\u202e", out)
+
+    def test_r19_a_span_open_at_a_loss_stays_cut(self):
+        b = (Build().add(1000, "axis", d="MTQ", a="RY", s=1, fg="game").add(1500, "lost", d="MTQ")
+             .add(2000, "found", d="MTQ").add(2500, "axis", d="MTQ", a="RY", s=0, pos=0.4))
+        span = recordread.Recording(b.write(self.folder())).axes[0]
+        self.assertEqual((span["cut"], span["pos"]), (True, None))
+
+    def test_r21_a_nav_press_far_from_the_flip_explains_nothing(self):
+        b = Build().press("MTQ", 5, 1000).tel(20000, warn_qdrv="NOMINAL", power_shield_generators=False)
+        self.assertEqual(len(recordcheck.unexplained_flips(self.ctx(b))), 1)
+
+
+# ---------------------------------------------------------------------------- T262's rulings (built in T261)
+
+class Rulings(Case):
+    def verdicts(self, b, control, **kw):
+        return [r for r in self.ctx(b, **kw).results if r["control"] == control]
+
+    def test_r3_10_to_14_a_no_change_needs_the_watch(self):
+        stale = Build().press("MTQ", 4, PRESS).page(PRESS + 6000, stale=True)            # 10
+        late = Build().press("MTQ", 4, PRESS).tel(PRESS + 4500, light_amplification=True)  # 11
+        short = Build(end=False).press("MTQ", 4, PRESS)                                   # 13
+        short.add(PRESS + 5000, "end", why="tail over", lines=9, bytes=0, dropped=0)
+        gear = Build().press("AB6", 12, PRESS).page(PRESS + 5000, band=None)              # 14
+        for b, control, word in ((stale, "js2_button4", "within 5 s after the window"), (late, "js2_button4", "changed late"),
+                                 (short, "js2_button4", "inside the watch"), (gear, "js1_button12", "lost the band")):
+            with self.subTest(word=word):
+                got = self.verdicts(b, control)
+                self.assertEqual([g["verdict"] for g in got], ["seen"], got)
+                self.assertIn(word, got[0]["why"])
+        self.assertEqual([g["verdict"] for g in self.verdicts(Build().press("MTQ", 4, PRESS), "js2_button4")], ["differed"])  # 12
+
+    def test_r4_15_to_18_boost(self):
+        def boost(hold, at=None, **tel):
+            b = Build(tel=tel).press("MTQ", 65, PRESS, hold=hold)
+            return b.tel(PRESS + at, boost_engaged=True) if at else b
+        self.assertEqual([g["verdict"] for g in self.verdicts(boost(2500, 900), "js2_button65")], ["agreed"])     # 15
+        got = self.verdicts(boost(2100, 2600), "js2_button65")                                                     # 16
+        self.assertEqual(([g["verdict"] for g in got], got[0]["why"]), (["seen"], "boost engaged only after the release"))
+        got = self.verdicts(boost(2500, boost_reserves_frac=0.8), "js2_button65")                                  # 17
+        self.assertIn("it would give differed", got[0]["why"])
+        got = self.verdicts(boost(2500, 900, power_engines=False), "js2_button65")                                 # 18
+        self.assertEqual(([g["verdict"] for g in got], got[0]["why"]), (["seen"], "the engines are not powered"))
+
+    def test_x1_x2_limiter_and_g_safe_unconfirmed(self):
+        got = self.verdicts(Build().press("MTQ", 13, PRESS), "js2_button13")
+        self.assertEqual([g["verdict"] for g in got], ["seen"])
+        self.assertIn("unconfirmed", got[0]["why"])
+        b = Build(tel={"boost_engaged": True}).press("MTQ", 16, PRESS).tel(PRESS + 500, boost_engaged=False)
+        got = self.verdicts(b.tel(PRESS + 600, g_safe=True), "js2_button16")
+        self.assertEqual([g["verdict"] for g in got], ["seen"])
+        self.assertIn("boost", got[0]["why"])
+
+    def test_r7_28_to_30_knob_moves_judged(self):
+        def knob(*moves):
+            b = Build()
+            for m, k, v in moves:
+                if k == "press":
+                    b.press("MTQ", v, m, hold=None)
+                elif k == "held":
+                    b.add(m, "held", d="MTQ", b=[v])
+                else:
+                    b.add(m, k, d="MTQ", **({"n": 3, "why": "queue full"} if k == "drop" else {}))
+            return self.ctx(b)
+        loss = ((300, "found", None), (400, "held", 17), (20_400, "press", 18), (30_400, "lost", None),
+                (31_000, "found", None), (31_100, "held", 20))
+        ctx = knob(*loss)                                                                             # 28
+        self.assertEqual((recordcheck.knob_skips(ctx), len(recordcheck.knob_unjudged(ctx))), ([], 1))
+        self.assertEqual(recordcheck.m11(ctx)["verdict"], "agreed")
+        ctx = knob(*[x for x in loss if x[1] != "press"])                                             # 28b
+        self.assertEqual(recordcheck.knob_skips(ctx), [])
+        self.assertEqual(recordcheck.m11(ctx)["verdict"], "not yet")
+        ctx = knob((400, "held", 17), (2000, "held", 19))           # a held line is never a move to, even unbroken
+        self.assertEqual((recordcheck.knob_skips(ctx), recordcheck.m11(ctx)["verdict"]), ([], "not yet"))
+        ctx = knob((1000, "press", 17), (2000, "lost", None), (3000, "found", None), (6000, "press", 19))   # loss between presses
+        self.assertEqual((recordcheck.knob_skips(ctx), recordcheck.m11(ctx)["verdict"]), ([], "not yet"))  # mutation: loss test removed
+        drop = Build().press("MTQ", 17, 1000, hold=None).add(2000, "drop", n=3, why="queue full").press("MTQ", 19, 6000, hold=None)
+        self.assertEqual(recordcheck.knob_skips(self.ctx(drop)), [])                                   # 29
+        self.assertEqual(recordcheck.m11(self.ctx(drop))["verdict"], "not yet")
+        mute = (Build().press("MTQ", 17, 1000, hold=None).add(1500, "mute", d="MTQ", b=18, s=1)
+                .add(5000, "mute", d="MTQ", b=18, s=0, n=200).press("MTQ", 19, 6000, hold=None))
+        self.assertEqual(recordcheck.knob_skips(self.ctx(mute)), [])
+        plain = Build().press("MTQ", 17, 1000, hold=None).press("MTQ", 19, 6000, hold=None)            # 30
+        self.assertEqual(len(recordcheck.knob_skips(self.ctx(plain))), 1)
+        got = recordcheck.m11(self.ctx(plain))
+        self.assertEqual(got["verdict"], "seen")
+        self.assertIn("it would give differed", " ".join(got["evidence"]))
+        self.addCleanup(setattr, recordcheck, "KNOB_SKIP_CONFIRMED", recordcheck.KNOB_SKIP_CONFIRMED)
+        recordcheck.KNOB_SKIP_CONFIRMED = True
+        self.assertEqual(recordcheck.m11(self.ctx(plain))["verdict"], "differed")
+
+    def test_r8_31_to_33_noted_and_the_validator(self):
+        c7 = Build().page(1000, stale=True)
+        self.assertEqual(recordcheck.c7(self.ctx(c7, log=[{"t": T0 + 1500, "kind": "spawned"}]))["verdict"], "noted")
+        self.assertEqual(recordcheck.u2(self.ctx(Build().tel(1000, crew_role="GUNNER")))["verdict"], "noted")
+        ctx = self.ctx(Build())
+
+        def counts(**bad):
+            return dict({"OK": 126, "MISMATCH": 0, "INPUT-DIFF": 0, "LEFTOVER": 0, "NOT-IN-EXPORT": 5},
+                        **{k.replace("_", "-"): v for k, v in bad.items()})
+        for v, want, word in ((None, "seen", "was not run"),
+                              ({"exit": 0, "counts": counts(), "note": False}, "agreed", "MISMATCH: 0"),
+                              ({"exit": 1, "counts": counts(LEFTOVER=2), "note": False}, "differed", "LEFTOVER: 2"),
+                              ({"exit": 1, "counts": None, "note": False}, "seen", "could not compare (exit 1, no counts)"),
+                              ({"exit": 1, "counts": counts(INPUT_DIFF=6), "note": True}, "seen", "MOZA.xml was edited after"),
+                              ({"exit": None, "counts": None, "note": False}, "seen", "it did not finish")):
+            with self.subTest(v=v):
+                got = [r for r in recordcheck.run_checks([ctx], validator=v) if r["id"] == "28"][0]
+                self.assertEqual(got["verdict"], want)
+                self.assertTrue(any(word in e for e in got["evidence"]), got["evidence"])
+
+    def test_r8_the_validator_run_and_read(self):
+        text = ("Profile (oracle): C:\\x\\actionmaps.xml\nMapping: C:\\x\\MOZA.xml\nNOTE: MOZA.xml was edited after the "
+                "game last wrote its export\n\nOK: 119   MISMATCH: 0   INPUT-DIFF: 8   LEFTOVER: 0   NOT-IN-EXPORT: 4\n")
+        self.assertEqual(recordread.parse_validator(1, text), {"exit": 1, "note": True, "counts": {
+            "OK": 119, "MISMATCH": 0, "INPUT-DIFF": 8, "LEFTOVER": 0, "NOT-IN-EXPORT": 4}})
+        self.assertEqual(recordread.parse_validator(1, "Game export not found: x\n"), {"exit": 1, "counts": None, "note": False})
+        fake = self.folder() / "tools" / "fake_validator.py"          # a stand-in: the tests never run the real one
+        fake.parent.mkdir()
+        fake.write_text("import sys\nprint('OK: 3   MISMATCH: 0   INPUT-DIFF: 0   LEFTOVER: 1   NOT-IN-EXPORT: 0')\nsys.exit(1)\n")
+        got = recordread.run_validator(fake, timeout=60)
+        self.assertEqual((got["exit"], got["counts"]["LEFTOVER"], got["note"]), (1, 1, False))
+        slow = fake.with_name("slow.py")
+        slow.write_text("import time\ntime.sleep(30)\n")
+        self.assertEqual(recordread.run_validator(slow, timeout=0.5), {"exit": None, "counts": None, "note": False})
+        self.addCleanup(setattr, sys, "executable", sys.executable)
+        sys.executable = str(fake.with_name("no-python-here.exe"))
+        self.assertIsNone(recordread.run_validator(fake))
+
+    def test_r8_the_command_line_runs_the_validator_unless_told_not_to(self):
+        s = copy_sample(self)
+        spec = __import__("importlib.util").util.spec_from_file_location("scdash_cli", HERE.parent / "scdash.py")
+        cli = __import__("importlib.util").util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        calls = []
+        self.addCleanup(setattr, recordread, "run_validator", recordread.run_validator)
+        recordread.run_validator = lambda *a, **k: calls.append(1) or {"exit": 0, "note": False, "counts": dict.fromkeys(
+            recordcheck.COUNTS, 0)}
+        args = ["record", "--data", str(s / "data"), "--live", str(s / "LIVE"), "--captures", str(s / "captures"), "--checks"]
+        for extra, ran, want in (([], 1, "agreed"), (["--no-validator"], 0, "seen")):
+            with self.subTest(extra=extra):
+                calls.clear()
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    self.assertEqual(cli.main(args + extra + ["--json"]), 0)
+                self.assertEqual(len(calls), ran)
+                self.assertEqual([c for c in json.loads(buf.getvalue())["checks"] if c["id"] == "28"][0]["verdict"], want)
+
+
+# ---------------------------------------------------------------------------- T262's rulings (built in T270)
+
+class RulingsRest(Case):
+    def verdicts(self, b, control, **kw):
+        return [r for r in self.ctx(b, **kw).results if r["control"] == control]
+
+    def test_r1_1_to_5_vtol(self):
+        def golem(**tel):
+            return Build(tel=dict({"vehicle_class": "DRAK_Golem"}, **tel))
+        got = self.verdicts(golem(vtol="DEPLOYED", power_engines=False, power_powerplants=False)
+                            .press("MTQ", 49, PRESS), "js2_button49", vtol_before=())                    # 1
+        self.assertEqual(([g["verdict"] for g in got], got[0]["why"][:26]), (["seen"], "the ship is not powered (t"))
+        got = self.verdicts(golem(vtol="DEPLOYED").press("MTQ", 49, PRESS), "js2_button49", vtol_before=())  # 2
+        self.assertEqual([g["verdict"] for g in got], ["seen"])
+        self.assertIn("without having been seen going out", got[0]["why"])
+        b = golem().press("MTQ", 50, PRESS).tel(PRESS + 800, vtol="DEPLOYING")                             # 3
+        b.press("MTQ", 49, PRESS + 20_000).tel(PRESS + 20_900, vtol="RETRACTING")
+        ctx = self.ctx(b, vtol_before=())
+        self.assertEqual([(r["control"], r["verdict"]) for r in ctx.results],
+                         [("js2_button50", "agreed"), ("js2_button49", "agreed")])
+        out = golem().tel(1000, vtol="DEPLOYED").tel(2000, vtol="RETRACTED").press("MTQ", 50, PRESS)        # 4
+        self.assertEqual([g["verdict"] for g in self.verdicts(out, "js2_button50", vtol_before=())], ["differed"])
+        got = self.verdicts(golem().press("MTQ", 50, PRESS), "js2_button50", vtol_before=())
+        self.assertEqual([g["verdict"] for g in got], ["seen"])
+        self.assertIn("going out (DRAK_Golem)", got[0]["why"])
+        on = golem(vtol="DEPLOYED").tel(1000, vtol="RETRACTING").tel(2000, vtol="RETRACTED")               # 5
+        self.assertEqual(recordcheck.vtol_went_out(recordread.Recording(on.write(self.folder()))), set())
+        self.assertEqual(recordcheck.vtol_went_out(recordread.Recording(out.write(self.folder()))), {"DRAK_Golem"})
+
+    def test_r2_6_to_9c_a_ship_without_vtol(self):
+        def stay(cls, vtols, row=None, opened=False):
+            first = {"vtol": vtols[0]} if vtols else {}
+            b = Build(tel=dict({"in_vehicle": opened, "vehicle_class": cls, "vtol": None}, **(first if opened else {})))
+            if not opened:
+                b.tel(1000, in_vehicle=True, **first)
+            for k, v in enumerate(vtols[1:]):
+                b.tel(2000 + 1000 * k, vtol=v)
+            if row:
+                b.page(30_000, band={"vtol": row})
+            return b.tel(90_000, speed_mps=5.0)
+        cases = ((stay("ORIG_M80", []), "not yet", None),                                              # 6
+                 (stay("ORIG_M80", ["DEPLOYED"]), "consistent", "ORIG_M80: vtol read DEPLOYED through"),  # 7
+                 (stay("ORIG_M80", ["DEPLOYED"], row="in"), "differed", "the page drew a VTOL row (in)"),   # 8
+                 (stay("DRAK_Golem", ["DEPLOYED", "RETRACTING", "RETRACTED"]), "not yet", None),         # 9
+                 (stay("ORIG_M80", ["DEPLOYED", "RETRACTING", "RETRACTED"], row="in"), "not yet",        # 9b
+                  "the page drew a VTOL row for ORIG_M80, never seen going out"),
+                 (stay("ORIG_M80", ["DEPLOYED"], row="in", opened=True), "not yet", None))                # 9c
+        for b, want, word in cases:
+            with self.subTest(want=want, word=word):
+                got = recordcheck.u1(self.ctx(b, vtol_before=()))
+                self.assertEqual(got["verdict"] if got else "not yet", want, got)
+                if word:
+                    self.assertTrue(any(word in e for e in got["evidence"]), got)
+        ctx = self.ctx(cases[4][0], vtol_before=())
+        self.assertEqual(recordcheck.stats_extra(ctx)["vtol"],
+                         {"ORIG_M80": {"words": ["DEPLOYED", "RETRACTED", "RETRACTING"], "went_out": 0,
+                                       "to_deployed_unpowered": 0, "row": True}})
+
+    def test_r5_19_to_23_pressed_again_in_one_window(self):
+        def lamp(*ms, flips=()):
+            b = Build()
+            for m in ms:
+                b.press("MTQ", 4, PRESS + m)
+            for k, m in enumerate(flips):
+                b.tel(PRESS + m, light_amplification=not k % 2)
+            return [g["verdict"] for g in self.verdicts(b, "js2_button4")]
+        self.assertEqual(lamp(0, 600, flips=(1300,)), ["seen", "seen"])                                # 19
+        self.assertEqual(lamp(0, 2500, flips=(800, 3300)), ["agreed", "agreed"])                       # 20
+        self.assertEqual(lamp(0, 600), ["seen", "seen"])                                               # 21
+        gear = Build(tel={"gear": "RETRACTED"}).press("MTQ", 30, PRESS).press("MTQ", 29, PRESS + 1000).press("MTQ", 30, PRESS + 2000)
+        got = [r for r in self.ctx(gear).results if r["control"] in ("js2_button29", "js2_button30")]   # 22
+        self.assertEqual([g["verdict"] for g in got], ["seen"] * 3)
+        self.assertTrue(all(g["why"].startswith("another listed control") for g in got), got)
+        got = self.verdicts(Build().press("AB6", 7, PRESS).press("AB6", 7, PRESS + 1500), "js1_button7")  # 23
+        self.assertEqual([g["verdict"] for g in got], ["differed", "seen"])
+        self.assertIn("1500 ms before and its change had not shown", got[1]["why"])
+
+    def test_r6_24_to_27_master_flips(self):
+        nav = {"warn_qdrv": "NOMINAL", "power_shield_generators": False}
+        b = (Build().press("MTQ", 5, LATE).page(LATE + 500, band=None)                                 # 24
+             .page(LATE + 20_500, band=dict(BASE_BAND)).tel(LATE + 20_600, **nav))
+        got = recordcheck.m12(self.ctx(b))
+        self.assertEqual(got["verdict"], "not yet")
+        self.assertIn("master flip after a gap in the readings: not judged", got["evidence"][0])
+        got = recordcheck.m12(self.ctx(Build().press("AB6", 1, 1000).tel(LATE, **nav)))                 # 25
+        self.assertEqual(got["verdict"], "seen")
+        self.assertEqual(got["ask"], "At 07:41:31.123 the master mode switched with no NAV key press recorded: did you "
+                                     "switch it from the keyboard?")
+        b = Build().press("MTQ", 5, LATE - 400).tel(LATE, warn_qdrv=None).tel(LATE + 900, **nav)        # 26
+        got = recordcheck.m12(self.ctx(b))
+        self.assertEqual((got["verdict"], got["evidence"]), ("agreed", ["1 master flip, each with its NAV key press"]))
+        self.assertEqual([f["start"] for f in recordcheck.flips(self.ctx(b))], [LATE])
+        self.assertIsNone(recordcheck.m12(self.ctx(Build().press("MTQ", 4, PRESS))))                   # 27
+        st = recordcheck.stats_extra(self.ctx(Build().press("MTQ", 5, LATE).page(LATE + 500, band=None)
+                                              .page(LATE + 20_500, band=dict(BASE_BAND)).tel(LATE + 20_600, **nav)))
+        self.assertEqual((len(st["flips_unjudged"]), st["unexplained_master_flips"]), (1, []))
+
+    def test_x1_x2_preconditions_before_the_mark(self):
+        got = self.verdicts(Build(tel={"power_engines": False}).press("MTQ", 13, PRESS), "js2_button13")
+        self.assertEqual(([g["verdict"] for g in got], got[0]["why"]), (["seen"], "the engines are not powered"))
+        b = Build(tel={"boost_engaged": True}).press("MTQ", 16, PRESS).tel(PRESS + 500, boost_engaged=False)
+        got = self.verdicts(b.tel(PRESS + 600, g_safe=True), "js2_button16")
+        self.assertTrue(got[0]["why"].startswith("a boost in or just before the window"), got)
+
+    def test_r9_35_to_38_a_reading_not_changing_is_watched(self):
+        tap = Build().press("MTQ", 57, PRESS, hold=120)
+        self.assertEqual(recordcheck.c17(self.ctx(tap))["parts"]["coupled"], "agreed")                 # 36
+        r = recordcheck.c17(self.ctx(tap.page(PRESS + 6000, stale=True)))                                # 35
+        self.assertEqual(r["parts"]["coupled"], "seen")
+        self.assertIn("within 5 s after the window", " ".join(r["evidence"]))
+        late = Build().press("MTQ", 57, PRESS, hold=120).tel(PRESS + 4000, coupled=False)
+        self.assertEqual(recordcheck.c17(self.ctx(late))["parts"]["coupled"], "seen")
+        r = recordcheck.c19(self.ctx(Build().press("AB6", 26, PRESS).tel(PRESS + 1900, speed_mps=0.4)))  # 37
+        self.assertEqual(r["verdict"], "seen")
+        self.assertIn("speed moved under 1 m/s in 2 s", r["evidence"][0])
+        u3 = (Build(tel={"vehicle_type": "GROUND"}).page(1200, mode=None)                                # 38
+              .add(2000, "axis", d="AB6", a="X", s=1, fg="game").add(3000, "axis", d="AB6", a="X", s=0, pos=0.5))
+        self.assertEqual(recordcheck.u3(self.ctx(u3))["parts"]["stick"], "agreed")
+        self.assertEqual(recordcheck.u3(self.ctx(u3.page(7000, band=None)))["parts"]["stick"], "seen")
+
+    def test_r10_39_40_power_and_master_changes(self):
+        b = (Build().press("MTQ", 5, PRESS).press("AB6", 53, PRESS + 1500)                                  # 39
+             .tel(PRESS + 1800, warn_qdrv="NOMINAL", power_shield_generators=False).tel(PRESS + 2000, power_weapons=False))
+        got = self.verdicts(b, "js1_button53")
+        self.assertEqual(([g["verdict"] for g in got], got[0]["why"]), (["seen"], recordcheck.GUARD_WHY))
+        b = (Build(tel={"lights_on": True}).press("MTQ", 23, PRESS).tel(PRESS + 800, power_powerplants=False)  # 40
+             .press("MTQ", 28, PRESS + 1200).tel(PRESS + 1800, lights_on=False))
+        got = self.verdicts(b, "js2_button28")
+        self.assertEqual(([g["verdict"] for g in got], got[0]["why"]), (["seen"], recordcheck.GUARD_WHY))
+        self.assertEqual(recordcheck.GUARD_WHY, "the power plants or the master mode changed inside the window: the "
+                                                "reading may have followed that")
+        own = Build().press("MTQ", 23, PRESS).tel(PRESS + 800, power_powerplants=False)             # its own reading
+        self.assertEqual([g["verdict"] for g in self.verdicts(own, "js2_button23")], ["agreed"])
+
+    def test_41_a_muted_listed_control(self):
+        b = (Build().add(PRESS - 500, "mute", d="MTQ", b=27, s=1).add(PRESS + 500, "mute", d="MTQ", b=27, s=0, n=40)
+             .press("MTQ", 4, PRESS).tel(PRESS + 800, light_amplification=True))
+        got = self.verdicts(b, "js2_button4")
+        self.assertEqual([g["verdict"] for g in got], ["seen"])
+        self.assertTrue(got[0]["why"].startswith("a listed control was muted: whether another was pressed is not known"))
+
+
+# ---------------------------------------------------------------------------- fix round 3 (review T272, rulings round 3)
+
+class Round3(Case):
+    """T272's findings B1 to B3 and T262 round 3's tests 42 to 47."""
+
+    def verdicts(self, b, control, **kw):
+        return [r for r in self.ctx(b, **kw).results if r["control"] == control]
+
+    def test_b1_m1_reads_only_a_page_it_can_read(self):
+        def fresh():
+            return Build().press("MTQ", 19, PRESS)
+
+        def m1(b):
+            return recordcheck.m1(self.ctx(b))["verdict"]
+        nopage = fresh()
+        nopage.lines = [x for x in nopage.lines if x["k"] != "page"]
+        self.assertEqual(m1(nopage), "seen")                                        # no page lines: op None
+        self.assertIn("no page lines", recordcheck.m1(self.ctx(nopage))["evidence"][0])
+        self.assertEqual(m1(fresh().page(PRESS - 500, stale=True)), "seen")
+        self.assertEqual(m1(fresh().page(PRESS - 500, band=None)), "seen")
+        self.assertEqual(m1(fresh().page(PRESS + 100, op="SCN")), "agreed")
+        # never differed (T272's confirming round): another word may be right (a seat refusing Scan), and
+        # the MODE rule shows "?" by design; the word goes in the evidence
+        self.assertEqual(m1(fresh().page(PRESS + 100, op="GUN")), "seen")
+        self.assertIn("showed GUN, not SCN", recordcheck.m1(self.ctx(fresh().page(PRESS + 100, op="GUN")))["evidence"][0])
+        self.assertEqual(m1(fresh()), "seen")                                       # a fresh page with no operator word
+        early = fresh().press("MTQ", 20, PRESS + 300).page(PRESS + 900, op="MINE")  # the knob went on past Scan
+        self.assertEqual(m1(early), "seen")
+        for fg, master in (("other", "SCM"), ("game", "SCM"), ("game", "NAV")):     # T272 probe6: "?" by design
+            b = Build().press("MTQ", 19, PRESS, fg=fg).page(PRESS + 300, op="?", mode=master + "/?", master=master)
+            self.assertEqual(m1(b.add(PRESS + 20000, "svc", what="rig")), "seen")
+
+    def test_b2_u3_mode_part_reads_only_a_page_it_can_read(self):
+        def ground():
+            return Build().tel(1000, vehicle_type="GROUND")
+
+        def mode(b):
+            return recordcheck.u3(self.ctx(b))["parts"]["mode"]
+        nopage = ground().page(1200, mode=None)
+        nopage.lines = [x for x in nopage.lines if x["k"] != "page"]
+        self.assertEqual(mode(nopage), "seen")
+        self.assertEqual(mode(ground().page(1200, mode=None, stale=True)), "seen")
+        self.assertEqual(mode(ground().page(1200, mode=None, band=None)), "seen")
+        self.assertEqual(mode(ground().page(1200, mode=None)), "consistent")         # DESIGN §7.1: a page part
+        self.assertEqual(mode(ground()), "differed")                                 # MODE SCM in a ground vehicle
+
+    def test_47_b3_item_20_one_part_per_control(self):
+        def decoy():
+            return Build().press("AB6", 7, PRESS).tel(PRESS + 800, decoys=8)
+        r = recordcheck.c20(self.ctx(decoy()))
+        self.assertEqual((r["verdict"], r["parts"]), ("not yet", {"decoy": "agreed"}))          # 47
+        b = decoy().press("AB6", 9, PRESS + 20_000).page(PRESS + 20_500, stale=True)          # B3: noise only seen
+        r = recordcheck.c20(self.ctx(b))
+        self.assertEqual((r["verdict"], r["parts"]), ("seen", {"decoy": "agreed", "noise": "seen"}))
+        b = decoy().press("AB6", 9, PRESS + 20_000).tel(PRESS + 20_800, noise=4)
+        self.assertEqual(recordcheck.c20(self.ctx(b))["verdict"], "agreed")
+        one, two = self.ctx(decoy()), self.ctx(Build().press("AB6", 9, PRESS).tel(PRESS + 800, noise=4))
+        got = [r for r in recordcheck.run_checks([one, two]) if r["id"] == "20"][0]      # one part in each recording
+        self.assertEqual((got["verdict"], got["parts"]), ("agreed", {"decoy": "agreed", "noise": "agreed"}))
+        got = [r for r in recordcheck.run_checks([one]) if r["id"] == "20"][0]
+        self.assertEqual((got["verdict"], got["parts"]), ("not yet", {"decoy": "agreed"}))
+        r = recordcheck.c20(self.ctx(Build().press("AB6", 7, PRESS)))                         # no decoy left
+        self.assertEqual((r["verdict"], r["parts"]), ("differed", {"decoy": "differed"}))
+
+    def test_42_to_44_p1_the_look_back(self):
+        other = "another listed control in the window"
+        b = Build().press("MTQ", 24, PRESS).press("AB6", 54, PRESS + 1500).tel(PRESS + 2000, power_engines=False)  # 42
+        got = self.verdicts(b, "js1_button54")
+        self.assertEqual([g["verdict"] for g in got], ["seen"])
+        self.assertTrue(got[0]["why"].startswith(other), got)
+        b = (Build().press("MTQ", 27, PRESS).tel(PRESS + 800, lights_on=True)              # the look-back alone
+             .press("AB6", 54, PRESS + 2500).tel(PRESS + 3000, power_engines=False))
+        got = self.verdicts(b, "js1_button54")
+        self.assertTrue(got[0]["why"].startswith(other), got)
+
+        def up(plants=True, press=True):
+            b = Build(tel={"power_powerplants": False, "power_shield_generators": False})
+            if press:
+                b.press("MTQ", 24, PRESS)
+            if plants:
+                b.tel(PRESS + 500, power_powerplants=True)
+            return b.press("AB6", 55, PRESS + 5000).tel(PRESS + 5500, power_shield_generators=True)
+        got = self.verdicts(up(), "js1_button55")                                             # 43
+        self.assertEqual(([g["verdict"] for g in got], got[0]["why"]), (["seen"], recordcheck.GUARD_WHY))
+        got = self.verdicts(up(press=False), "js1_button55")       # the guard's look-back alone (the keyboard)
+        self.assertEqual(got[0]["why"], recordcheck.GUARD_WHY)
+        got = self.verdicts(up(plants=False), "js1_button55")      # the slow press alone, no plants change
+        self.assertEqual(got[0]["why"], "Flight Ready, power off or the NAV key was pressed 5.0 s before: readings "
+                                        "may still be moving")
+        b = Build().press("MTQ", 24, PRESS).press("MTQ", 23, PRESS + 5000).tel(PRESS + 5800, power_powerplants=False)
+        self.assertEqual([g["verdict"] for g in self.verdicts(b, "js2_button23")], ["agreed"])   # its own reading
+        b = (Build(tel={"power_powerplants": False, "power_shield_generators": False}).press("MTQ", 24, PRESS)  # 44
+             .tel(PRESS + 500, power_powerplants=True).press("AB6", 55, PRESS + 9000)
+             .tel(PRESS + 9600, power_shield_generators=True))
+        self.assertEqual([g["verdict"] for g in self.verdicts(b, "js1_button55")], ["agreed"])
+        self.assertEqual(recordcheck.SLOW_MS, recordcheck.WATCH_MS)
+
+    def test_45_s2_an_unpowered_move_to_deployed(self):
+        b = (Build(tel={"vehicle_class": "DRAK_Golem"})                                      # powered, RETRACTED
+             .tel(1000, power_powerplants=False, power_engines=False).tel(1500, vtol="DEPLOYED")   # power-off
+             .tel(3000, power_powerplants=True, power_engines=True).tel(3500, vtol="RETRACTING")
+             .tel(4000, vtol="RETRACTED").press("MTQ", 50, 20_000))
+        ctx = self.ctx(b, vtol_before=())
+        got = [r for r in ctx.results if r["control"] == "js2_button50"]
+        self.assertEqual([g["verdict"] for g in got], ["seen"])
+        self.assertTrue(got[0]["why"].startswith("no run has shown this class's VTOL going out"), got)
+        st = recordcheck.stats_extra(ctx)["vtol"]["DRAK_Golem"]
+        self.assertEqual((st["went_out"], st["to_deployed_unpowered"]), (0, 1))
+        self.assertEqual(recordcheck.vtol_went_out(ctx.rec), set())
+
+    def test_46_s3_the_speed_already_changing(self):
+        b = Build().press("AB6", 26, PRESS)
+        for k in range(10):                                      # 2 m/s a second from 3 s before, on through the press
+            b.tel(PRESS - 3000 + 500 * k, speed_mps=1.0 * k)
+        r = recordcheck.c19(self.ctx(b))
+        self.assertEqual(r["verdict"], "seen")
+        self.assertIn("the speed was already changing before the press", r["evidence"][0])
+
+
+class Survivors(Case):
+    """A test for each mutation T272 found no test catching (its mutate.py, K numbers), but K14 and K50,
+    which no recording can tell apart (DOCS.md)."""
+
+    def verdicts(self, b, control, **kw):
+        return [r for r in self.ctx(b, **kw).results if r["control"] == control]
+
+    def assertSeen(self, got, word):
+        self.assertEqual([g["verdict"] for g in got], ["seen"], got)
+        self.assertIn(word, got[0]["why"])
+
+    def test_k2_a_drop_line_written_after_the_window(self):
+        b = (Build().press("MTQ", 4, PRESS).tel(PRESS + 800, light_amplification=True)
+             .add(PRESS + 4500, "drop", n=3, why="queue full"))
+        self.assertSeen(self.verdicts(b, "js2_button4"), "dropped")
+
+    def test_k13_k15_k57_the_vtol_power_and_class(self):
+        def golem():
+            return Build(tel={"vehicle_class": "DRAK_Golem"})
+        b = golem().press("MTQ", 50, PRESS).tel(PRESS + 500, power_engines=False).tel(PRESS + 800, vtol="DEPLOYING")
+        self.assertSeen(self.verdicts(b.tel(PRESS + 1500, power_engines=True), "js2_button50"), "not powered")   # K13
+
+        def off(**between):
+            b = golem().press("MTQ", 50, PRESS).tel(PRESS + 800, vtol="DEPLOYED")
+            for k, (n, v) in enumerate(between.items()):
+                b.tel(PRESS + 5000 + 1000 * k, **{n: v})
+            return b.press("MTQ", 49, PRESS + 20_000).tel(PRESS + 20_900, vtol="RETRACTING")
+        self.assertEqual([g["verdict"] for g in self.verdicts(off(), "js2_button49")], ["agreed"])
+        engines = off(power_engines=False, vehicle_class="DRAK_Golem")
+        engines.tel(PRESS + 6500, power_engines=True)
+        self.assertSeen(self.verdicts(engines, "js2_button49"), "without having been seen going out")         # K15
+        self.assertSeen(self.verdicts(off(vehicle_class="DRAK_Golem_OX"), "js2_button49"),                      # K57
+                        "without having been seen going out")
+
+    def test_k17_k18_u1_needs_off_the_ground_and_the_pilot(self):
+        def stay(**tel):
+            return (Build(tel=dict({"in_vehicle": False, "vehicle_class": "ORIG_M80", "vtol": None}, **tel))
+                    .tel(1000, in_vehicle=True, vtol="DEPLOYED").tel(90_000, speed_mps=5.0))
+        self.assertEqual(recordcheck.u1(self.ctx(stay(), vtol_before=()))["verdict"], "consistent")
+        self.assertIsNone(recordcheck.u1(self.ctx(stay(landed=True), vtol_before=())))                # K17
+        self.assertIsNone(recordcheck.u1(self.ctx(stay(crew_role="GUNNER"), vtol_before=())))         # K18
+
+    def test_k19_k21_a_flip_needs_the_pilot_and_a_short_gap(self):
+        nav = {"warn_qdrv": "NOMINAL", "power_shield_generators": False}
+        ok = Build().press("MTQ", 5, LATE - 400).tel(LATE, **nav)
+        self.assertEqual(recordcheck.m12(self.ctx(ok))["verdict"], "agreed")
+        gunner = Build(tel={"crew_role": "GUNNER"}).press("MTQ", 5, LATE - 400).tel(LATE, **nav)
+        self.assertEqual(recordcheck.m12(self.ctx(gunner))["verdict"], "not yet")                     # K19
+        gap = Build().press("MTQ", 5, LATE - 400).tel(LATE, warn_qdrv=None).tel(LATE + 3500, **nav)
+        self.assertEqual(recordcheck.m12(self.ctx(gap))["verdict"], "not yet")                        # K21
+
+    def test_k24_c17_coupled_before(self):
+        b = Build(tel={"coupled": False}).press("MTQ", 57, PRESS, hold=120)
+        self.assertEqual(recordcheck.c17(self.ctx(b))["parts"]["coupled"], "seen")
+
+    def test_k26_to_k29_c19_preconditions(self):
+        def move(b):
+            return b.press("AB6", 25, PRESS).tel(PRESS + 900, speed_mps=2.0)
+        self.assertEqual(recordcheck.c19(self.ctx(move(Build())))["verdict"], "agreed")
+        cases = (("boost", move(Build(tel={"boost_engaged": True}))),                                   # K26
+                 ("the throttle moved", move(Build().add(PRESS - 500, "axis", d="MTQ", a="RY", s=1, fg="game")
+                                             .add(PRESS + 500, "axis", d="MTQ", a="RY", s=0, pos=0.5))),  # K27
+                 ("landed", move(Build(tel={"landed": True}))),                                       # K28
+                 ("the page went stale", move(Build().page(PRESS + 500, stale=True))))                # K29
+        for word, b in cases:
+            with self.subTest(word=word):
+                r = recordcheck.c19(self.ctx(b))
+                self.assertEqual(r["verdict"], "seen")
+                self.assertIn(word, r["evidence"][0])
+
+    def test_k30_u3_the_speed_watched_past_the_span(self):
+        u3 = (Build(tel={"vehicle_type": "GROUND"}).page(1200, mode=None)
+              .add(2000, "axis", d="AB6", a="X", s=1, fg="game").add(3000, "axis", d="AB6", a="X", s=0, pos=0.5)
+              .tel(5500, speed_mps=1.0))
+        self.assertEqual(recordcheck.u3(self.ctx(u3))["parts"]["stick"], "seen")
+
+    def test_k32_c28_the_exit_code(self):
+        ctx = self.ctx(Build())
+        ctx.validator = {"exit": 1, "counts": dict.fromkeys(recordcheck.COUNTS, 0), "note": False}
+        r = recordcheck.c28(ctx)
+        self.assertEqual(r["verdict"], "seen")
+        self.assertIn("exited 1 with no difference counted", r["evidence"][1])
+
+    def test_k37_a_step_back_of_5_s_places_the_log_after_it(self):
+        b = Build().add(60000, "sync", t=T0 + 55000).press("MTQ", 27, 66000)
+        rec = recordread.Recording(b.write(self.folder()))
+        ctx = recordcheck.Context(rec, [{"t": T0 + 59000, "kind": "spawned"}, {"t": T0 + 57000, "kind": "quit"}],
+                                  None, None, TZ)
+        self.assertEqual([e["m"] for e in ctx.log], [59000, 62000])
+
+    def test_k38_a_line_nested_too_deep_is_skipped(self):
+        b = Build().add(PRESS, "btn", d="MTQ", b=27, v=1, seq=1, fg="game", est=1, gap=0, x=[[[[1]]]])
+        rec = recordread.Recording(b.write(self.folder()))
+        self.assertEqual(rec.presses, [])
+        self.assertTrue(any("unexpected type" in x for x in rec.problems), rec.problems)
+
+    def test_k39_a_mute_cut_open(self):
+        b = (Build().add(PRESS - 500, "mute", d="MTQ", b=27, s=1)
+             .press("MTQ", 4, PRESS).tel(PRESS + 800, light_amplification=True))
+        self.assertSeen(self.verdicts(b, "js2_button4"), "muted")
+
+    def test_k42_scm_at_the_window_end(self):
+        b = Build().press("AB6", 53, PRESS).tel(PRESS + 800, power_weapons=False).tel(PRESS + 2500, warn_qdrv=None)
+        self.assertSeen(self.verdicts(b, "js1_button53"), "the master mode is not SCM")
+
+    def test_k43_to_k47_the_extras(self):
+        b = Build(tel={"boost_engaged": True}).press("MTQ", 16, PRESS).tel(PRESS + 600, g_safe=True)        # K43
+        self.assertSeen(self.verdicts(b, "js2_button16"), "a boost in or just before the window")
+        b = Build().press("MTQ", 65, PRESS, hold=1000).tel(PRESS + 500, boost_engaged=True)               # K44
+        self.assertSeen(self.verdicts(b, "js2_button65"), "held under 2 s")
+        b = Build(tel={"boost_reserves_frac": 0.05}).press("MTQ", 65, PRESS, hold=2500).tel(PRESS + 500, boost_engaged=True)
+        self.assertSeen(self.verdicts(b, "js2_button65"), "boost reserves at 0.1 or under")              # K45
+        self.assertSeen(self.verdicts(Build(tel={"decoys": 0}).press("AB6", 7, PRESS), "js1_button7"),    # K47
+                        "decoys at 0")
+
+    def test_k53_c10_shields_in_nav(self):
+        b = Build(tel={"master_mode": "SCM"}).tel(PRESS, master_mode="NAVIGATION")
+        self.assertEqual(recordcheck.c10(self.ctx(b))["parts"], {"shd": "differed"})
+        b = Build(tel={"master_mode": "SCM"}).tel(PRESS, master_mode="NAVIGATION", power_shield_generators=False)
+        self.assertEqual(recordcheck.c10(self.ctx(b))["parts"], {"shd": "agreed"})
+
+    def test_k59_the_validator_child_opens_no_window(self):
+        import subprocess
+        from unittest import mock
+        seen = {}
+
+        def fake(cmd, **kw):
+            seen.update(kw)
+            return subprocess.CompletedProcess(cmd, 0, b"OK: 1   MISMATCH: 0   INPUT-DIFF: 0   LEFTOVER: 0   NOT-IN-EXPORT: 0\n")
+        with mock.patch.object(subprocess, "run", fake):
+            r = recordread.run_validator(Path(__file__))
+        self.assertEqual(r["counts"]["OK"], 1)
+        self.assertEqual(seen["creationflags"], subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
+
+    def test_an_svc_word_the_reader_does_not_know_prints_no_fields(self):
+        b = Build().add(500, "svc", what="window closed", after_s=6.5).add(900, "svc", what="mystery", extra="CanaryX")
+        text = " ".join(e["text"] for e in recordread.entries(self.ctx(b).rec))
+        self.assertIn("window closed, after_s 6.5", text)
+        self.assertIn("mystery", text)
+        self.assertNotIn("CanaryX", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

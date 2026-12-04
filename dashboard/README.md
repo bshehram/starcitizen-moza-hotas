@@ -925,7 +925,8 @@ Unlike most settings, this one is also read while the service runs: `false` ends
 once, and `true` starts one when the game is running. It is not in the settings pop-up. A value that
 cannot be used leaves it off, and `data/service.log` says why, as does `status --json` (its `record`
 block's `why_off`). `status --json`'s `record` block also shows the newest recording and its counts.
-A replay never records.
+A replay never records. To read the recordings, run `python dashboard/scdash.py record`
+([Looking back](#looking-back-timeline-and-replay)).
 
 ## Optional: the Claude terminal
 
@@ -1077,7 +1078,22 @@ Open http://127.0.0.1:47827/ to watch it. A replay never reads your own plan: it
 `--plan` names a file, which it copies into its own temporary folder. It never reads the telemetry
 stream or the rig.
 
-`timeline` and `replay` find the game folder the way the service does: `--live` when you give
+`record` reads the session recordings the dashboard keeps in `dashboard/data/record/` (when
+[the session recorder](#optional-the-session-recorder) is on) and prints what happened in a run of
+the game: every press, the dashboard's mode word, the game's readings, the log's main events and
+your Game Bar captures, in time order. It reads only; it prints to the console and writes nothing.
+With `--checks` it also runs `tools/validate_actionmaps.py` for one item and keeps only its counts
+line (`--no-validator` skips it).
+
+```powershell
+python dashboard/scdash.py record                 # the newest recording: the merged timeline (LOG, RIG, RULE, PAGE, TEL, SVC, CAP)
+python dashboard/scdash.py record --list          # every recording: start, length, lines, dropped, how it ended, its log, captures
+python dashboard/scdash.py record --checks        # 54 checks of the rig and the dashboard against the game, each with its verdict and evidence
+python dashboard/scdash.py record --checks --no-validator   # the same without running tools/validate_actionmaps.py
+python dashboard/scdash.py record 2026-12-03 --json   # one recording (a piece of its name) as data
+```
+
+`timeline`, `replay` and `record` find the game folder the way the service does: `--live` when you give
 it, else the `live` setting of `config.json` (step 4), else the `SCDASH_LIVE` variable, else
 from where the repo sits inside the game folder. So in a copy of the repo anywhere else, set
 `live` once and every command above works as written. `--live "<your LIVE folder>"` on one

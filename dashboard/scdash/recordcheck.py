@@ -1,0 +1,1495 @@
+"""The checks a recording can settle (stage R4 of T220's design, DESIGN §7 and §8): `BINDINGS`, a
+control against the reading its action should change, and `CHECKS`, the retired flight checklist's
+54 items, each with its verdict, its evidence and, where only the user or a capture can say more, the
+one-line question to ask.
+
+**Verdicts** (DESIGN §7.1): `agreed` (the game's own data, a reading or the log, shows what the control
+should do or what the dashboard showed, every precondition met), `differed` (it shows otherwise, every
+precondition met), `consistent` (the page followed its own inputs: items 5, 8, 12 and that kind of
+part), `noted` (an observation item came up: items 7 and U2; nothing is judged), `seen` (it came up,
+and only a capture or the user can say more, or a precondition failed: the reason is named), `not yet`
+(it has not come up, or nothing in it could be judged). Item 21(a) says `taken` or `not taken`. The
+principle (T262): no `agreed`, `differed` or flown that the recording does not support.
+
+**A control against its reading** (DESIGN §7.2, `evaluate`). Every rule needs: the press made with the
+game in front (`fg` "game"); the pilot's seat (`crew_role` PILOT, `in_vehicle` true) by the readings
+before the press and at the window's end; the readings fresh, judged by the recorded page (`stale`
+false and the band drawn) at the press and through the window, never by the spacing of `tel` lines
+(a `tel` line is written only on a change, so a parked ship's are minutes apart); no other control of
+the table pressed from WINDOW_MS before the press to the window's end (T262 round 3); nothing the game
+is known to refuse (the rule's `extra`); no change of the power plants, no master flip and no press of
+power off, Flight Ready or the NAV key from SLOW_MS before the press to the window's end unless that
+reading is the rule's own (`guard`, `SLOW`, T262 R10 and round 3); no `mute` span of a listed
+control there (`muted`); and for a set or toggle rule the reading in its before-state just before the
+press. A press of the same control again inside one window is judged by T262 R5 (`prv`, `nxt`). Then
+`agreed` needs the change within WINDOW_MS and the before-state held for the whole second before the
+press; `differed` needs no change through the window and what a no-change verdict needs (`no_change`:
+the reading, the page and the recording watched to WATCH_MS, `watch_why`, and the rule's `nochange`).
+Anything else is `seen`, with the failed precondition. A rule marked unconfirmed (Flight Ready, the
+limiter, G-safe: `confirmed` False, [verify]) gives `seen` once its preconditions hold, naming what it
+would have given, until the lead clears the mark after a recording has shown the change. An `agreed`
+is what may mark a binding flown, through the roll-up of §7.3 (`rollup`).
+
+Durations and windows are on the recording's own clock (`m`), so a step of the PC's clock changes no
+verdict.
+"""
+from . import readouts, telemetry
+from .recordread import CAPTURE_PRESSES_S, VALIDATOR_COUNTS, _txt, changes, fmt_clock, value_at
+
+WINDOW_MS = 3000                    # one second of sampling plus the stream's delay [inferred]
+DROP_SLACK_MS = 2000                # a `drop` line comes at the writer's next flush (a 1 s beat), after
+                                    # the lines it counts: one this long after a window may count its lines [inferred]
+# A verdict that rests on nothing changing needs the readings watched past the window (T262 §1): a
+# silence of the stream turns the page stale only after telemetry.STALE_S, plus a turn of the loop.
+FRESH_GUARD_MS = int((telemetry.STALE_S + 2.0) * 1000)
+WATCH_MS = WINDOW_MS + FRESH_GUARD_MS
+COVER_MS = CAPTURE_PRESSES_S * 1000  # a capture named from the moment to 10 s after it covers it (DESIGN §7);
+                                    # its name is to the second, so one named before the moment does not
+QUIET_MS = 1000                     # the before-state held, and no other control, from 1 s before
+FOLLOW_MS = 2000                    # the page follows its inputs within 2 s (items 8, 12, 25)
+TAP_MS = 250                        # a press shorter than this is a tap (the game's tap)
+DEV = {"js1": "AB6", "js2": "MTQ"}
+KNOB = {17: "GUN", 18: "MSL", 19: "SCN", 20: "MINE", 21: "SALV"}
+WPN_HAT = (52, 53, 54, 55, 56)
+DRAWN = ("DEPLOYING", "DEPLOYED", "RETRACTING", "RETRACTED")
+TOGGLE = (False, True)
+MASTER = ("SCM", "NAV")
+
+
+def _b(control, name, kind, alts, extra=(), confirmed=True, items=(), differed_ok=True, nochange=()):
+    js, btn = control.split("_button")
+    return {"control": control, "d": DEV[js], "b": int(btn), "name": name, "kind": kind,
+            "alts": tuple(alts), "extra": tuple(extra), "confirmed": confirmed, "items": tuple(items),
+            "differed_ok": differed_ok, "nochange": tuple(nochange)}
+
+
+# kind: set (a reading from one state to another), toggle (it flips), hold (true while held), count
+# (it drops), none (it must not move). alts: (reading, before-values, after-values) tried in turn.
+# extra: preconditions of every verdict (`_extra`); nochange: those of a no-change verdict alone (NC4).
+BINDINGS = (
+    _b("js2_button27", "lights on (toggle B up)", "set", [("lights_on", (False,), (True,))]),
+    _b("js2_button28", "lights off (toggle B down)", "set", [("lights_on", (True,), (False,))]),
+    _b("js2_button29", "gear up (gear lever up)", "set", [("gear", ("DEPLOYED",), ("RETRACTING", "RETRACTED"))],
+       extra=("not_landed",)),
+    _b("js2_button30", "gear down (gear lever down)", "set", [("gear", ("RETRACTED",), ("DEPLOYING", "DEPLOYED"))]),
+    # T262 R1: `vtol` reads DEPLOYED on an unpowered ship and goes RETRACTING, RETRACTED at power-on
+    # [seen 2026-11-27, the Golem]: both rules need the ship powered; VTOL on's `differed` needs the
+    # class seen going out before (NC4), VTOL off a DEPLOYED the recording saw being entered.
+    _b("js2_button50", "VTOL on (switch forward)", "set", [("vtol", ("RETRACTED",), ("DEPLOYING", "DEPLOYED"))],
+       extra=("powered",), nochange=("vtol_class",)),
+    _b("js2_button49", "VTOL off (switch at rest)", "set", [("vtol", ("DEPLOYED", "DEPLOYING"), ("RETRACTING", "RETRACTED"))],
+       extra=("powered", "vtol_out_seen")),
+    _b("js2_button25", "doors open (toggle A up)", "set",
+       [("doors_locked", ("LOCKED",), ("UNLOCKED",)), ("doors_open", ("CLOSED",), ("OPENED",))], items=("32",)),
+    _b("js2_button26", "doors shut (toggle A down)", "set",
+       [("doors_open", ("OPENED",), ("CLOSED",)), ("doors_locked", ("UNLOCKED",), ("LOCKED",))], items=("32",)),
+    _b("js2_button23", "power off (rocker left)", "set", [("power_powerplants", (True,), (False,))]),
+    _b("js2_button24", "Flight Ready (rocker right)", "toggle", [("power_engines", TOGGLE, TOGGLE)], confirmed=False),
+    # T262 X1: `speed_limiter` reads on for exactly a quantum jump [seen 2026-11-27], not the user's limiter
+    _b("js2_button13", "speed limiter (upper encoder press)", "toggle", [("speed_limiter", TOGGLE, TOGGLE)],
+       extra=("engines_on", "not_jump"), confirmed=False),
+    # T262 X2: `g_safe` reads `.active`, off during each boost [seen 2026-11-27]
+    _b("js2_button16", "G-safe (lower encoder press)", "toggle", [("g_safe", TOGGLE, TOGGLE)],
+       extra=("engines_on", "not_jump", "not_boost"), confirmed=False),
+    # T262 R4: true while held; whether the game engages boost with no thrust asked is not known (M3)
+    _b("js2_button65", "boost (Left Module button)", "hold", [("boost_engaged", (False,), (True,))],
+       extra=("held_2s", "reserves", "engines_on"), differed_ok=False),
+    _b("js2_button4", "LAMP (keypad A4)", "toggle", [("light_amplification", TOGGLE, TOGGLE)]),
+    _b("js1_button53", "weapons power (right wing 1)", "toggle", [("power_weapons", TOGGLE, TOGGLE)], extra=("scm",),
+       items=("29",)),
+    _b("js1_button54", "thrusters power (right wing 2)", "toggle", [("power_engines", TOGGLE, TOGGLE)], items=("29",)),
+    _b("js1_button55", "shields power (right wing 3)", "toggle", [("power_shield_generators", TOGGLE, TOGGLE)],
+       extra=("scm",), items=("29",)),
+    _b("js1_button7", "decoy (left hat up)", "count", [("decoys", None, None)], extra=("decoys_left",)),
+    _b("js1_button9", "noise (left hat down)", "count", [("noise", None, None)], extra=("noise_left",)),
+    _b("js2_button5", "NAV key (keypad NAV)", "toggle", [("master", MASTER, MASTER)], extra=("engines_on",)),
+    _b("js1_button12", "right hat up (the cleared stock gear toggle)", "none", [("gear", ("DEPLOYED",), ())]),
+)
+LISTED = {(r["d"], r["b"]) for r in BINDINGS}
+# T262 R10: Flight Ready, power off and the NAV key move several readings over several seconds (item
+# 10: the shields go off in NAV), so a change of the power plants or a master flip near a press makes
+# every rule `seen`, but for the rule whose own reading it is.
+OWN = {"js2_button23": "power_powerplants", "js2_button24": "power_powerplants", "js2_button5": "master"}
+GUARD_WHY = "the power plants or the master mode changed inside the window: the reading may have followed that"
+# T262 round 3 (P1): how far back the guard, and a press of one of those three controls, reach. A
+# power-up keeps moving readings for seconds (T272: Flight Ready 1.5 s before thrusters power, shields
+# 5 s after it, both read `agreed` with a 1 s look-back). How long they really keep moving readings is
+# [verify] (M6: read it from recordings, then raise this alone).
+SLOW_MS = WATCH_MS
+SLOW = {(r["d"], r["b"]): OWN[r["control"]] for r in BINDINGS if r["control"] in OWN}
+SLOW_WHY = "Flight Ready, power off or the NAV key was pressed %.1f s before: readings may still be moving"
+# T262 R7: a skip (two knob positions with no detent between, the knob watched) has two causes, the
+# reader missing a press and the device sending no detent on a fast turn [inferred]: `seen` until a
+# recording shows a fast turn (two detents inside 100 ms) with every detent, then the lead sets it True.
+KNOB_SKIP_CONFIRMED = False
+FLIP_NONE_MS = 3000                 # a spell of no master word shorter than this is part of a flip (T262 R6)
+VTOL_IN = ("RETRACTED", "RETRACTING")
+VTOL_OUT = ("DEPLOYING", "DEPLOYED")
+
+
+# ---------------------------------------------------------------------------- one recording's context
+
+class Context:
+    """One recording with what the checks read: its log entries placed on its clock, its captures,
+    the master word's series and every listed press's evaluation."""
+
+    def __init__(self, rec, log=None, preflight_ok=None, caps=None, tz=None, vtol_before=()):
+        self.rec, self.tz = rec, tz
+        self.log = [dict(e, m=m) for e, m in zip(log or [], rec.place([e["t"] for e in log or []]))]
+        self.caps = [dict(c, m=rec.to_m(c["t"])) for c in caps or [] if rec.covers(c["t"])]
+        self.preflight_ok = preflight_ok
+        self.validator = None                 # item 28's validator result, set by run_checks
+        self.vtol_before = set(vtol_before)
+        self.master = master_series(rec)
+        self.results = [evaluate(self, r, p) for r in BINDINGS for p in rec.presses if (p["d"], p["b"]) == (r["d"], r["b"])]
+        self.taken = [evaluate(self, r, p, fg=("dash", "other")) for r in BINDINGS for p in rec.presses
+                      if (p["d"], p["b"]) == (r["d"], r["b"]) and p["fg"] in ("dash", "other")]
+
+    def at(self, m):
+        return fmt_clock(self.rec.wall(m), self.tz)
+
+    def series(self, name):
+        return self.master if name == "master" else self.rec.tel.get(name)
+
+    def reading(self, name, m):
+        return value_at(self.series(name), m)
+
+    def page(self, name, m):
+        return value_at(self.rec.page.get(name), m)
+
+    def presses(self, d, b):
+        return [p for p in self.rec.presses if p["d"] == d and p["b"] in (b if isinstance(b, (tuple, list, range)) else (b,))]
+
+
+def master_series(rec):
+    """The master word by the readings (readouts' rule) at each change of what it reads."""
+    names = ("master_mode",) + readouts.MASTER_RULE
+    ms = sorted({m for n in names for m, _ in rec.tel.get(n, ())})
+    out, last = [], object()
+    for m in ms:
+        word = readouts._master({n: value_at(rec.tel.get(n), m) for n in names if n in rec.tel and value_at(rec.tel.get(n), m) is not None})
+        if word != last:
+            out.append((m, word))
+            last = word
+    return out
+
+
+def _vtol_moves(rec, before_m=None):
+    """[(m, class, powered)]: each move of the `vtol` reading (before `before_m`) from RETRACTED or
+    RETRACTING to DEPLOYING or DEPLOYED, from one recorded value to the next in one vehicle class.
+    `powered`: `power_powerplants` and `power_engines` both true at the old value's last moment and at
+    the new value. The power-on move (DEPLOYED, RETRACTING, RETRACTED) is incoming and proves nothing
+    (T262 R1); an unpowered RETRACTED to DEPLOYED is the unpowered default coming back (round 3, S2)."""
+    out, prev, prev_cls = [], None, None
+    flags = ("power_powerplants", "power_engines")
+    for m, v in rec.tel.get("vtol", ()):
+        if before_m is not None and m >= before_m:
+            break
+        cls = value_at(rec.tel.get("vehicle_class"), m)
+        if prev in VTOL_IN and v in VTOL_OUT and cls == prev_cls and isinstance(cls, str):
+            out.append((m, cls, all(value_at(rec.tel.get(f), w) is True for f in flags for w in (m - 1, m))))
+        prev, prev_cls = v, cls
+    return out
+
+
+def _outgoing(rec, before_m=None):
+    """[(m, class)]: each outgoing move of the `vtol` reading (before `before_m`): a move of
+    `_vtol_moves` with the ship powered at both values (T262 round 3, S2)."""
+    return [(m, cls) for m, cls, powered in _vtol_moves(rec, before_m) if powered]
+
+
+def vtol_went_out(rec, before_m=None):
+    """The classes whose `vtol` reading made an outgoing move in this recording (before `before_m`):
+    the classes that have shown VTOL (DESIGN §7.2's VTOL rules)."""
+    return {cls for _, cls in _outgoing(rec, before_m)}
+
+
+def stays(rec):
+    """[(m0, m1, class, opened)]: each unbroken spell of `in_vehicle` true in one `vehicle_class`
+    (m1 the moment it ended, or the recording's last line). `opened` is True for a spell already
+    running at the recording's first reading: it did not begin inside the recording, so it is not a
+    stay the page's own VTOL rule saw begin (T262 round 2)."""
+    ms = sorted({m for n in ("in_vehicle", "vehicle_class") for m, _ in rec.tel.get(n, ())})
+    out, cur, first = [], None, True
+    for m in ms:
+        inside, cls = value_at(rec.tel.get("in_vehicle"), m), value_at(rec.tel.get("vehicle_class"), m)
+        key = cls if inside is True and isinstance(cls, str) else None
+        if cur is not None and key != cur[2]:
+            out.append((cur[0], m, cur[2], cur[3]))
+            cur = None
+        if key is not None and cur is None:
+            cur = (m, None, key, first)
+        first = False
+    if cur is not None:
+        out.append((cur[0], rec.last_m, cur[2], cur[3]))
+    return out
+
+
+# ---------------------------------------------------------------------------- a control against its reading
+
+def _vtol_out_seen(ctx, m):
+    """VTOL off's precondition (T262 R1): the run of DEPLOYING or DEPLOYED values that ends at the press
+    began from RETRACTED or RETRACTING, and since then the pilot stayed in one vehicle class with both
+    power flags true. None, or the why. A value at the press outside the run is left to the before-state
+    test."""
+    series = ctx.series("vtol") or []
+    i = next((k for k in range(len(series) - 1, -1, -1) if series[k][0] <= m - 1), None)
+    if i is None or series[i][1] not in VTOL_OUT:
+        return None
+    while i > 0 and series[i - 1][1] in VTOL_OUT:
+        i -= 1
+    start = series[i][0]
+    held = {"in_vehicle": True, "power_powerplants": True, "power_engines": True}
+    ok = i > 0 and series[i - 1][1] in VTOL_IN and \
+        all(ctx.reading(n, start) is v and not changes(ctx.series(n), start, m - 1) for n, v in held.items()) and \
+        not changes(ctx.series("vehicle_class"), start, m - 1)
+    return None if ok else "VTOL reads DEPLOYED without having been seen going out: the unpowered or default reading"
+
+
+def _extra(ctx, rule, p, name):
+    m = p["m"]
+    if name == "not_landed":
+        return None if ctx.reading("landed", m - 1) is not True else "the game refuses it: gear up while landed"
+    if name == "vtol_class":                  # NC4 of VTOL on: the class has gone out before (T262 R1)
+        cls = ctx.reading("vehicle_class", m - 1)
+        if cls in ctx.vtol_before or cls in vtol_went_out(ctx.rec, m - QUIET_MS):
+            return None
+        return "no run has shown this class's VTOL going out (%s)" % (cls or "class not known")
+    if name == "powered":
+        end = m + WINDOW_MS
+        flags = ("power_powerplants", "power_engines")
+        if all(ctx.reading(f, w) is True for f in flags for w in (m - 1, end)) and \
+                not any(changes(ctx.series(f), m - QUIET_MS, end) for f in flags):
+            return None
+        return "the ship is not powered (the VTOL reading is DEPLOYED on an unpowered ship)"
+    if name == "vtol_out_seen":
+        return _vtol_out_seen(ctx, m)
+    if name == "engines_on":
+        return None if ctx.reading("power_engines", m - 1) is True else "the engines are not powered"
+    if name == "not_jump":
+        return None if ctx.page("band.dash", m - 1) is not True else "in a quantum jump"
+    if name == "scm":                         # at the press and at the window's end (T262 R10)
+        if ctx.reading("master", m - 1) == "SCM" and ctx.reading("master", m + WINDOW_MS) == "SCM":
+            return None
+        return "the master mode is not SCM by the readings"
+    if name == "held_2s":
+        return None if (p["hold"] or 0) >= 2000 else "held under 2 s"
+    if name == "reserves":
+        v = ctx.reading("boost_reserves_frac", m - 1)
+        return None if isinstance(v, (int, float)) and v > 0.1 else "boost reserves at 0.1 or under"
+    if name == "not_boost":
+        series = ctx.reading("boost_engaged", m - 1)
+        if series is True or changes(ctx.series("boost_engaged"), m - QUIET_MS, m + WINDOW_MS):
+            return "a boost in or just before the window (G-safe reads off during each boost)"
+        return None
+    if name in ("decoys_left", "noise_left"):
+        v = ctx.reading(name[:-5], m - 1)
+        return None if isinstance(v, int) and v > 0 else "the game refuses it: %s at 0" % name[:-5]
+    return None
+
+
+def _is_after(rule, alt, before, v):
+    kind = rule["kind"]
+    if kind == "toggle":
+        return v in alt[1] and v != before and type(v) is type(before)
+    if kind == "count":
+        return isinstance(v, int) and v < before
+    return v in alt[2]
+
+
+def unseen(ctx, lo, hi):
+    """Why the recording did not observe [lo, hi] whole, or None: it ends inside it (cleanly, cut short
+    or with a torn last line: the last line read is before `hi`), or lines were dropped there (a `drop`
+    line from `lo` to DROP_SLACK_MS after `hi`: the line is written at the writer's next flush, after
+    the lines it counts)."""
+    rec = ctx.rec
+    if rec.last_m < hi:
+        return "the recording %s inside the window (its last line at %s)" % (
+            "ends" if rec.end is not None else "is cut short", ctx.at(rec.last_m))
+    drops = [x for x in rec.drops if lo <= x["m"] <= hi + DROP_SLACK_MS]
+    if drops:
+        return "lines were dropped in the window (%s at %s)" % (drops[0].get("why") or "drop", ctx.at(drops[0]["m"]))
+    return None
+
+
+def preconditions(ctx, m, end, fg, fgs=("game",)):
+    """The preconditions every rule shares (DESIGN §7.2) for a press at `m` judged through `end`: the
+    game in front, the pilot's seat before and at the end, the page fresh (not stale, the band drawn)
+    at `m` and through the window, and the window observed whole (`unseen`). The failed ones' words."""
+    rec, fails = ctx.rec, []
+    if fg not in fgs:
+        fails.append("another window in front (%s)" % fg)
+    for when in (m - 1, end):
+        role, inside = ctx.reading("crew_role", when), ctx.reading("in_vehicle", when)
+        if role != "PILOT" or inside is not True:
+            fails.append("not the pilot (crew_role %s, in_vehicle %s)" % (role, inside))
+            break
+    stale_s, band_s = rec.page.get("stale"), rec.page.get("band")
+    if not stale_s and not band_s:
+        fails.append("no page lines: the readings' freshness is not known")
+    elif ctx.page("stale", m) is not False or not ctx.page("band", m):
+        fails.append("the page was stale or the band not drawn at the press")
+    elif any(v is not False for _, v in changes(stale_s, m, end)) or any(not v for _, v in changes(band_s, m, end)):
+        fails.append("the page went stale or lost the band inside the window")
+    why = unseen(ctx, m, end)
+    if why:
+        fails.append(why)
+    return fails
+
+
+def watch_why(ctx, m0, m1):
+    """What a verdict resting on a reading not changing needs (T262 R9): the page fresh (not stale, the
+    band drawn) and the recording unbroken from `m0` to FRESH_GUARD_MS after `m1` (a silence of the
+    stream shows on the page only after telemetry.STALE_S and a turn of the loop). None, or the why."""
+    hi = m1 + FRESH_GUARD_MS
+    stale_s, band_s = ctx.rec.page.get("stale"), ctx.rec.page.get("band")
+    if not stale_s and not band_s:
+        return "no page lines: the readings' freshness is not known"
+    if ctx.page("stale", m0) is not False or not ctx.page("band", m0):
+        return "the page was stale or the band not drawn at the start (%s)" % ctx.at(m0)
+    bad = [c for c, v in changes(stale_s, m0, hi) if v is not False] + [c for c, v in changes(band_s, m0, hi) if not v]
+    if bad:
+        return "the page went stale or lost the band %s: the readings may have stopped" % (
+            "inside the window" if min(bad) <= m1 else "within %d s after the window" % (FRESH_GUARD_MS // 1000))
+    why = unseen(ctx, m0, hi)
+    return why.replace("inside the window", "inside the watch (%d s past the window)" % (FRESH_GUARD_MS // 1000)) if why else None
+
+
+def guard(ctx, rule, m, end):
+    """T262 R10: GUARD_WHY when the power plants changed, or the master word went from SCM to NAV or
+    back, from SLOW_MS before the press to `end` (round 3: it was QUIET_MS), unless that reading is
+    the rule's own; else None. The recording's first value of the power plants counts as a change: a
+    power-up just before the recording began is not seen either."""
+    own, lo = OWN.get(rule["control"]), m - SLOW_MS
+    if own != "power_powerplants" and changes(ctx.series("power_powerplants"), lo, end):
+        return GUARD_WHY
+    if own != "master":
+        words = {ctx.reading("master", lo)} | {v for _, v in changes(ctx.master, lo, end)}
+        if all(w in words for w in MASTER):
+            return GUARD_WHY
+    return None
+
+
+def muted(ctx, m, end):
+    """T262 round 2: a `mute` span of a listed control overlapping [m - QUIET_MS, end] leaves "no other
+    control" unknown. None, or the why."""
+    hit = next((u for u in ctx.rec.mutes if (u["d"], u["b"]) in LISTED and u["m"] <= end
+                and (u["end"] is None or u["end"] >= m - QUIET_MS)), None)
+    return None if hit is None else "a listed control was muted: whether another was pressed is not known (%s %s at %s)" % (
+        hit["d"], hit["b"], ctx.at(hit["m"]))
+
+
+def _after_change(ctx, rule, q, hi):
+    """When the change press `q` asked for (into its after-state) was recorded, up to `hi`; None when it
+    was not (or its reading was not in a before-state, or moved elsewhere first)."""
+    for alt in rule["alts"]:
+        before = ctx.reading(alt[0], q["m"] - 1)
+        if not (isinstance(before, int) if rule["kind"] == "count" else before in alt[1]):
+            continue
+        for cm, v in changes(ctx.series(alt[0]), q["m"] - 1, hi):
+            if v == before:
+                continue
+            if rule["kind"] == "none" or _is_after(rule, alt, before, v):
+                return cm
+            break
+    return None
+
+
+def evaluate(ctx, rule, p, fg=("game",)):
+    """One press of a rule's control: {"control", "name", "m", "time", "verdict", "why", "evidence",
+    "before"} (`before`: the reading's value before the press, for a toggle's both ways)."""
+    rec, m, end = ctx.rec, p["m"], p["m"] + WINDOW_MS
+    out = {"control": rule["control"], "name": rule["name"], "m": m, "time": ctx.at(m), "verdict": "seen", "why": None,
+           "before": None}
+    fails = preconditions(ctx, m, end, p["fg"], fg)
+    for why in [guard(ctx, rule, m, end)] + [_extra(ctx, rule, p, name) for name in rule["extra"]]:
+        if why:
+            fails.append(why)
+    # T262 R5: the same control pressed again inside one window. `prv` is the last earlier press of it
+    # within WINDOW_MS, `nxt` the first later one; rules 2 and 3 are applied below.
+    same = [q for q in rec.presses if (q["d"], q["b"]) == (p["d"], p["b"])]
+    i = next(k for k, q in enumerate(same) if q is p)
+    prv = same[i - 1] if i > 0 and same[i - 1]["m"] >= m - WINDOW_MS else None
+    nxt = same[i + 1] if i + 1 < len(same) and same[i + 1]["m"] <= m + WINDOW_MS else None
+    # T262 round 3 (P1): an earlier control's own window is still open WINDOW_MS after it
+    others = [q for q in rec.presses if (q["d"], q["b"]) in LISTED and (q["d"], q["b"]) != (p["d"], p["b"])
+              and m - WINDOW_MS <= q["m"] <= end]
+    if others:
+        fails.append("another listed control in the window (%s %s at %s)" % (others[0]["d"], others[0]["b"], ctx.at(others[0]["m"])))
+    # ... and Flight Ready, power off and the NAV key move readings for longer: a press of one SLOW_MS
+    # before makes every other rule `seen`, but the rules of its own reading (as in R10's guard)
+    own = OWN.get(rule["control"])
+    slow = [q for q in rec.presses if SLOW.get((q["d"], q["b"]), own) != own and m - SLOW_MS <= q["m"] < m]
+    if slow:
+        fails.append(SLOW_WHY % ((m - slow[-1]["m"]) / 1000))
+    if prv is not None and _after_change(ctx, rule, prv, m - QUIET_MS) is None:                   # R5 rule 1
+        fails.append("the same control was pressed %d ms before and its change had not shown" % (m - prv["m"]))
+    why = muted(ctx, m, end)
+    if why:
+        fails.append(why)
+    live = []
+    for alt in rule["alts"]:
+        before = ctx.reading(alt[0], m - 1)
+        if rule["kind"] == "count":
+            if isinstance(before, int):
+                live.append((alt, before))
+        elif before in alt[1]:
+            live.append((alt, before))
+    if not live:
+        now = ", ".join("%s %s" % (a[0], ctx.reading(a[0], m - 1)) for a in rule["alts"])
+        fails.append("the reading already in its after-state or not known (%s)" % now)
+    outcome, moved, quiet, hit = None, None, True, None
+    for alt, before in live:
+        series = ctx.series(alt[0])
+        if changes(series, m - QUIET_MS, m - 1):
+            quiet = False
+        for cm, v in changes(series, m - 1, end):
+            if v == before:
+                continue
+            if rule["kind"] == "none":
+                outcome = "differed"
+            elif _is_after(rule, alt, before, v):
+                outcome = outcome or "agreed"
+            else:
+                moved = moved or "%s moved to %s" % (alt[0], _txt(v))
+            out["evidence"] = ["%s %s: %s from %s to %s at %s" % (ctx.at(m), rule["control"], alt[0], _txt(before),
+                                                                 _txt(v), ctx.at(cm))]
+            out["before"], hit = before, cm
+            break
+    if nxt is not None and hit is not None and hit >= nxt["m"]:        # R5 rule 2
+        fails.append("pressed again before the change showed: which press made it is not known")
+    if live and outcome is None and moved is None:
+        outcome = "agreed" if rule["kind"] == "none" else "differed"
+        out["before"] = live[0][1]
+        out.setdefault("evidence", ["%s %s: %s stayed %s through %d s" % (ctx.at(m), rule["control"], live[0][0][0],
+                                                                         _txt(live[0][1]), WINDOW_MS // 1000)])
+        if nxt is not None and rule["kind"] == "toggle":                 # R5 rule 3 (set, count: differed as usual)
+            fails.append("pressed twice inside one window: two flips can pass between two samples")
+        fails += no_change(ctx, rule, p, live)
+    if outcome == "agreed" and rule["kind"] == "hold" and live:
+        late = [cm for cm, v in changes(ctx.series(live[0][0][0]), m - 1, end) if v in live[0][0][2]]
+        if p["hold"] is None:
+            fails.append("the press has no recorded release")
+        elif late and late[0] > m + p["hold"]:
+            fails.append("boost engaged only after the release")
+    if outcome == "agreed" and not quiet:
+        fails.append("the reading changed within 1 s before the press")
+    if moved and not fails:
+        fails.append(moved)
+    if fails:
+        out["why"] = fails[0]
+    elif not rule["confirmed"]:
+        out["why"] = "the rule is unconfirmed [verify]: it would give %s" % outcome
+    else:
+        out["verdict"] = outcome
+    if fg != ("game",) and out["verdict"] in ("agreed", "differed"):
+        out["verdict"] = "taken" if out["verdict"] == "agreed" else "not taken"
+    out.setdefault("evidence", [])
+    return out
+
+
+def no_change(ctx, rule, p, live):
+    """What a no-change verdict (`differed`, `not taken`, `agreed` for kind `none`) needs besides the
+    rest (T262 §1, NC1 to NC4): the reading unchanged, the page fresh and the recording unbroken to
+    WATCH_MS after the press, and the rule's own no-change allowed. The failed ones' words."""
+    m, watch, fails = p["m"], p["m"] + WATCH_MS, []
+    for alt, before in live:
+        late = [cm for cm, v in changes(ctx.series(alt[0]), m + WINDOW_MS, watch) if v != before]
+        if late:
+            fails.append("the reading changed late (+%.1f s after the press)" % ((late[0] - m) / 1000))
+            break
+    for why in [watch_why(ctx, m, m + WINDOW_MS)] + [_extra(ctx, rule, p, name) for name in rule["nochange"]]:
+        if why:
+            fails.append(why)
+    if not rule["differed_ok"]:
+        fails.append("the rule's no-change is unconfirmed [verify]: it would give differed")
+    return fails
+
+
+# ---------------------------------------------------------------------------- the checks' helpers
+
+def R(verdict, evidence=(), ask=None, parts=None, at=None):
+    """A check's result; `at` is the moment its ask names (a capture covering it drops the ask)."""
+    return {"verdict": verdict, "evidence": list(evidence), "ask": ask, "parts": parts, "at": at}
+
+
+NOT_YET = None                       # a check function returns None when its item has not come up
+# `noted` (T262 R8): an observation item came up, its evidence line is the answer, nothing is judged.
+ORDER = {"differed": 0, "not taken": 0, "agreed": 1, "taken": 1, "consistent": 2, "noted": 3, "seen": 4, "not yet": 5}
+FIRM = ("differed", "not taken")     # a part with one of these is never hidden behind a less settled one
+
+
+def roll(results):
+    """One verdict from several: differed first, then agreed, consistent, seen, not yet."""
+    vs = [r["verdict"] for r in results] or ["not yet"]
+    return min(vs, key=lambda v: ORDER.get(v, 9))
+
+
+def rollup(rule, results):
+    """(verdict, note) of one rule over its presses: `roll`, but a toggle's `agreed` (or `taken`) needs
+    both ways, a press of that verdict from each of its before-states (the user's rule: a toggle counts
+    as flown only both ways); one way only is `seen`, with a note saying which way was seen."""
+    v = roll(results)
+    if rule["kind"] != "toggle" or v not in ("agreed", "taken"):
+        return v, None
+    ways = {r["before"] for r in results if r["verdict"] == v}
+    want = rule["alts"][0][1]
+    if all(w in ways for w in want):
+        return v, None
+    seen_ = [w for w in want if w in ways]
+    return "seen", "one way only: %s from %s %s, from %s not yet" % (
+        rule["alts"][0][0], " and ".join(_txt(w) for w in seen_), v, " and ".join(_txt(w) for w in want if w not in ways))
+
+
+RULE_OF = {r["control"]: r for r in BINDINGS}
+
+
+def _rules(ctx, *controls):
+    rs = [r for r in ctx.results if r["control"] in controls]
+    if not rs:
+        return NOT_YET
+    ev = ["%s %s: %s%s" % (r["time"], r["control"], r["verdict"], (" (%s)" % r["why"]) if r["why"] else "") for r in rs]
+    vs = []
+    for c in controls:
+        mine = [r for r in rs if r["control"] == c]
+        if mine:
+            v, note = rollup(RULE_OF[c], mine)
+            vs.append({"verdict": v})
+            if note:
+                ev.append("%s: %s" % (c, note))
+    return R(roll(vs), ev)
+
+
+def _parts(_all=False, **parts):
+    """A multi-part item (DESIGN §7.3): `differed` when any part is, else its least settled part; the
+    parts that came up are listed. With `_all` every part is needed: one not come up makes the item
+    `not yet` unless another part is `differed` (item 20, T262 round 3)."""
+    got = {k: v for k, v in parts.items() if v is not None}
+    if not got:
+        return NOT_YET
+    firm = [r for r in got.values() if r["verdict"] in FIRM]
+    head = firm[0] if firm else max(got.values(), key=lambda r: ORDER.get(r["verdict"], 9))
+    verdict = "not yet" if _all and not firm and len(got) < len(parts) else head["verdict"]
+    asking = next((r for r in got.values() if r.get("ask")), head)
+    ev = [line for r in got.values() for line in r["evidence"]]
+    return R(verdict, ev, asking.get("ask"), {k: r["verdict"] for k, r in got.items()}, asking.get("at"))
+
+
+def covering(ctx, m):
+    """The first capture of the game's window ("Star Citizen") named from `m` to COVER_MS after it."""
+    return next((c for c in ctx.caps if c.get("title") == "Star Citizen" and m <= c["m"] <= m + COVER_MS), None)
+
+
+def _first(ctx, d, b):
+    ps = ctx.presses(d, b)
+    return ps[0] if ps else None
+
+
+def knob_at(ctx, m):
+    ps = [p for p in ctx.rec.presses if p["d"] == "MTQ" and p["b"] in KNOB and p["m"] <= m]
+    if ps:
+        return ps[-1]["b"]
+    for h in ctx.rec.held:
+        if h.get("d") == "MTQ" and h["m"] <= m:
+            hits = [b for b in (h.get("b") or ()) if b in KNOB]
+            if hits:
+                return hits[0]
+    return None
+
+
+def _cls(ctx, m):
+    v = ctx.reading("vehicle_class", m)
+    return v if isinstance(v, str) else ""
+
+
+def _svc(ctx, what):
+    return [x for x in ctx.rec.svcs if x.get("what") == what]
+
+
+def moment_after(ctx, p):
+    """When the page's word after a press is read: at FOLLOW_MS, or just before the next press if that
+    comes sooner."""
+    nxt = [q["m"] for q in ctx.rec.presses if q["m"] > p["m"]]
+    return min([p["m"] + FOLLOW_MS] + [m - 1 for m in nxt])
+
+
+def word_after(ctx, p, key="mode"):
+    """The page's word after a press, at `moment_after`."""
+    return ctx.page(key, moment_after(ctx, p))
+
+
+def page_why(ctx, m):
+    """Whether the recorded page can be read at `m` (T272 B1, B2): None when page lines exist and the
+    page was not stale with the band drawn then; else the why. A word read off a stale page, or a
+    recording with no page lines (every word None), says nothing about what the page drew."""
+    if not ctx.rec.page.get("stale") and not ctx.rec.page.get("band"):
+        return "no page lines: what the dashboard showed is not known"
+    if ctx.page("stale", m) is not False or not ctx.page("band", m):
+        return "the page was stale or the band not drawn at %s" % ctx.at(m)
+    return None
+
+
+# ---------------------------------------------------------------------------- the 28 checks
+
+def c1(ctx):
+    joys = [e for e in ctx.log if e["kind"] == "joystick"]
+    found = [x for x in ctx.rec.found if x.get("d") == "AB6"]
+    if not joys and not found:
+        return NOT_YET
+    in_log = any(e.get("device") == "AB6" for e in joys)
+    ev = ["log joystick list: %s" % (", ".join("%s %s" % (e["index"], e["device"]) for e in joys) or "none")]
+    ev.append("rig: AB6 %s" % ("found at %s" % ctx.at(found[0]["m"]) if found else "never found"))
+    if in_log and found:
+        return R("agreed", ev)
+    return R("differed" if joys else "seen", ev)
+
+
+def c2(ctx):
+    h = ctx.rec.head
+    if h is None:
+        return NOT_YET
+    return R("agreed" if h.get("rig") == "on" else "differed", ["head: rig %s" % h.get("rig")])
+
+
+def c3(ctx):
+    hits = _svc(ctx, "setting") + _svc(ctx, "terminal on")
+    if not hits:
+        return NOT_YET
+    return R("seen", ["%s %s" % (ctx.at(x["m"]), x.get("what")) for x in hits[:3]],
+             ask="When you used the settings pop-up and the Claude panel on the side monitor, was all of it readable "
+                 "from your seat, with no folder line or gray text, and did /resume list your earlier conversation?")
+
+
+def c4(ctx):
+    offs = _svc(ctx, "terminal off")
+    if not offs:
+        return NOT_YET
+    ends = _svc(ctx, "terminal ended")
+    ev, vs = [], []
+    for x in offs:
+        nxt = [e for e in ends if x["m"] <= e["m"] <= x["m"] + 30_000]
+        job = nxt[0].get("job_empty") if nxt else None
+        gap = None if nxt else unseen(ctx, x["m"], x["m"] + 30_000)
+        if nxt and job is None:               # R3 writes null when the session cannot say
+            v, words = "seen", "ended, the session could not say whether the job is empty"
+        elif gap:
+            v, words = "seen", "no end seen: %s" % gap
+        else:
+            v = "agreed" if job is True else "differed"
+            words = "ended, job empty" if job is True else ("ended, job not empty" if nxt else "no end within 30 s")
+        vs.append({"verdict": v})
+        ev.append("%s terminal off: %s" % (ctx.at(x["m"]), words))
+    return R(roll(vs), ev)
+
+
+def c5(ctx):
+    if ctx.preflight_ok is None or not ctx.rec.page.get("alerts"):
+        return NOT_YET if ctx.preflight_ok is None else R("seen", ["no page alerts recorded"])
+    shown = any(isinstance(v, list) and "Preflight failed:bad" in v for _, v in ctx.rec.page.get("alerts", ()))
+    ok = shown == (ctx.preflight_ok is False)
+    return R("consistent" if ok else "differed",
+             ["log preflight %s; page Preflight alert %s" % ("pass" if ctx.preflight_ok else "fail", "shown" if shown else "not shown")])
+
+
+def c6(ctx):
+    loads = [e for e in ctx.log if e["kind"] == "profile_loaded"]
+    if not loads:
+        return NOT_YET
+    m = loads[0]["m"]
+    return R("seen", ["%s profile loaded (%s); the file check is `gamedata.py check` (no STRAY-PROFILE), with the "
+                      "game closed" % (ctx.at(m), loads[0].get("profile"))],
+             ask="At %s the profile was loaded: in Options > Keybindings > Control Profiles, was MOZA listed once?" % ctx.at(m), at=m)
+
+
+def c7(ctx):
+    spawns = [e for e in ctx.log if e["kind"] == "spawned"]
+    if not spawns or not ctx.rec.page.get("stale"):
+        return NOT_YET
+    ev = []
+    for e in spawns:
+        st = [m for m, v in changes(ctx.rec.page.get("stale"), e["m"] - 60_000, e["m"] + 60_000) if v is True]
+        ev.append("%s spawned: the page %s" % (ctx.at(e["m"]), ("showed No new readings at %s" % ctx.at(st[0])) if st
+                                               else "did not show No new readings within 60 s"))
+    return R("noted", ev)
+
+
+def c8(ctx):
+    loco = ctx.rec.tel.get("locomotion")
+    if not loco or not ctx.rec.page.get("band"):
+        return NOT_YET
+    ev, bad = [], False
+    for m, v in loco[1:] if len(loco) > 1 else []:
+        want = v == "SEATED" and ctx.reading("crew_role", m) == "PILOT"
+        if v != "SEATED" or want:
+            got = ctx.page("band", m + FOLLOW_MS)
+            ok = bool(got) == want
+            bad = bad or not ok
+            ev.append("%s locomotion %s: band %s within 2 s" % (ctx.at(m), v, "drawn" if got else "not drawn"))
+    if not ev:
+        return NOT_YET
+    return R("differed" if bad else "consistent", ev)
+
+
+def c9(ctx):
+    page = None
+    main = ctx.rec.tel.get("power_powerplants")
+    if main and len(main) > 1 and ctx.rec.page.get("band.power"):
+        bad = [m for m, v in main[1:] if isinstance(value_at(ctx.rec.page.get("band.power"), m + FOLLOW_MS), list)
+               and bool(value_at(ctx.rec.page.get("band.power"), m + FOLLOW_MS)[0]) != bool(v)]
+        page = R("differed" if bad else "consistent", ["page Main follows power_powerplants" + (" except at %s" % ctx.at(bad[0]) if bad else "")])
+    return _parts(left=_rules(ctx, "js2_button23"), right=_rules(ctx, "js2_button24"), page=page)
+
+
+def c10(ctx):
+    key = _rules(ctx, "js2_button5")
+    shd = None
+    navs = [m for m, v in ctx.master if v == "NAV"]
+    if navs:
+        if "master_mode" not in ctx.rec.tel:
+            shd = R("seen", ["the master word comes from the rule, which reads the shield flags itself (4.10)"])
+        else:
+            on = [m for m in navs if ctx.reading("power_shield_generators", m + FOLLOW_MS) is True]
+            shd = R("differed" if on else "agreed", ["shields off in NAV" if not on else "shields on in NAV at %s" % ctx.at(on[0])])
+    return _parts(key=key, shd=shd)
+
+
+def c11(ctx):
+    ps = [p for p in ctx.presses("MTQ", WPN_HAT) if "Liberator" in _cls(ctx, p["m"])]
+    if not ps:
+        return NOT_YET
+    p = ps[0]
+    return R("seen", ["%s MTQ %d in %s, crew_role %s" % (ctx.at(p["m"]), p["b"], _cls(ctx, p["m"]), ctx.reading("crew_role", p["m"]))],
+             ask="At %s you pressed the WPN hat (MTQ %d) in the Liberator: did the shield faces rise?" % (ctx.at(p["m"]), p["b"]), at=p["m"])
+
+
+def c12(ctx):
+    golem = [m for m, v in ctx.rec.tel.get("vehicle_class", ()) if isinstance(v, str) and v.startswith("DRAK_Golem")]
+    if not golem:
+        return NOT_YET
+    resets = [x["m"] for x in ctx.rec.resets if x.get("why") in ("seat", "entry")] or [golem[0]]
+    ev, bad = [], False
+    for r in resets:
+        knob = [p["m"] for p in ctx.rec.presses if p["d"] == "MTQ" and p["b"] in KNOB and p["m"] > r]
+        stop = knob[0] if knob else ctx.rec.last_m
+        for m, v in [(r, ctx.page("mode", r + FOLLOW_MS))] + changes(ctx.rec.page.get("mode"), r + FOLLOW_MS, stop):
+            if isinstance(v, str) and "/" in v:
+                bad = True
+                ev.append("%s MODE %s before any knob turn" % (ctx.at(m), v))
+                break
+        else:
+            ev.append("%s MODE showed the master alone until the knob" % ctx.at(r))
+    return R("differed" if bad else "consistent", ev)
+
+
+def c13(ctx):
+    ps = ctx.presses("MTQ", tuple(KNOB))
+    if not ps:
+        return NOT_YET
+    p = next((q for q in ps if q["b"] == 21 and _cls(ctx, q["m"]).startswith("DRAK_Golem")), ps[0])
+    word = word_after(ctx, p)
+    return R("seen", ["%s knob %d (%s), the dashboard showed %s" % (ctx.at(p["m"]), p["b"] - 16, KNOB[p["b"]], word)],
+             ask="At %s you turned the mode knob to %d and the dashboard showed %s: did the HUD show the same?"
+                 % (ctx.at(p["m"]), p["b"] - 16, word), at=p["m"])
+
+
+def c14(ctx):
+    p = _first(ctx, "AB6", 4)
+    if p is None:
+        return NOT_YET
+    word = word_after(ctx, p)
+    return R("seen", ["%s AB6 4, the dashboard showed %s" % (ctx.at(p["m"]), word)],
+             ask="At %s you pressed the stick's missile toggle (AB6 4) and the dashboard showed %s: did the HUD agree?" % (ctx.at(p["m"]), word), at=p["m"])
+
+
+def c15(ctx):
+    landed = ctx.rec.tel.get("landed")
+    lift = [m for m, v in (landed or ())[1:] if v is False]
+    if not lift or not ctx.rec.head or ctx.rec.head.get("rig") != "on":
+        return NOT_YET
+    spans = [s for s in ctx.rec.axes if s["m"] >= lift[0] - 60_000]
+    speed = [m for m, v in changes(ctx.rec.tel.get("speed_mps"), lift[0], ctx.rec.last_m) if isinstance(v, (int, float)) and v >= 1]
+    ev = ["%s lift-off (landed false); %d axis spans; speed moving %s" % (ctx.at(lift[0]), len(spans), "yes" if speed else "no")]
+    return R("agreed" if spans and speed else "seen", ev)
+
+
+def c16(ctx):
+    return _rules(ctx, "js1_button12")
+
+
+def c17(ctx):
+    taps = ctx.presses("MTQ", (57, 61))
+    if not taps:
+        return NOT_YET
+    vs, ev = [], []
+    for p in taps:                            # the same preconditions as §7.2's rules, and Coupled before
+        m = p["m"]
+        fails = preconditions(ctx, m, m + WINDOW_MS, p["fg"])
+        if ctx.reading("coupled", m - 1) is not True:
+            fails.append("Flight not Coupled by the readings before the press")
+        moved = changes(ctx.rec.tel.get("coupled"), m, m + WINDOW_MS)
+        if not moved:                         # T262 R9: `agreed` rests on nothing changing: watched to WATCH_MS
+            late = changes(ctx.rec.tel.get("coupled"), m + WINDOW_MS, m + WATCH_MS)
+            if late:
+                fails.append("the reading changed late (+%.1f s after the press)" % ((late[0][0] - m) / 1000))
+            why = watch_why(ctx, m, m + WINDOW_MS)
+            if why:
+                fails.append(why)
+        v = "seen" if fails else ("differed" if moved else "agreed")
+        vs.append({"verdict": v})
+        ev.append("%s MTQ %d: coupled %s%s" % (ctx.at(p["m"]), p["b"], ("moved at %s" % ctx.at(moved[0][0])) if moved else "steady",
+                                              (", %s (%s)" % (v, fails[0])) if fails else ""))
+    coupled = R(roll(vs), ev)
+    pin = next((p for p in taps if p["b"] == 57), None)
+    ask = None
+    if pin:
+        ask = "At %s you tapped the COM hat press (MTQ 57, %s ms): did the HUD pin the target?" % (ctx.at(pin["m"]), pin["hold"])
+    pinned = R("seen", [], ask, at=pin["m"]) if pin else None
+    return _parts(coupled=coupled, pin=pinned)
+
+
+def c18(ctx):
+    ps = ctx.presses("AB6", (49, 50, 51, 52))
+    if not ps:
+        return NOT_YET
+    p = ps[0]
+    return R("seen", ["%s AB6 %d (%d presses of the left wing)" % (ctx.at(p["m"]), p["b"], len(ps))],
+             ask="At %s you pressed the left wing button %d: did the power triangle move (button 4 resets it)?" % (ctx.at(p["m"]), p["b"] - 48), at=p["m"])
+
+
+def c19(ctx):
+    ps = ctx.presses("AB6", (25, 26, 27, 28))
+    if not ps:
+        return NOT_YET
+    out = []
+    for p in ps:
+        m = p["m"]
+        v0 = ctx.reading("speed_mps", m - 1)
+        moved = [cm for cm, v in changes(ctx.rec.tel.get("speed_mps"), m, m + FOLLOW_MS)
+                 if isinstance(v, (int, float)) and isinstance(v0, (int, float)) and abs(v - v0) >= 1]
+        # T262 R9: never `differed`; `agreed` needs §7.2's preconditions from the press to the move
+        fails = preconditions(ctx, m, moved[0] if moved else m + FOLLOW_MS, p["fg"])
+        if ctx.reading("landed", m - 1) is True:
+            fails.append("landed")
+        if any(s["d"] == "MTQ" and s["a"] in ("RX", "RY") and s["m"] <= m + FOLLOW_MS and (s["end"] or m) >= m - QUIET_MS for s in ctx.rec.axes):
+            fails.append("the throttle moved")
+        if ctx.reading("boost_engaged", m - 1) is True or changes(ctx.rec.tel.get("boost_engaged"), m, m + FOLLOW_MS):
+            fails.append("boost")
+        # T262 round 3 (S3): the speed steady, no change recorded in [m - QUIET_MS, m)
+        if changes(ctx.rec.tel.get("speed_mps"), m - QUIET_MS - 1, m - 1):
+            fails.append("the speed was already changing before the press")
+        if not isinstance(v0, (int, float)) or isinstance(v0, bool):
+            fails.append("the speed not known before the press")
+        if not moved:
+            fails.append("speed moved under 1 m/s in 2 s: a short push or the speed cap looks the same")
+        verdict = "seen" if fails else "agreed"
+        out.append({"verdict": verdict, "line": "%s AB6 %d: %s%s" % (ctx.at(m), p["b"], verdict, (" (%s)" % fails[0]) if fails else "")})
+    return R(roll(out), [o["line"] for o in out])
+
+
+def c20(ctx):
+    """Item 20 (T262 round 3): a multi-part item, one part per rule; `agreed` needs both, so one part
+    agreed and the other not come up reads `not yet`."""
+    return _parts(_all=True, decoy=_rules(ctx, "js1_button7"), noise=_rules(ctx, "js1_button9"))
+
+
+# The items whose every part is needed (`_parts(_all=True)`): over several recordings `run_checks`
+# combines each part first, then applies the rule (T272's confirming round).
+ALL_PARTS = {"20": ("decoy", "noise")}
+
+
+def c21(ctx):
+    keys = _svc(ctx, "keys")
+    outs = [r for r in ctx.rec.rules if r.get("take") == "out"]
+    if not ctx.taken and not keys and not outs:
+        return NOT_YET
+    a = R(roll(ctx.taken), ["%s %s: %s" % (r["time"], r["control"], r["verdict"]) for r in ctx.taken]) if ctx.taken else None
+    b = R("seen", ["%s a press outside the game (rule out)" % ctx.at(x["m"]) for x in outs[:3]]) if outs else None
+    typing = R("seen", ["%s keys %s (%s non-ASCII, %s astral)" % (ctx.at(x["m"]), x.get("n"), x.get("non_ascii"), x.get("astral"))
+                        for x in keys[:3]],
+               "When you typed into the Claude panel, did the snowman and the emoji both show, and did Claude answer?") if keys else None
+    return _parts(a=a, b=b, typing=typing)
+
+
+def c22(ctx):
+    hits = [m for m, v in ctx.rec.page.get("view", ()) if v == "reference"]
+    if not hits:
+        return NOT_YET
+    return R("seen", ["%s the rig reference was picked" % ctx.at(hits[0])],
+             ask="When you opened the rig reference under Mining on the side monitor, did each drawing sit above its rows, "
+                 "with the unused controls as quiet gray lines?")
+
+
+def c23(ctx):
+    p = next((q for q in ctx.presses("MTQ", 20) if ctx.reading("crew_role", q["m"]) == "PILOT"), None)
+    if p is None:
+        return NOT_YET
+    return R("seen", ["%s knob 4 (Mining) in %s" % (ctx.at(p["m"]), _cls(ctx, p["m"]))],
+             ask="At %s you turned the knob to 4 (Mining) for the first time in the seat: did the HUD show the laser as "
+                 "Fracture or Extract?" % ctx.at(p["m"]), at=p["m"])
+
+
+def c24(ctx):
+    hits = [(m, v) for m, v in ctx.rec.page.get("scan", ()) if v and isinstance(v, list)]
+    if not hits:
+        return NOT_YET
+    m, v = hits[0]
+    return R("seen", ["%s scan figures %s" % (ctx.at(m), v)],
+             ask="At %s the Mining view listed the scan figures %s: did they match the HUD's scan?" % (ctx.at(m), " ".join(str(x) for x in v)), at=m)
+
+
+def c25(ctx):
+    hits = [m for m, v in ctx.rec.page.get("view", ()) if v == "mining"]
+    if not hits:
+        return NOT_YET
+    m = hits[0]
+    by_itself = ctx.page("picked", m) is False and ctx.page("auto", m) == "mining"
+    view = R("consistent" if by_itself else "seen", ["%s the Mining view, %s" % (ctx.at(m), "by itself" if by_itself else "picked by hand")])
+    line = R("seen", [], "When the Mining view was up, did you see any rows cut off without a '+N more' line?")
+    return _parts(view=view, line=line)
+
+
+def c26(ctx):
+    dash = ctx.rec.page.get("band.dash")
+    eps = [m for m, v in (dash or ()) if v is True]
+    arrived = [e for e in ctx.log if e["kind"] == "quantum_arrived"]
+    if not eps and not arrived:
+        return NOT_YET
+    if not eps:
+        return R("seen", ["%s quantum arrival in the log, no speed dash on the page" % ctx.at(arrived[0]["m"])])
+    ev, bad = [], False
+    for m in eps:
+        word, stale = ctx.page("master", m + FOLLOW_MS), ctx.page("stale", m + FOLLOW_MS)
+        bad = bad or word != "NAV"
+        ev.append("%s speed dash: MODE master %s, stale %s, QT %s" % (ctx.at(m), word, stale, ctx.page("band.qt", m + FOLLOW_MS)))
+    return R("differed" if bad else "agreed", ev)
+
+
+def c27(ctx):
+    quits = [e for e in ctx.log if e["kind"] == "quit"]
+    if not quits:
+        return NOT_YET
+    post, gone, asked, done = (_svc(ctx, w) for w in ("launcher post", "launcher gone", "window close asked", "window closed"))
+    if not (post and gone and asked and done):
+        return R("seen", ["%s quit; marks: post %d, launcher gone %d, close asked %d, closed %d"
+                          % (ctx.at(quits[0]["m"]), len(post), len(gone), len(asked), len(done))])
+    a = (gone[0]["m"] - post[0]["m"]) / 1000
+    b = (asked[0]["m"] - gone[0]["m"]) / 1000
+    ok = 0 <= a <= 3 and 5 <= b <= 10
+    return R("agreed" if ok else "differed", ["launcher closed %.1f s after the post; window close asked %.1f s after the launcher" % (a, b)])
+
+
+COUNTS = VALIDATOR_COUNTS              # the validator's counts line (recordread.parse_validator)
+PROBLEMS = ("MISMATCH", "INPUT-DIFF", "LEFTOVER")
+
+
+def c28(ctx):
+    """T262 R8 (round 2): judged on the validator's own result alone. `ctx.validator` (set by
+    `run_checks`): None (not run) or {"exit": int, or None when it did not finish, "counts": its counts
+    line as {name: int} or None when it printed none, "note": True when it printed its NOTE that
+    MOZA.xml was edited after the game last wrote its export}. `agreed`: exit 0 and MISMATCH, INPUT-DIFF
+    and LEFTOVER all 0; `differed`: counts with one of them above 0 and no NOTE; else `seen`, why."""
+    v = ctx.validator
+    tail = "the log part was read with timeline; service.log is not read by this tool"
+    if not isinstance(v, dict):
+        return R("seen", ["the validator was not run: `python tools/validate_actionmaps.py`", tail])
+    code, counts = v.get("exit"), v.get("counts")
+    if not isinstance(counts, dict) or not all(isinstance(counts.get(k), int) for k in COUNTS):
+        why = ("exit %s, no counts" % code) if isinstance(code, int) else "it did not finish"
+        return R("seen", ["the validator could not compare (%s)" % why, tail])
+    line = "validator: exit %s; %s" % (code, "   ".join("%s: %d" % (k, counts[k]) for k in COUNTS))
+    bad = any(counts[k] > 0 for k in PROBLEMS)
+    if code == 0 and not bad:
+        return R("agreed", [line, tail])
+    if bad and v.get("note") is not True:
+        return R("differed", [line, tail])
+    why = "MOZA.xml was edited after the last load: a difference is expected" if v.get("note") is True else \
+        "the validator exited %s with no difference counted" % code
+    return R("seen", [line, why, tail])
+
+
+# ---------------------------------------------------------------------------- when it comes up (13)
+
+def _during(ctx, series, m0, m1):
+    """The values a series held from `m0` to `m1`: its value at `m0` and every change after it."""
+    return [value_at(series, m0)] + [v for _, v in changes(series, m0, m1)]
+
+
+def u1(ctx):
+    """T262 R2 (and round 2): the stream cannot say a ship has no VTOL (a VTOL ship reads DEPLOYED too
+    until it has power), so the item reports what the page did with a reading that never left DEPLOYED,
+    for a stay (`stays`: begun inside the recording) with the pilot's seat, a recorded `vtol`, every
+    value of it DEPLOYED, the engines on and off the ground at some moment, in a class never seen going
+    out. `consistent` when the page drew no VTOL row through the stay, `differed` when it drew one; no
+    `vtol` recorded: `not yet`. A row drawn for a class never seen going out in a stay that does not
+    qualify is `not yet` with that line."""
+    gone = ctx.vtol_before | vtol_went_out(ctx.rec)
+    vs, ev, lines = [], [], []
+    for m0, end, cls, opened in stays(ctx.rec):
+        m1 = end - 1                          # `end` is the first moment of what came next
+        words = [v for v in _during(ctx, ctx.rec.tel.get("vtol"), m0, m1) if v is not None]
+        rows = [(m, v) for m, v in [(m0, ctx.page("band.vtol", m0))] + changes(ctx.rec.page.get("band.vtol"), m0, m1)
+                if v is not None]
+        pilot = "PILOT" in _during(ctx, ctx.rec.tel.get("crew_role"), m0, m1)
+        flying = any(ctx.reading("power_engines", m) is True and ctx.reading("landed", m) is False
+                     for m in [m0] + [c for n in ("power_engines", "landed") for c, _ in changes(ctx.rec.tel.get(n), m0, m1)])
+        if not opened and pilot and words and all(w == "DEPLOYED" for w in words) and flying and cls not in gone:
+            tail = "Whether %s has VTOL is the fleet table's fact (root CLAUDE.md §11)" % cls
+            if rows:
+                vs.append({"verdict": "differed"})
+                ev.append("%s %s: vtol read DEPLOYED through %.1f min as pilot, powered and off the ground; the page drew "
+                          "a VTOL row (%s) at %s. %s" % (ctx.at(m0), cls, (m1 - m0) / 60000, _txt(rows[0][1]), ctx.at(rows[0][0]), tail))
+            else:
+                vs.append({"verdict": "consistent"})
+                ev.append("%s %s: vtol read DEPLOYED through %.1f min as pilot, powered and off the ground; the page drew "
+                          "no VTOL row. %s" % (ctx.at(m0), cls, (m1 - m0) / 60000, tail))
+        elif rows and cls not in gone:
+            lines.append("%s the page drew a VTOL row for %s, never seen going out" % (ctx.at(rows[0][0]), cls))
+    if vs:
+        return R(roll(vs), ev + lines)
+    return R("not yet", lines) if lines else NOT_YET
+
+
+def u2(ctx):
+    hits = [m for m, v in ctx.rec.tel.get("crew_role", ()) if v in ("GUNNER", "CREW")]
+    if not hits:
+        return NOT_YET
+    m = hits[0]
+    return R("noted", ["%s crew_role %s: the band %s" % (ctx.at(m), ctx.reading("crew_role", m), "drawn" if ctx.page("band", m + FOLLOW_MS) else "not drawn")])
+
+
+def u3(ctx):
+    hits = [m for m, v in ctx.rec.tel.get("vehicle_type", ()) if v == "GROUND"]
+    if not hits:
+        return NOT_YET
+    m = hits[0]
+    # The MODE part is the page's (DESIGN §7.1: `consistent`), read only off a page that can be read
+    # then (`page_why`, T272 B2): a stale page or none shows no MODE word either
+    mode, why = ctx.page("mode", m + FOLLOW_MS), page_why(ctx, m + FOLLOW_MS)
+    dash = R("seen" if why else ("consistent" if mode is None else "differed"),
+             ["%s ground vehicle: MODE %s%s" % (ctx.at(m), mode if mode else "dash", (" (%s)" % why) if why else "")])
+    stick = None
+    spans = [s for s in ctx.rec.axes if s["d"] == "AB6" and not s["cut"] and ctx.reading("vehicle_type", s["m"]) == "GROUND"]
+    # A span counts with the vehicle still through it (DESIGN §7.2: the pad drives it, so a move says
+    # nothing). "Drives nothing" rests on the speed not changing (T262 R9): speed 0 from the span's
+    # start to FRESH_GUARD_MS after its end, §7.2's preconditions over the span (the game in front at
+    # its start) and `watch_why` over it.
+    def why_not(s):
+        return (preconditions(ctx, s["m"], s["end"], s["fg"]) + [watch_why(ctx, s["m"], s["end"])])[0]
+    still = [s for s in spans if ctx.reading("speed_mps", s["m"]) == 0
+             and not changes(ctx.rec.tel.get("speed_mps"), s["m"], s["end"] + FRESH_GUARD_MS)]
+    fair = [s for s in still if why_not(s) is None]
+    if fair:
+        stick = R("agreed", ["%s the stick moved with the vehicle still: it stayed still" % ctx.at(fair[0]["m"])])
+    elif still:
+        stick = R("seen", ["%s the stick moved with the vehicle still: %s" % (ctx.at(still[0]["m"]), why_not(still[0]))])
+    elif spans:
+        stick = R("seen", ["the stick moved only while the vehicle moved (the pad drives it)"])
+    return _parts(mode=dash, stick=stick)
+
+
+def _capture_item(ctx, presses, text, ask):
+    if not presses:
+        return NOT_YET
+    p = presses[0]
+    return R("seen", ["%s %s %d in %s (%s)" % (ctx.at(p["m"]), p["d"], p["b"], _cls(ctx, p["m"]) or "class not known", text)],
+             ask=ask % ctx.at(p["m"]), at=p["m"])
+
+
+def u4(ctx):
+    ps = [p for p in ctx.presses("MTQ", 10) if (p["hold"] or 0) < TAP_MS and "Liberator" in _cls(ctx, p["m"])]
+    return _capture_item(ctx, ps, "a tap of AP", "At %s you tapped AP in the Liberator: did it dock?")
+
+
+def u5(ctx):
+    ps = [p for p in ctx.presses("AB6", 2) if (p["hold"] or 0) >= 500]
+    if not ps:
+        return NOT_YET
+    return R("seen", ["%s AB6 2 held %d ms" % (ctx.at(p["m"]), p["hold"]) for p in ps[:3]],
+             ask="With missiles fitted, did holding the missile button ever do something a tap didn't?")
+
+
+def _salvage(ctx, p):
+    return knob_at(ctx, p["m"]) == 21
+
+
+def u6(ctx):
+    ps = [p for p in ctx.rec.presses if _salvage(ctx, p) and not (p["d"] == "MTQ" and p["b"] in KNOB)]
+    return _capture_item(ctx, ps, "in Salvage", "At %s you used the salvage controls (knob 5): did the right hat bank, A2/A3 "
+                                               "fire and the scan list do what the card says?")
+
+
+def u7(ctx):
+    ps = [p for p in ctx.presses("AB6", 24) if _salvage(ctx, p) and "Hyun" in _cls(ctx, p["m"]).replace("ū", "u")]
+    return _capture_item(ctx, ps, "rocker center in Salvage", "At %s you pressed the rocker center in Salvage in the Hyun: "
+                                                             "did the structural field change mode?")
+
+
+def u8(ctx):
+    ps = [p for p in ctx.presses("AB6", (17, 19)) if _salvage(ctx, p) and "Golem_OX" in _cls(ctx, p["m"])]
+    return _capture_item(ctx, ps, "lower hat in Salvage", "At %s you pressed the lower hat in Salvage in the Golem OX: "
+                                                         "did the tractor beam's load move?")
+
+
+def u9(ctx):
+    ps = ctx.presses("MTQ", 1)
+    if not ps:
+        return NOT_YET
+    return R("seen", ["%s MTQ 1 held %s ms" % (ctx.at(p["m"]), p["hold"]) for p in ps[:3]],
+             ask="When you jettisoned with A1, did a quick brush ever dump anything?")
+
+
+def u10(ctx):
+    ps = [p for p in ctx.presses("MTQ", WPN_HAT) if any(s in _cls(ctx, p["m"]) for s in ("Perseus", "Ironclad", "Corsair"))]
+    if not ps:
+        return NOT_YET
+    p = ps[0]
+    return R("seen", ["%s MTQ %d in %s, crew_role %s" % (ctx.at(p["m"]), p["b"], _cls(ctx, p["m"]), ctx.reading("crew_role", p["m"]))],
+             ask="At %s you pressed the WPN hat in the %s: did the shield faces rise?" % (ctx.at(p["m"]), _cls(ctx, p["m"])), at=p["m"])
+
+
+def u11(ctx):
+    starts = [x for x in _svc(ctx, "service started") if x["m"] > 0]
+    if not starts:
+        return NOT_YET
+    x = starts[0]
+    opened = [w for w in _svc(ctx, "window opened") if w["m"] >= x["m"]]
+    acts = _svc(ctx, "actions")
+    ok = x.get("fg") == "game" and not opened and bool(acts)
+    return R("agreed" if ok else ("differed" if opened else "seen"),
+             ["%s service started with %s in front; window opened %s; actions %s" % (
+                 ctx.at(x["m"]), x.get("fg"), "yes" if opened else "no", ("%s ms" % acts[0].get("took_ms")) if acts else "not timed")])
+
+
+def u12(ctx):
+    held = _svc(ctx, "window close held")
+    if not held:
+        return NOT_YET
+    done = [x for x in _svc(ctx, "window closed") if x["m"] >= held[0]["m"]]
+    return R("agreed" if done else "seen", ["%s close held; %s" % (ctx.at(held[0]["m"]), ("closed at %s" % ctx.at(done[0]["m"])) if done else "no close after it")])
+
+
+def u13(ctx):
+    acc = [e for e in ctx.log if e["kind"] == "contract_accepted"]
+    if not acc:
+        return NOT_YET
+    return R("seen", ["%s contract accepted (%d contract events in the log); SURVEY.md's checks are read with `timeline`"
+                      % (ctx.at(acc[0]["m"]), sum(1 for e in ctx.log if e["kind"].startswith(("contract_", "objective_"))))])
+
+
+# ---------------------------------------------------------------------------- the MODE cell test (13)
+
+def m1(ctx):
+    ps = ctx.presses("MTQ", 19)
+    if not ps:
+        return NOT_YET
+    # T272 B1: judged only off a page that can be read then. Never `differed` (the lead, T272's confirming
+    # round): the MODE rule shows "?" by design (another window in front, a seat whose mode lists are
+    # open, some detents in NAV) and a seat may refuse Scan, so a word other than SCN is `seen`, the word
+    # in the evidence; a `differed` would need the operator rule's expected word.
+    vs, ev = [], []
+    for p in ps:
+        t = moment_after(ctx, p)
+        word, why = ctx.page("op", t), page_why(ctx, t)
+        if why is None and word != "SCN":
+            why = "the dashboard showed %s, not SCN: only the operator rule's own word could say which is right" % word
+        v = "seen" if why else "agreed"
+        vs.append({"verdict": v})
+        ev.append("%s knob 3 (Scan): MODE operator %s%s" % (ctx.at(p["m"]), word, (", seen (%s)" % why) if why else ""))
+    return R(roll(vs), ev)
+
+
+def _toggle_from(ctx, words, knob_msl=False):
+    hits = []
+    for p in ctx.presses("AB6", 4):
+        rule = next((r for r in ctx.rec.rules if r.get("seq") == p["seq"]), None)
+        before = (rule.get("op") or [None])[0] if rule and isinstance(rule.get("op"), list) else None
+        if before in words and (not knob_msl or knob_at(ctx, p["m"]) == 18):
+            hits.append((p, before))
+    if not hits:
+        return NOT_YET
+    p, before = hits[0]
+    word = word_after(ctx, p)
+    return R("seen", ["%s toggle from %s, the dashboard showed %s" % (ctx.at(p["m"]), before, word)],
+             ask="At %s you pressed the stick's toggle in %s: what did the HUD show?" % (ctx.at(p["m"]), before), at=p["m"])
+
+
+def m2(ctx):
+    return _toggle_from(ctx, ("GUN", "SCN"))
+
+
+def m3(ctx):
+    return _toggle_from(ctx, ("MSL",))
+
+
+def m4(ctx):
+    return _toggle_from(ctx, ("MINE",))
+
+
+def m5(ctx):
+    return _toggle_from(ctx, ("MSL",), knob_msl=True)
+
+
+def m6(ctx):
+    ps = [p for p in ctx.presses("MTQ", 21) if _cls(ctx, p["m"]).startswith("DRAK_Golem") and "OX" not in _cls(ctx, p["m"])]
+    return _capture_item(ctx, ps, "knob 5", "At %s you turned the knob to 5 (Salvage) in the Golem: did the HUD refuse it?")
+
+
+def flips(ctx):
+    """T262 R6: the master flips by the readings, [{"m", "start", "a", "b", "judged", "explained"}]. A
+    flip is the word going from one of SCM, NAV to the other; a spell of no word between them is part of
+    the flip when shorter than FLIP_NONE_MS (`m` when the new word shows, `start` when the old one
+    ended), and a longer one leaves it not judged. A flip is judged only when, from WATCH_MS before
+    `start` to `m`, the page was fresh with the band drawn, the recording unbroken and the pilot seated;
+    a judged flip is explained by a NAV key press (`js2_button5`) from WINDOW_MS before `start` to `m`."""
+    out, last, ended = [], None, None
+    navs = ctx.presses("MTQ", 5)
+    for m, w in ctx.master:
+        if w not in MASTER:
+            if last is not None and ended is None:
+                ended = m
+            continue
+        if last is not None and w != last:
+            start = m if ended is None else ended
+            lo = start - WATCH_MS
+            judged = m - start < FLIP_NONE_MS and watch_why(ctx, lo, m - FRESH_GUARD_MS) is None and \
+                all(r == "PILOT" for r in _during(ctx, ctx.rec.tel.get("crew_role"), lo, m)) and \
+                all(v is True for v in _during(ctx, ctx.rec.tel.get("in_vehicle"), lo, m))
+            out.append({"m": m, "start": start, "a": last, "b": w, "judged": judged,
+                        "explained": any(start - WINDOW_MS <= p["m"] <= m for p in navs)})
+        last, ended = w, None
+    return out
+
+
+def _flips(ctx):
+    return [(f["m"], f["a"], f["b"]) for f in flips(ctx)]
+
+
+def m7(ctx):
+    for m, a, b in _flips(ctx):
+        if a == "SCM" and ctx.page("op", m - 1) == "MSL":
+            return R("seen", ["%s MSL then NAV" % ctx.at(m)], ask="At %s you switched to NAV with Missile on: what operator mode did the HUD show after?" % ctx.at(m), at=m)
+    return NOT_YET
+
+
+def m8(ctx):
+    ps = [p for p in ctx.presses("MTQ", 17) + ctx.presses("AB6", 4) if ctx.reading("master", p["m"] - 1) == "NAV"]
+    return _capture_item(ctx, sorted(ps, key=lambda p: p["m"]), "in NAV", "At %s you pressed knob 1 or the stick's toggle in NAV: did the HUD refuse it?")
+
+
+def _flip_item(ctx, a, b):
+    hits = [f for f in _flips(ctx) if f[1] == a and f[2] == b]
+    if not hits:
+        return NOT_YET
+    m = hits[0][0]
+    return R("seen", ["%s %s to %s, MODE %s" % (ctx.at(m), a, b, ctx.page("mode", m + FOLLOW_MS))],
+             ask="At %s you switched from %s to %s: which operator mode did the HUD keep?" % (ctx.at(m), a, b), at=m)
+
+
+def m9(ctx):
+    return _flip_item(ctx, "NAV", "SCM")
+
+
+def m10(ctx):
+    return _flip_item(ctx, "SCM", "NAV")
+
+
+def _knob_moves(ctx):
+    """[(m_from, a, m_to, b, judged)]: each move of the knob from one known position to another (its
+    `held` positions and its presses, in order). A move is judged when the recording watched the knob
+    between the two (`_blind` false) and it ends on a press: a `held` line gives a position to compare
+    from, never a move to (it follows a `found`: T262 R7)."""
+    seq = []
+    for h in ctx.rec.held:
+        if h.get("d") == "MTQ":
+            seq += [(h["m"], 0, b) for b in (h.get("b") or ()) if b in KNOB]
+    seq += [(p["m"], 1, p["b"]) for p in ctx.rec.presses if p["d"] == "MTQ" and p["b"] in KNOB]
+    seq.sort()
+    return [(m0, a, m, b, bool(press) and not _blind(ctx, m0, m)) for (m0, _, a), (m, press, b) in zip(seq, seq[1:]) if a != b]
+
+
+def _blind(ctx, lo, hi):
+    """True when the reader could not see the MTQ from `lo` to `hi`: it was lost or found again, or
+    lines were dropped (a turn in that stretch is not a skip the reader made)."""
+    return any(lo < x["m"] <= hi for x in ctx.rec.lost + ctx.rec.found if x.get("d") == "MTQ") or \
+        any(lo < x["m"] <= hi + DROP_SLACK_MS for x in ctx.rec.drops) or \
+        any(u["d"] == "MTQ" and u["b"] in KNOB and u["m"] <= hi and (u["end"] is None or u["end"] >= lo)
+            for u in ctx.rec.mutes)
+
+
+def knob_skips(ctx):
+    """The judged knob moves that passed a detent with none recorded between: [(m, a, b)]."""
+    return [(m, a, b) for m0, a, m, b, judged in _knob_moves(ctx) if judged and abs(b - a) > 1]
+
+
+def knob_unjudged(ctx):
+    """The knob moves not judged (across a loss, dropped lines, a mute, or to a `held` position)."""
+    return [(m, a, b) for m0, a, m, b, judged in _knob_moves(ctx) if not judged]
+
+
+def unexplained_flips(ctx):
+    """The judged master flips with no NAV key press: [(m, a, b)] (T262 R6)."""
+    return [(f["m"], f["a"], f["b"]) for f in flips(ctx) if f["judged"] and not f["explained"]]
+
+
+def flips_unjudged(ctx):
+    return [(f["m"], f["a"], f["b"]) for f in flips(ctx) if not f["judged"]]
+
+
+def m11(ctx):
+    """MODE step 11 (T262 R7, round 2): at least one judged knob move and no skip: `agreed`; no judged
+    move: `not yet`; a skip: `seen` while KNOB_SKIP_CONFIRMED is False, then `differed`."""
+    moves = _knob_moves(ctx)
+    skips = knob_skips(ctx)
+    ev = ["%s knob %d to %d with no detent between" % (ctx.at(m), a - 16, b - 16) for m, a, b in skips]
+    ev += ["%s knob %d to %d across a device loss, dropped lines, a mute or a held position: not judged"
+           % (ctx.at(m), a - 16, b - 16) for m, a, b in knob_unjudged(ctx)]
+    judged = [x for x in moves if x[4]]
+    if not judged:
+        return R("not yet", ev) if ev else NOT_YET
+    if not skips:
+        return R("agreed", ["%d knob move%s judged, none skipped a detent" % (len(judged), "s"[:len(judged) != 1])] + ev)
+    if KNOB_SKIP_CONFIRMED:
+        return R("differed", ev)
+    return R("seen", ev + ["the skip rule is unconfirmed [verify]: it would give differed"])
+
+
+def m12(ctx):
+    """MODE step 12 (T262 R6): never `differed` (a missed NAV press and the keyboard look the same).
+    No judged flip: `not yet`; every judged flip explained: `agreed`; one unexplained: `seen`, asked."""
+    fl = flips(ctx)
+    judged = [f for f in fl if f["judged"]]
+    ev = ["%s master flip after a gap in the readings: not judged" % ctx.at(f["m"]) for f in fl if not f["judged"]]
+    if not judged:
+        return R("not yet", ev) if ev else NOT_YET
+    odd = [f for f in judged if not f["explained"]]
+    if not odd:
+        return R("agreed", ["%d master flip%s, each with its NAV key press" % (len(judged), "s"[:len(judged) != 1])] + ev)
+    m = odd[0]["m"]
+    return R("seen", ["%s master %s to %s with no NAV key press recorded in the 3 s before" % (ctx.at(f["m"]), f["a"], f["b"])
+                      for f in odd] + ev,
+             ask="At %s the master mode switched with no NAV key press recorded: did you switch it from the keyboard?" % ctx.at(m),
+             at=m)
+
+
+def m13(ctx):
+    cl = ctx.rec.page.get("clients", ())
+    rec_ = [m for (m0, a), (m, b) in zip(cl, cl[1:]) if isinstance(a, int) and isinstance(b, int) and b > a]
+    if not rec_:
+        return NOT_YET
+    m = rec_[0]
+    return R("seen", ["%s a page reconnected: MODE %s before, %s after" % (ctx.at(m), ctx.page("mode", m - 1), ctx.page("mode", m))],
+             ask="(only if a capture or you report a wrong word) Did a refresh of the dashboard ever change the MODE word?")
+
+
+# ---------------------------------------------------------------------------- the table
+
+def _c(cid, label, bucket, fn):
+    return {"id": cid, "label": label, "bucket": bucket, "fn": fn}
+
+
+CHECKS = (
+    _c("1", "AB6 powered before launch", "Auto", c1), _c("2", "Rig reader on", "Auto", c2),
+    _c("3", "Pop-up and panel readable; /resume lists", "Ask", c3), _c("4", "Terminal Off ends its program", "Auto", c4),
+    _c("5", "Joysticks Pass at launch", "Auto", c5), _c("6", "MOZA listed once in Control Profiles", "Capture", c6),
+    _c("7", "No new readings during the load", "Auto", c7), _c("8", "Seat, stand, sit: band and strip follow", "Auto", c8),
+    _c("9", "Rocker: power off and Flight Ready", "Auto", c9), _c("10", "NAV key: MODE follows; SHD off in NAV", "Auto", c10),
+    _c("11", "WPN hat faces in the Liberator", "Capture", c11), _c("12", "Golem: MODE master alone until the knob", "Auto", c12),
+    _c("13", "Knob: MODE words match the HUD", "Capture", c13), _c("14", "Stick toggle: GUN and MSL swap", "Capture", c14),
+    _c("15", "First lift-off with the reader on", "Auto", c15), _c("16", "Right hat up with gear down", "Auto", c16),
+    _c("17", "COM hat: pin on a tap; Flight stays Coupled", "Capture", c17), _c("18", "Left wing moves the triangle", "Capture", c18),
+    _c("19", "Mini-stick strafes", "Auto", c19), _c("20", "Decoy and noise counts drop", "Auto", c20),
+    _c("21", "Panel has the keyboard", "Ask", c21), _c("22", "Rig reference under Mining", "Ask", c22),
+    _c("23", "Knob 4 first time: laser state", "Capture", c23), _c("24", "Scan figures in the Mining view", "Capture", c24),
+    _c("25", "Mining view by itself; +N more", "Ask", c25), _c("26", "In a jump: dash, NAV, stale", "Auto", c26),
+    _c("27", "Quit: launcher and window close", "Auto", c27), _c("28", "Claude reads the logs", "Auto", c28),
+    _c("U1", "A ship without VTOL: no VTOL row", "Auto", u1), _c("U2", "A turret seat: the band", "Auto", u2),
+    _c("U3", "A ground vehicle: MODE dash, the stick drives nothing", "Auto", u3),
+    _c("U4", "Liberator at a port: AP tap docks", "Capture", u4), _c("U5", "Missile button held", "Ask", u5),
+    _c("U6", "A salvage session", "Capture", u6), _c("U7", "Hyun: rocker center in Salvage", "Capture", u7),
+    _c("U8", "Golem OX: lower hat moves the load", "Capture", u8), _c("U9", "A1: a brush dumps nothing", "Ask", u9),
+    _c("U10", "Perseus, Ironclad, Corsair: WPN hat faces", "Capture", u10),
+    _c("U11", "Service restarted in play", "Auto", u11), _c("U12", "Quit while the panel works", "Auto", u12),
+    _c("U13", "A contract", "Auto", u13),
+    _c("M1", "Knob to Scan", "Auto", m1), _c("M2", "Toggle from GUN or SCN (verify 2)", "Capture", m2),
+    _c("M3", "Toggle from MSL (verify 3)", "Capture", m3), _c("M4", "Toggle from MINE (verify 4)", "Capture", m4),
+    _c("M5", "Toggle from a MSL the knob set (verify 5)", "Capture", m5),
+    _c("M6", "Knob 5 in the Golem (verify 6)", "Capture", m6), _c("M7", "MSL then NAV (verify 7)", "Capture", m7),
+    _c("M8", "In NAV: knob 1 and the toggle (verify 8)", "Capture", m8),
+    _c("M9", "What a SCM switch keeps (verify 9)", "Capture", m9), _c("M10", "What a NAV switch keeps (verify 10)", "Capture", m10),
+    _c("M11", "Knob turns: a skipped detent", "Auto", m11), _c("M12", "Master flips with no NAV key", "Auto", m12),
+    _c("M13", "A refresh changes the word?", "Ask", m13),
+)
+
+
+def run_checks(ctxs, validator=None):
+    """Every item over one or more recordings: [{"id", "label", "bucket", "verdict", "evidence", "ask", "parts"}].
+    `validator`: None, or `tools/validate_actionmaps.py`'s result {"exit", "counts", "note"} (item 28,
+    `c28`; `recordread.run_validator` makes it)."""
+    for ctx in ctxs:
+        ctx.validator = validator
+    out = []
+    for c in CHECKS:
+        got = []
+        for ctx in ctxs:
+            r = c["fn"](ctx)
+            if r is not None:
+                cap = covering(ctx, r["at"]) if c["bucket"] == "Capture" and r.get("ask") and r.get("at") is not None else None
+                if cap:                       # DESIGN §8: the ask only when no capture covers the moment
+                    r = dict(r, ask=None, evidence=r["evidence"] + [
+                        "%s a capture of the game's window covers it: open it to read the HUD" % ctx.at(cap["m"])])
+                r = dict(r, evidence=["%s %s" % (ctx.rec.name[4:14], e) for e in r["evidence"]])
+                got.append(r)
+        item = {"id": c["id"], "label": c["label"], "bucket": c["bucket"], "verdict": roll(got) if got else "not yet",
+                "evidence": [e for r in got for e in r["evidence"]], "ask": None, "parts": None}
+        for r in got:
+            item["ask"] = item["ask"] or r.get("ask")
+            if r.get("parts"):
+                item["parts"] = dict(item["parts"] or {}, **r["parts"])
+        if c["id"] in ALL_PARTS and got:      # every part needed: each part combined over the recordings first
+            parts = {k: roll([{"verdict": r["parts"][k]} for r in got if k in (r.get("parts") or {})])
+                     for k in ALL_PARTS[c["id"]]}
+            item["parts"] = {k: v for k, v in parts.items() if v != "not yet"} or None
+            item["verdict"] = _parts(_all=True, **{k: (R(v) if v != "not yet" else None) for k, v in parts.items()})["verdict"] \
+                if item["parts"] else roll(got)
+        out.append(item)
+    return out
+
+
+def binding_verdicts(ctxs):
+    """§7.3: each rule's roll-up over the recordings (`rollup`: a toggle agreed both ways), with the
+    profile items it can settle; `note` says why a toggle seen one way only is not agreed."""
+    out = []
+    for r in BINDINGS:
+        rs = [x for ctx in ctxs for x in ctx.results if x["control"] == r["control"]]
+        verdict, note = rollup(r, rs) if rs else ("not yet", None)
+        out.append({"control": r["control"], "name": r["name"], "items": list(r["items"]), "confirmed": r["confirmed"],
+                    "verdict": verdict, "note": note,
+                    "presses": [{k: v for k, v in x.items() if k not in ("m", "before")} for x in rs]})
+    return out
+
+
+def vtol_stats(ctx):
+    """T262 R2: per vehicle class of the recording, the `vtol` words seen, how many outgoing moves (the
+    ship powered at both values), how many RETRACTED or RETRACTING to DEPLOYING or DEPLOYED moves
+    without power (round 3, S2: what the Golem reads at power-off, M2), and whether the page drew the
+    VTOL row in it: what M1 and M2 are read from."""
+    out = {}
+    for m, v in ctx.rec.tel.get("vtol", ()):
+        cls = value_at(ctx.rec.tel.get("vehicle_class"), m)
+        if isinstance(cls, str) and isinstance(v, str):
+            out.setdefault(cls, {"words": set(), "went_out": 0, "to_deployed_unpowered": 0, "row": False})["words"].add(v)
+    for _, cls, powered in _vtol_moves(ctx.rec):
+        out[cls]["went_out" if powered else "to_deployed_unpowered"] += 1
+    for m, v in ctx.rec.page.get("band.vtol", ()):
+        cls = value_at(ctx.rec.tel.get("vehicle_class"), m)
+        if v is not None and cls in out:
+            out[cls]["row"] = True
+    return {cls: dict(x, words=sorted(x["words"])) for cls, x in sorted(out.items())}
+
+
+def stats_extra(ctx):
+    return {"knob_skips": [ctx.at(m) for m, _, _ in knob_skips(ctx)],
+            "knob_unjudged": [ctx.at(m) for m, _, _ in knob_unjudged(ctx)],
+            "unexplained_master_flips": [ctx.at(m) for m, _, _ in unexplained_flips(ctx)],
+            "flips_unjudged": [ctx.at(m) for m, _, _ in flips_unjudged(ctx)],
+            "vtol": vtol_stats(ctx)}

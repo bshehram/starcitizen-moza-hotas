@@ -81,6 +81,18 @@ def main(argv=None):
     tl.add_argument("--since", help="with --list: only sessions started on or after this date (YYYY-MM-DD, local)")
     tl.add_argument("--live", help="the game's LIVE folder (%s)" % LIVE_DEFAULT)
 
+    rc = sub.add_parser("record", help="read the session recordings: the merged timeline, the list, the checks")
+    rc.add_argument("run", nargs="?", help="a recording's name or a piece of it (default: the newest)")
+    rc.add_argument("--list", action="store_true", help="every recording: start, length, lines, dropped, how it ended")
+    rc.add_argument("--json", action="store_true", help="the same as data, with the checks, the bindings and the stats")
+    rc.add_argument("--all", action="store_true", help="every speed change, not only moves of 5 m/s or more")
+    rc.add_argument("--checks", action="store_true", help="the checklist's items alone, over every recording (or RUN); "
+                    "runs tools/validate_actionmaps.py for item 28 (its counts only)")
+    rc.add_argument("--no-validator", action="store_true", help="with --checks: do not run the validator (item 28 reads seen)")
+    rc.add_argument("--captures", help="Game Bar's captures folder (default: the Videos folder's Captures)")
+    rc.add_argument("--live", help="the game's LIVE folder, for the matching Game.log (%s)" % LIVE_DEFAULT)
+    rc.add_argument("--data", help="the data folder holding record/ (default dashboard/data)")
+
     run = sub.add_parser("run", help="run the service in the foreground until Ctrl+C (for development)")
     _instance_args(run)
     _base_args(run)
@@ -147,7 +159,7 @@ def main(argv=None):
     un.add_argument("--data", help="the instance's data folder (default dashboard/data)")
 
     args = ap.parse_args(argv)
-    return {"timeline": cmd_timeline, "run": cmd_run, "start": cmd_start, "stop": cmd_stop,
+    return {"timeline": cmd_timeline, "record": cmd_record, "run": cmd_run, "start": cmd_start, "stop": cmd_stop,
             "status": cmd_status, "replay": cmd_replay, "open": cmd_open,
             "shortcut": cmd_shortcut, "install": cmd_install, "uninstall": cmd_uninstall}[args.command](args)
 
@@ -1284,6 +1296,24 @@ def cmd_timeline(args):
         print(timeline.dumps(timeline.render_json(reader, summary, show_all=args.all)))
     else:
         sys.stdout.write(timeline.render_text(reader, summary, show_all=args.all))
+    return 0
+
+
+def cmd_record(args):
+    """The session recorder's reader (T220 stage R4, scdash/recordread.py): read only, prints to the
+    console. The LIVE folder is found as `timeline` finds it; the joystick list from the data folder's
+    config.json; with --checks, item 28's validator is run unless --no-validator."""
+    from scdash import recordread
+    data = Path(args.data) if args.data else config.DATA_DIR
+    joysticks, notes = config.load_joysticks(data)
+    for note in notes:
+        print("config: %s" % note, file=sys.stderr)
+    live = _live_for_logs(args.live, say_unreadable=False)
+    # Item 28 (T262 R8): --checks runs the validator as a child process, no window, 30 s at most, its
+    # counts line alone kept; --no-validator skips it, and one that cannot start gives None.
+    validator = recordread.run_validator() if args.checks and not args.no_validator else None
+    sys.stdout.write(recordread.command(data, args.run, args.list, args.json, args.all, args.checks,
+                                        args.captures, live, joysticks, validator=validator))
     return 0
 
 

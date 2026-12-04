@@ -1,0 +1,9 @@
+<2026-12-03T15:41:20.512Z> BackupNameAttachment=" Build(13220821) 03 Dec 26 (07 41 20)"  -- used by backup system
+<2026-12-03T15:41:20.600Z> FileVersion: 4.10.201.48085
+<2026-12-03T15:41:21.000Z> - Connected joystick0: MOZA AB6 FFB Base  {1002346E-0000-0000-0000-504944564944}
+<2026-12-03T15:41:21.100Z> - Connected joystick1: MOZA MTQ Throttle Panel  {1101346E-0000-0000-0000-504944564944}
+<2026-12-03T15:41:22.000Z> [Notice] <Legacy login response> [CIG-net] User Login Success - Handle[CanaryHandle_Q7] - Time[900000000001] [Team_GameServices][Login]
+<2026-12-03T15:41:23.000Z> [CSessionManager::OnClientSpawned] Spawned!
+<2026-12-03T15:41:24.000Z> [Notice] <Join PU> address[192.0.2.77] port[64300] shard[pub_canaryshard_00000000_009] locationId[900000000002] [Team_GameServices][GIM][Matchmaking]
+<2026-12-03T15:41:50.000Z> [Notice] <SHUDEvent_OnNotification> Added notification "CanaryOther_9 committed Assault against you: " [24] to queue. New queue size: 1, MissionId: [00000000-0000-0000-0000-000000000000], ObjectiveId: [] [Team_CoreGameplayFeatures][Missions][Comms]
+<2026-12-03T15:42:30.000Z> [Notice] <SystemQuit> CSystem::Quit invoked with - cause=30016, reason=Quit via console command, exitCode=0, thread id=1, main thread id=1 [Team_Unknown][System]

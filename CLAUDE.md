@@ -31,7 +31,7 @@ mappings/
 ├─ LICENSE                   ← MIT
 ├─ .gitignore
 ├─ dashboard/                ← side-screen dashboard: every feature built (where the build stands is at the top of CLAUDE.md; setup in README.md)
-│   └─ CLAUDE.md (starts with where the build stands) · README.md · DECISIONS.md · BUILD-HISTORY.md (the plan and its sessions' record) · scdash.py (`timeline`, `run`, `start`, `stop`, `status`, `replay`) · scdash/ · web/ · design/ · reference/ · screenshots/ (the READMEs' images and `capture.py`) · tests/
+│   └─ CLAUDE.md (starts with where the build stands) · README.md · DECISIONS.md · BUILD-HISTORY.md (the plan and its sessions' record) · scdash.py (`timeline`, `run`, `start`, `stop`, `status`, `replay`, `record`) · scdash/ · web/ · design/ · reference/ · screenshots/ (the READMEs' images and `capture.py`) · tests/
 ├─ prompts/                  ← the crew's role prompts, and the sources of what `tools/scbot.py install` puts under .claude/
 │   └─ SCBOT-ARCHITECT.md · SCBOT-DESIGNER.md · SCBOT-WORKER.md · SCBOT-REVIEWER.md · SCBOT-DASHBOARD.md · SCBOT-README.md · agents/ · settings/ · README.md · CLAUDE.md
 ├─ diagrams/                 ← manufacturer button-number maps (source art - do not delete)

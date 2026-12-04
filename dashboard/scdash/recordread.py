@@ -1,0 +1,1101 @@
+"""The session recorder's reader (stage R4 of T220's design): `scdash.py record`.
+
+Reads the recordings `recorder.py` writes under `data/record/` (DESIGN §4.2: one JSON-lines file per
+run of the game), the matching `Game.log` through `timeline.run` cut to a whitelist, and the Game Bar
+captures' names, and prints the merged timeline (`render_text`), the list (`render_list`) or the same
+as data (`as_json`). The checks and the controls' verdicts are `recordcheck.py`'s. Read only: nothing
+here writes anywhere, and the output goes to the console alone.
+
+**Time** (DESIGN §4.3). Every line has `t` (UTC ms, stamped by the writer from the latest `sync`) and
+`m` (ms on the recording's monotonic clock). The reader orders the lines and measures every duration
+(a hold, a check's window) by `m`, never by `t`, and shows each line at `m` plus the offset of the
+latest `sync` at or before it: a `sync` whose wall time disagrees with the running offset by more than
+STEP_MS is a step of the PC's clock, said as a problem and as an SVC line, and the times after it are
+re-based. A log entry or a capture, timed by the wall clock, is placed on the recording's clock through
+the segment whose wall range holds it: a log's entries in their order, so that a step back of the clock
+under them is followed (`Recording.place`), a capture by the first epoch that holds it (`Recording.to_m`).
+Lengths are on the recording's clock too (`length_ms`), and a capture is inside a recording when a
+segment's wall range holds it (`covers`).
+
+**What a file can be.** A torn last line (a cut write), lines that are not JSON, and lines whose values
+are not of the type their kind's lines have (`SHAPES`; an int beyond 2**53, a float that is not finite or
+nesting deeper than DEPTH_MAX makes a line unreadable too) are skipped and said, never fatal; a file with
+no `end` line was cut short (a crash, a power loss, a writer left on a stalled disk, or a write that
+failed: the index's `why` then says "write failed" or "fault", printed only when it is one of the
+writer's words, `INDEX_WHYS`, else as "other"), and an axis span or a
+mute still open at a `lost`, at the next `found` of its device or at the file's end is cut (T239 note
+6): no end position, no unmute count. A release with no press is said, unless its button was in the
+device's `held` line (a maintained switch leaving its position).
+
+**Privacy** (DESIGN §5). From the log only `LOG_FIELDS`' kinds and fields: never a handle, a shard, an
+address, a session id, a location code, an id or a text. A capture's title is printed only when it is
+"Star Citizen" or the dashboard window's own title, else "another window", and its file name only
+then; folders are shown as `%USERPROFILE%\\...` (`service.shown_path`). Every text printed goes
+through `words.clean_text`.
+"""
+import bisect
+import json
+import math
+import os
+import re
+import statistics
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import config, recorder
+from .words import clean_text
+
+STEP_MS = 1000                      # a sync whose wall offset moved more than this: the PC's clock stepped
+CAPTURE_SLACK_S = 120               # a capture's file time this far from its name's time is said
+CAPTURE_PRESSES_S = 10              # a capture shows the presses of the 10 s before it
+CAPTURE_LOG_S = 30                  # ... and the log entries within 30 s
+SPEED_SHOWN = 5.0                   # TEL shows a speed move of 5 m/s or more (or to or from 0) unless --all
+TEXT_MAX = 120
+VIDEOS_ID = "18989B1D-99B5-455B-841C-AB7C74E4DDFC"   # FOLDERID_Videos
+CAPTURE_RE = re.compile(r"(?P<title>.*?) +(?P<mo>\d{1,2})_(?P<d>\d{1,2})_(?P<y>\d{4}) "
+                        r"(?P<h>\d{1,2})_(?P<mi>\d{2})_(?P<s>\d{2}) (?P<ap>AM|PM)\.(?P<ext>png|jxr)", re.I)
+TITLES = ("Star Citizen", "SC Dashboard")     # printed as they are; any other title is "another window"
+DEVICE_OF = {"js1": "AB6", "js2": "MTQ"}
+CLASS_RE = re.compile(r"[A-Za-z0-9_]{1,64}")
+NUM_MAX = 1 << 53                   # an int beyond this, or a float that is not finite, makes a line unreadable
+DEPTH_MAX = 4                       # ... and so does nesting deeper than this
+
+# The words the writer puts in an index entry's `why` (recorder.py's closes and its fault, R3's closes):
+# a cut-short file's problem prints only these, anything else as "other".
+INDEX_WHYS = ("fault", "write failed", "bound", "reopened", "service stopped", "tail over", "game appeared",
+              "switched off")
+
+# The `svc` words the reader knows (R3 emits them; DOCS.md lists them for the lead): their lines are
+# printed with their fields (`_svc_text`). Any other word is printed alone, without its fields (the
+# writer lets only short ASCII words through).
+SVC_WORDS = ("game appeared", "game gone", "service started", "service stopped", "rig", "stream",
+             "setting", "actions", "keys", "window opened", "window close asked", "window close held",
+             "window closed", "launcher gone", "launcher post", "terminal on", "terminal off",
+             "terminal started", "terminal ended")
+
+# The log's whitelist (DESIGN §7): kind -> the fields kept, each judged by `_log_field`.
+CONTRACT_KINDS = ("contract_accepted", "contract_complete", "contract_failed", "contract_withdrawn",
+                  "objective_new", "objective_complete", "objective_failed", "objective_withdrawn",
+                  "mission_ended", "mission_marker", "reward")
+ALERT_KINDS = ("incapacitated", "emergency_services", "injury", "crimestat", "crime_committed",
+               "crime_against_you", "fined", "impounded", "monitored_down", "hangar_queue", "hangar_ready",
+               "refinery_done", "quantum_obstructed", "thrown_out")
+LOG_FIELDS = {"session_start": ("build",), "joystick": ("index", "device"), "profile_loaded": ("profile",),
+              "stream_announced": (), "spawned": (), "quantum_target": ("vehicle_class",), "route_start": (),
+              "quantum_arrived": ("vehicle_class",), "seat_left": ("vehicle_class",), "ship_retrieved": (),
+              "vehicle_destroyed": ("vehicle_class",), "fatal_collision": ("vehicle_class", "player_pilot"),
+              "quit": ()}
+LOG_FIELDS.update({k: () for k in CONTRACT_KINDS + ALERT_KINDS})
+
+
+# ---------------------------------------------------------------------------- finding recordings
+
+def record_dir(data_dir):
+    return Path(data_dir) / recorder.FOLDER
+
+
+def recordings(data_dir):
+    """Every recording's path, oldest first (by the UTC time in its name)."""
+    d = record_dir(data_dir)
+    if not d.is_dir():
+        return []
+    names = [n for n in os.listdir(d) if recorder.NAME_RE.fullmatch(n)]
+    return [d / n for n in sorted(names, key=recorder.name_key)]
+
+
+def find_recording(arg, data_dir):
+    """`arg`: a recording's name or a piece of it; None for the newest. SystemExit when none or more
+    than one matches."""
+    paths = recordings(data_dir)
+    if not paths:
+        raise SystemExit("No recordings in %s" % shown(record_dir(data_dir)))
+    if arg is None:
+        return paths[-1]
+    exact = [p for p in paths if arg in (p.name, p.stem)]
+    if exact:
+        return exact[0]                       # "run-X" picks run-X.jsonl, though run-X-1.jsonl holds it too
+    hits = [p for p in paths if arg in p.name]
+    if len(hits) == 1:
+        return hits[0]
+    if hits:
+        raise SystemExit("More than one recording matches %r:\n  %s" % (arg, "\n  ".join(p.name for p in hits)))
+    raise SystemExit("No recording matches %r" % arg)
+
+
+def read_index(data_dir):
+    """index.json's entries by name ({} when it cannot be read): only the `why` and `end` are used."""
+    p = record_dir(data_dir) / recorder.INDEX
+    try:
+        if p.is_symlink() or p.stat().st_size > recorder.INDEX_MAX_BYTES:
+            return {}
+        doc = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for e in (doc.get("recordings") if isinstance(doc, dict) else None) or []:
+        if isinstance(e, dict) and isinstance(e.get("name"), str):
+            out[e["name"]] = e
+    return out
+
+
+def shown(path):
+    from .service import shown_path
+    return shown_path(path)
+
+
+# ---------------------------------------------------------------------------- loading one recording
+
+class Recording:
+    """One recording read whole: its lines in `m` order, the series the checks walk, and what was
+    wrong with the file (`problems`)."""
+
+    def __init__(self, path, why=None):
+        self.path = Path(path)
+        self.name = self.path.name
+        self.head = None
+        self.end = None
+        self.lines = []
+        self.problems = []
+        self.steps = []                       # (m, delta_ms) of each clock step
+        self.index_why = why
+        self._read()
+        self._segments()
+        self._build()
+
+    # -- the file
+    def _read(self):
+        raw = self.path.read_bytes()
+        pieces = raw.split(b"\n")
+        last = pieces.pop()                   # b"" when the file ends with a line end
+        bad, first_bad, odd, first_odd = 0, None, 0, None
+        rows = []
+        for i, piece in enumerate(pieces + ([last] if last else [])):
+            torn = bool(last) and i == len(pieces)
+            line, fault = _parse(piece)
+            if line is None:
+                if torn and fault == "json":
+                    self.problems.append("the last line is cut short (%d bytes): skipped" % len(piece))
+                elif fault == "shape":
+                    odd += 1
+                    first_odd = first_odd or i + 1
+                elif piece.strip():
+                    bad += 1
+                    first_bad = first_bad or i + 1
+                continue
+            if torn:
+                self.problems.append("the last line has no line end")
+            rows.append((line["m"], i, line))
+        if bad:
+            self.problems.append("%d unreadable line%s skipped (the first is line %d)" % (bad, "s"[:bad != 1], first_bad))
+        if odd:
+            self.problems.append("%d line%s with values of an unexpected type or size skipped (the first is line %d)"
+                                 % (odd, "s"[:odd != 1], first_odd))
+        rows.sort(key=lambda r: (r[0], r[1]))
+        self.lines = [r[2] for r in rows]
+        heads = [x for x in self.lines if x["k"] == "head"]
+        ends = [x for x in self.lines if x["k"] == "end"]
+        self.head = heads[0] if heads else None
+        self.end = ends[-1] if ends else None
+        if self.head is None:
+            self.problems.append("no head line")
+        if self.end is None:
+            said = self.index_why if self.index_why in INDEX_WHYS else "other"
+            why = " (the index says: %s)" % said if self.index_why else ""
+            self.problems.append("no end line: the recording was cut short%s; spans and mutes still open are cut" % why)
+
+    # -- time
+    def _segments(self):
+        first = self.head or (self.lines[0] if self.lines else None)
+        off = (first["t"] - first["m"]) if first else 0
+        self._seg_m, self._seg_off = [-(1 << 62)], [off]
+        for x in self.lines:
+            if x["k"] != "sync":
+                continue
+            new = x["t"] - x["m"]
+            if abs(new - off) > STEP_MS:
+                self.steps.append((x["m"], new - off))
+            off = new
+            self._seg_m.append(x["m"])
+            self._seg_off.append(new)
+        for m, delta in self.steps:
+            self.problems.append("the PC's clock stepped by %s at %s (a sync): the times after it are re-based"
+                                 % (signed_span(delta), "m=%d" % m))
+        # Each segment's wall range, from its first moment (the first line's for the first segment) to
+        # the next segment's start (the last line's for the last), and its epoch: a step back makes a
+        # later segment's range overlap an earlier one's, so the segments are cut into epochs at each
+        # backward step; within an epoch the ranges do not overlap.
+        n, lo_m, hi_m = len(self._seg_m), (self.lines[0]["m"] if self.lines else 0), self.last_m
+        self._ranges, self._epoch = [], []
+        for i in range(n):
+            a = (lo_m if i == 0 else self._seg_m[i]) + self._seg_off[i]
+            b = (self._seg_m[i + 1] if i + 1 < n else max(hi_m, self._seg_m[i])) + self._seg_off[i]
+            self._ranges.append((a, b))
+            back = i and self._seg_off[i] < self._seg_off[i - 1] - STEP_MS
+            self._epoch.append((self._epoch[-1] + 1 if back else self._epoch[-1]) if i else 0)
+
+    def offset(self, m):
+        return self._seg_off[bisect.bisect_right(self._seg_m, m) - 1]
+
+    def wall(self, m):
+        """UTC ms of a moment on the recording's clock."""
+        return m + self.offset(m)
+
+    def _in_epoch(self, wall_ms, epoch):
+        """m of a wall-clock moment within one epoch: the segment whose range holds it, else the
+        nearest of the epoch's (a moment before the recording, or after it, or in a forward step)."""
+        best = None
+        for i, (a, b) in enumerate(self._ranges):
+            if self._epoch[i] != epoch:
+                continue
+            if a <= wall_ms <= b:
+                return wall_ms - self._seg_off[i]
+            dist = min(abs(wall_ms - a), abs(wall_ms - b))
+            if best is None or dist < best[0]:
+                best = (dist, wall_ms - self._seg_off[i])
+        return best[1]
+
+    def to_m(self, wall_ms):
+        """m of a wall-clock moment whose order among the recording's is not known (a capture): the
+        first epoch whose wall range holds it, else the nearest segment's."""
+        for i, (a, b) in enumerate(self._ranges):
+            if a <= wall_ms <= b:
+                return self._in_epoch(wall_ms, self._epoch[i])
+        best = min(range(len(self._ranges)), key=lambda i: min(abs(wall_ms - self._ranges[i][0]),
+                                                                abs(wall_ms - self._ranges[i][1])))
+        return wall_ms - self._seg_off[best]
+
+    def place(self, walls):
+        """m of each wall-clock moment of a series given in the order it happened (a log's entries):
+        the moments run in one epoch until they jump back by more than STEP_MS, which is the PC's
+        clock stepping back under them too: the moments after the jump are in the next epoch."""
+        out, epoch, prev, last = [], 0, None, self._epoch[-1]
+        for w in walls:
+            if prev is not None and w < prev - STEP_MS and epoch < last:
+                epoch += 1
+            out.append(self._in_epoch(w, epoch))
+            prev = w
+        return out
+
+    def covers(self, wall_ms):
+        """True when a wall-clock moment falls inside the recording (in any segment's range)."""
+        return bool(self.lines) and any(a <= wall_ms <= b for a, b in self._ranges)
+
+    @property
+    def start_ms(self):
+        return self.wall(self.head["m"]) if self.head else (self.wall(self.lines[0]["m"]) if self.lines else None)
+
+    @property
+    def end_ms(self):
+        return self.wall(self.lines[-1]["m"]) if self.lines else None
+
+    @property
+    def length_ms(self):
+        """The recording's length on its own clock: a step of the PC's clock does not change it."""
+        return (self.last_m - self.lines[0]["m"]) if self.lines else None
+
+    @property
+    def last_m(self):
+        return self.lines[-1]["m"] if self.lines else 0
+
+    # -- the series the checks walk
+    def _build(self):
+        self.tel = {}                         # reading -> [(m, value)]; None when gone
+        self.page = {}                        # page key (band.x for the band) -> [(m, value)]
+        self.presses, self.orphans, self.rules, self.resets, self.masters = [], [], [], [], []
+        self.svcs, self.logs, self.axes, self.mutes, self.held, self.found, self.lost = [], [], [], [], [], [], []
+        self.rigstats, self.drops = [], []
+        tel_now, page_now = {}, {}
+        open_press, open_axis, open_mute, held = {}, {}, {}, {}
+        for x in self.lines:
+            k, m = x["k"], x["m"]
+            if k == "tel":
+                _apply(self.tel, tel_now, m, x.get("r"), x.get("full") == 1)
+            elif k == "page":
+                body = {kk: vv for kk, vv in x.items() if kk not in ("t", "m", "k", "full")}
+                band = body.pop("band", recorder._MISSING)
+                full = x.get("full") == 1
+                _apply(self.page, page_now, m, body, full, keep=("band",))
+                if band is not recorder._MISSING or full:
+                    self._band(page_now, m, band if band is not recorder._MISSING else None, full)
+            elif k == "btn":
+                key = (x.get("d"), x.get("b"))
+                if x.get("v") == 1:
+                    if key in open_press:
+                        open_press.pop(key)["note"] = "no release"
+                    p = {"m": m, "d": key[0], "b": key[1], "fg": x.get("fg"), "seq": x.get("seq"),
+                         "est": x.get("est"), "gap": x.get("gap"), "release": None, "hold": None, "note": None}
+                    self.presses.append(p)
+                    open_press[key] = p
+                elif key in open_press:
+                    p = open_press.pop(key)
+                    p["release"], p["hold"] = m, m - p["m"]
+                elif key[1] in held.get(key[0], ()):
+                    held[key[0]].discard(key[1])
+                else:
+                    self.orphans.append({"m": m, "d": key[0], "b": key[1]})
+            elif k == "held":
+                held[x.get("d")] = set(x.get("b") or ())
+                self.held.append(x)
+            elif k in ("found", "lost"):
+                d = x.get("d")
+                for key in [kk for kk in open_axis if kk[0] == d]:
+                    open_axis.pop(key)["cut"] = True
+                for key in [kk for kk in open_mute if kk[0] == d]:
+                    open_mute.pop(key)["cut"] = True
+                for key in [kk for kk in open_press if kk[0] == d]:
+                    open_press.pop(key)["note"] = "device %s" % k
+                (self.found if k == "found" else self.lost).append(x)
+            elif k == "axis":
+                key = (x.get("d"), x.get("a"))
+                if x.get("s") == 1:
+                    if key in open_axis:
+                        open_axis.pop(key)["cut"] = True
+                    span = {"m": m, "d": key[0], "a": key[1], "fg": x.get("fg"), "end": None, "pos": None, "cut": False}
+                    self.axes.append(span)
+                    open_axis[key] = span
+                elif key in open_axis:
+                    span = open_axis.pop(key)
+                    span["end"], span["pos"] = m, x.get("pos")
+            elif k == "mute":
+                key = (x.get("d"), x.get("b"))
+                if x.get("s") == 1:
+                    mute = {"m": m, "d": key[0], "b": key[1], "end": None, "n": None, "cut": False}
+                    self.mutes.append(mute)
+                    open_mute[key] = mute
+                elif key in open_mute:
+                    mute = open_mute.pop(key)
+                    mute["end"], mute["n"] = m, x.get("n")
+            elif k == "rule":
+                self.rules.append(x)
+            elif k == "reset":
+                self.resets.append(x)
+            elif k == "master":
+                self.masters.append(x)
+            elif k == "svc":
+                self.svcs.append(x)
+            elif k == "log":
+                self.logs.append(x)
+            elif k == "rigstat":
+                self.rigstats.append(x)
+            elif k == "drop":
+                self.drops.append(x)
+        for p in open_press.values():
+            p["note"] = p["note"] or "no release"
+        for s in list(open_axis.values()) + list(open_mute.values()):
+            s["cut"] = True
+
+    def _band(self, page_now, m, band, full):
+        if band is None:
+            _set(self.page, page_now, "band", m, None)
+            for key in [kk for kk in page_now if kk.startswith("band.")]:
+                _set(self.page, page_now, key, m, None)
+            return
+        if not isinstance(band, dict):
+            return
+        if page_now.get("band") is None:
+            _set(self.page, page_now, "band", m, True)
+        if full:
+            for key in [kk for kk in page_now if kk.startswith("band.") and kk[5:] not in band]:
+                _set(self.page, page_now, key, m, None)
+        for kk, vv in band.items():
+            _set(self.page, page_now, "band." + kk, m, vv)
+
+
+def _parse(piece):
+    """(line, None), or (None, "json") for a line that is not a JSON object with a kind and int `t`, `m`,
+    or (None, "shape") for one whose values are not of the shape its kind's lines have (`SHAPES`)."""
+    try:
+        line = json.loads(piece.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None, "json"
+    if not (isinstance(line, dict) and isinstance(line.get("k"), str)):
+        return None, "json"
+    for key in ("t", "m"):
+        if not _int(line.get(key)):
+            return None, "json"
+    if not _plain(line):
+        return None, "shape"
+    for key, ok in SHAPES.get(line["k"], {}).items():
+        if not ok(line.get(key)):
+            return None, "shape"
+    if line["k"] in ("tel", "page", "svc", "head", "end", "sync", "log") and not _flat(line):
+        return None, "shape"
+    return line, None
+
+
+def _int(v):
+    return isinstance(v, int) and not isinstance(v, bool) and -NUM_MAX <= v <= NUM_MAX
+
+
+def _num(v):
+    return _int(v) or (isinstance(v, float) and math.isfinite(v))
+
+
+def _scalar(v):
+    return v is None or isinstance(v, (bool, str)) or _num(v)
+
+
+def _opt(check):
+    return lambda v: v is None or check(v)
+
+
+def _plain(v, depth=0):
+    """True when `v` is JSON of a sane size: ints within NUM_MAX, finite floats, nesting at most DEPTH_MAX."""
+    if isinstance(v, (bool, str)) or v is None:
+        return True
+    if isinstance(v, (int, float)):
+        return _num(v)
+    if depth >= DEPTH_MAX:
+        return False
+    if isinstance(v, list):
+        return all(_plain(x, depth + 1) for x in v)
+    if isinstance(v, dict):
+        return all(_plain(x, depth + 1) for x in v.values())
+    return False
+
+
+def _flat(line):
+    """A line whose values are scalars or lists of scalars, but for a `tel` line's `r` (a dict of
+    scalars: the readings) and a `page` line's values, which may also be dicts of those (the band; the
+    writer's `_page_value` allows one level)."""
+    for key, v in line.items():
+        if line["k"] == "tel" and key == "r":
+            if v is not None and not (isinstance(v, dict) and all(_scalar(x) for x in v.values())):
+                return False
+        elif line["k"] == "page" and isinstance(v, dict):
+            if not all(_scalar(x) or _scalars(x) for x in v.values()):
+                return False
+        elif not (_scalar(v) or _scalars(v)):
+            return False
+    return True
+
+
+def _scalars(v):
+    return isinstance(v, list) and all(_scalar(x) for x in v)
+
+
+def _ints(v):
+    return isinstance(v, list) and all(_int(x) for x in v)
+
+
+def _edge(v):
+    return _int(v) and v in (0, 1)
+
+
+def _str(v):
+    return isinstance(v, str)
+
+
+# The values the reader uses of each kind, by type (DESIGN §4.2, recorder.py's RIG_FIELDS): a line
+# whose value is of another type is skipped and said, never let through to crash the reader.
+SHAPES = {
+    "btn": {"d": _str, "b": _int, "v": _edge, "seq": _opt(_int), "fg": _opt(_str), "est": _opt(_int), "gap": _opt(_int)},
+    "held": {"d": _str, "b": _opt(_ints)},
+    "found": {"d": _str}, "lost": {"d": _str},
+    "axis": {"d": _str, "a": _str, "s": _edge, "pos": _opt(_num), "fg": _opt(_str)},
+    "mute": {"d": _str, "b": _int, "s": _edge, "n": _opt(_int)},
+    "rule": {"seq": _opt(_int), "take": _opt(_str), "master": _opt(_str),
+             "op": _opt(lambda v: isinstance(v, list) and all(x is None or isinstance(x, str) for x in v))},
+    "reset": {"why": _opt(_str)}, "master": {"master": _opt(_str)},
+    "rigstat": {"d": _str, "polls": _opt(_int), "full": _opt(_int), "reports": _opt(_int), "maxgap": _opt(_int),
+                "p95": _opt(_int)},
+    "drop": {"n": _opt(_int), "why": _opt(_str), "d": _opt(_str)},
+    "svc": {"what": _str}, "log": {"first": _opt(_str)},
+    "tel": {"full": _opt(_int)}, "page": {"full": _opt(_int)},
+}
+
+
+def _set(series, now, key, m, value):
+    if key in now and now[key] == value and type(now[key]) is type(value):
+        return
+    if key not in now and value is None:
+        now[key] = None
+        return
+    now[key] = value
+    series.setdefault(key, []).append((m, value))
+
+
+def _apply(series, now, m, body, full, keep=()):
+    if body is None and not full:
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    if full:
+        for key in [kk for kk in now if kk not in body and kk not in keep and not kk.startswith("band.")]:
+            _set(series, now, key, m, None)
+    for key, value in body.items():
+        _set(series, now, key, m, value)
+
+
+def value_at(series, m, default=None):
+    """The value a series held at `m` (its last change at or before `m`)."""
+    if not series:
+        return default
+    i = bisect.bisect_right(series, (m, _HIGH)) - 1
+    return series[i][1] if i >= 0 else default
+
+
+class _High:
+    def __lt__(self, other):
+        return False
+
+    def __gt__(self, other):
+        return True
+
+    def __eq__(self, other):
+        return isinstance(other, _High)
+
+    __hash__ = object.__hash__
+
+
+_HIGH = _High()
+
+
+def changes(series, lo, hi):
+    """The changes of a series with lo < m <= hi."""
+    if not series:
+        return []
+    i = bisect.bisect_right(series, (lo, _HIGH))
+    out = []
+    while i < len(series) and series[i][0] <= hi:
+        out.append(series[i])
+        i += 1
+    return out
+
+
+def load(path, data_dir=None):
+    why = None
+    if data_dir is not None:
+        e = read_index(data_dir).get(Path(path).name)
+        if e and e.get("end") is None and isinstance(e.get("why"), str):
+            why = e["why"]
+    return Recording(path, why)
+
+
+# ---------------------------------------------------------------------------- the log
+
+def log_for(rec, live, rows=None):
+    """(path, how) of the Game.log or backup this recording matches: by its `log` lines' first-line
+    times, else by time overlap; (None, why) when none. `rows`: timeline.list_sessions' (read once)."""
+    from . import timeline
+    if live is None:
+        return None, "no LIVE folder known"
+    if rows is None:
+        rows = timeline.list_sessions(Path(live))
+    firsts = []
+    for x in rec.logs:
+        f = x.get("first")
+        if isinstance(f, str):
+            try:
+                firsts.append(datetime.strptime(f[:23], "%Y-%m-%dT%H:%M:%S.%f").replace(tzinfo=timezone.utc).timestamp())
+            except ValueError:
+                pass
+    for f in firsts:
+        for r in rows:
+            if r["start"] is not None and abs(r["start"] - f) < 1.0:
+                return _row_path(live, r), "by the recording's log line"
+    if not rec.lines:
+        return None, "the recording is empty"
+    s, e = min(a for a, _ in rec._ranges), max(b for _, b in rec._ranges)
+    for r in rows:
+        if r["start"] is None:
+            continue
+        rs, re_ = r["start"] * 1000, (r["end"] or r["start"]) * 1000
+        if rs <= e and re_ >= s - 60_000:
+            return _row_path(live, r), "by time"
+    return None, "no log session overlaps it"
+
+
+def _row_path(live, r):
+    if r["current"]:
+        return config.game_log(Path(live))
+    return config.backups_dir(Path(live)) / r["file"]
+
+
+def log_entries(path, joysticks=None, names=None):
+    """(entries, preflight_ok) of one log, cut to LOG_FIELDS: each {"t": UTC ms, "kind", fields}."""
+    from . import timeline
+    reader, _summary = timeline.run(path, names=names, joysticks=joysticks)
+    expected = joysticks if joysticks is not None else config.EXPECTED_JOYSTICKS
+    out = []
+    for ev in reader.events:
+        kind = ev.kind
+        if kind not in LOG_FIELDS:
+            continue
+        e = {"t": int(round(ev.t * 1000)), "kind": kind}
+        for f in LOG_FIELDS[kind]:
+            e[f] = _log_field(ev, f, expected)
+        out.append(e)
+    return out, reader.state.preflight.get("ok")
+
+
+def _log_field(ev, f, expected):
+    if f == "build":
+        b = getattr(ev, "build", None)
+        return b if isinstance(b, str) and b.isdigit() else None
+    if f == "index":
+        return ev.index + 1
+    if f == "device":
+        for j in expected:
+            if ev.name.strip() == j["name"]:
+                return j["label"]
+        return "other device"
+    if f == "profile":
+        return "MOZA" if ev.name == "MOZA" else "another"
+    if f == "vehicle_class":
+        v = getattr(ev, "vehicle_class", None)
+        return v if isinstance(v, str) and CLASS_RE.fullmatch(v) else None
+    if f == "player_pilot":
+        return bool(ev.player_pilot)
+    return None
+
+
+# ---------------------------------------------------------------------------- captures
+
+def default_captures():
+    from . import winutil
+    v = winutil._known_folder(VIDEOS_ID) if hasattr(winutil, "_known_folder") else None
+    return (Path(v) if v else Path.home() / "Videos") / "Captures"
+
+
+def captures(folder, tz=None):
+    """Game Bar's captures in `folder`: names and file times only, a .png and .jxr of one name once.
+    Each {"t": UTC ms, "title": a word, "file": the name or None, "note": None or why}."""
+    folder = Path(folder)
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+    by_stem = {}
+    for n in names:
+        mt = CAPTURE_RE.fullmatch(n)
+        if not mt:
+            continue
+        stem = n[:-4]
+        if stem in by_stem:
+            continue
+        h = int(mt["h"]) % 12 + (12 if mt["ap"].upper() == "PM" else 0)
+        try:
+            naive = datetime(int(mt["y"]), int(mt["mo"]), int(mt["d"]), h, int(mt["mi"]), int(mt["s"]))
+        except ValueError:
+            continue
+        t = naive.replace(tzinfo=tz).timestamp() if tz is not None else naive.timestamp()
+        title = mt["title"].strip()
+        word = title if title in TITLES else "another window"
+        note = None
+        try:
+            mtime = (folder / n).stat().st_mtime
+            if abs(mtime - t) > CAPTURE_SLACK_S:
+                note = "the file's time differs from its name by %s" % signed_span(int(round((mtime - t) * 1000)))
+        except OSError:
+            pass
+        by_stem[stem] = {"t": int(round(t * 1000)), "title": word,
+                         "file": (stem + ".png") if word != "another window" else None, "note": note}
+    return sorted(by_stem.values(), key=lambda c: c["t"])
+
+
+# ---------------------------------------------------------------------------- the merged timeline
+
+def fmt_clock(wall_ms, tz=None):
+    dt = datetime.fromtimestamp(wall_ms / 1000, tz) if tz is not None else datetime.fromtimestamp(wall_ms / 1000).astimezone()
+    return dt.strftime("%H:%M:%S.") + "%03d" % (wall_ms % 1000)
+
+
+def fmt_local(wall_ms, tz=None, ms=False):
+    dt = datetime.fromtimestamp(wall_ms / 1000, tz) if tz is not None else datetime.fromtimestamp(wall_ms / 1000).astimezone()
+    out = dt.strftime("%m/%d/%Y ") + dt.strftime("%I:%M:%S %p").lstrip("0")
+    return out
+
+
+def iso_local(wall_ms, tz=None):
+    dt = datetime.fromtimestamp(wall_ms / 1000, tz) if tz is not None else datetime.fromtimestamp(wall_ms / 1000).astimezone()
+    return dt.isoformat(timespec="milliseconds")
+
+
+def signed_span(ms):
+    sign = "-" if ms < 0 else "+"
+    ms = abs(int(ms))
+    h, rest = divmod(ms, 3_600_000)
+    mi, rest = divmod(rest, 60_000)
+    s, msr = divmod(rest, 1000)
+    return "%s%d:%02d:%02d.%03d" % (sign, h, mi, s, msr)
+
+
+def span_words(ms):
+    s = int(ms // 1000)
+    if s < 60:
+        return "%.1f s" % (ms / 1000)
+    h, rest = divmod(s, 3600)
+    mi, s = divmod(rest, 60)
+    return ("%d h %d min" % (h, mi)) if h else ("%d min %d s" % (mi, s))
+
+
+def _txt(v):
+    if v is None:
+        return "-"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, float):
+        return ("%.3f" % v).rstrip("0").rstrip(".")
+    if isinstance(v, (list, tuple)):
+        return " ".join(_txt(x) for x in v) or "[]"
+    return clean_text(str(v))[:TEXT_MAX]
+
+
+def _fields(x, skip=()):
+    return ", ".join("%s %s" % (k, _txt(v)) for k, v in x.items() if k not in ("t", "m", "k") + tuple(skip))
+
+
+def entries(rec, log=None, caps=None, show_all=False):
+    """The merged timeline: a list of {"m", "t", "src", "text", "data"} in recording time."""
+    out = []
+
+    def add(m, src, text, data=None, t=None):
+        out.append({"m": m, "t": rec.wall(m) if t is None else t, "src": src, "text": text, "data": data or {}})
+
+    for x in rec.lines:
+        k, m = x["k"], x["m"]
+        if k == "head":
+            add(m, "SVC", "recording opened (%s), rig %s, telemetry %s" % (_txt(x.get("why")), _txt(x.get("rig")), _txt(x.get("tel"))))
+        elif k == "end":
+            add(m, "SVC", "recording ended (%s), %s lines, %s dropped" % (_txt(x.get("why")), _txt(x.get("lines")), _txt(x.get("dropped"))))
+        elif k == "svc":
+            add(m, "SVC", _svc_text(x), {"what": x.get("what")})
+        elif k == "log":
+            add(m, "SVC", "log session (build %s)" % _txt(x.get("change")))
+        elif k == "drop":
+            add(m, "SVC", "%s lines dropped (%s)" % (_txt(x.get("n")), _txt(x.get("why"))))
+        elif k in ("found", "lost"):
+            add(m, "RIG", "%s %s" % (_txt(x.get("d")), k))
+        elif k == "held":
+            add(m, "RIG", "%s held %s" % (_txt(x.get("d")), _txt(x.get("b"))))
+        elif k == "rule":
+            op = x.get("op") if isinstance(x.get("op"), list) else [None, None]
+            p = _press_of(rec, x.get("seq"))
+            ctl = "%s %s" % (p["d"], p["b"]) if p else "seq %s" % _txt(x.get("seq"))
+            mark = "  (order differs from the presses' times)" if _order_differs(rec, x) else ""
+            add(m, "RULE", "%s %s: %s to %s (%s)%s" % (ctl, _txt(x.get("take")), _txt(op[0] if op else None),
+                                                       _txt(op[1] if len(op) > 1 else None), _txt(x.get("master")), mark))
+        elif k == "reset":
+            add(m, "RULE", "reset (%s)" % _txt(x.get("why")))
+        elif k == "master":
+            add(m, "RULE", "master %s" % _txt(x.get("master")))
+        elif k == "mute":
+            pass                                   # from rec.mutes below
+    for p in rec.presses:
+        if p["hold"] is not None:
+            what = "held %d ms" % p["hold"]
+        else:
+            what = p["note"] or "no release"
+        gap = "  (in an unseen gap)" if p.get("gap") == 1 else ""
+        add(p["m"], "RIG", "%s %s  %s  %s%s" % (p["d"], p["b"], what, _txt(p["fg"]), gap),
+            {"d": p["d"], "b": p["b"], "hold_ms": p["hold"], "fg": p["fg"]})
+    for o in rec.orphans:
+        add(o["m"], "RIG", "%s %s  release with no press" % (o["d"], o["b"]))
+    for s in rec.axes:
+        if s["cut"]:
+            add(s["m"], "RIG", "%s %s moved, cut (no end)  %s" % (s["d"], s["a"], _txt(s["fg"])))
+        else:
+            add(s["m"], "RIG", "%s %s moved to %s (%s)  %s" % (s["d"], s["a"], _txt(s["pos"]), span_words(s["end"] - s["m"]), _txt(s["fg"])))
+    for mu in rec.mutes:
+        tail = "cut (no unmute)" if mu["cut"] else "unmuted after %s, %s edges not written" % (span_words(mu["end"] - mu["m"]), _txt(mu["n"]))
+        add(mu["m"], "RIG", "%s %s muted, %s" % (mu["d"], mu["b"], tail))
+    for m, delta in rec.steps:
+        add(m, "SVC", "the PC's clock stepped by %s: times re-based" % signed_span(delta))
+    _series_entries(rec, add, show_all)
+    for e, m in zip(log or [], rec.place([e["t"] for e in log or []])):
+        add(m, "LOG", _log_text(e), {kk: vv for kk, vv in e.items() if kk != "t"}, t=e["t"])
+    for c in caps or []:
+        m = rec.to_m(c["t"])
+        add(m, "CAP", "capture: %s%s" % (c["title"], ("  (%s)" % c["note"]) if c["note"] else ""), {"title": c["title"]}, t=c["t"])
+    order = {"SVC": 0, "LOG": 1, "RIG": 2, "RULE": 3, "TEL": 4, "PAGE": 5, "CAP": 6}
+    out.sort(key=lambda e: (e["m"], order.get(e["src"], 9)))
+    return out
+
+
+def _series_entries(rec, add, show_all):
+    by_m = {}
+    for name, series in rec.tel.items():
+        shown_speed = None
+        for m, v in series:
+            if name == recorder.TEL_SPEED and not show_all:
+                if _num(v) and shown_speed is not None and not (
+                        abs(v - shown_speed) >= SPEED_SHOWN or (v == 0) != (shown_speed == 0)):
+                    continue
+                shown_speed = v if _num(v) else None
+            by_m.setdefault(("TEL", m), []).append((name, v))
+    for name, series in rec.page.items():
+        for m, v in series:
+            by_m.setdefault(("PAGE", m), []).append((name, v))
+    for (src, m), pairs in by_m.items():
+        add(m, src, ", ".join("%s %s" % (n, _txt(v)) for n, v in sorted(pairs)))
+
+
+def _svc_text(x):
+    """An `svc` line's text: a word of SVC_WORDS with its fields, any other word alone (the writer lets
+    only short ASCII words through; their fields are printed only for the words the reader knows)."""
+    what = _txt(x.get("what"))
+    if x.get("what") not in SVC_WORDS:
+        return what
+    if x.get("what") == "keys":
+        return "keys %s (%s non-ASCII, %s astral)" % (_txt(x.get("n")), _txt(x.get("non_ascii")), _txt(x.get("astral")))
+    rest = _fields(x, skip=("what",))
+    return what + ((", " + rest) if rest else "")
+
+
+def _log_text(e):
+    rest = ", ".join("%s %s" % (k, _txt(v)) for k, v in e.items() if k not in ("t", "kind") and v is not None)
+    return e["kind"].replace("_", " ") + ((" " + rest) if rest else "")
+
+
+def _press_of(rec, seq):
+    if not hasattr(rec, "_by_seq"):
+        rec._by_seq = {p["seq"]: p for p in rec.presses if p["seq"] is not None}
+    return rec._by_seq.get(seq)
+
+
+def _bound(rec, p):
+    """The error bound of an edge's time (DESIGN §4.3): two report periods, plus the largest unseen
+    gap of its device's rigstat window for a `gap` edge."""
+    b = 3
+    if p.get("gap") == 1:
+        gaps = [x.get("maxgap") for x in rec.rigstats if x.get("d") == p["d"] and isinstance(x.get("maxgap"), int)]
+        b += max(gaps) if gaps else 0
+    return b
+
+
+def _order_differs(rec, rule):
+    i = rec.rules.index(rule)
+    if i == 0:
+        return False
+    cur, prev = _press_of(rec, rule.get("seq")), _press_of(rec, rec.rules[i - 1].get("seq"))
+    if not cur or not prev:
+        return False
+    return prev["m"] - cur["m"] > _bound(rec, prev) + _bound(rec, cur)
+
+
+def capture_context(rec, caps, entries_list=None):
+    """For each capture inside the recording: the page then, the presses of the 10 s before, the
+    readings then and the log entries within 30 s."""
+    out = []
+    for c in caps:
+        inside = rec.covers(c["t"])
+        item = dict(c, inside=inside)
+        if inside:
+            m = rec.to_m(c["t"])
+            item["page"] = {k: value_at(s, m) for k, s in rec.page.items() if value_at(s, m) is not None}
+            item["readings"] = {k: value_at(s, m) for k, s in rec.tel.items() if value_at(s, m) is not None}
+            item["presses"] = ["%s %s, %.1f s before" % (p["d"], p["b"], (m - p["m"]) / 1000)
+                               for p in rec.presses if m - CAPTURE_PRESSES_S * 1000 <= p["m"] <= m]
+            item["log"] = [e["text"] for e in (entries_list or [])
+                           if e["src"] == "LOG" and abs(e["t"] - c["t"]) <= CAPTURE_LOG_S * 1000]
+        out.append(item)
+    return out
+
+
+# ---------------------------------------------------------------------------- the outputs
+
+def stats(rec):
+    holds = {}
+    for p in rec.presses:
+        if p["hold"] is not None:
+            holds.setdefault("%s %s" % (p["d"], p["b"]), []).append(p["hold"])
+    counts = {}
+    for p in rec.presses:
+        key = "%s %s" % (p["d"], p["b"])
+        counts[key] = counts.get(key, 0) + 1
+    buttons = {k: {"count": n, "shortest": min(holds[k]) if k in holds else None,
+                   "median": statistics.median(holds[k]) if k in holds else None,
+                   "longest": max(holds[k]) if k in holds else None} for k, n in sorted(counts.items())}
+    devices = {}
+    for x in rec.rigstats:
+        d = devices.setdefault(x.get("d"), {"polls": 0, "full": 0, "maxgap": 0, "p95": 0})
+        for f in ("polls", "full"):
+            d[f] += x.get(f) if isinstance(x.get(f), int) else 0
+        for f in ("maxgap", "p95"):
+            d[f] = max(d[f], x.get(f) if isinstance(x.get(f), int) else 0)
+    return {"buttons": buttons, "devices": devices}
+
+
+def summary_row(rec, log_how=None, n_caps=0, tz=None):
+    end = rec.end
+    return {"name": rec.name, "start": iso_local(rec.start_ms, tz) if rec.start_ms is not None else None,
+            "end": iso_local(rec.end_ms, tz) if rec.end_ms is not None else None,
+            "length_ms": rec.length_ms,
+            "lines": len(rec.lines), "dropped": end.get("dropped") if end else sum(
+                x.get("n") for x in rec.drops if isinstance(x.get("n"), int)),
+            "ended": (end.get("why") if end else None), "clean": end is not None,
+            "log": log_how, "captures": n_caps, "problems": list(rec.problems)}
+
+
+def render_list(rows, tz=None):
+    out = ["%-38s %-22s %-12s %8s %7s  %-24s %-34s %s" % ("Recording", "Local start", "Length", "Lines", "Dropped",
+                                                          "Ended", "Log", "Captures")]
+    for r in rows:
+        start = r["_start"]
+        out.append("%-38s %-22s %-12s %8s %7s  %-24s %-34s %s" % (
+            r["name"], fmt_local(start, tz) if start is not None else "?",
+            span_words(r["length_ms"]) if r["length_ms"] is not None else "?", r["lines"], _txt(r["dropped"]),
+            (r["ended"] or "cut short")[:24], (r["log"] or "none")[:34], r["captures"]))
+    return "\n".join(clean_text(x) for x in out) + "\n"
+
+
+def render_text(rec, ents, verdicts=None, tz=None, caps_folder=None, log_how=None):
+    out = ["Recording %s" % rec.name]
+    if rec.start_ms is not None:
+        out.append("Started   %s    ended %s (%s)    %s" % (
+            fmt_local(rec.start_ms, tz), fmt_local(rec.end_ms, tz).split(" ", 1)[1],
+            _txt(rec.end.get("why")) if rec.end else "cut short", span_words(rec.length_ms)))
+    if rec.head:
+        out.append("Rig %s    Telemetry %s    Lines %d" % (_txt(rec.head.get("rig")), _txt(rec.head.get("tel")), len(rec.lines)))
+    out.append("Log       %s" % (log_how or "none found"))
+    if caps_folder is not None:
+        out.append("Captures  %s" % shown(caps_folder))
+    for p in rec.problems:
+        out.append("Problem   %s" % p)
+    out.append("")
+    for e in ents:
+        out.append("%-4s  %s  %s" % (e["src"], fmt_clock(e["t"], tz), e["text"]))
+    if verdicts:
+        out.append("")
+        for v in verdicts:
+            out.append("%-6s %-10s %s" % (v["id"], v["verdict"], v["label"]))
+            for line in v.get("evidence", [])[:6]:
+                out.append("         %s" % line)
+    return "\n".join(clean_text(x) for x in out) + "\n"
+
+
+def as_json(rec, ents, caps_ctx, checks, bindings, st, tz=None, log_how=None):
+    return {"recording": summary_row(rec, log_how, sum(1 for c in caps_ctx if c.get("inside")), tz),
+            "entries": [{"t": iso_local(e["t"], tz), "utc": iso_local(e["t"], timezone.utc), "m": e["m"],
+                         "src": e["src"], "text": clean_text(e["text"]), "data": e["data"]} for e in ents],
+            "captures": [dict({k: v for k, v in c.items() if k != "t"}, t=iso_local(c["t"], tz)) for c in caps_ctx],
+            "checks": checks, "bindings": bindings, "stats": st}
+
+
+def dumps(obj):
+    from .words import clean_all
+    return json.dumps(clean_all(obj), indent=2, ensure_ascii=False)
+
+
+# ---------------------------------------------------------------------------- the command
+
+def _context(path, data_dir, live, rows, caps, joysticks, tz, names, vtol_before=()):
+    from . import recordcheck
+    rec = load(path, data_dir)
+    log_path, how = log_for(rec, live, rows)
+    log, ok = ([], None)
+    if log_path is not None:
+        log, ok = log_entries(log_path, joysticks=joysticks, names=names)
+    ctx = recordcheck.Context(rec, log, ok, caps, tz, vtol_before)
+    ctx.how, ctx.log_raw = how, log
+    return ctx
+
+
+def vtol_history(paths):
+    """The classes whose VTOL reading went out in any of these recordings (DESIGN §7.2's VTOL rules,
+    T262 R1: an outgoing move, never the power-on move)."""
+    from . import recordcheck
+    out = set()
+    for p in paths:
+        try:
+            if b'"vtol"' in p.read_bytes():
+                out |= recordcheck.vtol_went_out(Recording(p))
+        except OSError:
+            pass
+    return out
+
+
+VALIDATOR = Path(__file__).resolve().parents[2] / "tools" / "validate_actionmaps.py"
+VALIDATOR_TIMEOUT_S = 30
+VALIDATOR_COUNTS = ("OK", "MISMATCH", "INPUT-DIFF", "LEFTOVER", "NOT-IN-EXPORT")
+COUNTS_RE = re.compile(r"OK: (\d+)\s+MISMATCH: (\d+)\s+INPUT-DIFF: (\d+)\s+LEFTOVER: (\d+)\s+NOT-IN-EXPORT: (\d+)")
+
+
+def parse_validator(code, text):
+    """Item 28's validator result from its exit code and output: {"exit", "counts", "note"}, the counts
+    line alone kept (its other lines name paths and actions: never printed here)."""
+    hit = COUNTS_RE.search(text or "")
+    counts = dict(zip(VALIDATOR_COUNTS, (int(x) for x in hit.groups()))) if hit else None
+    note = any(line.startswith("NOTE:") for line in (text or "").splitlines())
+    return {"exit": code, "counts": counts, "note": note}
+
+
+def run_validator(script=VALIDATOR, timeout=VALIDATOR_TIMEOUT_S):
+    """Runs `tools/validate_actionmaps.py` as a child process (no window, output captured, a time
+    limit) for item 28 (T262 R8): its result by `parse_validator` (exit None when it did not finish in
+    time), or None when it could not be started."""
+    import subprocess
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        done = subprocess.run([sys.executable, str(script)], cwd=str(Path(script).resolve().parents[1]),
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              timeout=timeout, creationflags=flags)
+    except subprocess.TimeoutExpired:
+        return {"exit": None, "counts": None, "note": False}
+    except (OSError, ValueError):
+        return None
+    return parse_validator(done.returncode, done.stdout.decode("utf-8", "replace"))
+
+
+def command(data_dir, run=None, list_=False, json_=False, show_all=False, checks=False, captures_folder=None,
+            live=None, joysticks=None, tz=None, names=None, validator=None):
+    """The text `scdash.py record` prints (pure but for the reads; `tz` None is the PC's zone).
+    `validator`: item 28's validator result (`run_validator`), or None when it was not run."""
+    from . import recordcheck, timeline
+    caps_folder = Path(captures_folder) if captures_folder else default_captures()
+    caps = captures(caps_folder, tz)
+    rows = timeline.list_sessions(Path(live)) if live is not None else []
+    if list_:
+        out = []
+        idx = read_index(data_dir)
+        for p in recordings(data_dir):
+            e = idx.get(p.name) or {}
+            rec = Recording(p, e.get("why") if e.get("end") is None else None)
+            _, how = log_for(rec, live, rows)
+            n = sum(1 for c in caps if rec.covers(c["t"]))
+            row = summary_row(rec, how, n, tz)
+            row["_start"] = rec.start_ms
+            out.append(row)
+        if json_:
+            return dumps([{k: v for k, v in r.items() if k != "_start"} for r in out]) + "\n"
+        return render_list(out, tz)
+    paths = recordings(data_dir)
+    if checks:
+        chosen = [find_recording(run, data_dir)] if run else paths
+        if not chosen:
+            raise SystemExit("No recordings in %s" % shown(record_dir(data_dir)))
+        ctxs, seen_v = [], vtol_history([p for p in paths if recorder.name_key(p.name) < recorder.name_key(chosen[0].name)])
+        for p in chosen:
+            ctx = _context(p, data_dir, live, rows, caps, joysticks, tz, names, seen_v)
+            seen_v |= recordcheck.vtol_went_out(ctx.rec)
+            ctxs.append(ctx)
+        res = recordcheck.run_checks(ctxs, validator)
+        if json_:
+            return dumps({"checks": res, "bindings": recordcheck.binding_verdicts(ctxs)}) + "\n"
+        return render_checks(res, len(ctxs))
+    path = find_recording(run, data_dir)
+    before = [p for p in paths if recorder.name_key(p.name) < recorder.name_key(path.name)]
+    ctx = _context(path, data_dir, live, rows, caps, joysticks, tz, names, vtol_history(before))
+    rec = ctx.rec
+    ents = entries(rec, ctx.log_raw, [c for c in caps if rec.covers(c["t"])],
+                   show_all)
+    if json_:
+        st = dict(stats(rec), **recordcheck.stats_extra(ctx))
+        doc = as_json(rec, ents, capture_context(rec, caps, ents), recordcheck.run_checks([ctx], validator),
+                      recordcheck.binding_verdicts([ctx]), st, tz, ctx.how)
+        return dumps(doc) + "\n"
+    return render_text(rec, ents, tz=tz, caps_folder=caps_folder, log_how=ctx.how)
+
+
+def render_checks(res, n):
+    out = ["Checks over %d recording%s (DESIGN 8: the 28, when it comes up, the MODE test)" % (n, "s"[:n != 1]), ""]
+    for v in res:
+        parts = (" (%s)" % ", ".join("%s %s" % kv for kv in v["parts"].items())) if v["parts"] else ""
+        out.append("%-4s %-10s %-8s %s%s" % (v["id"], v["verdict"], v["bucket"], v["label"], parts))
+        for line in v["evidence"][:8]:
+            out.append("       %s" % line)
+        if v["ask"] and v["verdict"] == "seen":
+            out.append("       Ask: %s" % v["ask"])
+    return "\n".join(clean_text(x) for x in out) + "\n"
