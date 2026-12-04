@@ -4558,7 +4558,9 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         b = self.band()["band"]
         self.assertEqual((b["order"][0], b["cells"]["Mode"]["none"], b["cells"]["Mode"]["cls"]), ("Mode", False, "rd rd--mode"))
         self.flowing(1501)
-        for text in ("SCM/GUN", "SCM/MSL", "NAV/SCN", "MINING", "FRACTURE", "EXTRACT", "SALVAGE", "GUN", "NAV"):
+        # T218's words too (NAV/QTM, SCM/?, NAV/?, "?", QTM): each fits where FRACTURE, the widest, fits
+        for text in ("SCM/GUN", "SCM/MSL", "NAV/SCN", "MINING", "FRACTURE", "EXTRACT", "SALVAGE", "GUN", "NAV",
+                     "NAV/QTM", "SCM/?", "NAV/?", "?", "QTM"):
             self.edited("(p) => { p.board.readouts.ship.mode = {text: %s, master: null, operator: null}; return p; }" % json.dumps(text),
                         mode % json.dumps(text), text)
             c = self.band()["band"]["cells"]["Mode"]

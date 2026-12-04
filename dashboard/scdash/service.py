@@ -2328,6 +2328,9 @@ class Service:
         in order. A reset comes before the turn's presses: a press made in the second before a seat
         change is lost with it, and one made right after a seat entry the stream reports late is
         dropped by that report [verify: how late the stream reports a seat]. One guarded step.
+        Task T218: after a reset and before the presses, the seat's operator-mode lists and the
+        stream's master word go to the tracker (`_rig_seat`), so a master switch is the rule's event
+        and a press the seat's lists refuse changes nothing.
 
         **A press made outside the game** (stage H2, design/modes/HID.md §6, the user's "Show
         unknown"): each press carries the foreground window's process id as the reader's thread read
@@ -2369,6 +2372,9 @@ class Service:
                 self._rig_entries = entries
             changed = self.operator.reset() if reset else False
             if want:
+                # task T218: the seat's lists and the master word, before the turn's presses
+                self.operator.seat, word = self._rig_seat(m, ship)
+                changed = self.operator.master(word) or changed
                 game = self._rig_game_ids()
                 for device, button, pid in presses:
                     if pid is not None and pid in game:
@@ -2383,6 +2389,27 @@ class Service:
             self._rig_note(self._rig_condition_of())
         except Exception:                              # noqa: BLE001 - the turn goes on without the rig
             self._error("the rig's inputs")
+
+    def _rig_seat(self, m, ship):
+        """Task T218 (T216's DIAGNOSIS §4.3): (the seat's operator-mode lists, the master word) for the
+        operator rule this turn. The lists are the ship class's pilot seat record (reference ships.json,
+        `RefData.operator_modes`) only while the stream's seat is the pilot's: another seat (a turret, a
+        co-pilot's) has lists of its own that the table does not carry. Without that record (another
+        seat, no seat reported, a class the table lacks or has none for) the rule gets every distinct
+        record of the table (`RefData.operator_records`) and shows a word only when they all give it
+        (fix round T252, review T235 item 3: the user's rule that unknown shows "?"); None only with no
+        table. The master word is the stream model's ("SCM", "NAV" or None, which the tracker ignores:
+        a master going to None and back is no switch), None in a class the ships table calls a ground
+        vehicle, which has no master mode (as `views._mode` drops it)."""
+        cls = ship.get("class") if isinstance(ship.get("class"), str) else None
+        ref = getattr(getattr(self.reader, "state", None), "ref", None) or refdata.shared()
+        seat = ref.operator_modes(cls) if cls and m is not None and m.get("seat") == "pilot" else None
+        if seat is None:
+            seat = ref.operator_records() or None
+        word = ship.get("master") if ship.get("master") in ("SCM", "NAV") else None
+        if word is not None and cls and (ref.ship(cls) or {}).get("kind") == "ground vehicle":
+            word = None
+        return seat, word
 
     def _rig_game_ids(self):
         """The game's process ids from the probe's last look (`ProcessProbe.game_pids`), as a frozenset

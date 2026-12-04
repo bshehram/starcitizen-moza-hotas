@@ -22,7 +22,7 @@ from unittest import mock
 import scdash_testlib as lib
 import test_service_helpers as h
 import test_readouts as rd
-from scdash import board as boardlib, config, operatormode as om, riginput as ri, service, views
+from scdash import board as boardlib, config, operatormode as om, refdata, riginput as ri, service, views
 from scdash.pipeline import read_whole
 from scdash.service import Service
 from test_readouts_service import RUN_A, Req, RoCase, Scripted, board
@@ -288,12 +288,12 @@ class TheResets(RigCase):
         """Review T166, finding 8: a rise of `seat_entries` (an ACTOR_ENTER_SEAT) though the seat and
         the class read the same (the user stood up and sat down again between two samples)."""
         svc, stub, ro = self.started(seated(entries=3))
-        stub.press((MTQ, 21))
+        stub.press((MTQ, 19))
         self.turn(svc)
-        self.assertEqual(self.op(svc), "SALV")
+        self.assertEqual(self.op(svc), "SCN")
         ro.model = seated(entries=3, speed=99)              # another reading, the same seat: kept
         self.turn(svc)
-        self.assertEqual(self.op(svc), "SALV")
+        self.assertEqual(self.op(svc), "SCN")
         ro.model = seated(entries=4)
         self.turn(svc)
         self.assertIsNone(self.op(svc))
@@ -322,9 +322,9 @@ class TheResets(RigCase):
 
     def test_a_ship_appearing_resets(self):
         svc, stub, ro = self.started(rd.model("foot"))
-        stub.press((MTQ, 17))
+        stub.press((MTQ, 19))                               # Scanning: in every seat record's lists
         self.turn(svc)
-        self.assertEqual(self.op(svc), "GUN", "a press on foot is followed")
+        self.assertEqual(self.op(svc), "SCN", "a press on foot is followed")
         ro.model = seated()
         self.turn(svc)
         self.assertIsNone(self.op(svc), "and dropped when a ship appears")
@@ -340,16 +340,16 @@ class TheResets(RigCase):
 
     def test_with_no_stream_only_the_game_resets(self):
         svc, stub, ro = self.started(None)
-        stub.press((MTQ, 20))
+        stub.press((MTQ, 19))
         self.turn(svc, 3)
-        self.assertEqual(self.op(svc), "MINE")
+        self.assertEqual(self.op(svc), "SCN")
 
     def test_a_reset_comes_before_the_turn_s_presses(self):
         svc, stub, ro = self.started(rd.model("foot"))
         ro.model = seated()
-        stub.press((MTQ, 21))                               # the seat and a press in the same turn
+        stub.press((MTQ, 19))                               # the seat and a press in the same turn
         self.turn(svc)
-        self.assertEqual(self.op(svc), "SALV")
+        self.assertEqual(self.op(svc), "SCN")
 
     def test_a_knob_resting_on_mining_at_a_seat_entry_shows_nothing_until_a_press(self):
         """The real reader over a stand-in backend: the knob rests on detent 4 (Mining) the whole
@@ -395,6 +395,121 @@ class TheResets(RigCase):
         self.assertEqual(picked, [{"operator": "MSL", "laser": None}])
 
 
+class TheMasterAndTheSeat(TheResets):
+    """Task T218 (T216's DIAGNOSIS §4.3 and §4.5): the service hands the stream's master word before the
+    turn's presses, and the class's seat lists (reference ships.json) only while the seat is the
+    pilot's. The Golem's lists come from the committed table; test_riginput.TheSeatAwareRule has the
+    rule's every cell."""
+
+    def test_a_switch_to_nav_with_missile_held_reaches_the_board(self):
+        svc, stub, ro = self.started(seated())
+        stub.press((MTQ, 18))
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "MSL")
+        version = svc._rig_version
+        ro.model = seated(master="NAV")
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "?", "NAV's two lists disagree on MSL: not known, never NAV/MSL")
+        self.assertGreater(svc._rig_version, version)
+        self.assertEqual(svc.operator.state["master"], "NAV")
+        mode = board(svc)["readouts"]["ship"]["mode"]
+        self.assertEqual(mode["text"], "NAV/?")
+
+    def test_a_master_gone_and_back_is_no_switch_and_no_reset(self):
+        svc, stub, ro = self.started(seated())
+        stub.press((MTQ, 17))
+        self.turn(svc)
+        for word in (None, "SCM", None, "SCM"):
+            ro.model = seated(master=word)
+            self.turn(svc)
+            self.assertEqual(self.op(svc), "GUN", word)
+
+    def test_the_golem_refuses_salvage_and_the_round_trip_keeps_gun(self):
+        svc, stub, ro = self.started(seated())
+        stub.press((MTQ, 17), (MTQ, 21))
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "GUN", "the Golem's pilot seat has no Salvage [game]")
+        for word, want in (("NAV", "?"), ("SCM", "GUN")):
+            ro.model = seated(master=word)
+            self.turn(svc)
+            self.assertEqual(self.op(svc), want, word)
+
+    def test_the_master_comes_before_the_turn_s_presses(self):
+        svc, stub, ro = self.started(seated())
+        stub.press((MTQ, 17))
+        self.turn(svc)
+        ro.model = seated(master="NAV")
+        stub.press((MTQ, 19))                             # the switch and a press in the same turn
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "SCN", "the switch first, then the detent")
+
+    def test_a_seat_whose_record_is_not_known_follows_every_record(self):
+        # Fix round T252 (review T235 item 3): another seat, an unknown class, no stream: every distinct
+        # record of the table (RefData.operator_records), a word only when they all give it.
+        records = refdata.shared().operator_records()
+        self.assertEqual(len(records), 12)
+        for model in (seated(seat="seat"), seated(cls="NOT_A_CLASS_9"), rd.model("foot"), None):
+            svc, stub, ro = self.started(model)
+            stub.press((MTQ, 21))
+            self.turn(svc)
+            self.assertEqual(self.op(svc), "?", ("Salvage is in some records' lists only", model))
+            self.assertEqual(svc.operator.seat, records, model)
+            stub.press((MTQ, 19))
+            self.turn(svc)
+            self.assertEqual(self.op(svc), "SCN", ("Scanning is in every record's lists", model))
+        svc, stub, ro = self.started(None)
+        stub.press((MTQ, 20))
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "?", "no stream: Mining only in some records, never MINING")
+
+    def test_with_no_table_the_fallback(self):
+        svc, stub, ro = self.started(seated(seat="seat"))
+        with mock.patch.object(refdata.RefData, "operator_records", lambda self: ()):
+            stub.press((MTQ, 21))
+            self.turn(svc)
+        self.assertIsNone(svc.operator.seat)
+        self.assertEqual(self.op(svc), "SALV")
+
+    def test_the_ironclad_assault_has_its_pilot_seat_s_record(self):
+        # Fix round T252 (review T235 item 2, its probe1's R-c): SalvageSeat, no Mining in any list [game].
+        svc, stub, ro = self.started(seated(cls="DRAK_Ironclad_Assault", master="NAV"))
+        stub.press((MTQ, 20))
+        self.turn(svc)
+        self.assertIsNone(self.op(svc), "the knob's Mining is refused: nothing known, never MINING")
+        self.assertEqual(svc.operator.seat["record"], "OperatorModeAvailability_SalvageSeat")
+        stub.press((MTQ, 21))
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "SALV")
+
+    def test_a_ground_vehicle_hands_no_master_word(self):
+        # Review T235's R8: a class the ships table calls a ground vehicle has no master mode.
+        model = seated(cls="RSI_Ursa_Medivac", master="NAV")
+        svc, stub, ro = self.started(model)
+        stub.press((MTQ, 19))
+        self.turn(svc)
+        self.assertIsNone(svc.operator.state["master"])
+        self.assertEqual(svc._rig_seat(model, model["ship"])[1], None)
+        ship = seated(master="NAV")
+        self.assertEqual(svc._rig_seat(ship, ship["ship"])[1], "NAV", "a ship hands it")
+
+    def test_the_pilot_seat_gets_the_class_s_lists(self):
+        svc, stub, ro = self.started(seated())
+        stub.press((MTQ, 19))
+        self.turn(svc)
+        self.assertEqual(svc.operator.seat["record"], "OperatorModeAvailability_DRAK_Golem_MiningSeat")
+
+    def test_a_seat_change_in_a_switch_s_turn_resets_first(self):
+        svc, stub, ro = self.started(seated())
+        stub.press((MTQ, 17))
+        self.turn(svc)
+        ro.model = seated(cls="RSI_Salvation", master="NAV")
+        self.turn(svc)
+        self.assertIsNone(self.op(svc), "the new ship's first master word is no switch")
+        self.assertEqual(svc.operator.state["master"], "NAV")
+        stub.press((MTQ, 21))
+        self.turn(svc)
+        self.assertEqual(self.op(svc), "SALV", "the Salvation's NAV list has Salvage")
+
 class TheBoard(unittest.TestCase):
     def test_build_puts_rig_in_the_views_context_and_nothing_more(self):
         r = read_whole(h.RUN_A, lib.NAMES)
@@ -429,9 +544,9 @@ class ThePressReachesThePage(RigCase):
             svc = self.rig(stub, ro=ro)
             self.turn(svc, 2)
             self.assertIsNone(board(svc)["readouts"]["rig_probe"])
-            stub.press((MTQ, 21))
+            stub.press((MTQ, 19))
             self.turn(svc)
-            self.assertEqual(board(svc)["readouts"]["rig_probe"], "SALV")
+            self.assertEqual(board(svc)["readouts"]["rig_probe"], "SCN")
 
     def test_end_to_end_with_the_loop_and_a_real_reader(self):
         """The service's own loop (run() in a thread) and the service's own reader (made by
@@ -462,9 +577,9 @@ class ThePressReachesThePage(RigCase):
                 time.sleep(0.3)
                 self.assertIsNone(json.loads(svc.hub.latest)["board"]["readouts"]["rig_probe"])
                 t0 = time.monotonic()
-                be.masks[MTQ] = m(21, 22, 26, 28, 30)
+                be.masks[MTQ] = m(19, 22, 26, 28, 30)
                 self.assertTrue(h.wait_until(
-                    lambda: json.loads(svc.hub.latest)["board"]["readouts"].get("rig_probe") == "SALV", 6, 0.01))
+                    lambda: json.loads(svc.hub.latest)["board"]["readouts"].get("rig_probe") == "SCN", 6, 0.01))
                 took = time.monotonic() - t0
                 self.assertLess(took, 0.6, "taken at once (%.2f s), not at the next 5 s turn" % took)
                 probe.on = False

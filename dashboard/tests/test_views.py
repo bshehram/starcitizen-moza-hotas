@@ -976,3 +976,28 @@ class KioskMarkerViewsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ModeCellWordsT218Test(unittest.TestCase):
+    """Task T218: the MODE cell's new words. NAV's quantum mode is NAV/QTM (the user's choice of
+    2026-12-03); an operator the rule cannot settle is "?" (the user's rule: unknown, never a guess),
+    with the master word when there is one; QTM under an SCM word is not a pair the HUD has: "?"."""
+
+    def test_the_words(self):
+        from scdash import views
+        cases = [("NAV", "QTM", "NAV/QTM", "NAV", "QTM"),
+                 ("SCM", "?", "SCM/?", "SCM", "?"),
+                 ("NAV", "?", "NAV/?", "NAV", "?"),
+                 (None, "?", "?", None, "?"),
+                 (None, "QTM", "QTM", None, "QTM"),
+                 ("SCM", "QTM", "SCM/?", "SCM", "?"),
+                 ("NAV", "GUN", "NAV/GUN", "NAV", "GUN"),
+                 ("NAV", None, "NAV", "NAV", None),
+                 ("SCM", "MINE", "MINING", None, "MINING")]
+        for master, op, text, m, o in cases:
+            got = views._mode(master, {"operator": op, "laser": None})
+            self.assertEqual((got["text"], got["master"], got["operator"]), (text, m, o), (master, op))
+            self.assertIn(got["text"], set(views.MODE_WORDS.values()) | set(views.OPERATOR_WORDS.values())
+                          | set(views.MASTER_WORDS.values()), "every text is the module's own string")
+        self.assertNotIn(("SCM", "QTM"), views.MODE_WORDS)
+        self.assertEqual(views._mode("NAV", {"operator": "FLT"})["text"], "NAV", "a word the views lack: none")

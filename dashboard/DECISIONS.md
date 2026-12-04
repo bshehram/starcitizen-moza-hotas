@@ -38,7 +38,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-6
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-6
-10. [Telemetry](#10-telemetry): TM-1 to TM-10
+10. [Telemetry](#10-telemetry): TM-1 to TM-14
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-11
 12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-13
 13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): none open since Dec 2 (OP-1 to OP-5 answered, each in its group)
@@ -678,6 +678,48 @@ the flag and its reach, Claude's design (T209, from the lead's brief). *Source:*
 [`design/modes/MODES.md`][modesd] §2, "Checked in a ship"; [`CLAUDE.md`][claude], "Settled since
 stage 5".
 
+**TM-11. The MODE cell's operator rule follows the seat's lists and the master word, and shows "?"
+where the game's files leave the game open (Dec 3 and 4, T218, fix round T252).** Each seat has a
+list of operator modes per master mode with a default [game]; the rule works every press and every
+master switch out under each value of the points the files leave open (`LIST`, `KEEP_ON_SWITCH`,
+`TOGGLE_BACK`, `SCM_RETURN`, `TOGGLE_ENTERS` in `operatormode.py`, each None until settled) and shows
+a word only when all agree. NAV's quantum mode reads `NAV/QTM`, but only once `LIST` and
+`KEEP_ON_SWITCH` are settled; until then every switch into NAV reads `NAV/?`. The session recorder
+and the user's captures settle each "?", one constant at a time. *Why:* the user's rule that unknown
+shows "?", not a guess; built without the in-game test T216 had planned. *Turned down:* picking
+`masterModes` because CIG's Master Modes guide [ref] agrees with it (which list the seat uses is open
+until seen); waiting for the in-game test before building. *Who:* the words, the user (NAV/QTM, Dec
+3); building without the test, with "?" where the files leave it open, the user (Dec 3, about 11:57
+AM); the worlds, Claude's design (T218), reviewed by T235. *Source:* [`design/modes/MODES.md`][modesd]
+§2, "The operator rule" and "The open points"; [`CLAUDE.md`][claude], "The rig's inputs".
+
+**TM-12. Two unknown forms: the master alone, and the master with "?" (Dec 4).** "SCM" alone means
+nothing has been pressed since the seat entry; "SCM/?" means the operator was known and an event the
+files do not settle followed ("?" alone with no master word). *Why:* the two say different things
+to the pilot: nothing to show yet, against a word lost. *Turned down:* one form for both (the
+question review T235 note 6 raised: with the split, the same kind of press can read "NAV" in one
+ship and "NAV/?" in another). *Who:* the
+split, Claude's (T218), put to the user; kept by the user, Dec 4, about 10:45 AM ("keep both").
+*Source:* [`design/modes/MODES.md`][modesd] §2, the wording table.
+
+**TM-13. The pilot seat by its port name, then by its item's name (T218, fix round T252).** Nothing in
+the seat item says pilot and the vehicle definitions are encrypted. A pilot port first
+(hardpoint_seat_pilot, hardpoint_pilot_seat, hardpoint_seat_pilot_left, hardpoint_pilot_chair);
+with none, the seat item named `_Pilot`, not a co-pilot's (review T235 item 2: the Ironclad
+Assault's sits on a remote-turret port); with none, one record shared by every seat not named for a
+turret. Otherwise no record. *Why:* the stream marks the pilot's seat, and the lists come from the
+seat item the loadout puts there [game]. *Who:* Claude's (T218, T252), from the game's files.
+*Source:* [`CLAUDE.md`][claude], "Reference data: what a reader must know", the Ships row.
+
+**TM-14. A seat whose record is not known follows every record (Dec 4, fix round T252).** A seat not
+the pilot's, no seat reported, or a class the table lacks or has no record for: the rule follows
+every distinct record of the table (12 of 14) and shows a word only when every record gives it, so
+knob 19 (Scanning) reads SCN and knob 20 or 21 reads "?". With no table at all, the rule before
+T218. *Why:* T216 §4.2's fallback (the knob's word, GUN and MSL "?" only in NAV) gave MINING and
+SALVAGE in seats that may not allow them (review T235 item 3). *Turned down:* that fallback. *Who:*
+the lead's decision under the user's rule that unknown shows "?" (Dec 4). *Source:*
+[`design/modes/MODES.md`][modesd] §2, "The operator rule".
+
 ## 11. The Claude terminal
 
 **TL-1. A real terminal in the page, running Claude Code and nothing else**, started by the dashboard
@@ -785,7 +827,13 @@ by the user, Dec 2, about 4:32 PM (the recommendation); for
 that one review, the user chose a conformance review on a Worker (T083, Nov 29); briefing every
 security review as conformance from the start is Claude's rule drawn from it. *Turned down:* reviews
 back with Workers, as on every stage before Nov 28. *Source:* BUILD-HISTORY [Questions waiting][pq]
-row 1; memory `subagent-models`; the rules as they stand: `SCBOT.md`, `prompts/`.
+row 1; memory `subagent-models`; the rules as they stand: `SCBOT.md`, `prompts/`. *Since Dec 4*
+(the user; SCBOT-2's crew-roles change, `6cec919`): anything built or drawn is reviewed by a
+Reviewer (`scbot-reviewer`, Opus 5.5), a plan by a second Architect (Fable 5.2), and a Worker no
+longer takes review passes (a mutation run, the confirming run after a fix round); what this entry
+says above about reviews going to the Architect is the record of Nov 28 to Dec 4.
+[`prompts/CLAUDE.md`](../prompts/CLAUDE.md#questions-waiting-for-the-user), "Questions waiting for
+the user", cites BP-5 as the record.
 
 **BP-6. Habits the build learned.** A fix round goes to a fresh builder once the old one is past
 about 60 % of its context; the lead tests exactly the tree it commits; parallel builders work in git
@@ -841,7 +889,8 @@ answer is in the entry it changes, with *Who:* the user, Dec 2:
 - OP-1, the default look turns from cyan to the rig's blue: ST-1.
 - OP-2, the light look's toast shadow follows the look: ST-9 (built by T180).
 - OP-3, the crew's defaults, both kept: BP-5 (reviews go to the Architect) and BP-3 (a typed
-  `/compact` is not blocked).
+  `/compact` is not blocked). Since Dec 4 reviews go to a Reviewer, and a plan to a second
+  Architect (the user; BP-5).
 - OP-4, the builders' choices, all kept as built: PG-5 (a countdown over 3 hours away steps back),
   VW-8 (Combat's contract above the tally), VW-6 (three alerts, the first in full), SV-12 (the page's
   33 s), WN-1 (a browser tab is not the window, "already open" is a message box, the window's own

@@ -324,12 +324,17 @@ MASTER_WORDS = {"SCM": "SCM", "NAV": "NAV"}
 # The operator mode's words (stage M3, design/modes/MODES.md §2, the wording table; the rig's rule is
 # operatormode's): the user's own forms. Mining is MINING until the user has reported the laser's
 # start state (Q7): FRACTURE or EXTRACT only while operatormode.LASER_TRACKING is True.
-OPERATOR_WORDS = {"GUN": "GUN", "MSL": "MSL", "SCN": "SCN", "MINE": "MINING", "SALV": "SALVAGE"}
+# Task T218: QTM, NAV's quantum mode (the user's choice of 2026-12-03, "NAV/QTM", the HUD's own word),
+# and "?", the rule's word for a press or a master switch whose result the game's files do not settle
+# (the user's rule: unknown shows "?", never a guess).
+OPERATOR_WORDS = {"GUN": "GUN", "MSL": "MSL", "SCN": "SCN", "MINE": "MINING", "SALV": "SALVAGE", "QTM": "QTM",
+                  "?": "?"}
 LASER_WORDS = {"FRACTURE": "FRACTURE", "EXTRACT": "EXTRACT"}
 # The operator modes the master joins with a slash and no spaces ("SCM/GUN", as the user wrote it);
 # Mining and Salvage stand alone, the master left out, as in the user's examples. Made once here,
 # so every text is this table's own string.
-MODE_WORDS = {(m, o): m + "/" + o for m in MASTER_WORDS.values() for o in ("GUN", "MSL", "SCN")}
+MODE_WORDS = {(m, o): m + "/" + o for m in MASTER_WORDS.values() for o in ("GUN", "MSL", "SCN", "?")}
+MODE_WORDS[("NAV", "QTM")] = "NAV/QTM"     # T218: QTM is NAV's alone (the rule gives it only in NAV)
 # The ships table's kind for a vehicle that has no master mode (review T169, finding 1): in one,
 # the rule's lights and power flags would still say SCM. Read as the strip reads the table
 # (`_seat_ship_name`); a class the table does not know keeps the rule.
@@ -421,7 +426,8 @@ def _mode(v, rig=None):
     mode (None in a ground vehicle, which has none: `_ground_vehicle`), `rig` stage M2's operator
     mode (`operatormode.Tracker`'s model, or None when the rig is not read).
 
-    `text`: "SCM/GUN" and the like with both parts; MINING (or, while
+    `text`: "SCM/GUN" and the like with both parts ("NAV/QTM", and "SCM/?" or "NAV/?" when the rule
+    cannot tell, task T218); MINING (or, while
     operatormode.LASER_TRACKING is True, FRACTURE or EXTRACT) and SALVAGE alone, the master left out;
     the master alone ("SCM", "NAV") before an operator press in this seat; the operator alone
     ("GUN", "MSL", "SCN") with no master word; null with neither. `master` and `operator` are the
@@ -439,6 +445,8 @@ def _mode(v, rig=None):
         said = LASER_WORDS[laser]
     if op in ("MINE", "SALV") or word is None:
         return {"text": said, "master": None, "operator": said}
+    if (word, said) not in MODE_WORDS:        # QTM under an SCM word (a turn's lag): not a pair the HUD has
+        said = OPERATOR_WORDS["?"]
     return {"text": MODE_WORDS[(word, said)], "master": word, "operator": said}
 
 

@@ -114,13 +114,17 @@ band shows, not every reading the model is made from (§2, "The key ring"; stage
 | Fracture / extract | None in the game. Only the rocker center's presses in Mining (`js1_button24`) | the binding (§4, *Mining*) | An inference that needs the start state [verify]. |
 | Salvage | As the operator mode (knob detent 5) | as above | As above. |
 
-**What an input-based operator mode gets wrong** [verify, each by reasoning from root `CLAUDE.md`
-§4's knob note]: the game can change the mode without the knob (seat entry, a keyboard key, a mode
-the ship lacks, a missile toggle from scan or mining); the knob's resting position is not a press the
-game received. The design below shows an operator mode only after a press this seat has seen, and
-drops it at every seat change. It still echoes what the user's hand set, and is most useful for the
-two toggles that have no position of their own: guns and missile on `js1_button4`, fracture and
-extract on `js1_button24`.
+**What an input-based operator mode gets wrong, and what T218 does about it** (T216's diagnosis,
+`.claude/scbot/notes/T216/DIAGNOSIS.md`): each seat has a list of operator modes per master mode,
+with a default for each [game: `OperatorModeAvailabilityParams`, carried in `reference/ships.json`
+since T218: the table's `operator_records`, and per ship class its pilot seat's record in
+`operator_modes`]; a master switch changes the operator mode; a request for a mode the list lacks
+does nothing. The rule (stage M2, rewritten by T218 and its fix round T252) uses the pilot seat's
+lists and the stream's master word, and where the game's files do not settle the game's answer it
+shows "?", never a guess (the user's rule, 2026-12-03). The game can still change the mode without
+the rig (a seat entry, a keyboard key); the knob's resting position is not a press the game
+received. An operator mode is shown only after a press this seat has seen, and dropped at every
+seat change.
 
 ### The operator part comes from the rig (Q1)
 
@@ -147,6 +151,12 @@ the game [user]; task T216).
   | Master known, operator not (after a seat change, before a press) | `SCM`, `NAV` |
   | Operator known, master not (not flight ready; a stream gone stale keeps its last master word, dimmed, as "Marks" says) | `GUN`, `MSL`, `SCN` |
   | Neither | the band's dimmed dash |
+  | NAV's quantum mode (the user's choice, 2026-12-03); shown only once `LIST` and `KEEP_ON_SWITCH` are settled, until then NAV reads `NAV/?` | `NAV/QTM` |
+  | A press or a master switch whose result the game's files do not settle (T218) | `SCM/?`, `NAV/?`; `?` with no master word |
+
+  Both unknown forms stay (the user, 2026-12-04, about 10:45 AM): the master alone (`SCM`, `NAV`)
+  means nothing has been pressed since the seat entry; `SCM/?` and `NAV/?` mean the operator was
+  known and an event the files do not settle followed.
 
 - **Marks:** no tone (a mode is never a fault). Stale: dimmed with the band. Until the user had
   checked it in a ship, the band's key ring ("Not yet checked in a ship") stayed for it, by the rule
@@ -218,16 +228,56 @@ the game [user]; task T216).
   be read from 5.0's own layout) decides alone for a snapshot that carries it: NAVIGATION is NAV,
   SCM is SCM, any other value (STEALTH) unknown, never the rule's guess; a snapshot without it falls
   back to the rule (review T169, finding 2).
-- **The operator rule** (stage M2): a knob detent press sets GUN, MSL, SCN, MINE or
-  SALV; `js1_button4` turns GUN into MSL and MSL into GUN, anything else into unknown. Behind
-  `operatormode.LASER_TRACKING` (False until the user's report, Q7): `js1_button24` in MINE turns the
-  laser word over, from the start state the user reports. Unknown again at a seat entry (the
-  readouts model's seat or ship class changing, or an `ACTOR_ENTER_SEAT` stream event), leaving the
-  seat, and the game process gone. A baseline is taken at the reader's first read and at every
-  reacquire of a device (a USB drop and reconnect; review T166, finding 4): buttons held then are
-  never presses. Nothing of it is stored or logged (TM-5's rule for readings). `operatormode.CHECKED`
-  True (since 2026-12-03, "Checked in a ship" above) means the user has checked the rule in a ship,
-  not that every value is right.
+- **The operator rule** (stage M2; master- and seat-aware since T218 and its fix round T252,
+  `scdash/operatormode.py`'s docstring has every event): the model is the operator (None, a word, or
+  "?"), the laser, the last master word the service handed, and a set of *worlds*: one per value of
+  each open point (below), per seat record the rule follows, and per master while the master is not
+  known since the last reset. Each event is worked out in every world; the cell shows a word only
+  when every world gives it, else "?" (None while nothing has been seen since the reset).
+  - A knob detent X: X if the seat's list for the master has it, else no change [game: the list;
+    the program's "Unable to transition to %s operator mode"].
+  - The toggle (`js1_button4`): no change if the list lacks Missile (the Salvation's seat has none);
+    GUN to MSL; MSL back to the master's default or to the mode before Missile; from SCN, MINE, SALV
+    or QTM "?".
+  - A master switch (from the stream's master word, handed before the turn's presses; a word going
+    to None and back is no switch): the operator kept if the new master's list has it, else the new
+    master's default (QTM in NAV, GUN in SCM) or, back in SCM, the mode SCM had before NAV. The first
+    word after a reset is no switch: the presses made before it are read in that master (taken to
+    hold since them), so knob 17 then SCM is GUN, and with no list knob 18 then NAV is "?", never
+    NAV/MSL (review T235 finding 1).
+  - The seat's record not known (a seat not the pilot's, no seat reported, a class the table lacks
+    or has no record for): the rule follows every distinct record of the table (12 of the 14 records;
+    two pairs have the same lists) and shows a word only when every record gives it (the lead's
+    decision under the user's rule that unknown shows "?", 2026-12-04). So knob 19 (Scanning, in every
+    record) reads SCN, while knob 20 or 21 reads "?". With no table at all, the rule before T218,
+    but GUN and MSL are "?" after a switch and in NAV.
+  - Unknown again (None) at a seat entry (the readouts model's seat or ship class changing, or an
+    `ACTOR_ENTER_SEAT` stream event), leaving the seat, and the game process gone; a press made
+    outside the game makes the operator None but keeps the master word.
+  - `js1_button24` in MINE turns the laser word over behind `operatormode.LASER_TRACKING` (False
+    until the user's report, Q7), from the start state the user reports, as before.
+  - Unchanged from M2: a baseline is taken at the reader's first read and at every reacquire of a
+    device (a USB drop and reconnect; review T166, finding 4): buttons held then are never presses.
+    Nothing of it is stored or logged (TM-5's rule for readings). `operatormode.CHECKED` True (since
+    2026-12-03, "Checked in a ship" above) means the user has checked the rule in a ship, not that
+    every value is right.
+- **The open points**, each a constant in `operatormode.py`, None (open) until the session recorder
+  and the user's captures settle it [verify each]. T218 was built without the in-game test, with "?"
+  where the files leave the game open (the user, 2026-12-03, about 11:57 AM).
+
+  | Constant | The question (T216 test step) | Settled by |
+  | --- | --- | --- |
+  | `LIST` | which of the record's two arrays the game uses: `masterModes` (agrees with CIG's Master Modes guide [ref]) or `operatorModeByMasterMode` (its NAV list adds GUN and MSL, lacks FLT) (step 8) | a knob 1 or 2, or the toggle, in NAV, with the HUD captured |
+  | `KEEP_ON_SWITCH` | does a mode the new master allows stay on a master switch (step 9) | a switch from SCN or MINE, captured |
+  | `TOGGLE_BACK` | the toggle from Missile goes to the default or to the mode before (steps 3, 5) | knob Scan, knob Missile, toggle, captured |
+  | `SCM_RETURN` | back in SCM: the default or the mode before NAV (step 10) | knob Missile, NAV, SCM, captured |
+  | `TOGGLE_ENTERS` | the toggle from Scan, Mining or Salvage enters Missile (steps 2, 4) | knob Scan, toggle, captured |
+
+  With all five open the everyday paths keep their word: GUN, toggle, toggle gives MSL then GUN; GUN,
+  NAV, SCM gives "NAV/?" then "SCM/GUN" (GUN in every world). Every switch into NAV reads "NAV/?",
+  from GUN, MSL, SCN or MINE, while `LIST` and `KEEP_ON_SWITCH` are open (review T235 note 5): NAV/QTM
+  shows only once both are settled (with `masterModes`, NAV after GUN is `NAV/QTM`, since that list
+  lacks GUN).
 - **Fit** [inferred before M3; since measured, and the cell redesigned as AB, VTOL a row under Gear:
   `MODE-CELL.md`; this estimate is kept as history]: the VTOL cell with its short word, and a speed four
   digits longer, added 138 px to the band (measured), so `SCM/GUN` is perhaps 150 to 190 px. At 1920 wide, ships without VTOL stay

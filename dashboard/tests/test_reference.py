@@ -522,6 +522,149 @@ class Ships(unittest.TestCase):
             self.assertEqual(f['src'], 'user')
         self.assertEqual({c: f.get('job') for c, f in self.hand['fleet'].items()}, jobs)
 
+    # Task T218: the pilot's seat's operator modes, written out from the game's records (T216's DIAGNOSIS
+    # §4.1 and its out/availability.txt; the second array, `by_master`, read by T218), not from the code.
+    # The records' lists, written out from the game's records (T216's DIAGNOSIS §4.1 for the Golem's and
+    # the Golem OX's; the rest read by T218 and the fix round T252 [game, build 4.10.201.48085]).
+    COMBAT = {'SCM': {'default': 'GUN', 'modes': ['GUN', 'MSL', 'SCN']},
+              'NAV': {'default': 'QTM', 'modes': ['FLT', 'SCN', 'QTM']},
+              'by_master': {'SCM': {'default': 'GUN', 'modes': ['GUN', 'MSL', 'SCN']},
+                            'NAV': {'default': 'QTM', 'modes': ['GUN', 'MSL', 'SCN', 'QTM']}}}
+    SALVAGE = {'SCM': {'default': 'GUN', 'modes': ['GUN', 'TUR', 'MSL', 'SCN', 'SALV']},
+               'NAV': {'default': 'QTM', 'modes': ['FLT', 'SCN', 'QTM', 'SALV']},
+               'by_master': {'SCM': {'default': 'GUN', 'modes': ['GUN', 'TUR', 'MSL', 'SCN', 'SALV']},
+                             'NAV': {'default': 'QTM', 'modes': ['GUN', 'TUR', 'MSL', 'SCN', 'QTM', 'SALV']}}}
+    RECORDS = {
+        'OperatorModeAvailability_DRAK_Golem_MiningSeat': {
+            'SCM': {'default': 'GUN', 'modes': ['GUN', 'MSL', 'SCN', 'MINE']},
+            'NAV': {'default': 'QTM', 'modes': ['FLT', 'SCN', 'MINE', 'QTM']},
+            'by_master': {'SCM': {'default': 'GUN', 'modes': ['GUN', 'MSL', 'SCN', 'MINE']},
+                          'NAV': {'default': 'QTM', 'modes': ['GUN', 'MSL', 'SCN', 'MINE', 'QTM']}}},
+        'OperatorModeAvailability_SalvageSeat_Missiles': SALVAGE,
+        'OperatorModeAvailability_SalvageSeat': SALVAGE,
+        'OperatorModeAvailability_SalvageSeat_onlyguns': {
+            'SCM': {'default': 'GUN', 'modes': ['GUN', 'SCN', 'SALV']},
+            'NAV': {'default': 'QTM', 'modes': ['FLT', 'SCN', 'QTM', 'SALV']},
+            'by_master': {'SCM': {'default': 'GUN', 'modes': ['GUN', 'SCN', 'SALV']},
+                          'NAV': {'default': 'QTM', 'modes': ['GUN', 'SCN', 'QTM', 'SALV']}}},
+        'OperatorModeAvailability_Industialist': {
+            'SCM': {'default': 'GUN', 'modes': ['GUN', 'MSL', 'SCN', 'MINE', 'SALV']},
+            'NAV': {'default': 'QTM', 'modes': ['FLT', 'SCN', 'MINE', 'QTM', 'SALV']},
+            'by_master': {'SCM': {'default': 'GUN', 'modes': ['GUN', 'MSL', 'SCN', 'MINE', 'SALV']},
+                          'NAV': {'default': 'QTM', 'modes': ['GUN', 'MSL', 'SCN', 'MINE', 'QTM', 'SALV']}}},
+        'OperatorModeAvailability_CombatSeat': COMBAT,
+    }
+    # Each fleet ship's (record, seat item). The Ironclad Assault's pilot-named seat item sits on
+    # hardpoint_seat_remote_turret_left (fix round T252, review T235 item 2); the Ursa is a ground vehicle.
+    SEATS = {
+        'DRAK_Golem': ('OperatorModeAvailability_DRAK_Golem_MiningSeat', 'DRAK_Golem_SCItem_Seat_Pilot'),
+        'DRAK_Golem_OX': ('OperatorModeAvailability_SalvageSeat_Missiles', 'DRAK_Golem_OX_SCItem_Seat_Pilot'),
+        'RSI_Salvation': ('OperatorModeAvailability_SalvageSeat_onlyguns', 'RSI_Salvation_SCItem_SeatDashboard'),
+        'GAMA_Hyun': ('OperatorModeAvailability_Industialist', 'GAMA_Hyun_Pilot_Seat'),
+        'DRAK_Ironclad_Assault': ('OperatorModeAvailability_SalvageSeat', 'DRAK_Ironclad_SCItem_SeatDashboard_Pilot'),
+        'ANVL_Liberator': ('OperatorModeAvailability_CombatSeat', 'ANVL_Liberator_Seat_Pilot'),
+        'ORIG_m80': ('OperatorModeAvailability_CombatSeat', 'Orig_m80_Seat_Pilot'),
+        'RSI_Perseus': ('OperatorModeAvailability_CombatSeat', 'RSI_Perseus_Pilot_SeatDashboard'),
+        'DRAK_Corsair': ('OperatorModeAvailability_CombatSeat', 'DRAK_Corsair_Seat_Pilot'),
+        'ANVL_C8R_Pisces': ('OperatorModeAvailability_CombatSeat', 'ANVL_Pisces_C8R_Seat_Pilot'),
+    }
+
+    def test_the_fleet_s_pilot_seats(self):
+        """Every fleet ship but the Ursa (a ground vehicle) names its pilot seat's record, whose lists
+        equal the literal."""
+        recs = self.doc['operator_records']
+        for cls in self.fleet:
+            with self.subTest(cls=cls):
+                e = self.ships[cls]
+                got = (e.get('operator_modes'), e.get('pilot_seat'))
+                self.assertEqual(got, self.SEATS.get(cls, (None, None)))
+                if got[0] is not None:
+                    self.assertEqual(recs[got[0]], self.RECORDS[got[0]])
+        self.assertEqual(set(self.fleet) - set(self.SEATS), {'RSI_Ursa_Medivac'})
+
+    def test_a_seat_named_for_the_pilot_off_the_pilot_port(self):
+        """Fix round T252 (review T235 item 2): with no pilot port, the seat item named for the pilot [game]."""
+        for cls in ('DRAK_Ironclad', 'DRAK_Ironclad_Assault'):
+            self.assertEqual((self.ships[cls].get('operator_modes'), self.ships[cls].get('pilot_seat')),
+                             ('OperatorModeAvailability_SalvageSeat', 'DRAK_Ironclad_SCItem_SeatDashboard_Pilot'), cls)
+        for cls in ('CRUS_Starfighter_Ion', 'CRUS_Starfighter_Inferno'):
+            self.assertEqual((self.ships[cls].get('operator_modes'), self.ships[cls].get('pilot_seat')),
+                             ('OperatorModeAvailability_CombatSeat', 'CRUS_Starfighter_SCItem_Seat_Pilot'), cls)
+        self.assertNotIn('operator_modes', self.ships['DRAK_Caterpillar'], 'no seat for the pilot in its loadout')
+
+    def test_the_pilot_seat_rule(self):
+        """build_reference.pilot_seats on written-out loadouts: the pilot port first, then the item named for
+        the pilot (not a co-pilot's), then one record carried by every seat not named for a turret."""
+        br = import_generator()
+        port = ('hardpoint_seat_pilot', 'X_Seat_Pilot', 'A')
+        self.assertEqual(br.pilot_seats([port, ('hardpoint_seat', 'X_Seat_Gunner', 'B')]), {('X_Seat_Pilot', 'A')})
+        self.assertEqual(br.pilot_seats([port, ('hardpoint_pilot_seat', 'Y', 'C')]), {('X_Seat_Pilot', 'A'), ('Y', 'C')})
+        self.assertEqual(br.pilot_seats([('hardpoint_seat_remote_turret_left', 'X_SeatDashboard_Pilot', 'S'),
+                                         ('hardpoint_seat_remote_turret_right', 'X_SeatDashboard_Operations', 'T')]),
+                         {('X_SeatDashboard_Pilot', 'S')})
+        for copilot in ('X_Seat_CoPilot', 'X_Seat_Co_Pilot'):
+            self.assertEqual(br.pilot_seats([('hardpoint_seat_a', copilot, 'C'), ('hardpoint_seat_b', 'X_Seat_Gunner', 'G')]),
+                             set(), copilot)
+        self.assertEqual(br.pilot_seats([('hardpoint_seat_a', 'X_Seat_Front', 'S'), ('hardpoint_seat_b', 'X_Seat_Rear', 'S'),
+                                         ('hardpoint_turret_top', 'X_Turret_Top', 'T')]), {(None, 'S')})
+        self.assertEqual(br.pilot_seats([('hardpoint_seat_a', 'X_Seat_Front', 'S'), ('hardpoint_seat_b', 'X_Seat_Rear', 'R')]), set())
+        self.assertEqual(br.pilot_seats([]), set())
+
+    def test_operator_modes_shape(self):
+        """Fix round T252 (review T235 item 7): each class names its record, kept once in `operator_records`."""
+        names = {'GUN', 'MSL', 'SCN', 'MINE', 'SALV', 'QTM', 'FLT', 'TUR'}
+        recs = self.doc['operator_records']
+        for r, rec in recs.items():
+            with self.subTest(record=r):
+                self.assertTrue(r.startswith('OperatorModeAvailability_'))
+                self.assertEqual(set(rec), {'SCM', 'NAV', 'by_master'})
+                for part in (rec, rec['by_master']):
+                    for m in ('SCM', 'NAV'):
+                        self.assertEqual(set(part[m]), {'default', 'modes'})
+                        self.assertTrue(set(part[m]['modes']) <= names)
+                        self.assertIn(part[m]['default'], names | {None})
+        count, used = 0, set()
+        for k, e in self.ships.items():
+            om = e.get('operator_modes')
+            if om is None:
+                self.assertNotIn('pilot_seat', e, k)
+                continue
+            count += 1
+            used.add(om)
+            with self.subTest(cls=k):
+                self.assertEqual(e['kind'], 'ship', 'a ground vehicle has no master mode')
+                self.assertIn(om, recs)
+                self.assertTrue(e['pilot_seat'] is None or isinstance(e['pilot_seat'], str))
+        self.assertEqual(used, set(recs), 'every record is named by a class')
+        self.assertEqual(count, self.doc['_meta']['counts']['operator_modes'])
+        self.assertEqual(len(recs), self.doc['_meta']['counts']['operator_records'])
+        self.assertGreater(count, 1000)
+        self.assertIn('operator_records', self.doc['_meta']['operator_modes_means'])
+
+    def test_refdata_keeps_each_record_once(self):
+        """RefData hands one dict per record, named, and the distinct records for a seat not known: the two
+        pairs of records with the same lists count once [game]."""
+        sys.path.insert(0, str(REF.parent))
+        from scdash import refdata
+        r = refdata.RefData(REF)
+        golem = r.operator_modes('DRAK_Golem')
+        self.assertEqual({k: v for k, v in golem.items() if k != 'record'}, self.RECORDS[golem['record']])
+        self.assertEqual(golem['record'], 'OperatorModeAvailability_DRAK_Golem_MiningSeat')
+        self.assertIs(r.operator_modes('drak_golem'), golem)
+        self.assertIs(r.operator_modes('ANVL_Liberator'), r.operator_modes('DRAK_Corsair'))
+        self.assertIsNone(r.operator_modes('RSI_Ursa_Medivac'))
+        self.assertIsNone(r.operator_modes('NOT_A_CLASS_9'))
+        self.assertNotIn('operator_modes', r.ship('DRAK_Golem'), 'kept out of the snapshot')
+        distinct = r.operator_records()
+        names = [x['record'] for x in distinct]
+        self.assertEqual(len(self.doc['operator_records']), 14)
+        self.assertEqual(len(names), 12)
+        self.assertNotIn('OperatorModeAvailability_SalvageSeat_Missiles', names, 'the same lists as SalvageSeat')
+        self.assertNotIn('OperatorModeAvailability_RefuelSeat', names, 'the same lists as CombatSeat_RemoteTurret')
+        self.assertIn('OperatorModeAvailability_SalvageSeat', names)
+        self.assertIs(r.operator_records(), distinct)
+        self.assertEqual(refdata.RefData(REF / 'no such folder').operator_records(), ())
+
     def test_log_classes_resolve(self):
         """The vehicle classes the sanitized log samples print are keys (the log's own spelling)."""
         classes = set(m.group(1) for m in CLASS_RE.finditer(sample_text()))

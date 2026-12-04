@@ -2,8 +2,8 @@
   "_meta": {
     "build": "4.10.201.48085",
     "change": "13220821",
-    "generated": "2026-12-03",
-    "generator": "f6031b6b54ec",
+    "generated": "2026-12-04",
+    "generator": "40d7787e9ec2",
     "inputs": "b90fb4e6a808",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in refineries.hand.json)",
     "sources": {

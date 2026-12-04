@@ -50,12 +50,22 @@ def pairs(edges):
 
 # ---------------------------------------------------------------------------- the operator rule
 
-STATES = [dict(om.EMPTY)] + [{"operator": o, "laser": None} for o in om.OPERATORS]
+STATES = [{"operator": None, "laser": None}] + [{"operator": o, "laser": None} for o in om.OPERATORS]
 KNOB = {17: "GUN", 18: "MSL", 19: "SCN", 20: "MINE", 21: "SALV"}
+NOTHING = {"operator": None, "laser": None}
+
+
+def pub(st):
+    """The board's part of a model (`Tracker.model`): the operator and the laser."""
+    return {"operator": st["operator"], "laser": st["laser"]}
 
 
 class TheRule(unittest.TestCase):
-    """Every event in every state, the laser left out (LASER_TRACKING False, the shipped value)."""
+    """Every event in every state, the laser left out (LASER_TRACKING False, the shipped value), with
+    no seat lists and no master word (a class the ships table lacks, the stream off): the rule before
+    T218 but for the toggle, which since T218 gives "?" where the game's files do not settle it (from
+    MSL with no mode before it known, and from SCN, MINE or SALV). The seat-aware rule is
+    TheSeatAwareRule below."""
 
     def test_the_shipped_flags(self):
         # Checked in a ship since the user's flight of 2026-12-03 (the mode knob; the missile toggle
@@ -72,19 +82,19 @@ class TheRule(unittest.TestCase):
         for state in STATES:
             op = state["operator"]
             for b, mode in KNOB.items():
-                self.assertEqual(om.step(state, MTQ, b), {"operator": mode, "laser": None}, (state, b))
-            want = {"GUN": "MSL", "MSL": "GUN"}.get(op)
-            self.assertEqual(om.step(state, AB6, 4), {"operator": want, "laser": None}, state)
-            self.assertEqual(om.step(state, AB6, 24), state, "the rocker center with no laser tracking")
+                self.assertEqual(pub(om.step(state, MTQ, b)), {"operator": mode, "laser": None}, (state, b))
+            want = {"GUN": "MSL", "MSL": "?", "SCN": "?", "MINE": "?", "SALV": "?"}.get(op)
+            self.assertEqual(pub(om.step(state, AB6, 4)), {"operator": want, "laser": None}, state)
+            self.assertEqual(pub(om.step(state, AB6, 24)), state, "the rocker center with no laser tracking")
             for device, b in ((AB6, 1), (AB6, 17), (MTQ, 4), (MTQ, 24), (MTQ, 22), (MTQ, 16), (MTQ, 26), ("x", 17)):
-                self.assertEqual(om.step(state, device, b), state, (state, device, b))
+                self.assertEqual(pub(om.step(state, device, b)), state, (state, device, b))
 
     def test_mining_shows_no_laser_while_tracking_is_off(self):
         st = om.step(om.EMPTY, MTQ, 20)
-        self.assertEqual(st, {"operator": "MINE", "laser": None})
+        self.assertEqual(pub(st), {"operator": "MINE", "laser": None})
         for _ in range(3):
             st = om.step(st, AB6, 24)
-            self.assertEqual(st, {"operator": "MINE", "laser": None})
+            self.assertEqual(pub(st), {"operator": "MINE", "laser": None})
         with mock.patch.object(om, "LASER_START", "FRACTURE"):        # a start state alone switches nothing on
             self.assertEqual(om.step(om.EMPTY, MTQ, 20)["laser"], None)
 
@@ -97,8 +107,8 @@ class TheRule(unittest.TestCase):
 
     def test_odd_models_are_read_as_unknown(self):
         for bad in (None, {}, {"operator": "gun"}, {"operator": 5, "laser": "FRACTURE"}, "GUN", []):
-            self.assertEqual(om.step(bad, AB6, 4), {"operator": None, "laser": None}, bad)
-        self.assertEqual(om.step({"operator": "GUN", "laser": "EXTRACT"}, AB6, 99), {"operator": "GUN", "laser": None},
+            self.assertEqual(pub(om.step(bad, AB6, 4)), {"operator": None, "laser": None}, bad)
+        self.assertEqual(pub(om.step({"operator": "GUN", "laser": "EXTRACT"}, AB6, 99)), {"operator": "GUN", "laser": None},
                          "a laser outside Mining is dropped")
 
 
@@ -123,11 +133,11 @@ class TheLaserBehindItsFlag(unittest.TestCase):
                     want = {"operator": "MINE", "laser": None}   # a repeat set in Mining: not known
                 else:
                     want = {"operator": "MINE", "laser": "FRACTURE"}
-                self.assertEqual(om.step(state, MTQ, b), want, (state, b))
+                self.assertEqual(pub(om.step(state, MTQ, b)), want, (state, b))
             self.assertEqual(om.step(state, AB6, 4)["laser"], None)
             flip = {"FRACTURE": "EXTRACT", "EXTRACT": "FRACTURE"}.get(state["laser"])
             want24 = {"operator": "MINE", "laser": flip} if flip else state
-            self.assertEqual(om.step(state, AB6, 24), want24, state)
+            self.assertEqual(pub(om.step(state, AB6, 24)), want24, state)
 
     def test_a_round_trip(self):
         t = om.Tracker()
@@ -140,19 +150,19 @@ class TheLaserBehindItsFlag(unittest.TestCase):
     def test_an_unset_start_keeps_the_laser_unknown(self):
         with mock.patch.object(om, "LASER_START", None):
             st = om.step(om.EMPTY, MTQ, 20)
-            self.assertEqual(st, {"operator": "MINE", "laser": None})
+            self.assertEqual(pub(st), {"operator": "MINE", "laser": None})
             self.assertEqual(om.step(st, AB6, 24), st)
 
 
 class TheTracker(unittest.TestCase):
     def test_press_and_reset_say_whether_the_model_changed(self):
         t = om.Tracker()
-        self.assertEqual(t.model, om.EMPTY)
+        self.assertEqual(t.model, NOTHING)
         self.assertFalse(t.reset())
         first = t.model
         self.assertTrue(t.press(MTQ, 17))
         self.assertEqual(t.model, {"operator": "GUN", "laser": None})
-        self.assertEqual(first, om.EMPTY, "the model is replaced, never changed in place")
+        self.assertEqual(first, NOTHING, "the model is replaced, never changed in place")
         self.assertFalse(t.press(MTQ, 17))
         self.assertFalse(t.press(AB6, 24))
         self.assertTrue(t.press(AB6, 4))
@@ -161,15 +171,239 @@ class TheTracker(unittest.TestCase):
         self.assertEqual(t.model["operator"], "GUN")
         held = t.model
         self.assertTrue(t.reset())
-        self.assertEqual(t.model, om.EMPTY)
+        self.assertEqual(t.model, NOTHING)
         self.assertEqual(held, {"operator": "GUN", "laser": None})
         self.assertFalse(t.press(AB6, 4), "the toggle from unknown stays unknown")
         self.assertTrue(t.press(MTQ, 19))
         self.assertTrue(t.press(AB6, 4))
-        self.assertEqual(t.model, om.EMPTY, "the toggle from scan: not known")
+        self.assertEqual(t.model, {"operator": "?", "laser": None}, "the toggle from scan: not known (T218: \"?\")")
+        self.assertFalse(t.press(AB6, 4), "the toggle from \"?\" stays \"?\"")
 
 
 # ---------------------------------------------------------------------------- the reader, step by step
+
+# ------------------------------------------------- task T218: the seat's lists and the master word
+
+# The Golem's pilot seat as ships.json carries it: written out here from the game's record
+# (OperatorModeAvailability_DRAK_Golem_MiningSeat, T216's DIAGNOSIS §4.1 and out/availability.txt),
+# not read from the table or the code. `by_master` is the record's second array.
+GOLEM = {"seat": "DRAK_Golem_SCItem_Seat_Pilot", "record": "OperatorModeAvailability_DRAK_Golem_MiningSeat",
+         "SCM": {"default": "GUN", "modes": ["GUN", "MSL", "SCN", "MINE"]},
+         "NAV": {"default": "QTM", "modes": ["FLT", "SCN", "MINE", "QTM"]},
+         "by_master": {"SCM": {"default": "GUN", "modes": ["GUN", "MSL", "SCN", "MINE"]},
+                       "NAV": {"default": "QTM", "modes": ["GUN", "MSL", "SCN", "MINE", "QTM"]}}}
+# The Salvation's (SalvageSeat_onlyguns): no Missile in any list.
+SALVATION = {"seat": "RSI_Salvation_SCItem_SeatDashboard", "record": "OperatorModeAvailability_SalvageSeat_onlyguns",
+             "SCM": {"default": "GUN", "modes": ["GUN", "SCN", "SALV"]},
+             "NAV": {"default": "QTM", "modes": ["FLT", "SCN", "QTM", "SALV"]},
+             "by_master": {"SCM": {"default": "GUN", "modes": ["GUN", "SCN", "SALV"]},
+                           "NAV": {"default": "QTM", "modes": ["GUN", "SCN", "QTM", "SALV"]}}}
+EVENTS = ("K17", "K18", "K19", "K20", "K21", "T")
+# Every cell of T216 §1's table for the Golem, with the open points open (the shipped constants): the
+# state's label -> the operator after each event. "MSL<GUN" is Missile entered from GUN, "MSL<SCN" from
+# SCN by the knob, "MSL<-" with nothing known before it. In NAV the record's two arrays disagree on
+# GUN and MSL, so a request for either, and the toggle, is "?" (T216 step 8 settles which array).
+CELLS = {
+    "SCM": {
+        "none":    (("GUN", "MSL", "SCN", "MINE", None, None)),
+        "GUN":     (("GUN", "MSL", "SCN", "MINE", "GUN", "MSL")),
+        "MSL<GUN": (("GUN", "MSL", "SCN", "MINE", "MSL", "GUN")),
+        "MSL<SCN": (("GUN", "MSL", "SCN", "MINE", "MSL", "?")),
+        "MSL<-":   (("GUN", "MSL", "SCN", "MINE", "MSL", "?")),
+        "SCN":     (("GUN", "MSL", "SCN", "MINE", "SCN", "?")),
+        "MINE":    (("GUN", "MSL", "SCN", "MINE", "MINE", "?")),
+    },
+    "NAV": {
+        "none":    (("?", "?", "SCN", "MINE", None, None)),
+        "QTM":     (("?", "?", "SCN", "MINE", "QTM", "?")),
+        "SCN":     (("?", "?", "SCN", "MINE", "SCN", "?")),
+        "MINE":    (("?", "?", "SCN", "MINE", "MINE", "?")),
+        "GUN":     (("GUN", "?", "SCN", "MINE", "GUN", "?")),
+    },
+}
+# A master switch from each state: (from, state) -> the operator after it.
+SWITCHES = {
+    ("SCM", "none"): "?", ("SCM", "GUN"): "?", ("SCM", "MSL<GUN"): "?", ("SCM", "SCN"): "?", ("SCM", "MINE"): "?",
+    ("NAV", "QTM<GUN"): "GUN", ("NAV", "QTM<MSL"): "?", ("NAV", "QTM<-"): "?", ("NAV", "SCN"): "?",
+    ("NAV", "MINE"): "?", ("NAV", "none"): "?",
+}
+
+
+def state(master, label):
+    """A model a test writes: the master, and the operator with what it was entered from."""
+    op, _, before = label.partition("<")
+    st = {"operator": None if op == "none" else op, "laser": None, "master": master}
+    if before and before != "-":
+        st["before_msl" if op == "MSL" else "before_nav"] = before
+    return st
+
+
+def event(st, e, seat=GOLEM):
+    if e == "T":
+        return om.step(st, AB6, 4, seat)
+    return om.step(st, MTQ, int(e[1:]), seat)
+
+
+def play(events, seat=GOLEM):
+    """A Tracker through a script: "SCM" / "NAV" / None a master word, "K17".."K21" a detent, "T" the
+    toggle, "OUT" a press with another window in front. The operator after each step."""
+    t = om.Tracker()
+    t.seat = seat
+    seen = []
+    for e in events:
+        if e in ("SCM", "NAV", None):
+            t.master(e)
+        elif e == "OUT":
+            t.outside()
+        elif e == "T":
+            t.press(AB6, 4)
+        else:
+            t.press(MTQ, int(e[1:]))
+        seen.append(t.model["operator"])
+    return seen
+
+
+class TheSeatAwareRule(unittest.TestCase):
+    """T218 (T216's DIAGNOSIS §4.2 and §4.5): the seat's lists per master mode, the master switch, and
+    "?" wherever the game's files leave the game's answer open."""
+
+    def test_the_open_points_ship_open(self):
+        # Each is settled only on evidence (the session recorder, the user's captures): until then None.
+        self.assertEqual((om.LIST, om.KEEP_ON_SWITCH, om.TOGGLE_BACK, om.SCM_RETURN, om.TOGGLE_ENTERS),
+                         (None, None, None, None, None))
+        self.assertEqual(om.WORDS, ("GUN", "MSL", "SCN", "MINE", "SALV", "QTM"))
+        self.assertEqual(om.UNKNOWN, "?")
+
+    def test_every_cell_of_the_table(self):
+        for master, rows in CELLS.items():
+            for label, want in rows.items():
+                st = state(master, label)
+                got = tuple(event(st, e)["operator"] for e in EVENTS)
+                self.assertEqual(got, want, (master, label))
+
+    def test_every_master_switch(self):
+        for (frm, label), want in SWITCHES.items():
+            to = "NAV" if frm == "SCM" else "SCM"
+            got = om.master(state(frm, label), to, GOLEM)
+            self.assertEqual((got["operator"], got["master"]), (want, to), (frm, label))
+
+    def test_the_first_master_and_a_master_gone_and_back_change_nothing(self):
+        self.assertEqual(play(["K19", "SCM"]), ["SCN", "SCN"])
+        self.assertEqual(play(["K17", "SCM"]), ["?", "GUN"], "the press read in the first word's master (review T235, 1)")
+        self.assertEqual(play(["K17", "SCM"], None), ["GUN", "GUN"])
+        self.assertEqual(play(["SCM", "K17", None, "SCM", None, "SCM"]), [None, "GUN", "GUN", "GUN", "GUN", "GUN"])
+        self.assertEqual(play(["SCM", "K17", None, "NAV"]), [None, "GUN", "GUN", "?"], "None between is one switch")
+        st = om.master(om.EMPTY, "NAV", GOLEM)
+        self.assertEqual((st["operator"], st["master"]), (None, "NAV"))
+        for bad in ("SCM ", "nav", 1, "STEALTH"):
+            self.assertEqual(om.master(state("SCM", "GUN"), bad, GOLEM)["operator"], "GUN", bad)
+
+    def test_presses_before_the_first_master_are_read_in_it(self):
+        # Review T235 finding 1 (its probe1's R-a, R-b and K): the first master word after a reset is taken
+        # to hold since the presses: a record's worlds of the other master go, and without a record the
+        # fallback's NAV rule makes GUN and MSL not known. Never NAV/MSL or NAV/GUN without a list.
+        self.assertEqual(play(["K18", "NAV"], None), ["MSL", "?"], "R-b")
+        self.assertEqual(play(["K17", "NAV", "T"], None), ["GUN", "?", "?"], "R-a")
+        self.assertEqual(play(["K17", "SCM", "K18", "T"]), ["?", "GUN", "MSL", "GUN"], "K: SCM's worlds settle GUN")
+        self.assertEqual(play(["K17", "NAV"]), ["?", "?"], "NAV's two lists still disagree on GUN")
+        self.assertEqual(play(["K19", "K18", "SCM"]), ["SCN", "?", "MSL"])
+        self.assertEqual(play(["K20", "NAV"], None), ["MINE", "MINE"], "the fallback keeps Mining in NAV")
+        self.assertEqual(play(["K18", "SCM"], None), ["MSL", "MSL"])
+        st = om.master(om.step(om.EMPTY, MTQ, 20, GOLEM, laser_tracking=True, laser_start="FRACTURE"), "NAV", GOLEM)
+        self.assertEqual((st["operator"], st["laser"]), ("MINE", "FRACTURE"), "Mining kept: the laser too")
+        st = om.master(om.step(om.EMPTY, MTQ, 18, None), "NAV", None)
+        self.assertEqual((st["operator"], st["master"], st["laser"]), ("?", "NAV", None))
+
+    def test_the_fallback_s_toggle_in_nav_is_not_known(self):
+        # Review T235's R10: without a list the toggle in NAV is not known, from GUN as from MSL.
+        self.assertEqual(event(state("NAV", "GUN"), "T", None)["operator"], "?")
+        self.assertEqual(event(state("NAV", "MSL<GUN"), "T", None)["operator"], "?")
+        self.assertEqual(event(state("SCM", "GUN"), "T", None)["operator"], "MSL", "in SCM the rule before T218")
+
+    def test_a_seat_whose_record_is_not_known_follows_every_record(self):
+        # Fix round T252 (review T235 item 3, the lead's decision under the user's rule that unknown shows
+        # "?"): with the seat's record not known the service hands every distinct record of the table, and a
+        # word shows only when every record gives it.
+        both = (GOLEM, SALVATION)
+        self.assertEqual(play(["SCM", "K20", "K19", "K21", "K17", "T"], both), [None, "?", "SCN", "?", "GUN", "?"])
+        self.assertEqual(play(["K17", "SCM"], both), ["?", "GUN"])
+        self.assertEqual(play(["SCM", "K19", "NAV", "SCM"], both), [None, "SCN", "?", "?"])
+        self.assertEqual(play(["SCM", "K21", "T"], (GOLEM, {}, "x")), play(["SCM", "K21", "T"], GOLEM),
+                         "a malformed record is left out")
+        self.assertEqual(play(["SCM", "K21", "T"], [GOLEM]), play(["SCM", "K21", "T"], GOLEM), "a list as a tuple")
+        t = om.Tracker()
+        t.seat = both
+        t.press(MTQ, 21)
+        t.seat = GOLEM                                  # each world keeps the record it was made with
+        t.press(MTQ, 19)
+        t.press(MTQ, 21)
+        self.assertEqual(t.model["operator"], "?")
+
+    def test_the_repro_cases_of_t216(self):
+        # T216's scripts/repro.py R1 to R6, now giving "?" or the game's word, never a wrong word.
+        self.assertEqual(play(["SCM", "K19", "T", "T", "T"]), [None, "SCN", "?", "?", "?"], "R1")
+        self.assertEqual(play(["SCM", "K20", "T"]), [None, "MINE", "?"], "R2")
+        self.assertEqual(play(["SCM", "K18", "NAV", "SCM"]), [None, "MSL", "?", "?"], "R3")
+        self.assertEqual(play(["NAV", "K17", "T"]), [None, "?", "?"], "R4")
+        self.assertEqual(play(["SCM", "K17", "K21"]), [None, "GUN", "GUN"], "R5: the Golem has no Salvage")
+        self.assertEqual(play(["SCM", "K19", "K18", "T"]), [None, "SCN", "MSL", "?"], "R6")
+
+    def test_the_everyday_paths_keep_their_word(self):
+        self.assertEqual(play(["SCM", "K17", "T", "T", "T"]), [None, "GUN", "MSL", "GUN", "MSL"])
+        self.assertEqual(play(["SCM", "K17", "NAV", "SCM"]), [None, "GUN", "?", "GUN"],
+                         "GUN, a quantum trip, back: GUN in every reading of the open points")
+        self.assertEqual(play(["SCM", "K19", "T", "K17"]), [None, "SCN", "?", "GUN"], "a detent ends the \"?\"")
+        self.assertEqual(play(["SCM", "NAV", "K19", "SCM"]), [None, "?", "SCN", "?"])
+
+    def test_a_seat_without_missile_refuses_the_toggle(self):
+        self.assertEqual(play(["SCM", "K17", "T", "K18", "K21", "T"], SALVATION), [None, "GUN", "GUN", "GUN", "SALV", "SALV"])
+
+    def test_with_the_master_not_known_both_lists_are_tried(self):
+        self.assertEqual(play(["K17", "T"]), ["?", "?"], "GUN is allowed in SCM, open in NAV")
+        self.assertEqual(play(["K19", "K21"]), ["SCN", "SCN"], "SCN in every list, SALV in none")
+        self.assertEqual(play(["SCM", "OUT", "K17"]), [None, None, "GUN"],
+                         "a press outside keeps the master: the knob is SCM's again")
+
+    def test_each_open_point_once_settled(self):
+        cases = [({"LIST": "masterModes"}, ["SCM", "K18", "NAV"], [None, "MSL", "QTM"]),
+                 ({"LIST": "masterModes"}, ["NAV", "K17", "T"], [None, None, None]),
+                 ({"LIST": "operatorModeByMasterMode"}, ["NAV", "K17", "T"], [None, "GUN", "MSL"]),
+                 ({"LIST": "masterModes", "SCM_RETURN": "default"}, ["SCM", "K18", "NAV", "SCM"], [None, "MSL", "QTM", "GUN"]),
+                 ({"LIST": "masterModes", "SCM_RETURN": "cached"}, ["SCM", "K18", "NAV", "SCM"], [None, "MSL", "QTM", "MSL"]),
+                 ({"KEEP_ON_SWITCH": True}, ["SCM", "K19", "NAV", "SCM"], [None, "SCN", "SCN", "SCN"]),
+                 ({"KEEP_ON_SWITCH": False}, ["SCM", "K19", "NAV"], [None, "SCN", "QTM"]),
+                 ({"TOGGLE_BACK": "before"}, ["SCM", "K19", "K18", "T"], [None, "SCN", "MSL", "SCN"]),
+                 ({"TOGGLE_BACK": "default"}, ["SCM", "K19", "K18", "T"], [None, "SCN", "MSL", "GUN"]),
+                 ({"TOGGLE_ENTERS": True}, ["SCM", "K19", "T", "T"], [None, "SCN", "MSL", "?"]),
+                 ({"TOGGLE_ENTERS": True, "TOGGLE_BACK": "before"}, ["SCM", "K19", "T", "T"], [None, "SCN", "MSL", "SCN"])]
+        for patch, script, want in cases:
+            with contextlib.ExitStack() as stack:
+                for name, value in patch.items():
+                    stack.enter_context(mock.patch.object(om, name, value))
+                self.assertEqual(play(script), want, (patch, script))
+
+    def test_no_seat_lists(self):
+        # A class the table lacks, or a seat that is not the pilot's (T216 §4.2, "No seat").
+        self.assertEqual(play(["K17", "T", "T"], None), ["GUN", "MSL", "GUN"], "no master either: the rule before T218")
+        self.assertEqual(play(["SCM", "K17", "T", "T", "K21"], None), [None, "GUN", "MSL", "GUN", "SALV"])
+        self.assertEqual(play(["SCM", "K17", "NAV", "K17", "T", "K19", "SCM"], None), [None, "GUN", "?", "?", "?", "SCN", "?"])
+        self.assertEqual(play(["NAV", "K18", "K20"], None), [None, None, "MINE"])
+
+    def test_a_malformed_seat_is_no_seat(self):
+        for bad in ({}, {"SCM": {"modes": []}}, {"SCM": {"modes": []}, "NAV": {"modes": "x"}, "by_master": {}}, [], "GOLEM"):
+            self.assertEqual(play(["SCM", "K21", "T", "T"], bad), [None, "SALV", "?", "?"], bad)
+
+    def test_the_board_part_moves_only_with_the_operator_or_the_laser(self):
+        t = om.Tracker()
+        t.seat = GOLEM
+        self.assertFalse(t.master("SCM"), "a first master word moves nothing the page draws")
+        self.assertTrue(t.press(MTQ, 17))
+        before = t.model
+        self.assertTrue(t.master("NAV"))
+        self.assertEqual(t.model, {"operator": "?", "laser": None})
+        self.assertEqual(before, {"operator": "GUN", "laser": None}, "replaced, never changed in place")
+        self.assertEqual(t.state["master"], "NAV")
+
 
 class Script:
     """A stand-in backend and clock for `RigReader._run` driven in this thread. `frames` is one dict

@@ -256,7 +256,9 @@ class DataCore:
         self.structs = [struct.unpack_from('<iiHHI', B, o + i * 16) for i in range(n_struct)]
         o += n_struct * 16
         self.props = [struct.unpack_from('<iHHHH', B, o + i * 12) for i in range(n_prop)]
-        o += n_prop * 12 + n_enum * 8
+        o += n_prop * 12
+        self._enum0, self._n_enum = o, n_enum            # enum definitions: name, option count, first option
+        o += n_enum * 8
         maps = [struct.unpack_from('<II', B, o + i * 8) for i in range(n_map)]
         o += n_map * 8
         recs = [struct.unpack_from('<iiii16sHH', B, o + i * 36) for i in range(n_rec)]
@@ -268,6 +270,7 @@ class DataCore:
                         (0x310, c_ref)):
             self.arr[dt] = o
             o += _SIZES[dt] * cnt
+        self._enumopt0 = o                               # every enum's options, as offsets into the blob
         o += 4 * c_enumopt
         self.text0 = o
         o += len_text
@@ -289,6 +292,16 @@ class DataCore:
             self.by_raw[r[4]] = rec
             self.by_name[rec['name']] = rec
         self.by_guid = {r['guid']: r for r in self.records}
+
+    def enum(self, name):
+        """The options of the enum named `name`, in the game's order (a bool array indexed by the enum
+        follows it), or None when the build has no such enum."""
+        for e in range(self._n_enum):
+            name_o, cnt, first = struct.unpack_from('<iHH', self.B, self._enum0 + 8 * e)
+            if self.blob(name_o) == name:
+                return [self.blob(struct.unpack_from('<i', self.B, self._enumopt0 + 4 * (first + k))[0])
+                        for k in range(cnt)]
+        return None
 
     def _cstr(self, base, off):
         # find(), not index(): works on bytes and on an mmap alike
@@ -1453,6 +1466,94 @@ def grid_cells(dim):
     return cells
 
 
+# The pilot's seat and its operator modes (task T218; the design is T216's DIAGNOSIS §4.1). The pilot's
+# seat is the default loadout's top-level seat item (one with SCItemSeatParams) on a port named for the
+# pilot: in 4.10 hardpoint_seat_pilot (894 classes), hardpoint_pilot_seat (66),
+# hardpoint_seat_pilot_left (26) and hardpoint_pilot_chair (11) [game]. Nothing in the seat item itself
+# says "pilot", and the vehicle definitions that name the seats are encrypted in this build, so the port
+# name decides [verify: the game's own rule is in those definitions]. Two such ports that differ: no
+# `operator_modes`. No such port (fix round T252, review T235 item 2): the seat item named for the pilot
+# (its record name ends in _Pilot, not a co-pilot's: the Ironclad Assault's SeatDashboard_Pilot sits on
+# hardpoint_seat_remote_turret_left, the CRUS Starfighter's Seat_Pilot on hardpoint_seat [game]), or with
+# none, every seat item not named for a turret when they all carry one record (whichever the pilot takes,
+# the record is the same); else none.
+PILOT_PORTS = ('hardpoint_seat_pilot', 'hardpoint_pilot_seat', 'hardpoint_seat_pilot_left', 'hardpoint_pilot_chair')
+# The dashboard's short names for the game's operator modes (EOperatorMode); the HUD's own short words are
+# GUNS, MISL, SCN, MNG, SLVG, QTM, FLT, TUR (global.ini). None, Inactive, Refuel and AirTrafficController
+# are left out of the lists (no rig control sets them); a default outside these names is null.
+OPERATOR_NAMES = {'Combat': 'GUN', 'Missile': 'MSL', 'Scanning': 'SCN', 'Mining': 'MINE', 'Salvage': 'SALV',
+                  'QuantumNavigation': 'QTM', 'Flight': 'FLT', 'Turret': 'TUR'}
+MASTER_NAMES = {'SCM': 'SCM', 'Navigation': 'NAV'}     # EMasterMode; Invalid (no master), Stealth, SMP left out
+OPERATOR_MODES_MEANS = (
+    "`operator_modes` (ships only): the name of the pilot's seat's OperatorModeAvailabilityParams record, a key of "
+    "the table's top-level `operator_records`; `pilot_seat` the seat item it was read from (on the loadout's "
+    "pilot port, else the item named for the pilot; null when no seat is named for the pilot and every seat not "
+    "named for a turret carries that record). Each record in `operator_records`: `SCM` and `NAV` are its "
+    "`masterModes` array: per master mode, the operator mode the seat starts in (`default`) and the ones it "
+    "allows (`modes`), in the game's order. `by_master` is the record's second array, `operatorModeByMasterMode`, in the same shape: its "
+    "NAV list differs (it adds GUN and MSL and lacks FLT on every pilot seat of the fleet). Which of the two the "
+    "game uses is not in the files [verify]; the dashboard's operator rule shows '?' where they disagree. Names: "
+    "GUN Combat, MSL Missile, SCN Scanning, MINE Mining, SALV Salvage, QTM QuantumNavigation, FLT Flight, TUR "
+    "Turret. Missing: no seat found for the pilot in the default loadout, or a ground vehicle.")
+
+
+def pilot_seats(found):
+    """The pilot's seat among the loadout's top-level seats, `found` as (port, seat item, record): a set
+    of (seat item, record), one entry when the pilot's seat is settled (the comment above PILOT_PORTS).
+    The seat item is None when only the record is settled (every seat not named for a turret carries it)."""
+    on_port = {(item, rec) for port, item, rec in found if port in PILOT_PORTS}
+    if on_port:
+        return on_port
+    low = [(item, item.lower(), rec) for port, item, rec in found]
+    named = {(item, rec) for item, lo, rec in low
+             if lo.endswith('_pilot') and not lo.endswith(('copilot', 'co_pilot'))}
+    if named:
+        return named
+    rest = {rec for item, lo, rec in low if 'turret' not in lo}
+    return {(None, rest.pop())} if len(rest) == 1 else set()
+
+
+def seat_operator_modes(dc, entries, by_short, ops, masters):
+    """The pilot's seat's operator modes (OPERATOR_MODES_MEANS), or None. `entries` the default loadout's
+    top level; `by_short` lower-case short class name -> record; `ops` and `masters` the EOperatorMode and
+    EMasterMode options in order."""
+    found = []                                         # (port, seat item, its availability record)
+    for e in entries or []:
+        if not e:
+            continue
+        rec = dc.by_name.get(e.get('entityClassReference') or '') or by_short.get((e.get('entityClassName') or '').lower())
+        if rec is None:
+            continue
+        seat = _comp(dc.record(rec, 2), 'SCItemSeatParams')
+        if seat and seat.get('availableOperatorModes'):
+            found.append(((e.get('itemPortName') or '').lower(), short_record(rec['name']), seat['availableOperatorModes']))
+    seats = pilot_seats(found)
+    if len(seats) != 1:
+        return None
+    seat, record = next(iter(seats))
+    av = dc.record(record, 3)
+    if not av or not ops or not masters:
+        return None
+
+    def lists(arr):
+        out = {}
+        for idx, a in enumerate(arr or []):
+            m = MASTER_NAMES.get(masters[idx]) if idx < len(masters) else None
+            if m is None or not a:
+                continue
+            flags = a.get('availableModes') or []
+            out[m] = {'default': OPERATOR_NAMES.get(a.get('defaultMode')),
+                      'modes': [OPERATOR_NAMES[ops[k]] for k, v in enumerate(flags)
+                                if v is True and k < len(ops) and ops[k] in OPERATOR_NAMES]}
+        return out if set(out) == set(MASTER_NAMES.values()) else None
+
+    main, second = lists(av.get('masterModes')), lists(av.get('operatorModeByMasterMode'))
+    if main is None or second is None:
+        return None
+    return {'seat': seat, 'record': short_record(record), 'SCM': main['SCM'], 'NAV': main['NAV'],
+            'by_master': {'SCM': second['SCM'], 'NAV': second['NAV']}}
+
+
 def build_ships(game):
     """Every vehicle entity class: name, maker, cargo grid (SCU), crew, the game's career and role.
 
@@ -1511,6 +1612,11 @@ def build_ships(game):
 
     makers = {}
     out = {}
+    ops, masters = dc.enum('EOperatorMode'), dc.enum('EMasterMode')
+    by_short = {}
+    for r in dc.records:
+        if r['struct'] == 'EntityClassDefinition':
+            by_short.setdefault(short_record(r['name']).lower(), r)
     for r in dc.records:
         if r['struct'] != 'EntityClassDefinition':
             continue
@@ -1548,11 +1654,32 @@ def build_ships(game):
              'career': career if valid_name(career) else None, 'role': role if valid_name(role) else None}
         if grids:
             e['cargo_grids'] = {g: s for g, s in grids}
+        if e['kind'] == 'ship':                            # a ground vehicle has no master mode
+            om = seat_operator_modes(dc, ((lo or {}).get('loadout') or {}).get('entries'), by_short, ops, masters)
+            if om is not None:
+                e['operator_modes'] = om
         if SHIP_NPC_RE.search(code):
             e['variant'] = 'npc or special'
         e['src'] = 'game'
         out[code] = e
     return out
+
+
+def operator_records(ships):
+    """Each class's `operator_modes` as the name of its record, with the seat item in `pilot_seat`, and
+    the records' lists kept once (fix round T252, review T235 item 7: a copy per class took the
+    dashboard's ships table from 0.22 to 2.58 MB in memory). Changes `ships` in place; returns the
+    table's `operator_records`, by name. A record read two ways stops the run."""
+    recs = {}
+    for e in ships.values():
+        om = e.get('operator_modes') if isinstance(e, dict) else None
+        if not isinstance(om, dict):
+            continue
+        body = {'SCM': om['SCM'], 'NAV': om['NAV'], 'by_master': om['by_master']}
+        if recs.setdefault(om['record'], body) != body:
+            raise SystemExit('operator record %s read two ways' % om['record'])
+        e['operator_modes'], e['pilot_seat'] = om['record'], om['seat']
+    return dict(sorted(recs.items()))
 
 
 def assemble_ships(ships, hand):
@@ -2659,6 +2786,7 @@ def main(argv=None):
     # ---- ships, and the player's fleet with one job each
     hsh = hand['ships']
     ships, fleet = assemble_ships(build_ships(game), hsh)
+    op_records = operator_records(ships)
     hand_keys['ships'] = set(hsh.get('ships') or {})
     ship_doc = {'_meta': meta(game, 'ships', {
         'lookup': 'Keys are vehicle classes as the log prints them: the <CLASS> in \'<CLASS>_<id>\' (match without '
@@ -2668,7 +2796,11 @@ def main(argv=None):
                   'ships.hand.json, src user) is the player\'s fleet: `job` is the one activity view a ship '
                   'stands for (mining, salvage, cargo, combat) or null for a ship with no single job.',
         'cargo_how_means': CARGO_HOW,
-        'counts': {'ships': len(ships), 'fleet': len(fleet)}}), 'fleet': fleet, 'ships': ships}
+        'operator_modes_means': OPERATOR_MODES_MEANS,
+        'counts': {'ships': len(ships), 'fleet': len(fleet),
+                   'operator_modes': sum(1 for v in ships.values() if isinstance(v, dict) and 'operator_modes' in v),
+                   'operator_records': len(op_records)}}),
+        'fleet': fleet, 'ships': ships, 'operator_records': op_records}
 
     # ---- contract kinds
     hct = hand['contracts']

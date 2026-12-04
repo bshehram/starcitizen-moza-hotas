@@ -124,8 +124,10 @@ def _ships_hook(d):
         return ("F", _s(d.get("name")), _s(d.get("job")), d.get("note"))
     if "name" in d and ("cargo_how" in d or "maker" in d):                    # a vehicle class
         scu = d.get("cargo_scu")
+        om = d.get("operator_modes")              # the pilot seat's record, by name (T218, fix round T252)
         return ("S", _s(d.get("name")), scu if isinstance(scu, (int, float)) and not isinstance(scu, bool) else None,
-                _s(d.get("kind")), _s(d.get("variant")), _s(d.get("maker_code")))
+                _s(d.get("kind")), _s(d.get("variant")), _s(d.get("maker_code")),
+                sys.intern(om) if isinstance(om, str) and om else None)
     if d and all(isinstance(v, (int, float)) for v in d.values()):            # cargo grids
         return None
     return d
@@ -207,6 +209,8 @@ class RefData:
         self._ships = None
         self._fleet = None
         self._ships_lower = None
+        self._op_records = None                    # ships.json `operator_records`: name -> record (T252)
+        self._op_distinct = None
         self._shops = None
         self._resources = None
         self._controls = None
@@ -317,6 +321,9 @@ class RefData:
             fleet = data.get("fleet") if ok else None
             self._ships = {k: v for k, v in (ships or {}).items() if isinstance(v, tuple) and v[0] == "S"}
             self._fleet = {k: v for k, v in (fleet or {}).items() if isinstance(v, tuple) and v[0] == "F"}
+            recs = data.get("operator_records") if ok else None
+            self._op_records = {k: dict(v, record=k) for k, v in (recs if isinstance(recs, dict) else {}).items()
+                                if isinstance(k, str) and isinstance(v, dict)}
             self._note("ships", ok)
         return self._ships
 
@@ -351,6 +358,34 @@ class RefData:
                "cargo_scu": s[2] if s else None, "kind": s[3] if s else None,
                "variant": s[4] if s else None}
         return _remember(self._cache["ship"], key, out)
+
+    def operator_modes(self, cls):
+        """The pilot's seat's record of operator modes for a vehicle class, or None: a class the table
+        lacks, or one with no pilot seat found. The record is ships.json's `operator_records` entry the
+        class's `operator_modes` names (per master mode its default and its list, from both of the
+        record's arrays), with its name in `record`; one dict per record, shared by every class that
+        has it. Looked up as `ship()` looks up a class (exact, then without regard to case). Kept out of
+        `ship()`, whose dict reaches the state's snapshot. Read by the service's operator rule
+        (operatormode.Tracker, task T218)."""
+        info = self.ship(cls) if cls else None
+        s = self._ship_table().get(info["class"]) if info else None
+        name = s[6] if s and len(s) > 6 else None
+        return self._op_records.get(name) if name else None
+
+    def operator_records(self):
+        """Every distinct record of operator modes in the table (two records with the same lists count
+        once, the first by name), as a tuple: what the operator rule follows when the seat's record is not
+        known (a class the table lacks or has none for, a seat not the pilot's; review T235 item 3).
+        Empty without the table."""
+        if self._op_distinct is None:
+            self._ship_table()
+            seen = {}
+            for name in sorted(self._op_records):
+                r = self._op_records[name]
+                key = json.dumps({k: v for k, v in r.items() if k != "record"}, sort_keys=True)
+                seen.setdefault(key, r)
+            self._op_distinct = tuple(seen.values())
+        return self._op_distinct
 
     def is_vehicle(self, cls):
         """Is this class a ship or vehicle a pilot flies (and not a sentry or other thing that a
