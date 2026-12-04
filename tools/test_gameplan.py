@@ -891,6 +891,91 @@ class TestPlanJson(Base):                             # what plan.json holds (T0
         self.assertTrue(Snapshot(self.paths) == before)
 
 
+class TestObjectiveCap(Base):                         # T249: the dashboard keeps 12 objectives, the page keeps all
+    @staticmethod
+    def obj(oid, n, done=None, status=None):
+        o = {"id": oid, "n": n, "status": status or ("done" if done is not None else "planned"),
+             "chip": "Done" if done is not None else "Planned", "title": f"Invented objective {oid}"}
+        if done:
+            o["done"] = done
+        return o
+
+    def with_objectives(self, extra):
+        """The fixture's three objectives (haul in progress, stock blocked, craft done Jan 3; updated Jan 6, 2027)
+        followed by `extra`."""
+        st = self.state()
+        st["objectives"] += extra
+        self.set_state(st)
+        return st
+
+    def plan_ids(self):
+        return [o["id"] for o in json.loads(self.paths.plan_out.read_text(encoding="utf-8"))["objectives"]]
+
+    def test_the_open_ones_then_the_newest_done_in_the_state_files_order(self):
+        # 15 objectives: 9 open, 6 done, done ones out of date order and between open ones; "Dec 30" is of 2026
+        # (the year before `updated`), so it is older than "Jan 2" although December sorts after January.
+        st = self.with_objectives([
+            self.obj("o4", 4), self.obj("d-dec30", 11, "Dec 30"), self.obj("o5", 5), self.obj("o6", 6),
+            self.obj("d-noday", 13, ""), self.obj("o7", 7), self.obj("d-jan5", 12, "Jan 5"), self.obj("o8", 8),
+            self.obj("o9", 9), self.obj("d-jan2", 14, "Jan 2"), self.obj("o10", 10), self.obj("d-jan4", 15, "Jan 4")])
+        page = self.built()
+        self.assertEqual(self.plan_ids(), ["haul", "stock", "craft", "o4", "o5", "o6", "o7", "d-jan5", "o8", "o9", "o10",
+                                           "d-jan4"])
+        for i, what in ((4, "d-dec30, done Dec 30"), (7, "d-noday, done on no day given"), (12, "d-jan2, done Jan 2")):
+            self.assertTrue(any(l.startswith(f"cut    plan.json, objectives[{i}] ({what}): left out") for l in self.log),
+                            self.log)
+        self.assertEqual(sum(l.startswith("cut    plan.json, objectives[") for l in self.log), 3, self.log)
+        now = blk(page, "now-objectives").group(0)                 # the page keeps every objective
+        self.assertIn("9 open · 6 done", now)
+        for o in st["objectives"]:
+            self.assertIn(o["title"], now)
+        dplan = gp.dashboard_plan_module(self.paths)
+        norm, skipped = dplan.normalize(json.loads(self.paths.plan_out.read_text(encoding="utf-8")))
+        self.assertEqual(skipped, {})
+        self.assertEqual(dplan.current_objective(norm)["id"], "haul")
+        self.assertEqual(self.check(), 0, "\n".join(self.log))
+
+    def test_of_two_done_the_same_day_the_earlier_in_the_state_file_stays(self):
+        self.with_objectives([self.obj(f"o{n}", n) for n in range(4, 13)] +          # 11 open: room for one done
+                             [self.obj("d-first", 13, "Jan 5"), self.obj("d-second", 14, "Jan 5")])
+        self.built()
+        self.assertEqual(self.plan_ids(), ["haul", "stock"] + [f"o{n}" for n in range(4, 13)] + ["d-first"])
+
+    def test_twelve_open_fit_and_thirteen_write_nothing(self):
+        self.with_objectives([self.obj(f"o{n}", n) for n in range(4, 14)])          # 12 open, craft done
+        self.built()
+        self.assertEqual(self.plan_ids(), ["haul", "stock"] + [f"o{n}" for n in range(4, 14)])
+        before = Snapshot(self.paths)
+        st = self.state()
+        st["objectives"][2]["status"] = "blocked"                                  # craft reopened: 13 open
+        self.set_state(st)
+        self.assertEqual(self.build(), 1)
+        self.assertTrue(any(l.startswith("build: nothing written (state.objectives: 13 objectives are not done")
+                            for l in self.log), self.log)
+        self.assertTrue(Snapshot(self.paths) == before)
+        self.assertTrue(any(l.endswith("; mark one done, or take one out of the state file)") for l in self.log), self.log)
+        self.fails_with("plan: state.objectives: 13 objectives are not done")
+
+    def test_done_days_at_and_after_updated_and_a_day_that_does_not_exist(self):
+        # `updated` is Jan 6, 2027 (the clock is not it). Newest first: "Jan 6" (updated's own day, of 2027), craft's
+        # "Jan 3", "Dec 30" (2026), "Jan 7" (after updated's day: Jan 7, 2026, older than Dec 30), "Feb 30" (no
+        # such day: the oldest, and no error).
+        extra = [self.obj("d-jan7", 11, "Jan 7"), self.obj("d-feb30", 13, "Feb 30"), self.obj("d-dec30", 14, "Dec 30"),
+                 self.obj("d-jan6", 15, "Jan 6")]
+        for room, kept, cut in ((3, ["d-dec30", "d-jan6"], ["d-jan7", "d-feb30"]),
+                                (4, ["d-jan7", "d-dec30", "d-jan6"], ["d-feb30"])):
+            self.fresh()
+            opens = [self.obj(f"o{n}", n) for n in range(4, 4 + 10 - room)]          # 12 - room open in all
+            self.with_objectives(opens + extra)
+            self.built()
+            self.assertEqual(self.plan_ids(), ["haul", "stock", "craft"] + [o["id"] for o in opens] + kept, room)
+            for oid in cut:
+                self.assertTrue(any(f"({oid}, done " in l and "left out" in l for l in self.log), self.log)
+
+    def test_the_cap_is_the_dashboards(self):
+        self.assertEqual(gp.MAX_OBJECTIVES, gp.dashboard_plan_module(self.paths).MAX_LIST)
+
+
 class TestWhatThePageShows(Base):                     # user-visible output, each rule once (T069 findings 6 and 8)
     def test_text_is_escaped(self):
         st = self.state()

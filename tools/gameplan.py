@@ -10,7 +10,9 @@ blocks this tool writes:
 The blocks come from one state file (`gameplan/data/state.json`: objectives, lots held, refinery
 orders, where the ships are) and from the dashboard's reference tables (`dashboard/reference/`,
 `dashboard/web/rig/rig.json`). The same state file writes the dashboard's plan
-(`dashboard/data/plan.json`), so the page and the dashboard show the same figures.
+(`dashboard/data/plan.json`), so the page and the dashboard show the same figures. The dashboard keeps at
+most 12 objectives, so plan.json gets every one not done, then the newest done ones (by the day each was
+done); the page keeps them all.
 
     python tools/gameplan.py build   rewrite every block, write plan.json, keep copies in history/, check
     python tools/gameplan.py check   change nothing; exit 1 when anything is wrong
@@ -58,6 +60,8 @@ ORDER_STATES = ("running", "ready")
 UNREAD = "not read"
 MAX_TEXT = 300           # dashboard/scdash/plan.py: MAX_TEXT and MAX_LABEL
 MAX_LABEL = 80
+MAX_OBJECTIVES = 12      # dashboard/scdash/plan.py: MAX_LIST, the most objectives its normalize() keeps
+MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
 
 BEGIN_RE = re.compile(r"<!-- gp:begin ([a-z][a-z0-9-]*)(?: ([A-Za-z0-9_.-]+))? -->")
@@ -3652,12 +3656,52 @@ def render(page, state, paths, tree=None):
 
 
 # ====================================================================== plan.json
+def done_day(o, updated):
+    """The day an objective's `done` names ("Dec 3"), in the year of `updated`, or the year before for a day after it
+    (as a journal day is read); None when `done` is missing or names no day."""
+    m = re.match(r"([A-Z][a-z]{2}) (\d{1,2})\Z", o.get("done") or "")
+    if not m or m.group(1) not in MONTHS:
+        return None
+    up = datetime.datetime.fromisoformat(updated)
+    mon, d = MONTHS.index(m.group(1)) + 1, int(m.group(2))
+    try:
+        return datetime.date(up.year - 1 if (mon, d) > (up.month, up.day) else up.year, mon, d)
+    except ValueError:
+        return None
+
+
+def plan_objectives(state, cuts=None):
+    """The objectives plan.json gets, as (index in the state file, objective) in the state file's order: every one not
+    done, then the newest done ones, up to MAX_OBJECTIVES (the dashboard keeps no more). Newest is by the day `done`
+    names, because the state file's order is not the order they were done in; a done objective that names no day
+    counts as the oldest, and of two done the same day the one earlier in the state file is kept. Each one left out
+    is listed in `cuts` when it is given; the page keeps them all. Keeping the state file's order keeps the
+    dashboard's current objective (the first in progress, else the first not done) the same. More objectives not
+    done than the dashboard keeps is a BlockError naming the count."""
+    objs = list(enumerate(state["objectives"]))
+    open_ = [(i, o) for i, o in objs if o["status"] != "done"]
+    if len(open_) > MAX_OBJECTIVES:
+        raise BlockError(f"state.objectives: {len(open_)} objectives are not done (planned, in progress or blocked), "
+                         f"and the dashboard keeps at most {MAX_OBJECTIVES} (MAX_LIST in dashboard/scdash/plan.py); "
+                         f"mark one done, or take one out of the state file")
+    room = MAX_OBJECTIVES - len(open_)
+    newest = sorted(((i, o) for i, o in objs if o["status"] == "done"),
+                    key=lambda io: done_day(io[1], state["updated"]) or datetime.date.min, reverse=True)
+    keep = {i for i, _ in newest[:room]}
+    if cuts is not None:
+        for i, o in sorted(newest[room:]):
+            cuts.append(f"objectives[{i}] ({o['id']}, done {o.get('done') or 'on no day given'}): left out, as the "
+                        f"dashboard keeps {MAX_OBJECTIVES} objectives (the open ones, then the newest done); the page "
+                        f"keeps it")
+    return [(i, o) for i, o in objs if o["status"] != "done" or i in keep]
+
+
 def plan_from_state(state, cuts=None):
     """The dashboard's plan (dashboard/data/plan.json), whole, from the state file. A text longer than plan.py
     keeps is cut at a word, and the cut is listed in `cuts` when it is given."""
     p = state["plan"]
     objectives = []
-    for i, o in enumerate(state["objectives"]):
+    for i, o in plan_objectives(state, cuts):
         w = f"objectives[{i}]"
         d = {"id": o["id"], "title": cut_words(o["title"], MAX_TEXT, cuts, w + ".title"), "status": o["status"]}
         if o.get("next_step"):
@@ -4267,8 +4311,8 @@ def check_blocks(page, state, paths, tree, built=False):
 
 def check_plan(state, paths):
     probs = []
-    plan = plan_from_state(state)
     try:
+        plan = plan_from_state(state)
         left = plan_left_out(plan, paths)
     except BlockError as e:
         return [f"plan: {e}"]

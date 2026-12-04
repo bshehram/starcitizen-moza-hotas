@@ -319,10 +319,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     one); the page keeps its own line ends. Before a build that changes the page or the plan, the old
     ones and the state file are copied to `history/`; a build that changes nothing copies nothing.
     `plan.json` is checked with the dashboard's own `plan.normalize()`, which must leave nothing out;
-    a text over plan.py's length is cut at a word, and the build prints a `cut` line for each. No
+    a text over plan.py's length is cut at a word, and the build prints a `cut` line for each. The dashboard keeps at most 12 objectives (plan.py's `MAX_LIST`; the tool's `MAX_OBJECTIVES`, which a test holds equal), so plan.json gets every objective not done, then the newest done ones by the day their `done` names (the state file's order is not the order they were done in; a done objective naming no day counts as the oldest), kept in the state file's order, with a `cut` line for each one left out; the page keeps them all, and more than 12 not done writes nothing (T249). No
     input ends in a traceback: a block or a check that fails is reported by name. Caps: a state file
     of 1 MB, a page of 32 MB.
-  - **Tests:** `python tools/test_gameplan.py` (240 tests, about 55 s), on the invented
+  - **Tests:** `python tools/test_gameplan.py` (245 tests, about 55 s), on the invented
     `gameplan_fixture/` (no real lot, place, ship or player: keep it that way; the repo is public).
     Each rule they guard was taken out once and its test failed (20 of 20, 2026-11-29); the fix round
     after the review reran the review's mutations and one per new rule: 138 mutations, 137 caught; the one left, "build: exit code ignores the check", is equivalent (the closing check repeats the checks the build ran on what it then wrote), 2026-11-29. Stage B's rules (`held-other`, the `standing` ladder and its rung, the `ranks` and `goal_at` checks, the old-tag check) were each taken out once: 8 of 8 caught, 2026-11-29. The fix round after their review (T069 B) reran the review's 23 mutations of them and one per new rule: 34 mutations, 33 caught; the one left, "standing: no ranks allowed (the block)", is equivalent (validate_state refuses a standing with an id and no ladder before any block runs; that rule's own mutation is caught), 2026-11-29. C2, the ore catalog (T119, reviewed by T122):
