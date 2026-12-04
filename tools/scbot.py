@@ -2485,6 +2485,51 @@ def overlap(a, b):
     return None
 
 
+RUNNING = ("live", "pending closing")
+UNREADABLE = "record unreadable"
+# The holder states that count as live in the queue: a running session, and one whose record is
+# there but cannot be read, so that a damaged file never lets a claim past a session that may be
+# working (review T269, F3). A missing record does not count.
+LIVE_STATES = RUNNING + (UNREADABLE,)
+
+
+def sessions_by_id():
+    """The registered sessions by id. A record whose id is not a text is left out: it cannot be
+    a claim's holder, and a list as a key raised (review T269, F8)."""
+    return {r["id"]: r for r in all_sessions() if isinstance(r.get("id"), str)}
+
+
+def holder_state(holder_id, records):
+    """The state of the session holding a claim (session_state). "no record" when the id names
+    no session folder with a session.json, an empty id or one that is not a text included;
+    UNREADABLE when that file is there but gives no record of this id (it cannot be read or
+    parsed, or its id is missing, not a text, or another)."""
+    if not isinstance(holder_id, str) or not holder_id:
+        return "no record"
+    record = records.get(holder_id)
+    if record is None and clean(holder_id) == holder_id and \
+            read_record(session_dir(holder_id) / "session.json")[1] != "missing":
+        return UNREADABLE
+    return session_state(record) if record else "no record"
+
+
+def holder_of(task):
+    """A task's holder id, or "" when it has none or it is not a text."""
+    holder_id = task.get("owner_id") or ""
+    return holder_id if isinstance(holder_id, str) else ""
+
+
+def holder_text(task, records):
+    """Who holds a claimed task, for a message: its label while that session is running, and its
+    label, session id and state when it is not. A session that ended without `close` keeps its
+    claims, and a new session may carry the same label (T267, 2026-12-04)."""
+    holder_id = holder_of(task)
+    state = holder_state(holder_id, records)
+    if state in RUNNING:
+        return task.get("owner") or holder_id
+    return "%s (session %s, %s)" % (task.get("owner") or "?", holder_id or "not recorded", state)
+
+
 def cmd_queue(args):
     if not args:
         args = ["list"]
@@ -2497,12 +2542,18 @@ def cmd_queue(args):
             tasks = [t for t in tasks if t["state"] not in ("done", "dropped")]
         if not tasks:
             print("the queue is empty")
+        records = sessions_by_id() if tasks else {}
         for task in tasks:
             state = task["state"]
             if state == "open" and task.get("handover"):
                 state = "handed-over"
+            holder = task.get("owner") or "-"
+            if state == "claimed":
+                held = holder_state(task.get("owner_id") or "", records)
+                if held not in RUNNING:
+                    holder = "%s (%s)" % (holder, held)
             print("%s  %-11s %-9s %-8s %s" % (task["id"], state, task.get("role") or "-",
-                                             task.get("owner") or "-", task["title"]))
+                                             holder, task["title"]))
         return 0
     if verb == "add":
         title = option(rest, "--title")
@@ -2546,41 +2597,86 @@ def cmd_queue(args):
                 holder_id and (not owner or owner["id"] != holder_id):
             print("%s is claimed by %s. Only its holder marks it %s. If %s has really ended "
                   "without closing, take the task over first: python tools/scbot.py queue claim "
-                  "%s --session <your label> --take" % (task_id, task.get("owner"), verb,
-                                                        task.get("owner"), task_id))
+                  "%s --session %s --take" % (task_id, holder_text(task, sessions_by_id()), verb,
+                                              task.get("owner"), task_id,
+                                              owner["label"] if owner else "<your label>"))
             return 1
         if verb == "claim":
             if not owner:
                 print("queue claim needs --session <your label>%s" % (
                     " (%s)" % owner_error if owner_error else ""))
                 return 1
-            if task["state"] == "claimed" and holder_id != owner["id"]:
-                holder = next((r for r in all_sessions() if r.get("id") == holder_id), None)
-                if holder and session_state(holder) in ("live", "pending closing") \
-                        and "--take" not in rest:
+            records = sessions_by_id()
+            # A take-over: the task is claimed by another session. It needs --take only while
+            # that session counts as live (LIVE_STATES, a record that cannot be read included);
+            # one that ended, closed, went stale or has no record is taken without it.
+            taking = task["state"] == "claimed" and holder_id != owner["id"]
+            if taking:
+                held = holder_state(holder_id, records)
+                if held in LIVE_STATES and "--take" not in rest:
                     print("%s is claimed by %s, which is %s. Not claimed. If %s has really "
                           "ended (it crashed or was closed without `close`), take it over with: "
                           "python tools/scbot.py queue claim %s --session %s --take"
-                          % (task_id, task["owner"], session_state(holder), task["owner"],
-                             task_id, owner["label"]))
+                          % (task_id, task["owner"], held, task["owner"], task_id,
+                             owner["label"]))
+                    if held == UNREADABLE:
+                        print("Its session record, %s, cannot be read, so it counts as live."
+                              % rel(session_dir(holder_id) / "session.json"))
                     return 1
             elif task["state"] not in ("open", "claimed"):
                 print("%s is %s. Not claimed." % (task_id, task["state"]))
                 return 1
+            # The overlap rule (T267, 2026-12-04): no claim goes through while another session
+            # that counts as live holds an overlapping file, except that --take on a holder that
+            # counts as live declares it ended, and it keeps its other claims, overlapping or
+            # not. A claim never counts the taker's own claims. A fresh claim counts every other
+            # session's claim, live or not, so a dead session's work is taken over, with its
+            # log, before anyone else works its files. A take-over declares the session it
+            # takes from ended, so it passes over that session's other claims and the claims
+            # of every session that is no longer live, and counts only another live session's
+            # claim. Before, a take-over counted them all: three overlapping tasks of one
+            # ended session each refused the other two, and none could be taken over or done.
+            # Each claim a take-over passes over is printed and named in the task's log (review
+            # T269, F2): an ended or stale session comes back at its next call.
+            passed = []
             for other in queue_tasks():
-                if other["id"] != task_id and other["state"] == "claimed" \
-                        and other.get("owner_id") != owner["id"]:
-                    clash = overlap(task.get("files", []), other.get("files", []))
-                    if clash and "--force" not in rest:
-                        print("%s touches files that %s (%s, %s) already holds: %s. "
-                              "Not claimed." % (task_id, other["id"], other["owner"],
-                                                other["title"], clash))
-                        return 1
+                other_holder = other.get("owner_id") or ""
+                if other["id"] == task_id or other["state"] != "claimed" \
+                        or other_holder == owner["id"]:
+                    continue
+                other_state = holder_state(other_holder, records)
+                clash = overlap(task.get("files", []), other.get("files", []))
+                if taking and (other_holder == holder_id or other_state not in LIVE_STATES):
+                    if clash:
+                        passed.append("%s (%s, session %s, %s)" % (
+                            other["id"], other.get("owner") or "?",
+                            holder_of(other) or "not recorded", other_state))
+                    continue
+                if clash and "--force" not in rest:
+                    print("%s touches files that %s (%s, %s) already holds: %s. "
+                          "Not claimed." % (task_id, other["id"], other["owner"],
+                                            other["title"], clash))
+                    if other_state == UNREADABLE:
+                        print("The session record of %s, %s, cannot be read, so it counts as "
+                              "live. If that session has ended, --force claims past it (and "
+                              "past every other check of this claim)." % (
+                                  holder_text(other, records),
+                                  rel(session_dir(other_holder) / "session.json")))
+                    elif other_state not in LIVE_STATES:
+                        print("%s is no longer live. Take %s over first: python "
+                              "tools/scbot.py queue claim %s --session %s --take" % (
+                                  holder_text(other, records), other["id"], other["id"],
+                                  owner["label"]))
+                    return 1
             waiting = [a for a in task.get("after", []) if not TASK_ID.match(a) or
                        (read_json(QUEUE / ("%s.json" % a)) or {}).get("state") != "done"]
             if waiting and "--force" not in rest:
                 print("%s waits for %s. Not claimed." % (task_id, ", ".join(waiting)))
                 return 1
+            for line in passed:
+                print("passed over the overlapping claim of %s" % line)
+            if passed:
+                task_log(task, who, "passed over overlapping claims: %s" % "; ".join(passed))
             if holder_id and holder_id != owner["id"]:
                 task_log(task, who, "taken over from %s" % task.get("owner"))
             task.update({"state": "claimed", "owner": owner["label"], "owner_id": owner["id"]})

@@ -226,11 +226,27 @@ python tools/scbot.py status --session SCBOT-1
 
 - A task has a title, a role, the files it will touch, a brief (`T001.brief.md` beside it),
   and a state: open, claimed, blocked, done or dropped.
-- A claim is refused when another live session holds the task, or holds files that overlap.
+- A claim of an open task is refused when any other session holds files that overlap, live or
+  not. A claim of a task another session holds is a take-over, and has its own rule (below).
 - Memory files and the game plan page are claimed the same way, so that each has one writer at
   a time: a memory file is named `memory/<file name>` and the page `game-plan-page`.
 - When a session closes, its claimed tasks go back to open, marked "handed over", with a
   pointer to its closing note.
+- A session that ends without `close` (its conversation was shut, or it crashed) keeps its
+  claims, because a resumed conversation carries on with them. `queue list` shows such a
+  holder with its state, for example `SCBOT-1 (ended)`, since a new session may have the same
+  label. Its tasks are taken over with `queue claim T001 --session SCBOT-1 --take`; the
+  `--take` is needed only while the old session still counts as live, and says that it has
+  ended (it keeps its other claims). A take-over passes over the overlapping claims of the
+  session it takes from and of any session that does not count as live, prints each one it
+  passed over and names them in the task's log, and is refused only when another session that
+  counts as live holds an overlapping file. A session counts as live while it is live or
+  pending closing, and also when its record is there but cannot be read: then `--force` is
+  the way past, and it skips every other check of that claim too. An ordinary claim refused by
+  a session that is no longer live says which task to take over first.
+- `done`, `drop` and `handover` of a claimed task are refused to anyone but its holder; after
+  a take-over the holder is the taker. A blocked task has no such check, and any session can
+  name another's id with `--session`: the check catches mistakes, it is not a lock.
 - Only leads use the queue. A sub-agent reads its brief and nothing else.
 - The queue does not replace a plan. A plan file says what is to be built (the dashboard's, kept
   as `dashboard/BUILD-HISTORY.md`, was one), and a folder's working notes say where the work
@@ -422,6 +438,16 @@ that day, in the session that ran the install: a session that is already running
 sub-agent types it started with, so there the Architect's type still ran on Opus 5.5 and the
 Reviewer's type was not found. Not yet seen: a session started after the install starting
 each of the four types, and either fence refusing an edit in a live session.
+
+Changed on 2026-12-04, after three tasks of a session that ended without `close` could not be
+taken over or marked done (each overlapped another of the three): the queue's take-over rule
+above, with the review's fix round the same day (a record that cannot be read counts as live,
+each claim a take-over passes over is printed and logged, ids that are not text no longer
+crash the queue). Tested only in the guard's own tests: 11 new tests; 23 deliberate faults in
+the rule that they all caught, and of the reviewer's 8, 7 caught and 1 that changes nothing a
+test can see. The queue commands run from `tools/scbot.py`, and no hook runs the
+changed code, so the guard works the same without an install; `check` reports the installed
+copy as different from `tools/scbot.py` until the next one.
 
 ## Sources
 

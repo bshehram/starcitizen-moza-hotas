@@ -2438,6 +2438,264 @@ class Queue(Sandbox):
         self.assertFalse(scbot.overlap(["dashboard/a.py"], ["dashboard/b.py"]))
         self.assertFalse(scbot.overlap(["tools/*.py"], ["tools/*.md"]))
 
+    # --- T267: a take-over of an ended session's overlapping claims (2026-12-04)
+    #
+    # Seen 2026-12-04: three tasks held by a session that ended without `close` (SessionEnd ran,
+    # so its claims stayed) had overlapping files. Each `claim --take` was refused because one of
+    # the other two "already holds" those files, so none could be taken over or marked done.
+
+    def add(self, title, files):
+        self.cli("queue", "add", "--title", title, "--files", ",".join(files))
+
+    def claim(self, task, session, *extra):
+        return self.cli("queue", "claim", task, "--session", session, *extra)
+
+    def new_session(self, sid):
+        self.transcript(sid, 100_000)
+        self.hook("SessionStart", sid, source="startup")
+        return self.session(sid)["label"]
+
+    def test_an_ended_session_s_three_overlapping_tasks_can_all_be_taken_over_and_done(self):
+        # The real case's file lists (T205, T206, T234), held by one session that then ended.
+        self.sessions()
+        self.add("screenshots", ["dashboard/screenshots", "dashboard/tests/test_screenshots.py",
+                                 "dashboard/tests/test_privacy.py",
+                                 "dashboard/tests/terminal_standin.py", "dashboard/CLAUDE.md",
+                                 "CLAUDE.md"])
+        self.add("readmes", ["README.md", "dashboard/README.md"])
+        self.add("docs batch", ["README.md", "dashboard/README.md", "dashboard/screenshots",
+                                "dashboard/tests/test_screenshots.py",
+                                "dashboard/tests/test_privacy.py",
+                                "dashboard/tests/terminal_standin.py", "CLAUDE.md"])
+        for task in ("T001", "T002", "T003"):
+            self.assertEqual(self.claim(task, "SCBOT-1")[0], 0, task)
+        self.hook("SessionEnd", "s1")
+        self.assertEqual(scbot.session_state(self.session("s1")), "ended")
+        self.assertEqual(self.new_session("s3"), "SCBOT-1")     # the same label, a new session
+        self.assertEqual(self.cli("queue", "done", "T001", "--session", "SCBOT-1")[0], 1)
+        for task in ("T001", "T002", "T003"):
+            code, out = self.claim(task, "SCBOT-1", "--take")
+            self.assertEqual(code, 0, "%s: %s" % (task, out))
+            self.assertIn("taken over from SCBOT-1", self.cli("queue", "show", task)[1])
+            self.assertEqual(json.loads(self.cli("queue", "show", task)[1])["owner_id"], "s3")
+        # A take-over makes the taker the holder, so it marks them done, and the session it took
+        # them from no longer can, even if that conversation is resumed.
+        self.assertEqual(self.cli("queue", "done", "T001", "--session", "s1")[0], 1)
+        for task in ("T001", "T002", "T003"):
+            self.assertEqual(self.cli("queue", "done", task, "--session", "SCBOT-1",
+                                      "--commit", "abc1234")[0], 0, task)
+        self.assertEqual(self.cli("queue", "list")[1].strip(), "the queue is empty")
+
+    def test_a_holder_that_is_no_longer_live_is_named_with_its_state(self):
+        # With the same label on a new session, "claimed by SCBOT-1. Only its holder marks it
+        # done" read as a contradiction: the list and the refusal say which session holds it.
+        self.sessions()
+        self.add("a", ["x.md"])
+        self.claim("T001", "SCBOT-1")
+        self.assertIn("T001  claimed     -         SCBOT-1  a", self.cli("queue", "list")[1])
+        code, out = self.cli("queue", "done", "T001", "--session", "SCBOT-2")
+        self.assertIn("claimed by SCBOT-1. Only", out)          # a live holder: its label alone
+        self.hook("SessionEnd", "s1")
+        self.assertEqual(self.new_session("s3"), "SCBOT-1")
+        self.assertIn("SCBOT-1 (ended)", self.cli("queue", "list")[1])
+        code, out = self.cli("queue", "done", "T001", "--session", "SCBOT-1")
+        self.assertEqual(code, 1)
+        self.assertIn("claimed by SCBOT-1 (session s1, ended)", out)
+        self.assertIn("queue claim T001 --session SCBOT-1 --take", out)
+        self.cli("close", "--session", "s1")                   # closing hands it over
+        self.assertIn("T001  handed-over", self.cli("queue", "list")[1])
+
+    def test_an_ended_holder_needs_no_take_flag_and_its_overlaps_pass_in_either_order(self):
+        self.sessions()
+        self.add("a", ["dashboard/screenshots"])
+        self.add("b", ["dashboard/screenshots/x.png"])
+        self.claim("T001", "SCBOT-1")
+        self.claim("T002", "SCBOT-1")
+        self.hook("SessionEnd", "s1")
+        self.assertEqual(self.claim("T002", "SCBOT-2")[0], 0)   # no --take: s1 is not live
+        self.assertEqual(self.claim("T001", "SCBOT-2")[0], 0)
+
+    def test_a_live_session_s_overlapping_claim_still_refuses_a_take_over(self):
+        self.sessions()
+        self.add("dead", ["dashboard/screenshots"])
+        self.add("live", ["dashboard/screenshots/x.png"])
+        self.claim("T001", "SCBOT-1")
+        self.assertEqual(self.claim("T002", "SCBOT-2", "--force")[0], 0)   # set up the overlap
+        self.hook("SessionEnd", "s1")
+        third = self.new_session("s3")
+        for extra in ((), ("--take",)):
+            code, out = self.claim("T001", third, *extra)
+            self.assertEqual(code, 1, extra)
+            self.assertIn("T002 (SCBOT-2", out)
+            self.assertIn("already holds", out)
+        self.transcript("s2", pct(LEAD + 1))
+        self.tool("Read", "s2", file_path="x")                 # s2 is now pending closing
+        self.assertEqual(scbot.session_state(self.session("s2")), "pending closing")
+        self.assertEqual(self.claim("T001", third, "--take")[0], 1)
+        self.assertEqual(json.loads(self.cli("queue", "show", "T001")[1])["owner_id"], "s1")
+        # Once that session closes, its claim is handed over and the take-over goes through.
+        self.cli("close", "--session", "SCBOT-2", "--force")
+        self.assertEqual(self.claim("T001", third)[0], 0)
+
+    def test_taking_from_a_live_holder_with_take_still_refuses_another_live_overlap(self):
+        self.sessions()
+        third = self.new_session("s3")
+        self.add("held", ["tools/scbot.py"])
+        self.add("own", ["tools/test_scbot.py"])
+        self.add("other", ["tools"])
+        self.claim("T001", "SCBOT-1")
+        self.claim("T002", "SCBOT-1")
+        self.assertEqual(self.claim("T003", "SCBOT-2", "--force")[0], 0)
+        code, out = self.claim("T001", third, "--take")
+        self.assertEqual(code, 1)
+        self.assertIn("T003 (SCBOT-2", out)
+        self.cli("close", "--session", "SCBOT-2")
+        # The holder's own other claim, overlapping or not, does not stop the take-over.
+        self.cli("queue", "add", "--title", "own overlap", "--files", "tools/scbot.py")
+        self.assertEqual(self.claim("T004", "SCBOT-1", "--force")[0], 0)
+        self.assertEqual(self.claim("T001", third, "--take")[0], 0)
+        self.assertEqual(json.loads(self.cli("queue", "show", "T004")[1])["owner_id"], "s1")
+
+    def test_two_ended_sessions_overlapping_claims_do_not_deadlock_a_take_over(self):
+        # Overlaps between two sessions' claims can exist (an earlier --take or --force); once
+        # both have ended, a take-over of either must still be possible.
+        self.sessions()
+        self.add("x", ["dashboard/web"])
+        self.add("z", ["dashboard/web/app.js"])
+        self.claim("T001", "SCBOT-1")
+        self.claim("T002", "SCBOT-2", "--force")
+        self.hook("SessionEnd", "s1")
+        self.hook("SessionEnd", "s2")
+        third = self.new_session("s3")
+        self.add("apart", ["tools/x.py"])                     # not live, no overlap: not named
+        self.claim("T003", "s2", "--force")
+        code, out = self.claim("T001", third)
+        self.assertEqual(code, 0)
+        # Review T269, F2: each claim passed over is printed and logged, since an ended or stale
+        # session comes back at its next call.
+        passed = "T002 (SCBOT-2, session s2, ended)"
+        self.assertIn("passed over the overlapping claim of %s" % passed, out)
+        self.assertIn("passed over overlapping claims: %s" % passed,
+                      self.cli("queue", "show", "T001")[1])
+        self.assertNotIn("T003", out)
+        self.assertEqual(out.count("passed over"), 1)
+        self.assertEqual(self.claim("T002", third)[0], 0)
+        self.assertNotIn("passed over", self.cli("queue", "show", "T002")[1])   # T001 is s3's
+        self.cli("queue", "drop", "T003", "--session", "s2")
+        # A stale holder and a holder with no record count as not live too.
+        self.add("y", ["memory/a.md"])
+        self.add("w", ["memory/a.md"])
+        self.assertEqual(self.claim("T004", "s3")[0], 0)
+        self.edit_session("s3", seen_t=0)                     # s3 is stale now
+        self.assertEqual(scbot.session_state(self.session("s3")), "stale")
+        task = json.loads(self.cli("queue", "show", "T005")[1])
+        task.update({"state": "claimed", "owner": "SCBOT-9", "owner_id": "gone"})
+        (self.root / ".claude/scbot/queue/T005.json").write_text(json.dumps(task))
+        fourth = self.new_session("s4")
+        code, out = self.claim("T004", fourth)
+        self.assertEqual(code, 0)
+        self.assertIn("passed over the overlapping claim of T005 (SCBOT-9, session gone, "
+                      "no record)", out)
+
+    def test_a_fresh_claim_still_refuses_an_ended_session_s_overlap_and_says_take_it_over(self):
+        self.sessions()
+        self.add("dead", ["dashboard/screenshots"])
+        self.add("new", ["dashboard/screenshots/x.png"])
+        self.claim("T001", "SCBOT-1")
+        self.hook("SessionEnd", "s1")
+        code, out = self.claim("T002", "SCBOT-2")
+        self.assertEqual(code, 1)
+        self.assertIn("already holds", out)
+        self.assertIn("is no longer live", out)
+        self.assertIn("queue claim T001 --session SCBOT-2 --take", out)
+        self.assertIn("SCBOT-1 (session s1, ended) is no longer live.", out)
+        self.assertEqual(out.count("ended"), 1)                 # the state said once (F7)
+        self.assertEqual(self.claim("T001", "SCBOT-2", "--take")[0], 0)
+        self.assertEqual(self.claim("T002", "SCBOT-2")[0], 0)
+
+    # --- the fix round after review T269 (2026-12-04)
+
+    def test_ids_that_are_not_texts_read_as_no_record_and_crash_nothing(self):
+        # F8: a task whose owner_id is a list, and a session record whose id is a list, made
+        # `queue list` and `queue claim` raise.
+        self.sessions()
+        self.add("a", ["x.md"])
+        self.add("b", ["x.md"])
+        self.add("c", ["y.md"])
+        path = self.root / ".claude/scbot/queue/T001.json"
+        task = json.loads(path.read_text(encoding="utf-8"))
+        task.update({"state": "claimed", "owner": "SCBOT-9", "owner_id": ["s9"]})
+        path.write_text(json.dumps(task), encoding="utf-8")
+        code, out = self.cli("queue", "list")
+        self.assertEqual(code, 0)
+        self.assertIn("SCBOT-9 (no record)", out)
+        code, out = self.claim("T002", "SCBOT-2")
+        self.assertEqual(code, 1)
+        self.assertIn("SCBOT-9 (session not recorded, no record) is no longer live", out)
+        self.assertEqual(self.cli("queue", "done", "T001", "--session", "SCBOT-2")[0], 1)
+        self.assertEqual(self.claim("T001", "SCBOT-2")[0], 0)  # taken over, no --take needed
+        self.assertEqual(self.claim("T003", "SCBOT-1")[0], 0)
+        self.edit_session("s1", id=["s1"])                     # a record whose id is a list
+        code, out = self.cli("queue", "list")
+        self.assertEqual(code, 0)
+        self.assertIn("SCBOT-1 (record unreadable)", out)      # its file is there: counts live
+        self.assertEqual(self.claim("T002", "SCBOT-2")[0], 0)
+        self.assertEqual(self.cli("queue", "done", "T002", "--session", "SCBOT-2")[0], 0)
+
+    def test_a_session_claims_its_own_task_again_without_a_take_over(self):
+        # Confirming review T269, N1: a claim of one's own task is not a take-over (mutation X2).
+        self.sessions()
+        self.add("mine", ["x.md"])
+        self.assertEqual(self.claim("T001", "SCBOT-1")[0], 0)
+        code, out = self.claim("T001", "SCBOT-1")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("taken over", self.cli("queue", "show", "T001")[1])
+
+    def test_a_same_label_live_session_s_overlap_refuses_a_take_over(self):
+        # F1: the holders are told apart by session id, not label. s2 ends, s3 takes its label,
+        # and s3's live claim must still stop a take-over of s2's task.
+        self.sessions()
+        self.add("old", ["dashboard/web"])
+        self.add("new", ["dashboard/web/app.js"])
+        self.claim("T001", "SCBOT-2")
+        self.hook("SessionEnd", "s2")
+        self.assertEqual(self.new_session("s3"), "SCBOT-2")
+        self.assertEqual(self.claim("T002", "SCBOT-2", "--force")[0], 0)
+        self.assertEqual(json.loads(self.cli("queue", "show", "T002")[1])["owner_id"], "s3")
+        code, out = self.claim("T001", "SCBOT-1")
+        self.assertEqual(code, 1)
+        self.assertIn("T002 (SCBOT-2, new) already holds", out)
+        self.assertEqual(json.loads(self.cli("queue", "show", "T001")[1])["owner_id"], "s2")
+
+    def test_an_unreadable_session_record_counts_as_live(self):
+        # F3: a record that is there but cannot be read counts as live (the queue fails safe);
+        # a missing record does not (the stale-and-gone part of the test above).
+        self.sessions()
+        third = self.new_session("s3")
+        self.add("dead", ["dashboard/web"])
+        self.add("damaged", ["dashboard/web/app.js"])
+        self.add("damaged alone", ["tools/x.py"])
+        self.claim("T001", "SCBOT-1")
+        self.claim("T002", "SCBOT-2", "--force")
+        self.claim("T003", "SCBOT-2")
+        self.hook("SessionEnd", "s1")
+        self.session_file("s2").write_text("{not json", encoding="utf-8")
+        self.assertIn("SCBOT-2 (record unreadable)", self.cli("queue", "list")[1])
+        for extra in ((), ("--take",)):
+            code, out = self.claim("T001", third, *extra)
+            self.assertEqual(code, 1, extra)
+            self.assertIn("T002 (SCBOT-2, damaged) already holds", out)
+            self.assertIn(".claude/scbot/state/s2/session.json, cannot be read, so it counts "
+                          "as live", out)
+            self.assertIn("--force claims past it", out)
+        code, out = self.claim("T003", third)                  # its own holder: needs --take
+        self.assertEqual(code, 1)
+        self.assertIn("which is record unreadable", out)
+        self.assertIn("Its session record, .claude/scbot/state/s2/session.json, cannot be read",
+                      out)
+        self.assertEqual(self.claim("T003", third, "--take")[0], 0)
+        self.assertEqual(self.claim("T001", third, "--force")[0], 0)
+
 
 # ============================================================================================
 class Install(Sandbox):

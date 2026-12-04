@@ -154,6 +154,36 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   (a Claude Code settings change: the user's OK first). It must keep two properties: it
   fails open, and it only ever refuses a new tool call, never ends an agent.
   `test_scbot.py` runs entirely in temporary folders.
+  **The queue's overlap rule** (`cmd_queue`, since T267, 2026-12-04, with review T269's fix
+  round): a claim is refused while another session that counts as live holds an overlapping
+  file. One exception is by assertion: `--take` on a holder that still counts as live
+  declares it ended, and that session keeps its other claims, overlapping or not. Counting as
+  live (`LIVE_STATES`): a live or pending-closing session, and one whose `session.json` is there
+  but cannot be read or parsed, or gives no text id or a different one (F3: the queue fails
+  safe there; `--force` is the way past, and it skips every other check of the claim too).
+  A missing record does not count, and a holder id that is not a text reads as no record (F8:
+  before, it raised).
+  - An ordinary claim, of an open task, counts every other session's overlapping claim, live
+    or not, and when that holder is not live it names the task to take over first.
+  - A take-over (a task claimed by another session; `--take` is needed only while that session
+    counts as live) passes over the claims of the session it takes from and of every session
+    that does not count as live (ended, closed, stale, or with no record). It prints each
+    overlapping claim it passed over, with the task, the label, the session id and the state,
+    and names them in the taken task's log (F2: an ended or stale session comes back at its
+    next call). Before, it counted them all, and three overlapping tasks of one session that
+    ended without `close` each refused the other two (none could be taken over or marked done).
+  - `done`, `drop` and `handover` of a claimed task are refused to anyone but its holder, by
+    session id; after a take-over that is the taker. A blocked task has no holder check, nor
+    have `block`, `unblock` and `note`, and `--session` takes any session id: the check catches
+    mistakes, it is not a lock. A blocked task's files are not counted by the overlap check, and
+    `unblock` gives the task back to its owner without one (both older than T267).
+  - A session that ends without `close` keeps its claims on purpose (a call after `SessionEnd`
+    opens it again), so `queue list` and the refusals name such a holder with its state, and
+    its id in a refusal.
+  - Its tests are the last eleven of the `Queue` class. Faults put into the rule: the
+    builder's 23 all caught; of the review's 8 (`mutate2.py`), 7 caught and 1 equivalent
+    (X7). The builder's script is in `.claude/scbot/notes/T267/`.
+
   Labels are `SCBOT-N`, and `DASH-N` for the dashboard's terminal session (since 2026-11-30),
   which the panel marks with `SCBOT_SESSION_KIND=dashboard` in Claude's environment; such a
   session's start closes every other live dashboard record the way `close --force` does, and a

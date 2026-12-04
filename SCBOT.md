@@ -475,7 +475,14 @@ one memory and one game plan page.
   claim it with the files it will touch: `python tools/scbot.py queue claim <id> --session
   <label>`. A claim that overlaps files another live session holds is refused: wait, or bring
   it to me. Mark it `queue done <id>` when it is committed. A task shown as handed over was
-  left by a session that closed: read its notes before you continue it. A one-go edit needs no
+  left by a session that closed: read its notes before you continue it. A session that ended
+  without `close` keeps its claims, and `queue list` shows its state beside its label
+  (`SCBOT-1 (ended)`), which a new session may share: read its notes, then take the task over
+  with `queue claim <id> --session <label> --take`. A take-over passes over the claims of the
+  session it takes from and of any session no longer live, prints each one it passed over, and
+  is refused only by the overlapping claim of a live session, or of one whose record cannot be
+  read (then `--force`, which skips every check, is the way past); an ordinary claim still
+  counts every session's claim and names the task to take over first. A one-go edit needs no
   entry. A log check does when it writes memory or the page: it claims those like any other
   writer.
 - **Memory and the game plan page have one writer at a time, and the queue is how.** Claim
