@@ -91,7 +91,7 @@ def _clip(x):
 
 def _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts, rig=None, hints=None):
     u = clean_user(user)
-    view, facts = rules.choose(state, plan_obj, u["view"], game_running, readouts)
+    view, facts = rules.choose(state, plan_obj, u["view"], game_running, readouts, tz)   # PLAN T277 NP-R50: `why` in the build's zone
     # One part that fails must not blank the page: it is left empty and named in `problems`
     # (the service logs them). The view rules above have no such guard: they are the page.
     timers, t_next = _guarded(problems, "timers", lambda: alertlib.build_timers(state, plan_obj, u, now, tz), ([], None))

@@ -79,7 +79,7 @@ from .records import parse_ts
 from .server import (CHANGE, PROGRAM, READ, SURROGATES, TOKEN_HEADER, Hub, Server, error_key, json_depth_over,
                      json_text, remember, scrub)
 from .state import clock_facts
-from .words import clean_all, clean_text, iso
+from .words import clean_all, clean_text, day_clock, iso, parse_time
 from . import window as windowlib
 from . import terminal as terminallib
 from .server import ByteStream
@@ -283,6 +283,105 @@ def summary_name(sm):
     else:
         stem = "session-" + hashlib.sha1(str(sm.get("session")).encode("utf-8")).hexdigest()[:12]
     return "%s_%s.json" % (stem, build)
+
+
+def summary_order(folder, name):
+    """The key session summaries sort by, oldest first: a dated name by its start, a
+    `session-<hash>` name (a log without a first line) by its file's time."""
+    if re.match(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T", name):
+        return name[:20]
+    try:
+        return iso(os.stat(Path(folder) / name).st_mtime).replace(":", "-")[:19] + "Z"
+    except OSError:
+        return ""
+
+
+# PLAN T277 §4.3 [user, O1]: the place suggestion after a log-in that names no place. Bounds of the
+# walk back over the session summaries: at most this many files opened, each read only when it is
+# at most this many bytes.
+LAST_SEEN_FILES = 20
+LAST_SEEN_BYTES = 1 << 20
+_NOT_LOOKED = object()                  # Service._hint_session before the first walk
+
+
+def _summary_spot(entry, names, ref):
+    """The ores.json spot a summary's place entry ({code, name, place, t, how}) resolves to by
+    `views.effective_place`'s orders 3 to 5, called on the summary's place (a summary has no view
+    context): the place as a spot or a spot's field by name, the spot whose `places` list holds it,
+    the spot of its body. `spot_info`'s record, or None."""
+    place = entry.get("place") if isinstance(entry.get("place"), str) else None
+    code = entry.get("code") if isinstance(entry.get("code"), str) else None
+    if place is None and code:
+        place = names.place(code)
+    if not place:
+        return None
+    spot = ref.mining_spot(place) or ref.spot_by_places(place)
+    if not spot and code:
+        e = names.entry(code) or {}
+        spot = ref.spot_by_body(e.get("body"), e.get("system"))
+    return ref.spot_info(spot) if spot else None
+
+
+def _read_summary(path):
+    """A summary file's JSON object, or None when it is too large, unreadable or not an object."""
+    with open(path, "rb") as f:
+        raw = f.read(LAST_SEEN_BYTES + 1)
+    if len(raw) > LAST_SEEN_BYTES:
+        return None
+    obj = json.loads(raw.decode("utf-8"))
+    return obj if isinstance(obj, dict) else None
+
+
+def last_seen(folder, current, names, ref, tz=None, linked=None):
+    """The place suggestion (PLAN T277 §4.3): (hint, skipped). Walks the session summaries in
+    `folder` newest first, the current session's own (its `session` equal to `current`) left out, at
+    most LAST_SEEN_FILES files opened, each of at most LAST_SEEN_BYTES. The first summary with a
+    place ends the walk with its last place; one with a jump and no place ends it with nothing (the
+    user moved, nobody knows where); one with neither is passed over. The place resolves to a spot
+    by `_summary_spot`; no spot, no suggestion. The hint is {"spot", "name", "text"}, `text` the
+    whole line the page draws: "Last seen: Lyria, Nov 30, 7:56 AM", the time the summary's end (else
+    the place's own time) in `tz` (None: the machine's zone). `skipped` counts the summaries that
+    could not be read (too large, not JSON, not an object, `places` or `jumps` of the wrong type, a
+    last place that is not one, a file behind a link: `linked(path)` says so) and were passed over.
+    Never raises: a fault of its own gives (None, skipped). It is never the place: `picks.block`
+    shows it only while the effective place is null, and only a pick made from it is one."""
+    skipped = 0
+    try:
+        folder = Path(folder)
+        if linked is not None and linked(folder):
+            return None, 0
+        try:
+            files = [p for p in os.listdir(folder) if p.endswith(".json")]
+        except OSError:
+            return None, 0
+        files.sort(key=lambda n: summary_order(folder, n), reverse=True)
+        for name in files[:LAST_SEEN_FILES]:
+            path = folder / name
+            try:
+                sm = None if (linked is not None and linked(path)) else _read_summary(path)
+            except (OSError, ValueError, RecursionError):     # deep nesting under 1 MB: damaged too (review T312, F1)
+                sm = None
+            places = sm.get("places", []) if sm is not None else None
+            jumps = sm.get("jumps", []) if sm is not None else None
+            if not isinstance(places, list) or not isinstance(jumps, list) or (
+                    places and not isinstance(places[-1], dict)):
+                skipped += 1
+                continue
+            if current is not None and sm.get("session") == current:
+                continue
+            if places:
+                info = _summary_spot(places[-1], names, ref)
+                if not info:
+                    return None, skipped
+                when = next((t for t in (parse_time(sm.get("end")), parse_time(places[-1].get("t")))
+                             if t is not None), None)
+                text = "Last seen: %s" % info["name"] + (", %s" % day_clock(when, tz) if when is not None else "")
+                return {"spot": info["spot"], "name": info["name"], "text": text}, skipped
+            if jumps:
+                return None, skipped
+        return None, skipped
+    except Exception:                                  # noqa: BLE001 - the suggestion never stops the service
+        return None, skipped
 
 
 def valid_run(obj):
@@ -1177,8 +1276,9 @@ class Service:
         self._problems_logged = set()    # sets of board problems already logged, once each
         self._busy_since = None          # catching up on a large log since (mono), or None
         # PLAN T277 §4.4: what board.build gets as `hints`, part of `_board_inputs()`. Stage PR fills
-        # `last_seen` (the place suggestion), stage P2 `catalog_rev`; None until then.
+        # `last_seen` (the place suggestion, `_refresh_last_seen`), stage P2 `catalog_rev`.
         self.board_hints = {"last_seen": None, "catalog_rev": None}
+        self._hint_session = _NOT_LOOKED          # the session `last_seen` was worked out for
         self._save_now = False           # a change from the page: save state.json on this turn
         self._save_failing = False       # the last save of state.json raised: retried at the loop's pace only
         self._save_lock = threading.Lock()  # one writer of state.json at a time, never under self._lock
@@ -3326,6 +3426,7 @@ class Service:
             seq = self._take_pending_save()
         if seq:
             self._write_snapshot(seq)
+        self._refresh_last_seen()                      # PLAN T277 §4.3: the loop's first turn sends it
 
     def _read_last_log(self):
         self._read_to_end()
@@ -3469,7 +3570,29 @@ class Service:
             seq = self._take_pending_save()
         if seq:
             self._write_snapshot(seq)
+        if self._refresh_last_seen():
+            busy = True                                # the next turn at once: it sends the new hint
         return busy
+
+    def _refresh_last_seen(self):
+        """PLAN T277 §4.3: work out the place suggestion (`board_hints["last_seen"]`) at the
+        service's start and at each session start, that is whenever the reader's session is not
+        the one it was last worked out for. The walk reads files, so it runs outside the lock, on
+        the loop's own thread (the only one that changes the reader's state); the hint is set under
+        it. True when the hint changed (`_board_inputs()` then makes the next turn build)."""
+        sid = self.reader.state.session["id"]
+        if sid == self._hint_session:
+            return False
+        self._hint_session = sid
+        st = self.reader.state
+        hint, skipped = last_seen(self.paths.sessions, sid, st.names, st.ref,
+                                  linked=lambda p: self._linked(p, include_self=True))
+        if skipped:
+            self.log.info("the place suggestion passed over %d session summaries that could not be read", skipped)
+        with self._lock:
+            changed = self.board_hints.get("last_seen") != hint
+            self.board_hints["last_seen"] = hint
+        return changed
 
     def _tick(self):
         self._beat()                                   # under the lock: a turn that cannot start is no turn
@@ -4324,16 +4447,8 @@ class Service:
         d = self.paths.sessions
         if self._linked(d, include_self=True):
             return
-
-        def when(name):
-            if re.match(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T", name):
-                return name[:20]
-            try:
-                return iso(os.stat(d / name).st_mtime).replace(":", "-")[:19] + "Z"
-            except OSError:
-                return ""
         try:
-            names = sorted((p for p in os.listdir(d) if p.endswith(".json")), key=when)
+            names = sorted((p for p in os.listdir(d) if p.endswith(".json")), key=lambda n: summary_order(d, n))
         except OSError:
             return
         for name in names[:-keep]:

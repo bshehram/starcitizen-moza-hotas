@@ -3,17 +3,20 @@ alerts and timers by event time (a restart raises nothing old), the hand pick, a
 
 Tests on a `built_*.log` say "unverified" in their names: those line shapes come from the
 game's text and other tools' parsers, not from a log of the user's (dashboard/SURVEY.md)."""
+import itertools
 import json
 import unittest
 from datetime import timedelta, timezone
 from unittest import mock
 
 import scdash_testlib as lib
-from scdash import board, pipeline, timeline
+from scdash import board, pipeline, rules, timeline
+from scdash import events as E
 from scdash import plan as P
+from scdash.names import LocationNames
 from scdash.refdata import RefData
 from scdash.state import State
-from scdash.words import clock, parse_time
+from scdash.words import clock, day_clock, parse_time
 
 NAMES = timeline.load_names()
 PACIFIC = timezone(timedelta(hours=-8), "PST")
@@ -1002,3 +1005,451 @@ class ModeCellWordsT218Test(unittest.TestCase):
                           | set(views.MASTER_WORDS.values()), "every text is the module's own string")
         self.assertNotIn(("SCM", "QTM"), views.MODE_WORDS)
         self.assertEqual(views._mode("NAV", {"operator": "FLT"})["text"], "NAV", "a word the views lack: none")
+
+
+# ---------------------------------------------------------------------------- PLAN T277 §4.9: two rules in Now's place
+#
+# Stage PR (NP-R23 to R26): `sold_here` and `refinery_here`, the states (a) to (n) of §4.9 and the
+# states §7 items 8 and 11 build to tempt them. Every place here is invented; arc-l1 and hur-l2 are
+# place keys reference/refineries.json gives a refinery, a-city one it does not. Every state a test
+# looks at is also checked for NP-R25 (`StationCase.view`): with the two rules taken out of RULES the
+# view is the same, or was Now.
+
+STOP_NAMES = LocationNames({
+    "RR_ARC_L1": {"name": "ARC-L1 Station", "short": "ARC-L1", "kind": "station", "place": "arc-l1",
+                  "body": "ArcCorp", "system": "Stanton"},
+    "RR_HUR_L2": {"name": "HUR-L2 Station", "short": "HUR-L2", "kind": "station", "place": "hur-l2",
+                  "body": "Hurston", "system": "Stanton"},
+    "Somewhere_Else": {"name": "A city", "short": "City", "kind": "landing zone", "place": "a-city",
+                       "body": None, "system": "Stanton"},
+})
+STOP_REF = RefData()
+GOLEM, LIBERATOR = "Drake Golem", "Anvil Liberator"
+TWO = ("sold_here", "refinery_here")
+RUN_ONLY = plan_of({"runs": [{"id": "r1", "name": "Run", "kind": "mining", "status": "in_progress",
+                              "targets": ["Agricium"]}]})
+
+
+class Stop:
+    """Events for one invented session, in order, one second apart unless told. It enters the game
+    world as a log-in aboard a ship (no landing line), so that a `dock` is a landing made in play,
+    an arrival (PLAN §4.9); `world=False` stays at the menu (`enter` later, as test_picks.Log does)."""
+
+    def __init__(self, world=True):
+        self.st = State(STOP_NAMES, STOP_REF)
+        self.t = T("2026-11-30T16:00:00.000Z")
+        self.off = itertools.count(1)
+        self.ev(E.SessionStart, name="Build(1) 30 Nov 26 (08 00 00)", build="1", local=None)
+        if world:
+            self.enter()
+
+    def ev(self, cls, dt=1.0, **kw):
+        self.t += dt
+        self.st.apply(cls(session="s1", offset=next(self.off), t=self.t, **kw))
+        return self
+
+    def enter(self, landing=None, code=None):
+        """`<Join PU>`, then for a log-in at a station (or a re-join after the menu) its landing line
+        and the line naming the place a few ms before `Spawned!`, as the game writes them."""
+        self.ev(E.JoinServer, shard="x")
+        if landing is not None:
+            self.ev(E.InventoryLocation, landing_from="0", landing_to=landing, location_from="0", location_to="1")
+            self.ev(E.LocationInventory, 0.003, code=code)
+        return self.ev(E.Spawned, 0.001)
+
+    def menu(self):
+        return self.ev(E.FrontEnd, reason="OnLobbyPostGameUnload")
+
+    def respawn(self, landing, code):
+        self.ev(E.Incapacitated, 5.0)
+        self.ev(E.InventoryLocation, 18.0, landing_from="0", landing_to=landing, location_from="0", location_to="9")
+        self.ev(E.LocationInventory, 0.002, code=code)
+        return self.ev(E.Spawned, 0.001)
+
+    def dock(self, code, landing="7"):
+        self.ev(E.InventoryLocation, landing_from="0", landing_to=landing, location_from="0", location_to="1")
+        return self.ev(E.LocationInventory, 0.01, code=code)
+
+    def undock(self, landing="7"):
+        return self.ev(E.InventoryLocation, landing_from=landing, landing_to="0", location_from="1", location_to="0")
+
+    def jump(self, code, vid="2"):
+        """The carrier's quantum jump: a target, then its arrival (an undocked location)."""
+        self.ev(E.QuantumTarget, vehicle_class="ANVL_Liberator", vehicle_id=vid, code=code)
+        return self.ev(E.QuantumArrived, 60.0, vehicle_class="ANVL_Liberator", vehicle_id=vid)
+
+    def board(self, name=GOLEM):
+        return self.ev(E.ChannelJoined, name=name, owner="Pilot_Example")
+
+    def up(self, cls="DRAK_Golem", vid="5"):
+        return self.ev(E.SeatLeft, vehicle_class=cls, vehicle_id=vid)
+
+    def off_ship(self, name=GOLEM):
+        return self.ev(E.ChannelLeft, name=name, owner="Pilot_Example")
+
+    def sell(self, result="Success"):
+        self.ev(E.CommoditySell, shop="Admin Office", resource_id="r1", amount=1000.0, quantity="1", box=None)
+        if result is not None:
+            self.ev(E.ShopResult, 0.5, shop=None, result=result, trade="Selling")
+        return self
+
+    def order_done(self, station="ARC-L1 Station"):
+        return self.ev(E.RefineryDone, count=1, station=station)
+
+    def until(self, t):
+        """An event that changes nothing but the session's last event time, at `t`."""
+        return self.ev(E.GameVersion, t - self.t, version="4.10")
+
+    def sale_t(self):
+        return self.st.trade[-1]["t"]
+
+
+def view_without_two(st, plan, pick=None):
+    kept = [r for r in rules.RULES if r[0] not in TWO]
+    with mock.patch.object(rules, "RULES", kept):
+        return rules.choose(st, plan, pick, True)[0]["auto"]
+
+
+class StationCase(unittest.TestCase):
+    def view(self, stop, plan=None, pick=None):
+        out, _ = rules.choose(stop.st, plan, pick, True)
+        old = view_without_two(stop.st, plan)
+        self.assertTrue(out["auto"] == old or old == "now", "NP-R25: %s took the place of %s" % (out["auto"], old))
+        return out
+
+    def assertRule(self, stop, rule, plan=None):
+        out = self.view(stop, plan)
+        view = {"sold_here": "selling", "refinery_here": "refinery", "else": "now"}.get(rule)
+        self.assertEqual(out["rule"], rule)
+        if view:
+            self.assertEqual(out["auto"], view)
+        return out
+
+
+class SoldHereTest(StationCase):
+    """NP-R23."""
+
+    def test_fits_from_the_sale_to_second_900_not_at_901_with_now_s_key_and_the_time_in_words(self):
+        s = Stop().dock("RR_ARC_L1").sell()
+        out = self.assertRule(s, "sold_here")
+        self.assertEqual(out["why"], "A sale was logged here at %s" % clock(s.sale_t(), seconds=False))
+        self.assertEqual(out["context"], "now:arc-l1")
+        self.assertRule(s.until(s.sale_t() + rules.SALE_HOLD_S), "sold_here")
+        self.assertRule(s.until(s.sale_t() + 901), "else")
+
+    def test_each_new_sale_renews_its_fifteen_minutes(self):
+        s = Stop().dock("RR_ARC_L1").sell()
+        first = s.sale_t()
+        s.until(first + 800).sell()
+        self.assertRule(s.until(first + 1000), "sold_here")
+
+    def test_a_sale_at_another_place_does_not_fit(self):
+        s = Stop().dock("RR_ARC_L1").sell().undock().dock("RR_HUR_L2", landing="8")
+        self.assertRule(s, "else")
+
+    def test_a_sale_whose_last_inventory_location_is_another_place_does_not_fit(self):
+        """Review T312 (M14): a stay begun by a quantum arrival at a-city while the last inventory
+        location is still ARC-L1's; a sale logged then has `at` ARC-L1, so it is not this place's:
+        Now. Only the check of the sale's place keeps it out (the sale is inside the stay)."""
+        s = Stop().dock("RR_ARC_L1").undock().board(LIBERATOR).jump("Somewhere_Else").up("ANVL_Liberator", "2")
+        s.sell()
+        self.assertEqual((s.st.stay["place"], s.st.trade[-1]["at"]), ("a-city", "RR_ARC_L1"))
+        self.assertGreaterEqual(s.sale_t(), s.st.stay["t"])
+        self.assertRule(s, "else")
+
+    def test_a_sale_here_then_away_and_back_within_the_fifteen_minutes(self):
+        """§7 item 8, state (o) with no mining (round 5a): a sale counts only in the stay it was made
+        in. A sale at the station, a quantum arrival elsewhere, back and docked on foot within 900 s
+        of the sale: Now. A new sale there brings Selling."""
+        s = Stop().dock("RR_ARC_L1").sell().undock().board(LIBERATOR).jump("RR_HUR_L2")
+        self.assertRule(s, "else")
+        s.jump("RR_ARC_L1", vid="2").dock("RR_ARC_L1").up("ANVL_Liberator", "2")
+        self.assertLess(s.t - s.sale_t(), rules.SALE_HOLD_S, "back within the fifteen minutes")
+        self.assertEqual((s.st.location["docked"], s.st.stay["place"]), (True, "arc-l1"))
+        self.assertRule(s, "else")
+        self.assertRule(s.sell(), "sold_here")
+
+    def test_state_o_with_mining_back_after_a_sale_is_refinery_never_selling(self):
+        """State (o) after mining: the sale, away, back and docked (an arrival) within 900 s of the
+        sale: Refinery, and at no event after the return Selling."""
+        s = Stop().board().dock("RR_ARC_L1").up().sell().undock().dock("RR_HUR_L2", landing="8")
+        sale = s.sale_t()
+        s.undock(landing="8").dock("RR_ARC_L1")
+        self.assertIsNotNone(s.st.stay["docked_t"], "an arrival")
+        self.assertRule(s, "refinery_here")
+        while s.t < sale + rules.SALE_HOLD_S:
+            self.assertRule(s.until(min(s.t + 60, sale + rules.SALE_HOLD_S)), "refinery_here")
+
+    def test_state_p_a_sale_the_menu_and_back_at_the_same_station(self):
+        s = Stop().dock("RR_ARC_L1").sell().menu().enter(landing="7", code="RR_ARC_L1")
+        self.assertLess(s.t - s.sale_t(), rules.SALE_HOLD_S)
+        self.assertRule(s, "else")
+
+    def test_a_refused_sale_does_not_fit_and_one_with_no_result_logged_does(self):
+        self.assertRule(Stop().dock("RR_ARC_L1").sell(result="Failed"), "else")
+        self.assertRule(Stop().dock("RR_ARC_L1").sell(result=None), "sold_here")
+
+    def test_in_a_seat_it_does_not_fit(self):
+        s = Stop().dock("RR_ARC_L1").board(LIBERATOR).sell()       # the Liberator has no job: no `ship` rule
+        self.assertRule(s, "else")
+        self.assertRule(s.up("ANVL_Liberator", "2"), "sold_here")
+
+    def test_a_plan_run_current_leaves_it_out(self):
+        s = Stop().dock("RR_ARC_L1").sell()
+        self.assertRule(s, "else", plan=RUN_ONLY)
+
+    def test_an_active_contract_wins_whatever_was_sold(self):
+        s = Stop().dock("RR_ARC_L1").ev(E.ContractAccepted, title="Deliver the crates", mission_id="m1").sell()
+        self.assertEqual(self.view(s)["rule"], "contract")
+
+    def test_no_place_no_rule(self):
+        s = Stop().sell()                                          # the log names no place
+        self.assertIsNone(s.st.location)
+        self.assertRule(s, "else")
+
+
+class RefineryHereTest(StationCase):
+    """NP-R24: Refinery after mining, or where an order completed, from the arrival for 1,200 s."""
+
+    def mined_and_docked(self, code="RR_ARC_L1"):
+        """C1's first test: the mining ship lands, the docked line first and the seat left after it,
+        with the ship record aboard before."""
+        return Stop().board().dock(code)
+
+    def test_c1_the_mining_ship_lands_then_the_seat_is_left(self):
+        s = self.mined_and_docked()
+        self.assertEqual(self.view(s)["rule"], "ship", "in the Golem's seat: its view")
+        out = self.assertRule(s.up(), "refinery_here")
+        docked = s.st.stay["docked_t"]
+        self.assertLess(s.st.mined_t, docked)
+        self.assertEqual(out["why"], "On foot at a refinery after mining this session (docked %s)"
+                         % clock(docked, seconds=False))
+        self.assertEqual(out["context"], "now:arc-l1")
+
+    def test_until_second_1200_after_the_arrival_not_1201(self):
+        s = self.mined_and_docked().up()
+        docked = s.st.stay["docked_t"]
+        self.assertRule(s.until(docked + rules.STATION_HOLD_S), "refinery_here")
+        self.assertRule(s.until(docked + 1201), "else")
+
+    def test_state_m_logged_in_at_the_station_flew_out_mined_landed_there_again(self):
+        s = Stop(world=False).enter(landing="7", code="RR_ARC_L1").board()
+        self.assertIsNone(s.st.stay["docked_t"], "a log-in is no arrival")
+        s.undock().until(s.t + 1800).dock("RR_ARC_L1").up()
+        self.assertRule(s, "refinery_here")
+
+    def test_state_n_a_carrier_s_quantum_arrival_the_mining_ship_boarded_after_then_docked(self):
+        s = Stop().board(LIBERATOR).jump("RR_ARC_L1").up("ANVL_Liberator", "2").off_ship(LIBERATOR)
+        self.assertRule(s, "else", )
+        s.board().dock("RR_ARC_L1").up()
+        st = s.st
+        self.assertLess(st.stay["t"], st.mined_t, "the stay began before the first evidence (C1 on `t` fails)")
+        self.assertLess(st.mined_t, st.stay["docked_t"])
+        self.assertRule(s, "refinery_here")
+
+    def test_c1_the_mining_ship_first_boarded_in_this_station_s_hangar_does_not_fit(self):
+        s = Stop().dock("RR_ARC_L1").board().up()
+        self.assertGreater(s.st.mined_t, s.st.stay["docked_t"])
+        self.assertRule(s, "else")
+
+    def test_an_order_completed_here_fits_with_no_mining_and_says_so(self):
+        s = Stop().dock("RR_ARC_L1").order_done()
+        self.assertIsNone(s.st.mined_t)
+        out = self.assertRule(s, "refinery_here")
+        self.assertEqual(out["why"], "A work order completed here at %s" % clock(s.st.refinery[-1]["t"], seconds=False))
+
+    def test_no_mining_aboard_and_no_completed_order_here(self):
+        self.assertRule(Stop().dock("RR_ARC_L1"), "else")
+        self.assertRule(Stop().dock("RR_ARC_L1").order_done("HUR-L2 Station"), "else")
+
+    def test_a_place_with_no_refinery(self):
+        self.assertRule(self.mined_and_docked("Somewhere_Else").up(), "else")
+
+    def test_not_docked_a_quantum_arrival_on_foot_in_a_carrier(self):
+        """§4.9 (d), §7 item 11: arrived by quantum at the station's place in a carrier, up from its seat."""
+        s = Stop().board().up().off_ship().board(LIBERATOR).jump("RR_ARC_L1").up("ANVL_Liberator", "2")
+        self.assertFalse(s.st.location["docked"])
+        self.assertIsNotNone(s.st.mined_t)
+        self.assertRule(s, "else")
+
+    def test_a_quantum_arrival_at_the_same_place_after_docking_is_not_docked(self):
+        """A quantum arrival at the place key of the stay continues the stay (its `docked_t` kept)
+        but is no docked location: Refinery needs the location docked as well as the arrival."""
+        s = self.mined_and_docked().up()
+        self.assertRule(s, "refinery_here")
+        s.board(LIBERATOR).jump("RR_ARC_L1").up("ANVL_Liberator", "2")
+        self.assertIsNotNone(s.st.stay["docked_t"], "the stay and its arrival go on")
+        self.assertFalse(s.st.location["docked"])
+        self.assertRule(s, "else")
+
+    def test_both_fit_and_selling_stands_first(self):
+        """After mining, a carrier's quantum arrival at the station's place starts the stay; a sale
+        logged there (the last inventory location is the station's, from an earlier visit); then the
+        docking, an arrival later than the sale. The sale is in this stay and not after the arrival,
+        so both rules' conditions hold, and `sold_here` stands first (§4.9)."""
+        s = self.mined_and_docked().up().undock().board(LIBERATOR).jump("RR_ARC_L1").up("ANVL_Liberator", "2")
+        s.sell().dock("RR_ARC_L1")
+        st = s.st
+        self.assertTrue(st.stay["t"] <= s.sale_t() < st.stay["docked_t"])
+        self.assertIsNotNone(rules._refinery_here(rules.Facts(st, None, True)))
+        self.assertRule(s, "sold_here")
+
+    def test_state_q_an_order_completed_while_elsewhere_then_the_arrival_there(self):
+        """State (q): the order's line comes while the user is at another place; then the arrival at
+        its station, on foot, no mining: Refinery, naming the order (round 5a: any order of the session)."""
+        s = Stop().dock("Somewhere_Else").order_done("ARC-L1 Station")
+        order = s.st.refinery[-1]["t"]
+        s.undock().dock("RR_ARC_L1", landing="8")
+        self.assertIsNone(s.st.mined_t)
+        out = self.assertRule(s, "refinery_here")
+        self.assertEqual(out["why"], "A work order completed here at %s" % clock(order, seconds=False))
+
+    def test_why_names_the_newest_order_here(self):
+        """Review T312, T2: two orders completed here five minutes apart: `why` names the second."""
+        s = Stop().dock("RR_ARC_L1").order_done()
+        first = s.st.refinery[-1]["t"]
+        s.until(first + 300).order_done()
+        newest = s.st.refinery[-1]["t"]
+        self.assertNotEqual(clock(first, seconds=False), clock(newest, seconds=False))
+        self.assertEqual(self.assertRule(s, "refinery_here")["why"],
+                         "A work order completed here at %s" % clock(newest, seconds=False))
+
+    def test_why_names_the_newest_sale_after_a_renewal(self):
+        """Review T312, T2: a second sale five minutes after the first: `why` names the second."""
+        s = Stop().dock("RR_ARC_L1").sell()
+        first = s.sale_t()
+        s.until(first + 300).sell()
+        self.assertNotEqual(clock(first, seconds=False), clock(s.sale_t(), seconds=False))
+        self.assertEqual(self.assertRule(s, "sold_here")["why"],
+                         "A sale was logged here at %s" % clock(s.sale_t(), seconds=False))
+
+    def test_why_is_worded_in_the_build_s_zone_two_fixed_zones(self):
+        """NP-R50, through board.build so that its call of rules.choose is covered."""
+        s = Stop().dock("RR_ARC_L1").sell()
+        texts = []
+        for tz in (timezone.utc, timezone(timedelta(hours=5, minutes=30))):
+            p = board.build(s.st, None, {}, s.t + 1, game_running=True, tz=tz)
+            self.assertEqual(p["view"]["why"], "A sale was logged here at %s" % clock(s.sale_t(), tz, seconds=False))
+            texts.append(p["view"]["why"])
+        self.assertNotEqual(texts[0], texts[1])
+
+    def test_why_names_the_day_of_an_order_from_the_day_before(self):
+        """NP-R50: a time whose local date is not the session's last event's has its day before it."""
+        utc = timezone.utc
+        s = Stop().order_done("ARC-L1 Station")
+        order = s.st.refinery[-1]["t"]
+        s.until(T("2026-12-01T01:00:00.000Z")).dock("RR_ARC_L1")
+        p = board.build(s.st, None, {}, s.t + 1, game_running=True, tz=utc)
+        self.assertEqual(p["view"]["rule"], "refinery_here")
+        self.assertEqual(p["view"]["why"], "A work order completed here at %s" % day_clock(order, utc))
+        self.assertEqual(p["view"]["why"], "A work order completed here at Nov 30, 4:00 PM")
+
+    def test_a_sale_after_docking_gives_selling_then_now_never_refinery(self):
+        s = self.mined_and_docked().up()
+        self.assertRule(s, "refinery_here")
+        s.until(s.t + 120).sell()
+        self.assertRule(s, "sold_here")
+        s.until(s.sale_t() + 901)
+        self.assertLess(s.t - s.st.stay["docked_t"], rules.STATION_HOLD_S, "still inside Refinery's 20 minutes")
+        self.assertRule(s, "else")
+
+    def test_in_a_seat_it_does_not_fit(self):
+        """In the Golem's seat the `ship` rule stands above; in a seat of a ship with no job, only the
+        on-foot condition keeps Refinery out."""
+        s = self.mined_and_docked().up().off_ship().board(LIBERATOR)
+        self.assertRule(s, "else")
+
+    def test_a_plan_run_current_leaves_it_out(self):
+        self.assertRule(self.mined_and_docked().up(), "else", plan=RUN_ONLY)
+
+    def test_state_j_logged_in_already_docked_an_order_completed_here(self):
+        s = Stop(world=False).enter(landing="7", code="RR_ARC_L1").order_done()
+        self.assertIsNone(s.st.stay["docked_t"])
+        self.assertRule(s, "else")
+
+    def test_state_k_back_from_the_menu_with_no_arrival_before_it(self):
+        s = Stop(world=False).enter(landing="7", code="RR_ARC_L1").order_done().menu().enter(landing="7", code="RR_ARC_L1")
+        self.assertIsNone(s.st.stay["docked_t"])
+        self.assertRule(s, "else")
+
+    def test_state_k_back_from_the_menu_after_an_arrival_before_it(self):
+        """Round 5 (P1's builder's doubt): docked at a refinery station in play after mining (an
+        arrival), to the menu, back at the same station. The re-join writes its landing line before
+        `Spawned!`; with the same landing id as before the menu and with a new one."""
+        for landing in ("7", "9"):
+            with self.subTest(landing=landing):
+                s = self.mined_and_docked().up()
+                self.assertRule(s, "refinery_here")
+                s.menu().enter(landing=landing, code="RR_ARC_L1")
+                self.assertTrue(s.st.location["docked"])
+                self.assertIsNone((s.st.stay or {}).get("docked_t"), "no arrival in the stay after the re-join")
+                self.assertRule(s, "else")
+
+    def test_state_l_a_respawn_at_the_station_after_mining(self):
+        s = self.mined_and_docked().up()
+        self.assertRule(s, "refinery_here")
+        s.respawn("7", "RR_ARC_L1")
+        self.assertEqual(s.st.stay["place"], "arc-l1")
+        self.assertIsNone(s.st.stay["docked_t"])
+        self.assertRule(s, "else")
+
+    def test_ores_picked_on_foot_at_a_refinery_station_with_no_mining_stays_now(self):
+        """§7 item 8: the picks are no evidence."""
+        s = Stop().dock("RR_ARC_L1")
+        user = {"picks": {"ores": [{"ore": "Gold", "min_quality": None}], "ores_at": "2026-11-30T15:59:00.000Z",
+                          "over": None, "place": None}}
+        p = board.build(s.st, None, user, s.t + 1, game_running=True)
+        self.assertEqual((p["view"]["name"], p["view"]["rule"]), ("now", "else"))
+
+
+class StationPickTest(StationCase):
+    """NP-R26: both rules carry Now's key, so a hand pick outlives them."""
+
+    def test_a_view_picked_under_now_is_kept_when_a_sale_is_logged_here(self):
+        s = Stop().dock("RR_ARC_L1")
+        self.assertRule(s, "else")
+        pick = rules.pick(s.st, None, "cargo", True)
+        out = self.view(s.sell(), pick=pick)
+        self.assertEqual((out["auto"], out["name"], out["picked"], out["pick_dropped"]), ("selling", "cargo", True, False))
+
+    def test_a_view_picked_while_sold_here_fits_is_kept_at_second_901(self):
+        s = Stop().dock("RR_ARC_L1").sell()
+        self.assertRule(s, "sold_here")
+        pick = rules.pick(s.st, None, "mining", True)
+        out = self.view(s.until(s.sale_t() + 901), pick=pick)
+        self.assertEqual((out["auto"], out["name"], out["picked"], out["pick_dropped"]), ("now", "mining", True, False))
+
+    def test_a_view_picked_while_refinery_here_fits_is_kept_at_second_1201(self):
+        s = Stop().board().dock("RR_ARC_L1").up()
+        self.assertRule(s, "refinery_here")
+        pick = rules.pick(s.st, None, "cargo", True)
+        out = self.view(s.until(s.st.stay["docked_t"] + 1201), pick=pick)
+        self.assertEqual((out["auto"], out["name"], out["pick_dropped"]), ("now", "cargo", False))
+
+    def test_a_change_of_place_still_drops_it(self):
+        s = Stop().dock("RR_ARC_L1").sell()
+        pick = rules.pick(s.st, None, "mining", True)
+        out = self.view(s.undock().dock("RR_HUR_L2", landing="8"), pick=pick)
+        self.assertTrue(out["pick_dropped"])
+
+
+class OnlyNowReplacedTest(unittest.TestCase):
+    """NP-R25 over every sanitized sample, read event by event with no plan and with RUN_A: the view
+    chosen with the two rules taken out of RULES is the same, or was Now."""
+
+    def test_every_sample_at_every_event(self):
+        fired = 0
+        for path in sorted(lib.SAMPLES.glob("*.log")):
+            events = pipeline.read_whole(path, NAMES).events
+            for plan in (None, RUN_A):
+                st = State(NAMES)
+                for ev in events:
+                    st.apply(ev)
+                    out = rules.choose(st, plan, None, True)[0]
+                    old = view_without_two(st, plan)
+                    fired += out["rule"] in TWO
+                    self.assertTrue(out["auto"] == old or old == "now",
+                                    "%s at offset %d: %s took the place of %s" % (path.name, ev.offset, out["auto"], old))
+        # Not an empty comparison: run_a.log read with no plan reaches Refinery at MIC-L2 after mining
+        # (6 events on 2026-12-05).
+        self.assertGreater(fired, 0)

@@ -88,7 +88,7 @@ itself. `state.alerts`, `state.timers`, `state.plan` and `state.view` stay empty
 | Key | Type | Notes |
 | --- | --- | --- |
 | `name` | string | The view to draw: `now`, `travel`, `mining`, `salvage`, `combat`, `cargo`, `mission`, `refinery`, `selling`, `preflight`, `idle`, or `reference` (only by hand, below). |
-| `rule` | string | The row of the rules table that chose `auto` (`no_game`, `menu`, `downed`, `travel`, `leg`, `sell`, `contract`, `ship`, `else`; `error` if the payload failed). |
+| `rule` | string | The row of the rules table that chose `auto` (`no_game`, `menu`, `downed`, `travel`, `leg`, `sell`, `contract`, `ship`, `sold_here`, `refinery_here`, `else`; `error` if the payload failed). `sold_here` and `refinery_here` (PLAN T277 §4.9, stage PR) stand directly above `else` and carry its context key, `now:<place>`, so they show only where Now would have shown and a hand pick outlives them; both need the game world, no plan run current (`plan.current_run`), the user on foot and a place the log names. **`sold_here`** chooses `selling` while `state.trade` holds a `commodity_sell` at this place (`names.place` of its `at`) whose result is `Success` or not logged, at most `rules.SALE_HOLD_S` (900 s) before the session's last event (each sale renews it), and made in the current stay (not earlier than `stay.t`, with `stay.place` this place), so a sale does not bring Selling back after a jump and back, the menu or a respawn; `why`: "A sale was logged here at 4:12 PM". **`refinery_here`** chooses `refinery` while the location is docked at a place with a refinery (`RefData.has_refinery`), the stay has an arrival (`stay.docked_t`, below) at most `rules.STATION_HOLD_S` (1,200 s) before the session's last event, no such sale here is later than that arrival, and either `mined_t` is earlier than the arrival or `state.refinery` holds an order completed at this station (`names.find_place` of its `station`; any row of the session, whenever it completed); `why`: "On foot at a refinery after mining this session (docked 3:52 PM)" or "A work order completed here at 3:40 PM" (the newest such order). The times are in the build's `tz` (None: the machine's zone): the clock without seconds, with the day before it when the time's local date is not that of the session's last event (`rules._why_time`). Limits count in event time, never the clock. |
 | `why` | string | A plain reason, such as `"At leg 2 of Run A: MIC-L2"`. The page shows it only as the tooltip of the desk panel's "auto" tag: the view itself, and the pick bar's "Live would show ...", say what the user acts on; the rule's reason is for a look on demand (T142). |
 | `context` | string | The key a hand pick is kept under: the rule and its subject (this jump, this leg, this contract, this ship, this place), at most 120 characters (a longer one keeps its start and a hash). Informational for the page. |
 | `auto` | string | The view the rules chose; equals `name` unless a hand pick is shown. Never `reference`. |
@@ -335,7 +335,7 @@ only by an ore table that was read: with `reference/ores.json` missing, `ores` i
 | `can_switch` | True when both `ores` and `plan_targets` are not empty (the page may offer `POST /api/picks/show`). |
 | `place` | The effective place, or null: `{"spot", "name", "system", "from", "text"}`. `from`, first that gives an `ores.json` spot: `"plan"` (the current leg's `spot`, or its places), `"pick"` (the place picked by hand while it stands), `"log"` (the log's place, a location not left, as a spot or a spot's field by name, or through a spot's `places` list: an asteroid base of a group), `"body"` (the log's place on a planet or moon that is a spot). `text` is `"Picked 4:04 PM"` for a pick, else null. (`views.effective_place`.) |
 | `place_dropped` | True when the place pick no longer fits: the ore table has no such spot; or the log's location (left or not) has a place key other than the pick's anchor (a log with no location, as a new session after a bed log-in, keeps it); or the stay's docked arrival (`state.stay.docked_t`, a landing made in play: a log-in at a station, a return from the menu and a respawn are not arrivals, so they keep a pick at its anchor's own place) or the last quantum target is later than the pick's `at_event`. A jump through a jump point is no condition: reaching one takes a quantum target. An ore table whose `spots` is not an object holding something judges no spot: the pick is kept and `place_dropped` is false. The service then removes the place, and nothing else, and not while it catches up on a large log; the next message is built without it. |
-| `last_seen` | The place suggestion `{"spot", "name", "text"}` from the service's `hints`, only while `place` is null; null until stage PR fills the hint. It is never used as the place: only a pick made from it is. |
+| `last_seen` | The place suggestion `{"spot", "name", "text"}` from the service's `hints`, only while `place` is null (stage PR fills the hint; `hints` below says how it is found). `text` is the whole line the page draws, the place's name in it: `"Last seen: Lyria, Nov 30, 7:56 AM"`. It is never used as the place: only a pick made from it is. |
 | `left_out` | How many stored ores were left out of `ores`. |
 | `catalog_rev` | The catalog's `rev` from the service's `hints`, or null (until stage P2). |
 | `max_ores`, `quality_steps` | 6 and `[600, 700, 800, 900, 950]`: the most ores, and the lowest qualities the page offers besides any. |
@@ -354,9 +354,23 @@ keys: a name of at most 64 characters, an object nested at most 16 deep, at most
 same log line. A carried key never reaches the payload.
 
 **`hints`**: what the service works out beside the build and hands to `board.build(..., hints=)`:
-`{"last_seen": ..., "catalog_rev": ...}`, both null until stages PR and P2. It is part of the
+`{"last_seen": ..., "catalog_rev": ...}`, `catalog_rev` null until stage P2. It is part of the
 service's rebuild signature (`Service._board_inputs()`), so a changed hint is in the next message
-with no other change.
+with no other change. **`last_seen`** (PLAN T277 §4.3, stage PR) is worked out by
+`service.last_seen` at the service's start and whenever the reader's session is not the one it was
+worked out for (a session start), on the loop's thread outside its lock (`Service._refresh_last_seen`;
+the turn that changes it returns busy, so the next turn sends it). It walks `data/sessions/*.json`
+newest first (by `service.summary_order`, as the pruning does), the current session's own summary
+left out, opening at most `service.LAST_SEEN_FILES` (20) files (the current session's own and one that cannot
+be read count toward them) and reading none over
+`LAST_SEEN_BYTES` (1 MB): the first summary with a place ends the walk with its last place; one
+with a jump and no place ends it with null; one with neither is passed over. The place resolves to a
+spot by `views.effective_place`'s orders 3 to 5 called on the summary's place (the place as a spot
+or a spot's field, the spot whose `places` holds it, the spot of the code's body); no spot, null. The
+time in `text` is the summary's `end` (else the place's own `t`, else none) in the machine's zone. A
+summary that cannot be read (too large, not JSON or nested too deep to read, not an object, `places` or `jumps` not a list, a
+last place that is not an object, a file behind a junction) is passed over and counted in one log
+line; the walk never raises.
 
 ### `plan`
 
@@ -932,7 +946,12 @@ that last changed the landing id to its present non-zero value came while the se
 `in_game` and no incident was open). So a log-in at a station and a re-join after the menu (the
 game writes their landing line a few ms before `Spawned!`), a respawn's place (written while the
 user is down) and a place named with no landing line seen leave it null, and leaving and docking
-again at the same code starts a new stay with a new `docked_t`. `stream`
+again at the same code starts a new stay with a new `docked_t`. `mined_t` (PLAN T277 §4.9, stage
+PR) is the time of the session's **first** mining evidence, or null: the first event after which the
+ship record was the user's own, aboard, with the ship table's job `mining` (`ships.hand.json`; only
+the Golem today), or a `seat_left` line naming a vehicle of a class with that job. It never moves
+once set, is null in a session with neither, and is reset with the session; no value of the
+telemetry stream sets it. The `refinery_here` rule compares it with `stay.docked_t`. `stream`
 (stage 6b-A) is `{"port", "t"}` when the log's start-up block announced the game's telemetry
 stream (`127.0.0.1:2942 [Insecure]` after the service's name, in the start-up block, before
 the game's first front-end request and its first `Spawned!`; the first one counts), else null: a log fact, the reader's gate and port. No reading

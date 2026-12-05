@@ -29,20 +29,27 @@ import hashlib
 import re
 
 from .plan import REFERENCE, VIEWS, current_run
-from .words import compatible
+from .words import clock, compatible, day_clock, local
 
 # An open quantum target older than this, in event time, is an intention that was dropped:
 # targets outnumber arrivals about 1.4 to 1 [ref, BUILD-HISTORY §3]. 20 minutes covers a long jump with a
 # hangar queue before it [my reasoning].
 STALE_TARGET_S = 20 * 60
 LEG_WINDOW = 2              # how far ahead of the last leg reached an arrival may match (one skipped)
+# PLAN T277 §4.9: how long, in event time, the two rules that stand in for Now at a station hold.
+# A sale logged here brings up Selling for 15 minutes (each new sale renews them); an arrival at a
+# refinery station after mining, or where an order completed, brings up Refinery for 20 minutes
+# from the arrival [user, O3; the figures are the plan's].
+SALE_HOLD_S = 900
+STATION_HOLD_S = 1200
 
 
 class Facts:
     """What the rules look at, read once from the state, the plan and the stream's model."""
 
-    def __init__(self, state, plan, game_running, readouts=None):
+    def __init__(self, state, plan, game_running, readouts=None, tz=None):
         self.state = state
+        self.tz = tz                # the build's zone, for the times in a `why` (NP-R50); None: this computer's
         # The stream's model as given (the views read it from here), its seat while the log
         # says the user is in the game world, and the class of the vehicle it is in (a key; None
         # without a ship part). A stale model keeps its seat: `Readouts.sample()` ends it after
@@ -203,6 +210,100 @@ def _downed_view(f):
     return "combat" if f.combat_contract else "now"
 
 
+# ---------------------------------------------------------------- the two rules in Now's place
+#
+# PLAN T277 §4.9 [user, O3]: with no plan run current, Selling and Refinery come up by themselves at
+# a station, held so that they can only stand where Now would have stood. Five limits do it: they are
+# the last rows above `else`; they carry Now's own context key (`now:<here>`, `_context`'s last
+# line), so a view picked by hand outlives them; each needs evidence, not a location, and no plan run
+# current; each needs the user on foot (`Facts.on_foot`), Refinery also docked; and each ends by
+# itself, by a limit in the log's event time (`session["last_t"]`, never the clock) or when the place
+# changes. A missing fact never makes one fit: no place, no arrival (`stay["docked_t"]`), no table.
+
+def _station_base(f):
+    """What both rules need first: in the game world, no plan run current, on foot, at a known place."""
+    return (f.game == "in_game" and f.run is None and f.on_foot and f.here is not None
+            and f.state.session["last_t"] is not None)
+
+
+def _sales_here(f):
+    """The commodity sales logged at the current place that went through (or whose result the log
+    did not give), oldest first: `state.trade` rows whose `at` names this place."""
+    names = f.state.names
+    return [r for r in f.state.trade
+            if r.get("kind") == "commodity_sell" and r.get("result") in ("Success", None)
+            and isinstance(r.get("t"), (int, float)) and r.get("at") and names.place(r["at"]) == f.here]
+
+
+def _sold_here(f):
+    """A sale logged here at most SALE_HOLD_S before the session's last event: its row, else None."""
+    if not _station_base(f):
+        return None
+    # Round 5a: a sale counts only in the stay it was made in (`stay`, P1's), so a jump and back,
+    # the menu or a respawn does not bring Selling back. No stay, no rule.
+    stay = f.state.stay
+    if not (stay and stay["place"] == f.here):
+        return None
+    last = f.state.session["last_t"]
+    recent = [r for r in _sales_here(f) if r["t"] >= stay["t"] and last - r["t"] <= SALE_HOLD_S]
+    return recent[-1] if recent else None
+
+
+def _orders_here(f):
+    """The refinery orders the log saw complete at this station (`station`, a name, read back to a
+    place key as the Refinery view does)."""
+    names = f.state.names
+    return [r for r in f.state.refinery
+            if isinstance(r.get("t"), (int, float)) and r.get("station")
+            and names.find_place(r["station"]) == f.here]
+
+
+def _refinery_here(f):
+    """Refinery's evidence, or None: ("mined", docked_t) when the session's first mining evidence
+    came before this stay's arrival, else ("order", t) for the newest order completed here. Needs a
+    docked location at a place with a refinery, an arrival in this stay (`stay["docked_t"]`, None
+    after a log-in, a return from the menu or a respawn there) at most STATION_HOLD_S before the
+    session's last event, and no sale here since that arrival."""
+    if not _station_base(f):
+        return None
+    st = f.state
+    loc, stay = st.location, st.stay
+    if not (loc and loc["docked"] and loc["left"] is None):
+        return None
+    if not (stay and stay["place"] == f.here and stay["docked_t"] is not None):
+        return None
+    docked = stay["docked_t"]
+    if st.session["last_t"] - docked > STATION_HOLD_S or not st.ref.has_refinery(f.here):
+        return None
+    if any(r["t"] > docked for r in _sales_here(f)):
+        return None
+    if st.mined_t is not None and st.mined_t < docked:
+        return ("mined", docked)
+    orders = _orders_here(f)
+    return ("order", orders[-1]["t"]) if orders else None
+
+
+def _why_time(f, t):
+    """A time in a rule's `why`, in the build's zone (`f.tz`; None: this computer's): the clock
+    without seconds, with the day before it when its local date is not the session's last event's.
+    The rules get no `now` and read no clock: the session's last event is their time (NP-R50)."""
+    last = f.state.session["last_t"]
+    if last is not None and local(t, f.tz).date() != local(last, f.tz).date():
+        return day_clock(t, f.tz)
+    return clock(t, f.tz, seconds=False)
+
+
+def _sold_here_why(f):
+    return "A sale was logged here at %s" % _why_time(f, _sold_here(f)["t"])
+
+
+def _refinery_here_why(f):
+    how, t = _refinery_here(f)
+    if how == "mined":
+        return "On foot at a refinery after mining this session (docked %s)" % _why_time(f, t)
+    return "A work order completed here at %s" % _why_time(f, t)
+
+
 RULES = [
     # (rule, test, view, why)
     ("no_game", lambda f: not f.live, "idle",
@@ -223,6 +324,9 @@ RULES = [
                                              f.contract["kind"] or "unknown kind")),
     ("ship", lambda f: f.ship_job in ("mining", "salvage", "cargo", "combat"), lambda f: f.ship_job,
      lambda f: "In the %s, a %s ship" % ((f.ship_info or {}).get("name") or f.ship["name"], f.ship_job)),
+    # PLAN T277 §4.9: directly above `else`, in this order (a sale just made is the newer evidence).
+    ("sold_here", lambda f: _sold_here(f) is not None, "selling", _sold_here_why),
+    ("refinery_here", lambda f: _refinery_here(f) is not None, "refinery", _refinery_here_why),
     ("else", lambda f: True, "now",
      lambda f: "Nothing more specific in the log"),
 ]
@@ -248,7 +352,10 @@ def _context(rule, f):
     if rule == "ship":
         return "ship:%s" % (f.ship["vehicle_id"] or f.ship["name"])
     # The place alone: walking between zones of one place, or opening the storage screen, moves
-    # the location's time but is no change of context (stage 3 review).
+    # the location's time but is no change of context (stage 3 review). `sold_here` and
+    # `refinery_here` come here too, on purpose (PLAN T277 §4.9): they are Now's variants at one
+    # place, so a pick made under Now survives a sale logged here, and one made while they show
+    # survives their time running out.
     return "now:%s" % f.here
 
 
@@ -263,10 +370,11 @@ def _short(ctx):
     return "%s#%s" % (ctx[:80], hashlib.sha1(ctx.encode("utf-8", "replace")).hexdigest()[:16])
 
 
-def auto(state, plan, game_running, readouts=None):
+def auto(state, plan, game_running, readouts=None, tz=None):
     """(rule, view, why, context, facts): the first row of RULES that fits. `readouts` is the
-    stream's model (`readouts.clean`) or None."""
-    f = Facts(state, plan, game_running, readouts)
+    stream's model (`readouts.clean`) or None; `tz` the zone a `why` words its times in (None: this
+    computer's)."""
+    f = Facts(state, plan, game_running, readouts, tz)
     for rule, test, view, why in RULES:
         if test(f):
             v = view(f) if callable(view) else view
@@ -286,15 +394,16 @@ def suggested_mode(view, f):
     return "flight"
 
 
-def choose(state, plan, pick=None, game_running=True, readouts=None):
+def choose(state, plan, pick=None, game_running=True, readouts=None, tz=None):
     """The view to show: {"name", "rule", "why", "context", "auto", "mode", "picked",
     "pick_dropped"}. `pick` is the user's hand pick as `pick()` made it, or None; `readouts`
-    the stream's model, the same one `pick()` was given.
+    the stream's model, the same one `pick()` was given; `tz` the build's zone, for the times in
+    `why` (`_why_time`, NP-R50).
 
     The reference cards are the one pick a change of context does not drop: they stay until
     the user picks Live again (the service then removes the pick). `auto` still says what the
     rules would show, so the page can go back to it."""
-    rule, view, why, ctx, f = auto(state, plan, game_running, readouts)
+    rule, view, why, ctx, f = auto(state, plan, game_running, readouts, tz)
     out = {"name": view, "rule": rule, "why": why, "context": ctx, "auto": view,
            "mode": suggested_mode(view, f), "picked": False, "pick_dropped": False}
     if pick and pick.get("view") == REFERENCE:

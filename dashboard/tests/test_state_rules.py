@@ -3,6 +3,7 @@ times, feed ids, other players' names, and what is not the user's. Each test nam
 import ast
 import json
 import unittest
+from unittest import mock
 
 import scdash_testlib as lib
 from scdash import events as E
@@ -475,6 +476,68 @@ class NoClockTest(unittest.TestCase):
                                      "%s imports a clock" % name)
                     self.assertFalse(mod == "datetime" and name not in ("summary.py", "words.py") and names & {"datetime", "date"},
                                      "%s imports datetime" % name)
+
+
+class MinedTest(unittest.TestCase):
+    """PLAN T277 §4.9 and NP-R34 (stage PR): `state.mined_t` is the event time of the session's first
+    mining evidence, of two kinds, and never moves; None in a session with neither; reset at a
+    session's start; in `to_dict`. Only the Golem has the job "mining" in the ship table today."""
+
+    def test_aboard_the_users_own_mining_ship_sets_it_at_that_event(self):
+        st = run(at(E.ChannelJoined, 10, 10, "Drake Golem", HANDLE))
+        self.assertEqual(st.mined_t, 10.0)
+        self.assertEqual(st.to_dict()["mined_t"], "1970-01-01T00:00:10.000Z")
+
+    def test_a_seat_left_line_naming_a_mining_class_sets_it_with_no_channel_line(self):
+        st = run(at(E.SeatLeft, 10, 20, "DRAK_Golem", "5"))
+        self.assertEqual(st.mined_t, 20.0)
+
+    def test_the_seat_left_line_is_evidence_by_itself_whatever_the_record_becomes(self):
+        """The second kind stands on the line's class alone: with the ship record left untouched by
+        the line (`_ship_seen` stubbed out), the line still sets it, and a line of another class does not."""
+        with mock.patch.object(State, "_ship_seen"):
+            self.assertIsNone(run(at(E.SeatLeft, 10, 20, "ANVL_Liberator", "2")).mined_t)
+            st = run(at(E.SeatLeft, 10, 20, "DRAK_Golem", "5"))
+        self.assertIsNone(st.ship, "no record was made from the line")
+        self.assertEqual(st.mined_t, 20.0)
+
+    def test_the_seat_left_line_counts_even_when_the_record_is_not_the_users_own(self):
+        st = run(at(E.ChannelJoined, 10, 10, "Anvil Liberator", "Someone_Else"),
+                 at(E.SeatLeft, 11, 30, "DRAK_Golem", "5"))
+        self.assertEqual(st.mined_t, 30.0)
+
+    def test_a_later_piece_of_evidence_does_not_move_it(self):
+        st = run(at(E.ChannelJoined, 10, 10, "Drake Golem", HANDLE),
+                 at(E.SeatLeft, 11, 50, "DRAK_Golem", "5"),
+                 at(E.ChannelLeft, 12, 60, "Drake Golem", HANDLE),
+                 at(E.ChannelJoined, 13, 400, "Drake Golem", HANDLE),
+                 at(E.SeatLeft, 14, 500, "DRAK_Golem", "5"))
+        self.assertEqual(st.mined_t, 10.0)
+
+    def test_none_with_neither_kind_another_players_golem_and_a_ship_with_another_job(self):
+        st = run(at(E.ChannelJoined, 10, 10, "Anvil Liberator", HANDLE),
+                 at(E.SeatLeft, 11, 20, "ANVL_Liberator", "2"),
+                 at(E.ChannelLeft, 12, 30, "Anvil Liberator", HANDLE),
+                 at(E.ChannelJoined, 13, 40, "Drake Golem", "Someone_Else"),
+                 at(E.ChannelJoined, 14, 50, "Gatac Hyun", HANDLE))
+        self.assertIsNone(st.mined_t, "another player's Golem, the Liberator and the Hyun (no job) are no evidence")
+        self.assertIsNone(st.to_dict()["mined_t"])
+
+    def test_a_golem_left_before_the_event_is_no_evidence_at_it(self):
+        """Aboard is the record's own state at the event: a Golem record the user has left counts no
+        more (an event after the channel was left does not set it)."""
+        st = run(at(E.ChannelJoined, 10, 10, "Anvil Liberator", HANDLE))
+        self.assertIsNone(st.mined_t)
+        st.ship.update(name="Drake Golem", aboard=False)          # a left Golem record
+        st.apply(at(E.GameVersion, 11, 20, "4.10"))
+        self.assertIsNone(st.mined_t)
+
+    def test_reset_at_a_sessions_start(self):
+        st = run(at(E.ChannelJoined, 10, 10, "Drake Golem", HANDLE))
+        self.assertIsNotNone(st.mined_t)
+        st.apply(E.SessionStart("s2", 0, 100.0, "s2", None, None))
+        self.assertIsNone(st.mined_t)
+        self.assertIsNone(st.to_dict()["mined_t"])
 
 
 def _head():

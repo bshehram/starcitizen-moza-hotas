@@ -3576,5 +3576,249 @@ class PicksInService(WiringCase):
         self.assertEqual(svc.board_builds, builds + 2)
 
 
+# ---------------------------------------------------------------------------- PLAN T277 §4.3: the place suggestion
+
+from datetime import timedelta, timezone                         # noqa: E402
+from scdash.names import LocationNames                           # noqa: E402
+from scdash.refdata import RefData                               # noqa: E402
+from scdash.words import day_clock, parse_time                   # noqa: E402
+
+PACIFIC = timezone(timedelta(hours=-8), "PST")
+WALK_NAMES = LocationNames({
+    "Outpost_Bloom_A": {"name": "An outpost on Bloom", "short": "Outpost A", "kind": "outpost",
+                        "place": "outpost-bloom-a", "body": "Bloom", "system": "Pyro"},
+    "Somewhere_Else": {"name": "A city", "short": "City", "kind": "landing zone", "place": "a-city",
+                       "body": None, "system": "Stanton"},
+})
+WALK_REF = RefData()
+END = "2026-11-30T15:56:00.000Z"                                 # 7:56 AM in PACIFIC
+
+
+def summary(start, session=None, places=(), jumps=(), end=END):
+    """An invented session summary: its start names the file (service.summary_name), so names sort by it."""
+    return {"session": session or "s-" + start, "start": start, "end": end, "build": "1",
+            "ended": {"how": "quit", "t": end, "reason": None},
+            "places": [{"code": c, "name": c, "place": p, "t": start, "how": "inventory"} for c, p in places],
+            "jumps": [{"t": start, "target": {"code": "X", "name": "X", "place": "x"}, "from": None, "fuel": None,
+                       "arrived": None, "closed_by": None} for _ in range(jumps)] if isinstance(jumps, int) else list(jumps)}
+
+
+class LastSeenWalk(unittest.TestCase):
+    """NP-R27: §4.3's walk (`service.last_seen`), on invented summaries in a temporary folder."""
+
+    def setUp(self):
+        self.tmp = lib.TempDir()
+        self.d = self.tmp.__enter__()
+
+    def tearDown(self):
+        self.tmp.__exit__(None, None, None)
+
+    def put(self, sm=None, raw=None, name=None):
+        name = name or service.summary_name(sm)
+        (self.d / name).write_bytes(raw if raw is not None else json.dumps(sm).encode("utf-8"))
+        return name
+
+    def walk(self, current=None):
+        return service.last_seen(self.d, current, WALK_NAMES, WALK_REF, tz=PACIFIC)
+
+    def test_the_newest_summary_with_a_place_gives_its_last_place_worded_with_its_end(self):
+        self.put(summary("2026-11-29T10:00:00", places=[("A", "hur-l2")]))
+        self.put(summary("2026-11-30T09:00:00", places=[("A", "a-city"), ("B", "lyria")]))
+        self.assertEqual(self.walk(), ({"spot": "lyria", "name": "Lyria", "text": "Last seen: Lyria, Nov 30, 7:56 AM"}, 0))
+
+    def test_a_jump_and_no_place_ends_the_walk_with_nothing(self):
+        self.put(summary("2026-11-29T10:00:00", places=[("B", "lyria")]))
+        self.put(summary("2026-11-30T09:00:00", jumps=1))
+        self.assertEqual(self.walk(), (None, 0))
+
+    def test_neither_is_passed_over(self):
+        self.put(summary("2026-11-29T10:00:00", places=[("B", "lyria")]))
+        self.put(summary("2026-11-30T09:00:00"))
+        self.assertEqual(self.walk()[0]["spot"], "lyria")
+
+    def test_the_current_session_s_own_summary_is_left_out(self):
+        self.put(summary("2026-11-29T10:00:00", places=[("B", "lyria")]))
+        self.put(summary("2026-11-30T09:00:00", session="now", places=[("Outpost_Bloom_A", None)]))
+        self.assertEqual(self.walk(current="now")[0]["spot"], "lyria")
+        self.assertEqual(self.walk(current=None)[0]["spot"], "bloom", "not left out when it is not the current one")
+
+    def test_orders_3_to_5_and_no_spot_no_suggestion(self):
+        base = next(p for p, s in WALK_REF._pick_index()[1].items() if p != s)   # an asteroid base of a group
+        cases = [(("A", "arc-l1"), "arc-l1-field"),                                # 3: a station's field by name
+                 (("A", base), WALK_REF.spot_by_places(base)),                     # 4: the spot whose places hold it
+                 (("Outpost_Bloom_A", None), "bloom"),                             # 5: its body (the code's entry)
+                 (("Somewhere_Else", None), None)]                                 # no spot: nothing
+        for i, (place, spot) in enumerate(cases):
+            with self.subTest(place=place):
+                self.put(summary("2026-12-0%dT09:00:00" % (i + 1), places=[place]))
+                got = self.walk()[0]
+                self.assertEqual(got and got["spot"], spot)
+
+    def test_with_no_end_time_the_place_s_own_time_and_with_neither_no_time(self):
+        self.put(summary("2026-11-30T15:56:00Z", places=[("B", "lyria")], end=None))
+        self.assertEqual(self.walk()[0]["text"], "Last seen: Lyria, Nov 30, 7:56 AM")
+        sm = summary("2026-12-01T09:00:00", places=[("B", "lyria")], end=None)
+        sm["places"][0]["t"] = None
+        self.put(sm)
+        self.assertEqual(self.walk()[0]["text"], "Last seen: Lyria")
+
+    def test_a_damaged_summary_is_skipped_and_counted(self):
+        self.put(summary("2026-11-28T10:00:00", places=[("B", "lyria")]))
+        self.put(raw=b"{not json", name="2026-11-30T09-00-00Z_1.json")
+        self.put(raw=b"[1, 2]", name="2026-11-30T08-00-00Z_1.json")
+        self.put(raw=json.dumps({"places": {"a": 1}}).encode(), name="2026-11-30T07-00-00Z_1.json")
+        self.put(raw=json.dumps({"places": [5]}).encode(), name="2026-11-30T06-00-00Z_1.json")
+        self.put(raw=json.dumps({"jumps": "x"}).encode(), name="2026-11-30T05-00-00Z_1.json")
+        self.put(raw=b"\xff\xfe", name="2026-11-30T04-00-00Z_1.json")
+        self.assertEqual(self.walk(), ({"spot": "lyria", "name": "Lyria", "text": "Last seen: Lyria, Nov 30, 7:56 AM"}, 6))
+
+    def test_a_deeply_nested_summary_under_1_mb_is_skipped_and_counted_and_the_walk_goes_on(self):
+        """Review T312, F1: about 400 KB of nested lists makes the JSON reader raise RecursionError.
+        It is a damaged summary like any other: counted, and the older good one is still read."""
+        self.put(summary("2026-11-28T10:00:00", places=[("B", "lyria")]))
+        self.put(raw=b"[" * 200000 + b"]" * 200000, name="2026-11-30T09-00-00Z_1.json")
+        self.assertEqual(self.walk(), ({"spot": "lyria", "name": "Lyria", "text": "Last seen: Lyria, Nov 30, 7:56 AM"}, 1))
+
+    def test_a_file_over_1_mb_is_not_read_and_counted(self):
+        self.put(summary("2026-11-28T10:00:00", places=[("B", "lyria")]))
+        big = summary("2026-11-30T09:00:00", places=[("A", "hur-l2")])
+        big["pad"] = "x" * service.LAST_SEEN_BYTES
+        self.put(big)
+        self.assertEqual(self.walk()[1], 1)
+        self.assertEqual(self.walk()[0]["spot"], "lyria")
+
+    def test_at_most_20_files_are_opened(self):
+        self.put(summary("2026-11-01T09:00:00", places=[("B", "lyria")]))
+        for i in range(service.LAST_SEEN_FILES - 1):
+            self.put(summary("2026-11-%02dT09:00:00" % (i + 2)))
+        self.assertEqual(self.walk()[0]["spot"], "lyria", "the 20th newest is read")
+        self.put(summary("2026-11-28T09:00:00"))
+        self.assertEqual(self.walk(), (None, 0), "the 21st newest is not")
+        opened = []
+        real = open
+
+        def counting(path, *a, **kw):
+            opened.append(path)
+            return real(path, *a, **kw)
+        with mock.patch("builtins.open", counting):
+            self.walk()
+        self.assertEqual(len(opened), service.LAST_SEEN_FILES)
+
+    def test_never_raises(self):
+        self.assertEqual(service.last_seen(self.d / "missing", None, WALK_NAMES, WALK_REF), (None, 0))
+        self.put(summary("2026-11-30T09:00:00", places=[("B", "lyria")]))
+        with mock.patch.object(WALK_REF, "mining_spot", side_effect=RuntimeError("x")):
+            self.assertEqual(self.walk(), (None, 0))
+        self.assertEqual(service.last_seen(self.d, None, WALK_NAMES, WALK_REF, linked=lambda p: True), (None, 0))
+
+    def test_a_file_behind_a_link_is_not_read(self):
+        name = self.put(summary("2026-11-30T09:00:00", places=[("B", "lyria")]))
+        got = service.last_seen(self.d, None, WALK_NAMES, WALK_REF, linked=lambda p: p.name == name)
+        self.assertEqual(got, (None, 1))
+
+
+class LastSeenInService(WiringCase):
+    """The service works the suggestion out at its start and at each session start, outside the
+    loop's lock, and hands it to the build in `hints` (NP-R27, NP-R35; PLAN §4.3)."""
+
+    LYRIA = summary("2026-11-20T09:00:00", session="older", places=[("B", "lyria")])
+    SECOND = MINING_CUT.replace(b"(15 11 12)", b"(16 11 12)", 1)      # another session: its first line differs
+    FIRST = b"".join(RUN_A.splitlines(True)[:34])                     # run_a before line 35 names its place
+
+    def put(self, sm):
+        d = self.inst.data / "sessions"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / service.summary_name(sm)).write_text(json.dumps(sm), encoding="utf-8")
+
+    def expected(self):
+        return {"spot": "lyria", "name": "Lyria", "text": "Last seen: Lyria, %s" % day_clock(parse_time(END))}
+
+    def test_at_the_start_the_current_session_s_own_summary_left_out(self):
+        self.put(self.LYRIA)
+        svc = self.started(RUN_A, running=False)
+        self.assertEqual(svc.summaries_written, 1, "run_a's own summary, which names New Babbage")
+        self.assertEqual(svc.board_hints["last_seen"], self.expected())
+
+    def test_at_a_session_start_and_never_in_between_and_the_next_message_carries_it(self):
+        svc = self.started(self.FIRST)
+        self.assertIsNone(svc.board_hints["last_seen"])
+        self.put(self.LYRIA)
+        self.drain(svc)
+        self.assertIsNone(svc.board_hints["last_seen"], "the same session: not looked again")
+        builds = svc.board_builds
+        self.inst.write_log(self.SECOND)
+        self.drain(svc)
+        self.assertEqual(svc.summaries_written, 1, "the first session's, which names no place: passed over")
+        self.assertEqual(svc.board_hints["last_seen"], self.expected())
+        self.assertEqual(board(svc)["picks"]["last_seen"], self.expected(), "in the message: no place known here")
+        self.assertIsNone(board(svc)["picks"]["place"], "the suggestion is never the place")
+        self.assertGreater(svc.board_builds, builds)
+
+    def test_a_previous_session_whose_last_place_is_no_spot_gives_nothing(self):
+        """The newest summary's last place gives no spot, so the walk ends there with nothing, although
+        an older summary holds a spot (PLAN §4.3, round 5a). The place is New Babbage, which gives no
+        spot only in this test's place table, where it has no body: with the real tables it is
+        microTech's, by order 5."""
+        svc = self.started(MINING_CUT)
+        self.put(self.LYRIA)
+        self.inst.write_log(self.SECOND)
+        self.drain(svc)
+        self.assertEqual(svc.summaries_written, 1)
+        self.assertIsNone(svc.board_hints["last_seen"])
+
+    def test_a_changed_hint_alone_is_in_the_next_message(self):
+        """NP-R35 for the hint this stage fills: the turn that works it out returns busy, and the very
+        next turn builds once and sends it, with nothing else changed."""
+        svc = self.started(MINING_CUT)
+        self.put(self.LYRIA)
+        builds, sig = svc.board_builds, svc._board_inputs()
+        svc._hint_session = "a session before this one"            # as at a session start
+        self.assertTrue(svc.tick(), "busy: the next turn comes at once")
+        self.assertEqual(svc._board_inputs()[:-1], sig[:-1], "only the hints changed")
+        svc.tick()
+        self.assertEqual(svc.board_builds, builds + 1)
+        self.assertEqual(board(svc)["picks"]["last_seen"], self.expected())
+
+    def test_the_walk_runs_outside_the_service_s_lock(self):
+        """Review T312, T1 (PLAN §4.3: "outside the main loop's lock"): at the start and at a session
+        start, the walk is called while no thread holds `_lock` (another thread can take it at once)."""
+        self.put(self.LYRIA)
+        svc = self.make(running=False)
+        real, calls = service.last_seen, []
+
+        def try_lock(got):
+            ok = svc._lock.acquire(timeout=0)
+            if ok:
+                svc._lock.release()                # an RLock is released by the thread that took it
+            got.append(ok)
+
+        def spy(*a, **kw):
+            got = []
+            t = threading.Thread(target=try_lock, args=(got,))
+            t.start()
+            t.join()
+            calls.append(got[0])
+            return real(*a, **kw)
+        self.inst.write_log(RUN_A)
+        with mock.patch.object(service, "last_seen", spy):
+            svc.start_reading()
+            svc._hint_session = "a session before this one"        # as at a session start
+            svc.tick()
+        self.assertEqual(calls, [True, True], "called twice, each time with the lock free")
+
+    def test_a_damaged_summary_is_said_in_one_log_line(self):
+        self.put(self.LYRIA)
+        d = self.inst.data / "sessions"
+        (d / "2026-11-29T09-00-00Z_1.json").write_bytes(b"{")
+        (d / "2026-11-28T09-00-00Z_1.json").write_bytes(b"[]")
+        svc = self.make(running=True)
+        with self.assertLogs(svc.log, "INFO") as cm:
+            svc.start_reading()
+        lines = [x for x in cm.output if "place suggestion" in x]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("passed over 2 session summaries", lines[0])
+        self.assertEqual(svc.board_hints["last_seen"], self.expected())
+
+
 if __name__ == "__main__":
     unittest.main()

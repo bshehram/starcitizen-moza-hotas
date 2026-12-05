@@ -267,6 +267,11 @@ class State:
         # the unbroken time at one place key, {"place", "t", "docked_t"} or None (`_stay_seen`);
         # `docked_t` is the stay's arrival, a landing made in play (`_arrive`), else None.
         self.stay = None
+        # PLAN T277 §4.9 (stage PR, review T280's C1): the event time of the session's first event at
+        # which the ship record was the user's own, aboard, with the ship table's job "mining", or
+        # whose `seat_left` line named a vehicle of a class with that job (`_mining_seen`); None until
+        # then, and it never moves once set. Log facts only: the stream's seat never sets it.
+        self.mined_t = None
         self.places = []
         self.body = None
         self.near = None
@@ -346,6 +351,8 @@ class State:
         out = handler(ev) if handler else None
         if in_world and self.session["game"] != "in_game":
             self.stay = None                       # left the world (the menu, a disconnect, a quit): the stay ends
+        if self.mined_t is None and self._mining_seen(ev):
+            self.mined_t = ev.t
         if out is not None:
             level, text = out
             line = self._line(ev, ev.kind, level, text)
@@ -358,6 +365,17 @@ class State:
                 line["id"] = "%d.%d" % (ev.offset, k)
                 k += 1
         return lines
+
+    def _mining_seen(self, ev):
+        """Is this event evidence of mining aboard (PLAN T277 §4.9, `mined_t`)? After its handler,
+        the ship record is the user's own, aboard, and the ship table gives it the job "mining"; or
+        the event is a `seat_left` line naming a vehicle whose class has that job. The log never
+        records taking a seat, so being aboard the mining ship is the evidence there is. Today only
+        the Golem has that job (ships.hand.json; the Hyun's is null)."""
+        if ev.kind == "seat_left" and (self.ref.ship(ev.vehicle_class, None) or {}).get("job") == "mining":
+            return True
+        sh = self.ship
+        return bool(sh and sh["own"] and sh["aboard"]) and (self.ship_info() or {}).get("job") == "mining"
 
     def _line(self, ev, kind, level, text):
         line = {"t": ev.t, "session": ev.session, "offset": ev.offset, "kind": kind,
@@ -2050,6 +2068,7 @@ class State:
             "places": [dict(place(p["code"]), t=iso(p["t"]), how=p["how"]) for p in self.places],
             "stay": {"place": self.stay["place"], "t": iso(self.stay["t"]),
                      "docked_t": iso(self.stay["docked_t"])} if self.stay else None,
+            "mined_t": iso(self.mined_t),
             "body": dict(place(self.body["name"]), t=iso(self.body["t"])) if self.body else None,
             "zone": _times(self.zone),
             "ship": dict(_times(self.ship), info=self.ship_info()) if self.ship else None,
