@@ -165,6 +165,11 @@ role prompts.
     merge-file` on the CRLF copies against LF blobs made each file one whole conflict.
   - Under `core.autocrlf` a patch once wrote `rig.json` with the wrong line endings: run its
     generator again.
+  - To land a worktree's work, or freeze it for a reviewer, copy its changed files over (they are the
+    bytes that were tested) rather than `git apply` its patch outside a repo: on 2026-12-05 that wrote a
+    new file pinned to LF in `.gitattributes` with CRLF, which a byte check would have failed on. Staged
+    blobs are LF under `core.autocrlf`, so compare a staged file with a tested copy with line endings
+    normalized.
   - A worktree holds its own copy of `MOZA.xml`. Under a folder whose name starts with a dot the
     game did not list it (seen once: root `reference/ISSUES.md` item 27).
   - Remove a worktree and its branch once its patch is on `main`. `git worktree remove` needs
@@ -214,6 +219,11 @@ role prompts.
   dashboard/tests/run_parallel.py`, before any stage or fix round goes onto `main` (1,913 tests in
   363 s at `-j 8` on 2026-12-01; `../dashboard/CLAUDE.md`, "Running", has the rest). The game plan
   knowledge base's own tests are `python tools/test_gameplan.py`.
+- **A check before each run is not enough** (2026-12-05): the game started at about 5:24 AM, a
+  Reviewer's whole-suite run begun at 5:23:39 ran on to 5:30, and another's mutation run begun about
+  5:25, before the lead's stop message reached it, ran to 5:36. So a long run watches for the game and
+  stops when it starts, and the lead messages every running crew member the moment the game is seen;
+  a background `until` loop on `tasklist` tells the lead when it exits, so paused work resumes at once.
 - **While the game runs.** Since 2026-12-02 every brief says that while `StarCitizen.exe` runs a
   crew member reads and edits and runs nothing heavy: no test runs, no browser runs, no reads of
   `Data.p4k`, no device probes. That evening the user felt lag while adjusting the mining laser's
