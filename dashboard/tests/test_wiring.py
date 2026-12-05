@@ -725,7 +725,8 @@ class BoardInputs(WiringCase):
         now = svc.clock.now()
         if svc._board_due(now):
             return 0
-        fresh = service.boardlib.build(svc.reader.state, svc.plans, svc.user_data, now, bool(svc.game_running))
+        fresh = service.boardlib.build(svc.reader.state, svc.plans, svc.user_data, now, bool(svc.game_running),
+                                       hints=dict(svc.board_hints))   # an input too: since P2 catalog_rev is set
         self.assertEqual(fresh, svc.board, "%s, step %s: the board changed with no input changed" % (name, step))
         return 1
 

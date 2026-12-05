@@ -71,6 +71,7 @@ from pathlib import Path
 
 from . import __version__, board as boardlib, config, refdata, theme as themelib, winutil
 from . import actions as actionslib
+from . import catalog as cataloglib                          # PLAN T277 stage P2: the catalog
 from . import picks as pickslib                              # PLAN T277 stage P1: the user's picks
 from .names import LocationNames
 from .pipeline import LogReader
@@ -1279,6 +1280,9 @@ class Service:
         # `last_seen` (the place suggestion, `_refresh_last_seen`), stage P2 `catalog_rev`.
         self.board_hints = {"last_seen": None, "catalog_rev": None}
         self._hint_session = _NOT_LOOKED          # the session `last_seen` was worked out for
+        # PLAN T277 §4.4 (stage P2): the catalog, built once per run by `_build_catalog`: None before
+        # that, then {"bytes", "rev", "error", "took_ms"} (bytes and rev None when it could not be built).
+        self.catalog = None
         self._save_now = False           # a change from the page: save state.json on this turn
         self._save_failing = False       # the last save of state.json raised: retried at the loop's pace only
         self._save_lock = threading.Lock()  # one writer of state.json at a time, never under self._lock
@@ -1606,6 +1610,7 @@ class Service:
         srv.route("POST", "/api/picks/place", self._api_picks_place, CHANGE)
         srv.route("POST", "/api/picks/show", self._api_picks_show, CHANGE)
         srv.route("GET", "/rig/actions.json", self._rig_actions, READ)   # from the data folder (ACTIONS.md §5.6)
+        srv.route("GET", "/api/catalog", self._api_catalog, READ)        # PLAN T277 stage P2: built once per run
         if self.terminal is not None:                  # stage 4b-B (dashboard/STATE.md, "The terminal")
             # Stage 4b-C: behind the window's key, and `enter`, where a window trades its ticket for it.
             # Stage S4: registered in every live instance, the switch on or off: while it is off each
@@ -2252,6 +2257,43 @@ class Service:
         file of at most 1 MiB, read from disk at each request; a 404 for anything else, and before
         the first build. The record beside it has no route."""
         return actionslib.serve(self._actions_list)
+
+    # ------------------------------------------------------------------ the catalog (PLAN T277 §4.4, stage P2)
+
+    def _build_catalog(self):
+        """Build the catalog once per run (`catalog.make`, with the views' `RefData` and this service's
+        place names), at the start of `start_reading`, before the first board is built and outside the
+        loop's lock: the files are read and the answer encoded with the lock free; only the result is
+        set under it, with `board_hints["catalog_rev"]`, so the first message carries the `rev`. A
+        catalog that cannot be built leaves the hint null and the route answering 503 with the
+        exception's type; it is logged on one line and never raises. A second call does nothing."""
+        if self.catalog is not None:
+            return
+        st = self.reader.state
+        ref = getattr(st, "ref", None) or refdata.shared()
+        t0 = time.perf_counter()
+        try:
+            data, rev = cataloglib.make(ref, getattr(st, "names", None) or self.names)
+            out = {"bytes": data, "rev": rev, "error": None}
+        except Exception as e:                         # noqa: BLE001 - said in the answer and the log
+            out = {"bytes": None, "rev": None, "error": cataloglib.cut(type(e).__name__, 60) or "Exception"}
+        out["took_ms"] = int(round((time.perf_counter() - t0) * 1000))
+        if out["error"] is None:
+            self.log.info("the catalog: %d bytes, built in %d ms", len(out["bytes"]), out["took_ms"])
+        else:
+            self.log.warning("the catalog could not be built: %s", out["error"])
+        with self._lock:
+            self.catalog = out
+            self.board_hints["catalog_rev"] = out["rev"]
+
+    def _api_catalog(self, req):
+        """GET /api/catalog: the catalog's bytes as built at the start, or 503 with why (STATE.md)."""
+        c = self.catalog
+        if c is None:
+            return 503, {"error": cataloglib.NOT_BUILT}
+        if c["bytes"] is None:
+            return 503, {"error": "the catalog could not be built: %s" % c["error"]}
+        return 200, (c["bytes"], "application/json; charset=utf-8", ())
 
     # ------------------------------------------------------------------ the game's stream (stage 6b-B; dashboard/CLAUDE.md, "Stage 6 in the service")
 
@@ -3396,7 +3438,10 @@ class Service:
         With the game running, nothing is sent yet: the first `tick()` reads the log and sends
         the state it arrives at, so a page that connects to a restarted service never gets an
         empty state, or a board built on one (the Preflight view for a moment). Changes from the
-        page get a 503 until then (`_first_read_done`)."""
+        page get a 503 until then (`_first_read_done`).
+
+        Before all that, and before taking the lock, the catalog is built (PLAN T277 §4.4)."""
+        self._build_catalog()
         with self._lock:
             self._beat()
             try:

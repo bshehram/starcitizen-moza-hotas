@@ -1,0 +1,236 @@
+"""The catalog (plan T277 §4.4, stage P2; round 5b, stage P2-fix): every ore and every mining spot,
+worded for the page's ore table and place chooser, built once per service run and served whole on
+`GET /api/catalog`.
+
+`make(ref, names)` builds the answer with `build()` and returns its bytes and `rev`. It opens no file
+of its own: every figure comes through the `RefData` the views use, from the tables it reads once per
+run, so the table and the cards cannot show two figures for one thing. Where an ore spawns, its share
+at each spot, its mode and one rock's reading come from RefData's one index of the slim ore table
+(`ore_names`, `ore_spots`, `ore_reading`, `spot_keys`, `spot_info`, `spot_mix`; NP-R51, R52): the index
+`ore_pick` judges a pick by and `mining` takes its share from. The best refinery comes from
+`RefData.best_refinery`, the best price from `RefData.best_price` (`data/reference/prices.json` when it
+exists), what an ore crafts from `RefData.crafts` (`reference/crafting.json`). Places are named by the
+service's `LocationNames`.
+
+Nothing here writes anything or keeps anything between calls. An ore table that judges nothing
+(missing, not JSON, or read with `ores` or `spots` not an object that holds something:
+`RefData.ore_table_has("ores", "spots")` false) raises `TableError`, and the service answers 503 naming
+it. A missing price or crafting table is no error: `sell`, `prices_from` and `crafts` are null. A
+damaged entry of the ore table is left out by the index, not raised (`RefData.ore_index_skipped()`
+counts them): a spot key or an ore name a page could not send back as it is (an ore's name over 40
+characters is left out, never cut: `POST /api/picks/ores` takes it back), a rock row of the wrong shape
+or a share out of 0 to 1; a reading that is not a whole number from 1 to 10**9 is no reading.
+
+Every text is cleaned of control and bidirectional characters and bounded; every figure is a worded
+string (STATE.md, "Conventions"); every crowd-reported figure carries its date ("Nov 26"). The answer's
+shape is in STATE.md ("The endpoints", `GET /api/catalog`).
+"""
+import hashlib
+
+from .refdata import ORE_KEY_CHARS, SPOT_KEY_CHARS
+from .server import json_text
+from .words import clean_text, money, number, signed_percent
+
+SCHEMA = 1
+ORE_CHARS = ORE_KEY_CHARS   # an ore's name (NP-R8): a longer one is left out by RefData's index, never cut
+PLACE_CHARS = 60            # a place's name (NP-R8), and a place in `at` of `refine` and `sell`
+TEXT_CHARS = 60             # every other worded text: found_text, crafts.cell, a place's ores, systems
+KEY_CHARS = SPOT_KEY_CHARS  # a spot's key (the page sends it back to POST /api/picks/place as it is)
+REV_CHARS = 12              # `rev`: this many hex characters of the SHA-256 (the repo's other hashes are 12)
+NOT_BUILT = "the catalog is not built yet"
+
+MODE_WORDS = {"ship": "Ship", "vehicle": "ROC", "hand": "Hand"}
+TIER_RANK = {"Common": 1, "Uncommon": 2, "Rare": 3, "Epic": 4, "Legendary": 5}
+# The systems in the order PICKS.md S3 draws them; any other after them, A to Z.
+SYSTEM_ORDER = ("Stanton", "Pyro", "Nyx")
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+class TableError(ValueError):
+    """The ore table judges nothing: missing, not JSON, or `ores` or `spots` not an object that holds
+    something (`RefData.ore_table_has("ores", "spots")` false)."""
+
+
+def cut(text, n):
+    """`text` cleaned of control and bidi characters, within `n` characters (an ellipsis where cut);
+    None for anything that is not a text, or nothing left."""
+    if not isinstance(text, str):
+        return None
+    text = clean_text(text).strip()
+    if not text:
+        return None
+    return text if len(text) <= n else text[:n - 1].rstrip() + "…"
+
+
+def day(d):
+    """'2026-11-26' -> 'Nov 26', '2026-11-09' -> 'Nov 9'; None for anything that is not such a date."""
+    try:
+        y, m, dd = (int(x) for x in d.split("-"))
+        if not (1 <= m <= 12 and 1 <= dd <= 31 and y > 0):
+            return None
+        return "%s %d" % (MONTHS[m - 1], dd)
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+
+def found_text(n_spots, systems, pickable):
+    """The Found cell as drawn (plan §4.4, round 5): '5 spots · Pyro, Stanton', '1 spot · Stanton', and
+    'no spawn record' for a row that cannot be picked."""
+    if not pickable:
+        return "no spawn record"
+    text = "%d spot%s" % (n_spots, "" if n_spots == 1 else "s")
+    return cut("%s · %s" % (text, systems) if systems else text, TEXT_CHARS)
+
+
+def crafts_cell(crafts):
+    """The Crafts cell as drawn (plan §4.4, round 5): the count, ' · ', and the name of the kind with
+    the most blueprints without its own count: '41 · ship components'. The name is the first entry of
+    `RefData.crafts`'s `kinds` ('ship components 22, armor 12, ...': the part before the first ', ',
+    without its last word); with `kinds` empty, or a first entry of one word, the count alone."""
+    count = crafts.get("count") if isinstance(crafts, dict) else None
+    if not isinstance(count, str) or not count:
+        return None
+    kinds = crafts.get("kinds") if isinstance(crafts.get("kinds"), str) else ""
+    first = kinds.split(", ", 1)[0].strip()
+    name = first.rsplit(" ", 1)[0].strip() if " " in first else ""
+    return cut("%s · %s" % (count, name) if name else count, TEXT_CHARS)
+
+
+def share_text(share):
+    """A share of the rocks at a spot, worded: 0.285 -> '28%', 0.348 -> '35%' (rounded, not cut)."""
+    return "%d%%" % round(share * 100)
+
+
+def _place_name(names, place, fallback=None):
+    name = names.place_short(place) if names is not None and place else None
+    return cut(name, PLACE_CHARS) or cut(fallback, PLACE_CHARS) or cut(place, PLACE_CHARS)
+
+
+def _ore_row(name, ref, names):
+    """One ore's row (plan §4.4), with the raw dates of its `sell` and `refine` (for `prices_from` and
+    `refine_from`): (row, sell date or None, refine date or None). `name` is one of
+    `RefData.ore_names()`, shown as it is (the index takes only names a page can send back)."""
+    pickable = (ref.ore_pick(name) or {}).get("pickable") is True
+    reading = ref.ore_reading(name) or {}
+    at, systems = {}, set()
+    for spot, share, _mode, _rock in ref.ore_spots(name):
+        at[spot] = {"share": share, "text": share_text(share)}
+        s = cut((ref.spot_info(spot) or {}).get("system"), TEXT_CHARS)
+        if s:
+            systems.add(s)
+    systems_text = cut(", ".join(sorted(systems, key=str.casefold)), TEXT_CHARS) if systems else None
+    mode = reading.get("mode") if pickable else None
+    tier = cut(reading.get("tier"), TEXT_CHARS) if mode else None    # a row that cannot be picked shows none
+    rock = reading.get("signature") if mode else None
+    top = reading.get("top") if mode == "ship" else None
+    refine = None
+    b = ref.best_refinery(name)
+    if b and isinstance(b[2], (int, float)) and not isinstance(b[2], bool) and -1000 < b[2] < 1000 and day(b[3]):
+        refine = {"bonus": signed_percent(b[2]), "at": _place_name(names, b[0], b[1]), "date": day(b[3]),
+                  "value": b[2]}
+    sell = None
+    p = ref.best_price(reading.get("refined") or name)
+    if p and isinstance(p.get("sell"), (int, float)) and not isinstance(p["sell"], bool) and day(p.get("date")):
+        sell = {"price": money(p["sell"]), "at": _place_name(names, p["place"]), "date": day(p["date"]),
+                "value": p["sell"]}
+    crafts = ref.crafts(name)
+    if isinstance(crafts, dict):
+        crafts = dict(crafts, cell=crafts_cell(crafts))
+    else:
+        crafts = None
+    row = {"ore": name, "pickable": pickable, "mode": MODE_WORDS.get(mode),
+           "tier": tier, "tier_rank": TIER_RANK.get(tier, 0),
+           "rock": number(rock) if rock else None,
+           "top": number(top[0]) if top else None, "top_rocks": "×%d" % top[1] if top else None,
+           "spots": len(at), "systems": systems_text,
+           "found_text": found_text(len(at), systems_text, pickable),
+           "at": at, "refine": refine, "sell": sell, "crafts": crafts}
+    return row, (p["date"] if sell else None), (b[3] if refine else None)
+
+
+def _spot_ores(mix):
+    """A spot's three most common ship ores, and how many more: 'Iron, Quartz, Laranite +2', from
+    `RefData.spot_mix` (the larger share of an ore listed twice; ties by name)."""
+    order = [e[0] for e in mix if e[2] == "ship"]
+    if not order:
+        return None
+    text = ", ".join(order[:3])
+    return cut(text + (" +%d" % (len(order) - 3) if len(order) > 3 else ""), TEXT_CHARS)
+
+
+def _group(body, belts):
+    """The chooser's group of a spot (plan §4.4, round 5b; stage PG replaces this with the planet): null
+    when its `body` is null or is the name of a spot whose `kind` is "belt" (Nyx's belts, and a station
+    in one, have the belt's name as `body`), otherwise its `body`."""
+    return None if body is None or body in belts else body
+
+
+def _places(ref):
+    """The spots that count (`RefData.spot_keys`) by system (SYSTEM_ORDER, then A to Z, a spot with no
+    system last), then by group (`_group`: A to Z, the null group last), each group's planet or moon
+    first, then by name."""
+    spots = []
+    for key in ref.spot_keys():
+        info = ref.spot_info(key) or {}
+        spots.append((key, info, cut(info.get("name"), PLACE_CHARS) or key))
+    belts = {name for key, info, name in spots if info.get("kind") == "belt"}
+    by_sys = {}
+    for key, info, name in spots:
+        system = cut(info.get("system"), PLACE_CHARS)
+        body = _group(cut(info.get("body"), PLACE_CHARS), belts)
+        entry = {"spot": key, "name": name, "kind": cut(info.get("kind"), TEXT_CHARS),
+                 "ores": _spot_ores(ref.spot_mix(key))}
+        own = info.get("kind") in ("planet", "moon") and body is not None and body == name
+        by_sys.setdefault(system, {}).setdefault(body, []).append((0 if own else 1, name.casefold(), key, entry))
+
+    def sys_key(s):
+        return (s is None, SYSTEM_ORDER.index(s) if s in SYSTEM_ORDER else len(SYSTEM_ORDER), (s or "").casefold())
+    out = []
+    for system in sorted(by_sys, key=sys_key):
+        groups = by_sys[system]
+        out.append({"system": system, "groups": [
+            {"body": body, "spots": [e[3] for e in sorted(groups[body], key=lambda e: e[:3])]}
+            for body in sorted(groups, key=lambda b: (b is None, (b or "").casefold()))]})
+    return out
+
+
+def build(ref, names=None):
+    """The catalog's answer (plan §4.4) from the views' `RefData` (`ref`) and the service's
+    `LocationNames` (`names`; None names places by their tables' words). `rev` is "" here: `encode`
+    puts it in. Raises TableError for an ore table the pick routes would not judge by
+    (`RefData.ore_table_has("ores", "spots")` false)."""
+    if not ref.ore_table_has("ores", "spots"):
+        raise TableError("ores.json: missing, not JSON, or ores or spots not an object that holds something")
+    ores, sell_days, refine_days = [], [], []
+    for name in ref.ore_names():
+        row, sold, refined = _ore_row(name, ref, names)
+        ores.append(row)
+        sell_days += [sold] if sold else []
+        refine_days += [refined] if refined else []
+    return {"schema": SCHEMA, "rev": "",
+            # "<where the figures come from>, newest <the newest date among the figures shown>" (round
+            # 5b): "reports", as some bonuses are terminal readings, not crowd reports.
+            "prices_from": "UEX, newest %s" % day(max(sell_days)) if sell_days else None,
+            "refine_from": "reports, newest %s" % day(max(refine_days)) if refine_days else None,
+            "ores": ores, "places": _places(ref)}
+
+
+def _bytes(doc):
+    return json_text(doc, separators=(",", ":")).encode("utf-8")
+
+
+def rev_of(doc):
+    """`rev`: a short hash of the catalog's own bytes, worked out with `rev` empty (it cannot hash
+    itself)."""
+    return hashlib.sha256(_bytes(dict(doc, rev=""))).hexdigest()[:REV_CHARS]
+
+
+def encode(doc):
+    """(bytes, rev): the answer as served, `rev` in it."""
+    rev = rev_of(doc)
+    return _bytes(dict(doc, rev=rev)), rev
+
+
+def make(ref, names=None):
+    """(bytes, rev) of the catalog, built from `ref` (`build`; raises TableError as it does)."""
+    return encode(build(ref, names))

@@ -637,6 +637,23 @@ class ScanReadingsTest(unittest.TestCase):
         self.assertEqual(len(lone), 31)
         self.assertNotIn("arc-l4-field", lone)
 
+    def test_mining_share_is_the_largest_where_two_mixes_list_an_ore(self):
+        """PLAN T277 §4.4, round 5b (NP-R52): a Mining card's share is the ore's largest share at the
+        spot, as the catalog's `at` has it, not the last row's (Terminus has two rock mixes: Titanium
+        0.285 and 0.142 [seen 2026-12-05]). Checked against the raw table for every ship ore at every spot."""
+        pairs = 0
+        for sid, sp in self.ores["spots"].items():
+            best = {}
+            for r in sp["rocks"].get("ship") or []:
+                best[r["ore"]] = max(best.get(r["ore"], 0), r["share"])
+            for ore, share in best.items():
+                with self.subTest(spot=sid, ore=ore):
+                    self.assertEqual(self.ref.mining([ore], sid)["ores"][0]["share"], share)
+                    pairs += 1
+        self.assertGreater(pairs, 300)
+        if self.this_build:
+            self.assertEqual(self.ref.mining(["Titanium"], "terminus")["ores"][0]["share"], 0.285)
+
     def near(self, sid, target):
         scan = self.views._mining_scan(self.ctx, sid, [target])
         return [(g["label"], r["name"], int(r["scan"].replace(",", ""))) for g in scan["groups"] for r in g["rows"]

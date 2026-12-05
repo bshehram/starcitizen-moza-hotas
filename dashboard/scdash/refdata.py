@@ -24,6 +24,7 @@ from pathlib import Path
 
 from . import config
 from .names import norm
+from .words import clean_text
 
 _I = sys.intern
 
@@ -150,8 +151,8 @@ def _resources_hook(d):
 def _prices_hook(d):
     if "terminal" in d and ("buy" in d or "sell" in d) and "place" in d:      # one row
         return ("R", _s(d.get("place")), _num(d.get("buy")), _num(d.get("sell")), _s(d.get("date")))
-    if "terminal" in d and "type" in d:                                       # a terminal: not used
-        return None
+    if "terminal" in d and "type" in d:                                       # a terminal: its place's system
+        return ("P", _s(d.get("place")), _s(d.get("system")))                 # (best_price, plan T277 §4.4)
     return d
 
 
@@ -266,6 +267,91 @@ def _num(x):
     return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
 
 
+def _system_key(x):
+    """A system's name as the lookups compare it (`norm()`): None when no system is asked for, ""
+    for one that is not a name (it matches nothing)."""
+    if x is None:
+        return None
+    return norm(x) if isinstance(x, str) and len(x) <= MAX_LOOKUP else ""
+
+
+# -- the one index of where an ore spawns (PLAN T277 §4.4, round 5b: RefData._pick_index and its lookups)
+
+SPAWN_MODES = ("ship", "vehicle", "hand")  # a spot's rock lists the index reads, in the order an ore's mode is chosen
+ORE_KEY_CHARS = 40                 # an ore's name: the key POST /api/picks/ores takes back, so never cut
+SPOT_KEY_CHARS = 60                # a spot's key: the key POST /api/picks/place takes back, so never cut
+READING_MAX = 10 ** 9              # a signature, a scan reading, a count of rocks: a whole number up to this
+
+
+def _key_ok(k, n):
+    """A table key that is shown and sent back as it is: a text of 1 to `n` characters that `clean_text`
+    and `strip` leave unchanged."""
+    return isinstance(k, str) and 0 < len(k) <= n and clean_text(k) == k and k.strip() == k
+
+
+def _reading(x):
+    """A signature, a scan reading or a count of rocks that can be worded: a whole number (not a bool)
+    from 1 to READING_MAX, else None (a damaged table's 10**400 does not go through a float)."""
+    return x if isinstance(x, int) and not isinstance(x, bool) and 0 < x <= READING_MAX else None
+
+
+def _spawn_row(r):
+    """(ore, share, rock) of a spot's rock row (the slim ("M", ore, rock, share, mix, cluster)) that
+    counts, else None: its ore a name `_key_ok` takes within ORE_KEY_CHARS, its share a number (not a
+    bool) from 0 to 1, its rock a text or None."""
+    if not (isinstance(r, tuple) and len(r) >= 4 and r[0] == "M"):
+        return None
+    ore, rock, share = r[1], r[2], r[3]
+    if not _key_ok(ore, ORE_KEY_CHARS) or isinstance(share, bool) or not isinstance(share, (int, float)):
+        return None
+    if not 0 <= share <= 1 or (rock is not None and not isinstance(rock, str)):
+        return None
+    return ore, share, rock
+
+
+def _ship_rock(rocks):
+    """An ore's ship rock whose readings stand for it: its asteroid ship rock, else any ship rock (the
+    rule `RefData.mining` uses for an ore not at the spot)."""
+    ship = [r for r in rocks.values() if isinstance(r, dict) and r.get("mode") == "ship"]
+    return next((r for r in ship if r.get("setting") == "asteroid"), None) or (ship[0] if ship else None)
+
+
+def _top_size(rock):
+    """(scan, rocks) of a ship rock's most likely cluster: in its first cluster preset (the rock's own),
+    the size with the highest chance, the fewest rocks on a tie; None without one. A size is the slim
+    ("Z", rocks, chance, scan, lookalikes); one whose rocks or scan is not `_reading`'s, or whose chance
+    is not a finite number from 0, is passed over."""
+    clusters = rock.get("clusters")
+    first = clusters[0] if isinstance(clusters, list) and clusters else None
+    sizes = first.get("sizes") if isinstance(first, dict) else None
+    best = None
+    for z in sizes if isinstance(sizes, list) else ():
+        if not (isinstance(z, tuple) and len(z) >= 4 and z[0] == "Z"):
+            continue
+        n, chance, scan = _reading(z[1]), z[2], _reading(z[3])
+        if n is None or scan is None or isinstance(chance, bool) or not isinstance(chance, (int, float)) \
+                or not 0 <= chance < float("inf"):
+            continue
+        if best is None or (chance, -n) > (best[0], -best[1]):
+            best = (chance, n, scan)
+    return (best[2], best[1]) if best else None
+
+
+def _deposit_reading(rocks, mode, entries):
+    """A hand or ROC ore's reading: among the rocks its spawn entries of that mode name, the signature
+    most entries name, the smallest on a tie; else that of any rock of that mode; None without one."""
+    counts = {}
+    for e in entries:
+        rk = rocks.get(e[3]) if e[2] == mode and e[3] is not None else None
+        sig = _reading(rk.get("signature")) if isinstance(rk, dict) else None
+        if sig is not None:
+            counts[sig] = counts.get(sig, 0) + 1
+    if counts:
+        return min(counts, key=lambda s: (-counts[s], s))
+    sigs = (_reading(r.get("signature")) for r in rocks.values() if isinstance(r, dict) and r.get("mode") == mode)
+    return next((s for s in sigs if s is not None), None)
+
+
 class RefData:
     """The reference tables, each read on first use. `folder` is dashboard/reference by default;
     `prices` is the git-ignored dashboard/data/reference/prices.json (absent: no prices)."""
@@ -285,6 +371,7 @@ class RefData:
         self._refineries = None
         self._prices = None
         self._prices_lower = None
+        self._price_systems = None                 # a price row's place -> its system (the terminals)
         self._ores = None
         self._salvage = None
         self._words = None
@@ -587,7 +674,8 @@ class RefData:
                     r = reports[0] if isinstance(reports, list) and reports and isinstance(reports[0], dict) else None
                     if r and isinstance(r.get("bonus"), (int, float)):
                         y[_I(ore)] = (r["bonus"], r.get("date"), r.get("source"))
-                stations[p] = {"name": v.get("name"), "yields": y}
+                stations[p] = {"name": v.get("name"), "yields": y,
+                               "system": v.get("system") if isinstance(v.get("system"), str) else None}
             for p, v in ((data or {}).get("places") or {}).items() if ok else ():
                 if isinstance(v, dict):
                     places[p] = {"name": v.get("name"), "short": v.get("short")}
@@ -616,12 +704,20 @@ class RefData:
             y = next((v for k, v in st["yields"].items() if norm(k) == n), None)
         return y
 
-    def best_refinery(self, ore, places=None):
+    def best_refinery(self, ore, places=None, system=None):
         """The station with the highest yield bonus for an ore: (place, name, bonus, date), or None.
-        `places` limits the choice (a plan's refinery legs)."""
+        `places` limits the choice (a plan's refinery legs); `system` (plan T277 §4.4, stage P2) to the
+        stations in that system, by the table's `system` of each station, matched as `norm()` matches
+        names (a station with none is in no system; a system that is not a name matches none). Ties:
+        the first station in the table's order."""
         best = None
+        want = _system_key(system)
+        if want == "":
+            return None
         for p, st in self._refinery_table()["stations"].items():
             if places is not None and p not in places:
+                continue
+            if want is not None and _system_key(st.get("system")) != want:
                 continue
             y = self.yield_bonus(p, ore)
             if y is not None and (best is None or y[0] > best[2]):
@@ -638,11 +734,18 @@ class RefData:
             data = _load(self.prices_path, _prices_hook)
             com = data.get("commodities") if isinstance(data, dict) else None
             out = {}
-            for name, v in (com or {}).items():
+            for name, v in (com or {}).items() if isinstance(com, dict) else ():
                 if isinstance(v, dict) and isinstance(v.get("rows"), list):
                     out[_I(name)] = tuple(r for r in v["rows"] if isinstance(r, tuple) and r and r[0] == "R")
+            # A row's place -> its system, from the terminals (each names its place and system).
+            terms = data.get("terminals") if isinstance(data, dict) else None
+            systems = {}
+            for t in terms.values() if isinstance(terms, dict) else ():
+                if isinstance(t, tuple) and t[0] == "P" and isinstance(t[1], str) and isinstance(t[2], str):
+                    systems.setdefault(t[1], t[2])
             self._prices = out
             self._prices_lower = {k.lower(): k for k in out}
+            self._price_systems = systems
             self._note("prices", isinstance(data, dict))
         return self._prices
 
@@ -679,6 +782,31 @@ class RefData:
         return {"commodity": name, "sell": sell[3] if sell else None, "buy": buy[2] if buy else None,
                 "date": max(dates) if dates else None}
 
+    def best_price(self, commodity, system=None):
+        """Where a commodity sells best (plan T277 §4.4, stage P2): the row that pays the most per SCU
+        (`sell`, a finite number above 0), anywhere, or only at places in `system` (each row's place is put in a system by the
+        price table's terminals; a place no terminal names is in no system; matched as `norm()`
+        matches names). {"commodity", "place", "system", "sell", "date"}, or None (no table, no such
+        commodity, nothing paid there). Ties: the newer row, then the place's key A to Z. Crowd-reported
+        (UEX), so always shown with its date, the row's own."""
+        name = self.commodity_name(commodity)
+        want = _system_key(system)
+        if not name or want == "":
+            return None
+        rows = self._price_table().get(name, ())
+        systems = self._price_systems or {}
+
+        def day(r):
+            return r[4] if isinstance(r[4], str) else ""
+        rows = [r for r in rows if r[3] is not None and 0 < r[3] < float("inf") and isinstance(r[1], str)
+                and (want is None or _system_key(systems.get(r[1])) == want)]    # 0 < x < inf: no NaN either
+        if not rows:
+            return None
+        top = max((r[3], day(r)) for r in rows)
+        r = min((x for x in rows if (x[3], day(x)) == top), key=lambda x: x[1])
+        return {"commodity": name, "place": r[1], "system": systems.get(r[1]), "sell": r[3],
+                "date": day(r) or None}
+
     # -- ores --------------------------------------------------------------------------------
 
     def _ore_table(self):
@@ -692,7 +820,8 @@ class RefData:
 
     def mining(self, ores, spot):
         """For each target ore at a mining spot (an ores.json spot key, such as 'cru-l5-field'):
-        its tier, its share of the rocks there, the ship scan readings per cluster size with their
+        its tier, its share of the rocks there (the largest where two of the spot's rock mixes list it,
+        from `spot_mix`), the ship scan readings per cluster size with their
         chance, the quality figures a lot snaps to, and the look-alikes that also spawn there.
         Cached per (ores, spot): the Mining view asks for the same figures twice a second."""
         key = (tuple(ores), spot)
@@ -703,9 +832,11 @@ class RefData:
         sp = t["spots"].get(spot) if spot else None
         mix = {}
         if isinstance(sp, dict):
-            for setting_rows in (sp.get("rocks") or {}).get("ship") or []:
-                if isinstance(setting_rows, tuple) and setting_rows[0] == "M":
-                    mix[setting_rows[1]] = (setting_rows[2], setting_rows[3])
+            # The one index (PLAN T277 §4.4, round 5b; NP-R52): an ore the spot's rock mixes list more
+            # than once has its largest share, and that row's rock, as the catalog's `at` has it.
+            for ore_name, share, mode, rock_name in self.spot_mix(spot):
+                if mode == "ship":
+                    mix[ore_name] = (rock_name, share)
         out = []
         for ore in ores:
             o = t["ores"].get(ore)
@@ -758,41 +889,165 @@ class RefData:
         return all(isinstance(t.get(p), dict) and t.get(p) for p in parts)
 
     def _pick_index(self):
-        """(ores with a spawn record, place key -> spot, (body, system) -> planet or moon spot), made
-        once from the ore table. An ore has a spawn record when some spot's rock mix holds it (the
-        same 33 ores as those with a `found` list: checked 2026-12-05 [seen])."""
+        """Made once from the slim table: (ore -> its spawn entries, place key -> spot, (body, system)
+        -> planet or moon spot, spot -> its mix, how many damaged entries were skipped). The first and
+        the fourth are the one index of where an ore spawns (PLAN T277 §4.4, round 5b; NP-R51, R52):
+        `ore_pick`'s `pickable`, the catalog's rows and places and `mining`'s share all read it.
+
+        A spot counts when its key is a text of 1 to SPOT_KEY_CHARS characters that `clean_text` and
+        `strip` leave unchanged and its value is an object. Its rock lists "ship", "vehicle" and "hand"
+        are read (any other key is ignored), each row as `_spawn_row` says. An ore listed more than
+        once at one spot is one entry, with its largest share and that row's mode and rock (on equal
+        shares the mode first in SPAWN_MODES' order, then the earlier row): Terminus has two rock
+        mixes, and both list Copper, Ice and Titanium [seen 2026-12-05]. An ore's entries are (spot,
+        share, mode, rock) in the table's spot order; a spot's are (ore, share, mode, rock), the
+        largest share first, ties by the ore's name (a spot that counts with no row has an empty mix).
+        An ore has a spawn record when it has an entry: the same 33 ores, and the same 508 (ore, spot)
+        pairs, as the table's `found` lists (checked 2026-12-05 [seen]). The count is of the spots,
+        the rows and the ores (`ore_names`) skipped because they do not count."""
         idx = getattr(self, "_picks_idx", None)
         if idx is None:
-            spawned, by_place, by_body = set(), {}, {}
-            spots = self._ore_table()["spots"]
+            by_ore, by_place, by_body, by_spot, skipped = {}, {}, {}, {}, 0
+            t = self._ore_table()
+            spots = t["spots"]
             for key, sp in spots.items() if isinstance(spots, dict) else ():
                 if not isinstance(sp, dict):
+                    skipped += 1
                     continue
-                for rows in (sp.get("rocks") or {}).values():
-                    for r in rows if isinstance(rows, list) else ():
-                        if isinstance(r, tuple) and r[0] == "M" and r[1]:
-                            spawned.add(r[1])
-                for place in sp.get("places") or ():
+                if _key_ok(key, SPOT_KEY_CHARS):
+                    best = {}
+                    rocks = sp.get("rocks") if isinstance(sp.get("rocks"), dict) else {}
+                    for mode in SPAWN_MODES:
+                        rows = rocks.get(mode)
+                        for r in rows if isinstance(rows, list) else ():
+                            e = _spawn_row(r)
+                            if e is None:
+                                skipped += 1
+                            elif e[0] not in best or e[1] > best[e[0]][1]:
+                                best[e[0]] = (e[0], e[1], mode, e[2])
+                    by_spot[key] = tuple(sorted(best.values(), key=lambda e: (-e[1], e[0])))
+                    for ore, share, mode, rock in best.values():
+                        by_ore.setdefault(ore, []).append((key, share, mode, rock))
+                else:
+                    skipped += 1
+                places = sp.get("places")
+                for place in places if isinstance(places, list) else ():
                     if isinstance(place, str):
                         by_place.setdefault(place, key)
+                system = sp.get("system") if isinstance(sp.get("system"), str) else ""
                 if sp.get("kind") in ("planet", "moon") and isinstance(sp.get("body"), str):
-                    by_body.setdefault((norm(sp["body"]), norm(sp.get("system") or "")), key)
-            idx = self._picks_idx = (spawned, by_place, by_body)
+                    by_body.setdefault((norm(sp["body"]), norm(system)), key)
+            ores = t["ores"]
+            skipped += sum(1 for k, o in (ores.items() if isinstance(ores, dict) else ())
+                           if not (_key_ok(k, ORE_KEY_CHARS) and isinstance(o, dict)))
+            idx = self._picks_idx = ({k: tuple(v) for k, v in by_ore.items()}, by_place, by_body, by_spot, skipped)
         return idx
+
+    def _ore_key(self, name):
+        """ores.json's own key for an ore's name, matched as `ore_pick` matches it (exactly, else as
+        `norm()` matches names), or None."""
+        ores = self._ore_table()["ores"]
+        if not isinstance(ores, dict) or not isinstance(name, str) or not name or len(name) > MAX_LOOKUP:
+            return None
+        if name in ores:
+            return name
+        n = norm(name)
+        return next((k for k in ores if norm(k) == n), None)
+
+    def _spot_key(self, spot):
+        """ores.json's own key for a spot, matched as `spot_info` matches it (exactly, else as `norm()`
+        matches it), or None."""
+        spots = self._ore_table()["spots"]
+        if not isinstance(spots, dict) or not isinstance(spot, str) or not spot or len(spot) > MAX_LOOKUP:
+            return None
+        if spot in spots:
+            return spot
+        n = norm(spot)
+        return next((k for k in spots if norm(k) == n), None)
+
+    def ore_names(self):
+        """The table's ore keys that count, in the table's order (PLAN T277 §4.4, round 5b): a name of
+        1 to ORE_KEY_CHARS characters that `clean_text` and `strip` leave unchanged, whose value is an
+        object (a page sends the name back as it is, so a longer one is left out, not cut; it is
+        counted in `ore_index_skipped`). () when `ore_table_has("ores", "spots")` is false."""
+        if not self.ore_table_has("ores", "spots"):
+            return ()
+        return tuple(k for k, o in self._ore_table()["ores"].items() if _key_ok(k, ORE_KEY_CHARS) and isinstance(o, dict))
+
+    def spot_keys(self):
+        """The keys of the spots that count (`_pick_index`), with or without rows, in the table's order;
+        () when `ore_table_has("ores", "spots")` is false."""
+        if not self.ore_table_has("ores", "spots"):
+            return ()
+        return tuple(self._pick_index()[3])
+
+    def ore_spots(self, ore):
+        """Where an ore spawns: a tuple of (spot, share, mode, rock), one per spot, in the table's spot
+        order, the largest share where two of a spot's rock mixes list it (NP-R52). () for an unknown
+        ore, one with no spawn record, or a table that judges nothing (`ore_table_has("ores", "spots")`
+        false). The ore matched as `ore_pick` matches it. Never raises."""
+        if not self.ore_table_has("ores", "spots"):
+            return ()
+        key = self._ore_key(ore)
+        return self._pick_index()[0].get(key, ()) if key is not None else ()
+
+    def spot_mix(self, spot):
+        """A spot's ores: a tuple of (ore, share, mode, rock), the largest share first, ties by the
+        ore's name, one entry per ore (its largest share). () for an unknown spot or one that does not
+        count. The spot matched as `spot_info` matches it. Never raises."""
+        key = self._spot_key(spot)
+        return self._pick_index()[3].get(key, ()) if key is not None else ()
+
+    def ore_reading(self, ore):
+        """One ore's reading for the catalog's row and, from stage P3, a card: {"ore": the table's key,
+        "mode": "ship" | "vehicle" | "hand" | None, "tier": text or None, "refined": text or None,
+        "signature": int or None, "top": (scan, rocks) or None}, or None for an unknown ore or a table
+        that judges nothing. `mode` is the first of SPAWN_MODES among `ore_spots(ore)`, None with no
+        spawn record (then `signature` and `top` are None too). `signature`: for a ship ore, that of
+        `_ship_rock`; for a vehicle or hand ore, `_deposit_reading`; each a whole number from 1 to
+        READING_MAX, else None. `top`, ship only: `_top_size` of that rock. Never raises."""
+        if not self.ore_table_has("ores", "spots"):
+            return None
+        key = self._ore_key(ore)
+        o = self._ore_table()["ores"].get(key) if key is not None else None
+        if not isinstance(o, dict):
+            return None
+        entries = self._pick_index()[0].get(key, ())
+        modes = {e[2] for e in entries}
+        mode = next((m for m in SPAWN_MODES if m in modes), None)
+        rocks = o.get("rocks") if isinstance(o.get("rocks"), dict) else {}
+        signature = top = None
+        if mode == "ship":
+            rock = _ship_rock(rocks)
+            if rock is not None:
+                signature, top = _reading(rock.get("signature")), _top_size(rock)
+        elif mode is not None:
+            signature = _deposit_reading(rocks, mode, entries)
+        return {"ore": key, "mode": mode,
+                "tier": o.get("tier") if isinstance(o.get("tier"), str) else None,
+                "refined": o.get("refined") if isinstance(o.get("refined"), str) else None,
+                "signature": signature, "top": top}
+
+    def ore_index_skipped(self):
+        """How many spots, rock rows and ores the one index left out because they do not count (a key a
+        page could not send back as it is, a row of the wrong shape, a share out of 0 to 1): 0 for a
+        sound table, and for a missing one."""
+        return self._pick_index()[4]
 
     def ore_pick(self, name):
         """Whether an ore can be picked: {"ore": ores.json's own key for the name (matched as
         `norm()` matches names: "laranite" -> "Laranite"), or None when the table has no such ore,
-        "pickable": True when it has a spawn record in this build}. None when the table was not
-        read, or its `ores` or `spots` is not an object (`ore_table_has`; a spawn record is read from
-        the spots): such a table judges nothing."""
+        "pickable": True when it has a spawn record in this build, `ore_spots` giving something: the
+        one index the catalog's `at` comes from, so the two cannot differ (PLAN T277 §4.4, round 5b;
+        NP-R51)}. None when the table was not read, or its `ores` or `spots` is not an object
+        (`ore_table_has`; a spawn record is read from the spots): such a table judges nothing."""
         if not self.ore_table_has("ores", "spots"):
             return None
         ores = self._ore_table()["ores"]
         if not isinstance(name, str) or not name or len(name) > MAX_LOOKUP:
             return {"ore": None, "pickable": False}
         key = name if name in ores else next((k for k in ores if norm(k) == norm(name)), None)
-        return {"ore": key, "pickable": key is not None and key in self._pick_index()[0]}
+        return {"ore": key, "pickable": key is not None and bool(self.ore_spots(key))}
 
     def spot_info(self, spot):
         """An ores.json spot by its key (exactly, else as `norm()` matches it): {"spot" (the table's

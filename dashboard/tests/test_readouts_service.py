@@ -352,7 +352,8 @@ class TheBoardInputs(RoCase):
         if svc._board_due(now):
             return 0
         fresh = boardlib.build(svc.reader.state, svc.plans, svc.user_data, now, bool(svc.game_running),
-                               readouts=svc._ro_model)
+                               readouts=svc._ro_model,
+                               hints=dict(svc.board_hints))   # an input too: since P2 catalog_rev is set
         self.assertEqual(fresh, svc.board, "%s: the board changed with no input changed" % where)
         return 1
 

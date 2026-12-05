@@ -4,11 +4,11 @@
 each recording merges its own session's log, open reads open, dates are local, no false differed), so its verdicts
 count from here (memory `no-checklists-self-checking`). **The dashboard without a game plan** (plan T277, in the
 git-ignored `.claude/scbot/notes/T277/`, now round 5a): stages P1 (`428d3ef`, the picks in the service), PC
-(`e6ccf96`, the crafting table) and PR (`e353e13`, Selling and Refinery by themselves, "Last seen") are on `main`; the user chose the design on 2026-12-05 ([`DECISIONS.md`](DECISIONS.md)
+(`e6ccf96`, the crafting table) PR (`e353e13`, Selling and Refinery by themselves, "Last seen") and P2 (the catalog, the commit after `1e473ab`) are on `main`; the user chose the design on 2026-12-05 ([`DECISIONS.md`](DECISIONS.md)
 PG-10 to PG-12: six half cards, the table, two to a row in wide regions), filed in
 [`design/picks/PICKS.md`](design/picks/PICKS.md). Every stage left is briefed in
 `.claude/scbot/notes/T277/briefs/` and builds from `main` in this order, each landed and reviewed before the next:
-P2, P3, P4a, P4b, P5, P6 (queue task T286); T321 (a server change keeps Selling up) waits for an Architect. The band's
+P3 and PG side by side (round 5b), then P4a, P4b, P5, P6 (queue task T286); phase 1 of UPDATES.md is briefed in `.claude/scbot/notes/UPD1/` (T332, FW4 can start now); T321 (a server change keeps Selling up) waits for an Architect. The band's
 jump rule now needs NAV with the engines on, and item 26 uses it (T292, Dec 5). The flight checklist below is retired: what it asked is read from
 recordings (`scdash.py record --checks`; the user's rule of 2026-12-03).
 

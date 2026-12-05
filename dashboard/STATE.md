@@ -337,7 +337,7 @@ only by an ore table that was read: with `reference/ores.json` missing, `ores` i
 | `place_dropped` | True when the place pick no longer fits: the ore table has no such spot; or the log's location (left or not) has a place key other than the pick's anchor (a log with no location, as a new session after a bed log-in, keeps it); or the stay's docked arrival (`state.stay.docked_t`, a landing made in play: a log-in at a station, a return from the menu and a respawn are not arrivals, so they keep a pick at its anchor's own place) or the last quantum target is later than the pick's `at_event`. A jump through a jump point is no condition: reaching one takes a quantum target. An ore table whose `spots` is not an object holding something judges no spot: the pick is kept and `place_dropped` is false. The service then removes the place, and nothing else, and not while it catches up on a large log; the next message is built without it. |
 | `last_seen` | The place suggestion `{"spot", "name", "text"}` from the service's `hints`, only while `place` is null (stage PR fills the hint; `hints` below says how it is found). `text` is the whole line the page draws, the place's name in it: `"Last seen: Lyria, Nov 30, 7:56 AM"`. It is never used as the place: only a pick made from it is. |
 | `left_out` | How many stored ores were left out of `ores`. |
-| `catalog_rev` | The catalog's `rev` from the service's `hints`, or null (until stage P2). |
+| `catalog_rev` | The catalog's `rev` from the service's `hints` (`GET /api/catalog`, below "The endpoints"), from the first message on; null only when the catalog could not be built. The page fetches the catalog when it has none or its `rev` differs. |
 | `max_ores`, `quality_steps` | 6 and `[600, 700, 800, 900, 950]`: the most ores, and the lowest qualities the page offers besides any. |
 
 **The user block's `picks`** (`data/state.json`, all times ISO 8601 UTC): `{"ores": [{"ore",
@@ -354,9 +354,11 @@ keys: a name of at most 64 characters, an object nested at most 16 deep, at most
 same log line. A carried key never reaches the payload.
 
 **`hints`**: what the service works out beside the build and hands to `board.build(..., hints=)`:
-`{"last_seen": ..., "catalog_rev": ...}`, `catalog_rev` null until stage P2. It is part of the
+`{"last_seen": ..., "catalog_rev": ...}`. It is part of the
 service's rebuild signature (`Service._board_inputs()`), so a changed hint is in the next message
-with no other change. **`last_seen`** (PLAN T277 §4.3, stage PR) is worked out by
+with no other change. **`catalog_rev`** (PLAN T277 §4.4, stage P2) is set once, when the catalog is
+built at the service's start (`Service._build_catalog`, before the first board), and stays for the
+run; null when it could not be built. **`last_seen`** (PLAN T277 §4.3, stage PR) is worked out by
 `service.last_seen` at the service's start and whenever the reader's session is not the one it was
 worked out for (a session start), on the loop's thread outside its lock (`Service._refresh_last_seen`;
 the turn that changes it returns busy, so the next turn sends it). It walks `data/sessions/*.json`
@@ -1160,6 +1162,7 @@ JSON object with exactly the listed fields (an unknown or a missing one is a 400
 | `GET /rig/rig.json` | - | The rig reference's data (`application/json`), written by `tools/regen_cards.py`. |
 | `GET /rig/<name>.png` | - | A diagram, for each view's `image` in `rig.json`. Take the names from `rig.json`; do not write them into the page. |
 | `GET /rig/actions.json` | - | The game's actions list (`application/json; charset=utf-8`), from the data folder (`data/rig/actions.json`, git-ignored, written by `tools/gamedata.py actions`), read from disk at each request, so a list built after the start is served with no restart. A 404 when there is none yet, and for a folder or a file that is a junction, a link or a hard link, or a file over 1 MiB: the rules of `rig.json`. In a replay: the default data folder's list, read-only (above). `actions.state.json` beside it has no route. |
+| `GET /api/catalog` | - | Every ore and every mining spot, worded for the page's ore table and place chooser (PLAN T277 §4.4, stage P2), `application/json; charset=utf-8`: "The catalog" below. Built once per service run, at its start; a table changed while the service runs counts at the next restart. **503** `{"error": "the catalog could not be built: <type>"}` (the exception's type: `TableError` for a `reference/ores.json` that is missing, not JSON, or whose `ores` or `spots` is not an object holding something, as the views' `RefData` reads it) and the message's `picks.catalog_rev` null; **503** `{"error": "the catalog is not built yet"}` in the moment between the server's start and the build, before the first message. |
 | `GET /api/health` | - | `{"program": "scdash", "pid", "started"}` and nothing else. |
 | `GET /api/status` | - | The instance's figures (what `scdash.py status --json` prints under `status`), with `loop` `{last_turn_s, turning, stale_after_s, streams_refused}` (T141: the main loop's last turn, seconds ago; `turning` false exactly while the state stream is ended and refused, the watchdog's verdict, from about 2 s after `last_turn_s` passed `stale_after_s`, 30; `scdash.py open` opens nothing then; `streams_refused`, the streams ended or refused for it since the start; the text form prints `Warning   main loop not turning for N s` only then; answered by the server without the loop's lock, so it answers while the loop is stuck), `session` `{id, game, last_event, events, unreadable, withheld, withheld_tips}` (`withheld`: notices and objectives of a shape that may name a player, not read; `withheld_tips`: tip-shaped ones, never shown), `board` `{view, auto, rule, why, picked, builds, next_change, problems, problem_list}`, `plan` `{path, loaded, notice, updated, run}`, `user` `{read, quick_timers, pick}`, `reference_tables`, (stage 4) `window` `{with_game, close_after_game_minutes, follows_game, opening, own, own_open, close_due, last, last_at, held, launcher, after_quit}`: the window following the game, where `own` is `{pid, name, opened}` of the browser the service started itself (null when it owns none), `own_open` whether that process is still the one it recorded, `close_due` when it asks it to close, `last` its last decision in words, `held` (stage 4b-C) whether a close that is due waits because the terminal is in use, and `launcher` (stage L1, `design/modes/MODES.md` §3) `{seen, running, exited}` in a live instance with `window.close_with_launcher` true, else null: whether this service has seen the RSI Launcher running, whether the last look at the process list found a process of its name (null before the first look; a process of that name that stays, in the tray or after a quit, keeps it true), and when this service last took its exit (ISO time, null if never), and `after_quit` (stage LW, `design/modes/MODES.md` §3b) `{watching, last}`: whether a watch on the RSI Launcher's main window after a game quit runs now (it looks for at most 20 s after a quit read live in the log, and asks that window to close once, with `window.close_launcher_after_quit`), and its last line in words, as `data/service.log` has it after `window: after the quit:` (`"nothing yet"`; `"not in a replay"` in a replay); `status`'s text form does not print it, `theme` `{base, rev, accent, pale, pale_light, appearance, fixed, from}` (`from`: `"flag"` with `--base`, `"config.json"` when the file judged last held an accepted `theme.base`, else `"default"`), `page` `{orientation, from}` (`from`: `"config.json"` when the file judged last held an accepted `page.orientation`, else `"default"`; `status`'s text prints it as `Layout    follow the window (default)`) and `actions`: the `service.actions` block with the record's `result` (`built`, `kept-game`, `failed`), `code` (the builder's exit code, null when none ran to its end) and `took_ms` (the last check's time; for a list kept at this start, those of the build it was made by), or null without a step, and (stage 6b-B) `telemetry` `{enabled, why_off, announced, port, condition, detail, stale_turns, lost, reader}`: the setting (false too when the file's value could not be used or `config.json` could not be read at the start); why no reader was made (`"config"`, `"replay"`, `"no log"`, else null); whether this session's log announced the stream after the game process appeared, and the port it named (null without one); `condition`, one of `off`, `idle` (no game), `not announced`, `no layout` (no program file beside the log, or none of its descriptors), `streaming` (a model, stale included), `waiting`, from the gate and the model, not the socket; `detail`, the service's own fixed words on why, else null (a setting that could not be used; an announcement from before this run of the game; no program file); the turns whose model was stale and the times a model went while the gate stayed open; and `reader`, the reader's own status nested whole (its state, reason, counters and its own `port`; null with no reader). No reading value is in it. Then (stage M2) `rig_input` `{enabled, why_off, running, found, condition, detail, outside}`: the setting (false too when the file's value could not be used or `config.json` could not be read at the start); why no reader was made (`"config"`, `"replay"`, else null); whether its thread runs (only while the game does); `found` `{mtq, ab6}`, true or false each (the MTQ throttle and the AB6 base, by their USB ids; both false while the thread is not running); `condition`, one of `off` (no reader), `idle` (no game), `waiting for the game's joystick list` (stage H1: the game runs, but the log session that began after it appeared has not logged its `Connected joystick` lines yet, so the thread is not started: the game opens its devices first), `starting` (the thread has not looked for the devices yet), `devices not found`, `reading` (one or both found); `detail`, fixed words on why, else null (a setting that could not be used; "the tests' fence: no device is read" under the tests' variable); `outside` (stage H2), how many presses since the service started were made while another window was in front (or with no foreground window, or before the game's process ids were known), each of which made the operator part unknown. No button state, no operator mode and no process id is in it. Since stage R3, while the service's reader has the session recorder's sink (`record.enabled` on), `rig_input` also has `record`, the reader's own `status()["record"]` (`{"MTQ ...": {...}, "AB6 ...": {...}, "errors": n}`: what each device records, its counts only); absent with the switch off. Then (stage R3) `record` `{enabled, why_off, open, file, lines, bytes, dropped, errors, refused, wakeups}`: `enabled` the switch in force; `why_off` null while on, else fixed words: "record.enabled is false in config.json" (the code's default, or switched off), `config.record_setting`'s refused words, or "a replay"; `open` whether a recording is open; `file` the open recording's path, or the last one's (through `shown_path`); `lines`, `bytes` that recording's; `dropped`, `errors`, `refused`, `wakeups` the recorder's own counts, with the service's marks added: `refused` also counts what the service did not keep from a mark of the window or the terminal (a text outside its fixed words, a value that is not a text: a filter working, as the writer counts its own refusals), `errors` also counts a mark that failed. No recorded value is in it (`dashboard/CLAUDE.md`, "The session recorder in the service"). Every path in it (`data_dir`, `python`, `log.path`, `plan.path`) shows the user's profile folder as `%USERPROFILE%`, which keeps the Windows user name out, and so does `window.last` wherever a folder under it stands in the words (`window.hide_home`). |
 | `GET /api/state` | - | The last message, or 503 `{"error": "no state yet"}` before the first one. |
@@ -1317,6 +1320,91 @@ most 1 MB (64 images at most). A plain file is not a junction, a symbolic link o
 reparse point, and has a single name: a hard link is not served either, at the start or at a
 request. A file changed under the same name is served fresh at once; a new or renamed image is
 served only after the service is restarted (`stop`, then `start`).
+
+### The catalog (`GET /api/catalog`)
+
+PLAN T277 §4.4, stage P2, and round 5b, stage P2-fix (`scdash/catalog.py`). Built once per service
+run, at the start of the loop's first read (`Service._build_catalog`, called first in
+`start_reading`), before the first board is built and with the loop's lock free; kept as bytes and
+served as they are. It adds nothing to the event stream but `picks.catalog_rev`. It opens no file of
+its own: everything comes through the views' own `RefData`, from the tables it reads once per run, so
+the table and the cards cannot show two figures for one thing. Where an ore spawns, its share at each
+spot, its mode and one rock's reading come from **the one index** `RefData` makes from the slim ore
+table (the spots' rock mixes, turned around: the same 508 (ore, spot) pairs as the table's `found`
+lists), read through `ore_names`, `ore_spots`, `ore_reading`, `spot_keys`, `spot_info` and `spot_mix`;
+`ore_pick`'s `pickable` and `RefData.mining`'s share read the same index. The best refinery, the best
+price and what an ore crafts come from `best_refinery`, `best_price` and `crafts`. Places are named
+by the service's place table (`LocationNames.place_short`). Measured on 2026-12-05 for the committed
+tables (build 4.10.201.48085), in a fresh process with nothing read yet: 45,784 bytes with this PC's
+price table (43,539 without one); built in 15 to 18 ms; the process's private bytes 1.6 MB higher
+afterwards (2.6 MB when stage P2 read `ores.json` a second time, whole) and its peak working set
+about 1.3 MB higher. Under `tracemalloc` (which slows it to about 75 ms) Python's allocations peak at
+1.44 MB, of which 1.13 MB stays: the price, crafting, refinery and slim ore tables `RefData` keeps for
+the views, and the index (the price and crafting tables are read at the start, not when a view first
+asks for them). Every text is cleaned of control and bidi characters and bounded (a place's name 60
+characters, every other text 60); every figure is a worded string; a crowd-reported figure always
+carries its date, and one whose date cannot be read is left out (null).
+
+A damaged entry of the ore table is left out, never raised, and `RefData.ore_index_skipped()` counts
+it: a spot whose key is not a text of 1 to 60 characters that cleaning and trimming leave as it is,
+or whose value is not an object; an ore whose name is not such a text of 1 to 40 characters, or
+whose value is not an object (a page sends an ore's name and a spot's key back as they are, so a
+longer one is left out, not cut); a rock row (`ship`, `vehicle` or `hand`; any other list is ignored)
+whose ore is not such a name, whose share is not a number from 0 to 1, or whose rock is not a text. A
+signature, scan reading or count of rocks that is not a whole number from 1 to 10**9 is no reading.
+
+```json
+{"schema": 1, "rev": "3f9a1c0d2b4e",
+ "prices_from": "UEX, newest Nov 27", "refine_from": "reports, newest Nov 17",
+ "ores": [
+   {"ore": "Laranite", "pickable": true, "mode": "Ship", "tier": "Rare", "tier_rank": 3,
+    "rock": "3,570", "top": "10,710", "top_rocks": "×3", "spots": 2, "systems": "Pyro, Stanton",
+    "found_text": "2 spots · Pyro, Stanton",
+    "at": {"lyria": {"share": 0.05, "text": "5%"}, "bloom": {"share": 0.1, "text": "10%"}},
+    "refine": {"bonus": "+7%", "at": "ARC-L2", "date": "Oct 24", "value": 7},
+    "sell": {"price": "33,000", "at": "Area 18", "date": "Nov 26", "value": 33000},
+    "crafts": {"count": "41", "kinds": "ship components 22, armor 12, ship weapons 7", "value": 41,
+               "cell": "41 · ship components"}},
+   {"ore": "Hadanite", "pickable": true, "mode": "Hand", "tier": null, "tier_rank": 0,
+    "rock": "3,000", "top": null, "top_rocks": null, "spots": 1, "systems": "Stanton",
+    "found_text": "1 spot · Stanton", "at": {"aberdeen": {"share": 0.2, "text": "20%"}},
+    "refine": null, "sell": {"price": "600,000", "at": "Area 18", "date": "Nov 26", "value": 600000},
+    "crafts": null},
+   {"ore": "Jaclium", "pickable": false, "mode": null, "tier": null, "tier_rank": 0,
+    "rock": null, "top": null, "top_rocks": null, "spots": 0, "systems": null,
+    "found_text": "no spawn record", "at": {}, "refine": null, "sell": null, "crafts": null}],
+ "places": [
+   {"system": "Stanton", "groups": [
+     {"body": "Lyria", "spots": [
+       {"spot": "lyria", "name": "Lyria", "kind": "moon", "ores": "Iron, Quartz, Laranite +2"}]},
+     {"body": null, "spots": [
+       {"spot": "stanton-asteroid-mining-bases", "name": "Asteroid mining bases in Stanton (51)",
+        "kind": "asteroid bases", "ores": "Iron, Copper, Riccite +4"}]}]}]}
+```
+
+(Invented figures in the shapes of the real ones.)
+
+| Key | Notes |
+| --- | --- |
+| `schema`, `rev` | 1; `rev` is 12 hex characters of the SHA-256 of the answer's own bytes with `rev` empty (`catalog.rev_of`), the same as the message's `picks.catalog_rev`. |
+| `prices_from` | `"UEX, newest Nov 27"`: the newest date of the prices shown; null when none is (no price table: `data/reference/prices.json`, git-ignored). |
+| `refine_from` | `"reports, newest Nov 17"`: the newest date of the refinery bonuses shown ("reports", not "crowd reports": some bonuses are terminal readings); null when none is. |
+| `ores` | Every ore of `ores.json` that counts (`RefData.ore_names`: a name of 1 to 40 characters, unchanged by cleaning), in its order. |
+| `ore` | `ores.json`'s own name, as it is, never cut (what `POST /api/picks/ores` takes back). |
+| `pickable` | False exactly for an ore with no spawn record in this build (in no spot's rock mix: `RefData.ore_pick`, the pick route's own rule): six in 4.10.3. True exactly when `at` holds a spot: both come from the one index. |
+| `mode` | `"Ship"`, `"ROC"` or `"Hand"`, from the modes of the ore's entries in the one index (`RefData.ore_reading`; no ore has two in 4.10.3; were there two, Ship before ROC before Hand); null for an ore that cannot be picked. |
+| `tier`, `tier_rank` | `ores.json`'s tier (Common to Legendary, ship ores only) and 1 to 5 for sorting; null and 0 for an ore with none, and for one that cannot be picked. |
+| `rock` | One rock's or deposit's reading (its signature), worded: a ship ore's ship rock (as for `top`); for a hand or ROC ore, the signature most of its spawn entries' rocks have, the smallest on a tie, else any rock's of that mode. Null for an ore that cannot be picked. |
+| `top`, `top_rocks` | The most likely cluster's reading and its rocks, `"×3"`: the cluster size with the highest chance in the ship rock's own cluster preset (its asteroid rock, else any ship rock), the fewest rocks on a tie. Null for hand and ROC ores (no cluster rule) and for one that cannot be picked. |
+| `at` | Each spot where the ore spawns (`RefData.ore_spots`, in the table's spot order) -> `{"share": 0 to 1, "text": "28%"}` (rounded). An ore that two of a spot's rock mixes list (three at Terminus in 4.10.3) has its larger share there, and so has the Mining view's card (`RefData.mining` reads the same index): Titanium at Terminus is 28% in both. The page reads `at[<the effective spot>]` for its Here column. |
+| `spots`, `systems` | How many keys `at` has, and their systems A to Z joined by ", " (null with none). |
+| `found_text` | The Found cell as drawn: `"5 spots · Pyro, Stanton"`, `"1 spot · Stanton"`, `"no spawn record"` for an ore that cannot be picked. |
+| `refine` | The best dated bonus anywhere (`RefData.best_refinery`): `{"bonus": "+7%", "at" (the station's short name), "date", "value" (the number, for sorting)}`, or null. |
+| `sell` | The best dated price anywhere for the refined commodity (`ores.json`'s `refined`; `RefData.best_price`): `{"price": "33,000", "at" (the place's short name), "date", "value"}`, or null (always null with no price table). |
+| `crafts` | `RefData.crafts(ore)` (`{"count", "kinds", "value"}`, from `reference/crafting.json`) with `cell`, the Crafts cell as drawn: the count, " · ", and the first kind's name without its count (`"41 · ship components"`), the count alone when no kind is named. Null when the table is missing or has no entry for the ore. |
+| `places` | The spots that count by system (Stanton, Pyro, Nyx, then any other A to Z), then by group (`body`): the table's `body`, A to Z, and null (last) for a spot whose `body` is null or is the name of a belt (Nyx's five spots are one null group in 4.10.3); each group's planet or moon first, then by name. Stage PG groups by planet. |
+| `spot`, `name`, `kind` | The spot's key (what `POST /api/picks/place` takes back), its name and its kind as `ores.json` gives them. |
+| `ores` (of a spot) | Its three most common ship ores by share, and how many more: `"Iron, Quartz, Laranite +2"`; null when it has none. |
 
 ## The terminal
 
