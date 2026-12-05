@@ -8,6 +8,12 @@ that hold it and everything in the data that hands those pools out (contracts, e
 index per resource (what each ore is for) and one per display name (what a "Received Blueprint:
 <name>" line in Game.log points to). The shape is described field by field in SHAPE below.
 
+Its `dashboard` command writes dashboard/reference/crafting.json (tracked) for the side-screen dashboard:
+per ore, how many of the game's player blueprints take it, of which kinds, the stats its quality moves and
+the items that take the most of it, a slim extract of the same catalog built in memory. It never reads the
+SCMDB extract, so the tracked table is game data alone and the same on a clone with no gameplan/ folder.
+The table's fields are described in its own _meta.lookup (CRAFTING_LOOKUP below).
+
 Read-only sources: Data\\Game2.dcb and the English global.ini inside Data.p4k (through the DataCore
 reader of dashboard/reference/build_reference.py), dashboard/reference/ores.json (only to name ores
 the way the dashboard does), and optionally gameplan/data/ref/scmdb.json, an extract this script's
@@ -21,8 +27,13 @@ Usage (from the project root):
                                                        (merged-*.json and crafting_blueprints-*.json
                                                        saved in DIR), write the extract that `build`
                                                        reads, and print the differences
-Options: --p4k PATH (Data.p4k elsewhere), --out FILE, --ores FILE, --scmdb FILE (an extract),
---fixture FILE (an invented record set instead of the game; the tests use it).
+    python tools/gameplan_catalog.py dashboard        write dashboard/reference/crafting.json
+    python tools/gameplan_catalog.py dashboard --check   build in memory; exit 0 when the table is current,
+                                                       1 when it would change (writes nothing)
+Options: --p4k PATH (Data.p4k elsewhere), --out FILE, --ores FILE, --scmdb FILE (an extract; not for
+`dashboard`), --fixture FILE (an invented record set instead of the game; the tests use it).
+After a game patch: python dashboard/reference/build_reference.py first (ores are named from its ores.json),
+then `build` and `dashboard`.
 
 A run that changes nothing keeps the old `generated` date, so two runs on one build give identical
 bytes. Every file is written through a temporary file beside it and a rename; a run sweeps only the
@@ -1251,6 +1262,146 @@ def cmd_build(args):
     return 0
 
 
+# =========================================================================== the dashboard's crafting table
+# `dashboard` writes dashboard/reference/crafting.json (tracked): what each ore crafts, as a slim extract of
+# the catalog's `resources` index, for the dashboard's ore table and Mining cards (plan T277 §4.10). It builds
+# the same catalog `build` does, in memory, but never with the SCMDB extract: a tracked table of game data
+# must not vary with a git-ignored community file (the extract changes pool awards only, nothing here).
+CRAFTING_FILE = ROOT / 'dashboard' / 'reference' / 'crafting.json'
+# The game stores no label for a blueprint category (NOTES); these are the dashboard's words for the
+# category records. A category with no word keeps its record name and is listed in _meta.unmapped_kinds.
+KIND_WORDS = {'FPSArmours': 'armor', 'FPSWeapons': 'personal weapons'}
+KIND_PATTERNS = ((re.compile(r'VehicleWeaponsS[0-9]+'), 'ship weapons'),
+                 (re.compile(r'VehicleComponentS[0-9]+'), 'ship components'))
+CRAFTING_STATS = 4                     # stat labels kept per ore
+CRAFTING_TOP = 3                       # items kept per ore
+CRAFTING_LOOKUP = (
+    "Keyed by the ore's name as dashboard/reference/ores.json has it. Per ore, over the game's player "
+    "blueprints (class player) with a recipe slot that takes it: blueprints = how many distinct blueprints; "
+    "kinds = how many of them per kind, the most first (a word for the blueprint's category record, the record "
+    "name where there is none: listed in unmapped_kinds); stats = up to four stat labels the ore's quality "
+    "moves, the one the most of the blueprints move first; no_effect = how many of the blueprints take the ore "
+    "in a slot where its quality moves nothing; top = up to three distinct items that take the most of it, by "
+    "amount, then item name ({item, slot, amount, unit}; an item that takes it in several slots is named once, "
+    "with its largest amount; an item with no name, or only one made from its record, is left out; unit SCU, "
+    "or count for items such as "
+    "hand-mined gems). An ore no player blueprint takes has no entry. A resource no ore of ores.json names "
+    "is listed in not_ores and left out.")
+
+
+def kind_word(category):
+    """The dashboard's word for a category record, and whether it has one ('FPSArmours' -> ('armor', True);
+    an unknown 'FPSGadgets' -> ('FPSGadgets', False))."""
+    if category in KIND_WORDS:
+        return KIND_WORDS[category], True
+    for pat, word in KIND_PATTERNS:
+        if category and pat.fullmatch(category):
+            return word, True
+    return category or '', False
+
+
+def ore_names_hash(ores):
+    """The hash of what the crafting table takes from ores.json: each ore's name and its resource record
+    (the pairs that name a resource's ore), so a change elsewhere in ores.json leaves the table current."""
+    pairs = sorted([k, (v or {}).get('resource')] for k, v in ores.items())
+    return hashlib.sha256(json.dumps(pairs, ensure_ascii=False).encode('utf-8')).hexdigest()[:12]
+
+
+def crafting_table(catalog, ores):
+    """The slim per-ore table of a built catalog (the doc Builder.build returns), in the shape of
+    dashboard/reference/crafting.json. `catalog` is only read, never changed."""
+    blueprints = catalog['blueprints']
+    by_ore, not_ores = defaultdict(list), []
+    for rk, r in catalog['resources'].items():
+        if r.get('ore') is None:
+            not_ores.append(rk)
+            continue
+        by_ore[r['ore']].extend(u for u in r['uses'] if u['class'] == 'player')
+    table, unmapped, n_uses = {}, set(), 0
+    for ore in sorted(by_ore, key=lambda s: (s.lower(), s)):
+        uses = by_ore[ore]
+        if not uses:
+            continue
+        n_uses += len(uses)
+        per_bp = defaultdict(list)
+        for u in uses:
+            per_bp[u['blueprint']].append(u)
+        kinds, stats, no_effect = Counter(), Counter(), 0
+        for bp, lst in per_bp.items():
+            word, known = kind_word(blueprints[bp]['category'])
+            if not known:
+                unmapped.add(word)
+            kinds[word] += 1
+            for label in sorted({s for u in lst for s in u['stats']}):
+                stats[label] += 1
+            if any(not u['stats'] for u in lst):
+                no_effect += 1
+        best = {}                                   # item name -> its use with the largest amount
+        for u in uses:
+            a = u['amount']
+            if not u['item'] or not isinstance(a, (int, float)) or isinstance(a, bool):
+                continue                            # an item with no name is never in top (plan round 4),
+            if (blueprints[u['blueprint']].get('item') or {}).get('name_src') == 'record':
+                continue                            # nor one whose name is made from its record (no English name)
+            b = best.get(u['item'])
+            if b is None or (-a, u['slot'] or '') < (-b['amount'], b['slot'] or ''):
+                best[u['item']] = u
+        top = sorted(best.values(), key=lambda u: (-u['amount'], u['item']))[:CRAFTING_TOP]
+        table[ore] = {'blueprints': len(per_bp),
+                      'kinds': [{'kind': k, 'count': n} for k, n in sorted(kinds.items(), key=lambda kv: (-kv[1], kv[0]))],
+                      'stats': [s for s, n in sorted(stats.items(), key=lambda kv: (-kv[1], kv[0]))][:CRAFTING_STATS],
+                      'no_effect': no_effect,
+                      'top': [{'item': u['item'], 'slot': u['slot'], 'amount': u['amount'], 'unit': u['unit']}
+                              for u in top]}
+    meta = {'build': catalog['_meta']['build'], 'change': catalog['_meta']['change'], 'generated': TODAY,
+            'generator': GENERATOR_HASH, 'inputs': ore_names_hash(ores),
+            'generated_by': 'tools/gameplan_catalog.py dashboard (do not edit by hand)',
+            'lookup': CRAFTING_LOOKUP,
+            'counts': {'ores': len(table), 'uses': n_uses},
+            'unmapped_kinds': sorted(unmapped), 'not_ores': sorted(not_ores)}
+    return {'_meta': meta, 'ores': table}
+
+
+def make_crafting(args):
+    """The crafting table, built from the game (or --fixture) and ores.json alone: no SCMDB extract."""
+    ores_doc = load_json(args.ores, 'ores table')
+    if ores_doc is None:
+        sys.exit('ores table not found: %s (every ore name comes from it; pass --ores <path>)' % args.ores)
+    ores = ores_doc.get('ores') or {}
+    src = open_source(args)
+    try:
+        catalog = Builder(src, ores, {}).build()
+    finally:
+        src.close()
+    return crafting_table(catalog, ores)
+
+
+def cmd_dashboard(args):
+    out = Path(args.out)
+    if not args.check:
+        sweep_temps(out)
+    doc = make_crafting(args)
+    old = out.read_text(encoding='utf-8') if out.exists() else None
+    text = keep_date(doc, old)
+    m = doc['_meta']
+    print('  %d ores, %d uses by player blueprints; resources that are no ore: %s'
+          % (m['counts']['ores'], m['counts']['uses'], ', '.join(m['not_ores']) or 'none'))
+    if m['unmapped_kinds']:
+        print('  categories with no word in KIND_WORDS (kept as record names): %s' % ', '.join(m['unmapped_kinds']))
+    if args.check:
+        if old == text:
+            print('--check: %s is up to date' % out)
+            return 0
+        print('--check: %s would change' % out)
+        return 1
+    if old == text:
+        print('  %s unchanged (%d bytes)' % (out, len(text.encode('utf-8'))))
+        return 0
+    write_atomic(out, text)
+    print('  %s written (%d bytes)' % (out, len(text.encode('utf-8'))))
+    return 0
+
+
 # =========================================================================== SCMDB comparison
 def _newest(folder, prefix):
     found = sorted(Path(folder).glob(prefix + '*.json'))
@@ -1411,6 +1562,12 @@ def parse_args(argv=None):
             p.add_argument('--fetched', help='the date the snapshot was fetched (default: its file date)')
             p.add_argument('--report', help='also write the differences to this file')
             p.add_argument('--out-extract', default=str(SCMDB_FILE))
+    p = sub.add_parser('dashboard', help='write the dashboard\'s crafting table (never reads the SCMDB extract)')
+    p.add_argument('--p4k', type=Path, default=default_p4k())
+    p.add_argument('--ores', default=str(ORES_FILE))
+    p.add_argument('--fixture', help='an invented record set instead of the game (for the tests)')
+    p.add_argument('--check', action='store_true', help='write nothing')
+    p.add_argument('--out', default=str(CRAFTING_FILE))
     return ap.parse_args(argv)
 
 
@@ -1418,6 +1575,8 @@ def main(argv=None):
     args = parse_args(argv)
     if args.cmd == 'build':
         return cmd_build(args)
+    if args.cmd == 'dashboard':
+        return cmd_dashboard(args)
     return cmd_scmdb(args)
 
 

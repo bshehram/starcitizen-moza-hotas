@@ -1282,5 +1282,342 @@ class CardTablesInTheHash(unittest.TestCase):
         self.assertLessEqual({k for r in rows for j in r.get('Jobs') or [] for k in j}, set(self.br.JOB_FIELDS))
 
 
+# ====================================================================== crafting (plan T277 §4.10)
+CRAFTING_META = ['build', 'change', 'generated', 'generator', 'inputs', 'generated_by', 'lookup', 'counts',
+                 'unmapped_kinds', 'not_ores']
+BLUEPRINTS = ROOT / 'gameplan' / 'data' / 'ref' / 'blueprints.json'     # git-ignored: on this PC only
+
+
+def import_catalog():
+    """tools/gameplan_catalog.py, the table's writer (standard library only; its game reader loads on use)."""
+    tools = str(ROOT / 'tools')
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    import gameplan_catalog
+    return gameplan_catalog
+
+
+class Crafting(unittest.TestCase):
+    """crafting.json, written by python tools/gameplan_catalog.py dashboard (Data.p4k, about 25 s): its
+    shape, and that it was built from today's ore names and the same build as the other tables, checked
+    with no run of the writer."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = load('crafting.json')                     # raises on duplicate or empty keys
+        cls.ores = load('ores.json')
+
+    def test_meta(self):
+        m = self.doc['_meta']
+        self.assertEqual(list(m), CRAFTING_META)
+        self.assertEqual(list(self.doc), ['_meta', 'ores'])
+        self.assertRegex(m['generated'], DATE_RE)
+        self.assertRegex(m['generator'], r'^[0-9a-f]{12}$')
+        self.assertIn('tools/gameplan_catalog.py dashboard', m['generated_by'])
+        self.assertEqual(m['counts']['ores'], len(self.doc['ores']))
+        self.assertGreaterEqual(m['counts']['uses'], sum(e['blueprints'] for e in self.doc['ores'].values()))
+
+    def test_same_build_as_the_ore_table(self):
+        """After a patch, ores.json is rebuilt first; this fails until the crafting table follows it."""
+        om, cm = self.ores['_meta'], self.doc['_meta']
+        self.assertEqual((cm['build'], cm['change']), (om['build'], om['change']),
+                         'run python tools/gameplan_catalog.py dashboard (game closed) and commit crafting.json')
+
+    def test_built_from_todays_ore_names(self):
+        want = import_catalog().ore_names_hash(self.ores['ores'])
+        self.assertEqual(self.doc['_meta']['inputs'], want,
+                         "ores.json's ore names or resources changed: run python tools/gameplan_catalog.py dashboard")
+
+    def test_every_category_has_a_word(self):
+        """A category record with no word in KIND_WORDS (tools/gameplan_catalog.py) shows its record name
+        on the page: add the word, then rebuild the table."""
+        self.assertEqual(self.doc['_meta']['unmapped_kinds'], [])
+
+    def test_entries(self):
+        for ore, e in self.doc['ores'].items():
+            with self.subTest(ore=ore):
+                self.assertIn(ore, self.ores['ores'], 'keyed by the ore names of ores.json')
+                self.assertEqual(list(e), ['blueprints', 'kinds', 'stats', 'no_effect', 'top'])
+                self.assertIsInstance(e['blueprints'], int)
+                self.assertGreater(e['blueprints'], 0)
+                counts = [k['count'] for k in e['kinds']]
+                self.assertEqual(sum(counts), e['blueprints'], 'each blueprint has one kind')
+                self.assertEqual(counts, sorted(counts, reverse=True))
+                self.assertTrue(all(set(k) == {'kind', 'count'} and k['kind'] for k in e['kinds']))
+                self.assertLessEqual(len(e['stats']), 4)
+                self.assertEqual(len(e['stats']), len(set(e['stats'])))
+                self.assertTrue(0 <= e['no_effect'] <= e['blueprints'])
+                self.assertLessEqual(len(e['top']), 3)
+                items = [t['item'] for t in e['top']]
+                self.assertEqual(len(items), len(set(items)), 'top never names an item twice')
+                self.assertEqual(e['top'], sorted(e['top'], key=lambda t: (-t['amount'], t['item'])))
+                for t in e['top']:
+                    self.assertEqual(set(t), {'item', 'slot', 'amount', 'unit'})
+                    self.assertIn(t['unit'], ('SCU', 'count'))
+                    self.assertGreater(t['amount'], 0)
+        self.assertFalse(set(self.doc['_meta']['not_ores']) & set(self.doc['ores']))
+
+    def test_this_build(self):
+        """Figures of build 4.10.201.48085, read on 2026-12-05 (T284) [game, through the writer]."""
+        if (self.doc['_meta']['build'], self.doc['_meta']['change']) != BUILD:
+            self.skipTest('the figures are of build %s' % BUILD[0])
+        o = self.doc['ores']
+        self.assertEqual(self.doc['_meta']['counts'], {'ores': 36, 'uses': 4341})
+        self.assertEqual(self.doc['_meta']['not_ores'], ['YormandiEye'])
+        self.assertEqual((o['Aslarite']['blueprints'], o['Quantainium']['blueprints']), (872, 3))
+        self.assertEqual(sorted(set(self.ores['ores']) - set(o)), ['Carinite (Pure)', 'Jaclium', 'Vlk Limpet'])
+
+    def test_blueprints_match_the_catalog(self):
+        """Each ore's count agrees with its resources' player_blueprints in gameplan/data/ref/blueprints.json,
+        the game plan's catalog, when that git-ignored file is on this PC and of the same build (equal for
+        one resource; see catalog_disagreements for several)."""
+        try:
+            with open(BLUEPRINTS, encoding='utf-8') as f:
+                cat = json.load(f)
+        except (OSError, ValueError):
+            self.skipTest('no readable gameplan/data/ref/blueprints.json (git-ignored)')
+        cm = cat.get('_meta') or {}
+        if (cm.get('build'), cm.get('change')) != (self.doc['_meta']['build'], self.doc['_meta']['change']):
+            self.skipTest('blueprints.json is of another build')
+        self.assertEqual(catalog_disagreements(self.doc['ores'], cat), {})
+
+    def test_the_catalog_comparison_counts_an_ore_with_two_resources_once(self):
+        """Plan T277 §4.10 round 4: the table merges an ore's resources and counts each blueprint once, so
+        for an ore with several resources its count lies between the largest per-resource count and
+        their sum (the catalog does not give the distinct count); for one resource it is equal."""
+        cat = {'resources': {'R1': {'ore': 'Twoite', 'player_blueprints': 4}, 'R2': {'ore': 'Twoite', 'player_blueprints': 1},
+                             'R3': {'ore': 'Oneite', 'player_blueprints': 2}, 'R4': {'ore': None, 'player_blueprints': 9}}}
+        self.assertEqual(catalog_disagreements({'Twoite': {'blueprints': 4}, 'Oneite': {'blueprints': 2}}, cat), {})
+        self.assertEqual(catalog_disagreements({'Twoite': {'blueprints': 5}, 'Oneite': {'blueprints': 2}}, cat), {})
+        self.assertEqual(catalog_disagreements({'Twoite': {'blueprints': 3}, 'Oneite': {'blueprints': 3}}, cat),
+                         {'Twoite': (3, [4, 1]), 'Oneite': (3, [2])})
+        self.assertEqual(catalog_disagreements({'Twoite': {'blueprints': 6}}, cat), {'Twoite': (6, [4, 1]), 'Oneite': (None, [2])})
+        self.assertEqual(catalog_disagreements({'Twoite': {'blueprints': 4}, 'Oneite': {'blueprints': 2},
+                                                'Extraite': {'blueprints': 1}}, cat), {'Extraite': (1, [])})
+
+
+def catalog_disagreements(table_ores, catalog):
+    """The ores whose count in the crafting table disagrees with the game plan's catalog, as
+    {ore: (the table's count, the catalog's per-resource player_blueprints)}: equal for an ore with one
+    resource; between the largest and the sum for an ore with several (merged in the table)."""
+    per_ore = {}
+    for r in catalog['resources'].values():
+        if r.get('ore') and r['player_blueprints']:
+            per_ore.setdefault(r['ore'], []).append(r['player_blueprints'])
+    bad = {}
+    for ore in sorted(set(per_ore) | set(table_ores)):
+        n, counts = (table_ores.get(ore) or {}).get('blueprints'), per_ore.get(ore, [])
+        if not counts or not isinstance(n, int):
+            ok = False
+        elif len(counts) == 1:
+            ok = n == counts[0]
+        else:
+            ok = max(counts) <= n <= sum(counts)
+        if not ok:
+            bad[ore] = (n, counts)
+    return bad
+
+
+class CraftingLookup(unittest.TestCase):
+    """NP-R30: RefData.crafts words the table as plan T277 §4.10 says, on an invented table."""
+
+    TABLE = {
+        '_meta': {'build': '0.0.0.1', 'lookup': 'invented'},
+        'ores': {
+            'Laranite': {'blueprints': 41, 'kinds': [{'kind': 'ship components', 'count': 22}, {'kind': 'armor', 'count': 12},
+                                                     {'kind': 'ship weapons', 'count': 7}],
+                         'stats': ['Integrity', 'Cooling'], 'no_effect': 3,
+                         'top': [{'item': 'Omnisky XII Cannon', 'slot': 'Frame', 'amount': 2.08, 'unit': 'SCU'},
+                                 {'item': 'Other Thing', 'slot': 'Frame', 'amount': 1, 'unit': 'SCU'}]},
+            'Gemite': {'blueprints': 2, 'kinds': [{'kind': 'personal weapons', 'count': 2}], 'stats': ['Impact Force'],
+                       'no_effect': 0, 'top': [{'item': 'Gem Rifle', 'slot': 'Stone', 'amount': 7, 'unit': 'count'}]},
+            'Onegem': {'blueprints': 1, 'kinds': [{'kind': 'armor', 'count': 1}], 'stats': [], 'no_effect': 1,
+                       'top': [{'item': 'Gem Hat', 'slot': 'Stone', 'amount': 1, 'unit': 'count'}]},
+            'Manykind': {'blueprints': 10, 'kinds': [{'kind': 'kind with a rather long name number %d' % i, 'count': 5 - i}
+                                                    for i in range(1, 5)] + [{'kind': 'armor', 'count': 0}],
+                         'stats': ['Stat %02d with a long label' % i for i in range(4)], 'no_effect': 0,
+                         'top': [{'item': 'Very long item name ' * 6, 'slot': 'S', 'amount': 15.0, 'unit': 'SCU'}]},
+            'Bare': {'blueprints': 3, 'kinds': [{'kind': 'armor', 'count': 3}], 'stats': [], 'no_effect': 3, 'top': []},
+            'Fourkind': {'blueprints': 10, 'kinds': [{'kind': k, 'count': n} for k, n in (('a', 4), ('b', 3), ('c', 2), ('d', 1))],
+                         'stats': ['S'], 'no_effect': 0, 'top': []},
+        }}
+
+    def setUp(self):
+        sys.path.insert(0, str(REF.parent))
+        from scdash import refdata
+        self.refdata = refdata
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        (self.dir / 'crafting.json').write_text(json.dumps(self.TABLE), encoding='utf-8')
+        self.r = refdata.RefData(self.dir)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_the_catalog_row(self):
+        self.assertEqual(self.r.crafts('Laranite'), {'count': '41', 'kinds': 'ship components 22, armor 12, ship weapons 7',
+                                                     'value': 41})
+
+    def test_the_card(self):
+        self.assertEqual(self.r.crafts('Laranite', card=True),
+                         {'count': '41', 'kinds': 'ship components 22, armor 12, ship weapons 7',
+                          'stats': 'Quality moves Integrity, Cooling', 'top': 'Most: Omnisky XII Cannon, 2.08 SCU'})
+        self.assertEqual(self.r.crafts('Gemite', card=True)['top'], 'Most: Gem Rifle, 7 pieces')
+        self.assertEqual(self.r.crafts('Onegem', card=True)['top'], 'Most: Gem Hat, 1 piece')
+        self.assertIsNone(self.r.crafts('Onegem', card=True)['stats'], 'no stat moved: no line')
+        bare = self.r.crafts('Bare', card=True)
+        self.assertEqual((bare['count'], bare['stats'], bare['top']), ('3', None, None))
+
+    def test_bounds(self):
+        c = self.r.crafts('Manykind', card=True)
+        self.assertLessEqual(len(c['kinds']), 80)
+        self.assertTrue(c['kinds'].endswith('…'))
+        self.assertTrue(c['kinds'].startswith('kind with a rather long name number 1 4, kind with'))
+        self.assertNotIn('number 4', c['kinds'], 'three kinds at most')
+        self.assertEqual(self.r.crafts('Laranite')['kinds'].count(','), 2)
+        self.assertEqual(self.r.crafts('Fourkind')['kinds'], 'a 4, b 3, c 2', 'three kinds at most')
+        for k in ('stats', 'top'):
+            self.assertLessEqual(len(c[k]), 80, k)
+        self.assertTrue(c['top'].startswith('Most: Very long item name'))
+        self.assertTrue(c['top'].endswith('…, 15 SCU'), c['top'])
+
+    def test_amounts(self):
+        a = self.refdata._amount_text
+        self.assertEqual([a(2.08, 'SCU'), a(15.0, 'SCU'), a(0.04, 'SCU'), a(495, 'count'), a(1, 'count'),
+                          a(0.00005, 'SCU'), a(1234.5, 'SCU')],
+                         ['2.08 SCU', '15 SCU', '0.04 SCU', '495 pieces', '1 piece', '0.00005 SCU', '1234.5 SCU'])
+
+    def test_null_for_an_ore_the_table_lacks_and_names_as_the_plan_writes_them(self):
+        self.assertIsNone(self.r.crafts('Jaclium'))
+        self.assertIsNone(self.r.crafts(''))
+        self.assertIsNone(self.r.crafts(None))
+        self.assertEqual(self.r.crafts('laranite'), self.r.crafts('Laranite'))
+        self.assertEqual(self.r.loaded, ['crafting'])
+
+    def test_null_for_a_missing_or_unreadable_table(self):
+        missing = self.refdata.RefData(self.dir / 'no such folder')
+        self.assertIsNone(missing.crafts('Laranite'))
+        self.assertIsNone(missing.crafts('Laranite', card=True))
+        self.assertEqual(missing.loaded, ['crafting (missing)'])
+        (self.dir / 'crafting.json').write_text('{"ores": {"Laranite": ', encoding='utf-8')
+        broken = self.refdata.RefData(self.dir)
+        self.assertIsNone(broken.crafts('Laranite'))
+        self.assertEqual(broken.loaded, ['crafting (missing)'])
+        (self.dir / 'crafting.json').write_text('[1, 2]', encoding='utf-8')
+        self.assertIsNone(self.refdata.RefData(self.dir).crafts('Laranite'))
+
+    def test_read_once_and_a_new_dict_each_call(self):
+        for card in (False, True):
+            with self.subTest(card=card):
+                a = self.r.crafts('Laranite', card=card)
+                a['count'] = 'changed'
+                b = self.r.crafts('Laranite', card=card)
+                self.assertIsNot(b, a)
+                self.assertEqual(b['count'], '41')
+        self.r.crafts('Gemite')
+        self.assertEqual(self.r.loaded, ['crafting'])
+
+    # -- review T288 F1, F2 and plan T277 §4.10 round 4: a malformed table gives null, never an error
+    @staticmethod
+    def _row(**kw):
+        d = {'blueprints': 5, 'kinds': [{'kind': 'armor', 'count': 5}], 'stats': ['Integrity'], 'no_effect': 0,
+             'top': [{'item': 'Thing', 'slot': 'S', 'amount': 2.08, 'unit': 'SCU'}]}
+        d.update(kw)
+        return d
+
+    @staticmethod
+    def _top(item='Thing', amount=2.08, unit='SCU'):
+        return [{'item': item, 'slot': 'S', 'amount': amount, 'unit': unit}]
+
+    def _answers(self, entries):
+        """Each entry's (catalog row, card) from a table of these entries; asserts nothing raises."""
+        (self.dir / 'crafting.json').write_text(json.dumps({'_meta': {}, 'ores': entries}), encoding='utf-8')
+        r = self.refdata.RefData(self.dir)
+        return {name: (r.crafts(name), r.crafts(name, card=True)) for name in entries}
+
+    def _assert_top_null(self, entries):
+        for name, (row, card) in self._answers(entries).items():
+            with self.subTest(entry=name):
+                self.assertEqual(row, {'count': '5', 'kinds': 'armor 5', 'value': 5}, 'the rest stands')
+                self.assertIsNone(card['top'])
+                self.assertEqual(card['stats'], 'Quality moves Integrity')
+
+    def test_a_top_item_that_is_no_name_makes_top_null(self):
+        self._assert_top_null({'number': self._row(top=self._top(item=7)), 'bool': self._row(top=self._top(item=True)),
+                               'list': self._row(top=self._top(item=['a'])), 'empty': self._row(top=self._top(item='')),
+                               'second_row_bad': self._row(top=self._top() + self._top(item=None))})
+
+    def test_an_amount_that_is_no_finite_number_above_0_makes_top_null(self):
+        self._assert_top_null({'inf': self._row(top=self._top(amount=float('inf'))),
+                               'nan': self._row(top=self._top(amount=float('nan'))),
+                               'zero': self._row(top=self._top(amount=0)), 'negative': self._row(top=self._top(amount=-3)),
+                               'bool': self._row(top=self._top(amount=True)), 'text': self._row(top=self._top(amount='2'))})
+
+    def test_a_unit_other_than_scu_or_count_makes_top_null(self):
+        self._assert_top_null({'hundred': self._row(top=self._top(unit='u' * 100)), 'kg': self._row(top=self._top(unit='kg')),
+                               'number': self._row(top=self._top(unit=1)),
+                               'no_unit': self._row(top=[{'item': 'Thing', 'slot': 'S', 'amount': 2}]),
+                               'not_a_list': self._row(top='Thing')})
+
+    def test_a_huge_amount_is_worded_inside_its_bound(self):
+        a = self._answers({'big': self._row(top=self._top(item='i' * 200, amount=1e300)),
+                           'big_int': self._row(top=self._top(amount=10 ** 200, unit='count'))})
+        self.assertTrue(a['big'][1]['top'].endswith('…, 1e+300 SCU'), a['big'][1]['top'])
+        self.assertLessEqual(len(a['big'][1]['top']), 80)
+        self.assertEqual(a['big_int'][1]['top'], 'Most: Thing, 1e+200 pieces')
+
+    def test_a_count_that_is_no_whole_number_from_0_to_99999_makes_the_ore_null(self):
+        entries = {'huge': self._row(blueprints=10 ** 200), 'over': self._row(blueprints=100000),
+                   'negative': self._row(blueprints=-4), 'bool': self._row(blueprints=True),
+                   'float': self._row(blueprints=5.0), 'kind_huge': self._row(kinds=[{'kind': 'armor', 'count': 10 ** 200}]),
+                   'kind_negative': self._row(kinds=[{'kind': 'armor', 'count': -5}]),
+                   'kind_unnamed': self._row(kinds=[{'kind': '', 'count': 5}]), 'kinds_text': self._row(kinds='armor'),
+                   'kinds_dict': self._row(kinds={'kind': 'armor', 'count': 5}), 'row_is_list': [1, 2]}
+        for name, (row, card) in self._answers(entries).items():
+            with self.subTest(entry=name):
+                self.assertIsNone(row)
+                self.assertIsNone(card)
+        edge = self._answers({'zero': self._row(blueprints=0), 'max': self._row(blueprints=99999)})
+        self.assertEqual((edge['zero'][0]['count'], edge['max'][0]['count']), ('0', '99999'))
+
+    def test_stats_of_the_wrong_shape_make_stats_null(self):
+        a = self._answers({'text': self._row(stats='Integrity'), 'number': self._row(stats=[3]),
+                           'missing': {k: v for k, v in self._row().items() if k != 'stats'}})
+        for name, (row, card) in a.items():
+            with self.subTest(entry=name):
+                self.assertIsNone(card['stats'])
+                self.assertEqual(card['top'], 'Most: Thing, 2.08 SCU')
+
+    def test_every_worded_line_stays_inside_its_bound(self):
+        """kinds and top within 80 characters whatever the names, and when the room for the item is 0 or
+        less; the cut itself gives nothing at a width under 1."""
+        big = {'blueprints': 99999, 'kinds': [{'kind': 'k' * 10000, 'count': 99999}] * 3,
+               'stats': ['s' * 10000] * 4, 'no_effect': 0,
+               'top': [{'item': 'i' * 10000, 'slot': 'S', 'amount': 9999999.5, 'unit': 'SCU'}]}
+        row, card = self._answers({'Big': big})['Big']
+        for k, v in list(row.items()) + list(card.items()):
+            if isinstance(v, str):
+                self.assertLessEqual(len(v), 80, k)
+        self.assertTrue(card['top'].endswith('…, 9999999.5 SCU'), card['top'])
+        cut = self.refdata._cut_line
+        self.assertEqual((cut('abc', 0), cut('abc', -5), cut('abc', 1), cut('abc', 3)), ('', '', '…', 'abc'))
+        with mock.patch.object(self.refdata, 'CRAFT_TEXT', 10):            # no room left for the item at all
+            c = self.refdata.RefData(self.dir).crafts('Big', card=True)
+        self.assertLessEqual(len(c['top']), 10)
+        self.assertLessEqual(len(c['kinds']), 10)
+        self.assertEqual(self.refdata._amount_text(1e-7, 'SCU'), '0.0000001 SCU')
+        self.assertEqual(self.refdata._amount_text(1e-12, 'SCU'), '1e-12 SCU')
+
+    def test_the_committed_table(self):
+        doc = load('crafting.json')
+        r = self.refdata.RefData(REF)
+        for ore, e in doc['ores'].items():
+            with self.subTest(ore=ore):
+                c = r.crafts(ore, card=True)
+                self.assertEqual((c['count'], r.crafts(ore)['value']), (str(e['blueprints']), e['blueprints']))
+                for k in ('kinds', 'stats', 'top'):
+                    self.assertTrue(c[k] is None or len(c[k]) <= 80, k)
+
+
 if __name__ == '__main__':
     unittest.main()

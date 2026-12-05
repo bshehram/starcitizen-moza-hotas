@@ -13,6 +13,8 @@ the Salvage view, to find its spot), salvage for the two views' scan readings li
 missing or unreadable file gives an empty table and the answers say so ("no table"); nothing
 here raises.
 
+crafting.json (what an ore crafts; tools/gameplan_catalog.py dashboard) is read at the first `crafts()`.
+
 The lookups follow each table's `_meta.lookup` text exactly; `contract()` quotes the order.
 """
 import json
@@ -185,6 +187,72 @@ def _salvage_hook(d):
     if "sizes" in d and "clustering" in d:                                    # a cluster preset
         return None
     return d
+
+
+# ---------------------------------------------------------------------------- crafting (plan T277 §4.10)
+
+CRAFT_KINDS = 3                    # kinds named in the worded `kinds`
+CRAFT_TEXT = 80                    # longest worded line
+CRAFT_MAX = 99999                  # a count is a whole number from 0 to this (plan T277 §4.10, round 4)
+CRAFT_UNITS = ("SCU", "count")     # the units a top row may name
+
+
+def _craft_count(x):
+    return x if isinstance(x, int) and not isinstance(x, bool) and 0 <= x <= CRAFT_MAX else None
+
+
+def _crafting_hook(d):
+    # crafting.json, written by tools/gameplan_catalog.py dashboard: keep each ore's count, kinds,
+    # stats and items; drop the slot names (no view shows them). _meta passes through (small).
+    # A row of the wrong shape becomes ("X",). Then (plan T277 §4.10, round 4): a count out of range
+    # or a malformed kinds row makes the ore ("X",), which reads as absent (null); a malformed top row
+    # makes `top` None, malformed stats make `stats` None. So no wording meets a value it cannot word.
+    if "kind" in d and "count" in d and len(d) == 2:                         # a kinds row
+        kind, n = d.get("kind"), _craft_count(d.get("count"))
+        return ("K", _s(kind), n) if isinstance(kind, str) and kind and n is not None else ("X",)
+    if "item" in d and "amount" in d and "unit" in d:                         # a top row
+        item, a, unit = d.get("item"), _num(d.get("amount")), d.get("unit")
+        if isinstance(item, str) and item and a is not None and 0 < a < float("inf") and unit in CRAFT_UNITS:
+            return ("T", _s(item), a, _s(unit))                               # 0 < a < inf: no NaN either
+        return ("X",)
+    if "blueprints" in d and "kinds" in d and "top" in d:                     # an ore
+        n, kinds, stats, top = _craft_count(d.get("blueprints")), d.get("kinds"), d.get("stats"), d.get("top")
+        if n is None or not isinstance(kinds, list) or not all(isinstance(k, tuple) and k[0] == "K" for k in kinds):
+            return ("X",)
+        stats = tuple(_s(x) for x in stats) if isinstance(stats, list) and all(isinstance(x, str) for x in stats)             else None
+        top = tuple(top) if isinstance(top, list) and all(isinstance(t, tuple) and t[0] == "T" for t in top) else None
+        return ("C", n, tuple(kinds), stats, top)
+    return d
+
+
+def _cut_line(text, n=None):
+    """`text` within `n` characters (CRAFT_TEXT by default), cut with an ellipsis; nothing when there
+    is no room at all."""
+    n = CRAFT_TEXT if n is None else n
+    if len(text) <= n:
+        return text
+    if n < 1:
+        return ""
+    return text[:n - 1].rstrip() + "…"
+
+
+def _amount_text(a, unit):
+    """2.08 SCU -> '2.08 SCU'; a count (hand-mined gems) -> '7 pieces', '1 piece'. `a` is a positive
+    finite number (the hook drops any other); a very large or very small one is worded with an
+    exponent ('1e+300 SCU'), so the text stays short."""
+    if isinstance(a, float) and a.is_integer() and a < 10 ** 7:
+        a = int(a)
+    if isinstance(a, int):
+        num = str(a) if a < 10 ** 7 else "%.3g" % a
+    elif a >= 1000:
+        num = ("%.1f" % a).rstrip("0").rstrip(".") if a < 10 ** 7 else "%.3g" % a
+    else:
+        num = "%.3g" % a
+        if "e" in num and a >= 1e-10:                   # under 0.0001: no exponent while it is short
+            num = ("%.10f" % a).rstrip("0").rstrip(".")
+    if unit == "count":
+        return "%s piece%s" % (num, "" if a == 1 else "s")
+    return "%s %s" % (num, unit) if unit else num
 
 
 def _int(x):
@@ -901,6 +969,53 @@ class RefData:
             if cand in spots:
                 return cand
         return None
+
+    # -- crafting ------------------------------------------------------------------------------
+
+    def _crafting_table(self):
+        """crafting.json's ores, read on first use (kept here, not in __init__: one table, one attribute)."""
+        t = getattr(self, "_crafting", None)
+        if t is None:
+            data = _load(self.folder / "crafting.json", _crafting_hook)
+            ok = isinstance(data, dict) and isinstance(data.get("ores"), dict)
+            rows = {k: v for k, v in (data["ores"].items() if ok else ())
+                    if isinstance(k, str) and isinstance(v, tuple) and v[0] == "C" and v[1] is not None}
+            t = self._crafting = {"ores": rows, "norm": {norm(k): k for k in rows}}
+            self._note("crafting", ok)
+        return t
+
+    def crafts(self, ore, card=False):
+        """What an ore crafts, worded for the page (plan T277 §4.10), from crafting.json (game data,
+        written by tools/gameplan_catalog.py dashboard). For the catalog's rows {"count", "kinds",
+        "value"}; for a Mining card (card=True) {"count", "kinds", "stats", "top"}. `kinds` names the
+        first three kinds with their counts, cut at 80 characters; `stats` is "Quality moves ..." (null
+        when the ore's quality moves no stat in any of them); `top` names the item that takes the most
+        ("Most: <item>, 2.08 SCU", or "7 pieces" for a count), within 80 characters; `count` is at most
+        five digits. Null when the table is missing or unreadable, for an ore it lacks (no player
+        blueprint takes it), and for an ore whose `blueprints` or a kind's `count` is not a whole number
+        from 0 to 99,999 (or whose kinds are malformed). `top` is null when a top row's item is not a
+        name, its amount not a finite number above 0, or its unit not "SCU" or "count"; `stats` is null
+        when it is not a list of labels (`_crafting_hook`). Nothing raises. A new dict on every call."""
+        t = self._crafting_table()
+        if not isinstance(ore, str) or not ore:
+            return None
+        key = ore if ore in t["ores"] else t["norm"].get(norm(ore))
+        row = t["ores"].get(key) if key else None
+        if row is None:
+            return None
+        _, count, kinds, stats, top = row
+        kinds = [k for k in kinds if k[1] and k[2] is not None]
+        kinds_text = _cut_line(", ".join("%s %d" % (k[1], k[2]) for k in kinds[:CRAFT_KINDS]))
+        if not card:
+            return {"count": str(count), "kinds": kinds_text, "value": count}
+        most = None
+        if top:
+            tail = ", " + _amount_text(top[0][2], top[0][3])
+            room = CRAFT_TEXT - len("Most: ") - len(tail)
+            most = _cut_line("Most: " + _cut_line(top[0][1], room) + tail)    # the outer cut: a bound, always
+        return {"count": str(count), "kinds": kinds_text,
+                "stats": _cut_line("Quality moves " + ", ".join(stats)) if stats else None,
+                "top": most}
 
 
 _SHARED = None

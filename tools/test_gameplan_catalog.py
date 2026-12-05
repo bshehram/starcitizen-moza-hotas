@@ -6,6 +6,7 @@ Run from the project root:  python -m unittest discover -s tools -p "test_gamepl
 """
 import ast
 import contextlib
+import copy
 import hashlib
 import io
 import json
@@ -599,6 +600,408 @@ class Cli(unittest.TestCase):
         start = lines.index('  "blueprints": {')
         self.assertTrue(lines[start + 1].startswith('    "BP_CRAFT_Broker": {"id": "broker"'))
         json.loads('\n'.join(lines))
+
+
+# =========================================================================== the dashboard's crafting table
+def fixture_ores(**more):
+    ores = json.loads(ORES.read_text(encoding='utf-8'))['ores']
+    ores.update(more)
+    return ores
+
+
+def build_with(ores, records_doc=None):
+    """The catalog built from the fixture's records (or a changed copy) with another ores table."""
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        p = RECORDS
+        if records_doc is not None:
+            p = tmp / 'records.json'
+            p.write_text(json.dumps(records_doc), encoding='utf-8')
+        return gc.Builder(gc.FixtureSource(p), ores, None).build()
+    finally:
+        shutil.rmtree(tmp)
+
+
+def use(bp, item, slot, amount, stats=(), cls='player', unit='SCU'):
+    return {'blueprint': bp, 'item': item, 'class': cls, 'slot': slot, 'amount': amount, 'unit': unit,
+            'min_quality': 0, 'stats': list(stats), 'no_effect': []}
+
+
+def set_resource(node, slot, old, new, inside=False):
+    """In a copy of a fixture record, point the options of recipe slot `slot` that take `old` at `new`."""
+    if isinstance(node, dict):
+        inside = inside or (node.get('nameInfo') or {}).get('debugName') == slot
+        if inside and node.get('resource') == old:
+            node['resource'] = new
+        for v in node.values():
+            set_resource(v, slot, old, new, inside)
+    elif isinstance(node, list):
+        for v in node:
+            set_resource(v, slot, old, new, inside)
+
+
+def tiny_catalog(uses, categories, ore='Xite'):
+    """A hand-made catalog with one resource, for the rules the fixture does not reach."""
+    return {'_meta': {'build': '0.0.0.1', 'change': '1'},
+            'blueprints': {bp: {'category': cat} for bp, cat in categories.items()},
+            'resources': {'Ore_X': {'ore': ore, 'uses': uses}}}
+
+
+class CraftingTable(unittest.TestCase):
+    """NP-R29, NP-R36: the per-ore figures, worked out by hand from the fixture's records."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.cat = build()
+        cls.t = gc.crafting_table(cls.cat, fixture_ores())
+
+    def test_testium_by_hand(self):
+        # Testium's uses, all of player blueprints: Gadget (VehicleComponentS1) SHELL 1.5 SCU, no stat;
+        # Partial (FPSArmours) SHELL 0.01, no stat; Plant (VehicleComponentS1) CORE 0.3 Strength and
+        # PAIR 0.01 no stat; Widget (FPSWeapons) FRAME 0.04 Strength. So 4 blueprints: ship components 2
+        # (Gadget, Plant), then armor 1 and personal weapons 1 (a tie, by name); Strength moved in 2
+        # (Plant, Widget); 3 take it in a slot where quality moves nothing (Gadget, Partial, Plant's PAIR);
+        # top three by amount: Gadget 1.5, Plant once with its larger 0.3 (CORE), Widget 0.04; Partial
+        # (0.01) is fourth and cut.
+        self.assertEqual(self.t['ores']['Testium'], {
+            'blueprints': 4,
+            'kinds': [{'kind': 'ship components', 'count': 2}, {'kind': 'armor', 'count': 1},
+                      {'kind': 'personal weapons', 'count': 1}],
+            'stats': ['Strength'],
+            'no_effect': 3,
+            'top': [{'item': 'Gadget Drive', 'slot': 'SHELL', 'amount': 1.5, 'unit': 'SCU'},
+                    {'item': 'Plant Piece', 'slot': 'CORE', 'amount': 0.3, 'unit': 'SCU'},
+                    {'item': 'Widget Rifle', 'slot': 'FRAME', 'amount': 0.04, 'unit': 'SCU'}]})
+
+    def test_gemstone_by_hand(self):
+        # Gemstone: Partial (FPSArmours) SHELL 0.01 SCU; Widget (FPSWeapons) STONE 3, a count (an item
+        # cost). Neither slot has a stat with a range (Widget's Weight is listed with a null range).
+        self.assertEqual(self.t['ores']['Gemstone'], {
+            'blueprints': 2,
+            'kinds': [{'kind': 'armor', 'count': 1}, {'kind': 'personal weapons', 'count': 1}],
+            'stats': [],
+            'no_effect': 2,
+            'top': [{'item': 'Widget Rifle', 'slot': 'STONE', 'amount': 3, 'unit': 'count'},
+                    {'item': 'Partial Piece', 'slot': 'SHELL', 'amount': 0.01, 'unit': 'SCU'}]})
+
+    def test_only_player_blueprints_count(self):
+        # Named as an ore here, Plainium is taken by 24 blueprints in the fixture: BP_CRAFT_Mission
+        # (mission, MissionItem, 2.0 SCU of it), BP_CRAFT_Ghost (other) and BP_CRAFT_Tmpl (other,
+        # FPSWeapons) do not count. That leaves 21: 20 FPSArmours and Plant (VehicleComponentS1). No slot
+        # of them has a stat. Top: Plant once with its larger 0.1 (MIX), then the 0.02s by item name.
+        # Counted, the mission blueprint would head `top` and add a MissionItem kind; Tmpl a
+        # "personal weapons" one.
+        ores = fixture_ores(Plainium={'resource': 'Plainium'})
+        cat = build_with(ores)
+        self.assertEqual(cat['resources']['Plainium']['blueprints'], 24)
+        t = gc.crafting_table(cat, ores)
+        self.assertEqual(t['ores']['Plainium'], {
+            'blueprints': 21,
+            'kinds': [{'kind': 'armor', 'count': 20}, {'kind': 'ship components', 'count': 1}],
+            'stats': [],
+            'no_effect': 21,
+            'top': [{'item': 'Plant Piece', 'slot': 'MIX', 'amount': 0.1, 'unit': 'SCU'},
+                    {'item': 'Broker Piece', 'slot': 'SHELL', 'amount': 0.02, 'unit': 'SCU'},
+                    {'item': 'EvContract Piece', 'slot': 'SHELL', 'amount': 0.02, 'unit': 'SCU'}]})
+        self.assertEqual(t['_meta']['unmapped_kinds'], [])
+        self.assertEqual(t['_meta']['not_ores'], [])
+        self.assertEqual(t['ores']['Plainium']['blueprints'], cat['resources']['Plainium']['player_blueprints'])
+        self.assertEqual(t['_meta']['counts'], {'ores': 3, 'uses': 29})     # 4 + 2 + 1 Testium/Gemstone, 22 here
+
+    def test_top_names_an_item_once(self):
+        # Two blueprints make "Twin Core" (TwinA, TwinB); given 0.5 and 0.4 SCU of Plainium, the item is
+        # named once, with 0.5, and the next item moves up.
+        d = fixture_doc()
+        for name, q in (('BP_CRAFT_TwinA', 0.5), ('BP_CRAFT_TwinB', 0.4)):
+            opt = find(d, 'CraftingBlueprintRecord.' + name)['blueprint']['tiers'][0]['recipe']['costs']['mandatoryCost']['options'][0]['options'][0]
+            opt['quantity']['standardCargoUnits'] = q
+        ores = fixture_ores(Plainium={'resource': 'Plainium'})
+        t = gc.crafting_table(build_with(ores, d), ores)
+        top = t['ores']['Plainium']['top']
+        self.assertEqual([(x['item'], x['amount']) for x in top],
+                         [('Twin Core', 0.5), ('Plant Piece', 0.1), ('Broker Piece', 0.02)])
+        for ore, e in list(t['ores'].items()) + list(self.t['ores'].items()):
+            items = [x['item'] for x in e['top']]
+            self.assertEqual(len(items), len(set(items)), ore)
+
+    def test_kind_words(self):
+        self.assertEqual(gc.kind_word('FPSArmours'), ('armor', True))
+        self.assertEqual(gc.kind_word('FPSWeapons'), ('personal weapons', True))
+        self.assertEqual(gc.kind_word('VehicleWeaponsS1'), ('ship weapons', True))
+        self.assertEqual(gc.kind_word('VehicleWeaponsS12'), ('ship weapons', True))
+        self.assertEqual(gc.kind_word('VehicleComponentS0'), ('ship components', True))
+        self.assertEqual(gc.kind_word('VehicleComponentSX'), ('VehicleComponentSX', False))
+        self.assertEqual(gc.kind_word('FPSGadgets'), ('FPSGadgets', False))
+
+    def test_an_unmapped_category_keeps_its_name_and_is_listed(self):
+        cat = tiny_catalog([use('A', 'Gizmo', 'S', 1), use('B', 'Gun', 'S', 1), use('C', 'Rack', 'S', 1)],
+                           {'A': 'FPSGadgets', 'B': 'VehicleWeaponsS9', 'C': 'FPSGadgets'})
+        t = gc.crafting_table(cat, {})
+        self.assertEqual(t['ores']['Xite']['kinds'], [{'kind': 'FPSGadgets', 'count': 2}, {'kind': 'ship weapons', 'count': 1}])
+        self.assertEqual(t['_meta']['unmapped_kinds'], ['FPSGadgets'])
+
+    def test_an_item_with_no_name_is_never_in_top(self):
+        # Plan T277 §4.10 round 4: the next item by amount takes its place; with none named, top is empty
+        # (worded null). The catalog gives a player item with no English name one made from its record
+        # (the fixture's 'Noname'), so an empty name comes only from a catalog made by hand, as here.
+        cat = tiny_catalog([use('A', '', 'S', 9), use('B', None, 'S', 8), use('C', 'Named', 'S', 1)],
+                           dict.fromkeys('ABC', 'FPSArmours'))
+        e = gc.crafting_table(cat, {})['ores']['Xite']
+        self.assertEqual([x['item'] for x in e['top']], ['Named'])
+        self.assertEqual(e['blueprints'], 3, 'the blueprint still counts')
+        cat = tiny_catalog([use('A', '', 'S', 9)], {'A': 'FPSArmours'})
+        self.assertEqual(gc.crafting_table(cat, {})['ores']['Xite']['top'], [])
+
+    def test_an_item_named_from_its_record_is_never_in_top(self):
+        # The lead's ruling (2026-12-05): an item with no English name, which the catalog names from its
+        # record (name_src 'record': the fixture's BP_CRAFT_Noname_SCItem, item 'Noname'), counts as no
+        # name. In a copy of the fixture it takes 0.9 SCU of Plainium, the most of any: it stays out of
+        # top, and still counts among the blueprints.
+        d = fixture_doc()
+        opt = find(d, 'CraftingBlueprintRecord.BP_CRAFT_Noname_SCItem')['blueprint']['tiers'][0]['recipe']['costs']['mandatoryCost']['options'][0]['options'][0]
+        opt['quantity']['standardCargoUnits'] = 0.9
+        ores = fixture_ores(Plainium={'resource': 'Plainium'})
+        cat = build_with(ores, d)
+        self.assertEqual(cat['blueprints']['BP_CRAFT_Noname_SCItem']['item']['name_src'], 'record')
+        e = gc.crafting_table(cat, ores)['ores']['Plainium']
+        self.assertEqual([x['item'] for x in e['top']], ['Plant Piece', 'Broker Piece', 'EvContract Piece'])
+        self.assertEqual(e['blueprints'], 21)
+
+    def test_an_ore_with_two_resources_counts_a_blueprint_once(self):
+        # Plan T277 §4.10 round 4. In a copy of the fixture, Plant's PAIR slot takes Ore_Testium (the raw
+        # resource ores.json names for Testium) instead of Testium, so Plant takes both of the ore's
+        # resources: per resource 4 and 1 player blueprints, but 4 distinct blueprints, and Plant is
+        # named once in top with its larger 0.3 (CORE).
+        d = fixture_doc()
+        set_resource(find(d, 'CraftingBlueprintRecord.BP_CRAFT_Plant'), 'PAIR', 'ResourceType.Testium',
+                     'ResourceType.Ore_Testium')
+        cat = build(d)
+        self.assertEqual({k: r['player_blueprints'] for k, r in cat['resources'].items() if r['ore'] == 'Testium'},
+                         {'Ore_Testium': 1, 'Testium': 4})
+        e = gc.crafting_table(cat, fixture_ores())['ores']['Testium']
+        self.assertEqual(e['blueprints'], 4)
+        self.assertEqual(e['kinds'][0], {'kind': 'ship components', 'count': 2})
+        self.assertEqual([(x['item'], x['amount']) for x in e['top']],
+                         [('Gadget Drive', 1.5), ('Plant Piece', 0.3), ('Widget Rifle', 0.04)])
+
+    def test_kinds_most_first_ties_by_name_whatever_the_order_they_come_in(self):
+        # Review T288 F3: the blueprints arrive personal weapons (A), armor (B), then two ship components
+        # (C, D); the table lists ship components 2 first, then the tie armor / personal weapons by name.
+        cat = tiny_catalog([use('A', 'Gun', 'S', 1), use('B', 'Hat', 'S', 1), use('C', 'Fan', 'S', 1),
+                            use('D', 'Pump', 'S', 1)],
+                           {'A': 'FPSWeapons', 'B': 'FPSArmours', 'C': 'VehicleComponentS1', 'D': 'VehicleComponentS2'})
+        self.assertEqual(gc.crafting_table(cat, {})['ores']['Xite']['kinds'],
+                         [{'kind': 'ship components', 'count': 2}, {'kind': 'armor', 'count': 1},
+                          {'kind': 'personal weapons', 'count': 1}])
+
+    def test_stats_are_counted_per_blueprint_most_first_at_most_four(self):
+        # per blueprint: A {a, b, c} (two uses, a in both: counted once), B {b, c, d}, C {c, d, e}, D {e}
+        # -> c 3, then b, d and e 2 each (by name), a 1 is the fifth and cut
+        cat = tiny_catalog([use('A', 'I1', 'S1', 1, 'abc'), use('A', 'I1', 'S2', 1, 'a'), use('B', 'I2', 'S', 1, 'bcd'),
+                            use('C', 'I3', 'S', 1, 'cde'), use('D', 'I4', 'S', 1, 'e'), use('E', 'I5', 'S', 1)],
+                           dict.fromkeys('ABCDE', 'FPSArmours'))
+        e = gc.crafting_table(cat, {})['ores']['Xite']
+        self.assertEqual(e['stats'], ['c', 'b', 'd', 'e'])
+        self.assertEqual(e['no_effect'], 1)                     # E only: A's second slot moves a
+
+    def test_top_ties_and_amounts_it_cannot_rank(self):
+        # equal amounts go by item name; within one item the larger amount, then the slot name; an amount
+        # that is no number is not ranked; the unit is carried as stored
+        cat = tiny_catalog([use('A', 'Zed', 'S2', 2), use('A', 'Zed', 'S1', 2), use('B', 'Alpha', 'S', 2),
+                            use('C', 'Nil', 'S', None), use('D', 'Gem', 'S', 7, unit='count')],
+                           dict.fromkeys('ABCD', 'FPSArmours'))
+        top = gc.crafting_table(cat, {})['ores']['Xite']['top']
+        self.assertEqual([(x['item'], x['slot'], x['amount'], x['unit']) for x in top],
+                         [('Gem', 'S', 7, 'count'), ('Alpha', 'S', 2, 'SCU'), ('Zed', 'S1', 2, 'SCU')])
+
+    def test_an_ore_no_player_blueprint_takes_has_no_entry(self):
+        cat = tiny_catalog([use('A', 'Crate', 'S', 1, cls='mission')], {'A': 'MissionItem'})
+        t = gc.crafting_table(cat, {})
+        self.assertEqual(t['ores'], {})
+        self.assertEqual(t['_meta']['unmapped_kinds'], [])
+
+    def test_meta(self):
+        m = self.t['_meta']
+        self.assertEqual(list(m), ['build', 'change', 'generated', 'generator', 'inputs', 'generated_by', 'lookup',
+                                   'counts', 'unmapped_kinds', 'not_ores'])
+        self.assertEqual((m['build'], m['change']), (self.cat['_meta']['build'], self.cat['_meta']['change']))
+        self.assertEqual((m['generated'], m['generator']), (gc.TODAY, gc.GENERATOR_HASH))
+        self.assertEqual(m['inputs'], gc.ore_names_hash(fixture_ores()))
+        self.assertIn('gameplan_catalog.py dashboard', m['generated_by'])
+        self.assertEqual(m['counts'], {'ores': 2, 'uses': 7})
+        self.assertEqual(m['not_ores'], ['Plainium'])
+        self.assertEqual(list(self.t), ['_meta', 'ores'])
+
+    def test_inputs_follow_names_and_resources_only(self):
+        ores = fixture_ores()
+        h = gc.ore_names_hash(ores)
+        more = copy.deepcopy(ores)
+        more['Testium']['refined'] = 'Something else'
+        self.assertEqual(gc.ore_names_hash(more), h, 'a field the table does not use')
+        more['Testium']['resource'] = 'Ore_Other'
+        self.assertNotEqual(gc.ore_names_hash(more), h)
+        self.assertNotEqual(gc.ore_names_hash(fixture_ores(Newite={'resource': 'Newite'})), h)
+
+    def test_the_catalog_is_not_changed(self):
+        cat = build_with(fixture_ores(Plainium={'resource': 'Plainium'}))
+        before = gc.dump(cat)
+        gc.crafting_table(cat, fixture_ores(Plainium={'resource': 'Plainium'}))
+        self.assertEqual(gc.dump(cat), before)
+
+
+def masked(text):
+    """A build's text with its two run-dependent fields fixed: `generated` (the date) and `generator` (the
+    hash of this tool's own text, which moves with any edit to it, by design)."""
+    text = re.sub(r'"generator": "[0-9a-f]{12}"', '"generator": "-"', text, count=1)
+    return re.sub(r'"generated": "\d{4}-\d{2}-\d{2}"', '"generated": "-"', text, count=1)
+
+
+class CraftingCli(unittest.TestCase):
+    """NP-R28, NP-R31, NP-R36: the `dashboard` command, and `build` left as it was."""
+
+    # sha256 of `build --fixture` on the fixture (no SCMDB extract), masked(), as the tool wrote it at
+    # commit 47aa7a1, before the `dashboard` command existed (T284). Re-pin only on purpose, when a
+    # change to `build` or to the fixture is meant to change what build writes.
+    BUILD_PIN = 'bbd99663143ba50bc6e6cfbc432c618f7200b98c9aadb134626d093a63ff00c6'
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.out = self.tmp / 'reference' / 'crafting.json'
+        self.recs = self.tmp / 'records.json'
+        shutil.copy(RECORDS, self.recs)
+        self.args = ['dashboard', '--fixture', str(self.recs), '--ores', str(ORES), '--out', str(self.out),
+                     '--p4k', str(self.tmp / 'no game' / 'Data.p4k')]
+        self.bp_out = self.tmp / 'ref' / 'blueprints.json'
+        self.build_args = ['build', '--fixture', str(self.recs), '--ores', str(ORES),
+                           '--scmdb', str(self.tmp / 'none.json'), '--out', str(self.bp_out)]
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_writes_twice_byte_identical_and_check_says_current(self):
+        self.assertEqual(run(self.args)[0], 0)                   # --fixture: no Data.p4k needed
+        first = self.out.read_bytes()
+        self.assertEqual(run(self.args)[0], 0)
+        self.assertEqual(self.out.read_bytes(), first)
+        code, text = run(self.args + ['--check'])
+        self.assertEqual(code, 0)
+        self.assertIn('up to date', text)
+        self.assertFalse(list(self.out.parent.glob('.*.tmp')))
+        self.assertEqual(json.loads(first.decode('utf-8')), gc.crafting_table(build(), fixture_ores()))
+
+    def test_check_fails_and_writes_nothing_when_a_figure_was_changed_by_hand(self):
+        run(self.args)
+        text = self.out.read_text(encoding='utf-8').replace('"blueprints": 4,', '"blueprints": 5,')
+        self.out.write_text(text, encoding='utf-8', newline='\n')
+        code, said = run(self.args + ['--check'])
+        self.assertEqual(code, 1)
+        self.assertIn('would change', said)
+        self.assertEqual(self.out.read_text(encoding='utf-8'), text)
+
+    def test_check_fails_and_writes_nothing_when_the_records_change(self):
+        run(self.args)
+        before = self.out.read_bytes()
+        d = json.loads(self.recs.read_text(encoding='utf-8'))
+        opt = find(d, 'CraftingBlueprintRecord.BP_CRAFT_Gadget')['blueprint']['tiers'][0]['recipe']['costs']['mandatoryCost']['options'][0]['options'][0]
+        opt['quantity']['standardCargoUnits'] = 0.2
+        self.recs.write_text(json.dumps(d), encoding='utf-8')
+        self.assertEqual(run(self.args + ['--check'])[0], 1)
+        self.assertEqual(self.out.read_bytes(), before)
+
+    def test_check_fails_when_the_file_is_missing(self):
+        self.assertEqual(run(self.args + ['--check'])[0], 1)
+        self.assertFalse(self.out.exists())
+
+    def test_an_unchanged_rebuild_keeps_the_old_date(self):
+        run(self.args)
+        text = self.out.read_text(encoding='utf-8').replace('"generated": "%s"' % gc.TODAY, '"generated": "2000-01-02"')
+        self.out.write_text(text, encoding='utf-8', newline='\n')
+        self.assertEqual(run(self.args + ['--check'])[0], 0)
+        run(self.args)
+        self.assertEqual(self.out.read_text(encoding='utf-8'), text)
+
+    def test_the_scmdb_extract_is_never_read(self):
+        """NP-R36: the same bytes with and without an SCMDB extract at the place `build` reads it from,
+        while `build`'s own output does follow the extract; and the command takes no --scmdb."""
+        ext = self.tmp / 'gameplan' / 'data' / 'ref' / 'scmdb.json'
+        build_args = [a for a in self.build_args]
+        i = build_args.index('--scmdb')
+        del build_args[i:i + 2]                                   # build reads its default extract
+        with mock.patch.object(gc, 'SCMDB_FILE', ext):
+            run(self.args)
+            run(build_args)
+            without, b_without = self.out.read_bytes(), self.bp_out.read_bytes()
+            ext.parent.mkdir(parents=True)
+            ext.write_text(json.dumps({'source': 'S', 'version': 'v1', 'fetched': '2000-01-01',
+                                       'awards': {'Pool_Main': [{'kind': 'contract', 'contract': 'X'}]}}),
+                           encoding='utf-8')
+            with mock.patch.object(gc, 'Builder', wraps=gc.Builder) as builder:
+                self.assertEqual(run(self.args)[0], 0)
+            self.assertEqual(builder.call_args[0][2], {})
+            self.assertEqual(self.out.read_bytes(), without)
+            self.assertEqual(run(self.args + ['--check'])[0], 0)
+            run(build_args)
+            self.assertNotEqual(self.bp_out.read_bytes(), b_without, 'the extract does move build')
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            gc.parse_args(['dashboard', '--scmdb', str(ext)])
+
+    def test_build_writes_what_it_wrote_before_the_dashboard_command(self):
+        """NP-R31: build's bytes on the fixture, but for the date and the tool's own hash, are those of
+        the tool before `dashboard` was added (BUILD_PIN); running `dashboard` between two builds changes
+        nothing either."""
+        self.assertEqual(run(self.build_args)[0], 0)
+        first = self.bp_out.read_text(encoding='utf-8')
+        self.assertEqual(hashlib.sha256(masked(first).encode('utf-8')).hexdigest(), self.BUILD_PIN)
+        self.assertIn('"generator": "%s"' % gc.GENERATOR_HASH, first)
+        run(self.args)
+        self.bp_out.unlink()
+        run(self.build_args)
+        self.assertEqual(self.bp_out.read_text(encoding='utf-8'), first)
+
+    def test_a_missing_ores_table_stops_the_run(self):
+        args = self.args[:]
+        args[args.index('--ores') + 1] = str(self.tmp / 'no_ores.json')
+        with self.assertRaises(SystemExit) as cm:
+            run(args)
+        self.assertIn('ores table not found', str(cm.exception.code))
+        self.assertFalse(self.out.exists())
+
+    def test_a_leftover_temporary_file_is_swept(self):
+        """Review T288 F5: a run sweeps the temporary file an ended run left beside the table; --check
+        removes nothing; a name write_atomic does not make is never touched."""
+        run(self.args)
+        left = self.out.parent / ('.%s.99999.tmp' % self.out.name)
+        left.write_text('half', encoding='utf-8')
+        odd = self.out.parent / ('.%s.x1.tmp' % self.out.name)
+        odd.write_text('not a name write_atomic makes', encoding='utf-8')
+        with mock.patch.object(gc, 'process_ids', return_value={os.getpid()}):    # 99999 has ended
+            run(self.args + ['--check'])
+            self.assertTrue(left.exists())
+            run(self.args)
+        self.assertFalse(left.exists())
+        self.assertTrue(odd.exists())
+
+    def test_a_wrong_p4k_is_one_line(self):
+        args = ['dashboard','--p4k', str(self.tmp / 'nope' / 'Data.p4k'), '--ores', str(ORES), '--out', str(self.out)]
+        with self.assertRaises(SystemExit) as cm:
+            run(args)
+        self.assertIn('Data.p4k not found', str(cm.exception.code))
+        self.assertFalse(self.out.exists())
+
+    def test_output_layout(self):
+        run(self.args)
+        lines = self.out.read_text(encoding='utf-8').split('\n')
+        self.assertEqual(lines[0], '{')
+        start = lines.index('  "ores": {')
+        self.assertTrue(lines[start + 1].startswith('    "Gemstone": {"blueprints": 2, '))
+        self.assertTrue(lines[start + 2].startswith('    "Testium": {"blueprints": 4, '))
+        self.assertEqual(lines[start + 3:], ['  }', '}', ''])
+        json.loads('\n'.join(lines))
+
+    def test_the_default_output_is_the_dashboard_table(self):
+        args = gc.parse_args(['dashboard'])
+        self.assertEqual(Path(args.out), gc.ROOT / 'dashboard' / 'reference' / 'crafting.json')
+        self.assertEqual(Path(args.ores), gc.ORES_FILE)
 
 
 if __name__ == '__main__':
