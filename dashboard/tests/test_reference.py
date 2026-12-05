@@ -250,6 +250,71 @@ class ReferenceTables(unittest.TestCase):
                     for it in items:
                         self.assertIn(it['ore'], ores)
 
+    def test_planets_and_systems(self):
+        """Stage PG (plan T277 §4.4, "The places' groups"; NP-R53): each spot's `planet` and each
+        system's planets in orbit order, from the game's star map. Stanton's moons are checked against
+        the game's own place codes in locations.json (OOC_Stanton_1a_Ariel is Hurston's, OOC_Stanton_1
+        Hurston); Pyro's against the chooser's capture [ref]."""
+        spots, systems = self.t['ores']['spots'], self.t['ores']['systems']
+        self.assertEqual(systems, {
+            'Nyx': {'planets': [], 'moons': {}},
+            'Pyro': {'planets': ['Pyro I', 'Monox', 'Bloom', 'Pyro IV', 'Pyro V', 'Terminus'],
+                     'moons': {'Pyro V': ['Ignis', 'Vatra', 'Adir', 'Fairo', 'Fuego', 'Vuur']}},
+            'Stanton': {'planets': ['Hurston', 'Crusader', 'ArcCorp', 'microTech'],
+                        'moons': {'Hurston': ['Arial', 'Aberdeen', 'Magda', 'Ita'], 'Crusader': ['Cellin', 'Daymar', 'Yela'],
+                                  'ArcCorp': ['Lyria', 'Wala'], 'microTech': ['Calliope', 'Clio', 'Euterpe']}}})
+        for system, s in systems.items():
+            for planet, ms in s['moons'].items():
+                self.assertEqual(sorted(ms), sorted(x['name'] for x in spots.values() if x['kind'] == 'moon'
+                                                     and x['planet'] == planet), planet)
+        planet_names = {p for s in systems.values() for p in s['planets']}
+        for sid, s in spots.items():
+            with self.subTest(spot=sid):
+                self.assertIn('planet', s)
+                self.assertTrue(s['planet'] is None or s['planet'] in systems[s['system']]['planets'])
+                if s['kind'] == 'planet':
+                    self.assertEqual(s['planet'], s['name'])
+                elif s['kind'] != 'moon':
+                    self.assertEqual(s['planet'], s['body'] if s['body'] in planet_names else None)
+        named = {s['system']: set() for s in spots.values()}
+        for s in spots.values():
+            named[s['system']] |= {s['planet']} - {None}
+        self.assertEqual({k: sorted(v) for k, v in named.items()},
+                         {k: sorted(v['planets']) for k, v in systems.items()}, 'every planet a spot names, no other')
+        moons = {s['name']: s['planet'] for s in spots.values() if s['kind'] == 'moon'}
+        codes = {}
+        for k, v in self.locs.items():
+            m = re.match(r'^OOC_Stanton_(\d)([a-z]?)_[A-Za-z]+$', k)
+            if m:
+                codes[(m.group(1), m.group(2))] = v['name']
+        stanton = {codes[k]: codes[(k[0], '')] for k in codes if k[1]}
+        self.assertEqual(len(stanton), 12)
+        pyro = {m: 'Pyro V' for m in ('Adir', 'Fairo', 'Fuego', 'Ignis', 'Vatra', 'Vuur')}
+        self.assertEqual(moons, dict(stanton, **pyro))
+        self.assertEqual({s['planet'] for s in spots.values() if s['system'] == 'Nyx'}, {None})
+        for sid in ('aaron-halo', 'akiro-cluster', 'qv-breaker-station-brk-235', 'stanton-asteroid-mining-bases'):
+            self.assertIsNone(spots[sid]['planet'], sid)
+        self.assertEqual(spots['pyr2-l1-field']['planet'], 'Monox')
+        self.assertEqual(list(spots['lyria'])[:5], ['name', 'kind', 'body', 'planet', 'system'])
+
+    def test_the_slim_ore_table_keeps_planets_and_systems_whole(self):
+        """refdata's slim hook (none of its patterns fits a spot object or `systems`) keeps each spot's
+        `planet` and the `systems` part as the file has them."""
+        import importlib
+        if str(ROOT / 'dashboard') not in sys.path:
+            sys.path.insert(0, str(ROOT / 'dashboard'))
+        refdata = importlib.import_module('scdash.refdata')
+        ref = refdata.RefData(folder=REF)
+        t = ref._ore_table()
+        self.assertEqual(t['systems'], self.t['ores']['systems'])
+        for sid, s in self.t['ores']['spots'].items():
+            with self.subTest(spot=sid):
+                self.assertEqual({k: t['spots'][sid][k] for k in ('name', 'kind', 'body', 'planet', 'system')},
+                                 {k: s[k] for k in ('name', 'kind', 'body', 'planet', 'system')})
+                self.assertEqual(ref.spot_info(sid)['planet'], s['planet'])
+        self.assertEqual(ref.system_planets('pyro'), tuple(self.t['ores']['systems']['Pyro']['planets']))
+        self.assertEqual(ref.planet_moons('Pyro', 'Pyro V'), tuple(self.t['ores']['systems']['Pyro']['moons']['Pyro V']))
+
     def test_clustering_and_the_lone_rock(self):
         """Every clusters[] entry carries `clustering` (the record's probabilityOfClustering as it
         stands); `alone` is on exactly the ship rocks with a signature whose value is under 100, with
@@ -934,6 +999,152 @@ class _FakeDC:
             return {'Components': []}
         return {'Components': [{'_type': 'SSCSignatureSystemParams', 'radarProperties': {
             'baseSignatureParams': {'signatures': [0.0, 0.0, 0.0, 0.0, float(v), 0.0, 0.0, 0.0]}}}]}
+
+
+class PlanetOrder(unittest.TestCase):
+    """build_reference's orbit order (stage PG; the lead's ruling of Dec 5): the number in the planet's
+    star-map record, refused when it disagrees with the distances of the planets around the star."""
+
+    def row(self, name, code, dist, around=True):
+        return {'name': name, 'code': code, 'around_star': around, 'dist': dist}
+
+    def test_by_the_record_number_not_by_name_or_by_input_order(self):
+        br = import_generator()
+        rows = [self.row('Zed', 'Sol3', 30.0), self.row('Alpha', 'Sol1', 10.0), self.row('Mid', 'Sol2', 20.0)]
+        self.assertEqual(br.planet_order(rows), ['Alpha', 'Mid', 'Zed'])
+        rows = [self.row('Alpha', 'Sol3', 30.0), self.row('Zed', 'Sol1', 10.0)]
+        self.assertEqual(br.planet_order(rows), ['Zed', 'Alpha'])
+        self.assertEqual(br.planet_order([self.row('B', 'Sol10', 100.0), self.row('A', 'Sol9', 90.0)]), ['A', 'B'],
+                         'numbers, not text')
+        self.assertEqual(br.planet_order([]), [])
+
+    def test_a_planet_around_another_planet_is_not_compared(self):
+        """Pyro4 (Pyro IV) has parent Pyro5 (Pyro V) and lies farther from the star (43.23 to 42.94
+        million km): it keeps its number's place."""
+        br = import_generator()
+        rows = [self.row('Pyro V', 'Pyro5', 42.94e9), self.row('Pyro IV', 'Pyro4', 43.23e9, around=False),
+                self.row('Bloom', 'Pyro3', 17.80e9), self.row('Terminus', 'Pyro6', 68.3e9)]
+        self.assertEqual(br.planet_order(rows), ['Bloom', 'Pyro IV', 'Pyro V', 'Terminus'])
+        self.assertEqual(br.planet_order([dict(r, dist=None) if not r['around_star'] else r for r in rows]),
+                         ['Bloom', 'Pyro IV', 'Pyro V', 'Terminus'], 'no position needed for it')
+
+    def test_refused(self):
+        br = import_generator()
+        cases = {'disagrees with the distances': [self.row('A', 'Sol1', 20.0), self.row('B', 'Sol2', 10.0)],
+                 'carries no number': [self.row('A', 'SolPrime', 1.0)],
+                 'share a number': [self.row('A', 'Sol1', 1.0), self.row('B', 'Moon1', 2.0)],
+                 'has no position': [self.row('A', 'Sol1', None)]}
+        for words, rows in cases.items():
+            with self.subTest(words), self.assertRaises(br.PlanetOrderError) as cm:
+                br.planet_order(rows)
+            self.assertIn(words, str(cm.exception))
+        self.assertTrue(issubclass(br.PlanetOrderError, ValueError))
+
+    def test_the_moons_by_their_record_letter(self):
+        """The lead's ruling of Dec 5: a planet's moons in orbit order, by the letter in the record (Pyro5a
+        .. Pyro5f), refused when it disagrees with their distances from the planet."""
+        br = import_generator()
+        rows = [{'name': n, 'code': c, 'dist': d} for n, c, d in (
+            ('Vuur', 'Pyro5f', 176e6), ('Adir', 'Pyro5c', 101e6), ('Ignis', 'Pyro5a', 55e6), ('Fuego', 'Pyro5e', 149e6),
+            ('Vatra', 'Pyro5b', 74e6), ('Fairo', 'Pyro5d', 126e6))]
+        self.assertEqual(br.moon_order(rows), ['Ignis', 'Vatra', 'Adir', 'Fairo', 'Fuego', 'Vuur'])
+        self.assertEqual(br.moon_order([]), [])
+        cases = {'disagree with their distances': [{'name': 'A', 'code': 'Sol1a', 'dist': 2.0},
+                                                   {'name': 'B', 'code': 'Sol1b', 'dist': 1.0}],
+                 'carries no letter': [{'name': 'A', 'code': 'Sol1', 'dist': 1.0}],
+                 'share a letter': [{'name': 'A', 'code': 'Sol1a', 'dist': 1.0}, {'name': 'B', 'code': 'Sol2a', 'dist': 2.0}],
+                 'has no position': [{'name': 'A', 'code': 'Sol1a', 'dist': None}]}
+        for words, rows in cases.items():
+            with self.subTest(words), self.assertRaises(br.PlanetOrderError) as cm:
+                br.moon_order(rows)
+            self.assertIn(words, str(cm.exception))
+
+    def test_build_systems_decides_which_planets_circle_the_star(self):
+        """U10 (review T339): only a planet whose record's parent is the star is compared with the
+        distances. Sat (Sol3) circles Outer (Sol2), nearer the star than Outer: compared, it would break
+        the order."""
+        br = import_generator()
+
+        class Locs:
+            smo = {'Sol1': {'name': 'Inner', 'parent': 'SolStar'}, 'Sol2': {'name': 'Outer', 'parent': 'SolStar'},
+                   'Sol3': {'name': 'Sat', 'parent': 'Sol2'}}
+            places = {'SolStar': {'pos': [0, 0, 0]}, 'Sol1': {'pos': [3, 4, 0]}, 'Sol2': {'pos': [0, 9, 0]},
+                      'Sol3': {'pos': [0, 6, 0]}}
+
+            def planet_named(self, name, system):
+                return {'Inner': 'Sol1', 'Outer': 'Sol2', 'Sat': 'Sol3'}.get(name)
+        spots = {k: {'system': 'Sol', 'planet': v, 'kind': 'planet', 'name': v} for k, v in
+                 (('a', 'Inner'), ('b', 'Outer'), ('c', 'Sat'))}
+        with mock.patch.object(br, 'STAR_SYSTEM', {'SolStar': 'Sol'}):
+            self.assertEqual(br.build_systems(Locs(), spots), {'Sol': {'planets': ['Inner', 'Outer', 'Sat'], 'moons': {}}})
+            Locs.smo['Sol3'] = {'name': 'Sat', 'parent': 'SolStar'}
+            with self.assertRaisesRegex(br.PlanetOrderError, 'disagrees with the distances'):
+                br.build_systems(Locs(), spots)
+
+    def test_the_run_ends_and_writes_nothing_when_an_order_cannot_be_read(self):
+        """U9 (review T339): main() exits with the reason, and no table is written, when build_systems
+        refuses."""
+        br = import_generator()
+        game = mock.MagicMock()
+        game.dc.records = []
+        locs = mock.MagicMock()
+        locs.build.return_value = ({}, [], {})
+        spots = {'s': {'name': 'S', 'kind': 'planet', 'body': 'S', 'planet': 'S', 'system': 'Sol'}}
+        patches = {'Game': mock.Mock(return_value=game), 'walk_hierarchy': mock.Mock(return_value=[]),
+                   'find_provider_presets': mock.Mock(return_value={}), 'Locations': mock.Mock(return_value=locs),
+                   'build_ores': mock.Mock(return_value=(None, {}, {}, {}, {}, [], {'clustering': {}})),
+                   'load_hand': mock.Mock(return_value={}), 'build_resources': mock.Mock(return_value={}),
+                   'meta': mock.Mock(side_effect=lambda g, n, e: dict(e)),
+                   'assemble_ores': mock.Mock(return_value=({}, spots)),
+                   'build_systems': mock.Mock(side_effect=br.PlanetOrderError('the numbering disagrees')),
+                   'write_outputs': mock.Mock()}
+        with mock.patch.multiple(br, **patches), mock.patch('builtins.print'):
+            for argv in ([], ['--check']):
+                with self.subTest(argv=argv), self.assertRaises(SystemExit) as cm:
+                    br.main(['--p4k', str(Path(__file__))] + argv)
+                self.assertIn("orbit order: the numbering disagrees", str(cm.exception.code))
+            patches['write_outputs'].assert_not_called()
+            self.assertEqual(patches['build_systems'].call_count, 2)
+
+    def test_build_systems(self):
+        """Every system a spot is in, its planets those the spots name, in order; a planet that is not
+        one Planet record of its system is refused."""
+        br = import_generator()
+
+        class Locs:
+            smo = {'Sol1': {'name': 'Inner', 'parent': 'SolStar'}, 'Sol2': {'name': 'Outer', 'parent': 'SolStar'},
+                   'Sol3': {'name': 'Unused', 'parent': 'SolStar'}}
+            places = {'SolStar': {'pos': [0, 0, 0]}, 'Sol1': {'pos': [3, 4, 0]}, 'Sol2': {'pos': [0, 9, 0]},
+                      'Sol2a': {'pos': [0, 10, 0]}, 'Sol2b': {'pos': [0, 12, 0]}}
+
+            def planet_named(self, name, system):
+                return {'Inner': 'Sol1', 'Outer': 'Sol2'}.get(name) if system == 'Sol' else None
+
+            def moon_named(self, name, planet_code):
+                return {('Near', 'Sol2'): 'Sol2a', ('Afar', 'Sol2'): 'Sol2b'}.get((name, planet_code))
+        spots = {'a': {'system': 'Sol', 'planet': 'Outer'}, 'b': {'system': 'Sol', 'planet': 'Inner'},
+                 'c': {'system': 'Sol', 'planet': None}, 'd': {'system': 'Far', 'planet': None},
+                 'e': {'system': 'Sol', 'planet': 'Outer'},
+                 'm1': {'system': 'Sol', 'planet': 'Outer', 'kind': 'moon', 'name': 'Afar'},
+                 'm2': {'system': 'Sol', 'planet': 'Outer', 'kind': 'moon', 'name': 'Near'}}
+        with mock.patch.object(br, 'STAR_SYSTEM', {'SolStar': 'Sol', 'FarStar': 'Far'}):
+            self.assertEqual(br.build_systems(Locs(), spots), {
+                'Far': {'planets': [], 'moons': {}},
+                'Sol': {'planets': ['Inner', 'Outer'], 'moons': {'Outer': ['Near', 'Afar']}}})
+            Locs.places['Sol2b'] = {'pos': [0, 9.5, 0]}
+            with self.assertRaisesRegex(br.PlanetOrderError, 'disagree with their distances'):
+                br.build_systems(Locs(), spots)
+            Locs.places['Sol2b'] = {'pos': [0, 12, 0]}
+            spots['m3'] = {'system': 'Sol', 'planet': 'Inner', 'kind': 'moon', 'name': 'Near'}
+            with self.assertRaisesRegex(br.PlanetOrderError, "moon 'Near' is not one star-map record of Inner"):
+                br.build_systems(Locs(), spots)
+            del spots['m3']
+            Locs.places['Sol2'] = {'pos': [0, 1, 0]}
+            with self.assertRaises(br.PlanetOrderError):
+                br.build_systems(Locs(), spots)
+            spots['f'] = {'system': 'Sol', 'planet': 'Nowhere'}
+            with self.assertRaisesRegex(br.PlanetOrderError, 'not one star-map record'):
+                br.build_systems(Locs(), spots)
 
 
 class SalvageGenerator(unittest.TestCase):

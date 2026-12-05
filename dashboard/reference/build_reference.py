@@ -63,6 +63,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import math
 import re
 import struct
 import sys
@@ -767,6 +768,37 @@ class Locations:
         self._body[code] = out
         return out
 
+    def planet_named(self, name, system):
+        """The code of the one Planet record named `name` in `system`, else None (none, or two)."""
+        if not name:
+            return None
+        hits = [c for c, s in self.smo.items() if s['type'] == 'Planet' and s['name'] == name
+                and not self.is_template(s) and self.system(c) == system]
+        return hits[0] if len(hits) == 1 else None
+
+    def moon_named(self, name, planet_code):
+        """The code of the one Moon record named `name` whose record's parent is `planet_code`, else None."""
+        if not name or not planet_code:
+            return None
+        hits = [c for c, s in self.smo.items() if s['type'] == 'Moon' and s['name'] == name
+                and not self.is_template(s) and s['parent'] == planet_code]
+        return hits[0] if len(hits) == 1 else None
+
+    def planet_code(self, code):
+        """The star-map record of the planet a place is or orbits (plan T277 §4.4, stage PG): a Planet's
+        own record; a Moon's `parent` when that is a Planet record [game]; for any other place the
+        Planet record its `body` names in its system. Else None (a belt, a cluster, a moon whose parent
+        is not a planet)."""
+        s = self.smo.get(code)
+        if not s:
+            return None
+        if s['type'] == 'Planet':
+            return code
+        if s['type'] == 'Moon':
+            p = self.smo.get(s['parent']) if s['parent'] else None
+            return s['parent'] if p and p['type'] == 'Planet' else None
+        return self.planet_named(self.body(code), self.system(code))
+
     def short(self, s, kind, system):
         name = self.display_name(s)
         m = re.match(r'^([A-Z]{3})-(L\d) ', name)
@@ -894,6 +926,119 @@ class Locations:
                 'short': same('short') or ' / '.join(p['short'] for p in ps),
                 'kind': same('kind') or 'other', 'body': same('body'), 'system': same('system'), 'place': None,
                 'candidates': sorted(p['place'] for p in ps), 'src': 'game', 'note': note}
+
+
+# =========================================================================== planets (plan T277 §4.4, stage PG)
+PLANET_CODE_RE = re.compile(r'^[A-Za-z]+(\d+)$')      # Stanton1 .. Stanton4, Pyro1 .. Pyro6: the game's numbering
+
+
+class PlanetOrderError(ValueError):
+    """The game's planet numbering cannot be read, or disagrees with the planets' positions."""
+
+
+def planet_order(rows):
+    """A system's planets in orbit order, the nearest to its star first: `rows` are {'name', 'code' (the
+    star-map record), 'around_star' (its record's parent is the star), 'dist' (meters from the star, or
+    None)}; returns the names. The order is the number in the record's code, the game's own numbering
+    [game], and it must agree with the order of the distances of the planets around the star, else
+    PlanetOrderError (as for a code with no number, or two sharing one). A planet whose record's parent
+    is another planet has no orbit of its own around the star and is not compared: in 4.10.3 Pyro4
+    (Pyro IV) has parent Pyro5 (Pyro V) and sits 43.23 million km from the star to Pyro V's 42.94
+    (375,900 km from it) [game], so by distance alone it would stand after Pyro V (lead's ruling, Dec 5)."""
+    nums = {}
+    for r in rows:
+        m = PLANET_CODE_RE.match(r['code'])
+        if not m:
+            raise PlanetOrderError('planet record %s carries no number' % r['code'])
+        nums[r['code']] = int(m.group(1))
+    if len(set(nums.values())) != len(nums):
+        raise PlanetOrderError('two planet records share a number: %s' % ', '.join(sorted(nums)))
+    by_number = sorted(rows, key=lambda r: nums[r['code']])
+    around = [r for r in by_number if r['around_star']]
+    for r in around:
+        if r['dist'] is None:
+            raise PlanetOrderError('planet record %s has no position' % r['code'])
+    by_dist = sorted(around, key=lambda r: r['dist'])
+    if [r['code'] for r in by_dist] != [r['code'] for r in around]:
+        raise PlanetOrderError('the numbering (%s) disagrees with the distances from the star (%s)' % (
+            ', '.join(r['code'] for r in around), ', '.join(r['code'] for r in by_dist)))
+    return [r['name'] for r in by_number]
+
+
+MOON_CODE_RE = re.compile(r'^[A-Za-z]+\d+([a-z])$')    # Pyro5a .. Pyro5f, Stanton1a .. Stanton1d
+
+
+def moon_order(rows):
+    """A planet's moons in orbit order, the nearest to the planet first: `rows` are {'name', 'code' (the
+    star-map record), 'dist' (meters from the planet, or None)}; returns the names. The order is the
+    letter in the record's code (Pyro5a .. Pyro5f: Ignis, Vatra, Adir, Fairo, Fuego, Vuur) [game], the
+    lead's ruling of Dec 5, and it must agree with the order of the distances, else PlanetOrderError (as
+    for a code with no letter, two sharing one, or a moon or planet with no position)."""
+    letters = {}
+    for r in rows:
+        m = MOON_CODE_RE.match(r['code'])
+        if not m:
+            raise PlanetOrderError('moon record %s carries no letter' % r['code'])
+        letters[r['code']] = m.group(1)
+    if len(set(letters.values())) != len(letters):
+        raise PlanetOrderError('two moon records share a letter: %s' % ', '.join(sorted(letters)))
+    by_letter = sorted(rows, key=lambda r: letters[r['code']])
+    for r in by_letter:
+        if r['dist'] is None:
+            raise PlanetOrderError('moon record %s or its planet has no position' % r['code'])
+    if [r['code'] for r in sorted(by_letter, key=lambda r: r['dist'])] != [r['code'] for r in by_letter]:
+        raise PlanetOrderError('the moons\' letters (%s) disagree with their distances from the planet' % (
+            ', '.join(r['code'] for r in by_letter)))
+    return [r['name'] for r in by_letter]
+
+
+def build_systems(locs, spots):
+    """ores.json's `systems`: {system: {'planets': [...], 'moons': {planet: [...]}}} for every system a
+    spot is in: the planets some spot names as its `planet`, in orbit order (`planet_order`), and for
+    each of them that has moon spots, those moons in orbit order (`moon_order`). Raises
+    PlanetOrderError when a planet or moon is not one star-map record of its system or planet, or an
+    order cannot be read."""
+    stars = {sysname: code for code, sysname in STAR_SYSTEM.items()}
+    named, moons = {}, {}
+    for s in spots.values():
+        if not s.get('system'):
+            continue
+        named.setdefault(s['system'], set()).update([s['planet']] if s.get('planet') else [])
+        if s.get('kind') == 'moon' and s.get('planet'):
+            moons.setdefault((s['system'], s['planet']), set()).add(s['name'])
+    out = {}
+    for system, planets in named.items():
+        star = locs.places.get(stars.get(system), {}).get('pos')
+        rows, moon_lists = [], {}
+        for name in sorted(planets):
+            code = locs.planet_named(name, system)
+            if not code:
+                raise PlanetOrderError('planet %r is not one star-map record of %s' % (name, system))
+            pos = locs.places.get(code, {}).get('pos')
+            dist = math.dist(pos, star) if pos and star else None
+            rows.append({'name': name, 'code': code, 'around_star': locs.smo[code]['parent'] == stars.get(system),
+                         'dist': dist})
+            mrows = []
+            for moon in sorted(moons.get((system, name), ())):
+                mcode = locs.moon_named(moon, code)
+                if not mcode:
+                    raise PlanetOrderError('moon %r is not one star-map record of %s' % (moon, name))
+                mpos = locs.places.get(mcode, {}).get('pos')
+                mrows.append({'name': moon, 'code': mcode, 'dist': math.dist(mpos, pos) if mpos and pos else None})
+            if mrows:
+                moon_lists[name] = moon_order(mrows)
+        order = planet_order(rows)
+        out[system] = {'planets': order, 'moons': {p: moon_lists[p] for p in order if p in moon_lists}}
+    return sort_map(out)
+
+
+def systems_or_exit(locs, spots):
+    """`build_systems`, or the run ends here, writing nothing, when an orbit order cannot be read or
+    disagrees with the positions."""
+    try:
+        return build_systems(locs, spots)
+    except PlanetOrderError as e:
+        sys.exit("ores.json: the planets' orbit order: %s" % e)
 
 
 # =========================================================================== resources
@@ -1138,17 +1283,22 @@ def assemble_ores(game, locs, rocks, preset_info, cluster_defs, spot_members, ha
         if p['kind'] == 'asteroid base' or (p['kind'] == 'station' and code.startswith('Nyx_TSG')):
             groups[(tuple(sorted(presets)), p['system'])].append(code)
             continue
-        spots[p['place']] = {'name': p['name'], 'kind': p['kind'], 'body': p['body'], 'system': p['system'],
+        pc = locs.planet_code(code)
+        spots[p['place']] = {'name': p['name'], 'kind': p['kind'], 'body': p['body'],
+                             'planet': locs.smo[pc]['name'] if pc else None, 'system': p['system'],
                              'places': [p['place']], 'mixes': sorted(presets), 'src': 'game'}
     for (presets, system), codes in sorted(groups.items()):
         names = sorted(set(places[c]['name'] for c in codes))
         label = (names[0] + 's') if len(names) == 1 else 'Asteroid mining bases'
         sid = slug('%s %s' % (system, label))
         spots[sid] = {'name': '%s in %s (%d)' % (label, system, len(codes)), 'kind': 'asteroid bases',
-                      'body': None, 'system': system, 'places': sorted(places[c]['place'] for c in codes),
-                      'mixes': list(presets), 'src': 'game'}
+                      'body': None, 'planet': None, 'system': system,
+                      'places': sorted(places[c]['place'] for c in codes), 'mixes': list(presets), 'src': 'game'}
     for sid, s in sorted(hand_spots.items()):
         spots[sid] = dict(s)
+        if 'planet' not in s:          # a hand spot's planet: its body, when that is a planet of its system
+            pc = locs.planet_named(s.get('body'), s.get('system'))
+            spots[sid]['planet'] = locs.smo[pc]['name'] if pc else None
     for s in spots.values():
         s['rocks'] = {}
         for mix in s['mixes']:
@@ -2404,8 +2554,8 @@ def build_controls(hand):
 
 
 # =========================================================================== writing
-ENTRY_ORDER = ('prefix', 'name', 'short', 'kind', 'body', 'system', 'place', 'pos', 'candidates', 'record', 'refined',
-               'src', 'source', 'date', 'note')
+ENTRY_ORDER = ('prefix', 'name', 'short', 'kind', 'body', 'planet', 'system', 'place', 'pos', 'candidates', 'record',
+               'refined', 'src', 'source', 'date', 'note')
 
 
 def order_entry(e):
@@ -2687,6 +2837,7 @@ def main(argv=None):
     for k, v in (ho.get('ores') or {}).items():
         ores.setdefault(k, {}).update(v)          # field-level: hand fields replace generated ones
     hand_keys['ores'] = set((ho.get('ores') or {}).keys())
+    systems = systems_or_exit(locs, spots)
     ore_doc = {'_meta': meta(game, 'ores', {
         'lookup': 'Keyed by the ore\'s English name without "(Ore)" / "(Raw)" (`refined` is what it refines '
                   'into). rocks.<class>.signature is the scan value of one rock [game]. For ship rocks each '
@@ -2703,10 +2854,20 @@ def main(argv=None):
                   '(its scale is not stated); a ship rock whose value is under 100 does not always come in a '
                   'cluster, and then `alone` gives the reading of the rock on its own (`scan` = signature) '
                   'with its `lookalikes`, in the shape of the sizes\' [game; not yet seen in a ship]. A lone '
-                  'rock is not in `sizes`, which hold only the cluster sizes and their chances.'
+                  'rock is not in `sizes`, which hold only the cluster sizes and their chances. Each spot\'s '
+                  '`planet` is the planet it is or orbits: a planet\'s own name, a moon\'s planet (the parent of '
+                  'its star-map record) [game], for any other spot its `body` when that is a planet of its '
+                  'system, else null (belts, clusters, asteroid base groups, a station in a belt). '
+                  '`systems.<system>.planets` lists the planets some spot names as its `planet`, in orbit '
+                  'order, the nearest to its star first: by the number in the planet\'s star-map record '
+                  '(Stanton1 .. Stanton4, Pyro1 .. Pyro6) [game], checked against the distances from the star '
+                  'of the planets whose record\'s parent is the star. `systems.<system>.moons.<planet>` lists '
+                  'that planet\'s moons that are spots, in orbit order, the nearest first: by the letter in the '
+                  'moon\'s star-map record (Pyro5a .. Pyro5f) [game], checked against their distances from the '
+                  'planet.'
                   % int(LOOKALIKE_FRACTION * 100),
         'counts': {'ores': len(ores), 'spots': len(spots)}}),
-        'ores': sort_map(ores), 'spots': sort_map(spots)}
+        'ores': sort_map(ores), 'spots': sort_map(spots), 'systems': systems}
 
     # ---- salvage: what the same presets place for salvage, and its readings per spot
     salvage, unknown_groups, salvage_counts = build_salvage(game, ore_extra['salvage'], ore_extra['salvage_clusters'],

@@ -37,9 +37,10 @@ from test_service import Case
 MINING_CUT = h.RUN_A.read_bytes()[:10756]
 
 # The real tables' answer measured on 2026-12-05 (build 4.10.201.48085, with this PC's prices.json): 45,850
-# bytes as P2 built it, 45,784 after P2-fix (belts in one group); 43,539 with no price table. The bound is
+# bytes as P2 built it, 45,784 after P2-fix (belts in one group); 43,539 with no price table. Stage PG (a
+# planet with its moons, 13 groups in place of 31): 45,295, and 43,050 with no price table. The bound is
 # that and a quarter more (PLAN §4.4, T7).
-MEASURED_BYTES = 45784
+MEASURED_BYTES = 45295
 SIZE_BOUND = MEASURED_BYTES * 5 // 4
 
 
@@ -455,6 +456,132 @@ class Places(TablesCase):
         self.assertEqual(t.ref().spot_mix("k" * 61), ())
 
 
+def planets_doc():
+    """An invented ores.json of stage PG: each spot's `planet`, each system's planets in orbit order.
+    Stanton lists Hurston, ArcCorp and microTech (no spot); Abc and Crusader are named by spots and
+    not listed. ArcCorp's moons in orbit order are Wala, then Lyria (not A to Z)."""
+    planet = {"lyria": "ArcCorp", "lyr-field": "ArcCorp", "arc-l1-field": "ArcCorp", "bloom": "Bloom",
+              "stanton-bases": None, "ring": None, "ring-station": None}
+    spots = {k: dict(v, planet=planet[k]) for k, v in SPOTS.items()}
+    spots.update({
+        "arccorp": {"name": "ArcCorp", "kind": "planet", "body": "ArcCorp", "planet": "ArcCorp", "system": "Stanton"},
+        "wala": {"name": "Wala", "kind": "moon", "body": "Wala", "planet": "ArcCorp", "system": "Stanton"},
+        "a-field": {"name": "A field", "kind": "field", "body": "ArcCorp", "planet": "ArcCorp", "system": "Stanton"},
+        "ita": {"name": "Ita", "kind": "moon", "body": "Ita", "planet": "Hurston", "system": "Stanton"},
+        "hurston": {"name": "Hurston", "kind": "planet", "body": "Hurston", "planet": "Hurston", "system": "Stanton"},
+        "cru-l1-field": {"name": "CRU L1", "kind": "field", "body": "Crusader", "planet": "Crusader",
+                         "system": "Stanton"},
+        "abc-field": {"name": "Abc field", "kind": "field", "body": "Abc", "planet": "Abc", "system": "Stanton"}})
+    doc = ores_doc(spots=spots)
+    doc["systems"] = {"Stanton": {"planets": ["Hurston", "ArcCorp", "microTech"],
+                                  "moons": {"ArcCorp": ["Wala", "Lyria"], "Hurston": ["Ita"]}},
+                      "Pyro": {"planets": ["Pyro I", "Bloom"]}, "Nyx": {"planets": []}}
+    return doc
+
+
+def groups_of(doc):
+    return {p["system"]: [(g["body"], [s["spot"] for s in g["spots"]]) for g in p["groups"]] for p in doc["places"]}
+
+
+class PlanetGroups(TablesCase):
+    """Stage PG (plan §4.4, "The places' groups"; NP-R53) on invented tables."""
+
+    def test_a_planet_with_its_moons_in_orbit_order_the_null_group_last(self):
+        doc = answer(self.tables(ores=planets_doc()))[0]
+        self.assertEqual([p["system"] for p in doc["places"]], ["Stanton", "Pyro", "Nyx"])
+        self.assertEqual(groups_of(doc), {
+            "Stanton": [("Hurston", ["hurston", "ita"]),
+                        ("ArcCorp", ["arccorp", "wala", "lyria", "a-field", "arc-l1-field", "lyr-field"]),
+                        ("Abc", ["abc-field"]), ("Crusader", ["cru-l1-field"]),
+                        (None, ["stanton-bases"])],
+            "Pyro": [("Bloom", ["bloom"])],
+            "Nyx": [(None, ["ring", "ring-station"])]})
+        # the shape of a place does not change
+        self.assertEqual(doc["places"][0]["groups"][1]["spots"][2],
+                         {"spot": "lyria", "name": "Lyria", "kind": "moon", "ores": "Copper, Iron, Laranite"})
+
+    def test_the_orbit_order_is_the_table_s_not_a_to_z(self):
+        t = planets_doc()
+        t["systems"]["Stanton"]["planets"] = ["arccorp", "Crusader", "HURSTON"]    # matched as norm() matches names
+        doc = answer(self.tables(ores=t))[0]
+        self.assertEqual([g[0] for g in groups_of(doc)["Stanton"]], ["ArcCorp", "Crusader", "Hurston", "Abc", None])
+
+    def test_a_moon_the_list_lacks_comes_after_the_listed_ones_a_to_z(self):
+        t = planets_doc()
+        t["systems"]["Stanton"]["moons"]["ArcCorp"] = ["lyria"]       # matched as norm() matches names
+        t["spots"]["io"] = {"name": "Io", "kind": "moon", "body": "Io", "planet": "ArcCorp", "system": "Stanton",
+                            "rocks": {}}
+        doc = answer(self.tables(ores=t))[0]
+        self.assertEqual(groups_of(doc)["Stanton"][1][1][:4], ["arccorp", "lyria", "io", "wala"])
+
+    def test_planets_on_the_spots_and_no_systems_a_to_z(self):
+        t = planets_doc()
+        del t["systems"]
+        doc = answer(self.tables(ores=t))[0]
+        self.assertEqual([g[0] for g in groups_of(doc)["Stanton"]], ["Abc", "ArcCorp", "Crusader", "Hurston", None])
+        self.assertEqual(groups_of(doc)["Stanton"][1][1][:3], ["arccorp", "lyria", "wala"])
+
+    def test_systems_and_no_planet_on_any_spot_one_null_group(self):
+        t = planets_doc()
+        for s in t["spots"].values():
+            del s["planet"]
+        doc = answer(self.tables(ores=t))[0]
+        self.assertEqual([[g[0] for g in groups] for groups in groups_of(doc).values()], [[None], [None], [None]])
+
+    def test_an_ore_table_from_before_stage_pg_groups_by_body(self):
+        """No `planet` on any spot and no `systems`: P2-fix's groups (each moon its own, A to Z, belts and
+        the bases null, last)."""
+        t = planets_doc()
+        del t["systems"]
+        for s in t["spots"].values():
+            del s["planet"]
+        doc = answer(self.tables(ores=t))[0]
+        self.assertEqual(groups_of(doc)["Stanton"], [
+            ("Abc", ["abc-field"]), ("ArcCorp", ["arccorp", "a-field", "arc-l1-field"]), ("Crusader", ["cru-l1-field"]),
+            ("Hurston", ["hurston"]), ("Ita", ["ita"]), ("Lyria", ["lyria", "lyr-field"]), ("Wala", ["wala"]),
+            (None, ["stanton-bases"])])
+        self.assertEqual(groups_of(doc)["Nyx"], [(None, ["ring", "ring-station"])])
+
+    def test_the_two_lookups(self):
+        t = planets_doc()
+        t["systems"]["Odd"] = {"planets": ["A", 5, None, "", "a", "x" * 201, "B"], "moons": ["A"]}
+        t["systems"]["Stanton"]["moons"]["Hurston"] = ["Ita", 5, "ita", ""]
+        t["systems"]["Flat"] = {"planets": "A, B"}
+        t["systems"]["Bare"] = ["A"]
+        t["spots"]["ita"]["planet"] = 7
+        t["spots"]["hurston"]["planet"] = ""
+        ref = self.tables(ores=t).ref()
+        self.assertEqual(ref.system_planets("Stanton"), ("Hurston", "ArcCorp", "microTech"))
+        self.assertEqual(ref.system_planets("stanton"), ("Hurston", "ArcCorp", "microTech"))
+        self.assertEqual(ref.system_planets("Nyx"), ())
+        self.assertEqual(ref.system_planets("Odd"), ("A", "B"), "not a text, empty, too long, the same name twice")
+        for bad in ("Flat", "Bare", "Nowhere", "", None, 5, "x" * 201, ["Stanton"]):
+            self.assertEqual(ref.system_planets(bad), (), repr(bad))
+        self.assertEqual(ref.planet_moons("Stanton", "Hurston"), ("Ita",), "not a text, the same name twice, empty")
+        self.assertEqual(ref.spot_info("lyria")["planet"], "ArcCorp")
+        self.assertIsNone(ref.spot_info("stanton-bases")["planet"])
+        self.assertIsNone(ref.spot_info("ita")["planet"], "not a text")
+        self.assertIsNone(ref.spot_info("hurston")["planet"], "empty")
+        self.assertTrue(ref.ore_table_has("systems"))
+        self.assertEqual(ref.planet_moons("Stanton", "ArcCorp"), ("Wala", "Lyria"))
+        self.assertEqual(ref.planet_moons("stanton", "ARCCORP"), ("Wala", "Lyria"))
+        for bad in (("Stanton", "microTech"), ("Pyro", "Bloom"), ("Nowhere", "ArcCorp"), ("Stanton", None),
+                    (None, "ArcCorp"), ("Stanton", 5), ("Stanton", "x" * 201), ("Odd", "A")):
+            self.assertEqual(ref.planet_moons(*bad), (), repr(bad))
+
+    def test_systems_not_an_object(self):
+        for value in ([], "Stanton", None, 5):
+            t = planets_doc()
+            t["systems"] = value
+            ref = self.tables(ores=t).ref()
+            self.assertEqual(ref.system_planets("Stanton"), (), repr(value))
+            self.assertFalse(ref.ore_table_has("systems"))
+            doc = answer(self.tables(ores=t))[0]
+            self.assertEqual([g[0] for g in groups_of(doc)["Stanton"]], ["Abc", "ArcCorp", "Crusader", "Hurston", None],
+                             "the spots' planets still group, A to Z")
+        self.assertEqual(self.tables().ref().system_planets("Stanton"), (), "an ore table with no systems")
+
+
 # ---------------------------------------------------------------------------- rev, and the tables that fail
 
 class RevAndFailures(TablesCase):
@@ -801,13 +928,37 @@ class RealTable(unittest.TestCase):
         self.assertEqual(self.ref.mining(["Titanium"], "terminus")["ores"][0]["share"], 0.285)
 
     def test_the_groups(self):
-        """Round 5b (ruling 3): Nyx is one group with no body, of its five spots; Stanton's and Pyro's
-        groups with no body keep their two each."""
+        """NP-R53 (stage PG): each planet with its moons and its fields, in orbit order, the group with
+        no planet last; Nyx is one group with no body, of its five spots (round 5b, ruling 3). Each moon
+        under the planet it orbits, the moons in orbit order (the lead's ruling of Dec 5): Stanton's by the game's place codes (OOC_Stanton_1a_Ariel is
+        Hurston's), Pyro's six under Pyro V as the chooser's capture draws them [ref]."""
         by_sys = {p["system"]: p["groups"] for p in self.doc["places"]}
-        self.assertEqual([(g["body"], len(g["spots"])) for g in by_sys["Nyx"]], [(None, 5)])
-        for system in ("Stanton", "Pyro"):
-            self.assertEqual([len(g["spots"]) for g in by_sys[system] if g["body"] is None], [2], system)
-            self.assertIsNone(by_sys[system][-1]["body"], "the group with no body last")
+        self.assertEqual([p["system"] for p in self.doc["places"]], ["Stanton", "Pyro", "Nyx"])
+        self.assertEqual({s: [(g["body"], len(g["spots"])) for g in gs] for s, gs in by_sys.items()}, {
+            "Stanton": [("Hurston", 10), ("Crusader", 8), ("ArcCorp", 7), ("microTech", 9), (None, 2)],
+            "Pyro": [("Pyro I", 6), ("Monox", 6), ("Bloom", 6), ("Pyro IV", 1), ("Pyro V", 11), ("Terminus", 6),
+                     (None, 2)],
+            "Nyx": [(None, 5)]})
+        moons = {"Hurston": ["arial", "aberdeen", "magda", "ita"], "Crusader": ["cellin", "daymar", "yela"],
+                 "ArcCorp": ["lyria", "wala"], "microTech": ["calliope", "clio", "euterpe"],
+                 "Pyro V": ["ignis", "vatra", "adir", "fairo", "fuego", "vuur"]}     # orbit order: Pyro5a .. Pyro5f
+        for system, groups in by_sys.items():
+            for g in groups:
+                with self.subTest(group=g["body"]):
+                    kinds = [s["kind"] for s in g["spots"]]
+                    own = [s["spot"] for s in g["spots"] if s["kind"] == "planet"]
+                    if own:
+                        self.assertEqual((kinds[0], g["spots"][0]["name"]), ("planet", g["body"]), "its own spot first")
+                    self.assertEqual([s["spot"] for s in g["spots"] if s["kind"] == "moon"], moons.get(g["body"], []))
+                    self.assertEqual(kinds, sorted(kinds, key=lambda k: {"planet": 0, "moon": 1}.get(k, 2)))
+                    rest = [s["name"].casefold() for s in g["spots"] if s["kind"] not in ("planet", "moon")]
+                    self.assertEqual(rest, sorted(rest))
+        self.assertEqual([s["spot"] for s in by_sys["Pyro"][4]["spots"]][6:],
+                         ["pyr5-l1-field", "pyr5-l2-field", "pyr5-l3-field", "pyr5-l4-field", "pyr5-l5-field"])
+        self.assertEqual(sorted(s["spot"] for s in by_sys["Stanton"][-1]["spots"]),
+                         ["aaron-halo", "stanton-asteroid-mining-bases"])
+        self.assertEqual(sorted(s["spot"] for s in by_sys["Pyro"][-1]["spots"]),
+                         ["akiro-cluster", "pyro-asteroid-mining-bases"])
 
     def test_modes_tiers_and_cluster_readings(self):
         by_mode = {}
@@ -852,7 +1003,7 @@ class RealTable(unittest.TestCase):
                     self.assertLessEqual(len(s["ores"]), 60)
 
     def test_the_size(self):
-        """T7: measured 45,784 bytes on 2026-12-05 (with this PC's prices.json); the bound is that and a
+        """T7: measured 45,295 bytes on 2026-12-05 after stage PG (with this PC's prices.json); the bound is that and a
         quarter more."""
         self.assertLess(len(self.data), SIZE_BOUND)
         self.assertGreater(len(self.data), 20000, "nothing missing")

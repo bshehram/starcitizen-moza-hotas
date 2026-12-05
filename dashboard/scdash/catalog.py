@@ -7,8 +7,9 @@ of its own: every figure comes through the `RefData` the views use, from the tab
 run, so the table and the cards cannot show two figures for one thing. Where an ore spawns, its share
 at each spot, its mode and one rock's reading come from RefData's one index of the slim ore table
 (`ore_names`, `ore_spots`, `ore_reading`, `spot_keys`, `spot_info`, `spot_mix`; NP-R51, R52): the index
-`ore_pick` judges a pick by and `mining` takes its share from. The best refinery comes from
-`RefData.best_refinery`, the best price from `RefData.best_price` (`data/reference/prices.json` when it
+`ore_pick` judges a pick by and `mining` takes its share from. The places' groups come from each spot's
+`planet` and the planets' and moons' orbit order (`spot_info`, `system_planets`, `planet_moons`; stage
+PG). The best refinery comes from `RefData.best_refinery`, the best price from `RefData.best_price` (`data/reference/prices.json` when it
 exists), what an ore crafts from `RefData.crafts` (`reference/crafting.json`). Places are named by the
 service's `LocationNames`.
 
@@ -27,6 +28,7 @@ shape is in STATE.md ("The endpoints", `GET /api/catalog`).
 """
 import hashlib
 
+from .names import norm
 from .refdata import ORE_KEY_CHARS, SPOT_KEY_CHARS
 from .server import json_text
 from .words import clean_text, money, number, signed_percent
@@ -159,7 +161,7 @@ def _spot_ores(mix):
 
 
 def _group(body, belts):
-    """The chooser's group of a spot (plan §4.4, round 5b; stage PG replaces this with the planet): null
+    """The chooser's group of a spot in an ore table from before stage PG (plan §4.4, round 5b): null
     when its `body` is null or is the name of a spot whose `kind` is "belt" (Nyx's belts, and a station
     in one, have the belt's name as `body`), otherwise its `body`."""
     return None if body is None or body in belts else body
@@ -167,30 +169,64 @@ def _group(body, belts):
 
 def _places(ref):
     """The spots that count (`RefData.spot_keys`) by system (SYSTEM_ORDER, then A to Z, a spot with no
-    system last), then by group (`_group`: A to Z, the null group last), each group's planet or moon
-    first, then by name."""
+    system last), then by group.
+
+    Stage PG (plan §4.4, round 5b, "The places' groups"; NP-R53): a spot's group is its `planet` (the
+    planet it is or orbits, `RefData.spot_info`), null when it has none. In a system the groups stand in
+    `RefData.system_planets`' orbit order, then any planet that list lacks, A to Z, then the null group;
+    in a group the planet's own spot comes first, then its moons in orbit order (`RefData.planet_moons`;
+    a moon that list lacks after them, A to Z), then the other spots by name.
+    An ore table from before stage PG (no spot names a `planet` and there is no `systems`,
+    `RefData.ore_table_has("systems")` false) groups by `_group`: A to Z, the null group last, each
+    group's planet or moon first, then by name."""
     spots = []
     for key in ref.spot_keys():
         info = ref.spot_info(key) or {}
         spots.append((key, info, cut(info.get("name"), PLACE_CHARS) or key))
+    by_planet = ref.ore_table_has("systems") or any(info.get("planet") for _key, info, _name in spots)
     belts = {name for key, info, name in spots if info.get("kind") == "belt"}
     by_sys = {}
     for key, info, name in spots:
         system = cut(info.get("system"), PLACE_CHARS)
-        body = _group(cut(info.get("body"), PLACE_CHARS), belts)
         entry = {"spot": key, "name": name, "kind": cut(info.get("kind"), TEXT_CHARS),
                  "ores": _spot_ores(ref.spot_mix(key))}
-        own = info.get("kind") in ("planet", "moon") and body is not None and body == name
-        by_sys.setdefault(system, {}).setdefault(body, []).append((0 if own else 1, name.casefold(), key, entry))
+        if by_planet:
+            body = cut(info.get("planet"), PLACE_CHARS)
+            kind = info.get("kind")
+            own = kind == "planet" and body is not None and norm(name) == norm(body)
+            rank = 0 if own else 1 if kind == "moon" else 2
+        else:
+            body = _group(cut(info.get("body"), PLACE_CHARS), belts)
+            rank = 0 if info.get("kind") in ("planet", "moon") and body is not None and body == name else 1
+        by_sys.setdefault(system, {}).setdefault(body, []).append((rank, name.casefold(), key, entry))
 
     def sys_key(s):
         return (s is None, SYSTEM_ORDER.index(s) if s in SYSTEM_ORDER else len(SYSTEM_ORDER), (s or "").casefold())
     out = []
     for system in sorted(by_sys, key=sys_key):
         groups = by_sys[system]
-        out.append({"system": system, "groups": [
-            {"body": body, "spots": [e[3] for e in sorted(groups[body], key=lambda e: e[:3])]}
-            for body in sorted(groups, key=lambda b: (b is None, (b or "").casefold()))]})
+        orbit = {}
+        if by_planet:
+            for i, planet in enumerate(ref.system_planets(system) if system is not None else ()):
+                orbit.setdefault(norm(planet), i)
+        none_at = len(orbit)
+
+        def group_key(b):
+            return (b is None, orbit.get(norm(b), none_at) if b is not None else none_at, (b or "").casefold(), b or "")
+
+        def spots_of(body):
+            # a moon's place in its planet's orbit order (`RefData.planet_moons`); a moon the list lacks
+            # after the listed ones, A to Z; 0 for every other spot (stage PG, the lead's ruling of Dec 5)
+            moons = {}
+            if by_planet and system is not None and body is not None:
+                for i, moon in enumerate(ref.planet_moons(system, body)):
+                    moons.setdefault(norm(moon), i)
+
+            def spot_key(e):
+                return (e[0], moons.get(norm(e[3]["name"]), len(moons)) if e[0] == 1 and by_planet else 0) + e[1:3]
+            return [e[3] for e in sorted(groups[body], key=spot_key)]
+        out.append({"system": system, "groups": [{"body": body, "spots": spots_of(body)}
+                                                 for body in sorted(groups, key=group_key)]})
     return out
 
 

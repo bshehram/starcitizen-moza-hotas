@@ -813,8 +813,10 @@ class RefData:
         if self._ores is None:
             data = _load(self.folder / "ores.json", _ores_hook)
             ok = isinstance(data, dict)
+            systems = data.get("systems") if ok else None              # stage PG: each system's planets
             self._ores = {"ores": (data or {}).get("ores") or {} if ok else {},
-                          "spots": (data or {}).get("spots") or {} if ok else {}}
+                          "spots": (data or {}).get("spots") or {} if ok else {},
+                          "systems": systems if isinstance(systems, dict) else {}}
             self._note("ores", ok)
         return self._ores
 
@@ -1051,8 +1053,10 @@ class RefData:
 
     def spot_info(self, spot):
         """An ores.json spot by its key (exactly, else as `norm()` matches it): {"spot" (the table's
-        key), "name", "system", "body", "kind"}, or None (no such spot, no table, or a `spots` that is
-        not an object: callers that judge a pick by it ask `ore_table_has("spots")` first)."""
+        key), "name", "system", "body", "kind", "planet"}, or None (no such spot, no table, or a `spots`
+        that is not an object: callers that judge a pick by it ask `ore_table_has("spots")` first).
+        `planet` (stage PG) is the planet the spot is or orbits, a text, or None when the spot has none
+        or the table names none (a table from before stage PG)."""
         spots = self._ore_table()["spots"]
         if not isinstance(spots, dict) or not isinstance(spot, str) or not spot or len(spot) > MAX_LOOKUP:
             return None
@@ -1060,8 +1064,54 @@ class RefData:
         sp = spots.get(key) if key else None
         if not isinstance(sp, dict):
             return None
+        planet = sp.get("planet")
         return {"spot": key, "name": sp.get("name") or key, "system": sp.get("system"),
-                "body": sp.get("body"), "kind": sp.get("kind")}
+                "body": sp.get("body"), "kind": sp.get("kind"),
+                "planet": planet if isinstance(planet, str) and planet else None}
+
+    def system_planets(self, system):
+        """The planets of a system in orbit order, the nearest to its star first, as ores.json's
+        `systems.<system>.planets` lists them (stage PG): a tuple of texts, the system matched exactly,
+        else as `norm()` matches names. An entry that is not a text of 1 to MAX_LOOKUP characters is
+        left out, and so is a second one `norm()` takes for the same name. () for a system the table
+        does not list, a table with no `systems`, or a `planets` that is not a list. Never raises."""
+        systems = self._ore_table()["systems"]
+        if not isinstance(system, str) or not system or len(system) > MAX_LOOKUP:
+            return ()
+        key = system if system in systems else next((k for k in systems if norm(k) == norm(system)), None)
+        entry = systems.get(key) if key is not None else None
+        return self._names_in_order(entry.get("planets") if isinstance(entry, dict) else None)
+
+    def planet_moons(self, system, planet):
+        """A planet's moons in orbit order, the nearest first, as ores.json's
+        `systems.<system>.moons.<planet>` lists them (stage PG, the lead's ruling of Dec 5): a tuple of
+        texts, the system and the planet each matched exactly, else as `norm()` matches names, entries
+        left out as `system_planets` leaves them out. () when the table lists none. Never raises."""
+        systems = self._ore_table()["systems"]
+        if not isinstance(system, str) or not system or len(system) > MAX_LOOKUP:
+            return ()
+        if not isinstance(planet, str) or not planet or len(planet) > MAX_LOOKUP:
+            return ()
+        key = system if system in systems else next((k for k in systems if norm(k) == norm(system)), None)
+        entry = systems.get(key) if key is not None else None
+        moons = entry.get("moons") if isinstance(entry, dict) else None
+        if not isinstance(moons, dict):
+            return ()
+        pkey = planet if planet in moons else next((k for k in moons if norm(k) == norm(planet)), None)
+        return self._names_in_order(moons.get(pkey) if pkey is not None else None)
+
+    @staticmethod
+    def _names_in_order(values):
+        """The texts of 1 to MAX_LOOKUP characters in a list, in its order, a second one `norm()` takes
+        for the same name left out; () for anything that is not a list."""
+        if not isinstance(values, list):
+            return ()
+        out, seen = [], set()
+        for p in values:
+            if isinstance(p, str) and p and len(p) <= MAX_LOOKUP and norm(p) not in seen:
+                seen.add(norm(p))
+                out.append(p)
+        return tuple(out)
 
     def spot_by_places(self, place):
         """The spot whose `places` list holds this place key (an asteroid base of a base group), or

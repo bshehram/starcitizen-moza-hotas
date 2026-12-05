@@ -1369,12 +1369,14 @@ its own: everything comes through the views' own `RefData`, from the tables it r
 the table and the cards cannot show two figures for one thing. Where an ore spawns, its share at each
 spot, its mode and one rock's reading come from **the one index** `RefData` makes from the slim ore
 table (the spots' rock mixes, turned around: the same 508 (ore, spot) pairs as the table's `found`
-lists), read through `ore_names`, `ore_spots`, `ore_reading`, `spot_keys`, `spot_info` and `spot_mix`;
+lists), read through `ore_names`, `ore_spots`, `ore_reading`, `spot_keys`, `spot_info` and `spot_mix`
+(the places' groups also through `system_planets` and `planet_moons`, stage PG);
 `ore_pick`'s `pickable` and `RefData.mining`'s share read the same index. The best refinery, the best
 price and what an ore crafts come from `best_refinery`, `best_price` and `crafts`. Places are named
 by the service's place table (`LocationNames.place_short`). Measured on 2026-12-05 for the committed
 tables (build 4.10.201.48085), in a fresh process with nothing read yet: 45,784 bytes with this PC's
-price table (43,539 without one); built in 15 to 18 ms; the process's private bytes 1.6 MB higher
+price table (43,539 without one), and 45,295 (43,050) since stage PG grouped the places by planet, 13
+groups in place of 31; built in 15 to 18 ms; the process's private bytes 1.6 MB higher
 afterwards (2.6 MB when stage P2 read `ores.json` a second time, whole) and its peak working set
 about 1.3 MB higher. Under `tracemalloc` (which slows it to about 75 ms) Python's allocations peak at
 1.44 MB, of which 1.13 MB stays: the price, crafting, refinery and slim ore tables `RefData` keeps for
@@ -1413,8 +1415,9 @@ signature, scan reading or count of rocks that is not a whole number from 1 to 1
     "found_text": "no spawn record", "at": {}, "refine": null, "sell": null, "crafts": null}],
  "places": [
    {"system": "Stanton", "groups": [
-     {"body": "Lyria", "spots": [
-       {"spot": "lyria", "name": "Lyria", "kind": "moon", "ores": "Iron, Quartz, Laranite +2"}]},
+     {"body": "ArcCorp", "spots": [
+       {"spot": "lyria", "name": "Lyria", "kind": "moon", "ores": "Iron, Quartz, Laranite +2"},
+       {"spot": "arc-l1-field", "name": "ARC L1", "kind": "field", "ores": "Iron, Ice, Titanium +1"}]},
      {"body": null, "spots": [
        {"spot": "stanton-asteroid-mining-bases", "name": "Asteroid mining bases in Stanton (51)",
         "kind": "asteroid bases", "ores": "Iron, Copper, Riccite +4"}]}]}]}
@@ -1440,7 +1443,7 @@ signature, scan reading or count of rocks that is not a whole number from 1 to 1
 | `refine` | The best dated bonus anywhere (`RefData.best_refinery`): `{"bonus": "+7%", "at" (the station's short name), "date", "value" (the number, for sorting)}`, or null. |
 | `sell` | The best dated price anywhere for the refined commodity (`ores.json`'s `refined`; `RefData.best_price`): `{"price": "33,000", "at" (the place's short name), "date", "value"}`, or null (always null with no price table). |
 | `crafts` | `RefData.crafts(ore)` (`{"count", "kinds", "value"}`, from `reference/crafting.json`) with `cell`, the Crafts cell as drawn: the count, " · ", and the first kind's name without its count (`"41 · ship components"`), the count alone when no kind is named. Null when the table is missing or has no entry for the ore. |
-| `places` | The spots that count by system (Stanton, Pyro, Nyx, then any other A to Z), then by group (`body`): the table's `body`, A to Z, and null (last) for a spot whose `body` is null or is the name of a belt (Nyx's five spots are one null group in 4.10.3); each group's planet or moon first, then by name. Stage PG groups by planet. |
+| `places` | The spots that count by system (Stanton, Pyro, Nyx, then any other A to Z), then by group (`body`). Since stage PG a group is a planet with its moons and its L-point fields: a spot's group is its `planet` in `ores.json` (`RefData.spot_info`: the planet it is or orbits, from the game's star map), null when it has none (belts, clusters, asteroid base groups, a station in a belt). In a system the groups stand in orbit order (`RefData.system_planets`, `ores.json`'s `systems.<system>.planets`), then any planet that list lacks, A to Z, then the null group, last; in a group the planet's own spot first, then its moons in orbit order (`RefData.planet_moons`, `systems.<system>.moons.<planet>`: by the letter of the moon's star-map record, Pyro5a to Pyro5f being Ignis, Vatra, Adir, Fairo, Fuego, Vuur; a moon that list lacks after them, A to Z), then the other spots by name. In 4.10.3: Stanton Hurston (10 spots), Crusader (8), ArcCorp (7), microTech (9), null (2); Pyro Pyro I (6), Monox (6), Bloom (6), Pyro IV (1), Pyro V (11: five fields and six moons), Terminus (6), null (2); Nyx one null group (5). An ore table from before stage PG (no spot names a `planet` and there is no `systems`) groups by the table's `body`, A to Z, null (last) for a spot whose `body` is null or is the name of a belt, each group's planet or moon first, then by name. |
 | `spot`, `name`, `kind` | The spot's key (what `POST /api/picks/place` takes back), its name and its kind as `ores.json` gives them. |
 | `ores` (of a spot) | Its three most common ship ores by share, and how many more: `"Iron, Quartz, Laranite +2"`; null when it has none. |
 
