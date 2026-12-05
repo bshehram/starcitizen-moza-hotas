@@ -202,7 +202,7 @@ class Outputs(unittest.TestCase):
         self.assertEqual(set(doc), {"recording", "entries", "captures", "checks", "bindings", "stats"})
         self.assertEqual(doc["recording"], {
             "name": RUN, "start": "2026-12-03T07:41:19.123-08:00", "end": "2026-12-03T07:42:29.123-08:00",
-            "length_ms": 70000, "lines": 32, "dropped": 0, "ended": "service stopped", "clean": True,
+            "length_ms": 70000, "lines": 32, "dropped": 0, "ended": "service stopped", "clean": True, "open": False,
             "log": "by the recording's log line", "captures": 3, "problems": []})
         texts = EXPECTED_TEXT.split("\n\n", 1)[1].rstrip("\n").split("\n")
         self.assertEqual(["%-4s  %s  %s" % (e["src"], e["t"][11:23], e["text"]) for e in doc["entries"]], texts)
@@ -520,9 +520,13 @@ def items():
         "23": (B().press("MTQ", 20, PRESS), {}, "seen"),
         "24": (B().page(1000, view="mining", scan=[2000, 4000]), {}, "seen"),
         "25": (B().page(1000, view="mining", auto="mining"), {}, "seen"),
-        "26": (B().page(1000, band={"dash": True}, master="NAV"), {}, "agreed"),
-        "27": (B().add(500, "svc", what="launcher post").add(2500, "svc", what="launcher gone")
-               .add(9500, "svc", what="window close asked").add(9900, "svc", what="window closed"),
+        # T278 (fault D): a jump is a quantum arrival of this ship with a spell of the jump rule around it
+        "26": (B(tel={"esp": True}).tel(1000, speed_limiter=True, esp=False)
+               .page(1100, band=dict(BASE_BAND, dash=True), master="NAV").tel(6000, speed_limiter=False, esp=True),
+               {"log": [{"t": T0 + 6500, "kind": "quantum_arrived", "vehicle_class": "MISC_Test"}]}, "agreed"),
+        # T278 (fault B): the marks as window.py writes them, L1 taking the exit 5 to 10 s after the launcher
+        "27": (B().add(500, "svc", what="launcher post").add(7500, "svc", what="launcher gone")
+               .add(7500, "svc", what="window close asked", why="launcher").add(7900, "svc", what="window closed"),
                {"log": [{"t": T0 + 100, "kind": "quit"}]}, "agreed"),
         "28": (B(), {}, "seen"),
         "U1": (B(tel={"in_vehicle": False}).tel(1000, in_vehicle=True, vehicle_class="ORIG_M80", vtol="DEPLOYED"), {}, "consistent"),
@@ -1311,3 +1315,297 @@ class Survivors(Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------------------- T278: the recorder's first-use faults
+
+def _live_with(sessions):
+    """A LIVE folder of invented logs: [(file name or None for Game.log, first ISO time, last ISO time)]."""
+    from scdash import config
+    live = Path(tempfile.mkdtemp(prefix="scdash-rr-live-"))
+    (live / "logbackups").mkdir()
+    for name, first, last in sessions:
+        p = config.game_log(live) if name is None else config.backups_dir(live) / name
+        p.write_text('<%s> BackupNameAttachment=" T278 test"  -- used by backup system\n<%s> a line\n' % (first, last),
+                     encoding="utf-8")
+    return live
+
+
+def _iso(ms):
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:23] + "Z"
+
+
+class FirstUseFaults(Case):
+    """T278: the five faults the first recordings of 2026-12-04 showed (A to E) and the lead's sixth (F).
+    Each test fails on the code before T278."""
+
+    def live(self, sessions):
+        live = _live_with(sessions)
+        self.addCleanup(shutil.rmtree, live, True)
+        return live
+
+    # -- A: the reader merges the log whose session lies in the recording
+    def test_a_a_stale_log_line_is_passed_over_for_the_session_in_the_recording(self):
+        live = self.live([("Game old.log", _iso(T0 - 9_000_000), _iso(T0 - 7_000_000)),
+                          (None, _iso(T0 - 4000), _iso(T0 + 600_000))])
+        b = Build().add(50, "log", what="session", first=_iso(T0 - 9_000_000), change=1) \
+                   .add(3000, "log", what="session", first=_iso(T0 - 4000), change=1)
+        rec = recordread.Recording(b.write(self.folder()))
+        path, how = recordread.log_for(rec, live)
+        self.assertEqual((path.name, how), ("Game.log", "by the recording's log line"))
+
+    def test_a_by_time_the_session_overlapping_most_wins(self):
+        live = self.live([("Game old.log", _iso(T0 - 900_000), _iso(T0 - 19_000)),     # ended 19 s before it
+                          (None, _iso(T0 + 1000), _iso(T0 + 600_000))])
+        rec = recordread.Recording(Build().write(self.folder()))
+        path, how = recordread.log_for(rec, live)
+        self.assertEqual((path.name, how), ("Game.log", "by time"))
+
+    # -- B: item 27 reads the marks as window.py writes them
+    def quit_marks(self, gone, asked, held=None):
+        b = Build().add(500, "svc", what="launcher post").add(gone, "svc", what="launcher gone")
+        if held is not None:
+            b.add(held, "svc", what="window close held")
+        b.add(asked, "svc", what="window close asked", why="launcher").add(asked + 400, "svc", what="window closed")
+        return recordcheck.c27(self.ctx(b, log=[{"t": T0 + 100, "kind": "quit"}]))
+
+    def test_b_launcher_gone_and_the_ask_in_one_turn(self):
+        r = self.quit_marks(9500, 9500)                 # as seen on 2026-12-04: 9.0 s, then 0.0 s
+        self.assertEqual((r["verdict"], r["parts"]), ("seen", {"launcher": "seen", "window": "agreed"}))
+        self.assertTrue(any("at most 4.0 s after the post" in e for e in r["evidence"]), r)
+        r = self.quit_marks(7500, 7500)
+        self.assertEqual((r["verdict"], r["parts"]), ("agreed", {"launcher": "agreed", "window": "agreed"}))
+
+    def test_b_a_late_ask_differs_unless_a_busy_terminal_held_it(self):
+        self.assertEqual(self.quit_marks(7500, 13500)["parts"]["window"], "differed")
+        self.assertEqual(self.quit_marks(7500, 13500, held=8000)["parts"]["window"], "seen")
+        self.assertEqual(self.quit_marks(7500, 9000)["parts"]["window"], "agreed")   # 6.5 to 8.5 s after the launcher
+        self.assertEqual(self.quit_marks(9500, 12500)["parts"]["window"], "seen")    # 8 to 12 s: past 10 s not known
+
+    def test_b_marks_that_do_not_fit_window_py_say_so(self):
+        r = self.quit_marks(2500, 9500)                 # gone 2 s after the post: L1 cannot take an exit so soon
+        self.assertEqual((r["verdict"], r["parts"]), ("seen", None))
+
+    def test_b_the_floor_is_window_py_s(self):
+        from scdash import window
+        self.assertEqual(recordcheck.GONE_AFTER_MS, int(window.GameWindow.LAUNCHER_GONE_SECONDS * 1000))
+
+    # -- C: open, not cut short
+    def test_c_an_open_recording_is_open(self):
+        p = Build(end=False).press("MTQ", 27, 3000).write(recordread.record_dir(self.folder()))
+        last = json.loads(p.read_text(encoding="utf-8").splitlines()[-1])["t"] / 1000
+        with open(p, "ab") as f:
+            f.write(b'{"t":1,"m":5000,"k":"btn","d":"MT')     # the writer's line in hand
+        rec = recordread.Recording(p, now=last + 30)
+        self.assertTrue(rec.open)
+        self.assertEqual(rec.problems, [])
+        row = recordread.summary_row(rec, tz=TZ)
+        self.assertEqual((row["open"], row["clean"]), (True, False))
+        self.assertIn("  open  ", recordread.render_list([dict(row, _start=rec.start_ms)], TZ))
+        self.assertIn("open: its last line so far at", recordread.render_text(rec, [], tz=TZ))
+        self.assertNotIn("cut short", recordread.render_text(rec, [], tz=TZ))
+
+    def test_c_a_silent_or_closed_one_is_cut_short(self):
+        data = self.folder()
+        p = Build(end=False).write(recordread.record_dir(data))
+        last = json.loads(p.read_text(encoding="utf-8").splitlines()[-1])["t"] / 1000
+        rec = recordread.Recording(p, now=last + recordread.OPEN_FRESH_S + 1)      # no sync for 2.5 min
+        self.assertFalse(rec.open)
+        self.assertTrue(any("cut short" in x for x in rec.problems))
+        (recordread.record_dir(data) / recorder.INDEX).write_text(
+            json.dumps({"recordings": [{"name": RUN, "start": T0, "end": T0 + 9000, "why": "tail over"}]}), encoding="utf-8")
+        rec = recordread.load(p, data, now=last + 1)                                # closed by the index
+        self.assertFalse(rec.open)
+        self.assertTrue(any("cut short" in x for x in rec.problems))
+
+    # -- D: item 26 counts a jump, not every speed dash
+    def test_d_a_dash_at_a_power_off_is_no_jump(self):
+        b = Build(tel={"esp": True}).tel(1000, speed_mps=None, power_engines=False) \
+                                    .page(1100, band=dict(BASE_BAND, dash=True), master=None)
+        self.assertIsNone(recordcheck.c26(self.ctx(b)))
+
+    def test_d_a_quantum_key_hold_with_no_arrival_is_listed_not_judged(self):
+        b = Build(tel={"esp": True}).tel(1000, speed_limiter=True, esp=False) \
+                                    .page(1100, band=dict(BASE_BAND, dash=True), master="NAV").tel(4000, esp=True)
+        r = recordcheck.c26(self.ctx(b))
+        self.assertEqual(r["verdict"], "not yet")
+        self.assertIn("not counted as a jump", " ".join(r["evidence"]))
+
+    def test_d_a_jump_judged_and_another_ship_s_arrival_not_counted(self):
+        def jump(master, cls="MISC_Test"):
+            b = Build(tel={"esp": True}).tel(1000, speed_limiter=True, esp=False) \
+                .page(1100, band=dict(BASE_BAND, dash=True), master=master).tel(6000, speed_limiter=False, esp=True)
+            return recordcheck.c26(self.ctx(b, log=[{"t": T0 + 6500, "kind": "quantum_arrived", "vehicle_class": cls}]))
+        self.assertEqual(jump("NAV")["verdict"], "agreed")
+        self.assertEqual(jump("SCM")["verdict"], "differed")
+        self.assertEqual(jump("NAV", cls="AEGS_Other")["verdict"], "not yet")    # the spell alone: no arrival of ours
+        b = Build(tel={"esp": True}).page(1100, band=dict(BASE_BAND, dash=True), master="NAV")
+        r = recordcheck.c26(self.ctx(b, log=[{"t": T0 + 6500, "kind": "quantum_arrived", "vehicle_class": "MISC_Test"}]))
+        self.assertEqual(r["verdict"], "seen")                                   # an arrival with no spell of the rule
+
+    # -- E: item 12 accepts the operator rule's word after a master switch
+    def test_e_a_master_switch_before_the_knob(self):
+        golem = {"vehicle_class": "DRAK_Golem"}
+        b = Build(tel=golem).add(1000, "reset", why="seat").page(1100, mode="SCM").add(1500, "master", master="SCM") \
+                            .add(6000, "master", master="NAV").page(6100, mode="NAV/?")
+        r = recordcheck.c12(self.ctx(b))
+        self.assertEqual(r["verdict"], "consistent", r)
+        self.assertIn("until the master switch", " ".join(r["evidence"]))
+        b.page(4000, mode="SCM/?")                      # a word before any switch or knob: still differed
+        self.assertEqual(recordcheck.c12(self.ctx(b))["verdict"], "differed")
+        # the first word in the reset's own turn (one m); a page word naming the new master 6 ms before its
+        # master line is the switch's own (T299: on 2026-12-04 the page lines came 0 to 16 ms after, never before)
+        b = Build(tel=golem).add(1000, "reset", why="seat").add(1000, "master", master="NAV").page(1000, mode="NAV") \
+                            .page(5994, mode="SCM/?").add(6000, "master", master="SCM")
+        self.assertEqual(recordcheck.c12(self.ctx(b))["verdict"], "consistent")
+        # as on 2026-12-04: the switch's word at its master line's own m
+        b = Build(tel=golem).add(1000, "reset", why="seat").add(1000, "master", master="NAV").page(1000, mode="NAV") \
+                            .add(6000, "master", master="SCM").page(6000, mode="SCM/?")
+        self.assertEqual(recordcheck.c12(self.ctx(b))["verdict"], "consistent")
+
+    # -- F: every date printed is the local date of the time beside it
+    def test_f_local_dates_across_midnight(self):
+        t0 = int(datetime(2026, 12, 5, 7, 50, 0, tzinfo=timezone.utc).timestamp() * 1000)    # 11:50 PM Dec 4 local
+        from unittest import mock
+        with mock.patch(__name__ + ".T0", t0):
+            b = Build().press("MTQ", 20, 900_000)      # 12:05 AM Dec 5 local
+            rec = recordread.Recording(b.write(self.folder(), name="run-2026-12-05T07-50-00-000Z.jsonl"))
+        ctx = recordcheck.Context(rec, None, None, None, TZ, ("MISC_Test",))
+        res = {r["id"]: r for r in recordcheck.run_checks([ctx])}
+        self.assertEqual(res["2"]["evidence"], ["2026-12-04 head: rig on"])
+        self.assertTrue(res["23"]["evidence"][0].startswith("2026-12-05 00:05:00.000 knob 4"), res["23"])
+        text = recordread.render_text(rec, recordread.entries(rec), tz=TZ)
+        self.assertIn("Started   12/04/2026 11:50:00 PM    ended 12/05/2026 12:05:10 AM", text)
+        self.assertIn("\n      2026-12-05\nRIG   00:05:00.000", text)
+
+
+class ReviewFixes(Case):
+    """T299: the findings of T278's review (T289), F1 to F7. Each test fails on T278's code, or under the
+    review's mutation it names (`mutate.py`)."""
+
+    G = {"vehicle_class": "DRAK_Golem"}
+
+    def live(self, sessions):
+        live = _live_with(sessions)
+        self.addCleanup(shutil.rmtree, live, True)
+        return live
+
+    # -- item 12
+    def test_f1_e3_a_reset_with_nothing_judged_is_seen(self):
+        b = Build(tel=self.G).add(1000, "reset", why="seat").page(1100, mode="SCM").press("MTQ", 20, 1500) \
+                             .page(1600, mode="SCM/MINE")
+        r = recordcheck.c12(self.ctx(b))
+        self.assertEqual(r["verdict"], "seen", r)          # was `consistent` with no span judged (probe E1)
+        self.assertIn("the knob 0.5 s after the reset, inside the page's 2 s: nothing judged", " ".join(r["evidence"]))
+        b.add(20000, "reset", why="seat").page(20100, mode="SCM")    # a second reset, judged to the end
+        self.assertEqual(recordcheck.c12(self.ctx(b))["verdict"], "consistent")
+
+    def test_f4_the_evidence_names_what_ended_the_span(self):
+        b = Build(tel=self.G, end=False).add(1000, "reset", why="seat").page(1100, mode="SCM")
+        ev = " ".join(recordcheck.c12(self.ctx(b))["evidence"])
+        self.assertIn("the recording's end 0.1 s after the reset", ev)            # probe E2
+        self.assertNotIn("master switch", ev)
+        b = Build(tel=self.G).add(1000, "reset", why="seat").add(1000, "master", master="SCM").page(1000, mode="SCM") \
+                             .add(2500, "master", master="NAV").page(2500, mode="NAV/?")
+        r = recordcheck.c12(self.ctx(b))
+        self.assertEqual(r["verdict"], "seen")
+        self.assertIn("a master switch 1.5 s after the reset", " ".join(r["evidence"]))
+        b = Build(tel=self.G).add(1000, "reset", why="seat").page(1100, mode="SCM")
+        r = recordcheck.c12(self.ctx(b))
+        self.assertEqual(r["verdict"], "consistent")
+        self.assertIn("MODE showed the master alone until the recording's end", " ".join(r["evidence"]))
+
+    def test_f3_the_word_after_a_switch_is_given_not_called_the_rule_s(self):
+        b = Build(tel=self.G).add(1000, "reset", why="seat").page(1100, mode="SCM").add(1500, "master", master="SCM") \
+                             .add(6000, "master", master="NAV").page(6050, mode="NAV/MSL")
+        r = recordcheck.c12(self.ctx(b))
+        ev = " ".join(r["evidence"])
+        self.assertEqual(r["verdict"], "consistent")
+        self.assertIn("after it MODE showed NAV/MSL, which this check does not judge", ev)
+        self.assertNotIn("operator rule", ev)                                    # probe E4
+
+    def test_f6_e2_a_word_before_a_switch_is_judged_unless_it_names_the_new_master(self):
+        def at(m, word):
+            b = Build(tel=self.G).add(1000, "reset", why="seat").page(1100, mode="SCM") \
+                .add(1500, "master", master="SCM").page(m, mode=word).add(6000, "master", master="NAV") \
+                .page(6050, mode="NAV/?")
+            return recordcheck.c12(self.ctx(b))
+        self.assertEqual(at(5100, "SCM/GUN")["verdict"], "differed")             # the old master, 0.9 s before (E3)
+        r = at(5100, "NAV/?")                                                    # the switch's own word come early
+        self.assertEqual(r["verdict"], "consistent", r)
+        self.assertIn("its word NAV/? at", " ".join(r["evidence"]))
+        self.assertIn("900 ms before its master line", " ".join(r["evidence"]))
+        self.assertEqual(at(4900, "NAV/?")["verdict"], "differed")               # past SWITCH_SLACK_MS: judged
+        self.assertEqual(recordcheck.SWITCH_SLACK_MS, 1000)
+
+    def test_e4_a_later_reset_restarts_the_switch_count(self):
+        b = Build(tel=self.G).add(1000, "reset", why="seat").add(1000, "master", master="SCM") \
+                             .add(5000, "reset", why="rig").add(5000, "master", master="NAV")
+        self.assertIsNone(recordcheck.master_switch_after(self.ctx(b), 1000))
+        b.add(8000, "master", master="SCM")
+        self.assertEqual(recordcheck.master_switch_after(self.ctx(b), 1000), (8000, "SCM"))
+        b = Build(tel=self.G).add(1000, "reset", why="seat").add(1000, "master", master=None) \
+                             .add(1000, "master", master="SCM").add(4000, "master", master="NAV")
+        self.assertEqual(recordcheck.master_switch_after(self.ctx(b), 1000), (4000, "NAV"))   # no word, then a word at one m
+
+    # -- item 26
+    def jump(self, tel, log_cls, page=None, off=6000):
+        b = Build(tel=dict({"esp": True}, **tel)).tel(1000, speed_limiter=True, esp=False) \
+            .page(1100, **(page or {"band": dict(BASE_BAND, dash=True), "master": "NAV"})) \
+            .tel(off, speed_limiter=False, esp=True)
+        return recordcheck.c26(self.ctx(b, log=[{"t": T0 + off + 500, "kind": "quantum_arrived", "vehicle_class": log_cls}]))
+
+    def test_f2_an_arrival_the_readings_cannot_place_is_seen(self):
+        r = self.jump({"vehicle_class": None}, "ANVL_Liberator")                 # probe D1: the stream gives no class
+        self.assertEqual(r["verdict"], "seen", r)
+        self.assertIn("the readings cannot place it", " ".join(r["evidence"]))
+        self.assertEqual(self.jump({}, "ANVL_Liberator")["verdict"], "not yet")  # a class read, another ship's
+
+    def test_d5_d6_a_jump_the_page_cannot_show_is_seen(self):
+        r = self.jump({}, "MISC_Test", page={"band": None, "master": "NAV"})
+        self.assertEqual(r["verdict"], "seen", r)
+        self.assertIn("the band not drawn", " ".join(r["evidence"]))
+        r = self.jump({}, "MISC_Test", off=2500)                                 # a spell of 1.5 s
+        self.assertEqual(r["verdict"], "seen", r)
+        self.assertIn("shorter than the page's 2 s", " ".join(r["evidence"]))
+        self.assertEqual(self.jump({}, "MISC_Test")["verdict"], "agreed")        # the same jump, long enough
+
+    # -- open or cut short
+    def open_at(self, age, step_back=0):
+        b = Build(end=False).press("MTQ", 27, 3000)
+        if step_back:
+            b.add(4000, "sync", t=T0 + 4000 - step_back).press("MTQ", 27, 5000)
+        p = b.write(self.folder())
+        last = json.loads(p.read_text(encoding="utf-8").splitlines()[-1])["t"] / 1000
+        return recordread.Recording(p, now=last + age)
+
+    def test_f5_c3_open_or_cut_by_the_last_line_in_file_order(self):
+        self.assertTrue(self.open_at(10, step_back=3_600_000).open)              # clock set back 1 h (probe C3)
+        rec = self.open_at(-100)                                                 # a last line in the future (C4)
+        self.assertFalse(rec.open)
+        self.assertTrue(any("cut short" in x for x in rec.problems))
+        self.assertTrue(self.open_at(149).open)
+        self.assertFalse(self.open_at(200).open)                                 # 2 min 30 s at most, in seconds
+
+    def test_c6_a_window_past_an_open_recording_s_last_line_says_open(self):
+        for age, words in ((30, "is still open, not yet past it,"), (1000, "is cut short")):
+            rec = self.open_at(age)
+            ctx = recordcheck.Context(rec, None, None, None, TZ, ("MISC_Test",))
+            self.assertIn(words, recordcheck.unseen(ctx, rec.last_m - 1000, rec.last_m + 5000))
+
+    # -- the log merged by time
+    def test_a2c_a_session_ended_within_a_minute_before_counts_by_time(self):
+        rec = recordread.Recording(Build().write(self.folder()))
+        for ended, want in ((30_000, ("Game old.log", "by time")), (90_000, (None, "no log session overlaps it"))):
+            live = self.live([("Game old.log", _iso(T0 - 900_000), _iso(T0 - ended)),
+                              (None, _iso(T0 + 7_200_000), _iso(T0 + 8_000_000))])
+            path, how = recordread.log_for(rec, live)
+            self.assertEqual((path.name if path else None, how), want)
+
+    # -- item 27
+    def test_b5_a_close_the_game_s_rule_asked_is_not_the_launcher_s(self):
+        b = Build().add(500, "svc", what="launcher post").add(7500, "svc", what="launcher gone") \
+                   .add(7500, "svc", what="window close asked", why="game") \
+                   .add(13500, "svc", what="window close asked", why="launcher").add(13900, "svc", what="window closed")
+        r = recordcheck.c27(self.ctx(b, log=[{"t": T0 + 100, "kind": "quit"}]))
+        self.assertEqual(r["parts"]["window"], "differed", r)                     # the launcher's ask, 6 s after gone

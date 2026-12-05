@@ -4295,7 +4295,12 @@ All of it is one block of `service.py` (`_setup_record` to `_rec_status`, `page_
     each open, the scan figures under `scan`, `band.power` a list of 1/0, `balance` a bool, alerts
     `kind:level`; `page` `{"clients": n}` when the page streams change.
   - `log` `{"what": "session", "first": <the session's first line time, UTC ms>, "change": <the
-    build number when it is digits>}` at each new log session.
+    build number when it is digits>}` at each new log session. After "game appeared" only a session
+    the follower starts from then on (`follower.sessions` past `_rec_log_base`, taken in
+    `_rec_game_appeared` before that turn's read, as `_ro_base` is for the stream): until the game
+    empties `Game.log` the follower still holds the last run's session, and before T278 that session
+    was each such recording's first `log` line [seen, the four recordings of 2026-12-04]. A service
+    started with the game running (no appearance seen) takes the session it reads, as before.
   - `rule` `{seq, take: in|out, op: [before, after], master}` per press the rule took (the reader's
     `take(with_seq=True)` when it has the sink); `master` `{"master": SCM|NAV|null}` when the
     tracker's master switched; `reset` `{"why": seat|entry|game gone}` (game gone only when it
@@ -4330,8 +4335,10 @@ All of it is one block of `service.py` (`_setup_record` to `_rec_status`, `page_
   flown; left as it is.
 - **A switch-on in the middle of a run** starts the rig part of that recording only after the reader
   is made again (a settle window, well under a second), and the recording begins mid-run.
-- **Tests:** `python -m unittest discover -s dashboard/tests -p test_recorder_service.py` (18 tests,
-  about 18 s): the switch (the code's default makes nothing, no sink, `classify` or `say`; a refused
+- **Tests:** `python -m unittest discover -s dashboard/tests -p test_recorder_service.py` (21 tests,
+  about 18 s): a run's `log` line names its own session, never the last run's, also in a recording a
+  switch-on opens later in that run (T299), and a service started mid-run logs the session it reads
+  (T278); the switch (the code's default makes nothing, no sink, `classify` or `say`; a refused
   block; off and on in the live config); two runs with the tail patched short and every service kind,
   terminal keys through the `/terminal/keys` route, one game-gone reset, the band whole, nothing
   refused or dropped; a press with another window in front; the canaries and `refused` for a mark's
@@ -4398,6 +4405,28 @@ game]. The code is `scdash/recordread.py` (the reader and the text) and `scdash/
 the matching log under the LIVE folder (found as `timeline` finds it, T222), and the Game Bar
 captures folder (default the Videos known folder's `Captures`, through `SHGetKnownFolderPath`). Read
 only; console only.
+
+**T278 (2026-12-05): the first recordings' faults, fixed** (the four recordings of 2026-12-04 read
+right since [seen, the game closed]):
+- **The log** (`log_for`): a recording's `log` line counts only when its session's span (first line
+  to last, `timeline.list_sessions`) overlaps the recording's, so a stale first line (the last run's
+  session, which a recording opened at "game appeared" carried before T278) is passed over; by time,
+  the session overlapping the recording most wins (one that ended within `LOG_SLACK_MS`, 60 s, before
+  it still counts, its gap against it).
+- **Open, not cut short:** a recording with no `end` line is `open` (`Recording.open`) when the index
+  does not have it closed (no `end`, no `why`) and its last line is at most `OPEN_FRESH_S` (2.5 min)
+  old: the writer writes a `sync` line every 60 s while a recording is open, through the service's
+  tail too. The last line is the last in file order, so a clock set back during a recording does not
+  make an open one read cut short, and a last line in the future (the clock set back since, no sync
+  after it) reads cut short until a sync comes (T299). No `Problem` line then (a torn last line is the write in hand); the list's Ended column
+  says "open", the header "open: its last line so far at ...", `--json`'s `recording.open` is true,
+  and a window past its last line "is still open, not yet past it". Older and silent: cut short, as
+  before.
+- **Dates:** every date printed is the local date of the time beside it. Evidence lines open with the
+  local date of the recording's start (the name's date is UTC), a moment on another local date
+  carries its own (`Context.at`; a line that opens with one is not prefixed); the text's header gives
+  the end's date when it differs, and the timeline a line with the new date at local midnight.
+- Items 12, 26 and 27: their bullets below.
 
 - **Time.** The reader orders lines and measures every duration (a hold, a check's window) by `m`,
   the recording's monotonic clock, never by `t`. Each line is shown at `m` plus the offset of the
@@ -4480,6 +4509,39 @@ only; console only.
     itself (it is checked only with 5.0's `master_mode` reading); U13 (a contract) is `seen`
     (SURVEY.md's checks are read with `timeline`); M2 to M5 are the toggle from GUN or SCN (verify 2),
     from MSL (3), from MINE (4), from a MSL the knob set (5).
+  - Item 12 (T278, T299): the page shows the master alone from a seat reset to the first knob press,
+    the first master switch (`master_switch_after`, which gives its moment and new word: the `master`
+    lines, the first word after a reset, in the reset's own turn too, no switch; a later reset starts
+    the count again) or the recording's end, whichever comes first. A "/" word in that span is
+    `differed`, except one naming the switch's new master at most `SWITCH_SLACK_MS` (1 s) before its
+    `master` line, which is the switch's own (in the four recordings of Dec 4 every switch's page
+    line came at its `master` line's own moment or 15 to 16 ms after it, never before [seen, T299]).
+    The word after a switch follows the operator rule (TM-12: "NAV/?" when no press settled the
+    operator) and is given in the evidence, not judged. A reset whose span is empty (the knob, a
+    switch or the end inside the page's 2 s) is listed with what ended it and how long after the reset;
+    with no reset judged the item is `seen`, else `consistent`.
+  - Item 26 (T278): a jump is a quantum arrival in the log of the ship the readings say the pilot is
+    in, with a spell of the readings' jump rule (`speed_limiter` true, `esp` false: `jump_spells`)
+    within `JUMP_NEAR_MS` (10 s) of it. FOLLOW_MS into the spell the page must show the speed dash and
+    MODE NAV (`agreed`, else `differed`; its stale mark and QT given), the band drawn (else `seen`). The
+    dash alone is no jump: it shows whenever the speed is not sent (a power-off, a seat change), and
+    the jump rule itself held in an unpowered seated Golem for 239 s and at quantum-key holds that
+    logged no arrival [seen, Dec 4]: such spells are listed, never judged (`not yet` when nothing else
+    came up). An arrival with no spell, naming no ship, or at a moment the readings give no ship (the
+    stream off, T299) is `seen`; one naming another ship than the readings' is not counted. An
+    arrival is matched by class alone (the log's whitelist keeps no vehicle id), so another ship of
+    the pilot's class arriving during a spell would be counted; in all 32 logs with arrivals, every
+    arriving vehicle had also selected a quantum target in that log [seen, review T289].
+  - Item 27 (T278) reads the marks as `window.py` writes them: "launcher post" P (LW's WM_CLOSE),
+    "launcher gone" G when L1 *takes* the exit, at least `GONE_AFTER_MS` (5 s, held equal to
+    `GameWindow.LAUNCHER_GONE_SECONDS` by a test) after the launcher's own end X, which no mark
+    records, and "window close asked" A in that same turn. So X <= G - 5 s and X >= P. Two parts:
+    the launcher `agreed` when G - P <= 8 s (within 3 s of the post), else `seen` (never `differed`:
+    past that only L1's unrecorded look schedule bounds X); the window `agreed` when A - P <= 10 s
+    (A - X lies from A - G + 5 s to A - P), `differed` when A - G + 5 s > 10 s with no "window close
+    held" between (U12's wait), else `seen`. Marks out of that order: `seen`. What would settle the
+    launcher part: a mark at the first look that finds no launcher process (LW looking on after its
+    post, for instance); none is added.
   - M11 (T262 R7): a knob move is judged when it ends on a press and the recording watched the knob
     since the last position (no `lost` or `found` of the MTQ, no `drop` line, no mute of 17 to 21; a
     `held` position is compared from, never to); at least one judged move and no skip is `agreed`, no
@@ -4536,8 +4598,10 @@ only; console only.
   text prints as fields of a known word); `master` lines as `{"master": word}`; `reset` with `why`
   ("seat", "entry", "game gone"). A word changed in R3 changes `SVC_WORDS` and the checks that read
   it (3, 4, 27, U11, U12).
-- **Tests:** `python -m unittest discover -s dashboard/tests -p test_recordread.py` (79 tests, about
-  2 s; the module map's `tests/` row lists what they cover). T273's mutation run on its final files
+- **Tests:** `python -m unittest discover -s dashboard/tests -p test_recordread.py` (103 tests, about
+  2 s; the module map's `tests/` row lists what they cover; `FirstUseFaults` holds T278's, each failing
+  on the code before it; `ReviewFixes` holds T299's, for review T289's findings, each failing on T278's
+  code or under the review's mutation it names). T273's mutation run on its final files
   (review T272's run, adapted, and 17 new mutations): 75 of 77 caught; the two that live (K14, K50)
   no recording can tell apart from the code [seen 2026-12-04, T273, the game closed].
 

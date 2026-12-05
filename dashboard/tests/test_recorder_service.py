@@ -27,7 +27,7 @@ import test_readouts as rd
 from scdash import board as boardlib, config, readouts as readoutslib, recorder as recorderlib, riginput as ri
 from scdash import service, window as windowlib, winutil
 from scdash.service import Service
-from test_readouts_service import RUN_A, RoCase, Scripted
+from test_readouts_service import FIRST, RUN_A, RoCase, Scripted
 from test_riginput import GAME, OTHER, Live, m, until
 from test_service import Clock, Probe, run_in_thread, settings
 from test_terminal_service import FakeSession
@@ -89,6 +89,11 @@ def with_canaries(real):
                 out["readouts"] = dict(out["readouts"], balance="{:,}".format(BALANCE_FIGURE))
         return out
     return build
+
+
+def iso_first(svc):
+    """The follower's current session's first line, as the `log` line writes it."""
+    return service.iso_ms(svc.reader.state.session.get("start"))
 
 
 def lines_of(folder):
@@ -309,6 +314,59 @@ class Runs(RecCase):
         st = svc.status()["record"]
         self.assertEqual((st["errors"], st["refused"], st["dropped"]), (0, 0, 0),
                          "nothing the service emits is refused by the writer's rules")
+
+    def test_a_run_s_log_line_names_its_own_session_never_the_last_run_s(self):
+        """T278, fault A [seen, the recordings of 2026-12-04]: at "game appeared" the log still holds the last
+        run's session until the game empties it; a `log` line of that session in this run's recording made
+        the reader merge the wrong log. Only a session the follower starts after the game appeared is
+        this run's."""
+        old_first = FIRST[1:25].decode()                            # RUN_A's first line: the last run's session
+        new_log = RUN_A.replace(FIRST, FIRST.replace(b"2026-11-26T23:11:20.067Z", b"2026-11-27T01:02:03.456Z"), 1)
+        svc = self.svc(running=False)                               # the service started between two runs
+        self.assertEqual(iso_first(svc), old_first, "the follower holds the last run's session")
+        svc.probe.on = True
+        self.turn(svc, 3)                                           # the game appeared; its log not yet emptied
+        self.inst.write_log(new_log)                                # the game starts its own log
+        self.turn(svc, 3)
+        svc._rec_stop()
+        self.assertTrue(svc.recorder.join(3.0))
+        got = lines_of(self.folder)
+        self.assertEqual(len(got), 1)
+        rec = list(got.values())[0]
+        self.assertEqual(rec[0]["why"], "game appeared")
+        self.assertEqual([x["first"] for x in rec if x["k"] == "log"], ["2026-11-27T01:02:03.456Z"])
+
+    def test_a_switch_on_later_in_the_run_passes_over_the_last_run_s_session_too(self):
+        """T299 (review T289, A1b): the base is taken at "game appeared" whether or not the switch is on, so
+        a recording a switch-on opens later in the same run, before the game empties its log, still passes
+        over the last run's session."""
+        new_log = RUN_A.replace(FIRST, FIRST.replace(b"2026-11-26T23:11:20.067Z", b"2026-11-27T01:02:03.456Z"), 1)
+        svc = self.svc(record={"enabled": False}, running=False)
+        svc.probe.on = True
+        self.turn(svc, 3)                                           # the game appeared with the switch off
+        self.assertFalse(lines_of(self.folder), "nothing recorded while off")
+        svc._rec_take_switch({"record": {"enabled": True}})          # on, the game's log not yet emptied
+        self.turn(svc, 3)
+        self.inst.write_log(new_log)                                # the game starts its own log
+        self.turn(svc, 3)
+        svc._rec_stop()
+        self.assertTrue(svc.recorder.join(3.0))
+        got = lines_of(self.folder)
+        self.assertEqual(len(got), 1)
+        rec = list(got.values())[0]
+        self.assertEqual(rec[0]["why"], "switched on")
+        self.assertEqual([x["first"] for x in rec if x["k"] == "log"], ["2026-11-27T01:02:03.456Z"])
+
+    def test_a_service_started_with_the_game_running_logs_the_session_it_reads(self):
+        """T278: with no appearance seen (the service started mid-run), the log read from the top is this
+        run's, as before."""
+        svc = self.svc()
+        self.turn(svc, 2)
+        svc._rec_stop()
+        self.assertTrue(svc.recorder.join(3.0))
+        rec = list(lines_of(self.folder).values())[0]
+        self.assertEqual(rec[0]["why"], "service started")
+        self.assertEqual([x["first"] for x in rec if x["k"] == "log"], [FIRST[1:25].decode()])
 
     def test_a_press_with_another_window_in_front_is_out(self):
         svc = self.svc()

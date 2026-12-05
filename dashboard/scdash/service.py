@@ -2768,6 +2768,7 @@ class Service:
         self._rec_tel = None             # the readings dict last emitted (identity: one line a new snapshot)
         self._rec_clients = None         # the page streams last emitted
         self._rec_session = None         # the log session last emitted (its first line's time)
+        self._rec_log_base = None        # follower.sessions when the game process last appeared (T278, fault A)
         self._rec_conds = {}             # "rig" / "stream" -> the condition word last emitted
         self._rec_actions = False        # the actions list's start-up time emitted (once a service)
         self._rec_keys_lock = threading.Lock()
@@ -2896,7 +2897,13 @@ class Service:
     def _rec_game_appeared(self):
         """At the top of `_game_appeared`: the recording of this run of the game (the one in its tail
         closed first, "game appeared"). A service started with the game running opens its first one in
-        `_rec_turn` ("service started"): `start_reading` sets `game_running` without this hook."""
+        `_rec_turn` ("service started"): `start_reading` sets `game_running` without this hook.
+
+        T278 (fault A [seen, the recordings of 2026-12-04]): here, before this turn's read, the log
+        still holds the last run's session (the game has not emptied it yet), so only a session the
+        follower starts from now on is this run's `log` line (`_rec_turn`), as `_ro_base` does for the
+        stream; taken whether or not the switch is on, for a switch-on later in this run."""
+        self._rec_log_base = self.reader.follower.sessions
         if not self._rec_on:
             return
         if self._rec_asked:
@@ -2980,6 +2987,9 @@ class Service:
                 self._rec_emit("page", {"clients": n})
             s = self.reader.state.session
             first = s.get("start")
+            base = self._rec_log_base               # T278: the last run's session is no line of this run's
+            if base is not None and self.reader.follower.sessions <= base:
+                first = None
             if isinstance(first, (int, float)) and not isinstance(first, bool) and first != self._rec_session:
                 self._rec_session = first
                 build = s.get("build")

@@ -33,8 +33,12 @@ is what may mark a binding flown, through the roll-up of §7.3 (`rollup`).
 Durations and windows are on the recording's own clock (`m`), so a step of the PC's clock changes no
 verdict.
 """
+import re
+
 from . import readouts, telemetry
-from .recordread import CAPTURE_PRESSES_S, VALIDATOR_COUNTS, _txt, changes, fmt_clock, value_at
+from .recordread import CAPTURE_PRESSES_S, VALIDATOR_COUNTS, _txt, changes, fmt_clock, fmt_day, value_at
+
+DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2} ")   # an evidence line that opens with its own local date (T278, F)
 
 WINDOW_MS = 3000                    # one second of sampling plus the stream's delay [inferred]
 DROP_SLACK_MS = 2000                # a `drop` line comes at the writer's next flush (a 1 s beat), after
@@ -145,8 +149,16 @@ class Context:
         self.taken = [evaluate(self, r, p, fg=("dash", "other")) for r in BINDINGS for p in rec.presses
                       if (p["d"], p["b"]) == (r["d"], r["b"]) and p["fg"] in ("dash", "other")]
 
+    @property
+    def day(self):
+        """The local date of the recording's start (T278, fault F): the date the evidence lines carry."""
+        return fmt_day(self.rec.start_ms, self.tz) if self.rec.start_ms is not None else "????-??-??"
+
     def at(self, m):
-        return fmt_clock(self.rec.wall(m), self.tz)
+        """A moment as local time; with its local date in front when that is not the start's (T278, F)."""
+        wall = self.rec.wall(m)
+        d = fmt_day(wall, self.tz)
+        return fmt_clock(wall, self.tz) if d == self.day else "%s %s" % (d, fmt_clock(wall, self.tz))
 
     def series(self, name):
         return self.master if name == "master" else self.rec.tel.get(name)
@@ -305,7 +317,8 @@ def unseen(ctx, lo, hi):
     rec = ctx.rec
     if rec.last_m < hi:
         return "the recording %s inside the window (its last line at %s)" % (
-            "ends" if rec.end is not None else "is cut short", ctx.at(rec.last_m))
+            "ends" if rec.end is not None else ("is still open, not yet past it," if rec.open else "is cut short"),
+            ctx.at(rec.last_m))
     drops = [x for x in rec.drops if lo <= x["m"] <= hi + DROP_SLACK_MS]
     if drops:
         return "lines were dropped in the window (%s at %s)" % (drops[0].get("why") or "drop", ctx.at(drops[0]["m"]))
@@ -767,18 +780,67 @@ def c12(ctx):
     if not golem:
         return NOT_YET
     resets = [x["m"] for x in ctx.rec.resets if x.get("why") in ("seat", "entry")] or [golem[0]]
-    ev, bad = [], False
+    ev, bad, judged = [], False, 0
     for r in resets:
         knob = [p["m"] for p in ctx.rec.presses if p["d"] == "MTQ" and p["b"] in KNOB and p["m"] > r]
-        stop = knob[0] if knob else ctx.rec.last_m
+        switch = master_switch_after(ctx, r)
+        # the span judged ends at the first knob press, the first master switch or the recording's end,
+        # whichever comes first (T299, F4: the evidence names which)
+        ends = ([(knob[0], "the knob")] if knob else []) + ([(switch[0], "a master switch")] if switch else []) \
+            + [(ctx.rec.last_m, "the recording's end")]
+        stop, what = min(ends, key=lambda x: x[0])
+        if stop <= r + FOLLOW_MS:                       # nothing the page could show before the stop
+            ev.append("%s %s %.1f s after the reset, inside the page's 2 s: nothing judged" % (
+                ctx.at(r), what, (stop - r) / 1000))
+            continue
+        judged += 1
+        own = []
         for m, v in [(r, ctx.page("mode", r + FOLLOW_MS))] + changes(ctx.rec.page.get("mode"), r + FOLLOW_MS, stop):
-            if isinstance(v, str) and "/" in v:
-                bad = True
-                ev.append("%s MODE %s before any knob turn" % (ctx.at(m), v))
-                break
+            if not (isinstance(v, str) and "/" in v):
+                continue
+            seen_at = max(m, r + FOLLOW_MS)             # the first word is the one showing FOLLOW_MS after the reset
+            if what == "a master switch" and seen_at >= stop - SWITCH_SLACK_MS \
+                    and v.split("/", 1)[0] == switch[1]:
+                own.append((seen_at, v))                # the switch's own word: it names the new master (T299, F6)
+                continue
+            bad = True
+            ev.append("%s MODE %s before any knob turn" % (ctx.at(m), v))
+            break
         else:
-            ev.append("%s MODE showed the master alone until the knob" % ctx.at(r))
-    return R("differed" if bad else "consistent", ev)
+            if what == "a master switch":
+                # T278 (fault E): after a switch made before the knob the word follows the operator rule
+                # (DECISIONS TM-12), which this check does not replay (T299, F3: the word is given, not judged)
+                early = "".join("; its word %s at %s, %d ms before its master line" % (v, ctx.at(m), stop - m)
+                                for m, v in own if m < stop)
+                ev.append("%s MODE showed the master alone until the master switch at %s%s; after it MODE showed %s, "
+                          "which this check does not judge" % (ctx.at(r), ctx.at(stop), early,
+                                                               _txt(ctx.page("mode", stop + FOLLOW_MS))))
+            else:
+                ev.append("%s MODE showed the master alone until %s" % (ctx.at(r), what))
+    if bad:
+        return R("differed", ev)
+    # T299 (F1): with every reset's span empty nothing was judged: `seen`, the skip lines saying why
+    return R("consistent" if judged else "seen", ev)
+
+
+def master_switch_after(ctx, r):
+    """The first master switch the operator rule took after the reset at `r` (its `master` lines), as
+    (m, the new master word): the first word after a reset is no switch, a word different from the one
+    before it is one (operatormode.master); None when there is none. A master line at `r` itself is that
+    reset's first word (the rig's turn resets, then hands the word). A later reset (or a master line of no
+    word, which only a reset makes) starts the count again."""
+    last = None
+    marks = sorted([(x["m"], 1, x.get("master")) for x in ctx.rec.masters if x["m"] >= r]      # a reset first at one m
+                   + [(x["m"], 0, None) for x in ctx.rec.resets if x["m"] > r],
+                   key=lambda x: x[:2])           # two master lines at one m keep their order (no word vs a word)
+    for m, is_master, w in marks:
+        if not is_master or w not in MASTER:
+            last = None
+            continue
+        if last is not None and w != last:
+            return m, w
+        last = w
+    return None
 
 
 def c13(ctx):
@@ -948,36 +1010,148 @@ def c25(ctx):
     return _parts(view=view, line=line)
 
 
+def jump_spells(ctx):
+    """[(m0, m1)]: the spells of readouts' jump rule in the readings (`speed_limiter` true and `esp`
+    false, the page's speed dash in a jump), m1 the change that ended one or the recording's last line."""
+    names = ("speed_limiter", "esp")
+    moments = sorted({m for n in names for m, _ in (ctx.rec.tel.get(n) or ())})
+    out, start = [], None
+    for m in moments:
+        on = ctx.reading("speed_limiter", m) is True and ctx.reading("esp", m) is False
+        if on and start is None:
+            start = m
+        elif not on and start is not None:
+            out.append((start, m))
+            start = None
+    if start is not None:
+        out.append((start, ctx.rec.last_m))
+    return out
+
+
 def c26(ctx):
-    dash = ctx.rec.page.get("band.dash")
-    eps = [m for m, v in (dash or ()) if v is True]
-    arrived = [e for e in ctx.log if e["kind"] == "quantum_arrived"]
-    if not eps and not arrived:
+    """Item 26 (T278, fault D [inferred from the recordings of 2026-12-04]): a jump is a quantum arrival
+    of the ship the pilot is in (the log's `quantum_arrived` with the readings' class) with a spell of
+    the readings' jump rule ending within JUMP_NEAR_MS of it. The page's speed dash alone is no jump: it
+    shows whenever the speed is not sent (a power-off, a seat change) and while the quantum key is held
+    (the jump rule holds then too [seen, 7:28 PM Dec 4]). Inside the jump, FOLLOW_MS after its start,
+    the page must show the dash and MODE NAV (its stale mark is given, not judged). An arrival with no
+    spell around it, or at a moment the readings give no ship (T299), is `seen`; a spell with no arrival is listed and not judged (`not yet` when nothing
+    else came up): the jump rule held in an unpowered ship for minutes and at quantum-key holds that
+    logged no arrival [seen, Dec 4], while every jump of the recordings logged one [seen, 8:11 and 8:17 PM]."""
+    spells = jump_spells(ctx)
+    arrivals = [e for e in ctx.log if e["kind"] == "quantum_arrived"]
+    # an arrival counts unless both name a ship and the ships differ: with no class in the log, or none in the
+    # readings at that moment (the stream off, or no class sent), it is `seen` (T299, F2)
+    ours = [e for e in arrivals if e.get("vehicle_class") is None or _cls(ctx, e["m"]) in ("", e["vehicle_class"])]
+    if not spells and not ours:
         return NOT_YET
-    if not eps:
-        return R("seen", ["%s quantum arrival in the log, no speed dash on the page" % ctx.at(arrived[0]["m"])])
-    ev, bad = [], False
-    for m in eps:
-        word, stale = ctx.page("master", m + FOLLOW_MS), ctx.page("stale", m + FOLLOW_MS)
-        bad = bad or word != "NAV"
-        ev.append("%s speed dash: MODE master %s, stale %s, QT %s" % (ctx.at(m), word, stale, ctx.page("band.qt", m + FOLLOW_MS)))
-    return R("differed" if bad else "agreed", ev)
+    ev, vs, used = [], [], set()
+    for e in ours:
+        if e.get("vehicle_class") is None:
+            vs.append(R("seen"))
+            ev.append("%s a quantum arrival in the log names no ship: whose, the recording cannot say" % ctx.at(e["m"]))
+            continue
+        if not _cls(ctx, e["m"]):
+            vs.append(R("seen"))
+            ev.append("%s a quantum arrival of a %s in the log, and no ship in the readings then: whether the pilot's, "
+                      "the readings cannot place it" % (ctx.at(e["m"]), e["vehicle_class"]))
+            continue
+        near = [s for s in spells if s[0] - JUMP_NEAR_MS <= e["m"] <= s[1] + JUMP_NEAR_MS]
+        if not near:
+            vs.append(R("seen"))
+            ev.append("%s a quantum arrival in the log, and no spell of the jump rule (limiter on, ESP off) in the "
+                      "readings around it" % ctx.at(e["m"]))
+            continue
+        m0, m1 = near[-1]
+        used.add(near[-1])
+        at = m0 + FOLLOW_MS
+        if m1 - m0 <= FOLLOW_MS or not ctx.rec.page.get("band"):
+            vs.append(R("seen"))
+            ev.append("%s a jump (arrival at %s): %s" % (ctx.at(m0), ctx.at(e["m"]), "shorter than the page's 2 s"
+                                                         if m1 - m0 <= FOLLOW_MS else "no page lines"))
+            continue
+        band, dash, word = ctx.page("band", at), ctx.page("band.dash", at), ctx.page("master", at)
+        line = "%s a jump (arrival at %s): speed dash %s, MODE master %s, stale %s, QT %s" % (
+            ctx.at(m0), ctx.at(e["m"]), dash, word, ctx.page("stale", at), ctx.page("band.qt", at))
+        if not band:
+            vs.append(R("seen"))
+            ev.append(line + ": the band not drawn")
+            continue
+        vs.append(R("agreed" if dash is True and word == "NAV" else "differed"))
+        ev.append(line)
+    for m0, m1 in spells:
+        if (m0, m1) not in used:                   # listed, never judged: no jump came up by them alone
+            ev.append("%s the jump rule (limiter on, ESP off) held %.1f s with no quantum arrival of this ship in the "
+                      "log: not counted as a jump" % (ctx.at(m0), (m1 - m0) / 1000))
+    return R(roll(vs) if vs else "not yet", ev)
 
 
 def c27(ctx):
+    """Item 27 read as window.py writes the marks (T278, fault B): "launcher post" is LW's WM_CLOSE at P;
+    the launcher's own exit X is not marked; "launcher gone" G is L1 *taking* the exit, at least
+    GONE_AFTER_MS after the first look that found no launcher process, so X <= G - 5 s (and X >= P: the
+    post needs the launcher's window in front); the window close is asked in that same turn (A).
+    The launcher part: X - P <= G - P - 5 s, so `agreed` when G - P <= 8 s; past that the marks bound X
+    only by L1's look schedule (5 to 10 s, not recorded): `seen`, never `differed` (the mark that would
+    settle it: one at the first look without the launcher). The window part: A - X lies between
+    A - G + 5 s and A - P: `agreed` when A - P <= 10 s, `differed` when A - G + 5 s > 10 s with no close
+    held by a busy terminal (item U12), else `seen`."""
     quits = [e for e in ctx.log if e["kind"] == "quit"]
     if not quits:
         return NOT_YET
-    post, gone, asked, done = (_svc(ctx, w) for w in ("launcher post", "launcher gone", "window close asked", "window closed"))
-    if not (post and gone and asked and done):
-        return R("seen", ["%s quit; marks: post %d, launcher gone %d, close asked %d, closed %d"
-                          % (ctx.at(quits[0]["m"]), len(post), len(gone), len(asked), len(done))])
-    a = (gone[0]["m"] - post[0]["m"]) / 1000
-    b = (asked[0]["m"] - gone[0]["m"]) / 1000
-    ok = 0 <= a <= 3 and 5 <= b <= 10
-    return R("agreed" if ok else "differed", ["launcher closed %.1f s after the post; window close asked %.1f s after the launcher" % (a, b)])
+    q = quits[0]["m"]
+
+    def first(word, after, pick=lambda x: True):
+        return next((x for x in _svc(ctx, word) if x["m"] >= after and pick(x)), None)
+    post = first("launcher post", q - QUIT_SLACK_MS)
+    gone = first("launcher gone", post["m"]) if post else None
+    asked = first("window close asked", gone["m"], lambda x: x.get("why") in (None, "launcher")) if gone else None
+    done = first("window closed", asked["m"]) if asked else None
+    if not (post and gone and asked):
+        return R("seen", ["%s quit; marks after it: post %s, launcher gone %s, close asked %s"
+                          % (ctx.at(q), *("yes" if x else "no" for x in (post, gone, asked)))])
+    g, a_g, a_p = gone["m"] - post["m"], asked["m"] - gone["m"], asked["m"] - post["m"]
+    ev = ["launcher post %s, launcher gone %.1f s after it, window close asked %.1f s after that%s"
+          % (ctx.at(post["m"]), g / 1000, a_g / 1000,
+             ", closed %.1f s after the ask" % ((done["m"] - asked["m"]) / 1000) if done else ", no closed mark")]
+    if g < GONE_AFTER_MS or a_g < 0:                    # both parts rest on window.py's order
+        return R("seen", ev + ["the marks do not fit window.py's order: L1 takes the exit at least %d s after the "
+                               "launcher's end, the post comes before that end and the close is asked after the "
+                               "exit" % (GONE_AFTER_MS // 1000)])
+    if g <= LAUNCHER_MS + GONE_AFTER_MS:
+        launcher = R("agreed", ["the launcher closed at most %.1f s after the post" % ((g - GONE_AFTER_MS) / 1000)])
+    else:
+        launcher = R("seen", ["the launcher closed at most %.1f s after the post: whether within %d s the marks cannot "
+                              "show (L1 takes the exit 5 to 10 s after the launcher's end, by looks not recorded)"
+                              % ((g - GONE_AFTER_MS) / 1000, LAUNCHER_MS // 1000)])
+    held = [x for x in _svc(ctx, "window close held") if gone["m"] <= x["m"] <= asked["m"]]
+    lo, hi = a_g + GONE_AFTER_MS, a_p
+    if held:
+        window = R("seen", ["a busy terminal held the close (%s): the wait is item U12's" % ctx.at(held[0]["m"])])
+    elif lo > WINDOW_MAX_MS:
+        window = R("differed", ["the window close was asked at least %.1f s after the launcher closed" % (lo / 1000)])
+    elif hi <= WINDOW_MAX_MS:
+        window = R("agreed", ["the window close was asked %.1f to %.1f s after the launcher closed" % (lo / 1000, hi / 1000)])
+    else:
+        window = R("seen", ["the window close was asked %.1f to %.1f s after the launcher closed: whether within %d s "
+                            "needs when the launcher closed" % (lo / 1000, hi / 1000, WINDOW_MAX_MS // 1000)])
+    out = _parts(launcher=launcher, window=window)
+    out["evidence"] = ev + out["evidence"]
+    return out
 
 
+SWITCH_SLACK_MS = 1000                 # item 12: a page word naming a switch's new master this long before its master
+                                       # line is that switch's own (T299, F6); a word naming any other master is judged
+                                       # however close. Measured (T299) in the four recordings of Dec 4: all 12
+                                       # switches' page lines came at their master line's own m (10) or 15 to 16 ms
+                                       # after it (2), never before [seen]; the service writes the master line in the
+                                       # rig's turn and the page line when the message is next published [read]
+JUMP_NEAR_MS = 10_000                  # item 26: an arrival this close to a spell of the jump rule is its jump [inferred]
+QUIT_SLACK_MS = 2000                  # item 27: a post this long before the quit's log time is still its own
+GONE_AFTER_MS = 5000                   # window.GameWindow.LAUNCHER_GONE_SECONDS: L1 takes the exit at least this
+                                       # long after the first look without the launcher (a test holds them equal)
+LAUNCHER_MS = 3000                     # item 27: the launcher closed within 3 s of the post
+WINDOW_MAX_MS = 10000                  # item 27: the window 5 to 10 s after the launcher (5 is L1's own floor)
 COUNTS = VALIDATOR_COUNTS              # the validator's counts line (recordread.parse_validator)
 PROBLEMS = ("MISMATCH", "INPUT-DIFF", "LEFTOVER")
 
@@ -1437,7 +1611,9 @@ def run_checks(ctxs, validator=None):
                 if cap:                       # DESIGN §8: the ask only when no capture covers the moment
                     r = dict(r, ask=None, evidence=r["evidence"] + [
                         "%s a capture of the game's window covers it: open it to read the HUD" % ctx.at(cap["m"])])
-                r = dict(r, evidence=["%s %s" % (ctx.rec.name[4:14], e) for e in r["evidence"]])
+                # T278 (fault F): each line under the local date of the recording's start (the name's
+                # date is UTC); a line that opens with a moment of another local date carries its own
+                r = dict(r, evidence=[e if DAY_RE.match(e) else "%s %s" % (ctx.day, e) for e in r["evidence"]])
                 got.append(r)
         item = {"id": c["id"], "label": c["label"], "bucket": c["bucket"], "verdict": roll(got) if got else "not yet",
                 "evidence": [e for r in got for e in r["evidence"]], "ask": None, "parts": None}

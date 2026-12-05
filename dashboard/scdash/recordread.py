@@ -20,7 +20,8 @@ segment's wall range holds it (`covers`).
 **What a file can be.** A torn last line (a cut write), lines that are not JSON, and lines whose values
 are not of the type their kind's lines have (`SHAPES`; an int beyond 2**53, a float that is not finite or
 nesting deeper than DEPTH_MAX makes a line unreadable too) are skipped and said, never fatal; a file with
-no `end` line was cut short (a crash, a power loss, a writer left on a stalled disk, or a write that
+no `end` line is open when its last line (in file order) is at most OPEN_FRESH_S old, not in the future,
+and the index does not have it closed (the writer's `sync` every 60 s while open: T278, T299), else it was cut short (a crash, a power loss, a writer left on a stalled disk, or a write that
 failed: the index's `why` then says "write failed" or "fault", printed only when it is one of the
 writer's words, `INDEX_WHYS`, else as "other"), and an axis span or a
 mute still open at a `lost`, at the next `found` of its device or at the file's end is cut (T239 note
@@ -40,6 +41,7 @@ import os
 import re
 import statistics
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -52,6 +54,8 @@ CAPTURE_PRESSES_S = 10              # a capture shows the presses of the 10 s be
 CAPTURE_LOG_S = 30                  # ... and the log entries within 30 s
 SPEED_SHOWN = 5.0                   # TEL shows a speed move of 5 m/s or more (or to or from 0) unless --all
 TEXT_MAX = 120
+LOG_SLACK_MS = 60_000               # by time, a log session that ended this long before the recording still counts
+OPEN_FRESH_S = 2 * recorder.RECORD_SYNC_SECONDS + 30   # no end line, last line this recent: open (T278, fault C)
 VIDEOS_ID = "18989B1D-99B5-455B-841C-AB7C74E4DDFC"   # FOLDERID_Videos
 CAPTURE_RE = re.compile(r"(?P<title>.*?) +(?P<mo>\d{1,2})_(?P<d>\d{1,2})_(?P<y>\d{4}) "
                         r"(?P<h>\d{1,2})_(?P<mi>\d{2})_(?P<s>\d{2}) (?P<ap>AM|PM)\.(?P<ext>png|jxr)", re.I)
@@ -150,7 +154,7 @@ class Recording:
     """One recording read whole: its lines in `m` order, the series the checks walk, and what was
     wrong with the file (`problems`)."""
 
-    def __init__(self, path, why=None):
+    def __init__(self, path, why=None, now=None, closed=False):
         self.path = Path(path)
         self.name = self.path.name
         self.head = None
@@ -159,6 +163,9 @@ class Recording:
         self.problems = []
         self.steps = []                       # (m, delta_ms) of each clock step
         self.index_why = why
+        self.open = False                     # still being written (T278, fault C): see _read
+        self._now = time.time() if now is None else now
+        self._closed = closed
         self._read()
         self._segments()
         self._build()
@@ -199,7 +206,20 @@ class Recording:
         self.end = ends[-1] if ends else None
         if self.head is None:
             self.problems.append("no head line")
-        if self.end is None:
+        # T278 (fault C [seen, 2026-12-04]): no end line is not always a cut: the writer writes a `sync`
+        # line at least every RECORD_SYNC_SECONDS while a recording is open (the game running, or the
+        # service's tail after it), so a file whose last line is that recent, and that the index does not
+        # have closed, is open. A torn last line is then the write in hand, not a fault.
+        # T299 (F5): the age is the last line's in file order (a clock set back mid-recording leaves an
+        # earlier line later in `t`), and a last line in the future (the clock set back since it, with no
+        # sync after) is no proof of an open one: cut short, as a PC waking from sleep reads until its sync.
+        last_t = max(rows, key=lambda r: r[1])[2]["t"] if rows else None
+        if self.end is None and not self._closed and self.index_why is None and last_t is not None \
+                and 0 <= self._now - last_t / 1000 <= OPEN_FRESH_S:
+            self.open = True
+            self.problems = [p for p in self.problems if not p.startswith(("the last line is cut short",
+                                                                         "the last line has no line end"))]
+        elif self.end is None:
             said = self.index_why if self.index_why in INDEX_WHYS else "other"
             why = " (the index says: %s)" % said if self.index_why else ""
             self.problems.append("no end line: the recording was cut short%s; spans and mutes still open are cut" % why)
@@ -564,25 +584,43 @@ def changes(series, lo, hi):
     return out
 
 
-def load(path, data_dir=None):
-    why = None
-    if data_dir is not None:
-        e = read_index(data_dir).get(Path(path).name)
-        if e and e.get("end") is None and isinstance(e.get("why"), str):
+def load(path, data_dir=None, index=None, now=None):
+    """One recording with what the index says of it (`index`: read_index's, else read from `data_dir`):
+    the `why` of one with no end, and whether the index has it closed (an `end` or a `why`)."""
+    why, closed = None, False
+    if index is None and data_dir is not None:
+        index = read_index(data_dir)
+    e = (index or {}).get(Path(path).name)
+    if e:
+        closed = e.get("end") is not None or e.get("why") is not None
+        if e.get("end") is None and isinstance(e.get("why"), str):
             why = e["why"]
-    return Recording(path, why)
+    return Recording(path, why, now=now, closed=closed)
 
 
 # ---------------------------------------------------------------------------- the log
 
 def log_for(rec, live, rows=None):
     """(path, how) of the Game.log or backup this recording matches: by its `log` lines' first-line
-    times, else by time overlap; (None, why) when none. `rows`: timeline.list_sessions' (read once)."""
+    times, else by time overlap; (None, why) when none. `rows`: timeline.list_sessions' (read once).
+
+    A `log` line counts only when its session's span (first line to last) overlaps the recording's
+    (T278, fault A [seen, the recordings of 2026-12-04]): a recording opened at "game appeared" by the
+    service before T278 carries the last run's session as its first `log` line, a session that ended
+    before the recording began. By time, the session overlapping the recording most is taken (a
+    session that ended within LOG_SLACK_MS before it counts, with the overlap it lacks against it)."""
     from . import timeline
     if live is None:
         return None, "no LIVE folder known"
     if rows is None:
         rows = timeline.list_sessions(Path(live))
+    if not rec.lines:
+        return None, "the recording is empty"
+    s, e = min(a for a, _ in rec._ranges), max(b for _, b in rec._ranges)
+
+    def overlap(r):
+        rs, re_ = r["start"] * 1000, (r["end"] or r["start"]) * 1000
+        return min(re_, e) - max(rs, s)
     firsts = []
     for x in rec.logs:
         f = x.get("first")
@@ -593,17 +631,11 @@ def log_for(rec, live, rows=None):
                 pass
     for f in firsts:
         for r in rows:
-            if r["start"] is not None and abs(r["start"] - f) < 1.0:
+            if r["start"] is not None and abs(r["start"] - f) < 1.0 and overlap(r) >= 0:
                 return _row_path(live, r), "by the recording's log line"
-    if not rec.lines:
-        return None, "the recording is empty"
-    s, e = min(a for a, _ in rec._ranges), max(b for _, b in rec._ranges)
-    for r in rows:
-        if r["start"] is None:
-            continue
-        rs, re_ = r["start"] * 1000, (r["end"] or r["start"]) * 1000
-        if rs <= e and re_ >= s - 60_000:
-            return _row_path(live, r), "by time"
+    near = [r for r in rows if r["start"] is not None and overlap(r) >= -LOG_SLACK_MS]
+    if near:
+        return _row_path(live, max(near, key=lambda r: (overlap(r), r["start"]))), "by time"
     return None, "no log session overlaps it"
 
 
@@ -700,6 +732,12 @@ def captures(folder, tz=None):
 def fmt_clock(wall_ms, tz=None):
     dt = datetime.fromtimestamp(wall_ms / 1000, tz) if tz is not None else datetime.fromtimestamp(wall_ms / 1000).astimezone()
     return dt.strftime("%H:%M:%S.") + "%03d" % (wall_ms % 1000)
+
+
+def fmt_day(wall_ms, tz=None):
+    """The local date of a moment, YYYY-MM-DD (T278, fault F: never the UTC date of a recording's name)."""
+    dt = datetime.fromtimestamp(wall_ms / 1000, tz) if tz is not None else datetime.fromtimestamp(wall_ms / 1000).astimezone()
+    return dt.strftime("%Y-%m-%d")
 
 
 def fmt_local(wall_ms, tz=None, ms=False):
@@ -925,7 +963,7 @@ def summary_row(rec, log_how=None, n_caps=0, tz=None):
             "length_ms": rec.length_ms,
             "lines": len(rec.lines), "dropped": end.get("dropped") if end else sum(
                 x.get("n") for x in rec.drops if isinstance(x.get("n"), int)),
-            "ended": (end.get("why") if end else None), "clean": end is not None,
+            "ended": (end.get("why") if end else None), "clean": end is not None, "open": rec.open,
             "log": log_how, "captures": n_caps, "problems": list(rec.problems)}
 
 
@@ -937,16 +975,24 @@ def render_list(rows, tz=None):
         out.append("%-38s %-22s %-12s %8s %7s  %-24s %-34s %s" % (
             r["name"], fmt_local(start, tz) if start is not None else "?",
             span_words(r["length_ms"]) if r["length_ms"] is not None else "?", r["lines"], _txt(r["dropped"]),
-            (r["ended"] or "cut short")[:24], (r["log"] or "none")[:34], r["captures"]))
+            (r["ended"] or ("open" if r.get("open") else "cut short"))[:24], (r["log"] or "none")[:34], r["captures"]))
     return "\n".join(clean_text(x) for x in out) + "\n"
 
 
 def render_text(rec, ents, verdicts=None, tz=None, caps_folder=None, log_how=None):
     out = ["Recording %s" % rec.name]
     if rec.start_ms is not None:
-        out.append("Started   %s    ended %s (%s)    %s" % (
-            fmt_local(rec.start_ms, tz), fmt_local(rec.end_ms, tz).split(" ", 1)[1],
-            _txt(rec.end.get("why")) if rec.end else "cut short", span_words(rec.length_ms)))
+        # T278 (fault F): the end's time alone when it falls on the start's local date, else its date too
+        end = fmt_local(rec.end_ms, tz)
+        if end.split(" ", 1)[0] == fmt_local(rec.start_ms, tz).split(" ", 1)[0]:
+            end = end.split(" ", 1)[1]
+        if rec.open:
+            out.append("Started   %s    open: its last line so far at %s    %s so far" % (
+                fmt_local(rec.start_ms, tz), end, span_words(rec.length_ms)))
+        else:
+            out.append("Started   %s    ended %s (%s)    %s" % (
+                fmt_local(rec.start_ms, tz), end, _txt(rec.end.get("why")) if rec.end else "cut short",
+                span_words(rec.length_ms)))
     if rec.head:
         out.append("Rig %s    Telemetry %s    Lines %d" % (_txt(rec.head.get("rig")), _txt(rec.head.get("tel")), len(rec.lines)))
     out.append("Log       %s" % (log_how or "none found"))
@@ -955,7 +1001,11 @@ def render_text(rec, ents, verdicts=None, tz=None, caps_folder=None, log_how=Non
     for p in rec.problems:
         out.append("Problem   %s" % p)
     out.append("")
+    day = fmt_day(rec.start_ms, tz) if rec.start_ms is not None else None
     for e in ents:
+        if fmt_day(e["t"], tz) != day:            # T278 (fault F): past local midnight, the new date on a line
+            day = fmt_day(e["t"], tz)
+            out.append("      %s" % day)
         out.append("%-4s  %s  %s" % (e["src"], fmt_clock(e["t"], tz), e["text"]))
     if verdicts:
         out.append("")
@@ -1051,8 +1101,7 @@ def command(data_dir, run=None, list_=False, json_=False, show_all=False, checks
         out = []
         idx = read_index(data_dir)
         for p in recordings(data_dir):
-            e = idx.get(p.name) or {}
-            rec = Recording(p, e.get("why") if e.get("end") is None else None)
+            rec = load(p, index=idx)
             _, how = log_for(rec, live, rows)
             n = sum(1 for c in caps if rec.covers(c["t"]))
             row = summary_row(rec, how, n, tz)
