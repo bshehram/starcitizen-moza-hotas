@@ -454,8 +454,10 @@ class ScriptedStreamTest(unittest.TestCase):
              {"ship.gear": "moving", "ship.speed": 13}),
             ("gear up", seated(speed=754.2, fuel=0.9970, gear="RETRACTED", vtol="RETRACTED", power=on), True,
              {"ship.gear": "up", "ship.speed": 754, "ship.jump": False}),
+            # the quantum drive's light lit, as recording 1 has it (MasterModeTest's 281.75 s; T292)
             ("the jump: speed frozen", seated(speed=344.78, fuel=0.9966, gear="RETRACTED", vtol="RETRACTED",
-                                              power=on, limiter=True, esp=False), True,
+                                              power=on, limiter=True, esp=False,
+                                              annun=lights(qdrv="NOMINAL", thr="MAJOR_ON")), True,
              {"ship.jump": True, "ship.speed": None, "ship.fuel": 0.9966}),
             ("arrival", seated(speed=0.0, fuel=0.9966, gear="RETRACTED", vtol="RETRACTED", power=POWER_ALL), True,
              {"ship.jump": False, "ship.speed": 0, "ship.power": dict.fromkeys(POWER_KEYS, True)}),
@@ -1928,19 +1930,27 @@ class ShownSetTest(unittest.TestCase):
         self.assertIn("fuel_quantum_frac", self.read(ro.clean(snap(seated(fuel=0.9, power=POWER_ALL, qt=0.5))))[1])
 
     def test_the_jump_rule_only_in_a_jump(self):
-        names = self.read(model("pilot", master=None, jump=True, speed=None))[1]
-        self.assertEqual(names, (self.BASE - {"speed_mps"}) | {"speed_limiter", "esp"}, "the dash comes from them")
-        for jump in (False, None):
-            names = self.read(model("pilot", master=None, jump=jump))[1]
-            self.assertFalse(names & {"speed_limiter", "esp"}, jump)
-            self.assertIn("speed_mps", names)
-        # from the stream
-        m = ro.clean(snap(seated(speed=204.0, limiter=True, esp=False, power=POWER_ALL)))
+        rule = set(ro.JUMP_RULE)
+        self.assertEqual(rule, {"speed_limiter", "esp", "warn_qdrv", "power_engines", "power_shield_generators",
+                                "power_shield_emitters"})
+        # in a jump, and while not known (None: `views` draws the dash for both), the rule's readings
+        for jump in (True, None):
+            names = self.read(model("pilot", master=None, jump=jump, speed=None))[1]
+            self.assertEqual(names, (self.BASE - {"speed_mps"}) | rule, "the dash comes from them (%s)" % jump)
+        names = self.read(model("pilot", master=None, jump=False))[1]
+        self.assertFalse(names & {"speed_limiter", "esp", "warn_qdrv"})
+        self.assertIn("speed_mps", names)
+        # from the stream (T292's rule: the pair, the quantum light lit, the engines on, the shields off)
+        nav = ("powerplants", "engines", "weapons")
+        m = ro.clean(snap(seated(speed=204.0, limiter=True, esp=False, power=nav, annun=lights(qdrv="NOMINAL"))))
         self.assertIs(m["ship"]["jump"], True)
-        self.assertTrue({"speed_limiter", "esp"} <= self.read(m)[1])
+        self.assertTrue(rule <= self.read(m)[1])
         self.assertNotIn("speed_mps", self.read(m)[1])
-        m = ro.clean(snap(seated(speed=204.0, limiter=True, esp=True, power=POWER_ALL)))
-        self.assertFalse(self.read(m)[1] & {"speed_limiter", "esp"}, "the limiter alone is no jump")
+        m = ro.clean(snap(seated(speed=204.0, limiter=True, esp=True, power=nav, annun=lights(qdrv="NOMINAL"))))
+        self.assertFalse(self.read(m)[1] & {"speed_limiter", "esp", "warn_qdrv"}, "the limiter alone is no jump")
+        m = ro.clean(snap(seated(speed=204.0, limiter=True, esp=False, power=POWER_ALL, annun=lights())))
+        self.assertIs(m["ship"]["jump"], False, "the old pair in SCM: no jump")
+        self.assertIn("speed_mps", self.read(m)[1])
 
     def test_vtol_only_while_its_row_is_drawn(self):
         for v in ("in", "out", "moving"):
@@ -2070,6 +2080,127 @@ class ShownSetTest(unittest.TestCase):
         with mock.patch.object(tr, "VERIFIED", frozenset(tr.VERIFIED | {"power_powerplants"})):
             self.assertIs(self.read(model("pilot", master=None))[0]["verified"], True, "MAIN was the last one")
             self.assertIs(self.read(m)[0]["verified"], False, "the mode's names still unchecked")
+
+
+class JumpRuleTest(unittest.TestCase):
+    """T292: the ship part's `jump` (the speed's dash) from readings shaped like the session recordings
+    of 2026-12-04 and 2026-12-05 (values invented in their shape; readouts.JUMP_RULE has what was seen).
+    Each false case is one where the rule before T292, `speed_limiter` on and `esp` off alone, read a
+    jump (`old` checks that the case's readings meet it); the jumps pass under both."""
+
+    NAV = ("powerplants", "coolers", "engines", "weapons", "life_support", "sensors")
+
+    @staticmethod
+    def old(m_snap):
+        r = m_snap["readings"]
+        return r.get("speed_limiter") is True and r.get("esp") is False
+
+    def band_speed(self, m):
+        st = run_a_state(BOARDED)
+        p = board.build(st, None, {}, st.session["last_t"] + 5, True, readouts=m)
+        return p["readouts"]["ship"]["speed"]["text"]
+
+    def check(self, obj, jump, speed, why, cls=None):
+        s = snap(obj)
+        self.assertIs(self.old(s), True, "%s: the old rule read a jump here" % why)
+        m = ro.clean(s)
+        self.assertIs(m["ship"]["jump"], jump, why)
+        self.assertEqual(m["ship"]["speed"], speed, why)
+        if cls:
+            self.assertEqual(m["ship"]["class"], cls)
+        self.assertEqual(self.band_speed(m), None if speed is None else "{:,}".format(speed), why)
+        return m
+
+    def test_unpowered_and_seated_is_no_jump(self):
+        """The Golem, the pilot seated with the ship powered off for 239 s (Dec 4, about 5:58 PM): the
+        pair held, the engines off and the quantum light OFF. The speed (0) is shown, not the dash."""
+        self.check(seated(speed=0.0, power=(), limiter=True, esp=False, annun=lights(thr="OFF")),
+                   False, 0, "powered off")
+        # the power-up: the plant on first, the rest a second later (each of the 23 false spells)
+        self.check(seated(speed=0.0, power=("powerplants",), limiter=True, esp=False, annun=lights()),
+                   False, 0, "the plant alone")
+        # a Liberator's power-up: the quantum light lit for 2 s with the engines still off (Dec 4, 8:05 PM)
+        self.check(seated(cls="ANVL_Liberator", entity="TEST_Liberator_1", speed=0.0,
+                          power=("powerplants", "weapons"), limiter=True, esp=False,
+                          annun=lights(qdrv="NOMINAL")), False, 0, "the light lit, the engines off")
+
+    def test_landing_in_scm_is_no_jump(self):
+        """The Golem OX and the Liberator landing in SCM with the gear down (five spells, Dec 4 and 5):
+        ESP off, the engines and the shields on, the quantum light OFF. The speed keeps showing."""
+        self.check(seated(cls="DRAK_Golem_OX", entity="TEST_GolemOX_1", speed=3.9, gear="DEPLOYED",
+                          power=POWER_ALL, limiter=True, esp=False, annun=lights(shld="NOMINAL", thr="NOMINAL")),
+                   False, 4, "landing, gear down")
+        # the quantum light alone does not make a jump in SCM: a shield flag on rules it out
+        self.check(seated(speed=12.0, gear="DEPLOYED", power=POWER_ALL, limiter=True, esp=False,
+                          annun=lights(qdrv="MINOR_ON", shld="NOMINAL")), False, 12, "a quantum light in SCM")
+
+    def test_a_hop_on_the_quantum_key_is_a_jump(self):
+        """A press of the quantum key in NAV with no route: the speed froze at 885.2 m/s for 17 s and the
+        ship came out at 37 m/s (the Golem, Dec 4, 7:28 PM; a jump by inference, the log has no arrival
+        line). Under both rules a jump: the dash."""
+        nav = lights(qdrv="NOMINAL", thr="MAJOR_ON", radr="NOMINAL", wpn="NOMINAL")
+        self.check(seated(speed=885.2, gear="RETRACTED", power=self.NAV, limiter=True, esp=False, annun=nav),
+                   True, None, "the hop")
+        # the second of spooling before the speed froze: still the dash (readouts.JUMP_RULE says so)
+        self.check(seated(speed=963.3, gear="RETRACTED", power=self.NAV, limiter=True, esp=False, annun=nav),
+                   True, None, "spooling")
+        # NAV with the key not engaging: ESP on, so no jump under either rule
+        m = ro.clean(snap(seated(speed=1009.6, gear="RETRACTED", power=self.NAV, limiter=True, esp=True, annun=nav)))
+        self.assertIs(m["ship"]["jump"], False)
+        self.assertEqual(self.band_speed(m), "1,010")
+
+    def test_a_long_jump_is_a_jump(self):
+        """The Liberator's two-leg route (Dec 5, 5:45 to 5:49 AM): the speed frozen at 0.0 for 210 s, the
+        quantum light lit, the engines on, the shields off, the thruster light changing. A jump."""
+        for thr in ("MAJOR_ON", "NOMINAL"):
+            with self.subTest(thr=thr):
+                self.check(seated(cls="ANVL_Liberator", entity="TEST_Liberator_1", speed=0.0, gear="RETRACTED",
+                                  power=self.NAV, limiter=True, esp=False, annun=lights(qdrv="NOMINAL", thr=thr)),
+                           True, None, "the long jump", cls="ANVL_Liberator")
+
+    def readings(self, **kw):
+        """A NAV jump's readings as the stream's reader holds them, with `kw` over them (None: not sent)."""
+        r = {"locomotion": "SEATED", "in_vehicle": True, "crew_role": "PILOT", "vehicle_class": "DRAK_Golem",
+             "speed_mps": 500.0, "speed_limiter": True, "esp": False, "warn_qdrv": "NOMINAL",
+             "power_powerplants": True, "power_engines": True, "power_weapons": True,
+             "power_shield_generators": False, "power_shield_emitters": False}
+        r.update(kw)
+        return {"readings": {k: v for k, v in r.items() if v is not _ABSENT}}
+
+    def test_a_flag_not_sent(self):
+        """With the pair holding, a flag the rule needs that is not sent (None, absent or of another type)
+        makes `jump` not known (None): no speed in the model, the band's dash. A flag that rules a jump out
+        decides even then, and a missing `speed_limiter` or `esp` is no jump, as before T292."""
+        self.assertIs(ro.clean(self.readings())["ship"]["jump"], True)
+        for name in ("warn_qdrv", "power_engines", "power_shield_generators", "power_shield_emitters"):
+            for v in (None, _ABSENT, 1):
+                with self.subTest(name=name, v=v):
+                    m = ro.clean(self.readings(**{name: v}))
+                    self.assertIsNone(m["ship"]["jump"])
+                    self.assertIsNone(m["ship"]["speed"])
+                    self.assertIsNone(self.band_speed(m))
+        for kw in (dict(warn_qdrv=None, power_engines=False), dict(warn_qdrv="OFF", power_engines=None),
+                   dict(power_engines=None, power_shield_emitters=True), dict(warn_qdrv="SOMETHING_NEW"),
+                   dict(speed_limiter=None, warn_qdrv=None), dict(esp=None), dict(esp=_ABSENT),
+                   dict(speed_limiter=False), dict(esp=True, power_engines=None),
+                   dict(power_shield_generators=True)):           # the generators on, the emitters off (T316)
+            with self.subTest(kw=kw):
+                m = ro.clean(self.readings(**kw))
+                self.assertIs(m["ship"]["jump"], False)
+                self.assertEqual(m["ship"]["speed"], 500)
+                self.assertEqual(self.band_speed(m), "500")
+        # from the message path: a snapshot with no annunciator message has no quantum light
+        m = ro.clean(snap(seated(speed=300.0, power=self.NAV, limiter=True, esp=False, annun=None)))
+        self.assertIsNone(m["ship"]["jump"])
+        self.assertIsNone(self.band_speed(m))
+
+    def test_every_lit_light_word(self):
+        for word in ro.QDRV_LIT:
+            with self.subTest(word=word):
+                self.assertIs(ro.clean(self.readings(warn_qdrv=word))["ship"]["jump"], True)
+
+
+_ABSENT = object()
 
 
 class CheckedInFlightTest(unittest.TestCase):

@@ -3969,8 +3969,11 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
         self.assertEqual([lamp[1] for lamp in c["Pwr"]["lamps"]], ["lamp lamp--off"] * 4)
 
     def test_a_jump_a_dash_for_speed_and_no_unit(self):
+        import test_readouts as rd
         self.seat_until(203)
-        self.scene.stream.seat(speed=204.0, limiter=True, esp=False, power=_power_all())
+        # readouts.JUMP_RULE (T292): the pair with the quantum light lit, the engines on, the shields off
+        self.scene.stream.seat(speed=204.0, limiter=True, esp=False, power=("powerplants", "engines", "weapons"),
+                               annun=rd.lights(qdrv="NOMINAL"))
         self.until("document.querySelector('#band .rd__n').textContent === '–'", "the jump")
         c = self.band()["band"]["cells"]["Speed"]
         self.assertEqual((c["v"], c["unit"], c["none"]), ("–", None, True))

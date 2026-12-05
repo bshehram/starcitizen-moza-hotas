@@ -105,6 +105,35 @@ QDRV_LIT = ("NOMINAL", "MINOR_FLASHING", "MINOR_ON", "MAJOR_FLASHING", "MAJOR_ON
 # lacks the field, and on a build that declares it whenever a snapshot has no `master_mode`
 # message (the table drops a reading whose parent message is missing) [verify on 5.0].
 MASTER_MODES = {"NAVIGATION": "NAV", "SCM": "SCM"}
+# "In a quantum jump" (the ship part's `jump`, which hides the speed behind the band's dash: the stream
+# freezes the speed at its value when the drive engaged). This build's stream has no field for it [game:
+# the layout of 4.10.201], so it is read from six readings: `speed_limiter` (.active) on and `esp`
+# (.active) off, with the quantum drive's warning light lit (QDRV_LIT), the engines powered and neither
+# shield power flag on, which is the master rule's NAV with the engines on (`_master` above, but read here
+# from the readings alone, so 5.0's own master field does not decide it).
+# - Until T292 (2026-12-05) the rule was the first two alone, read off one jump in one ship [seen
+#   2026-11-27, recordings]. The five recordings of Dec 4 and 5 (Golem, Golem OX, Liberator) hold 36
+#   spells of that pair [seen, T292]: in every one `speed_limiter` was on (it is on almost always), so
+#   the pair is in effect ESP off. 23 were no jump: seated in a ship powered off or powering up or down
+#   (one of 239 s, the engines off; the quantum light lit with the engines off for 2 s of a Liberator's
+#   power-up) and landing in SCM with the gear down (the engines on, the shields on, the light OFF). The
+#   other 13 were jumps, each wholly inside this rule: 12 began within 3 s of a press of the quantum key,
+#   and one when the pilot sat back down in the middle of a jump that the log then saw arrive. So the
+#   rule is seen to hold in these recordings only (2026-11-27, 2026-12-04 and 2026-12-05), in three ships.
+# - Short hops to a marker with no route count as jumps, though the log has no arrival line for them:
+#   in two the speed froze for 17 s and 22 s after changing every second before, the ship came out at 37
+#   and 3 m/s, and the log streamed in new location content in those seconds [seen, Dec 4 7:28 and 7:54
+#   PM]; that they were jumps is inferred from that. A hold of the quantum key that engaged nothing
+#   started no spell [seen, Dec 4].
+# - Not known (`_jump` gives None, and the speed shows the dash) when the first two hold and one of the
+#   other four (the light, the engines, the two shield flags) is not sent: no recording has that.
+# - The rule also holds while the drive spools, for the second to three seconds before the speed
+#   freezes, when the speed sent is still real: the dash is shown for that time too.
+# - [verify], seen in no recording: NAV with the gear down (if ESP goes off there, the rule reads a jump)
+#   and a jump with the shields on (5.0's master modes); a ship without a quantum drive light never reads
+#   a jump.
+JUMP_RULE = ("speed_limiter", "esp", "warn_qdrv", "power_engines", "power_shield_generators",
+             "power_shield_emitters")
 # The stream's event that starts the operator mode afresh (MODES.md §2, "The operator rule"; read
 # by stage M2): counted in the model as `seat_entries`, never kept.
 SEAT_EVENT = "ACTOR_ENTER_SEAT"
@@ -194,6 +223,29 @@ def _master(r):
     return None
 
 
+def _jump(r):
+    """Whether one snapshot's readings say the ship is in a quantum jump (JUMP_RULE above has the rule
+    and how it is known): True, False, or None for not known. Pure.
+
+    False when `speed_limiter` is not on or `esp` is not off (a missing one included, as before T292),
+    or when one of the other four readings shows no jump: the light a word other than a lit one, the
+    engines False, either shield flag True. None when the pair holds and none of the four shows no jump,
+    but one of them is not sent (None, or not of its type): the stream's reader gives None for a reading whose
+    message is missing or that the build's layout lacks (an unsent bool inside a sent message reads
+    False). The band cannot tell a jump then, so the speed is not shown: `views` draws the dash for a
+    `jump` that is not False, as for a jump."""
+    if r.get("speed_limiter") is not True or r.get("esp") is not False:
+        return False
+    qdrv, engines = r.get("warn_qdrv"), r.get("power_engines")
+    shields = (r.get("power_shield_generators"), r.get("power_shield_emitters"))
+    if ((isinstance(qdrv, str) and qdrv not in QDRV_LIT) or engines is False
+            or any(s is True for s in shields)):
+        return False
+    if not isinstance(qdrv, str) or engines is not True or any(s is not False for s in shields):
+        return None
+    return True
+
+
 def _clean(snapshot, vtol_ok, hide_ship):
     if not isinstance(snapshot, dict):
         return None
@@ -215,13 +267,12 @@ def _clean(snapshot, vtol_ok, hide_ship):
         seat = None             # SEATED with no vehicle part (the climb in, a chair), or a part that lingered
     ship = None
     if seat in SHIP_SEATS:
-        # In a quantum jump the speed is frozen at its value when the drive engaged, and
-        # `speed_limiter` (.active) is on with `esp` (.active) off, which happened at no other
-        # time (one jump, one ship) [seen 2026-11-27, recordings].
-        jump = r.get("speed_limiter") is True and r.get("esp") is False
+        # In a quantum jump the speed is frozen at its value when the drive engaged: JUMP_RULE above
+        # (since T292, 2026-12-05; before, `speed_limiter` on with `esp` off alone).
+        jump = _jump(r)                    # True, False, or None: not known (no speed then either)
         vtol = w.get("vtol") if "vtol" in w else r.get("vtol")
         ship = {"class": _class(r.get("vehicle_class")),
-                "speed": None if jump else _speed(r.get("speed_mps")),
+                "speed": None if jump is not False else _speed(r.get("speed_mps")),
                 "jump": jump,
                 "fuel": _fraction(r.get("fuel_hydrogen_frac")),
                 "qt_fuel": _above_zero(_fraction(r.get("fuel_quantum_frac"))),
@@ -243,8 +294,9 @@ def _clean(snapshot, vtol_ok, hide_ship):
 def shown(model, balance=False, qt=False, vtol=False, master=False):
     """The names of the readings the band shows for `model` (one `clean()` made), as MODES.md §2's
     table counts them (stage M3): BAND always while the ship part is there; `balance_auec` while
-    the balance is drawn; `fuel_quantum_frac` only while QT's row is drawn; `speed_mps` outside a
-    jump and, in one, `speed_limiter` and `esp` instead (the speed's dash comes from them); `vtol`
+    the balance is drawn; `fuel_quantum_frac` only while QT's row is drawn; `speed_mps` while the
+    ship part's `jump` is False and, while it is not (True, or None: not known), JUMP_RULE's readings
+    instead (the speed's dash comes from them; `views` draws the dash for a `jump` that is not False); `vtol`
     only while its row (under Gear) is drawn; the master part's names only while the MODE cell draws
     a master word: MASTER_FIELD when the ship part's `master_field` is True, else MASTER_RULE while
     MASTER_RULE_CHECKED is not True (read at each call; once it is, the rule's check stands for its
@@ -263,8 +315,8 @@ def shown(model, balance=False, qt=False, vtol=False, master=False):
         names.add("balance_auec")
     if qt is True:
         names.add("fuel_quantum_frac")
-    if sh.get("jump") is True:
-        names.update(("speed_limiter", "esp"))
+    if sh.get("jump") is not False:
+        names.update(JUMP_RULE)
     else:
         names.add("speed_mps")
     if vtol is True:

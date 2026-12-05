@@ -173,8 +173,8 @@ the game [user]; task T216).
   | The balance (strip) | `balance_auec` | the band is drawn and `balance` is not null |
   | H2 | `fuel_hydrogen_frac` | always with the band |
   | QT's row | `fuel_quantum_frac` | only while `qt_fuel` is not null (the row is drawn) |
-  | Speed | `speed_mps` | while not in a jump |
-  | Speed's dash in a jump | `speed_limiter`, `esp` | only while `jump` is true (the dash comes from them); `speed_mps` not counted then |
+  | Speed | `speed_mps` | only while `jump` is false |
+  | Speed's dash in a jump | `readouts.JUMP_RULE` (`speed_limiter`, `esp`, `warn_qdrv`, `power_engines`, `power_shield_generators`, `power_shield_emitters`) | only while `jump` is not false (true, or null: not known; the dash comes from them); `speed_mps` not counted then |
   | Gear, Flight, Lights, LAMP | `gear`, `coupled`, `lights_on`, `light_amplification` | always with the band |
   | VTOL | `vtol` | only while the VTOL row (under Gear, since M3's rework) is drawn |
   | Pwr's four lamps | `power_powerplants`, `power_weapons`, `power_engines`, `power_shield_generators`, `power_shield_emitters` | always with the band |

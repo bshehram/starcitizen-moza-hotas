@@ -57,6 +57,9 @@ BASE_TEL = {"locomotion": "SEATED", "crew_role": "PILOT", "in_vehicle": True, "v
             "doors_open": "CLOSED", "doors_locked": "LOCKED", "coupled": True}
 BASE_BAND = {"fuel": "99%", "qt": None, "dash": False, "gear": "Down", "vtol": None, "flight": "Coupled",
              "lights": "Off", "lamp": "Off", "power": [1, 1, 1, 1], "decoys": "10", "noise": "5"}
+# NAV with the engines on, ESP on: with `speed_limiter` on and `esp` off on top of these readouts' jump rule
+# reads a jump (T292, T317); BASE_TEL alone is SCM with the shields up, where the limiter-ESP pair is no jump
+NAV_TEL = {"warn_qdrv": "NOMINAL", "power_shield_generators": False, "power_shield_emitters": False, "esp": True}
 
 
 END_AFTER_MS = 10000     # the end line this long after the last line: past any window and watch
@@ -520,8 +523,9 @@ def items():
         "23": (B().press("MTQ", 20, PRESS), {}, "seen"),
         "24": (B().page(1000, view="mining", scan=[2000, 4000]), {}, "seen"),
         "25": (B().page(1000, view="mining", auto="mining"), {}, "seen"),
-        # T278 (fault D): a jump is a quantum arrival of this ship with a spell of the jump rule around it
-        "26": (B(tel={"esp": True}).tel(1000, speed_limiter=True, esp=False)
+        # T278 (fault D), T317: a jump is a spell of readouts' jump rule (NAV, the engines on, the pair), here
+        # with this ship's quantum arrival by it
+        "26": (B(tel=NAV_TEL).tel(1000, speed_limiter=True, esp=False)
                .page(1100, band=dict(BASE_BAND, dash=True), master="NAV").tel(6000, speed_limiter=False, esp=True),
                {"log": [{"t": T0 + 6500, "kind": "quantum_arrived", "vehicle_class": "MISC_Test"}]}, "agreed"),
         # T278 (fault B): the marks as window.py writes them, L1 taking the exit 5 to 10 s after the launcher
@@ -1424,24 +1428,30 @@ class FirstUseFaults(Case):
                                     .page(1100, band=dict(BASE_BAND, dash=True), master=None)
         self.assertIsNone(recordcheck.c26(self.ctx(b)))
 
-    def test_d_a_quantum_key_hold_with_no_arrival_is_listed_not_judged(self):
+    def test_d_the_limiter_esp_pair_alone_is_no_jump(self):
+        # T317: the old rule (limiter on, ESP off) alone, in SCM with the shields up: readouts' jump rule
+        # reads no jump, so nothing comes up (it was listed "not counted as a jump" until then)
         b = Build(tel={"esp": True}).tel(1000, speed_limiter=True, esp=False) \
                                     .page(1100, band=dict(BASE_BAND, dash=True), master="NAV").tel(4000, esp=True)
-        r = recordcheck.c26(self.ctx(b))
-        self.assertEqual(r["verdict"], "not yet")
-        self.assertIn("not counted as a jump", " ".join(r["evidence"]))
+        self.assertIsNone(recordcheck.c26(self.ctx(b)))
 
     def test_d_a_jump_judged_and_another_ship_s_arrival_not_counted(self):
-        def jump(master, cls="MISC_Test"):
-            b = Build(tel={"esp": True}).tel(1000, speed_limiter=True, esp=False) \
-                .page(1100, band=dict(BASE_BAND, dash=True), master=master).tel(6000, speed_limiter=False, esp=True)
+        def jump(master, cls="MISC_Test", dash=True):
+            b = Build(tel=NAV_TEL).tel(1000, speed_limiter=True, esp=False) \
+                .page(1100, band=dict(BASE_BAND, dash=dash), master=master).tel(6000, speed_limiter=False, esp=True)
             return recordcheck.c26(self.ctx(b, log=[{"t": T0 + 6500, "kind": "quantum_arrived", "vehicle_class": cls}]))
-        self.assertEqual(jump("NAV")["verdict"], "agreed")
+        r = jump("NAV")
+        self.assertEqual(r["verdict"], "agreed")
+        self.assertIn("a jump (arrival at ", " ".join(r["evidence"]))
         self.assertEqual(jump("SCM")["verdict"], "differed")
-        self.assertEqual(jump("NAV", cls="AEGS_Other")["verdict"], "not yet")    # the spell alone: no arrival of ours
-        b = Build(tel={"esp": True}).page(1100, band=dict(BASE_BAND, dash=True), master="NAV")
+        self.assertEqual(jump("NAV", dash=False)["verdict"], "differed")         # review T316 (RM16): NAV, no dash
+        r = jump("NAV", cls="AEGS_Other")                                        # the jump judged; the arrival not ours
+        self.assertEqual(r["verdict"], "agreed")
+        self.assertIn("a jump (no quantum arrival in the log)", " ".join(r["evidence"]))
+        b = Build(tel=NAV_TEL).page(1100, band=dict(BASE_BAND, dash=True), master="NAV")
         r = recordcheck.c26(self.ctx(b, log=[{"t": T0 + 6500, "kind": "quantum_arrived", "vehicle_class": "MISC_Test"}]))
-        self.assertEqual(r["verdict"], "seen")                                   # an arrival with no spell of the rule
+        self.assertEqual(r["verdict"], "seen")                                   # an arrival with no jump by the rule
+        self.assertIn("no jump by the jump rule in the readings around it", " ".join(r["evidence"]))
 
     # -- E: item 12 accepts the operator rule's word after a master switch
     def test_e_a_master_switch_before_the_knob(self):
@@ -1549,17 +1559,22 @@ class ReviewFixes(Case):
         self.assertEqual(recordcheck.master_switch_after(self.ctx(b), 1000), (4000, "NAV"))   # no word, then a word at one m
 
     # -- item 26
-    def jump(self, tel, log_cls, page=None, off=6000):
-        b = Build(tel=dict({"esp": True}, **tel)).tel(1000, speed_limiter=True, esp=False) \
+    def jump(self, tel, log_cls, page=None, off=6000, jump=True):
+        b = Build(tel=dict(NAV_TEL if jump else {"esp": True}, **tel)).tel(1000, speed_limiter=True, esp=False) \
             .page(1100, **(page or {"band": dict(BASE_BAND, dash=True), "master": "NAV"})) \
             .tel(off, speed_limiter=False, esp=True)
         return recordcheck.c26(self.ctx(b, log=[{"t": T0 + off + 500, "kind": "quantum_arrived", "vehicle_class": log_cls}]))
 
     def test_f2_an_arrival_the_readings_cannot_place_is_seen(self):
-        r = self.jump({"vehicle_class": None}, "ANVL_Liberator")                 # probe D1: the stream gives no class
+        # probe D1: the stream gives no class; with no jump by the rule around it the arrival alone is `seen`
+        r = self.jump({"vehicle_class": None}, "ANVL_Liberator", jump=False)
         self.assertEqual(r["verdict"], "seen", r)
         self.assertIn("the readings cannot place it", " ".join(r["evidence"]))
-        self.assertEqual(self.jump({}, "ANVL_Liberator")["verdict"], "not yet")  # a class read, another ship's
+        r = self.jump({"vehicle_class": None}, "ANVL_Liberator")                 # the jump itself is still judged
+        self.assertEqual(r["verdict"], "agreed", r)
+        self.assertIn("the readings cannot place it", " ".join(r["evidence"]))
+        r = self.jump({}, "ANVL_Liberator", jump=False)                          # a class read, another ship's
+        self.assertIsNone(r)
 
     def test_d5_d6_a_jump_the_page_cannot_show_is_seen(self):
         r = self.jump({}, "MISC_Test", page={"band": None, "master": "NAV"})
@@ -1567,7 +1582,9 @@ class ReviewFixes(Case):
         self.assertIn("the band not drawn", " ".join(r["evidence"]))
         r = self.jump({}, "MISC_Test", off=2500)                                 # a spell of 1.5 s
         self.assertEqual(r["verdict"], "seen", r)
-        self.assertIn("shorter than the page's 2 s", " ".join(r["evidence"]))
+        self.assertIn("1.5 s, not longer than the page's 2 s", " ".join(r["evidence"]))
+        r = self.jump({}, "MISC_Test", off=3000)                                 # exactly 2 s: still not judged
+        self.assertEqual(r["verdict"], "seen", r)
         self.assertEqual(self.jump({}, "MISC_Test")["verdict"], "agreed")        # the same jump, long enough
 
     # -- open or cut short
@@ -1609,3 +1626,124 @@ class ReviewFixes(Case):
                    .add(13500, "svc", what="window close asked", why="launcher").add(13900, "svc", what="window closed")
         r = recordcheck.c27(self.ctx(b, log=[{"t": T0 + 100, "kind": "quit"}]))
         self.assertEqual(r["parts"]["window"], "differed", r)                     # the launcher's ask, 6 s after gone
+
+
+class JumpRule(Case):
+    """T317: item 26 decides a jump by readouts' jump rule (`readouts._jump`, T292), not by the limiter-ESP pair
+    alone, which also held seated in a dark ship and landing in SCM [seen, the recordings of 2026-12-04 and 05].
+    The readings and times here are invented, shaped on what T292 read off those recordings. Each test fails
+    with the pair swapped back into `jump_spells`."""
+    DARK = {"power_powerplants": False, "power_engines": False, "power_shield_generators": False,
+            "power_shield_emitters": False, "warn_qdrv": "OFF", "speed_mps": None, "speed_limiter": True, "esp": False}
+
+    def dash(self, b, m, dash, master):
+        return b.page(m, band=dict(BASE_BAND, dash=dash), master=master)
+
+    def test_an_unpowered_seated_stretch_is_no_jump(self):
+        # 239 s seated in a dark ship with the pair holding, then a power-up whose quantum light lights for 2 s
+        # with the engines still off (the Liberator, 8:05 PM Dec 4), then flight ready, ESP on
+        b = self.dash(Build(tel=self.DARK), 300, True, None) \
+            .tel(239_000, power_powerplants=True).tel(240_000, warn_qdrv="NOMINAL").tel(242_000, warn_qdrv="OFF") \
+            .tel(246_000, power_engines=True, power_shield_generators=True, power_shield_emitters=True, speed_mps=0.0) \
+            .page(246_100, band=dict(BASE_BAND), master="SCM").tel(248_000, esp=True)
+        ctx = self.ctx(b)
+        self.assertEqual(recordcheck.jump_spells(ctx), [])
+        self.assertIsNone(recordcheck.c26(ctx))
+
+    def test_a_landing_in_scm_with_the_gear_down_is_no_jump(self):
+        # SCM, engines and shields on, the quantum light off; ESP goes off for the 11 s of the landing; a quantum
+        # light in SCM (a drive fault) with the shields up is no jump either
+        b = Build(tel={"speed_limiter": True, "esp": True, "power_shield_emitters": True, "gear": "RETRACTED"}) \
+            .tel(4000, gear="DEPLOYING").tel(5000, gear="DEPLOYED", esp=False, speed_mps=3.0) \
+            .tel(8000, warn_qdrv="MINOR_ON").tel(16_000, esp=True, landed=True, speed_mps=0.0)
+        ctx = self.ctx(b)
+        self.assertEqual(recordcheck.jump_spells(ctx), [])
+        self.assertIsNone(recordcheck.c26(ctx))
+
+    def test_a_hop_with_no_arrival_line_is_a_jump(self):
+        # seated in a dark ship (the pair holds), flight ready (ESP on), NAV, the quantum key, a hop of 18 s to a
+        # marker: the log has no arrival for a hop [seen, T292; that it is a jump is inferred]
+        b = self.dash(Build(tel=self.DARK), 300, True, None) \
+            .tel(10_000, power_powerplants=True, power_engines=True, power_shield_generators=True,
+                 power_shield_emitters=True, speed_mps=0.0).page(10_100, band=dict(BASE_BAND), master="SCM") \
+            .tel(12_000, esp=True) \
+            .tel(20_000, warn_qdrv="NOMINAL", power_shield_generators=False, power_shield_emitters=False, speed_mps=400.0) \
+            .page(20_100, master="NAV").press("MTQ", 7, 30_000, hold=1300) \
+            .tel(31_000, esp=False)
+        self.dash(b, 31_100, True, "NAV").tel(49_000, esp=True, speed_mps=37.0)
+        self.dash(b, 49_100, False, "NAV")
+        ctx = self.ctx(b)
+        self.assertEqual(recordcheck.jump_spells(ctx), [(31_000, 49_000, True)])
+        r = recordcheck.c26(ctx)
+        self.assertEqual(r["verdict"], "agreed", r)
+        self.assertEqual(len(r["evidence"]), 1, r)
+        self.assertIn("a jump (no quantum arrival in the log): speed dash True, MODE master NAV", r["evidence"][0])
+
+    def test_a_long_jump_on_a_two_leg_route(self):
+        # a route of two legs in NAV (the first logs no arrival, the second does, 0.9 s before its end), then SCM
+        # and a landing with the gear down (ESP off for 11 s): two jumps judged, the landing nothing
+        b = Build(tel=dict(NAV_TEL, speed_limiter=True)).page(300, master="NAV").tel(10_000, esp=False)
+        self.dash(b, 10_100, True, "NAV").tel(219_700, esp=True)
+        self.dash(b, 219_800, False, "NAV").tel(240_000, esp=False)
+        self.dash(b, 240_100, True, "NAV").tel(280_100, esp=True)
+        self.dash(b, 280_200, False, "NAV").tel(290_000, warn_qdrv="OFF", power_shield_generators=True,
+                                                  power_shield_emitters=True)
+        self.dash(b, 290_100, False, "SCM").tel(300_000, esp=False, speed_mps=3.0).tel(311_000, esp=True, landed=True)
+        ctx = self.ctx(b, log=[{"t": T0 + 279_200, "kind": "quantum_arrived", "vehicle_class": "MISC_Test"}])
+        self.assertEqual(recordcheck.jump_spells(ctx), [(10_000, 219_700, True), (240_000, 280_100, True)])
+        r = recordcheck.c26(ctx)
+        self.assertEqual(r["verdict"], "agreed", r)
+        self.assertEqual(len(r["evidence"]), 2, r)
+        self.assertIn("a jump (no quantum arrival in the log): speed dash True, MODE master NAV", r["evidence"][0])
+        self.assertIn("a jump (arrival at ", r["evidence"][1])
+        self.assertIn("speed dash True, MODE master NAV", r["evidence"][1])
+
+    def test_a_reading_not_sent_is_seen_and_judges_nothing(self):
+        no_emitters = {k: v for k, v in NAV_TEL.items() if k != "power_shield_emitters"}     # BASE_TEL has none
+        b = Build(tel=dict(no_emitters, speed_limiter=True)).page(300, master="NAV").tel(1000, esp=False)
+        self.dash(b, 1100, True, "NAV").tel(21_000, esp=True)
+        ctx = self.ctx(b)
+        self.assertEqual(recordcheck.jump_spells(ctx), [(1000, 21_000, None)])
+        r = recordcheck.c26(ctx)
+        self.assertEqual(r["verdict"], "seen", r)
+        self.assertEqual(r["evidence"], [ctx.at(1000) + " the jump rule not known for 20.0 s (power_shield_emitters "
+                                                       "not sent): not judged"])
+        # an arrival by it: one line, naming what is not sent; the spell is not listed again
+        r = recordcheck.c26(self.ctx(b, log=[{"t": T0 + 20_500, "kind": "quantum_arrived", "vehicle_class": "MISC_Test"}]))
+        self.assertEqual(r["verdict"], "seen", r)
+        self.assertEqual(len(r["evidence"]), 1, r)
+        self.assertIn("the jump rule not known around it (power_shield_emitters not sent): not judged", r["evidence"][0])
+        # the quantum light gone (None) in the middle of a jump: the jump judged, the rest listed, not judged
+        b = Build(tel=dict(NAV_TEL, speed_limiter=True)).page(300, master="NAV").tel(1000, esp=False)
+        self.dash(b, 1100, True, "NAV").tel(11_000, warn_qdrv=None).tel(31_000, esp=True)
+        ctx = self.ctx(b)
+        self.assertEqual(recordcheck.jump_spells(ctx), [(1000, 11_000, True), (11_000, 31_000, None)])
+        r = recordcheck.c26(ctx)
+        self.assertEqual(r["verdict"], "agreed", r)
+        self.assertEqual(len(r["evidence"]), 2, r)
+        self.assertIn("the jump rule not known for 20.0 s (warn_qdrv not sent): not judged", r["evidence"][1])
+
+    def test_a_not_known_stretch_open_at_the_recording_s_end_is_reported(self):
+        # review T316 (RM3b): a spell of None still holding at the last line is listed, `seen`, as one that ended
+        no_emitters = {k: v for k, v in NAV_TEL.items() if k != "power_shield_emitters"}
+        b = Build(tel=dict(no_emitters, speed_limiter=True)).page(300, master="NAV").tel(1000, esp=False)
+        self.dash(b, 1100, True, "NAV")
+        ctx = self.ctx(b)
+        self.assertEqual(recordcheck.jump_spells(ctx), [(1000, ctx.rec.last_m, None)])
+        r = recordcheck.c26(ctx)
+        self.assertEqual(r["verdict"], "seen", r)
+        self.assertEqual(len(r["evidence"]), 1, r)
+        self.assertIn("the jump rule not known for", r["evidence"][0])
+        self.assertIn("(power_shield_emitters not sent): not judged", r["evidence"][0])
+
+    def test_the_evidence_comes_in_time_order(self):
+        # review T316 (RM15): a jump, then 40 s later an arrival with no jump around it; the arrivals are gone
+        # through first, so without the sort the later arrival's line would come first
+        b = Build(tel=dict(NAV_TEL, speed_limiter=True)).page(300, master="NAV").tel(1000, esp=False)
+        self.dash(b, 1100, True, "NAV").tel(21_000, esp=True)
+        self.dash(b, 21_100, False, "NAV")
+        r = recordcheck.c26(self.ctx(b, log=[{"t": T0 + 61_000, "kind": "quantum_arrived", "vehicle_class": "MISC_Test"}]))
+        self.assertEqual(r["verdict"], "agreed", r)
+        self.assertEqual(len(r["evidence"]), 2, r)
+        self.assertIn("a jump (no quantum arrival in the log)", r["evidence"][0])
+        self.assertIn("no jump by the jump rule in the readings around it", r["evidence"][1])

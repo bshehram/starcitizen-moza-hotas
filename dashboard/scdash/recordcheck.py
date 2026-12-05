@@ -89,7 +89,9 @@ BINDINGS = (
        [("doors_open", ("OPENED",), ("CLOSED",)), ("doors_locked", ("UNLOCKED",), ("LOCKED",))], items=("32",)),
     _b("js2_button23", "power off (rocker left)", "set", [("power_powerplants", (True,), (False,))]),
     _b("js2_button24", "Flight Ready (rocker right)", "toggle", [("power_engines", TOGGLE, TOGGLE)], confirmed=False),
-    # T262 X1: `speed_limiter` reads on for exactly a quantum jump [seen 2026-11-27], not the user's limiter
+    # T262 X1: `speed_limiter` (.active) is not the user's limiter. It read on for the whole of every stretch
+    # with a vehicle class in the recordings of 2026-12-04 and 05 (8,032 s, never off) [seen, T317], jumps and
+    # no jumps alike, so the old note that it reads on for exactly a quantum jump [2026-11-27] was wrong
     _b("js2_button13", "speed limiter (upper encoder press)", "toggle", [("speed_limiter", TOGGLE, TOGGLE)],
        extra=("engines_on", "not_jump"), confirmed=False),
     # T262 X2: `g_safe` reads `.active`, off during each boost [seen 2026-11-27]
@@ -1011,33 +1013,54 @@ def c25(ctx):
 
 
 def jump_spells(ctx):
-    """[(m0, m1)]: the spells of readouts' jump rule in the readings (`speed_limiter` true and `esp`
-    false, the page's speed dash in a jump), m1 the change that ended one or the recording's last line."""
-    names = ("speed_limiter", "esp")
+    """[(m0, m1, jump)]: the spells in which readouts' jump rule (`readouts._jump` over the readings of
+    `readouts.JUMP_RULE`, the one rule the page's speed dash follows) does not read False: `jump` True
+    (a quantum jump) or None (not known: the limiter-ESP pair holds and one of the rule's other readings
+    is not sent). m0 the change that began one, m1 the change that ended it or the recording's last line;
+    a change from True to None (or back) ends one spell and begins the next. Until T317 (2026-12-05) this
+    read the limiter-ESP pair alone, which also held in a ship seated powered off, powering up or down,
+    and landing in SCM with the gear down: 23 of its 36 spells in the recordings of 2026-12-04 and 05
+    were no jump [seen, T292]."""
+    names = readouts.JUMP_RULE
     moments = sorted({m for n in names for m, _ in (ctx.rec.tel.get(n) or ())})
-    out, start = [], None
+    out, start, cur = [], None, False
     for m in moments:
-        on = ctx.reading("speed_limiter", m) is True and ctx.reading("esp", m) is False
-        if on and start is None:
-            start = m
-        elif not on and start is not None:
-            out.append((start, m))
-            start = None
-    if start is not None:
-        out.append((start, ctx.rec.last_m))
+        now = readouts._jump({n: ctx.reading(n, m) for n in names})
+        if now is cur:
+            continue
+        if cur is not False:
+            out.append((start, m, cur))
+        start, cur = m, now
+    if cur is not False:
+        out.append((start, ctx.rec.last_m, cur))
     return out
 
 
+def _not_sent(ctx, m):
+    """The jump rule's readings past the limiter-ESP pair that are not sent at `m` (None, or not of
+    their type: what makes `readouts._jump` read None), for an evidence line."""
+    return [n for n in readouts.JUMP_RULE[2:]
+            if not isinstance(ctx.reading(n, m), str if n == "warn_qdrv" else bool)]
+
+
 def c26(ctx):
-    """Item 26 (T278, fault D [inferred from the recordings of 2026-12-04]): a jump is a quantum arrival
-    of the ship the pilot is in (the log's `quantum_arrived` with the readings' class) with a spell of
-    the readings' jump rule ending within JUMP_NEAR_MS of it. The page's speed dash alone is no jump: it
-    shows whenever the speed is not sent (a power-off, a seat change) and while the quantum key is held
-    (the jump rule holds then too [seen, 7:28 PM Dec 4]). Inside the jump, FOLLOW_MS after its start,
-    the page must show the dash and MODE NAV (its stale mark is given, not judged). An arrival with no
-    spell around it, or at a moment the readings give no ship (T299), is `seen`; a spell with no arrival is listed and not judged (`not yet` when nothing
-    else came up): the jump rule held in an unpowered ship for minutes and at quantum-key holds that
-    logged no arrival [seen, Dec 4], while every jump of the recordings logged one [seen, 8:11 and 8:17 PM]."""
+    """Item 26 (T278, fault D; on readouts' jump rule since T317): a jump is a spell in which the
+    readings' jump rule (`jump_spells`, `readouts._jump`) reads True. FOLLOW_MS after its start the page
+    must show the speed dash and MODE NAV (`agreed`, else `differed`; its stale mark and QT are given,
+    not judged); a jump no longer than FOLLOW_MS, or with no page lines or the band not drawn, is
+    `seen`. A quantum arrival of the ship the pilot is in (the log's `quantum_arrived` with the readings'
+    class) within JUMP_NEAR_MS of a jump is named in that jump's line; a jump needs none. The rule
+    held through each of the 13 jumps of the recordings of 2026-12-04 and 05 and through none of the
+    other 23 stretches of the old limiter-ESP pair [seen, T292]; 5 of the 13 logged an arrival, two
+    were a route's first leg (the log's route lines), one ended when the pilot left the seat in the
+    middle of a jump that the next spell saw arrive, and five were short hops to a marker, which log
+    none (that they were jumps is inferred from the frozen speed and the location streaming, T292).
+    What the reader cannot settle is `seen` and judges nothing (as item 12 does, T278 E, T299 F1): a spell in
+    which the rule reads None (not known: one of its readings not sent; the page shows the dash then
+    too), an arrival with no jump around it (a spell of None around it says so), naming no ship, or at
+    a moment the readings give no ship (the stream off, T299). An arrival naming another ship than the
+    readings' is not counted. The page's speed dash alone is no jump: it shows whenever the speed is
+    not sent (a power-off, a seat change)."""
     spells = jump_spells(ctx)
     arrivals = [e for e in ctx.log if e["kind"] == "quantum_arrived"]
     # an arrival counts unless both name a ship and the ships differ: with no class in the log, or none in the
@@ -1045,45 +1068,51 @@ def c26(ctx):
     ours = [e for e in arrivals if e.get("vehicle_class") is None or _cls(ctx, e["m"]) in ("", e["vehicle_class"])]
     if not spells and not ours:
         return NOT_YET
-    ev, vs, used = [], [], set()
+    out, arrival_of, told = [], {}, set()          # out: (m, verdict, line), put in time order at the end
     for e in ours:
         if e.get("vehicle_class") is None:
-            vs.append(R("seen"))
-            ev.append("%s a quantum arrival in the log names no ship: whose, the recording cannot say" % ctx.at(e["m"]))
+            out.append((e["m"], "seen", "%s a quantum arrival in the log names no ship: whose, the recording cannot "
+                                        "say" % ctx.at(e["m"])))
             continue
         if not _cls(ctx, e["m"]):
-            vs.append(R("seen"))
-            ev.append("%s a quantum arrival of a %s in the log, and no ship in the readings then: whether the pilot's, "
-                      "the readings cannot place it" % (ctx.at(e["m"]), e["vehicle_class"]))
+            out.append((e["m"], "seen", "%s a quantum arrival of a %s in the log, and no ship in the readings then: "
+                                        "whether the pilot's, the readings cannot place it" % (ctx.at(e["m"]), e["vehicle_class"])))
             continue
         near = [s for s in spells if s[0] - JUMP_NEAR_MS <= e["m"] <= s[1] + JUMP_NEAR_MS]
-        if not near:
-            vs.append(R("seen"))
-            ev.append("%s a quantum arrival in the log, and no spell of the jump rule (limiter on, ESP off) in the "
-                      "readings around it" % ctx.at(e["m"]))
+        jumps = [s for s in near if s[2] is True]
+        if jumps:
+            arrival_of.setdefault(jumps[-1], e)
             continue
-        m0, m1 = near[-1]
-        used.add(near[-1])
+        if near:                                   # only spells the rule cannot settle: said here, not again below
+            told.update(near)
+            out.append((e["m"], "seen", "%s a quantum arrival in the log, and the jump rule not known around it (%s "
+                                        "not sent): not judged" % (ctx.at(e["m"]), ", ".join(_not_sent(ctx, near[-1][0])))))
+            continue
+        out.append((e["m"], "seen", "%s a quantum arrival in the log, and no jump by the jump rule in the readings "
+                                    "around it" % ctx.at(e["m"])))
+    for s in spells:
+        m0, m1, jump = s
+        if jump is None:
+            if s not in told:
+                out.append((m0, "seen", "%s the jump rule not known for %.1f s (%s not sent): not judged" % (
+                    ctx.at(m0), (m1 - m0) / 1000, ", ".join(_not_sent(ctx, m0)))))
+            continue
+        e = arrival_of.get(s)
+        head = "%s a jump (%s)" % (ctx.at(m0), "arrival at %s" % ctx.at(e["m"]) if e else "no quantum arrival in the log")
         at = m0 + FOLLOW_MS
         if m1 - m0 <= FOLLOW_MS or not ctx.rec.page.get("band"):
-            vs.append(R("seen"))
-            ev.append("%s a jump (arrival at %s): %s" % (ctx.at(m0), ctx.at(e["m"]), "shorter than the page's 2 s"
-                                                         if m1 - m0 <= FOLLOW_MS else "no page lines"))
+            out.append((m0, "seen", "%s: %s" % (head, "%.1f s, not longer than the page's 2 s" % ((m1 - m0) / 1000)
+                                                if m1 - m0 <= FOLLOW_MS else "no page lines")))
             continue
         band, dash, word = ctx.page("band", at), ctx.page("band.dash", at), ctx.page("master", at)
-        line = "%s a jump (arrival at %s): speed dash %s, MODE master %s, stale %s, QT %s" % (
-            ctx.at(m0), ctx.at(e["m"]), dash, word, ctx.page("stale", at), ctx.page("band.qt", at))
+        line = "%s: speed dash %s, MODE master %s, stale %s, QT %s" % (
+            head, dash, word, ctx.page("stale", at), ctx.page("band.qt", at))
         if not band:
-            vs.append(R("seen"))
-            ev.append(line + ": the band not drawn")
+            out.append((m0, "seen", line + ": the band not drawn"))
             continue
-        vs.append(R("agreed" if dash is True and word == "NAV" else "differed"))
-        ev.append(line)
-    for m0, m1 in spells:
-        if (m0, m1) not in used:                   # listed, never judged: no jump came up by them alone
-            ev.append("%s the jump rule (limiter on, ESP off) held %.1f s with no quantum arrival of this ship in the "
-                      "log: not counted as a jump" % (ctx.at(m0), (m1 - m0) / 1000))
-    return R(roll(vs) if vs else "not yet", ev)
+        out.append((m0, "agreed" if dash is True and word == "NAV" else "differed", line))
+    out.sort(key=lambda x: x[0])
+    return R(roll([R(v) for _, v, _ in out]), [line for _, _, line in out])
 
 
 def c27(ctx):
@@ -1146,7 +1175,9 @@ SWITCH_SLACK_MS = 1000                 # item 12: a page word naming a switch's 
                                        # switches' page lines came at their master line's own m (10) or 15 to 16 ms
                                        # after it (2), never before [seen]; the service writes the master line in the
                                        # rig's turn and the page line when the message is next published [read]
-JUMP_NEAR_MS = 10_000                  # item 26: an arrival this close to a spell of the jump rule is its jump [inferred]
+JUMP_NEAR_MS = 10_000                  # item 26: an arrival this close to a jump by the jump rule is that jump's [inferred];
+                                       # in the recordings of Dec 4 and 5 each of the 5 came 0.2 to 0.9 s before
+                                       # its jump's end [seen, T292]
 QUIT_SLACK_MS = 2000                  # item 27: a post this long before the quit's log time is still its own
 GONE_AFTER_MS = 5000                   # window.GameWindow.LAUNCHER_GONE_SECONDS: L1 takes the exit at least this
                                        # long after the first look without the launcher (a test holds them equal)
