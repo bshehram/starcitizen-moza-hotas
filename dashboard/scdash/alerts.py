@@ -44,6 +44,12 @@ EVENT_ALERTS = {
     "fined": (WARN, "Law", 3 * 60, None),
     "impounded": (WARN, "Law", 10 * 60, None),
     "injury": (WARN, "Injury", 5 * 60, "Treat it in a medical bed"),      # severe or critical only
+    # Stage FW4 (UPDATES §7.1, §7.3), from the game's notices [game text, none seen in a log]:
+    # "Leaving Hostile Territory" and "Assigned Loading Area Revoked" raise nothing.
+    "cargo_transfer_complete": (OK, "Cargo", 2 * 60, None),
+    "cargo_obstruction": (WARN, "Cargo", 2 * 60, None),
+    "cargo_repossessed": (WARN, "Cargo", 10 * 60, None),
+    "hostile_territory": (WARN, "Attention", 2 * 60, None),
 }
 LEFT_ALERTS = {"server crash": (BAD, "Server", 5 * 60, "The server crashed: rejoin from the menu"),
                "kicked for inactivity": (WARN, "Server", 5 * 60, None)}

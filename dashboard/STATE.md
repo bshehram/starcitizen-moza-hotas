@@ -270,7 +270,7 @@ whose block differs from the last one drawn:
 | --- | --- |
 | `id` | Stable across rebuilds and rereads: use it as the element's key. |
 | `level` | `bad`, `warn` or `ok`. |
-| `kind` | The small label above the title: "Preflight failed", "Downed", "Dead", "Attention", "Attacked", "Law", "Contract", "Ship lost", "Server", "Injury", "Done", "Received", "Paid". |
+| `kind` | The small label above the title: "Preflight failed", "Downed", "Dead", "Attention", "Attacked", "Law", "Contract", "Ship lost", "Server", "Injury", "Done", "Received", "Paid", "Cargo" (stage FW4). |
 | `title` | The large line. |
 | `text` | A second line, or null. |
 | `do` | What to do, or null. |
@@ -288,6 +288,15 @@ up (amber, 10 min), a crime committed, a fine (amber, 5 and 3 min), a vehicle im
 10 min), a contract failed or withdrawn (amber, 5 min), a severe or critical injury (amber,
 5 min), a ship lost (amber, 5 min), a server crash (red) or an inactivity kick (amber, 5 min), a
 work order complete (green, 10 min), a blueprint (green, 5 min), pay (green, 2 min).
+
+Stage FW4 (UPDATES §7.1, §7.3) adds four, timed the same way, with no `do`, from the game's own
+notices [game: `global.ini` of 4.10.3, none seen in a log]: "Cargo Transfer Complete" (green, kind
+"Cargo", 2 min), "Cargo Transfer Interrupted: Loading Area Obstruction" (amber, "Cargo", 2 min),
+"Cargo Repossessed" (amber, "Cargo", 10 min; the game's text goes on ": Failure to Collect") and
+"Entering Hostile Territory" (amber, "Attention", 2 min). Their notable kinds are
+`cargo_transfer_complete`, `cargo_obstruction`, `cargo_repossessed` and `hostile_territory`.
+"Leaving Hostile Territory", "Assigned Loading Area Revoked" and the other cargo interruptions raise
+nothing and stay feed lines.
 
 ### Timer
 
@@ -966,6 +975,35 @@ tool). The summary's fields are listed in `scdash/summary.py`, whose docstring s
 of them do not prove: `start_local` is the launch time from the log's backup name, not `start`
 in local time; a null `profile_loaded` means no load line was seen, not that no profile was
 loaded; and a trade row's `scu` is unverified unless its `scu_verified` is true.
+
+**Stage FW4 (UPDATES §6.3, §5.7, §7.5, §7.12).** Two new events from the game's mission service
+[seen: 4.10.3 logs, 2026-12-05]: `objective_upserted` (`mission_id`, `objective_id`, `state` as
+printed, `flags`: at most 8 words of at most 40 characters) from `<ObjectiveUpserted>`, and
+`mission_ended_push` (`mission_id`, `state`) from `<MissionEnded>`; a line of another shape is
+unreadable. Neither, nor `mission_ended` (`<EndMission>`), keeps the handle or player id that line
+prints. What they do: **a push never opens a contract** (one for a mission the state does not hold
+adds 1 to `session.pushes_unheld`); `MISSION_OBJECTIVE_STATE_INPROGRESS` counts its objective id
+and touches nothing; `MISSION_OBJECTIVE_STATE_COMPLETED` counts it and completes the objective of
+that id while it is active (its state, its done time, the touch; the contract's current `objective`
+is not worked out again, as the "Contract Complete" notice does not: ruling L5; no feed line);
+`MISSION_STATE_COMPLETED` ends the contract as complete unless an end line ended it already (its
+feed line as `<EndMission>`'s for a completion; a later `<EndMission>` then keeps its `end_reason`
+and says nothing again); **any other state word only adds 1 to `unknown_states`** (top level, a word
+to a count, at most 20 words, a word cut to 64 characters) and ends nothing. Contracts gain
+`pushes` (`{"in_progress", "completed"}`: distinct objective ids, at most 64 each) and `worked_t`:
+the event time of the last objective notice on it (new, complete, failed, withdrawn) or completed
+push, except one less than `state.ACCEPT_BURST_S` (60 s) after the contract's accept (a contract
+with no accept has no burst); null until then. `bought` (top level) is the newest commodity buy
+whose `result` is null or "Success" with no such sale of the same resource after it: `{"commodity",
+"resource", "scu", "price", "per_scu", "at", "t"}` (`at` the inventory location code), else null;
+worked out again at every commodity buy, commodity sale and shop result, and reset with the session.
+Each of `vehicles` gains `own` (true once the user's own ship record was tied to its id; it never
+goes back) and `last` (`{"event", "t", "at"}`: the kind of the newest of `quantum_target`,
+`ship_retrieved`, `seat_left`, `stowed` and `vehicle_destroyed` that named it, its time and the
+location code then, or null). The summary gains, per contract, `objectives` (`{"done", "open",
+"failed"}` by state; a withdrawn one in none), `pushes` and `worked`; at the top `unknown_states`,
+`pushes_unheld` and `bought` (its `at` as `{"code", "name", "place"}`); per ship row `own` and `last`
+(`{"event", "t", "place"}`). `schema` stays 1; an older summary without them reads as before.
 
 ## The message and the endpoints
 

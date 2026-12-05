@@ -80,8 +80,23 @@ def build_summary(state, complete=False, last_line_t=None):
 
     ships = []
     for vid, v in state.vehicles.items():
+        last = v.get("last")
         ships.append({"vehicle_id": vid, "name": v["name"], "class": v["class"],
-                      "retrieved": iso(v["retrieved"]), "hangar": v["hangar"], "status": v["status"]})
+                      "retrieved": iso(v["retrieved"]), "hangar": v["hangar"], "status": v["status"],
+                      # stage FW4 (UPDATES §7.12, ruling U9): the user's own, and the last event
+                      # that named it, its place worded
+                      "own": bool(v.get("own")),
+                      "last": {"event": last["event"], "t": iso(last["t"]),
+                               "place": place(last["at"]) if last["at"] else None} if last else None})
+
+    def objective_counts(c):
+        objs = c["objectives"]
+        return {"done": sum(1 for o in objs if o["state"] == "complete"),
+                "open": sum(1 for o in objs if o["state"] == "active"),
+                "failed": sum(1 for o in objs if o["state"] == "failed")}
+
+    b = state.bought
+    bought = dict(b, t=iso(b["t"]), at=place(b["at"]) if b["at"] else None) if b else None
 
     return state.scrub({
         "schema": 1,
@@ -116,8 +131,17 @@ def build_summary(state, complete=False, last_line_t=None):
                        "objective": c["objective"],
                        # stage 3: from reference/contracts.json, and the pay when the log printed it
                        "kind": c["kind"], "view": c["view"], "setting": c["setting"],
-                       "giver_name": c["giver_name"], "lookup": c["lookup"], "reward": c["reward"]}
+                       "giver_name": c["giver_name"], "lookup": c["lookup"], "reward": c["reward"],
+                       # stage FW4 (UPDATES §6.5): the objectives by state (a withdrawn one in
+                       # none), the pushes' distinct ids, and when it was last worked
+                       "objectives": objective_counts(c), "pushes": dict(c["pushes"]),
+                       "worked": iso(c["worked_t"])}
                       for c in state.contracts.values()],
+        # stage FW4: push state words the state does not know, pushes for a mission not held,
+        # and the open commodity buy at the session's end (its place worded), or null
+        "unknown_states": dict(state.unknown_states),
+        "pushes_unheld": s.get("pushes_unheld", 0),
+        "bought": bought,
         "unmapped_contracts": state.unmapped_contracts(),
         # The session's tally (SURVEY.md §4): your kills are read from the killer's id on the
         # destroyed line [unverified: no kill by the user is in the project's record yet].

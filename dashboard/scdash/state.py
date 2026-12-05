@@ -95,6 +95,26 @@ ACTIVE_KINDS = {"quantum_target", "seat_left", "channel_joined", "ship_retrieved
 REFINERY_ANSWER_SECONDS = 120.0
 REFINERY_ASKS = 10
 
+# Stage FW4 (UPDATES §6.3, §5.7). The push lines' state words [seen: 4.10.3 logs, 2026-12-05].
+OBJECTIVE_IN_PROGRESS = "MISSION_OBJECTIVE_STATE_INPROGRESS"
+OBJECTIVE_COMPLETED = "MISSION_OBJECTIVE_STATE_COMPLETED"
+MISSION_COMPLETED = "MISSION_STATE_COMPLETED"
+MAX_PUSH_IDS = 64              # distinct objective ids kept per contract and push state
+MAX_UNKNOWN_STATES = 20        # state words counted in `unknown_states`; past this a new one is not added
+MAX_STATE_WORD = 64            # a state word is cut to this before it is counted
+# The accept's own first objectives are not work: an objective event on a contract less than this
+# many seconds of event time after that contract's accept does not set its `worked_t`.
+ACCEPT_BURST_S = 60.0
+# The events that name a vehicle and whose handler reads or sets its record (`_vehicle`, or its
+# `status`): each sets the record's `last` (stage FW4, UPDATES §7.12).
+VEHICLE_KINDS = {"quantum_target", "ship_retrieved", "seat_left", "stowed", "vehicle_destroyed"}
+# The events after which `bought` is worked out again from the trades.
+TRADE_KINDS = {"commodity_buy", "commodity_sell", "shop_result"}
+# The notable kind of each cargo deck notice (`CargoDeck.what`), and its text (the alert's title).
+CARGO_NOTES = {"transfer_complete": ("cargo_transfer_complete", "Cargo Transfer Complete"),
+               "obstruction": ("cargo_obstruction", "Cargo Transfer Interrupted: Loading Area Obstruction"),
+               "repossessed": ("cargo_repossessed", "Cargo Repossessed")}
+
 # Names that are not anyone's, when a killer or an actor is logged [my reasoning]; "you" is the
 # word the law notices put where the user is ("... against you").
 NOT_A_NAME = {"", "unknown", "none", "null", "invalid", "you", "another", "player"}   # never "another another player"
@@ -238,7 +258,13 @@ class State:
                         "version": None, "game": "not_running", "world": None,
                         "ended": None, "last_t": None, "events": 0, "spawns": 0,
                         "in_game_since": None, "in_game_s": 0.0, "unreadable": 0, "withheld": 0,
-                        "withheld_tips": 0}
+                        "withheld_tips": 0,
+                        # stage FW4: pushes naming a mission the state does not hold (nothing opened)
+                        "pushes_unheld": 0}
+        # Stage FW4: push state words the state does not know, word -> count (at most
+        # MAX_UNKNOWN_STATES words); and the open commodity buy (`_bought_now`), or None.
+        self.unknown_states = {}
+        self.bought = None
         self._others = {}                                     # other players' names: never shown;
         self._others_re = None                                # a dict as an ordered set, oldest first
         self._forgotten_rx = None
@@ -353,6 +379,9 @@ class State:
             self.stay = None                       # left the world (the menu, a disconnect, a quit): the stay ends
         if self.mined_t is None and self._mining_seen(ev):
             self.mined_t = ev.t
+        self._vehicle_facts(ev)
+        if ev.kind in TRADE_KINDS:
+            self._bought_now()
         if out is not None:
             level, text = out
             line = self._line(ev, ev.kind, level, text)
@@ -365,6 +394,42 @@ class State:
                 line["id"] = "%d.%d" % (ev.offset, k)
                 k += 1
         return lines
+
+    def _vehicle_facts(self, ev):
+        """Stage FW4 (UPDATES §7.12, ruling U9), after the event's handler: a vehicle record is
+        `own` once the ship record tied to its id is the user's own (it never goes back), and an
+        event of VEHICLE_KINDS naming a vehicle the state holds sets that record's `last`: the
+        event's kind, its time and the location code then (None when the user is at no place)."""
+        sh = self.ship
+        if sh and sh["own"] and sh["vehicle_id"] is not None:
+            v = self.vehicles.get(sh["vehicle_id"])
+            if v is not None:
+                v["own"] = True
+        if ev.kind in VEHICLE_KINDS:
+            v = self.vehicles.get(getattr(ev, "vehicle_id", None))
+            if v is not None:
+                loc = self.location
+                v["last"] = {"event": ev.kind, "t": ev.t,
+                             "at": loc["code"] if loc and loc["left"] is None else None}
+
+    def _bought_now(self):
+        """Stage FW4 (UPDATES §7.5, ruling U7): the newest commodity buy whose result is None or
+        "Success" with no sale of the same resource after it whose result is None or "Success";
+        else None. Worked out again after every commodity buy, commodity sale and shop result, so
+        a refused buy is the fact only between its two lines."""
+        sold = set()
+        for r in reversed(self.trade):
+            ok = r["result"] in (None, "Success")
+            if not ok:
+                continue
+            if r["kind"] == "commodity_sell":
+                sold.add(r["item"])
+            elif r["kind"] == "commodity_buy" and r["item"] not in sold:
+                self.bought = {"commodity": r.get("commodity"), "resource": r["item"], "scu": r.get("scu"),
+                               "price": r["price"], "per_scu": r.get("per_scu"), "at": r.get("at"),
+                               "t": r["t"]}
+                return
+        self.bought = None
 
     def _mining_seen(self, ev):
         """Is this event evidence of mining aboard (PLAN T277 §4.9, `mined_t`)? After its handler,
@@ -610,7 +675,9 @@ class State:
         v = self.vehicles.get(vid)
         if v is None:
             v = {"class": cls, "name": None, "retrieved": None, "hangar": None,
-                 "status": "seen", "t": None}
+                 "status": "seen", "t": None,
+                 # stage FW4 (`_vehicle_facts`): tied to the user's own ship record; the newest event
+                 "own": False, "last": None}
             self.vehicles[vid] = v
             if len(self.vehicles) > 50:
                 del self.vehicles[next(iter(self.vehicles))]
@@ -978,6 +1045,24 @@ class State:
     def _on_jurisdiction(self, ev):
         self.zone.update(jurisdiction=ev.name, t=ev.t)
         return MINOR, "Entered %s jurisdiction" % ev.name
+
+    def _on_hostile_territory(self, ev):
+        # Stage FW4 (UPDATES §7.1): entering raises the alert; leaving raises nothing (the
+        # entering alert runs out by itself) [game text, not seen in a log].
+        if ev.entered:
+            self._note(ev, "hostile_territory", "Entering Hostile Territory")
+            return MAJOR, "Entering Hostile Territory"
+        return MINOR, "Leaving Hostile Territory"
+
+    def _on_cargo_deck(self, ev):
+        # Stage FW4 (UPDATES §7.3): the cargo deck's three notices that raise an alert [game text,
+        # not seen in a log].
+        spec = CARGO_NOTES.get(ev.what)
+        if spec is None:                               # only from a hand-made event dict
+            return None
+        kind, text = spec
+        self._note(ev, kind, text)
+        return MAJOR, text
 
     def _on_armistice(self, ev):
         self.zone.update(armistice=ev.inside, t=ev.t)
@@ -1479,7 +1564,11 @@ class State:
                  "objectives": [], "objective": None, "t": t,
                  # stage 3: from reference/contracts.json (see _classify), and what the log adds
                  "kind": None, "view": None, "setting": None, "giver_name": None, "type_name": None,
-                 "lookup": None, "unmapped": False, "touched": t, "reward": None}
+                 "lookup": None, "unmapped": False, "touched": t, "reward": None,
+                 # stage FW4 (UPDATES §6.3, §5.7): the pushes' distinct objective ids (never
+                 # output) and their counts, and when the contract was last worked (`_worked`)
+                 "worked_t": None, "pushes": {"in_progress": 0, "completed": 0},
+                 "_push_ids": {"in_progress": set(), "completed": set()}}
             self.contracts[key] = c
             self._trim_contracts(key)
             self._classify(c)
@@ -1626,7 +1715,77 @@ class State:
         live = [x for x in objs if x["state"] == "active"]
         c["objective"] = (live or objs)[-1]["text"]
         self._touch(c, ev.t)
+        self._worked(c, ev.t)
         return c, shown
+
+    def _worked(self, c, t):
+        """Stage FW4 (UPDATES §5.7): an objective notice on the contract, or a completed push,
+        shows the user working it, unless it is less than ACCEPT_BURST_S of event time after the
+        contract's accept (the accept's own first objectives). A contract with no accept time (one
+        from an earlier launch) has no burst."""
+        if c["accepted"] is not None and t - c["accepted"] < ACCEPT_BURST_S:
+            return
+        c["worked_t"] = t
+
+    # Stage FW4 (UPDATES §6.3, ruling U8): the two push lines. A push never opens a contract.
+    def _unknown_state(self, word):
+        word = word[:MAX_STATE_WORD]
+        if word in self.unknown_states:
+            self.unknown_states[word] += 1
+        elif len(self.unknown_states) < MAX_UNKNOWN_STATES:
+            self.unknown_states[word] = 1
+
+    def _on_objective_upserted(self, ev):
+        c = self.contracts.get(ev.mission_id)
+        if c is None:
+            self.session["pushes_unheld"] += 1
+            return None
+        if ev.state == OBJECTIVE_IN_PROGRESS:
+            which = "in_progress"
+        elif ev.state == OBJECTIVE_COMPLETED:
+            which = "completed"
+        else:
+            self._unknown_state(ev.state)              # nothing else happens
+            return None
+        ids = c["_push_ids"][which]
+        if ev.objective_id not in ids and len(ids) < MAX_PUSH_IDS:
+            ids.add(ev.objective_id)
+            c["pushes"][which] = len(ids)
+        if which == "in_progress":
+            return None                                # the contract is not touched
+        o = next((o for o in c["objectives"] if o["id"] == ev.objective_id and o["state"] == "active"), None)
+        if o is not None:
+            # Its state, its done time and the touch. The contract's current `objective` is not
+            # worked out again (ruling L5, review T338): as the "Contract Complete" notice does, so a
+            # finished haul keeps its drop-off's words instead of the list's last open one. No feed
+            # line: the notice, when it comes, has the words.
+            o["state"] = "complete"
+            if o.get("done") is None:
+                o["done"] = ev.t
+            self._touch(c, ev.t)
+        self._worked(c, ev.t)
+        return None
+
+    def _on_mission_ended_push(self, ev):
+        c = self.contracts.get(ev.mission_id)
+        if c is None:
+            self.session["pushes_unheld"] += 1
+            return None
+        if ev.state != MISSION_COMPLETED:
+            self._unknown_state(ev.state)              # no contract ends on it
+            return None
+        already = c["status"] not in (None, "active") or c["ended"] is not None
+        if c["status"] in (None, "active"):            # the status only when it has none yet
+            c["status"] = "complete"
+        if c["ended"] is None:                         # the end time only when unset
+            c["ended"] = ev.t
+        if already:
+            return None                                # an end line ended it already: said there
+        c["_ended_by"] = "push"                        # a later <EndMission> says nothing again
+        # The feed line follows _on_mission_ended's rule for a completion.
+        if c["accepted"] is not None and c["title"]:
+            return None
+        return MAJOR, "Contract ended: %s" % (c["title"] or c["internal"] or "a contract from an earlier launch")
 
     def _objective_words(self, c, text, player):
         """An objective as the state keeps it. In a contract that names a player in its objectives
@@ -1691,6 +1850,11 @@ class State:
         c = self.contracts.get(ev.mission_id) or self._contract(ev.mission_id, None, ev.t)
         kind = ev.completion.strip().lower()
         status = END_STATUS.get(kind, kind or "ended")
+        if status == "complete" and c.get("_ended_by") == "push":
+            # Stage FW4: its MissionEnded push ended it first (status, time and any feed line);
+            # this line keeps its reason and announces nothing again.
+            c["end_reason"] = ev.reason
+            return None
         told = c["status"] == status
         if c["status"] in (None, "active"):
             c["status"] = status
@@ -2056,7 +2220,11 @@ class State:
                         "last_event": iso(s["last_t"]), "events": s["events"],
                         "spawns": s["spawns"], "in_game_s": round(s["in_game_s"], 1),
                         "in_game_since": iso(s["in_game_since"]), "unreadable": s["unreadable"],
-                        "withheld": s["withheld"], "withheld_tips": s["withheld_tips"]},
+                        "withheld": s["withheld"], "withheld_tips": s["withheld_tips"],
+                        "pushes_unheld": s["pushes_unheld"]},
+            # Stage FW4: push state words not known, and the open commodity buy.
+            "unknown_states": dict(self.unknown_states),
+            "bought": _times(self.bought),
             # The shard names (which servers the user was on) are in the private form only.
             "server": {"joined": iso(self.server["joined"]), "count": len(self.server["shards"])},
             "joysticks": [dict(j, number=j["index"] + 1) for j in self.joysticks],
@@ -2072,7 +2240,7 @@ class State:
             "body": dict(place(self.body["name"]), t=iso(self.body["t"])) if self.body else None,
             "zone": _times(self.zone),
             "ship": dict(_times(self.ship), info=self.ship_info()) if self.ship else None,
-            "vehicles": {vid: _times(v) for vid, v in self.vehicles.items()},
+            "vehicles": {vid: dict(_times(v), last=_times(v.get("last"))) for vid, v in self.vehicles.items()},
             "quantum": _jump(q, place) if q else None,
             "jumps": [_jump(j, place) for j in self.jumps],
             "contracts": [_contract_out(c) for c in self.contracts.values()],
@@ -2116,7 +2284,7 @@ class State:
 # ---------------------------------------------------------------------- module helpers
 
 TIME_KEYS = {"t", "joined", "ready", "retrieved", "selected", "arrived", "closed", "obstructed",
-             "accepted", "ended", "respawn", "up", "treated", "touched", "done"}
+             "accepted", "ended", "respawn", "up", "treated", "touched", "done", "worked_t"}
 
 
 def _times(d):

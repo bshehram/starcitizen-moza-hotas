@@ -257,6 +257,24 @@ class MissionEnded(Event):          # `<EndMission> ... MissionId[..] ... Comple
     mission_id: str
     completion: str
     reason: Optional[str]
+    # Nothing else of the line is kept: it also prints the user's handle and player id
+    # (`Player[..] PlayerId[..]`), which no event, sample or test holds (UPDATES §6.3).
+
+
+# Stage FW4 (UPDATES §6.3): the two push lines of the game's mission service [seen: 4.10.3 logs,
+# 2026-12-05]. Only the fields below are read; `created` and every other part of the line are not.
+@_event("objective_upserted")
+class ObjectiveUpserted(Event):     # `<ObjectiveUpserted> ... mission_id <id> - objective_id <id> - state <WORD> - ... flags=A|B|`
+    mission_id: str
+    objective_id: str
+    state: str                      # as printed: MISSION_OBJECTIVE_STATE_INPROGRESS, ..._COMPLETED [seen]
+    flags: tuple = ()               # the words of `flags=`, at most 8, each at most 40 characters
+
+
+@_event("mission_ended_push")
+class MissionEndedPush(Event):      # `<MissionEnded> ... mission_id <id> - mission_state <WORD>`
+    mission_id: str
+    state: str                      # as printed: MISSION_STATE_COMPLETED [seen]
 
 
 @_event("mission_marker")
@@ -510,6 +528,16 @@ class ChannelLeft(Event):           # "You have left the channel '<Ship name> : 
     owner: str
 
 
+@_event("cargo_deck")
+class CargoDeck(Event):             # stage FW4: the cargo deck's notices [game: cargo_notify_*, not seen]
+    what: str                       # "transfer_complete", "obstruction" or "repossessed"
+
+
+@_event("hostile_territory")
+class HostileTerritory(Event):      # "Entering Hostile Territory - Caution Advised" / "Leaving Hostile Territory" [game, not seen]
+    entered: bool
+
+
 @_event("incapacitated")
 class Incapacitated(Event):         # "Incapacitated: While incapacitated, ..."
     pass
@@ -548,7 +576,8 @@ EVENT_TYPES = {cls.kind: cls for cls in [
     StreamAnnounced, JoinServer, Spawned, Disconnected, Quit, QuantumTarget, RouteStart, RouteFuel,
     QuantumArrived,
     InventoryLocation, LocationInventory, PlanetCells, TerrainLoaded, ShipRetrieved, SeatLeft,
-    VehicleDestroyed, FatalCollision, Stowed, ThrownOut, ItemLost, BodyReceived, MissionEnded, MissionMarker,
+    VehicleDestroyed, FatalCollision, Stowed, ThrownOut, ItemLost, BodyReceived, MissionEnded,
+    ObjectiveUpserted, MissionEndedPush, CargoDeck, HostileTerritory, MissionMarker,
     ShopBuy, ShopSell, ShopResult, CommoditySell, CommodityBuy, RefinerySell, RefineryResult, Rental, ShopOffer,
     FabricatorOpened, StorageCount, GadgetPlaced, Screenshot, Notice, ContractAccepted,
     ContractComplete, ObjectiveNew, ObjectiveComplete, ContractFailed, ContractWithdrawn,
@@ -935,6 +964,33 @@ def _h_end_mission(rec, base):
         return MissionEnded(*base, m.group(1), m.group(2), m.group(3))
 
 
+# Stage FW4 (UPDATES §6.3): the push lines, anchored on their own words. Ids are bounded runs with
+# no space (an objective id can be `pickup_<uuid>_0` or `phase_<uuid>` [seen]); a state word is
+# upper case and underscores. Neither pattern reads anything else of the line.
+OBJECTIVE_PUSH_RE = re.compile(
+    r"^Received ObjectiveUpserted push message for: mission_id ([0-9A-Fa-f-]{1,40}) - "
+    r"objective_id (\S{1,200}) - state ([A-Z0-9_]{1,80})\b(?: - .{0,300}?\bflags=(\S{0,800}))?")
+MISSION_PUSH_RE = re.compile(
+    r"^Received MissionEnded push message for: mission_id ([0-9A-Fa-f-]{1,40}) - mission_state ([A-Z0-9_]{1,80})\b")
+MAX_FLAGS = 8               # flag words kept from one line (the most seen is 5)
+MAX_FLAG = 40               # characters of one flag word (the longest seen is 30)
+
+
+def _h_objective_push(rec, base):
+    m = OBJECTIVE_PUSH_RE.match(rec.text)
+    if not m:
+        raise ValueError("objective push of another shape")     # unreadable, counted
+    words = [w[:MAX_FLAG] for w in (m.group(4) or "").split("|") if w][:MAX_FLAGS]
+    return ObjectiveUpserted(*base, m.group(1), m.group(2), m.group(3), tuple(words))
+
+
+def _h_mission_push(rec, base):
+    m = MISSION_PUSH_RE.match(rec.text)
+    if not m:
+        raise ValueError("mission push of another shape")       # unreadable, counted
+    return MissionEndedPush(*base, m.group(1), m.group(2))
+
+
 def _h_marker(rec, base):
     m = MARKER_RE.search(rec.text)
     if m:
@@ -1078,6 +1134,19 @@ NOTICE_KINDS = [
      lambda b, m, mid, oid: Injury(*b, m.group(1), m.group(2), _int(m.group(3)))),
     (re.compile(r"^Regeneration - Location"), lambda b, m, mid, oid: RegenSet(*b)),
     (re.compile(r"^Medical Bed:"), lambda b, m, mid, oid: MedicalBed(*b)),
+    # Stage FW4 (UPDATES §7.1, §7.3), anchored on the game's own words [game: global.ini of 4.10.3,
+    # read 2026-12-05; none seen in a log]: cargo_notify_transfer "Cargo Transfer Complete",
+    # cargo_notify_interrupt_obstruction "Cargo Transfer Interrupted: Loading Area Obstruction",
+    # cargo_notify_removal "Cargo Repossessed: Failure to Collect", hud_enter_hostile_territory
+    # "Entering Hostile Territory - Caution Advised", hud_leave_hostile_territory "Leaving Hostile
+    # Territory". The other cargo notices ("Assigned Loading Area Revoked", the other interruptions)
+    # stay plain notices.
+    (re.compile(r"^Cargo Transfer Complete\b"), lambda b, m, mid, oid: CargoDeck(*b, "transfer_complete")),
+    (re.compile(r"^Cargo Transfer Interrupted: Loading Area Obstruction\b"),
+     lambda b, m, mid, oid: CargoDeck(*b, "obstruction")),
+    (re.compile(r"^Cargo Repossessed\b"), lambda b, m, mid, oid: CargoDeck(*b, "repossessed")),
+    (re.compile(r"^(Entering|Leaving) Hostile Territory\b"),
+     lambda b, m, mid, oid: HostileTerritory(*b, m.group(1) == "Entering")),
 ]
 
 
@@ -1414,6 +1483,8 @@ TAG_HANDLERS = {
     "AttachmentReceived": _h_body_received,
     "[ActorState] Place": _h_gadget,
     "EndMission": _h_end_mission,
+    "ObjectiveUpserted": _h_objective_push,         # stage FW4
+    "MissionEnded": _h_mission_push,                # stage FW4: the push, not <EndMission>
     "CLocalMissionPhaseMarker::CreateMarker": _h_marker,
     "CEntityComponentShopUIProvider::SendShopBuyRequest": _shop(ShopBuy),
     "CEntityComponentShopUIProvider::SendShopSellRequest": _shop(ShopSell),
