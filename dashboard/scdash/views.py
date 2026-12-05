@@ -54,6 +54,7 @@ class Ctx:
         self.run = facts.run
         self.progress = facts.progress
         self.rig = None               # stage M2's operator mode, set by board.build (the MODE cell's operator part)
+        self.picks = None             # PLAN T277 §4.5: the payload's `picks` block, set by board.build (picks.block)
 
     def when(self, t):
         return when(t, self.now, self.tz)
@@ -614,6 +615,52 @@ def _spot(ctx, leg):
         if s:
             return s
     return None
+
+
+_PICK_FROM_BLOCK = object()
+
+
+def effective_place(ctx, pick=_PICK_FROM_BLOCK):
+    """The place every view looks things up by (PLAN T277 §4.3), first that gives an ores.json spot:
+    1 the current plan leg's `spot`, or its places ("plan"); 2 the place picked by hand while it
+    stands ("pick"); 3 the log's place as a spot or a spot's field by name (`RefData.mining_spot`,
+    "log"); 4 the log's place through the spot whose `places` list holds it (asteroid bases, "log");
+    5 the log's place through its body, when that planet or moon is a spot ("body").
+
+    `pick`: the standing place pick's spot key, or None (picks.block works it out); left out, it is
+    the one the context's picks block shows. The log's place is `Facts.here` (a location not left).
+    Returns {"spot", "name", "system", "from"} or None. A suggestion (`picks.last_seen`) is never a
+    place: only a pick made from it is."""
+    if pick is _PICK_FROM_BLOCK:
+        p = ctx.picks.get("place") if isinstance(ctx.picks, dict) else None
+        pick = p["spot"] if isinstance(p, dict) and p.get("from") == "pick" else None
+    ref = ctx.ref
+
+    def found(spot, source):
+        info = ref.spot_info(spot) if spot else None
+        return {"spot": info["spot"], "name": info["name"], "system": info["system"],
+                "from": source} if info else None
+
+    leg = _current_leg(ctx)
+    if leg:
+        cands = ([leg["spot"]] if leg.get("spot") else []) + sorted(leg_places(ctx.state, leg))
+        for c in cands:
+            out = found(ref.mining_spot(c), "plan")
+            if out:
+                return out
+    if pick:
+        out = found(pick, "pick")
+        if out:
+            return out
+    here = ctx.f.here
+    if not here:
+        return None
+    out = found(ref.mining_spot(here), "log") or found(ref.spot_by_places(here), "log")
+    if out:
+        return out
+    loc = ctx.state.location
+    e = ctx.names.entry(loc["code"]) if loc else {}
+    return found(ref.spot_by_body(e.get("body"), e.get("system")), "body")
 
 
 def _current_leg(ctx):

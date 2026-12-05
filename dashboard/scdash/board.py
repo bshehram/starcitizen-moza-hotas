@@ -15,6 +15,10 @@
   `readouts` block, the seat for the view rules and the strip, and Combat's countermeasures.
   `pick()` must be given the same model as `build()`, or a pick is made in one context and
   dropped at the next build.
+- `hints`: what the service works out beside the build and hands in (PLAN T277 §4.4):
+  `{"last_seen": the place suggestion or None, "catalog_rev": the catalog's rev or None}` (stages PR
+  and P2 fill them). Passed through to the payload's `picks` block; part of the service's rebuild
+  signature, so a changed hint reaches the next message.
 - `rig`: stage M2's operator mode from the rig's own presses (`operatormode.Tracker`'s model,
   `{"operator", "laser"}`), or None when the rig's buttons are not read. Put in the views' context
   as `ctx.rig` and nothing more (stage M3 draws it). `pick()` takes the same model.
@@ -29,6 +33,7 @@ scrubber: other players' names read "another player", the user's handle "you", a
 or bidi character survives (BUILD-HISTORY §8).
 """
 from . import alerts as alertlib
+from . import picks as pickslib
 from . import rules
 from . import views
 import math
@@ -45,7 +50,7 @@ MAX_TEXT = 300            # every text in the payload, whatever the log or the p
 MIN_NOW, MAX_NOW = 31536000.0, 4102444800.0      # 1971 to 2099: a time every date function can word
 
 
-def build(state, plan=None, user=None, now=None, game_running=True, tz=None, readouts=None, rig=None):
+def build(state, plan=None, user=None, now=None, game_running=True, tz=None, readouts=None, rig=None, hints=None):
     if now is None:
         raise ValueError("build() needs `now`: the state never reads the clock (PLAN §7)")
     if isinstance(plan, PlanStore):
@@ -59,7 +64,7 @@ def build(state, plan=None, user=None, now=None, game_running=True, tz=None, rea
         problems.append("now: not a usable time")
         now = state.session["last_t"] or MIN_NOW
     try:
-        payload = _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts, rig)
+        payload = _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts, rig, hints)
     except Exception as e:                         # noqa: BLE001 - the page gets something, always
         payload = {"schema": SCHEMA,
                    "view": {"name": "now", "rule": "error", "why": "The payload could not be built",
@@ -69,6 +74,7 @@ def build(state, plan=None, user=None, now=None, game_running=True, tz=None, rea
                    "plan": {"loaded": plan_obj is not None, "notice": notice, "updated": None,
                             "updated_text": None, "run": None, "run_kind": None},
                    "unmapped_contracts": [], "next_change_ms": None, "readouts": None,
+                   "picks": pickslib.empty_block(),
                    "problems": problems + ["build: %s" % e.__class__.__name__]}
     return _clip(state.scrub(payload))
 
@@ -83,7 +89,7 @@ def _clip(x):
     return x
 
 
-def _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts, rig=None):
+def _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts, rig=None, hints=None):
     u = clean_user(user)
     view, facts = rules.choose(state, plan_obj, u["view"], game_running, readouts)
     # One part that fails must not blank the page: it is left empty and named in `problems`
@@ -92,6 +98,8 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
     alerts, a_next = _guarded(problems, "alerts", lambda: alertlib.build_alerts(state, now, game_running, tz), ([], None))
     ctx = views.Ctx(state, plan_obj, facts, now, tz, timers)
     ctx.rig = rig                                  # stage M2: the operator mode, for the views (stage M3)
+    # PLAN T277 §4.5: the picks block, in its own guard, before the model (the views read it as ctx.picks).
+    ctx.picks = _guarded(problems, "picks", lambda: pickslib.block(ctx, u["picks"], hints), pickslib.empty_block())
     model = _guarded(problems, "model", lambda: views.model(ctx, view["name"], view),
                      {"view": view["name"], "unavailable": True})
     strip = _guarded(problems, "strip", lambda: views.strip(ctx, view["name"]), None)
@@ -114,6 +122,7 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
         "unmapped_contracts": state.unmapped_contracts(),
         "next_change_ms": int(round(min(nxt) * 1000)) if nxt else None,
         "readouts": ro,
+        "picks": ctx.picks,
         "problems": problems,
     }
     return payload

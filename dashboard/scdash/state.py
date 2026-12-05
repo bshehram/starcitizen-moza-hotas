@@ -263,6 +263,10 @@ class State:
         self.stream = None
         self._startup = True          # the start-up block: no front-end request or Spawned! yet
         self.location = None
+        # PLAN T277 §4.9 (built in stage P1 for the place pick's drop rule; stage PR builds on it):
+        # the unbroken time at one place key, {"place", "t", "docked_t"} or None (`_stay_seen`);
+        # `docked_t` is the stay's arrival, a landing made in play (`_arrive`), else None.
+        self.stay = None
         self.places = []
         self.body = None
         self.near = None
@@ -293,6 +297,10 @@ class State:
         self.codes = set()
         self._loc_ids = {}                                    # landing id -> location code
         self._landing = None
+        # PLAN T277 §4.9 (round 4): was the landing id held now (`_landing`) set, by the line that
+        # last changed it to a non-zero value, while the session was in the game world and no
+        # incident was open? False while no landing is held (None or "0") and after a reset.
+        self._landed_in_play = False
         self._last_disconnect = None
         self._storage_seen = {}
         # Stage 3: the session's tally, its run-ins with the law, pay, where the ship was left.
@@ -334,7 +342,10 @@ class State:
         if self._incident is not None and ev.kind in ACTIVE_KINDS and ev.t - self._incident["t"] > 5:
             self._recovered(ev)
         handler = getattr(self, "_on_" + ev.kind, None)
+        in_world = self.session["game"] == "in_game"
         out = handler(ev) if handler else None
+        if in_world and self.session["game"] != "in_game":
+            self.stay = None                       # left the world (the menu, a disconnect, a quit): the stay ends
         if out is not None:
             level, text = out
             line = self._line(ev, ev.kind, level, text)
@@ -842,8 +853,17 @@ class State:
         loc = self.location
         if loc and loc["code"] == code and loc["docked"] == docked and loc["left"] is None:
             return None
+        # PLAN T277 §4.9 (round 4): an arrival is a docked location reached by landing in play.
+        # Not one: a docked location that follows a docked, unleft location of the same place
+        # key (a new code of it, the storage screen), and a landing made outside play (a log-in at
+        # a station and a re-join after the menu write theirs before `Spawned!`) or while an
+        # incident was open (a respawn's place), or one never seen (a log fragment).
+        arrival = docked and self._landed_in_play and not (
+            loc and loc["docked"] and loc["left"] is None
+            and self.names.place(loc["code"]) == self.names.place(code))
         self.location = {"code": code, "how": how, "t": ev.t, "docked": docked,
                          "id": loc_id, "left": None}
+        self._stay_seen(ev.t, arrival)
         self.codes.add(code)
         # From CSR sc_livelog.py lines 199-204: a place joins the capped history when it differs
         # from the last one. Changed: codes are kept, not names.
@@ -863,11 +883,21 @@ class State:
     # Babbage's city to a sub-location while `b` stays the same. So the landing id is the place,
     # and `RequestLocationInventory`, logged just after, names it.
     def _on_inventory_location(self, ev):
+        # PLAN T277 §4.9 (round 4): whether this landing was made in play, judged at this line's
+        # moment against the id held before it. The time of the line that later names the place
+        # decides nothing: at a first log-in it can come a minute into play [seen: run_a.log
+        # line 35]. A line that leaves the id as it was (a walk between zones, a re-join or a
+        # respawn at the same station) changes nothing.
+        if not ev.landing_to or ev.landing_to == "0":
+            self._landed_in_play = False
+        elif ev.landing_to != self._landing:
+            self._landed_in_play = self.session["game"] == "in_game" and self._incident is None
         self._landing = ev.landing_to
         loc = self.location
         if ev.landing_to == "0":
             if loc and loc["docked"] and loc["left"] is None:
                 loc["left"] = ev.t
+                self.stay = None                   # the location is left: the stay ends
                 return MAJOR, "Left %s" % self._place(loc["code"])
             return None
         code = self._loc_ids.get(ev.landing_to)
@@ -876,10 +906,32 @@ class State:
         if loc and loc["docked"] and loc["left"] is None and (
                 loc["id"] == ev.landing_to or (code and self.names.place(code) == self.names.place(loc["code"]))):
             loc["t"], loc["id"] = ev.t, ev.landing_to   # still here: moved inside it, or confirmed
+            self._stay_seen(ev.t)                      # a walk between zones continues the stay
             return None
         if code:
             return self._arrive(ev, code, "inventory", True, ev.landing_to)
         return None
+
+    def _stay_seen(self, t, arrival=False):
+        """`stay` after a location event at `t` (PLAN T277 §4.9): the unbroken time at one place key
+        (`names.place` of the location's code). It starts at the first location event with that key
+        (`t`); a walk between zones or a new code of the same place continues it (and may start one,
+        after the menu). `docked_t` is the stay's arrival: the time of the first location event of
+        the stay that `_arrive` found to be one (`arrival`, a landing made in play), and None while
+        the stay has none, so a log-in at a station, a re-join after the menu and a respawn leave
+        it None. The stay ends (None) when the location is left, the user leaves the world
+        (`apply`) or at every respawn (`_respawn`, which starts a new one where it put the user);
+        a new key starts a new one here. So leaving and docking again at the same code starts a new
+        stay with a new `docked_t`."""
+        loc = self.location
+        if loc is None:
+            return
+        key = self.names.place(loc["code"])
+        st = self.stay
+        if st is None or st["place"] != key:
+            st = self.stay = {"place": key, "t": t, "docked_t": None}
+        if arrival and st["docked_t"] is None:
+            st["docked_t"] = t
 
     def _on_location_inventory(self, ev):
         self.codes.add(ev.code)
@@ -1358,6 +1410,11 @@ class State:
         since = inc["t"] if inc else ev.t - 5
         if loc is not None and loc["t"] < since:
             self.location = None
+        # PLAN T277 §4.9 (round 4): every respawn ends the stay. The user was put somewhere, did
+        # not land there: a new stay starts at the place kept, with no arrival, else none.
+        loc = self.location
+        self.stay = {"place": self.names.place(loc["code"]), "t": loc["t"], "docked_t": None} \
+            if loc is not None and loc["left"] is None else None
         return MAJOR, "Respawned"
 
     def _on_medical_bed(self, ev):
@@ -1991,6 +2048,8 @@ class State:
             "location": dict(place(loc["code"]), how=loc["how"], t=iso(loc["t"]),
                              docked=loc["docked"], left=iso(loc["left"])) if loc else None,
             "places": [dict(place(p["code"]), t=iso(p["t"]), how=p["how"]) for p in self.places],
+            "stay": {"place": self.stay["place"], "t": iso(self.stay["t"]),
+                     "docked_t": iso(self.stay["docked_t"])} if self.stay else None,
             "body": dict(place(self.body["name"]), t=iso(self.body["t"])) if self.body else None,
             "zone": _times(self.zone),
             "ship": dict(_times(self.ship), info=self.ship_info()) if self.ship else None,

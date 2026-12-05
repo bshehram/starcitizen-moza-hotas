@@ -17,6 +17,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -3307,6 +3308,272 @@ class SettingsOverHTTP(WiringCase):
         self.assertFalse((self.inst.data / config.CONFIG_NAME).exists(), "nothing refused wrote anything")
         self.assertEqual(post(port, token, "/api/settings", body)[0], 200)
         self.assertTrue((self.inst.data / config.CONFIG_NAME).exists())
+
+
+
+# ---------------------------------------------------------------------------- the picks (PLAN T277 stage P1)
+
+def state_bytes(svc):
+    f = svc.paths.data / "state.json"
+    return f.read_bytes() if f.is_file() else None
+
+
+class PicksRoutes(WiringCase):
+    """NP-R1: the three routes take exactly the bodies of PLAN §4.2, answer its 400s and its 409,
+    need what the other changing routes need, and a refusal changes nothing."""
+
+    BAD = {"/api/picks/ores": [
+        ({"ores": [{"ore": "Gold"}], "x": 1}, "unexpected field"),
+        ({}, "missing field"),
+        ({"ores": "Gold"}, "ores must be a list of at most 6"),
+        ({"ores": [{"ore": o} for o in ("Gold", "Iron", "Beryl", "Quartz", "Copper", "Tin", "Taranite")]},
+         "ores must be a list of at most 6"),
+        ({"ores": [{"ore": "Gold", "min_quality": True}]}, "min_quality must be a whole number"),
+        ({"ores": [{"ore": "Gold", "min_quality": 1001}]}, "min_quality must be a whole number"),
+        ({"ores": [{"ore": "Gold", "min_quality": 600.5}]}, "min_quality must be a whole number"),
+        ({"ores": [{"ore": "Gold", "x": 1}]}, "each entry of ores"),
+        ({"ores": ["Gold"]}, "each entry of ores"),
+        ({"ores": [{"ore": "Unobtainium"}]}, "no such ore: Unobtainium"),
+        ({"ores": [{"ore": "x" * 10000}]}, "no such ore: " + "x" * 40),
+        ({"ores": [{"ore": "Jaclium"}]}, "Jaclium has no spawn record in this build"),
+        ({"ores": [{"ore": "Gold"}, {"ore": "gold"}]}, "an ore is listed twice: Gold")],
+        "/api/picks/place": [
+        ({"spot": "lyria", "x": 1}, "unexpected field"),
+        ({}, "missing field"),
+        ({"spot": True}, "no such place: True"),
+        ({"spot": "nowhere"}, "no such place: nowhere"),
+        ({"spot": "y" * 10000}, "no such place: " + "y" * 40)],
+        "/api/picks/show": [
+        ({"show": "picks", "x": 1}, "unexpected field"),
+        ({"show": True}, "show must be one of: picks, plan"),
+        ({"show": "PICKS"}, "show must be one of: picks, plan")]}
+    GOOD = (("/api/picks/ores", {"ores": [{"ore": "Gold", "min_quality": None}]}),
+            ("/api/picks/place", {"spot": "lyria"}), ("/api/picks/show", {"show": "plan"}))
+
+    def post(self, port, path, body, token, origin=None):
+        hdr = {"Content-Type": "application/json", server.TOKEN_HEADER: token,
+               "Origin": origin or "http://127.0.0.1:%d" % port}
+        return h.request(port, "POST", path, {k: v for k, v in hdr.items() if v is not None}, body)
+
+    def test_guarded_refused_unchanged_then_accepted_over_http(self):
+        self.inst.write_log(MINING_CUT)
+        svc = self.make(running=True)
+        t, out = run_in_thread(svc)
+        try:
+            run = h.wait_until(lambda: service.read_json(svc.paths.run), 10)
+            port, token = run["port"], run["token"]
+            self.assertTrue(h.wait_until(lambda: answers(port), 5))
+            self.assertTrue(h.wait_until(lambda: svc._first_read_done, 5))
+            before, saved = json.dumps(svc.user_data), state_bytes(svc)
+            for path, body in self.GOOD:
+                self.assertEqual(self.post(port, path, body, "")[0], 403, path)
+                self.assertEqual(self.post(port, path, body, token + "x")[0], 403, path)
+                self.assertEqual(self.post(port, path, body, token, origin="http://evil.example")[0], 403, path)
+                big = json.dumps({"x": "z" * (65 * 1024)}).encode()
+                self.assertEqual(self.post(port, path, big, token)[0], 413, path)
+                for bad, reason in self.BAD[path]:
+                    status, _, raw = self.post(port, path, bad, token)
+                    self.assertEqual(status, 400, (path, bad if len(json.dumps(bad)) < 200 else "long"))
+                    err = json.loads(raw)["error"]
+                    self.assertIn(reason, err)
+                    self.assertLessEqual(len(err), 120, "bounded")
+                # control and bidi characters in a name are not repeated
+                status, _, raw = self.post(port, path, {"ores": [{"ore": "Go‮ld\x07"}]} if path.endswith("ores")
+                                           else {"spot": "ly‮ria\x07"} if path.endswith("place")
+                                           else {"show": "pl‮an"}, token)
+                self.assertEqual(status, 400)
+                self.assertNotRegex(json.loads(raw)["error"], "[‮\x07]")
+            self.assertEqual(json.dumps(svc.user_data), before, "nothing refused changed the user block")
+            self.assertEqual(state_bytes(svc), saved, "nor state.json")
+            # accepted: the table's own spelling is stored, and the next message has it
+            status, _, raw = self.post(port, "/api/picks/ores", {"ores": [{"ore": "laranite", "min_quality": 600},
+                                                                          {"ore": "TITANIUM", "min_quality": None}]}, token)
+            self.assertEqual(status, 200, raw)
+            self.assertEqual(set(json.loads(raw)), {"ok", "view"})
+            self.assertEqual(svc.user_data["picks"]["ores"], [{"ore": "Laranite", "min_quality": 600},
+                                                              {"ore": "Titanium", "min_quality": None}])
+            got = board(svc)["picks"]
+            self.assertEqual((got["ores"][0], got["showing"]), ({"ore": "Laranite", "min_quality": "600"}, "picks"))
+            self.assertEqual(self.saved_user()["picks"]["ores"][0]["ore"], "Laranite", "saved at once")
+            status, _, raw = self.post(port, "/api/picks/place", {"spot": "Lyria"}, token)
+            self.assertEqual(status, 200, raw)
+            self.assertEqual(svc.user_data["picks"]["place"]["spot"], "lyria")
+            self.assertEqual(svc.user_data["picks"]["place"]["anchor"], "new-babbage")
+            self.assertEqual(board(svc)["picks"]["place"]["from"], "pick")
+            self.assertEqual(self.post(port, "/api/picks/show", {"show": "plan"}, token)[0], 200)
+            self.assertIsNone(svc.user_data["picks"]["over"])
+            self.assertEqual(self.post(port, "/api/picks/place", {"spot": None}, token)[0], 200)
+            self.assertIsNone(svc.user_data["picks"]["place"])
+            self.assertEqual(len(svc.user_data["picks"]["ores"]), 2, "the ores stay")
+            self.assertEqual(self.post(port, "/api/picks/ores", {"ores": []}, token)[0], 200)
+            self.assertEqual(board(svc)["picks"]["ores"], [], "an empty list clears them")
+        finally:
+            svc.request_stop()
+            t.join(15)
+        self.assertEqual(out.get("code"), service.EXIT_OK)
+
+    def test_a_missing_ore_table_is_409_and_judges_nothing(self):
+        from scdash import refdata
+        seeded = {"ores": [{"ore": "Laranite", "min_quality": 600}], "ores_at": "2026-11-30T16:05:00.000Z",
+                  "over": None, "place": {"spot": "lyria", "at": "2026-11-30T16:04:40.000Z",
+                                          "at_event": None, "anchor": "nowhere-known"}}
+        self.inst.data.mkdir(parents=True, exist_ok=True)
+        service.write_json(self.inst.data / "state.json", {"schema": 1, "user": {"picks": seeded}, "state": {}})
+        with lib.TempDir() as empty, mock.patch.object(refdata, "_SHARED", refdata.RefData(folder=empty)):
+            svc = self.started(TRAVEL_CUT)
+            for path, body in PicksRoutes.GOOD:
+                self.assertEqual(svc._api_picks_ores(Req(body)) if path.endswith("ores") else
+                                 svc._api_picks_place(Req(body)) if path.endswith("place") else
+                                 svc._api_picks_show(Req(body)),
+                                 (409, {"error": "the ore table is missing: nothing to pick from"}), path)
+            b = board(svc)["picks"]
+            self.assertEqual((b["ores"], b["place_dropped"], b["showing"]), ([], False, None))
+            for _ in range(3):
+                svc._board_next_ms = 0
+                svc.tick()
+        svc.close()
+        self.assertEqual(self.saved_user()["picks"], seeded, "the stored picks, byte for byte as they were")
+
+    def test_a_table_whose_spots_or_ores_is_not_an_object_is_409_where_the_route_judges_by_it(self):
+        """PLAN §4.2 (round 4): valid JSON, but `spots` (or `ores`) not an object. The place route
+        judges by the spots, the ores route by both (an ore's spawn record is read from the spots),
+        the show route by neither."""
+        from scdash import refdata
+        lyria = {"lyria": {"name": "Lyria", "kind": "moon", "body": "Lyria", "system": "Stanton"}}
+        cases = (({"ores": {"Gold": {"tier": 1}}, "spots": ["lyria"]}, 409, 409),
+                 ({"ores": ["Gold"], "spots": lyria}, 409, 200))
+        for table, ores_status, place_status in cases:
+            with self.subTest(table=table), lib.TempDir() as folder:
+                (folder / "ores.json").write_text(json.dumps(table), encoding="utf-8")
+                with mock.patch.object(refdata, "_SHARED", refdata.RefData(folder=folder)):
+                    svc = self.started(TRAVEL_CUT)
+                    self.assertTrue(svc.reader.state.ref.has_ores(), "valid JSON: read")
+                    got = svc._api_picks_ores(Req({"ores": [{"ore": "Gold", "min_quality": None}]}))
+                    self.assertEqual(got, svc.NO_ORE_TABLE if ores_status == 409 else got)
+                    self.assertEqual(got[0], ores_status, got)
+                    got = svc._api_picks_place(Req({"spot": "lyria"}))
+                    self.assertEqual(got, svc.NO_ORE_TABLE if place_status == 409 else got)
+                    self.assertEqual(got[0], place_status, got)
+                    self.assertEqual(svc._api_picks_show(Req({"show": "plan"}))[0], 200)
+                    self.assertEqual(svc.user_data["picks"]["ores"], [], "no ore was stored")
+                    svc.close()
+
+
+class PicksInService(WiringCase):
+    def test_a_pick_made_while_state_json_is_unread_is_merged_on_top_of_the_file(self):
+        """NP-R2."""
+        self.inst.write_log(MINING_CUT)
+        folder = self.inst.data / "state.json"
+        folder.mkdir(parents=True)
+        svc = self.make(running=True, state_save_seconds=2.0)
+        svc.start_reading()
+        self.drain(svc)
+        self.assertFalse(svc._user_loaded)
+        self.assertEqual(svc._api_picks_ores(Req({"ores": [{"ore": "Gold", "min_quality": 900}]}))[0], 200)
+        self.assertEqual(board(svc)["picks"]["ores"], [{"ore": "Gold", "min_quality": "900"}], "in the next message")
+        folder.rmdir()
+        file_picks = {"ores": [{"ore": "Iron", "min_quality": None}], "ores_at": "2026-11-26T23:00:00.000Z",
+                      "over": None, "place": {"spot": "lyria", "at": "2026-11-26T23:00:00.000Z",
+                                              "at_event": "2026-11-27T06:00:00.000Z", "anchor": "new-babbage"}}
+        service.write_json(folder, {"schema": 1, "user": {"picks": file_picks}, "state": {}})
+        svc._next_user_try = 0.0
+        svc.tick()
+        self.assertTrue(svc._user_loaded)
+        self.assertEqual(svc.user_data["picks"]["ores"], [{"ore": "Gold", "min_quality": 900}], "the newer list wins")
+        self.assertEqual(svc.user_data["picks"]["place"], file_picks["place"], "the file's place stays")
+        self.assertEqual(self.saved_user()["picks"], svc.user_data["picks"])
+
+    def test_saved_and_read_back_the_same_and_a_block_without_picks_reads_as_none(self):
+        svc = self.started(MINING_CUT)
+        self.assertEqual(svc._api_picks_ores(Req({"ores": [{"ore": "Gold", "min_quality": 950}]}))[0], 200)
+        self.assertEqual(svc._api_picks_place(Req({"spot": "aaron-halo"}))[0], 200)
+        saved = self.saved_user()["picks"]
+        svc.close()
+        again = self.started(MINING_CUT)
+        self.assertEqual(again.user_data["picks"], saved)
+        self.assertEqual(service.user_block_from_file({"picks": saved}), ({"picks": saved}, []))
+        self.assertEqual(service.user_block_from_file({"timers": []}), ({}, []))
+        self.assertEqual(board(again)["picks"]["place"]["spot"], "aaron-halo", "kept over a restart")
+        out, left = service.user_block_from_file({"picks": {"ores": [{"ore": "x" * 41}], "place": 5}})
+        self.assertEqual((out["picks"]["ores"], out["picks"]["place"], len(left)), ([], None, 2))
+
+    def test_the_service_drops_the_place_and_nothing_else_not_while_half_read(self):
+        """NP-R5 in the service: a quantum target after the pick drops it; the ores stay."""
+        svc = self.started(MINING_CUT)
+        self.assertEqual(svc._api_picks_ores(Req({"ores": [{"ore": "Gold", "min_quality": None}]}))[0], 200)
+        self.assertEqual(svc._api_picks_place(Req({"spot": "lyria"}))[0], 200)
+        with mock.patch.object(service.pickslib, "place_dropped", return_value=True):
+            svc._busy_since = 1.0                        # catching up on a large log
+            svc._board_next_ms = 0
+            svc._update_board(svc.clock.now())
+            self.assertIsNotNone(svc.user_data["picks"]["place"], "not while a large log is half read")
+            self.assertEqual(svc._api_picks_place(Req({"spot": "lyria"}))[0], 503)
+            svc._busy_since = None
+        self.inst.write_log(TRAVEL_CUT[len(MINING_CUT):], "ab")     # a quantum target is chosen
+        self.drain(svc)
+        self.assertIsNone(svc.user_data["picks"]["place"])
+        self.assertEqual(svc.user_data["picks"]["ores"], [{"ore": "Gold", "min_quality": None}])
+        self.assertIsNone(self.saved_user()["picks"]["place"])
+        self.assertFalse(board(svc)["picks"]["place_dropped"], "built again without it")
+        self.assertIn("the place picked by hand (lyria) is dropped", svc.paths.log.read_text(encoding="utf-8"))
+
+    def test_with_a_plan_loaded_the_ores_route_sets_over_and_the_show_route_switches(self):
+        """NP-R1, NP-R4 across the service: the ores route stores the current plan key as `over`;
+        the show route's "picks" sets `over` to it, "plan" to null."""
+        self.inst.data.mkdir(parents=True, exist_ok=True)
+        (self.inst.data / "plan.json").write_text(json.dumps(
+            {"schema": 1, "runs": [{"id": "r1", "name": "Run", "kind": "mining", "status": "in_progress",
+                                    "targets": ["Agricium", "Beryl"]}]}), encoding="utf-8")
+        svc = self.started(MINING_CUT)
+        svc._next_plan_check = 0.0
+        svc.tick()
+        self.assertEqual(service.pickslib.plan_key(svc.plans.plan), "run:r1")
+        self.assertEqual(svc._api_picks_ores(Req({"ores": [{"ore": "Gold", "min_quality": None}]}))[0], 200)
+        self.assertEqual(svc.user_data["picks"]["over"], "run:r1")
+        self.assertEqual(board(svc)["picks"]["showing"], "picks")
+        self.assertEqual(svc._api_picks_show(Req({"show": "plan"}))[0], 200)
+        self.assertIsNone(svc.user_data["picks"]["over"])
+        self.assertEqual(board(svc)["picks"]["showing"], "plan")
+        self.assertEqual(svc._api_picks_show(Req({"show": "picks"}))[0], 200)
+        self.assertEqual(svc.user_data["picks"]["over"], "run:r1")
+        self.assertEqual(board(svc)["picks"]["showing"], "picks")
+        self.assertEqual(self.saved_user()["picks"]["over"], "run:r1")
+
+    def test_a_key_a_later_build_wrote_inside_picks_survives_the_service_and_stays_out_of_the_payload(self):
+        """dashboard/UPDATES.md §12 item 1 (plan review T301): read from state.json, kept through a
+        pick, saved again; never sent."""
+        later = {"items": [{"name": "Hull scrap"}]}
+        self.inst.data.mkdir(parents=True, exist_ok=True)
+        service.write_json(self.inst.data / "state.json",
+                           {"schema": 1, "user": {"picks": {"ores": [], "goods": later}}, "state": {}})
+        svc = self.started(MINING_CUT)
+        self.assertEqual(svc.user_data["picks"]["goods"], later)
+        self.assertEqual(svc._api_picks_ores(Req({"ores": [{"ore": "Gold", "min_quality": None}]}))[0], 200)
+        self.assertEqual(svc._api_picks_place(Req({"spot": "lyria"}))[0], 200)
+        self.assertEqual(svc._api_picks_show(Req({"show": "plan"}))[0], 200)
+        self.assertEqual(self.saved_user()["picks"]["goods"], later)
+        self.assertNotIn("Hull scrap", json.dumps(board(svc)))
+        svc.close()
+        self.assertEqual(self.saved_user()["picks"]["goods"], later)
+
+    def test_the_service_fallback_board_carries_the_empty_picks_block(self):
+        fb = service.fallback_board(types.SimpleNamespace(plan=None, notice=None), RuntimeError("x"))
+        self.assertEqual(fb["picks"], service.pickslib.empty_block())
+
+    def test_a_changed_hint_is_in_the_next_message_with_no_other_change(self):
+        """NP-R35."""
+        svc = self.started(MINING_CUT)
+        builds = svc.board_builds
+        svc.tick()
+        self.assertEqual(svc.board_builds, builds)
+        svc.board_hints["catalog_rev"] = "3f9a1c"
+        svc.tick()
+        self.assertEqual(svc.board_builds, builds + 1)
+        self.assertEqual(board(svc)["picks"]["catalog_rev"], "3f9a1c")
+        svc.board_hints["last_seen"] = {"spot": "lyria", "name": "Lyria", "text": "Last seen Nov 30, 7:56 AM"}
+        svc.tick()
+        self.assertEqual(board(svc)["picks"]["last_seen"], svc.board_hints["last_seen"], "no place known here")
+        self.assertEqual(svc.board_builds, builds + 2)
 
 
 if __name__ == "__main__":

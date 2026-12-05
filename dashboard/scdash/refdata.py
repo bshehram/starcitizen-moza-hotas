@@ -676,6 +676,85 @@ class RefData:
         self._ore_table()
         return "ores" in self.loaded
 
+    # -- the user's picks (PLAN T277 §4.2, §4.3; stage P1): new lookups, read from the same slim table
+
+    def ore_table_has(self, *parts):
+        """Was ores.json read with each of `parts` ("ores", "spots") an object that holds something?
+        Only then does the table judge a picked name of that kind (PLAN T277 §4.2, round 4): a table
+        whose `spots` is not an object judges no spot and one whose `ores` is not an object no ore,
+        as a missing table judges nothing. With no parts: `has_ores()`. (`_ore_table` reads a part
+        that is null, [], "", 0, false or absent as {}, so an empty object counts as not read too.)"""
+        if not self.has_ores():
+            return False
+        t = self._ore_table()
+        return all(isinstance(t.get(p), dict) and t.get(p) for p in parts)
+
+    def _pick_index(self):
+        """(ores with a spawn record, place key -> spot, (body, system) -> planet or moon spot), made
+        once from the ore table. An ore has a spawn record when some spot's rock mix holds it (the
+        same 33 ores as those with a `found` list: checked 2026-12-05 [seen])."""
+        idx = getattr(self, "_picks_idx", None)
+        if idx is None:
+            spawned, by_place, by_body = set(), {}, {}
+            spots = self._ore_table()["spots"]
+            for key, sp in spots.items() if isinstance(spots, dict) else ():
+                if not isinstance(sp, dict):
+                    continue
+                for rows in (sp.get("rocks") or {}).values():
+                    for r in rows if isinstance(rows, list) else ():
+                        if isinstance(r, tuple) and r[0] == "M" and r[1]:
+                            spawned.add(r[1])
+                for place in sp.get("places") or ():
+                    if isinstance(place, str):
+                        by_place.setdefault(place, key)
+                if sp.get("kind") in ("planet", "moon") and isinstance(sp.get("body"), str):
+                    by_body.setdefault((norm(sp["body"]), norm(sp.get("system") or "")), key)
+            idx = self._picks_idx = (spawned, by_place, by_body)
+        return idx
+
+    def ore_pick(self, name):
+        """Whether an ore can be picked: {"ore": ores.json's own key for the name (matched as
+        `norm()` matches names: "laranite" -> "Laranite"), or None when the table has no such ore,
+        "pickable": True when it has a spawn record in this build}. None when the table was not
+        read, or its `ores` or `spots` is not an object (`ore_table_has`; a spawn record is read from
+        the spots): such a table judges nothing."""
+        if not self.ore_table_has("ores", "spots"):
+            return None
+        ores = self._ore_table()["ores"]
+        if not isinstance(name, str) or not name or len(name) > MAX_LOOKUP:
+            return {"ore": None, "pickable": False}
+        key = name if name in ores else next((k for k in ores if norm(k) == norm(name)), None)
+        return {"ore": key, "pickable": key is not None and key in self._pick_index()[0]}
+
+    def spot_info(self, spot):
+        """An ores.json spot by its key (exactly, else as `norm()` matches it): {"spot" (the table's
+        key), "name", "system", "body", "kind"}, or None (no such spot, no table, or a `spots` that is
+        not an object: callers that judge a pick by it ask `ore_table_has("spots")` first)."""
+        spots = self._ore_table()["spots"]
+        if not isinstance(spots, dict) or not isinstance(spot, str) or not spot or len(spot) > MAX_LOOKUP:
+            return None
+        key = spot if spot in spots else next((k for k in spots if norm(k) == norm(spot)), None)
+        sp = spots.get(key) if key else None
+        if not isinstance(sp, dict):
+            return None
+        return {"spot": key, "name": sp.get("name") or key, "system": sp.get("system"),
+                "body": sp.get("body"), "kind": sp.get("kind")}
+
+    def spot_by_places(self, place):
+        """The spot whose `places` list holds this place key (an asteroid base of a base group), or
+        None."""
+        return self._pick_index()[1].get(place) if isinstance(place, str) else None
+
+    def spot_by_body(self, body, system=None):
+        """The planet or moon spot of this body (a place's `body` in locations.json), in `system`
+        when one is given, or None."""
+        if not isinstance(body, str) or not body:
+            return None
+        by_body = self._pick_index()[2]
+        if system:
+            return by_body.get((norm(body), norm(system)))
+        return next((v for (b, _), v in by_body.items() if b == norm(body)), None)
+
     def spot_scan(self, spot):
         """Every reading a ship's scanner can get from the ship rocks at a spot (design/scan/SCAN.md):
         {"spot_known", "name", "groups": [{"label", "rows": [{"scan", "ore", "rocks", "alike"}]}],

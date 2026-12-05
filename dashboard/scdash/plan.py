@@ -554,11 +554,14 @@ def quick_timer(label, minutes, now, taken=()):
 
 
 def clean_user(user):
-    """The `user` block as stage 3 reads it: {"timers": [quick timer], "view": hand pick or None}.
+    """The `user` block as stage 3 reads it: {"timers": [quick timer], "view": hand pick or None,
+    "picks": the user's picks as picks.clean reads them (PLAN T277 §4.2: shape and bounds only)}.
     Whatever else is in it is kept by the service and ignored here."""
-    out = {"timers": [], "view": None}
+    from . import picks as pickslib                # here: picks reads this module at its import
+    out = {"timers": [], "view": None, "picks": pickslib.empty()}
     if not isinstance(user, dict):
         return out
+    out["picks"] = pickslib.clean(user.get("picks"))[0]
     raw = user.get("timers") if isinstance(user.get("timers"), list) else []
     for q in raw[-5 * MAX_QUICK:]:                 # the newest are at the end; look at a bounded tail
         if not isinstance(q, dict):

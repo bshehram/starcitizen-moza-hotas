@@ -71,6 +71,7 @@ from pathlib import Path
 
 from . import __version__, board as boardlib, config, refdata, theme as themelib, winutil
 from . import actions as actionslib
+from . import picks as pickslib                              # PLAN T277 stage P1: the user's picks
 from .names import LocationNames
 from .pipeline import LogReader
 from .plan import MAX_QUICK, PlanStore, VIEWS as VIEW_NAMES
@@ -537,6 +538,14 @@ class ReplayFeeder(threading.Thread):
 #   ("view", record or None)   a view picked by hand (board.pick), or none (Live, or dropped)
 #   ("add", timer)             a quick timer, as board.add_quick_timer made it
 #   ("remove", "quick:<id>")   a quick timer removed
+#   ("picks_ores", {"ores", "ores_at", "over"})   the picked ores set whole (PLAN T277 §4.2)
+#   ("picks_place", record or None)               the place picked by hand, or none (cleared, dropped)
+#   ("picks_show", plan key or None)              what the picks are shown over (`over`)
+
+def _picks_of(out):
+    p = out.get("picks")
+    return dict(p) if isinstance(p, dict) else pickslib.empty()
+
 
 def apply_user_op(user, op):
     """The user block with one operation applied (a new dict; `user` is not changed)."""
@@ -555,6 +564,12 @@ def apply_user_op(user, op):
         out["timers"] = timers[-MAX_QUICK:]
     elif kind == "remove":
         out = boardlib.remove_quick_timer(out, value)
+    elif kind == "picks_ores":
+        out["picks"] = dict(_picks_of(out), ores=value["ores"], ores_at=value["ores_at"], over=value["over"])
+    elif kind == "picks_place":
+        out["picks"] = dict(_picks_of(out), place=value)
+    elif kind == "picks_show":
+        out["picks"] = dict(_picks_of(out), over=value)
     return out
 
 
@@ -568,6 +583,8 @@ def user_block_from_file(raw):
       finding B: a doubled or odd id was renamed on the board and could not be removed). A timer
       the board could never show is left out.
     - `view`: the hand pick as `clean_user` takes it, or none.
+    - `picks` (PLAN T277 §4.2): the user's picks as `picks.clean` reads them (shape and bounds; what
+      it leaves out is listed); kept when the file held an object there, absent otherwise.
     - Any other key is kept for a later stage when its name is a text of at most 64 characters,
       its value nests at most MAX_USER_EXTRA_DEPTH deep, and all such keys together are at most
       MAX_USER_EXTRA_KEYS keys and MAX_USER_EXTRA_BYTES of JSON (findings A and D: a value nested
@@ -587,9 +604,14 @@ def user_block_from_file(raw):
         out["view"] = shown["view"]
     elif raw.get("view") is not None:
         left_out.append("a hand pick the page could not use")
+    if "picks" in raw:
+        picks, why = pickslib.clean(raw.get("picks"))
+        left_out.extend(why)
+        if isinstance(raw.get("picks"), dict):
+            out["picks"] = picks
     size, extra = 0, 0
     for k, v in raw.items():
-        if k in ("timers", "view"):
+        if k in ("timers", "view", "picks"):
             continue
         why = None
         if not isinstance(k, str) or len(k) > 64:
@@ -777,6 +799,7 @@ def fallback_board(plans, err):
             "plan": {"loaded": plans.plan is not None, "notice": plans.notice, "updated": None, "updated_text": None,
                      "run": None, "run_kind": None},
             "unmapped_contracts": [], "next_change_ms": None, "readouts": None,
+            "picks": pickslib.empty_block(),
             "problems": ["service: %s" % err.__class__.__name__]}
 
 
@@ -1153,6 +1176,9 @@ class Service:
         self._board_next_ms = None       # its next_change_ms
         self._problems_logged = set()    # sets of board problems already logged, once each
         self._busy_since = None          # catching up on a large log since (mono), or None
+        # PLAN T277 §4.4: what board.build gets as `hints`, part of `_board_inputs()`. Stage PR fills
+        # `last_seen` (the place suggestion), stage P2 `catalog_rev`; None until then.
+        self.board_hints = {"last_seen": None, "catalog_rev": None}
         self._save_now = False           # a change from the page: save state.json on this turn
         self._save_failing = False       # the last save of state.json raised: retried at the loop's pace only
         self._save_lock = threading.Lock()  # one writer of state.json at a time, never under self._lock
@@ -1476,6 +1502,9 @@ class Service:
         srv.route("POST", "/api/timers/add", self._api_timer_add, CHANGE)
         srv.route("POST", "/api/timers/remove", self._api_timer_remove, CHANGE)
         srv.route("POST", "/api/settings", self._api_settings, CHANGE)   # settings stage S3: one key of config.json
+        srv.route("POST", "/api/picks/ores", self._api_picks_ores, CHANGE)     # PLAN T277 stage P1: the picks
+        srv.route("POST", "/api/picks/place", self._api_picks_place, CHANGE)
+        srv.route("POST", "/api/picks/show", self._api_picks_show, CHANGE)
         srv.route("GET", "/rig/actions.json", self._rig_actions, READ)   # from the data folder (ACTIONS.md §5.6)
         if self.terminal is not None:                  # stage 4b-B (dashboard/STATE.md, "The terminal")
             # Stage 4b-C: behind the window's key, and `enter`, where a window trades its ticket for it.
@@ -1581,6 +1610,88 @@ class Service:
             if present or not self._user_loaded:       # unread: it may be in the file
                 self._change_user(("remove", tid))
             return 200, {"ok": True, "removed": present}
+        return self._locked_change(do)
+
+    # ------------------------------------------------------------------ the picks (PLAN T277 §4.2)
+
+    def _picks_table(self, *parts):
+        """The state's reference tables, or None while ores.json is missing, or while one of
+        `parts` ("ores", "spots") of it is not an object (`RefData.ore_table_has`; PLAN T277 §4.2,
+        round 4): the 409. The ores route needs both (an ore's spawn record is read from the
+        spots), the place route the spots, the show route neither."""
+        ref = self.reader.state.ref
+        return ref if ref.ore_table_has(*parts) else None
+
+    NO_ORE_TABLE = (409, {"error": "the ore table is missing: nothing to pick from"})
+
+    def _api_picks_ores(self, req):
+        """The picked ores, set whole: {"ores": [{"ore": "<name>", "min_quality": <1 to 1000 or null>}, ...]},
+        0 to 6 entries (an empty list clears them). Each is stored as ores.json's own key; `ores_at`
+        is stamped and `over` set to the current plan key."""
+        try:
+            entries = body_fields(req.json, ("ores",))["ores"]
+            if not isinstance(entries, list) or len(entries) > pickslib.MAX_PICK_ORES:
+                raise BadRequest("ores must be a list of at most %d" % pickslib.MAX_PICK_ORES)
+        except BadRequest as e:
+            return 400, {"error": str(e)}
+
+        def do(now):
+            ref = self._picks_table("ores", "spots")
+            if ref is None:
+                return self.NO_ORE_TABLE
+            try:
+                ores = pickslib.ores_from_request(entries, ref)
+            except ValueError as e:
+                return 400, {"error": SURROGATES.sub("", str(e))}
+            self._change_user(("picks_ores", {"ores": ores, "ores_at": iso(now),
+                                              "over": pickslib.plan_key(self.plans.plan)}))
+            return 200, {"ok": True}
+        return self._locked_change(do)
+
+    def _api_picks_place(self, req):
+        """The place picked by hand: {"spot": "<ores.json spot key>"} or {"spot": null} to clear it.
+        Stored with the service's clock, the log's last event time and the anchor
+        (`picks.place_record`). 503 while catching up on a large log, as `/api/view`: a pick anchored
+        to a half-read state would be dropped at once."""
+        try:
+            spot = body_fields(req.json, ("spot",))["spot"]
+            if spot is not None and not isinstance(spot, str):
+                raise BadRequest("no such place: %s" % pickslib.error_name(spot))
+        except BadRequest as e:
+            return 400, {"error": SURROGATES.sub("", str(e))}
+
+        def do(now):
+            if self._busy_since is not None:
+                return 503, {"error": "still reading the log: pick again in a moment"}
+            ref = self._picks_table("spots")
+            if ref is None:
+                return self.NO_ORE_TABLE
+            if spot is None:
+                self._change_user(("picks_place", None))
+                return 200, {"ok": True}
+            # The table's own key is stored; a name with a control or bidi character matches none.
+            info = ref.spot_info(spot) if pickslib.valid_name(spot) else None
+            if info is None:
+                return 400, {"error": SURROGATES.sub("", "no such place: %s" % pickslib.error_name(spot))}
+            self._change_user(("picks_place", pickslib.place_record(self.reader.state, info["spot"], now)))
+            return 200, {"ok": True}
+        return self._locked_change(do)
+
+    def _api_picks_show(self, req):
+        """Which list Mining shows when both exist: {"show": "picks"} sets `over` to the current plan
+        key, {"show": "plan"} sets it to null. The ores are kept either way."""
+        try:
+            show = body_fields(req.json, ("show",))["show"]
+            if show not in ("picks", "plan") or not isinstance(show, str):
+                raise BadRequest("show must be one of: picks, plan")
+        except BadRequest as e:
+            return 400, {"error": str(e)}
+
+        def do(now):
+            if self._picks_table() is None:
+                return self.NO_ORE_TABLE
+            self._change_user(("picks_show", pickslib.plan_key(self.plans.plan) if show == "picks" else None))
+            return 200, {"ok": True}
         return self._locked_change(do)
 
     def _locked_change(self, do):
@@ -3924,7 +4035,8 @@ class Service:
         s = self.reader.state.session
         return (self._resets, s["id"], s["events"], s["unreadable"], self._plan_version, self._user_version,
                 bool(self.game_running), self._ro_version,
-                self._rig_version)                     # stage M2: moved by every change of the operator mode
+                self._rig_version,                     # stage M2: moved by every change of the operator mode
+                json_text(self.board_hints))           # PLAN T277 §4.4: a changed hint reaches the next message
 
     def _board_due(self, now):
         """Is the board to be built again: an input changed, or the clock reached the last
@@ -3948,6 +4060,14 @@ class Service:
                           old.get("view") if isinstance(old, dict) else "?")
             self._change_user(("view", None))
             payload = self._build_board(now)
+        picks = self.user_data.get("picks") if isinstance(self.user_data.get("picks"), dict) else {}
+        if (payload.get("picks") or {}).get("place_dropped") and self._busy_since is None and picks.get("place"):
+            # PLAN T277 §4.2: the place picked by hand no longer fits what the log says (another
+            # place, a newer arrival or quantum target, a spot the table lacks). It alone goes, and
+            # not while a large log is half read.
+            self.log.info("the place picked by hand (%s) is dropped: the log moved on", str(picks["place"].get("spot"))[:40])
+            self._change_user(("picks_place", None))
+            payload = self._build_board(now)
         self.board = payload
         self._board_sig = self._board_inputs()
         nxt = payload.get("next_change_ms")
@@ -3962,7 +4082,8 @@ class Service:
         try:
             return boardlib.build(self.reader.state, self.plans, self.user_data, now, bool(self.game_running),
                                   readouts=self._ro_model,   # stage 6b-B: the model goes here and to pick, nowhere else
-                                  rig=self._rig_model())     # stage M2: so does the operator mode
+                                  rig=self._rig_model(),     # stage M2: so does the operator mode
+                                  hints=dict(self.board_hints))  # PLAN T277 §4.4 (stages PR and P2 fill it)
         except Exception as e:                         # noqa: BLE001
             self._error("building the board")
             return fallback_board(self.plans, e)

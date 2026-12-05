@@ -9,7 +9,7 @@ together.*
 
 ```python
 from scdash import board
-payload = board.build(state, plans, user, now, game_running, tz=None, readouts=None, rig=None)
+payload = board.build(state, plans, user, now, game_running, tz=None, readouts=None, rig=None, hints=None)
 ```
 
 - `state`: the `LogReader`'s `State`.
@@ -28,8 +28,8 @@ payload = board.build(state, plans, user, now, game_running, tz=None, readouts=N
   `MODE` cell draws it (stage M3, `mode.operator`). `board.pick` takes the same model (no rule reads it
   yet). How it is made: `dashboard/CLAUDE.md`, "The rig's inputs".
 - `plans`: a `plan.PlanStore` over `data/plan.json` (or a plan dict, or None).
-- `user`: the `user` block of `data/state.json`, where the service keeps quick timers and the view
-  picked by hand.
+- `user`: the `user` block of `data/state.json`, where the service keeps quick timers, the view
+  picked by hand and the user's picks (the ores and the place, "`picks`").
 - `now`: seconds since the epoch, from the service's clock (the replay clock in a replay).
 - `game_running`: whether the game process is running. The log alone cannot tell, because a
   crash leaves no line.
@@ -80,6 +80,7 @@ itself. `state.alerts`, `state.timers`, `state.plan` and `state.view` stay empty
 | `unmapped_contracts` | list | Contracts the reference table could not place: `{"contract", "generator", "title"}`, any of them null. For `data/unmapped.json`; the page need not show them. |
 | `next_change_ms` | int or null | When the payload next changes without a new event: an alert expiring, a timer coming due, a quick timer dropping out, or the next local midnight. Null only when even midnight cannot be told (the payload that failed to build). |
 | `readouts` | object or null | The telemetry stream's readings, worded (below, "`readouts`"). Null with no stream model, and in the payload that failed to build. |
+| `picks` | object | The user's picks (PLAN T277 stage P1; below, "`picks`"). Never null: a payload that failed to build carries the empty block. |
 | `problems` | list of strings | Parts that failed and were left empty, such as `"model: KeyError"`, `"now: not a usable time"`, or `"build: KeyError"` when the whole payload fell back to an empty Now view. Empty normally. The service logs them; the page can ignore them. |
 
 ### `view`
@@ -315,6 +316,47 @@ or before the notice plus five minutes; with two at one station it clears the ea
 The station matches only when the two names are the same place after normalizing (spaces, case,
 accents): "MIC-L1" does not match "MIC-L1 Shallow Frontier Station" unless the name table makes
 them one place. A quick timer drops out of the list 30 minutes after it is due.
+
+### `picks`
+
+What the user said with the mouse: up to six ores, each with an optional lowest quality, and a
+mining spot for when the log names none (PLAN T277 §4.2 to §4.5). Stored in the `user` block of
+`data/state.json` as `picks` (below, "The user block's `picks`"); worded here. Built in its own
+guard (`picks: <error>` in `problems`, the empty block in its place). An ore or a spot is judged
+only by an ore table that was read: with `reference/ores.json` missing, `ores` is `[]`, `place` null,
+`left_out` 0 and `place_dropped` false, and the stored picks are kept untouched.
+
+| Key | Notes |
+| --- | --- |
+| `ores` | `[{"ore": "Laranite", "min_quality": "600"}, {"ore": "Titanium", "min_quality": null}]`: the picked ores in the order picked, by `ores.json`'s own name; `min_quality` worded, or null for any. A stored ore the table does not have, or one with no spawn record, is left out here (not from the stored list) and counted in `left_out`. |
+| `ores_text` | `"Picked 4:05 PM"` (the list's time, worded), or null with no ores. |
+| `showing` | What Mining's cards come from, first that fits: `"picks"` (ores listed, and no plan key or the plan key equals the stored `over`), `"plan"` (a plan key), `"place"` (the effective place is a spot with ship ores), else null. The plan key is `"run:<id>"` when a run is current and gives targets, else `"objective:<id>"` when the current objective's materials give them, else none. So picks made over a plan stay shown until that run or objective stops being current; the plan then shows, and the ores stay stored. Reported only: Mining does not read it yet (stage P3). |
+| `plan_targets` | The plan's target ore names while there is a plan key, else `[]`. |
+| `can_switch` | True when both `ores` and `plan_targets` are not empty (the page may offer `POST /api/picks/show`). |
+| `place` | The effective place, or null: `{"spot", "name", "system", "from", "text"}`. `from`, first that gives an `ores.json` spot: `"plan"` (the current leg's `spot`, or its places), `"pick"` (the place picked by hand while it stands), `"log"` (the log's place, a location not left, as a spot or a spot's field by name, or through a spot's `places` list: an asteroid base of a group), `"body"` (the log's place on a planet or moon that is a spot). `text` is `"Picked 4:04 PM"` for a pick, else null. (`views.effective_place`.) |
+| `place_dropped` | True when the place pick no longer fits: the ore table has no such spot; or the log's location (left or not) has a place key other than the pick's anchor (a log with no location, as a new session after a bed log-in, keeps it); or the stay's docked arrival (`state.stay.docked_t`, a landing made in play: a log-in at a station, a return from the menu and a respawn are not arrivals, so they keep a pick at its anchor's own place) or the last quantum target is later than the pick's `at_event`. A jump through a jump point is no condition: reaching one takes a quantum target. An ore table whose `spots` is not an object holding something judges no spot: the pick is kept and `place_dropped` is false. The service then removes the place, and nothing else, and not while it catches up on a large log; the next message is built without it. |
+| `last_seen` | The place suggestion `{"spot", "name", "text"}` from the service's `hints`, only while `place` is null; null until stage PR fills the hint. It is never used as the place: only a pick made from it is. |
+| `left_out` | How many stored ores were left out of `ores`. |
+| `catalog_rev` | The catalog's `rev` from the service's `hints`, or null (until stage P2). |
+| `max_ores`, `quality_steps` | 6 and `[600, 700, 800, 900, 950]`: the most ores, and the lowest qualities the page offers besides any. |
+
+**The user block's `picks`** (`data/state.json`, all times ISO 8601 UTC): `{"ores": [{"ore",
+"min_quality": <1 to 1000 or null>}], "ores_at", "over": <plan key or null>, "place": null or {"spot",
+"at" (the service's clock at the pick), "at_event" (the log's last event time then, which the drop
+rule compares; null before any event, earlier than every event), "anchor" (the place key of the log's
+location then, left or not, or "-")}}`. Read with bounds only (`picks.clean`): a wrong type, a seventh
+ore, an ore named twice, a quality out of range, a name over 40 characters are left out and counted
+in the one log line. A block without `picks` reads as no picks. An older service keeps the key as
+one of the block's other keys. A key inside `picks` that this build does not know (a pick group a
+later build stores there) is carried through unchanged, by the rule for the user block's other
+keys: a name of at most 64 characters, an object nested at most 16 deep, at most 32 such keys and
+16 KB of JSON together, taken in the file's order; one that fails is left out and counted in the
+same log line. A carried key never reaches the payload.
+
+**`hints`**: what the service works out beside the build and hands to `board.build(..., hints=)`:
+`{"last_seen": ..., "catalog_rev": ...}`, both null until stages PR and P2. It is part of the
+service's rebuild signature (`Service._board_inputs()`), so a changed hint is in the next message
+with no other change.
 
 ### `plan`
 
@@ -871,7 +913,26 @@ New keys, all scrubbed like the rest: `tally` (`destroyed`, `crippled`, `lost`, 
 `zone` gains `monitored_down` and `t`; `monitored_down` is reset on a return to the menu, a
 server join and a disconnect. An open quantum target is closed by a return to the menu, a
 disconnect, a server join and a respawn, so it no longer brings the Travel view back.
-`session` gains `withheld` and `withheld_tips` (the counts under "Limits" above). `stream`
+`session` gains `withheld` and `withheld_tips` (the counts under "Limits" above). `stay` (PLAN
+T277 §4.9, built in stage P1 for the place pick's drop rule) is `{"place", "t", "docked_t"}` or null:
+the unbroken time at one place key (`names.place` of the location's code). It starts at the first
+location event with that key (`t`); a walk between zones or a new code of the same place continues
+it (and starts one after the menu). A location event is one that sets the location anew (a
+docking, a quantum arrival, a place named for the first time) or confirms it from inside (a walk
+between zones, a new code of the same place); a storage-screen line at the code the user is
+already docked at is not one. The stay ends when the location is left, the key changes, the user
+leaves the world (the session's game leaving `in_game`: the menu, a disconnect, a quit), and at
+every respawn: when the respawn keeps a location that is not left, a new stay starts there with
+`t` that location's time and `docked_t` null, else the stay is null. An undocked location (a
+quantum arrival) has no line for leaving it, so its stay lasts until one of the other ends.
+`docked_t` is the time of the stay's **arrival**, and null while it has none: a location event
+that sets a docked location, where the location just before it was not a docked, unleft location
+of the same place key, and whose landing was made in play (the `Update Inventory Location` line
+that last changed the landing id to its present non-zero value came while the session was
+`in_game` and no incident was open). So a log-in at a station and a re-join after the menu (the
+game writes their landing line a few ms before `Spawned!`), a respawn's place (written while the
+user is down) and a place named with no landing line seen leave it null, and leaving and docking
+again at the same code starts a new stay with a new `docked_t`. `stream`
 (stage 6b-A) is `{"port", "t"}` when the log's start-up block announced the game's telemetry
 stream (`127.0.0.1:2942 [Insecure]` after the service's name, in the start-up block, before
 the game's first front-end request and its first `Spawned!`; the first one counts), else null: a log fact, the reader's gate and port. No reading
@@ -1057,7 +1118,7 @@ When a message is sent:
   ended long ago (a downing) must not flash up. A catch-up that long needs a log of a few hundred
   MB, and its messages every 2 s are half-read ones. With the game running, the first message
   comes after the first read (no game: after the last log has been read once), so a page never
-  gets an empty state from a restarted service, and the four changing routes answer 503 until
+  gets an empty state from a restarted service, and every changing route answers 503 until
   then (below), so no change can publish a board built on nothing.
 - **Every text encodes and every number parses.** A lone surrogate from a plan, `state.json` or a
   request body (`"\ud800"` is valid JSON) is sent as U+FFFD, and a number that is not finite as
@@ -1089,9 +1150,12 @@ JSON object with exactly the listed fields (an unknown or a missing one is a 400
 | `POST /api/timers/add` | `{"label": "<1 to 60 characters>", "minutes": <0.5 to 1440>}` (a number; `true` is not one) | `{"ok": true, "timer": {"id", "label", "ready_at"}, "view": {...}}`. The `id` is `quick:q<ms>`, or `quick:q<ms>-<n>` when that one is taken: keep the one the answer or the payload gives. Lone surrogates are taken out of the label, and control and bidi characters too (the answer's `label` is the cleaned one). 400 `"label must be a text of 1 to 60 characters"` for one longer, empty or only spaces (before or after the surrogates go); 400 `"label must have at least one visible character"` for one with no letter, digit, punctuation or symbol (only zero-width characters, a soft hyphen, tag characters or a combining mark alone, for example). At most 10 quick timers: the oldest goes. |
 | `POST /api/timers/remove` | `{"id": "quick:<id>"}`, the `id` the payload's timer carries (`quick:` and 1 to 48 of `A-Z a-z 0-9 _ . : -`, else a 400) | `{"ok": true, "removed": <bool>, "view": {...}}`. Removing one that is not there is no error. `removed` says whether the user block held now had it; while `state.json` is unread, the removal is recorded anyway and applies to the file's timers once it is read. |
 | `POST /api/settings` | `{"key": "<name>", "value": "<text>"}`: `key` is `theme.base`, `theme.appearance`, `page.orientation` or (stage S4) `terminal.enabled` (`"on"` or `"off"`, stored as JSON `true` or `false`); `value` a text of at most 32 characters (since settings stage S3, the pop-up's one change: "The settings write" below) | `{"ok": true, "value": "0,255,0", "changed": <bool>, "applied": <bool>, "settings": {"theme.base", "theme.appearance", "page.orientation", "terminal.enabled"}, "theme": {...}, "page": {...}, "view": {...}}`. `value` is the text stored (`theme.base` canonical: `"#00ff00"` is stored as `0,255,0`); `settings` what the service runs with now; `theme` and `page` the message's blocks; `changed` false when the file held that value already (compared after parsing), and then nothing was written; `applied` false only when the file was written and could not be read back yet (the loop's next look applies it). |
+| `POST /api/picks/ores` | `{"ores": [{"ore": "<name>", "min_quality": <1 to 1000 or null>}, ...]}`, 0 to 6 entries; each entry has `ore` and may have `min_quality`, nothing else | `{"ok": true, "view": {...}}`; the picks are in the next message. Sets the whole list (`[]` clears it), stamps `ores_at`, sets `over` to the current plan key. A name is matched as `names.norm()` matches names and stored as `ores.json`'s own key ("laranite" is stored as "Laranite"). 400s: `ores must be a list of at most 6`; `each entry of ores must be {"ore": <name>, "min_quality": <1 to 1000 or null>}`; `no such ore: <name>` (the name cut to 40 characters, control and bidi characters out; a name over 40 characters or holding such a character matches none); `<name> has no spawn record in this build`; `an ore is listed twice: <name>`; `min_quality must be a whole number from 1 to 1000 or null` (`true` is not one; 600.0 is). |
+| `POST /api/picks/place` | `{"spot": "<ores.json spot key>"}` or `{"spot": null}` | `{"ok": true, "view": {...}}`. Sets the place pick (the spot's own key, the service's clock, the log's last event time, the anchor) or clears it. 400 `no such place: <key>` (cut and cleaned as above). **503** `still reading the log: pick again in a moment` while catching up on a large log, as `/api/view`: a pick anchored to a half-read state would be dropped at once. |
+| `POST /api/picks/show` | `{"show": "picks"}` or `{"show": "plan"}` | `{"ok": true, "view": {...}}`. `"picks"` sets `over` to the current plan key, `"plan"` sets it to null; the ores are kept either way. 400 `show must be one of: picks, plan`. |
 | `POST /api/shutdown` | `{"reason": "<text>"}` (optional) | `{"ok": true, "pid"}`; the service stops. For the commands, not the page. |
 
-**The four changing routes can also answer 503**, each as `{"error": "<reason>"}`, and each means
+**The changing routes above (the pick routes too) can also answer 503**, each as `{"error": "<reason>"}`, and each means
 "nothing was changed: try again in a moment":
 
 | Reason | When |
@@ -1099,7 +1163,15 @@ JSON object with exactly the listed fields (an unknown or a missing one is a 400
 | `still reading the log: try again in a moment` | Before the service's first read of the log has reached its end (with the game running, the first message comes then; after a restart mid-session that can be the whole catch-up). A change made on an empty state would publish a board built on nothing. A first read that fails counts as done (with no game, once its retry on the next turn fails too), and so does one that reached the end in a turn that failed afterwards, so a failing log or a failing later step never locks the page out. |
 | `shutting down` | Once a stop has been asked for (`stop`, the shutdown endpoint, a signal). A change already being made then is finished and is in the last save (unless that save's write does not end within 30 s: the stop does not wait longer). |
 | `busy reading the log: try again in a moment` | The service's main loop held its lock for more than 5 s: it reads the rest of a log in one turn when the game exits, and the last log at start with no game. Only a log of hundreds of MB takes that long (not measured). |
-| `still reading the log: pick again in a moment` | `/api/view` only, while catching up (the row above). |
+| `still reading the log: pick again in a moment` | `/api/view` and `/api/picks/place` only, while catching up (the rows above). |
+
+The three pick routes (PLAN T277 stage P1) also answer **409** `{"error": "the ore table is missing:
+nothing to pick from"}` while `reference/ores.json` is missing or not JSON; nothing is changed. A
+table that is JSON counts as missing for a route when a part the route judges by is not an object
+holding something (the loader reads a part that is null, `[]` or absent as `{}`): `spots` for the
+place route, `ores` and `spots` for the ores route (an ore's spawn record is read from the spots);
+the show route judges no name and answers 409 only for a missing table. The 409 comes after the
+request's own 400s.
 
 `view` in an answer is the view the page will be shown after the change: the next message
 carries the change already, and normally `state.json` has it on disk before the answer goes

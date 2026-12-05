@@ -166,7 +166,8 @@ class UserBlockTest(unittest.TestCase):
         self.assertEqual(len({x["id"] for x in u["timers"]}), P.MAX_QUICK)
         self.assertEqual(u["view"]["view"], "mining")
         self.assertEqual(P.clean_user({"view": {"view": "not a view", "context": "x"}})["view"], None)
-        self.assertEqual(P.clean_user(None), {"timers": [], "view": None})
+        self.assertEqual(P.clean_user(None), {"timers": [], "view": None,     # PLAN T277: picks, nothing picked
+                                              "picks": {"ores": [], "ores_at": None, "over": None, "place": None}})
 
     def test_a_quick_timers_label_is_cleaned(self):
         # stage 3 review, round 4: a label with a bidi control or one too long was not checked
