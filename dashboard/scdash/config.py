@@ -66,7 +66,7 @@ WEB_DIR = DASHBOARD_DIR / "web"
 
 DEFAULTS = {
     "port": PORT,                       # 127.0.0.1:<port>
-    "live": None,                       # the game's LIVE folder; None: found from the repo's place
+    "live": None,                       # the game's LIVE folder; None: SCDASH_LIVE, else the repo's place (live_folder)
     "game_process": "StarCitizen.exe",  # the program whose presence means "the game is running"
     "poll_seconds": POLL_SECONDS,       # log poll while the game runs
     "process_check_seconds": 10.0,      # how often to look for the game process
@@ -689,8 +689,29 @@ def _check(key, default, value, notes=None):
     return False, None
 
 
+def live_folder(settings=None):
+    """The game's LIVE folder, in the one order every part of the dashboard finds it (T222; one
+    function since T248): `--live`, else `live` in the data folder's config.json, else the
+    SCDASH_LIVE variable, else the repo's place in the game install (`default_live`). None when
+    none is known.
+
+    `settings` is what `load_settings` returned: `--live` reaches it there as an override over
+    config.json's `live`, so the flag needs no argument of its own. An empty `live` counts as unset
+    (`--live ""` skips config.json's), and so does a missing one: `live_folder()` with no settings
+    is the variable, else the repo's place (`telemetry.default_exe` calls it so: no `--live` and
+    no config.json there, as before T248). Nothing else in the dashboard reads the `live` setting,
+    and the one other caller of `default_live` is screenshots/capture.py's wrapper of the same
+    name, which skips config.json on purpose (test_live_folder.OneFunction checks the code for
+    both)."""
+    live = settings.get("live") if isinstance(settings, dict) else None
+    return Path(live) if live else default_live()
+
+
 def default_live():
-    """LIVE from the environment, else from the repo's place in the game install, else None."""
+    """LIVE from the environment, else from the repo's place in the game install, else None.
+    The service and the command line call only `live_folder`, which puts `--live` and config.json's
+    `live` before this; the one other caller is screenshots/capture.py, which skips config.json on
+    purpose (a screenshot tool does not follow the player's own config)."""
     env = os.environ.get(LIVE_ENV)
     if env:
         return Path(env)

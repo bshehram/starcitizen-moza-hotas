@@ -187,10 +187,14 @@ def profile_dir(setting=None, live=None, repo=None):
     game's LIVE folder (the browser writes there for as long as the window is open, BUILD-HISTORY §10), and
     a browser's own everyday profile (the window would run in the user's own browser profile,
     with its sign-ins and extensions). A `\\\\?\\` or `\\\\.\\` prefix is taken off the folder
-    returned, and the comparisons ignore it (`_plain`, in `_inside`)."""
+    returned, and the comparisons ignore it (`_plain`, in `_inside`).
+
+    `live` is the game's LIVE folder as the caller found it (`config.live_folder(settings)`); None
+    is found here the same way with no settings (`config.live_folder()`: SCDASH_LIVE, else the
+    repo's place)."""
     repo = Path(repo) if repo is not None else config.REPO_ROOT
     if live is None:
-        live = config.default_live()
+        live = config.live_folder()
     if setting:
         text = os.path.expanduser(os.path.expandvars(str(setting))).strip().strip('"')
         if not text or "\0" in text:
@@ -958,7 +962,9 @@ class GameWindow:
             self.close_after = 5.0
         self.browser_setting = w.get("browser")
         self.profile_setting = w.get("profile")
-        self.live_dir = settings.get("live")
+        # The game's LIVE folder, for profile_dir's check (T248: the one order, config.live_folder).
+        # None (none known now) is looked for again at each open, by profile_dir, as before T248.
+        self.live_dir = config.live_folder(settings)
         self.retry_ms = settings.get("retry_ms", config.DEFAULTS["retry_ms"])
         self.max_pages = settings.get("max_pages")
         self.game_process = (settings.get("game_process") or "").lower()
@@ -1239,7 +1245,7 @@ class GameWindow:
                            % ("window.browser %r" % self.browser_setting if self.browser_setting else "neither Edge nor Chrome"))
             return
         try:
-            profile = profile_dir(self.profile_setting, live=self.live_dir or None)
+            profile = profile_dir(self.profile_setting, live=self.live_dir)
         except Refused as e:
             with self._lk:
                 self._note("the window was not opened: %s" % e)

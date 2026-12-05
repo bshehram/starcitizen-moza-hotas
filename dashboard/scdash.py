@@ -16,9 +16,10 @@ Every service command takes `--data <folder>` (default dashboard/data) and, wher
 `--port`, `--log`, `--live` and `--process`: an instance belongs to its data folder, so tests and
 replays run beside the live one. What each command does when repeated is in BUILD-HISTORY.md §6.
 
-The game's LIVE folder is found in one order by every command (`_live_folder`; T222 brought
-`timeline` and `replay` into it): `--live`, else `live` in the data folder's config.json, else
-the SCDASH_LIVE variable, else the repo's place in the game install. `timeline` and `replay`
+The game's LIVE folder is found in one order by every command, and by the service and its
+window, through one function (`config.live_folder`, since T248; T222 brought `timeline` and
+`replay` into the order): `--live`, else `live` in the data folder's config.json, else the
+SCDASH_LIVE variable, else the repo's place in the game install. `timeline` and `replay`
 take no `--data` for it and read dashboard/data/config.json. A log path given to them wins.
 
 `install` registers a Task Scheduler task (scdash/task.py) that starts the service at each sign-in
@@ -56,7 +57,7 @@ if not hasattr(scdash, "__path__"):        # guard: we must have the package, no
 
 PLAN_COPY_MAX = 1 << 20          # `replay --plan`: a larger file is refused (the plan reader takes 256 KB)
 
-# `--live`'s help, the same for every command that takes it (`_live_folder` is the order).
+# `--live`'s help, the same for every command that takes it (`config.live_folder` is the order).
 LIVE_DEFAULT = "default: data/config.json's \"live\", else %s, else found from the repo" % config.LIVE_ENV
 
 # Read before anything replaces the streams: under pythonw (the shortcut) there are none, so
@@ -211,18 +212,9 @@ def _resolve(args):
     if log:
         log = Path(log).resolve()
     else:
-        live = _live_folder(settings)
+        live = config.live_folder(settings)
         log = config.game_log(live) if live else None
     return paths, settings, notes, log
-
-
-def _live_folder(settings):
-    """The game's LIVE folder, in the one order every command finds it (T222): `--live` (given to
-    `config.load_settings` as an override), else `live` in the data folder's config.json, else
-    `config.default_live()` (the SCDASH_LIVE variable, else the repo's place in the game install).
-    `--live ""` skips config.json's `live`; an empty `live` in config.json counts as unset. None
-    when none is known."""
-    return Path(settings["live"]) if settings["live"] else config.default_live()
 
 
 # load_settings' notes that change the LIVE folder `timeline` and `replay` find: a `live` value it
@@ -232,7 +224,7 @@ _UNREADABLE_NOTE = config.CONFIG_NAME + " could not be read"
 
 
 def _live_for_logs(flag, say_unreadable=True):
-    """`timeline`'s and `replay`'s LIVE folder (T222), found as `run` finds it (`_live_folder`):
+    """`timeline`'s and `replay`'s LIVE folder (T222), found as `run` finds it (`config.live_folder`):
     `flag` (their `--live`), else dashboard/data/config.json's `live` (they take no `--data`; the
     file is read by `config.load_settings`, as the service reads it), else SCDASH_LIVE, else the
     repo's place. A `live` value the file holds and load_settings refuses is said on stderr in the
@@ -242,7 +234,7 @@ def _live_for_logs(flag, say_unreadable=True):
     for note in notes:
         if note.startswith(_LIVE_NOTE) or (say_unreadable and note.startswith(_UNREADABLE_NOTE)):
             print("config: %s" % note, file=sys.stderr)
-    return _live_folder(settings)
+    return config.live_folder(settings)
 
 
 def _live_unknown(log_path_too):
@@ -926,7 +918,7 @@ def _open(args):
         return out.fail("No browser to show the dashboard in: neither Microsoft Edge nor Google Chrome was found. "
                         "Install one, or name another Chromium browser with --browser.")
     try:
-        profile = window.profile_dir(wset.get("profile"), live=settings.get("live") or None)
+        profile = window.profile_dir(wset.get("profile"), live=config.live_folder(settings))
     except window.Refused as e:
         return out.fail("%s The setting is in %s." % (e, paths.config))
     said = []

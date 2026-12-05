@@ -1,14 +1,20 @@
 """T222: every command finds the game's LIVE folder in one order, the one `run` and `start` always
 had: `--live`, else `live` in config.json, else the SCDASH_LIVE variable, else the repo's place in
-the game install (`scdash.py`'s `_live_folder`). Before T222 `timeline` and `replay` skipped
-config.json, so in a copy of the repo outside the game a player who had set `live` got "LIVE
-folder unknown" (found by review T219).
+the game install (`config.live_folder` since T248; `scdash.py`'s `_live_folder` before). Before
+T222 `timeline` and `replay` skipped config.json, so in a copy of the repo outside the game a
+player who had set `live` got "LIVE folder unknown" (found by review T219).
+
+T248 (review T236 N3): one function for the order, `config.live_folder(settings)`, used by the
+commands, the service's actions step, the window that follows the game, `open`'s profile check
+and the stream's program file. `OneFunction` reads the code for any other way of working the
+folder out; `EveryCallerUsesIt` runs each caller with the function replaced.
 
 Every LIVE folder here is a temporary one, and so is every data folder: `config.DATA_DIR` and
 `config.REPO_ROOT` are patched in this process, and the commands run in a process of their own
 run from a copy of the dashboard's code in a temporary folder, outside any game install. Nothing
 here reads dashboard/data/, the real Game.log or port 47826."""
 import argparse
+import ast
 import contextlib
 import importlib.util
 import io
@@ -187,7 +193,7 @@ class TheOrder(unittest.TestCase):
 
 
 class TheCommands(unittest.TestCase):
-    """`timeline` and `replay` through `main()` in this process. A replay is stopped before it
+    """`timeline`, `replay` and `record` through `main()` in this process. A replay is stopped before it
     starts anything: it is given the live port, which it refuses only after it has found its log."""
 
     @classmethod
@@ -228,6 +234,25 @@ class TheCommands(unittest.TestCase):
         # --live still wins: the flag's folder has only run_a's session as its Game.log
         sessions, err = self.listed("--live", str(w.flag), config_live=str(w.config), env=True, repo=True)
         self.assertEqual(sessions, ["Build(13220821) %s" % RUN_A_PIECE])
+
+    def test_record_takes_config_json_s_live(self):
+        """T248 (review T275 S1): `record` finds its LIVE folder as `timeline` does, config.json's
+        `live` before SCDASH_LIVE and the repo's place, with no --live. What it hands its reader
+        (`recordread.command`'s `live`) is looked at; the reader itself is test_recordread's."""
+        from scdash import recordread
+        w = self.w
+        for flag, place, expected in ((None, dict(config_live=str(w.config)), w.config),
+                                      (None, dict(config_live=str(w.config), env=True, repo=True), w.config),
+                                      (None, dict(env=True, repo=True), w.env),
+                                      (str(w.flag), dict(config_live=str(w.config), env=True), w.flag),
+                                      (None, {}, None)):
+            with self.subTest(flag=flag, place=place):
+                got = []
+                with w.place(**place), mock.patch.object(
+                        recordread, "command", side_effect=lambda *a, **k: got.append(a[7]) or ""):
+                    code, out, err = self.main("record", "--list", *(("--live", flag) if flag else ()))
+                self.assertEqual((code, err), (0, ""), out)
+                self.assertEqual(got, [expected])
 
     def test_timeline_reads_the_current_game_log_from_config_json_s_live(self):
         w = self.w
@@ -411,6 +436,412 @@ class TheSameWordsAsRun(unittest.TestCase):
             os.environ.pop(config.LIVE_ENV, None)
             cli.main(["timeline", str(inst.log)])
         self.assertEqual(err.getvalue().splitlines(), logged)
+
+
+# ---------------------------------------------------------------------------- one function (T248)
+
+# The dashboard's own code: every .py under dashboard/ but the tests and the git-ignored data folder.
+CODE_SKIP = ("tests", "data")
+
+# What the finder reports (`own_ways`): each a way of working the LIVE folder out without
+# `config.live_folder`, found wherever it stands (any method, subscript, comparison or name).
+LIVE_KEY = "reads the live key"            # the word "live" as a string (a constant, or built of constants)
+ENV = "reads SCDASH_LIVE"                  # LIVE_ENV, or a string holding SCDASH_LIVE
+DEFAULT = "mentions default_live"          # a name, an attribute, an import or a string holding default_live
+REPO_PLACE = "works out the repo's place"  # REPO_ROOT.parents
+GAMEDATA = "takes gamedata's LIVE"         # tools/gamedata.py's own LIVE (REPO_ROOT.parents[4] there)
+
+# Where the word "live" reads no setting, told apart by its place in the code alone (never by its
+# file); nothing else is let through:
+#   a key in a dict literal: a value written, as `load_settings(d, {"live": flag})`;
+#   a key assigned to: a value written, as `settings["live"] = str(folder)` (a scene's config);
+#   a side of a comparison whose other side is a name ending in `.mode` or named `mode`: the
+#     service's mode, `self.mode == "live"`;
+#   the default of a parameter named `mode`: `Service(..., mode="live")`;
+#   the second argument of `getattr(args, ...)`: the --live flag, which is handed to load_settings.
+# A docstring (a string standing alone as a statement) is never read.
+
+# Each place allowed to work the folder out, by (file, function, what, text), with why. Every one
+# must still be found, so the list cannot outlive the code it names.
+ALLOWED = {
+    ("scdash/config.py", "live_folder", LIVE_KEY, "'live'"): "the order: the live setting (--live over config.json's) ...",
+    ("scdash/config.py", "live_folder", DEFAULT, "default_live"): "... else default_live",
+    ("scdash/config.py", "default_live", ENV, "LIVE_ENV"): "default_live: SCDASH_LIVE ...",
+    ("scdash/config.py", "default_live", REPO_PLACE, "REPO_ROOT.parents"): "... else the repo's place",
+    ("scdash/config.py", "<module>", ENV, "'SCDASH_LIVE'"): "LIVE_ENV's definition",
+    ("scdash.py", "<module>", ENV, "config.LIVE_ENV"): "--live's help names the variable (LIVE_DEFAULT)",
+    ("scdash.py", "_live_unknown", ENV, "config.LIVE_ENV"): "\"LIVE folder unknown\" names the variable",
+    ("scdash/rules.py", "<module>", LIVE_KEY, "'live'"): "rules.LIVE, the pick that ends a hand pick",
+    ("scdash/views.py", "strip", LIVE_KEY, "'live'"): "the status strip's tone word",
+    ("scdash.py", "<module>", LIVE_KEY, "'live'"): "_OVERRIDES: the args attribute of --live, which the task cannot pass on",
+    # The one exemption from the order (the lead's ruling for T248): the screenshot tool's wrapper
+    # `default_live` takes SCDASH_LIVE, else the repo's place, and skips config.json's `live` on
+    # purpose, because a screenshot tool does not follow the player's own config. Only
+    # `config.default_live` inside that wrapper is let through, and the wrapper's call by its own
+    # name in `main`: a wrapper that stops calling `config.default_live` (to follow config.json, say)
+    # leaves its entry unused, and the test fails.
+    ("screenshots/capture.py", "default_live", DEFAULT, "config.default_live"): "the screenshot tool's wrapper",
+    ("screenshots/capture.py", "main", DEFAULT, "default_live"): "capture.py's call of its own wrapper",
+    # The reference generator's --p4k default: Data.p4k found as tools/gamedata.py finds it (the
+    # repo's place), a tool run by hand that reads the game's archive, not the dashboard's order.
+    ("reference/build_reference.py", "parse_args", GAMEDATA, "gamedata.LIVE"): "build_reference's --p4k default",
+}
+
+
+def _dotted(node):
+    """`a.b.c` for a Name or an Attribute chain, else ""."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name):
+        parts.append(node.id)
+        return ".".join(reversed(parts))
+    return ""
+
+
+def _last(node):
+    return _dotted(node).split(".")[-1]
+
+
+def _folded(node):
+    """The text of a string made of constants alone (`"li" + "ve"`, an f-string with no field),
+    else None."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        a, b = _folded(node.left), _folded(node.right)
+        return a + b if a is not None and b is not None else None
+    if isinstance(node, ast.JoinedStr):
+        parts = [_folded(v) for v in node.values]
+        return "".join(parts) if all(p is not None for p in parts) else None
+    return None
+
+
+class _OwnWay(ast.NodeVisitor):
+    """The places in one module that work the LIVE folder out on their own. Each hit is (line,
+    innermost function, what, text)."""
+
+    def __init__(self):
+        self.funcs = []
+        self.hits = []
+        self.words = set()               # ids of nodes where "live" reads no setting (see above)
+
+    def _hit(self, node, what, text):
+        self.hits.append((node.lineno, self.funcs[-1] if self.funcs else "<module>", what, text))
+
+    def visit_FunctionDef(self, node):
+        a = node.args
+        params = a.posonlyargs + a.args
+        for arg, default in list(zip(params[len(params) - len(a.defaults):], a.defaults)) \
+                + list(zip(a.kwonlyargs, a.kw_defaults)):
+            if default is not None and arg.arg == "mode":
+                self.words.add(id(default))
+        self.funcs.append(node.name)
+        self.generic_visit(node)
+        self.funcs.pop()
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_Expr(self, node):
+        if _folded(node.value) is None:  # a string standing alone is a docstring: read by nothing
+            self.generic_visit(node)
+
+    def visit_Dict(self, node):
+        self.words.update(id(k) for k in node.keys if k is not None)
+        self.generic_visit(node)
+
+    def visit_Compare(self, node):
+        sides = [node.left] + node.comparators
+        if any(_last(s) == "mode" for s in sides):
+            self.words.update(id(s) for s in sides)
+        self.generic_visit(node)
+
+    def visit_Subscript(self, node):
+        if isinstance(node.ctx, ast.Store):
+            self.words.add(id(node.slice))
+        self.generic_visit(node)
+
+    def visit_Call(self, node):
+        if _dotted(node.func) == "getattr" and len(node.args) >= 2 and _dotted(node.args[0]) == "args":
+            self.words.add(id(node.args[1]))
+        self.generic_visit(node)
+
+    def _string(self, node, text):
+        if text == "live" and id(node) not in self.words:
+            self._hit(node, LIVE_KEY, repr(text))
+        if config.LIVE_ENV in text:
+            self._hit(node, ENV, repr(text))
+        if "default_live" in text:
+            self._hit(node, DEFAULT, repr(text))
+
+    def visit_Constant(self, node):
+        if isinstance(node.value, str):
+            self._string(node, node.value)
+
+    def visit_BinOp(self, node):
+        text = _folded(node)
+        if text is None:
+            self.generic_visit(node)
+        else:
+            self._string(node, text)     # its pieces are part of it
+
+    visit_JoinedStr = visit_BinOp
+
+    def visit_Name(self, node):
+        if node.id == "default_live":
+            self._hit(node, DEFAULT, node.id)
+        if node.id == "LIVE_ENV" and not isinstance(node.ctx, ast.Store):
+            self._hit(node, ENV, node.id)
+
+    def visit_Attribute(self, node):
+        if node.attr == "default_live":
+            self._hit(node, DEFAULT, _dotted(node) or node.attr)
+        elif node.attr == "LIVE_ENV":
+            self._hit(node, ENV, _dotted(node) or node.attr)
+        elif node.attr == "parents" and _last(node.value) == "REPO_ROOT":
+            self._hit(node, REPO_PLACE, "REPO_ROOT.parents")
+        elif node.attr == "LIVE" and _last(node.value) == "gamedata":
+            self._hit(node, GAMEDATA, "gamedata.LIVE")
+        self.generic_visit(node)
+
+    def visit_alias(self, node):
+        for name in (node.name, node.asname):
+            if name == "default_live":
+                self._hit(self._import, DEFAULT, "import default_live")
+            if name == "LIVE_ENV":
+                self._hit(self._import, ENV, "import LIVE_ENV")
+
+    def visit_ImportFrom(self, node):
+        self._import = node
+        self.generic_visit(node)
+
+    visit_Import = visit_ImportFrom
+
+
+def found(source):
+    """Every hit in `source`: (line, function, what, text)."""
+    finder = _OwnWay()
+    finder.visit(ast.parse(source))
+    return finder.hits
+
+
+def own_ways(source):
+    """(line, function, what) of every hit in `source`."""
+    return [h[:3] for h in found(source)]
+
+
+def dashboard_code():
+    """(path relative to dashboard/, as posix; the file) for the dashboard's own code."""
+    root = config.DASHBOARD_DIR
+    for p in sorted(root.rglob("*.py")):
+        parts = p.relative_to(root).parts
+        if parts[0] in CODE_SKIP or any(x.startswith(".") or x == "__pycache__" for x in parts):
+            continue
+        yield p.relative_to(root).as_posix(), p
+
+
+class OneFunction(unittest.TestCase):
+    """T248 (review T236 N3): the service, its window and every command find the LIVE folder through
+    `config.live_folder` alone, so the order cannot drift. Read from the code (the `ast` of each
+    module), as the suite's other static checks do; `EveryCallerUsesIt` below runs the callers."""
+
+    def test_nothing_else_works_the_folder_out(self):
+        found_, used = [], set()
+        for rel, path in dashboard_code():
+            for line, func, what, text in found(path.read_text(encoding="utf-8")):
+                key = (rel, func, what, text)
+                if key in ALLOWED:
+                    used.add(key)
+                    continue
+                found_.append("%s:%d (in %s) %s: %s" % (rel, line, func, what, text))
+        self.assertEqual(found_, [], "use config.live_folder(settings) instead")
+        self.assertEqual(sorted(set(ALLOWED) - used), [], "allowed but no longer found: take it out of ALLOWED")
+
+    def test_the_order_is_where_it_is_said_to_be(self):
+        hits = found((config.PACKAGE_DIR / "config.py").read_text(encoding="utf-8"))
+        self.assertEqual(sorted({(f, w, t) for _, f, w, t in hits}),
+                         [("<module>", ENV, "'SCDASH_LIVE'"), ("default_live", ENV, "LIVE_ENV"),
+                          ("default_live", REPO_PLACE, "REPO_ROOT.parents"),
+                          ("live_folder", DEFAULT, "default_live"), ("live_folder", LIVE_KEY, "'live'")])
+
+    def test_the_files_read_include_every_caller(self):
+        rels = {rel for rel, _ in dashboard_code()}
+        for rel in ("scdash.py", "scdash/config.py", "scdash/service.py", "scdash/window.py",
+                    "scdash/telemetry.py", "screenshots/capture.py", "reference/build_reference.py"):
+            self.assertIn(rel, rels)
+        self.assertFalse(any(r.startswith(("tests/", "data/")) for r in rels))
+
+    def test_the_finder_sees_each_way(self):
+        """The finder itself: each way of working the folder out is a hit (review T275's probes among
+        them), and what the callers do now (the function, the flag handed to load_settings, the
+        service's mode) is not."""
+        bad = {
+            "x = config.default_live()": DEFAULT,
+            "x = default_live()": DEFAULT,
+            "from scdash.config import default_live as dl\nx = dl()": DEFAULT,
+            "from scdash import config as c\nx = c.default_live()": DEFAULT,
+            "x = getattr(config, 'default_live')()": DEFAULT,
+            "x = getattr(config, 'default_' + 'live')()": DEFAULT,
+            "f = config.default_live\nx = f()": DEFAULT,
+            "x = settings['live']": LIVE_KEY,
+            "x = self.settings.get('live')": LIVE_KEY,
+            "x = settings.get('live', None) or y": LIVE_KEY,
+            "k = 'live'\nx = settings.get(k)": LIVE_KEY,
+            "x = settings.get('li' + 've')": LIVE_KEY,
+            "x = settings.get(f'li' f've')": LIVE_KEY,
+            "x = settings.setdefault('live', None)": LIVE_KEY,
+            "x = settings.pop('live', None)": LIVE_KEY,
+            "x = operator.itemgetter('live')(settings)": LIVE_KEY,
+            "x = [v for k, v in settings.items() if k == 'live']": LIVE_KEY,
+            "match settings:\n    case {'live': x}: pass": LIVE_KEY,
+            "x = f\"{settings['live']}\"": LIVE_KEY,
+            "x = getattr(settings, 'live')": LIVE_KEY,
+            "x = os.environ.get(config.LIVE_ENV)": ENV,
+            "x = os.getenv('SCDASH_LIVE')": ENV,
+            "x = os.environ[LIVE_ENV]": ENV,
+            "x = _os.environ.get('SCDASH_LIVE')": ENV,
+            "x = getenv(config.LIVE_ENV, '')": ENV,
+            "x = dict(os.environ).get('SCDASH_LIVE')": ENV,
+            "env = os.environ\nx = env.get(config.LIVE_ENV)": ENV,
+            "x = os.environ.copy()[config.LIVE_ENV]": ENV,
+            "from os import environ as E\nx = E.get('SCDASH_LIVE')": ENV,
+            "x = os.getenv(key='SCDASH_LIVE')": ENV,
+            "x = os.environ.get('SCDASH_' + 'LIVE')": ENV,
+            "from scdash.config import LIVE_ENV as V\nx = os.environ[V]": ENV,
+            "x = config.REPO_ROOT.parents[4]": REPO_PLACE,
+            "x = gamedata.LIVE / 'Data.p4k'": GAMEDATA,
+        }
+        for src, what in bad.items():
+            self.assertIn(what, [w for _, _, w in own_ways(src)], src)
+        good = ("x = config.live_folder(settings)", "x = config.live_folder()",
+                "s, n = config.load_settings(d, {'live': flag})", "x = getattr(args, 'live', None)",
+                "s = {'live': None}", "s['live'] = str(d)", "x = self.mode == 'live'", "x = mode != 'live'",
+                "def f(mode='live'):\n    pass", "def f(*, mode='live'):\n    pass",
+                "def f():\n    '''Never settings['live'] or config.default_live(): SCDASH_LIVE.'''",
+                "x = os.environ.get('LOCALAPPDATA')", "x = 'alive'", "x = self.live_dir")
+        for src in good:
+            self.assertEqual(own_ways(src), [], src)
+
+
+class EveryCallerUsesIt(unittest.TestCase):
+    """Each caller, run: what it uses is what `config.live_folder` gives for its settings. Every
+    folder is a temporary one; no browser, service thread or game is started."""
+
+    def setUp(self):
+        self._td = lib.TempDir()
+        self.d = self._td.__enter__()
+        self.addCleanup(self._td.__exit__, None, None, None)
+        self.picked = self.d / "PICKED"
+        self.calls = []
+
+    def fake(self, settings=None):
+        self.calls.append(settings)
+        return self.picked
+
+    def test_the_function(self):
+        with mock.patch.dict(os.environ), mock.patch.object(config, "REPO_ROOT", self.d / "a" / "b" / "c" / "d" / "r"):
+            os.environ[config.LIVE_ENV] = str(self.d / "ENV")
+            self.assertEqual(config.live_folder({"live": str(self.d / "SET")}), self.d / "SET")
+            for settings in ({"live": ""}, {"live": None}, {}, None, "not settings"):
+                self.assertEqual(config.live_folder(settings), self.d / "ENV", settings)
+            self.assertEqual(config.live_folder(), self.d / "ENV")
+            os.environ.pop(config.LIVE_ENV)
+            self.assertIsNone(config.live_folder({"live": ""}))
+
+    def service(self, inst, live):
+        """A live-mode Service made in this process (never run), its actions step switched on."""
+        from test_service import Probe, settings
+        with mock.patch.dict(os.environ, {h.ACTIONS_ENV: str(self.d / "builder.py")}):
+            svc = service.Service(inst.data, inst.log, settings(live=live), probe=Probe(False), names=lib.NAMES)
+        self.addCleanup(svc.close)
+        return svc
+
+    def test_the_service_s_actions_step_and_its_window(self):
+        inst = h.Instance()
+        self.addCleanup(inst.cleanup)
+        inst.write_log(h.log_bytes())
+        with mock.patch.object(config, "live_folder", side_effect=self.fake):
+            svc = self.service(inst, str(self.d / "SET"))
+        self.assertEqual((svc._actions.live, svc.gamewin.live_dir), (self.picked, self.picked))
+        self.assertEqual(len(self.calls), 2, "the step and the window")
+        self.assertTrue(all(c is svc.settings for c in self.calls), "called with the service's settings")
+        # and unpatched: the setting, as the order says
+        svc = self.service(inst, str(self.d / "SET"))
+        self.assertEqual((svc._actions.live, svc.gamewin.live_dir), (self.d / "SET", self.d / "SET"))
+
+    def gamewindow(self, settings):
+        from scdash import window
+        return window.GameWindow(settings, live=True, port=lambda: 1, pages=lambda: 0, log=_Lines(),
+                                 mono=lambda: 100.0)
+
+    def test_the_window_that_follows_the_game(self):
+        """Made with the function replaced, the window's open checks the profile against the
+        function's folder (a profile there is refused), not against the setting's."""
+        from scdash import window
+        settings = {"live": str(self.d / "SET"), "window": {"profile": str(self.picked / "browser")}}
+        with mock.patch.object(config, "live_folder", side_effect=self.fake):
+            gw = self.gamewindow(settings)
+        self.assertEqual((gw.live_dir, self.calls), (self.picked, [settings]))
+        with mock.patch.object(gw, "_where_for_game", return_value=None), \
+                mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")), \
+                mock.patch.object(window, "launch", side_effect=AssertionError("launched")):
+            gw._open_for_game_inner(False)
+        self.assertIn("the window was not opened", gw.status()["last"])
+        self.assertIn("inside the game's folder", gw.status()["last"])
+        self.assertEqual(self.gamewindow(settings).live_dir, self.d / "SET", "unpatched: the setting")
+
+    def test_the_profile_check_with_no_folder_given(self):
+        from scdash import window
+        with mock.patch.object(config, "live_folder", side_effect=self.fake):
+            with self.assertRaises(window.Refused) as cm:
+                window.profile_dir(str(self.picked / "browser"), repo=self.d / "repo")
+        self.assertIn("inside the game's folder", str(cm.exception))
+        self.assertEqual(self.calls, [None])
+
+    def test_open(self):
+        """`open`: its profile check takes the folder config.live_folder gives for its settings
+        (config.json's `live` among them); with the function replaced, a profile in the function's
+        folder is refused, and nothing is started."""
+        cli = load_cli()
+        data = self.d / "data"
+        game = self.d / "SET"
+        write_config(data, {"live": str(game), "window": {"profile": str(self.picked / "browser")}})
+        args = argparse.Namespace(data=str(data), port=None, process=None, live=None, log=None, browser=None)
+        from scdash import window
+        seen = []
+
+        def spy(settings=None):
+            seen.append(settings)
+            return self.picked
+        out = io.StringIO()
+        from scdash import winutil
+        with mock.patch.object(window, "find_browser", return_value=Path("C:/b/msedge.exe")), \
+                mock.patch.object(config, "live_folder", side_effect=spy), \
+                mock.patch.object(cli, "_ensure_running", side_effect=AssertionError("started")), \
+                mock.patch.object(cli, "HAS_CONSOLE", True), \
+                mock.patch.object(winutil, "message_box", side_effect=AssertionError("a message box")), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = cli._open(args)
+        self.assertEqual(code, 1, out.getvalue())
+        self.assertIn("inside the game's folder", out.getvalue())
+        self.assertTrue(seen and all(isinstance(s, dict) and s.get("live") == str(game) for s in seen))
+
+    def test_the_stream_s_program_file(self):
+        from scdash import telemetry
+        with mock.patch.object(config, "live_folder", side_effect=self.fake):
+            self.assertEqual(telemetry.default_exe(), str(self.picked / "Bin64" / "StarCitizen.exe"))
+        self.assertEqual(self.calls, [None])
+
+
+class _Lines:
+    def __init__(self):
+        self.lines = []
+
+    def info(self, fmt, *a):
+        self.lines.append(fmt % a)
+
+    warning = error = exception = info
 
 
 if __name__ == "__main__":

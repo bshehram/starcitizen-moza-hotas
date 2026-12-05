@@ -1867,7 +1867,7 @@ class Service:
         self._actions_list = actionslib.list_path(self.paths.data)
         if kind == "off":
             return
-        live = Path(self.settings["live"]) if self.settings.get("live") else config.default_live()
+        live = config.live_folder(self.settings)
         self._actions = actionslib.Step(
             self.paths.data, live, builder, self.log, publish=self._actions_changed,
             linked=lambda path: self._linked(path, include_self=True), write=self._write, error=self._error,

@@ -87,7 +87,7 @@ CAPTURE_MAX_BYTES = 64 << 20
 
 def default_exe():
     """LIVE\\Bin64\\StarCitizen.exe, or None when the repo is not inside a game install."""
-    live = config.default_live()
+    live = config.live_folder()
     return str(live / "Bin64" / "StarCitizen.exe") if live else None
 
 
