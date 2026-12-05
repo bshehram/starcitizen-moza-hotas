@@ -482,7 +482,9 @@ for all three: the filed design, [`design/picks/PICKS.md`](design/picks/PICKS.md
 `design/picks/captures/`.
 
 **PG-10. Six picked ores as six half cards (Dec 5).** Mining shows every picked ore, up to six, and
-keeps its readings list, in every frame: past three picks the large cards give way to half cards.
+keeps its readings list in the user's frame (portrait, the terminal's band on, in a seat): past three
+picks the large cards give way to half cards. In landscape with the terminal on, five or six picks still cut
+the list, and the tightest region keeps four cards and names the rest on an "Also:" line (`design/picks/PICKS.md`).
 *Why:* measured on the mockups, three large cards and three dense ones cut the
 readings list in portrait with the terminal's band on, and in landscape with it on showed three
 cards and an "Also:" line. *Who:* the user, Dec 5 (the recommendation). *Turned down:* three large

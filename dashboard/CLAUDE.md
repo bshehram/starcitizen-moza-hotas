@@ -1,25 +1,22 @@
 # `dashboard/` — working notes for Claude
 
-**Next (2026-12-04, evening).** The session recorder's four stages are on `main` (R4 `3d632cc`) and
-`record.enabled` is on in the user's own config since 3:56 PM; the first real recordings are the
-evening sessions of 2026-12-04. Their first use found four reader faults, queued as task T278 (a
-recording opened at "game appeared" merges the previous session's log; item 27 misreads the
-launcher marks; an open recording reads "cut short"; item 26 counts a speed dash as a jump): fix them
-before a verdict is trusted or a binding is marked flown from a recording. Then **the dashboard
-without a game plan** (the user's request, 2026-12-04 about 6 PM: every known ore pickable as the
-Mining cards, the same idea in every view, two rules that bring up Refinery / Selling only with no
-plan, what an ore crafts): plan, design brief and stage briefs in the git-ignored
-`.claude/scbot/notes/T277/` (`PLAN.md`, `DESIGN-BRIEF.md`, `briefs/`), reviewed by T280; queue tasks
-T283 (P1), T284 (PC), T285 (D1, the design), T286 (PR, P2, P3, then P4 to P6 after the chosen design).
-The flight checklist below is retired: what it asked is read from recordings (`scdash.py record
---checks`; the user's rule of 2026-12-03, memory `no-checklists-self-checking`).
+**Next (2026-12-05, about 8:35 AM).** The recorder's reader faults are fixed on `main` (T278, `6884401`:
+each recording merges its own session's log, open reads open, dates are local, no false differed), so its verdicts
+count from here (memory `no-checklists-self-checking`). **The dashboard without a game plan** (plan T277, in the
+git-ignored `.claude/scbot/notes/T277/`, now round 5): stages P1 (`428d3ef`, the picks in the service) and PC
+(`e6ccf96`, the crafting table) are on `main`; the user chose the design on 2026-12-05 ([`DECISIONS.md`](DECISIONS.md)
+PG-10 to PG-12: six half cards, the table, two to a row in wide regions), filed in
+[`design/picks/PICKS.md`](design/picks/PICKS.md). Every stage left is briefed in
+`.claude/scbot/notes/T277/briefs/` and builds from `main` in this order, each landed and reviewed before the next:
+PR, P2, P3, P4a, P4b, P5, P6 (queue task T286). The flight checklist below is retired: what it asked is read from
+recordings (`scdash.py record --checks`; the user's rule of 2026-12-03).
 
 **The plan for every activity (2026-12-05).** [`UPDATES.md`](UPDATES.md) is the dashboard's plan,
 and its work queue from here on, for every activity in Star Citizen and not only mining: hand
 choices, views, a contract tracker, alerts and timers, in phases 0 to 6, where phase 0 is T277
 above. Written by T295, reviewed by T301 (round 2: ready to commit after small text changes),
 revised by T304 and T308; the user's answers to it are in [`DECISIONS.md`](DECISIONS.md) (VW-11 to
-VW-17, DP-11, TM-18). Nothing in it is built and no stage brief is written yet: its §9 has the
+VW-17, DP-11, TM-18). Nothing in it is built and no stage brief is written yet (its phase 0, T277, is being built): its §9 has the
 stages, §14 what is still open, and the end of §14 the review's findings left for the stage briefs.
 
 **Where the build stood (2026-12-02, about 9:20 PM).** Every feature is built and on `main`, and so

@@ -1781,7 +1781,7 @@ Each was for T277's owner to take or leave. Where each stands on 2026-12-05:
 2. **T277 §4.8's line "No pick of salvage, cargo or contract things".** *Stands as T277's own
    scope*: this plan adds the groups beside P1's keys, and T277's text needs no change beyond a
    pointer here, which is its owner's to add.
-3. **Salvage's scan list takes the effective place** (T277's stage P3). *Open with T277's owner*:
+3. **Salvage's scan list takes the effective place** (T277's stage P3). *Taken* by T277's plan round 5 (T310, Dec 5: P3 builds it, NP-R43); what follows was the case for it:
    P3 is not built yet. If P3 does not take it, stage AC2b builds it (UP-R42).
 4. **The ore table is built as a component fed by a column list.** *Taken into the design*: D1's fix
    round draws the ore table from one list of columns; P4's brief, when written, carries it.
