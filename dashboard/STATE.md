@@ -441,6 +441,109 @@ are only as fresh as the plan's `updated` time: always print `asof` beside them.
 
 Examples are invented or from the sanitized samples; lists are cut where marked `…`.
 
+### Without a plan (plan T277 §4.5, stage P3)
+
+What each view gains from the reference tables, the picks (`picks` above) and the effective place
+(`views.effective_place`, plan §4.3). Every new line is worded here, dated where its figure is
+crowd-reported (UEX prices, refinery reports: "Nov 26", the date before any place), and absent
+(null, no row) when its table has nothing; a price or a bonus from another system is always named
+with its place. Each new part is made in a guard of its own. Prices are read only through
+`RefData.price` (whose `sell_date` and `buy_date` are each the date of the row its figure came from;
+`date` stays the newer of the two), `best_price`, `best_prices` (every place that pays for a good,
+the best first; `best_price` is its first entry) and `pays_most` (what a place pays most for), so a
+figure always carries its own row's date. With no picks, no place and no plan every model is what it
+was, plus these keys null or empty. Lines are at most 160 characters (`MAX_LINE`).
+
+**Mining's and Salvage's spot and head** (plan §4.3, round 5c): the spot is the current plan leg's
+own `spot` when the leg names one (even one the tables lack), else the effective place's, else none.
+`where` takes §4.3's words only when the spot shown is the effective place's: a place picked by hand
+reads `"Lyria · place picked by hand"` on both views (on Salvage also when the salvage table has no
+list for that spot: the list's title then reads "Scan readings · any field"); a place through its
+body reads `"Near Lyria"` on Mining, and on Salvage `"Near Yela"` only when the salvage table has that
+spot's own list. From the plan's leg, the leg's own spot or the log, `where` is what it was.
+
+- **`mining`.** `ores_from` gains `"picks"`: one card per picked ore in the picked order (with picks
+  showing, `picks.showing` "picks"), take and skip from its `min_quality`, readings from the ore's
+  own rocks with or without a place. With a place and no picks: **all** the place's ores (no cut at
+  four), the rarest tier first (Legendary to Common), within one tier by name A to Z (the share plays
+  no part), the ores with no tier last, ROC and hand ores among them (`RefData.spot_ores` gives the
+  ship ores in this order; `refdata.rarest_key`; the list is `views._place_ores`). The spot and
+  `where` follow "Mining's and Salvage's spot and head" above. New keys: `ores_line` (the line over the cards:
+  `"Your picks · 4:05 PM"`, `"Nothing picked: the ores of this place, the rarest first"`, `"Plan:
+  Run B, leg 2 of 3"`, `"Plan: Run B"` with no current leg, `"Plan: <the objective's title>"` when
+  the targets come from an objective; null with no ores). Each card gains `mode` (`"Ship"`, `"ROC"`,
+  `"Hand"`, null for an ore the table lacks), `found` (up to 3 `{"name": "Daymar", "share": "80%"}`,
+  where else it spawns from `RefData.ore_spots`, the effective place's body first, then its system,
+  then the rest, each by share; the share is the catalog's `at[<spot>].text`), sent only when the ore
+  is not in the effective place's mix or there is no place (else null), with `found_more` (how many
+  more, 0 when none or not sent); `sell` (`{"price": "9,900", "at": "HUR-L2", "date": "Nov 20"}`: the
+  best price of its refined good in the effective place's system, else anywhere; null with no dated
+  price) and `crafts` (`RefData.crafts(ore, card=True)` plus `line` `"41 blueprints: ship components
+  22, armor 12, ship weapons 7"` or `"1 blueprint: armor 1"`, `quality` `"moves Integrity,
+  Cooling"` (`stats` without "Quality ", whole when it does not start so, null with `stats`) and
+  `most` (`top` without "Most: ", the same rule); null with no crafting table or no row). A hand or
+  ROC ore's card has `tier_text` `"Hand-mined"` or `"ROC-mined"` and one reading, `{"rocks": null,
+  "rocks_text": "each deposit", "scan": "3,000", "chance": null, "chance_text": null, "top": true}`,
+  never cluster figures. With no place (`spot` null): `scan` null, `scan_note` `"Place not known: pick
+  a place for the list of readings there."`, and `alike` the cards' look-alikes anywhere
+  (`RefData.ore_alikes`: `"Within 1% anywhere: Torite 11,700 reads like Agricium at 3 rocks."`, or
+  `"None within 1% anywhere."`). `scan.target_word`: `"picked"` when the marked rows are the picked
+  ores, `"plan target"` when they are the plan's, null when no row is marked. `goal` only with the
+  plan's targets showing (null with picks). `refine` rows prefer the effective place's system.
+- **`travel`.** With no list from the plan, `arrive` is built from the destination (its spot by §4.3's
+  orders 3 to 5, its place for the refinery and prices), at most 5 whole lines: one per picked ore
+  (`"Titanium: 10% of rocks here"`, `"Laranite: not in this spot's rock mix"`), else `"Rocks here:
+  Quantainium, Bexalite, Taranite, Gold, Borase, Laranite and 9 more"` (the ores Mining shows there
+  with nothing picked, in its order, the first 6, `" and N more"` counting every ore not named; a
+  name is never cut: past 160 characters names leave from the end and are counted); `"Refinery:
+  Laranite +3% (Oct 24), Titanium -2% (Nov 2)"` for the picked ores, else the station's three best
+  bonuses headed `"Refinery best: "` (`"Refinery best: Beryl +7% (Nov 17), Corundum +7% (Nov 17), Iron
+  +2% (Nov 17)"`); `"Buys Titanium at 9,400 (Nov 26)"` per picked ore's refined good, dated by the
+  sell row's own date. A line of several dated figures
+  dates each figure when their dates differ, puts one date at the end only when every figure shares
+  it and there are at most two (`"Refinery: Laranite +3%, Titanium -2% (Oct 24)"`), and dates three or
+  more one by one. New: `arrive_parts`, parallel to `arrive`: null for a line that is one piece, else
+  its pieces, which joined give the line exactly (`["Refinery: Laranite +3% (Oct 24)", ", Titanium
+  -2% (Nov 2)"]`); past the bound whole pieces are left out. `arrive_from`: `"plan"`, `"place"`, or
+  null with no list.
+- **`now`.** `here`, when the plan gives none and the effective place is known: `{"place": "Lyria",
+  "from": "pick", "lines": [...], "parts": [...]}`, at most 4 lines from Travel's makers (the rocks
+  by the place's spot; the refinery and prices by the log's place); null when nothing is known. A
+  plan's `here` keeps its own shape (`{"place", "do", "run"}`): the two shapes are told apart by
+  `lines`, a list only in the digest. New `picked`: `{"asof": "4:05 PM", "ores": "Laranite 600+,
+  Titanium", "place": "Place: Lyria (picked 4:04 PM)"}` (the name cut to 60 characters before the
+  time is added, so the time always shows), a part null when there is none, the whole null when no
+  ore is picked and no place pick stands.
+- **`refinery`.** With no refine list from the plan (its leg's list or its targets): the picked
+  ores, else the 8 best bonuses here. A row is `{"ore", "bonus": "+3%", "date": "Oct 24", "positive",
+  "better": {"at": "HUR-L2", "bonus": "+7%", "date": "Nov 17"}}`: the bonus here and its report's
+  date (both null with no report here), `better` another station in the effective place's system,
+  else anywhere, 2 points or more better (null when none). New `refine_from`: `"plan"`, `"picks"`,
+  `"place"`, or null.
+- **`selling`.** With no plan rows here: the picked ores' refined goods, else the first 8 dated
+  goods of `RefData.pays_most` here, the highest first. A row `{"what", "scu": null, "quality": null,
+  "price": null, "uex": "9,400", "uex_date": "Nov 26", "value": null, "best": {"price", "at",
+  "date"}, "note": "flat price at any quality"}` (`note` on a row a terminal here buys, for a good
+  with a quality, an ore or a refined material, never for a good such as a gift: the user's rule for
+  low lots, not a game fact). `uex_date` is the date of the sell row `uex` came from (`RefData.price`'s
+  `sell_date`), never a buy row's; plan rows gain it too. With picks and no place known: the same
+  rows with `uex`, `uex_date` and `note` null and `best` filled (in the effective place's system when
+  a place pick gives one and the good has a price there, else anywhere), `where` null. New
+  `rows_from`: `"plan"`, `"picks"`, `"place"`, or null. New `prices_note`: `"No price table on this
+  PC: prices here and elsewhere are not known."` when the price table is missing, else null (the rows
+  are sent as before). `prices_from` as before.
+- **`salvage`.** The scan list is asked with the spot of "Mining's and Salvage's spot and head"
+  above ("any field" for a spot the salvage table lacks), and `where` follows the same. `sell`, when the
+  plan gives none: `{"title": "Sell", "asof": "best in Stanton", "lines": ["Recycled Material
+  Composite 7,700 (Nov 26) at Area 18", ...], "rows": [], "foot": null}`, `asof` `"best anywhere"`
+  when the system is not known or has no price; null with no price table.
+- **`cargo`.** `trade.best`: for the commodity the log saw bought, up to 3 `{"at": "Area 18",
+  "price": "1,650", "date": "Nov 26", "gain": "+10,800"}`, the first 3 dated entries of
+  `RefData.best_prices` (so its first line and a Mining card's `sell` agree), the best first, `gain` the bought
+  quantity times the price less the buy price, null when either was not logged; null with no price.
+- **`idle`.** `lists` gains `{"label": "Picked", "text": "Laranite 600+, Titanium · place: Lyria
+  (picked Nov 30, 4:04 PM)", "ok": false}`, absent when nothing is picked and no place pick stands.
+
 ### `now`
 
 | Key | Notes |
@@ -505,7 +608,7 @@ Examples are invented or from the sanitized samples; lists are cut where marked 
 | --- | --- |
 | `where` | `"CRU L5, Crusader · plan: Run B"`, or null. |
 | `spot`, `spot_known` | The ore table's spot key and whether it knows it. The page draws neither: what `spot_known` false means for the user reaches the page as `scan_note` (below), which it draws (T142). |
-| `ores_from` | `"plan"` (the run's targets), `"spot"` (no plan names targets: the most common ores at this spot, with no take or skip figures), or null (no ores to show). |
+| `ores_from` | `"plan"` (the run's targets), `"picks"` (the picked ores, stage P3), `"spot"` (nothing picked and no plan names targets: every ore of this spot, the rarest tier first, with no take or skip figures; "Without a plan" above), or null (no ores to show). |
 | `ores` | One per target ore: `name`, `known` (false: not in the ore table), `tier_text` (`"Uncommon · 28% of rocks here"`, `"Rare · not in this spot's rock mix"`, or null for an ore the table does not know at a spot it does not know), `take` (`"600+"`) and `skip` (`"600"`), either null, and `reads`: `{"rocks", "rocks_text", "scan", "chance", "chance_text", "top"}` per cluster size, the most likely first (`top`). The scan figures are the largest type on the screen. |
 | `goal` | A materials block for the target ores, or null. |
 | `alike` | One sentence about look-alikes at this spot, or null. The page draws it only when `scan` and `scan_note` are both null (a model from an older service has neither). |
@@ -701,6 +804,7 @@ No figure for what is aboard: the log cannot see cargo (BUILD-HISTORY §3).
 | `total` | `"222,895 aUEC"`, or null. |
 | `sold` | `{"text", "time"}`: sales logged at this place this session, the last 6. A quantity the line gives in cSCU reads `"Sold 8 SCU of Agricium for 75,942 aUEC"`; a sale's bare number is given as logged, in the feed's words without its place: `"Sold Agricium (8 as logged) for 75,942 aUEC"` (T186). |
 | `prices_from` | `"UEX, Nov 27"`, or null without prices. |
+| `rows_from`, `prices_note` | Stage P3 and its fix round: "Without a plan" above. |
 | `unverified` | `["A commodity sale's quantity is given as logged: its unit is not proven."]` only while a line in `sold` gives its number as logged; else empty. |
 
 ```json

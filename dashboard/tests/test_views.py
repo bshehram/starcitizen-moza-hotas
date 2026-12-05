@@ -1470,3 +1470,812 @@ class OnlyNowReplacedTest(unittest.TestCase):
         # Not an empty comparison: run_a.log read with no plan reaches Refinery at MIC-L2 after mining
         # (6 events on 2026-12-05).
         self.assertGreater(fired, 0)
+
+
+# ---------------------------------------------------------------- the views without a plan (PLAN T277 §4.5, stage P3)
+
+import test_picks as TP                     # its invented session (Log), places and pick helpers
+from scdash import catalog, views as V      # noqa: E402
+
+TP_NAMES = TP.NAMES
+
+
+def _size(rocks, chance, scan, alikes=()):
+    return {"rocks": rocks, "chance": chance, "scan": scan,
+            "lookalikes": [{"ore": o, "scan": s, "same_spots": list(sp)} for o, s, sp in alikes]}
+
+
+def _ship_ore(tier, sig, scan, alikes=(), refined=None):
+    return {"tier": tier, "refined": refined, "rocks": {"R_" + str(sig): {
+        "mode": "ship", "setting": "asteroid", "signature": sig,
+        "clusters": [{"preset": "p", "sizes": [_size(3, 0.6, scan, alikes), _size(4, 0.3, scan + scan // 3)]}]}}}
+
+
+def _deposit_ore(mode, sig):
+    return {"tier": None, "refined": None, "rocks": {"D_" + str(sig): {"mode": mode, "signature": sig}}}
+
+
+def _row(ore, share, rock=None):
+    return {"ore": ore, "rock": rock or ("R_%s" % ore), "share": share, "mix": "m", "cluster": "p"}
+
+
+# An invented ore table (every name made up but the spot keys test_picks' places use): "lyria" has
+# six ship ores and two deposits; its commonest ship ore (Alpha) is its most common tier, two Rare
+# ores stand in name order against their shares (Beta 0.1, Delta 0.3), Gamma is the rarest and the
+# least common, Epsilon has no tier. "daymar" is the place's moon's sibling in its system;
+# "far-belt" is in another system.
+INVENTED = {
+    "ores": {
+        "Alpha": _ship_ore("Common", 1000, 3000, refined="Alpha Bar"),
+        "Beta": _ship_ore("Rare", 2000, 6000, alikes=[("Gamma", 6050, ["lyria"]), ("Alpha", 6030, ["daymar"])]),
+        "Delta": _ship_ore("Rare", 2500, 7500),
+        "Gamma": _ship_ore("Legendary", 3000, 9000),
+        "Epsilon": _ship_ore(None, 1200, 3600),
+        "Omega": _ship_ore("Epic", 4000, 12000),
+        "Hando": _deposit_ore("hand", 3000),
+        "Rocky": _deposit_ore("vehicle", 4000),
+    },
+    "spots": {
+        "lyria": {"name": "Lyria", "system": "Stanton", "body": "Lyria", "kind": "moon", "mixes": ["m"],
+                  "rocks": {"ship": [_row("Alpha", 0.4, "R_1000"), _row("Delta", 0.3, "R_2500"), _row("Beta", 0.1, "R_2000"),
+                                     _row("Epsilon", 0.1, "R_1200"), _row("Gamma", 0.05, "R_3000"), _row("Omega", 0.05, "R_4000")],
+                            "hand": [_row("Hando", 0.5, "D_3000")], "vehicle": [_row("Rocky", 0.5, "D_4000")]}},
+        "daymar": {"name": "Daymar", "system": "Stanton", "body": "Daymar", "kind": "moon", "mixes": ["m"],
+                   "rocks": {"ship": [_row("Omega", 0.2, "R_4000"), _row("Alpha", 0.8, "R_1000")]}},
+        "far-belt": {"name": "Far Belt", "system": "Pyro", "body": None, "kind": "belt", "mixes": ["m"],
+                     "rocks": {"ship": [_row("Omega", 0.6, "R_4000"), _row("Beta", 0.4, "R_2000")]}},
+        "near-l1": {"name": "Near L1", "system": "Stanton", "body": None, "kind": "field", "mixes": ["m"],
+                    "rocks": {"ship": [_row("Omega", 0.3, "R_4000")]}},
+        "lyria-2": {"name": "Lyria Two", "system": "Stanton", "body": "Lyria", "kind": "field", "mixes": ["m"],
+                    "rocks": {"ship": [_row("Omega", 0.1, "R_4000")]}},
+    }}
+CRAFTING = {"ores": {
+    "Alpha": {"blueprints": 41, "kinds": [{"kind": "ship components", "count": 22}, {"kind": "armor", "count": 12},
+                                          {"kind": "ship weapons", "count": 7}],
+              "stats": ["Integrity", "Cooling"], "top": [{"item": "Omnisky XII Cannon", "amount": 2.08, "unit": "SCU"}]},
+    "Beta": {"blueprints": 1, "kinds": [{"kind": "armor", "count": 1}], "stats": None, "top": None}}}
+PRICES = {"commodities": {
+    "Alpha Bar": {"rows": [{"terminal": "t1", "place": "arc-l1", "buy": None, "sell": 9400, "date": "2026-11-26"},
+                           {"terminal": "t2", "place": "hur-l2", "buy": None, "sell": 9900, "date": "2026-11-20"},
+                           {"terminal": "t3", "place": "rmb-puri", "buy": None, "sell": 12000, "date": "2026-11-25"}]},
+    "Recycled Material Composite": {"rows": [{"terminal": "t1", "place": "arc-l1", "buy": None, "sell": 7700, "date": "2026-11-26"}]},
+    "Gold": {"rows": [{"terminal": "t1", "place": "arc-l1", "buy": 5000, "sell": 6000, "date": "2026-11-24"}]}},
+    "terminals": {"t1": {"terminal": "t1", "type": "commodity", "place": "arc-l1", "system": "Stanton"},
+                  "t2": {"terminal": "t2", "type": "commodity", "place": "hur-l2", "system": "Stanton"},
+                  "t3": {"terminal": "t3", "type": "commodity", "place": "rmb-puri", "system": "Pyro"}}}
+REFINERIES = {"methods": {}, "places": {"arc-l1": {"name": "ARC-L1"}, "hur-l2": {"name": "HUR-L2"}},
+              "stations": {"arc-l1": {"name": "ARC-L1 Station", "system": "Stanton", "yields": {
+                  "Alpha": [{"bonus": 3, "date": "2026-10-24"}], "Delta": [{"bonus": -2, "date": "2026-11-02"}],
+                  "Beta": [{"bonus": 1, "date": "2026-10-24"}]}},
+                  "hur-l2": {"name": "HUR-L2 Station", "system": "Stanton", "yields": {
+                      "Alpha": [{"bonus": 7, "date": "2026-11-17"}], "Beta": [{"bonus": 2, "date": "2026-11-17"}]}}}}
+
+
+class Tables:
+    """A RefData over the invented tables in a folder of its own; `prices` or `crafting` False leaves
+    that table out."""
+
+    def __init__(self, prices=True, crafting=True, ores=INVENTED):
+        self.dir = lib.TempDir()
+        d = self.path = self.dir.__enter__()
+        (d / "ores.json").write_text(json.dumps(ores), encoding="utf-8")
+        (d / "refineries.json").write_text(json.dumps(REFINERIES), encoding="utf-8")
+        if crafting:
+            (d / "crafting.json").write_text(json.dumps(CRAFTING), encoding="utf-8")
+        if prices:
+            (d / "prices.json").write_text(json.dumps(PRICES), encoding="utf-8")
+        self.ref = RefData(folder=d, prices=d / "prices.json")
+
+    def close(self):
+        self.dir.__exit__(None, None, None)
+
+
+class PlanFreeCase(unittest.TestCase):
+    def setUp(self):
+        self.t = Tables()
+        self.addCleanup(self.t.close)
+        self.ref = self.t.ref
+
+    def log(self, code=None, ref=None):
+        lg = TP.Log(ref=ref or self.ref)
+        return lg.dock(code) if code else lg
+
+    def model(self, log, view, ores=(), place=None, plan=None, over=None):
+        """`view`'s model by a hand pick of it, the picks block beside it."""
+        now = log.t + 5
+        user = TP.user_with(ores, place, over)
+        user["view"] = board.pick(log.st, plan, view, now=now)
+        out = board.build(log.st, plan, user, now, tz=PACIFIC)
+        self.assertEqual(out["view"]["name"], view)
+        self.assertEqual(out.get("problems") or [], [])
+        return out["model"], out["picks"]
+
+    def picked_here(self, ores=(), spot="lyria", view="mining"):
+        log = self.log()
+        return self.model(log, view, ores, place=TP.pick_place(log, spot))
+
+
+class MiningWithoutAPlanTest(PlanFreeCase):
+    def test_np_r12_picks_with_and_without_a_place_in_the_picked_order(self):
+        for place in (True, False):
+            with self.subTest(place=place):
+                log = self.log()
+                m, b = self.model(log, "mining", [("Delta", 700), ("Alpha", None)],
+                                  place=TP.pick_place(log, "lyria") if place else None)
+                self.assertEqual(b["showing"], "picks")
+                self.assertEqual(m["ores_from"], "picks")
+                self.assertEqual([o["name"] for o in m["ores"]], ["Delta", "Alpha"])
+                self.assertEqual((m["ores"][0]["take"], m["ores"][0]["skip"]), ("700+", "700"))
+                self.assertEqual((m["ores"][1]["take"], m["ores"][1]["skip"]), (None, None))
+                self.assertEqual(m["ores"][0]["reads"][0]["scan"], "7,500")     # the ore's own signature, x3
+                self.assertEqual(m["ores"][0]["mode"], "Ship")
+                self.assertEqual(m["ores_line"], "Your picks · 7:59 AM")         # ores_at 15:59Z, PST
+                self.assertIsNone(m["goal"])
+                if place:
+                    self.assertEqual(m["where"], "Lyria · place picked by hand")
+                    self.assertEqual(m["ores"][0]["tier_text"], "Rare · 30% of rocks here")
+                    self.assertIsNone(m["ores"][0]["found"])                    # in the place's mix
+                    self.assertEqual(m["scan"]["target_word"], "picked")
+                    marked = {r["name"] for g in m["scan"]["groups"] for r in g["rows"] if r["target"]}
+                    self.assertEqual(marked, {"Delta", "Alpha"})
+                else:
+                    self.assertIsNone(m["scan"])
+                    self.assertEqual(m["scan_note"], V.SCAN_NOTE_NO_PLACE)
+                    self.assertEqual(m["ores"][0]["tier_text"], "Rare")
+                    self.assertEqual(m["ores"][1]["found"], [{"name": "Daymar", "share": "80%"},
+                                                             {"name": "Lyria", "share": "40%"}])
+                    self.assertEqual(m["ores"][1]["found_more"], 0)
+
+    def test_np_r13_a_hand_and_a_roc_ore_among_ship_ores_have_one_reading_each(self):
+        m, _ = self.picked_here([("Hando", None), ("Beta", None), ("Rocky", None)])
+        hand, ship, roc = m["ores"]
+        self.assertEqual((hand["mode"], hand["tier_text"]), ("Hand", "Hand-mined"))
+        self.assertEqual((roc["mode"], roc["tier_text"]), ("ROC", "ROC-mined"))
+        for card, scan in ((hand, "3,000"), (roc, "4,000")):
+            self.assertEqual(len(card["reads"]), 1)
+            r = card["reads"][0]
+            self.assertEqual((r["scan"], r["rocks_text"], r["chance"], r["rocks"]), (scan, "each deposit", None, None))
+        self.assertEqual(len(ship["reads"]), 2)
+        self.assertNotIn("Hando", m["alike"] or "")
+        # mining() keeps only ship entries: a hand ore at its own spot has no share (P2's review, I17)
+        self.assertIsNone(self.ref.mining(["Hando"], "lyria")["ores"][0]["share"])
+
+    def test_np_r14_a_place_and_no_picks_the_rarest_tier_first_then_by_name(self):
+        m, b = self.picked_here()
+        self.assertEqual(b["showing"], "place")
+        self.assertEqual(m["ores_from"], "spot")
+        self.assertEqual(m["ores_line"], V.SPOT_LINE)
+        # Gamma: rarest and least common; Beta before Delta though Delta is more common; every one of
+        # the eight (more than four), the deposits as ores with no tier, A to Z with Epsilon.
+        self.assertEqual([o["name"] for o in m["ores"]],
+                         ["Gamma", "Omega", "Beta", "Delta", "Alpha", "Epsilon", "Hando", "Rocky"])
+        self.assertEqual(self.ref.spot_ores("lyria"), ["Gamma", "Omega", "Beta", "Delta", "Alpha", "Epsilon"])
+        self.assertEqual(self.ref.spot_ores("lyria", n=1), ["Gamma"])
+        self.assertIsNone(m["scan"]["target_word"])                          # no row marked
+
+    def test_np_r14_nothing_known(self):
+        m, b = self.model(self.log(), "mining")
+        self.assertEqual((m["ores"], m["ores_from"], m["ores_line"], b["showing"]), ([], None, None, None))
+
+    def test_ores_line_from_a_plan_run_with_legs_without_and_an_objective(self):
+        run = {"id": "b", "name": "Run B", "kind": "mining", "status": "in_progress", "targets": ["Alpha"]}
+        legs = dict(run, legs=[{"to": "Lyria", "spot": "lyria", "view": "mining"}, {"to": "ARC-L1", "view": "refinery"},
+                               {"to": "HUR-L2", "view": "selling"}])
+        obj = {"objectives": [{"id": "o", "title": "Drives", "status": "in_progress",
+                               "materials": [{"name": "Alpha", "need_scu": 2}]}]}
+        for raw, line in (({"runs": [legs]}, "Plan: Run B, leg 1 of 3"), ({"runs": [run]}, "Plan: Run B"),
+                          (obj, "Plan: Drives")):
+            with self.subTest(line=line):
+                m, _ = self.model(self.log(), "mining", plan=plan_of(raw))
+                self.assertEqual((m["ores_from"], m["ores_line"]), ("plan", line))
+
+    def test_target_word_plan_target(self):
+        plan = plan_of({"runs": [{"id": "b", "name": "Run B", "kind": "mining", "status": "in_progress",
+                                  "targets": ["Beta"], "legs": [{"to": "Lyria", "spot": "lyria", "view": "mining"}]}]})
+        m, _ = self.model(self.log(), "mining", plan=plan)
+        self.assertEqual(m["scan"]["target_word"], "plan target")
+
+    def test_crafts_line_quality_and_most(self):
+        m, _ = self.picked_here([("Alpha", None), ("Beta", None), ("Delta", None)])
+        a, b, d = (o["crafts"] for o in m["ores"])
+        self.assertEqual(a["line"], "41 blueprints: ship components 22, armor 12, ship weapons 7")
+        self.assertEqual((a["quality"], a["most"]), ("moves Integrity, Cooling", "Omnisky XII Cannon, 2.08 SCU"))
+        self.assertEqual(b["line"], "1 blueprint: armor 1")
+        self.assertEqual((b["stats"], b["quality"], b["top"], b["most"]), (None, None, None, None))
+        self.assertIsNone(d)                                                    # no row for Delta
+        # whole when the prefix is missing
+        with mock.patch.object(RefData, "crafts", lambda self, ore, card=False: {
+                "count": "2", "kinds": "", "stats": "Integrity only", "top": "One item"}):
+            c = V._card_crafts(type("C", (), {"ref": self.ref})(), "Alpha")
+        self.assertEqual((c["line"], c["quality"], c["most"]), ("2 blueprints", "Integrity only", "One item"))
+
+    def test_found_body_first_then_system_then_the_rest(self):
+        m, _ = self.picked_here([("Omega", None)], spot="daymar")             # in the place's mix: not sent
+        self.assertIsNone(m["ores"][0]["found"])
+        m, _ = self.picked_here([("Beta", None)], spot="daymar")
+        self.assertEqual(m["ores"][0]["found"], [{"name": "Lyria", "share": "10%"}, {"name": "Far Belt", "share": "40%"}])
+        ctx = type("C", (), {"ref": self.ref})()
+        found, more = V._card_found(ctx, "Omega", {"spot": "lyria", "system": "Stanton"}, False)
+        # Lyria Two (same body) first, then Stanton by share (Near L1, Daymar), Far Belt (Pyro) left over
+        self.assertEqual([f["name"] for f in found], ["Lyria Two", "Near L1", "Daymar"])
+        self.assertEqual(more, 1)
+
+    def test_no_price_table_and_no_crafting_table(self):
+        t = Tables(prices=False, crafting=False)
+        self.addCleanup(t.close)
+        log = self.log(ref=t.ref)
+        m, _ = self.model(log, "mining", [("Alpha", None)], place=TP.pick_place(log, "lyria"))
+        self.assertEqual((m["ores"][0]["sell"], m["ores"][0]["crafts"]), (None, None))
+        s, _ = self.model(self.log("RR_ARC_L1", ref=t.ref), "selling", [("Alpha", None)])
+        self.assertEqual(s["rows"][0]["uex"], None)
+        self.assertEqual((s["rows"][0]["uex_date"], s["rows"][0]["best"], s["rows"][0]["note"]), (None, None, None))
+        sv, _ = self.model(self.log(ref=t.ref), "salvage")
+        self.assertIsNone(sv["sell"])
+
+    def test_sell_prefers_the_places_system_and_is_dated(self):
+        m, _ = self.picked_here([("Alpha", None)])
+        self.assertEqual(m["ores"][0]["sell"], {"price": "9,900", "at": "HUR-L2", "date": "Nov 20"})
+        m, _ = self.model(self.log(), "mining", [("Alpha", None)])               # no place: anywhere
+        self.assertEqual(m["ores"][0]["sell"], {"price": "12,000", "at": "RMB-PURI", "date": "Nov 25"})
+
+    def test_alike_anywhere_with_no_place(self):
+        m, _ = self.model(self.log(), "mining", [("Beta", None)])
+        self.assertEqual(m["alike"], "Within 1% anywhere: Gamma 6,050 reads like Beta at 3 rocks; "
+                                     "Alpha 6,030 reads like Beta at 3 rocks.")
+        self.assertEqual(self.ref.ore_alikes("Beta"), ((3, "Gamma", 6050), (3, "Alpha", 6030)))
+        self.assertEqual(self.ref.ore_alikes("Hando"), ())
+
+    def test_found_shares_are_the_catalogs_for_every_pickable_ore(self):
+        """Round 5b's done-when: on the real tables, each card's found share is the catalog's
+        at[<that spot>].text for its ore."""
+        ref = RefData()
+        doc = catalog.build(ref)
+        rows = {r["ore"]: r for r in doc["ores"]}
+        names = {ref.spot_info(s)["name"]: s for s in ref.spot_keys()}
+        checked = 0
+        for ore, row in rows.items():
+            if not row["pickable"]:
+                continue
+            log = TP.Log(names=TP_NAMES, ref=ref)
+            m, _ = self.model(log, "mining", [(ore, None)])
+            card = m["ores"][0]
+            self.assertTrue(card["found"], ore)
+            for f in card["found"]:
+                self.assertEqual(f["share"], row["at"][names[f["name"]]]["text"], (ore, f))
+                checked += 1
+        self.assertGreater(checked, 60)
+        # Terminus lists Titanium twice: the larger share everywhere (NP-R52)
+        self.assertEqual(rows["Titanium"]["at"]["terminus"]["text"], "28%")
+
+
+class OtherViewsWithoutAPlanTest(PlanFreeCase):
+    def test_dated_line_three_wordings_and_its_pieces(self):
+        line, parts = V._dated_line("Refinery: ", [("Laranite +3%", "Oct 24"), ("Titanium -2%", "Nov 2")])
+        self.assertEqual(line, "Refinery: Laranite +3% (Oct 24), Titanium -2% (Nov 2)")
+        self.assertEqual(parts, ["Refinery: Laranite +3% (Oct 24)", ", Titanium -2% (Nov 2)"])
+        self.assertEqual("".join(parts), line)
+        line, parts = V._dated_line("Refinery: ", [("Laranite +3%", "Oct 24"), ("Titanium -2%", "Oct 24")])
+        self.assertEqual((line, parts), ("Refinery: Laranite +3%, Titanium -2% (Oct 24)", None))
+        three = [("A +1%", "Oct 24"), ("B +2%", "Oct 24"), ("C +3%", "Oct 24")]
+        line, parts = V._dated_line("Refinery: ", three)
+        self.assertEqual(line, "Refinery: A +1% (Oct 24), B +2% (Oct 24), C +3% (Oct 24)")
+        self.assertEqual("".join(parts), line)
+        line, parts = V._dated_line("R: ", three, n=35)                       # whole pieces left out
+        self.assertEqual(line, "R: A +1% (Oct 24), B +2% (Oct 24)")
+        self.assertEqual("".join(parts), line)
+
+    def test_travel_arrive_from_the_destination_and_now_here(self):
+        log = self.log("RR_ARC_L1")
+        log.quantum("RR_HUR_L2")
+        t, _ = self.model(log, "travel", [("Alpha", None), ("Beta", None)])
+        self.assertEqual(t["arrive_from"], "place")
+        self.assertIn("Refinery: Alpha +7%, Beta +2% (Nov 17)", t["arrive"])
+        self.assertIn("Buys Alpha Bar at 9,900 (Nov 20)", t["arrive"])
+        self.assertEqual(len(t["arrive_parts"]), len(t["arrive"]))
+        for line, parts in zip(t["arrive"], t["arrive_parts"]):
+            self.assertEqual("".join(parts) if parts else line, line)
+        log = self.log("RR_ARC_L1")
+        n, _ = self.model(log, "now", [("Alpha", None), ("Delta", None)], place=TP.pick_place(log, "lyria"))
+        self.assertEqual(n["here"]["lines"], ["Alpha: 40% of rocks here", "Delta: 30% of rocks here",
+                                              "Refinery: Alpha +3% (Oct 24), Delta -2% (Nov 2)",
+                                              "Buys Alpha Bar at 9,400 (Nov 26)"])
+        self.assertEqual(n["here"]["parts"], [None, None, ["Refinery: Alpha +3% (Oct 24)", ", Delta -2% (Nov 2)"], None])
+        n, _ = self.model(self.log("RR_ARC_L1"), "now", [("Alpha", None)])     # no place known: no digest
+        self.assertIsNone(n["here"])
+        m, _ = self.picked_here([("Alpha", None)], view="now")
+        self.assertEqual(m["here"], {"place": "Lyria", "from": "pick", "lines": ["Alpha: 40% of rocks here"],
+                                     "parts": [None]})
+
+    def test_now_picked_and_idle_line_and_their_absence(self):
+        log = self.log()
+        n, _ = self.model(log, "now", [("Alpha", 600), ("Beta", None)], place=TP.pick_place(log, "lyria"))
+        self.assertEqual(n["picked"], {"asof": "7:59 AM", "ores": "Alpha 600+, Beta", "place": "Place: Lyria (picked 8:00 AM)"})
+        i, _ = self.model(log, "idle", [("Alpha", 600), ("Beta", None)], place=TP.pick_place(log, "lyria"))
+        self.assertIn({"label": "Picked", "text": "Alpha 600+, Beta · place: Lyria (picked 8:00 AM)", "ok": False}, i["lists"])
+        n, _ = self.model(self.log(), "now")
+        self.assertIsNone(n["picked"])
+        i, _ = self.model(self.log(), "idle")
+        self.assertNotIn("Picked", [x["label"] for x in i["lists"]])
+
+    def test_np_r16_refinery_and_selling_rows_date_every_figure(self):
+        r, _ = self.model(self.log("RR_ARC_L1"), "refinery", [("Alpha", None), ("Gamma", None)])
+        self.assertEqual(r["refine_from"], "picks")
+        self.assertEqual(r["refine"][0], {"ore": "Alpha", "bonus": "+3%", "date": "Oct 24", "positive": True,
+                                          "better": {"at": "HUR-L2", "bonus": "+7%", "date": "Nov 17"}})
+        self.assertEqual(r["refine"][1], {"ore": "Gamma", "bonus": None, "date": None, "positive": False, "better": None})
+        r, _ = self.model(self.log("RR_ARC_L1"), "refinery", [("Beta", None)])
+        self.assertIsNone(r["refine"][0]["better"], "HUR-L2's +2% is one point better than +1%: not enough")
+        r, _ = self.model(self.log("RR_ARC_L1"), "refinery")
+        self.assertEqual((r["refine_from"], [x["ore"] for x in r["refine"]]), ("place", ["Alpha", "Beta", "Delta"]))
+        s, _ = self.model(self.log("RR_ARC_L1"), "selling", [("Alpha", None)])   # no place known: best anywhere
+        self.assertEqual(s["rows"][0]["best"], {"price": "12,000", "at": "RMB-PURI", "date": "Nov 25"})
+        log = self.log("RR_ARC_L1")
+        s, _ = self.model(log, "selling", [("Alpha", None)], place=TP.pick_place(log, "lyria"))   # in Stanton
+        self.assertEqual(s["rows_from"], "picks")
+        self.assertEqual(s["rows"][0], {"what": "Alpha Bar", "scu": None, "quality": None, "price": None, "uex": "9,400",
+                                        "uex_date": "Nov 26", "value": None,
+                                        "best": {"price": "9,900", "at": "HUR-L2", "date": "Nov 20"},
+                                        "note": "flat price at any quality"})
+        s, _ = self.model(self.log("RR_ARC_L1"), "selling")
+        self.assertEqual((s["rows_from"], [x["what"] for x in s["rows"]]),
+                         ("place", ["Alpha Bar", "Recycled Material Composite", "Gold"]))
+
+    def test_salvage_sell_from_the_tables(self):
+        sv, _ = self.model(self.log("RR_ARC_L1"), "salvage")
+        self.assertEqual(sv["sell"], {"title": "Sell", "asof": "best anywhere", "rows": [], "foot": None,
+                                      "lines": ["Recycled Material Composite 7,700 (Nov 26) at ARC-L1"]})
+        sv, _ = self.picked_here(view="salvage")
+        self.assertEqual(sv["sell"]["asof"], "best in Stanton")
+
+    def test_cargo_best_with_and_without_a_gain(self):
+        log = self.log("RR_ARC_L1")
+        st = log.st
+        st.trade.append({"kind": "commodity_buy", "result": None, "commodity": "Alpha Bar", "scu": 2, "per_scu": 4000,
+                         "price": 8000, "at": None, "t": log.t, "shop": None})
+        ctx = V.Ctx(st, None, rules.choose(st, None, None, True)[1], log.t, PACIFIC)
+        best = V._trade_best(ctx, st.trade[-1])
+        self.assertEqual(best[0], {"at": "RMB-PURI", "price": "12,000", "date": "Nov 25", "gain": "+16,000"})
+        self.assertEqual([b["at"] for b in best], ["RMB-PURI", "HUR-L2", "ARC-L1"])
+        best = V._trade_best(ctx, dict(st.trade[-1], per_scu=None))
+        self.assertIsNone(best[0]["gain"])
+
+
+class SalvageByTheEffectivePlaceTest(unittest.TestCase):
+    """NP-R43, on the real tables (arc-l1-field and cru-l5-field are spots of salvage.json [seen])."""
+
+    def test_a_place_pick_with_the_log_silent_neither_a_leg_and_the_log_naming(self):
+        spot = "arc-l1-field"
+        self.assertTrue(TP.REF.salvage_scan(spot)["here"])
+        log = TP.Log()
+        user = TP.user_with((), TP.pick_place(log, spot))
+        user["view"] = board.pick(log.st, None, "salvage", now=log.t + 5)
+        m = board.build(log.st, None, user, log.t + 5)["model"]
+        self.assertEqual(m["scan"]["title"], "Scan readings at %s" % TP.REF.salvage_scan(spot)["name"])
+        self.assertEqual(m["where"], "%s · place picked by hand" % TP.REF.spot_info(spot)["name"])
+        user = {"view": board.pick(log.st, None, "salvage", now=log.t + 5)}
+        m = board.build(log.st, None, user, log.t + 5)["model"]
+        self.assertEqual(m["scan"]["title"], "Scan readings · any field")
+        # a plan leg, and the log naming the place: the spot and head of before
+        st = ReferenceViewsTest().state_at("LOC_RR_S2_L5")
+        plan = ReferenceViewsTest().example()
+        m = board.build(st, plan, {"view": board.pick(st, plan, "salvage", now=1.8e9 + 61)}, 1.8e9 + 61)["model"]
+        old = V._salvage_scan(V.Ctx(st, plan, rules.choose(st, plan, None, True)[1], 1.8e9 + 61), "cru-l5-field")
+        self.assertEqual(m["scan"], old)
+        m = board.build(st, None, {"view": board.pick(st, None, "salvage", now=1.8e9 + 61)}, 1.8e9 + 61)["model"]
+        self.assertEqual(m["scan"], old)
+        self.assertEqual(m["where"], V._here_name(V.Ctx(st, None, rules.choose(st, None, None, True)[1], 1.8e9 + 61)))
+
+
+class DamagedOreTableTest(unittest.TestCase):
+    """NP-R44, and P2's review's two leftovers in RefData.mining."""
+
+    def test_a_part_that_is_not_an_object_reads_as_empty(self):
+        for part in ("spots", "ores"):
+            for bad in (5, "lyria", ["lyria"], True, None):
+                with self.subTest(part=part, bad=bad), lib.TempDir() as d:
+                    raw = dict(INVENTED)
+                    raw[part] = bad
+                    (d / "ores.json").write_text(json.dumps(raw), encoding="utf-8")
+                    ref = RefData(folder=d)
+                    self.assertIsNone(ref.mining_spot("lyria") if part == "spots" else None)
+                    self.assertEqual(ref.spot_ores("lyria") if part == "spots" else [], [])
+                    m = ref.mining(["Alpha"], "lyria")
+                    self.assertEqual(m["spot_known"], part != "spots")
+                    for f in (ref.ore_spots, ref.ore_reading, ref.ore_alikes, ref.ore_pick):
+                        f("Alpha")
+                    for f in (ref.spot_mix, ref.spot_info, ref.spot_by_places, ref.spot_scan):
+                        f("lyria")
+                    log = TP.Log(ref=ref).dock("RR_ARC_L1")
+                    out = board.build(log.st, None, TP.user_with([("Alpha", None)], TP.pick_place(log, "lyria")), log.t + 5)
+                    self.assertNotIn("picks", " ".join(out["problems"]))
+
+    def test_rocks_that_are_a_list_and_a_scan_past_the_bound(self):
+        raw = json.loads(json.dumps(INVENTED))
+        raw["ores"]["Alpha"]["rocks"] = ["R_1000"]
+        raw["ores"]["Beta"]["rocks"]["R_2000"]["clusters"][0]["sizes"][0]["scan"] = 10 ** 400
+        raw["ores"]["Beta"]["rocks"]["R_2000"]["clusters"][0]["sizes"][1]["chance"] = float("inf")
+        with lib.TempDir() as d:
+            (d / "ores.json").write_text(json.dumps(raw).replace("Infinity", "1e999"), encoding="utf-8")
+            ref = RefData(folder=d)
+            m = {o["ore"]: o for o in ref.mining(["Alpha", "Beta"], "lyria")["ores"]}
+            self.assertEqual(m["Alpha"]["reads"], [])
+            self.assertEqual(m["Beta"]["reads"], [])                           # both sizes passed over
+            log = TP.Log(ref=ref)
+            user = TP.user_with([("Alpha", None), ("Beta", None)], TP.pick_place(log, "lyria"))
+            user["view"] = board.pick(log.st, None, "mining", now=log.t + 5)
+            out = board.build(log.st, None, user, log.t + 5)
+            self.assertEqual(out["problems"], [])
+            self.assertEqual([o["reads"] for o in out["model"]["ores"]], [[], []])
+
+
+# ---------------------------------------------------------------- stage P3's fix round (plan T277 round 5c)
+# Invented tables beside the ones above: three more spots ("arc-l1-field", a spot by the log's place
+# name; "bloom" and "hurston", planets the log reaches through a place's body), a long-named spot, a
+# salvage table (lists at lyria, bloom and arc-l1-field only), a Pyro refinery, and prices with a sell
+# row older than its buy row, a tie on price at two dates, four places for one good and ten goods paid
+# at one place.
+
+LONG_NAME = "The Long Spot " + "W" * 186                      # 200 characters: past MAX_LINE
+FIX_ORES = json.loads(json.dumps(INVENTED))
+FIX_ORES["spots"].update({
+    "arc-l1-field": {"name": "ARC-L1 Field", "system": "Stanton", "body": None, "kind": "field", "mixes": ["m"],
+                     "rocks": {"ship": [_row("Omega", 0.5, "R_4000"), _row("Alpha", 0.5, "R_1000")]}},
+    "bloom": {"name": "Bloom", "system": "Pyro", "body": "Bloom", "kind": "planet", "mixes": ["m"],
+              "rocks": {"ship": [_row("Alpha", 1.0, "R_1000")]}},
+    "hurston": {"name": "Hurston", "system": "Stanton", "body": "Hurston", "kind": "planet", "mixes": ["m"],
+                "rocks": {"ship": [_row("Alpha", 1.0, "R_1000")]}},
+    "long-spot": {"name": LONG_NAME, "system": "Stanton", "body": None, "kind": "field", "mixes": ["m"],
+                  "rocks": {"ship": [_row("Alpha", 1.0, "R_1000")]}}})
+
+
+def _salv(sig):
+    return {"kind": "hull piece", "name": "Hull %d" % sig, "signature": sig, "min": 1, "max": 2,
+            "scan_min": sig, "scan_max": 2 * sig}
+
+
+FIX_SALVAGE = {"spots": {"lyria": {"name": "Lyria", "readings": [_salv(2100)]},
+                         "bloom": {"name": "Bloom", "readings": [_salv(2200)]},
+                         "arc-l1-field": {"name": "ARC-L1 Field", "readings": [_salv(2300)]}},
+               "any": {"readings": [_salv(2400)]}, "others": {}}
+FIX_REFINERIES = json.loads(json.dumps(REFINERIES))
+FIX_REFINERIES["places"]["rmb-puri"] = {"name": "RMB-PURI"}
+FIX_REFINERIES["stations"]["rmb-puri"] = {"name": "RMB-PURI Station", "system": "Pyro", "yields": {
+    "Alpha": [{"bonus": 12, "date": "2026-11-10"}], "Beta": [{"bonus": 1, "date": "2026-11-10"}]}}
+
+
+def _price(t, place, sell, date, buy=None):
+    return {"terminal": t, "place": place, "buy": buy, "sell": sell, "date": date}
+
+
+FIX_PRICES = {"terminals": dict(PRICES["terminals"], t4={"terminal": "t4", "type": "commodity", "place": "a-city",
+                                                         "system": "Stanton"}),
+              "commodities": {
+    # at arc-l1 the sell row (Oct 24) is older than the buy row (Nov 26): NP-R56
+    "Alpha Bar": {"rows": [_price("t1", "arc-l1", 9400, "2026-10-24"), _price("t1", "arc-l1", None, "2026-11-26", 8000),
+                           _price("t2", "hur-l2", 9900, "2026-11-20"), _price("t3", "rmb-puri", 12000, "2026-11-25"),
+                           _price("t4", "a-city", 5000, "2026-11-22")]},
+    # one price at two places, two dates: the newer (hur-l2) though arc-l1 comes first A to Z: NP-R55
+    "Omega Bar": {"rows": [_price("t1", "arc-l1", 7000, "2026-11-20"), _price("t2", "hur-l2", 7000, "2026-11-26")]},
+    "Recycled Material Composite": {"rows": [_price("t1", "arc-l1", 7700, "2026-11-26")]},
+    "Undated Bar": {"rows": [_price("t4", "a-city", 9999, None), _price("t1", "arc-l1", 50, "2026-11-26")]},
+    "Luminalia Gift": {"rows": [_price("t1", "arc-l1", 9000, "2026-11-26")]}}}
+for _i in range(8):                                             # ten goods paid at arc-l1 in all
+    FIX_PRICES["commodities"]["Good %d" % _i] = {"rows": [_price("t1", "arc-l1", 100 + _i, "2026-11-26")]}
+FIX_ORES["ores"]["Omega"]["refined"] = "Omega Bar"
+FIX_ORES["ores"]["Delta"]["refined"] = "Undated Bar"
+
+
+class FixTables:
+    """A RefData over FIX_* (any of them replaceable), in a folder of its own."""
+
+    def __init__(self, ores=FIX_ORES, prices=FIX_PRICES, salvage=FIX_SALVAGE, refineries=FIX_REFINERIES):
+        self.dir = lib.TempDir()
+        d = self.dir.__enter__()
+        for name, doc in (("ores", ores), ("prices", prices), ("salvage", salvage), ("refineries", refineries),
+                          ("crafting", CRAFTING)):
+            if doc is not None:
+                (d / (name + ".json")).write_text(json.dumps(doc), encoding="utf-8")
+        self.ref = RefData(folder=d, prices=d / "prices.json")
+
+    def close(self):
+        self.dir.__exit__(None, None, None)
+
+
+class FixRoundCase(PlanFreeCase):
+    tables = {}
+
+    def setUp(self):
+        self.t = FixTables(**self.tables)
+        self.addCleanup(self.t.close)
+        self.ref = self.t.ref
+
+
+MINING_RUN = {"id": "b", "name": "Run B", "kind": "mining", "status": "in_progress", "targets": ["Alpha"]}
+
+
+class SpotAndHeadTest(FixRoundCase):
+    """PLAN T277 §4.3 "A view's spot and its head" (round 5c), NP-R43 as reworded."""
+
+    def test_salvage_a_pick_of_a_spot_the_salvage_table_lacks_with_the_log_silent(self):
+        m, _ = self.picked_here(spot="daymar", view="salvage")
+        self.assertEqual(m["scan"]["title"], "Scan readings · any field")
+        self.assertEqual(m["where"], "Daymar · place picked by hand")
+
+    def test_salvage_a_pick_standing_while_the_log_names_another_listed_spot(self):
+        log = self.log("RR_ARC_L1")                         # the log's place is the spot arc-l1-field (listed)
+        m, _ = self.model(log, "salvage", place=TP.pick_place(log, "lyria"))
+        self.assertEqual(m["scan"]["title"], "Scan readings at Lyria")
+        self.assertEqual(m["where"], "Lyria · place picked by hand")
+        m, _ = self.model(self.log("RR_ARC_L1"), "salvage")  # no pick: the log's spot, the head of before
+        self.assertEqual(m["scan"]["title"], "Scan readings at ARC-L1 Field")
+        self.assertEqual(m["where"], "ARC-L1 Station")
+
+    def test_salvage_a_place_through_its_body_with_and_without_a_list(self):
+        m, _ = self.model(self.log("Outpost_Bloom_A"), "salvage")
+        self.assertEqual((m["where"], m["scan"]["title"]), ("Near Bloom", "Scan readings at Bloom"))
+        m, _ = self.model(self.log("RR_HUR_L2"), "salvage")  # Hurston is a spot with no list of its own
+        self.assertEqual((m["where"], m["scan"]["title"]), ("HUR-L2 Station", "Scan readings · any field"))
+
+    def test_salvage_a_leg_with_its_own_spot_keeps_it_over_a_pick(self):
+        plan = plan_of({"runs": [dict(MINING_RUN, kind="salvage", salvage={},
+                                      legs=[{"to": "The Field", "spot": "arc-l1-field", "view": "salvage"}])]})
+        log = self.log()
+        m, _ = self.model(log, "salvage", place=TP.pick_place(log, "lyria"), plan=plan)
+        self.assertEqual((m["where"], m["scan"]["title"]), ("The Field", "Scan readings at ARC-L1 Field"))
+
+    def test_mining_a_leg_naming_a_spot_the_ore_table_lacks_with_a_pick_standing(self):
+        plan = plan_of({"runs": [dict(MINING_RUN, legs=[{"to": "Nowhere", "spot": "no-such-spot", "view": "mining"}])]})
+        log = self.log()
+        m, _ = self.model(log, "mining", [("Alpha", None)], place=TP.pick_place(log, "lyria"), plan=plan)
+        self.assertEqual(m["spot"], "no-such-spot")
+        self.assertNotIn("picked by hand", m["where"])
+        self.assertEqual(m["where"], "Nowhere · plan: Run B")
+
+    def test_mining_near_a_body(self):
+        """Review T340 M11: "Near X" for a place known through its body."""
+        m, _ = self.model(self.log("Outpost_Bloom_A"), "mining")
+        self.assertEqual((m["spot"], m["where"]), ("bloom", "Near Bloom"))
+
+
+class PriceReaderTest(FixRoundCase):
+    """NP-R55, NP-R56 in the views."""
+
+    def test_views_names_nothing_private_of_refdata(self):
+        src = (lib.DASHBOARD / "scdash" / "views.py").read_text(encoding="utf-8")
+        self.assertNotIn("ref._", src)
+        self.assertNotIn("_price_table", src)
+
+    def test_one_price_two_dates_cargo_and_the_card_agree_on_the_newer(self):
+        log = self.log()
+        st = log.st
+        st.trade.append({"kind": "commodity_buy", "result": None, "commodity": "Omega Bar", "scu": 1, "per_scu": 1,
+                         "price": 1, "at": None, "t": log.t, "shop": None})
+        ctx = V.Ctx(st, None, rules.choose(st, None, None, True)[1], log.t, PACIFIC)
+        best = V._trade_best(ctx, st.trade[-1])
+        m, _ = self.model(log, "mining", [("Omega", None)])
+        card = m["ores"][0]["sell"]
+        self.assertEqual((best[0]["at"], best[0]["date"]), ("HUR-L2", "Nov 26"))
+        self.assertEqual((card["at"], card["date"], card["price"]), (best[0]["at"], best[0]["date"], best[0]["price"]))
+
+    def test_an_undated_top_row_cargo_and_the_card_agree(self):
+        """The lead's ruling (round 5c, Dec 5): the card's `sell` is the first dated entry, as Cargo's."""
+        log = self.log()
+        st = log.st
+        st.trade.append({"kind": "commodity_buy", "result": None, "commodity": "Undated Bar", "scu": 1, "per_scu": 1,
+                         "price": 1, "at": None, "t": log.t, "shop": None})
+        ctx = V.Ctx(st, None, rules.choose(st, None, None, True)[1], log.t, PACIFIC)
+        best = V._trade_best(ctx, st.trade[-1])
+        for place in (None, "lyria"):                         # no system, and Stanton (a-city's row is undated)
+            with self.subTest(place=place):
+                m, _ = self.model(log, "mining", [("Delta", None)], place=TP.pick_place(log, place) if place else None)
+                card = m["ores"][0]["sell"]
+                self.assertEqual(card, {"price": best[0]["price"], "at": best[0]["at"], "date": best[0]["date"]})
+                self.assertEqual(card, {"price": "50", "at": "ARC-L1", "date": "Nov 26"})
+
+    def test_cargo_best_is_three_places(self):
+        """Review T340 M28: MAX_BEST."""
+        log = self.log()
+        st = log.st
+        st.trade.append({"kind": "commodity_buy", "result": None, "commodity": "Alpha Bar", "scu": 1, "per_scu": 1,
+                         "price": 1, "at": None, "t": log.t, "shop": None})
+        ctx = V.Ctx(st, None, rules.choose(st, None, None, True)[1], log.t, PACIFIC)
+        self.assertEqual([b["at"] for b in V._trade_best(ctx, st.trade[-1])], ["RMB-PURI", "HUR-L2", "ARC-L1"])
+        # an undated price is never shown, though it is the highest (NP-R16)
+        self.assertEqual([b["at"] for b in V._trade_best(ctx, dict(st.trade[-1], commodity="Undated Bar"))], ["ARC-L1"])
+
+    def test_np_r56_a_sell_row_older_than_the_buy_row(self):
+        p = self.ref.price("Alpha Bar", "arc-l1")
+        self.assertEqual((p["sell_date"], p["buy_date"], p["date"]), ("2026-10-24", "2026-11-26", "2026-11-26"))
+        log = self.log("RR_ARC_L1")
+        s, _ = self.model(log, "selling", [("Alpha", None)])
+        self.assertEqual((s["rows"][0]["uex"], s["rows"][0]["uex_date"]), ("9,400", "Oct 24"))
+        log = self.log()
+        log.quantum("RR_ARC_L1")
+        t, _ = self.model(log, "travel", [("Alpha", None)])
+        self.assertIn("Buys Alpha Bar at 9,400 (Oct 24)", t["arrive"])
+
+    def test_the_plans_own_selling_rows_carry_the_sell_rows_date(self):
+        """Review T340 M23: `uex_date` on the plan's own rows."""
+        plan = plan_of({"sell": [{"what": "Alpha Bar", "where": "ARC-L1", "scu": 2, "price": 9000}]})
+        s, _ = self.model(self.log("RR_ARC_L1"), "selling", plan=plan)
+        self.assertEqual(s["rows_from"], "plan")
+        self.assertEqual((s["rows"][0]["uex"], s["rows"][0]["uex_date"]), ("9,400", "Oct 24"))
+
+    def test_place_rows_eight_and_the_note_only_on_a_good_with_a_quality(self):
+        """Review T340 M22 (MAX_PLACE_ROWS) and S4 (the note)."""
+        s, _ = self.model(self.log("RR_ARC_L1"), "selling")
+        self.assertEqual(s["rows_from"], "place")
+        self.assertEqual([r["what"] for r in s["rows"]],
+                         ["Alpha Bar", "Luminalia Gift", "Recycled Material Composite", "Omega Bar",
+                          "Good 7", "Good 6", "Good 5", "Good 4"])
+        self.assertEqual([r["note"] for r in s["rows"][:4]], [V.FLAT_NOTE, None, None, V.FLAT_NOTE])
+
+
+class PlaceLinesTest(FixRoundCase):
+    """NP-R57, and review T340 M10, M29, M51, M52."""
+
+    def test_rocks_here_in_the_mining_order_with_and_more(self):
+        log = self.log()
+        n, _ = self.model(log, "now", place=TP.pick_place(log, "lyria"))
+        m, _ = self.model(log, "mining", place=TP.pick_place(log, "lyria"))
+        names = [c["name"] for c in m["ores"]]
+        self.assertEqual(len(names), 8)
+        self.assertNotEqual(names[0], "Alpha", "the commonest ore is not the rarest")
+        self.assertIn("Hando", names)
+        self.assertEqual(n["here"]["lines"], ["Rocks here: %s and 2 more" % ", ".join(names[:6])])
+        n, _ = self.model(log, "now", place=TP.pick_place(log, "daymar"))
+        self.assertEqual(n["here"]["lines"], ["Rocks here: Omega, Alpha"])
+
+    def test_a_rocks_line_never_cuts_a_name(self):
+        names = ["Ore%02d " % i + "x" * 30 for i in range(8)]
+        line = V._rocks_line(names)
+        self.assertLessEqual(len(line), V.MAX_LINE)
+        shown = line[len("Rocks here: "):line.index(" and ")].split(", ")
+        self.assertEqual(shown, names[:len(shown)])
+        self.assertTrue(line.endswith(" and %d more" % (8 - len(shown))))
+        self.assertLess(len(shown), 6)
+
+    def test_refinery_best_with_nothing_picked_refinery_with_picks(self):
+        log = self.log()
+        log.quantum("RR_HUR_L2")
+        t, _ = self.model(log, "travel")
+        self.assertIn("Refinery best: Alpha +7%, Beta +2% (Nov 17)", t["arrive"])
+        log = self.log()
+        log.quantum("RR_ARC_L1")
+        t, _ = self.model(log, "travel", [("Alpha", None), ("Delta", None)])
+        i = t["arrive"].index("Refinery: Alpha +3% (Oct 24), Delta -2% (Nov 2)")
+        self.assertEqual(t["arrive_parts"][i], ["Refinery: Alpha +3% (Oct 24)", ", Delta -2% (Nov 2)"])
+        t, _ = self.model(log, "travel")
+        i = [x.startswith("Refinery best: ") for x in t["arrive"]].index(True)
+        self.assertEqual("".join(t["arrive_parts"][i]), t["arrive"][i])
+        self.assertEqual(t["arrive_parts"][i][0], "Refinery best: Alpha +3% (Oct 24)")
+
+    def test_arrive_at_most_five_lines_here_at_most_four(self):
+        many = [(o, None) for o in ("Alpha", "Beta", "Delta", "Gamma", "Omega", "Epsilon")]
+        log = self.log()
+        log.quantum("RR_ARC_L1")                              # a spot (arc-l1-field), a refinery, prices
+        t, _ = self.model(log, "travel", many)
+        self.assertEqual(len(t["arrive"]), 5)
+        self.assertEqual(len(t["arrive_parts"]), 5)
+        log = self.log("RR_ARC_L1")
+        n, _ = self.model(log, "now", many, place=TP.pick_place(log, "lyria"))
+        self.assertEqual(len(n["here"]["lines"]), 4)
+
+    def test_here_cuts_a_long_place_name(self):
+        log = self.log()
+        n, _ = self.model(log, "now", place=TP.pick_place(log, "long-spot"))
+        self.assertEqual(n["here"]["place"], V._cut(LONG_NAME, V.MAX_NAME_TEXT))
+        self.assertLessEqual(len(n["here"]["place"]), V.MAX_NAME_TEXT)
+
+    def test_the_picked_place_keeps_its_time_when_the_name_is_long(self):
+        """Review T340 S2."""
+        log = self.log()
+        many = [(o, 1000) for o in ("Alpha", "Beta", "Delta", "Gamma", "Omega", "Epsilon", "Hando", "Rocky")]
+        n, _ = self.model(log, "now", many, place=TP.pick_place(log, "long-spot"))
+        self.assertGreater(len(n["picked"]["ores"]) + len(n["picked"]["place"]), V.MAX_LINE)
+        self.assertTrue(n["picked"]["place"].endswith(" (picked 8:00 AM)"), n["picked"]["place"])
+        i, _ = self.model(log, "idle", many, place=TP.pick_place(log, "long-spot"))
+        line = next(x["text"] for x in i["lists"] if x["label"] == "Picked")
+        self.assertTrue(line.endswith(" (picked 8:00 AM)"), line)
+        self.assertLessEqual(len(line), V.MAX_LINE)
+
+
+class SellingWithoutAPlaceTest(FixRoundCase):
+    """NP-R58, and the `prices_note`."""
+
+    def test_picks_and_no_place_known(self):
+        s, _ = self.model(self.log(), "selling", [("Alpha", None)])
+        self.assertEqual((s["rows_from"], s["where"]), ("picks", None))
+        r = s["rows"][0]
+        self.assertEqual((r["what"], r["uex"], r["uex_date"], r["note"]), ("Alpha Bar", None, None, None))
+        self.assertEqual(r["best"], {"price": "12,000", "at": "RMB-PURI", "date": "Nov 25"})   # anywhere
+        log = self.log()
+        s, _ = self.model(log, "selling", [("Alpha", None)], place=TP.pick_place(log, "lyria"))  # Stanton
+        self.assertEqual(s["rows"][0]["best"], {"price": "9,900", "at": "HUR-L2", "date": "Nov 20"})
+        s, _ = self.model(self.log(), "selling")
+        self.assertEqual((s["rows"], s["rows_from"]), ([], None))
+
+    def test_prices_note(self):
+        s, _ = self.model(self.log(), "selling", [("Alpha", None)])
+        self.assertIsNone(s["prices_note"])
+        t = FixTables(prices=None)
+        self.addCleanup(t.close)
+        self.ref = t.ref
+        s, _ = self.model(self.log(), "selling", [("Alpha", None)])
+        self.assertEqual(s["prices_note"], "No price table on this PC: prices here and elsewhere are not known.")
+        self.assertEqual((s["rows"][0]["uex"], s["rows"][0]["best"]), (None, None))
+
+
+class RefineAndGoalTest(FixRoundCase):
+    """Review T340 M12, M20, M40 (M21: see the fix round's notes)."""
+
+    def test_better_in_this_system_before_anywhere(self):
+        log = self.log("RR_ARC_L1")
+        r, _ = self.model(log, "refinery", [("Alpha", None)], place=TP.pick_place(log, "lyria"))
+        self.assertEqual(r["refine"][0]["better"], {"at": "HUR-L2", "bonus": "+7%", "date": "Nov 17"})
+        r, _ = self.model(self.log("Somewhere_Else"), "refinery", [("Alpha", None)])   # no place: anywhere
+        self.assertEqual(r["refine"][0]["better"]["at"], "RMB-PURI")
+
+    def test_mining_refine_rows_prefer_the_places_system(self):
+        log = self.log()
+        m, _ = self.model(log, "mining", place=TP.pick_place(log, "far-belt"))       # Pyro
+        rows = {x["ore"]: x for x in m["refine"]["rows"]}
+        self.assertEqual((rows["Beta"]["at"], rows["Beta"]["bonus"]), ("RMB-PURI", "+1%"))
+
+    def test_goal_is_null_while_picks_show(self):
+        plan = plan_of({"objectives": [{"id": "o", "title": "Drives", "status": "in_progress",
+                                        "materials": [{"name": "Alpha", "need_scu": 2}]}]})
+        m, _ = self.model(self.log(), "mining", plan=plan)
+        self.assertEqual(m["ores_from"], "plan")
+        self.assertIsNotNone(m["goal"])
+        from scdash import picks as PK
+        m, _ = self.model(self.log(), "mining", [("Beta", None)], plan=plan, over=PK.plan_key(plan))
+        self.assertEqual(m["ores_from"], "picks")
+        self.assertIsNone(m["goal"])
+
+
+class ChanceAndCountBoundTest(unittest.TestCase):
+    """Review T340 F1 (a chance outside 0 to 1) and O1 (spot_scan's numbers past READING_MAX)."""
+
+    def ref_with(self, change):
+        ores = json.loads(json.dumps(INVENTED))
+        change(ores)
+        d = lib.TempDir()
+        self.addCleanup(d.__exit__, None, None, None)
+        p = d.__enter__()
+        (p / "ores.json").write_text(json.dumps(ores), encoding="utf-8")
+        return RefData(folder=p)
+
+    def test_a_chance_past_1(self):
+        for chance in (1e307, 10 ** 400, 2.0, -0.1, float("nan")):
+            with self.subTest(chance=chance):
+                def change(o):
+                    o["ores"]["Beta"]["rocks"]["R_2000"]["clusters"][0]["sizes"][0]["chance"] = chance
+                ref = self.ref_with(change)
+                beta = ref.mining(["Beta"], "lyria")["ores"][0]
+                self.assertEqual([r["rocks"] for r in beta["reads"]], [4], "the size is passed over")
+                self.assertEqual(ref.ore_reading("Beta")["top"], (8000, 4))
+                self.assertEqual(ref.ore_alikes("Beta"), (), "its look-alikes too")
+                log = TP.Log(ref=ref)
+                user = TP.user_with([("Beta", None)], TP.pick_place(log, "lyria"))
+                user["view"] = board.pick(log.st, None, "mining", now=log.t + 5)
+                out = board.build(log.st, None, user, log.t + 5)
+                self.assertEqual(out["problems"], [])
+                self.assertEqual([r["chance_text"] for r in out["model"]["ores"][0]["reads"]], ["30%"])
+
+    def test_spot_scan_numbers_past_the_bound(self):
+        def change(o):
+            sizes = o["ores"]["Beta"]["rocks"]["R_2000"]["clusters"][0]["sizes"]
+            sizes[1]["rocks"] = 10 ** 400
+            sizes[0]["lookalikes"][0]["scan"] = 10 ** 400
+            o["ores"]["Hando"]["rocks"]["D_3000"]["signature"] = 10 ** 400
+            o["ores"]["Delta"]["rocks"]["R_2500"]["clusters"][0]["sizes"][0]["scan"] = 10 ** 9 + 1
+        s = self.ref_with(change).spot_scan("lyria")
+        rows = [r for g in s["groups"] for r in g["rows"]]
+        self.assertTrue(rows)
+        for r in rows:
+            self.assertTrue(1 <= r["rocks"] <= 10 ** 9 and 1 <= r["scan"] <= 10 ** 9, r)
+            for _ore, scan in r["alike"]:
+                self.assertLessEqual(scan, 10 ** 9)
+        self.assertEqual([r["rocks"] for r in rows if r["ore"] == "Beta"], [3])
+        self.assertEqual(s["hand"], [])

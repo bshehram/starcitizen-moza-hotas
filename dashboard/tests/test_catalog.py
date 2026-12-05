@@ -668,6 +668,112 @@ class Lookups(TablesCase):
 
 # ---------------------------------------------------------------------------- the one index (round 5b)
 
+class PriceLookups(TablesCase):
+    """Stage P3's fix round (plan T277 round 5c): `best_prices`, `pays_most` and `price()`'s
+    `sell_date` and `buy_date` (NP-R55, NP-R56), the one reader of the price table."""
+
+    SYSTEMS = (None, "Stanton", "stanton", "Pyro", "Nyx", "!!", "")
+
+    def check_first_entries(self, ref):
+        names = list(ref._price_table())
+        for name in names + ["Unobtainium", "laranite"]:
+            for system in self.SYSTEMS:
+                found = ref.best_prices(name, system)
+                self.assertIsInstance(found, tuple)
+                self.assertEqual(ref.best_price(name, system), found[0] if found else None, (name, system))
+                places = [e["place"] for e in found]
+                self.assertEqual(len(places), len(set(places)), "one entry per place")
+        return names
+
+    def test_best_price_is_the_first_entry_on_an_invented_table(self):
+        self.check_first_entries(self.tables().ref())
+
+    def test_best_price_is_the_first_entry_on_the_real_table(self):
+        ref = RefData()
+        if not ref.prices_available():
+            self.skipTest("no dashboard/data/reference/prices.json in this checkout")
+        self.assertGreater(len(self.check_first_entries(ref)), 50)
+
+    def test_best_prices_order_and_entries(self):
+        ref = self.tables().ref()
+        self.assertEqual(ref.best_prices("Laranite"), (
+            {"commodity": "Laranite", "place": "checkmate", "system": "Pyro", "sell": 35000, "date": "2026-11-20"},
+            {"commodity": "Laranite", "place": "area18", "system": "Stanton", "sell": 33000, "date": "2026-11-26"}))
+        self.assertEqual([e["place"] for e in ref.best_prices("Gold")], ["arc-l2", "area18"], "a tie: A to Z")
+        self.assertEqual([e["place"] for e in ref.best_prices("Copper")], ["checkmate", "area18"], "a tie: the newer")
+        self.assertEqual(ref.best_prices("Quartz"), (), "a price of 0 pays nothing")
+        self.assertEqual(ref.best_prices("Laranite", "Nyx"), ())
+        self.assertEqual(ref.best_prices("Laranite", ""), ())
+        self.assertEqual(self.tables(prices=None).ref().best_prices("Laranite"), ())
+
+    def test_a_place_with_several_rows_gives_its_best_and_an_undated_row_counts(self):
+        prices = copy.deepcopy(PRICES)
+        prices["commodities"]["Tin"] = {"rows": [
+            {"terminal": 1, "place": "area18", "buy": None, "sell": 70, "date": "2026-11-26"},
+            {"terminal": 1, "place": "area18", "buy": None, "sell": 80, "date": "2026-11-01"},
+            {"terminal": 1, "place": "area18", "buy": None, "sell": 80, "date": "2026-11-03"},
+            {"terminal": 2, "place": "checkmate", "buy": None, "sell": 75, "date": None}]}
+        ref = self.tables(prices=prices).ref()
+        self.assertEqual([(e["place"], e["sell"], e["date"]) for e in ref.best_prices("Tin")],
+                         [("area18", 80, "2026-11-03"), ("checkmate", 75, None)])
+        self.assertEqual(ref.pays_most("checkmate")[-1], {"commodity": "Tin", "sell": 75, "date": None})
+
+    def test_pays_most(self):
+        ref = self.tables().ref()
+        self.assertEqual(ref.pays_most("area18"), (
+            {"commodity": "Laranite", "sell": 33000, "date": "2026-11-26"},
+            {"commodity": "Gold", "sell": 6000, "date": "2026-11-25"},
+            {"commodity": "Pressurized Ice", "sell": 900, "date": "2026-11-21"},
+            {"commodity": "Copper", "sell": 500, "date": "2026-11-20"}))
+        self.assertEqual([e["commodity"] for e in ref.pays_most("arc-l2")], ["Gold"], "a buy-only row pays nothing")
+        for place in (None, "", "nowhere", 7):
+            self.assertEqual(ref.pays_most(place), ())
+        self.assertEqual(self.tables(prices=None).ref().pays_most("area18"), ())
+
+    def test_pays_most_a_tie_by_name(self):
+        prices = copy.deepcopy(PRICES)
+        for name in ("Zinc", "aluminum", "Beryl"):
+            prices["commodities"][name] = {"rows": [{"terminal": 1, "place": "area18", "buy": None, "sell": 6000,
+                                                     "date": "2026-11-25"}]}
+        got = [e["commodity"] for e in self.tables(prices=prices).ref().pays_most("area18")]
+        self.assertEqual(got[1:5], ["aluminum", "Beryl", "Gold", "Zinc"])
+
+    def test_np_r56_price_dates_its_figures_by_their_own_rows(self):
+        prices = copy.deepcopy(PRICES)
+        prices["commodities"]["Tin"] = {"rows": [
+            {"terminal": 1, "place": "area18", "buy": None, "sell": 80, "date": "2026-10-24"},
+            {"terminal": 1, "place": "area18", "buy": 60, "sell": None, "date": "2026-11-26"},
+            {"terminal": 2, "place": "checkmate", "buy": None, "sell": 90, "date": "2026-11-01"},
+            {"terminal": 2, "place": "checkmate", "buy": None, "sell": 90, "date": "2026-11-05"}]}
+        ref = self.tables(prices=prices).ref()
+        p = ref.price("Tin", "area18")
+        self.assertEqual((p["sell"], p["buy"], p["date"], p["sell_date"], p["buy_date"]),
+                         (80, 60, "2026-11-26", "2026-10-24", "2026-11-26"))
+        p = ref.price("Tin", "checkmate")
+        self.assertEqual((p["sell_date"], p["buy"], p["buy_date"]), ("2026-11-05", None, None))
+        p = ref.price("Laranite", "arc-l2")
+        self.assertEqual((p["sell"], p["sell_date"], p["buy_date"]), (None, None, "2026-11-27"))
+
+    def test_a_damaged_table_raises_nothing(self):
+        bad_rows = [["R", "area18", None, 5, "2026-11-26"], True, "text", 10 ** 400, float("nan"),
+                    {"terminal": 1, "place": "area18", "buy": None, "sell": float("nan"), "date": "2026-11-26"},
+                    {"terminal": 1, "place": "area18", "buy": None, "sell": "9000", "date": "2026-11-26"},
+                    {"terminal": 1, "place": 7, "buy": None, "sell": 9000, "date": "2026-11-26"},
+                    {"terminal": 1, "place": "area18", "buy": None, "sell": True, "date": 20261126},
+                    {"terminal": 1, "place": "area18", "buy": None, "sell": 40, "date": "2026-11-26"}]
+        for rows in (bad_rows, [], True, "text", 10 ** 400, float("nan"), {"a": 1}, None):
+            with self.subTest(rows=repr(rows)[:40]):
+                prices = copy.deepcopy(PRICES)
+                prices["commodities"]["Tin"] = {"rows": rows}
+                ref = self.tables(prices=prices).ref()
+                good = [("area18", 40)] if rows is bad_rows else []
+                self.assertEqual([(e["place"], e["sell"]) for e in ref.best_prices("Tin")], good)
+                self.assertEqual([e["commodity"] for e in ref.pays_most("area18") if e["commodity"] == "Tin"],
+                                 ["Tin"] if good else [])
+                ref.price("Tin", "area18")
+                self.assertEqual(ref.best_price("Laranite")["place"], "checkmate", "the other goods stand")
+
+
 def _row(ore, rock, share, mix="M"):
     return {"ore": ore, "rock": rock, "share": share, "mix": mix, "cluster": "P"}
 

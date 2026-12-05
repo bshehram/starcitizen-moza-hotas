@@ -11,12 +11,16 @@ Prices come from data/reference/prices.json when it exists, always with their da
 
 Every function takes a `Ctx` (below) and returns a dict. dashboard/STATE.md describes each key.
 """
+import re
+
+from . import catalog
 from . import config
 from . import operatormode
 from . import plan as planlib
 from . import readouts as readoutslib
 from .alerts import JOY_OFF_WHY, JOY_REFUSED_LINE, earned, missing_why, preflight_alert, when
 from .names import is_marker, norm
+from .refdata import rarest_key
 from .rules import SHIP_SEATS, leg_places, same_ship
 from .state import _quantity            # a sale's logged unit, read as the feed reads it (T186)
 from .state import expected_of, match_joysticks     # T207: the preflight check's devices
@@ -486,6 +490,8 @@ def now_view(ctx):
                     break
             if here:
                 break
+    if here is None:
+        here = _guard(lambda: _here_digest(ctx))         # PLAN T277 §4.5: the place's digest, no plan
     cs = ctx.state.current_contracts()
     t = soonest_timer(ctx)
     loc = ctx.state.location
@@ -495,9 +501,46 @@ def now_view(ctx):
             "timer": t,
             "materials": materials_block(ctx),
             "here": here,
+            "picked": _guard(lambda: _now_picked(ctx)),
             "contract": contract_block(ctx, cs[0], compact=True) if cs else None,
             "notes": list((plan or {}).get("notes") or []),
             "location": place_words(ctx, loc["code"]) if loc and loc["left"] is None else None}
+
+
+def _here_digest(ctx):
+    """Now's `here` when the plan gives none (PLAN T277 §4.5): {"place", "from", "lines", "parts"} for
+    the effective place, at most MAX_HERE lines from the makers of Travel's arrival list (the rocks
+    there by its spot, the refinery and prices by the log's place), `parts` parallel to `lines`. None
+    when the place is not known or nothing is known about it."""
+    place = effective_place(ctx)
+    if not place:
+        return None
+    lines, parts = _place_lines(ctx, place["spot"], ctx.f.here, MAX_HERE)
+    if not lines:
+        return None
+    return {"place": _cut(place["name"], MAX_NAME_TEXT), "from": place["from"], "lines": lines, "parts": parts}
+
+
+def _picked_text(ctx):
+    """The picked ores in words, "Laranite 600+, Titanium", or None."""
+    ores = ["%s %s+" % (o["ore"], o["min_quality"]) if o.get("min_quality") else o["ore"] for o in _picked_ores(ctx)]
+    return _cut(", ".join(ores), MAX_LINE) if ores else None
+
+
+def _now_picked(ctx):
+    """Now's `picked` (PLAN T277 §4.5, round 5): {"asof", "ores", "place"}, what the dashboard works
+    from: "4:05 PM", "Laranite 600+, Titanium", "Place: Lyria (picked 4:04 PM)", a part null when there
+    is none; None when no ore is picked and no place pick stands."""
+    ores = _picked_text(ctx)
+    pp = _place_pick(ctx)
+    place = None
+    if pp:
+        # The name is cut before the time is added, so the time always shows (review T340 S2).
+        t = _picked_time(pp.get("text"))
+        place = "Place: %s" % _cut(pp["name"], MAX_NAME_TEXT) + (" (picked %s)" % t if t else "")
+    if not ores and not place:
+        return None
+    return {"asof": _picked_time(_picks(ctx).get("ores_text")) if ores else None, "ores": ores, "place": place}
 
 
 def _leg_list(ctx):
@@ -574,6 +617,15 @@ def travel_view(ctx):
             sub.append("leg %d of %d" % (leg["index"] + 1, len(ctx.run["legs"])))
         dest = {"short": alone(ctx.state, q["target"], short=True), "name": alone(ctx.state, q["target"]),
                 "code": q["target"], "sub": " · ".join(sub) or None}       # T215: a parked ship's marker too
+    arrive = _arrive_list(ctx, leg)
+    arrive_from = "plan" if arrive else None
+    arrive_parts = [None] * len(arrive)
+    if not arrive and q:
+        # No list from the plan (PLAN T277 §4.5): built from the destination, its own guard.
+        lines, parts = _guard(lambda: _place_lines(ctx, _spot_of(ctx, q["target"])[0],
+                                                   ctx.names.place(q["target"]), MAX_ARRIVE), ([], []))
+        if lines:
+            arrive, arrive_parts, arrive_from = lines, parts, "place"
     return {"view": "travel",
             "dest": dest,
             "since_ms": ctx.ms(q["selected"]) if q else None,
@@ -584,7 +636,9 @@ def travel_view(ctx):
             "obstructed": bool(q and q.get("obstructed")),
             "run": ctx.run["name"] if ctx.run else None,
             "legs": _leg_list(ctx),
-            "arrive": _arrive_list(ctx, leg),
+            "arrive": arrive,
+            "arrive_parts": arrive_parts,
+            "arrive_from": arrive_from,
             "timer": soonest_timer(ctx),
             "controls": controls(ctx, "travel")}
 
@@ -835,40 +889,369 @@ def _salvage_scan(ctx, spot):
     return out
 
 
+# -- the views without a plan (PLAN T277 §4.5, stage P3) ---------------------------------------
+# Every line is a reference lookup, worded here with its date where the figure is crowd-reported
+# (UEX prices, refinery reports), and absent when its table has nothing: no line from a guess.
+
+MAX_FOUND = 3                 # a card's `found` entries; `found_more` counts the rest
+MAX_ALIKE = 4                 # look-alikes named in `alike`
+MAX_ARRIVE = 5                # Travel's `arrive` lines built from the destination
+MAX_HERE = 4                  # Now's `here.lines`
+MAX_ROCKS_NAMED = 6           # ores named on a "Rocks here: ..." line
+MAX_PLACE_ROWS = 8            # Refinery's best bonuses here, Selling's best prices here
+MAX_BEST = 3                  # Cargo's `best`
+MAX_LINE = 160                # every worded line and text made here (a line of pieces loses whole pieces)
+MAX_NAME_TEXT = 60            # a place's or an item's name inside a line
+SCAN_NOTE_NO_PLACE = "Place not known: pick a place for the list of readings there."
+SPOT_LINE = "Nothing picked: the ores of this place, the rarest first"
+MODE_CARD = {"ship": "Ship", "vehicle": "ROC", "hand": "Hand"}
+TIER_DEPOSIT = {"vehicle": "ROC-mined", "hand": "Hand-mined"}
+FLAT_NOTE = "flat price at any quality"      # the user's rule for low lots [user], not a game fact
+PRICES_NOTE = "No price table on this PC: prices here and elsewhere are not known."   # Selling (round 5c)
+SALVAGE_GOODS = ("Recycled Material Composite", "Construction Materials")
+
+
+def _guard(fn, default=None):
+    """A new part made in a guard of its own (PLAN T277 §4.5): a fault costs that part only."""
+    try:
+        return fn()
+    except Exception:
+        return default
+
+
+def _day(d):
+    """'2026-11-26' -> 'Nov 26'; None for anything that is not such a date (catalog.day)."""
+    return catalog.day(d)
+
+
+def _place_where(place):
+    """PLAN T277 §4.3's words for where a place came from, made in the view's model: a place picked by
+    hand "Lyria · place picked by hand", one through its body "Near Lyria"; None for the plan and the
+    log (a view then words its head as it did before)."""
+    if not place or not place.get("name"):
+        return None
+    name = _cut(place["name"], MAX_NAME_TEXT)
+    if place.get("from") == "pick":
+        return "%s · place picked by hand" % name
+    if place.get("from") == "body":
+        return "Near %s" % name
+    return None
+
+
+def _picked_time(text):
+    """The time words of picks.block's "Picked 4:05 PM" (`ores_text`, a place pick's `text`), or None."""
+    head = "Picked "
+    return text[len(head):] if isinstance(text, str) and text.startswith(head) and len(text) > len(head) else None
+
+
+def _picks(ctx):
+    return ctx.picks if isinstance(ctx.picks, dict) else {}
+
+
+def _picked_ores(ctx):
+    """The picked ores the payload shows, [{"ore", "min_quality" (worded, or None)}], in the picked order."""
+    return [o for o in _picks(ctx).get("ores") or [] if isinstance(o, dict) and isinstance(o.get("ore"), str)]
+
+
+def _place_pick(ctx):
+    """The standing place pick (the picks block's `place` when it came from a pick), or None."""
+    p = _picks(ctx).get("place")
+    return p if isinstance(p, dict) and p.get("from") == "pick" else None
+
+
+def _share_word(share):
+    return catalog.share_text(share)
+
+
+def _place_short(ctx, place, fallback=None):
+    """A place key's short name for a line (a price row's or a station's place), never empty."""
+    n = ctx.names
+    return _cut(n.place_short(place) or n.place_name(place) or fallback or place, MAX_NAME_TEXT)
+
+
+def _refined(ctx, ore):
+    return (ctx.ref.ore_reading(ore) or {}).get("refined") or ore
+
+
+def _dated_line(head, figures, n=MAX_LINE):
+    """A line of several dated figures (PLAN T277 §4.5, round 5; PICKS.md S6): `figures` are (text,
+    date words). Each figure is dated when their dates differ, "Refinery: Laranite +3% (Oct 24),
+    Titanium -2% (Nov 2)"; one date at the end only when every figure shares it and there are at most
+    two, "Refinery: Laranite +3%, Titanium -2% (Oct 24)"; three or more always one by one. (line,
+    parts): `parts` the pieces that joined give the line exactly, None for a line of one piece (a
+    shared date makes one piece, so a cut never takes a date). Past `n` whole pieces are left out from
+    the end. (None, None) with no figure."""
+    figures = [f for f in figures if f[0] and f[1]]
+    if not figures:
+        return None, None
+    if len(figures) <= 2 and len({d for _, d in figures}) == 1:
+        line = head + ", ".join(f for f, _ in figures) + " (%s)" % figures[0][1]
+        if len(line) <= n:
+            return line, None
+        figures = figures[:1]
+    pieces = ["%s (%s)" % f for f in figures]
+    parts = [head + pieces[0]] + [", " + p for p in pieces[1:]]
+    while len(parts) > 1 and len("".join(parts)) > n:
+        parts.pop()
+    line = "".join(parts)
+    if len(line) > n:
+        return None, None
+    return line, (parts if len(parts) > 1 else None)
+
+
+def _spot_of(ctx, code):
+    """A location code's ores.json spot by PLAN T277 §4.3's orders 3 to 5 (by name or field, through a
+    spot's `places`, through its body): (spot, "log" or "body"), or (None, None)."""
+    if not code:
+        return None, None
+    ref = ctx.ref
+    place = ctx.names.place(code)
+    s = (ref.mining_spot(place) or ref.spot_by_places(place)) if place else None
+    if s:
+        return s, "log"
+    e = ctx.names.entry(code) or {}
+    s = ref.spot_by_body(e.get("body"), e.get("system"))
+    return (s, "body") if s else (None, None)
+
+
+def _best_here(ctx, place, n):
+    """The `n` ores with the best reported refinery bonus at a station's place: [(ore, bonus, date)],
+    the best first, then by name."""
+    out = []
+    for ore in ctx.ref.ore_names():
+        y = ctx.ref.yield_bonus(place, ore)
+        if y and isinstance(y[0], (int, float)) and not isinstance(y[0], bool) and _day(y[1]):
+            out.append((ore, y[0], y[1]))
+    out.sort(key=lambda r: (-r[1], r[0]))
+    return out[:n]
+
+
+def _place_ores(ctx, spot):
+    """The ores the Mining view shows at a spot with nothing picked and no plan (PLAN T277 §4.2 Q3,
+    §4.5): every ore of the place, the rarest tier first, within one tier by name A to Z, the ROC and
+    hand ores as ores with no tier (last). Also the order of "Rocks here" (round 5c, NP-R57)."""
+    ship = ctx.ref.spot_ores(spot)
+    others = [e[0] for e in ctx.ref.spot_mix(spot) if e[2] != "ship"]
+    tier = {o: (ctx.ref.ore_reading(o) or {}).get("tier") for o in ship}
+    return sorted(ship + others, key=lambda o: rarest_key(tier.get(o), o))
+
+
+def _rocks_line(names):
+    """"Rocks here: Quantainium, Bexalite, ... and 9 more" (round 5c, NP-R57): the first
+    MAX_ROCKS_NAMED names, " and N more" for every name not named; a name is never cut: past MAX_LINE
+    names leave from the end and are counted in N. None with no name."""
+    shown = list(names[:MAX_ROCKS_NAMED])
+    while shown:
+        more = len(names) - len(shown)
+        line = "Rocks here: %s" % ", ".join(shown) + (" and %d more" % more if more else "")
+        if len(line) <= MAX_LINE:
+            return line
+        shown.pop()
+    return None
+
+
+def _place_lines(ctx, spot, place, n):
+    """Lines about a place (Travel's arrival list, Now's digest; PLAN T277 §4.5): the rocks there (one
+    line per picked ore, else "Rocks here" in the Mining view's order, `_place_ores`), the refinery
+    bonuses there for the picked ores ("Refinery: "; else its three best, "Refinery best: "), each
+    dated, and what a terminal there pays for the picked ores' refined goods, dated by the sell row's
+    own date. `spot` an ores.json spot or None, `place` a station's place key or None. (lines, parts):
+    parts parallel to lines, None for a line of one piece. At most `n`."""
+    lines, parts = [], []
+    picked = [o["ore"] for o in _picked_ores(ctx)]
+    if spot:
+        mix = {e[0]: e[1] for e in ctx.ref.spot_mix(spot)}
+        if picked:
+            for ore in picked:
+                lines.append("%s: %s of rocks here" % (ore, _share_word(mix[ore])) if ore in mix
+                             else "%s: not in this spot's rock mix" % ore)
+        elif mix:
+            line = _rocks_line(_place_ores(ctx, spot))
+            if line:
+                lines.append(line)
+        parts.extend([None] * (len(lines) - len(parts)))
+    if place:
+        if picked:
+            figs = []
+            for ore in picked:
+                y = ctx.ref.yield_bonus(place, ore)
+                if y and isinstance(y[0], (int, float)) and not isinstance(y[0], bool):
+                    figs.append(("%s %s" % (ore, signed_percent(y[0])), _day(y[1])))
+        else:
+            figs = [("%s %s" % (o, signed_percent(b)), _day(d)) for o, b, d in _best_here(ctx, place, 3)]
+        line, pieces = _dated_line("Refinery: " if picked else "Refinery best: ", figs)
+        if line:
+            lines.append(line)
+            parts.append(pieces)
+        for ore in picked:
+            what = _refined(ctx, ore)
+            p = ctx.ref.price(what, place)
+            if p and isinstance(p.get("sell"), (int, float)) and _day(p.get("sell_date")):
+                lines.append("Buys %s at %s (%s)" % (_cut(what, MAX_NAME_TEXT), money(p["sell"]), _day(p["sell_date"])))
+                parts.append(None)
+    lines = [_cut(x, MAX_LINE) for x in lines[:n]]
+    return lines, parts[:n]
+
+
+def _card_found(ctx, ore, place, here):
+    """A card's `found` and `found_more` (PLAN T277 §4.5): where else the ore spawns, from the one
+    index (`RefData.ore_spots`, the larger share where a spot's mixes list it twice, NP-R52), the
+    effective place's body first, then its system, then the rest, each by share (then by name), at most
+    MAX_FOUND. Sent only when the ore is not in the place's mix or there is no place: else (None, 0)."""
+    if place and here:
+        return None, 0
+    info = ctx.ref.spot_info(place["spot"]) if place else None
+    body = (info or {}).get("body")
+    system = (place or {}).get("system")
+    rows = []
+    for spot, share, _mode, _rock in ctx.ref.ore_spots(ore):
+        if place and spot == place["spot"]:
+            continue
+        si = ctx.ref.spot_info(spot) or {}
+        group = 0 if body and si.get("body") == body else (1 if system and si.get("system") == system else 2)
+        rows.append((group, -share, str(si.get("name") or spot).casefold(), si.get("name") or spot, share))
+    rows.sort()
+    found = [{"name": _cut(r[3], MAX_NAME_TEXT), "share": _share_word(r[4])} for r in rows[:MAX_FOUND]]
+    return found, max(0, len(rows) - len(found))
+
+
+def _card_sell(ctx, ore, system):
+    """A card's `sell`: where the ore's refined good sells best, in the effective place's system when
+    it has a price there, else anywhere: {"price", "at", "date"}, or None (no price table, no dated
+    price). Crowd-reported (UEX), so dated. The first dated entry of `RefData.best_prices`, as Cargo's
+    `best` takes it, so the two agree on any table, an undated top row included (round 5c, lead, Dec 5)."""
+    what = _refined(ctx, ore)
+
+    def first_dated(sys_name):
+        return next((e for e in ctx.ref.best_prices(what, sys_name) if _day(e.get("date"))), None)
+    p = (first_dated(system) if system else None) or first_dated(None)
+    if not p:
+        return None
+    return {"price": money(p["sell"]), "at": _place_short(ctx, p["place"]), "date": _day(p["date"])}
+
+
+def _card_crafts(ctx, ore):
+    """A card's `crafts` (PLAN T277 §4.10, round 5): `RefData.crafts(ore, card=True)` and three keys
+    made here, the design's rows: `line` ("41 blueprints: ship components 22, ..."; "1 blueprint: ..."),
+    `quality` (`stats` without its first word "Quality"; `stats` whole when it does not start so) and
+    `most` (`top` without "Most: ", the same rule). Null with no crafting table or none for the ore."""
+    c = ctx.ref.crafts(ore, card=True)
+    if not isinstance(c, dict):
+        return None
+    word = "blueprint" if c.get("count") == "1" else "blueprints"
+    line = "%s %s" % (c.get("count"), word) + (": %s" % c["kinds"] if c.get("kinds") else "")
+
+    def without(text, head):
+        if not isinstance(text, str):
+            return None
+        return text[len(head):] if text.startswith(head) and len(text) > len(head) else text
+    return dict(c, line=_cut(line, MAX_LINE), quality=_cut(without(c.get("stats"), "Quality "), MAX_LINE) if c.get("stats") else None,
+                most=_cut(without(c.get("top"), "Most: "), MAX_LINE) if c.get("top") else None)
+
+
+def _ores_line(ctx, ores_from):
+    """Mining's `ores_line`, the line over the cards (PLAN T277 §4.5, round 5)."""
+    if ores_from == "picks":
+        t = _picked_time(_picks(ctx).get("ores_text"))
+        return "Your picks · %s" % t if t else "Your picks"
+    if ores_from == "spot":
+        return SPOT_LINE
+    if ores_from == "plan":
+        run = ctx.run
+        if run and run.get("targets"):
+            leg = _current_leg(ctx)
+            if run.get("legs") and leg is not None:
+                return _cut("Plan: %s, leg %d of %d" % (run["name"], leg["index"] + 1, len(run["legs"])), MAX_LINE)
+            return _cut("Plan: %s" % run["name"], MAX_LINE)
+        obj = planlib.current_objective(ctx.plan)
+        if obj and obj.get("title"):
+            return _cut("Plan: %s" % obj["title"], MAX_LINE)
+        return _cut("Plan: %s" % run["name"], MAX_LINE) if run else "Plan"
+    return None
+
+
+def _alike_anywhere(ctx, ores):
+    """`alike` with no place: the cards' ship ores' look-alikes anywhere (`RefData.ore_alikes`)."""
+    items = []
+    for ore in ores:
+        for rocks, other, scan in ctx.ref.ore_alikes(ore):
+            items.append("%s %s reads like %s at %d rocks" % (other, number(scan), ore, rocks))
+    if not items:
+        return "None within 1% anywhere."
+    return _cut("Within 1%% anywhere: %s." % "; ".join(items[:MAX_ALIKE]), MAX_LINE * 2)
+
+
 def mining_view(ctx):
     leg = _current_leg(ctx)
+    picks = _picks(ctx)
+    showing = picks.get("showing") if picks else None
+    # The place every lookup goes through (PLAN T277 §4.3); a spot the plan's leg names stays the view's
+    # spot, as before, even one the ore table lacks (its scan note says so).
+    place = effective_place(ctx)
+    spot = leg["spot"] if leg and leg.get("spot") else (place["spot"] if place else _spot(ctx, leg))
     targets = _targets(ctx)
-    spot = _spot(ctx, leg)
-    planned = bool(targets)
-    if not targets and spot:
-        # No plan names the targets (the Golem's seat chose this view): what spawns here, the
-        # most common first, with no quality rule.
-        targets = [{"ore": o, "min_quality": None, "skip_below": None} for o in ctx.ref.spot_ores(spot)]
+    picked = _picked_ores(ctx)
+    if showing == "picks" and picked:
+        # The picked ores, in the picked order, take and skip from each one's quality (worded already).
+        ores_from = "picks"
+        targets = [{"ore": o["ore"], "min_quality": o.get("min_quality"), "skip_below": None, "worded": True}
+                   for o in picked]
+    elif targets:
+        ores_from = "plan"
+    else:
+        targets = []
+        ores_from = None
+        if spot:
+            targets = [{"ore": o, "min_quality": None, "skip_below": None} for o in _place_ores(ctx, spot)]
+            ores_from = "spot" if targets else None
+    planned = ores_from == "plan"
     ref = ctx.ref.mining([t["ore"] for t in targets], spot)
     tmap = {norm(t["ore"]): t for t in targets}
     spot_name = ref["spot_name"] or (leg["to"] if leg else None)
+    here_mix = {e[0] for e in ctx.ref.spot_mix(spot)} if spot else set()
+    system = (place or {}).get("system")
     ores, alike = [], []
     for o in ref["ores"]:
         t = tmap.get(norm(o["ore"]), {})
         take = t.get("min_quality")
         skip = t.get("skip_below") if t.get("skip_below") is not None else take
-        reads = []
-        for i, r in enumerate(o.get("reads") or []):
-            reads.append({"rocks": r["rocks"], "rocks_text": "%d rocks" % r["rocks"], "scan": number(r["scan"]),
-                          "chance": r["chance"], "chance_text": "%d%%" % round((r["chance"] or 0) * 100),
-                          "top": i == 0})
-            for a in r["alike_here"]:
-                alike.append({"ore": o["ore"], "alike": a["ore"], "scan": number(a["scan"]), "rocks": r["rocks"]})
-        tier = o.get("tier")
-        if o.get("share") is not None:
-            tier_text = "%s · %d%% of rocks here" % (tier, round(o["share"] * 100))
-        elif ref["spot_known"]:
-            tier_text = "%s · not in this spot's rock mix" % tier if tier else "Not in this spot's rock mix"
+        if t.get("worded"):
+            take_text, skip_text = ("%s+" % take if take else None), (take or None)
         else:
-            tier_text = tier
+            take_text = "%s+" % number(take) if take is not None else None
+            skip_text = number(skip) if skip is not None else None
+        reading = _guard(lambda: ctx.ref.ore_reading(o["ore"])) or {}
+        mode = reading.get("mode")
+        reads = []
+        if mode in TIER_DEPOSIT:
+            # A hand or ROC ore: one reading, each deposit's signature, no cluster figures (NP-R13).
+            sig = reading.get("signature")
+            if sig is not None:
+                reads.append({"rocks": None, "rocks_text": "each deposit", "scan": number(sig),
+                              "chance": None, "chance_text": None, "top": True})
+            tier_text = TIER_DEPOSIT[mode]
+        else:
+            for i, r in enumerate(o.get("reads") or []):
+                reads.append({"rocks": r["rocks"], "rocks_text": "%d rocks" % r["rocks"], "scan": number(r["scan"]),
+                              "chance": r["chance"], "chance_text": "%d%%" % round((r["chance"] or 0) * 100),
+                              "top": i == 0})
+                for a in r["alike_here"]:
+                    alike.append({"ore": o["ore"], "alike": a["ore"], "scan": number(a["scan"]), "rocks": r["rocks"]})
+            tier = o.get("tier")
+            if o.get("share") is not None:
+                tier_text = "%s · %d%% of rocks here" % (tier, round(o["share"] * 100))
+            elif ref["spot_known"]:
+                tier_text = "%s · not in this spot's rock mix" % tier if tier else "Not in this spot's rock mix"
+            else:
+                tier_text = tier
+        found, found_more = _guard(lambda: _card_found(ctx, o["ore"], place, o["ore"] in here_mix), (None, 0))
         ores.append({"name": o["ore"], "known": o.get("known", False), "tier_text": tier_text,
-                     "take": "%s+" % number(take) if take is not None else None,
-                     "skip": number(skip) if skip is not None else None, "reads": reads[:4]})
+                     "take": take_text, "skip": skip_text, "reads": reads[:4],
+                     "mode": MODE_CARD.get(mode),
+                     "found": found, "found_more": found_more,
+                     "sell": _guard(lambda: _card_sell(ctx, o["ore"], system)),
+                     "crafts": _guard(lambda: _card_crafts(ctx, o["ore"]))})
+    ship_names = [c["name"] for c in ores if c["mode"] not in ("ROC", "Hand")]
     if not ores:
         alike_text = None
     elif alike:
@@ -876,13 +1259,17 @@ def mining_view(ctx):
             "%s %s reads like %s at %d rocks" % (a["alike"], a["scan"], a["ore"], a["rocks"]) for a in alike[:4])
     elif ref["spot_known"]:
         alike_text = "None within 1%% at %s." % spot_name
+    elif spot is None:
+        alike_text = _guard(lambda: _alike_anywhere(ctx, ship_names))
     else:
         alike_text = "Spot not in the ore table: look-alikes unknown."
     # The scan readings list, its foot and its note, each made in a guard of its own: a fault in
-    # one costs that part only, not the view (board replaces a model that raises).
+    # one costs that part only, not the view (board replaces a model that raises). The marked rows:
+    # the picked ores with picks showing, the plan's targets with the plan's.
+    marked = [o["name"] for o in ores] if ores_from in ("picks", "plan") else []
     scan = scan_note = None
     try:
-        scan = _mining_scan(ctx, spot, [o["name"] for o in ores] if planned else [])
+        scan = _mining_scan(ctx, spot, marked)
     except Exception:
         scan = None
     if scan:
@@ -890,6 +1277,10 @@ def mining_view(ctx):
             scan["foot"] = _mining_foot(ctx, spot)
         except Exception:
             scan["foot"] = None
+        hit = any(r["target"] for g in scan["groups"] for r in g["rows"])
+        scan["target_word"] = ("picked" if ores_from == "picks" else "plan target") if hit else None
+    elif ores and spot is None:
+        scan_note = SCAN_NOTE_NO_PLACE if ctx.ref.has_ores() else SCAN_NOTE_NO_TABLE
     elif ores and not ref["spot_known"]:
         scan_note = SCAN_NOTE if ctx.ref.has_ores() else SCAN_NOTE_NO_TABLE
     body = None
@@ -900,26 +1291,32 @@ def mining_view(ctx):
             if e:
                 break
         body = e.get("body")
-    where = ", ".join(x for x in (spot_name, body) if x)
+    # §4.3's words only when the view shows the effective place's spot (round 5c): a leg's own spot
+    # keeps the head of before, whatever pick stands.
+    where = (_place_where(place) if place and spot == place["spot"] else None) or \
+        ", ".join(x for x in (spot_name, body) if x)
     if ctx.run:
         where = (where + " · " if where else "") + "plan: %s" % ctx.run["name"]
     return {"view": "mining",
             "where": where or None,
             "spot": spot, "spot_known": ref["spot_known"],
-            "ores_from": "plan" if planned else ("spot" if ores else None),
+            "ores_from": ores_from,
+            "ores_line": _ores_line(ctx, ores_from) if ores else None,
             "ores": ores,
-            "goal": materials_block(ctx, [t["ore"] for t in targets]) if planned else materials_block(ctx),
+            "goal": materials_block(ctx, [t["ore"] for t in targets]) if planned else (
+                None if ores_from == "picks" else materials_block(ctx)),
             "alike": alike_text,
             "scan": scan,
             "scan_note": scan_note,
-            "refine": _refine_rows(ctx, [o["name"] for o in ores]),
+            "refine": _refine_rows(ctx, [o["name"] for o in ores], system),
             "contract": _contract_of_view(ctx, "mining"),
             "controls": controls(ctx, "mining")}
 
 
-def _refine_rows(ctx, ores):
+def _refine_rows(ctx, ores, system=None):
     """Where to refine each ore with the bonus: the plan's refinery legs first, else the best
-    station the yield table knows."""
+    station the yield table knows, in `system` (the effective place's, PLAN T277 §4.5) when it has a
+    report there, else anywhere."""
     if not ores:
         return None
     method = _method(ctx, None)
@@ -938,7 +1335,7 @@ def _refine_rows(ctx, ores):
             if found:
                 break
         if found is None:
-            b = ctx.ref.best_refinery(ore)
+            b = (ctx.ref.best_refinery(ore, system=system) if system else None) or ctx.ref.best_refinery(ore)
             found = (b[0], b[2], b[3]) if b else None
         if found:
             rows.append({"ore": ore, "at": ctx.names.place_name(found[0]) or found[0],
@@ -999,18 +1396,63 @@ def salvage_view(ctx):
         sell = {"title": "Sell at %s" % (ctx.names.place_name(place) if place else sv["sell_at"]), "rows": rows,
                 "foot": "aUEC per SCU · UEX, %s" % _date_words(max(dates)) if dates else None}
     leg = _current_leg(ctx)
+    # The scan list's spot and the head (PLAN T277 §4.3, round 5c, "A view's spot and its head";
+    # NP-R43): the plan leg's own spot, else the effective place's, else none. `where` stays as before
+    # but for a place picked by hand (always named, "Lyria · place picked by hand", also when the
+    # salvage table has no list for it) and a place through its body when the table has that spot's
+    # own list ("Near Yela").
+    where = (leg or {}).get("to") or _here_name(ctx)
+    if leg and leg.get("spot"):
+        spot = leg["spot"]
+    else:
+        place = _guard(lambda: effective_place(ctx))
+        spot = place["spot"] if place else None
+        if place and place["from"] == "pick":
+            where = _place_where(place) or where
+        elif place and place["from"] == "body":
+            listed = _guard(lambda: ctx.ref.salvage_scan(place["spot"]))
+            if listed and listed.get("here"):
+                where = _place_where(place) or where
     try:                                       # its own guard: a fault here costs the list only
-        scan = _salvage_scan(ctx, _spot(ctx, leg))
+        scan = _salvage_scan(ctx, spot)
     except Exception:
         scan = None
+    if sell is None:
+        sell = _guard(lambda: _salvage_sell(ctx))
     return {"view": "salvage",
-            "where": (leg or {}).get("to") or _here_name(ctx),
+            "where": where,
             "goal": g, "hold": hold,
             "next": sv.get("next") or (leg or {}).get("do"),
             "scan": scan,
             "contract": _contract_of_view(ctx, "salvage"),
             "sell": sell,
             "controls": controls(ctx, "salvage")}
+
+
+def _salvage_sell(ctx):
+    """Salvage's `sell` when the plan gives none (PLAN T277 §4.5, round 5): Recycled Material
+    Composite and Construction Materials, each at its best dated price in the effective place's system
+    ("best in Stanton"), else anywhere ("best anywhere", also when the system has no price for
+    either), the date before the place in each line. The three keys the view had stay, `rows` empty.
+    None with no price table or no price."""
+    if not ctx.ref.prices_available():
+        return None
+    system = (effective_place(ctx) or {}).get("system")
+
+    def lines(sys_name):
+        out = []
+        for what in SALVAGE_GOODS:
+            p = ctx.ref.best_price(what, sys_name)
+            if p and _day(p.get("date")):
+                out.append(_cut("%s %s (%s) at %s" % (what, money(p["sell"]), _day(p["date"]),
+                                                      _place_short(ctx, p["place"])), MAX_LINE))
+        return out
+    got = lines(system) if system else []
+    asof = "best in %s" % _cut(system, MAX_NAME_TEXT) if got else "best anywhere"
+    got = got or lines(None)
+    if not got:
+        return None
+    return {"title": "Sell", "asof": asof, "lines": got, "rows": [], "foot": None}
 
 
 def _date_words(d):
@@ -1164,7 +1606,7 @@ def _trade_block(ctx):
     tr = ((ctx.run or {}).get("trade") or {}) if ctx.run else {}
     if buy is None and not tr.get("commodity"):
         return None
-    out = {"bought": None, "sell": None}
+    out = {"bought": None, "sell": None, "best": None}
     if buy is not None:
         info = st.shop_info(buy)
         what = buy.get("commodity") or tr.get("commodity") or "a commodity"
@@ -1187,7 +1629,23 @@ def _trade_block(ctx):
         if p and p.get("sell") is not None:
             parts.append("UEX %s/SCU on %s" % (money(p["sell"]), _date_words(p["date"])))
         out["sell"] = ": ".join([parts[0], ", ".join(parts[1:])]) + "." if len(parts) > 1 else parts[0] + "."
+    if buy is not None and buy.get("commodity"):
+        out["best"] = _guard(lambda: _trade_best(ctx, buy))
     return out
+
+
+def _trade_best(ctx, buy):
+    """Where the commodity the log saw bought sells best (PLAN T277 §4.5; round 5c, NP-R55): the first
+    MAX_BEST entries of `RefData.best_prices` that have a date (each place's best row; the best price
+    first, ties the newer, then the place's key), each {"at", "price", "date", "gain"}: `gain` the
+    bought quantity times the price less the buy price, when the log gave both, else None. None with
+    no dated price."""
+    rows = [e for e in ctx.ref.best_prices(buy["commodity"]) if _day(e.get("date"))][:MAX_BEST]
+    amount, cost = buy.get("scu"), buy.get("per_scu")
+    out = [{"at": _place_short(ctx, e["place"]), "price": money(e["sell"]), "date": _day(e["date"]),
+            "gain": _signed_money(amount * (e["sell"] - cost)) if amount and cost is not None else None}
+           for e in rows]
+    return out or None
 
 
 def _signed_money(x):
@@ -1231,6 +1689,13 @@ def refinery_view(ctx):
         y = ctx.ref.yield_bonus(here, ore) if here else None
         refine.append({"ore": ore, "bonus": signed_percent(y[0]) if y else None, "positive": bool(y and y[0] > 0),
                        "date": y[1] if y else None})
+    refine_from = "plan" if refine else None
+    if not refine:
+        # No refine list from the plan (PLAN T277 §4.5): the picked ores, else the best bonuses here;
+        # each row's bonus here dated, and `better` where to go (its own guard).
+        got = _guard(lambda: _refine_unplanned(ctx, here))
+        if got:
+            refine, refine_from = got
     for ore in leave_list:
         b = None
         for g in (ctx.run or {}).get("legs") or []:
@@ -1255,9 +1720,43 @@ def refinery_view(ctx):
             "station": {"name": name, "short": ctx.names.place_short(here) if here else None},
             "method": {"name": method["name"], "detail": method.get("detail")},
             "refine": refine, "leave": leave,
+            "refine_from": refine_from,
             "timers": timers, "done_here": done[-5:],
             "sold_ore": sold,
             "note": (leg or {}).get("do")}
+
+
+def _better(ctx, ore, here, mine, system):
+    """Where an ore refines better than here (PLAN T277 §4.5): another station in `system`, else
+    anywhere, with a bonus 2 points or more above `mine` (any, with no report here): {"at", "bonus",
+    "date"}, or None."""
+    for b in ((ctx.ref.best_refinery(ore, system=system) if system else None), ctx.ref.best_refinery(ore)):
+        if b and b[0] != here and isinstance(b[2], (int, float)) and _day(b[3]) and (mine is None or b[2] >= mine + 2):
+            return {"at": _place_short(ctx, b[0], b[1]), "bonus": signed_percent(b[2]), "date": _day(b[3])}
+    return None
+
+
+def _refine_unplanned(ctx, here):
+    """Refinery's rows with no refine list from the plan: the picked ores ("picks"), else the
+    MAX_PLACE_ROWS best bonuses here ("place"). A row {"ore", "bonus", "date", "positive", "better"}:
+    the bonus here with its report's date (both null with no report here), `better` from `_better`.
+    (rows, refine_from), or None with no row."""
+    place = effective_place(ctx)
+    system = (place or {}).get("system")
+    picked = [o["ore"] for o in _picked_ores(ctx)]
+    rows = []
+    if picked:
+        for ore in picked:
+            y = ctx.ref.yield_bonus(here, ore) if here else None
+            mine = y[0] if y and isinstance(y[0], (int, float)) and _day(y[1]) else None
+            rows.append({"ore": ore, "bonus": signed_percent(mine) if mine is not None else None,
+                         "date": _day(y[1]) if mine is not None else None, "positive": bool(mine and mine > 0),
+                         "better": _better(ctx, ore, here, mine, system)})
+        return rows, "picks"
+    for ore, bonus, date in (_best_here(ctx, here, MAX_PLACE_ROWS) if here else []):
+        rows.append({"ore": ore, "bonus": signed_percent(bonus), "date": _day(date), "positive": bonus > 0,
+                     "better": _better(ctx, ore, here, bonus, system)})
+    return (rows, "place") if rows else None
 
 
 def selling_view(ctx):
@@ -1277,6 +1776,7 @@ def selling_view(ctx):
         rows.append({"what": x["what"], "scu": scu(x["scu"]), "quality": number(x["quality"]) if x.get("quality") is not None else None,
                      "price": money(x["price"]) if x.get("price") is not None else None,
                      "uex": money(p["sell"]) if p and p.get("sell") is not None else None,
+                     "uex_date": _day(p.get("sell_date")) if p and p.get("sell") is not None else None,
                      "value": money(value) if value else None, "note": x.get("note")})
     sold, as_logged = [], []
     for r in st.trade:
@@ -1292,14 +1792,75 @@ def selling_view(ctx):
                 q = "%s SCU of %s" % (scu(r["scu"]), what) if r.get("scu") is not None else what
             sold.append({"text": "Sold %s for %s aUEC" % (q, money(r["price"])), "time": ctx.when(r["t"])})
             as_logged.append(logged)
+    rows_from = "plan" if rows else None
+    if not rows and (here or _picked_ores(ctx)):
+        # No plan rows here (PLAN T277 §4.5; round 5c, NP-R58: with picks also when no place is known)
+        got = _guard(lambda: _sell_unplanned(ctx, here))
+        if got:
+            rows, rows_from = got
     return {"view": "selling",
             "where": ctx.names.place_name(here) if here else None,
             "rows": rows,
+            "rows_from": rows_from,
+            "prices_note": _guard(lambda: None if ctx.ref.prices_available() else PRICES_NOTE),
             "total": "%s aUEC" % money(total) if total else None,
             "sold": sold[-6:],
             "prices_from": "UEX, %s" % _date_words(max(dates)) if dates else None,
             # the note only with a line shown that gives its number as logged
             "unverified": [UNVERIFIED["sell_scu"]] if any(as_logged[-6:]) else []}
+
+
+def _has_quality(ctx, what):
+    """Whether a commodity has a quality (review T340 S4): an ore, or an ore's refined material, by
+    the ore table's names (" (Ore)" / " (Raw)" taken off as the price table's names carry them). A
+    good such as a gift has none, and the user's low-lot note does not go on its row."""
+    if not isinstance(what, str):
+        return False
+    key = norm(re.sub(r"\s*\((ore|raw)\)$", "", what.strip(), flags=re.IGNORECASE))
+    for ore in ctx.ref.ore_names():
+        if norm(ore) == key or norm((ctx.ref.ore_reading(ore) or {}).get("refined") or "") == key:
+            return True
+    return False
+
+
+def _sell_row(ctx, what, here, system, note=True):
+    """A Selling row with no plan (PLAN T277 §4.5): what a terminal here pays (`uex`, dated by the
+    sell row's own date, `RefData.price`'s `sell_date`: round 5c, NP-R56), where it sells best
+    (`best`: in `system` when priced there, else anywhere), and the note on a row a terminal here buys
+    for a good that has a quality (`_has_quality`). Nobody knows what is held: `scu`, `quality`,
+    `price`, `value` null. `here` None: `uex`, `uex_date` and `note` null."""
+    p = ctx.ref.price(what, here) if here else None
+    uex = p["sell"] if p and isinstance(p.get("sell"), (int, float)) and _day(p.get("sell_date")) else None
+    b = (ctx.ref.best_price(what, system) if system else None) or ctx.ref.best_price(what)
+    best = {"price": money(b["sell"]), "at": _place_short(ctx, b["place"]), "date": _day(b["date"])} \
+        if b and _day(b.get("date")) else None
+    return {"what": _cut(what, MAX_NAME_TEXT), "scu": None, "quality": None, "price": None,
+            "uex": money(uex) if uex is not None else None,
+            "uex_date": _day(p["sell_date"]) if uex is not None else None,
+            "value": None, "best": best,
+            "note": FLAT_NOTE if uex is not None and note and _has_quality(ctx, what) else None}
+
+
+def _sell_unplanned(ctx, here):
+    """Selling's rows with no plan rows here: the picked ores' refined goods ("picks"; with no place
+    known too, round 5c, NP-R58: then `uex`, `uex_date` and `note` null), else what this terminal pays
+    most for, the first MAX_PLACE_ROWS dated entries of `RefData.pays_most` ("place"). (rows,
+    rows_from) or None with no row."""
+    system = (effective_place(ctx) or {}).get("system")
+    picked = [o["ore"] for o in _picked_ores(ctx)]
+    if picked:
+        rows, seen = [], set()
+        for ore in picked:
+            what = _refined(ctx, ore)
+            if what not in seen:
+                seen.add(what)
+                rows.append(_sell_row(ctx, what, here, system))
+        return rows, "picks"
+    if not here or not ctx.ref.prices_available():
+        return None
+    pays = [e["commodity"] for e in ctx.ref.pays_most(here) if _day(e.get("date"))][:MAX_PLACE_ROWS]
+    rows = [_sell_row(ctx, name, here, system) for name in pays]
+    return (rows, "place") if rows else None
 
 
 ROLE = {"AB6": "stick base", "MTQ": "throttle"}
@@ -1414,6 +1975,9 @@ def idle_view(ctx):
                 ships.append(n)
         if ships:
             lists.append({"label": "Ships", "text": ", ".join(ships[:6]), "ok": False})
+    picked = _guard(lambda: _idle_picked(ctx))           # PLAN T277 §4.5: absent when nothing is picked
+    if picked:
+        lists.append({"label": "Picked", "text": picked, "ok": False})
     waiting = [t for t in ctx.timers if t["state"] in ("ready", "done")]
     if waiting:
         lists.append({"label": "Waiting", "ok": True, "text": "; ".join(
@@ -1429,6 +1993,19 @@ def idle_view(ctx):
             "next": nxt,
             "notes": list((ctx.plan or {}).get("preflight") or []),
             "lists": lists}
+
+
+def _idle_picked(ctx):
+    """Idle's "Picked" line (PLAN T277 §4.5): "Laranite 600+, Titanium · place: Lyria (picked Nov 30,
+    4:04 PM)", or "Place: Lyria (...)" alone; None when no ore is picked and no place pick stands."""
+    p = _now_picked(ctx)
+    if not p:
+        return None
+    if p["ores"] and p["place"]:
+        # The ores give way, not the place's time (review T340 S2): the place part is bounded already.
+        rest = " · place%s" % p["place"][len("Place"):]
+        return _cut(p["ores"], max(1, MAX_LINE - len(rest))) + rest
+    return p["ores"] or p["place"]
 
 
 def reference_view(ctx, mode="flight", auto="now"):

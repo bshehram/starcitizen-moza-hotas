@@ -455,8 +455,7 @@ class PlaceDropTest(unittest.TestCase):
                 out = board.build(log.st, None, user_with([("Gold", None)], place=place), log.t + 5)
                 b = out["picks"]
                 self.assertEqual((b["place_dropped"], b["ores"], b["left_out"]), (False, [], 0))
-                if spots != 5:                           # `in` on a number raises in RefData.mining_spot
-                    self.assertNotIn("picks", " ".join(out["problems"]), "the picks block was built")
+                self.assertNotIn("picks", " ".join(out["problems"]), "the picks block was built")
                 self.assertEqual(b["place"], None, "a pick no table judged is kept, and not shown")
 
 

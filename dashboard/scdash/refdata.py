@@ -275,12 +275,36 @@ def _system_key(x):
     return norm(x) if isinstance(x, str) and len(x) <= MAX_LOOKUP else ""
 
 
+def _sell_row_ok(r):
+    """A price row ("R", place, buy, sell, date) that pays for its commodity, as `best_price` has
+    counted one since stage P2: its place a text, its `sell` a number (not a bool) above 0 and finite
+    (0 < x < inf: no NaN either). Anything of another shape is not (stage P3's fix round, NP-R55)."""
+    return isinstance(r, tuple) and len(r) >= 5 and isinstance(r[1], str) and \
+        isinstance(r[3], (int, float)) and not isinstance(r[3], bool) and 0 < r[3] < float("inf")
+
+
+def _row_day(r):
+    """A price row's date as the lookups compare it: the text, else "" (no date sorts oldest)."""
+    return r[4] if isinstance(r[4], str) else ""
+
+
 # -- the one index of where an ore spawns (PLAN T277 §4.4, round 5b: RefData._pick_index and its lookups)
 
 SPAWN_MODES = ("ship", "vehicle", "hand")  # a spot's rock lists the index reads, in the order an ore's mode is chosen
 ORE_KEY_CHARS = 40                 # an ore's name: the key POST /api/picks/ores takes back, so never cut
 SPOT_KEY_CHARS = 60                # a spot's key: the key POST /api/picks/place takes back, so never cut
 READING_MAX = 10 ** 9              # a signature, a scan reading, a count of rocks: a whole number up to this
+
+
+TIER_ORDER = ("Legendary", "Epic", "Rare", "Uncommon", "Common")   # the rarest first (PLAN T277 §4.2, Q3)
+
+
+def rarest_key(tier, name):
+    """The sort key of a place's ores (PLAN T277 §4.2, Q3; round 4): by tier, the rarest first, an ore
+    with no tier (or one not in TIER_ORDER) last; within one tier by name A to Z (the share plays no
+    part). `name` a text."""
+    rank = TIER_ORDER.index(tier) if tier in TIER_ORDER else len(TIER_ORDER)
+    return rank, name.casefold(), name
 
 
 def _key_ok(k, n):
@@ -293,6 +317,13 @@ def _reading(x):
     """A signature, a scan reading or a count of rocks that can be worded: a whole number (not a bool)
     from 1 to READING_MAX, else None (a damaged table's 10**400 does not go through a float)."""
     return x if isinstance(x, int) and not isinstance(x, bool) and 0 < x <= READING_MAX else None
+
+
+def _chance_ok(x):
+    """A cluster size's chance that can be worded as a share: a number (not a bool) from 0 to 1 (stage
+    P3's fix round, review T340 F1: a chance of 1e307 made the Mining card's percent raise, 10**400 gave
+    300 digits, 2.0 read "200%")."""
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and 0 <= x <= 1
 
 
 def _spawn_row(r):
@@ -320,7 +351,7 @@ def _top_size(rock):
     """(scan, rocks) of a ship rock's most likely cluster: in its first cluster preset (the rock's own),
     the size with the highest chance, the fewest rocks on a tie; None without one. A size is the slim
     ("Z", rocks, chance, scan, lookalikes); one whose rocks or scan is not `_reading`'s, or whose chance
-    is not a finite number from 0, is passed over."""
+    is not a number from 0 to 1 (`_chance_ok`), is passed over."""
     clusters = rock.get("clusters")
     first = clusters[0] if isinstance(clusters, list) and clusters else None
     sizes = first.get("sizes") if isinstance(first, dict) else None
@@ -329,8 +360,7 @@ def _top_size(rock):
         if not (isinstance(z, tuple) and len(z) >= 4 and z[0] == "Z"):
             continue
         n, chance, scan = _reading(z[1]), z[2], _reading(z[3])
-        if n is None or scan is None or isinstance(chance, bool) or not isinstance(chance, (int, float)) \
-                or not 0 <= chance < float("inf"):
+        if n is None or scan is None or not _chance_ok(chance):
             continue
         if best is None or (chance, -n) > (best[0], -best[1]):
             best = (chance, n, scan)
@@ -766,8 +796,11 @@ class RefData:
 
     def price(self, commodity, place):
         """What a terminal at `place` pays (`sell`) and charges (`buy`) per SCU for a commodity,
-        with the date of the row: {'sell', 'buy', 'date'}, or None. Crowd-reported (UEX), so
-        always shown with its date. Several terminals at one place: the best of each."""
+        with the date of the row: {'sell', 'buy', 'date', 'sell_date', 'buy_date'}, or None.
+        Crowd-reported (UEX), so always shown with its date. Several terminals at one place: the best
+        of each. `date` is the newer of the two rows' dates; `sell_date` and `buy_date` (stage P3's fix
+        round, PLAN T277 NP-R56) are each the date of the row its figure was read from (where several
+        rows give that figure, the newest of their dates), None with no figure or no date."""
         name = self.commodity_name(commodity)
         if not name or not place:
             return None
@@ -779,33 +812,71 @@ class RefData:
         sell = max(sells, key=lambda r: r[3]) if sells else None
         buy = min(buys, key=lambda r: r[2]) if buys else None
         dates = [r[4] for r in (sell, buy) if r is not None and r[4]]
-        return {"commodity": name, "sell": sell[3] if sell else None, "buy": buy[2] if buy else None,
-                "date": max(dates) if dates else None}
 
-    def best_price(self, commodity, system=None):
-        """Where a commodity sells best (plan T277 §4.4, stage P2): the row that pays the most per SCU
-        (`sell`, a finite number above 0), anywhere, or only at places in `system` (each row's place is put in a system by the
-        price table's terminals; a place no terminal names is in no system; matched as `norm()`
-        matches names). {"commodity", "place", "system", "sell", "date"}, or None (no table, no such
-        commodity, nothing paid there). Ties: the newer row, then the place's key A to Z. Crowd-reported
-        (UEX), so always shown with its date, the row's own."""
+        def own_date(chosen, i):
+            if chosen is None:
+                return None
+            same = [r[4] for r in rows if r[i] is not None and r[i] == chosen[i] and isinstance(r[4], str) and r[4]]
+            return max(same) if same else None
+        return {"commodity": name, "sell": sell[3] if sell else None, "buy": buy[2] if buy else None,
+                "date": max(dates) if dates else None, "sell_date": own_date(sell, 3), "buy_date": own_date(buy, 2)}
+
+    def best_prices(self, commodity, system=None):
+        """Every place that pays for a commodity (PLAN T277 §4.5, round 5c, NP-R55; stage P3's fix
+        round): a tuple of {"commodity", "place", "system", "sell", "date"}, one for each place, that
+        place's row with the highest `sell` (among equal, the newer date), the highest `sell` first,
+        ties the newer date, then the place's key A to Z. A row counts when its `sell` is a finite
+        number above 0 and its place a text, anywhere or only at places in `system` (each row's place
+        is put in a system by the price table's terminals; a place no terminal names is in no system;
+        matched as `norm()` matches names); a row with no date counts, with `date` None. () with no
+        table, no such commodity, a system that is not a name, or nothing paid. Never raises on a
+        damaged table: a row of another shape is skipped. Crowd-reported (UEX), so dated."""
         name = self.commodity_name(commodity)
         want = _system_key(system)
         if not name or want == "":
-            return None
-        rows = self._price_table().get(name, ())
+            return ()
         systems = self._price_systems or {}
+        best = {}
+        for r in self._price_table().get(name, ()):
+            if not _sell_row_ok(r) or (want is not None and _system_key(systems.get(r[1])) != want):
+                continue
+            if r[1] not in best or (r[3], _row_day(r)) > (best[r[1]][3], _row_day(best[r[1]])):
+                best[r[1]] = r
+        rows = sorted(best.values(), key=lambda r: r[1])
+        rows.sort(key=_row_day, reverse=True)
+        rows.sort(key=lambda r: r[3], reverse=True)
+        return tuple({"commodity": name, "place": r[1], "system": systems.get(r[1]), "sell": r[3],
+                      "date": _row_day(r) or None} for r in rows)
 
-        def day(r):
-            return r[4] if isinstance(r[4], str) else ""
-        rows = [r for r in rows if r[3] is not None and 0 < r[3] < float("inf") and isinstance(r[1], str)
-                and (want is None or _system_key(systems.get(r[1])) == want)]    # 0 < x < inf: no NaN either
-        if not rows:
-            return None
-        top = max((r[3], day(r)) for r in rows)
-        r = min((x for x in rows if (x[3], day(x)) == top), key=lambda x: x[1])
-        return {"commodity": name, "place": r[1], "system": systems.get(r[1]), "sell": r[3],
-                "date": day(r) or None}
+    def best_price(self, commodity, system=None):
+        """Where a commodity sells best (plan T277 §4.4, stage P2): the first entry of `best_prices`
+        (since stage P3's fix round, NP-R55, so the two cannot differ): the row that pays the most per
+        SCU (`sell`, a finite number above 0), anywhere or only at places in `system`.
+        {"commodity", "place", "system", "sell", "date"}, or None (no table, no such commodity, nothing
+        paid there). Ties: the newer row, then the place's key A to Z. Crowd-reported (UEX), so always
+        shown with its date, the row's own."""
+        found = self.best_prices(commodity, system)
+        return found[0] if found else None
+
+    def pays_most(self, place):
+        """What a terminal at `place` pays most for (PLAN T277 §4.5, round 5c, NP-R55; stage P3's fix
+        round): a tuple of {"commodity", "sell", "date"}, one for each commodity the place pays for,
+        its row there with the highest `sell` (among equal, the newer date; a row counts as in
+        `best_prices`), the highest `sell` first, ties by the commodity's name A to Z. () for no
+        place, no table, nothing paid. Never raises on a damaged table."""
+        if not isinstance(place, str) or not place:
+            return ()
+        out = []
+        for name, rows in self._price_table().items():
+            top = None
+            for r in rows if isinstance(rows, tuple) else ():
+                if _sell_row_ok(r) and r[1] == place and (top is None or (r[3], _row_day(r)) > (top[3], _row_day(top))):
+                    top = r
+            if top is not None:
+                out.append({"commodity": name, "sell": top[3], "date": _row_day(top) or None})
+        out.sort(key=lambda e: (str(e["commodity"]).casefold(), str(e["commodity"])))
+        out.sort(key=lambda e: e["sell"], reverse=True)
+        return tuple(out)
 
     # -- ores --------------------------------------------------------------------------------
 
@@ -813,9 +884,12 @@ class RefData:
         if self._ores is None:
             data = _load(self.folder / "ores.json", _ores_hook)
             ok = isinstance(data, dict)
+            # A part that is not an object (a number, a text, a list, true, null) reads as {} (PLAN
+            # T277 §4.7, NP-R44): then no lookup meets a shape it cannot read, and none raises.
+            ores, spots = (data.get("ores"), data.get("spots")) if ok else (None, None)
             systems = data.get("systems") if ok else None              # stage PG: each system's planets
-            self._ores = {"ores": (data or {}).get("ores") or {} if ok else {},
-                          "spots": (data or {}).get("spots") or {} if ok else {},
+            self._ores = {"ores": ores if isinstance(ores, dict) else {},
+                          "spots": spots if isinstance(spots, dict) else {},
                           "systems": systems if isinstance(systems, dict) else {}}
             self._note("ores", ok)
         return self._ores
@@ -851,23 +925,34 @@ class RefData:
                 out.append({"ore": ore, "known": False})
                 continue
             rock_name, share = mix.get(ore, (None, None))
-            rocks = o.get("rocks") or {}
-            rock = rocks.get(rock_name) if rock_name else None
-            if rock is None:                     # not at this spot: the asteroid rock, else any ship rock
-                rock = next((r for r in rocks.values() if isinstance(r, dict) and r.get("mode") == "ship"
-                             and r.get("setting") == "asteroid"), None) or \
-                    next((r for r in rocks.values() if isinstance(r, dict) and r.get("mode") == "ship"), None)
+            # A damaged table (stage P3, P2's review): `rocks` that is not an object reads as none, and a
+            # size whose rocks or scan is not a whole number from 1 to READING_MAX (`_reading`), or whose
+            # chance is not a number from 0 to 1 (`_chance_ok`), is passed over, as `_top_size` does: no
+            # view meets a 10**400 or a 1e307 it cannot word.
+            rocks = o.get("rocks") if isinstance(o.get("rocks"), dict) else {}
+            rock = rocks.get(rock_name) if isinstance(rock_name, str) else None
+            if not isinstance(rock, dict):       # not at this spot: the asteroid rock, else any ship rock
+                rock = _ship_rock(rocks)
             reads = []
-            for cl in (rock or {}).get("clusters") or []:
-                for z in (cl.get("sizes") if isinstance(cl, dict) else None) or []:
-                    if isinstance(z, tuple) and z[0] == "Z":
-                        alike = [{"ore": a[1], "scan": a[2]} for a in z[4] if spot and spot in a[3]]
-                        reads.append({"rocks": z[1], "chance": z[2], "scan": z[3], "alike_here": alike})
+            clusters = (rock or {}).get("clusters")
+            for cl in clusters if isinstance(clusters, list) else ():
+                sizes = cl.get("sizes") if isinstance(cl, dict) else None
+                for z in sizes if isinstance(sizes, list) else ():
+                    if not (isinstance(z, tuple) and len(z) >= 5 and z[0] == "Z"):
+                        continue
+                    n, chance, scan = _reading(z[1]), z[2], _reading(z[3])
+                    if n is None or scan is None or not _chance_ok(chance):
+                        continue
+                    alike = [{"ore": a[1], "scan": _reading(a[2])} for a in z[4] if isinstance(a, tuple)
+                             and len(a) >= 4 and isinstance(a[1], str) and _reading(a[2]) is not None
+                             and spot and isinstance(a[3], tuple) and spot in a[3]]
+                    reads.append({"rocks": n, "chance": chance, "scan": scan, "alike_here": alike})
                 break                            # the first cluster preset is the rock's own
             q = o.get("quality") if isinstance(o.get("quality"), dict) else {}
-            out.append({"ore": ore, "known": True, "tier": o.get("tier"), "share": share,
-                        "here": share is not None, "reads": reads,
-                        "values": [v for v in q.get("values") or [] if isinstance(v, (int, float))]})
+            values = q.get("values") if isinstance(q.get("values"), list) else []
+            out.append({"ore": ore, "known": True, "tier": o.get("tier") if isinstance(o.get("tier"), str) else None,
+                        "share": share, "here": share is not None, "reads": reads,
+                        "values": [v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)]})
         result = {"spot": spot, "spot_name": sp.get("name") if isinstance(sp, dict) else None,
                   "spot_known": isinstance(sp, dict), "ores": out}
         return _remember(self._cache["mining"], key, result)
@@ -1160,7 +1245,7 @@ class RefData:
                 continue
             ore, code, mix, preset = r[1], r[2], r[4], r[5]
             rk = rock(ore, code)
-            sig = _int(rk.get("signature")) if rk else None
+            sig = _reading(rk.get("signature")) if rk else None
             cls = [c for c in rk.get("clusters") or [] if isinstance(c, dict)] if rk else []
             if not sig or not cls:
                 continue
@@ -1173,10 +1258,12 @@ class RefData:
                 if isinstance(a, tuple) and a[0] == "A":
                     found.append((1, a[1], a[2]))
                 for n, scan, looks in found:
-                    if not (_int(n) and _int(scan)):
+                    # A count of rocks, a scan and a look-alike's scan a row can word: `_reading`'s 1 to
+                    # READING_MAX (stage P3's fix round, review T340: a 10**400 reached a row's count).
+                    if not (_reading(n) and _reading(scan)):
                         continue
-                    alike = [(x[1], x[2]) for x in looks
-                             if isinstance(x, tuple) and len(x) == 4 and x[0] == "L" and spot in x[3] and _int(x[2])]
+                    alike = [(x[1], x[2]) for x in looks if isinstance(x, tuple) and len(x) == 4 and x[0] == "L"
+                             and isinstance(x[3], tuple) and spot in x[3] and _reading(x[2])]
                     key = (ore, n, scan)
                     if key in reads:
                         reads[key] = reads[key] + [x for x in alike if x not in reads[key]]
@@ -1204,7 +1291,7 @@ class RefData:
             for r in rows_of.get(mode) or []:
                 if isinstance(r, tuple) and r[0] == "M":
                     rk = rock(r[1], r[2])
-                    if rk and _int(rk.get("signature")):
+                    if rk and _reading(rk.get("signature")):
                         out.add(rk["signature"])
             return sorted(out)
         result = {"spot_known": True, "name": sp.get("name") if isinstance(sp.get("name"), str) else None,
@@ -1252,22 +1339,53 @@ class RefData:
         result = {"here": here, "name": name, "readings": rows, "cargo": _int(cc.get("signature")) or None}
         return _remember(self._cache["salvage_scan"], spot, result)
 
-    def spot_ores(self, spot, n=4):
-        """The ship-mineable ores at a spot, the most common first (for a Mining view with no
-        plan to name its targets)."""
-        sp = self._ore_table()["spots"].get(spot) if spot else None
-        rows = [r for r in ((sp or {}).get("rocks") or {}).get("ship") or [] if isinstance(r, tuple) and r[0] == "M"]
-        rows.sort(key=lambda r: -(r[3] or 0))
+    def spot_ores(self, spot, n=None):
+        """The ship-mineable ores at a spot (for a Mining view with no plan and no picks), **the rarest
+        tier first** (Legendary to Common), within one tier by name A to Z, an ore with no tier last
+        (PLAN T277 §4.2, Q3, round 4: the share plays no part in the order; `rarest_key`): all of them,
+        or the first `n`. Read from the one index (`spot_mix`, its entries whose mode is "ship"), so an
+        ore two of the spot's rock mixes list is named once. [] for an unknown spot. Never raises."""
+        ores = self._ore_table()["ores"]
+        ship = [e[0] for e in self.spot_mix(spot) if e[2] == "ship"]
+
+        def tier(o):
+            t = ores.get(o).get("tier") if isinstance(ores.get(o), dict) else None
+            return t if isinstance(t, str) else None
+        out = sorted(ship, key=lambda o: rarest_key(tier(o), o))
+        return out if n is None else out[:n]
+
+    def ore_alikes(self, ore):
+        """An ore's look-alikes anywhere (PLAN T277 §4.5, stage P3: a Mining card's `alike` with no
+        place): for each cluster size of the ship rock that stands for it (`_ship_rock`, its first
+        cluster preset, as `mining` reads it), every ore the table lists as reading within 1% of it,
+        wherever that ore spawns. A tuple of (rocks, look-alike's name, its scan), in the sizes' order,
+        then the table's; rocks and scan whole numbers from 1 to READING_MAX (`_reading`), the name a
+        text of 1 to ORE_KEY_CHARS characters; anything else is passed over, and so is a size `mining`
+        passes over (its rocks or scan not `_reading`'s, its chance not `_chance_ok`'s). () for a hand
+        or ROC ore, an unknown ore, or a table that judges nothing. Never raises."""
+        if not self.ore_table_has("ores"):
+            return ()
+        key = self._ore_key(ore)
+        o = self._ore_table()["ores"].get(key) if key is not None else None
+        rock = _ship_rock(o["rocks"]) if isinstance(o, dict) and isinstance(o.get("rocks"), dict) else None
+        clusters = rock.get("clusters") if rock else None
+        first = clusters[0] if isinstance(clusters, list) and clusters else None
+        sizes = first.get("sizes") if isinstance(first, dict) else None
         out = []
-        for r in rows:
-            if r[1] not in out:
-                out.append(r[1])
-        return out[:n]
+        for z in sizes if isinstance(sizes, list) else ():
+            if not (isinstance(z, tuple) and len(z) >= 5 and z[0] == "Z") or _reading(z[1]) is None \
+                    or _reading(z[3]) is None or not _chance_ok(z[2]):
+                continue
+            for a in z[4] if isinstance(z[4], tuple) else ():
+                if isinstance(a, tuple) and len(a) >= 3 and isinstance(a[1], str) and \
+                        0 < len(a[1]) <= ORE_KEY_CHARS and _reading(a[2]) is not None:
+                    out.append((z[1], a[1], a[2]))
+        return tuple(out)
 
     def mining_spot(self, place):
         """The ores.json spot for a place: the place itself, or its asteroid field ('cru-l5' ->
         'cru-l5-field': a leg to an L-point names the station's code, BUILD-HISTORY §10)."""
-        if not place:
+        if not place or not isinstance(place, str):
             return None
         spots = self._ore_table()["spots"]
         for cand in (place, place + "-field", re.sub(r"-field$", "", place)):
