@@ -326,8 +326,7 @@ line that points at the brief, plus anything newer. A brief has:
 - what to read first, as files and sections, not "the docs";
 - the files it owns and the files it must not touch. A brief that names none leaves the crew
   member guessing;
-- the rules that are easy to break on this task, and whether a heavy run is allowed while the
-  game is running;
+- the rules that are easy to break on this task;
 - a "done when" that can fail: a test, a command with its expected result, a capture to look at;
 - what it may decide alone, and what comes back as a question for me;
 - its notes folder, and the shape of its report.

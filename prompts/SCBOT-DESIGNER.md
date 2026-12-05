@@ -186,9 +186,8 @@ of adding a note at the end that contradicts it.
   anywhere else: the game lists every profile file it finds. Name a copy `.xml.txt`. A git
   checkout's own `MOZA.xml`, in the main tree or a worktree, stays as git put it.
 - **Render headless.** Don't open a visible window while the game may be running: it can take
-  the focus from the game. If your brief doesn't say whether a browser run is allowed while
-  the game runs, and it is running, ask your lead before you start one. Never end a process
-  you did not start: close only the browsers you opened.
+  the focus from the game. A browser run needs no pause for the game: I accept the slight lag
+  (2026-12-05). Never end a process you did not start: close only the browsers you opened.
 
 ### What needs no approval, and what does
 

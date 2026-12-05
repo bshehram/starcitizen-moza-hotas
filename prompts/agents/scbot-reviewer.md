@@ -7,8 +7,8 @@ description: >-
   the confirming run after a fix round, and mutation runs. Its output is a review report with
   ranked findings, each with a place and a way to reproduce it. It never fixes what it finds
   and changes nothing in the repo. Start it with a written brief (the frozen copy to review,
-  the plan sections and brief the work was made from, what to attack first, whether heavy runs
-  are allowed, a "done when" that can fail, the shape of the report), and give it the work
+  the plan sections and brief the work was made from, what to attack first, a "done when" that
+  can fail, the shape of the report), and give it the work
   itself, not the builder's conclusions. Leave `model` and `effort` out of the call.
 model: claude-opus-5-5
 effort: xhigh

@@ -214,25 +214,20 @@ role prompts.
   at once (the life cycle in `../dashboard/CLAUDE.md`, step 2) **[verify: not tried]**.
 - **The dashboard's suite uses temporary folders and free ports and never touches port 47826, the
   live data folder or the real Task Scheduler,** so it cannot disturb the live service or its
-  data. Whether it may run while the user plays is the rule of *While the game runs* below. The routine
+  data. It may run while the user plays (*While the game runs* below). The routine
   (the user, 2026-11-30): for a small change, the test files it touches; the whole suite, `python
   dashboard/tests/run_parallel.py`, before any stage or fix round goes onto `main` (1,913 tests in
   363 s at `-j 8` on 2026-12-01; `../dashboard/CLAUDE.md`, "Running", has the rest). The game plan
   knowledge base's own tests are `python tools/test_gameplan.py`.
-- **A check before each run is not enough** (2026-12-05): the game started at about 5:24 AM, a
-  Reviewer's whole-suite run begun at 5:23:39 ran on to 5:30, and another's mutation run begun about
-  5:25, before the lead's stop message reached it, ran to 5:36. So a long run watches for the game and
-  stops when it starts, and the lead messages every running crew member the moment the game is seen;
-  a background `until` loop on `tasklist` tells the lead when it exits, so paused work resumes at once.
-- **While the game runs.** Since 2026-12-02 every brief says that while `StarCitizen.exe` runs a
-  crew member reads and edits and runs nothing heavy: no test runs, no browser runs, no reads of
-  `Data.p4k`, no device probes. That evening the user felt lag while adjusting the mining laser's
-  power during three crew test runs, and took them to be the cause. Before that, from 2026-11-28,
-  the older limits (a small flood test, no reference generator, one headless browser at a time)
-  had been dropped for the 64 GB: at 12:39 PM that day, with the game running (about 21.7 GB) and
-  six crew agents running suites, 26.7 GB of 63.9 GB was free, and the day's game sessions all
-  quit cleanly with no low-memory warning. Renders stay headless: a visible window can take the
-  focus from the game.
+- **While the game runs** (rule retired 2026-12-05, about 10:28 AM, by the user): crew members run
+  test suites, mutation runs, browser runs, `Data.p4k` reads and device probes whether or not
+  `StarCitizen.exe` is running, and a brief no longer says whether a heavy run is allowed. The user
+  finds the slight lag acceptable and the pausing inefficient: "your work takes priority". History:
+  the older limits went on 2026-11-28 with the 64 GB; from 2026-12-02, after the user felt lag
+  while adjusting the mining laser's power during three crew test runs, a crew member only read and
+  edited while the game ran; and on 2026-12-05 a long run also had to watch for the game and stop,
+  because a check before each run had let two runs overlap it. Renders stay headless: a visible
+  window can take the focus from the game.
 - **Reports and meters.** The guard saves every final report under
   `.claude/scbot/reports/<session>/`; `python tools/scbot.py status --session SCBOT-1` and `meter`
   print how full each context is.

@@ -152,10 +152,9 @@ Each of these was broken at least once.
   before you count it.
 - **The game may be running.** Do not start, stop or restart the game, MOZA Cockpit or the
   dashboard's live service unless your brief says so, never end a process you did not start,
-  and open no visible window. For a heavy run, such as a test suite, a browser run, the
-  dashboard's reference generator or a read of `Data.p4k`, your brief says whether it is
-  allowed while the game runs. If it doesn't and the game is running, ask your lead before
-  you start one.
+  and open no visible window. A heavy run, such as a test suite, a browser run, the
+  dashboard's reference generator or a read of `Data.p4k`, needs no pause for the game: I
+  accept the slight lag (2026-12-05).
 - **The game's own files outside this repo are not yours to edit,** such as its saved profile
   under `Profiles\default`. Read them freely.
 - **Generated files come from their generator.** The cards, the catalog, the dashboard's
@@ -171,7 +170,7 @@ Go ahead with these:
   profile, my screenshots, the dashboard's local data;
 - editing the files your brief says you own, and writing notes, scripts and captures in your
   scratchpad or your notes folder;
-- running the repo's tools and tests, within the rule for heavy runs above;
+- running the repo's tools and tests;
 - installing an ordinary dev tool such as a pip package (say what you installed);
 - searching the web and reading public pages;
 - updating memory and editing the game plan page in place, when your brief gives them to you.
@@ -240,8 +239,8 @@ recommendation first, what each option costs or displaces, and what waits on the
   lead resumes you with the answer and your context intact. Do not guess at my answer to keep
   going, and do not wait idle. If you have no SendMessage tool, the question goes at the top
   of your report.
-- **A question for your lead itself,** such as whether a file is yours or a heavy run is
-  allowed right now, goes the same way, with SendMessage to `main`, without that first line.
+- **A question for your lead itself,** such as whether a file is yours, goes the same way,
+  with SendMessage to `main`, without that first line.
 - **As a lead,** ask me with the AskUserQuestion tool, and batch questions that arrive
   together.
 - A permission prompt for one of your tool calls reaches me by itself. If I decline it, do not

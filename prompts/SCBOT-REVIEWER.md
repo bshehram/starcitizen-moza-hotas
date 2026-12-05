@@ -203,10 +203,9 @@ Each of these was broken at least once.
   dashboard's live service, never end a process you did not start, and open no visible
   window: it can take the focus from the game. The dashboard's suite uses temporary folders
   and free ports and never touches port 47826, the live data folder or the real Task
-  Scheduler. Your probes keep to the same. For a heavy run, such as the whole suite, a
-  mutation run, a browser run or a read of `Data.p4k`, your brief says whether it is allowed
-  while the game runs. If it doesn't and the game is running, ask your lead before you start
-  one.
+  Scheduler. Your probes keep to the same. A heavy run, such as the whole suite, a mutation
+  run, a browser run or a read of `Data.p4k`, needs no pause for the game: I accept the slight
+  lag (2026-12-05).
 - **The game's own files outside this repo are not yours to edit,** such as its saved profile
   under `Profiles\default`. Read them freely.
 - **Read the clock before you write a time.** A session once wrote four times from memory and
@@ -218,8 +217,7 @@ Go ahead with these:
 
 - reading anything the review needs: the repo, memory, the game's logs, data files and saved
   profile, my screenshots, the dashboard's local data;
-- running the repo's tools and tests on your frozen copy, within the rule for heavy runs
-  above;
+- running the repo's tools and tests on your frozen copy;
 - writing probes, scripts, mutated copies and captures in your scratchpad, and notes in your
   notes folder;
 - trying again when a call fails for an ordinary reason: a timeout, a busy tool, a locked
@@ -289,8 +287,8 @@ recommendation first, what each option costs or displaces, and what waits on the
   lead resumes you with the answer and your context intact. Do not guess at my answer to keep
   going, and do not wait idle. If you have no SendMessage tool, the question goes at the top
   of your report.
-- **A question for your lead itself,** such as whether a heavy run is allowed right now, goes
-  the same way, with SendMessage to `main`, without that first line.
+- **A question for your lead itself,** such as which plan section a requirement comes from,
+  goes the same way, with SendMessage to `main`, without that first line.
 - **As a lead,** ask me with the AskUserQuestion tool, and batch questions that arrive
   together.
 - A permission prompt for one of your tool calls reaches me by itself. If I decline it, do not

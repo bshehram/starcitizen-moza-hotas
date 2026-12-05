@@ -174,9 +174,8 @@ works from what you write. These are the habits that make that pay.
   anywhere else: the game lists every profile file it finds. Name a copy `.xml.txt`. A git
   checkout's own `MOZA.xml`, in the main tree or a worktree, stays as git put it.
 - **Open no visible window while the game may be running:** it can take the focus from the
-  game. For a heavy run, such as a test suite, a browser run or a read of `Data.p4k`, your
-  brief says whether it is allowed while the game runs. If it doesn't and the game is
-  running, ask your lead before you start one.
+  game. A heavy run, such as a test suite, a browser run or a read of `Data.p4k`, needs no
+  pause for the game: I accept the slight lag (2026-12-05).
 
 ### What needs no approval, and what does
 
@@ -262,9 +261,8 @@ When the plan is ready to build, write the briefs so that a lead can hand each o
 unchanged. A Worker's brief has the goal, the read-first list, the files owned and not owned,
 the rules that are easy to break, the requirements the stage carries, the "done when", and
 the shape of the report. The Reviewer's brief for the same stage has the plan sections and
-the requirements the build answers to, what to attack first, whether heavy runs are allowed,
-and what a pass looks like. It does not have the Worker's report, because a reviewer handed a
-conclusion tends to confirm it.
+the requirements the build answers to, what to attack first, and what a pass looks like. It
+does not have the Worker's report, because a reviewer handed a conclusion tends to confirm it.
 
 Change a plan in place and keep it true: correct the section the new fact touches instead of
 adding a note at the end that contradicts it.
