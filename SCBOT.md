@@ -519,7 +519,13 @@ memory and the page in the same turn. Start from the repo's own reader instead o
 `python dashboard/scdash.py timeline --list --since <date>` lists the sessions with their local
 start, length and how each ended, and `python dashboard/scdash.py timeline <part of a session's
 name>` (a backup, or Game.log until the next launch) prints one session's timeline. It shows
-what its parser knows; go to the raw log for anything it leaves out.
+what its parser knows; go to the raw log for anything it leaves out. Since 2026-12-04 the
+dashboard records each game session (`dashboard/data/record/`): read it too.
+`python dashboard/scdash.py record --list` lists the recordings, `record <name>` merges one with
+`Game.log` and my Game Bar captures, and `record --checks` gives a verdict per checklist item and
+binding rule. Report what changed: a binding newly `agreed` both ways goes in the issue log as
+flown (*What counts as known*), a `differed` is a fault to look into, and anything still `seen` or
+`not yet` stays unknown. Say if a recording is missing, cut short or dropped lines.
 
 **Changing a binding.** `CLAUDE.md` §10.3 has the workflow. The change is done when all of this
 is true:
