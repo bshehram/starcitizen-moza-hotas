@@ -5,7 +5,7 @@ This document explains, in detail, **what every bound control does**, **how the 
 
 - **Profile file:** [`MOZA.xml`](MOZA.xml) - the actual bindings loaded by the game.
 - **Master action catalog:** [`reference/SC_KEYBINDS_DATABASE_v4.10.md`](reference/SC_KEYBINDS_DATABASE_v4.10.md) - every action the installed game build defines (1,104 entries across 50 actionmaps), grouped by its **true actionmap**, with the in-game label, description and the game's default keyboard/joystick/gamepad bindings. Read straight out of the game's own `Data.p4k`. Versioned to the SC patch it was read from (**4.10** - build `4.10.201.48085`, the Alpha 4.10.3 line).
-- **Game-data tool:** [`tools/gamedata.py`](tools/gamedata.py) - `check` pre-flights `MOZA.xml` against the installed build (unknown actions, wrong actionmaps, un-overridden game defaults); `catalog` regenerates the catalog above. `actions` writes the dashboard's list of the game's actions (every one with a menu name, and those without one that touch the stick: 769 of 1,104 in 4.10), each marked bound or not (`dashboard/data/rig/actions.json`, git-ignored; the dashboard's service rebuilds it at start-up when its inputs changed). See [Refreshing the keybind database](#7-refreshing-the-keybind-database) and [§10](#10-authoritative-actionmaps---local-sources--validation).
+- **Game-data tool:** [`tools/gamedata.py`](tools/gamedata.py) - `check` pre-flights `MOZA.xml` against the installed build (unknown actions, wrong actionmaps, un-overridden game defaults); `catalog` regenerates the catalog above. `actions` writes the dashboard's list of the game's actions (every one with a menu name, and those without one that touch the stick: 772 of 1,104 in 4.10), each marked bound or not (`dashboard/data/rig/actions.json`, git-ignored; the dashboard's service rebuilds it at start-up when its inputs changed). See [Refreshing the keybind database](#7-refreshing-the-keybind-database) and [§10](#10-authoritative-actionmaps---local-sources--validation).
 - **Fleet:** the ships this profile is tuned for, and which controls matter on each, are in [§11](#11-fleet---what-each-ship-uses).
 - **Issue log:** [`reference/ISSUES.md`](reference/ISSUES.md) - every finding and change to the profile, dated and numbered, with its reason; the ones still open are listed in [§6](#6-issues--recommendations-found-in-mozaxml).
 - **Device diagrams:** `diagrams/MOZA_AB6.png`, `diagrams/MOZA_MHG.png`, `diagrams/MOZA_MTQ.png` - the manufacturer button-number maps these bindings are based on. **Do not delete these** - they're the source art for the reference cards below.
@@ -65,7 +65,7 @@ mappings/
 
 The MHG grip and the AB6 base report as **one** DirectInput device (`js1`): grip buttons are numbered 1–29, the base's own buttons continue at 49–62 (there is a 30–48 gap with no physical buttons). The MTQ throttle is a **separate** device (`js2`).
 
-> **⚑ Scope - ships only:** This MOZA rig is used **only when piloting a ship**. On foot / first-person / interaction **and when driving ground vehicles** the user plays on an **Xbox controller** instead - never the MOZA gear. So this profile deliberately binds **only ship/seat contexts**; there are **no `player` / `spectator` / `player_choice` (on-foot) or `vehicle_*` (ground) bindings**, and none should be added. The only entries in those maps are **clears** of game defaults that would otherwise stay live on the stick (see *Cleared game defaults* in §4). The Xbox controller runs on the game's **stock gamepad layout** - there is no custom gamepad file to maintain.
+> **⚑ Scope - ships only:** This MOZA rig is used **only when piloting a ship**. On foot / first-person / interaction **and when driving ground vehicles** the user plays on an **Xbox controller** instead - never the MOZA gear. So this profile deliberately binds **only ship/seat contexts**; there are **no `player` / `spectator` / `player_choice` (on-foot) or `vehicle_*` (ground) bindings**, and none should be added. The only entries in those maps are **clears** of game defaults that would otherwise stay live on the stick (see *Cleared game defaults* in §4). One map the game files as *On Foot - All*, `tractor_beam`, does carry bindings since 2026-12-05: three trial ones for the Golem OX's vehicle tractor beam, on buttons that carry nothing else in Salvage mode, beside two clears (§4 *Tractor beam*, `reference/ISSUES.md` item 33). The Xbox controller runs on the game's **stock gamepad layout** - there is no custom gamepad file to maintain.
 
 Product GUIDs as written in the profile:
 - `js1` → `MOZA AB6 FFB Base  {1002346E-0000-0000-0000-504944564944}`
@@ -275,7 +275,7 @@ Button indices come directly from the MOZA configurator diagrams (`diagrams/MOZA
 
 ## 4. Complete binding reference
 
-Every binding currently in `MOZA.xml`, grouped by action map, with the official in-game label and what it does. **Input** = the XML `input=` value; **Control** = where that is on the hardware. The file holds **121 bindings + 12 clears across 21 actionmaps** (10 clears of game defaults, and 2 that empty slots an earlier version of this profile filled), one `<rebind>` per action (the clears have their own tables at the end of this section).
+Every binding currently in `MOZA.xml`, grouped by action map, with the official in-game label and what it does. **Input** = the XML `input=` value; **Control** = where that is on the hardware. The file holds **124 bindings + 14 clears across 22 actionmaps** (12 clears of game defaults, and 2 that empty slots an earlier version of this profile filled), one `<rebind>` per action (the clears have their own tables at the end of this section).
 
 > **Labels are the exact strings the 4.10 Keybindings menu shows** (from `global.ini`), so you can find an action in-game by searching for it. Two are worth knowing because the game's wording is unhelpful: `v_starmap` is listed simply as *Map*, and the game labels **both** `v_lights_on` and `v_lights_off` *Headlights (Enable)* - a CIG label slip; the tables below keep "Off" for the second one.
 
@@ -371,7 +371,7 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | Input | Control | Action → In-game label | What it does |
 | --- | --- | --- | --- |
 | `js1_button11` | MHG left hat center press | `v_target_lock_selected` → *Lock Selected Target* | Hard-**locks** the selected contact (enables lead pips + missile lock). |
-| `js1_button5` | MHG lower-center face button | `v_target_under_reticle` → *Lock Target Under Reticle* | Locks whatever is under the crosshair - "target what I'm aiming at". |
+| `js1_button5` | MHG lower-center face button | `v_target_under_reticle` → *Lock Target Under Reticle* | Locks whatever is under the crosshair - "target what I'm aiming at". **Salvage:** the tractor beam's detach (see *Tractor beam*). |
 | `js1_button8` | MHG left hat → | `v_target_cycle_hostile_fwd` → *Cycle Lock - Hostiles - Forward* | Cycles forward through hostiles only. |
 | `js1_button10` | MHG left hat ← | `v_target_cycle_hostile_back` → *Cycle Lock - Hostiles - Back* | Cycles backward through hostiles only. |
 | `js1_button12` | MHG right hat ↑ | `v_target_cycle_subitem_fwd` → *Cycle Lock - Sub-Target - Forward* | Cycles **sub-targets** (components) of the locked ship - focus-fire thrusters/weapons/power plant to disable. Moved to the stick (off MTQ keypad 9). **Mining:** module slot 1. **Salvage:** focus all heads (since 2026-11-26). |
@@ -382,11 +382,11 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 | `js2_button60` | MTQ "COM" hat ↓ | `v_target_cycle_all_back` → *Cycle Lock - All - Back* | Cycles all contacts back. |
 | `js2_button58` | MTQ "COM" hat → | `v_target_cycle_hostile_reset` → *Cycle Lock - Hostiles - Reset to Closest* | **Snap-lock the closest hostile** - the best panic-target button in a furball. |
 | `js2_button59` | MTQ "COM" hat ← | `v_target_cycle_pinned_fwd` → *Cycle Lock - Pinned - Forward* | Cycles through **pinned** targets. |
-| `js2_button57` | MTQ "COM" hat - **press, tap** | `v_target_pin_selected` → *Pin Selected Target* | **Pins** the current target so you can cycle back to it (COM hat ←). Stock mode `tap`, no attribute, and nothing else on this press. **Back on a tap since 2026-11-28** (`reference/ISSUES.md` item 30): from 2026-11-26 it was the hold version and a tap here was the decoupled toggle, which is now off the rig. In `spaceship_targeting`, not `_advanced` (see the note below). |
+| `js2_button57` | MTQ "COM" hat - **press, tap** | `v_target_pin_selected` → *Pin Selected Target* | **Pins** the current target so you can cycle back to it (COM hat ←). Stock mode `tap`, no attribute, and nothing else on this press in combat (in Salvage mode it is the tractor beam's reset rotation, see *Tractor beam*). **Back on a tap since 2026-11-28** (`reference/ISSUES.md` item 30): from 2026-11-26 it was the hold version and a tap here was the decoupled toggle, which is now off the rig. In `spaceship_targeting`, not `_advanced` (see the note below). |
 
 > **The MHG right hat is a multi-mode bank (since 2026-11-26):** sub-target / attacker cycling in combat; in **Mining** / **Salvage** operator mode the same five inputs become those modes' banks (see *Mining* / *Salvage*). Safe because targeting maps go inactive in mining/salvage - the same gating the left hat relies on (hostile cycle in combat, salvage beams in salvage). The AB6 wings that used to do this job are now the always-live power panel, and their combat target-cycle set was deleted.
 
-> **Targeting layout:** the **left hat** (lock + hostile cycle) and **right hat** (sub-target/attacker cycle ↑↓/→← + gimbal press) carry the core combat targeting; the MTQ **"COM" hat** adds an **acquisition cluster** - cycle-all, closest-hostile snap, and pin/cycle-pinned - complementing rather than duplicating the hats. (That cluster sat on the MHG top mini-stick until 2026-11-23, when it swapped places with strafe because it was rarely used.) Since 2026-11-28 the hat **press** is a **tap** to pin and nothing else; from 2026-11-26 it was a tap for the decoupled toggle and a hold to pin (`reference/ISSUES.md` item 30). **✅ Action-map (resolved):** pin (`v_target_pin_selected`; its hold twin `v_target_pin_selected_hold` was used from 2026-11-26 to 11-28) lives in `spaceship_targeting` (alongside `v_target_lock_selected`), **not** `spaceship_targeting_advanced` - the game's own exported `actionmaps.xml` *drops* pin from the *advanced* map (so pinning did nothing there), confirming it belongs with the basic lock action (see §10).
+> **Targeting layout:** the **left hat** (lock + hostile cycle) and **right hat** (sub-target/attacker cycle ↑↓/→← + gimbal press) carry the core combat targeting; the MTQ **"COM" hat** adds an **acquisition cluster** - cycle-all, closest-hostile snap, and pin/cycle-pinned - complementing rather than duplicating the hats. (That cluster sat on the MHG top mini-stick until 2026-11-23, when it swapped places with strafe because it was rarely used.) Since 2026-11-28 the hat **press** is a **tap** to pin and nothing else in combat (in Salvage mode, the tractor beam's reset rotation); from 2026-11-26 it was a tap for the decoupled toggle and a hold to pin (`reference/ISSUES.md` item 30). **✅ Action-map (resolved):** pin (`v_target_pin_selected`; its hold twin `v_target_pin_selected_hold` was used from 2026-11-26 to 11-28) lives in `spaceship_targeting` (alongside `v_target_lock_selected`), **not** `spaceship_targeting_advanced` - the game's own exported `actionmaps.xml` *drops* pin from the *advanced* map (so pinning did nothing there), confirming it belongs with the basic lock action (see §10).
 
 ### Radar & scanning - `spaceship_radar`, `spaceship_scanning`
 
@@ -416,7 +416,7 @@ Every binding currently in `MOZA.xml`, grouped by action map, with the official 
 
 | Input | Control | Action → In-game label | What it does |
 | --- | --- | --- | --- |
-| `js1_button2` | MHG top-left face button | `v_weapon_toggle_launch_missile` → *Launch Missiles (Tap)* | Launches the selected missile (stock mode `press`). The game also has *Launch Missiles (Hold)* (`v_weapon_launch_missile`, stock mode `delayed_press`), which this profile does not bind. Whether holding this button does anything more than a tap is still open: the one try, on 2026-11-28 in a Golem with no missiles fitted, could not show it (`reference/ISSUES.md` item 28). |
+| `js1_button2` | MHG top-left face button | `v_weapon_toggle_launch_missile` → *Launch Missiles (Tap)* | Launches the selected missile (stock mode `press`). The game also has *Launch Missiles (Hold)* (`v_weapon_launch_missile`, stock mode `delayed_press`), which this profile does not bind. Whether holding this button does anything more than a tap is still open: the one try, on 2026-11-28 in a Golem with no missiles fitted, could not show it (`reference/ISSUES.md` item 28). **Salvage:** the tractor beam's throw (see *Tractor beam*). |
 | `js1_button22` | MHG upper rocker ↑ | `v_weapon_cycle_missile_fwd` → *Cycle Next Missile Type* | Next missile type (in missile mode). Shares the button with *Weapon Preset Next*. |
 | `js1_button23` | MHG upper rocker ↓ | `v_weapon_cycle_missile_back` → *Cycle Previous Missile Type* | Previous missile type. Shares the button with *Weapon Preset Prev*. |
 
@@ -494,9 +494,21 @@ These reuse MHG controls; active only in **Salvage** operator mode.
 
 > **Salvage bank on the MHG right hat (since 2026-11-26):** ↑ focus all · ← / → focus left / right · ↓ flip the beam axis · press = gimbal reset, with fire left / right on MTQ A2 / A3. Head focus now sits on the same hand as the left hat's fracture / disintegrate fire and modifier cycle. The bank used to be on the AB6 wings, which are now the always-live power panel. The MHG rocker is the salvage tool cluster: ↑/↓ (22/23) step the beam spacing, complementing the SPEEDBRAKE absolute axis, and the center press (24) cycles the structural field's mode. None of the bank's functions has been confirmed in-ship in its new place (nor was it on the wings).
 
-### Cleared game defaults and old bindings - `spaceship_movement`, `spaceship_targeting`, `player_choice`, `vehicle_general`, `vehicle_driver`
+### Tractor beam (Golem OX trial) - `tractor_beam`
 
-These ten entries bind **nothing**. Each is `<rebind input="js1_ "/>`, which removes a stock joystick binding that would otherwise stay live on `js1` underneath this profile (the mechanism is in §2.5). They were identified from the 4.10 `defaultProfile.xml` with `tools/gamedata.py check` on 2026-11-20; the game accepted all ten on the first 4.10.3 load (each is listed as `js1_ ` in its export, §10.3). Their in-flight effect has not been checked one by one. A clear only belongs on an action the profile does **not** bind: an eleventh, placed beside the *Autoland* binding on 2026-11-26, replaced that binding and was removed (§2.5).
+The game files this map as *On Foot - All*: it is the hand-held tractor beam's. These three are bound as a trial for the Golem OX's rear tractor turret, at the user's choice on 2026-12-05 (`reference/ISSUES.md` item 33).
+
+| Input | Control | Action → In-game label | What it does |
+| --- | --- | --- | --- |
+| `js1_button5` | MHG lower-center face button | `tractor_beam_detach` → *(no menu name)* | **Trial:** the tractor beam's detach. Stock key B, mode `press`. In combat the button is *Lock Target Under Reticle*. |
+| `js1_button2` | MHG top-left face button | `tractor_beam_throw` → *(no menu name)* | **Trial:** throw the held object. Stock right mouse button, mode `all`. In missile mode the button is *Launch Missiles (Tap)*. |
+| `js2_button57` | MTQ "COM" hat - **press** | `tractor_beam_reset_rotation` → *(no menu name)* | **Trial:** reset the held object's rotation. Stock middle mouse button, mode `press`. In combat a tap is *Pin Selected Target*. |
+
+> In the OX's pilot seat a vehicle tractor beam runs only in Salvage operator mode, by the game files (a strong inference, `reference/ISSUES.md` item 33), so these three can act only there. Each of the three buttons otherwise carries only an operator-gated action that is not live in Salvage mode, and no salvage action (§5). Trial, untried in a ship: whether these actions reach a vehicle tractor beam at all is not known, and the game's control hints for Salvage mode name none of them. None of the three has a menu name in 4.10, so the game's Keybindings menu does not list them. The beam's distance in a vehicle is the separate trial on the MHG lower hat (see *Salvage*); rotating the held object stays on R and the mouse, and the turret's camera on the cockpit interaction *Enter Remote Turret*. The same map's stock distance pair on js1 3 / 4 is cleared (next table).
+
+### Cleared game defaults and old bindings - `spaceship_movement`, `spaceship_targeting`, `player_choice`, `vehicle_general`, `vehicle_driver`, `tractor_beam`
+
+These twelve entries bind **nothing**. Each is `<rebind input="js1_ "/>`, which removes a stock joystick binding that would otherwise stay live on `js1` underneath this profile (the mechanism is in §2.5). The first ten were identified from the 4.10 `defaultProfile.xml` with `tools/gamedata.py check` on 2026-11-20; the game accepted all ten on the first 4.10.3 load (each is listed as `js1_ ` in its export, §10.3). The last two, the tractor beam's distance pair, were cleared on 2026-12-05 (`reference/ISSUES.md` item 33) and are not loaded yet. Their in-flight effect has not been checked one by one. A clear only belongs on an action the profile does **not** bind: another, placed beside the *Autoland* binding on 2026-11-26, replaced that binding and was removed (§2.5).
 
 | Cleared action → In-game label | Actionmap | Stock `js1` input | What that input is on this rig | Why it is cleared |
 | --- | --- | --- | --- | --- |
@@ -510,6 +522,8 @@ These ten entries bind **nothing**. Each is `<rebind input="js1_ "/>`, which rem
 | `v_pitch` → *Pitch Up / Down (Axis / HOTAS)* | `vehicle_driver` | `js1_y` | stick Y | Same. The ship's `v_pitch` is untouched. |
 | `v_brake` → *Brake* | `vehicle_driver` | `js1_button7` (hold) | MHG left hat ↑ | Same. |
 | `v_boost` → *Boost* | `vehicle_driver` | `js1_button8` | MHG left hat → | Same. |
+| `tractor_beam_increase_distance` → *Tractor Beam - Increase Distance* | `tractor_beam` | `js1_button3` | MHG pinky = *Look behind* (`seat_general`, live in every mode) | If the map is live in the seat, a look behind would also push out whatever the Golem OX's tractor beam holds. On foot the Xbox controller is used. Cleared 2026-12-05 (`reference/ISSUES.md` item 33). |
+| `tractor_beam_decrease_distance` → *Tractor Beam - Decrease Distance* | `tractor_beam` | `js1_button4` | MHG upper thumb = *Toggle Missile Operator Mode* (`seat_general`) | Same, pulling the held object in. |
 
 **Two more clears empty slots this profile filled before** (2026-11-28, `reference/ISSUES.md` item 30). Neither action has a stock joystick binding **[game]**, so nothing stock comes back: each clear only empties the one joystick slot, which the game still held from the 2026-11-26 load (loading is an overlay, §2.5). They stay in the file so that any load leaves the slot empty.
 
@@ -524,7 +538,6 @@ These ten entries bind **nothing**. Each is `<rebind input="js1_ "/>`, which rem
 | --- | --- | --- |
 | `turret_movement` / `turret_pitch`, `turret_yaw` | `js1_y`, `js1_x` | Wanted - the stick aims a turret when you sit in one. |
 | `spaceship_weapons` / `v_weapon_preset_attack` | `js1_button1` | Lets the trigger fire the selected weapon preset - see the Weapons note. |
-| `tractor_beam` / `tractor_beam_increase_distance`, `_decrease_distance` | `js1_button3`, `js1_button4` | Only acts while a tractor beam is held; the pinky and thumb buttons do nothing useful there anyway. |
 | `player_choice` / `pc_select`, `pc_focus` | `js1_button1`, `js1_button7` | Only act once interaction mode is already open, which the stick can no longer do. |
 | `default`, `spectator`, `mining` (UI navigation, respawn/ready, spectator camera, on-foot mining tool) | `js1_button1-7`, `js1_x/y`, `js1_hat1_*` | Menu / spectator / on-foot contexts - not live while flying. |
 
@@ -537,6 +550,8 @@ The MHG trigger and hats are deliberately **shared** across flight, mining, and 
 | Physical control | Flight/SCM | Mining mode | Salvage mode |
 | --- | --- | --- | --- |
 | `js1_button1` (trigger) | Fire Guns Group 1 + the selected preset | Fire Mining Laser | Fire Focused Salvage Beam |
+| `js1_button2` (top-left face) | Launch missiles (missile mode) | - | Tractor beam throw (trial) |
+| `js1_button5` (lower-center face) | Lock target under reticle | - | Tractor beam detach (trial) |
 | `js1_button6` (trigger 2) | Fire Guns Group 2 | - | Toggle Salvage Gimbal |
 | `js1_button22/23` (rocker) | Weapon/missile cycle | Mining power ± | Beam spacing ± |
 | `js1_button24` (rocker center) | Aim-type cycle | Fracture ↔ extraction | Structural field mode (fracture / disintegration / suction) |
@@ -545,9 +560,10 @@ The MHG trigger and hats are deliberately **shared** across flight, mining, and 
 | `js1_button12–15` (right hat directions) | Sub-target / attacker cycle | Modules 1–3 (↑ → ↓) | Focus all / right / left, beam axis |
 | `js1_button16` (right hat press) | Gimbal lock toggle | - | Gimbal reset |
 | `js1_button17/19` (lower hat ↑/↓) | Scan angle ± (Scan mode) | - | Vehicle tractor distance ± (trial) |
+| `js2_button57` (MTQ COM hat press) | Pin selected target | - | Tractor beam reset rotation (trial) |
 | `js2_button1–3` (MTQ A1–A3) | - | Jettison (A1, hold) | Fire left / right (A2 / A3) |
 
-This is normal and intended - only one of these action maps is "live" at a time. **The reuse is safe only because these maps are operator-gated** (weapons/missiles/mining/salvage/targeting are never simultaneously live). Always-active maps (power, defensive, movement, view, **and `seat_general`**) are deliberately **not** reused this way - that's why the AB6-wing power panel, the WPN-hat shield faces and the left-hat countermeasures are single-purpose. `seat_general` (missile-mode toggle, look-behind, the mode knob) is live in *every* operator mode; the one past breach of this rule was the mining-laser switch sharing `js1_button4` with the missile-mode toggle (`reference/ISSUES.md` item 18).
+This is normal and intended - only one of these action maps is "live" at a time. **The reuse is safe only because these maps are operator-gated** (weapons/missiles/mining/salvage/targeting are never simultaneously live). The tractor-beam trial's map is the game's on-foot `tractor_beam`, not an operator mode's map; in the OX's seat its beam works only in Salvage mode, so its three buttons are ones whose other actions are dead there (§4 *Tractor beam*). Always-active maps (power, defensive, movement, view, **and `seat_general`**) are deliberately **not** reused this way - that's why the AB6-wing power panel, the WPN-hat shield faces and the left-hat countermeasures are single-purpose. `seat_general` (missile-mode toggle, look-behind, the mode knob) is live in *every* operator mode; the one past breach of this rule was the mining-laser switch sharing `js1_button4` with the missile-mode toggle (`reference/ISSUES.md` item 18).
 
 ---
 
@@ -583,6 +599,9 @@ Open or waiting on the user (the item has the detail):
   (49 to 51 the increases, 52 the reset), so 56 would trade places with one of them, most likely the
   reset; a yes is a binding change like item 29, with the cards and the rig data.
 - **Item 30:** pin on a tap of the COM hat press: loaded, not reported flown.
+- **Item 33:** the Golem OX's tractor beam on the rig, all a trial: detach, throw and reset rotation on js1 5, js1 2 and the
+  COM hat press in Salvage mode, and the stock tractor distance pair on js1 3 / 4 cleared. Written, not
+  loaded; whether the on-foot `tractor_beam` map reaches a vehicle beam at all is untried.
 - **Item 32:** MTQ toggle A's doors and ports worked in flight (the user, 2026-12-02). Left open: on
   the 5.0 PTU build the door and port actions sit in `seat_general`, a LIVE-day check.
 
@@ -967,6 +986,13 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 > is not shown. The session's log lists the Razer keyboard as joystick 0, the MTQ as 1 and the AB6
 > as 2, and the export gives instance 1 = AB6, 2 = MTQ, 3 = Razer (§1) **[seen]**. Toggle A, ports
 > included, worked in that session by the user's report (`reference/ISSUES.md` item 32).
+>
+> **State on 2026-12-05:** `MOZA.xml` changed after the last load: the Golem OX's tractor-beam trial
+> and two clears, in `tractor_beam` (`reference/ISSUES.md` item 33). Step 1 passes (138 OK, 0 unknown,
+> 0 wrong-map, 0 multi-bind; the two `GHOST` lines on js1 3 and 4 are gone). Step 2, against the saved
+> profile of 11:56 AM that day, before any load: 128 OK, 0 mismatch, 0 input-diff, 0 leftover, and 10
+> `NOT-IN-EXPORT`: the usual 5 and the five new actions, which the game does not hold yet. After the
+> next load all five should be `OK`: the three bindings and the two clears differ from stock.
 
 ---
 
@@ -1018,7 +1044,7 @@ user's report of 2026-11-28 - `reference/ISSUES.md` items 14, 22).
 | Corsair | - | yes | yes | - | - | listed [ref] | 72 SCU | yes |
 | Hyūn | - | yes | yes | yes | yes | - | - (32 SCU ore pods) | - |
 | Golem | yes | yes | yes | yes | - | - | - | - |
-| Golem OX | yes | yes | yes | - | tractor? | - | 64 SCU | - |
+| Golem OX | yes | yes | yes | - | tractor (trial) | - | 64 SCU | - |
 | Salvation | - | yes | - | - | yes | - | 6 SCU | - |
 | C8R Pisces | - | yes | yes | - | - | - | - | - |
 
@@ -1059,7 +1085,7 @@ Per-ship notes:
   does anything, and only with an *active* module fitted. A two-slot laser (Helix I or Impact I) would
   bring right hat → (slot 2) into play. No binding change either way.
 - **Golem - modules.** Only slots 1 and 2 exist on its laser **[ref]**; right hat ↓ (slot 3) does nothing.
-- **Golem OX - tractor.** Trial binding since 2026-11-26: MHG lower hat ↑/↓ = tractor distance in Salvage mode (knob 5). Unverified - `reference/ISSUES.md` items 15, 22.
+- **Golem OX - tractor.** Trial bindings in Salvage mode (knob 5), all untried: MHG lower hat ↑/↓ = tractor distance (since 2026-11-26), and since 2026-12-05 js1 5 = detach, js1 2 = throw, the COM hat press = reset rotation, from the game's on-foot `tractor_beam` map; its stock distance pair on js1 3 / 4 is cleared. The game files put the OX's beam in Salvage mode (a strong inference); whether the on-foot actions reach it is not known. The turret deploys with the cockpit interaction *Deploy Turret* (no keybind does it; whether Salvage mode deploys it by itself is not in the records) - `reference/ISSUES.md` items 15, 22, 33.
 - **Salvation.** Fully covered and the only ship besides the Golem whose slider axis was confirmed
   in-ship (June 2026, Alpha 4.8).
 - **Golem OX - cargo.** *Request Cargo Loading* is a hold on "ALT"; a tap is still *Request Landing*.

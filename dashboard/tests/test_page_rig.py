@@ -1519,7 +1519,9 @@ class RigLayoutWithTheBand(unittest.TestCase):
             m = self.show("grip_front")
             self.assertLessEqual(m["rows_over"], 1, f)
             rows = p.js(QUIET_ROWS)
-            self.assertGreater(len(rows), 2, f)                 # 3 under Salvage, more under Mining (rig.json of 2026-12-01)
+            # 10 under Mining, 1 under Salvage (js1 18): js1 2 and js1 5 act in Salvage since the tractor-beam
+            # trial (rig.json of 2026-12-05, reference/ISSUES.md item 33; 3 under Salvage before)
+            self.assertGreater(len(rows), 2 if f == "mining" else 0, f)
             bad = [r for r in rows if not (r["line"] and r["lines"] == 1 and r["h"] <= r["bh"] + 1 and not r["hint"]
                                            and not r["tag"] and r["title"] == r["text"])]
             self.assertEqual(bad, [], f)

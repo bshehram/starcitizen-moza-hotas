@@ -3,7 +3,7 @@
 [![XML parsing](https://img.shields.io/badge/XML_parsing-passing-brightgreen)](MOZA.xml)
 [![Validated](https://img.shields.io/badge/validated-against_4.10_game_data-brightgreen)](#status)
 [![Star Citizen](https://img.shields.io/badge/Star_Citizen-Alpha_4.10.3-1f6fb2)](https://robertsspaceindustries.com/)
-[![Bindings](https://img.shields.io/badge/bindings-121_%2B_12_clears-informational)](MOZA.xml)
+[![Bindings](https://img.shields.io/badge/bindings-124_%2B_14_clears-informational)](MOZA.xml)
 [![Devices](https://img.shields.io/badge/devices-MHG_%C2%B7_AB6_%C2%B7_MTQ-orange)](#requirements)
 [![Platform](https://img.shields.io/badge/platform-Windows_%7C_DirectInput-lightgrey)](#requirements)
 [![License: MIT](https://img.shields.io/badge/license-MIT-success)](LICENSE)
@@ -107,7 +107,9 @@ Product GUIDs as written in the profile:
 > **⚑ Ships only, by design.** On foot and in ground vehicles I play on an Xbox controller, so
 > this profile binds only ship/seat contexts — there are no on-foot (`player` / `spectator`) or
 > ground-vehicle bindings. The few entries in those maps are *clears*: they remove stock joystick
-> defaults that the game would otherwise leave live on the stick underneath this profile.
+> defaults that the game would otherwise leave live on the stick underneath this profile. One
+> exception, a trial since December 5: three of the game's on-foot tractor-beam actions are bound
+> for the Golem OX's vehicle tractor beam, on buttons that do nothing else in salvage mode.
 
 > **⚠ Device-instance fragility.** `js1`/`js2` are assigned by the order the game enumerates USB
 > devices. If Windows re-enumerates them (port change, hub, reconnect order) the two sticks can
@@ -255,8 +257,8 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
 ## Status
 
 - **XML parsing — passing.** `MOZA.xml` is well-formed (`xmllint --noout MOZA.xml` is clean):
-  133 actions, each with one `<rebind>`, across 21 action maps — 121 bindings plus 12 clears
-  (10 of game defaults, and 2 that empty slots an earlier version of the profile filled). The
+  138 actions, each with one `<rebind>`, across 22 action maps — 124 bindings plus 14 clears
+  (12 of game defaults, and 2 that empty slots an earlier version of the profile filled). The
   game keeps a single joystick input per action, so no action carries two.
   Buttons that appear in several maps (the trigger, rocker and stick hats) are intentional
   **operator-mode reuse** — only one of those maps is live at a time, depending on whether the
@@ -296,7 +298,12 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   On December 1 the MTQ's toggle A gained the ports: up now also unlocks all ports, and down
   also locks them, beside the doors it already unlocked and opened, or closed and locked. That
   change was loaded and the game accepted it, and on December 2 it worked in a ship, doors and
-  ports both.
+  ports both. On December 5 three tractor-beam actions went on, as a trial for the Golem OX: in
+  salvage mode the stick's lower-center face button detaches, its top-left face button throws
+  and the MTQ's COM hat press resets the held object's rotation. The game's stock tractor-beam
+  distance defaults on the stick's pinky and upper thumb buttons were cleared at the same time.
+  This change is written but not loaded yet, and whether these actions reach a ship's tractor
+  beam at all is untried.
 
 > Badges are self-reported — this is my personal config repo, not a CI'd codebase. The XML
 > "passing" claim is reproducible locally with the `xmllint` command above, and the game-data

@@ -224,7 +224,7 @@
   <!-- MTQ rotary mode-selector knob: 5 detents = buttons 17-21, physically engraved 1-5 (17 = pos1/full CCW ... 21 = pos5/full CW). Each detent directly SETS one operator mode. Maintained selector - the knob position may not match the actual operator mode after seat entry or another mode change; turn off-and-back onto a detent to re-assert it. Operator modes are separate from Master Mode (SCM/NAV, on js2_button5). -->
   <actionmap name="seat_general">
     <action name="v_toggle_missile_mode">
-      <rebind input="js1_button4"/>  <!-- MHG upper thumb button - quick gun<->missile mode flip (knob detents 17/18 SET them explicitly). seat_general is live in EVERY operator mode, so keep this button single-purpose - the mining fracture/extract switch was moved off it to js1_button24 (2026-11-21). -->
+      <rebind input="js1_button4"/>  <!-- MHG upper thumb button - quick gun<->missile mode flip (knob detents 17/18 SET them explicitly). seat_general is live in EVERY operator mode, so keep this button single-purpose - the mining fracture/extract switch was moved off it to js1_button24 (2026-11-21), and the stock tractor-beam distance-decrease default on it is cleared (tractor_beam map, 2026-12-05, reference/ISSUES.md item 33). -->
     </action>
     <action name="v_set_guns_mode">
       <rebind input="js2_button17"/>  <!-- MTQ mode knob detent 1 (full CCW) - Guns operator mode. Default park/rest position (combat-ready). -->
@@ -245,7 +245,7 @@
       <rebind input="js2_button4"/>  <!-- MTQ keypad "A4" - LAMP canopy night-vision toggle (LAMP-equipped ships), on its own: the user uses it far more than decoupling, which went to the COM hat press (and off the rig on 2026-11-28). Back on A4 after ESP was unbound; the earlier LAMP/lights-switch pairing was dropped (27/28 are lights-only). -->
     </action>
     <action name="v_view_look_behind">
-      <rebind input="js1_button3"/>  <!-- MHG lower side button (pinky) - HOLD for rear-view camera. MUST live in seat_general, NOT spaceship_view: despite the v_view_ prefix, CIG files look-behind under "seats & operator modes" (catalog confirms), and the first attempt in spaceship_view silently did nothing. REPLACED v_view_freelook_mode (which genuinely IS a spaceship_view action - hence the map swap): freelook detached the view from ship facing, and an unconscious pinky-hold felt like losing control. Look-behind keeps FULL stick/flight control (camera swings rear, snaps back on release). Bare binding - hold is the action's native behavior; add activationMode="hold" only if it doesn't behave as hold. -->
+      <rebind input="js1_button3"/>  <!-- MHG lower side button (pinky) - HOLD for rear-view camera. MUST live in seat_general, NOT spaceship_view: despite the v_view_ prefix, CIG files look-behind under "seats & operator modes" (catalog confirms), and the first attempt in spaceship_view silently did nothing. REPLACED v_view_freelook_mode (which genuinely IS a spaceship_view action - hence the map swap): freelook detached the view from ship facing, and an unconscious pinky-hold felt like losing control. Look-behind keeps FULL stick/flight control (camera swings rear, snaps back on release). Bare binding - hold is the action's native behavior; add activationMode="hold" only if it doesn't behave as hold. The stock tractor-beam distance-increase default on this button is cleared (tractor_beam map, 2026-12-05, reference/ISSUES.md item 33). -->
     </action>
   </actionmap>
 
@@ -257,7 +257,7 @@
       <rebind input="js1_button11"/>  <!-- MHG left hat CENTER PRESS - hard-lock the selected target (lead pips + missile lock). Also = cycle salvage modifiers in Salvage mode. -->
     </action>
     <action name="v_target_pin_selected">
-      <rebind input="js2_button57"/>  <!-- MTQ "COM" hat CENTER PRESS, TAP - pin the current target (cycle back to it later via COM hat LEFT). Stock mode tap, so no attribute; nothing else is on this press. Back on a tap since 2026-11-28, the user's call: a hold on a hat press is awkward for them ("its tricky to do hold on coolie hats"). From 2026-11-26 to 11-28 pin was the game's hold version (v_target_pin_selected_hold) and a tap here toggled decoupled flight. Pin moved here from the MHG mini-stick press (js1_button29) on 2026-11-23. MUST be in spaceship_targeting, NOT spaceship_targeting_advanced: the game's exported actionmaps.xml DROPPED pin from the advanced map (so pinning did nothing) and files it here with the basic lock action. -->
+      <rebind input="js2_button57"/>  <!-- MTQ "COM" hat CENTER PRESS, TAP - pin the current target (cycle back to it later via COM hat LEFT). Stock mode tap, so no attribute; nothing else is on this press in combat (in Salvage mode it is the tractor beam's reset rotation, a trial, reference/ISSUES.md item 33). Back on a tap since 2026-11-28, the user's call: a hold on a hat press is awkward for them ("its tricky to do hold on coolie hats"). From 2026-11-26 to 11-28 pin was the game's hold version (v_target_pin_selected_hold) and a tap here toggled decoupled flight. Pin moved here from the MHG mini-stick press (js1_button29) on 2026-11-23. MUST be in spaceship_targeting, NOT spaceship_targeting_advanced: the game's exported actionmaps.xml DROPPED pin from the advanced map (so pinning did nothing) and files it here with the basic lock action. -->
     </action>
     <!-- CLEARED, NOT BOUND (2026-11-28): the hold version of pin left the profile when pin went back to a tap. It has NO stock joystick default; the clear only empties the joystick slot the game still held as js2_button57 from the 2026-11-26 load (an overlay keeps what the file stops mentioning). reference/ISSUES.md item 30. -->
     <action name="v_target_pin_selected_hold">
@@ -270,7 +270,7 @@
   <!-- ================================================================ -->
   <actionmap name="spaceship_targeting_advanced">
     <action name="v_target_under_reticle">
-      <rebind input="js1_button5"/>  <!-- MHG lower-center face button - lock whatever is under the crosshair ("target what I'm aiming at") -->
+      <rebind input="js1_button5"/>  <!-- MHG lower-center face button - lock whatever is under the crosshair ("target what I'm aiming at"). In Salvage mode the same button is the tractor beam's detach (tractor_beam map, a trial, reference/ISSUES.md item 33) -->
     </action>
     <action name="v_target_cycle_hostile_fwd">
       <rebind input="js1_button8"/>  <!-- MHG left hat RIGHT - cycle to next hostile (also = fire salvage FRACTURE beam in Salvage mode) -->
@@ -290,7 +290,7 @@
     <action name="v_target_cycle_attacker_back">
       <rebind input="js1_button15"/>  <!-- MHG right hat LEFT - cycle ATTACKERS back. Salvage mode: focus LEFT head. -->
     </action>
-    <!-- MTQ Right Module "COM" hat (the larger hat, 4-way + press, 57-61) = TARGET ACQUISITION cluster. Swapped 2026-11-23 with strafe + decoupling, which moved to the MHG top mini-stick (js1 25-29): these were rarely used, so they went to the throttle hand. Complements the MHG left hat's hostile-cycle/lock. NOTE: the hat CENTER PRESS (TAP = v_target_pin_selected, js2_button57, since 2026-11-28; nothing else is on it) is bound in the spaceship_targeting actionmap (with v_target_lock_selected) - the game DROPS pin from spaceship_targeting_advanced, so only the 4 directional presses live in this map. -->
+    <!-- MTQ Right Module "COM" hat (the larger hat, 4-way + press, 57-61) = TARGET ACQUISITION cluster. Swapped 2026-11-23 with strafe + decoupling, which moved to the MHG top mini-stick (js1 25-29): these were rarely used, so they went to the throttle hand. Complements the MHG left hat's hostile-cycle/lock. NOTE: the hat CENTER PRESS (TAP = v_target_pin_selected, js2_button57, since 2026-11-28; nothing else is on it in combat, and in Salvage mode it is the tractor beam's reset rotation, a trial, reference/ISSUES.md item 33) is bound in the spaceship_targeting actionmap (with v_target_lock_selected) - the game DROPS pin from spaceship_targeting_advanced, so only the 4 directional presses live in this map. -->
     <action name="v_target_cycle_all_fwd">
       <rebind input="js2_button61"/>  <!-- MTQ "COM" hat UP - cycle ALL contacts forward (any vehicle in scanner range, not just hostiles) -->
     </action>
@@ -353,7 +353,7 @@
 
   <actionmap name="spaceship_missiles">
     <action name="v_weapon_toggle_launch_missile">
-      <rebind input="js1_button2"/>  <!-- MHG top-left face button - Launch Missiles (Tap), the game's label: launch the selected missile. The game's separate Launch Missiles (Hold) (v_weapon_launch_missile) is not bound; whether holding this button does more than a tap is still open: the one try, in a Golem with no missiles fitted, could not show it (reference/ISSUES.md item 28). -->
+      <rebind input="js1_button2"/>  <!-- MHG top-left face button - Launch Missiles (Tap), the game's label: launch the selected missile. The game's separate Launch Missiles (Hold) (v_weapon_launch_missile) is not bound; whether holding this button does more than a tap is still open: the one try, in a Golem with no missiles fitted, could not show it (reference/ISSUES.md item 28). In Salvage mode the same button is the tractor beam's throw (tractor_beam map, a trial, reference/ISSUES.md item 33). -->
     </action>
     <action name="v_weapon_cycle_missile_fwd">
       <rebind input="js1_button22"/>  <!-- MHG upper rocker UP - next missile type (shares 22 with weapon-preset-next; active operator mode decides) -->
@@ -560,6 +560,29 @@
     </action>
     <action name="tractor_beam_vehicle_decrease_distance">
       <rebind input="js1_button19"/>  <!-- MHG lower hat DOWN - vehicle tractor beam: pull the held object closer -->
+    </action>
+  </actionmap>
+
+  <!-- ================================================================ -->
+  <!-- TRACTOR BEAM (trial for the Golem OX) + two cleared defaults     -->
+  <!-- ================================================================ -->
+  <!-- TRIAL, UNTRIED IN-SHIP (2026-12-05, reference/ISSUES.md item 33): the user's call. The game files this actionmap as "On Foot - All" (the hand-held tractor beam), the one map of that kind this profile binds (CLAUDE.md S1); it is bound for the Golem OX's rear tractor turret, which in the game files runs through Salvage operator mode (knob detent 5). Whether these actions reach a VEHICLE tractor beam at all is unknown. Each of the three inputs otherwise carries only an operator-gated action (targeting, missiles) that is not live in Salvage mode, and no spaceship_salvage action, so in Salvage mode a press fires only the tractor action. None of the three has a menu name in 4.10, so the game's Keybindings menu does not list them. Rotate stays on R + the mouse. Remove the three if the OX test shows they do nothing. -->
+  <actionmap name="tractor_beam">
+    <action name="tractor_beam_detach">
+      <rebind input="js1_button5"/>  <!-- MHG lower-center face button - tractor beam: detach (stock key B, mode press). Combat: Lock Target Under Reticle (spaceship_targeting_advanced) -->
+    </action>
+    <action name="tractor_beam_throw">
+      <rebind input="js1_button2"/>  <!-- MHG top-left face button - tractor beam: throw (stock right mouse button, mode all; no attribute). Missile mode: Launch Missiles (spaceship_missiles) -->
+    </action>
+    <action name="tractor_beam_reset_rotation">
+      <rebind input="js2_button57"/>  <!-- MTQ "COM" hat CENTER PRESS - tractor beam: reset rotation (stock middle mouse button, mode press). Combat: tap = Pin Selected Target (spaceship_targeting) -->
+    </action>
+    <!-- CLEARED GAME DEFAULTS (not bindings): the stock joystick layout puts the tractor beam's distance +/- on joystick buttons 3 and 4, which on this rig are the MHG pinky (look behind) and upper thumb (missile-mode toggle), both seat_general and live in every operator mode. While the OX's beam holds something they could change its distance from those buttons too; on foot the user plays on the Xbox controller. -->
+    <action name="tractor_beam_increase_distance">
+      <rebind input="js1_ "/>  <!-- clears stock js1_button3 (MHG pinky) -->
+    </action>
+    <action name="tractor_beam_decrease_distance">
+      <rebind input="js1_ "/>  <!-- clears stock js1_button4 (MHG upper thumb) -->
     </action>
   </actionmap>
 

@@ -402,14 +402,18 @@ MHG_L = [
      'Screen': 'Fire guns group 1 and the selected weapon preset', 'Where': 'Trigger', 'Group': 'trigger', 'Actions': ['v_weapon_preset_fire_guns0'],
      'VariantActions': {'mining': ['v_toggle_mining_laser_fire'], 'salvage': ['v_salvage_toggle_fire_focused']},
      'ScreenVariants': {'mining': 'Fire the mining laser (toggle)', 'salvage': 'Fire the focused salvage beam (toggle)'}},
-    {'Label': '2', 'Primary': 'Launch missiles',
-     'Screen': 'Launch missiles', 'Where': 'Top-left face button', 'Group': 'top-left button', 'Actions': ['v_weapon_toggle_launch_missile']},
+    {'Label': '2', 'Primary': 'Launch missiles', 'Variants': [V('Salv:', 'tractor throw', C_SALV)],
+     'Screen': 'Launch missiles', 'Where': 'Top-left face button', 'Group': 'top-left button', 'Actions': ['v_weapon_toggle_launch_missile'],
+     'VariantActions': {'salvage': ['tractor_beam_throw']},
+     'ScreenVariants': {'salvage': 'Tractor beam: throw the held object'}},
     {'Label': '3', 'Primary': 'Look behind (hold)',
      'Screen': 'Look behind (hold)', 'Where': 'Pinky button (lower side)', 'Group': 'pinky button', 'Actions': ['v_view_look_behind']},
     {'Label': '4', 'Primary': 'Missile-mode toggle',
      'Screen': 'Switch between guns and missile operator mode', 'Where': 'Upper thumb button', 'Group': 'thumb button', 'Actions': ['v_toggle_missile_mode']},
-    {'Label': '5', 'Primary': 'Lock target under reticle',
-     'Screen': 'Lock the target under the reticle', 'Where': 'Lower-center face button', 'Group': 'lower button', 'Actions': ['v_target_under_reticle']},
+    {'Label': '5', 'Primary': 'Lock target under reticle', 'Variants': [V('Salv:', 'tractor detach', C_SALV)],
+     'Screen': 'Lock the target under the reticle', 'Where': 'Lower-center face button', 'Group': 'lower button', 'Actions': ['v_target_under_reticle'],
+     'VariantActions': {'salvage': ['tractor_beam_detach']},
+     'ScreenVariants': {'salvage': 'Tractor beam: detach'}},
     {'Label': '6', 'Primary': 'Fire Guns - Group 2', 'Variants': [V('Salv:', 'salvage gimbal', C_SALV)],
      'Screen': 'Fire guns group 2', 'Where': 'Trigger second stage', 'Group': 'trigger', 'Actions': ['v_weapon_preset_fire_guns1'],
      'VariantActions': {'salvage': ['v_salvage_toggle_gimbal_mode']},
@@ -599,8 +603,10 @@ MTQ_R = [
      'Screen': 'Cycle pinned targets forward', 'Where': 'COM hat left', 'Group': 'COM hat', 'Actions': ['v_target_cycle_pinned_fwd']},
     {'Label': '58', 'Primary': 'Lock closest hostile', 'Hint': 'COM hat right',
      'Screen': 'Lock the closest hostile', 'Where': 'COM hat right', 'Group': 'COM hat', 'Actions': ['v_target_cycle_hostile_reset']},
-    {'Label': '57', 'Primary': 'Pin selected target', 'Hint': 'COM hat press',
-     'Screen': 'Pin the selected target', 'Where': 'COM hat press', 'Group': 'COM hat', 'Actions': ['v_target_pin_selected']},
+    {'Label': '57', 'Primary': 'Pin selected target', 'Hint': 'COM hat press', 'Variants': [V('Salv:', 'tractor reset rotation', C_SALV)],
+     'Screen': 'Pin the selected target', 'Where': 'COM hat press', 'Group': 'COM hat', 'Actions': ['v_target_pin_selected'],
+     'VariantActions': {'salvage': ['tractor_beam_reset_rotation']},
+     'ScreenVariants': {'salvage': "Tractor beam: reset the held object's rotation"}},
     {'Label': '62', 'Primary': 'Cycle camera view', 'Hint': 'mini-stick press',
      'Screen': 'Cycle the camera view', 'Where': 'Left module mini-stick press', 'Group': 'left module mini-stick', 'Actions': ['v_view_cycle_fwd']},
     {'Label': '63', 'Primary': 'Zoom in - cockpit', 'Hint': 'throttle dial fwd',
@@ -754,6 +760,13 @@ MAPS = {
             'Safe because targeting maps go inactive in mining/salvage - the same gating the left hat relies on '
             '(hostile cycle in combat, salvage beams in salvage).')}],
         'Note': 'Missile and scan mode are unknown, as for spaceship_targeting.'},
+    'tractor_beam': {'Live': ['salvage'], 'Unknown': [], 'Why': [
+        {'File': _C, 'In': '§4 Tractor beam', 'Text': (
+            "In the OX's pilot seat a vehicle tractor beam runs only in Salvage operator mode, by the game files (a strong "
+            "inference, reference/ISSUES.md item 33), so these three can act only there.")},
+        {'File': 'reference/ISSUES.md', 'In': 'reference/ISSUES.md item 33', 'Text': (
+            'So a vehicle tractor beam runs in Salvage operator mode; the link from the mode to the beam is in code, so '
+            'that step is an inference, a strong one [game, inferred].')}]},
     'spaceship_quantum': {'Live': [], 'Unknown': _ALL, 'Why': [
         {'File': _C, 'In': '§4 Quantum travel, navigation & docking',
          'Text': 'Spools & engages the quantum drive for in-system travel (needs NAV mode + an aligned marker).'},
@@ -786,8 +799,18 @@ STATUS = [
         {'In': 'reference/ISSUES.md item 28', 'Text': 'Tried once, inconclusive (2026-11-28, about 12:50 PM).'},
         {'In': 'reference/ISSUES.md item 28', 'Text': ('With no missiles fitted, neither a tap nor a hold could launch anything, so the hold '
                                      'is not checked yet.')}]},
+    {'Control': 'js1 2', 'Part': 'salvage', 'Status': 'trial', 'Quote': [
+        {'In': '§4 Tractor beam', 'Text': ("Trial, untried in a ship: whether these actions reach a vehicle tractor beam at all "
+                                          "is not known, and the game's control hints for Salvage mode name none of them.")},
+        {'In': 'reference/ISSUES.md item 33', 'Text': ("Trial, untried in a ship: whether the three tractor_beam bindings act on the "
+                                     "Golem OX's vehicle tractor beam is not known.")}]},
     {'Control': 'js1 3', 'Part': None, 'Status': 'flown', 'Quote': [
         {'In': '§4 Mode switching & LAMP', 'Text': 'Confirmed working in cockpit view.'}]},
+    {'Control': 'js1 5', 'Part': 'salvage', 'Status': 'trial', 'Quote': [
+        {'In': '§4 Tractor beam', 'Text': ("Trial, untried in a ship: whether these actions reach a vehicle tractor beam at all "
+                                          "is not known, and the game's control hints for Salvage mode name none of them.")},
+        {'In': 'reference/ISSUES.md item 33', 'Text': ("Trial, untried in a ship: whether the three tractor_beam bindings act on the "
+                                     "Golem OX's vehicle tractor beam is not known.")}]},
     {'Control': 'js1 12', 'Part': 'mining', 'Status': 'flown', 'When': '2026-11-27', 'Quote': [
         {'In': '§4 Mining', 'Text': ('Slots 1 and 2 are confirmed in flight: the user used them on all three ARC-L4 runs '
                                     'of 2026-11-27 in the Golem (their report, 2026-11-28).')},
@@ -921,6 +944,11 @@ STATUS = [
                                      'raises (js2 53 to 56) and the reset on the hat press (js2 52).')}]},
     {'Control': 'js2 57', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': 'reference/ISSUES.md item 30', 'Text': 'Pin on the tap of js2 57 is loaded and accepted by the game, not yet reported flown.'}]},
+    {'Control': 'js2 57', 'Part': 'salvage', 'Status': 'trial', 'Quote': [
+        {'In': '§4 Tractor beam', 'Text': ("Trial, untried in a ship: whether these actions reach a vehicle tractor beam at all "
+                                          "is not known, and the game's control hints for Salvage mode name none of them.")},
+        {'In': 'reference/ISSUES.md item 33', 'Text': ("Trial, untried in a ship: whether the three tractor_beam bindings act on the "
+                                     "Golem OX's vehicle tractor beam is not known.")}]},
     {'Control': 'js2 58', 'Part': None, 'Status': 'unverified', 'Quote': [
         {'In': 'reference/ISSUES.md item 20', 'Text': ('Loaded and validated in-game on 2026-11-26 (validate_actionmaps.py after each load '
                                      'of that day, §10.3).')},

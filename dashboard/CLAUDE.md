@@ -1628,7 +1628,7 @@ and nothing in the section runs on the tick.
 - The section's taste choices are the 23 `RIG_*` constants at its head, each commented.
 - **Find's second list: the game's actions** (`design/actions/ACTIONS.md` §6, stage C1, 2026-11-29).
   A switch in Find's bar, Controls (the rig's 96) and Actions (`/rig/actions.json`, schema 1,
-  every action the game lists: 769 on 4.10.201.48085); the switch carries both counts, and the bar
+  every action the game lists: 772 on 4.10.201.48085); the switch carries both counts, and the bar
   has no other count (with one, the hint was cut in three of the four shapes: review T064). The
   list is fetched with `cache: "no-cache"` and the page's time limit for a request
   (`REQUEST_SECONDS`) the first time the Actions list, or text typed on Controls, wants it; a
