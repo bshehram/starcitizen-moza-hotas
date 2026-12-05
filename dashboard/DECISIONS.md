@@ -6,7 +6,8 @@ the build's plan and running record of its sessions from Nov 26, 2026, kept whol
 until Dec 2, and "BUILD-HISTORY §n" below is its section n). This file is the
 short way in: one entry per decision, grouped by area, each ending with where the rest is. How the
 code works today is in [`CLAUDE.md`][claude], what the page is sent in [`STATE.md`][state], and the
-human-facing page is [`README.md`][readme].
+human-facing page is [`README.md`][readme]. The plan for the dashboard in every activity, not built
+yet, is [`UPDATES.md`][updates] ("UPDATES §n" below is its section n).
 
 A Claude doc (it links to `CLAUDE.md`): a `README.md` may name it but not link to it (the root
 `CLAUDE.md`, "Docs convention").
@@ -31,14 +32,14 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 
 1. [Scope and platform](#1-scope-and-platform): SP-1 to SP-6
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
-3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-10
-4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-10
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-9
+3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-11
+4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-17
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-12
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-10
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-6
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-6
-10. [Telemetry](#10-telemetry): TM-1 to TM-17
+10. [Telemetry](#10-telemetry): TM-1 to TM-18
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-11
 12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-13
 13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): none open since Dec 2 (OP-1 to OP-5 answered, each in its group)
@@ -80,7 +81,8 @@ user's "make sure its a service"; it stood. *Source:* BUILD-HISTORY [§6][p6], [
 **SP-6. What it never does, and what waits to be asked for.** Never: touch the game's memory, draw
 over it, send it input, read the screen, serve beyond this PC, report usage, or offer a general
 shell. Only if asked: view hotkeys (not in the first version: Claude's default; it stood), switching
-views from the stick base's two unbound levers, a USB drop watch, contract history. *Who:* Claude's
+views from the stick base's two unbound levers, a USB drop watch, contract history (asked for on
+Dec 5: the Contracts screen's last-7-days line, VW-16). *Who:* Claude's
 design, from the user's "safe to run". *Source:* BUILD-HISTORY [§17][p17], [§4][p4later], [§15][p15].
 
 ## 2. The service and its safety
@@ -188,10 +190,12 @@ stood); the split, Claude's design. *Source:* BUILD-HISTORY [§10][p10], [§15][
 27 ("leave the uex data in git its fine"). *Turned down:* moving them out, Claude's lean, because
 UEX's terms do not say its data may be republished. *Source:* BUILD-HISTORY [§15][p15].
 
-**DP-6. Prices stay local; nothing from SCMDB.** Prices are built into the git-ignored
+**DP-6. Prices stay local; nothing from SCMDB in git.** Prices are built into the git-ignored
 `data/reference/`, since they age by the day; SCMDB's rows are not committed, its license text being
 contradictory, so contract kinds come from the game's files. *Who:* Claude's decisions, Nov 27; they
-stood. *Source:* BUILD-HISTORY [Reference data][pref]; memory `sc-dashboard-project`.
+stood. **Widened** (Dec 5, the user) for one use: SCMDB's pay estimate, fetched to the PC, kept out
+of git and shown worded "est." (DP-11). *Source:* BUILD-HISTORY [Reference data][pref]; memory
+`sc-dashboard-project`.
 
 **DP-7. The plan file is written whole, and never by the dashboard.** The dashboard only reads
 `data/plan.json`, keeping the last good copy. First Claude wrote it in the routine that updates the
@@ -233,6 +237,19 @@ only when it is the game's or the dashboard's. *Who:* T220's design, reviewed by
 *Source:* T220's design §5, §7.4 (git-ignored notes); [`CLAUDE.md`][claude], "The session recorder"
 and "The session recorder's reader".
 
+**DP-11. A contract's pay may show SCMDB's estimate, local and worded "est." (Dec 5).** The server
+computes most contracts' pay and no game file holds it, so the plan shows, in order, the log's own
+award line, the record's fixed figure, then SCMDB's estimate, then "?". The estimate is fetched to
+the PC by its own step of the reference builder (`--fetch-pay`), only for the installed build's
+dataset, kept in the git-ignored `data/reference/pay.json` and never in a tracked file, and shown
+as "est." with its source and date. The per-ship trade figure on Cargo, arithmetic on dated crowd
+prices, is worded "est." the same way. Nothing else of SCMDB's is used, and VW-5's rule stands
+everywhere else. Not built yet (UPDATES stage FW2e). *Who:* the user, Dec 5, between about 6:00 and
+6:45 AM, against the review's and the lead's recommendation; they were told that SCMDB's license
+text is contradictory (DP-6's reason) and that no stage built the fetch yet. *Turned down:* "?"
+until the log prints the pay (review T301's and the lead's recommendation). *Source:*
+[`UPDATES.md`][updates] §11 Q6, §5.3.9.
+
 ## 4. Views and what they show
 
 **VW-1. Views switch by themselves.** A table of rules picks the view, the first that fits winning:
@@ -250,7 +267,8 @@ user asked to have covered, need rows and not code; an unknown kind lands in `da
 
 **VW-3. Four activity views: Mining, Salvage, Combat, Cargo.** One skeleton for all four; Combat
 covers space combat as well as on-foot missions (the user's words). Medical runs and crafting stay on
-Now until asked for: Claude's reading of the user's "etc", not confirmed. Each view's strip of
+Now until asked for: Claude's reading of the user's "etc", not confirmed (crafting was asked for on
+Dec 5: a screen of its own, VW-15). Each view's strip of
 controls for its operator mode is Claude's addition. *Who:* the user, Nov 27. **Replaced:** Mining
 only. *Source:* BUILD-HISTORY [§15][p15], [§4][p4first].
 
@@ -262,7 +280,9 @@ same hour, from the user's report. *Source:* BUILD-HISTORY [§4][p4first] item 2
 
 **VW-5. A gap rather than a guess.** The log has no speed, fuel, shields, cargo, mined ore or
 quality, so no gauge shows them (telemetry later adds speed and fuel); held amounts from the plan
-carry their `updated` time. *Who:* Claude's design; it stood. *Source:* BUILD-HISTORY [§3][p3], [§10][p10].
+carry their `updated` time. One exception, the user's (Dec 5): SCMDB's pay estimate and the
+per-ship trade figure, shown worded "est." (DP-11); everywhere else the rule stands. *Who:* Claude's
+design; it stood. *Source:* BUILD-HISTORY [§3][p3], [§10][p10].
 
 **VW-6. Alerts across the top, timers inside the views.** At most three are drawn, the most severe
 first: the first in full, the next as one line each, the rest as one "+N more" line (`ALERTS_SHOWN`,
@@ -347,6 +367,57 @@ a status of the data); letting the band's cells take the key's room (it would ch
 look). *Source:* `.claude/scbot/queue/T221.brief.md` (git-ignored); [`CLAUDE.md`][claude], "The
 ship band and the balance" and "The page (stage 3)".
 
+The seven entries below (VW-11 to VW-17) are answers to the plan in [`UPDATES.md`][updates], put to
+the user by the lead through AskUserQuestion on Dec 5, between about 6:00 and 6:45 AM, each with its
+recommendation. None is built yet.
+
+**VW-11. The Contracts screen comes up by itself while the log has not shown which contract is
+worked (Dec 5).** With contracts of different kinds held and none pinned, the planned contract
+tracker comes up by itself, and steps aside by itself once the log shows one of them being worked:
+an objective notice, or an objective push whose state is completed, after the newest accept (not
+within 60 s of that contract's own accept, a figure still to check). Pinning a contract stays
+optional and does the same at once. *Who:* the user, Dec 5. They first chose the plan's
+recommendation; asked again with review T301's cost, that the screen would stay up instead of
+Combat or Cargo until a click in flight, they chose the review's version. *Turned down:* the plan's
+version, the screen up until a pin. *Source:* [`UPDATES.md`][updates] §11 Q1, §5.7, §6.7.
+
+**VW-12. In a ship with no single job, the view follows the mode knob (Dec 5).** In the Hyūn, which
+mines and salvages, Mining or Salvage comes up by the band's MODE word, and only when that word is
+known: never on "?", a stale reading or none. A ship with a job keeps its job's view. *Who:* the
+user, Dec 5 (the recommendation). *Source:* [`UPDATES.md`][updates] §11 Q2, §5.7 (rule `operator`).
+
+**VW-13. Cargo after a commodity buy with no contract (Dec 5).** After a successful commodity buy
+with no contract held, Cargo shows where Now would, until the same commodity is sold, the session
+ends or two hours of event time pass; never while a plan run is current. *Who:* the user, Dec 5 (the
+recommendation). *Source:* [`UPDATES.md`][updates] §11 Q3, §5.7 (rule `bought`), §7.5.
+
+**VW-14. The user's rank with a giver stays out of the dashboard (Dec 5).** It is not set by hand
+and nothing is compared with it: the contract table shows each contract's rank requirement without
+saying whether the user meets it. The plan's first version had a rank set by hand per giver, its
+payload, a "yours:" comparison and a count since the rank was set; all are withdrawn. *Who:* the
+user, Dec 5, against the plan's recommendation. *Turned down:* the rank set by hand, so that the
+table could say what is open to the user (the plan's recommendation). *Source:*
+[`UPDATES.md`][updates] §11 Q4.
+
+**VW-15. Crafting is a screen of its own, reached by hand (Dec 5).** Up to four picked blueprints as
+cards, each with what it needs and the contract families that award it, and two buttons, "Pick its
+ores" and "Start a timer". Reached by hand only: the log is silent on crafting, so no rule has
+evidence to bring it up. *Who:* the user, Dec 5 (the recommendation). *Source:*
+[`UPDATES.md`][updates] §11 Q5, §7.9.
+
+**VW-16. The Contracts screen carries a last-7-days line (Dec 5).** Contracts completed, failed and
+abandoned in the last 7 days, the four givers with the most completed, and the pay the log printed,
+counted over the earlier sessions' summaries and the current session; "at least" when the files
+read do not reach back 7 days. SP-6 listed contract history as "only if asked": it is now asked.
+*Who:* the user, Dec 5 (the recommendation). *Source:* [`UPDATES.md`][updates] §11 Q7, §6.5.
+
+**VW-17. The fleet block shows on Idle only (Dec 5).** The user's own ships as the log last saw them
+(seen, retrieved or destroyed; at most six) show on Idle and never during play, so the block cannot
+read as a reminder to claim or fetch a ship. It never says that a ship is aboard the carrier: the
+log does not record parking one inside another. *Who:* the user, Dec 5 (the recommendation), a
+question review T301 raised. *Turned down:* the block on Now as well as on Idle. *Source:*
+[`UPDATES.md`][updates] §11 (a), §7.12.
+
 ## 5. The page and its look
 
 **PG-1. "Good and modern": direction B, "Avionics".** Three directions were mocked up as real HTML
@@ -401,6 +472,30 @@ off; landscape (PG-4) is still kept working and checked. A change that looks rig
 is not done. *Who:* the user, Dec 2 (about 4:27 PM): "i use SC Dashboard in portrait mode on the
 15.6" side monitor so we need to always make sure our design is perfect for that orientation".
 *Source:* this entry; memory `dashboard-portrait-first`.
+
+The three entries below (PG-10 to PG-12) are the user's choices of the Designer's design for the
+dashboard without a game plan (plan T277: up to six picked ores, each with a lowest quality, and a
+picked place), made from the design's sheets (portrait 1080x1920 with the terminal's band on, in a
+seat) after its confirming review T305, and answered through AskUserQuestion by about 7:24 AM on
+Dec 5. Each was the Designer's recommendation. None is built yet (T277's stages P4 to P6). *Source*
+for all three: the filed design, [`design/picks/PICKS.md`](design/picks/PICKS.md), with its captures in
+`design/picks/captures/`.
+
+**PG-10. Six picked ores as six half cards (Dec 5).** Mining shows every picked ore, up to six, and
+keeps its readings list, in every frame: past three picks the large cards give way to half cards.
+*Why:* measured on the mockups, three large cards and three dense ones cut the
+readings list in portrait with the terminal's band on, and in landscape with it on showed three
+cards and an "Also:" line. *Who:* the user, Dec 5 (the recommendation). *Turned down:* three large
+cards and three dense ones.
+
+**PG-11. The ore picker is a table (Dec 5).** Picking ores is done in a table, sorted by a click on
+a column head. *Who:* the user, Dec 5 (the recommendation). *Turned down:* a grid of the ores.
+
+**PG-12. Cards two to a row in a wide region (Dec 5).** Where the view region is wide enough, as in
+landscape with the terminal off, the cards stand two to a row, in picked order left to right and
+then down, decided by the region's width and never the window's; in portrait a full card is always
+one to a row. *Who:* the user, Dec 5 (the recommendation). *Turned down:* one card to a row
+everywhere. *Source:* also T277's plan §4.6, "Cards side by side" (git-ignored notes).
 
 ## 6. Settings: color, light look, layout
 
@@ -792,6 +887,13 @@ from the game's files (forced on, the Liberator's row would read "Out" for ever,
 down a hand-kept class list). *Source:* T265's notes (git-ignored); [`CLAUDE.md`][claude], "The
 ship band and the balance".
 
+**TM-18. No dashboard alerts from the stream's warning lights (Dec 5).** The stream has ten warning
+lights, among them hit, missile and shields; the dashboard raises no alert from them. *Why:* the
+game's own HUD and sound say them sooner and closer to the eye. *Who:* the user, Dec 5, between
+about 6:00 and 6:45 AM (the recommendation), a question review T301 raised on the plan in
+[`UPDATES.md`][updates]. *Turned down:* missile, hit and shield warnings as alerts. *Source:*
+[`UPDATES.md`][updates] §11 (b), §13.
+
 ## 11. The Claude terminal
 
 **TL-1. A real terminal in the page, running Claude Code and nothing else**, started by the dashboard
@@ -1019,6 +1121,7 @@ renamed file changes one block.
 [claude]: CLAUDE.md
 [state]: STATE.md
 [readme]: README.md
+[updates]: UPDATES.md
 [promptsq]: ../prompts/CLAUDE.md#questions-waiting-for-the-user
 [themeu]: design/theme/THEME.md#the-users-decisions
 [themeb]: design/theme/THEME.md#stage-b-overtaken-by-the-settings-design

@@ -14,6 +14,14 @@ T283 (P1), T284 (PC), T285 (D1, the design), T286 (PR, P2, P3, then P4 to P6 aft
 The flight checklist below is retired: what it asked is read from recordings (`scdash.py record
 --checks`; the user's rule of 2026-12-03, memory `no-checklists-self-checking`).
 
+**The plan for every activity (2026-12-05).** [`UPDATES.md`](UPDATES.md) is the dashboard's plan,
+and its work queue from here on, for every activity in Star Citizen and not only mining: hand
+choices, views, a contract tracker, alerts and timers, in phases 0 to 6, where phase 0 is T277
+above. Written by T295, reviewed by T301 (round 2: ready to commit after small text changes),
+revised by T304 and T308; the user's answers to it are in [`DECISIONS.md`](DECISIONS.md) (VW-11 to
+VW-17, DP-11, TM-18). Nothing in it is built and no stage brief is written yet: its §9 has the
+stages, §14 what is still open, and the end of §14 the review's findings left for the stage briefs.
+
 **Where the build stood (2026-12-02, about 9:20 PM).** Every feature is built and on `main`, and so
 are stage 7's docs and routines (`T011`). Stage 5, the user's final test session, was flown on
 2026-12-02 (8:00 to 8:25 AM, the Golem OX); their verdict, "Done, with changes I want", asked for a mode
@@ -44,7 +52,9 @@ by correcting the part a new fact touches; `git log` has the order things happen
 
 **Where the rest is.** What was decided while the dashboard was built, and why, is in
 [`DECISIONS.md`](DECISIONS.md), whose §13 is the list of the dashboard's questions still open for
-the user (none since 2026-12-02, when the user answered the last five). The plan the build followed, with every session's account, measurement and review, is
+the user (none since 2026-12-02, when the user answered the last five). The plan for what the
+dashboard still has to learn, every activity and a contract tracker, is [`UPDATES.md`](UPDATES.md)
+(2026-12-05, not built yet; "UPDATES §n" is its section n). The plan the build followed, with every session's account, measurement and review, is
 [`BUILD-HISTORY.md`](BUILD-HISTORY.md): kept whole and no longer kept current (it was `PLAN.md`
 until 2026-12-02; "BUILD-HISTORY §n" in this folder's code and docs, and "PLAN §n" in older notes,
 is its section n). How a crew build is run, and its traps, is in
