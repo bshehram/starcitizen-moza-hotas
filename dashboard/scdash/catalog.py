@@ -9,9 +9,11 @@ at each spot, its mode and one rock's reading come from RefData's one index of t
 (`ore_names`, `ore_spots`, `ore_reading`, `spot_keys`, `spot_info`, `spot_mix`; NP-R51, R52): the index
 `ore_pick` judges a pick by and `mining` takes its share from. The places' groups come from each spot's
 `planet` and the planets' and moons' orbit order (`spot_info`, `system_planets`, `planet_moons`; stage
-PG). The best refinery comes from `RefData.best_refinery`, the best price from `RefData.best_price` (`data/reference/prices.json` when it
-exists), what an ore crafts from `RefData.crafts` (`reference/crafting.json`). Places are named by the
-service's `LocationNames`.
+PG). The best refinery comes from `RefData.best_refinery`; the best price is the first dated entry of
+`RefData.best_prices` (`data/reference/prices.json` when it exists), the rule a Mining card's `sell`
+follows with no place known (review T342 F3, T353), so an undated top row does not leave the row's
+`sell` null while the card shows a price; what an ore crafts comes from `RefData.crafts`
+(`reference/crafting.json`). Places are named by the service's `LocationNames`.
 
 Nothing here writes anything or keeps anything between calls. An ore table that judges nothing
 (missing, not JSON, or read with `ores` or `spots` not an object that holds something:
@@ -131,7 +133,9 @@ def _ore_row(name, ref, names):
         refine = {"bonus": signed_percent(b[2]), "at": _place_name(names, b[0], b[1]), "date": day(b[3]),
                   "value": b[2]}
     sell = None
-    p = ref.best_price(reading.get("refined") or name)
+    # The first dated entry of best_prices, as views' `_first_dated` takes a Mining card's `sell`: a
+    # price that cannot be shown (no date, or a date that is not a day) gives way to a dated one below it.
+    p = next((e for e in ref.best_prices(reading.get("refined") or name) if day(e.get("date"))), None)
     if p and isinstance(p.get("sell"), (int, float)) and not isinstance(p["sell"], bool) and day(p.get("date")):
         sell = {"price": money(p["sell"]), "at": _place_name(names, p["place"]), "date": day(p["date"]),
                 "value": p["sell"]}

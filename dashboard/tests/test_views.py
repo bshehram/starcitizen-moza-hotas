@@ -2255,6 +2255,98 @@ class FirstDatedPriceTest(FixRoundCase):
         self.assertEqual((row["uex"], row["uex_date"], row["note"], row["best"]), (None, None, None, None))
 
 
+def _t353_prices(date):
+    """FIX_PRICES with two changes for review T342's findings (T353): Alpha Bar and Recycled Material
+    Composite each gain a top row at a-city (Stanton) dated `date`, a text that is not a day, so no
+    view may show it (F2); and Recycled Material Composite gains a dated row at rmb-puri (Pyro), below
+    its best anywhere (ARC-L1's 7,700), so Pyro's best differs from the best anywhere (F1)."""
+    doc = json.loads(json.dumps(FIX_PRICES))
+    doc["commodities"]["Alpha Bar"]["rows"].append(_price("t4", "a-city", 99999, date))
+    doc["commodities"]["Recycled Material Composite"]["rows"] += [_price("t4", "a-city", 9999, date),
+                                                                  _price("t3", "rmb-puri", 6000, "2026-11-24")]
+    return doc
+
+
+NOT_A_DAY = ("soon", "2026-13-01", "Nov 26", "2026-11")   # date texts that `_day` reads as no day
+
+
+class SalvageSystemTest(FixRoundCase):
+    """Review T342 F1 (T353): Salvage's `sell` takes each good's first dated price in the effective
+    place's system when it has one there ("best in Pyro"), not the best anywhere."""
+    tables = {"prices": _t353_prices("2026-11-01")}     # a-city's rows dated: they are Stanton's best
+
+    def test_salvage_sell_prefers_the_places_system(self):
+        sv, _ = self.picked_here(spot="bloom", view="salvage")              # Pyro: lower than anywhere's
+        self.assertEqual((sv["sell"]["asof"], sv["sell"]["lines"]),
+                         ("best in Pyro", ["Recycled Material Composite 6,000 (Nov 24) at RMB-PURI"]))
+        best = ["Recycled Material Composite 9,999 (Nov 1) at City"]        # a-city, Stanton: the best anywhere
+        sv, _ = self.picked_here(spot="lyria", view="salvage")
+        self.assertEqual((sv["sell"]["asof"], sv["sell"]["lines"]), ("best in Stanton", best))
+        sv, _ = self.model(self.log(), "salvage")                          # no place
+        self.assertEqual((sv["sell"]["asof"], sv["sell"]["lines"]), ("best anywhere", best))
+
+
+class NotADayTest(FixRoundCase):
+    """Review T342 F2 (T353): `_first_dated` counts a price only when its date is a day (`_day`), so a
+    top row whose date text is not one ("soon", "2026-13-01") gives way to the dated row below it on a
+    Mining card's `sell`, Selling's `best` and Salvage's `sell`, as an undated top row does."""
+
+    def test_a_top_row_whose_date_is_not_a_day_is_never_shown(self):
+        for date in NOT_A_DAY:
+            with self.subTest(date=date):
+                t = FixTables(prices=_t353_prices(date))
+                self.addCleanup(t.close)
+                self.ref = t.ref
+                self.assertEqual(self.ref.best_price("Alpha Bar")["date"], date, "the top row")
+                log = self.log()
+                for place, card in ((None, {"price": "12,000", "at": "RMB-PURI", "date": "Nov 25"}),
+                                    ("lyria", {"price": "9,900", "at": "HUR-L2", "date": "Nov 20"})):
+                    pick = TP.pick_place(log, place) if place else None
+                    m, _ = self.model(log, "mining", [("Alpha", None)], place=pick)
+                    s, _ = self.model(log, "selling", [("Alpha", None)], place=pick)
+                    self.assertEqual(m["ores"][0]["sell"], card, place)
+                    self.assertEqual(s["rows"][0]["best"], card, place)
+                sv, _ = self.model(log, "salvage", place=TP.pick_place(log, "lyria"))
+                self.assertEqual((sv["sell"]["asof"], sv["sell"]["lines"]),
+                                 ("best in Stanton", ["Recycled Material Composite 7,700 (Nov 26) at ARC-L1"]))
+
+
+class CatalogSellAsTheCardTest(FixRoundCase):
+    """Review T342 F3 (T353): the place chooser's ore row `sell` (`catalog.build`) is the Mining
+    card's `sell` with no place known, for every ore, on tables with an undated top row (Delta's
+    Undated Bar: the case the review saw, the catalog null and the card 50 at ARC-L1) and with a top
+    row whose date is not a day."""
+    tables = {"prices": U1_PRICES, "ores": U1_ORES}
+
+    def check(self, ref):
+        log = self.log(ref=ref)
+        st = log.st
+        ctx = V.Ctx(st, None, rules.choose(st, None, None, True)[1], log.t, PACIFIC)
+        doc = catalog.build(ref, TP_NAMES)
+        shown = 0
+        for row in doc["ores"]:
+            card = V._card_sell(ctx, row["ore"], None)
+            got = {k: row["sell"][k] for k in ("price", "at", "date")} if row["sell"] else None
+            self.assertEqual(got, card, row["ore"])
+            shown += card is not None
+        self.assertGreater(shown, 2)
+        return {r["ore"]: r["sell"] for r in doc["ores"]}
+
+    def test_an_undated_top_row(self):
+        sells = self.check(self.ref)
+        self.assertEqual(sells["Delta"], {"price": "50", "at": "ARC-L1", "date": "Nov 26", "value": 50})
+        m, _ = self.model(self.log(), "mining", [("Delta", None)])
+        self.assertEqual(m["ores"][0]["sell"], {"price": "50", "at": "ARC-L1", "date": "Nov 26"})
+
+    def test_a_top_row_whose_date_is_not_a_day(self):
+        for date in NOT_A_DAY:
+            with self.subTest(date=date):
+                t = FixTables(prices=_t353_prices(date))
+                self.addCleanup(t.close)
+                sells = self.check(t.ref)
+                self.assertEqual(sells["Alpha"], {"price": "12,000", "at": "RMB-PURI", "date": "Nov 25", "value": 12000})
+
+
 class PlaceLinesTest(FixRoundCase):
     """NP-R57, and review T340 M10, M29, M51, M52."""
 
@@ -2416,6 +2508,25 @@ class ChanceAndCountBoundTest(unittest.TestCase):
                     o["ores"]["Beta"]["rocks"]["R_2000"]["clusters"][0]["sizes"][0]["rocks"] = rocks
                 self.assertEqual(self.ref_with(change).ore_alikes("Beta"), ())
         self.assertEqual(self.ref_with(lambda o: None).ore_alikes("Beta"), ((3, "Gamma", 6050), (3, "Alpha", 6030)))
+
+    def test_a_look_alikes_scan_that_cannot_be_worded(self):
+        """Review T342 F5 (T353): `ore_alikes` passes over a look-alike whose scan is not `_reading`'s
+        (`_reading(a[2])`), and keeps the size's other look-alike; the card's `alike` line names only
+        that one."""
+        for scan in (0, -6050, 10 ** 9 + 1, 10 ** 400, True, 6050.0, "6050", None):
+            with self.subTest(scan=scan):
+                def change(o):
+                    alikes = o["ores"]["Beta"]["rocks"]["R_2000"]["clusters"][0]["sizes"][0]["lookalikes"]
+                    self.assertEqual(alikes[0]["ore"], "Gamma")
+                    alikes[0]["scan"] = scan
+                ref = self.ref_with(change)
+                self.assertEqual(ref.ore_alikes("Beta"), ((3, "Alpha", 6030),))
+                log = TP.Log(ref=ref)
+                user = TP.user_with([("Beta", None)])
+                user["view"] = board.pick(log.st, None, "mining", now=log.t + 5)
+                out = board.build(log.st, None, user, log.t + 5)
+                self.assertEqual(out["problems"], [])
+                self.assertEqual(out["model"]["alike"], "Within 1% anywhere: Alpha 6,030 reads like Beta at 3 rocks.")
 
     def test_spot_scan_numbers_past_the_bound(self):
         def change(o):

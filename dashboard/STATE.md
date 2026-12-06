@@ -664,10 +664,11 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
   "date"}, "note": "flat price at any quality"}` (`note` on a row a terminal here buys, for a good
   with a quality, an ore or a refined material, never for a good such as a gift: the user's rule for
   low lots, not a game fact). `uex_date` is the date of the sell row `uex` came from (`RefData.price`'s
-  `sell_date`), never a buy row's; plan rows gain it too. With picks and no place known: the same
-  rows with `uex`, `uex_date` and `note` null and `best` filled (the first dated entry of
-  `RefData.best_prices`, as a Mining card's `sell`: in the effective place's system when a place
-  pick gives one and the good has a dated price there, else anywhere), `where` null. New
+  `sell_date`), never a buy row's; plan rows gain it too. On every such row, picks' and the place's
+  alike, `best` is the first entry of `RefData.best_prices` whose date is a day, as a Mining card's
+  `sell`: in the effective place's system when the good has such a price there, else anywhere (null
+  when no price of it is dated). With picks and no place known: the same rows with `uex`,
+  `uex_date` and `note` null and `best` filled, `where` null. New
   `rows_from`: `"plan"`, `"picks"`, `"place"`, or null. New `prices_note`: `"No price table on this
   PC: prices here and elsewhere are not known."` when the price table is missing, else null (the rows
   are sent as before). `prices_from` as before.
@@ -1622,7 +1623,7 @@ table (the spots' rock mixes, turned around: the same 508 (ore, spot) pairs as t
 lists), read through `ore_names`, `ore_spots`, `ore_reading`, `spot_keys`, `spot_info` and `spot_mix`
 (the places' groups also through `system_planets` and `planet_moons`, stage PG);
 `ore_pick`'s `pickable` and `RefData.mining`'s share read the same index. The best refinery, the best
-price and what an ore crafts come from `best_refinery`, `best_price` and `crafts`. Places are named
+price and what an ore crafts come from `best_refinery`, `best_prices` and `crafts`. Places are named
 by the service's place table (`LocationNames.place_short`). Measured on 2026-12-05 for the committed
 tables (build 4.10.201.48085), in a fresh process with nothing read yet: 45,784 bytes with this PC's
 price table (43,539 without one), and 45,295 (43,050) since stage PG grouped the places by planet, 13
@@ -1691,7 +1692,7 @@ signature, scan reading or count of rocks that is not a whole number from 1 to 1
 | `spots`, `systems` | How many keys `at` has, and their systems A to Z joined by ", " (null with none). |
 | `found_text` | The Found cell as drawn: `"5 spots · Pyro, Stanton"`, `"1 spot · Stanton"`, `"no spawn record"` for an ore that cannot be picked. |
 | `refine` | The best dated bonus anywhere (`RefData.best_refinery`): `{"bonus": "+7%", "at" (the station's short name), "date", "value" (the number, for sorting)}`, or null. |
-| `sell` | The best dated price anywhere for the refined commodity (`ores.json`'s `refined`; `RefData.best_price`): `{"price": "33,000", "at" (the place's short name), "date", "value"}`, or null (always null with no price table). |
+| `sell` | The best dated price anywhere for the refined commodity (`ores.json`'s `refined`): the first entry of `RefData.best_prices` whose date is a day, the rule a Mining card's `sell` follows with no place known, so the two agree when the top row has no date or one that is not a day (review T342 F3, T353; before, the row took `best_price` and was null then): `{"price": "33,000", "at" (the place's short name), "date", "value"}`, or null (always null with no price table, or with no dated price). |
 | `crafts` | `RefData.crafts(ore)` (`{"count", "kinds", "value"}`, from `reference/crafting.json`) with `cell`, the Crafts cell as drawn: the count, " · ", and the first kind's name without its count (`"41 · ship components"`), the count alone when no kind is named. Null when the table is missing or has no entry for the ore. |
 | `places` | The spots that count by system (Stanton, Pyro, Nyx, then any other A to Z), then by group (`body`). Since stage PG a group is a planet with its moons and its L-point fields: a spot's group is its `planet` in `ores.json` (`RefData.spot_info`: the planet it is or orbits, from the game's star map), null when it has none (belts, clusters, asteroid base groups, a station in a belt). In a system the groups stand in orbit order (`RefData.system_planets`, `ores.json`'s `systems.<system>.planets`), then any planet that list lacks, A to Z, then the null group, last; in a group the planet's own spot first, then its moons in orbit order (`RefData.planet_moons`, `systems.<system>.moons.<planet>`: by the letter of the moon's star-map record, Pyro5a to Pyro5f being Ignis, Vatra, Adir, Fairo, Fuego, Vuur; a moon that list lacks after them, A to Z), then the other spots by name. In 4.10.3: Stanton Hurston (10 spots), Crusader (8), ArcCorp (7), microTech (9), null (2); Pyro Pyro I (6), Monox (6), Bloom (6), Pyro IV (1), Pyro V (11: five fields and six moons), Terminus (6), null (2); Nyx one null group (5). An ore table from before stage PG (no spot names a `planet` and there is no `systems`) groups by the table's `body`, A to Z, null (last) for a spot whose `body` is null or is the name of a belt, each group's planet or moon first, then by name. |
 | `spot`, `name`, `kind` | The spot's key (what `POST /api/picks/place` takes back), its name and its kind as `ores.json` gives them. |

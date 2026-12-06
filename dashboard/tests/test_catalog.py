@@ -344,6 +344,25 @@ class Rows(TablesCase):
         self.assertIsNone(rows["Laranite"]["refine"])
         self.assertIsNotNone(rows["Gold"]["sell"])
 
+    def test_the_sell_is_the_first_dated_price_below_one_that_cannot_be_shown(self):
+        """Review T342 F3 (T353): an ore row's `sell` is the first dated entry of
+        `RefData.best_prices`, the rule a Mining card's `sell` follows with no place known: a top row
+        with no date, or with a date that is not a day, gives way to the dated one below it, and
+        `prices_from` counts the price shown. (Before T353 the row took `best_price` and showed
+        nothing.) The views' own test of the two agreeing is test_views.CatalogSellAsTheCardTest."""
+        for date in (None, "soon", "2026-13-01", "Nov 20"):
+            with self.subTest(date=date):
+                prices = json.loads(json.dumps(PRICES))
+                prices["commodities"]["Laranite"]["rows"][1]["date"] = date     # Checkmate's 35,000, the top
+                ref = self.tables(prices=prices).ref()
+                self.assertEqual((ref.best_price("Laranite")["place"], ref.best_price("Laranite")["date"]),
+                                 ("checkmate", date))
+                doc, rows = self.rows(prices=prices)
+                self.assertEqual(rows["Laranite"]["sell"],
+                                 {"price": "33,000", "at": "Area 18", "date": "Nov 26", "value": 33000})
+                self.assertEqual(doc["prices_from"], "UEX, newest Nov 26")
+                self.assertEqual(rows["Gold"]["sell"]["date"], "Nov 25", "an ore with a dated top row: as before")
+
     def test_texts_are_cleaned_and_bounded(self):
         """NP-R8: a place's name at most 60 characters, found_text, cell and a place's ores 60; the
         bounds written out, not read from the module (T326 M16)."""
