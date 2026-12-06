@@ -73,6 +73,7 @@ from . import __version__, board as boardlib, config, refdata, theme as themelib
 from . import actions as actionslib
 from . import catalog as cataloglib                          # PLAN T277 stage P2: the catalog
 from . import picks as pickslib                              # PLAN T277 stage P1: the user's picks
+from . import pickgroups                                     # UPDATES stage FW1: the pick groups, the pin
 from .names import LocationNames
 from .pipeline import LogReader
 from .plan import MAX_QUICK, PlanStore, VIEWS as VIEW_NAMES
@@ -641,6 +642,9 @@ class ReplayFeeder(threading.Thread):
 #   ("picks_ores", {"ores", "ores_at", "over"})   the picked ores set whole (PLAN T277 §4.2)
 #   ("picks_place", record or None)               the place picked by hand, or none (cleared, dropped)
 #   ("picks_show", plan key or None)              what the picks are shown over (`over`)
+#   ("picks_group", {"group", "value"})           a pick group set whole (UPDATES §5.2, stage FW1)
+#   ("picks_group_show", plan key or None)        what picked goods are shown over (goods' `over`)
+#   ("picks_pin", record or None)                 the pinned contract, or none (cleared, dropped)
 
 def _picks_of(out):
     p = out.get("picks")
@@ -670,6 +674,19 @@ def apply_user_op(user, op):
         out["picks"] = dict(_picks_of(out), place=value)
     elif kind == "picks_show":
         out["picks"] = dict(_picks_of(out), over=value)
+    elif kind == "picks_group":
+        out["picks"] = dict(_picks_of(out), **{value["group"]: value["value"]})
+    elif kind == "picks_group_show":
+        p = _picks_of(out)
+        goods = p.get("goods") if isinstance(p.get("goods"), dict) else pickgroups.set_group("goods", [], None)
+        out["picks"] = dict(p, goods=dict(goods, over=value))
+    elif kind == "picks_pin":
+        p = _picks_of(out)
+        if value is None:
+            p.pop("pin", None)                     # absent with nothing pinned, never null
+        else:
+            p["pin"] = value
+        out["picks"] = p
     return out
 
 
@@ -1277,8 +1294,12 @@ class Service:
         self._problems_logged = set()    # sets of board problems already logged, once each
         self._busy_since = None          # catching up on a large log since (mono), or None
         # PLAN T277 §4.4: what board.build gets as `hints`, part of `_board_inputs()`. Stage PR fills
-        # `last_seen` (the place suggestion, `_refresh_last_seen`), stage P2 `catalog_rev`.
-        self.board_hints = {"last_seen": None, "catalog_rev": None}
+        # `last_seen` (the place suggestion, `_refresh_last_seen`), stage P2 `catalog_rev`. UPDATES
+        # stage FW1 adds `caught_up` (kept current by `_hints`), `catalog_revs` (FW3 fills it) and
+        # `carried_ids` (FW5 fills it; FW5 also adds `carried_for`, absent until then).
+        self.board_hints = {"last_seen": None, "catalog_rev": None, "caught_up": False,
+                            "catalog_revs": {"contracts": None, "goods": None, "blueprints": None},
+                            "carried_ids": []}
         self._hint_session = _NOT_LOOKED          # the session `last_seen` was worked out for
         # PLAN T277 §4.4 (stage P2): the catalog, built once per run by `_build_catalog`: None before
         # that, then {"bytes", "rev", "error", "took_ms"} (bytes and rev None when it could not be built).
@@ -1609,6 +1630,9 @@ class Service:
         srv.route("POST", "/api/picks/ores", self._api_picks_ores, CHANGE)     # PLAN T277 stage P1: the picks
         srv.route("POST", "/api/picks/place", self._api_picks_place, CHANGE)
         srv.route("POST", "/api/picks/show", self._api_picks_show, CHANGE)
+        srv.route("POST", "/api/picks/group", self._api_picks_group, CHANGE)   # UPDATES stage FW1
+        srv.route("POST", "/api/picks/group/show", self._api_picks_group_show, CHANGE)
+        srv.route("POST", "/api/picks/pin", self._api_picks_pin, CHANGE)
         srv.route("GET", "/rig/actions.json", self._rig_actions, READ)   # from the data folder (ACTIONS.md §5.6)
         srv.route("GET", "/api/catalog", self._api_catalog, READ)        # PLAN T277 stage P2: built once per run
         if self.terminal is not None:                  # stage 4b-B (dashboard/STATE.md, "The terminal")
@@ -1642,7 +1666,8 @@ class Service:
             # The model the last turn left (stage 6b-B: only the loop samples), the one the next
             # build gets, so the pick is made in the context it is kept in.
             rec = boardlib.pick(self.reader.state, self.plans, name, bool(self.game_running), now,
-                                readouts=self._ro_model, rig=self._rig_model())
+                                readouts=self._ro_model, rig=self._rig_model(),
+                                user=self.user_data)   # UPDATES ruling U12: the pin build sees (read by FW6)
             if rec is None:
                 return 400, {"error": "not a view that can be picked"}
             self._change_user(("view", rec))
@@ -1796,6 +1821,79 @@ class Service:
             if self._picks_table() is None:
                 return self.NO_ORE_TABLE
             self._change_user(("picks_show", pickslib.plan_key(self.plans.plan) if show == "picks" else None))
+            return 200, {"ok": True}
+        return self._locked_change(do)
+
+    # ------------------------------------------------------------------ the pick groups (UPDATES stage FW1)
+
+    def _api_picks_group(self, req):
+        """A pick group set whole (UPDATES §5.2, §5.8): {"group": "contracts" or "goods" or "crafts",
+        "items": [{"key": "<key>"}, ...]}, a contracts entry also {"key", "up_to": "<tier>"}; an empty
+        list clears the group. Refusals in §5.8's order (`pickgroups.items_shape`, then
+        `items_from_request` under the lock: 409 with the group's table missing). Each key is stored
+        as the table's own; `at` is stamped, and goods' `over` set to the current plan key."""
+        try:
+            body = body_fields(req.json, ("group", "items"))
+            name, items = body["group"], body["items"]
+            if not isinstance(name, str) or name not in pickgroups.GROUPS:
+                raise BadRequest("no such group: %s" % pickslib.error_name(name))
+            pickgroups.items_shape(name, items)
+        except (BadRequest, ValueError) as e:
+            return 400, {"error": SURROGATES.sub("", str(e))}
+
+        def do(now):
+            try:
+                stored = pickgroups.items_from_request(name, items, self.reader.state.ref)
+            except pickgroups.TableMissing as e:
+                return 409, {"error": str(e)}
+            except ValueError as e:
+                return 400, {"error": SURROGATES.sub("", str(e))}
+            over = pickgroups.plan_key(self.plans.plan) if name == "goods" else None
+            self._change_user(("picks_group", {"group": name, "value": pickgroups.set_group(name, stored, now, over)}))
+            return 200, {"ok": True}
+        return self._locked_change(do)
+
+    def _api_picks_group_show(self, req):
+        """Which goods Cargo shows when both exist (UPDATES §5.8): {"group": "goods", "show":
+        "picks"} sets the goods group's `over` to the current plan key, {"show": "plan"} to null. The
+        picked goods are kept either way. Any group but goods is no such group."""
+        try:
+            body = body_fields(req.json, ("group", "show"))
+            group, show = body["group"], body["show"]
+            if not isinstance(group, str) or group != "goods":
+                raise BadRequest("no such group: %s" % pickslib.error_name(group))
+            if not isinstance(show, str) or show not in ("picks", "plan"):
+                raise BadRequest("show must be one of: picks, plan")
+        except BadRequest as e:
+            return 400, {"error": SURROGATES.sub("", str(e))}
+
+        def do(now):
+            self._change_user(("picks_group_show", pickgroups.plan_key(self.plans.plan) if show == "picks" else None))
+            return 200, {"ok": True}
+        return self._locked_change(do)
+
+    def _api_picks_pin(self, req):
+        """The contract that leads (UPDATES §6.4): {"mission": "<mission id>"} pins a contract whose
+        status is active in the state, {"mission": null} clears the pin. Stored with the service's
+        clock and the log's last event time (`pickgroups.pin_record`). 503 while catching up on a
+        large log, as `/api/view`: the state is half read."""
+        try:
+            mission = body_fields(req.json, ("mission",))["mission"]
+            if mission is not None and pickgroups.valid_key(mission) is None:
+                raise BadRequest("no such contract held: %s" % pickslib.error_name(mission))
+        except BadRequest as e:
+            return 400, {"error": SURROGATES.sub("", str(e))}
+
+        def do(now):
+            if self._busy_since is not None:
+                return 503, {"error": "still reading the log: pick again in a moment"}
+            state = self.reader.state
+            if mission is None:
+                self._change_user(("picks_pin", None))
+                return 200, {"ok": True}
+            if not pickgroups.is_active(pickgroups.contract_of(state, mission)):
+                return 400, {"error": SURROGATES.sub("", "no such contract held: %s" % pickslib.error_name(mission))}
+            self._change_user(("picks_pin", pickgroups.pin_record(state, mission, now)))
             return 200, {"ok": True}
         return self._locked_change(do)
 
@@ -3466,8 +3564,11 @@ class Service:
                 self._read_last_log()
             self._flush_summaries()
             if not running:
-                self._after_read(self.clock.now(), write=False)
+                # The last log is read whole: the first read is done before the board is built,
+                # so its hint `caught_up` (stage FW1) is true at that build (T344 finish). The lock
+                # is held: no change is taken in between.
                 self._first_read_done = True
+                self._after_read(self.clock.now(), write=False)
             seq = self._take_pending_save()
         if seq:
             self._write_snapshot(seq)
@@ -4214,7 +4315,14 @@ class Service:
         return (self._resets, s["id"], s["events"], s["unreadable"], self._plan_version, self._user_version,
                 bool(self.game_running), self._ro_version,
                 self._rig_version,                     # stage M2: moved by every change of the operator mode
-                json_text(self.board_hints))           # PLAN T277 §4.4: a changed hint reaches the next message
+                json_text(self._hints()))              # PLAN T277 §4.4: a changed hint reaches the next message
+
+    def _hints(self):
+        """`board_hints` with `caught_up` brought up to date (UPDATES stage FW1): true when the log
+        is not being caught up (`_busy_since` None) and was read once. Set here, where the build's
+        inputs are read, so a board built and the signature it is kept under agree."""
+        self.board_hints["caught_up"] = self._busy_since is None and bool(self._first_read_done)
+        return self.board_hints
 
     def _board_due(self, now):
         """Is the board to be built again: an input changed, or the clock reached the last
@@ -4246,6 +4354,15 @@ class Service:
             self.log.info("the place picked by hand (%s) is dropped: the log moved on", str(picks["place"].get("spot"))[:40])
             self._change_user(("picks_place", None))
             payload = self._build_board(now)
+        picks = self.user_data.get("picks") if isinstance(self.user_data.get("picks"), dict) else {}
+        shown = (payload.get("picks") or {}).get("pin") or {}
+        if shown.get("dropped") and self._busy_since is None and isinstance(picks.get("pin"), dict) \
+                and picks["pin"].get("mission") == shown.get("mission"):
+            # UPDATES §6.4: the pinned contract ended, or is neither held nor carried once the log
+            # is caught up (the block says so only then). The pin alone goes; the lists never do.
+            self.log.info("the pinned contract is dropped: it ended or is no longer held")
+            self._change_user(("picks_pin", None))
+            payload = self._build_board(now)
         self.board = payload
         self._board_sig = self._board_inputs()
         nxt = payload.get("next_change_ms")
@@ -4261,7 +4378,7 @@ class Service:
             return boardlib.build(self.reader.state, self.plans, self.user_data, now, bool(self.game_running),
                                   readouts=self._ro_model,   # stage 6b-B: the model goes here and to pick, nowhere else
                                   rig=self._rig_model(),     # stage M2: so does the operator mode
-                                  hints=dict(self.board_hints))  # PLAN T277 §4.4 (stages PR and P2 fill it)
+                                  hints=dict(self._hints()))  # PLAN T277 §4.4 (stages PR, P2 and FW1 fill it)
         except Exception as e:                         # noqa: BLE001
             self._error("building the board")
             return fallback_board(self.plans, e)

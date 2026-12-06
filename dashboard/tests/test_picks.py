@@ -206,14 +206,14 @@ class CleanTest(unittest.TestCase):
             d["a"] = {}
             d = d["a"]
         raw = {"ores": [{"ore": "Gold", "min_quality": None}], "ores_at": None, "over": None, "place": None,
-               "goods": later, "not_an_object": [1, 2], "x" * 65: {"a": 1}, "deep": deep,
+               "later_group": later, "not_an_object": [1, 2], "x" * 65: {"a": 1}, "deep": deep,
                "big": {"t": "z" * 17000}}
         raw.update({"g%02d" % i: {"i": i} for i in range(40)})
         out, left = picks.clean(raw)
-        self.assertIs(out["goods"], later, "unchanged")
-        self.assertEqual(list(out)[:4], list(picks.KNOWN_KEYS))
+        self.assertIs(out["later_group"], later, "unchanged")
+        self.assertEqual(list(out)[:4], list(picks.KNOWN_KEYS)[:4])
         carried = [k for k in out if k not in picks.KNOWN_KEYS]
-        self.assertEqual(carried, ["goods"] + ["g%02d" % i for i in range(31)], "file order, 32 at most")
+        self.assertEqual(carried, ["later_group"] + ["g%02d" % i for i in range(31)], "file order, 32 at most")
         refused = [w for w in left if w.startswith("a picks key")]
         self.assertEqual(len(refused), 4 + 9, refused)
         for word in ("not an object", "a key name over 64", "nested deeper than 16", "over 16 KB", "more than 32"):

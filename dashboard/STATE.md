@@ -348,6 +348,9 @@ only by an ore table that was read: with `reference/ores.json` missing, `ores` i
 | `left_out` | How many stored ores were left out of `ores`. |
 | `catalog_rev` | The catalog's `rev` from the service's `hints` (`GET /api/catalog`, below "The endpoints"), from the first message on; null only when the catalog could not be built. The page fetches the catalog when it has none or its `rev` differs. |
 | `max_ores`, `quality_steps` | 6 and `[600, 700, 800, 900, 950]`: the most ores, and the lowest qualities the page offers besides any. |
+| `contracts`, `goods`, `crafts` | The pick groups (UPDATES §5.2, §5.5, stage FW1; `scdash/pickgroups.py`), **never null**: `{"items", "text", "left_out", "max"}`, empty as `{"items": [], "text": null, "left_out": 0, "max": n}` (`max` 6, 6, 4). `text` is `"Picked 4:10 PM"` while items show. A key is judged when the board is built, by a table that was read, and shown in the table's own spelling: `contracts` by the brief table's families (`RefData.has_briefs()` and `family(key)`, stage FW3), `goods` by the price table (`prices_available()`, `commodity_name(key)`), `crafts` by the blueprint table (`has_blueprints()`, `blueprint(key)`, stage AC1). A lookup `RefData` lacks counts as a missing table, so until FW3 and AC1 land those two groups show nothing. **A missing table judges nothing**: the group is empty with `left_out` 0 and the stored list is kept, not rewritten. A key the table lacks, or a second key that is the same table key, is left out and counted in `left_out`. A `contracts` item is `{"key", "giver", "shape", "up_to", "up_to_word"}` (`shape` the family's `shape_word`; `up_to` one of the seven tiers or null, `up_to_word` `"up to Very hard"` or null; a stored `up_to` the family's `tiers` lacks is dropped from the item and counted, the family staying picked). A `crafts` item is `{"key", "name"}`, a `goods` item `{"key"}`. `goods` also has `showing`, `plan_goods` and `can_switch`, as `showing`, `plan_targets` and `can_switch` above for the ores: the plan key is `"run:<id>"` when the current run has a `trade` block naming a commodity, else none; `showing` is `"picks"` with goods listed and no plan key or the plan key equal to the stored goods `over`, else `"plan"` with a plan key, else null; `plan_goods` is `[<the run's commodity>]` with a plan key (the plan's own text); `can_switch` when both lists hold something (the page may offer `POST /api/picks/group/show`). |
+| `pin` | The pinned contract (UPDATES §6.4), **null with nothing pinned**: `{"mission", "title", "text", "waiting", "dropped"}`. `title` is the state's own title of that contract (null when the state does not hold it), `text` `"Pinned 4:20 PM"`. `waiting` and `dropped` are both false while the log is not caught up (the service's `hints.caught_up`), and while `hints.carried_for` is present and is not the state's session id (stage FW5 sets it). Once caught up: the contract active in the state, both false (the pin stands); held as ended, `dropped`; its mission id in `hints.carried_ids` (stage FW5; empty until then) and not active, `waiting` (it leads nothing, and stands again when the log names the id as held); else, neither held nor carried, `dropped`. Judged by the state, not by times, so a pin on a contract that ends in the same second is dropped. The service removes a dropped pin, and nothing else, not while it catches up on a large log. |
+| `catalog_revs` | `{"contracts", "goods", "blueprints"}`: the three catalogs' revs from `hints.catalog_revs` (stage FW3 fills them), each a text of at most 64 characters or null. |
 
 **The user block's `picks`** (`data/state.json`, all times ISO 8601 UTC): `{"ores": [{"ore",
 "min_quality": <1 to 1000 or null>}], "ores_at", "over": <plan key or null>, "place": null or {"spot",
@@ -362,10 +365,33 @@ keys: a name of at most 64 characters, an object nested at most 16 deep, at most
 16 KB of JSON together, taken in the file's order; one that fails is left out and counted in the
 same log line. A carried key never reaches the payload.
 
+**The pick groups in the user block's `picks`** (UPDATES §5.2, stage FW1), beside P1's four keys,
+each an object, absent until the user sets it: `"contracts": {"items": [{"key", "up_to"?}], "at"}`,
+`"goods": {"items": [{"key"}], "at", "over": <plan key or null>}`, `"crafts": {"items": [{"key"}],
+"at"}`, and `"pin": {"mission", "at" (the service's clock), "at_event" (the log's last event time
+then, or null)}`, which is **absent with nothing pinned, never null**. Each key is stored in its
+table's own spelling. Read with bounds only (`pickgroups.clean_group`, `clean_pin`, through
+`picks.clean`): a wrong type, an item past the most (6, 6, 4), a key named twice (as `names.norm()`
+compares), a key over 120 characters or with a control or bidi character, an `up_to` that is not one
+of the seven tiers (`Intro`, `VeryEasy`, `Easy`, `Medium`, `Hard`, `VeryHard`, `Super`; the item
+stays, its `up_to` goes), a time that cannot be read, a goods `over` that is not a plan key are left
+out and counted in the one log line. A block without these keys reads as nothing picked. The
+fullest block of the four is at most 4,707 characters of JSON (the measure P1's carry rule uses), and up
+to 8,719 bytes in UTF-8 when every key is made of 4-byte characters; tests/test_pickgroups.py
+builds it and holds both measures under 16 KB, so P1's carry rule keeps all four in a build that
+does not know them. Nothing deletes a list but the user;
+the service removes only a dropped pin.
+
 **`hints`**: what the service works out beside the build and hands to `board.build(..., hints=)`:
-`{"last_seen": ..., "catalog_rev": ...}`. It is part of the
+`{"last_seen": ..., "catalog_rev": ..., "caught_up": ..., "catalog_revs": ..., "carried_ids": ...}`. It is part of the
 service's rebuild signature (`Service._board_inputs()`), so a changed hint is in the next message
-with no other change. **`catalog_rev`** (PLAN T277 §4.4, stage P2) is set once, when the catalog is
+with no other change. **`caught_up`** (UPDATES stage FW1) is true when the log is not being caught
+up (`_busy_since` none) and was read once; `Service._hints()` sets it each time the signature is
+read and a board is built, so both agree. With no game running, the last log is read whole at
+the start and the first read is marked done before the first board, so that board is caught up
+(a stored pin the log does not hold goes at once). **`catalog_revs`** (`{"contracts", "goods", "blueprints"}`,
+all null until stage FW3 fills them) and **`carried_ids`** (`[]` until stage FW5 fills it; FW5 also
+adds `carried_for`, absent until then) feed the pick groups' block. **`catalog_rev`** (PLAN T277 §4.4, stage P2) is set once, when the catalog is
 built at the service's start (`Service._build_catalog`, before the first board), and stays for the
 run; null when it could not be built. **`last_seen`** (PLAN T277 §4.3, stage PR) is worked out by
 `service.last_seen` at the service's start and whenever the reader's session is not the one it was
@@ -1296,7 +1322,8 @@ Every request needs exactly one `Host` of `127.0.0.1:<port>` or `localhost:<port
 request also needs the `X-SCDash-Token` header (the page has the token in
 `<meta name="scdash-token">`; it is never accepted in a URL), an `Origin` of this server, exactly
 one `Content-Type: application/json`, a `Content-Length` of ASCII digits, and a body that is a
-JSON object with exactly the listed fields (an unknown or a missing one is a 400).
+JSON object with exactly the listed fields (an unknown or a missing one is a 400), in which no
+object names a key twice, at any depth (400 `a field is named twice`; stage FW1).
 
 | Method and path | Body | Answer (200) |
 | --- | --- | --- |
@@ -1318,6 +1345,9 @@ JSON object with exactly the listed fields (an unknown or a missing one is a 400
 | `POST /api/picks/ores` | `{"ores": [{"ore": "<name>", "min_quality": <1 to 1000 or null>}, ...]}`, 0 to 6 entries; each entry has `ore` and may have `min_quality`, nothing else | `{"ok": true, "view": {...}}`; the picks are in the next message. Sets the whole list (`[]` clears it), stamps `ores_at`, sets `over` to the current plan key. A name is matched as `names.norm()` matches names and stored as `ores.json`'s own key ("laranite" is stored as "Laranite"). 400s: `ores must be a list of at most 6`; `each entry of ores must be {"ore": <name>, "min_quality": <1 to 1000 or null>}`; `no such ore: <name>` (the name cut to 40 characters, control and bidi characters out; a name over 40 characters or holding such a character matches none); `<name> has no spawn record in this build`; `an ore is listed twice: <name>`; `min_quality must be a whole number from 1 to 1000 or null` (`true` is not one; 600.0 is). |
 | `POST /api/picks/place` | `{"spot": "<ores.json spot key>"}` or `{"spot": null}` | `{"ok": true, "view": {...}}`. Sets the place pick (the spot's own key, the service's clock, the log's last event time, the anchor) or clears it. 400 `no such place: <key>` (cut and cleaned as above). **503** `still reading the log: pick again in a moment` while catching up on a large log, as `/api/view`: a pick anchored to a half-read state would be dropped at once. |
 | `POST /api/picks/show` | `{"show": "picks"}` or `{"show": "plan"}` | `{"ok": true, "view": {...}}`. `"picks"` sets `over` to the current plan key, `"plan"` sets it to null; the ores are kept either way. 400 `show must be one of: picks, plan`. |
+| `POST /api/picks/group` | `{"group": "contracts" or "goods" or "crafts", "items": [{"key": "<key>"}, ...]}`; a `contracts` entry may also have `"up_to": "<tier>"` (or null); nothing else | `{"ok": true, "view": {...}}` (UPDATES §5.8, stage FW1). Sets that group's whole list (`[]` clears it) in the table's own spelling (`"titanium"` is stored as `"Titanium"`), stamps `at`, and for goods sets the group's `over` to the current plan key. Refusals in this order: the body's fields; 400 `no such group: <name>`; `items must be a list of at most <6, 6 or 4>`; `each entry of items must be {"key": <key>}` (contracts: `... or {"key": <key>, "up_to": <tier>}`); **409** `the <brief, price or blueprint> table is missing: nothing to pick from`; 400 `<key> is listed twice` (as `names.norm()` compares, or two keys that are one table key); `no such <contract family, commodity or blueprint>: <key>`; `no such tier for <key>: <word>` (not one of the seven tiers, or one the family's `tiers` lacks). Each key in an error is cut to 40 characters, control and bidi characters out. |
+| `POST /api/picks/group/show` | `{"group": "goods", "show": "picks" or "plan"}` | `{"ok": true, "view": {...}}`. For goods what `POST /api/picks/show` does for the ores: `"picks"` sets the goods group's `over` to the current plan key, `"plan"` to null; the goods are kept either way. 400 `no such group: <name>` (any group but goods); `show must be one of: picks, plan`. |
+| `POST /api/picks/pin` | `{"mission": "<mission id>"}` or `{"mission": null}` | `{"ok": true, "view": {...}}`. Pins a contract whose status is active in the state (stored as `{"mission", "at", "at_event"}`), or clears the pin (the key then absent). 400 `no such contract held: <id>` (cut and cleaned as above; any id not active in the state, or not a text of 1 to 120 characters without control or bidi characters). **503** `still reading the log: pick again in a moment` while catching up on a large log, as `/api/view`. |
 | `POST /api/shutdown` | `{"reason": "<text>"}` (optional) | `{"ok": true, "pid"}`; the service stops. For the commands, not the page. |
 
 **The changing routes above (the pick routes too) can also answer 503**, each as `{"error": "<reason>"}`, and each means

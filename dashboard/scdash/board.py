@@ -136,11 +136,12 @@ def _guarded(problems, what, make, fallback):
         return fallback
 
 
-def pick(state, plan, view, game_running=True, now=None, readouts=None, rig=None):
+def pick(state, plan, view, game_running=True, now=None, readouts=None, rig=None, user=None):
     """What to save in the user block as `view` when the user picks a view by hand. It stays
     picked until the context changes (rules.choose); "reference" stays until "live" is picked.
     None for "live" (save None: the rules choose again) and for a name that is not a view.
-    `readouts`: the same model the next `build()` gets; `rig` too (stage M2: no rule reads it yet)."""
+    `readouts`: the same model the next `build()` gets; `rig` too (stage M2: no rule reads it yet);
+    `user` too, the user block with its pin (UPDATES ruling U12: not read yet, stage FW6 reads it)."""
     plan_obj = plan.plan if isinstance(plan, PlanStore) else plan
     return rules.pick(state, plan_obj, view, game_running, at=iso(now) if now is not None else None,
                       readouts=readouts)

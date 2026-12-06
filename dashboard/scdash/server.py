@@ -32,7 +32,9 @@ The guard runs before anything else, for every request:
   watcher thread cuts the connection after.
 - **Changing requests** (`CHANGE`) also need the token in the `X-SCDash-Token` header, an `Origin`
   of this server, and a JSON object as the body (exactly one `Content-Type: application/json`, a
-  `Content-Length` of ASCII digits, at most 64 KB). The page gets the token inside the HTML this
+  `Content-Length` of ASCII digits, at most 64 KB) in which no object names a key twice, at any
+  depth (400 "a field is named twice": `json.loads` would keep the last copy and drop the first
+  unseen; dashboard/UPDATES.md stage FW1). The page gets the token inside the HTML this
   server serves; no endpoint hands it out, and it never travels in a URL.
 - **Private reads** (`PRIVATE`, for stage 4b's terminal output) need the token header and a
   `Sec-Fetch-Site: same-origin` that must be present. The page reads such a stream with `fetch()`
@@ -350,6 +352,20 @@ class Refused(Exception):
         super().__init__(reason)
         self.status = status
         self.reason = reason
+
+
+class _KeyTwice(ValueError):
+    """A request body's JSON object that names a key twice (`_no_key_twice`)."""
+
+
+def _no_key_twice(pairs):
+    """`json.loads`' object_pairs_hook for a request body: the object as a dict, or _KeyTwice when
+    it names a key twice. Plain `json.loads` keeps the last copy and drops the first unseen, so
+    {"group": "goods", "group": "crafts"} would pass as the second (stage FW1)."""
+    out = dict(pairs)
+    if len(out) != len(pairs):
+        raise _KeyTwice()
+    return out
 
 
 class Request:
@@ -1441,7 +1457,9 @@ class Server:
             if len(raw) != n:
                 raise Refused(400, "body cut short")
             try:
-                body = json.loads(raw.decode("utf-8"))
+                body = json.loads(raw.decode("utf-8"), object_pairs_hook=_no_key_twice)
+            except _KeyTwice:
+                raise Refused(400, "a field is named twice") from None
             except (UnicodeDecodeError, ValueError, RecursionError):     # nested too deep: the client's mistake
                 raise Refused(400, "body is not JSON") from None
             if not isinstance(body, dict):

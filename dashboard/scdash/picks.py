@@ -17,7 +17,9 @@ spawn record) or `ores` is not an object (`RefData.ore_table_has`, PLAN round 4)
 deletes the ore list but the user. The place pick goes on a docked arrival (`state.stay
 ["docked_t"]`), which is a landing made in play (PLAN §4.9, round 4), never a log-in, a return
 from the menu or a respawn. dashboard/STATE.md, "`picks`", describes the payload block and the
-routes.
+routes. The pick groups beside these keys (contract families, goods, blueprints) and the pin are
+scdash/pickgroups.py's (dashboard/UPDATES.md §5.2, stage FW1): `clean`, `block` and `empty_block`
+call it, and nothing else here knows them.
 """
 import re
 
@@ -34,7 +36,9 @@ MAX_NAME = 40                                      # an ore's or a spot's name, 
 MAX_ANCHOR = 200                                   # a place key (a code the names table lacks is its own key)
 NO_PLACE = "-"                                     # the anchor when the log named no location
 OVER_RE = re.compile(r"(?:run|objective):[A-Za-z0-9_.:-]{1,40}")    # a plan key (plan.ID_RE ids)
-KNOWN_KEYS = ("ores", "ores_at", "over", "place")  # what this build reads; any other key is carried
+# What this build reads; any other key is carried. P1's four, then the pick groups and the pin,
+# read through scdash/pickgroups.py (dashboard/UPDATES.md §5.2, stage FW1; its KEYS, in order).
+KNOWN_KEYS = ("ores", "ores_at", "over", "place", "contracts", "goods", "crafts", "pin")
 
 
 def empty():
@@ -81,6 +85,8 @@ def clean(raw):
     """The `picks` block as stored, from any JSON value, and a list of what was left out (for the
     service's one log line). Shape and bounds only: a wrong type, a seventh ore, an ore named twice
     (as `norm()` compares names), a quality out of range, a name over 40 characters are left out.
+    The pick groups and the pin (stage FW1) are read by `pickgroups.clean_group` and
+    `pickgroups.clean_pin`, by the same kind of bounds, and kept only when the file held them.
 
     A key this build does not know (a pick group a later build stores here) is carried through
     unchanged, after the four it knows, by the service's own rule for the user block's other keys
@@ -133,6 +139,17 @@ def clean(raw):
             out["place"] = {"spot": spot, "at": _time(p.get("at"), left, "a place pick time"),
                             "at_event": _time(p.get("at_event"), left, "a place pick's event time"),
                             "anchor": anchor}
+    # Stage FW1: the pick groups and the pin (the KNOWN_KEYS that are pickgroups.KEYS), each kept
+    # only when the file held it as an object (absent otherwise: a block without them reads as
+    # nothing picked; `pin` is never null). With KNOWN_KEYS cut back to P1's four this is P1's
+    # function exactly, which is how tests/test_pickgroups.py keeps P1's carry rule in view.
+    from . import pickgroups                       # here: pickgroups reads this module at its import
+    for k in KNOWN_KEYS:
+        if k in pickgroups.KEYS and k in raw:
+            v, why = pickgroups.clean_pin(raw[k]) if k == "pin" else pickgroups.clean_group(k, raw[k])
+            left.extend(why)
+            if v is not None:
+                out[k] = v
     _carry(raw, out, left)
     return out, left
 
@@ -254,10 +271,13 @@ def ores_from_request(entries, ref):
 
 
 def empty_block():
-    """The payload's `picks` block with nothing in it (never null: a failed build gets this)."""
-    return {"ores": [], "ores_text": None, "showing": None, "plan_targets": [], "can_switch": False,
-            "place": None, "place_dropped": False, "last_seen": None, "left_out": 0,
-            "catalog_rev": None, "max_ores": MAX_PICK_ORES, "quality_steps": list(QUALITY_STEPS)}
+    """The payload's `picks` block with nothing in it (never null: a failed build gets this),
+    with the pick groups' empty forms (stage FW1, `pickgroups.empty_block`)."""
+    from . import pickgroups
+    return dict({"ores": [], "ores_text": None, "showing": None, "plan_targets": [], "can_switch": False,
+                 "place": None, "place_dropped": False, "last_seen": None, "left_out": 0,
+                 "catalog_rev": None, "max_ores": MAX_PICK_ORES, "quality_steps": list(QUALITY_STEPS)},
+                **pickgroups.empty_block())
 
 
 def _hint_place(x):
@@ -270,8 +290,9 @@ def _hint_place(x):
 def block(ctx, picks, hints=None):
     """The payload's `picks` block (PLAN §4.5) for the views' context `ctx` (the state, the plan,
     the reference tables, `now`) and the stored block as `clean` read it. `hints`: what the service
-    works out beside the build, {"last_seen", "catalog_rev"} (stages PR and P2 fill them; None for
-    now). Pure: it reads no clock and no file but the reference tables."""
+    works out beside the build, {"last_seen", "catalog_rev"} (stages PR and P2 fill them), and for
+    `pickgroups.block` {"caught_up", "catalog_revs", "carried_ids", "carried_for"} (stage FW1).
+    Pure: it reads no clock and no file but the reference tables."""
     from . import views                            # here: views imports plan, which reads this module
     ref = ctx.ref
     hints = hints if isinstance(hints, dict) else {}
@@ -312,4 +333,6 @@ def block(ctx, picks, hints=None):
     out["last_seen"] = _hint_place(hints.get("last_seen")) if place is None else None
     rev = hints.get("catalog_rev")
     out["catalog_rev"] = rev if isinstance(rev, str) and 0 < len(rev) <= 64 else None
+    from . import pickgroups                       # stage FW1: the pick groups, the pin, catalog_revs
+    out.update(pickgroups.block(ctx, picks, hints))
     return out

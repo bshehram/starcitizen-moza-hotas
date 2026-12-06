@@ -3365,6 +3365,9 @@ class PicksRoutes(WiringCase):
             port, token = run["port"], run["token"]
             self.assertTrue(h.wait_until(lambda: answers(port), 5))
             self.assertTrue(h.wait_until(lambda: svc._first_read_done, 5))
+            # The first read's save is written after the turn that marks the read done, outside
+            # the lock: wait for it, or it can land between the two snapshots (T359, T344 fix round).
+            self.assertTrue(h.wait_until(lambda: state_bytes(svc) is not None, 10), "the first save")
             before, saved = json.dumps(svc.user_data), state_bytes(svc)
             for path, body in self.GOOD:
                 self.assertEqual(self.post(port, path, body, "")[0], 403, path)
@@ -3546,16 +3549,16 @@ class PicksInService(WiringCase):
         later = {"items": [{"name": "Hull scrap"}]}
         self.inst.data.mkdir(parents=True, exist_ok=True)
         service.write_json(self.inst.data / "state.json",
-                           {"schema": 1, "user": {"picks": {"ores": [], "goods": later}}, "state": {}})
+                           {"schema": 1, "user": {"picks": {"ores": [], "later_group": later}}, "state": {}})
         svc = self.started(MINING_CUT)
-        self.assertEqual(svc.user_data["picks"]["goods"], later)
+        self.assertEqual(svc.user_data["picks"]["later_group"], later)
         self.assertEqual(svc._api_picks_ores(Req({"ores": [{"ore": "Gold", "min_quality": None}]}))[0], 200)
         self.assertEqual(svc._api_picks_place(Req({"spot": "lyria"}))[0], 200)
         self.assertEqual(svc._api_picks_show(Req({"show": "plan"}))[0], 200)
-        self.assertEqual(self.saved_user()["picks"]["goods"], later)
+        self.assertEqual(self.saved_user()["picks"]["later_group"], later)
         self.assertNotIn("Hull scrap", json.dumps(board(svc)))
         svc.close()
-        self.assertEqual(self.saved_user()["picks"]["goods"], later)
+        self.assertEqual(self.saved_user()["picks"]["later_group"], later)
 
     def test_the_service_fallback_board_carries_the_empty_picks_block(self):
         fb = service.fallback_board(types.SimpleNamespace(plan=None, notice=None), RuntimeError("x"))
@@ -3819,6 +3822,294 @@ class LastSeenInService(WiringCase):
         self.assertEqual(len(lines), 1)
         self.assertIn("passed over 2 session summaries", lines[0])
         self.assertEqual(svc.board_hints["last_seen"], self.expected())
+
+
+# ---------------------------------------------------------------------------- the pick groups (UPDATES stage FW1)
+
+import test_pickgroups as pg                                   # noqa: E402 - the stand-in tables, the fixtures
+
+PIN_TITLE = "Verified Bounty: Example Target"
+
+
+def group_ref(folder):
+    """The stand-in tables (tests/test_pickgroups.py, `StandIn`) with an invented prices.json in
+    `folder`: families, commodities and blueprints that can be picked."""
+    rows = {c: {"rows": [{"terminal": "T", "place": "arc-l1", "buy": 10, "sell": 12, "date": "2026-11-30"}]}
+            for c in pg.COMMODITIES}
+    (folder / "prices.json").write_text(json.dumps({"commodities": rows}), encoding="utf-8")
+    return pg.StandIn(prices=folder / "prices.json")
+
+
+def hold(svc, mid=pg.M1, cls=None):
+    """An invented contract accepted (or `cls`, an end) in the service's state, one second on."""
+    from scdash.events import ContractAccepted
+    st = svc.reader.state
+    st.apply((cls or ContractAccepted)(session=st.session["id"], offset=10 ** 9 + st.session["events"],
+                                       t=(st.session["last_t"] or 0.0) + 1.0, title=PIN_TITLE, mission_id=mid))
+
+
+class PickGroupRoutes(WiringCase):
+    """UP-R1: the three routes take exactly the bodies of §5.8, answer its 400s and 409, need what
+    the other changing routes need, and a refusal leaves the user block and state.json as they were.
+    The server refuses a body naming a field twice on every route (stage FW1, the lead's ruling)."""
+
+    BAD = {"/api/picks/group": [
+        ({"group": "goods", "items": [], "x": 1}, "unexpected field"),
+        ({"group": "goods"}, "missing field"),
+        ({"group": True, "items": []}, "no such group: True"),
+        ({"group": "ores", "items": []}, "no such group: ores"),
+        ({"group": "goods", "items": "Gold"}, "items must be a list of at most 6"),
+        ({"group": "crafts", "items": [{"key": "a"}] * 5}, "items must be a list of at most 4"),
+        ({"group": "goods", "items": [{"key": "Gold", "up_to": "Hard"}]}, "each entry of items"),
+        ({"group": "contracts", "items": [{"key": pg.FAM, "x": 1}]}, "each entry of items"),
+        ({"group": "goods", "items": ["Gold"]}, "each entry of items"),
+        ({"group": "goods", "items": [{"key": "Gold"}, {"key": "gold"}]}, "gold is listed twice"),
+        ({"group": "goods", "items": [{"key": "Unobtainium"}]}, "no such commodity: Unobtainium"),
+        ({"group": "goods", "items": [{"key": True}]}, "no such commodity: True"),
+        ({"group": "goods", "items": [{"key": "x" * 10000}]}, "no such commodity: " + "x" * 40),
+        ({"group": "contracts", "items": [{"key": "nope"}]}, "no such contract family: nope"),
+        ({"group": "crafts", "items": [{"key": "nope"}]}, "no such blueprint: nope"),
+        ({"group": "contracts", "items": [{"key": pg.FAM, "up_to": "Very hard"}]},
+         "no such tier for %s: Very hard" % pg.FAM[:40]),
+        ({"group": "contracts", "items": [{"key": pg.FAM, "up_to": "Super"}]}, "no such tier for")],
+        "/api/picks/group/show": [
+        ({"group": "goods", "show": "plan", "x": 1}, "unexpected field"),
+        ({"group": "goods"}, "missing field"),
+        ({"group": "contracts", "show": "plan"}, "no such group: contracts"),
+        ({"group": True, "show": "plan"}, "no such group: True"),
+        ({"group": "goods", "show": True}, "show must be one of: picks, plan"),
+        ({"group": "goods", "show": "PICKS"}, "show must be one of: picks, plan")],
+        "/api/picks/pin": [
+        ({"mission": None, "x": 1}, "unexpected field"),
+        ({}, "missing field"),
+        ({"mission": True}, "no such contract held: True"),
+        ({"mission": "y" * 10000}, "no such contract held: " + "y" * 40),
+        ({"mission": "not-held"}, "no such contract held: not-held")]}
+    GOOD = (("/api/picks/group", {"group": "goods", "items": [{"key": "Titanium"}]}),
+            ("/api/picks/group/show", {"group": "goods", "show": "plan"}),
+            ("/api/picks/pin", {"mission": None}))
+    TWICE = {"/api/picks/group": b'{"group": "goods", "group": "crafts", "items": []}',
+             "/api/picks/group/show": b'{"group": "goods", "show": "plan", "show": "picks"}',
+             "/api/picks/pin": b'{"mission": null, "mission": "x"}'}
+    SNEAKY = {"/api/picks/group": {"group": "goods", "items": [{"key": "Ti‮tan\x07ium"}]},
+              "/api/picks/group/show": {"group": "go‮ods\x07", "show": "plan"},
+              "/api/picks/pin": {"mission": "m‮ission\x07"}}
+
+    def post(self, port, path, body, token, origin=None):
+        return PicksRoutes.post(self, port, path, body, token, origin)
+
+    def test_guarded_refused_unchanged_then_accepted_over_http(self):
+        from scdash import refdata
+        self.inst.write_log(MINING_CUT)
+        with lib.TempDir() as folder, mock.patch.object(refdata, "_SHARED", group_ref(folder)):
+            svc = self.make(running=True)
+            t, out = run_in_thread(svc)
+            try:
+                run = h.wait_until(lambda: service.read_json(svc.paths.run), 10)
+                port, token = run["port"], run["token"]
+                self.assertTrue(h.wait_until(lambda: answers(port), 5))
+                self.assertTrue(h.wait_until(lambda: svc._first_read_done, 5))
+                # The first read's save is written after the turn that marks the read done, outside
+                # the lock: wait for it, or it can land between the two snapshots (T344 fix round).
+                self.assertTrue(h.wait_until(lambda: state_bytes(svc) is not None, 10), "the first save")
+                before, saved = json.dumps(svc.user_data), state_bytes(svc)
+                for path, body in self.GOOD:
+                    self.assertEqual(self.post(port, path, body, "")[0], 403, path)
+                    self.assertEqual(self.post(port, path, body, token + "x")[0], 403, path)
+                    self.assertEqual(self.post(port, path, body, token, origin="http://evil.example")[0], 403, path)
+                    big = json.dumps({"x": "z" * (65 * 1024)}).encode()
+                    self.assertEqual(self.post(port, path, big, token)[0], 413, path)
+                    status, _, raw = self.post(port, path, self.TWICE[path], token)
+                    self.assertEqual((status, json.loads(raw)["error"]), (400, "a field is named twice"), path)
+                    for bad, reason in self.BAD[path]:
+                        status, _, raw = self.post(port, path, bad, token)
+                        self.assertEqual(status, 400, (path, bad if len(json.dumps(bad)) < 200 else "long"))
+                        err = json.loads(raw)["error"]
+                        self.assertIn(reason, err)
+                        self.assertLessEqual(len(err), 120, "bounded")
+                    status, _, raw = self.post(port, path, self.SNEAKY[path], token)
+                    self.assertEqual(status, 400, path)
+                    self.assertNotRegex(json.loads(raw)["error"], "[‮\x07]")
+                self.assertEqual(json.dumps(svc.user_data), before, "nothing refused changed the user block")
+                self.assertEqual(state_bytes(svc), saved, "nor state.json")
+                # P1's routes refuse a doubled field too, nested as well; a normal body still passes
+                for path, raw_body in (("/api/picks/show", b'{"show": "plan", "show": "picks"}'),
+                                       ("/api/picks/ores", b'{"ores": [{"ore": "Gold", "ore": "Iron"}]}')):
+                    status, _, raw = self.post(port, path, raw_body, token)
+                    self.assertEqual((status, json.loads(raw)["error"]), (400, "a field is named twice"), path)
+                self.assertEqual(self.post(port, "/api/picks/show", {"show": "plan"}, token)[0], 200)
+                # accepted: the table's own spelling is stored, `at` stamped, the next message has it
+                status, _, raw = self.post(port, "/api/picks/group", {"group": "goods", "items": [
+                    {"key": "titanium"}, {"key": "DISTILLED spirits"}]}, token)
+                self.assertEqual(status, 200, raw)
+                self.assertEqual(set(json.loads(raw)), {"ok", "view"})
+                stored = svc.user_data["picks"]["goods"]
+                self.assertEqual((stored["items"], stored["over"]),
+                                 ([{"key": "Titanium"}, {"key": "Distilled Spirits"}], None))
+                self.assertIsNotNone(stored["at"])
+                self.assertEqual(board(svc)["picks"]["goods"]["items"], [{"key": "Titanium"}, {"key": "Distilled Spirits"}])
+                self.assertEqual(self.saved_user()["picks"]["goods"], stored, "saved at once")
+                for name, items in (("contracts", [{"key": pg.FAM.upper(), "up_to": "Hard"}]),
+                                    ("crafts", [{"key": "QDRV-S03-EXAMPLE-DRIVE"}])):
+                    self.assertEqual(self.post(port, "/api/picks/group", {"group": name, "items": items}, token)[0], 200)
+                self.assertEqual(svc.user_data["picks"]["contracts"]["items"], [{"key": pg.FAM, "up_to": "Hard"}])
+                self.assertEqual(svc.user_data["picks"]["crafts"]["items"], [{"key": "qdrv-s03-example-drive"}])
+                self.assertEqual(self.post(port, "/api/picks/group/show", {"group": "goods", "show": "picks"}, token)[0], 200)
+                hold(svc)
+                self.assertEqual(self.post(port, "/api/picks/pin", {"mission": pg.M1}, token)[0], 200)
+                self.assertEqual(svc.user_data["picks"]["pin"]["mission"], pg.M1)
+                self.assertEqual(board(svc)["picks"]["pin"]["title"], PIN_TITLE)
+                self.assertEqual(self.post(port, "/api/picks/pin", {"mission": None}, token)[0], 200)
+                self.assertNotIn("pin", svc.user_data["picks"], "cleared: absent")
+                self.assertEqual(self.post(port, "/api/picks/group", {"group": "goods", "items": []}, token)[0], 200)
+                self.assertEqual(board(svc)["picks"]["goods"]["items"], [], "an empty list clears it")
+                self.assertEqual(len(svc.user_data["picks"]["contracts"]["items"]), 1, "the others stay")
+            finally:
+                svc.request_stop()
+                t.join(15)
+        self.assertEqual(out.get("code"), service.EXIT_OK)
+
+    def test_a_missing_table_is_409_and_the_stored_group_is_the_same_bytes_after_a_run(self):
+        """UP-R4, per group: main's RefData (no family or blueprint lookup) with no prices.json."""
+        from scdash import refdata
+        seeded = {"ores": [], "ores_at": None, "over": None, "place": None,
+                  "contracts": {"items": [{"key": pg.FAM, "up_to": "Hard"}], "at": "2026-11-30T16:10:00.000Z"},
+                  "goods": {"items": [{"key": "Titanium"}], "at": "2026-11-30T16:11:00.000Z", "over": None},
+                  "crafts": {"items": [{"key": "qdrv-s03-example-drive"}], "at": "2026-11-30T16:12:00.000Z"}}
+        self.inst.data.mkdir(parents=True, exist_ok=True)
+        service.write_json(self.inst.data / "state.json", {"schema": 1, "user": {"picks": seeded}, "state": {}})
+        with lib.TempDir() as empty, mock.patch.object(refdata, "_SHARED",
+                                                       refdata.RefData(folder=empty, prices=empty / "prices.json")):
+            svc = self.started(TRAVEL_CUT)
+            for name in pg.pickgroups.GROUP_NAMES:
+                table = pg.pickgroups.GROUPS[name]["table"]
+                self.assertEqual(svc._api_picks_group(Req({"group": name, "items": [{"key": "x"}]})),
+                                 (409, {"error": "the %s table is missing: nothing to pick from" % table}), name)
+                b = board(svc)["picks"][name]
+                self.assertEqual((b["items"], b["left_out"]), ([], 0), name)
+            for _ in range(3):
+                svc._board_next_ms = 0
+                svc.tick()
+        svc.close()
+        for name in pg.pickgroups.GROUP_NAMES:
+            self.assertEqual(json.dumps(self.saved_user()["picks"][name]), json.dumps(seeded[name]), name)
+
+
+class PickGroupsInService(WiringCase):
+    def test_operations_made_while_state_json_is_unread_are_merged_on_top_of_the_file(self):
+        """UP-R2: each of the three operations."""
+        from scdash import refdata
+        self.inst.write_log(MINING_CUT)
+        folder = self.inst.data / "state.json"
+        folder.mkdir(parents=True)
+        with lib.TempDir() as tables, mock.patch.object(refdata, "_SHARED", group_ref(tables)):
+            svc = self.make(running=True, state_save_seconds=2.0)
+            svc.start_reading()
+            self.drain(svc)
+            self.assertFalse(svc._user_loaded)
+            hold(svc)
+            self.assertEqual(svc._api_picks_group(Req({"group": "goods", "items": [{"key": "gold"}]}))[0], 200)
+            self.assertEqual(svc._api_picks_group_show(Req({"group": "goods", "show": "picks"}))[0], 200)
+            self.assertEqual(svc._api_picks_pin(Req({"mission": pg.M1}))[0], 200)
+            b = board(svc)["picks"]
+            self.assertEqual((b["goods"]["items"], b["pin"]["mission"]), ([{"key": "Gold"}], pg.M1), "in the next message")
+            folder.rmdir()
+            file_picks = {"goods": {"items": [{"key": "Iron"}], "at": "2026-11-26T23:00:00.000Z", "over": None},
+                          "crafts": {"items": [{"key": "armr-example-helmet"}], "at": "2026-11-26T23:00:00.000Z"}}
+            service.write_json(folder, {"schema": 1, "user": {"picks": file_picks}, "state": {}})
+            svc._next_user_try = 0.0
+            svc.tick()
+            self.assertTrue(svc._user_loaded)
+            p = svc.user_data["picks"]
+            self.assertEqual(p["goods"]["items"], [{"key": "Gold"}], "the newer list wins")
+            self.assertEqual(p["crafts"], file_picks["crafts"], "the file's other group stays")
+            self.assertEqual(p["pin"]["mission"], pg.M1)
+            self.assertEqual(self.saved_user()["picks"], p)
+            svc.close()
+
+    def test_a_pin_needs_an_active_contract_and_the_service_removes_it_once_dropped(self):
+        """UP-R6 in the service: refused for a contract not held; dropped when the log ends it,
+        and removed then; never while a large log is half read; 503 while it is."""
+        from scdash.events import ContractComplete
+        svc = self.started(MINING_CUT)
+        self.assertEqual(svc._api_picks_pin(Req({"mission": pg.M2})),
+                         (400, {"error": "no such contract held: %s" % pg.M2}))
+        hold(svc)
+        self.assertEqual(svc._api_picks_pin(Req({"mission": pg.M1}))[0], 200)
+        self.assertTrue(svc.board_hints["caught_up"])
+        hold(svc, cls=ContractComplete)
+        self.assertEqual(svc._api_picks_pin(Req({"mission": pg.M1}))[0], 400, "ended: not held any more")
+        svc._busy_since = 1.0                              # catching up on a large log
+        svc._board_next_ms = 0
+        svc._update_board(svc.clock.now())
+        self.assertIn("pin", svc.user_data["picks"], "not while a large log is half read")
+        self.assertFalse(svc.board["picks"]["pin"]["dropped"], "nor marked dropped")
+        self.assertEqual(svc._api_picks_pin(Req({"mission": None}))[0], 503)
+        svc._busy_since = None
+        svc._board_next_ms = 0
+        svc.tick()                                         # the loop's turn: built, removed, saved
+        self.assertNotIn("pin", svc.user_data["picks"], "dropped: removed")
+        self.assertIsNone(svc.board["picks"]["pin"], "built again without it")
+        self.assertIn("the pinned contract is dropped", svc.paths.log.read_text(encoding="utf-8"))
+        svc.close()
+        self.assertNotIn("pin", self.saved_user()["picks"])
+
+    def test_with_a_trade_run_current_goods_picks_set_over_and_the_show_route_switches(self):
+        """UP-R5 at the routes (review of FW1: mutants M20, M22): with a run that has a `trade`
+        block current, `POST /api/picks/group` for goods stores the plan key as `over`, so the picks
+        show; `POST /api/picks/group/show` "plan" shows the plan's goods, "picks" the picks again."""
+        from scdash import refdata
+        self.inst.data.mkdir(parents=True, exist_ok=True)
+        (self.inst.data / "plan.json").write_text(json.dumps(
+            {"schema": 1, "runs": [{"id": "r1", "name": "Spirits run", "kind": "trade", "status": "in_progress",
+                                    "trade": {"commodity": "Distilled Spirits", "scu": 32}}]}), encoding="utf-8")
+        with lib.TempDir() as tables, mock.patch.object(refdata, "_SHARED", group_ref(tables)):
+            svc = self.started(MINING_CUT)
+            svc._next_plan_check = 0.0
+            svc.tick()
+            self.assertEqual(service.pickgroups.plan_key(svc.plans.plan), "run:r1")
+            self.assertEqual(svc._api_picks_group(Req({"group": "goods", "items": [{"key": "titanium"}]}))[0], 200)
+            self.assertEqual(svc.user_data["picks"]["goods"]["over"], "run:r1", "the route stores the plan key")
+            g = board(svc)["picks"]["goods"]
+            self.assertEqual((g["showing"], [x["key"] for x in g["items"]], g["plan_goods"], g["can_switch"]),
+                             ("picks", ["Titanium"], ["Distilled Spirits"], True))
+            self.assertEqual(svc._api_picks_group_show(Req({"group": "goods", "show": "plan"}))[0], 200)
+            self.assertIsNone(svc.user_data["picks"]["goods"]["over"])
+            self.assertEqual(board(svc)["picks"]["goods"]["showing"], "plan")
+            self.assertEqual(svc._api_picks_group_show(Req({"group": "goods", "show": "picks"}))[0], 200)
+            self.assertEqual(svc.user_data["picks"]["goods"]["over"], "run:r1")
+            self.assertEqual(board(svc)["picks"]["goods"]["showing"], "picks")
+            svc.close()
+        self.assertEqual(self.saved_user()["picks"]["goods"]["over"], "run:r1")
+
+    def test_a_service_started_with_no_game_builds_its_first_board_caught_up(self):
+        """`caught_up` at the first build: with no game, start_reading reads the last log whole and
+        then builds, so that build is caught up. A stored pin the log does not hold is dropped and
+        removed by it, before any turn, and the next turn does not build again for the hint (T344
+        finish: the first read was marked done only after that build)."""
+        self.inst.write_log(RUN_A)
+        self.inst.data.mkdir(parents=True, exist_ok=True)
+        pin = {"mission": pg.M1, "at": "2026-11-30T16:00:00.000Z", "at_event": "2026-11-30T16:00:00.000Z"}
+        service.write_json(self.inst.data / "state.json",
+                           {"schema": 1, "user": {"picks": {"ores": [], "pin": pin}}, "state": {}})
+        svc = self.make(running=False, process_check_seconds=10.0)
+        svc.start_reading()
+        self.assertTrue(svc.board_hints["caught_up"])
+        self.assertNotIn("pin", svc.user_data["picks"], "dropped and removed by the first build")
+        self.assertIsNone(svc.board["picks"]["pin"])
+        builds = svc.board_builds
+        svc.tick()
+        self.assertEqual(svc.board_builds, builds, "the hint did not change: no second build for it")
+
+    def test_view_picks_hand_the_user_block_to_board_pick(self):
+        """Ruling U12: `/api/view`'s one call to board.pick passes the user block."""
+        svc = self.started(MINING_CUT)
+        hold(svc)
+        self.assertEqual(svc._api_picks_pin(Req({"mission": pg.M1}))[0], 200)
+        user = svc.user_data
+        with mock.patch.object(service.boardlib, "pick", wraps=service.boardlib.pick) as spy:
+            self.assertEqual(svc._api_view(Req({"view": "reference"}))[0], 200)
+        self.assertIs(spy.call_args.kwargs["user"], user, "the block the next build gets, with its pin")
 
 
 if __name__ == "__main__":
