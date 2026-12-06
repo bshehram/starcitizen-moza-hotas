@@ -2111,6 +2111,56 @@ class PriceReaderTest(FixRoundCase):
         self.assertEqual([r["note"] for r in s["rows"][:4]], [V.FLAT_NOTE, None, None, V.FLAT_NOTE])
 
 
+# FIX_PRICES with three changes for review T340 U1 and N19: Recycled Material Composite gains an
+# undated top row (a-city, Stanton) above its dated one (arc-l1, Stanton); Undated Bar gains an
+# undated row at a Pyro place, so Pyro has a price for it but no dated one; and "Split Bar" at arc-l1
+# has a sell row with no date beside a dated buy row (Epsilon refines to it).
+U1_PRICES = json.loads(json.dumps(FIX_PRICES))
+U1_PRICES["commodities"]["Recycled Material Composite"]["rows"].insert(0, _price("t4", "a-city", 9999, None))
+U1_PRICES["commodities"]["Undated Bar"]["rows"].append(_price("t3", "rmb-puri", 8000, None))
+U1_PRICES["commodities"]["Split Bar"] = {"rows": [_price("t1", "arc-l1", 4000, None),
+                                                  _price("t1", "arc-l1", None, "2026-11-26", 3000)]}
+U1_ORES = json.loads(json.dumps(FIX_ORES))
+U1_ORES["ores"]["Epsilon"]["refined"] = "Split Bar"
+
+
+class FirstDatedPriceTest(FixRoundCase):
+    """Review T340 U1: Selling's `best` and Salvage's `sell` take the first dated entry of
+    `RefData.best_prices`, as a Mining card's `sell` and Cargo's `best` do, so an undated top row
+    does not leave them null. N19: a sell row with no date gives no `uex`, though the buy row beside
+    it is dated (`RefData.price`'s `date` is then the buy row's)."""
+    tables = {"prices": U1_PRICES, "ores": U1_ORES}
+
+    def test_selling_best_is_the_first_dated_entry_as_the_card(self):
+        log = self.log()
+        # anywhere and Stanton: a-city's undated row is the top one in both; Pyro: its only row is undated
+        for place in (None, "lyria", "bloom"):
+            with self.subTest(place=place):
+                pick = TP.pick_place(log, place) if place else None
+                m, _ = self.model(log, "mining", [("Delta", None)], place=pick)
+                s, _ = self.model(log, "selling", [("Delta", None)], place=pick)
+                self.assertEqual(s["rows_from"], "picks")
+                self.assertEqual(s["rows"][0]["what"], "Undated Bar")
+                self.assertEqual(s["rows"][0]["best"], {"price": "50", "at": "ARC-L1", "date": "Nov 26"})
+                self.assertEqual(s["rows"][0]["best"], m["ores"][0]["sell"])
+
+    def test_salvage_sell_is_the_first_dated_entry(self):
+        line = "Recycled Material Composite 7,700 (Nov 26) at ARC-L1"
+        sv, _ = self.model(self.log(), "salvage")
+        self.assertEqual(sv["sell"], {"title": "Sell", "asof": "best anywhere", "rows": [], "foot": None,
+                                      "lines": [line]})
+        sv, _ = self.picked_here(view="salvage")                 # lyria, Stanton
+        self.assertEqual((sv["sell"]["asof"], sv["sell"]["lines"]), ("best in Stanton", [line]))
+
+    def test_n19_an_undated_sell_row_beside_a_dated_buy_row_gives_no_uex(self):
+        p = self.ref.price("Split Bar", "arc-l1")
+        self.assertEqual((p["sell"], p["sell_date"], p["date"]), (4000, None, "2026-11-26"))
+        s, _ = self.model(self.log("RR_ARC_L1"), "selling", [("Epsilon", None)])
+        row = s["rows"][0]
+        self.assertEqual(row["what"], "Split Bar")
+        self.assertEqual((row["uex"], row["uex_date"], row["note"], row["best"]), (None, None, None, None))
+
+
 class PlaceLinesTest(FixRoundCase):
     """NP-R57, and review T340 M10, M29, M51, M52."""
 
@@ -2262,6 +2312,16 @@ class ChanceAndCountBoundTest(unittest.TestCase):
                 out = board.build(log.st, None, user, log.t + 5)
                 self.assertEqual(out["problems"], [])
                 self.assertEqual([r["chance_text"] for r in out["model"]["ores"][0]["reads"]], ["30%"])
+
+    def test_a_count_of_rocks_that_cannot_be_worded(self):
+        """Review T340 M35: `ore_alikes` passes over a size whose count of rocks is not `_reading`'s,
+        and its look-alikes with it (Beta's first size holds both of them; its second has none)."""
+        for rocks in (0, -3, 10 ** 9 + 1, 10 ** 400, True, 2.5, "3", None):
+            with self.subTest(rocks=rocks):
+                def change(o):
+                    o["ores"]["Beta"]["rocks"]["R_2000"]["clusters"][0]["sizes"][0]["rocks"] = rocks
+                self.assertEqual(self.ref_with(change).ore_alikes("Beta"), ())
+        self.assertEqual(self.ref_with(lambda o: None).ore_alikes("Beta"), ((3, "Gamma", 6050), (3, "Alpha", 6030)))
 
     def test_spot_scan_numbers_past_the_bound(self):
         def change(o):

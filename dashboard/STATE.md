@@ -527,8 +527,9 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
   with a quality, an ore or a refined material, never for a good such as a gift: the user's rule for
   low lots, not a game fact). `uex_date` is the date of the sell row `uex` came from (`RefData.price`'s
   `sell_date`), never a buy row's; plan rows gain it too. With picks and no place known: the same
-  rows with `uex`, `uex_date` and `note` null and `best` filled (in the effective place's system when
-  a place pick gives one and the good has a price there, else anywhere), `where` null. New
+  rows with `uex`, `uex_date` and `note` null and `best` filled (the first dated entry of
+  `RefData.best_prices`, as a Mining card's `sell`: in the effective place's system when a place
+  pick gives one and the good has a dated price there, else anywhere), `where` null. New
   `rows_from`: `"plan"`, `"picks"`, `"place"`, or null. New `prices_note`: `"No price table on this
   PC: prices here and elsewhere are not known."` when the price table is missing, else null (the rows
   are sent as before). `prices_from` as before.
@@ -536,7 +537,7 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
   above ("any field" for a spot the salvage table lacks), and `where` follows the same. `sell`, when the
   plan gives none: `{"title": "Sell", "asof": "best in Stanton", "lines": ["Recycled Material
   Composite 7,700 (Nov 26) at Area 18", ...], "rows": [], "foot": null}`, `asof` `"best anywhere"`
-  when the system is not known or has no price; null with no price table.
+  when the system is not known or has no dated price; null with no price table.
 - **`cargo`.** `trade.best`: for the commodity the log saw bought, up to 3 `{"at": "Area 18",
   "price": "1,650", "date": "Nov 26", "gain": "+10,800"}`, the first 3 dated entries of
   `RefData.best_prices` (so its first line and a Mining card's `sell` agree), the best first, `gain` the bought

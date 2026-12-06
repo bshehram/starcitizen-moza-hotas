@@ -1115,16 +1115,28 @@ def _card_found(ctx, ore, place, here):
     return found, max(0, len(rows) - len(found))
 
 
+def _first_dated(ctx, what, system=None):
+    """Where a good sells best by a price that can be shown: the first dated entry of
+    `RefData.best_prices` for it, in `system` (None: anywhere), or None. An undated price is never
+    shown (NP-R16): a dated one below it is taken instead, as Cargo's `best` takes it, so a Mining card's
+    `sell`, Selling's `best` and Salvage's `sell` agree with Cargo on any table, an undated top row
+    included (round 5c, lead, Dec 5; Selling and Salvage since review T340 U1)."""
+    return next((e for e in ctx.ref.best_prices(what, system) if _day(e.get("date"))), None)
+
+
+def _best_dated(ctx, what, system):
+    """`_first_dated` in `system` when it has a dated price there, else anywhere (`system` None or
+    empty: anywhere)."""
+    return (_first_dated(ctx, what, system) if system else None) or _first_dated(ctx, what)
+
+
 def _card_sell(ctx, ore, system):
     """A card's `sell`: where the ore's refined good sells best, in the effective place's system when
-    it has a price there, else anywhere: {"price", "at", "date"}, or None (no price table, no dated
-    price). Crowd-reported (UEX), so dated. The first dated entry of `RefData.best_prices`, as Cargo's
-    `best` takes it, so the two agree on any table, an undated top row included (round 5c, lead, Dec 5)."""
-    what = _refined(ctx, ore)
-
-    def first_dated(sys_name):
-        return next((e for e in ctx.ref.best_prices(what, sys_name) if _day(e.get("date"))), None)
-    p = (first_dated(system) if system else None) or first_dated(None)
+    it has a dated price there, else anywhere: {"price", "at", "date"}, or None (no price table, no
+    dated price). Crowd-reported (UEX), so dated. The first dated entry of `RefData.best_prices`
+    (`_best_dated`), as Cargo's `best` takes it, so the two agree on any table, an undated top row
+    included (round 5c, lead, Dec 5)."""
+    p = _best_dated(ctx, _refined(ctx, ore), system)
     if not p:
         return None
     return {"price": money(p["sell"]), "at": _place_short(ctx, p["place"]), "date": _day(p["date"])}
@@ -1432,9 +1444,10 @@ def salvage_view(ctx):
 def _salvage_sell(ctx):
     """Salvage's `sell` when the plan gives none (PLAN T277 §4.5, round 5): Recycled Material
     Composite and Construction Materials, each at its best dated price in the effective place's system
-    ("best in Stanton"), else anywhere ("best anywhere", also when the system has no price for
-    either), the date before the place in each line. The three keys the view had stay, `rows` empty.
-    None with no price table or no price."""
+    ("best in Stanton"), else anywhere ("best anywhere", also when the system has no dated price for
+    either), the date before the place in each line. Each good's price is the first dated entry of
+    `RefData.best_prices` (`_first_dated`, review T340 U1), as a Mining card's `sell` takes it. The
+    three keys the view had stay, `rows` empty. None with no price table or no price."""
     if not ctx.ref.prices_available():
         return None
     system = (effective_place(ctx) or {}).get("system")
@@ -1442,8 +1455,8 @@ def _salvage_sell(ctx):
     def lines(sys_name):
         out = []
         for what in SALVAGE_GOODS:
-            p = ctx.ref.best_price(what, sys_name)
-            if p and _day(p.get("date")):
+            p = _first_dated(ctx, what, sys_name)
+            if p:
                 out.append(_cut("%s %s (%s) at %s" % (what, money(p["sell"]), _day(p["date"]),
                                                       _place_short(ctx, p["place"])), MAX_LINE))
         return out
@@ -1826,14 +1839,15 @@ def _has_quality(ctx, what):
 def _sell_row(ctx, what, here, system, note=True):
     """A Selling row with no plan (PLAN T277 §4.5): what a terminal here pays (`uex`, dated by the
     sell row's own date, `RefData.price`'s `sell_date`: round 5c, NP-R56), where it sells best
-    (`best`: in `system` when priced there, else anywhere), and the note on a row a terminal here buys
-    for a good that has a quality (`_has_quality`). Nobody knows what is held: `scu`, `quality`,
-    `price`, `value` null. `here` None: `uex`, `uex_date` and `note` null."""
+    (`best`: the first dated entry of `RefData.best_prices` in `system` when it has one there, else
+    anywhere, `_best_dated`, as a Mining card's `sell`: review T340 U1), and the note on a row a
+    terminal here buys for a good that has a quality (`_has_quality`). Nobody knows what is held:
+    `scu`, `quality`, `price`, `value` null. `here` None: `uex`, `uex_date` and `note` null."""
     p = ctx.ref.price(what, here) if here else None
     uex = p["sell"] if p and isinstance(p.get("sell"), (int, float)) and _day(p.get("sell_date")) else None
-    b = (ctx.ref.best_price(what, system) if system else None) or ctx.ref.best_price(what)
+    b = _best_dated(ctx, what, system)
     best = {"price": money(b["sell"]), "at": _place_short(ctx, b["place"]), "date": _day(b["date"])} \
-        if b and _day(b.get("date")) else None
+        if b else None
     return {"what": _cut(what, MAX_NAME_TEXT), "scu": None, "quality": None, "price": None,
             "uex": money(uex) if uex is not None else None,
             "uex_date": _day(p["sell_date"]) if uex is not None else None,

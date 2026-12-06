@@ -209,6 +209,23 @@ class WhatThePushesDo(unittest.TestCase):
         self.assertEqual(c["objective"], "Deliver Example Parcel to Example City")
         self.assertEqual([o["state"] for o in c["objectives"]], ["active", "complete"])
 
+    def test_a_completed_push_keeps_the_current_objective_drop_off_listed_first(self):
+        # Review M53 (T338): as a real haul lists them, the drop-off first; the pickup completed by a
+        # push and its notice, then the drop-off by a push. `objective` stays the drop-off's words; a
+        # recompute to the last listed objective (the pickup) is caught here.
+        pick = "pickup_a0000011-0000-4000-8000-000000000011_0"
+        drop = "dropoff_a0000014-0000-4000-8000-000000000014_0"
+        st = read(accept(5), objective(5, text="Deliver Example Parcel to Example City", oid=drop),
+                  objective(5, text="Collect Example Parcel from Example Station", oid=pick),
+                  push(100, "MISSION_OBJECTIVE_STATE_COMPLETED", oid=pick),
+                  objective(100.01, "Objective Complete", text="Collect Example Parcel from Example Station", oid=pick),
+                  push(200, "MISSION_OBJECTIVE_STATE_COMPLETED", oid=drop))
+        c = contract(st)
+        self.assertEqual([o["text"] for o in c["objectives"]],
+                         ["Deliver Example Parcel to Example City", "Collect Example Parcel from Example Station"])
+        self.assertEqual([o["state"] for o in c["objectives"]], ["complete", "complete"])
+        self.assertEqual(c["objective"], "Deliver Example Parcel to Example City")
+
     def test_a_failed_objective_stays_failed(self):
         st = read(accept(5), objective(5), objective(100, "Objective Failed"),
                   push(300, "MISSION_OBJECTIVE_STATE_COMPLETED"))
