@@ -536,7 +536,7 @@ Travel destination at 168 px in portrait with the terminal off, with about 460 p
 then measured by survey T389 and reviewed by an Architect, task T390. *Who:* the user, Dec 6, about
 11:05 AM (the recommendation). *Turned down:* one smaller fixed size on up to two lines; the large size
 wrapping onto more lines. *Chosen from the Designer's captures* (task T396, reviewed; the user, Dec 6,
-about 12:25 PM, both the recommendations): in portrait, Travel's clock sits under the destination, so
+about 12:15 PM, both the recommendations): in portrait, Travel's clock sits under the destination, so
 the name has the pane's full width (landscape keeps it beside the name); and a name starts no larger
 than the 4xl step (112 px in portrait with the terminal off, 92 px elsewhere). *Turned down:* the clock
 beside the name in portrait; names starting at 5xl (168 / 136 px). *Source:* `.claude/scbot/notes/T390/` (git-ignored).
