@@ -219,7 +219,7 @@ role prompts.
   dashboard/tests/run_parallel.py`, before any stage or fix round goes onto `main` (1,913 tests in
   363 s at `-j 8` on 2026-12-01; `../dashboard/CLAUDE.md`, "Running", has the rest). The game plan
   knowledge base's own tests are `python tools/test_gameplan.py`.
-- **No browser tests, ever, unless the user says otherwise** (the user, 2026-12-05: "no more browser tests"): the dashboard's headless Edge /
+- **No browser tests until T347's proper fix is in and proven** (the user, 2026-12-05: fix first, then re-enable, "it is important that we make sure it looks right on screen"): the dashboard's headless Edge /
   Chrome tests locked the user's Windows account 13 times that afternoon. Each test browser starts with a
   fresh profile, and Chromium then checks whether the Windows password is blank by trying a sign-in with an
   empty one; Windows counts each as a wrong password and locks the account at 10 in 10 minutes, the boot

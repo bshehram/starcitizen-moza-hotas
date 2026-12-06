@@ -131,7 +131,8 @@ at `LIVE\user\client\0\controls\mappings`.
   scratch folder, and nobody renames or deletes a tracked `MOZA.xml`.
 - **No browser tests.** The dashboard's headless test browsers locked my Windows account on Dec 5
   (each tried a blank-password sign-in). No crew member runs a browser test, a capture script or
-  any headless browser; the suite runs with them skipped. Bringing them back is my call.
+  any headless browser until a proper fix (queue T347) is in and proven safe; then they come back,
+  because the page has to look right on screen.
 - **The rig is for ships only.** On foot and in ground vehicles I use an Xbox controller on the
   game's stock layout, so on-foot and ground bindings would be clutter. The few entries in those
   actionmaps are clears of stock defaults, and they stay.
