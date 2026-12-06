@@ -12,8 +12,10 @@ at each spot, its mode and one rock's reading come from RefData's one index of t
 PG). The best refinery comes from `RefData.best_refinery`; the best price is the first dated entry of
 `RefData.best_prices` (`data/reference/prices.json` when it exists), the rule a Mining card's `sell`
 follows with no place known (review T342 F3, T353), so an undated top row does not leave the row's
-`sell` null while the card shows a price; what an ore crafts comes from `RefData.crafts`
-(`reference/crafting.json`). Places are named by the service's `LocationNames`.
+`sell` null while the card shows a price: `first_dated`, the rule's one copy, which the views take
+too (review T353 N2, T379); what an ore crafts comes from `RefData.crafts`
+(`reference/crafting.json`). Places are named by the service's `LocationNames` through `place_text`,
+which the views name every price-table place by too (review T353 N1, T379).
 
 Nothing here writes anything or keeps anything between calls. An ore table that judges nothing
 (missing, not JSON, or read with `ores` or `spots` not an object that holds something:
@@ -105,9 +107,29 @@ def share_text(share):
     return "%d%%" % round(share * 100)
 
 
-def _place_name(names, place, fallback=None):
-    name = names.place_short(place) if names is not None and place else None
-    return cut(name, PLACE_CHARS) or cut(fallback, PLACE_CHARS) or cut(place, PLACE_CHARS)
+def place_text(names, place, fallback=None):
+    """A place key's short name for a line, the one rule for the catalog's `at` and every place the
+    views word from a price or refinery table (review T353 N1, T379): the first of the place's short
+    name, its name (`names`, the service's `LocationNames`; None: neither), `fallback` and the key
+    itself that is still a text once `cut` has cleaned it of control and bidi characters and trimmed
+    it, within PLACE_CHARS. None when all of them clean to nothing (an empty or blank key, or one of
+    only such characters): then no place is worded, never a bare "at"."""
+    known = names is not None and isinstance(place, str) and place
+    for text in (names.place_short(place) if known else None, names.place_name(place) if known else None,
+                 fallback, place):
+        text = cut(text, PLACE_CHARS)
+        if text:
+            return text
+    return None
+
+
+def first_dated(ref, what, system=None):
+    """Where a good sells best by a price that can be shown: the first entry of `ref.best_prices(what,
+    system)` (`system` None: anywhere) whose date is a day (`day`), or None. An undated price, or one
+    whose date is not a day, is never shown: a dated one below it is taken instead (NP-R16; round 5c,
+    lead, Dec 5). The one copy of the rule (review T353 N2, T379): the catalog's ore-row `sell` and the
+    views' Mining card `sell`, Selling's `best` and Salvage's `sell` all take their price here."""
+    return next((e for e in ref.best_prices(what, system) if day(e.get("date"))), None)
 
 
 def _ore_row(name, ref, names):
@@ -130,14 +152,14 @@ def _ore_row(name, ref, names):
     refine = None
     b = ref.best_refinery(name)
     if b and isinstance(b[2], (int, float)) and not isinstance(b[2], bool) and -1000 < b[2] < 1000 and day(b[3]):
-        refine = {"bonus": signed_percent(b[2]), "at": _place_name(names, b[0], b[1]), "date": day(b[3]),
+        refine = {"bonus": signed_percent(b[2]), "at": place_text(names, b[0], b[1]), "date": day(b[3]),
                   "value": b[2]}
     sell = None
-    # The first dated entry of best_prices, as views' `_first_dated` takes a Mining card's `sell`: a
-    # price that cannot be shown (no date, or a date that is not a day) gives way to a dated one below it.
-    p = next((e for e in ref.best_prices(reading.get("refined") or name) if day(e.get("date"))), None)
+    # The first dated entry of best_prices (`first_dated`), as a Mining card's `sell` takes it: a price
+    # that cannot be shown (no date, or a date that is not a day) gives way to a dated one below it.
+    p = first_dated(ref, reading.get("refined") or name)
     if p and isinstance(p.get("sell"), (int, float)) and not isinstance(p["sell"], bool) and day(p.get("date")):
-        sell = {"price": money(p["sell"]), "at": _place_name(names, p["place"]), "date": day(p["date"]),
+        sell = {"price": money(p["sell"]), "at": place_text(names, p["place"]), "date": day(p["date"]),
                 "value": p["sell"]}
     crafts = ref.crafts(name)
     if isinstance(crafts, dict):

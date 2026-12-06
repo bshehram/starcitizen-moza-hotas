@@ -2497,6 +2497,88 @@ class CatalogSellAsTheCardTest(FixRoundCase):
                 self.assertEqual(sells["Alpha"], {"price": "12,000", "at": "RMB-PURI", "date": "Nov 25", "value": 12000})
 
 
+def _t379_prices(key):
+    """FIX_PRICES with a new top row of Alpha Bar (99,999) and of Recycled Material Composite (9,999)
+    at the place key `key`, dated Nov 27 (review T353 N1, T379). No terminal names `key`, so it is in
+    no system: the best anywhere, which a card with no place, Selling's `best` with no place,
+    Salvage's `sell` ("best anywhere"), Cargo's `best` and the catalog's ore row all show."""
+    doc = json.loads(json.dumps(FIX_PRICES))
+    doc["commodities"]["Alpha Bar"]["rows"].append(_price("t5", key, 99999, "2026-11-27"))
+    doc["commodities"]["Recycled Material Composite"]["rows"].append(_price("t5", key, 9999, "2026-11-27"))
+    return doc
+
+
+class PlaceKeyCleanedTest(FixRoundCase):
+    """Review T353 N1 (T379): every place a view words from the price table is named by
+    `catalog.place_text`, the catalog's own rule: cleaned of control and bidi characters before it is
+    cut, and no place at all (`at` None, no " at" in a line) when the key cleans to nothing. So no
+    worded price line carries such a character or a bare "at", and a card and the catalog name the
+    place alike. The views' functions are called directly here: `board.build`'s scrub takes the
+    characters out of the payload but cannot put back the place a raw cut lost, nor drop an "at"."""
+    UNSAFE = ("\x07", "\x85", "\u202e", "\u2066", "\u200f")
+
+    def made(self, key):
+        """(the card's `sell`, Selling's `best`, Salvage's `sell`, Cargo's `best`, the catalog's ore-row
+        `sell`, the log) for Alpha (Alpha Bar) and Recycled Material Composite, on `_t379_prices(key)`."""
+        t = FixTables(prices=_t379_prices(key))
+        self.addCleanup(t.close)
+        self.ref = t.ref
+        log = self.log()
+        st = log.st
+        ctx = V.Ctx(st, None, rules.choose(st, None, None, True)[1], log.t, PACIFIC)
+        rows = {r["ore"]: r for r in catalog.build(t.ref, TP_NAMES)["ores"]}
+        return (V._card_sell(ctx, "Alpha", None), V._sell_row(ctx, "Alpha Bar", None, None)["best"],
+                V._salvage_sell(ctx), V._trade_best(ctx, {"commodity": "Alpha Bar", "scu": None, "per_scu": None}),
+                rows["Alpha"]["sell"], log)
+
+    def check(self, key, at):
+        card, best, salvage, cargo, row, log = self.made(key)
+        want = {"price": "99,999", "at": at, "date": "Nov 27"}
+        self.assertEqual(card, want)
+        self.assertEqual(best, want)
+        self.assertEqual(row, dict(want, value=99999), "the catalog names the place as the card does")
+        self.assertEqual(cargo[0]["at"], at)
+        self.assertEqual((salvage["asof"], salvage["lines"]),
+                         ("best anywhere", ["Recycled Material Composite 9,999 (Nov 27)" + (" at %s" % at if at else "")]))
+        text = json.dumps([card, best, salvage, cargo, row], ensure_ascii=False)
+        for ch in self.UNSAFE:
+            self.assertNotIn(ch, text, "U+%04X" % ord(ch))
+        # through the board as the page gets it: the same place on the card, Selling's row and Salvage
+        m, _ = self.model(log, "mining", [("Alpha", None)])
+        s, _ = self.model(log, "selling", [("Alpha", None)])
+        sv, _ = self.model(log, "salvage")
+        self.assertEqual((m["ores"][0]["sell"], s["rows"][0]["best"], sv["sell"]["lines"]),
+                         (want, want, salvage["lines"]))
+
+    def test_control_and_bidi_characters_never_reach_a_price_line(self):
+        for key, at in (("Bad\x07 \u202ePort\x85\u2066", "Bad Port"),
+                        ("\u200f" * 20 + "L" * 70, "L" * 59 + "…")):     # cleaned first, then cut to 60
+            with self.subTest(key=key[:24]):
+                self.check(key, at)
+
+    def test_a_key_that_cleans_to_nothing_names_no_place_in_the_card_or_the_catalog(self):
+        for key in ("", "   ", "\u202e\x07", "\u2066\u2069\x85", "\t\r\n"):
+            with self.subTest(key=key):
+                self.check(key, None)
+
+    def test_n2_one_first_dated_for_the_card_and_the_catalog(self):
+        """Review T353 N2 (T379): the card's `sell`, Selling's `best`, Salvage's `sell` and the catalog's
+        ore-row `sell` all take their price from `catalog.first_dated`: a stand-in for it is what each
+        shows, so a second copy of the rule in either module would show the table's price instead."""
+        log = self.log()
+        st = log.st
+        ctx = V.Ctx(st, None, rules.choose(st, None, None, True)[1], log.t, PACIFIC)
+        fixed = {"commodity": "X", "place": "hur-l2", "system": "Stanton", "sell": 1234, "date": "2026-11-02"}
+        want = {"price": "1,234", "at": "HUR-L2", "date": "Nov 2"}
+        with mock.patch.object(catalog, "first_dated", return_value=fixed):
+            rows = {r["ore"]: r for r in catalog.build(self.ref, TP_NAMES)["ores"]}
+            self.assertEqual(V._card_sell(ctx, "Alpha", None), want)
+            self.assertEqual(V._card_sell(ctx, "Alpha", "Pyro"), want)
+            self.assertEqual(V._sell_row(ctx, "Alpha Bar", None, "Stanton")["best"], want)
+            self.assertEqual(V._salvage_sell(ctx)["lines"][0], "Recycled Material Composite 1,234 (Nov 2) at HUR-L2")
+        self.assertEqual(rows["Alpha"]["sell"], dict(want, value=1234))
+
+
 class PlaceLinesTest(FixRoundCase):
     """NP-R57, and review T340 M10, M29, M51, M52."""
 

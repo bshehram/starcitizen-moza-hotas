@@ -964,9 +964,12 @@ def _share_word(share):
 
 
 def _place_short(ctx, place, fallback=None):
-    """A place key's short name for a line (a price row's or a station's place), never empty."""
-    n = ctx.names
-    return _cut(n.place_short(place) or n.place_name(place) or fallback or place, MAX_NAME_TEXT)
+    """A place key's short name for a line (a price row's or a station's place): `catalog.place_text`,
+    the catalog's own rule, so the text is cleaned of control and bidi characters, within
+    `catalog.PLACE_CHARS` (60, as MAX_NAME_TEXT), and a card and the catalog name a place alike
+    (review T353 N1, T379). None when the names, `fallback` and the key all clean to nothing: the
+    caller then words no place, never a bare "at"."""
+    return catalog.place_text(ctx.names, place, fallback)
 
 
 def _refined(ctx, ore):
@@ -1116,12 +1119,13 @@ def _card_found(ctx, ore, place, here):
 
 
 def _first_dated(ctx, what, system=None):
-    """Where a good sells best by a price that can be shown: the first dated entry of
-    `RefData.best_prices` for it, in `system` (None: anywhere), or None. An undated price is never
-    shown (NP-R16): a dated one below it is taken instead, as Cargo's `best` takes it, so a Mining card's
-    `sell`, Selling's `best` and Salvage's `sell` agree with Cargo on any table, an undated top row
-    included (round 5c, lead, Dec 5; Selling and Salvage since review T340 U1)."""
-    return next((e for e in ctx.ref.best_prices(what, system) if _day(e.get("date"))), None)
+    """Where a good sells best by a price that can be shown: `catalog.first_dated`, the first dated
+    entry of `RefData.best_prices` for it, in `system` (None: anywhere), or None. An undated price is
+    never shown (NP-R16): a dated one below it is taken instead, as Cargo's `best` takes it, so a Mining
+    card's `sell`, Selling's `best` and Salvage's `sell` agree with Cargo on any table, an undated top
+    row included (round 5c, lead, Dec 5; Selling and Salvage since review T340 U1), and with the
+    catalog's ore-row `sell`, which takes the same function (review T353 N2, T379)."""
+    return catalog.first_dated(ctx.ref, what, system)
 
 
 def _best_dated(ctx, what, system):
@@ -1457,8 +1461,9 @@ def _salvage_sell(ctx):
         for what in SALVAGE_GOODS:
             p = _first_dated(ctx, what, sys_name)
             if p:
-                out.append(_cut("%s %s (%s) at %s" % (what, money(p["sell"]), _day(p["date"]),
-                                                      _place_short(ctx, p["place"])), MAX_LINE))
+                at = _place_short(ctx, p["place"])      # None: no place is worded, never a bare "at"
+                out.append(_cut("%s %s (%s)%s" % (what, money(p["sell"]), _day(p["date"]),
+                                                  " at %s" % at if at else ""), MAX_LINE))
         return out
     got = lines(system) if system else []
     asof = "best in %s" % _cut(system, MAX_NAME_TEXT) if got else "best anywhere"

@@ -363,6 +363,45 @@ class Rows(TablesCase):
                 self.assertEqual(doc["prices_from"], "UEX, newest Nov 26")
                 self.assertEqual(rows["Gold"]["sell"]["date"], "Nov 25", "an ore with a dated top row: as before")
 
+    def test_first_dated_is_the_one_rule(self):
+        """Review T353 N2 (T379): `catalog.first_dated` is the first entry of `best_prices` whose date
+        is a day, anywhere or in a system, None when none is; the ore row's `sell` takes it (a stand-in
+        for it is what the row shows). The views take the same function:
+        test_views.PlaceKeyCleanedTest.test_n2_one_first_dated_for_the_card_and_the_catalog."""
+        prices = json.loads(json.dumps(PRICES))
+        prices["commodities"]["Laranite"]["rows"][1]["date"] = "2026-13-01"   # Checkmate's 35,000 (Pyro), the top
+        ref = self.tables(prices=prices).ref()
+        self.assertEqual(ref.best_prices("Laranite")[0]["place"], "checkmate")
+        self.assertEqual(catalog.first_dated(ref, "Laranite")["place"], "area18")
+        self.assertEqual(catalog.first_dated(ref, "Laranite", "Stanton")["place"], "area18")
+        self.assertIsNone(catalog.first_dated(ref, "Laranite", "Pyro"), "Pyro's only price is not a day")
+        self.assertIsNone(catalog.first_dated(ref, "No Such Good"))
+        self.assertEqual(catalog.first_dated(ref, "Gold")["date"], "2026-11-25")
+        fixed = {"commodity": "Laranite", "place": "checkmate", "system": "Pyro", "sell": 1234, "date": "2026-11-02"}
+        with mock.patch.object(catalog, "first_dated", return_value=fixed) as spy:
+            rows = {r["ore"]: r for r in catalog.build(ref, NAMES)["ores"]}
+        self.assertEqual(rows["Laranite"]["sell"], {"price": "1,234", "at": "Checkmate", "date": "Nov 2", "value": 1234})
+        self.assertIn(mock.call(ref, "Laranite"), spy.call_args_list)
+
+    def test_place_text_cleans_before_it_cuts_and_names_nothing_when_nothing_is_left(self):
+        """Review T353 N1 (T379): `catalog.place_text` is the first of the place's short name, its name,
+        the fallback and the key that is still a text once cleaned of control and bidi characters and
+        trimmed, cut to 60 characters after the cleaning; None when all clean to nothing, so no bare
+        "at" is worded. The views name every price-table place with it (test_views.PlaceKeyCleanedTest)."""
+        names = LocationNames(dict(NAMES.table, Odd={"name": "Proper Name", "short": "\u202e\x07", "place": "odd"}))
+        for place, fallback, want in (
+                ("area18", None, "Area 18"),                     # the short name
+                ("odd", None, "Proper Name"),                    # a short name that cleans to nothing: the name
+                ("Bad\x07 \u202ePort\x85\u2066", None, "Bad Port"),   # unknown: the key, cleaned
+                ("\t" + "\u202e" * 20 + "L" * 70, None, "L" * 59 + "…"),   # cleaned, then cut
+                ("", None, None), ("   ", None, None), ("\u202e\x07", None, None), ("\u2066\u2069\x85", None, None),
+                ("\u202e", "Station \u202eOne", "Station One"),     # the key cleans to nothing: the fallback
+                ("", "   ", None), (None, None, None), (5, None, None), (None, "Here", "Here")):
+            with self.subTest(place=place, fallback=fallback):
+                self.assertEqual(catalog.place_text(names, place, fallback), want)
+        self.assertEqual(catalog.place_text(None, "Bad\x07Port"), "BadPort", "no names: the key, cleaned")
+        self.assertIsNone(catalog.place_text(None, "\x07 "))
+
     def test_texts_are_cleaned_and_bounded(self):
         """NP-R8: a place's name at most 60 characters, found_text, cell and a place's ores 60; the
         bounds written out, not read from the module (T326 M16)."""
