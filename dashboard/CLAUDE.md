@@ -8,7 +8,7 @@ git-ignored `.claude/scbot/notes/T277/`, now round 5a): stages P1 (`428d3ef`, th
 PG-10 to PG-12: six half cards, the table, two to a row in wide regions), filed in
 [`design/picks/PICKS.md`](design/picks/PICKS.md). Every stage left is briefed in
 `.claude/scbot/notes/T277/briefs/` and builds from `main` in this order, each landed and reviewed before the next:
-P4a, P4b, P5, P6 in order (queue task T286; plan round 5c); phase 1 of UPDATES.md is briefed in `.claude/scbot/notes/UPD1/` (T332, FW4 can start now); T321's fix is on `main` (Dec 6: a respawn starts the new stay at its `Spawned!` line and no landing from before it counts as made in play, plan round 5d NP-R59 and NP-R60), and so is T373's (a straight change of the landing id makes no landing, round 5e NP-R61 and NP-R62). The band's
+P4a, P4b, P5, P6 in order (queue task T286; plan round 5c); phase 1 of UPDATES.md (briefs in `.claude/scbot/notes/UPD1/`): FW4, FW1, FW2a, FW5, FW6, FW2e and FW3 are on `main` (Dec 6: `33c9531` pay estimates, `663e13e` the contract and goods catalogs), next FW3b (queue T380, the three-scale group mark and the site cell) and FW2b; P4a is built and reviewed PASS AFTER FIXES (queue T343, worktree `P4a`; DECISIONS PG-13 changes its level order); T321's fix is on `main` (Dec 6: a respawn starts the new stay at its `Spawned!` line and no landing from before it counts as made in play, plan round 5d NP-R59 and NP-R60), and so is T373's (a straight change of the landing id makes no landing, round 5e NP-R61 and NP-R62). The band's
 jump rule now needs NAV with the engines on, and item 26 uses it (T292, Dec 5). The flight checklist below is retired: what it asked is read from
 recordings (`scdash.py record --checks`; the user's rule of 2026-12-03).
 
@@ -17,7 +17,7 @@ and its work queue from here on, for every activity in Star Citizen and not only
 choices, views, a contract tracker, alerts and timers, in phases 0 to 6, where phase 0 is T277
 above. Written by T295, reviewed by T301 (round 2: ready to commit after small text changes),
 revised by T304 and T308; the user's answers to it are in [`DECISIONS.md`](DECISIONS.md) (VW-11 to
-VW-17, DP-11, TM-18). Nothing in it is built and no stage brief is written yet (its phase 0, T277, is being built): its §9 has the
+VW-17, DP-11, TM-18). Its phase 1 is being built (above), with a stage brief per stage: its §9 has the
 stages, §14 what is still open, and the end of §14 the review's findings left for the stage briefs.
 
 **Where the build stood (2026-12-02, about 9:20 PM).** Every feature is built and on `main`, and so

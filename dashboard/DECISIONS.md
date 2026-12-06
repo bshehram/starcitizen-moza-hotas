@@ -498,6 +498,14 @@ landscape with the terminal off, the cards stand two to a row, in picked order l
 then down, decided by the region's width and never the window's; in portrait a full card is always
 one to a row. *Who:* the user, Dec 5 (the recommendation). *Turned down:* one card to a row
 everywhere. *Source:* also T277's plan §4.6, "Cards side by side" (git-ignored notes).
+**PG-13. Mining's controls outlast the cards' extra lines (Dec 6).** When the Mining view runs out of
+room, the picked-ore cards' extra lines (crafts, quality, most-used) give way before the view's controls
+block (which rig buttons do what in Mining mode), and the line over the cards is shortened when it holds
+no switch. Found by stage P4a's review: in a seat with one target the built cards pushed the controls off
+the screen in all four frames, where the page before kept them in portrait (PICKS.md S1 ranked the
+controls to give way first). *Who:* the user, Dec 6, about 7:25 AM (the recommendation). *Turned down:*
+the controls giving way first, as PICKS.md S1 had it; captures before choosing. *Source:* review
+T343 of P4a (`.claude/scbot/notes/P4a-review/`, git-ignored). PICKS.md S1's level order changes with it.
 
 ## 6. Settings: color, light look, layout
 
