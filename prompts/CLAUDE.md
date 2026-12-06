@@ -342,6 +342,15 @@ with the user* above), so a line here counts as seen working only where it says 
   unreadable, and every first call warned that the limits were off. The start state lasts at
   most `NO_REPLY_GRACE` (60 s) from the actor's first tool call (`held_to_grace`, a
   `.noreply` marker beside its state), so a format the guard cannot read is still said.
+  The reply reaches the file at about the moment the hook runs. Seen twice (2026-11-29, and
+  2026-12-06 for two sub-agents in the same second): a first call warned that the limits were
+  off, with "no usage", on a transcript the guard reads well at every state the file can stand
+  in (task T378). Inferred (strongly): the reply landed between the guard's two reads, so the
+  usage read found nothing and the finished-turn read found the reply. Since then both
+  reads stop at one size, taken once (`measure_path`): a first call either sees the reply or
+  is in the start state, and "no usage" with a finished turn in the same bytes is still
+  a fault, at any call. A later call cannot hit this: an earlier reply's usage is already in
+  the file.
 - Fable models and Opus 4.7 and later have a 1M window (`model-config`). The window is not in
   the transcript, so the script has a table (`window_for`). Update it for a new model. The
   guard corrects the table only when one conversation grows past it (three rising readings in

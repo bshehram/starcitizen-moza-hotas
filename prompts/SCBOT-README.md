@@ -154,9 +154,11 @@ more, and says so (only `SCBOT_CONTEXT_WINDOW` sets a larger window). Odd readin
 transcripts, or spikes between ordinary readings, never add up to that: a reading back under
 the figure, or a smaller one, starts that transcript's count again. A reading above every
 window is taken as a bad reading: it is not used, with a warning, and the limits stay on. At
-the first tool call of a session or a sub-agent the transcript holds no reply yet (seen on
-2026-11-28: the reply reaches the file only after the guard has run), so there is nothing to
-measure, and the guard says nothing. A transcript that already shows a finished turn but no
+the first tool call of a session or a sub-agent the transcript usually holds no reply yet (seen
+on 2026-11-28: the reply reaches the file at about the moment the guard runs, most often just
+after it), so there is nothing to measure, and the guard says nothing. When the reply lands
+while the guard is reading, the guard reads the file as it stood when it began, so that call
+too is either measured or quiet (since 2026-12-06: before, it could warn by mistake). A transcript that already shows a finished turn but no
 figure the guard can read is a fault, because the format may have changed. So is one that
 still shows no reply a minute after that session's or sub-agent's first tool call, whatever
 its format: the guard notes the moment of the first call and does not wait longer. So the guard is

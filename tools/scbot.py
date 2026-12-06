@@ -464,14 +464,15 @@ class Lock:
 # --------------------------------------------------------------------------------------------
 # Measuring a context from its transcript
 
-def read_usage(path, main_only):
+def read_usage(path, main_only, size=None):
     """(tokens, model) from the newest assistant entry that carries usage, or None when there
-    is none. Raises OSError when the file cannot be read.
+    is none. Raises OSError when the file cannot be read. `size`, when given, is where the
+    file ends for this reading (see measure_path); bytes past it are not read.
 
     The transcript format is internal to Claude Code and can change with a version. A
     synthetic entry (model '<synthetic>', written for an error) and one with no usage are
     passed over."""
-    size = os.path.getsize(path)
+    size = os.path.getsize(path) if size is None else size
     block, scanned, tail = 1 << 18, 0, b""
     with open(path, "rb") as f:
         pos = size
@@ -516,10 +517,12 @@ def read_usage(path, main_only):
     return None
 
 
-def turn_written(path, main_only):
+def turn_written(path, main_only, size=None):
     """Whether the transcript shows a finished turn: an entry of a reply from a model (not a
     synthetic one), or a tool's result. Read from the start, stopping at the first one found;
-    a file longer than 96 MB with none counts as having one. Raises OSError.
+    a file longer than 96 MB with none counts as having one. Raises OSError. `size`, when
+    given, is where the file ends for this reading (see measure_path): a line that runs past
+    it is cut there, and nothing after it is read.
 
     Seen on this PC (2026-11-28): at the first tool call of a session or a sub-agent the
     transcript holds the prompt, its attachments and the request, often over 700 KB, and no
@@ -527,6 +530,10 @@ def turn_written(path, main_only):
     scanned = 0
     with open(path, "rb") as f:
         for line in f:
+            if size is not None:
+                if scanned >= size:
+                    break
+                line = line[:size - scanned]
             scanned += len(line)
             if scanned > (96 << 20):
                 return True
@@ -679,16 +686,25 @@ def measure_path(path, main_only):
     """{'pct','tokens','window','model','path'}, or {'fault': cause, 'detail': ...}, or None
     when there is nothing to measure yet: a transcript with no usage in it and no finished turn
     (see turn_written), whatever its size. No usage after a finished turn is a fault: the
-    transcript's format may have changed."""
+    transcript's format may have changed.
+
+    Both reads stop at one size, taken once: the file as it stood at that moment. Claude Code
+    appends the reply's entries at about the moment a tool call's hook runs. Seen 2026-11-29
+    and 2026-12-06 (task T378): three first tool calls faulted with "no usage" on transcripts
+    the guard reads well at every state the file can stand in. Inferred (strongly): the
+    reply's entries landed between the two reads, so the usage read found nothing and the
+    turn read found the reply. Within one size, no usage and a finished turn means a reply
+    with no usage the guard can read, which is a real fault."""
     try:
-        found = read_usage(path, main_only)
+        size = os.path.getsize(path)
+        found = read_usage(path, main_only, size)
     except FileNotFoundError:
         return {"fault": "missing", "detail": rel(path)}
     except OSError as error:
         return {"fault": "unreadable", "detail": "%s: %s" % (rel(path), error.__class__.__name__)}
     if not found:
         try:
-            if turn_written(path, main_only):
+            if turn_written(path, main_only, size):
                 return {"fault": "unreadable", "detail": "no usage in %s" % rel(path)}
         except OSError:
             pass

@@ -698,6 +698,106 @@ class FailOpen(Sandbox):
             f.truncate(95 << 20)
         self.assertFalse(scbot.turn_written(path, True))
 
+    def landing_between_the_reads(self, path, *lines):
+        """Make `lines` reach `path` the moment the next usage read of `path` returns, as
+        Claude Code's reply entries did at a first tool call (T378: the faults seen 2026-11-29
+        and 2026-12-06, the landing between the reads inferred). Anything the measurement
+        works out after that read, such as a size, sees the lines. Undone by the returned
+        function."""
+        real, landed = scbot.read_usage, []
+
+        def late(*args, **kwargs):
+            found = real(*args, **kwargs)
+            if not landed and Path(args[0]) == Path(path):
+                landed.append(True)
+                with open(path, "ab") as f:
+                    f.write("".join(line + "\n" for line in lines).encode("utf-8"))
+            return found
+        scbot.read_usage = late
+
+        def undo():
+            scbot.read_usage = real
+        self.addCleanup(undo)
+        return undo
+
+    def test_a_reply_landing_between_the_two_reads_is_no_fault_at_the_first_call(self):
+        """T378: twice a sub-agent's first tool call said the limits were off, on a transcript
+        the guard reads well, because the reply landed between its two reads."""
+        start = self.start_of_a_transcript()
+        tool_use = {"type": "tool_use", "name": "Read"}
+        self.transcript("s1", 100_000)
+        self.start("a1")
+        sub = self.transcript("s1", extra=start, agent="a1")
+        size = sub.stat().st_size
+        reply = json.loads(entry(850_000, OPUS, sidechain=True))
+        reply["message"]["content"] = [tool_use]
+        undo = self.landing_between_the_reads(sub, entry(850_000, OPUS, sidechain=True),
+                                              json.dumps(reply))
+        first = self.tool("Read", agent="a1", file_path="x")
+        undo()
+        self.assertGreater(sub.stat().st_size, size)                # the reply did land
+        self.assertFalse(self.denied(first))
+        self.assertNotIn("not enforced", self.context(first))
+        self.assertEqual(self.told_user(first), "")
+        self.assertNotIn("fault", self.log())
+        self.assertTrue(self.denied(self.tool("Read", agent="a1", file_path="x")))  # read now
+        lead = self.transcript("s2", extra=start)                    # a lead's first call too
+        undo = self.landing_between_the_reads(lead, entry(850_000, OPUS))
+        first = self.tool("Read", "s2", file_path="x")
+        undo()
+        self.assertEqual(self.told_user(first), "")
+        self.assertNotIn("not enforced", self.context(first))
+        self.assertNotIn("fault", self.log())
+        later = self.tool("Agent", "s2", subagent_type="scbot-worker", prompt="p")
+        self.assertTrue(self.denied(later))                          # read now: past its line
+        self.assertIn("at 85%", self.reason(later))
+
+    def test_a_reply_it_cannot_read_still_warns_at_the_next_call(self):
+        """The same moment with a reply whose usage the guard cannot read: not in this call's
+        reading, so this call is quiet; the next call reads it and warns, as before T378."""
+        start = self.start_of_a_transcript()
+        self.transcript("s1", 100_000)
+        self.start("a1")
+        sub = self.transcript("s1", extra=start, agent="a1")
+        renamed = json.dumps({"type": "assistant", "isSidechain": True, "message": {
+            "model": OPUS, "tally": {"input_tokens": 900_000}, "content": [{"type": "tool_use"}]}})
+        undo = self.landing_between_the_reads(sub, renamed)
+        first = self.tool("Read", agent="a1", file_path="x")
+        undo()
+        self.assertEqual(self.told_user(first), "")
+        self.assertNotIn("fault", self.log())
+        second = self.tool("Read", agent="a1", file_path="x")
+        self.assertFalse(self.denied(second))
+        self.assertIn("not enforced", self.context(second))
+        self.assertIn("not enforced", self.told_user(second))
+        self.assertIn("no usage in", self.log())
+        self.assertEqual(self.log().count("fault unreadable"), 1)
+
+    def test_both_reads_stop_at_the_size_they_are_given(self):
+        path = self.proj / "t.jsonl"
+        start = "\n".join(self.start_of_a_transcript()) + "\n"
+        reply = entry(300_000, OPUS)
+        path.write_bytes((start + reply + "\n").encode("utf-8"))     # LF: the offsets are exact
+        before, whole = len(start.encode("utf-8")), path.stat().st_size
+        self.assertEqual(whole, before + len(reply.encode("utf-8")) + 1)
+        self.assertIsNone(scbot.read_usage(path, True, before))
+        self.assertFalse(scbot.turn_written(path, True, before))
+        half = before + len(reply) // 2                       # the reply half written
+        self.assertIsNone(scbot.read_usage(path, True, half))
+        self.assertFalse(scbot.turn_written(path, True, half))
+        no_newline = whole - 1                                # all of it but its line end
+        self.assertEqual(scbot.read_usage(path, True, no_newline), (300_000, OPUS))
+        self.assertTrue(scbot.turn_written(path, True, no_newline))
+        no_brace = whole - 2                                  # its closing brace not there yet
+        self.assertIsNone(scbot.read_usage(path, True, no_brace))
+        self.assertFalse(scbot.turn_written(path, True, no_brace))
+        self.assertEqual(scbot.read_usage(path, True, whole), (300_000, OPUS))
+        self.assertTrue(scbot.turn_written(path, True, whole))
+        self.assertFalse(scbot.turn_written(path, True, 0))
+        self.assertEqual(scbot.read_usage(path, True), (300_000, OPUS))   # no size: the file
+        self.assertTrue(scbot.turn_written(path, True))
+        self.assertIsNone(scbot.measure_path(self.transcript("s1", extra=[]), True))
+
     def test_an_unknown_model_is_said_and_not_enforced(self):
         self.transcript("s1", 950_000, "totally-new-model-9")
         result = self.tool("Agent", subagent_type="scbot-worker", prompt="p")
