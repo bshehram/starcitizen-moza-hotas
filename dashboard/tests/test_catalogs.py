@@ -902,7 +902,7 @@ class GoodsCatalog(TablesCase):
 # ---------------------------------------------------------------------------- the real tables
 
 class RealTable(unittest.TestCase):
-    """Real table: dashboard/reference/briefs.json as committed (built before stages FW2b and FW2c)."""
+    """Real table: dashboard/reference/briefs.json as committed (with FW2b's sites, before FW2c's encounters)."""
 
     @classmethod
     def setUpClass(cls):
@@ -929,7 +929,16 @@ class RealTable(unittest.TestCase):
             b = self.ref.brief(internal)
             self.assertEqual(b["family"]["key"], self.raw["contracts"][internal]["family"])
             self.assertIsNone(b["contract"]["encounter"])
-            self.assertIsNone(self.ref.site_for(internal, None), "no site lists before stage FW2b")
+        # stage FW2b: every row with a site list gets one candidate per different site, a row without one None
+        listed = 0
+        for internal, row in self.raw["contracts"].items():
+            site = self.ref.site_for(internal, None)
+            if row.get("sites") is None:
+                self.assertIsNone(site, internal)
+            else:
+                listed += 1
+                self.assertEqual(site["candidates"], len(set(row["sites"])), internal)
+        self.assertTrue(listed)
 
     def test_the_contract_catalog(self):
         """UP-R15's bound (T6, first measured 2026-12-06 at 95,819 bytes for build 4.10.201.48085 with

@@ -1,5 +1,5 @@
 {
- "_doc": "Hand-entered data for briefs.json (build_reference.py reads it, never writes it). shapes: the shape of a contract, from its template's name (legacy: its title key), the first row whose `match` (or `legacy`) expression matches; the id is what a family key holds and never changes, the word may be reworded. localities: the MissionLocality records (and the star-map records legacy contracts name) by short record name: the systems and the words; `body` is a locations.json code whose name is added. units: the unit of the time figures, null until known (never guessed). expect: the counts read from the records on `build`, the reads of dashboard/UPDATES.md sections 5.3.2 and 5.3.4; on that build a run fails when one differs, on another it prints the differences. Source: dashboard/UPDATES.md section 5.3 (reads of 2026-12-05).",
+ "_doc": "Hand-entered data for briefs.json (build_reference.py reads it, never writes it). shapes: the shape of a contract, from its template's name (legacy: its title key), the first row whose `match` (or `legacy`) expression matches; the id is what a family key holds and never changes, the word may be reworded. localities: the MissionLocality records (and the star-map records legacy contracts name) by short record name: the systems and the words; `body` is a locations.json code whose name is added. units: the unit of the time figures, null until known (never guessed). interior_tags: the site type tags (paths under Missions/LocationType/, a tag below one counting) that make a site \"indoors\" with where_src \"type tag\" (dashboard/UPDATES.md section 5.3.7; that such a tag means indoors is a method, [verify]); of a distribution centre's sublocations only Interior_SurfaceRooms count, not its Exterior_Wings or FOB (ruling U47); a site no tag makes indoors has where and where_src null. sites: hand entries for a site's in the open or indoors, each {match: an expression over the site key, where: \"open\" or \"indoors\", src: the source in words, a page with its date or the game's records}; the first that matches wins over the type tag; \"open\" comes only from here (UP-R12), and an entry goes in only where a source says so, never from a guess at a name. Empty on 2026-12-06: no source read by stage FW2b says a kind of site is in the open (the project's site research rests its outdoor calls on the player's report and on tags; starcitizen.tools \"Outpost\", last edited 2026-09-18, says only that an outpost is on a planet's surface). expect: the counts read from the records on `build`, the reads of dashboard/UPDATES.md sections 5.3.2 and 5.3.4; on that build a run fails when one differs, on another it prints the differences. Source: dashboard/UPDATES.md section 5.3 (reads of 2026-12-05).",
  "shapes": [
   {
    "id": "bombing-run",
@@ -335,6 +335,15 @@
   "expected": null,
   "deadline": null
  },
+ "interior_tags": [
+  "Bunker",
+  "DrugBunker",
+  "Cave",
+  "Station",
+  "DistributionCentres/Sublocations/Interior_SurfaceRooms",
+  "RockcrackerDungeon/Sublocations"
+ ],
+ "sites": [],
  "expect": {
   "build": "4.10.201.48085",
   "counts": {
@@ -491,7 +500,42 @@
    "rank_off_ladder": 0,
    "orders_unknown": 0,
    "max_box_no_haul": 105,
-   "props_case_variants": 42
+   "props_case_variants": 42,
+   "site_contracts": 141,
+   "no_site_list": 32,
+   "site_lists": {
+    "1": 24,
+    "2": 4,
+    "3": 1,
+    "4-9": 25,
+    "10-49": 55
+   },
+   "factions": 60,
+   "factions_hostile": 15,
+   "sites": 227,
+   "sites_interior_own": 34,
+   "sites_own_no_interior": 172,
+   "sites_no_own": 21,
+   "sites_indoors": 34,
+   "sites_open": 0,
+   "sites_hand": 0,
+   "site_not_hostile": {
+    "false": 74,
+    "no own": 21,
+    "null": 5,
+    "true": 127
+   },
+   "sites_by_interior_tag": {
+    "Bunker": 20,
+    "DrugBunker": 9,
+    "Cave": 0,
+    "Station": 0,
+    "DistributionCentres/Sublocations/Interior_SurfaceRooms": 9,
+    "RockcrackerDungeon/Sublocations": 5
+   },
+   "site_slots_no_search": 6,
+   "site_search_partial": 0,
+   "site_no_mission_location": 0
   }
  }
 }

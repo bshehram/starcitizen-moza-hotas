@@ -492,9 +492,10 @@ spaces as hyphens, `-` for no giver and for a side of the law that is null.
 
 The user asked to know, before taking an on-foot contract, whether it is in the open and whether
 people who are not enemies stand at the site [user]. The records answer by **site**, not by
-contract: a family spans many sites, and the server picks one when the contract is offered. So the
-facts are keyed by site, a family says only how many of its sites share a fact, and a held contract
-shows a fact only when every site it can still be at agrees.
+contract: a family spans many sites, and the server picks one for each place a contract sends the
+player to (one for most contracts, two to four for a chain or a contract in waves) `[verify]`.
+So the facts are keyed by site, a family says only how many of its sites share a fact, and a held
+contract shows a fact only when every site it can still be at agrees.
 
 ```json
 "sites": {
@@ -502,37 +503,72 @@ shows a fact only when every site it can still be at agrees.
     "name": "Remote Outpost near ~mission(NearbyLocation)", "system": "Stanton",
     "setting": "surface", "types": ["Bunker"],
     "where": "indoors", "where_src": "type tag",
-    "own": {"groups": 7, "factions": {"Example Gang": 7}, "not_hostile": false}}}
+    "own": {"groups": 7, "factions": {"Unlawful_Outlaws": 7}, "not_hostile": false}}}
 ```
 
 - **A site row** is one `MissionLocationTemplate` an on-foot contract can pick (227 on this build),
   keyed by the record's name. `name` is its name text with the server's filler left in; `setting` is
   "surface", "space" or null from its `LocationSetting` tag; `types` its type tags.
-- **`where`** is `"indoors"` when the site carries a type tag that names an interior: Bunker,
-  DrugBunker, Cave, InteriorLocation, a distribution center's sublocation, Station
-  (`"where_src": "type tag"`) [game for the tag; that the tag means indoors is a method, `[verify]`].
-  It is `"open"` or `"indoors"` from **`briefs.hand.json` `sites`** where an entry matches the site's
-  key (`{"match": "^Example_Outpost_", "where": "open", "src": "<the source, in words>"}`,
-  `"where_src": "hand"`), the hand entry winning. Otherwise null. **"Surface" is not "in the open"**
-  (a bunker is a surface site), and a site with no interior tag is not thereby open: it is null.
-- **`own`** is the site's own people, from `locationData.autoSpawnSettings[]`: the number of groups,
-  the groups by faction (the `AI/Faction/<x>` tag; a group's `factionOverride` wins over its tag
-  `[verify]`), and `not_hostile`: true when any group's faction has a default reaction to the player
-  other than Hostile (`Faction.<x>.defaultReaction` [game, T074's read, not re-read]; stage FW2b
-  first confirms that path), false when every group's is Hostile, null when a faction does not
-  resolve. Null for a site with no own people (21 of the 227).
-- **A contract row's `sites`** is the list of site keys its location search can pick: the contract's
-  location property (`MissionLocation_BP`, `Location`, ...) holds `matchConditions[].tagSearch[]`
-  with positive and negative tags, matched against each site's tags. It is filled for the contracts
-  that spawn people and no ships (141 on this build). **Null where the search finds no site** (32 of
-  the 141: their site comes from a parent location or produced tags, which the read did not follow
-  `[verify]`); such a contract says "?" for its site. On this build 24 contracts have exactly one
-  site, 54 between 10 and 49.
+- **`where`** is `"indoors"` when the site carries an interior type tag (`"where_src": "type tag"`).
+  The interior tags are data, `briefs.hand.json` `interior_tags`, paths under `Missions/LocationType/`
+  with a tag below one counting: `Bunker`, `DrugBunker`, `Cave`, `Station`,
+  `DistributionCentres/Sublocations/Interior_SurfaceRooms` and `RockcrackerDungeon/Sublocations`
+  [game for the tags; that such a tag means indoors is a method, `[verify]`]. On this build 34 of the
+  227 sites carry one (`Bunker` 20, of which `DrugBunker` 9; the distribution centers' interior rooms
+  9; the Rockcracker sublocations 5; `Cave` and `Station` none), and the count of sites under each tag
+  is pinned (`sites_by_interior_tag`), so a tag that gains its first site shows after a patch.
+  **A distribution center's other sublocations are not interior:** the records file them apart, under
+  `Exterior_Wings` (20 sites; four are named "Exterior Zone 2") and `FOB` (3 sites, "Security
+  Compound") [game]. Nor is a tag that only says a cave or bunker is near (`HasCaveNearBy`,
+  `Outpost/HasMissionCaves`, `Outpost/HasXSBunkers`).
+  `where` is `"open"` or `"indoors"` from **`briefs.hand.json` `sites`** where an entry matches the
+  site's key (`{"match": "^Example_Outpost_", "where": "open", "src": "<the source, in words>"}`,
+  `"where_src": "hand"`), the hand entry winning. **Otherwise it is null, with a null `where_src`**,
+  and every reader treats null as unknown: a family counts the site neither as indoors nor as open,
+  a held contract that can be at it says "?", and the page shows "Site: ?". **"Surface" is not "in
+  the open"** (a bunker is a surface site), a site with no interior tag is not thereby open, and
+  neither is an exterior wing: its tag puts it outside the main building, which does not say the
+  fight is under open sky. "Open" needs a source that says it of the place.
+- **`own`** is the site's own people, from `locationData.autoSpawnSettings[]`: `groups`, the number
+  of spawn groups; `factions`, the groups by faction, keyed by the Faction record's short name
+  (`Unlawful_Outlaws`; the display names collide and some are placeholders), with `"?"` for a group
+  whose faction does not resolve; and `not_hostile`. **A group's faction** is its `factionOverride`
+  when it has one; else the one faction (`SEntityComponentHostilityParams.factionSC`) shared by every
+  entity class with that component whose tags hold all of the group's `positiveCharacterTags` and
+  none of its `negativeCharacterTags`; else it does not resolve. The `AI/Faction/<x>` tag by its name
+  gives no record (there is no Faction record named Outcasts, Pirates or Salamanders) [game]; that
+  the server draws a group's people this way is a method `[verify]`. On this build 231 of the 1,829
+  groups on the 227 sites have an override and 16 do not resolve [game, the review's read].
+  **`not_hostile`** is true when any group's faction has a default reaction to the player other than
+  Hostile (`Faction.<x>.defaultReaction`: 60 factions, 15 of them Hostile [game, read by stage FW2b
+  and pinned]), false when every group's is Hostile, and null otherwise (no group is known to be
+  other than Hostile, and one does not resolve). It is the faction's default, not the contract's
+  word on who the enemy is: a contract can send the player against people whose faction is Neutral
+  by default. `own` is null for a site with no own people (21 of the 227).
+- **A contract row's `sites`** is the sorted list of site keys its location searches can pick. A
+  **mission-location property** is one whose value is a location and whose name, without regard to
+  case, contains `missionlocation` or is `location` (`BP_MissionLocation`, `MissionLocation_BP`,
+  `BP_MissionLocation_Wave1`, ...); its value holds `matchConditions[].tagSearch[]` with positive and
+  negative tags, matched against each site's tags. **The list is the union over every
+  mission-location property that has a search**: a chain or a contract in waves has one per place
+  and the player goes to each (29 contracts have several, 15 of them with different lists). It is
+  filled for the contracts that spawn people and no ships (141 on this build). **It is null**, and
+  the contract says "?" for its site, **when any of those searches finds no site** (32 of the 141,
+  in each of which every search finds none: their site comes from a parent location or produced
+  tags, which the read did not follow `[verify]`), and when the contract has no searched
+  mission-location property (none on this build). The contract's other location properties (the
+  nearby place its text names, a parent location, a drop-off, a pick-up) are not its site and are
+  not read. A mission-location property with **no search** (an empty slot, on 6 contracts) names no
+  site and has no people of its own in the records; it adds nothing and is counted
+  (`site_slots_no_search`) `[verify: what the server puts in it]`. By size the 109 lists are counted
+  in the buckets 1, 2, 3, 4-9, 10-49 and 50+ (`site_lists`): 24, 4, 1, 25, 55 and none on this build.
 - **A family's `site`**: `{"sites": 37, "indoors": 5, "open": 0, "own_not_hostile": 37, "no_list":
-  4}`: over the sites of all its contracts' lists, how many are indoors, how many open, how many
-  have own people who are not hostile; `no_list` counts its contracts with a null list. The contract
-  table words each as all, some or none, or "?" ("Indoors at 5 of 37 sites"), by §5.4's flag rule,
-  in which a contract with a null list is a member whose site is unknown.
+  4}`: over the different sites of all its contracts' lists, how many are indoors, how many open, how
+  many have own people who are not hostile. `no_list` counts **every contract of the family whose
+  list is null, sub rows included** (as the family's `contracts` count includes them), whether or
+  not the read considered it. It is null for a family none of whose contracts spawns people and no
+  ships. The contract table words each as all, some or none, or "?" ("Indoors at 5 of 37 sites"), by
+  §5.4's flag rule, in which a contract with a null list is a member whose site is unknown.
 - **A held contract's site** is one lookup, `RefData.site_for(internal, text)`: of the contract's
   `sites`, those whose `name` fits the place the objective names (§6.2's `where.text`; the filler
   `~mission(...)` fits any text; compared through `names.norm()`), or all of them while no objective
@@ -1487,11 +1523,13 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
   on 709 contracts; marks on 141 and 59; the do-not-harm flags on 129 each; 2,012 orders on 889 contracts. They
   are data in `briefs.hand.json` `expect`, with the build they are for: `--check` fails on a
   difference on that build, and on another build prints the differences for the after-patch routine.
-- **UP-R51.** (FW2b) `sites` holds the sites on-foot contracts can pick (227 on this build: 53 with
-  an interior tag and own people, 153 with own people and no such tag, 21 with no own people); a
-  contract's `sites` is its search's list, null for the 32 the search finds none for; `where` is
-  "indoors" only from a listed type tag or a hand entry, "open" only from a hand entry;
-  `not_hostile` only from the faction records, whose path FW2b confirms first and whose count it
+- **UP-R51.** (FW2b) `sites` holds the sites on-foot contracts can pick (227 on this build: 34 with
+  an interior tag and own people, 172 with own people and no such tag, 21 with no own people); a
+  contract's `sites` is the union of what the searches of its mission-location properties pick, null
+  for the 32 where a search finds none; `where` is "indoors" only from a type tag of the hand file's
+  `interior_tags` or a hand entry, "open" only from a hand entry, and null for every other site, a
+  distribution center's exterior wings and security compounds among them; `not_hostile` only from
+  the faction records, whose path FW2b confirms first and whose count it
   pins (T074's read, not re-read); `RefData.site_for` gives a fact only when every
   candidate has the same non-null value (two candidates that differ give None).
 - **UP-R52.** (FW2c) Ship groups are filled on 837 contracts and people on 168 on this build; a
@@ -2039,7 +2077,7 @@ step, a self-check that gathers its evidence, or shows as "?" until then.
 | T7 | stock and a legal flag in the price table | **Read by FW3:** the price table's builder keeps neither, so `legal` is null on every row; a later fetch may add them |
 | T8 | how many rows and cards fit the portrait page | each design stage measures, in the region the screen is met in |
 | S1 | the site of the 32 on-foot contracts whose search finds none (a parent location or produced tags) | a further read with the game closed, when a family the user picks is among them; "?" until then |
-| S2 | that an interior type tag means indoors, and that a group's `factionOverride` wins over its tag | FW2b's report lists the tags it took as interior with the sites of each; an Architect reads it before CB1's brief |
+| S2 | that an interior type tag means indoors, and that a group's faction is read as §5.3.7 says | **Narrowed by FW2b's review (2026-12-06):** six interior tags, the sites under each pinned; the distribution centers' exterior wings and security compounds read "?". Still a method: nobody has compared a site's tag with the place. The first comparison is a run the user reports or captures; an Architect reads `sites_by_interior_tag` before CB1's brief |
 | S3 | the shapes of SCMDB's files and the key that joins its contracts to the game's | **Settled by FW2e (2026-12-06):** the contract's internal name, and nothing else; 1,759 of 1,763 joined (§5.3.9) |
 | S4 | whether a timed-out contract's `<EndMission>` line prints the time-out text | the first such line in a log; if it prints a key instead, an Architect corrects K8's match |
 | S5 | `ACCEPT_BURST_S` (60 s) | K13's notes |

@@ -24,7 +24,10 @@ Writes these files next to this script:
                     figure or "calculated"; results read where they pay on Completed), blueprint pools (a list),
                     items, marks, do-not-harm flags, waves, escape timer, partial
                     pay, and for a haul its route, grade, boxes and orders; `families` sums them per giver, shape,
-                    setting and side of the law (spans and all / some / none flags). Shapes and localities are
+                    setting and side of the law (spans and all / some / none flags). `sites`: each site an on-foot
+                    contract can pick (its type tags, indoors from an interior type tag or a hand entry, in the open
+                    only from a hand entry with its source, its own people and whether their faction is hostile by
+                    default), each such contract's list of them and each family's count of them. Shapes and localities are
                     words from briefs.hand.json, which also holds the counts this build must give (`expect`): on
                     that build a run that gives other counts writes nothing and fails. A figure the record lacks
                     is null, never 0. `_meta.lookup` says how each part is keyed
@@ -2176,6 +2179,20 @@ OUTCOMES_FIRST = ['Completed', 'InProgress']    # the two flags read (ruling U26
 ORDER_RESOURCE = ('_Resource',)                              # _type endings of a resource order
 ORDER_ITEM = ('_EntityClass', '_MissionItem', '_EntityClasses', '_Or')   # and of an item order
 UNSET_TEXT = ('', '@LOC_UNINITIALIZED', '@LOC_EMPTY', '@LOC_PLACEHOLDER')
+# the sites of on-foot contracts (stage FW2b, UPDATES.md section 5.3.7)
+SITE_STRUCT = 'MissionLocationTemplate'     # a mission site: its tags, its name text, its own people
+FACTION_STRUCT = 'Faction'                  # a faction: `defaultReaction` to the player (Hostile, Neutral, Friendly)
+FACTION_REACTION = 'defaultReaction'
+FACTION_HOSTILE = 'Hostile'
+HOSTILITY_COMP = 'SEntityComponentHostilityParams'   # an entity class's faction (`factionSC`)
+SITE_TYPE_ROOT = 'Missions/LocationType/'   # a site's type tags sit under this tag, minus the two below
+SITE_SETTING_ROOT = SITE_TYPE_ROOT + 'LocationSetting/'
+SITE_SYSTEM_ROOT = SITE_TYPE_ROOT + 'System/'
+SITE_SETTINGS = {'Surface': 'surface', 'Space': 'space'}
+SITE_NAME_TAG = 'Missions/Text/Name'        # the string variant that holds a site's name text
+SITE_LOCATION_TYPES = ('Location', 'Locations')     # _type endings of a location property (MissionPropertyValue_...)
+SITE_LOCATION_FIRST = re.compile(r'missionlocation|^location$')   # a mission-location property's name (U48)
+SITE_LIST_BUCKETS = ((1, 1, '1'), (2, 2, '2'), (3, 3, '3'), (4, 9, '4-9'), (10, 49, '10-49'), (50, None, '50+'))
 
 
 def family_key(giver, shape, setting, lawful):
@@ -2309,6 +2326,209 @@ def _scu(key):
     return _whole(float(m.group(1))) if m else None
 
 
+def tag_has(tags, want):
+    """True when one of `tags` (tag paths) is `want` or a tag below it: how a site's tags answer one term of a
+    location search (T303's read; that the server compares so is a method, [verify])."""
+    return any(t == want or t.startswith(want + '/') for t in tags)
+
+
+def tag_search_hits(alts, tags):
+    """True when the tags answer one of the search's alternatives: every positive term, no negative one. An
+    alternative with no positive term answers nothing."""
+    return any(pos and all(tag_has(tags, p) for p in pos) and not any(tag_has(tags, n) for n in neg)
+               for pos, neg in alts)
+
+
+def hand_where(hand_sites, key):
+    """The first briefs.hand.json `sites` entry whose `match` expression matches the site key: (where, src), or
+    None. An entry without a src or with a word other than open or indoors stops the run (UP-R12)."""
+    for e in hand_sites or []:
+        if not isinstance(e, dict) or e.get('where') not in ('open', 'indoors') or not str(e.get('src') or '').strip() \
+                or not e.get('match'):
+            sys.exit('briefs.hand.json sites: every entry needs a `match`, a `where` of "open" or "indoors" and a '
+                     'non-empty `src` (UP-R12): %r' % (e,))
+        if re.search(e['match'], key):
+            return e['where'], e['src']
+    return None
+
+
+def site_where(types, interior, hand_sites, key):
+    """(where, where_src) of a site (UPDATES.md section 5.3.7): a hand entry that matches the key wins; else
+    "indoors" from a type tag of the interior list (`interior`: paths under SITE_TYPE_ROOT, a tag below one
+    counting); else (None, None). A surface site, or one with no interior tag, is not thereby open."""
+    h = hand_where(hand_sites, key)
+    if h:
+        return h[0], 'hand'
+    if any(tag_has(types, t) for t in interior):
+        return 'indoors', 'type tag'
+    return None, None
+
+
+def own_people(reactions_of_groups, factions):
+    """A site's `own` from its groups: `reactions_of_groups` one default reaction per group (None where the
+    group's faction does not resolve), `factions` {faction: groups}. None with no group; `not_hostile` true when
+    any group's faction is not Hostile by default, false when every one is, else null."""
+    rs = list(reactions_of_groups)
+    if not rs:
+        return None
+    if any(r is not None and r != FACTION_HOSTILE for r in rs):
+        nh = True
+    elif all(r == FACTION_HOSTILE for r in rs):
+        nh = False
+    else:
+        nh = None
+    return {'groups': len(rs), 'factions': dict(sorted(factions.items())), 'not_hostile': nh}
+
+
+def site_list_bucket(n):
+    for lo, hi, word in SITE_LIST_BUCKETS:
+        if n >= lo and (hi is None or n <= hi):
+            return word
+    return None
+
+
+class SiteReader:
+    """The records behind the sites (UPDATES.md section 5.3.7): every MissionLocationTemplate's tags and own
+    spawn groups, the factions' default reactions, and the entity classes a spawn group can pick. Read once.
+
+    A group's faction is its `factionOverride` when it has one; else the one faction (`SEntityComponent
+    HostilityParams.factionSC`) shared by every entity class whose tags hold all the group's positive character
+    tags and none of its negative ones, compared as a location search compares tags (that the server picks a
+    group's people so is a method, [verify]); else it does not resolve. The `AI/Faction/<x>` tag a group carries
+    names no Faction record by itself (Outcasts, Pirates, Salamanders have none of that name); the entity classes
+    that carry it do."""
+
+    def __init__(self, game, hand):
+        dc = self.dc = game.dc
+        self.game = game
+        self.interior = list(hand.get('interior_tags') or [])
+        self.hand_sites = hand.get('sites') or []
+        for e in self.hand_sites:                       # an entry without its src stops the run here (UP-R12)
+            hand_where([e], '')
+        names, parent = {}, {}
+        for r in dc.records:
+            if r['struct'] == 'Tag':
+                d = dc.record(r, 1)
+                names[r['name']] = d.get('tagName') or r['name']
+                for ch in d.get('children') or []:
+                    if ch:
+                        parent[ch] = r['name']
+        self.paths = {}
+        for n in names:
+            parts, cur = [], n
+            while cur and len(parts) < 16:
+                parts.append(names.get(cur, cur))
+                cur = parent.get(cur)
+            self.paths[n] = '/'.join(reversed(parts))
+        self.reactions = {}
+        for r in dc.records:
+            if r['struct'] == FACTION_STRUCT:
+                self.reactions[r['name']] = dc.record(r, 0).get(FACTION_REACTION)
+        if not self.reactions or any(not isinstance(v, str) for v in self.reactions.values()):
+            sys.exit('briefs: no %s records with a %s on this build; the sites\' own people cannot be judged. Update '
+                     'the site reader (stage FW2b).' % (FACTION_STRUCT, FACTION_REACTION))
+        self.npcs = []
+        for r in dc.records:
+            if r['struct'] != 'EntityClassDefinition':
+                continue
+            d = dc.record(r, 2)
+            comp = next((c for c in d.get('Components') or [] if c and c.get('_type') == HOSTILITY_COMP), None)
+            if comp is not None:
+                self.npcs.append((frozenset(self.paths.get(t, t) for t in d.get('tags') or [] if t),
+                                  comp.get('factionSC')))
+        self._groups = {}
+        self.records = {}
+        for r in dc.records:
+            if r['struct'] == SITE_STRUCT:
+                d = dc.record(r, 5) or {}
+                ld = d.get('locationData') or {}
+                self.records[short_record(r['name'])] = {
+                    'tags': frozenset(self.tag_list(ld.get('generalTags'))),
+                    'name': next((v.get('string') for v in (ld.get('stringVariants') or {}).get('variants') or []
+                                  if v and self.paths.get(v.get('tag')) == SITE_NAME_TAG), None),
+                    'groups': [a for a in ld.get('autoSpawnSettings') or [] if a]}
+
+    def tag_list(self, tl):
+        return [self.paths.get(t, t) for t in (tl or {}).get('tags') or [] if t]
+
+    def search(self, props):
+        """(searches, empty slots) of a contract's properties (from _props): the alternatives [(positive, negative)]
+        of every mission-location property (a Location or Locations value whose name holds missionlocation or is
+        location, without regard to case) that has a search, and how many such properties have none (ruling U48).
+        No other location property counts: the nearby place, the parent, a drop-off or a pick-up is no site."""
+        found, empty = [], 0
+        for name, p in props.items():
+            v = p.get('value') or {}
+            if not (v.get('_type') or '').endswith(SITE_LOCATION_TYPES) or not SITE_LOCATION_FIRST.search(name):
+                continue
+            alts = [(tuple(self.paths.get(t, t) for t in ts.get('positiveTags') or [] if t),
+                     tuple(self.paths.get(t, t) for t in ts.get('negativeTags') or [] if t))
+                    for m in v.get('matchConditions') or [] if m for ts in m.get('tagSearch') or [] if ts]
+            if alts:
+                found.append(alts)
+            else:
+                empty += 1
+        return found, empty
+
+    def sites_of(self, alts):
+        """The sorted keys of the sites the search picks, or None when it picks none."""
+        hits = sorted(k for k, s in self.records.items() if tag_search_hits(alts, s['tags']))
+        return hits or None
+
+    def contract_sites(self, props):
+        """(list, notes) of a contract (ruling U48): the sorted union of the sites every searched mission-location
+        property picks; None when it has no such property, or when one of them picks none (the contract sends the
+        player to a place the read cannot name). A property with no search adds nothing and nulls nothing."""
+        found, empty = self.search(props)
+        lists = [self.sites_of(alts) for alts in found]
+        hit = [x for x in lists if x]
+        notes = {'no_search': empty > 0, 'no_mission_location': not found,
+                 'partial': bool(hit) and len(hit) < len(lists)}
+        if not found or len(hit) < len(lists):
+            return None, notes
+        return sorted(set(k for x in hit for k in x)), notes
+
+    def group_faction(self, a):
+        """The Faction record a spawn group's people belong to, or None when it does not resolve."""
+        if a.get('factionOverride'):
+            return a['factionOverride']
+        key = (tuple(sorted(self.tag_list(a.get('positiveCharacterTags')))),
+               tuple(sorted(self.tag_list(a.get('negativeCharacterTags')))))
+        if key not in self._groups:
+            pos, neg = key
+            fs = set(f for tags, f in self.npcs if pos and all(tag_has(tags, p) for p in pos)
+                     and not any(tag_has(tags, n) for n in neg))
+            self._groups[key] = next(iter(fs)) if len(fs) == 1 else None
+        return self._groups[key]
+
+    def row(self, key):
+        """One row of briefs.json `sites` (UPDATES.md section 5.3.7)."""
+        s = self.records[key]
+        tags = s['tags']
+        systems = sorted(set(t[len(SITE_SYSTEM_ROOT):].split('/')[0] for t in tags if t.startswith(SITE_SYSTEM_ROOT)))
+        settings = sorted(set(SITE_SETTINGS[t[len(SITE_SETTING_ROOT):]] for t in tags if t.startswith(SITE_SETTING_ROOT)
+                              and t[len(SITE_SETTING_ROOT):] in SITE_SETTINGS))
+        types = sorted(t[len(SITE_TYPE_ROOT):] for t in tags if t.startswith(SITE_TYPE_ROOT)
+                       and not t.startswith((SITE_SETTING_ROOT, SITE_SYSTEM_ROOT)))
+        where, src = site_where(types, self.interior, self.hand_sites, key)
+        factions, reacts = defaultdict(int), []
+        for a in s['groups']:
+            f = self.group_faction(a)
+            r = self.reactions.get(f) if f else None
+            reacts.append(r)
+            factions[short_record(f).replace('Faction_', '', 1) if f and r else '?'] += 1
+        name = self.game.label(s['name']) if s['name'] else ''
+        return {'name': name if valid_name(name) and not name.startswith('<=') else None,
+                'system': systems[0] if len(systems) == 1 else None,
+                'setting': settings[0] if len(settings) == 1 else None,
+                'types': types, 'where': where, 'where_src': src, 'own': own_people(reacts, factions)}
+
+    def counts(self):
+        """The faction counts briefs.hand.json `expect` pins (stage FW2b's first step)."""
+        return {'factions': len(self.reactions),
+                'factions_hostile': sum(1 for v in self.reactions.values() if v == FACTION_HOSTILE)}
+
+
 class BriefReader:
     """The record reads behind briefs.json, shared by every contract: ladders, reward amounts, blueprint pools,
     deadlines of templates, item names. Each is read once."""
@@ -2330,6 +2550,7 @@ class BriefReader:
                 self._ladder(r)
         self._cache = {}
         self.left_out = set()
+        self.sites = None                      # a SiteReader, set by build_briefs (stage FW2b)
 
     def _ladder(self, r):
         d = self.dc.record(r, 3)
@@ -2619,7 +2840,11 @@ def brief_row(br, row, src):
     else:
         out['haul'] = None                     # a box size alone is no haul (ruling U31): counted in max_box_no_haul
     out['encounter'] = None                    # stage FW2c: a key of the table's `encounters` (ruling U36)
-    out['sites'] = None                        # stage FW2b
+    # the sites (stage FW2b): for a contract that spawns people and no ships, the sites its search picks
+    spawns = set((p.get('value') or {}).get('_type') for p in props.values()
+                 if (p.get('value') or {}).get('spawnDescriptions'))
+    info['foot'] = SPAWN_NPC in spawns and SPAWN_SHIP not in spawns
+    out['sites'], info['site_notes'] = br.sites.contract_sites(props) if info['foot'] and br.sites else (None, {})
     info.update({'disagree': disagree, 'orders': len(orders), 'flag': flag_ is not None, 'system_prop': bool(sys_key),
                  'max_box_no_haul': not legacy and box is not None and out['haul'] is None,
                  'orders_unknown': sum(1 for o in orders if not (o.get('_type') or '').endswith(ORDER_RESOURCE + ORDER_ITEM))})
@@ -2683,6 +2908,16 @@ def brief_counts(entries):
         n['orders_unknown'] += info['orders_unknown']
         n['max_box_no_haul'] += info['max_box_no_haul']
         n['props_case_variants'] += info['case_variants']
+        if info.get('foot'):                   # the site search (stage FW2b): over the same entries
+            n['site_contracts'] += 1
+            notes = info.get('site_notes') or {}
+            n['site_slots_no_search'] += notes.get('no_search', False)
+            n['site_search_partial'] += notes.get('partial', False)
+            n['site_no_mission_location'] += notes.get('no_mission_location', False)
+            if b['sites'] is None:
+                n['no_site_list'] += 1
+            else:
+                more['site_lists'][site_list_bucket(len(b['sites']))] += 1
         n['orders'] += info['orders']
         n['order_contracts'] += info['orders'] > 0
         # the other reads of section 5.3.2, each from the row as written, so a field lost on the way shows
@@ -2740,11 +2975,31 @@ def check_brief_counts(counts, expect, build, top_level):
     return failures, notes
 
 
+def site_counts(reader, sites):
+    """The counts of the sites table and the factions that briefs.hand.json `expect` pins (UP-R51)."""
+    out = reader.counts()
+    nh = defaultdict(int)
+    for k, s in sites.items():
+        tagged = any(tag_has(s['types'], t) for t in reader.interior)
+        own = s['own']
+        cell = 'sites_no_own' if own is None else ('sites_interior_own' if tagged else 'sites_own_no_interior')
+        out[cell] = out.get(cell, 0) + 1
+        nh['no own' if own is None else str(own['not_hostile']).lower().replace('none', 'null')] += 1
+    out.update({'sites': len(sites), 'sites_indoors': sum(1 for s in sites.values() if s['where'] == 'indoors'),
+                'sites_open': sum(1 for s in sites.values() if s['where'] == 'open'),
+                'sites_hand': sum(1 for s in sites.values() if s['where_src'] == 'hand'),
+                'site_not_hostile': dict(sorted(nh.items())),
+                'sites_by_interior_tag': {t: sum(1 for s in sites.values() if tag_has(s['types'], t))
+                                          for t in reader.interior}})
+    return out
+
+
 def build_briefs(game, hand, contracts, sources, resources, locations):
     """briefs.json without its `_meta`: per contract of contracts.json (same keys) what the records say about
     it, per family the same summed up, and the shared lists (scales, tiers, shapes, ladders). Returns
     (doc, counts, localities left out). `sources` is what build_contracts filled."""
     br = BriefReader(game, hand, resources, locations)
+    br.sites = SiteReader(game, hand)
     shapes = hand.get('shapes') or []
 
     def one(src):
@@ -2753,6 +3008,7 @@ def build_briefs(game, hand, contracts, sources, resources, locations):
         b['shape'] = shape_of(src['title_key'] if legacy else src['template'], legacy, shapes)
         fr = src['h'].get('factionReputation') or ''
         info['side'] = True if '_Lawful_' in fr else (False if '_Unlawful_' in fr else None)
+        b['_foot'] = info['foot']              # dropped below: a family's `site` reads it
         return b, info
 
     entries = [one(src) for src in sources.get('entries') or []]
@@ -2775,6 +3031,8 @@ def build_briefs(game, hand, contracts, sources, resources, locations):
             b['sub_of'] = e['sub_of']
             fams[b['family']]['members'].append(b)
             rows[name] = b
+    # the sites table: every site a row's list names (UPDATES.md section 5.3.7)
+    sites = {k: br.sites.row(k) for k in sorted(set(k for b in rows.values() for k in b['sites'] or []))}
     families = {}
     for key in sorted(fams):
         f = fams[key]
@@ -2802,11 +3060,20 @@ def build_briefs(game, hand, contracts, sources, resources, locations):
         f['escape'] = flag(m['escape'] is not None for m in ms)
         f['partial_pay'] = flag(m['partial_pay'] is not None for m in ms)
         f['has_deadline'] = flag(m['deadline'] is not None for m in ms)
-        f['site'] = None                       # stage FW2b
+        foot = [m for m in ms if m['_foot']]   # its contracts that spawn people and no ships, sub rows included
+        if foot:
+            keys = sorted(set(k for m in foot for k in m['sites'] or []))
+            f['site'] = {'sites': len(keys), 'indoors': sum(1 for k in keys if sites[k]['where'] == 'indoors'),
+                         'open': sum(1 for k in keys if sites[k]['where'] == 'open'),
+                         'own_not_hostile': sum(1 for k in keys if (sites[k]['own'] or {}).get('not_hostile') is True),
+                         'no_list': sum(1 for m in ms if m['sites'] is None)}   # every row of the family
+        else:
+            f['site'] = None
         families[key] = f
     for b in rows.values():
-        for k in ROW_ONLY:
+        for k in ROW_ONLY + ('_foot',):
             b.pop(k, None)
+    counts.update(site_counts(br.sites, sites))
     used = set(f['ladder'] for f in families.values() if f['ladder'])
     ladders = {v['key']: {'name': v['name'], 'scope': v['scope'], 'ranks': v['ranks']}
                for v in br.ladders.values() if v['key'] in used}
@@ -2816,7 +3083,7 @@ def build_briefs(game, hand, contracts, sources, resources, locations):
         scales[key] = [STEP_RE.sub('', o).replace('_', ' ') for o in opts]
     doc = {'scales': scales, 'tiers': list(BRIEF_TIERS),
            'shapes': {s['id']: s['word'] for s in shapes}, 'ladders': sort_map(ladders),
-           'families': families, 'contracts': rows, 'sites': {}, 'encounters': {}}   # stages FW2b, FW2c (U36)
+           'families': families, 'contracts': rows, 'sites': sites, 'encounters': {}}   # stage FW2c (U36)
     doc['shapes'].setdefault('other', 'Other')
     return doc, counts, sorted(br.left_out)
 
@@ -3969,8 +4236,19 @@ def main(argv=None):
                   'family\'s figures are [lowest, highest] over its rows, null when none has the figure; its flags are '
                   '"all", "some" or "none" over the rows that carry the field, null when none does. In every row and '
                   'family a null means the record does not say. `encounter` will be a key of `encounters` (stage '
-                  'FW2c); `encounter`, `sites` and `site` are null and `sites` and `encounters` are empty until stages '
-                  'FW2b and FW2c. `_meta.read` holds the counts over every released top-level contract (an unnamed '
+                  'FW2c): null, and `encounters` empty, until then. A row\'s `sites` is the sorted union of the `sites` '
+                  'its mission-location searches pick (ruling U48) (a MissionLocationTemplate by its short record name), for a contract that '
+                  'spawns people and no ships; null for every other contract and where the search picks none '
+                  '(`_meta.counts.no_site_list` counts those among the top-level contracts). A site\'s `where` is '
+                  '"indoors" from a type tag of briefs.hand.json `interior_tags` (`where_src` "type tag") or "open" or '
+                  '"indoors" from a hand entry (`where_src` "hand"), else null: "surface" is not "in the open". Its `own` '
+                  'is null with no spawn groups of its own, else {groups, factions: {the Faction record\'s short name, '
+                  'or "?" where a group\'s faction does not resolve: groups}, not_hostile: true when any group\'s '
+                  'faction is not Hostile by default, false when every one is, else null}; a group\'s faction is its '
+                  'factionOverride, else the one faction of every entity class its character tags pick. No site marks '
+                  'its people as allies. A family\'s `site` (null with no such contract): {sites, indoors, open, '
+                  'own_not_hostile, no_list} over the different sites of its contracts\' lists, no_list its rows '
+                  '(sub rows included) with a null list. `_meta.read` holds the counts over every released top-level contract (an unnamed '
                   'one and a name under two generators included) that briefs.hand.json `expect` is checked against, '
                   'among them what was left out: rep_other_ladder, rep_other_outcome and rep_other_calculated '
                   '(reputation on another ladder, on another outcome or none, and calculated reputation, which holds '
@@ -3984,7 +4262,7 @@ def main(argv=None):
                    'also': sum(1 for e in contracts.values() if e.get('also')), 'families': len(bdoc['families']),
                    'lawful_disagree': bcounts.get('lawful_disagree', 0),
                    'other_shapes': (bcounts.get('shapes') or {}).get('other', 0),
-                   'localities_left_out': len(left_out), 'no_site_list': None},
+                   'localities_left_out': len(left_out), 'no_site_list': bcounts.get('no_site_list', 0)},
         'read': bcounts})}
     brief_doc.update(bdoc)
     print('  briefs: %d rows, %d families, %d top-level contracts%s'

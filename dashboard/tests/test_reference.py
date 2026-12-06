@@ -859,9 +859,10 @@ SHAPE_COUNTS = {        # UPDATES.md section 5.3.4's column, build 4.10.201.4808
 BRIEF_ROW_KEYS = {'family', 'shape', 'system', 'rank', 'crimestat', 'skill', 'mental', 'risk', 'knowledge', 'tier',
                   'expected', 'deadline', 'buy_in', 'rep', 'pay', 'pay_kind', 'blueprints', 'items', 'marks',
                   'do_not_harm', 'waves', 'escape', 'partial_pay', 'haul', 'encounter', 'sites'}
-# bytes (ruling U37): 1,755,713 measured at stage FW2a's fix round, plus 15 %, rounded up to the next 50,000;
-# FW2b and FW2c move it the same way. Ceiling 2,500,000: an Architect rules before any stage passes it.
-BRIEF_SIZE_MAX = 2050000
+# bytes (ruling U37): 1,898,886 at FW2b's fix round 2 (1,755,713 at FW2a's), plus 15 %, rounded up to
+# the next 50,000; FW2c moves it the same way. Ceiling 2,500,000: an Architect rules before any stage passes it.
+BRIEF_SIZE_MAX = 2200000
+SITE_KEYS = {'name', 'system', 'setting', 'types', 'where', 'where_src', 'own'}
 
 
 class Briefs(unittest.TestCase):
@@ -881,7 +882,7 @@ class Briefs(unittest.TestCase):
         self.assertEqual(list(d), ['_meta', 'scales', 'tiers', 'shapes', 'ladders', 'families', 'contracts', 'sites',
                                    'encounters'])
         self.assertEqual(set(self.rows), set(self.con))
-        self.assertEqual(d['sites'], {})
+        self.assertEqual(set(d['sites']), set(k for b in self.rows.values() for k in b['sites'] or []))   # FW2b
         self.assertEqual(d['encounters'], {})          # ruling U36: stage FW2c fills it
         self.assertEqual(d['tiers'], ['Intro', 'VeryEasy', 'Easy', 'Medium', 'Hard', 'VeryHard', 'Super'])
         self.assertEqual(set(d['scales']), {'skill', 'mental', 'risk', 'knowledge'})
@@ -889,7 +890,7 @@ class Briefs(unittest.TestCase):
         c = d['_meta']['counts']
         self.assertEqual(set(c), {'rows', 'top_level', 'legacy', 'sub_rows', 'also', 'families', 'lawful_disagree',
                                   'other_shapes', 'localities_left_out', 'no_site_list'})
-        self.assertIsNone(c['no_site_list'])
+        self.assertEqual(c['no_site_list'], d['_meta']['read']['no_site_list'])
         self.assertEqual(c['rows'], len(self.rows))
         self.assertEqual(c['families'], len(self.fams))
         self.assertEqual(c['sub_rows'], sum(1 for e in self.con.values() if e.get('sub_of')))
@@ -901,7 +902,8 @@ class Briefs(unittest.TestCase):
                 self.assertIn(b['family'], self.fams)
                 self.assertIn(b['shape'], d['shapes'])
                 self.assertIsNone(b['encounter'])
-                self.assertIsNone(b['sites'])
+                self.assertTrue(b['sites'] is None or (b['sites'] and b['sites'] == sorted(set(b['sites']))
+                                                       and all(k in d['sites'] for k in b['sites'])))
                 self.assertTrue(b['tier'] is None or b['tier'] in d['tiers'])
                 for s in ('skill', 'mental', 'risk', 'knowledge'):
                     self.assertTrue(b[s] is None or 1 <= b[s] <= len(d['scales'][s]))
@@ -915,7 +917,8 @@ class Briefs(unittest.TestCase):
             with self.subTest(family=key):
                 self.assertEqual(f['contracts'], named.get(key, 0))
                 self.assertEqual(key.split('/')[1], f['shape'])
-                self.assertIsNone(f['site'])
+                self.assertTrue(f['site'] is None or set(f['site']) == {'sites', 'indoors', 'open', 'own_not_hostile',
+                                                                         'no_list'})
                 self.assertTrue(f['ladder'] is None or f['ladder'] in d['ladders'])
                 self.assertEqual(sum(f['tiers'].values()), sum(1 for b in self.rows.values()
                                                                if b['family'] == key and b['tier']))
@@ -1242,6 +1245,203 @@ class Briefs(unittest.TestCase):
         """T6 (rulings U15, U37): the file's size, under the bound set from stage FW2a's measurement."""
         self.assertLess((REF / 'briefs.json').stat().st_size, BRIEF_SIZE_MAX)
         self.assertLessEqual(BRIEF_SIZE_MAX, 2500000)      # the ceiling no stage passes
+
+
+class Sites(unittest.TestCase):
+    """Stage FW2b (UPDATES.md section 5.3.7, UP-R51, UP-R12): the sites on-foot contracts can pick, each contract's
+    list and each family's summary, against briefs.hand.json and records dumped apart from the builder."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = load('briefs.json')
+        cls.hand = load('briefs.hand.json')
+        cls.sites, cls.rows, cls.fams = cls.doc['sites'], cls.doc['contracts'], cls.doc['families']
+
+    def test_up_r51_counts(self):
+        """UP-R51 on this build: 227 sites (53 with an interior tag and own people, 153 with own people and no
+        such tag, 21 with none: rulings U47 and U49 make them 34 and 172), 141 contracts searched, 32 with no list,
+        24 with one site, 55 with 10 to 49 (U48's union); the faction records read (stage FW2b's first step:
+        Faction.defaultReaction, 60 records, 15 Hostile); U49's new counts."""
+        r = self.doc['_meta']['read']
+        if self.doc['_meta']['build'] != BUILD[0]:
+            self.skipTest('another build')
+        self.assertEqual((r['sites'], r['sites_interior_own'], r['sites_own_no_interior'], r['sites_no_own']),
+                         (227, 34, 172, 21))
+        self.assertEqual((r['site_contracts'], r['no_site_list'], r['site_lists']), (141, 32, {'1': 24, '2': 4, '3': 1,
+                                                                                        '4-9': 25, '10-49': 55}))
+        self.assertEqual((r['sites_indoors'], r['site_slots_no_search'], r['site_search_partial'],
+                          r['site_no_mission_location']), (34, 6, 0, 0))
+        self.assertEqual(r['sites_by_interior_tag'], {'Bunker': 20, 'DrugBunker': 9, 'Cave': 0, 'Station': 0,
+                                                      'DistributionCentres/Sublocations/Interior_SurfaceRooms': 9,
+                                                      'RockcrackerDungeon/Sublocations': 5})
+        self.assertEqual((r['factions'], r['factions_hostile']), (60, 15))
+        self.assertEqual(len(self.sites), r['sites'])
+        for k in ('site_contracts', 'no_site_list', 'site_lists', 'factions', 'factions_hostile', 'sites',
+                  'sites_interior_own', 'sites_own_no_interior', 'sites_no_own', 'sites_indoors',
+                  'sites_by_interior_tag', 'site_slots_no_search', 'site_search_partial', 'site_no_mission_location'):
+            self.assertIn(k, self.hand['expect']['counts'])           # held by --check, not only here
+
+    def test_rows(self):
+        """Each site row in section 5.3.7's shape; `where` from a type tag of interior_tags or a hand entry; `own`
+        sums its factions to its groups; nothing says allies."""
+        br = import_generator()
+        interior = self.hand['interior_tags']
+        self.assertTrue(interior)
+        for key, s in self.sites.items():
+            with self.subTest(site=key):
+                self.assertEqual(set(s), SITE_KEYS)
+                self.assertIn(s['setting'], ('surface', 'space', None))
+                self.assertEqual(s['types'], sorted(s['types']))
+                self.assertEqual((s['where'], s['where_src']),
+                                 br.site_where(s['types'], interior, self.hand['sites'], key))
+                own = s['own']
+                if own is not None:
+                    self.assertEqual(set(own), {'groups', 'factions', 'not_hostile'})
+                    self.assertEqual(sum(own['factions'].values()), own['groups'])
+                    self.assertIn(own['not_hostile'], (True, False, None))
+        self.assertNotIn('allies', json.dumps(self.sites).lower())
+
+    def test_open_only_from_a_hand_entry_with_its_src(self):
+        """UP-R12: every hand entry carries a non-empty src and a word of open or indoors; no site is "open"
+        unless a hand entry with a src matches its key. An entry without a src stops the run."""
+        br = import_generator()
+        for e in self.hand['sites']:
+            with self.subTest(entry=e):
+                self.assertTrue(str(e.get('src') or '').strip())
+                self.assertIn(e['where'], ('open', 'indoors'))
+        for key, s in self.sites.items():
+            if s['where'] == 'open':
+                self.assertEqual(s['where_src'], 'hand')
+                self.assertTrue(any(re.search(e['match'], key) and e['src'].strip() for e in self.hand['sites']))
+        for bad in ({'match': '^X', 'where': 'open', 'src': ''}, {'match': '^X', 'where': 'open'},
+                    {'match': '^X', 'where': 'outdoors', 'src': 'a page'}):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                br.hand_where([bad], 'X_site')
+
+    def test_hand_entry_wins_over_the_type_tag(self):
+        """An invented site with an interior tag and a hand entry "open" comes out "open" from the hand entry; the
+        tag alone gives indoors; "surface" or no interior tag gives null, never open."""
+        br = import_generator()
+        hand = [{'match': '^Invented_Site_', 'where': 'open', 'src': 'an invented source for the test'}]
+        self.assertEqual(br.site_where(['Bunker', 'Outpost'], ['Bunker'], hand, 'Invented_Site_001'), ('open', 'hand'))
+        self.assertEqual(br.site_where(['Bunker', 'Outpost'], ['Bunker'], hand, 'Other_Site'), ('indoors', 'type tag'))
+        self.assertEqual(br.site_where(['Bunker/Small'], ['Bunker'], [], 'Other_Site'), ('indoors', 'type tag'))
+        self.assertEqual(br.site_where(['Outpost', 'BunkerLike'], ['Bunker'], [], 'Other_Site'), (None, None))
+        surface = [k for k, s in self.sites.items() if s['setting'] == 'surface' and s['where'] is None]
+        self.assertTrue(surface)                     # surface sites with no interior tag and no hand entry: null
+
+    def test_own_people_rule(self):
+        """not_hostile: true when any group's faction is not Hostile by default, false when every one is, null
+        when one does not resolve and none is not hostile; no group gives null own."""
+        br = import_generator()
+        self.assertIsNone(br.own_people([], {}))
+        self.assertIs(br.own_people(['Hostile', 'Hostile'], {'A': 2})['not_hostile'], False)
+        self.assertIs(br.own_people(['Hostile', 'Neutral'], {'A': 1, 'B': 1})['not_hostile'], True)
+        self.assertIs(br.own_people(['Hostile', None], {'A': 1, '?': 1})['not_hostile'], None)
+        self.assertIs(br.own_people([None, 'Friendly'], {'?': 1, 'C': 1})['not_hostile'], True)
+
+    def test_tag_search(self):
+        """A term matches its tag or a tag below it; every positive term, no negative one; no positive term
+        answers nothing."""
+        br = import_generator()
+        tags = {'Missions/LocationType/Outpost/Colonial', 'Missions/Organization/Dusters'}
+        self.assertTrue(br.tag_search_hits([(('Missions/LocationType/Outpost',), ())], tags))
+        self.assertFalse(br.tag_search_hits([(('Missions/LocationType/Outpost',), ('Missions/Organization',))], tags))
+        self.assertFalse(br.tag_search_hits([(('Missions/LocationType/Out',), ())], tags))
+        self.assertFalse(br.tag_search_hits([((), ())], tags))
+        self.assertTrue(br.tag_search_hits([(('X',), ()), (('Missions/Organization/Dusters',), ())], tags))
+
+    def test_pinned_sites(self):
+        """Two sites against their records, dumped with DataCore.record apart from the builder (scratch dump of
+        2026-12-06, build 4.10.201.48085)."""
+        if self.doc['_meta']['build'] != BUILD[0]:
+            self.skipTest('another build')
+        # MissionLocationTemplate.DC_Stan_Aban_S1_Dupree_ManuF_Lobby: locationData.autoSpawnSettings holds 5 groups,
+        # each with factionOverride Faction.Faction_Unlawful_Outlaws, whose defaultReaction is Hostile; its
+        # generalTags hold Missions/LocationType/DistributionCentres/Sublocations/Interior_SurfaceRooms/Lobby
+        s = self.sites['DC_Stan_Aban_S1_Dupree_ManuF_Lobby']
+        self.assertEqual(s['own'], {'groups': 5, 'factions': {'Unlawful_Outlaws': 5}, 'not_hostile': False})
+        self.assertEqual((s['where'], s['where_src']), ('indoors', 'type tag'))
+        # MissionLocationTemplate.Outpost_Col_Bunker_Layout001_CFP: 4 groups, no factionOverride, each with
+        # AI/Race/Human, an archetype and AI/Faction/CitizensForProsperity; the CQC, Soldier and Techie tags pick
+        # only entity classes whose SEntityComponentHostilityParams.factionSC is
+        # Faction.Faction_Reputation_Lawful_CitizensForProsperity (Neutral); the Engineer's pick none
+        s = self.sites['Outpost_Col_Bunker_Layout001_CFP']
+        self.assertEqual(s['own'], {'groups': 4, 'factions': {'?': 1, 'Reputation_Lawful_CitizensForProsperity': 3},
+                                    'not_hostile': True})
+        self.assertEqual((s['name'], s['setting']), ('Remote Outpost near ~mission(NearbyLocation)', 'surface'))
+
+    def test_u49_pins(self):
+        """Ruling U49's pins, from the Architect's read apart from the builder: only a distribution centre's
+        Interior_SurfaceRooms count as indoors (U47); a contract's list is the union of its mission-location
+        searches (U48)."""
+        if self.doc['_meta']['build'] != BUILD[0]:
+            self.skipTest('another build')
+        self.assertEqual(self.hand['interior_tags'], ['Bunker', 'DrugBunker', 'Cave', 'Station',
+                                                      'DistributionCentres/Sublocations/Interior_SurfaceRooms',
+                                                      'RockcrackerDungeon/Sublocations'])
+        s = self.sites['DC_Stan_Greycat_S1_ComplexB_Lobby']
+        self.assertEqual((s['where'], s['where_src']), ('indoors', 'type tag'))
+        s = self.sites['DC_Stan_Covalex_S1_S1DC06_ShippingWing']
+        self.assertEqual((s['where'], s['where_src']), (None, None))
+        self.assertIn('DistributionCentres/Sublocations/Exterior_Wings/ShippingWing', s['types'])
+        s = self.sites['DC_Stan_SakuraSun_S1_Magnolia_FOB']
+        self.assertEqual((s['where'], s['where_src']), (None, None))
+        for name, n, member in (('CFP_Pyro_RegionD_HHXSOutpost_Sabotage-EliminateSpecific', 18,
+                                 'Outpost_Col_XS_Central001_HH'),
+                                ('CFP_Pyro_RegionA_H_CFPOutposts_MultiEliminateAllAndBoss', 22,
+                                 'Outpost_Col_S_Pyro_CFP_mng_Pyro2_YangsPlace'),
+                                ('HH_Pyro_RegionB_M_ChainElimAll_1Cluster_ElimSpec_AttackCFP', 19,
+                                 'Outpost_Col_M_Pyro_CFP_frm_Pyro3_ShepherdsRest'),
+                                ('HH_Pyro_RegionC_CFPXSOutposts_ChainEliminateAll', 18, None)):
+            with self.subTest(contract=name):
+                self.assertEqual(len(self.rows[name]['sites']), n)
+                if member:
+                    self.assertIn(member, self.rows[name]['sites'])
+
+    def test_invented_contracts(self):
+        """U48 on the builder's functions without the game: two searched mission-location properties, one picking
+        none, give null; a contract whose only searched location property is NearbyLocation gives null; a
+        mission-location property with no search adds nothing and nulls nothing; two that pick give the union."""
+        br = import_generator()
+        r = object.__new__(br.SiteReader)
+        r.paths = {}
+        r.records = {'S1': {'tags': frozenset({'A/B'})}, 'S2': {'tags': frozenset({'C'})}}
+
+        def loc(name, *pos):
+            ts = [{'positiveTags': list(pos), 'negativeTags': []}] if pos else []
+            return {'missionVariableName': name, 'value': {'_type': 'MissionPropertyValue_Location',
+                                                           'matchConditions': [{'tagSearch': ts}]}}
+        sites, notes = r.contract_sites(br._props([loc('MissionLocation_BP', 'A'), loc('MissionLocation2_BP', 'Z')]))
+        self.assertEqual((sites, notes['partial']), (None, True))
+        sites, notes = r.contract_sites(br._props([loc('NearbyLocation', 'A')]))
+        self.assertEqual((sites, notes['no_mission_location']), (None, True))
+        sites, notes = r.contract_sites(br._props([loc('MissionLocation_BP', 'A'), loc('MissionLocation2_BP', 'C'),
+                                                   loc('MissionLocationClusterClearance')]))
+        self.assertEqual((sites, notes['no_search'], notes['partial']), (['S1', 'S2'], True, False))
+        sites, notes = r.contract_sites(br._props([loc('Location', 'C'), loc('NearbyLocation', 'A')]))
+        self.assertEqual(sites, ['S2'])
+
+    def test_families(self):
+        """A family's `site` counts the different sites of its rows' lists, and no_list every row of the family
+        with a null list (brief item 4, section 5.3.7); null for a family with no contract that spawns people and
+        no ships."""
+        for key, f in self.fams.items():
+            ms = [b for b in self.rows.values() if b['family'] == key]
+            keys = sorted(set(k for b in ms for k in b['sites'] or []))
+            with self.subTest(family=key):
+                if f['site'] is None:
+                    self.assertEqual(keys, [])
+                    continue
+                st = f['site']
+                self.assertEqual(st['sites'], len(keys))
+                self.assertEqual(st['indoors'], sum(1 for k in keys if self.sites[k]['where'] == 'indoors'))
+                self.assertEqual(st['open'], sum(1 for k in keys if self.sites[k]['where'] == 'open'))
+                self.assertEqual(st['own_not_hostile'],
+                                 sum(1 for k in keys if (self.sites[k]['own'] or {}).get('not_hostile') is True))
+                self.assertEqual(st['no_list'], sum(1 for b in ms if b['sites'] is None))   # every row, sub rows too
+                self.assertTrue(keys or st['no_list'])
+        self.assertTrue(any(f['site'] and f['site']['no_list'] for f in self.fams.values()))
 
 
 class Shops(unittest.TestCase):
@@ -2180,7 +2380,8 @@ class HandAndGenerated(unittest.TestCase):
         self.assertEqual(set(load('shops.hand.json')), {'_doc', 'kinds', 'labels', 'shops'})
         self.assertEqual(set(load('contracts.hand.json')),
                          {'_doc', 'types', 'templates', 'template_settings', 'setting_rules', 'rules'})
-        self.assertEqual(set(load('briefs.hand.json')), {'_doc', 'shapes', 'localities', 'units', 'expect'})
+        self.assertEqual(set(load('briefs.hand.json')), {'_doc', 'shapes', 'localities', 'units', 'interior_tags', 'sites',
+                                                         'expect'})
 
     def test_outputs_say_they_are_generated(self):
         for name in ('ships', 'contracts', 'shops', 'refineries', 'briefs'):
