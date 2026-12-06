@@ -72,6 +72,7 @@ from pathlib import Path
 from . import __version__, board as boardlib, config, refdata, theme as themelib, winutil
 from . import actions as actionslib
 from . import catalog as cataloglib                          # PLAN T277 stage P2: the catalog
+from . import catalogs as catalogslib                        # UPDATES stage FW3: the contract and goods catalogs
 from . import picks as pickslib                              # PLAN T277 stage P1: the user's picks
 from . import pickgroups                                     # UPDATES stage FW1: the pick groups, the pin
 from . import ledger as ledgerlib                            # UPDATES stage FW5: the ledger
@@ -1451,6 +1452,9 @@ class Service:
         # PLAN T277 §4.4 (stage P2): the catalog, built once per run by `_build_catalog`: None before
         # that, then {"bytes", "rev", "error", "took_ms"} (bytes and rev None when it could not be built).
         self.catalog = None
+        # UPDATES stage FW3: the contract and goods catalogs, built once per run by `_build_catalogs`, each
+        # None before that, then as `catalog` ({"bytes", "rev", "error", "took_ms"}).
+        self.catalogs = {"contracts": None, "goods": None}
         self._save_now = False           # a change from the page: save state.json on this turn
         self._save_failing = False       # the last save of state.json raised: retried at the loop's pace only
         self._save_lock = threading.Lock()  # one writer of state.json at a time, never under self._lock
@@ -1783,6 +1787,9 @@ class Service:
         srv.route("POST", "/api/contracts/dismiss", self._api_contracts_dismiss, CHANGE)    # UPDATES stage FW5
         srv.route("GET", "/rig/actions.json", self._rig_actions, READ)   # from the data folder (ACTIONS.md §5.6)
         srv.route("GET", "/api/catalog", self._api_catalog, READ)        # PLAN T277 stage P2: built once per run
+        srv.route("GET", "/api/catalog/contracts", self._api_catalog_contracts, READ)   # UPDATES stage FW3
+        srv.route("GET", "/api/catalog/goods", self._api_catalog_goods, READ)
+        srv.route("GET", "/api/catalog/blueprints", self._api_catalog_blueprints, READ)
         if self.terminal is not None:                  # stage 4b-B (dashboard/STATE.md, "The terminal")
             # Stage 4b-C: behind the window's key, and `enter`, where a window trades its ticket for it.
             # Stage S4: registered in every live instance, the switch on or off: while it is off each
@@ -2564,6 +2571,64 @@ class Service:
         if c["bytes"] is None:
             return 503, {"error": "the catalog could not be built: %s" % c["error"]}
         return 200, (c["bytes"], "application/json; charset=utf-8", ())
+
+    # ------------------------------------------------------------------ the contract and goods catalogs (UPDATES §5.4, stage FW3)
+
+    def _build_catalogs(self):
+        """Build the contract and goods catalogs once per run (`catalogs.build_contracts`,
+        `catalogs.build_goods`, with the views' `RefData` and this service's place names), right
+        after the ore catalog in `start_reading`, before the first board is built and with the loop's
+        lock free; only the results are set under it, with `board_hints["catalog_revs"]` (`contracts`
+        and `goods`; `blueprints` stays null until stage AC1). A catalog that cannot be built leaves
+        its rev null and its route answering 503 with the exception's type; it is logged on one line
+        and never raises. A second call does nothing."""
+        if all(v is not None for v in self.catalogs.values()):
+            return
+        st = self.reader.state
+        ref = getattr(st, "ref", None) or refdata.shared()
+        names = getattr(st, "names", None) or self.names
+        built = {}
+        for name, make in (("contracts", lambda: catalogslib.build_contracts(ref)),
+                           ("goods", lambda: catalogslib.build_goods(ref, names))):
+            t0 = time.perf_counter()
+            try:
+                data, rev = make()
+                out = {"bytes": data, "rev": rev, "error": None}
+            except Exception as e:                     # noqa: BLE001 - said in the answer and the log
+                out = {"bytes": None, "rev": None, "error": cataloglib.cut(type(e).__name__, 60) or "Exception"}
+            out["took_ms"] = int(round((time.perf_counter() - t0) * 1000))
+            if out["error"] is None:
+                self.log.info("the %s catalog: %d bytes, built in %d ms", name, len(out["bytes"]), out["took_ms"])
+            else:
+                self.log.warning("the %s catalog could not be built: %s", name, out["error"])
+            built[name] = out
+        with self._lock:
+            self.catalogs = built
+            self.board_hints["catalog_revs"] = {"contracts": built["contracts"]["rev"], "goods": built["goods"]["rev"],
+                                                "blueprints": None}
+
+    def _serve_catalog(self, name):
+        c = self.catalogs.get(name)
+        if c is None:
+            return 503, {"error": catalogslib.NOT_BUILT}
+        if c["bytes"] is None:
+            return 503, {"error": "the catalog could not be built: %s" % c["error"]}
+        return 200, (c["bytes"], "application/json; charset=utf-8", ())
+
+    def _api_catalog_contracts(self, req):
+        """GET /api/catalog/contracts: one row per contract family, as built at the start, or 503 with
+        why (STATE.md, "The contract catalog")."""
+        return self._serve_catalog("contracts")
+
+    def _api_catalog_goods(self, req):
+        """GET /api/catalog/goods: one row per commodity with a price, as built at the start, or 503
+        with why (STATE.md, "The goods catalog")."""
+        return self._serve_catalog("goods")
+
+    def _api_catalog_blueprints(self, req):
+        """GET /api/catalog/blueprints: 503 with the type "no table" until stage AC1 builds the
+        blueprint catalog (UPDATES §5.4, ruling U16)."""
+        return 503, {"error": "the catalog could not be built: %s" % catalogslib.NO_TABLE}
 
     # ------------------------------------------------------------------ the game's stream (stage 6b-B; dashboard/CLAUDE.md, "Stage 6 in the service")
 
@@ -3710,8 +3775,10 @@ class Service:
         empty state, or a board built on one (the Preflight view for a moment). Changes from the
         page get a 503 until then (`_first_read_done`).
 
-        Before all that, and before taking the lock, the catalog is built (PLAN T277 §4.4)."""
+        Before all that, and before taking the lock, the catalog is built (PLAN T277 §4.4), then the
+        contract and goods catalogs (UPDATES §5.4, stage FW3)."""
         self._build_catalog()
+        self._build_catalogs()                         # UPDATES stage FW3: the contract and goods catalogs
         with self._lock:
             self._beat()
             try:

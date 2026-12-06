@@ -255,8 +255,11 @@ class MissingTableTest(unittest.TestCase):
     def refs(self):
         """Per group, refs whose table is missing: a lookup RefData lacks, a table not read."""
         nowhere = Path(_DIR.name) / "absent.json"
-        plain = RefData(prices=prices_path())             # main's RefData: no family, no blueprint lookup
-        return {"contracts": (plain, StandIn(briefs=False)),
+        plain = RefData(prices=prices_path())             # main's RefData: no blueprint lookup
+        # Since stage FW3 main's RefData has the family lookups: its brief table is missing in a folder
+        # that holds none.
+        no_briefs = RefData(folder=Path(_DIR.name), prices=prices_path())
+        return {"contracts": (no_briefs, StandIn(briefs=False)),
                 "goods": (RefData(prices=nowhere), StandIn(prices=nowhere)),
                 "crafts": (plain, StandIn(blueprints=False))}
 

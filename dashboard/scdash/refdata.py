@@ -1440,6 +1440,599 @@ class RefData:
                 "stats": _cut_line("Quality moves " + ", ".join(stats)) if stats else None,
                 "top": most}
 
+    # -- the brief table, the pay estimates, the law table (UPDATES §5.3.10, stage FW3) ---------
+    #
+    # briefs.json is read once, at the first lookup that needs it, through `_briefs_hook` (each
+    # object kept as a `_Obj`, its site rows cut to what `site_for` answers with, no encounter's
+    # `classes`: UP-R12); pay.json (git-ignored, beside prices.json in data/reference/) and law.json
+    # each at their own first use. A file that is missing, not JSON or of the wrong shape gives an
+    # empty table: every lookup answers None (`has_briefs` false) and nothing raises (UP-R14). A
+    # table built before stage FW2b or FW2c (no `sites`, `encounters` empty, null keys) is normal:
+    # those answers are None. Each answer is a new dict, the table's own spelling in it; nothing a
+    # caller passes in reaches an answer but through the table's key.
+
+    def _brief_table(self):
+        t = getattr(self, "_briefs", None)
+        if t is None:
+            t = self._briefs = _Briefs(_load(self.folder / "briefs.json", _briefs_hook({})))
+            self._note("briefs", t.ok)
+        return t
+
+    def has_briefs(self):
+        """True when briefs.json was read and holds a `families` object."""
+        return self._brief_table().ok
+
+    def _family_key(self, key):
+        t = self._brief_table()
+        if not isinstance(key, str) or not key or len(key) > MAX_LOOKUP:
+            return None
+        if key in t.families:
+            return key
+        return t.norm_family.get(norm(key))
+
+    def family(self, key):
+        """A family's row (UPDATES §5.3.5) with `key` (the table's own spelling; `key` is compared
+        through `names.norm()`, and two keys of the table that compare equal answer only to their
+        own spelling), `shape_word` (from `shapes`) and `ladder_name` (the ladder's `name`) added,
+        or None."""
+        t = self._brief_table()
+        k = self._family_key(key)
+        if k is None:
+            return None
+        out = _thaw(t.families[k])
+        shape, ladder = out.get("shape"), out.get("ladder")
+        lad = t.ladders.get(ladder) if isinstance(ladder, str) else None
+        out.update(key=k, shape_word=t.shapes.get(shape) if isinstance(shape, str) else None,
+                   ladder_name=lad.get("name") if isinstance(lad, dict) and isinstance(lad.get("name"), str) else None)
+        return out
+
+    def family_span(self, key, up_to=None):
+        """The family's row (`family`) with every span and three-word flag of §5.3.5, `contracts`,
+        `tiers`, `systems`, `pay_kind` and `blueprints` worked out again over exactly its contracts
+        (its rows, sub rows included, as the builder counts them) at or below `up_to` in `tiers`'
+        order; the contracts with no tier word are then left out. `up_to` None is the whole family.
+        `up_to` is added. None for a family the table lacks, and for an `up_to` the family's `tiers`
+        lack. `ladder`, `offered`, `site` and the family's own words (giver, shape, kind, view,
+        setting, lawful) stay the whole family's: no row carries the first two, and `site` is a
+        summary of the sites table, not a figure."""
+        got = self._span_rows(key, up_to)
+        if got is None:
+            return None
+        fam, rows = got
+        fam.update(_span_part(rows, self._brief_table().tiers), up_to=up_to)
+        return fam
+
+    def _span_rows(self, key, up_to):
+        """(the family's row, its frozen rows at or below `up_to`): the one selection `family_span`
+        and `family_group` read; None for a family the table lacks or an `up_to` its `tiers` lack."""
+        t = self._brief_table()
+        k = self._family_key(key)
+        if k is None:
+            return None
+        fam = self.family(k)
+        rows = [t.contracts[i] for i in t.members.get(k, ())]
+        if up_to is not None:
+            tiers = fam.get("tiers") if isinstance(fam.get("tiers"), dict) else {}
+            if not isinstance(up_to, str) or up_to not in tiers or up_to not in t.tiers:
+                return None
+            allowed = set(t.tiers[:t.tiers.index(up_to) + 1])
+            rows = [r for r in rows if _field(r, "tier") in allowed]
+        return fam, rows
+
+    def family_group(self, key, up_to=None):
+        """How many of a family's contracts the record rates not soloable (ruling U38, UP-R16), over
+        exactly the rows `family_span(key, up_to)` covers: {"of", "at", "unrated", "tiers": {tier:
+        {"of", "at", "unrated"}}}. A row is not soloable when its `mental` is the whole number 7
+        (`GROUP_STEP`), unrated when its `mental` is not a whole number (null, a bool, a text, 7.0).
+        `tiers` has one entry per tier word the rows carry, in the table's tier order; rows with no
+        tier word count in the top figures only. None exactly where `family_span` answers None."""
+        got = self._span_rows(key, up_to)
+        if got is None:
+            return None
+        _fam, rows = got
+        by = {}
+        for r in rows:
+            tier = _field(r, "tier")
+            if isinstance(tier, str):
+                by.setdefault(tier, []).append(r)
+        out = _group_count(rows)
+        out["tiers"] = {tier: _group_count(by[tier]) for tier in self._brief_table().tiers if tier in by}
+        return out
+
+    def brief_row(self, internal):
+        """A contract's row alone (a sub row: its parent's row, with `sub_of`), its `encounter` still
+        the key; None for a contract the table lacks. Nothing is inferred from the name."""
+        t = self._brief_table()
+        if not isinstance(internal, str) or len(internal) > MAX_LOOKUP or internal not in t.contracts:
+            return None
+        row = t.contracts[internal]
+        parent = _field(row, "sub_of")
+        src = t.contracts.get(parent) if isinstance(parent, str) else None
+        out = _thaw(src if src is not None else row)
+        if src is not None:
+            out["sub_of"] = parent
+        return out
+
+    def brief(self, internal):
+        """{"contract": the row (`brief_row`), "family": `family(row's family)`}, or None. The row's
+        `encounter` is the object the table's `encounters` holds under its key, without `classes`
+        and `classes_src` (ruling U36, UP-R12), None where the key is null or names nothing."""
+        row = self.brief_row(internal)
+        if row is None:
+            return None
+        t = self._brief_table()
+        key = row.get("encounter")
+        enc = t.encounters.get(key) if isinstance(key, str) else None
+        row["encounter"] = _thaw(enc) if enc is not None else None
+        fam = row.get("family")
+        return {"contract": row, "family": self.family(fam) if isinstance(fam, str) else None}
+
+    def ladder(self, key):
+        """{"name", "scope", "ranks"} of a ladder (`key` compared as `family` compares), or None;
+        each part None when the table's is not a text (`ranks`: a list of texts)."""
+        t = self._brief_table()
+        if not isinstance(key, str) or not key or len(key) > MAX_LOOKUP:
+            return None
+        k = key if key in t.ladders else t.norm_ladder.get(norm(key))
+        lad = t.ladders.get(k) if k else None
+        if lad is None:
+            return None
+        ranks = lad.get("ranks")
+        return {"name": lad.get("name") if isinstance(lad.get("name"), str) else None,
+                "scope": lad.get("scope") if isinstance(lad.get("scope"), str) else None,
+                "ranks": list(ranks) if isinstance(ranks, list) and all(isinstance(r, str) for r in ranks) else None}
+
+    def site_facts(self, site):
+        """{"where", "own_not_hostile"} of one site of the table's `sites`, or None. `where` is
+        "indoors", "open" or None; `own_not_hostile` is the site's `own.not_hostile` (True, False,
+        None), False for a site whose `own` is null (no own people: none of them is not hostile),
+        None for a site row without `own`."""
+        t = self._brief_table()
+        s = t.sites.get(site) if isinstance(site, str) else None
+        if s is None:
+            return None
+        where = _field(s, "where")
+        own = _field(s, "own", _NO)
+        if own is _NO or (own is not None and not isinstance(own, _Obj)):
+            nh = None
+        elif own is None:
+            nh = False
+        else:
+            nh = _field(own, "not_hostile")
+            nh = nh if isinstance(nh, bool) else None
+        return {"where": where if where in ("indoors", "open") else None, "own_not_hostile": nh}
+
+    def site_for(self, internal, text=None):
+        """A held contract's site (UPDATES §5.3.7, the last bullet): of the contract's `sites`, the
+        candidates are those whose `name` fits `text` (compared through `names.norm()`; the filler
+        `~mission(...)` fits any text), or all of them while `text` is None. {"candidates": n,
+        "where", "own_not_hostile"}, each fact only when every candidate has the same non-null value
+        (`site_facts`), else None. None for a contract the table lacks, a contract whose `sites` is
+        null, and a table built before stage FW2b (no `sites` object)."""
+        t = self._brief_table()
+        row = self.brief_row(internal)
+        if row is None or not t.has_sites or not isinstance(row.get("sites"), list):
+            return None
+        keys = list(dict.fromkeys(k for k in row["sites"] if isinstance(k, str)))
+        if text is None:
+            cand = keys
+        elif not isinstance(text, str) or len(text) > MAX_LOOKUP:
+            cand = []
+        else:
+            want = norm(text)
+            cand = [k for k in keys if _name_fits(_field(t.sites.get(k), "name"), want)]
+        facts = [self.site_facts(k) or {} for k in cand]
+        return {"candidates": len(cand), "where": _agreed([f.get("where") for f in facts]),
+                "own_not_hostile": _agreed([f.get("own_not_hostile") for f in facts])}
+
+    def family_keys(self):
+        """The families' keys in the table's order; () with no table."""
+        return tuple(self._brief_table().families)
+
+    def family_contracts(self, key):
+        """The internal names of a family's rows (sub rows included), in the table's order; ()."""
+        k = self._family_key(key)
+        return tuple(self._brief_table().members.get(k, ())) if k else ()
+
+    def scale_word(self, scale, step):
+        """The word of step `step` (counted from 1) of the table's scale `scale`, or None."""
+        words = self._brief_table().scales.get(scale) if isinstance(scale, str) else None
+        if not words or not isinstance(step, int) or isinstance(step, bool) or not 1 <= step <= len(words):
+            return None
+        return words[step - 1]
+
+    def _pay_table(self):
+        p = getattr(self, "_pay", None)
+        if p is None:
+            data = _load(self.prices_path.with_name("pay.json"), _pay_hook)
+            meta = data.get("_meta") if isinstance(data, dict) else None
+            figures = data.get("pay") if isinstance(data, dict) else None
+            ok = isinstance(meta, dict) and isinstance(figures, dict) and _text_ok(meta.get("change")) \
+                and _text_ok(meta.get("source")) and _day_ok(meta.get("fetched"))
+            p = self._pay = {"ok": ok, "change": meta["change"] if ok else None,
+                             "source": clean_text(meta["source"]) if ok else None,
+                             "fetched": meta["fetched"] if ok else None,
+                             "pay": {k: v for k, v in figures.items() if isinstance(k, str) and _figure_ok(v)}
+                             if ok else {}}
+            self._note("pay", ok)
+        return p
+
+    def _contracts_change(self):
+        c = getattr(self, "_c_change", _NO)
+        if c is _NO:
+            c = self._c_change = _head_change(self.folder / "contracts.json")
+        return c
+
+    def _pay_live(self):
+        p = self._pay_table()
+        return p if p["ok"] and p["change"] == self._contracts_change() else None
+
+    def pay_estimate(self, internal):
+        """SCMDB's estimate for a contract (UPDATES §5.3.9), a number above 0, or None: only when
+        pay.json was read, is well formed (`_meta` with `change`, `source` and a `fetched` day, `pay`
+        an object) and its `_meta.change` equals contracts.json's. A sub row without a figure of its
+        own takes its parent's. Never worded here: whoever words it writes "est." and names
+        `pay_source()`."""
+        p = self._pay_live()
+        if p is None or not isinstance(internal, str):
+            return None
+        v = p["pay"].get(internal)
+        if v is None:
+            parent = _field(self._brief_table().contracts.get(internal), "sub_of")
+            v = p["pay"].get(parent) if isinstance(parent, str) else None
+        return v
+
+    def pay_source(self):
+        """{"source", "fetched"} of the estimates under `pay_estimate`'s condition, else None."""
+        p = self._pay_live()
+        return {"source": p["source"], "fetched": p["fetched"]} if p else None
+
+    def _law_table(self):
+        t = getattr(self, "_law", None)
+        if t is None:
+            data = _load(self.folder / "law.json", _law_hook)
+            inf = data.get("infractions") if isinstance(data, dict) else None
+            rows = {k: v for k, v in inf.items() if isinstance(k, str) and isinstance(v, tuple) and v and v[0] == "L"} \
+                if isinstance(inf, dict) else {}
+            t = self._law = {"rows": rows, "norm": _norm_index(rows)}
+            self._note("law", isinstance(inf, dict))
+        return t
+
+    def infraction(self, name):
+        """{"name", "felony", "fine_x", "hours"} of a crime from law.json, by the name the log's notice
+        prints (compared through `names.norm()`), or None. `felony` is True, False or None; `fine_x`
+        and `hours` numbers or None; `name` the entry's own, else its key."""
+        t = self._law_table()
+        if not isinstance(name, str) or not name or len(name) > MAX_LOOKUP:
+            return None
+        k = name if name in t["rows"] else t["norm"].get(norm(name))
+        if k is None:
+            return None
+        _, own, felony, fine_x, hours = t["rows"][k]
+        return {"name": own if _text_ok(own) else k, "felony": felony if isinstance(felony, bool) else None,
+                "fine_x": _figure_or_none(fine_x), "hours": _figure_or_none(hours)}
+
+    # -- the goods catalog's reading of the price table (UPDATES §5.4, stage FW3) ---------------
+
+    def price_commodities(self):
+        """The price table's commodity names, A to Z; () with no table."""
+        return tuple(sorted(self._price_table(), key=lambda n: (str(n).casefold(), str(n))))
+
+    def goods_prices(self, commodity):
+        """A commodity's prices over the rows that count (a place text, a day 'YYYY-MM-DD', the
+        figure a finite number above 0): {"buy": the lowest buy, "sell": the highest sell, each
+        {"place", "system", "price", "date"} or None (ties: the newer day, then the place A to Z),
+        "at": {place: {"buy": that place's lowest, "sell": its highest}}}; None when no row counts.
+        `commodity` is the table's own name (no alias)."""
+        rows = self._price_table().get(commodity) if isinstance(commodity, str) else None
+        systems = self._price_systems or {}
+        buy = sell = None
+        at = {}
+        for r in rows or ():
+            if not (isinstance(r, tuple) and len(r) >= 5 and isinstance(r[1], str) and r[1] and _day_ok(r[4])):
+                continue
+            b = r[2] if _figure_ok(r[2]) else None
+            s = r[3] if _figure_ok(r[3]) else None
+            if b is None and s is None:
+                continue
+            here = at.setdefault(r[1], {"buy": None, "sell": None})
+            if b is not None:
+                here["buy"] = b if here["buy"] is None else min(here["buy"], b)
+                if buy is None or (b, _neg_day(r[4]), r[1]) < (buy[2], _neg_day(buy[4]), buy[1]):
+                    buy = r
+            if s is not None:
+                here["sell"] = s if here["sell"] is None else max(here["sell"], s)
+                if sell is None or (-s, _neg_day(r[4]), r[1]) < (-sell[3], _neg_day(sell[4]), sell[1]):
+                    sell = r
+        if not at:
+            return None
+
+        def entry(r, i):
+            return None if r is None else {"place": r[1], "system": systems.get(r[1]), "price": r[i], "date": r[4]}
+        return {"buy": entry(buy, 2), "sell": entry(sell, 3), "at": at}
+
+
+# -- the brief table's slim form (stage FW3) -------------------------------------------------------
+
+class _Obj(tuple):
+    """A JSON object of the brief table, kept slim in one tuple: (keys, value, value, ...), `keys`
+    one tuple shared by every object with the same keys, the values frozen (a list as a tuple, every
+    text interned)."""
+    __slots__ = ()
+
+
+_NO = object()                     # "not there", where None is an answer
+_INDEX = {}                        # a keys tuple -> {key: its place}, made at a lookup
+_FILLER = re.compile(r"~mission\([^)]*\)")
+_META_KEEP = ("build", "change", "units")
+_SITE_KEEP = ("name", "where", "own")
+_SPAN_FIELDS = ("rank", "crimestat", "skill", "mental", "risk", "knowledge", "expected", "deadline", "buy_in",
+                "rep", "pay", "items", "waves")    # the builder's BRIEF_SPAN_FIELDS (§5.3.5)
+_HEAD = 65536                      # how much of contracts.json is read for its `_meta.change`
+_HEAD_RE = re.compile(r'\s*\{\s*"_meta"\s*:\s*')
+_DAY_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+
+
+def _frozen(v):
+    if isinstance(v, list):
+        return tuple(_frozen(x) for x in v)
+    return _I(v) if isinstance(v, str) else v
+
+
+def _briefs_hook(keys):
+    """The object hook of briefs.json: `_meta` cut to build, change and units; a site row to its
+    name, where and own, its own people to `not_hostile`; an encounter without `classes` and
+    `classes_src`; every object then frozen (`_Obj`). `keys` shares the key tuples within one read."""
+    def hook(d):
+        if "generated_by" in d or ("build" in d and "change" in d):
+            return {k: _thaw(d[k]) for k in _META_KEEP if k in d}
+        if "not_hostile" in d:
+            d = {"not_hostile": d["not_hostile"]}
+        elif "where_src" in d or ("types" in d and "name" in d):
+            d = {k: d[k] for k in _SITE_KEEP if k in d}
+        elif "groups" in d or "people" in d:
+            d.pop("classes", None)
+            d.pop("classes_src", None)
+        k = tuple(d)
+        k = keys.setdefault(k, tuple(_I(x) for x in k))
+        return _Obj((k,) + tuple(_frozen(v) for v in d.values()))
+    return hook
+
+
+def _thaw(x):
+    """A frozen value as JSON: an `_Obj` as a dict, a tuple as a list (new objects every time)."""
+    if isinstance(x, _Obj):
+        return {k: _thaw(v) for k, v in zip(x[0], x[1:])}
+    if isinstance(x, tuple):
+        return [_thaw(v) for v in x]
+    return x
+
+
+def _field(o, key, default=None):
+    """One value of an `_Obj` (frozen), `default` when `o` is not one or lacks `key`."""
+    if not isinstance(o, _Obj):
+        return default
+    keys = o[0]
+    ix = _INDEX.get(keys)
+    if ix is None:
+        if len(_INDEX) > 4096:
+            _INDEX.clear()
+        ix = _INDEX[keys] = {k: i for i, k in enumerate(keys)}
+    i = ix.get(key)
+    return default if i is None else o[i + 1]
+
+
+def _map(top, name, want=_Obj):
+    """A top-level map of the table as {key: value} (values of type `want`); {} when not an object."""
+    v = _field(top, name)
+    if not isinstance(v, _Obj):
+        return {}
+    return {k: x for k, x in zip(v[0], v[1:]) if isinstance(k, str) and isinstance(x, want)}
+
+
+def _norm_index(keys):
+    """{norm(key): key}, a normalized form two keys share left out (each answers only to itself)."""
+    out, twice = {}, set()
+    for k in keys:
+        n = norm(k)
+        if n in out:
+            twice.add(n)
+        out[n] = k
+    for n in twice:
+        del out[n]
+    return out
+
+
+class _Briefs:
+    """briefs.json as the lookups read it. `ok`: the table was read and `families` is an object."""
+
+    def __init__(self, data):
+        top = data if isinstance(data, _Obj) else None
+        self.ok = isinstance(_field(top, "families"), _Obj)
+        meta = _field(top, "_meta")
+        self.meta = meta if isinstance(meta, dict) else {}
+        self.families = _map(top, "families")
+        self.contracts = _map(top, "contracts")
+        self.has_sites = isinstance(_field(top, "sites"), _Obj)
+        self.sites = _map(top, "sites")
+        self.encounters = _map(top, "encounters")
+        self.ladders = {k: _thaw(v) for k, v in _map(top, "ladders").items()}
+        self.shapes = _map(top, "shapes", str)
+        self.scales = {k: v for k, v in _map(top, "scales", tuple).items() if all(isinstance(w, str) for w in v)}
+        tiers = _field(top, "tiers")
+        self.tiers = tuple(x for x in tiers if isinstance(x, str)) if isinstance(tiers, tuple) and \
+            not isinstance(tiers, _Obj) else ()
+        self.norm_family = _norm_index(self.families)
+        self.norm_ladder = _norm_index(self.ladders)
+        members = {}
+        for internal, row in self.contracts.items():
+            fam = _field(row, "family")
+            if isinstance(fam, str) and fam in self.families:
+                members.setdefault(fam, []).append(internal)
+        self.members = {k: tuple(v) for k, v in members.items()}
+
+
+def _number(x):
+    return x if isinstance(x, (int, float)) and not isinstance(x, bool) and x == x else None
+
+
+def _span(values):
+    """[lowest, highest] over the values (each a number or a pair), nulls passed over; None with none
+    (the builder's `span`)."""
+    lo = hi = None
+    for v in values:
+        a, b = (v[0], v[1]) if isinstance(v, tuple) and not isinstance(v, _Obj) and len(v) == 2 else (v, v)
+        a, b = _number(a), _number(b)
+        if a is not None:
+            lo = a if lo is None else min(lo, a)
+        if b is not None:
+            hi = b if hi is None else max(hi, b)
+    return None if lo is None and hi is None else [lo, hi]
+
+
+def _flag(values):
+    """'all', 'some' or 'none' over the values that are not None; None when every one is (the
+    builder's `flag`)."""
+    vs = [v for v in values if v is not None]
+    if not vs:
+        return None
+    n = sum(1 for v in vs if v)
+    return "all" if n == len(vs) else ("some" if n else "none")
+
+
+def _object(d):
+    return d if any(v is not None for v in d.values()) else None
+
+
+def _span_part(rows, tier_order):
+    """A family's figures over `rows` (frozen contract rows), as the builder works them out."""
+    out = {"contracts": len(rows)}
+    tiers = {}
+    for r in rows:
+        t = _field(r, "tier")
+        if isinstance(t, str):
+            tiers[t] = tiers.get(t, 0) + 1
+    out["tiers"] = {t: tiers[t] for t in tier_order if tiers.get(t)}
+    out["systems"] = sorted(set(s for s in (_field(r, "system") for r in rows) if isinstance(s, str)))
+    for f in _SPAN_FIELDS:
+        out[f] = _span(_field(r, f) for r in rows)
+    kinds = sorted(set(k for k in (_field(r, "pay_kind") for r in rows) if isinstance(k, str)))
+    out["pay_kind"] = kinds or None
+    bps = [e for r in rows for e in (_field(r, "blueprints") or ()) if isinstance(e, _Obj)]
+    pools = set(p for p in (_field(e, "pool") for e in bps) if isinstance(p, str))
+    out["blueprints"] = {"pools": len(pools), "chance": _span(_field(e, "chance") for e in bps)} if bps else None
+    out["marks"] = _object({"from_start": _flag(_field(_field(r, "marks"), "from_start") for r in rows),
+                            "at_percent_left": _span(_field(_field(r, "marks"), "at_percent_left") for r in rows)})
+    harm = []
+    for r in rows:
+        d = _field(r, "do_not_harm")
+        for k in d[0] if isinstance(d, _Obj) else ():
+            if k not in harm:
+                harm.append(k)
+    out["do_not_harm"] = _object({k: _flag(_field(_field(r, "do_not_harm"), k) for r in rows) for k in harm}) \
+        if harm else None
+    for name, f in (("escape", "escape"), ("partial_pay", "partial_pay"), ("has_deadline", "deadline")):
+        out[name] = _flag(_field(r, f) is not None for r in rows)
+    return out
+
+
+GROUP_STEP = 7                     # the mental-load step "Insane complexity NOT soloable" (ruling U38)
+
+
+def _group_count(rows):
+    """{"of", "at", "unrated"} over frozen rows: `at` the rows whose `mental` is the int 7, `unrated`
+    those whose `mental` is not an int (null, a bool, a text, a float)."""
+    ms = [_field(r, "mental") for r in rows]
+    return {"of": len(ms), "at": sum(1 for m in ms if type(m) is int and m == GROUP_STEP),
+            "unrated": sum(1 for m in ms if type(m) is not int)}
+
+
+def _agreed(values):
+    """The one value every entry has, when none is None; else None (and None for no entry)."""
+    if not values or any(v is None for v in values):
+        return None
+    first = values[0]
+    return first if all(v == first for v in values) else None
+
+
+def _name_fits(name, want):
+    """Does a site's name fit a place text (`want`, already through `norm()`)? Compared through
+    `norm()`, each `~mission(...)` filler fitting any text, the rest in order."""
+    if not isinstance(name, str) or len(name) > 2 * MAX_LOOKUP:
+        return False
+    parts = [norm(p) for p in _FILLER.split(name)]
+    if len(parts) == 1:
+        return parts[0] == want
+    head, tail = parts[0], parts[-1]
+    if not want.startswith(head) or not want.endswith(tail) or len(head) + len(tail) > len(want):
+        return False
+    pos, end = len(head), len(want) - len(tail)
+    for p in parts[1:-1]:
+        i = want.find(p, pos, end)
+        if i < 0:
+            return False
+        pos = i + len(p)
+    return True
+
+
+def _text_ok(x):
+    return isinstance(x, str) and bool(x.strip()) and len(x) <= MAX_LOOKUP
+
+
+def _day_ok(x):
+    """A day as the tables write it, 'YYYY-MM-DD', with a month 1 to 12 and a day 1 to 31 (the rule
+    `catalog.day` words by)."""
+    m = _DAY_RE.match(x) if isinstance(x, str) else None
+    return bool(m) and int(m.group(1)) > 0 and 1 <= int(m.group(2)) <= 12 and 1 <= int(m.group(3)) <= 31
+
+
+def _neg_day(d):
+    """A day that sorts the newer first ('2026-12-05' before '2026-12-01')."""
+    return tuple(-int(x) for x in d.split("-"))
+
+
+def _figure_ok(x):
+    """A price or an estimate: a finite number above 0 (not a bool)."""
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and 0 < x < float("inf")
+
+
+def _figure_or_none(x):
+    return x if isinstance(x, (int, float)) and not isinstance(x, bool) and -float("inf") < x < float("inf") else None
+
+
+def _pay_hook(d):
+    """pay.json's `_meta` cut to what `pay_source` and the build check read."""
+    if "change" in d and ("source" in d or "fetched" in d):
+        return {k: d.get(k) for k in ("source", "fetched", "change")}
+    return d
+
+
+def _law_hook(d):
+    """law.json: an infraction as ("L", name, felony, fine_x, hours)."""
+    if "felony" in d or "fine_x" in d:
+        return ("L", d.get("name"), d.get("felony"), d.get("fine_x"), d.get("hours"))
+    return d
+
+
+def _head_change(path):
+    """contracts.json's `_meta.change` from the head of the file (the builder writes `_meta` first),
+    without reading the table: a text, or None (missing, unreadable, `_meta` not first or longer than
+    the head)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            head = f.read(_HEAD)
+    except (OSError, ValueError):
+        return None
+    m = _HEAD_RE.match(head)
+    if not m:
+        return None
+    try:
+        meta = json.JSONDecoder().raw_decode(head, m.end())[0]
+    except (ValueError, RecursionError):
+        return None
+    change = meta.get("change") if isinstance(meta, dict) else None
+    return change if _text_ok(change) else None
+
 
 _SHARED = None
 
