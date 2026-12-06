@@ -527,6 +527,17 @@ the Designer's and the design review's recommendation (tasks T384, T385), open t
 The design is in [`design/picks/PICKS.md`](design/picks/PICKS.md) S1. *Confirmed by the user* (Dec 6, about 10 AM), told the feed lines are
 18 px and asked whether that should be the floor everywhere: keep 12 px, the controls block only.
 
+**PG-15. A view's main words are never cut (Dec 6).** When a view's main words (Travel's destination,
+the refinery's station, Now's place, the next step, the current objective) do not fit their line, they
+are drawn smaller in the type scale's own steps until whole, then take a second line, and are cut only
+past that; short names keep their large size. The rule the user set for the controls block (PG-14)
+applied to headings. Found by the user ("it just says Mission ... because the letters are huge": the
+Travel destination at 168 px in portrait with the terminal off, with about 460 px empty below it),
+then measured by survey T389 and reviewed by an Architect, task T390. *Who:* the user, Dec 6, about
+11:05 AM (the recommendation). *Turned down:* one smaller fixed size on up to two lines; the large size
+wrapping onto more lines. Still to choose from captures: the largest size a name may have, and Travel's
+clock beside or under the destination in portrait. *Source:* `.claude/scbot/notes/T390/` (git-ignored).
+
 ## 6. Settings: color, light look, layout
 
 **ST-1. One base color, as MOZA Cockpit sets an LED.** `theme.base`, default `0,0,255`, so the screen
