@@ -302,8 +302,8 @@ on a Mac. SC Dashboard's own commands (`python dashboard/scdash.py ...`) are in
   salvage mode the stick's lower-center face button detaches, its top-left face button throws
   and the MTQ's COM hat press resets the held object's rotation. The game's stock tractor-beam
   distance defaults on the stick's pinky and upper thumb buttons were cleared at the same time.
-  This change is written but not loaded yet, and whether these actions reach a ship's tractor
-  beam at all is untried.
+  This change was loaded that afternoon and the game accepted it; whether these actions reach a
+  ship's tractor beam at all is untried.
 
 > Badges are self-reported — this is my personal config repo, not a CI'd codebase. The XML
 > "passing" claim is reproducible locally with the `xmllint` command above, and the game-data

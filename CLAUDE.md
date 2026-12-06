@@ -504,11 +504,11 @@ The game files this map as *On Foot - All*: it is the hand-held tractor beam's. 
 | `js1_button2` | MHG top-left face button | `tractor_beam_throw` → *(no menu name)* | **Trial:** throw the held object. Stock right mouse button, mode `all`. In missile mode the button is *Launch Missiles (Tap)*. |
 | `js2_button57` | MTQ "COM" hat - **press** | `tractor_beam_reset_rotation` → *(no menu name)* | **Trial:** reset the held object's rotation. Stock middle mouse button, mode `press`. In combat a tap is *Pin Selected Target*. |
 
-> In the OX's pilot seat a vehicle tractor beam runs only in Salvage operator mode, by the game files (a strong inference, `reference/ISSUES.md` item 33), so these three can act only there. Each of the three buttons otherwise carries only an operator-gated action that is not live in Salvage mode, and no salvage action (§5). Trial, untried in a ship: whether these actions reach a vehicle tractor beam at all is not known, and the game's control hints for Salvage mode name none of them. None of the three has a menu name in 4.10, so the game's Keybindings menu does not list them. The beam's distance in a vehicle is the separate trial on the MHG lower hat (see *Salvage*); rotating the held object stays on R and the mouse, and the turret's camera on the cockpit interaction *Enter Remote Turret*. The same map's stock distance pair on js1 3 / 4 is cleared (next table).
+> In the OX's pilot seat a vehicle tractor beam runs only in Salvage operator mode, by the game files (a strong inference, `reference/ISSUES.md` item 33), so these three can act only there. Each of the three buttons otherwise carries only an operator-gated action that is not live in Salvage mode, and no salvage action (§5). Trial, untried in a ship: whether these actions reach a vehicle tractor beam at all is not known, and the game's control hints for Salvage mode name none of them. All three are loaded (2026-12-05, 4:58 PM) and the game accepted them: the export it wrote at the 8:32 PM quit that day holds each on its button (§10.3) **[seen]**. None of the three has a menu name in 4.10, so the game's Keybindings menu does not list them. The beam's distance in a vehicle is the separate trial on the MHG lower hat (see *Salvage*); rotating the held object stays on R and the mouse, and the turret's camera on the cockpit interaction *Enter Remote Turret*. The same map's stock distance pair on js1 3 / 4 is cleared (next table).
 
 ### Cleared game defaults and old bindings - `spaceship_movement`, `spaceship_targeting`, `player_choice`, `vehicle_general`, `vehicle_driver`, `tractor_beam`
 
-These twelve entries bind **nothing**. Each is `<rebind input="js1_ "/>`, which removes a stock joystick binding that would otherwise stay live on `js1` underneath this profile (the mechanism is in §2.5). The first ten were identified from the 4.10 `defaultProfile.xml` with `tools/gamedata.py check` on 2026-11-20; the game accepted all ten on the first 4.10.3 load (each is listed as `js1_ ` in its export, §10.3). The last two, the tractor beam's distance pair, were cleared on 2026-12-05 (`reference/ISSUES.md` item 33) and are not loaded yet. Their in-flight effect has not been checked one by one. A clear only belongs on an action the profile does **not** bind: another, placed beside the *Autoland* binding on 2026-11-26, replaced that binding and was removed (§2.5).
+These twelve entries bind **nothing**. Each is `<rebind input="js1_ "/>`, which removes a stock joystick binding that would otherwise stay live on `js1` underneath this profile (the mechanism is in §2.5). The first ten were identified from the 4.10 `defaultProfile.xml` with `tools/gamedata.py check` on 2026-11-20; the game accepted all ten on the first 4.10.3 load (each is listed as `js1_ ` in its export, §10.3). The last two, the tractor beam's distance pair, were cleared on 2026-12-05 (`reference/ISSUES.md` item 33), loaded that afternoon and accepted by the game (its export lists both as `js1_ `, §10.3). Their in-flight effect has not been checked one by one. A clear only belongs on an action the profile does **not** bind: another, placed beside the *Autoland* binding on 2026-11-26, replaced that binding and was removed (§2.5).
 
 | Cleared action → In-game label | Actionmap | Stock `js1` input | What that input is on this rig | Why it is cleared |
 | --- | --- | --- | --- | --- |
@@ -569,7 +569,7 @@ This is normal and intended - only one of these action maps is "live" at a time.
 
 ## 6. Issues & recommendations found in `MOZA.xml`
 
-The dated issue log, items 1 to 32 (every finding and change to the profile since June 2026, with
+The dated issue log, items 1 to 33 (every finding and change to the profile since June 2026, with
 its reason, what was tried and dropped, and how each thing is known), is
 [`reference/ISSUES.md`](reference/ISSUES.md); items 1 to 31 were this section until 2026-11-30.
 "`reference/ISSUES.md` item N" in this file is item N there. **New items go there, numbered on**,
@@ -600,8 +600,9 @@ Open or waiting on the user (the item has the detail):
   reset; a yes is a binding change like item 29, with the cards and the rig data.
 - **Item 30:** pin on a tap of the COM hat press: loaded, not reported flown.
 - **Item 33:** the Golem OX's tractor beam on the rig, all a trial: detach, throw and reset rotation on js1 5, js1 2 and the
-  COM hat press in Salvage mode, and the stock tractor distance pair on js1 3 / 4 cleared. Written, not
-  loaded; whether the on-foot `tractor_beam` map reaches a vehicle beam at all is untried.
+  COM hat press in Salvage mode, and the stock tractor distance pair on js1 3 / 4 cleared. Loaded and
+  accepted by the game (2026-12-05), not tried in a ship; whether the on-foot `tractor_beam` map
+  reaches a vehicle beam at all is untried.
 - **Item 32:** MTQ toggle A's doors and ports worked in flight (the user, 2026-12-02). Left open: on
   the 5.0 PTU build the door and port actions sit in `seat_general`, a LIVE-day check.
 
@@ -993,6 +994,21 @@ what caught the stock *Landing System (Toggle)* and *Interaction Mode* overlaps.
 > profile of 11:56 AM that day, before any load: 128 OK, 0 mismatch, 0 input-diff, 0 leftover, and 10
 > `NOT-IN-EXPORT`: the usual 5 and the five new actions, which the game does not hold yet. After the
 > next load all five should be `OK`: the three bindings and the two clears differ from stock.
+>
+> **State after the user's 8:32 PM quit on 2026-12-05** (both steps run at 5:19 AM on 2026-12-06):
+> both steps pass. Step 1: 138 OK, 0 unknown, 0 wrong-map, 0 multi-bind, the same ghost list. Step 2,
+> against the export the game wrote at 8:32:22 PM: 133 OK, 0 mismatch, 0 input-diff, 0 leftover, and
+> the usual 5 `NOT-IN-EXPORT` (3 stock-equal, the two clears of `reference/ISSUES.md` item 30)
+> **[seen]**. The export's `tractor_beam` block holds detach on `js1_button5`, throw on `js1_button2`,
+> reset rotation on `js2_button57` and both distance actions as `js1_ ` **[seen]**, so the trial of
+> `reference/ISSUES.md` item 33 is loaded and accepted, not tried in a ship. This time the log shows
+> the load: the 4:51 PM session's log has the console's `pp_RebindKeys` at 4:58:06 PM and
+> `%SAVEDATA%/Controls/Mappings/MOZA.xml loaded. Enjoy!` at 4:58:10 PM **[seen]**; the logs of the
+> 5:46 PM and 7:28 PM sessions, whose quits wrote the export again, have no such line. From that
+> 4:51 PM session on (the 5:13 AM log of 2026-12-06 too), the log lists only two joysticks, the AB6 as
+> joystick 0 and the MTQ as 1, and no Razer keyboard; that morning's sessions and the 3:55 PM one
+> listed the keyboard first, as before. The export gives instance 1 = AB6, 2 = MTQ, and instance 3
+> with no device (§1) **[seen]**. Why the keyboard no longer appears is not shown.
 
 ---
 
@@ -1085,7 +1101,7 @@ Per-ship notes:
   does anything, and only with an *active* module fitted. A two-slot laser (Helix I or Impact I) would
   bring right hat → (slot 2) into play. No binding change either way.
 - **Golem - modules.** Only slots 1 and 2 exist on its laser **[ref]**; right hat ↓ (slot 3) does nothing.
-- **Golem OX - tractor.** Trial bindings in Salvage mode (knob 5), all untried: MHG lower hat ↑/↓ = tractor distance (since 2026-11-26), and since 2026-12-05 js1 5 = detach, js1 2 = throw, the COM hat press = reset rotation, from the game's on-foot `tractor_beam` map; its stock distance pair on js1 3 / 4 is cleared. The game files put the OX's beam in Salvage mode (a strong inference); whether the on-foot actions reach it is not known. The turret deploys with the cockpit interaction *Deploy Turret* (no keybind does it; whether Salvage mode deploys it by itself is not in the records) - `reference/ISSUES.md` items 15, 22, 33.
+- **Golem OX - tractor.** Trial bindings in Salvage mode (knob 5), all loaded and accepted by the game (§10.3), all untried: MHG lower hat ↑/↓ = tractor distance (since 2026-11-26), and since 2026-12-05 js1 5 = detach, js1 2 = throw, the COM hat press = reset rotation, from the game's on-foot `tractor_beam` map; its stock distance pair on js1 3 / 4 is cleared. The game files put the OX's beam in Salvage mode (a strong inference); whether the on-foot actions reach it is not known. The turret deploys with the cockpit interaction *Deploy Turret* (no keybind does it; whether Salvage mode deploys it by itself is not in the records) - `reference/ISSUES.md` items 15, 22, 33.
 - **Salvation.** Fully covered and the only ship besides the Golem whose slider axis was confirmed
   in-ship (June 2026, Alpha 4.8).
 - **Golem OX - cargo.** *Request Cargo Loading* is a hold on "ALT"; a tap is still *Request Landing*.
