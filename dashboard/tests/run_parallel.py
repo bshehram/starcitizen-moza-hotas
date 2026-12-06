@@ -24,12 +24,15 @@ ESTIMATE on the first run. Each unit's output goes to its own log file in the ru
 the next start). The console gets one line per unit as it ends, then the failing units' unittest
 blocks, a total in unittest's own form, the wall time and what the run used.
 
-Real-browser tests skip unless SCDASH_BROWSER_TESTS is "1", and while they are off every test
-process carries the browser tripwire (browser_gate.py, T347); each start it refuses, in any process
-of the run, is a line in the run folder's browser-refusals.txt, which fails the run.
+Real-browser tests skip unless SCDASH_BROWSER_TESTS is "1", and every test process carries the
+browser tripwire (browser_gate.py, T347), which with them on lets only tools/headless.py's own
+starts through; each start it refuses, in any process of the run, is a line in the run folder's
+browser-refusals.txt, which fails the run. With them on, on Windows, the test-browser guard's state
+(tools/headless.py: the account's bad-password count, the latch) is said before the first unit and
+in the summary, and a latch at the end fails the run (T350).
 
 Exits 1 when any unit fails, errors, is killed, ends without unittest's summary or cannot be
-started, or a browser start was refused; 130 after Ctrl+C or Ctrl+Break, wherever it comes (the listing included, and a second one
+started, or a browser start was refused, or the guard's latch is set at the end; 130 after Ctrl+C or Ctrl+Break, wherever it comes (the listing included, and a second one
 while the running units are being ended, which goes on regardless); 0 otherwise.
 
 Every process it starts is its child, with the runner's console (no window of its own), and on
@@ -646,6 +649,50 @@ def leftovers(win, out=say):
         out("[run_parallel: still in the run's job after every unit ended, ended with the runner: %s]" % ", ".join(left))
 
 
+def guard_start(out=say):
+    """With real-browser tests on, on Windows: the guard of tools/headless.py (this repo's, through
+    browser_gate.helper()) and its state, said in one line before the first unit. (None, None)
+    otherwise, or when the helper cannot be loaded (said: the browser tests will error)."""
+    if not (browser_gate.enabled() and sys.platform == "win32"):
+        return None, None
+    helper = browser_gate.helper()
+    if helper is None:
+        out("[test-browser guard: tools/headless.py could not be loaded, so every real-browser test will error]")
+        return None, None
+    st = helper.status()
+    out(guard_said(st))
+    return helper, st
+
+
+def _count(st):
+    acc = st.get("account")
+    return "unreadable" if acc is None else "%d%s" % (acc["bad"], ", LOCKED" if acc.get("locked") else "")
+
+
+def guard_said(st):
+    """One console line from headless.status(): the count, the latch, the proof, the state folder."""
+    proof = st.get("proof")
+    return ("[test-browser guard (tools/headless.py): bad-password count %s; latch %s; proof %s; state folder %s]"
+            % (_count(st), "none" if st.get("latch") is None else "SET (%s)" % st["latch"]["path"],
+               "none" if not proof else (proof.get("fresh_why_not") or "fresh"), st.get("state_dir")))
+
+
+def guard_end(before, after, out=say):
+    """The summary's guard lines: the count before and after, and the latch. Returns True when the run
+    fails: the latch is set at the end, and then the last lines say what to do (T350 plan, §10)."""
+    latch = after.get("latch")
+    out("[test-browser guard: bad-password count before %s, after %s; latch %s]"
+        % (_count(before), _count(after), "none" if latch is None else "SET"))
+    if latch is None:
+        return False
+    out("[run_parallel: the run FAILED: the test-browser guard's latch is set: %s]" % latch["path"])
+    out("  " + " ".join(str(latch.get("text", "")).split()))
+    out("  Stop all browser work: start nothing that opens a browser, this suite included.")
+    out("  Tell your lead, with the latch's text above and the output of: python tools/headless.py status")
+    out("  Do not delete the latch: only the user's word removes it.")
+    return True
+
+
 def prune(base):
     cutoff = time.time() - KEEP_DAYS * 86400
     try:
@@ -733,6 +780,7 @@ def _main(argv=None):
           % (len(units), files, split, loaded, jobs, a.limit))
     say("logs: %s" % logs)
     say(browser_gate.status())
+    guard, guard_before = guard_start()         # tools/headless.py's state, with real-browser tests on (T350)
     # Every browser start the tripwire refuses, in any process of the run, adds a line here; any line
     # fails the run, so a refusal that a child process swallowed is still seen (T347).
     refused_file = logs / "browser-refusals.txt"
@@ -769,6 +817,8 @@ def _main(argv=None):
         if not interrupted and loaded_ran != loaded:
             say("[run_parallel: %d of the %d tests loaded ran: set-ups that skipped or failed, or units that"
                   " did not finish, account for the rest]" % (loaded_ran, loaded))
+        if guard is not None:                 # last, so a latch's instructions are the run's last lines
+            failed = guard_end(guard_before, guard.status()) or failed
     except KeyboardInterrupt:
         return 130
     return 130 if interrupted else (1 if failed else 0)

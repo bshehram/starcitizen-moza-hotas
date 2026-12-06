@@ -285,16 +285,18 @@ def add_row(sb, x, y, col_w, row, idx, F):
 def render_png(browser, svg_bytes, name, cw, ch):
     """Rasterize an SVG at 2x with a headless Chromium, from a copy in a temporary folder; returns the
     PNG's bytes (nothing is written in cards/ here). An isolated profile directory keeps it from
-    colliding with a Chrome the user already has open."""
+    colliding with a Chrome the user already has open. The browser starts through tools/headless.py
+    (T347, T350): it seeds that profile so the browser tries no Windows sign-in, builds the command
+    line (headless, the GPU off) and guards the launch; its errors go on."""
+    import headless
     work = Path(tempfile.mkdtemp(prefix='cardrender_'))
     svg_path, tmp_png = work / (name + '.svg'), work / 'card.png'
     try:
         svg_path.write_bytes(svg_bytes)
-        subprocess.run([browser, '--headless=new', '--disable-gpu', '--no-sandbox', '--hide-scrollbars',
-                        '--user-data-dir=%s' % (work / 'profile'), '--screenshot=%s' % tmp_png,
-                        '--window-size=%d,%d' % (cw, ch), '--force-device-scale-factor=2',
-                        svg_path.resolve().as_uri()],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=180)
+        headless.run(browser, work / 'profile',
+                     ['--no-sandbox', '--hide-scrollbars', '--screenshot=%s' % tmp_png,
+                      '--window-size=%d,%d' % (cw, ch), '--force-device-scale-factor=2', svg_path.resolve().as_uri()],
+                     timeout=180, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if not tmp_png.exists():
             sys.exit('regen_cards: render failed for %s; nothing was written.' % name)
         data = tmp_png.read_bytes()

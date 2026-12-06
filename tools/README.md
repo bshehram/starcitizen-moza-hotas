@@ -13,6 +13,9 @@ this folder.
 | `gamedata.py` | **Reads the game's own control definitions out of `Data.p4k`** (read-only, about a second). `check` pre-flights [`../MOZA.xml`](../MOZA.xml) against the installed build: unknown action names, actions in the wrong actionmap, actions given more than one binding (the game keeps only the last), and game-default joystick bindings the profile doesn't override. `catalog` regenerates the action catalog in [`../reference/`](../reference/README.md). Run both when a new SC patch ships. `actions` writes the dashboard's list of every action of the game, each marked bound to a control of the rig or not (`dashboard/data/rig/actions.json`, described in `dashboard/RIG.md`); the dashboard's service is to run it by itself when it starts (not built yet), and `--check` says whether the file is current without writing it. The archive is opened with read, write and delete sharing and read in bounded pieces (about a third of a second): while it is held, another program can still overwrite it, truncate it, rename it away, delete it or replace it with `ReplaceFileW`; renaming another file over it is the one thing refused (seen 2026-11-28, on a scratch file). |
 | `validate_actionmaps.py` | **Confirms the game holds exactly what the profile declares.** Diffs [`../MOZA.xml`](../MOZA.xml) against the game's own normalized export (`…\Profiles\default\actionmaps.xml`) and flags any action the game files under a different map (`MISMATCH`), holds on a different input (`INPUT-DIFF`), still has bound although the profile no longer mentions it (`LEFTOVER`), or doesn't list at all (`NOT-IN-EXPORT`). Load the profile in-game and quit the game first so the export is current. |
 | `regen_cards.py` | **Rebuilds the reference cards.** Takes the manufacturer art in [`../diagrams/`](../diagrams/README.md) plus binding tables embedded in the script, crops and recolors the diagrams, composites them with the lookup table in SVG, and rasterizes to PNG with a headless Chrome, Edge or Chromium. Writes all four files in [`../cards/`](../cards/README.md). Re-run after any binding change. The same run also writes the data and diagram images for the dashboard's rig reference section (`dashboard/web/rig/`), reading [`../MOZA.xml`](../MOZA.xml) and the action catalog for it. Everything is made and checked first; when the card tables and the profile disagree it writes nothing at all. A write that fails part way (another program holding a file for more than two seconds) can leave a mixed set: the dashboard's rig test catches it, and a rerun repairs it. The dashboard data is described in `dashboard/RIG.md`. `--dashboard-only` writes just the dashboard files, without a browser; `--sheets <folder>` and `--fingerprints` are for re-reading the button numbers on the diagrams by eye after new art. |
+| `headless.py` | **The one place a headless Edge or Chrome is started**, for `regen_cards.py`, `gameplan.py shots` and the dashboard's tests. On 2026-12-05 the tests' browsers, each on a fresh profile folder, tried blank-password Windows sign-ins and locked the account; the helper seeds each profile so the browser asks nothing, builds the command line itself (headless, the GPU off), and on Windows guards every launch with the account's bad-password count (read only, never a sign-in): nothing starts unless it is 0, and a rise sets a latch that stops every launch until a person removes it. `python tools/headless.py status` prints the guard's state and starts nothing; `prove` is run only by the stage that owns the proof. Standard library only. |
+| `test_headless.py` | The tests for `headless.py`. `python tools/test_headless.py` runs them; they start no real browser. |
+| `test_headless_scan.py` | Checks that no tracked `.py` file but `headless.py` and the test files builds a headless command line of its own, and that `regen_cards.py` renders through the helper. `python tools/test_headless_scan.py` runs it; it starts no browser. |
 | `requirements.txt` | The Python packages the scripts need: Pillow, and zstandard on Python older than 3.14. |
 | `scbot.py` | **Not about the game.** The guard, work queue and installer for the way Claude sessions are organized in this repo: a lead session, a crew of sub-agents, and limits on how full their contexts get. [`../prompts/`](../prompts/README.md) has the guide. Standard library only. |
 | `test_scbot.py` | The tests for `scbot.py`. `python tools/test_scbot.py` runs them, entirely in temporary folders. |
@@ -32,6 +35,7 @@ python tools/gamedata.py catalog                # regenerate the action catalog 
 python tools/gamedata.py actions                  # the dashboard's list of the game's actions, bound or not (--check: compare only)
 python tools/validate_actionmaps.py               # after loading MOZA.xml in-game: does the game hold exactly these bindings?
 python tools/regen_cards.py                       # rebuild the reference cards
+python tools/headless.py status                   # the test-browser guard's state: count, latch, proof (starts nothing)
 python tools/gameplan.py build                    # the game plan page: rewrite its blocks, write the dashboard's plan, check
 python tools/gameplan.py check                    # the same checks, changing nothing
 python tools/gameplan.py cards                    # the ore catalog's shells: the index, a group per way of mining, every missing card (then build)
@@ -54,13 +58,15 @@ proof that the running game really kept each binding.
   or when running from a clone outside the game folder.
 - **`gameplan.py`** needs nothing beyond Python for `build` and `check`, and the dashboard's own
   `plan.py` beside it (it checks the plan with the dashboard's loader). `shots` needs Edge, Chrome
-  or Chromium, run headless at below-normal priority with a profile of its own; set
+  or Chromium, run headless at below-normal priority with a profile of its own, started through
+  `headless.py`; set
   `GAMEPLAN_BROWSER=<path>` to choose one.
 - **`validate_actionmaps.py`** needs nothing beyond Python — it reads two local XML files. Load
   `MOZA.xml` in-game first so the game's export reflects it; pass `--profile <path>` to point at
   a different export.
 - **`regen_cards.py`** needs **Pillow** and **Chrome, Edge or Chromium** (found automatically on
-  Windows, macOS and Linux; set `CARD_BROWSER=<path>` to choose one). The browser runs headless
+  Windows, macOS and Linux; set `CARD_BROWSER=<path>` to choose one). The browser runs headless,
+  started through `headless.py`,
   to rasterize SVG → PNG at 2×, ≈330 DPI. This is the one tool that works without the game, so
   cards can be rebuilt from a clone on any machine.
 

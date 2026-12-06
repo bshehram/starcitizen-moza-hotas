@@ -20,7 +20,7 @@ from unittest import mock
 import browser_gate as G
 
 TESTS = Path(__file__).resolve().parent
-TRIPWIRE_OFF = "the tripwire is not armed while SCDASH_BROWSER_TESTS is 1"
+TRIPWIRE_OFF = "these tests read the refusals of a run with the gate off; SCDASH_BROWSER_TESTS is 1"
 
 
 class Gate(unittest.TestCase):
@@ -264,16 +264,163 @@ class Children(unittest.TestCase):
     def test_the_folder_holds_only_the_site_hook(self):
         self.assertEqual(sorted(p.name for p in G.SITE.iterdir() if p.name != "__pycache__"), ["sitecustomize.py"])
 
-    def test_with_the_variable_one_nothing_is_armed(self):
-        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
-        env[G.VAR] = "1"
+    def test_it_is_armed_with_the_gate_off_and_with_it_on(self):
+        """T350 R19: the gate on no longer disarms it (it then lets the helper's own starts through).
+        The gate is turned on by patching enabled(), never through SCDASH_BROWSER_TESTS."""
+        env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", G.VAR)}
         code = ("import sys; sys.path.insert(0, sys.argv[1]); import subprocess, browser_gate as g; "
                 "print(g.install(), g.armed(), 'PYTHONPATH' in __import__('os').environ)")
         r = subprocess.run([sys.executable, "-c", code, str(TESTS)], env=env, capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.stdout.split(), ["False", "False", "False"], r.stderr)
-        env[G.VAR] = "0"
-        r = subprocess.run([sys.executable, "-c", code, str(TESTS)], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.stdout.split(), ["True", "True", "True"], r.stderr)
+        with mock.patch.object(G, "enabled", return_value=True):
+            self.assertTrue(G.install())
+            self.assertTrue(G.armed())
+            self.assertIn("only through tools/headless.py", G.status())
+
+
+class FromTheHelper(unittest.TestCase):
+    """T350 R19: with the gate on, a browser start is let through only from inside tools/headless.py's
+    own launch call, in that thread; with the gate off, never. Every browser here is a path in a folder
+    that does not exist, so a start let through ends in FileNotFoundError and nothing runs. The gate is
+    turned on by patching enabled(), never through SCDASH_BROWSER_TESTS. Also T349's review leftovers:
+    a generator command reaches Popen whole, a page in parentheses, batch files, shell=1."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory(prefix="scdash-tripwire-")
+        self.addCleanup(d.cleanup)
+        self.root = Path(d.name)
+        self.nowhere = self.root / "nowhere"          # never made: nothing in it can start
+        self.edge = str(self.nowhere / "msedge.exe")
+        p = mock.patch.dict(os.environ, {G.REFUSALS_ENV: str(self.root / "refusals.txt")})
+        p.start()
+        self.addCleanup(p.stop)
+        for k in G.NAMED_ENV:
+            if k in os.environ:
+                q = mock.patch.dict(os.environ)
+                q.start()
+                self.addCleanup(q.stop)
+                os.environ.pop(k)
+        self.assertTrue(G.armed())
+        self.helper = G.helper()
+        self.assertIsNotNone(self.helper, "tools/headless.py loads")
+
+    def gate(self, on):
+        return mock.patch.object(G, "enabled", return_value=on)
+
+    def test_the_helper_is_this_repos_own(self):
+        self.assertEqual(G.HELPER, TESTS.parent.parent / "tools" / "headless.py")
+        self.assertTrue(G._same_file(self.helper.__file__, G.HELPER))
+        self.assertIs(sys.modules["headless"], self.helper)
+
+    def test_gate_on_outside_the_helper_is_refused(self):
+        with self.gate(True), mock.patch.object(self.helper, "in_launch", return_value=False):
+            with self.assertRaises(G.BrowserLaunchRefused) as cm:
+                subprocess.Popen([self.edge, "--headless=new"])
+        self.assertIn("only through tools/headless.py", str(cm.exception))
+
+    def test_gate_on_inside_the_helper_reaches_the_program(self):
+        with self.gate(True), mock.patch.object(self.helper, "in_launch", return_value=True):
+            with self.assertRaises(FileNotFoundError):
+                subprocess.Popen([self.edge, "--headless=new"])
+
+    def quiet_guard(self):
+        """The helper's guard with a fake account read (count 0), a state folder of the test's own and no
+        canary hold (R14), so headless.start and headless.run reach the program in the folder that does
+        not exist; the real account and state folder are never read."""
+        for p in (mock.patch.dict(os.environ, {self.helper.STATE_ENV: str(self.root / "state")}),
+                  mock.patch.object(self.helper, "ACCOUNT_READER", lambda: {"bad": 0, "locked": False, "age_s": 9}),
+                  mock.patch.object(self.helper, "CANARY_S", 0.0)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_gate_off_nothing_is_let_through(self):
+        with self.gate(False), mock.patch.object(self.helper, "in_launch", return_value=True):
+            with self.assertRaises(G.BrowserLaunchRefused):
+                subprocess.Popen([self.edge])
+        self.quiet_guard()
+        with self.gate(False), self.assertRaises(G.BrowserLaunchRefused):
+            self.helper.run(self.edge, self.root / "p1", ["--screenshot=x.png"], timeout=5)
+
+    def test_the_helpers_own_launches_are_let_through_in_their_thread_only(self):
+        import threading
+        self.quiet_guard()
+        with self.gate(True):
+            with self.assertRaises(FileNotFoundError):
+                self.helper.start(self.edge, self.root / "p1", ["about:blank"])
+            with self.assertRaises(FileNotFoundError):
+                self.helper.run(self.edge, self.root / "p2", ["--screenshot=x.png"], timeout=5)
+            with self.assertRaises(G.BrowserLaunchRefused):
+                subprocess.Popen([self.edge])
+            inside, release, got = threading.Event(), threading.Event(), []
+
+            def hold(cmd, **kw):                       # the helper's run seam: called inside its launch
+                inside.set()
+                release.wait(10)
+                return subprocess.CompletedProcess(cmd, 0)
+            with mock.patch.object(self.helper, "_run", hold):
+                t = threading.Thread(target=lambda: got.append(self.helper.run(self.edge, self.root / "p3", [], timeout=5)))
+                t.start()
+                try:
+                    self.assertTrue(inside.wait(10))
+                    with self.assertRaises(G.BrowserLaunchRefused):    # another thread is inside, not this one
+                        subprocess.Popen([self.edge])
+                finally:
+                    release.set()
+                    t.join(10)
+            self.assertEqual(len(got), 1, "the other thread's run went through")
+
+    def test_os_calls_follow_the_same_rule(self):
+        calls = []
+        rec = lambda *a, **kw: calls.append(a) or 0           # noqa: E731
+        fn = os.system
+        with mock.patch.object(fn, G.MARK, rec):
+            with self.gate(True), mock.patch.object(self.helper, "in_launch", return_value=False):
+                with self.assertRaises(G.BrowserLaunchRefused):
+                    fn('"%s"' % self.edge)
+            with self.gate(True), mock.patch.object(self.helper, "in_launch", return_value=True):
+                fn('"%s"' % self.edge)
+        self.assertEqual(calls, [('"%s"' % self.edge,)])
+
+    def test_a_headless_from_another_file_is_not_trusted(self):
+        import types
+        fake = types.ModuleType("headless")
+        fake.__file__ = str(self.root / "elsewhere" / "headless.py")
+        fake.in_launch = lambda: True
+        with mock.patch.dict(sys.modules, {"headless": fake}), self.gate(True):
+            self.assertIsNone(G.helper())
+            self.assertFalse(G.from_helper())
+            with self.assertRaises(G.BrowserLaunchRefused):
+                subprocess.Popen([self.edge])
+
+    def test_a_generator_command_naming_no_browser_reaches_popen_whole(self):
+        r = subprocess.run(x for x in [sys.executable, "-c", "pass"])
+        self.assertEqual(r.returncode, 0)
+        r = subprocess.run(map(str, [sys.executable, "-c", "import sys; sys.exit(len(sys.argv))", "a"]))
+        self.assertEqual(r.returncode, 2, "every word arrived")
+
+    def test_a_page_in_parentheses_is_a_web_page(self):
+        word = r"Start-Process('C:\x\page.html')"
+        self.assertEqual(G.launch_refusal([str(self.nowhere / "powershell.exe"), "-c", word]), word)
+        with self.assertRaises(G.BrowserLaunchRefused):
+            subprocess.Popen([str(self.nowhere / "pwsh.exe"), "-c", word])
+
+    def test_a_batch_file_handed_a_browser_is_refused_and_a_url_passes(self):
+        for wrapper in ("wrapper.cmd", "Wrapper.BAT"):
+            bat = str(self.nowhere / wrapper)
+            with self.subTest(wrapper=wrapper):
+                self.assertEqual(G.launch_refusal([bat, r"C:\x\msedge.exe", "--headless"]), r"C:\x\msedge.exe")
+                self.assertEqual(G.launch_refusal('"%s" "C:\\y\\chrome.exe" about:blank' % bat), "C:\\y\\chrome.exe")
+                self.assertIsNone(G.launch_refusal([bat, "http://127.0.0.1:1/", "C:\\x\\page.html"]))
+                self.assertIsNone(G.launch_refusal('"%s" http://127.0.0.1:1/' % bat))
+                self.assertIsNone(G.launch_refusal(["C:\\b\\msedge-tools.cmd"]), "the batch file's own name is no browser word")
+                with self.assertRaises(G.BrowserLaunchRefused):
+                    subprocess.Popen([bat, r"C:\x\msedge.exe"])
+
+    def test_shell_given_as_one_is_read_as_a_shell(self):
+        url = "http://127.0.0.1:1/"
+        for shell in (1, True, "yes"):
+            with self.subTest(shell=shell), self.assertRaises(G.BrowserLaunchRefused):
+                subprocess.run('"%s" %s' % (self.nowhere / "tool.exe", url), shell=shell, capture_output=True)
 
 
 # ------------------------------------------------------------------ the source, read with ast

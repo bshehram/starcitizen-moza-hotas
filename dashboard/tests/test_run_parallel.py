@@ -511,5 +511,96 @@ class Ending(Case):
         self.assertFalse((root / "logs").exists() and any((root / "logs").iterdir()), "no unit ran")
 
 
+class Guard(unittest.TestCase):
+    """T350 R20: with real-browser tests on, on Windows, the test-browser guard's state (tools/headless.py)
+    is said before the first unit and in the summary; a latch at the end fails the run, and the last lines
+    say what to do. Shown with the helper's status() over a state folder of the test's own and a fake
+    account read; the gate is turned on by patching enabled(), never through SCDASH_BROWSER_TESTS."""
+
+    def setUp(self):
+        self.h = browser_gate.helper()
+        self.assertIsNotNone(self.h, "tools/headless.py loads")
+        d = tempfile.TemporaryDirectory(prefix="scdash-guard-")
+        self.addCleanup(d.cleanup)
+        self.state = Path(d.name)
+        self.bad = 0
+        for p in (mock.patch.dict(os.environ, {self.h.STATE_ENV: str(self.state)}),
+                  mock.patch.object(self.h, "ACCOUNT_READER", lambda: {"bad": self.bad, "locked": False, "age_s": 9})):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_a_latch_at_the_end_fails_the_run_and_the_last_lines_say_what_to_do(self):
+        before = self.h.status()
+        self.bad = 1
+        (self.state / "TRIPPED.json").write_text('{"when": "2026-12-06 09:14:03", "before": 0, "after": 1}', encoding="utf-8")
+        lines = []
+        self.assertTrue(rp.guard_end(before, self.h.status(), out=lines.append))
+        self.assertEqual(lines[0], "[test-browser guard: bad-password count before 0, after 1; latch SET]")
+        self.assertIn("the run FAILED: the test-browser guard's latch is set", lines[1])
+        self.assertIn('"after": 1', lines[2], "the latch's text")
+        self.assertIn("Stop all browser work", lines[-3])
+        self.assertIn("Tell your lead", lines[-2])
+        self.assertIn("python tools/headless.py status", lines[-2])
+        self.assertIn("Do not delete the latch", lines[-1])
+
+    def test_no_latch_one_line_and_the_run_stands(self):
+        st = self.h.status()
+        lines = []
+        self.assertFalse(rp.guard_end(st, st, out=lines.append))
+        self.assertEqual(lines, ["[test-browser guard: bad-password count before 0, after 0; latch none]"])
+
+    def test_the_line_before_the_first_unit_only_with_the_gate_on_on_windows(self):
+        lines = []
+        with mock.patch.object(browser_gate, "enabled", return_value=False):
+            self.assertEqual(rp.guard_start(out=lines.append), (None, None))
+        self.assertEqual(lines, [])
+        with mock.patch.object(browser_gate, "enabled", return_value=True), mock.patch.object(rp.sys, "platform", "win32"):
+            helper, st = rp.guard_start(out=lines.append)
+        self.assertIs(helper, self.h)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("bad-password count 0; latch none; proof none; state folder %s" % self.state, lines[0])
+        self.assertFalse(any(self.state.iterdir()), "status() writes nothing")
+        with mock.patch.object(browser_gate, "enabled", return_value=True), mock.patch.object(rp.sys, "platform", "win32"), \
+                mock.patch.object(browser_gate, "helper", return_value=None):
+            self.assertEqual(rp.guard_start(out=lines.append), (None, None))
+        self.assertIn("could not be loaded", lines[-1])
+
+    @unittest.skipUnless(WINDOWS, "the guard exists only on Windows")
+    def test_a_latch_at_the_end_makes_main_exit_1(self):
+        """_main itself, in this process, with the gate on (enabled() patched), the fake account read and
+        the test's own state folder: one small real unit (test_plan.py) runs and passes; with no latch the
+        run exits 0, with a latch it exits 1 and its last line says not to delete it."""
+        import contextlib
+        import io
+        work = tempfile.TemporaryDirectory(prefix="scdash-guard-run-")
+        self.addCleanup(work.cleanup)
+        argv = ["-p", "test_plan.py", "-j", "1", "--no-split", "--logs", str(Path(work.name) / "logs"),
+                "--timings", str(Path(work.name) / "timings.json")]
+
+        def main():
+            out = io.StringIO()
+            with mock.patch.object(browser_gate, "enabled", return_value=True), \
+                    mock.patch.object(rp, "_Win", side_effect=OSError("no job object in a test")), \
+                    contextlib.redirect_stdout(out):
+                code = rp._main(argv)
+            return code, out.getvalue().strip().splitlines()
+        code, lines = main()
+        self.assertEqual(code, 0, lines[-12:])
+        self.assertTrue(any(ln.startswith("[test-browser guard (tools/headless.py): bad-password count 0; latch none")
+                            for ln in lines), lines[-12:])
+        self.assertEqual(lines[-1], "[test-browser guard: bad-password count before 0, after 0; latch none]")
+        (self.state / "TRIPPED.json").write_text('{"when": "2026-12-06 09:14:03", "before": 0, "after": 1}', encoding="utf-8")
+        code, lines = main()
+        self.assertEqual(code, 1, lines[-12:])
+        self.assertIn("Do not delete the latch", lines[-1])
+
+    def test_main_ends_with_the_guard_lines(self):
+        """The runner calls guard_end last, after the totals, so a latch's instructions end the output."""
+        src = (HERE / "run_parallel.py").read_text(encoding="utf-8")
+        main = src[src.index("def _main("):]
+        self.assertLess(main.index("guard_start()"), main.index("run(units, jobs"))
+        self.assertGreater(main.index("guard_end("), main.index("tests loaded ran"))
+
+
 if __name__ == "__main__":
     unittest.main()

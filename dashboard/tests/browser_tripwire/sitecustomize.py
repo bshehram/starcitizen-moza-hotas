@@ -17,7 +17,7 @@ def _load():
         mod = importlib.util.module_from_spec(spec)
         sys.modules["browser_gate"] = mod
         try:
-            spec.loader.exec_module(mod)          # installs the tripwire (unless SCDASH_BROWSER_TESTS=1)
+            spec.loader.exec_module(mod)          # installs the tripwire (R19: with the gate on, the helper's starts pass)
         except BaseException:
             sys.modules.pop("browser_gate", None)
             raise

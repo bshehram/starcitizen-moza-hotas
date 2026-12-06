@@ -4868,9 +4868,9 @@ BROWSERS = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
             "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
 BELOW_NORMAL = 0x00004000
 NO_WINDOW = 0x08000000
-# Headless Edge registers its pages in Windows' Alt+Tab list, and a registration can outlive the browser: dead "game plan"
-# entries piled up (30+ on 2026-11-30). The dashboard's tests turn the feature off the same way (T114).
-NO_TAB_LIST = "--disable-features=msWindowTabManagerPublic"
+# Every browser here starts through tools/headless.py (T347, T350): it seeds the profile so the browser tries no Windows
+# sign-in, and builds the shared part of the command line: headless, the profile, the GPU off, and the switch that keeps
+# the pages out of Windows' Alt+Tab list (dead "game plan" entries piled up there, 30+ on 2026-11-30; T114).
 
 
 def find_browser():
@@ -4951,15 +4951,17 @@ def shot_list(page, widths=SHOT_WIDTHS, height=2600, big=True, heights=None):
     return shots
 
 
-def measure_command(exe, profile, page_path, w):
-    return [exe, "--headless=new", f"--user-data-dir={profile}", f"--window-size={w},1200", "--force-device-scale-factor=1",
-            "--hide-scrollbars", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+def measure_command(page_path, w):
+    """The measuring run's own switches; tools/headless.py adds the shared part (headless, the profile, the GPU off)."""
+    return [f"--window-size={w},1200", "--force-device-scale-factor=1", "--hide-scrollbars",
             "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-extensions",
-            NO_TAB_LIST, "--virtual-time-budget=5000", "--dump-dom", Path(page_path).resolve().as_uri() + "?theme=light"]
+            "--virtual-time-budget=5000", "--dump-dom", Path(page_path).resolve().as_uri() + "?theme=light"]
 
 
 def measure_heights(exe, profile, paths, page, widths, flags, out=print):
-    """{width: {section id: px}}: one headless run per width on a copy of the page in a temporary folder."""
+    """{width: {section id: px}}: one headless run per width on a copy of the page in a temporary folder, each through
+    tools/headless.py on the folder `profile` (seeded again before each run). The guard's errors go on."""
+    import headless
     work = Path(tempfile.mkdtemp(prefix="gameplan-measure-"))
     got = {}
     try:
@@ -4967,7 +4969,7 @@ def measure_heights(exe, profile, paths, page, widths, flags, out=print):
         copy.write_text(measure_page(page, paths.page.parent), encoding="utf-8")
         for w in widths:
             try:
-                r = subprocess.run(measure_command(exe, profile, copy, w), capture_output=True, timeout=180, creationflags=flags)
+                r = headless.run(exe, profile, measure_command(copy, w), timeout=180, capture_output=True, creationflags=flags)
                 got[w] = heights_from_dom(r.stdout.decode("utf-8", "replace"))
             except (OSError, subprocess.SubprocessError) as e:
                 got[w] = {}
@@ -4979,17 +4981,19 @@ def measure_heights(exe, profile, paths, page, widths, flags, out=print):
     return got
 
 
-def shot_command(exe, profile, page_path, out_png, query, w, h, theme):
+def shot_command(page_path, out_png, query, w, h, theme):
+    """A shot's own switches; tools/headless.py adds the shared part (headless, the profile, the GPU off)."""
     url = Path(page_path).resolve().as_uri() + f"?theme={theme}" + query
-    return [exe, "--headless=new", f"--user-data-dir={profile}", f"--screenshot={out_png}", f"--window-size={w},{h}",
-            "--force-device-scale-factor=1", "--hide-scrollbars", "--disable-gpu", "--no-first-run",
-            "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
-            "--disable-sync", "--disable-extensions", NO_TAB_LIST, "--force-prefers-reduced-motion", url]
+    return [f"--screenshot={out_png}", f"--window-size={w},{h}", "--force-device-scale-factor=1", "--hide-scrollbars",
+            "--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-extensions",
+            "--force-prefers-reduced-motion", url]
 
 
 def shots(paths, out_dir=None, words=(), out=print, widths=None):
     """Headless screenshots of every section (`words` keeps those whose name holds one). `widths` replaces the default
-    widths, and then no extra 3840 shot of Now is taken."""
+    widths, and then no extra 3840 shot of Now is taken. Every browser starts through tools/headless.py, on one profile
+    folder it seeds again before each run; when its guard stops the run, that is said and the exit is 1."""
+    import headless
     exe = find_browser()
     if not exe:
         out("shots: no Edge, Chrome or Chromium found (set GAMEPLAN_BROWSER)")
@@ -4997,7 +5001,7 @@ def shots(paths, out_dir=None, words=(), out=print, widths=None):
     page = paths.page.read_text(encoding="utf-8")
     out_dir = Path(out_dir or paths.page.parent / "shots")
     out_dir.mkdir(parents=True, exist_ok=True)
-    profile = tempfile.mkdtemp(prefix="gameplan-shots-")
+    profile = headless.new_profile("gameplan-shots-")
     flags = (BELOW_NORMAL | NO_WINDOW) if os.name == "nt" else 0
     bad = 0
     try:
@@ -5011,12 +5015,15 @@ def shots(paths, out_dir=None, words=(), out=print, widths=None):
                 png = out_dir / f"{name}-{theme}.png"
                 if png.exists():
                     png.unlink()
-                subprocess.run(shot_command(exe, profile, paths.page, png, query, w, h, theme), stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, timeout=180, creationflags=flags)
+                headless.run(exe, profile, shot_command(paths.page, png, query, w, h, theme), timeout=180,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
                 ok = png.exists()
                 bad += not ok
                 out(("ok     " if ok else "FAIL   ") + f"{png}  {w} x {h}"
                     + (f"  (cut: the section is {heights[w][sid]:,} px tall)" if cut else ""))
+    except (headless.GuardTripped, headless.GuardUnavailable, headless.NotSeeded) as e:
+        out(f"shots: stopped by the browser guard of tools/headless.py ({type(e).__name__}): {e}")
+        return 1
     finally:
         shutil.rmtree(profile, ignore_errors=True)
     return 1 if bad else 0

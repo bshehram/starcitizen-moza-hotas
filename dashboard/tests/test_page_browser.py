@@ -44,6 +44,9 @@ from unittest import mock
 
 import browser_gate
 import scdash_testlib as lib
+headless = browser_gate.helper()         # tools/headless.py: every test browser starts through it (T347, T350)
+if headless is None:
+    raise ImportError("tools/headless.py could not be loaded; no test browser starts without it (T350)")
 import test_service_helpers as H
 from scdash import plan as P
 
@@ -257,27 +260,35 @@ class Edge:
     NO_SHELL_TABS = "msWindowTabManagerPublic"
 
     @classmethod
-    def command(cls, edge, prof, extra=()):
-        """Edge's command line. A `--disable-features=` in `extra` is merged into the one this
-        class passes: Chromium keeps only the last copy of a switch, so a second one would turn
-        NO_SHELL_TABS back on."""
+    def _switches(cls, extra):
+        """(this class's own switches with the other words of `extra`, the features to turn off). A
+        `--disable-features=` in `extra` is merged into the one switch: Chromium keeps only the last
+        copy of a switch, so a second one would turn NO_SHELL_TABS back on."""
         off, rest = [cls.NO_SHELL_TABS], []
         for a in extra:
             if a.startswith("--disable-features="):
                 off += [f for f in a.split("=", 1)[1].split(",") if f and f not in off]
             else:
                 rest.append(a)
-        return [edge, "--headless=new", "--remote-debugging-port=0", "--user-data-dir=%s" % prof,
-                "--no-first-run", "--no-default-browser-check", "--disable-extensions",
-                "--disable-background-networking", "--disable-component-update", "--disable-sync",
-                "--force-prefers-reduced-motion", "--hide-scrollbars", "--window-size=1920,1080",
-                "--disable-features=%s" % ",".join(off)] + rest + ["about:blank"]
+        return (["--remote-debugging-port=0", "--disable-extensions", "--disable-background-networking",
+                 "--disable-component-update", "--disable-sync", "--force-prefers-reduced-motion",
+                 "--hide-scrollbars", "--window-size=1920,1080"] + rest + ["about:blank"], off)
+
+    @classmethod
+    def command(cls, edge, prof, extra=()):
+        """Edge's command line, as tools/headless.py builds it (headless, the profile, the GPU off,
+        one merged --disable-features), with this class's switches and `extra`'s."""
+        args, off = cls._switches(extra)
+        return headless.command(edge, prof, args=args, disable_features=off)
 
     def __init__(self, edge, extra=()):
-        self.prof = Path(tempfile.mkdtemp(prefix="scdash-edge-"))
-        args = self.command(edge, self.prof, extra)
+        # Through tools/headless.py (T350): a seeded profile, so Edge tries no Windows sign-in, and
+        # the guard around the launch (on a first launch, a ten-second canary hold).
+        self.prof = headless.new_profile("scdash-edge-")
+        args, off = self._switches(extra)
         try:
-            self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.proc = headless.start(edge, self.prof, args=args, disable_features=off,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except BaseException:
             H.remove_tree(self.prof)
             raise
@@ -294,7 +305,8 @@ class Edge:
             raise
 
     def _end(self):
-        """Ends this Edge through the handle this test holds, then removes its profile."""
+        """Ends this Edge through the handle this test holds, removes its profile, and last reads
+        the account once more (headless.ended(), which raises if the guard finds a failed sign-in)."""
         try:
             if self.proc.poll() is None:
                 self.proc.kill()
@@ -302,6 +314,7 @@ class Edge:
         except Exception:                              # noqa: BLE001 - the profile goes either way
             pass
         H.remove_tree(self.prof)
+        headless.ended()
 
     def new_page(self, url, before=()):
         """A page at `url`; each script in `before` runs in it ahead of the page's own, on every
@@ -2879,14 +2892,26 @@ class EdgeHarness(unittest.TestCase):
     running)."""
 
     def setUp(self):
-        self.procs, self.profs, self.urls, self.args = [], [], [], []
+        self.procs, self.profs, self.urls, self.args, self.seeded = [], [], [], [], []
         self.write = None                              # writes the port file at the launch, or not
         real = subprocess.Popen
+        # The guard of tools/headless.py (R14, T350): a fake account read (count 0), a state folder of
+        # the test's own and no canary hold; the real account and state folder are never read.
+        g = tempfile.TemporaryDirectory(prefix="scdash-guard-")
+        self.addCleanup(g.cleanup)
+        self.reads = []
+        for p in (mock.patch.dict(os.environ, {headless.STATE_ENV: g.name}),
+                  mock.patch.object(headless, "ACCOUNT_READER",
+                                    lambda: self.reads.append(1) or {"bad": 0, "locked": False, "age_s": 1000}),
+                  mock.patch.object(headless, "CANARY_S", 0.0)):
+            p.start()
+            self.addCleanup(p.stop)
 
         def popen(args, **kw):
             self.args.append(list(args))
             prof = Path(next(a for a in args if a.startswith("--user-data-dir=")).split("=", 1)[1])
             self.profs.append(prof)
+            self.seeded.append(headless.seed_ok(prof)[0])
             if self.write:
                 (prof / "DevToolsActivePort").write_text(self.write, encoding="ascii")
             p = real([sys.executable, "-c", "import time; time.sleep(120)"], **kw)
@@ -3006,6 +3031,36 @@ class EdgeHarness(unittest.TestCase):
         self.assertEqual(self.switches("--disable-features"), ["--disable-features=msWindowTabManagerPublic"])
         self.assertEqual(self.args[0][-1], "about:blank")
         self.assertNothingLeft()
+        # Started through tools/headless.py (T350): its command line, a seeded profile, the guard read.
+        self.assertEqual(Edge.NO_SHELL_TABS, headless.ALWAYS_OFF[0])
+        self.assertEqual(self.args[0], Edge.command("msedge.exe", self.profs[0]))
+        self.assertIn("--disable-gpu", self.args[0])
+        self.assertEqual(self.seeded, [True] if headless._WINDOWS else self.seeded)
+        self.assertTrue(self.profs[0].name.startswith("scdash-edge-"))
+        if headless._WINDOWS:
+            self.assertGreaterEqual(len(self.reads), 3, "a read before the start, at the canary's end, in ended()")
+
+    def test_a_guard_that_refuses_leaves_nothing_behind(self):
+        """T034 with the helper: the guard refusing before the launch, or tripping in ended() after
+        the browser is gone, leaves no process and no profile, and the error goes on."""
+        if not headless._WINDOWS:
+            self.skipTest("the guard exists only on Windows")
+        self.write = PORT_TEXT
+        made = []
+        real_new = headless.new_profile
+        with mock.patch.object(headless, "new_profile", lambda prefix: made.append(real_new(prefix)) or made[-1]), \
+                mock.patch.object(headless, "ACCOUNT_READER", lambda: None):
+            with self.assertRaises(headless.GuardUnavailable):
+                Edge("msedge.exe")
+        self.assertEqual(self.procs, [], "nothing was started")
+        self.assertEqual(len(made), 1)
+        self.assertFalse(made[0].exists(), "its profile folder was removed")
+        edge = Edge("msedge.exe")
+        with mock.patch.object(headless, "ACCOUNT_READER", lambda: {"bad": 1, "locked": False, "age_s": 1000}):
+            with self.assertRaises(headless.GuardTripped):
+                edge.close()
+        self.assertNothingLeft()
+        self.assertTrue((Path(os.environ[headless.STATE_ENV]) / "TRIPPED.json").exists(), "in the test's own folder")
 
     def test_a_disable_features_of_the_caller_is_merged_not_doubled(self):
         """Chromium keeps only the last copy of a switch: a second --disable-features from `extra`
@@ -3019,6 +3074,16 @@ class EdgeHarness(unittest.TestCase):
         self.assertIn("--mute-audio", self.args[0], "the caller's other switches are kept")
         self.assertEqual(self.args[0][-1], "about:blank")
         self.assertNothingLeft()
+
+    def test_edge_command_passes_the_merged_features(self):
+        """Edge.command, the class's command line through tools/headless.py: one --disable-features with
+        NO_SHELL_TABS first and the caller's names after it, the caller's other switches kept (T114, T350)."""
+        cmd = Edge.command("msedge.exe", "P", extra=("--mute-audio", "--disable-features=Foo,,Bar,msWindowTabManagerPublic"))
+        self.assertEqual([a for a in cmd if a.startswith("--disable-features=")],
+                         ["--disable-features=msWindowTabManagerPublic,Foo,Bar"])
+        self.assertIn("--mute-audio", cmd)
+        self.assertEqual(cmd[:3], ["msedge.exe", "--headless=new", "--user-data-dir=P"])
+        self.assertEqual(cmd[-1], "about:blank")
 
     def test_every_class_that_starts_an_edge_skips_without_one(self):
         """The repo is public: on a PC with no Edge the browser classes skip, never error."""

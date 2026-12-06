@@ -1,19 +1,21 @@
 """The real-browser gate and the browser tripwire of the dashboard's tests (T349, part 1 of T347).
 
 Why. On 2026-12-05 the suite's headless Edge locked the user's Windows account 13 times. Every Edge
-or Chrome started with a fresh profile (a new temporary `--user-data-dir`) asks Windows, a little
+or Chrome started with a fresh profile (a new temporary profile folder) asks Windows, a little
 after start-up, whether the account's password is blank, by trying a sign-in with an empty one;
 Windows counts each try as a wrong password and locks the account at 10 in 10 minutes (129 failed
-logons that afternoon, all from the suite's browsers; T345). Until T347's proper fix is in and
-proven, no test starts a real browser unless the run asks for it.
+logons that afternoon, all from the suite's browsers; T345). T347's fix is tools/headless.py, which
+seeds each profile with the answer so the browser asks nothing, and guards every launch (T350). Until
+that fix is proven, no test starts a real browser unless the run asks for it; and in a test process
+no browser starts at all except through the helper.
 
 The gate. `@real_browser` goes on a test class (or a test) that starts a real browser: it is skipped
 unless the environment variable SCDASH_BROWSER_TESTS is exactly "1", with REASON as the skip's
 reason. On a class that already has `@unittest.skipUnless(find_edge() ...)` it goes under that
 line, so on a PC without Edge the older reason shows. A base class's gate holds for its subclasses.
 
-The tripwire. Unless SCDASH_BROWSER_TESTS is "1", importing this module wraps these ways of starting
-a program, which then refuse a browser start before any process exists: `subprocess` (all of it,
+The tripwire. Importing this module wraps these ways of starting a program, which then refuse a
+browser start before any process exists, with the gate on or off: `subprocess` (all of it,
 through `Popen._execute_child`), `os.startfile`, `os.system`, and the `os.spawn*`, `os.exec*` and
 `os.posix_spawn*` calls. Refused (`launch_refusal`): a program that is a browser (its file name,
 without a trailing ".exe", in BROWSERS: Edge, Chrome, Chromium, the other Chromium browsers and
@@ -22,12 +24,20 @@ Firefox, which makes the same check; or the path SCDASH_EDGE or CARD_BROWSER nam
 shell=True, or `os.system`) with a word that names a browser or a web address or page, which is how
 the default browser is started (`cmd /c start "" <url>`, `explorer <url>`, `rundll32
 url.dll,FileProtocolHandler <url>`, `Start-Process <url>`, `microsoft-edge:<url>`); and a web address
-or page given to `os.startfile`. Any other program passes whatever its words say (`tasklist /fi
+or page given to `os.startfile`; and a batch file (`.cmd`, `.bat`) with a word that names a browser
+(not a web address: the tests' stand-in `fakebrowser.cmd` is given URLs). Any other program passes
+whatever its words say (`tasklist /fi
 "imagename eq msedge.exe"`, `python -c "x='chrome'"`). The refusal raises BrowserLaunchRefused, a
 RuntimeError and not an OSError, so code that handles a program that cannot be started (`except
 OSError`) does not swallow it, and the test that reached it errors; it is also written to stderr.
 Stand-ins keep working as long as they do not carry a browser's name: the tests' own are
 `fakebrowser.cmd`, `notabrowser.exe` and plain Python processes.
+
+The one start let through (T350 R19): with the gate on (`enabled()`), a start made inside
+tools/headless.py's own launch call, in the same thread: `from_helper()`, which asks the helper's
+`in_launch()`, of this repo's `tools/headless.py` only (`helper()`). With the gate off, nothing is let
+through. So a test with a command line of its own is refused whether browser tests are on or off;
+`test_page_browser.Edge` starts its browser through the helper.
 
 Not covered: a process started without those calls (ctypes `CreateProcessW`, as winutil starts the
 terminal's program; `_winapi.CreateProcess` called directly, as multiprocessing does), and the
@@ -162,7 +172,9 @@ def launch_refusal(args, executable=None, shell=False):
     """The word that makes a launch a browser start, or None. `args` is a command line or a list of
     words, as given to Popen. Refused: the program (`executable`, else the first word) when it is a
     browser (BROWSERS, or the path SCDASH_EDGE or CARD_BROWSER names); and, when the program is a
-    launcher (LAUNCHERS) or `shell` is true, any word that names a browser or a web address or page.
+    launcher (LAUNCHERS) or `shell` is true, any word that names a browser or a web address or page;
+    when it is a batch file (`.cmd`, `.bat`), any word that names a browser (a web address passes: the
+    tests' stand-ins are batch files given URLs).
     Any other program passes, whatever its words say (`tasklist /fi "imagename eq msedge.exe"`,
     `python -c "x='chrome'"`): a Python child carries the tripwire itself."""
     named = _named()
@@ -175,6 +187,13 @@ def launch_refusal(args, executable=None, shell=False):
     program = _text(executable) if executable is not None else first
     if program and _browser_word(program, named):
         return program
+    if not shell and program and program.strip().strip("\"'").lower().endswith((".cmd", ".bat")):
+        words = items[1:] if one is None else _words(one)[2:]     # the batch file's words, after its name
+        for item in words:
+            for word in _words(item):
+                if _browser_word(word, named):
+                    return word
+        return None
     if shell or (program and _stem(program) in LAUNCHERS):
         for item in items:
             for word in _words(item):
@@ -210,6 +229,54 @@ def _os_refusal(kind, args, kw):
     return launch_refusal(flat)
 
 
+# ---------------------------------------------------------------- the one start let through (R19)
+
+HELPER = HERE.parent.parent / "tools" / "headless.py"
+
+
+def _same_file(a, b):
+    try:
+        return _norm(str(Path(a).resolve())) == _norm(str(Path(b).resolve()))
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def helper():
+    """This repo's tools/headless.py as a module: the `headless` already imported when it is that file,
+    else loaded from <repo>/tools under that name. None when a `headless` from another file is loaded
+    or the helper cannot be loaded (then nothing is let through)."""
+    mod = sys.modules.get("headless")
+    if mod is not None:
+        return mod if _same_file(getattr(mod, "__file__", None) or "", HELPER) else None
+    import importlib.util
+    mod = None
+    try:
+        spec = importlib.util.spec_from_file_location("headless", HELPER)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["headless"] = mod
+        spec.loader.exec_module(mod)
+        return mod
+    except Exception:                                      # noqa: BLE001 - no helper: nothing is let through
+        if mod is not None and sys.modules.get("headless") is mod:
+            sys.modules.pop("headless", None)
+        return None
+
+
+def from_helper():
+    """True only while this thread is inside the helper's own Popen / run call (`headless.in_launch()`)."""
+    try:
+        mod = helper()
+        return mod is not None and mod.in_launch() is True
+    except Exception:                                      # noqa: BLE001
+        return False
+
+
+def let_through():
+    """A browser start the tripwire found is let through only when the gate is on and it comes from the
+    helper's own launch (R19); with the gate off, never."""
+    return enabled() and from_helper()
+
+
 # ---------------------------------------------------------------- the tripwire
 
 def _note(what, hit):
@@ -229,10 +296,16 @@ def refuse(what, hit):
     """Writes the refusal down (the run's file, and stderr, so a plain unittest run shows one a child
     swallowed), then raises BrowserLaunchRefused."""
     _note(what, hit)
-    text = ("refused to start a browser (%s, through %s): real-browser tests are off until T347's fix is in and "
-            "proven, because a test browser tries a blank-password Windows sign-in and those locked the account "
-            "(T345). A test that starts a real browser on purpose carries @browser_gate.real_browser; a stand-in "
-            "must not carry a browser's name. SCDASH_BROWSER_TESTS=1 turns real-browser tests on." % (hit, what))
+    if enabled():
+        text = ("refused to start a browser (%s, through %s): in a test process a browser starts only through "
+                "tools/headless.py (headless.start / headless.run, or test_page_browser.Edge, which uses it), which "
+                "seeds the profile so the browser tries no blank-password Windows sign-in; those locked the account "
+                "(T345, T347). A stand-in must not carry a browser's name." % (hit, what))
+    else:
+        text = ("refused to start a browser (%s, through %s): real-browser tests are off until T347's fix is in and "
+                "proven, because a test browser tries a blank-password Windows sign-in and those locked the account "
+                "(T345). A test that starts a real browser on purpose carries @browser_gate.real_browser; a stand-in "
+                "must not carry a browser's name. SCDASH_BROWSER_TESTS=1 turns real-browser tests on." % (hit, what))
     try:
         sys.stderr.write("[browser_gate, pid %d] %s\n" % (os.getpid(), text))
         sys.stderr.flush()
@@ -248,7 +321,7 @@ def guard(fn, what, kind):
     @functools.wraps(fn)
     def guarded(*args, **kw):
         hit = _os_refusal(kind, args, kw)
-        if hit:
+        if hit and not let_through():
             refuse(what, hit)
         return getattr(guarded, MARK)(*args, **kw)
     setattr(guarded, MARK, fn)
@@ -260,14 +333,21 @@ def _guard_execute_child(original):
     """Popen._execute_child(self, args, executable, preexec_fn, close_fds, pass_fds, cwd, env,
     startupinfo, creationflags, shell, ...): the one place every subprocess call goes through, on
     every platform, with `args` and `executable` as given to Popen. Args that are neither a string
-    nor a path (a generator, a map) are read into a list once, checked, and that list is passed on."""
+    nor a path (a generator, a map) are read into a list once, checked, and that list is passed on.
+    `shell` is found by its place in `original`'s signature and read as true or false (`shell=1` too)."""
+    import inspect
+    try:
+        at = list(inspect.signature(original).parameters).index("shell") - 3     # after self, args, executable
+    except (TypeError, ValueError):
+        at = 7                                             # its place in CPython 3.8 to 3.14, Windows and POSIX
+
     @functools.wraps(original)
     def _execute_child(self, args, executable, *rest, **kw):
         if _text(args) is None:
             args = list(args)
-        shell = rest[7] if len(rest) > 7 and isinstance(rest[7], bool) else bool(kw.get("shell"))
+        shell = bool(rest[at]) if 0 <= at < len(rest) else bool(kw.get("shell"))
         hit = launch_refusal(args, executable, shell)
-        if hit:
+        if hit and not let_through():
             refuse("subprocess", hit)
         return original(self, args, executable, *rest, **kw)
     setattr(_execute_child, MARK, original)
@@ -281,10 +361,8 @@ def armed():
 
 
 def install():
-    """Arms the tripwire in this process and its Python children, unless enabled(). Safe to call
-    again. Returns True when it is armed."""
-    if enabled():
-        return False
+    """Arms the tripwire in this process and its Python children, with the gate on or off (with it on,
+    the helper's own starts are let through, R19). Safe to call again. Returns True when it is armed."""
     import subprocess
     if not hasattr(subprocess.Popen._execute_child, MARK):
         subprocess.Popen._execute_child = _guard_execute_child(subprocess.Popen._execute_child)
@@ -316,7 +394,8 @@ def refusals(path):
 def status():
     """One line for a run's console: whether real-browser tests run, and whether the tripwire is armed."""
     if enabled():
-        return "[browser tests: ON (%s=1): real browsers start, and no tripwire is armed]" % VAR
+        return ("[browser tests: ON (%s=1): real browsers start only through tools/headless.py; any other browser "
+                "start from a test process is refused]" % VAR)
     return ("[browser tests: off (%s is not 1; T347): they skip, and a browser start from any test process is "
             "refused]" % VAR)
 

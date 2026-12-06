@@ -479,14 +479,18 @@ whole suite, through `tests/run_parallel.py`, before any stage or fix round goes
 locked the user's Windows account 13 times: each headless Edge starts with a fresh profile, which
 tries a blank-password Windows sign-in (T345). So every test class that starts a real Edge carries
 `@browser_gate.real_browser` (`tests/browser_gate.py`) and skips unless `SCDASH_BROWSER_TESTS=1`;
-leave it unset until T347's fix is in and proven. While it is not 1, the same module's tripwire
-wraps `subprocess`, `os.startfile`, `os.system` and the `os.spawn*` / `exec*` calls, and they refuse
-a browser start before a process exists (`BrowserLaunchRefused`, a `RuntimeError`, also said on
+leave it unset until T347's fix is in and proven. The same module's tripwire, armed with the
+gate on or off, wraps `subprocess`, `os.startfile`, `os.system` and the `os.spawn*` / `exec*` calls,
+and they refuse a browser start before a process exists (`BrowserLaunchRefused`, a `RuntimeError`, also said on
 stderr): a program that is a browser (`browser_gate.BROWSERS`: msedge, chrome, chromium, ..., or the
 path in `SCDASH_EDGE` or `CARD_BROWSER`); a launcher (cmd and its `start`, PowerShell, explorer,
 rundll32, a shell, or shell=True) whose words name a browser or a web address or page, the default
-browser's routes; and a web address or page handed to `os.startfile`. Other programs pass whatever
-their words say. Not covered: a process started through ctypes `CreateProcessW` or
+browser's routes; a batch file (`.cmd`, `.bat`) whose words name a browser (a web address passes:
+the stand-ins are batch files given URLs); and a web address or page handed to `os.startfile`. Other
+programs pass whatever their words say. With the gate on, the one start let through is one made
+inside `tools/headless.py`'s own launch call, in that thread (`browser_gate.from_helper()`, which asks
+the repo's own helper's `in_launch()`; T350 R19); with it off, none. So a test with a browser command
+line of its own is refused whether browser tests are on or off. Not covered: a process started through ctypes `CreateProcessW` or
 `_winapi.CreateProcess` directly, a child started with -I, -E or -S, a Python with a `._pth` file, a
 child given an environment without `PYTHONPATH`, and children that are not Python. It is loaded in
 the test process by `scdash_testlib`'s import (every test file loads it, directly or through a helper,
@@ -499,7 +503,38 @@ starts), prints whether browser tests are on, and fails the run when the run fol
 `test_browser_gate` fails; a real browser started another way (a module-level helper, `setUpModule`,
 a direct `Popen` of `find_edge()`'s path) is not found by that check, and the tripwire refuses it at
 run time, as an error. A stand-in browser must not carry a browser's name. Capture scripts that use the test pages' `Edge` (`screenshots/capture.py`) import
-`scdash_testlib`, so they refuse too until the variable is 1. Measured with the gate on its default
+`scdash_testlib`, so they refuse too until the variable is 1.
+
+**Every test browser starts through `tools/headless.py` (T350, stage S).** `test_page_browser.Edge`
+makes its profile with `headless.new_profile("scdash-edge-")`, starts Edge with `headless.start`
+(the class's own switches as `args`; `Edge.command` returns `headless.command(...)`, the helper's
+shared part first: `--headless=new`, the profile, `--disable-gpu`, `--no-first-run`,
+`--no-default-browser-check`, one merged `--disable-features` that always holds
+`msWindowTabManagerPublic`), and its `_end` calls `headless.ended()` last, after the browser is gone
+and the profile removed, which raises when the guard finds a failed sign-in. The helper seeds each
+profile's `Local State` with an answer to the browser's blank-password question, dated 2100, before
+every launch, reads it back and starts nothing when it does not hold, so the browser makes no
+Windows sign-in. Its guard, on Windows: no browser starts unless the account's bad-password count
+(read with `NetUserGetInfo`, never a sign-in) is 0; a count that moves off 0, or a locked account,
+writes the latch `TRIPPED.json` in `%LOCALAPPDATA%\scdash\testbrowser\` (`SCDASH_TESTBROWSER_STATE`
+moves it; tests point it at a temp folder), which stops every later launch from every process until
+a person removes it, on the user's word; and a browser started without a proof made in the last ten
+minutes is the canary: it runs alone under a machine-wide lock for ten seconds, the count read every
+half second, so the first browser class of a run waits ten seconds. `python tools/headless.py status`
+prints the count, the latch, the last count read and the proof, and starts and writes nothing.
+`tools/headless.py prove` is run only by the stage that owns the proof (T350 stage P), never by a
+crew member otherwise. Every test that drives `Edge` or the helper with a stand-in (`EdgeHarness`,
+`tools/test_gameplan.py`, `tools/test_headless_scan.py`, `test_run_parallel.Guard`) uses a fake account
+read, a temp state folder and no canary hold (R14). `test_headless_browser.py` (a gated browser class)
+asks a real test browser over DevTools whether GPU compositing is off, whether its profile's
+`Local State` holds the seed or an answer the browser wrote back over it (blank false, a real date
+not in the future: the browser's check writes its own value, and that write-back is part of a pass,
+plan T350 §4 and §9), and whether the count stayed put. With browser tests on, `run_parallel.py` prints the
+guard's state before the first unit and the count before and after in its summary; a latch at the end
+fails the run, and its last lines say to stop all browser work, tell the lead and leave the latch.
+Browser tests stay off by default until the helper is proven (T347).
+
+Measured with the gate on its default
 [seen 2026-12-05, T349, the game running]: the whole suite in about 2.6 min at -j 10, 267 tests
 skipped by the gate, no browser process from the run, the account's bad-password counter unchanged.
 
@@ -507,7 +542,7 @@ skipped by the gate, no browser process from the run, the account's bad-password
 refused list is the default, said on stderr so `--json` stays JSON. `timeline` and `replay` find the game's LIVE folder in the order every command uses (T222; one function, `config.live_folder`, since T248): `--live`, else `live` in `dashboard/data/config.json`, else `SCDASH_LIVE`, else the repo's place in the game install. `--live ""` skips config.json's `live`; an empty `live` in config.json counts as unset. A `live` the file holds and `load_settings` refuses, and a config.json that cannot be read, are said on stderr in the words `run` logs (`config: <note>`), once each (`timeline` of a log leaves the unreadable file to its joystick read). A log path given to either wins. Before T222 both skipped config.json (review T219). Also since T222 (review T236 N2): a plain `timeline` reads the joystick list before the LIVE folder (so its notes come first, and before a "LIVE folder unknown"); both "LIVE folder unknown" texts now also name `"live"` in dashboard/data/config.json; and `timeline --list` never reads the joystick list (it never did).
 
 **The parallel runner** (`tests/run_parallel.py`, standard library only, not named `test_*`, so
-`discover` never runs it; its own tests are `tests/test_run_parallel.py`, 17, about 30 s; built by
+`discover` never runs it; its own tests are `tests/test_run_parallel.py`, 23, about 30 s; built by
 T113, its review's findings 1 and 2 fixed by T141):
 
 - **Units.** Each test file runs as its own `python -m unittest discover -s dashboard/tests -p
@@ -544,8 +579,9 @@ T113, its review's findings 1 and 2 fixed by T141):
   1, a run with 13 units cut at their limit added 1 more, and with the switch two page runs and two
   such cuts (28 browsers killed) added 0. Every test Edge starts with
   `--disable-features=msWindowTabManagerPublic` (`test_page_browser.Edge.NO_SHELL_TABS`) and
-  registers nothing; `EdgeTabsStayOutOfAltTab` reads Edge's own log for it. `tools/gameplan.py`'s
-  screenshots start headless Edge without the switch (another session's file; noted to it).
+  registers nothing; `EdgeTabsStayOutOfAltTab` reads Edge's own log for it. Since T350 the switch
+  comes from `tools/headless.py`, which puts it on every browser it starts: the tests' Edge,
+  `tools/gameplan.py`'s screenshots and the cards' renders.
 
 `--list` reads only each file's first 4 KB and last 64 KB (`<SystemQuit>` was always in the last
 714 bytes), so it lists all 409 backups in about 0.2 s. A `PSOCacheGen ...log` is skipped by name:

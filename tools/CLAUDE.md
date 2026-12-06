@@ -146,6 +146,27 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     rule; its `CatalogRows` tests both.
   - The rounding helpers (`rnd`, `r1`) round half-to-even on purpose, to reproduce the original
     geometry exactly. Read [`../CLAUDE.md` §8.4](../CLAUDE.md) before changing the render code.
+- **`headless.py` is the one place a headless Edge or Chrome is started** (T350, part 2 of T347).
+  Why: on 2026-12-05 the dashboard's test browsers, each on a fresh profile folder, tried
+  blank-password Windows sign-ins and locked the user's account 13 times. `headless.start` (a browser
+  that stays up, for DevTools) and `headless.run` (one that runs to its exit: `--screenshot`,
+  `--dump-dom`) seed the profile's `Local State` with an answer dated 2100 before every launch, read
+  it back (`NotSeeded`, nothing started, when it does not hold) and build the command line themselves
+  (`headless.command`: `--headless=new`, the profile, `--disable-gpu`, one merged `--disable-features`
+  that always holds `msWindowTabManagerPublic`; a caller's arg that restates or undoes that part is a
+  `ValueError`). Callers hand over only their own switches. On Windows a guard reads the account's
+  bad-password count (`NetUserGetInfo`, never a sign-in): nothing starts unless it is 0, a move off 0
+  writes the latch `TRIPPED.json` in `%LOCALAPPDATA%\scdash\testbrowser\` that stops every launch
+  until a person removes it on the user's word, and a first start without a recent proof is a
+  ten-second canary under a machine-wide lock. `python tools/headless.py status` prints the guard's
+  state and starts and writes nothing; `prove` is run only by the stage that owns the proof (T350
+  stage P). Its users: `regen_cards.render_png`, `gameplan.py shots`, and the dashboard's
+  `test_page_browser.Edge`. Tests: `python tools/test_headless.py` (the helper, no real browser) and
+  `python tools/test_headless_scan.py` (no tracked `.py` file but the helper and `test_*.py` holds
+  `--headless`, nor `--user-data-dir` outside those and `dashboard/scdash/window.py`; and
+  `render_png` goes through `headless.run`). A test that drives the helper with a stand-in patches
+  `headless.ACCOUNT_READER` (count 0), points `SCDASH_TESTBROWSER_STATE` at a temp folder and sets
+  `headless.CANARY_S` to 0, so the real account and state folder are never touched.
 - **`scbot.py` is the SCBOT crew guard** ([`../prompts/CLAUDE.md`](../prompts/CLAUDE.md)):
   the script Claude Code's hooks run (`hook`), the work queue (`queue`), and `install` /
   `uninstall` / `check` / `status` / `meter` / `crew` / `close`. Standard library only.
@@ -221,8 +242,10 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     the page, each section at its own full height with the folds as the page opens them: a first
     headless run per width reads every section's height from a copy of the page in a temporary folder
     (`measure_page`, `<base>` on the page's folder), and each window is that height plus 40 px, up to
-    32,000 (headless Edge runs with `--disable-features=msWindowTabManagerPublic`, so no dead page is left in
-    the Alt+Tab list, as in the dashboard's tests since T114; the tallest window headless Edge was seen to draw whole; a taller section is cut and its
+    32,000 (every run goes through `headless.run` on one profile folder from `headless.new_profile`, which
+    the helper seeds again before each run; the helper's command line keeps the pages out of the Alt+Tab
+    list, as in the dashboard's tests since T114, and a stop by its guard is said and exits 1; 32,000 is the
+    tallest window headless Edge was seen to draw whole; a taller section is cut and its
     line says so). A section whose height could not be read gets the old fixed window, and the run
     says so. `--page`, `--state`, `--plan-out`, `--history`, `--ref`, `--rig`, `--dashboard`, `--prices`, `--blueprints`, `--manifest` (refresh) and
     `--out` move any path; `shots --widths 3840,1080` replaces the two widths (the knowledge-base build used `--page gameplan/index.new.html`).

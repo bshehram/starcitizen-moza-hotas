@@ -20,11 +20,36 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 FIXTURE = HERE / "gameplan_fixture"
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))      # gameplan.py imports tools/headless.py from there (T350)
+import headless  # noqa: E402
 TOOL = Path(os.environ.get("GAMEPLAN_TOOL") or HERE / "gameplan.py")
 spec = importlib.util.spec_from_file_location("gameplan_under_test", TOOL)
 gp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gp)
 DASHBOARD = HERE.parent / "dashboard"
+
+
+class QuietGuard:
+    """tools/headless.py with a fake account read (count 0), a state folder of the test's own and no canary hold, so a
+    launch here reaches only the stand-in and the real account and state folder are never read (R14 of T350)."""
+
+    def __init__(self, reader=None):
+        self.reader = reader or (lambda: {"bad": 0, "locked": False, "age_s": 1000})
+
+    def __enter__(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="gameplan-guard-")
+        self.patches = [mock.patch.dict(os.environ, {headless.STATE_ENV: self.tmp.name}),
+                        mock.patch.object(headless, "ACCOUNT_READER", self.reader),
+                        mock.patch.object(headless, "CANARY_S", 0.0)]
+        for p in self.patches:
+            p.start()
+        return self
+
+    def __exit__(self, *exc):
+        for p in reversed(self.patches):
+            p.stop()
+        self.tmp.cleanup()
 
 
 def tree_hash(folder):
@@ -367,8 +392,8 @@ class TestShots(unittest.TestCase):
         self.assertIn("01-now-1000", names)
         self.assertIn("99-now-3840", names)
         self.assertEqual(len([n for n in names if n.endswith("-1920")]), 10)     # the fixture's ten sections (C3 added Blueprints)
-        cmd = gp.shot_command("edge", "/tmp/p", FIXTURE / "page.html", "/tmp/x.png", "&only=now", 1920, 2600, "dark")
-        self.assertIn("--headless=new", cmd)
+        cmd = gp.shot_command(FIXTURE / "page.html", "/tmp/x.png", "&only=now", 1920, 2600, "dark")
+        self.assertIn("--headless=new", headless.command("edge", "/tmp/p", cmd))     # the helper adds the shared part
         self.assertTrue(cmd[-1].endswith("?theme=dark&only=now"), cmd[-1])
         self.assertNotIn("#", cmd[-1])                        # a fragment gave blank shots
 
@@ -395,7 +420,7 @@ class TestShots(unittest.TestCase):
         self.assertEqual(gp.heights_from_dom(dom), {"now": 3402, "rules": 5093})
         self.assertEqual(gp.heights_from_dom("<html><body>"), {})
         self.assertEqual(gp.heights_from_dom('<html data-gp-heights="{broken">'), {})
-        cmd = gp.measure_command("edge", "/tmp/p", FIXTURE / "page.html", 1000)
+        cmd = gp.measure_command(FIXTURE / "page.html", 1000)
         self.assertIn("--dump-dom", cmd)
         self.assertIn("--window-size=1000,1200", cmd)
 
@@ -1254,18 +1279,28 @@ class TestPortable(unittest.TestCase):
 
     def test_shots_run_below_normal_with_no_window(self):
         page = FIXTURE / "page.html"
-        seen = []
+        seen, lines = [], []
 
         def run(cmd, **kw):
+            lines.append((list(cmd), headless.seed_ok(next(a for a in cmd if a.startswith("--user-data-dir="))[16:])[0]))
             seen.append((cmd[-1].split("?")[0].rsplit("/", 1)[-1], kw.get("creationflags"),
                          next(a for a in cmd if a.startswith("--window-size="))))
             if "--dump-dom" in cmd:                         # the measuring run: a copy of the page, never the page
                 return mock.Mock(stdout=b'<html data-gp-heights="{&quot;now&quot;:5000}">')
             Path(next(a for a in cmd if a.startswith("--screenshot=")).split("=", 1)[1]).write_bytes(b"png")
         with tempfile.TemporaryDirectory() as d, mock.patch.object(gp, "find_browser", return_value="edge"), \
-                mock.patch.object(gp.subprocess, "run", side_effect=run):
+                mock.patch.object(gp.subprocess, "run", side_effect=run), QuietGuard():
             rc = gp.shots(gp.Paths(page=page), d, ("00-top", "01-now-1920"), out=lambda line: None)
         self.assertEqual(rc, 0)
+        # Every run went through tools/headless.py (T350): its shared part, one profile folder, seeded at each run.
+        profiles = {next(a for a in cmd if a.startswith("--user-data-dir=")) for cmd, _ in lines}
+        self.assertEqual(len(profiles), 1)
+        self.assertIn("gameplan-shots-", profiles.pop())
+        for cmd, seeded in lines:
+            self.assertEqual(cmd[:2], ["edge", "--headless=new"])
+            self.assertIn("--disable-gpu", cmd)
+            self.assertIn("--disable-features=msWindowTabManagerPublic", cmd)
+            self.assertTrue(seeded or not headless._WINDOWS, "the profile held the seed at the launch")
         self.assertEqual({f for _, f, _ in seen}, {(gp.BELOW_NORMAL | gp.NO_WINDOW) if os.name == "nt" else 0})
         self.assertEqual([u for u, _, _ in seen], ["measure.html", "measure.html", "page.html", "page.html", "page.html", "page.html"])
         self.assertEqual(seen[-1][2], f"--window-size=1920,{5000 + gp.SHOT_PAD}")    # Now at its own measured height
@@ -2945,12 +2980,34 @@ class TestEdgeLeavesNoTabEntry(unittest.TestCase):
     """Every headless Edge the tool starts carries the switch that keeps its page out of Windows' Alt+Tab list."""
 
     def test_every_command_line_has_the_switch(self):
-        lines = [gp.measure_command("edge", "/tmp/p", FIXTURE / "page.html", 1920),
-                 gp.shot_command("edge", "/tmp/p", FIXTURE / "page.html", "/tmp/x.png", "&only=now", 1920, 2600, "dark")]
+        """The tool builds no command line of its own (T350): it hands its switches to tools/headless.py, which adds
+        the shared part with the switch (and refuses one that restates it)."""
+        lines = [gp.measure_command(FIXTURE / "page.html", 1920),
+                 gp.shot_command(FIXTURE / "page.html", "/tmp/x.png", "&only=now", 1920, 2600, "dark")]
         for cmd in lines:
-            self.assertIn("--disable-features=msWindowTabManagerPublic", cmd)
+            self.assertIn("--disable-features=msWindowTabManagerPublic", headless.command("edge", "/tmp/p", cmd))
         src = TOOL.read_text(encoding="utf-8")
-        self.assertEqual(src.count("--headless"), len(lines), "a command line that starts Edge is not tested here")
+        for switch in ("--headless", "--user-data-dir", "--disable-features", "--disable-gpu"):
+            self.assertNotIn(switch, src, "a command line of the tool's own: start the browser through tools/headless.py")
+        self.assertEqual(src.count("headless.run("), 2, "the measuring run and the shots")
+
+    def test_a_guard_that_stops_the_shots_is_said_and_starts_nothing(self):
+        said, made, real = [], [], tempfile.mkdtemp
+
+        def mkdtemp(*a, **kw):
+            made.append(Path(real(*a, **kw)))
+            return str(made[-1])
+        with tempfile.TemporaryDirectory() as d, QuietGuard(reader=lambda: None), \
+                mock.patch.object(gp, "find_browser", return_value="edge"), \
+                mock.patch.object(gp.subprocess, "run", side_effect=AssertionError("a browser was started")), \
+                mock.patch.object(gp.tempfile, "mkdtemp", side_effect=mkdtemp):
+            rc = gp.shots(gp.Paths(page=FIXTURE / "page.html"), d, (), out=said.append)
+        if not headless._WINDOWS:
+            self.skipTest("the guard exists only on Windows")
+        self.assertEqual(rc, 1)
+        self.assertTrue(any("stopped by the browser guard" in s and "GuardUnavailable" in s for s in said), said)
+        self.assertEqual(sorted(p.name.split("-")[1] for p in made), ["measure", "shots"])   # gameplan-shots-: new_profile's
+        self.assertEqual([p for p in made if p.exists()], [], "the profile and the copy were removed")
 
 
 class TestShotWidths(unittest.TestCase):
