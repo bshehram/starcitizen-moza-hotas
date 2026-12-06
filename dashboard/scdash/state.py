@@ -330,7 +330,8 @@ class State:
         self._landing = None
         # PLAN T277 §4.9 (round 4): was the landing id held now (`_landing`) set, by the line that
         # last changed it to a non-zero value, while the session was in the game world and no
-        # incident was open? False while no landing is held (None or "0") and after a reset.
+        # incident was open? False while no landing is held (None or "0"), after a reset, and from
+        # a respawn until the next such line (round 5d, NP-R60).
         self._landed_in_play = False
         self._last_disconnect = None
         self._storage_seen = {}
@@ -942,7 +943,8 @@ class State:
         # Not one: a docked location that follows a docked, unleft location of the same place
         # key (a new code of it, the storage screen), and a landing made outside play (a log-in at
         # a station and a re-join after the menu write theirs before `Spawned!`) or while an
-        # incident was open (a respawn's place), or one never seen (a log fragment).
+        # incident was open (a respawn's place), or one never seen (a log fragment), or one a
+        # respawn came after (round 5d, NP-R60: `_respawn` ends its standing).
         arrival = docked and self._landed_in_play and not (
             loc and loc["docked"] and loc["left"] is None
             and self.names.place(loc["code"]) == self.names.place(code))
@@ -972,7 +974,8 @@ class State:
         # moment against the id held before it. The time of the line that later names the place
         # decides nothing: at a first log-in it can come a minute into play [seen: run_a.log
         # line 35]. A line that leaves the id as it was (a walk between zones, a re-join or a
-        # respawn at the same station) changes nothing.
+        # respawn at the same station) changes nothing. Made in play also means no respawn came
+        # after that line: `_respawn` sets the mark False (round 5d, NP-R60).
         if not ev.landing_to or ev.landing_to == "0":
             self._landed_in_play = False
         elif ev.landing_to != self._landing:
@@ -1005,9 +1008,9 @@ class State:
         the stay that `_arrive` found to be one (`arrival`, a landing made in play), and None while
         the stay has none, so a log-in at a station, a re-join after the menu and a respawn leave
         it None. The stay ends (None) when the location is left, the user leaves the world
-        (`apply`) or at every respawn (`_respawn`, which starts a new one where it put the user);
-        a new key starts a new one here. So leaving and docking again at the same code starts a new
-        stay with a new `docked_t`."""
+        (`apply`) or at every respawn (`_respawn`, which starts a new one where it put the user, at
+        the respawn's own time: round 5d, NP-R59); a new key starts a new one here. So leaving and
+        docking again at the same code starts a new stay with a new `docked_t`."""
         loc = self.location
         if loc is None:
             return
@@ -1514,10 +1517,17 @@ class State:
         if loc is not None and loc["t"] < since:
             self.location = None
         # PLAN T277 §4.9 (round 4): every respawn ends the stay. The user was put somewhere, did
-        # not land there: a new stay starts at the place kept, with no arrival, else none.
+        # not land there: a new stay starts at the place kept, with no arrival, else none. Round 5d
+        # (T321, NP-R59): it starts at this `Spawned!` line's time, not at the kept location's (a
+        # line from before the respawn), so nothing logged before a respawn falls inside the stay
+        # after it.
         loc = self.location
-        self.stay = {"place": self.names.place(loc["code"]), "t": loc["t"], "docked_t": None} \
+        self.stay = {"place": self.names.place(loc["code"]), "t": ev.t, "docked_t": None} \
             if loc is not None and loc["left"] is None else None
+        # Round 5d (NP-R60): the respawn ends the landing's standing with the stay, whether a
+        # location was kept or not: until a new landing in play, a location set anew (a walk
+        # between zones at the same landing id, after a respawn that forgot the place) is no arrival.
+        self._landed_in_play = False
         return MAJOR, "Respawned"
 
     def _on_medical_bed(self, ev):

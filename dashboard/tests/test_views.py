@@ -1090,6 +1090,17 @@ class Stop:
     def undock(self, landing="7"):
         return self.ev(E.InventoryLocation, landing_from=landing, landing_to="0", location_from="1", location_to="0")
 
+    def walk(self, landing="7"):
+        """A walk between zones: the landing id stays, the zone changes."""
+        return self.ev(E.InventoryLocation, landing_from=landing, landing_to=landing, location_from="1", location_to="2")
+
+    def server_change(self, dt=1.0):
+        """A change of server in game: `<Join PU>` then `Spawned!` while in the game world, no
+        downing line (a respawn with no incident). The join comes `dt` after the last event and
+        `Spawned!` 0.5 s after the join. With no incident the respawn keeps a location whose time is
+        at most 5 s before `Spawned!` (`State._respawn`): the test asserts which it was."""
+        return self.ev(E.JoinServer, dt, shard="y").ev(E.Spawned, 0.5)
+
     def jump(self, code, vid="2"):
         """The carrier's quantum jump: a target, then its arrival (an undocked location)."""
         self.ev(E.QuantumTarget, vehicle_class="ANVL_Liberator", vehicle_id=vid, code=code)
@@ -1223,6 +1234,52 @@ class SoldHereTest(StationCase):
         s = Stop().sell()                                          # the log names no place
         self.assertIsNone(s.st.location)
         self.assertRule(s, "else")
+
+    # Round 5d (T321, NP-R59 and NP-R60): a respawn ends the stay, and nothing from before it counts
+    # after it. A change of server in game is a respawn with no incident.
+
+    def assertKeptAndInside(self, s):
+        """The premise of the cases where the respawn kept the location: still docked at ARC-L1, a
+        stay there, and the sale inside its fifteen minutes (so only the stay's start keeps it out)."""
+        self.assertEqual(s.st.location["code"], "RR_ARC_L1", "the location is kept")
+        self.assertEqual(s.st.stay["place"], "arc-l1")
+        self.assertLess(s.t - s.sale_t(), rules.SALE_HOLD_S, "the sale is inside its fifteen minutes")
+
+    def test_a_sale_then_a_server_change_that_keeps_the_location_is_now(self):
+        """K1 and K4 (review probe7's R3): docked, a sale, a change of server within 5 s of the last
+        location line. The sale was made before the respawn: Now. A new sale after it: Selling."""
+        s = Stop().dock("RR_ARC_L1").sell().server_change()
+        self.assertKeptAndInside(s)
+        self.assertRule(s, "else")
+        self.assertRule(s.until(s.t + 60).sell(), "sold_here")
+
+    def test_a_sale_just_after_a_walk_between_zones_then_a_server_change_is_now(self):
+        """K1b: docked 300 s, a walk between zones (it moves the location's time), a sale 2 s later,
+        then a change of server inside the 5 s: Now."""
+        s = Stop().dock("RR_ARC_L1")
+        s.until(s.t + 300).walk().sell().server_change()
+        self.assertKeptAndInside(s)
+        self.assertRule(s, "else")
+
+    def test_a_sale_then_a_server_change_that_forgets_the_location(self):
+        """K1c, K4c and K4d: a change of server more than 5 s after the last location line forgets the
+        location: Now, and a sale then (no stay) is Now too. A walk between zones at the same landing
+        id sets the location anew with no arrival (NP-R60); a sale after it: Selling."""
+        s = Stop().dock("RR_ARC_L1").sell().server_change(10.0)
+        self.assertIsNone(s.st.location, "the location is forgotten")
+        self.assertRule(s, "else")
+        self.assertRule(s.until(s.t + 60).sell(), "else")
+        s.walk()
+        self.assertIsNone(s.st.stay["docked_t"], "a walk after a respawn is no arrival")
+        self.assertRule(s, "else")
+        self.assertRule(s.sell(), "sold_here")
+
+    def test_a_sale_a_death_and_a_respawn_there_is_now_and_a_new_sale_is_selling(self):
+        """K3: the sale, a death, a respawn at the same station (its place written): Now. A new sale
+        there: Selling."""
+        s = Stop().dock("RR_ARC_L1").sell().respawn("7", "RR_ARC_L1")
+        self.assertRule(s, "else")
+        self.assertRule(s.until(s.t + 30).sell(), "sold_here")
 
 
 class RefineryHereTest(StationCase):
@@ -1407,6 +1464,43 @@ class RefineryHereTest(StationCase):
         self.assertRule(s, "refinery_here")
         s.respawn("7", "RR_ARC_L1")
         self.assertEqual(s.st.stay["place"], "arc-l1")
+        self.assertIsNone(s.st.stay["docked_t"])
+        self.assertRule(s, "else")
+
+    # Round 5d (T321, NP-R60): a respawn ends the landing's standing, so a location set anew after it
+    # without a new landing is no arrival.
+
+    def gone_quiet(self):
+        """Mined, docked on foot (Refinery), then 1,300 s on: Refinery's 1,200 s are over."""
+        s = self.mined_and_docked().up()
+        self.assertRule(s, "refinery_here")
+        self.assertRule(s.until(s.t + 1300), "else")
+        return s
+
+    def test_after_a_death_with_no_place_line_a_walk_between_zones_does_not_bring_refinery(self):
+        """K5: a death whose respawn wrote no place line (the location is forgotten), then a walk
+        between zones at the same landing id: no arrival, Now."""
+        s = self.gone_quiet().ev(E.Incapacitated, 5.0).ev(E.Spawned, 18.0)
+        self.assertIsNone(s.st.location, "the location is forgotten")
+        s.walk()
+        self.assertIsNone(s.st.stay["docked_t"], "a walk after a respawn is no arrival")
+        self.assertRule(s, "else")
+
+    def test_after_a_server_change_with_no_place_line_a_walk_between_zones_does_not_bring_refinery(self):
+        """K6: K5 with a change of server in game in place of the death."""
+        s = self.gone_quiet().server_change()
+        self.assertIsNone(s.st.location, "the location is forgotten")
+        s.walk()
+        self.assertIsNone(s.st.stay["docked_t"], "a walk after a respawn is no arrival")
+        self.assertRule(s, "else")
+
+    def test_refinery_showing_then_a_server_change_is_now(self):
+        """K7: mined, docked on foot (Refinery), a change of server inside the 5 s (the location
+        kept): a respawn's stay has no arrival, Now."""
+        s = self.mined_and_docked().up()
+        self.assertRule(s, "refinery_here")
+        s.server_change()
+        self.assertEqual(s.st.location["code"], "RR_ARC_L1", "the location is kept")
         self.assertIsNone(s.st.stay["docked_t"])
         self.assertRule(s, "else")
 

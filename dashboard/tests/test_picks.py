@@ -1,5 +1,6 @@
 """The user's picks in the board (PLAN T277 stage P1 and its fix round, requirements NP-R3 to R7,
-NP-R34 and NP-R40): the stored block read with bounds, the payload's `picks` block, `showing`, the
+NP-R34 and NP-R40, and round 5d's NP-R59 and NP-R60): the stored block read with bounds, the
+payload's `picks` block, `showing`, the
 place pick's drop rule with its six named tests and round 4's four (a log-in, a return from the
 menu, a respawn: no arrival), `state.stay` (its arrival and its ends), `effective_place`'s five
 orders, and the purity of the build. The routes, the user block across the service and `hints` in
@@ -556,12 +557,65 @@ class StayTest(unittest.TestCase):
     # NP-R34 (round 4): every respawn ends the stay; so does leaving the world.
 
     def test_a_respawn_where_the_user_died_docked_and_woke_at_the_same_place_starts_a_new_stay(self):
+        """NP-R59 (round 5d, T321): the new stay starts at the respawn's own `Spawned!` line, not at
+        the kept location's time (its landing line, before `Spawned!`)."""
         log = Log().dock("RR_ARC_L1")
         self.assertIsNotNone(log.st.stay["docked_t"])
-        log.respawn(landing="7", code="RR_ARC_L1", named_before=False)
+        spawned = []
+        log.respawn(landing="7", code="RR_ARC_L1", named_before=False,
+                    each=lambda step: spawned.append(log.t) if step == "Spawned!" else None)
         t_landing = log.st.location["t"]
         self.assertGreater(t_landing, log.st.deaths[-1]["t"], "the place was set after the incident")
-        self.assertEqual(log.st.stay, {"place": "arc-l1", "t": t_landing, "docked_t": None})
+        self.assertEqual(log.st.stay, {"place": "arc-l1", "t": spawned[0], "docked_t": None})
+        self.assertGreater(log.st.stay["t"], log.st.location["t"])
+
+    def test_a_respawn_with_no_incident_starts_its_stay_at_its_spawned_line(self):
+        """NP-R59: a change of server in game (`<Join PU>`, then `Spawned!`, no downing) within 5 s
+        of the docking keeps the location; the stay after it starts at that `Spawned!`."""
+        log = Log().dock("RR_ARC_L1")
+        log.apply(JoinServer, shard="y").apply(Spawned, 0.5)
+        self.assertEqual(log.st.location["code"], "RR_ARC_L1", "the location is kept")
+        self.assertEqual(log.st.stay, {"place": "arc-l1", "t": log.t, "docked_t": None})
+
+    def test_after_a_respawn_that_clears_the_location_a_walk_between_zones_is_no_arrival(self):
+        """NP-R60: a respawn ends the landing's standing; a walk between zones at the same landing id
+        then sets the location anew with no arrival. After a death with no place line, and after a
+        change of server in game more than 5 s after the docking."""
+        for how in ("death", "server change"):
+            with self.subTest(how=how):
+                log = Log().dock("RR_ARC_L1")
+                if how == "death":
+                    log.respawn()                                # the log gave no place
+                else:
+                    log.apply(JoinServer, 10.0, shard="y").apply(Spawned, 0.5)
+                self.assertIsNone(log.st.location)
+                self.assertIsNone(log.st.stay)
+                log.zone_walk()
+                self.assertEqual(log.st.stay, {"place": "arc-l1", "t": log.t, "docked_t": None})
+
+    def test_a_respawn_with_no_incident_named_after_its_spawned_line_is_no_arrival(self):
+        """NP-R60, both halves: a change of server in game whose new landing line (a new id, in play,
+        no incident) comes before `Spawned!` and whose naming line comes after it. The respawn ends
+        the landing's standing whether it forgot the location (the docking 30 s before) or kept it
+        (1 s before), so the place named after it is no arrival."""
+        for wait, kept in ((30.0, False), (1.0, True)):
+            with self.subTest(kept=kept):
+                log = Log().dock("RR_ARC_L1").apply(JoinServer, wait, shard="y")
+                log.apply(InventoryLocation, landing_from="7", landing_to="8", location_from="1", location_to="1")
+                log.apply(Spawned, 0.004)
+                self.assertEqual(log.st.location is not None, kept, "forgotten after 30 s, kept after 1 s")
+                log.apply(LocationInventory, 1.5, code="RR_HUR_L2")
+                self.assertEqual(log.st.stay, {"place": "hur-l2", "t": log.t, "docked_t": None})
+
+    def test_after_a_respawn_a_take_off_and_a_landing_in_play_is_an_arrival(self):
+        """NP-R60: after a respawn (at another place, or at the same one) a landing made in play is
+        an arrival again: its `docked_t` is that docking's landing line."""
+        for landing, code in (("8", "RR_HUR_L2"), ("7", "RR_ARC_L1")):
+            with self.subTest(code=code):
+                log = Log().dock("RR_ARC_L1").respawn(landing=landing, code=code).undock(landing=landing)
+                t_landing = log.t + 1.0                          # `dock`'s landing line, its first event
+                log.dock("RR_ARC_L1")
+                self.assertEqual(log.st.stay, {"place": "arc-l1", "t": t_landing, "docked_t": t_landing})
 
     def test_a_respawn_that_clears_the_location_leaves_no_stay(self):
         log = Log().dock("RR_ARC_L1").respawn()                  # the log gave no place

@@ -1191,13 +1191,15 @@ between zones, a new code of the same place); a storage-screen line at the code 
 already docked at is not one. The stay ends when the location is left, the key changes, the user
 leaves the world (the session's game leaving `in_game`: the menu, a disconnect, a quit), and at
 every respawn: when the respawn keeps a location that is not left, a new stay starts there with
-`t` that location's time and `docked_t` null, else the stay is null. An undocked location (a
+`t` the respawn's own event time (its `Spawned!` line, so that nothing logged before a respawn
+falls inside the stay after it) and `docked_t` null, else the stay is null. An undocked location (a
 quantum arrival) has no line for leaving it, so its stay lasts until one of the other ends.
 `docked_t` is the time of the stay's **arrival**, and null while it has none: a location event
 that sets a docked location, where the location just before it was not a docked, unleft location
 of the same place key, and whose landing was made in play (the `Update Inventory Location` line
 that last changed the landing id to its present non-zero value came while the session was
-`in_game` and no incident was open). So a log-in at a station and a re-join after the menu (the
+`in_game` and no incident was open, and no respawn came after that line). So a log-in at a
+station and a re-join after the menu (the
 game writes their landing line a few ms before `Spawned!`), a respawn's place (written while the
 user is down) and a place named with no landing line seen leave it null, and leaving and docking
 again at the same code starts a new stay with a new `docked_t`. `mined_t` (PLAN T277 §4.9, stage

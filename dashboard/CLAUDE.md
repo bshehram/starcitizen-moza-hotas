@@ -8,7 +8,7 @@ git-ignored `.claude/scbot/notes/T277/`, now round 5a): stages P1 (`428d3ef`, th
 PG-10 to PG-12: six half cards, the table, two to a row in wide regions), filed in
 [`design/picks/PICKS.md`](design/picks/PICKS.md). Every stage left is briefed in
 `.claude/scbot/notes/T277/briefs/` and builds from `main` in this order, each landed and reviewed before the next:
-P4a, P4b, P5, P6 in order (queue task T286; plan round 5c); phase 1 of UPDATES.md is briefed in `.claude/scbot/notes/UPD1/` (T332, FW4 can start now); T321 (a server change keeps Selling up) waits for an Architect. The band's
+P4a, P4b, P5, P6 in order (queue task T286; plan round 5c); phase 1 of UPDATES.md is briefed in `.claude/scbot/notes/UPD1/` (T332, FW4 can start now); T321's fix is on `main` (Dec 6: a respawn starts the new stay at its `Spawned!` line and no landing from before it counts as made in play, plan round 5d NP-R59 and NP-R60), and T373 rules on the respawn whose place moves seconds later. The band's
 jump rule now needs NAV with the engines on, and item 26 uses it (T292, Dec 5). The flight checklist below is retired: what it asked is read from
 recordings (`scdash.py record --checks`; the user's rule of 2026-12-03).
 
