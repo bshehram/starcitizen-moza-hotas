@@ -11,8 +11,8 @@ so a card and a catalog cannot show two figures for one thing. Places are named 
 
 Every figure is worded here; the page formats nothing. The numbers left as numbers are the ones the
 plan names as values, for sorting and filtering: `rank_min`, `solo.worst`, `risk.worst`, and each
-`value`. A null stays a null (the page draws nothing or "?"), a three-word flag stays "all", "some"
-or "none", and an estimate is always worded "est." with its source and day named once for the table
+`value`. A null stays a null (the page draws nothing or "?"), a three-word flag stays "all", "some",
+"none" or "?", and an estimate is always worded "est." with its source and day named once for the table
 (`est_from`); a figure of the record never is. No time figure is worded (a delivery window is
 "Delivery window", §5.6) and no ship class is named. `rank` is the record's requirement only:
 nothing here knows or compares the user's rank.
@@ -99,9 +99,10 @@ def scale_cell(fam, ref, field, scale):
 
 def group_word(of, at, unrated):
     """The flag word over `of` rows, `at` of them not soloable and `unrated` of them unrated (ruling
-    U38): "all" (every row rated and at step 7), "some" (some but not all at 7: one unrated row makes
-    "all" "some"), "none" (none at 7 and every row rated), "?" (none at 7 and a row unrated, or no
-    row). The catalog's one rule for a three-word flag over rows the record may not rate."""
+    U38, `RefData.family_group`'s counts over the mental, risk and skill scales): "all" (every row at
+    step 7 on one of the three), "some" (some but not all at 7: one unrated row makes "all" "some"),
+    "none" (none at 7 and every row rated on all three), "?" (none at 7 and a row unrated, or no row).
+    The catalog's one rule for a three-word flag over rows the record may not rate."""
     if of > 0 and at == of:
         return "all"
     if 0 < at < of:
@@ -111,11 +112,14 @@ def group_word(of, at, unrated):
     return "?"
 
 
-def group_text(of, at):
-    """'5 of 41 not soloable' ('12 of 12 not soloable' for all); None when `at` is 0."""
+def group_text(of, at, unrated):
+    """'5 of 41 not soloable' ('12 of 12 not soloable' for all), and with unrated rows among them
+    '1 of 12 not soloable, 3 not rated', so the share never reads as "the rest can be done alone"
+    (ruling U38 point 4); the figures through `words.number`; None when `at` is 0."""
     if not at:
         return None
-    return "%s of %s not soloable" % (number(at), number(of))
+    text = "%s of %s not soloable" % (number(at), number(of))
+    return text + ", %s not rated" % number(unrated) if unrated else text
 
 
 NO_GROUP = {"of": 0, "at": 0, "unrated": 0, "tiers": {}}
@@ -135,36 +139,51 @@ def tiers_cell(fam, group):
 
 
 def _flag_word(has, unknown, n):
-    """all, some or none over `n` sites: all when every one has the fact, some when one does,
-    none only when every site's fact is known and none has it, "?" otherwise."""
+    """all, some or none over `n` members (§5.4's flag rule): all when every one has the fact, some
+    when one does, none only when every member's fact is known and none has it, "?" otherwise, which
+    includes no member at all."""
     if n and has == n:
         return "all"
     if has:
         return "some"
-    return "none" if not unknown else "?"
+    return "none" if n and not unknown else "?"
+
+
+def _no_list(site):
+    """(how many unknown members, its words) for the family's on-foot contracts whose search found
+    no site: its own `site.no_list` (UPDATES §5.3.7, ruling U44), never counted from the rows (a
+    contract that is not on foot has a null list too). A whole number from 0 up is that count, worded
+    (None for 0); one that is missing or anything else is one unknown member, worded "?"."""
+    v = _int(site.get("no_list")) if isinstance(site, dict) else None
+    if v is not None and v >= 0:
+        return v, number(v) if v else None
+    return 1, "?"
 
 
 def site_cell(fam, ref):
-    """§5.4's `site` for a family with on-foot contracts (its `site` not null): over the different
-    sites its contracts' lists name, {"sites", "indoors", "open", "own_not_hostile", "text"}, each
-    fact worded all, some or none, or "?" (`_flag_word`); None for a family whose `site` is null or
-    whose contracts name no site."""
+    """§5.4's `site` for a family with on-foot contracts (its `site` not null), UP-R62:
+    {"sites", "indoors", "open", "own_not_hostile", "no_list", "text"}. The members of each fact are
+    the different sites its contracts' lists name and the family's unlisted on-foot contracts
+    (`_no_list`), each of those an unknown member; each fact worded all, some or none, or "?"
+    (`_flag_word`). `sites` and `text` count the listed sites only; with none, `sites` "0" and `text`
+    "Site: ?". None only for a family whose `site` is null."""
     if fam.get("site") is None:
         return None
+    unlisted, unlisted_words = _no_list(fam.get("site"))
     keys = []
     for internal in ref.family_contracts(fam.get("key")):
         row = ref.brief_row(internal) or {}
         for k in row.get("sites") if isinstance(row.get("sites"), list) else ():
             if isinstance(k, str) and k not in keys:
                 keys.append(k)
-    if not keys:
-        return None
     facts = [ref.site_facts(k) or {} for k in keys]
     wheres = [f.get("where") for f in facts]
     nh = [f.get("own_not_hostile") for f in facts]
     n, unknown_where = len(keys), sum(1 for w in wheres if w is None)
     indoors, open_ = wheres.count("indoors"), wheres.count("open")
-    if indoors and open_:
+    if not n:
+        text = "Site: ?"
+    elif indoors and open_:
         text = "Indoors at %s, open at %s of %s sites" % (number(indoors), number(open_), number(n))
     elif indoors:
         text = "Indoors at %s of %s sites" % (number(indoors), number(n))
@@ -172,10 +191,11 @@ def site_cell(fam, ref):
         text = "Open at %s of %s sites" % (number(open_), number(n))
     else:
         text = "Site: ? (%s sites)" % number(n)
-    return {"sites": number(n), "indoors": _flag_word(indoors, unknown_where, n),
-            "open": _flag_word(open_, unknown_where, n),
-            "own_not_hostile": _flag_word(nh.count(True), sum(1 for v in nh if v is None), n),
-            "text": cut(text, TEXT_CHARS)}
+    members = n + unlisted
+    return {"sites": number(n), "indoors": _flag_word(indoors, unknown_where + unlisted, members),
+            "open": _flag_word(open_, unknown_where + unlisted, members),
+            "own_not_hostile": _flag_word(nh.count(True), sum(1 for v in nh if v is None) + unlisted, members),
+            "no_list": unlisted_words, "text": cut(text, TEXT_CHARS)}
 
 
 def marks_text(fam):
@@ -259,7 +279,7 @@ def contract_row(fam, ref):
            "tiers": tiers_cell(fam, group),
            "solo": scale_cell(fam, ref, "mental", "mental"),
            "group": word,
-           "group_text": group_text(group["of"], group["at"]) if word in ("all", "some") else None,
+           "group_text": group_text(group["of"], group["at"], group["unrated"]) if word in ("all", "some") else None,
            "risk": scale_cell(fam, ref, "risk", "risk"),
            "site": site_cell(fam, ref), "marks": marks_text(fam), "window": window_text(fam),
            "rep": _between(rep[0], rep[1], _signed) if rep else None,
@@ -276,8 +296,8 @@ def _row_order(row):
 def contracts_doc(ref):
     """The contract catalog's answer (§5.4), `rev` "" (`encode` puts it in). Raises TableError for a
     brief table that judges nothing (`RefData.has_briefs()` false). One row per family whose key a
-    page can send back (`pickgroups.valid_key`); group content (`group` "all": every contract rated
-    and at mental-load step 7, ruling U38) is listed last, the others A to Z by giver (none last),
+    page can send back (`pickgroups.valid_key`); group content (`group` "all": every contract at step 7
+    of its mental, risk or skill scale, ruling U38) is listed last, the others A to Z by giver (none last),
     then shape word."""
     if not ref.has_briefs():
         raise TableError("briefs.json: missing, not JSON, or families not an object")

@@ -1522,9 +1522,11 @@ class RefData:
     def family_group(self, key, up_to=None):
         """How many of a family's contracts the record rates not soloable (ruling U38, UP-R16), over
         exactly the rows `family_span(key, up_to)` covers: {"of", "at", "unrated", "tiers": {tier:
-        {"of", "at", "unrated"}}}. A row is not soloable when its `mental` is the whole number 7
-        (`GROUP_STEP`), unrated when its `mental` is not a whole number (null, a bool, a text, 7.0).
-        `tiers` has one entry per tier word the rows carry, in the table's tier order; rows with no
+        {"of", "at", "unrated"}}}. A row is not soloable when its `mental`, its `risk` or its `skill`
+        is the rating 7 (`GROUP_STEP`), whatever the other two hold; with none of the three at 7 it is
+        unrated when any of them is no rating (a rating is an int from 1 to 7: null, a bool, a text,
+        7.0, a 0 and an 8 are none), and rated when all three are ratings (`_group_count`). `tiers` has
+        one entry per tier word the rows carry, in the table's tier order; rows with no
         tier word count in the top figures only. None exactly where `family_span` answers None."""
         got = self._span_rows(key, up_to)
         if got is None:
@@ -1936,15 +1938,27 @@ def _span_part(rows, tier_order):
     return out
 
 
-GROUP_STEP = 7                     # the mental-load step "Insane complexity NOT soloable" (ruling U38)
+GROUP_STEP = 7                     # the step of the mental, risk and skill scales that names help or a group
+                                   # ("Insane complexity NOT soloable", "Without help Player and Ship die",
+                                   # "PvE PvP large group action eg warzone"; ruling U38, the lead's ruling of
+                                   # 2026-12-06); the knowledge scale's step 7 ("Basically a Dev") is not read
 
 
 def _group_count(rows):
-    """{"of", "at", "unrated"} over frozen rows: `at` the rows whose `mental` is the int 7, `unrated`
-    those whose `mental` is not an int (null, a bool, a text, a float)."""
-    ms = [_field(r, "mental") for r in rows]
-    return {"of": len(ms), "at": sum(1 for m in ms if type(m) is int and m == GROUP_STEP),
-            "unrated": sum(1 for m in ms if type(m) is not int)}
+    """{"of", "at", "unrated"} over frozen rows, by the three scales `mental`, `risk` and `skill`
+    (UP-R16). A rating is an int from 1 to 7; anything else is none (null, a bool, a text, 7.0, and a
+    whole number outside 1 to 7: the scales' eighth word "No content like this yet", or a 0). `at`
+    counts the rows with any of the three at the rating 7 (`GROUP_STEP`), whatever the other two hold;
+    `unrated` the rows with none at 7 and any of the three no rating. `knowledge` is not read."""
+    at = unrated = 0
+    for r in rows:
+        steps = [_field(r, scale) for scale in ("mental", "risk", "skill")]
+        rated = [type(v) is int and 1 <= v <= 7 for v in steps]
+        if any(ok and v == GROUP_STEP for ok, v in zip(rated, steps)):
+            at += 1
+        elif not all(rated):
+            unrated += 1
+    return {"of": len(rows), "at": at, "unrated": unrated}
 
 
 def _agreed(values):

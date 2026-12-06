@@ -1,4 +1,4 @@
-"""The brief table's lookups and the contract and goods catalogs (UPDATES stage FW3):
+"""The brief table's lookups and the contract and goods catalogs (UPDATES stages FW3 and FW3b):
 `RefData.has_briefs`, `family`, `family_span`, `brief`, `ladder`, `site_for`, `pay_estimate`,
 `pay_source`, `infraction` and the catalogs' readers; `scdash/catalogs.py`; `GET /api/catalog/contracts`,
 `/api/catalog/goods`, `/api/catalog/blueprints` and `hints.catalog_revs`.
@@ -6,7 +6,8 @@
 Requirements: UP-R14 (every lookup None or false on a table missing, not JSON, an array, without
 `sites` or `encounters`, with null encounter keys; none raises), UP-R15 (each catalog once per run, a
 `rev` that follows the content, the 503s, no unworded number, the size bounds), UP-R16 (group content
-last), UP-R17 (the goods' buy, sell and margin), UP-R51's `site_for` clause, UP-R54's lookup (the
+last, read from the mental, risk and skill scales), UP-R17 (the goods' buy, sell and margin), UP-R51's
+`site_for` clause, UP-R62 (the site cell's unlisted contracts and `no_list`), UP-R54's lookup (the
 estimates' condition, "est." before every estimate and never before a record's figure), UP-R55's last
 clause (`family_span` over the contracts at or below a tier), §10 item 2 (the table's spelling), and
 stage FW1's `contracts` group judged by the committed table.
@@ -30,6 +31,7 @@ import test_service_helpers as h
 from scdash import catalogs, config, refdata, service
 from scdash.refdata import RefData
 from scdash.server import READ
+from scdash.words import number
 from test_service import Case
 
 MINING_CUT = h.RUN_A.read_bytes()[:10756]
@@ -38,6 +40,9 @@ FAM_GROUP = "aardvark-co/defend/ship/-"
 FAM_MIXED = "zed-haulers/haul-a-b/-/lawful"
 FAM_FOOT = "example-gang/eliminate-target/foot/unlawful"
 FAM_NONE = "-/story/-/-"
+FAM_RISK = "zulu-co/defend/ship/-"            # added by a test: one contract at risk step 7
+FAM_TWELVE = "yak-co/defend/ship/-"           # added by a test: twelve contracts, one at 7, three unrated
+FAM_SPAN = "example-guild/haul-a-b/ship/lawful"   # added by a test: an estimate between two record figures
 CHANGE = "13220821"
 
 SCALE = ["Step one", "Step two", "Step three", "Step four", "Step five", "Step six", "Not soloable", "No content"]
@@ -85,7 +90,7 @@ def briefs_doc():
         "Guild_Bounty_VeryHard_01": _row(FAM, "VeryHard", (4, 5), risk=6, pay=90000, pay_kind="fixed",
                                          bps=[_bp("Example_Pool_C", 3, 0.5)]),
         "Guild_Bounty_Extra_01": _row(FAM, None, (0, 0), risk=2, pay_kind=None),
-        "Guild_Bounty_Extra_02": _row(FAM, None, (5, 5), risk=7),
+        "Guild_Bounty_Extra_02": _row(FAM, None, (5, 5), risk=6),   # 7 until FW3b: FAM has nothing at 7
         "Aardvark_Defend_01": _row(FAM_GROUP, "Super", mental=7, risk=6),
         "Aardvark_Defend_02": _row(FAM_GROUP, "Super", mental=7, risk=5),
         "Zed_Haul_01": _row(FAM_MIXED, "Super", mental=7, risk=3, pay=33250, pay_kind="fixed", deadline=300),
@@ -101,7 +106,7 @@ def briefs_doc():
                      {"Easy": 2, "Medium": 1, "Hard": 1, "VeryHard": 1}, contracts=7, rank=[0, 5], rep=[25, 250],
                      pay=[20000, 90000], pay_kind=["calculated", "fixed"],
                      blueprints={"pools": 3, "chance": [0.25, 1.0]},
-                     marks={"from_start": "all", "at_percent_left": None}, mental=[3, 3], risk=[2, 7]),
+                     marks={"from_start": "all", "at_percent_left": None}, mental=[3, 3], risk=[2, 6]),
         FAM_GROUP: _family("Aardvark Co", "defend", "ship", None, None, {"Super": 2}, contracts=2, mental=[7, 7], risk=[5, 6],
                            rank=None, rep=None),
         FAM_MIXED: _family("Zed Haulers", "haul-a-b", None, True, None, {"Easy": 1, "Super": 1}, contracts=2, mental=[3, 7], risk=[3, 3],
@@ -371,7 +376,7 @@ class FamilyLookups(TablesCase):
         self.assertEqual(easy["blueprints"], {"pools": 1, "chance": [1.0, 1.0]})
         self.assertIsNone(easy["marks"], "no row of the part gives marks")
         whole = ref.family_span(FAM, None)
-        self.assertEqual((whole["contracts"], whole["rank"], whole["risk"]), (7, [0, 5], [2, 7]))
+        self.assertEqual((whole["contracts"], whole["rank"], whole["risk"]), (7, [0, 5], [2, 6]))
         self.assertEqual(whole["blueprints"], {"pools": 3, "chance": [0.25, 1.0]})
         self.assertIsNone(ref.family_span(FAM, "Super"), "a tier the family lacks")
         self.assertIsNone(ref.family_span(FAM, "Intro"))
@@ -475,6 +480,38 @@ def loose_numbers(obj, path=""):
     return out
 
 
+def site_cell_disagreements(doc_rows, families):
+    """UP-R62's agreement (ruling U44), worked out here from the family records: for every family
+    whose `site` is not null, the catalog's cell against the family's own counts. `sites` is
+    number(site.sites); `no_list` the family's in words (null for 0, "?" when not a whole number from
+    0 up); for each fact the word is "all" only if its count equals `sites` and `no_list` is 0,
+    "some" exactly when the count is above 0 and the word is not "all", and "none" or "?" exactly
+    when the count is 0. [(family key, what disagrees)], empty when all agree."""
+    cells = {r["key"]: r["site"] for r in doc_rows}
+    out = []
+    for key, fam in families.items():
+        site = fam.get("site")
+        if site is None or key not in cells:
+            continue
+        cell = cells[key]
+        if cell is None:
+            out.append((key, "no cell"))
+            continue
+        nl = site.get("no_list")
+        whole = type(nl) is int and nl >= 0
+        if cell["sites"] != number(site.get("sites")):
+            out.append((key, "sites"))
+        if cell["no_list"] != ((number(nl) if nl else None) if whole else "?"):
+            out.append((key, "no_list"))
+        for fact in ("indoors", "open", "own_not_hostile"):
+            count, word = site.get(fact), cell[fact]
+            if (word == "all" and not (count == site.get("sites") and whole and nl == 0)
+                    or (word == "some") != (count > 0 and word != "all")
+                    or (word in ("none", "?")) != (count == 0)):
+                out.append((key, fact))
+    return out
+
+
 class ContractCatalog(TablesCase):
     def rows(self, **kw):
         doc = contracts_answer(self.ref(**kw))[0]
@@ -491,7 +528,7 @@ class ContractCatalog(TablesCase):
                       {"tier": "Medium", "word": "Medium", "contracts": "1", "group": "none"},
                       {"tier": "Hard", "word": "Hard", "contracts": "1", "group": "none"},
                       {"tier": "VeryHard", "word": "Very hard", "contracts": "1", "group": "none"}],
-            "solo": {"text": "Step three", "worst": 3}, "group": "none", "group_text": None, "risk": {"text": "Without help all die", "worst": 7},
+            "solo": {"text": "Step three", "worst": 3}, "group": "none", "group_text": None, "risk": {"text": "Likely to die", "worst": 6},
             "site": None, "marks": "From the start", "window": None, "rep": "+25 to +250",
             "pay": "20,000 to 90,000 aUEC", "pay_from": "record", "blueprints": "3 pools, 25 to 100%"})
         self.assertIsNone(doc["est_from"], "no estimate loaded")
@@ -508,7 +545,7 @@ class ContractCatalog(TablesCase):
         self.assertEqual((none["giver"], none["law"], none["rep"], none["pay"], none["pay_from"], none["blueprints"]),
                          (None, None, None, None, None, None))
         self.assertEqual(foot["site"], {"sites": "3", "indoors": "some", "open": "some", "own_not_hostile": "some",
-                                        "text": "Indoors at 2, open at 1 of 3 sites"})
+                                        "no_list": "1", "text": "Indoors at 2, open at 1 of 3 sites"})
 
     def test_group_content_is_listed_last(self):
         """UP-R16: A to Z by giver (none last), then the family whose every contract is at step 7;
@@ -521,7 +558,7 @@ class ContractCatalog(TablesCase):
 
     def test_group_marks(self):
         """UP-R16, ruling U38: `group`, `group_text` and each tier's `group` over the record's
-        ratings; group content (`group` "all") last."""
+        ratings on the mental, risk and skill scales; group content (`group` "all") last."""
         def marks(doc_rows, key):
             r = {x["key"]: x for x in doc_rows}[key]
             return r["group"], r["group_text"], [(t["tier"], t["group"]) for t in r["tiers"]]
@@ -534,36 +571,91 @@ class ContractCatalog(TablesCase):
         self.assertEqual(marks(doc["rows"], FAM_MIXED), ("some", "1 of 2 not soloable", [("Easy", "none"), ("Super", "all")]))
         self.assertEqual(rows[FAM_MIXED]["solo"]["worst"], 7)
         self.assertNotEqual(keys[-1], FAM_MIXED)
-        # 3. all rated, none at 7
-        self.assertEqual(marks(doc["rows"], FAM), ("none", None, [("Easy", "none"), ("Medium", "none"), ("Hard", "none"),
-                                                                ("VeryHard", "none")]))
+        # 3. all rated on the three scales, none at 7
+        fam_none = ("none", None, [("Easy", "none"), ("Medium", "none"), ("Hard", "none"), ("VeryHard", "none")])
+        self.assertEqual(marks(doc["rows"], FAM), fam_none)
         # 4. none at 7 and a row unrated; no row rated (solo null)
         self.assertEqual(marks(doc["rows"], FAM_FOOT), ("?", None, []))
         self.assertEqual((marks(doc["rows"], FAM_NONE), rows[FAM_NONE]["solo"]), (("?", None, []), None))
 
-        def changed(**mental):
+        def answer(d):
+            ref = self.ref(briefs=d)
+            return contracts_answer(ref)[0]["rows"], ref
+
+        def changed(**fields):
+            """The fixture with rows changed: internal=<a mental> or internal={field: value, ...}."""
             d = briefs_doc()
-            for internal, m in mental.items():
-                d["contracts"][internal]["mental"] = m
-            return contracts_answer(self.ref(briefs=d))[0]["rows"]
+            for internal, v in fields.items():
+                d["contracts"][internal].update(v if isinstance(v, dict) else {"mental": v})
+            return answer(d)
         # 5 and 6: one at 7, the other null: some, never all, no longer last
-        got = changed(Aardvark_Defend_02=None)
-        self.assertEqual(marks(got, FAM_GROUP), ("some", "1 of 2 not soloable", [("Super", "some")]))
-        self.assertNotEqual(got[-1]["key"], FAM_GROUP)
+        with self.subTest(case='one at 7, the other null'):
+            got = changed(Aardvark_Defend_02=None)[0]
+            self.assertEqual(marks(got, FAM_GROUP), ("some", "1 of 2 not soloable, 1 not rated", [("Super", "some")]))
+            self.assertNotEqual(got[-1]["key"], FAM_GROUP)
         # 6. the lower row of case 2 at 7: all, last (after FAM_GROUP, A to Z)
-        got = changed(Zed_Haul_02=7)
-        self.assertEqual(marks(got, FAM_MIXED), ("all", "2 of 2 not soloable", [("Easy", "all"), ("Super", "all")]))
-        self.assertEqual([r["key"] for r in got[-2:]], [FAM_GROUP, FAM_MIXED])
-        # 6. a bool, a text and a float are unrated
+        with self.subTest(case='the lower row at 7'):
+            got = changed(Zed_Haul_02=7)[0]
+            self.assertEqual(marks(got, FAM_MIXED), ("all", "2 of 2 not soloable", [("Easy", "all"), ("Super", "all")]))
+            self.assertEqual([r["key"] for r in got[-2:]], [FAM_GROUP, FAM_MIXED])
+        # 6. a bool, a text and a float are no rating: on a row of FAM (rated throughout, nothing at 7),
+        # where reading one as a rating would give "none" (True as 1) or "some" ("7" or 7.0 as 7)
+        hard_unrated = ("?", None, [("Easy", "none"), ("Medium", "none"), ("Hard", "?"), ("VeryHard", "none")])
         for m in (True, "7", 7.0):
             with self.subTest(mental=m):
-                self.assertEqual(marks(changed(Aardvark_Defend_01=m), FAM_GROUP)[:2], ("some", "1 of 2 not soloable"))
+                got, ref = changed(Guild_Bounty_Hard_01=m)
+                self.assertEqual(marks(got, FAM), hard_unrated)
+                self.assertEqual((ref.family_group(FAM)["unrated"], ref.family_group(FAM)["at"]), (1, 0))
+        # 6b. the three scales (FW3b): one of mental, risk and skill at 7 is enough, whatever the others hold
+        hard_at = ("some", "1 of 7 not soloable", [("Easy", "none"), ("Medium", "none"), ("Hard", "all"), ("VeryHard", "none")])
+        for fields in ({"mental": 6, "risk": 7}, {"mental": 6, "skill": 7}, {"mental": 3, "risk": 3, "skill": 7},
+                       {"mental": 7, "risk": None}, {"mental": 7, "risk": 8}, {"mental": None, "skill": 7},
+                       {"mental": 0, "risk": 7, "skill": "x"}):
+            with self.subTest(**{k: repr(v) for k, v in fields.items()}):
+                self.assertEqual(marks(changed(Guild_Bounty_Hard_01=fields)[0], FAM), hard_at)
+        # with none at 7, any of the three no rating (null, a bool, a text, a float, a 0, an 8 or a
+        # -1: the scales' eighth word is no rating) makes the row unrated: "?", never "none"
+        for scale in ("mental", "risk", "skill"):
+            for v in (None, True, "5", "7", 5.0, 7.0, 0, 8, -1):
+                with self.subTest(scale=scale, value=repr(v)):
+                    fields = {"mental": 5, "risk": 5, "skill": 5}
+                    fields[scale] = v
+                    got, ref = changed(Guild_Bounty_Hard_01=fields)
+                    self.assertEqual(marks(got, FAM), hard_unrated)
+                    self.assertEqual(ref.family_group(FAM)["unrated"], 1)
+        # the knowledge scale is not read: its step 7 names no group
+        with self.subTest(case='knowledge 7 alone'):
+            self.assertEqual(marks(changed(Guild_Bounty_Hard_01={"knowledge": 7})[0], FAM), fam_none)
+        # a family of one row at risk 7 (its mental step 3): all, listed last; solo.worst decides nothing
+        with self.subTest(case='one row at risk 7'):
+            d = briefs_doc()
+            d["families"][FAM_RISK] = _family("Zulu Co", "defend", "ship", None, None, {"Medium": 1}, contracts=1,
+                                              mental=[3, 3], risk=[7, 7], rank=None, rep=None)
+            d["contracts"]["Zulu_Defend_01"] = _row(FAM_RISK, "Medium", mental=3, risk=7)
+            got, _ref = answer(d)
+            self.assertEqual(marks(got, FAM_RISK), ("all", "1 of 1 not soloable", [("Medium", "all")]))
+            self.assertEqual([r["key"] for r in got[-2:]], [FAM_GROUP, FAM_RISK])
+            self.assertEqual({r["key"]: r for r in got}[FAM_RISK]["solo"], {"text": "Step three", "worst": 3})
+        # one row at 7 and three unrated among twelve: the share says the unrated ones
+        with self.subTest(case='twelve rows'):
+            d = briefs_doc()
+            d["families"][FAM_TWELVE] = _family("Yak Co", "defend", "ship", None, None, {}, contracts=12, rank=None, rep=None)
+            for i in range(12):
+                d["contracts"]["Yak_Defend_%02d" % i] = _row(FAM_TWELVE, mental=4, risk=4)
+            d["contracts"]["Yak_Defend_00"]["skill"] = 7
+            d["contracts"]["Yak_Defend_01"]["risk"] = None
+            d["contracts"]["Yak_Defend_02"]["mental"] = None
+            d["contracts"]["Yak_Defend_03"]["skill"] = 8
+            got, ref = answer(d)
+            self.assertEqual(marks(got, FAM_TWELVE), ("some", "1 of 12 not soloable, 3 not rated", []))
+            self.assertEqual(ref.family_group(FAM_TWELVE), {"of": 12, "at": 1, "unrated": 3, "tiers": {}})
         # a tier with another row beside the step-7 one: some
-        d = briefs_doc()
-        d["contracts"]["Zed_Haul_03"] = _row(FAM_MIXED, "Super", mental=3)
-        d["families"][FAM_MIXED]["tiers"] = {"Easy": 1, "Super": 2}
-        got = contracts_answer(self.ref(briefs=d))[0]["rows"]
-        self.assertEqual(marks(got, FAM_MIXED), ("some", "1 of 3 not soloable", [("Easy", "none"), ("Super", "some")]))
+        with self.subTest(case='a tier with another row'):
+            d = briefs_doc()
+            d["contracts"]["Zed_Haul_03"] = _row(FAM_MIXED, "Super", mental=3)
+            d["families"][FAM_MIXED]["tiers"] = {"Easy": 1, "Super": 2}
+            got = contracts_answer(self.ref(briefs=d))[0]["rows"]
+            self.assertEqual(marks(got, FAM_MIXED), ("some", "1 of 3 not soloable", [("Easy", "none"), ("Super", "some")]))
 
     def test_family_group(self):
         """Ruling U38 point 3: over exactly the rows family_span covers, by hand."""
@@ -579,14 +671,111 @@ class ContractCatalog(TablesCase):
                                                                "tiers": {"Easy": {"of": 1, "at": 0, "unrated": 0}}})
         self.assertIsNone(ref.family_group("no/such/family/-"))
         self.assertIsNone(ref.family_group(FAM, "Super"))
+        # the three scales, by hand, over a part cut by up_to: Hard at risk 7, Medium unrated by its
+        # skill; VeryHard (unrated) and a row with no tier word (at skill 7) above the cut
+        d = briefs_doc()
+        d["contracts"]["Guild_Bounty_Hard_01"]["risk"] = 7
+        d["contracts"]["Guild_Bounty_Medium_01"]["skill"] = None
+        d["contracts"]["Guild_Bounty_VeryHard_01"]["risk"] = 0
+        d["contracts"]["Guild_Bounty_Extra_01"]["skill"] = 7
+        ref = self.ref(briefs=d)
+        self.assertEqual(ref.family_group(FAM, "Hard"), {
+            "of": 4, "at": 1, "unrated": 1,
+            "tiers": {"Easy": {"of": 2, "at": 0, "unrated": 0}, "Medium": {"of": 1, "at": 0, "unrated": 1},
+                      "Hard": {"of": 1, "at": 1, "unrated": 0}}})
+        self.assertEqual(ref.family_group(FAM, "Medium"), {
+            "of": 3, "at": 0, "unrated": 1,
+            "tiers": {"Easy": {"of": 2, "at": 0, "unrated": 0}, "Medium": {"of": 1, "at": 0, "unrated": 1}}})
+        whole = ref.family_group(FAM)
+        self.assertEqual((whole["of"], whole["at"], whole["unrated"], whole["tiers"]["VeryHard"]),
+                         (7, 2, 2, {"of": 1, "at": 0, "unrated": 1}))
         self.assertEqual((catalogs.group_word(0, 0, 0), catalogs.group_word(3, 3, 0), catalogs.group_word(3, 1, 2),
                           catalogs.group_word(3, 0, 0), catalogs.group_word(3, 0, 1)), ("?", "all", "some", "none", "?"))
-        self.assertEqual((catalogs.group_text(41, 5), catalogs.group_text(1234, 1234), catalogs.group_text(9, 0)),
-                         ("5 of 41 not soloable", "1,234 of 1,234 not soloable", None))
+        self.assertEqual((catalogs.group_text(41, 5, 0), catalogs.group_text(1234, 1234, 0), catalogs.group_text(9, 0, 0),
+                          catalogs.group_text(9, 0, 3), catalogs.group_text(12, 1, 3), catalogs.group_text(2345, 1, 1234)),
+                         ("5 of 41 not soloable", "1,234 of 1,234 not soloable", None, None,
+                          "1 of 12 not soloable, 3 not rated", "1 of 2,345 not soloable, 1,234 not rated"))
+
+    def test_the_site_cells_unlisted_contracts(self):
+        """UP-R62, ruling U44: the family's own `site.no_list` contracts are unknown members of each
+        of the three facts, worded in `no_list` (null for 0), and never counted from the rows (the
+        unlisted row of the fixture stays in every case); a family whose `site` is not null and whose
+        contracts name no site has a cell of three "?"; the cell is null only for a `site` null."""
+        def cell(site, lists):
+            d = briefs_doc()
+            d["families"][FAM_FOOT]["site"] = site
+            for internal, sites in lists.items():
+                d["contracts"][internal]["sites"] = sites
+            doc = contracts_answer(self.ref(briefs=d))[0]
+            return doc, {r["key"]: r for r in doc["rows"]}
+        one = {"Gang_Eliminate_Agree": ["Example_Cave_002"], "Gang_Eliminate_Differ": ["Example_Cave_002"]}
+        field = {"Gang_Eliminate_Agree": ["Example_Field_003"], "Gang_Eliminate_Differ": None}
+        none = {"Gang_Eliminate_Agree": None, "Gang_Eliminate_Differ": None}
+        cave_site = {"sites": 1, "indoors": 1, "open": 0, "own_not_hostile": 0}
+        # one listed site, indoors, with no people of its own who are not hostile
+        got = cell(dict(cave_site, no_list=1), one)[1][FAM_FOOT]["site"]
+        self.assertEqual(got, {"sites": "1", "indoors": "some", "open": "?", "own_not_hostile": "?", "no_list": "1",
+                               "text": "Indoors at 1 of 1 sites"})
+        got = cell(dict(cave_site, no_list=0), one)[1][FAM_FOOT]["site"]
+        self.assertEqual(got, {"sites": "1", "indoors": "all", "open": "none", "own_not_hostile": "none", "no_list": None,
+                               "text": "Indoors at 1 of 1 sites"})
+        # one listed site in the open whose people are not hostile
+        field_site = {"sites": 1, "indoors": 0, "open": 1, "own_not_hostile": 1}
+        got = cell(dict(field_site, no_list=0), field)[1][FAM_FOOT]["site"]
+        self.assertEqual((got["indoors"], got["open"], got["own_not_hostile"], got["no_list"]), ("none", "all", "all", None))
+        got = cell(dict(field_site, no_list=2), field)[1][FAM_FOOT]["site"]
+        self.assertEqual((got["indoors"], got["open"], got["own_not_hostile"], got["no_list"]), ("?", "some", "some", "2"))
+        self.assertEqual(cell(dict(field_site, no_list=1234), field)[1][FAM_FOOT]["site"]["no_list"], "1,234")
+        # a family whose site is null, beside rows whose lists are null or not: no cell
+        got = cell(None, {})[1]
+        self.assertEqual((got[FAM_FOOT]["site"], got[FAM]["site"]), (None, None))
+        # no listed site at all: a cell of three "?", unlisted contracts or none (no member is "?")
+        self.assertEqual(cell({"sites": 0, "no_list": 3}, none)[1][FAM_FOOT]["site"],
+                         {"sites": "0", "indoors": "?", "open": "?", "own_not_hostile": "?", "no_list": "3", "text": "Site: ?"})
+        self.assertEqual(cell({"sites": 0, "no_list": 0}, none)[1][FAM_FOOT]["site"],
+                         {"sites": "0", "indoors": "?", "open": "?", "own_not_hostile": "?", "no_list": None, "text": "Site: ?"})
+        # a no_list missing or malformed: one unknown member, worded "?": neither "all" nor "none"
+        missing = {"sites": "1", "indoors": "some", "open": "?", "own_not_hostile": "?", "no_list": "?",
+                   "text": "Indoors at 1 of 1 sites"}
+        self.assertEqual(cell(dict(cave_site), one)[1][FAM_FOOT]["site"], missing)
+        for bad in (None, -1, True, False, "2", 1.5, [1]):
+            with self.subTest(no_list=bad):
+                self.assertEqual(cell(dict(cave_site, no_list=bad), one)[1][FAM_FOOT]["site"], missing)
+        for bad_site in ("broken", True, []):
+            with self.subTest(site=bad_site):
+                self.assertEqual(cell(bad_site, one)[1][FAM_FOOT]["site"], missing)
+        self.assertEqual((catalogs._flag_word(0, 0, 0), catalogs._flag_word(0, 0, 2), catalogs._flag_word(0, 1, 2),
+                          catalogs._flag_word(2, 0, 2), catalogs._flag_word(1, 1, 2)), ("?", "none", "?", "all", "some"))
+
+    def test_the_site_cell_agrees_with_the_family_counts_on_the_fixture(self):
+        """UP-R62's agreement check (`site_cell_disagreements`, which the real table runs once FW2b
+        fills it) holds on the fixture, and finds a family count or a no_list that disagrees."""
+        doc = contracts_answer(self.ref())[0]
+        families = briefs_doc()["families"]
+        self.assertEqual(site_cell_disagreements(doc["rows"], families), [])
+        for change, want in ((("indoors", 0), "indoors"), (("open", 0), "open"), (("own_not_hostile", 0), "own_not_hostile"),
+                             (("sites", 4), "sites"), (("no_list", 0), "no_list")):
+            with self.subTest(change=change):
+                fams = copy.deepcopy(families)
+                fams[FAM_FOOT]["site"][change[0]] = change[1]
+                self.assertIn((FAM_FOOT, want), site_cell_disagreements(doc["rows"], fams))
+        fams = copy.deepcopy(families)
+        fams[FAM]["site"] = {"sites": 0, "no_list": 0}
+        self.assertIn((FAM, "no cell"), site_cell_disagreements(doc["rows"], fams))
+        # "all" said where the family counts fewer sites with the fact than it has sites
+        d = briefs_doc()
+        d["families"][FAM_FOOT]["site"] = {"sites": 1, "indoors": 1, "open": 0, "own_not_hostile": 0, "no_list": 0}
+        d["contracts"]["Gang_Eliminate_Agree"]["sites"] = ["Example_Cave_002"]
+        d["contracts"]["Gang_Eliminate_Differ"]["sites"] = None
+        doc = contracts_answer(self.ref(briefs=d))[0]
+        self.assertEqual(site_cell_disagreements(doc["rows"], d["families"]), [])
+        d["families"][FAM_FOOT]["site"]["sites"] = 2
+        self.assertIn((FAM_FOOT, "indoors"), site_cell_disagreements(doc["rows"], d["families"]))
 
     def test_est_before_every_estimate_and_never_before_a_record(self):
         """UP-R54: with pay.json loaded, a family with an estimate in its span says "est." and the
-        table names the source and its day; a family of record figures only never says "est."."""
+        table names the source and its day; a family of record figures only never says "est."; a
+        family whose two ends are the record's with an estimate between them says "est." too."""
         doc, rows = self.rows(pay=PAY)
         # Easy 15,000 (est.), its sub row the same, Medium 20,000 (the record's, not the est. 1), Hard
         # 45,000 (est.), VeryHard 90,000 (the record's), the two with no tier: nothing
@@ -607,6 +796,19 @@ class ContractCatalog(TablesCase):
         other = copy.deepcopy(PAY)
         other["_meta"]["change"] = "1"
         self.assertIsNone(self.rows(pay=other)[0]["est_from"], "another build's estimates are not used")
+        # the two ends the record's and an estimate between them: still "est." (ruling U39), not a
+        # span worded by its ends alone
+        d = briefs_doc()
+        d["families"][FAM_SPAN] = _family("Example Guild", "haul-a-b", "ship", True, "example-guild",
+                                          {"Easy": 1, "Medium": 1, "Hard": 1}, contracts=3, pay=[10000, 90000],
+                                          pay_kind=["calculated", "fixed"], view="cargo")
+        d["contracts"]["Guild_Haul_Easy_01"] = _row(FAM_SPAN, "Easy", pay=10000, pay_kind="fixed")
+        d["contracts"]["Guild_Haul_Medium_01"] = _row(FAM_SPAN, "Medium")
+        d["contracts"]["Guild_Haul_Hard_01"] = _row(FAM_SPAN, "Hard", pay=90000, pay_kind="fixed")
+        between = copy.deepcopy(PAY)
+        between["pay"]["Guild_Haul_Medium_01"] = 40000
+        rows = self.rows(briefs=d, pay=between)[1]
+        self.assertEqual((rows[FAM_SPAN]["pay"], rows[FAM_SPAN]["pay_from"]), ("est. 10,000 to 90,000 aUEC", "estimate"))
 
     def test_no_number_left_unworded(self):
         """UP-R15: every number of a row is a `rank_min`, a `worst` or a `value`."""
@@ -731,12 +933,14 @@ class RealTable(unittest.TestCase):
 
     def test_the_contract_catalog(self):
         """UP-R15's bound (T6, first measured 2026-12-06 at 95,819 bytes for build 4.10.201.48085 with
-        no pay.json, the bound that plus a fifth, rounded up; with ruling U38's group keys 106,105 bytes
-        without a pay.json and 110,561 with this PC's, still under it)."""
+        no pay.json; with ruling U38's group keys 106,105 bytes without a pay.json and 110,561 with this
+        PC's; with FW3b's three scales and site cells 106,165 and 110,621). The bound is 130,000 since FW3b (ruling
+        U38 point 7): its measured figure plus 15 %, rounded up to the next 10,000, room for the site
+        cells stage FW2b fills, which cannot touch this file."""
         data, rev = catalogs.build_contracts(self.ref)
         doc = json.loads(data.decode("utf-8"))
         self.assertEqual(len(doc["rows"]), len(self.raw["families"]))
-        self.assertLess(len(data), 120000)
+        self.assertLess(len(data), 130000)
         self.assertGreater(len(data), 50000)
         self.assertEqual(loose_numbers(doc["rows"]), [])
         self.assertTrue(all(r["pickable"] for r in doc["rows"]))
@@ -748,7 +952,8 @@ class RealTable(unittest.TestCase):
 
 
     def test_group_marks_on_the_real_table(self):
-        """Ruling U38 on the committed table: each row's marks worked out again from the raw rows."""
+        """Ruling U38 on the committed table: each row's marks worked out again from the raw rows by
+        the three-scale rule (UP-R16), with lines of its own."""
         data, _rev = catalogs.build_contracts(self.ref)
         doc = json.loads(data.decode("utf-8"))
         by = {}
@@ -756,32 +961,56 @@ class RealTable(unittest.TestCase):
             by.setdefault(row["family"], []).append(row)
 
         def count(rows):
-            ms = [r["mental"] for r in rows]
-            return (len(ms), sum(1 for m in ms if type(m) is int and m == 7), sum(1 for m in ms if type(m) is not int))
+            """(rows, not soloable, unrated): a rating is an int from 1 to 7 on mental, risk or skill."""
+            at = unrated = 0
+            for r in rows:
+                vals = [r.get("mental"), r.get("risk"), r.get("skill")]
+                ok = [type(v) is int and 1 <= v <= 7 for v in vals]
+                if any(o and v == 7 for o, v in zip(ok, vals)):
+                    at += 1
+                elif not all(ok):
+                    unrated += 1
+            return len(rows), at, unrated
         tally, tier_tally, at_sum = {}, {}, 0
         for r in doc["rows"]:
             of, at, unrated = count(by[r["key"]])
             word = catalogs.group_word(of, at, unrated)
             self.assertEqual(r["group"], word, r["key"])
-            self.assertEqual(r["group_text"], "%d of %d not soloable" % (at, of) if word in ("all", "some") else None)
+            text = "{:,} of {:,} not soloable".format(at, of) + (", {:,} not rated".format(unrated) if unrated else "")
+            self.assertEqual(r["group_text"], text if word in ("all", "some") else None, r["key"])
             for t in r["tiers"]:
                 tw = catalogs.group_word(*count([x for x in by[r["key"]] if x["tier"] == t["tier"]]))
                 self.assertEqual(t["group"], tw, (r["key"], t["tier"]))
                 tier_tally[tw] = tier_tally.get(tw, 0) + 1
             tally[word] = tally.get(word, 0) + 1
-            at_sum += at if word == "some" else 0
-        self.assertLess(len(data), 120000, "ruling U38 point 7: the bound stays")
+            at_sum += at
+        self.assertLess(len(data), 130000, "ruling U38 point 7: the bound")
         if self.raw["_meta"]["build"] != "4.10.201.48085":
             return
+        # [game, probe of 2026-12-06] the three scales null together on 572 rows, rated 1 to 7 together on the rest
+        scales = [(r.get("mental"), r.get("risk"), r.get("skill")) for r in self.raw["contracts"].values()]
+        self.assertEqual(sum(1 for v in scales if v == (None, None, None)), 572)
+        self.assertEqual(sum(1 for v in scales if all(type(x) is int and 1 <= x <= 7 for x in v)), len(scales) - 572)
         self.assertEqual(len(doc["rows"]), 170)
-        self.assertEqual(tally, {"some": 20, "none": 137, "?": 13})
-        self.assertEqual(tier_tally, {"all": 13, "some": 4, "none": 267, "?": 9})
-        self.assertEqual(at_sum, 116)
-        self.assertTrue(all(r["group"] == "some" for r in doc["rows"] if (r["solo"] or {}).get("worst") == 7))
+        self.assertEqual(tally, {"all": 2, "some": 22, "none": 133, "?": 13})
+        self.assertEqual(tier_tally, {"all": 20, "some": 2, "none": 262, "?": 9})
+        self.assertEqual(at_sum, 133)
+        self.assertTrue(all(r["group"] in ("some", "all") for r in doc["rows"] if (r["solo"] or {}).get("worst") == 7))
         nulls = [r for r in doc["rows"] if r["solo"] is None]
         self.assertEqual((len(nulls), {r["group"] for r in nulls}), (9, {"?"}))
         self.assertEqual(max((r["group_text"] or "" for r in doc["rows"]), key=len), "30 of 102 not soloable")
-        self.assertNotEqual(doc["rows"][-1]["group"], "all", "nothing is group content on this build")
+        self.assertEqual([(r["group"], r["contracts"]) for r in doc["rows"][-2:]], [("all", "1"), ("all", "1")],
+                         "the two group-content families, each of one contract, are the last two rows")
+
+    def test_site_cell_agrees_with_the_family_counts(self):
+        """UP-R62 on the committed table (ruling U44): every family whose `site` is not null has a
+        cell that agrees with its own counts (`site_cell_disagreements`). Skipped while the table
+        holds no sites (built before stage FW2b)."""
+        if not self.raw.get("sites"):
+            self.skipTest("the committed briefs.json holds no sites (stage FW2b fills them)")
+        data, _rev = catalogs.build_contracts(self.ref)
+        doc = json.loads(data.decode("utf-8"))
+        self.assertEqual(site_cell_disagreements(doc["rows"], self.raw["families"]), [])
 
     def test_the_goods_catalog_on_this_pcs_price_table(self):
         """UP-R15's bound for the goods catalog (T6, measured 2026-12-06: 145,795 bytes, 124 rows, from

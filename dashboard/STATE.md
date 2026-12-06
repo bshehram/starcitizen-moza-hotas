@@ -1720,7 +1720,7 @@ or FW2c (no `sites`, `encounters` empty, null keys) is normal: those answers are
 | `has_briefs()` | True when briefs.json was read and holds a `families` object. |
 | `family(key)` | The family's row with `key` (the table's own spelling; compared through `names.norm()`, a normalized form two keys share answering to neither but its own spelling), `shape_word` and `ladder_name`; None. |
 | `family_span(key, up_to)` | `family(key)` with every span and three-word flag of UPDATES §5.3.5, `contracts`, `tiers`, `systems`, `pay_kind` and `blueprints` worked out again (the builder's rules) over exactly its rows, sub rows included, at or below `up_to` in `tiers`' order (the rows with no tier word then left out), and `up_to`; `up_to` None is the whole family (on the committed table this equals the builder's figures for every family). `ladder`, `offered`, `site` and the family's words stay the whole family's. None for a family the table lacks or an `up_to` its `tiers` lack. |
-| `family_group(key, up_to)` | How many of the family's rows the record rates not soloable (ruling U38), over exactly the rows `family_span(key, up_to)` covers (one selection, `_span_rows`): `{"of", "at", "unrated", "tiers": {tier: {"of", "at", "unrated"}}}`, `at` the rows whose `mental` is the int 7, `unrated` those whose `mental` is not an int; `tiers` one entry per tier word the rows carry, in tier order (rows with no tier word count in the top figures only). None exactly where `family_span` is. Stage CB1's cards read the same figures. |
+| `family_group(key, up_to)` | How many of the family's rows the record rates not soloable (ruling U38), over exactly the rows `family_span(key, up_to)` covers (one selection, `_span_rows`): `{"of", "at", "unrated", "tiers": {tier: {"of", "at", "unrated"}}}`, by the three scales `mental`, `risk` and `skill` (stage FW3b; a rating is an int from 1 to 7, and null, a bool, a text, 7.0, a 0 and an 8 are none): `at` the rows with any of the three at the rating 7, whatever the other two hold, `unrated` the rows with none at 7 and any of the three no rating; `knowledge` is not read; `tiers` one entry per tier word the rows carry, in tier order (rows with no tier word count in the top figures only). None exactly where `family_span` is. Stage CB1's cards read the same figures. |
 | `brief(internal)` | `{"contract": the row, "family": family(row's family)}`, the row's `encounter` the object `encounters` holds under its key (no `classes`), None with no key or one that names nothing; a sub row is its parent's row with `sub_of`. None for a contract the table lacks: nothing is inferred from a name. `brief_row(internal)` is the row alone, its `encounter` still the key. |
 | `ladder(key)` | `{"name", "scope", "ranks"}`; None. |
 | `site_for(internal, text)` | `{"candidates", "where", "own_not_hostile"}` over the contract's `sites` whose `name` fits `text` (through `norm()`; each `~mission(...)` filler fits any text), all of them while `text` is None; each fact only when every candidate has the same non-null value. A site whose `own` is null (no own people) counts as `own_not_hostile` false, a faction not read as None (`site_facts(site)`). None for a contract whose `sites` is null and for a table with no `sites` object. |
@@ -1750,19 +1750,24 @@ Everything comes through the views' `RefData`. `{"schema": 1, "rev", "est_from",
 `filters` lists the views (combat, cargo, mission, mining, salvage, any other A to Z), settings (Ship, On
 foot, Vehicle), sides of the law and systems the rows carry. One row per family whose key a page can send
 back (`pickgroups.valid_key`), A to Z by giver (none last), then shape word. **A family is group content
-exactly when its `group` is "all"** (every row rated and at mental-load step 7, "not soloable"; ruling
-U38, UP-R16): those rows are listed last and every other row keeps its place. The page's "Solo" filter
-(stage CB2) hides exactly the rows whose `group` is "all"; a "some" row is never hidden or moved: the
-page marks it with `group_text`, and marks the tier choices whose `group` is "all" or "some". On build
-4.10.201.48085 no family is "all" (20 are "some", 137 "none", 13 "?"), so the filter hides no row.
-Every figure is worded; the only numbers are `rank_min`, `solo.worst` and `risk.worst`. Measured on
-2026-12-06: 106,105 bytes without a pay.json and 110,561 with this PC's, 170 rows, about 55 ms once the
-table is read (about 110 ms with the read); the test's bound is 120,000.
+exactly when its `group` is "all"** (every row at step 7 of its mental, risk or skill scale, "not
+soloable"; ruling U38, UP-R16, the three scales since stage FW3b): those rows are listed last and every
+other row keeps its place. The page's "Solo" filter (stage CB2) hides exactly the rows whose `group` is
+"all"; a "some" row is never hidden or moved: the page marks it with `group_text`, and marks the tier
+choices whose `group` is "all" or "some". On build 4.10.201.48085 2 families are "all" (each of one
+contract, the last two rows), 22 "some", 133 "none" and 13 "?"; 133 rows are not soloable (FW3 read
+`mental` alone: 0, 20, 137, 13 and 116 rows) **[game]**. Every figure is worded; the only numbers are
+`rank_min`, `solo.worst` and `risk.worst`. Measured on 2026-12-06: 106,105 bytes without a pay.json and
+110,561 with this PC's (FW3), 106,165 and 110,621 with FW3b's three scales and site cells, 170 rows,
+about 55 ms once the table is read (about 110 ms with the read); the test's bound is 130,000 since FW3b
+(the figure plus 15 %, rounded up to the next 10,000: room for the site cells stage FW2b fills).
 
 `group` and a tier's `group` use the catalog's one rule for a three-word flag over rows
 the record may not rate (`catalogs.group_word(of, at, unrated)`): over `of` rows, `at` of them not
-soloable (`mental` the whole number 7) and `unrated` of them unrated (`mental` null or not a whole
-number: a bool, a text and 7.0 are unrated):
+soloable (`mental`, `risk` or `skill` the rating 7, whatever the other two hold) and `unrated` of them
+unrated (none of the three at 7 and any of them no rating; a rating is an int from 1 to 7, so null, a
+bool, a text, 7.0, a 0 and an 8, the scales' eighth word "No content like this yet", are none;
+`knowledge` is not read, its step 7 naming no group; `RefData.family_group`, stage FW3b):
 
 | Word | When |
 | --- | --- |
@@ -1778,8 +1783,8 @@ number: a bool, a text and 7.0 are unrated):
 | `rank`, `rank_min` | The band in the ladder's words ("Applicant to Hunter", one word when both ends are one step) and its lowest step: the record's requirement only, nothing about the user's rank; both null with no ladder or band. |
 | `tiers` | `[{"tier", "word", "contracts", "group"}]` in tier order, `word` from `pickgroups.TIER_WORDS`, `group` the flag word over that tier's own rows (`family_group(key)["tiers"][tier]`); empty with none. |
 | `solo`, `risk` | `{"text": the scale's word for the family's highest step, "worst": that step}`; null. `solo` is the worst step only: a family with one contract at step 7 has `worst` 7 and may be mostly soloable (`group`). |
-| `group`, `group_text` | Always present. `group`: the flag word above over the whole family (`RefData.family_group(key)`'s top figures); "?" for a row whose `solo` is null. `group_text`: `catalogs.group_text(of, at)`, "5 of 41 not soloable" ("12 of 12 not soloable" for "all"), both figures worded; null when `group` is "none" or "?". |
-| `site` | For a family whose `site` is not null: `{"sites", "indoors", "open", "own_not_hostile", "text"}` over the different sites its rows' lists name, each fact "all" (every site), "some", "none" (every site's fact known and none has it) or "?"; `text` "Indoors at 5 of 37 sites", "Open at 3 of 37 sites", both, or "Site: ? (37 sites)"; null otherwise. |
+| `group`, `group_text` | Always present. `group`: the flag word above over the whole family (`RefData.family_group(key)`'s top figures); `solo.worst` decides nothing (on build 4.10.201.48085 the 9 rows whose `solo` is null are "?", the three scales being null together). `group_text`: `catalogs.group_text(of, at, unrated)`, "5 of 41 not soloable" ("12 of 12 not soloable" for "all"), and with unrated rows among them "1 of 12 not soloable, 3 not rated", every figure worded; null when `group` is "none" or "?". |
+| `site` | For a family whose `site` is not null: `{"sites", "indoors", "open", "own_not_hostile", "no_list", "text"}` (UP-R62, stage FW3b). Each fact's members are the different sites its rows' lists name and the family's on-foot contracts whose search found no site, its own `site.no_list` (read from the family's record, never counted from the rows: a contract that is not on foot has a null list too; a `no_list` missing or not a whole number from 0 up counts as one), each of those an unknown member; each fact "all" (every member has it), "some", "none" (every member's fact known and none has it) or "?" (otherwise, which includes no member at all), the flag table's rule. `no_list` that count in words, "?" for a missing or malformed one, null for 0. `sites` and `text` count the listed sites only: `text` "Indoors at 5 of 37 sites", "Open at 3 of 37 sites", both, "Site: ? (37 sites)", or "Site: ?" with no listed site, when the cell is `{"sites": "0"`, the three facts "?", ...`}`. Null only for a family whose `site` is null (no on-foot contract). On build 4.10.201.48085 every family's `site` is null (the table is built before stage FW2b), so no row has a cell. |
 | `marks` | "From the start", "From the start on some", "Not from the start", with "at 34% left" / "at 34 to 50% left" where the record gives it; null when it gives neither. |
 | `window` | "Delivery window" (every row has a deadline), "Delivery window on some", null. No figure. |
 | `rep` | The span on the family's own ladder, signed: "+25 to +250"; null. |
