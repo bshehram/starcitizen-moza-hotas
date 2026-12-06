@@ -520,7 +520,11 @@ reference the user glances at, not the view's main information, so they are the 
 An exception to PG-2 for this block alone. *Who:* the user, Dec 6, about 8:10 AM: "i like having
 controls reference on the panel but if it cant be its normal font size lets just make that part
 smaller"; the 12 px floor is theirs. *Turned down:* a 14 px floor (the recommendation) and a 16 px
-one.
+one. *Widened the same day to every view with a controls block* (the five views that call the one
+controls block: the steps come first in each, and the block still gives way at its own level, Travel 5,
+Mining 2.15, the others 3): the user spoke of "the controls section" in general; Claude's reading, on
+the Designer's and the design review's recommendation (tasks T384, T385), open to the user's change.
+The design is in [`design/picks/PICKS.md`](design/picks/PICKS.md) S1.
 
 ## 6. Settings: color, light look, layout
 

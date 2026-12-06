@@ -1,6 +1,6 @@
 /* The picks design (dashboard/design/picks/PICKS.md, chosen by the user on 2026-12-05): only what is new
    to the system, written against the built stylesheet's tokens (dashboard/web/style.css). No new color,
-   no new type size, no new line width. A proposal for the Worker, taken from the mockup's picks.css with
+   no new type size (one exception, the user's: the controls block's type steps, PG-14), no new line width. A proposal for the Worker, taken from the mockup's picks.css with
    the two options the user did not choose (Way A's dense cards, the ore table's card grid) and the
    mockup's own stand-ins (the terminal, meter values as classes, the open panel's place) left out;
    nothing ships from this file. */
@@ -17,15 +17,39 @@
 /* the line over the cards: where they come from, and the switch (S4) */
 .ores__top { display: flex; align-items: center; gap: var(--s-4); min-width: 0; min-height: 44px; margin-top: calc(-1 * var(--s-2)); }
 .ores__top .ores__from { flex: 1 1 auto; min-width: 0; }
+/* T382 (PG-13): with no switch the line is only its words, so it is drawn shorter: no 48 px row for a button, at
+   the hero's own top padding as any pane's first line, and 8 px over the cards (the controls title's spacing). */
+.ores__top:not(:has(.swl)) { min-height: 0; margin: 0 0 calc(-1 * var(--s-2)); }
 .swl { flex: 0 1 auto; min-width: 0; max-width: 62%; }
 .swl .pick__t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* ------------------------------------------------------------- the controls block's type steps (T384, PG-14) */
+/* When a view runs short of room the fit steps the controls block's text down before anything else gives way:
+   it writes data-step="18", "16", "14" or "12" on the block (data-shrink, set by the build, is the steps' level, 8,
+   above every data-cut). A step re-scopes the two type tokens the block uses, as the tall frame does for the view,
+   so the title, the "+N more" count, each control's name and its job all take one size at once. PG-14 is an
+   exception to PG-2 (nothing under 18 px) for this block alone, down to 12 px: no other rule may set a type token
+   under 18. What steps with the text: the title's icon (2 px over the title, as built: 20 at 18) and the leader
+   dots' lift (2/9 of the text, as built: 4 px at 18). P-off's 6 px between rows takes the other frames' 2 px from
+   the first step. What stays: the pane's padding, the title's 8 px under it, the columns and their gaps. */
+.ctl[data-step="18"] { --t-cap: 18px; --t-s: 18px; }
+.ctl[data-step="16"] { --t-cap: 16px; --t-s: 16px; }
+.ctl[data-step="14"] { --t-cap: 14px; --t-s: 14px; }
+.ctl[data-step="12"] { --t-cap: 12px; --t-s: 12px; }
+.ctl[data-step] .ctl__title .i { font-size: calc(var(--t-cap) + 2px); }
+.ctl[data-step] .ctl__item::after { transform: translateY(calc(var(--t-s) * -2 / 9)); }
+.ctl[data-step] .ctl__list { row-gap: 2px; }
+
 /* ------------------------------------------------------------- S1: the picked ore card */
-/* The built card (.ore) plus its facts: Sell and Found in the first column, Crafts in the second. */
+/* The built card (.ore) plus its facts: Sell and Found in the first column, Crafts in the second. The label column
+   (T382, review T343 F-dt): 4.5 times the label size, which holds QUALITY, the longest label, in every frame (81 px
+   at 18 px, 90 at 20; QUALITY paints 79 and 87), and grows to any longer label (max-content), so no label paints
+   past its box and every value starts at least 12 px after its label. */
 .ofacts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--s-2) var(--s-6);
           margin-top: var(--s-4); padding-top: var(--s-3); border-top: var(--hair); }
 .ofacts__col { display: grid; gap: var(--s-2); align-content: start; min-width: 0; }
-.ofact { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: var(--s-3); align-items: baseline; min-width: 0;
+.ofact { display: grid; grid-template-columns: minmax(calc(4.5 * var(--t-cap)), max-content) minmax(0, 1fr); gap: var(--s-3);
+         align-items: baseline; min-width: 0;
          font-size: var(--t-s); font-stretch: var(--w-semi); color: var(--c-text-2); }
 .ofact > dt { font: 600 var(--t-cap)/1.2 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .16em; text-transform: uppercase;
               color: var(--c-text-3); }

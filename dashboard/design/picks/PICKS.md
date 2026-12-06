@@ -7,8 +7,14 @@ user picks by hand.
 
 How each fact is known: **[seen]** read from a capture or a measurement of the mockup, 2026-12-05;
 **[verify]** the Designer's reasoning or an open point. Decisions marked *mine* are the Designer's and
-open to change. **State:** drawn, rendered headless and measured in the mockup. Nothing is built, nothing
-has been seen on the real panel, and no real pointer has used it.
+open to change. **State:** drawn, rendered headless and measured in the mockup. S1 was amended on 2026-12-06
+(T382): the order of giving way after the user's decision PG-13, the line over the cards in two forms, and the
+label column after review T343's finding F-dt, each measured in the mockup [seen, 2026-12-06]; the controls'
+place (2.15) is the user's answer of the same day. Amended again the same day (T384) after PG-14: the controls
+block's text steps down to 12 px before anything gives way, drawn and measured in the mockup [seen, 2026-12-06].
+Stage P4a built
+S1 and S4 before the amendments (worktree P4a, review T343 PASS AFTER FIXES); neither amendment is built.
+Nothing has been seen on the real panel, and no real pointer has used it.
 
 ## What it is for
 
@@ -65,7 +71,10 @@ over Now, are measured in Now's regions [seen: all 512 measured frames match].
 
 64 mockup screens in the four frames, each in its governing and its tightest region (512 frames):
 
-- **Smallest text 18 px** in every frame, as the browser computed it.
+- **Smallest text 18 px** in every frame, as the browser computed it, outside the controls block; the block's at
+  its smallest step is 12 px (PG-14). Re-checked after the T384 amendment over the 15 S1 screens in the four
+  frames, the hand-pick bar off and on (120 frames): nothing outside the block under 18 px, nothing in it under
+  12, no text past its box or the block, none over another, no view over its region [seen, 2026-12-06].
 - **Nothing painted past its card or the view**, no text over text, nothing sideways.
 - **Scrolling**: only the table's rows, and the chooser's body in its tightest region in landscape for
   Pyro's 38 places (L-on 586 of 662 px, L-off 586 of 641). No view or page scrolls. In 34 frames a table
@@ -78,21 +87,64 @@ over Now, are measured in Now's regions [seen: all 512 measured frames match].
   | A layer over Now, two picked | 8 \| 7 | 14 \| 13 | 5 \| 4 | 9 \| 7 |
   | A layer over Now, six picked and a seventh refused | 6 \| 5 | 11 \| 10 | 4 \| 4 | 6 \| 5 |
 
-- **Cards in sight, and which kinds of new line every card keeps** (in a seat; "list cut": the readings
-  list gave way):
+- **Cards in sight, which kinds of new line every card keeps, and the controls block** (in a seat; "controls at
+  14": the block stays, its text at that step, PG-14; "as built": at its own size; "(6)": the seventh and eighth
+  controls gave way; no "controls": the block gave way; "list cut": the readings list gave way) [seen,
+  2026-12-06, S1's order with PG-13 and PG-14, the controls at 2.15]:
 
   | Picks | P-on | P-off | L-on | L-off |
   | --- | --- | --- | --- | --- |
-  | 1, full card | 1; Sell, Crafts, Quality, Most | 1; the same | 1; the same | 1; the same |
-  | 2, full cards | 2; Sell, Crafts, Quality | 2; Sell, Crafts, Quality, Most | 2; none | 2; Sell, Crafts, Quality, Most |
-  | 3, full cards | 3; none | 3; Sell | 3; none, list cut | 3; none |
-  | 4, half cards | 4; Sell, Crafts | 4; Sell, Crafts | 4; none | 4; Sell |
-  | 5, half cards | 5; none | 5; Sell | 5; none, list cut | 5; Sell |
-  | 6, half cards | 6; none | 6; Sell | 6; none, list cut | 6; Sell |
+  | 1, full card | 1; the four; controls at 14 | 1; Sell, Crafts, Quality; controls at 14 (6) | 1; the four; controls at 14 | 1; the four; controls at 14 |
+  | 2, full cards | 2; Sell; controls at 14 (6) | 2; the four; controls at 14 | 2; none | 2; the four; controls at 14 (6) |
+  | 3, full cards | 3; none | 3; none; controls at 18 | 3; none, list cut | 3; none |
+  | 4, half cards | 4; Sell; controls at 12 | 4; Sell, Crafts; controls at 18 | 4; none | 4; none; controls at 14 (6) |
+  | 5, half cards | 5; none | 5; Sell; controls at 12 (6) | 5; none, list cut | 5; none; controls at 14 (6) |
+  | 6, half cards | 6; none | 6; Sell; controls at 12 (6) | 6; none, list cut | 6; none; controls at 14 (6) |
 
-  Found never shows in these: the picks' place is known and they are in its mix, and Found gives way
-  before Crafts and Sell. In the tightest region (P-on with the bar) six half cards all stay and the list
-  goes; in L-on with the bar four stay ("Also:" names the other two).
+  Found shows only with three picks (Hephaestanite is not in Lyria's mix) and gives way before Crafts and
+  Sell; half cards carry Sell and Crafts only. In P-off one card is the built single card, its figures stacked
+  down the card, so it keeps fewer lines than in P-on. In the tightest region (P-on with the bar) six half cards
+  all stay, the list goes and the controls stay at 12 px; in L-on with the bar four stay ("Also:" names the other
+  two). The block stays in the same cases as before PG-14; at its smaller steps the cards keep more lines (two
+  or four picks in P-on now keep Sell) or the block keeps all eight controls where it kept six. With picks and
+  no plan the controls at 2.15 and at 2.45 give the same table (no goal pane, no contract).
+- **The controls block with one plan target, and three picks with the longest values, seated** (one target:
+  review T343's case, drawn again as `s1-one-target`: one card in the place's mix, the goal pane and the refine
+  pane, the readings list, eight controls; its heights match the built page's within 4 px as built: controls 157 /
+  187 / 157 / 132 px, list 228 / 322 / 228 / 195, the row 167 / 200 / 167 / 167 in P-on / P-off / L-on / L-off;
+  three picks: `s1-pick3`) [seen, 2026-12-06]. "Before PG-14": the same screen with T382's design, the controls
+  at 2.15 and always at their own size.
+
+  | One target | The controls | What else gave way | Before PG-14 |
+  | --- | --- | --- | --- |
+  | P-on | 8 at 14 px | the readings list's foot | 6 as built; the foot |
+  | P-on + bar | 6 at 14 px | the foot, MOST, QUALITY | 8 as built; the foot, every kind |
+  | P-off | 6 at 14 px | the foot, the refine pane, MOST, the goal pane | 6 as built; the foot, the refine pane, MOST, QUALITY, CRAFTS, the goal pane |
+  | P-off + bar | 8 at 16 px | the foot, the refine pane, every kind, the goal pane | 6 as built; the foot, every kind, the row |
+  | L-on | 8 at 14 px | the foot, the refine pane, the goal pane | 6 as built; the same |
+  | L-on + bar | 6 at 12 px | the foot, the refine pane, MOST, QUALITY, the goal pane | 8 as built; the foot, the refine pane, every kind, the goal pane |
+  | L-off | 8 at 12 px | the foot, every kind | 6 as built; the refine pane, the goal pane |
+  | L-off + bar | 6 at 16 px | the foot, the refine pane, MOST, the goal pane | 8 as built; the foot, the refine pane, MOST, QUALITY, the goal pane |
+
+  | Three picks | The controls | What else gave way | Before PG-14 |
+  | --- | --- | --- | --- |
+  | P-on | gave way | the foot, the refine pane, every kind | the same |
+  | P-on + bar | 8 at 12 px | the refine pane, every kind, the readings list | 6 as built; every kind, the row, the readings list |
+  | P-off | 8 at 18 px | the refine pane, every kind | 6 as built (21 px); the same |
+  | P-off + bar | 8 at 16 px | the foot, the refine pane, every kind | 6 as built; the foot, every kind, the row |
+  | L-on | gave way | the refine pane, every kind, the readings list | the same |
+  | L-on + bar | 8 at 12 px | the refine pane, every kind, the readings list, the third card | 6 as built; every kind, the row, the readings list, the third card |
+  | L-off | gave way | the refine pane, every kind | the same |
+  | L-off + bar | gave way | the foot, every kind, the row | the same |
+
+  "Every kind": all the kinds the screen has (four on the one target, five with FOUND on three picks). The
+  controls stay in all eight one-target cases, as before PG-14; what their smaller text buys is the rest of the
+  view: in L-off the goal pane and the refine pane stay where the four kinds go (the order puts the kinds first),
+  with the bar P-on and L-on keep two kinds where they kept none and L-off three where it kept two, and in P-on,
+  L-on, L-off and P-off with the bar all eight controls stay where six did. With three picks the block still gives way in four cases: even at 12 px it does not fit
+  (PG-13's order then applies), and where it stays it now keeps all eight. A line gone while the controls stand
+  above 12 px did not fit with them at 12: the text grew back into the room it left (the second pass). In every
+  case the 12 px text paints inside its row and the block, and nothing else is under 18 px.
 - **Full cards that fit with every new line shown** (six picks; head + cards, with the readings list /
   without): P-on 1 / 2, P-off 2 / 3, L-on 1 / 1, L-off 2 / 2 (two to a row). The fit drops new lines
   before cards (the table above), but past three picks no new line survives on full cards, which is why
@@ -113,12 +165,23 @@ card, the refine pane); the controls.
 
 - **Head** (built `.act__head`): `MINING` · where ("Lyria · place picked by hand", "Near Lyria", "Place
   not known") · the built chip · **new** "Ores" (`.pbtn--sm`, `i-find`): the way to the table.
-- **Line over the cards** (new `.ores__top`): the built `.ores__from` ("Your picks · 4:05 PM"; "Nothing
-  picked: the ores of this place, the rarest first"; "Plan: Run B, leg 2 of 3") and the switch (S4).
+- **Line over the cards** (new `.ores__top`, never dropped): the built `.ores__from` ("Your picks · 4:05 PM";
+  "Nothing picked: the ores of this place, the rarest first"; "Plan: Run B, leg 2 of 3") and the switch (S4).
+  Two forms (PG-13). **With the switch:** a 48 px row (the built `.pick` button's `min-height: 48px`), pulled up 8 px, 16 px
+  over the cards: 56 px from the hero's content top to the cards. **Without it:** only its words, one line at the
+  hero's own top padding like any pane's first line, 8 px over the cards (the controls title's spacing):
+  23.4 px high (27.3 in P-off, where `--t-s` is 21), 31 px to the cards (35 in P-off) [seen]. It saves
+  25 px (21 in P-off). The rule keys on the switch (`.ores__top:not(:has(.swl))`): the markup is the same
+  but for the button.
 - **One to three picks: full cards.** The built `.ore` (name, tier line, Take / Skip, three readings) and,
   new, `.ofacts`: a hairline, then label and value rows, SELL and FOUND in the first column, CRAFTS,
   QUALITY and MOST in the second. Labels are `.cap`-style (18 px, condensed, `--c-text-3`), values 18 px
-  semi-condensed in `--c-text-2`.
+  semi-condensed in `--c-text-2`. **The label column** is `minmax(calc(4.5 * var(--t-cap)), max-content)`:
+  81 px where labels are 18 px, 90 px where they are 20 px (P-off), wider than QUALITY, the longest label
+  (it paints 78.6 and 87.3 px; CRAFTS 71.9 and 79.9), and as wide as any longer label would need, so no label
+  paints past its box; the value starts 12 px after the column. Measured on 204 drawn labels in 15 screens,
+  four frames, bar off and on: every one inside its box, at least 14.4 px from its value [seen]. Each row of a
+  column keeps the same floor, so the values of a column line up.
   - **SELL** "**31,000** (Nov 26) at Area 18": the date stands right after the price, so a long place is
     what the clamp cuts, never the date. Longest: "1,800,000 (Nov 26) at MIC-L1 Shallow Frontier
     Station". `clamp1`, the whole value in `title`.
@@ -156,18 +219,121 @@ card, the refine pane); the controls.
   a tier, an ore with no tier last (at Lyria: Agricium; Beryl, Laranite, Torite; Iron, Quartz, Titanium;
   Hadanite). The fit names the ones it drops on "Also:".
 
-**What gives way first** (`data-cut`, the highest first; at one level, later before earlier): a control
-past the first six (7), the head's chip (6), the readings list's foot (5), the refine pane (4), the
-controls block (3), the new card lines one kind at a time, MOST (2.9), QUALITY (2.8), FOUND (2.7),
-CRAFTS (2.6), SELL (2.5), the compact contract (2.4), the goal pane (2.3), the empty row (2.2), the
-readings list with, when there is no place, the "Place not known" line and the look-alike sentence (2),
-then the cards after the first, the last first (1), named on "Also:". **Never dropped**: the head with
-the way to the table and the switch, the line over the cards, and the first card's name, tier line,
-Take / Skip and readings.
+**What gives way first** (`data-cut`, the highest first; at one level, later before earlier): **the controls
+block's type steps first (level 8: 18, 16, 14, 12 px; PG-14, below)**, then a control past the first six (7), the head's chip (6), the readings list's foot (5), the refine pane (4), the new card
+lines one kind at a time, MOST (2.9), QUALITY (2.8), FOUND (2.7), CRAFTS (2.6), SELL (2.5), the compact
+contract (2.4), the goal pane (2.3), the empty row (2.2), then **the controls block (2.15)**, the readings list
+with, when there is no place, the "Place not known" line and the look-alike sentence (2), then the cards
+after the first, the last first (1), named on "Also:". **Never dropped**: the head with the way to the table
+and the switch, the line over the cards, and the first card's name, tier line, Take / Skip and readings.
+
+**Moved on 2026-12-06 (PG-13 and the user's answer the same day): the controls block, 3 to 2.15.** No other
+level moved; the five kinds keep their numbers, and in app.js the change is the level `vMining` passes to
+`controlsBlock`. The cards' extra lines give way before the controls (PG-13), FOUND and SELL with the other
+three (*mine*: the user's words are "the cards' extra lines", and those are all five). The goal pane, the
+compact contract and their row give way before the controls too (the user's choice, Dec 6): with one plan
+target, seated, only 2.15 keeps the controls in all eight frame-and-bar cases (2.45 kept them in P-on alone;
+Measured). The readings list still outlasts the controls.
+
+**The second pass** (app.js `fit()`, mirrored in `fit.js`): after dropping, the fit puts back, the most
+important first, any dropped unit the view turns out to have room for, the kinds being one run, and the
+controls' type steps another, given back last. So kinds come back into room a later drop freed (L-off with one plan target: the goal pane goes for the controls, and all four
+kinds come back into the room it left).
 
 **A kind of line goes from every card at once and comes back to every card at once** (`data-group` on
-each `.ofact`): no card keeps a line its neighbour lost. app.js's `fit()` lacks this today; `fit.js` in
-this folder is the mockup's stand-in that does it (with the built `fitFigures()` mirrored).
+each `.ofact`): no card keeps a line its neighbour lost. app.js's `fit()` does this since stage P4a; `fit.js` in
+this folder is the mockup's stand-in that mirrors it (the second pass and the built `fitFigures()` too) and
+checks every level on Mining against the order above (`MINING_LEVELS`).
+
+### The controls block's type steps (PG-14, 2026-12-06)
+
+The controls block (which rig buttons do what in this mode) is a reference the user glances at, not the
+view's main information, so when a view runs short of room its text steps down from 18 px toward a floor of
+12 px before any other line gives way, and the block gives way (Mining: at 2.15) only if it still does not fit
+at 12 px. The user's words: "i like having controls reference on the panel but if it cant be its normal font
+size lets just make that part smaller". The 12 px floor is theirs (DECISIONS PG-14), an exception to PG-2 for
+this block alone: no other text on any screen goes under 18 px.
+
+- **The steps: 18, 16, 14, 12 px**, in that order, never between them (*mine*: four sizes the eye can tell apart,
+  each worth 13 px of height in portrait; a continuous size would put arbitrary sizes on the page, and 1 px steps
+  would double the fit's measures for 6 px each). Every text in the block takes the step at once: the title, the
+  "+ N more" count in it, each control's name and its job. In P-off, where the block is drawn at 21 px (the title
+  20), the first step brings it to 18, the other frames' size; elsewhere the 18 step changes nothing and the fit
+  goes on to 16.
+- **What steps with the text** (*mine*): the title's icon, 2 px over the title (20, 18, 16, 14 px; 20 as built);
+  the leader dots' lift, 2/9 of the text (4 px at 18, as built; 2.7 px at 12), so the dots stay at the
+  middle of the small letters; and P-off's 6 px between rows, which takes the other frames' 2 px from the first
+  step. **What stays**: the pane's padding (12 / 24 / 16 px), the 8 px under the title, the corner brackets, the
+  columns (two in P-on, P-off and L-on, three in L-off) and their gaps. The block keeps the pane's shape and the
+  place of every control; only its type gets smaller.
+- **The block's height at each step** (eight controls | six; measured with the steps forced, s1-pick1) [seen]:
+
+  | Frame | As built | 18 | 16 | 14 | 12 |
+  | --- | --- | --- | --- | --- | --- |
+  | P-on, L-on (2 columns, 4 rows \| 3) | 157 \| 132 | 157 \| 132 | 144 \| 122 | 132 \| 111 | 119 \| 101 |
+  | P-off (2 columns, text 21 px as built) | 187 \| 154 | 157 \| 132 | 144 \| 122 | 132 \| 111 | 119 \| 101 |
+  | L-off (3 columns, 3 rows \| 2) | 132 \| 106 | 132 \| 106 | 122 \| 99 | 111 \| 91 | 101 \| 84 |
+
+  At 12 px the block is 38 px shorter than as built in P-on and L-on, 68 px in P-off, 31 px in L-off. No text at
+  any step paints past the block or its own row's box.
+- **The order: the steps come first, in every view** (level 8, above every `data-cut`; no view with a controls block has a level
+  above 7, though Selling's rows, which have no controls block, reach 8 and up: `countRow(r, 3 + i)`). Then a control past the first six (7) and the rest of the view's order, unchanged. So the controls past
+  the sixth stay until the text is at 12 px: the user's words put the controls' presence before their size, and
+  PG-14 puts the shrink before any other line, the block's own rows included. Nothing of the levels 7 to 4 has a
+  reason to go before the steps that PG-14 does not already answer: the head's chip, the readings list's foot and
+  the refine pane are lines of the view's information, and the steps are the part the user chose to draw smaller.
+- **The second pass gives the steps back last.** The steps of a block are one run, as the kinds of card line are:
+  taken largest first, tried back in the second pass after every other dropped unit (they were taken first), the
+  smallest first, and once one stays, the steps before it stay too. So whatever comes back (a control past the
+  sixth, a card line, a pane) comes back before the text grows, and the text ends at the largest step that fits
+  with all of it. A line the fit dropped while the controls stand above 12 px is one that did not fit even with
+  the controls at 12: the text grew back into the room that line left (one plan target in P-on: the readings
+  list's foot goes even at 12 px, and the controls end at 14 with all eight).
+- **Every view with a controls block takes the same steps**, from `controlsBlock` (one place), with PG-14's reason,
+  a reference glanced at, holding in each; none differs. Each view's order with the steps (the first to go first):
+
+  | View | Order of giving way |
+  | --- | --- |
+  | Mining | **the steps (8)**, a control past six (7), the head's chip (6), the readings list's foot (5), the refine pane (4), MOST to SELL (2.9 to 2.5), the compact contract (2.4), the goal pane (2.3), the row (2.2), the controls block (2.15), the readings list (2), the cards after the first (1) |
+  | Travel | **the steps (8)**, a control past six (7), the controls block (5), the timer line (4), the legs (3), "On arrival" (2) |
+  | Salvage | **the steps (8)**, a control past six (7), the readings list's foot (5), the sell pane (4), the controls block (3; later in the page than the readings, so first at 3), the salvage readings (3), the contract row (2) |
+  | Combat, in a seat | **the steps (8)**, a control past six (7), the law pane and, under a contract, the tally (4), the controls block (3), the row (2); downed or on foot there is no controls block |
+  | Cargo | **the steps (8)**, a control past six (7), "At a stop" and the trade pane (4), the controls block (3), the row (2) |
+
+  Travel's block still gives way at 5, before its timer, and the other views' at 3: PG-13 moved Mining's alone,
+  and this design moves no block. The mockup draws the steps on Mining only (its other views are stand-ins
+  with no controls block); the other four rows are read from app.js as built in stage P4a [verify: not rendered].
+- **How the fit drives it** (app.js `fit()`, mirrored in `fit.js`):
+  - The build writes on the block `data-shrink="8"` (the steps' level) and `data-steps="18 16 14 12"`, both from
+    `controlsBlock`, with the two numbers kept in app.js's choices (`CTL_SHRINK`, `CTL_STEPS`). The fit writes
+    `data-step="16"` (and so on) on the block when it takes a step, and removes it at the start of every fit, so
+    each fit measures from the block's own size. The stylesheet does the rest (`picks.css`, "the controls
+    block's type steps"): each step re-scopes `--t-cap` and `--t-s` on the block, as the tall frame re-scopes them
+    on `.v`; no script sets a font size.
+  - Each step is a unit of the fit at the block's `data-shrink` level. Units sort by level, the highest first; at
+    one level a block's own steps go in their order (18 first), anything else later before earlier. Taking a step
+    writes its size; giving it back writes the step before it, or removes `data-step` after the first.
+  - First pass: units are taken in that order until the view fits, so the steps first, one at a time.
+  - Second pass: as built, from the unit before the last taken back to the first, each is given back and taken
+    again if the view overflows; the steps are one run per block (`stepHeld`, as `kindHeld`), never given back
+    out of order.
+  - While the block itself is dropped, the second pass gives its steps back (nothing of it is in sight, so the
+    view fits either way); the next fit starts from its own size again.
+- **What the build's tests must change** (the build's, not this design's files): the floor in
+  `test_page_static.py` (every type token 18 px or more wherever it is set, every font size 18 px or more) lets
+  `--t-cap` and `--t-s` go under 18 only in `.ctl[data-step="N"]`, set to N px, N one of `CTL_STEPS`, never under
+  12, and the icon's `calc(var(--t-cap) + 2px)` only under `.ctl[data-step]`; `test_page_browser.py`'s painted
+  floor allows text under 18 px only inside a `.ctl` with a `data-step`, at that step's size and never under 12.
+  Tests of their own:
+  - each step forced in turn: every text in the block is that step's size, and paints inside its row (or the
+    title) and inside the block;
+  - `CTL_STEPS` and the `.ctl[data-step]` rules agree both ways: a rule for every step, a step for every rule;
+  - in each view with a controls block, `data-shrink` is above every `data-cut` of the view;
+  - with room enough at 12 px nothing with a `data-cut` is dropped;
+  - after any fit the block one step larger overflows the view, unless it is at its own size (the step is the
+    largest that fits);
+  - a dropped block still overflows the view at 12 px with every unit above its level dropped;
+  - Mining's block is at 2.15 (a level check).
 
 States drawn in the mockup: one pick; three picks with the longest values; six picks; a hand ore among
 ship ores; no place; no price table (no SELL); no crafting table (no CRAFTS, QUALITY, MOST); with a
@@ -294,8 +460,18 @@ reads "To Lyria", as the built strip does in quantum travel; Idle's reads "No ga
 
 - A price, a refinery bonus or a "here" figure always keeps its date; the place after it is what
   truncates (`clamp1`, the whole in `title`).
-- Nothing is under 18 px, ever; scan figures step down together (`fitFigures()`) and never below 18.
+- Nothing is under 18 px, ever, but the controls block at a type step (PG-14): 18, 16, 14 or 12 px, every text
+  of the block at once, never under 12, never between the steps, and only through `data-step` and the
+  stylesheet; scan figures step down together (`fitFigures()`) and never below 18.
+- The controls' type steps come before every `data-cut` of the view (level 8), the controls past the sixth
+  included, in every view with a controls block; in the second pass they are one run, given back last.
 - A kind of card line leaves every card at once and returns to every card at once.
+- Mining's controls block gives way at 2.15, after the empty row (2.2) and before the readings list (2) (PG-13
+  and the user's answer, Dec 6); the five kinds keep 2.9 to 2.5, the contract 2.4, the goal pane 2.3.
+- The line over the cards takes the short form whenever it holds no switch; the rule keys on `:has(.swl)`, so
+  the builder adds no class. With the switch it keeps its 48 px row (the button's height).
+- No label paints past its box: the label column is a floor of 4.5 label sizes that grows with a longer label,
+  never a fixed width in px.
 - The first card's name, tier line, Take / Skip and readings, the head with "Ores" and the switch, and
   the line over the cards are never dropped.
 - Two to a row comes from a container query on the view region (1500 px), not the window or the frame.
@@ -312,7 +488,9 @@ reads "To Lyria", as the built strip does in quantum travel; Idle's reads "No ga
 
 New: the tick; the sortable column head; the filled send button; the layer over the view region;
 `.ofacts` rows on a card; the half card; `.hblk`; the place button in the chooser; the suggestion bar;
-`.fdate` (a date beside its figure, `--c-text-3`). No new color, type size or line width. Reused: `.ore`,
+`.fdate` (a date beside its figure, `--c-text-3`); the controls block's type steps (`data-shrink`, `data-steps`,
+`data-step`: 16, 14 and 12 px exist on the page only there, the user's exception to PG-2, PG-14). No new color or
+line width. Reused: `.ore`,
 `.reads`, `.q`, `.seg`, `.pick`, `.pbtn`, `.chip`, `.scan`, `.ref` / `.rrow`, `.ctl`,
 `.contract--compact`, `.goal`, `.vfail`, `.toast`, `.panel`, `.pickbar`.
 
@@ -322,15 +500,33 @@ New: the tick; the sortable column head; the filled send button; the layer over 
 - `picks.css`: what is new to the stylesheet, against the built tokens (the mockup's own, without the
   two rejected options).
 - `fit.js`: the mockup's stand-in for app.js `fit()`: the order of giving way with the all-cards rule
-  (`data-group`), the "Also:" line, and `fitFigures()` mirrored. Not the page's code.
-- `captures/`, from the mockup, the four portrait ones with the terminal band on and in a seat:
-  - `mining-six-picks_P-on.png`: six picks as half cards, with the readings list.
+  (`data-group`), the controls' type steps (`data-shrink`, `data-steps`, one run, given back last), the second pass
+  (kinds one run), the "Also:" line, and `fitFigures()` mirrored; on Mining it checks every `data-cut` and
+  `data-shrink` against `MINING_LEVELS`, S1's order, and `data-steps` against `CTL_STEPS`, and leaves any mismatch
+  on `<html data-fit-levels>`; the step it ends at is on `<html data-fit-step>`. Not the page's code.
+- `captures/`, from the mockup, in a seat. The five of the user's choice (portrait, the terminal band on, unless named):
+  - `mining-six-picks_P-on.png`: six picks as half cards, with the readings list (made Dec 5, before the Dec 6
+    amendments: the controls block and the line over the cards as they were then).
   - `ore-table_P-on.png`: the table as a layer over Now, two picked, opened on All.
   - `place-chooser_P-on.png`: the chooser, Pyro (the most places), a place from the log.
   - `desk-panel-picked_P-on.png`: the desk panel over Now, two ores and a place picked.
-  - `mining-two-to-a-row_L-off.png`: three picks, landscape with the terminal off, two to a row.
+  - `mining-two-to-a-row_L-off.png`: three picks, landscape with the terminal off, two to a row (made Dec 5,
+    before the Dec 6 amendments).
 
-The whole mockup (64 screens, the rejected options, the probes behind the counts) is git-ignored in
+  The amendments' (2026-12-06, T382 and T384), with the fit and the CSS above:
+  - `mining-one-target_<frame>_bar.png` and `mining-one-target_<frame>.png`: one plan target, in the four frames,
+    the hand-pick bar on and off; the controls stay in all eight, at the step the table under Measured gives.
+  - `mining-controls-steps_P-on_P-off.png`: the controls block at each step (P-on as built, 16, 14, 12; P-off as
+    built at 21 px, then 18), steps forced.
+  - `mining-controls-12px_P-on_2x.png`: the block at 12 px, at 2x.
+  - `mining-line-over-the-cards_with-and-without-switch_P-on.png`: the line's two forms, one above the other: with
+    the switch a 48 px row, 56 px from the hero's top to the cards; without it the short line, 25 px less.
+  - `mining-label-column_P-off_P-on_2x.png`: CRAFTS, QUALITY and MOST at 2x in P-off (labels 20 px) and P-on.
+  - `mining-three-picks-longest_P-on.png`, `mining-three-picks-longest_L-off.png`: three picks with the longest
+    values (Hephaestanite), bar off; `mining-three-picks-longest_P-on_bar.png`: the same with the bar, where the
+    readings list goes and the controls stay at 12 px.
+
+The whole mockup (65 screens, the rejected options, the probes behind the counts) is git-ignored in
 `dashboard/data/design/picks/` of the main checkout: `python build.py` there writes `screens/`, one screen
 per address. Its data is invented; the place names are the game's own catalog.
 
@@ -339,7 +535,12 @@ per address. Its data is invented; the place names are the game's own catalog.
 No real pointer has used the table, the chooser or the panel; nothing has been seen on the real panel;
 S6's surrounding views are stand-ins; `fit.js` stands in for app.js's fit; the ore and place figures are
 invented; `title` tooltips not tried; the strip's place with no named place is a guess [verify]; the built
-`fitFigures()` was mirrored, not run against these cards; `subgrid` was rendered in headless Edge only.
+`fitFigures()` was mirrored, not run against these cards; `subgrid` was rendered in headless Edge only. The
+2026-12-06 amendment is drawn and measured in the mockup only: the one-target case's heights match the built
+page's (review T343's probe) within 4 px, but its card, plan and goal values are invented; `fit.js` mirrors
+app.js's second pass from reading it, not from running both on one page. The type steps (T384) are drawn on
+Mining only; Travel, Salvage, Combat and Cargo take them by the same `controlsBlock` and fit, but no screen of
+theirs with a controls block was rendered; 12 px text has not been seen on the real 15.6 inch panel from the seat.
 
 ## Decisions
 
@@ -356,6 +557,17 @@ invented; `title` tooltips not tried; the strip's place with no named place is a
 | *Mine:* three half cards to a row where the view region is 1500 px or wider (L-off) | two to a row there would make each card over 900 px wide for three figures | open to change |
 | *Mine:* Now's refinery line dates each figure when the dates differ | longer than one date at the end; one date only when all share it | open to change |
 | *Mine:* Refinery with no place drawn with the hand-pick bar | it can only be reached by hand | open to change |
+| PG-13: the cards' extra lines give way before the controls block; the line over the cards shorter with no switch | drawn as decided: the kinds before the controls, the short line | **The user, 2026-12-06** (captures before choosing turned down) |
+| *Mine:* FOUND and SELL go before the controls too | the user's words name the cards' extra lines; in P-on the controls fit only with every kind gone | open to change |
+| Do the goal pane, the compact contract and their row also give way before the controls (controls at 2.15)? | **Yes**: the controls stay in all eight one-target cases, seated; costs the goal pane (and a contract) in six of them (P-off, L-on, L-off, each with and without the bar). No (2.45): the controls stay only in P-on | **Yes, the user, 2026-12-06** ("controls outlast them") |
+| *Mine:* the label column, 4.5 label sizes that grows with a longer label | fixes F-dt in every frame with no new token; the fixed 76 px let QUALITY paint past its box | open to change |
+| *Mine:* the short line: no 48 px button row, at the hero's padding, 8 px over the cards | saves 25 px (21 in P-off) | open to change |
+| PG-14: the controls block's text steps down to 12 px before anything gives way; the block gives way only if it does not fit at 12 | drawn as decided (a 14 px floor was the recommendation) | **The user, 2026-12-06** ("if it cant be its normal font size lets just make that part smaller"); 14 and 16 turned down |
+| *Mine:* steps of 2 px (18, 16, 14, 12), not a continuous size or 1 px steps | 13 px of height a step in portrait; continuous sizes are arbitrary sizes on the page; 1 px steps double the measures for 6 px each | open to change |
+| *Mine:* the steps before the controls past the sixth | PG-14 puts the shrink before any other line, and the user's words put the controls' presence before their size; costs: eight controls at 12 px rather than six at a larger size | open to change |
+| *Mine:* the type, the icon, the dots' lift and P-off's row gap step; the padding, the columns and their gaps stay | the block keeps its shape and every control its place. Not chosen: a third column at a step, which would keep the text larger (three columns at 14 px would be about 111 px in P-on, two at 12 are 119 [verify: calculated, not rendered]) but move every control | open to change |
+| *Mine:* the steps given back last in the second pass, as one run | whatever else fits comes back before the text grows | open to change |
+| *Mine:* the same steps in all five views with a controls block, each view's order otherwise unchanged | PG-14's reason holds in each; PG-14 as written names Mining | open to change |
 
 ## The markup picks.css expects
 
@@ -370,6 +582,24 @@ built parts around them are as in `dashboard/web/`).
   <button class="pick swl" type="button">
     <svg:i-live/>
     <span class="pick__t">Back to the plan: Agricium, Beryl</span></button></div>
+```
+
+### the line over the cards, without the switch: the short form  (`s1-one-target`)
+
+```html
+<div class="ores__top">
+  <p class="ores__from clamp1">Plan: Run C, leg 1 of 2</p></div>
+```
+
+### the controls block's level and type steps (the built block; `data-cut` changes, and three attributes are new)  (`s1-one-target`)
+
+`data-shrink` and `data-steps` come from `controlsBlock` in every view; `data-step` is written by the fit only
+(absent at the block's own size). The count in the head is the built `moreLine`.
+
+```html
+<div data-cut="2.15" data-shrink="8" data-steps="18 16 14 12" data-step="14" class="blk ctl frame" data-key="ctl">
+  <h2 class="ctl__title cap"><svg:i-stick/>Mining mode · Knob detent 4<span class="more ctl__more" data-more="below">+ 2 more</span></h2>
+  <dl class="ctl__list"><div class="ctl__item"><dt>Trigger</dt><dd>Fire laser</dd></div> ... </dl></div>
 ```
 
 ### a full card's new lines (after the built .reads)  (`s1-pick3`)
