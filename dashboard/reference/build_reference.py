@@ -18,6 +18,16 @@ Writes these files next to this script:
   contracts.json    every released contract by its internal name -> mission type, kind, view, on foot
                     or in a ship, giver, title; per generator; titles; the fallback rules
   shops.json        every shop name a purchase or sale line prints -> kind, display name, place(s)
+  briefs.json       per contract of contracts.json (the same keys) what the game's records say about it: giver
+                    and shape (its `family`), rank band and ladder, CrimeStat band, system, the four difficulty
+                    scales, tier word, expected time, deadline, buy-in, reputation on its own ladder, pay (fixed
+                    figure or "calculated"; results read where they pay on Completed), blueprint pools (a list),
+                    items, marks, do-not-harm flags, waves, escape timer, partial
+                    pay, and for a haul its route, grade, boxes and orders; `families` sums them per giver, shape,
+                    setting and side of the law (spans and all / some / none flags). Shapes and localities are
+                    words from briefs.hand.json, which also holds the counts this build must give (`expect`): on
+                    that build a run that gives other counts writes nothing and fails. A figure the record lacks
+                    is null, never 0. `_meta.lookup` says how each part is keyed
 
 and one into dashboard/data/reference/ (git-ignored, see PRICES_WHY):
 
@@ -75,16 +85,18 @@ HERE = Path(__file__).resolve().parent                  # ...\mappings\dashboard
 ROOT = HERE.parent.parent                               # ...\mappings
 sys.path.insert(0, str(ROOT / 'tools'))
 import gamedata  # noqa: E402  (the repo's Data.p4k reader: central directory, zstd, CryXmlB)
+sys.path.insert(0, str(HERE.parent))
+from scdash.names import norm  # noqa: E402  (a family key's giver, as the dashboard normalizes names)
 
 DCB_ENTRY = 'Data\\Game2.dcb'
 SYSTEM_ROOTS = ('Data\\ObjectContainers\\PU\\system\\stanton\\stantonsystem.socpak',
                 'Data\\ObjectContainers\\PU\\system\\pyro\\pyrosystem.socpak',
                 'Data\\ObjectContainers\\PU\\system\\nyx\\nyxsystem.socpak')
 OUTPUTS = ('locations', 'resources', 'ores', 'salvage', 'refineries', 'controls', 'ships', 'contracts', 'shops',
-           'prices')
+           'briefs', 'prices')
 MAIN_MAP = {'locations': 'locations', 'resources': 'resources', 'ores': 'ores', 'salvage': 'pieces',
             'refineries': 'stations', 'controls': 'modes', 'ships': 'ships', 'contracts': 'contracts', 'shops': 'shops',
-            'prices': 'commodities'}
+            'briefs': 'contracts', 'prices': 'commodities'}
 SOURCES = {
     'game': 'Read from the installed game files for this build: Data\\Game2.dcb records, '
             'Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) '
@@ -1953,10 +1965,14 @@ def title_regex(title):
     return '^' + '.+?'.join(re.escape(p) for p in parts) + '$'
 
 
-def build_contracts(game, hand):
+def build_contracts(game, hand, sources=None):
     """Every released contract the game's contract generators define, keyed by its internal name
     (the `contract [...]` in the log's mission marker line), with its mission type, the dashboard's
-    kind, view and setting (on foot or in a ship), the giver and the title."""
+    kind, view and setting (on foot or in a ship), the giver and the title.
+    With `sources` (a dict), it is also filled for build_briefs, so that the generators are walked once:
+    `entries` gets one record per released top-level contract entry, duplicates of a name included, and
+    `rows` the one each kept name was built from: the handler `h`, the contract entry `c`, the broker entry
+    `be` (legacy) or None, the template's name and record, the legacy title key, the entry dict."""
     dc = game.dc
     type_names = {}
     for r in dc.records:
@@ -1983,7 +1999,7 @@ def build_contracts(game, hand):
         if r['struct'] != 'ContractGenerator':
             continue
         gname = short_record(r['name'])
-        d = dc.record(r, 7)
+        d = dc.record(r, 14)         # deep enough for the briefs' results, properties and orders
         for h in d.get('generators') or []:
             if not h:
                 continue
@@ -2000,9 +2016,13 @@ def build_contracts(game, hand):
                         continue
                     if not name:
                         skipped['no name'] += 1
+                        if sources is not None:     # still a released contract: the briefs count every one
+                            sources.setdefault('entries', []).append(
+                                {'h': h, 'c': c, 'be': None, 'template': short_record(c['template']) if c.get('template')
+                                 else None, 'template_record': c.get('template'), 'title_key': None, 'row': {}})
                         continue
                     po = c.get('paramOverrides') or {}
-                    be = dc.record(c['missionBrokerEntry'], 6) if c.get('missionBrokerEntry') else None
+                    be = dc.record(c['missionBrokerEntry'], 10) if c.get('missionBrokerEntry') else None
                     tname = short_record(c['template']) if c.get('template') else None
                     if be is not None:
                         types = _types_in(be.get('properties'), set())
@@ -2027,6 +2047,12 @@ def build_contracts(game, hand):
                         e['subs'] = len(subs)
                     e = {k: v for k, v in e.items() if v is not None or k in ('setting', 'giver', 'title', 'type')}
                     prev = contracts.get(name)
+                    if sources is not None:
+                        rec = {'h': h, 'c': c, 'be': be, 'template': tname, 'template_record': c.get('template'),
+                               'title_key': be.get('title') if be is not None else None, 'row': e}
+                        sources.setdefault('entries', []).append(rec)
+                        if not prev:
+                            sources.setdefault('rows', {})[name] = rec
                     if prev and (prev['generator'], prev['view']) != (gname, view):
                         prev.setdefault('also', []).append({'generator': gname, 'view': view, 'kind': kind})
                     elif not prev:
@@ -2105,6 +2131,680 @@ def build_contracts(game, hand):
     used = set(e['type'] for e in contracts.values() if e.get('type'))
     types_out = {t: {'name': type_names.get(t), 'src': 'game'} for t in sorted(used)}
     return sort_map(contracts), gen_out, titles, patterns, types_out, dict(skipped), check
+
+
+# =========================================================================== contract briefs
+# briefs.json: what the game's own records say about each contract of contracts.json (UPDATES.md section 5.3).
+# "prop X" is a mission property named X, layered as the game layers it: the contract's override, else
+# the handler's, else the template's. A figure the record lacks is null, never 0 or a default word.
+BRIEF_TIERS = ('Intro', 'VeryEasy', 'Easy', 'Medium', 'Hard', 'VeryHard', 'Super')
+BRIEF_SCALES = (('skill', 'mechanicalSkill', 'EDifficultyRange_MechanicalSkill'),
+                ('mental', 'mentalLoad', 'EDifficultyRange_MentalLoad'),
+                ('risk', 'riskOfLoss', 'EDifficultyRange_RiskOfLoss'),
+                ('knowledge', 'gameKnowledge', 'EDifficultyRange_GameKnowledge'))
+BRIEF_ORDERS_KEPT = 8                       # orders kept per haul; `orders_more` counts the rest
+BRIEF_OTHER_SHARE = 0.02                    # more top-level contracts than this share in `other` fails the run
+BRIEF_SPAN_FIELDS = ('rank', 'crimestat', 'skill', 'mental', 'risk', 'knowledge', 'expected', 'deadline', 'buy_in',
+                     'rep', 'pay', 'items', 'waves')
+STEP_RE = re.compile(r'_(\d+)$')
+# a tier word as a whole part of the name (ruling U32): between underscores or the name's ends, digits allowed
+# after it ("Intro01"); "MediumQuantity", "RMCMedium" and "SuperHeavyCombat" are not tiers. The longest word
+# found wins, so "VeryHard" is not "Hard"
+TIER_RE = re.compile(r'(?:^|_)(%s)\d*(?=_|$)' % '|'.join(BRIEF_TIERS))
+SCU_RE = re.compile(r'(\d+(?:\.\d+)?)SCU$', re.I)
+# property names compared without case (ruling U33): a handler spells "DropOffLocation_BP" where its template
+# spells "DropoffLocation_BP"
+DROP_RE = re.compile(r'^(Destination\d*|DropoffLocation\d*(_BP\d*)?)$', re.I)
+DROP_ORDER_RE = re.compile(r'^HaulingOrderForDropoff\d+$', re.I)
+PICKUP_RE = re.compile(r'^PickupLocation\d*(_BP\d*)?$', re.I)
+OUTCOMES_ENUM = 'EMissionResult'            # a result's missionResults: one flag per option, in the enum's order
+OUTCOMES_FIRST = ['Completed', 'InProgress']    # the two flags read (ruling U26); the run stops when they move
+ORDER_RESOURCE = ('_Resource',)                              # _type endings of a resource order
+ORDER_ITEM = ('_EntityClass', '_MissionItem', '_EntityClasses', '_Or')   # and of an item order
+UNSET_TEXT = ('', '@LOC_UNINITIALIZED', '@LOC_EMPTY', '@LOC_PLACEHOLDER')
+
+
+def family_key(giver, shape, setting, lawful):
+    """`<giver>/<shape id>/<setting or ->/<lawful, unlawful or ->`: the giver as names.norm() reads each of its
+    words, joined by hyphens ("Rough & Ready" -> "rough-ready"), "-" for no giver; the shape's id, never its
+    word, so rewording a shape or a giver's punctuation moves no key."""
+    words = [w for w in (norm(x) for x in (giver or '').split()) if w]
+    side = '-' if lawful is None else ('lawful' if lawful else 'unlawful')
+    return '%s/%s/%s/%s' % ('-'.join(words) or '-', shape, setting or '-', side)
+
+
+def shape_of(name, legacy, shapes):
+    """The first row of briefs.hand.json `shapes` whose `match` (template names) or `legacy` (legacy title keys)
+    expression matches, as its id; 'other' when none does."""
+    for s in shapes:
+        pat = s.get('legacy') if legacy else s.get('match')
+        if pat and name and re.search(pat, name):
+            return s['id']
+    return 'other'
+
+
+def span(values):
+    """[lowest, highest] over the values (each a number or a [low, high] pair), nulls passed over; null when none."""
+    lo = hi = None
+    for v in values:
+        if v is None:
+            continue
+        a, b = (v[0], v[1]) if isinstance(v, list) else (v, v)
+        if a is not None:
+            lo = a if lo is None else min(lo, a)
+        if b is not None:
+            hi = b if hi is None else max(hi, b)
+    return None if lo is None and hi is None else [lo, hi]
+
+
+def tier_of(name):
+    """The tier word of a contract's debugName (TIER_RE: a whole part of the name), the longest found; None."""
+    tiers = TIER_RE.findall((name or '').strip())
+    return max(tiers, key=len) if tiers else None
+
+
+def flag(values):
+    """'all', 'some' or 'none' over the contracts that carry the field (True / False); null when none carries it."""
+    vs = [v for v in values if v is not None]
+    if not vs:
+        return None
+    n = sum(1 for v in vs if v)
+    return 'all' if n == len(vs) else ('some' if n else 'none')
+
+
+def _whole(v):
+    """A record's number as an int when it is whole (the prices' _num is another function)."""
+    if isinstance(v, float) and v.is_integer():
+        return int(v)
+    return v
+
+
+def _pname(p):
+    """A property's name: its missionVariableName, or its extendedTextToken when it has none."""
+    return p.get('missionVariableName') or p.get('extendedTextToken') or ''
+
+
+def _object(d):
+    """`d`, or None when every value in it is None (ruling U35: a nested object stands when the record gives at
+    least one of its parts)."""
+    return d if any(v is not None for v in d.values()) else None
+
+
+def _props(*layers):
+    """Mission properties by name in lower case, later layers replacing earlier ones (template, handler,
+    contract): the higher layer's property stands whatever its spelling (ruling U33; that the game compares the
+    names so is an inference from 42 handler overrides that spell their template's name differently)."""
+    out = {}
+    for layer in layers:
+        for p in layer or []:
+            if p:
+                out[_pname(p).lower()] = p
+    out.pop('', None)
+    return out
+
+
+def _case_variants(*layers):
+    """True when the layers spell one property's name in two ways (counted in `props_case_variants`)."""
+    seen = {}
+    for layer in layers:
+        for p in layer or []:
+            n = _pname(p) if p else ''
+            if n and seen.setdefault(n.lower(), n) != n:
+                return True
+    return False
+
+
+def _prop(props, name):
+    """The value of the property `name` in `props` (from _props), the name compared without case; else of the
+    property whose extendedTextToken is `name`."""
+    key = name.lower()
+    p = props.get(key)
+    if p is None:
+        p = next((q for q in props.values() if (q.get('extendedTextToken') or '').lower() == key), None)
+    return p.get('value') if p else None
+
+
+def _pvalue(v):
+    """The value a property holds: a Boolean's flag, an Integer's or a Float's first option, a StringHash's
+    first text key that is set; None when it holds none."""
+    if not v:
+        return None
+    t = v.get('_type')
+    if t == 'MissionPropertyValue_Boolean':
+        return v.get('value')
+    if t in ('MissionPropertyValue_Integer', 'MissionPropertyValue_Float'):
+        opts = [o for o in v.get('options') or [] if o]
+        return _whole(opts[0].get('value')) if opts else None
+    if t == 'MissionPropertyValue_StringHash':
+        for o in v.get('options') or []:
+            if o and o.get('textId') not in UNSET_TEXT:
+                return o['textId']
+    return None
+
+
+def _results(c, t):
+    return [r for r in ((c.get('contractResults') or {}).get('contractResults') or []) if r and r.get('_type') == t]
+
+
+def _last_part(key):
+    return key.rsplit('_', 1)[-1] if key else None
+
+
+def _scu(key):
+    m = SCU_RE.search(key or '')
+    return _whole(float(m.group(1))) if m else None
+
+
+class BriefReader:
+    """The record reads behind briefs.json, shared by every contract: ladders, reward amounts, blueprint pools,
+    deadlines of templates, item names. Each is read once."""
+
+    def __init__(self, game, hand, resources, locations):
+        self.game, self.dc = game, game.dc
+        self.hand = hand
+        self.res_names = {e.get('record'): e.get('name') for e in (resources or {}).values() if e.get('record')}
+        self.locations = locations or {}
+        self.outcomes = self.dc.enum(OUTCOMES_ENUM)
+        if not self.outcomes or self.outcomes[:len(OUTCOMES_FIRST)] != OUTCOMES_FIRST:
+            sys.exit('briefs: the enum %s is %s, not %s first; a result\'s outcome flags cannot be read. Update '
+                     'the brief reader (ruling U26).' % (OUTCOMES_ENUM, self.outcomes or 'missing',
+                                                         ', '.join(OUTCOMES_FIRST)))
+        # a standing record is looked up on one ladder only: twelve sit in more than one (ruling U30)
+        self.ladders, self.steps = {}, {}
+        for r in self.dc.records:
+            if r['struct'] == 'SReputationScopeParams':
+                self._ladder(r)
+        self._cache = {}
+        self.left_out = set()
+
+    def _ladder(self, r):
+        d = self.dc.record(r, 3)
+        rows = []
+        for i, s in enumerate((d.get('standingMap') or {}).get('standings') or []):
+            sd = self.dc.record(s, 1) if s else None
+            if sd:
+                rows.append((sd.get('minReputation') or 0, i, s, _text(self.game, sd.get('displayName'))))
+        rows.sort(key=lambda x: (x[0], x[1]))       # rising standing: the records list some ladders top first
+        key = re.sub(r'[^a-z0-9]+', '-', (d.get('scopeName') or short_record(r['name'])).lower()).strip('-')
+        self.ladders[r['name']] = {'key': key, 'name': _text(self.game, d.get('displayName')),
+                                   'scope': d.get('scopeName'), 'ranks': [x[3] for x in rows]}
+        self.steps[r['name']] = {x[2]: step for step, x in enumerate(rows)}
+
+    def cached(self, kind, key, fn):
+        k = (kind, key)
+        if k not in self._cache:
+            self._cache[k] = fn(key)
+        return self._cache[k]
+
+    def template(self, name):
+        return self.cached('tpl', name, lambda n: self.dc.record(n, 14) if n else None)
+
+    def rep_amount(self, rec):
+        d = self.cached('rep', rec, lambda n: self.dc.record(n, 1) if n else None)
+        return _whole(d.get('reputationAmount')) if d else None
+
+    def pool(self, rec):
+        def read(n):
+            d = self.dc.record(n, 2) or {}
+            return sum(1 for b in d.get('blueprintRewards') or [] if b and b.get('blueprintRecord'))
+        return self.cached('pool', rec, read)
+
+    def entity_name(self, rec):
+        def read(n):
+            d = self.dc.record(n, 5)
+            a = _comp(d, 'SAttachableComponentParams') or {}
+            loc = ((a.get('AttachDef') or {}).get('Localization') or {}).get('Name')
+            return _text(self.game, loc)
+        return self.cached('ent', rec, read) if rec else None
+
+    def locality(self, rec):
+        """(the systems, the words) for a MissionLocality or star-map record, from briefs.hand.json `localities`;
+        None for a record the table lacks (counted in `_meta.counts.localities_left_out`)."""
+        if not rec:
+            return None
+        e = (self.hand.get('localities') or {}).get(short_record(rec))
+        if e is None:
+            self.left_out.add(short_record(rec))
+            return None
+        word = e['word']
+        body = (self.locations.get(e['body']) or {}).get('name') if e.get('body') else None
+        return list(e['systems']), ('%s (%s)' % (word, body) if body else word)
+
+    def rank_step(self, ladder, rec):
+        """The step of the standing `rec` on `ladder` (a scope record's name), counted from 0; None when the
+        standing is not on that ladder."""
+        return (self.steps.get(ladder) or {}).get(rec)
+
+    def paid(self, c, t, pool=False):
+        """(kept, left out) of the results of type `t` in the contract entry `c`: kept, each as (result, outcome),
+        the ones that pay on Completed (with `pool`: on Completed or InProgress, the outcome the first flag
+        set); left out, the number of the others. The run stops on a result whose flags do not fit the enum."""
+        kept, left = [], 0
+        for r in _results(c, t):
+            flags = r.get('missionResults')
+            if not isinstance(flags, list) or len(flags) != len(self.outcomes):
+                sys.exit('briefs: a %s result holds %s outcome flags where the enum %s has %d options; the results '
+                         'cannot be read. Update the brief reader (ruling U26).'
+                         % (t, len(flags) if isinstance(flags, list) else 'no', OUTCOMES_ENUM, len(self.outcomes)))
+            on = [o for o, f in zip(OUTCOMES_FIRST if pool else OUTCOMES_FIRST[:1], flags) if f]
+            if on:
+                kept.append((r, on[0]))
+            else:
+                left += 1
+        return kept, left
+
+
+def _stops(props, legacy):
+    """(drops, pickups) of a haul from its properties (from _props): the properties named as a destination or a
+    pickup, by the name alone, compared without case (ruling U33); a templated haul with no destination property
+    counts its HaulingOrderForDropoff<n> properties."""
+    names = list(props)
+    drops = sum(1 for n in names if DROP_RE.match(n))
+    if not drops and not legacy:
+        drops = sum(1 for n in names if DROP_ORDER_RE.match(n))
+    return drops, sum(1 for n in names if PICKUP_RE.match(n))
+
+
+def _count(v):
+    """An item order's count: the record's whole number, null below 1."""
+    v = _whole(v)
+    return v if v is not None and v >= 1 else None
+
+
+def _order(br, o):
+    """One hauling order with its own kind's figures (ruling U34): a resource order is {what, min_scu, max_scu,
+    max_box_scu}; an item order (a mission item, an entity class, a list, a choice) is {what, min_count,
+    max_count}; an order of a type not known here is {what: null} (counted in `orders_unknown`)."""
+    t = o.get('_type') or ''
+    if t.endswith(ORDER_RESOURCE):
+        box = _whole(o.get('maxContainerSize'))
+        what = br.res_names.get(short_record(o.get('resource') or '')) or (short_record(o['resource']) if o.get('resource') else None)
+        lo, hi = _whole(o.get('minSCU')), _whole(o.get('maxSCU'))
+        return {'what': what, 'min_scu': lo, 'max_scu': hi if hi else None,
+                'max_box_scu': None if box is None or box < 0 else box}
+    if t.endswith(ORDER_ITEM[:2]):
+        what = br.entity_name(o.get('entityClass') or o.get('item'))
+    elif t.endswith(ORDER_ITEM[2:]):
+        n = len([x for x in o.get('options') or [] if x]) if t.endswith('_Or') else None
+        what = 'one of %d items' % n if n else 'one of several items'
+    else:
+        return {'what': None}
+    return {'what': what, 'min_count': _count(o.get('minAmount')), 'max_count': _count(o.get('maxAmount'))}
+
+
+def brief_row(br, row, src):
+    """One contract's brief from the records its contracts.json entry was built from (`src`: the handler h,
+    the contract entry c, the broker entry be or None, the template's name). Field by field as UPDATES.md
+    section 5.3.2 reads it."""
+    h, c, be, tname = src['h'], src['c'], src['be'], src['template']
+    legacy = be is not None
+    hp = h.get('contractParams') or {}
+    po = c.get('paramOverrides') or {}
+    tpl = br.template(src['template_record']) if not legacy and src.get('template_record') else None
+    layers = (be.get('properties') if legacy else (tpl or {}).get('contractProperties'),
+              hp.get('propertyOverrides'), po.get('propertyOverrides'))
+    props = _props(*layers)
+    pv = lambda n: _pvalue(_prop(props, n))            # noqa: E731
+    out = {'legacy': True} if legacy else {}
+    info = {'case_variants': _case_variants(*layers), 'off_ladder': 0}
+    # the side of the law: the handler's, else the template flag; both present and disagreeing: null
+    fr = h.get('factionReputation') or ''
+    side = True if '_Lawful_' in fr else (False if '_Unlawful_' in fr else None)
+    flag_ = pv('IsMissionLawful_BP')
+    if legacy:
+        lawful, disagree = be.get('lawfulMission'), False
+    elif side is not None and flag_ is not None and side != flag_:
+        lawful, disagree = None, True
+    else:
+        lawful, disagree = (side if side is not None else flag_), False
+    # the rank ladder and band: each standing a step on the contract's own ladder only (ruling U30); a standing
+    # not on it gives null for that end and is counted
+    ladder = rank = None
+    if legacy:
+        for ex in ((be.get('reputationRequirements') or {}).get('expression') or []):
+            if not ex or not ex.get('standing'):
+                continue
+            ladder = ex.get('reputationScope')
+            step = br.rank_step(ladder, ex['standing'])
+            info['off_ladder'] += step is None
+            top = len(br.ladders[ladder]['ranks']) - 1 if ladder in br.ladders else None
+            cmp_ = ex.get('comparison') or ''
+            rank = [step, step] if cmp_ == 'EqualTo' else ([step, top] if cmp_ == 'GreaterThanOrEqualTo'
+                                                           else ([0, step] if cmp_ == 'LessThanOrEqualTo' else None))
+            if rank is not None and rank[0] is None and rank[1] is None:
+                rank = None
+            break
+    else:
+        ladder = h.get('reputationScope')
+        ends = []
+        for rec in (c.get('minStanding'), c.get('maxStanding')):
+            step = br.rank_step(ladder, rec) if rec else None
+            info['off_ladder'] += bool(rec) and step is None
+            ends.append(step)
+        if ends[0] is not None or ends[1] is not None:
+            rank = ends
+    # prerequisites: CrimeStat band, localities
+    prereq = [p for p in ((h.get('defaultAvailability') or {}).get('prerequisites') or []) + (c.get('additionalPrerequisites') or []) if p]
+    crimestat, places = None, []
+    if legacy:
+        wl = (be.get('reputationPrerequisites') or {}).get('wantedLevel')
+        if wl:
+            crimestat = [_whole(wl.get('minValue')), _whole(wl.get('maxValue'))]
+        for rec in (be.get('localityAvailable'), be.get('locationMissionAvailable')):
+            if rec:
+                places.append(rec)
+                break
+    else:
+        for p in prereq:
+            if p['_type'] == 'ContractPrerequisite_CrimeStat' and crimestat is None:
+                crimestat = [_whole(p.get('minCrimeStat')), _whole(p.get('maxCrimeStat'))]
+            elif p['_type'] == 'ContractPrerequisite_Locality' and p.get('localityAvailable'):
+                places.append(p['localityAvailable'])
+    worded = [w for w in (br.locality(p) for p in places) if w]
+    offered = sorted(set(w[1] for w in worded))
+    systems = set(s for w in worded for s in w[0])
+    sys_key = pv('System')
+    system = _text(br.game, sys_key) if sys_key else None
+    if system and system.endswith(' System'):
+        system = system[:-len(' System')]
+    if not system:
+        system = next(iter(systems)) if len(systems) == 1 else None
+    out.update({'ladder': br.ladders[ladder]['key'] if ladder in br.ladders else None, 'rank': rank,
+                'crimestat': crimestat, 'system': system, 'offered': offered or None, 'lawful': lawful})
+    # the four scales, the tier word, the time figures, buy-in
+    cr = c.get('contractResults') or {}
+    diff = cr.get('difficulty') or {}
+    for key, field, _enum in BRIEF_SCALES:
+        m = STEP_RE.search(diff.get(field) or '') if not legacy else None
+        out[key] = int(m.group(1)) if m else None
+    out['tier'] = None if legacy else tier_of(c.get('debugName'))
+    ttc = _whole(cr.get('timeToComplete'))
+    out['expected'] = ttc if not legacy and ttc and ttc > 0 else None
+    dl = be.get('missionDeadline') if legacy else \
+        (((tpl or {}).get('contractClass') or {}).get('autoFinishSettings') or {}).get('contractDeadline')
+    out['deadline'] = _whole(dl.get('missionCompletionTime')) if dl and dl.get('missionAutoEnd') else None
+    buy = be.get('missionBuyInAmount') if legacy else cr.get('contractBuyInAmount')
+    out['buy_in'] = buy if buy else None
+    # results: reputation, pay, blueprints, items, each read where it pays on Completed (a blueprint pool: on
+    # Completed or InProgress); the others are left out and counted (ruling U26)
+    if legacy:
+        lists = be.get('missionResultReputationRewards') or []
+        amounts = (lists[0] or {}).get('reputationAmounts') or [] if lists else []
+        out['rep'] = br.rep_amount(amounts[0].get('reward')) if amounts and amounts[0] else None
+        reward = (be.get('missionReward') or {}).get('reward')
+        out['pay'], out['pay_kind'] = (reward, 'fixed') if reward else (None, None)
+        out['blueprints'], out['items'] = None, None
+    else:
+        # reputation: the amounts paid to the handler's own faction and ladder, added (ruling U28)
+        reps, info['rep_other_outcome'] = br.paid(c, 'ContractResult_LegacyReputation')
+        own, amounts = (fr or None, ladder), []
+        info['rep_other_ladder'] = 0
+        for r, _on in reps:
+            ra = r.get('contractResultReputationAmounts') or {}
+            if ladder and (ra.get('factionReputation'), ra.get('reputationScope')) == own:
+                amounts.append(br.rep_amount(ra.get('reward')))
+            else:
+                info['rep_other_ladder'] += 1
+        amounts = [a for a in amounts if a is not None]
+        out['rep'] = sum(amounts) if amounts else None
+        info['rep_added'] = len(amounts) > 1
+        fixed, left_f = br.paid(c, 'ContractResult_Reward')
+        calc, left_c = br.paid(c, 'ContractResult_CalculatedReward')
+        fixed = [r for r, _on in fixed if (r.get('contractReward') or {}).get('reward') is not None]
+        if fixed:
+            out['pay'], out['pay_kind'] = fixed[0]['contractReward']['reward'], 'fixed'
+        elif calc:
+            out['pay'], out['pay_kind'] = None, 'calculated'
+        else:
+            out['pay'], out['pay_kind'] = None, None
+        info['pay_no_outcome'] = out['pay_kind'] is None and bool(left_f or left_c)
+        pools, info['bp_left'] = br.paid(c, 'BlueprintRewards', pool=True)
+        pools = [(r, on) for r, on in pools if r.get('blueprintPool')]
+        out['blueprints'] = [{'pool': short_record(r['blueprintPool']), 'size': br.pool(r['blueprintPool']),
+                              'chance': _whole(r.get('chance'))} for r, _on in pools] or None
+        info['bp_outcomes'] = [on for _r, on in pools]
+        info['bp_chances'] = [r.get('chance') for r, _on in pools]
+        items, info['items_left'] = br.paid(c, 'ContractResult_Item')
+        out['items'] = len(items)
+        info['rep_calculated'] = len(_results(c, 'ContractResult_CalculatedReputation'))   # no amount in the record
+    # the template's flags; an object none of whose parts the record gives is null (ruling U35)
+    pct = pv('PercentageRemainingToMark_BP')
+    out['marks'] = _object({'from_start': pv('MarkTargets_BP'), 'at_percent_left': pct})
+    allies, civs = pv('BP_DontHarmAllies'), pv('BP_DontHarmCivs')
+    out['do_not_harm'] = _object({'allies': None if allies is None else bool(allies),
+                                  'civilians': None if civs is None else bool(civs)})
+    waves, escape = pv('NumberOfWaves_BP'), pv('TimeBeforeTargetEscape_BP')
+    out['waves'] = waves if waves and waves > 0 else None
+    out['escape'] = escape if escape and escape > 0 else None
+    ppr = (be if legacy else (tpl or {})).get('partialRewardPayout') or {}
+    pp = [[_whole(t.get('minPercentage')), _whole(t.get('maxPercentage')), _whole(t.get('currencyRewardMultiplier'))]
+          for t in ppr.get('percentageThresholds') or [] if t and t.get('currencyRewardMultiplier')]
+    out['partial_pay'] = pp or None
+    # the haul
+    orders = []
+    if legacy:
+        toks = be.get('objectiveTokens') or []
+        oh = ((toks[0] or {}).get('objectiveHandler') or {}) if toks else {}
+        orders = [o for o in oh.get('haulingOrders') or [] if o]
+    else:
+        for name, p in props.items():
+            v = p.get('value') or {}
+            if v.get('_type') == 'MissionPropertyValue_HaulingOrders':
+                orders += [o for o in v.get('haulingOrderContent') or [] if o]
+    route_key = pv('CargoRouteToken')
+    route = _last_part(route_key)
+    if not route and (row.get('type') or '').startswith('Hauling_'):
+        route = row['type'][len('Hauling_'):]
+    box = _scu(pv('MissionMaxSCUSize'))
+    if orders or route_key:
+        drops, pickups = _stops(props, legacy)
+        out['haul'] = {'route': route, 'grade': _last_part(pv('CargoGradeToken')),
+                       'max_box_scu': box, 'drops': drops or None, 'pickups': pickups or None,
+                       'orders': [_order(br, o) for o in orders[:BRIEF_ORDERS_KEPT]],
+                       'orders_more': max(0, len(orders) - BRIEF_ORDERS_KEPT)}
+    else:
+        out['haul'] = None                     # a box size alone is no haul (ruling U31): counted in max_box_no_haul
+    out['encounter'] = None                    # stage FW2c: a key of the table's `encounters` (ruling U36)
+    out['sites'] = None                        # stage FW2b
+    info.update({'disagree': disagree, 'orders': len(orders), 'flag': flag_ is not None, 'system_prop': bool(sys_key),
+                 'max_box_no_haul': not legacy and box is not None and out['haul'] is None,
+                 'orders_unknown': sum(1 for o in orders if not (o.get('_type') or '').endswith(ORDER_RESOURCE + ORDER_ITEM))})
+    return out, info
+
+
+ROW_ONLY = ('ladder', 'offered', 'lawful')     # read per contract, kept on the family only
+
+
+def brief_counts(entries):
+    """The counts briefs.hand.json `expect` pins, over every released top-level entry (`entries`: each a
+    pair of its brief and the reading's notes)."""
+    n = defaultdict(int)
+    tiers, shapes = defaultdict(int), defaultdict(int)
+    more = defaultdict(lambda: defaultdict(int))
+    pool_names = set()
+    for b, info in entries:
+        leg = bool(b.get('legacy'))
+        shapes[b['shape']] += 1
+        tiers[b['tier'] or 'none'] += 1
+        if not leg and info['side'] is not None:
+            n['lawful' if info['side'] else 'unlawful'] += 1
+        n['lawful_disagree'] += info['disagree']
+        if b['rank'] is not None:
+            n['rank_legacy' if leg else 'rank'] += 1
+        if b['crimestat'] is not None:
+            n['crimestat_legacy' if leg else 'crimestat'] += 1
+        n['scales'] += b['skill'] is not None
+        n['expected'] += b['expected'] is not None
+        n['deadline'] += b['deadline'] is not None
+        if b['pay_kind']:
+            n['pay_' + b['pay_kind']] += 1
+        n['blueprints'] += b['blueprints'] is not None
+        marks, dnh = b['marks'] or {}, b['do_not_harm'] or {}
+        n['marks_from_start'] += marks.get('from_start') is not None
+        n['marks_at_percent_left'] += marks.get('at_percent_left') is not None
+        n['do_not_harm_allies'] += dnh.get('allies') is not None
+        n['do_not_harm_civilians'] += dnh.get('civilians') is not None
+        # the results by outcome (U26), the pools (U27), the reputation on the contract's own ladder (U28)
+        n['pay_no_outcome'] += info.get('pay_no_outcome', False)
+        for p, on, ch in zip(b['blueprints'] or [], info.get('bp_outcomes') or [], info.get('bp_chances') or []):
+            n['blueprint_pools'] += 1
+            pool_names.add(p['pool'])
+            more['blueprint_outcome'][on] += 1
+            more['blueprint_chance'][str(float(ch)) if ch is not None else 'none'] += 1
+        if b['blueprints']:
+            more['blueprint_pools_per_contract'][str(len(b['blueprints']))] += 1
+        n['blueprint_other_outcome'] += info.get('bp_left', 0)
+        if b['rep'] is not None:
+            n['rep_legacy' if leg else 'rep'] += 1
+        n['rep_added'] += info.get('rep_added', False)
+        n['rep_other_ladder'] += info.get('rep_other_ladder', 0)
+        n['rep_other_outcome'] += info.get('rep_other_outcome', 0)
+        n['rep_other_calculated'] += info.get('rep_calculated', 0)
+        n['item_results'] += b['items'] or 0
+        n['item_contracts'] += bool(b['items'])
+        n['item_other_outcome'] += info.get('items_left', 0)
+        if b['ladder'] is not None:
+            n['ladder_legacy' if leg else 'ladder'] += 1
+        n['rank_off_ladder'] += info['off_ladder']
+        n['orders_unknown'] += info['orders_unknown']
+        n['max_box_no_haul'] += info['max_box_no_haul']
+        n['props_case_variants'] += info['case_variants']
+        n['orders'] += info['orders']
+        n['order_contracts'] += info['orders'] > 0
+        # the other reads of section 5.3.2, each from the row as written, so a field lost on the way shows
+        lg = 'legacy ' if leg else ''
+        n['system_prop'] += info['system_prop']
+        n['system'] += b['system'] is not None
+        n['offered_legacy' if leg else 'offered'] += b['offered'] is not None
+        n['buy_in'] += b['buy_in'] is not None
+        n['items'] += b['items'] is not None
+        n['do_not_harm_allies_true'] += dnh.get('allies') is True
+        n['do_not_harm_civilians_true'] += dnh.get('civilians') is True
+        if b['deadline'] is not None:
+            more['deadlines'][lg + str(b['deadline'])] += 1
+        if leg and b['rank'] is not None:
+            more['rank_legacy_bands']['%s-%s' % tuple(b['rank'])] += 1
+        if b['partial_pay']:
+            more['partial_pay'][lg + '%d ranges' % len(b['partial_pay'])] += 1
+        hl = b['haul']
+        if hl:
+            for k in ('route', 'grade', 'max_box_scu', 'drops'):
+                if hl[k] is not None:
+                    more['haul_' + k][lg + 'valued'] += 1
+            if hl['drops'] is not None:
+                more['haul_drops'][lg + '%d drops' % hl['drops']] += 1
+            n['orders_named'] += sum(1 for o in hl['orders'] if o['what'] is not None)
+    n['blueprint_pool_names'] = len(pool_names)
+    out = dict(sorted(n.items()))
+    out['tiers'] = dict(sorted(tiers.items()))
+    out['shapes'] = dict(sorted(shapes.items()))
+    for k in sorted(more):
+        out[k] = dict(sorted(more[k].items()))
+    return out
+
+
+def check_brief_counts(counts, expect, build, top_level):
+    """(failures, notes): every count of `expect.counts` that differs from `counts`, and the share of
+    top-level contracts no shape fits. On the build `expect` is for, a difference is a failure; on another
+    build it is a note for the after-patch routine. More than BRIEF_OTHER_SHARE in `other` fails on any build."""
+    diffs = []
+    for k, want in sorted(((expect or {}).get('counts') or {}).items()):
+        got = counts.get(k)
+        if isinstance(want, dict):
+            got = got or {}
+            for kk in sorted(set(want) | set(got)):
+                if want.get(kk, 0) != got.get(kk, 0):
+                    diffs.append('%s.%s: expected %s, built %s' % (k, kk, want.get(kk, 0), got.get(kk, 0)))
+        elif got != want:
+            diffs.append('%s: expected %s, built %s' % (k, want, got))
+    same = (expect or {}).get('build') == build
+    failures, notes = (diffs, []) if same else ([], diffs)
+    other = (counts.get('shapes') or {}).get('other', 0)
+    if top_level and other > BRIEF_OTHER_SHARE * top_level:
+        failures.append('shapes.other: %d of %d top-level contracts fit no shape (more than %d %%): add rows to '
+                        'briefs.hand.json shapes' % (other, top_level, round(BRIEF_OTHER_SHARE * 100)))
+    return failures, notes
+
+
+def build_briefs(game, hand, contracts, sources, resources, locations):
+    """briefs.json without its `_meta`: per contract of contracts.json (same keys) what the records say about
+    it, per family the same summed up, and the shared lists (scales, tiers, shapes, ladders). Returns
+    (doc, counts, localities left out). `sources` is what build_contracts filled."""
+    br = BriefReader(game, hand, resources, locations)
+    shapes = hand.get('shapes') or []
+
+    def one(src):
+        b, info = brief_row(br, src['row'], src)
+        legacy = src['be'] is not None
+        b['shape'] = shape_of(src['title_key'] if legacy else src['template'], legacy, shapes)
+        fr = src['h'].get('factionReputation') or ''
+        info['side'] = True if '_Lawful_' in fr else (False if '_Unlawful_' in fr else None)
+        return b, info
+
+    entries = [one(src) for src in sources.get('entries') or []]
+    counts = brief_counts(entries)
+    rows, fams = {}, {}
+    for name, e in contracts.items():
+        if e.get('sub_of'):
+            continue
+        b, _info = one(sources['rows'][name])
+        key = family_key(e.get('giver'), b['shape'], e.get('setting'), b['lawful'])
+        f = fams.setdefault(key, {'giver': e.get('giver'), 'shape': b['shape'], 'kind': e.get('kind'),
+                                  'view': e.get('view'), 'setting': e.get('setting'), 'lawful': b['lawful'],
+                                  'members': []})
+        f['members'].append(b)
+        b['family'] = key
+        rows[name] = b
+    for name, e in contracts.items():
+        if e.get('sub_of'):
+            b = dict(rows[e['sub_of']])
+            b['sub_of'] = e['sub_of']
+            fams[b['family']]['members'].append(b)
+            rows[name] = b
+    families = {}
+    for key in sorted(fams):
+        f = fams[key]
+        ms = f.pop('members')
+        ladders = sorted(set(m['ladder'] for m in ms if m['ladder']))
+        tiers = defaultdict(int)
+        for m in ms:
+            if m['tier']:
+                tiers[m['tier']] += 1
+        kinds = sorted(set(m['pay_kind'] for m in ms if m['pay_kind']))
+        bps = [p for m in ms for p in m['blueprints'] or []]
+        f.update({'ladder': ladders[0] if len(ladders) == 1 else None, 'contracts': len(ms),
+                  'tiers': {t: tiers[t] for t in BRIEF_TIERS if tiers[t]},
+                  'systems': sorted(set(m['system'] for m in ms if m['system'])),
+                  'offered': sorted(set(w for m in ms for w in m['offered'] or []))})
+        for fld in BRIEF_SPAN_FIELDS:
+            f[fld] = span(m[fld] for m in ms)
+        f['pay_kind'] = kinds or None              # the sorted kinds its contracts carry (ruling U29)
+        # the different pools over its contracts' lists, the chance's span over every entry (ruling U27)
+        f['blueprints'] = {'pools': len(set(b['pool'] for b in bps)), 'chance': span(b['chance'] for b in bps)} \
+            if bps else None
+        f['marks'] = _object({'from_start': flag((m['marks'] or {}).get('from_start') for m in ms),
+                              'at_percent_left': span((m['marks'] or {}).get('at_percent_left') for m in ms)})
+        f['do_not_harm'] = _object({k: flag((m['do_not_harm'] or {}).get(k) for m in ms) for k in ('allies', 'civilians')})
+        f['escape'] = flag(m['escape'] is not None for m in ms)
+        f['partial_pay'] = flag(m['partial_pay'] is not None for m in ms)
+        f['has_deadline'] = flag(m['deadline'] is not None for m in ms)
+        f['site'] = None                       # stage FW2b
+        families[key] = f
+    for b in rows.values():
+        for k in ROW_ONLY:
+            b.pop(k, None)
+    used = set(f['ladder'] for f in families.values() if f['ladder'])
+    ladders = {v['key']: {'name': v['name'], 'scope': v['scope'], 'ranks': v['ranks']}
+               for v in br.ladders.values() if v['key'] in used}
+    scales = {}
+    for key, _field, enum in BRIEF_SCALES:
+        opts = game.dc.enum(enum) or []
+        scales[key] = [STEP_RE.sub('', o).replace('_', ' ') for o in opts]
+    doc = {'scales': scales, 'tiers': list(BRIEF_TIERS),
+           'shapes': {s['id']: s['word'] for s in shapes}, 'ladders': sort_map(ladders),
+           'families': families, 'contracts': rows, 'sites': {}, 'encounters': {}}   # stages FW2b, FW2c (U36)
+    doc['shapes'].setdefault('other', 'Other')
+    return doc, counts, sorted(br.left_out)
 
 
 # =========================================================================== shops
@@ -2965,7 +3665,8 @@ def main(argv=None):
 
     # ---- contract kinds
     hct = hand['contracts']
-    contracts, gens, titles, title_pats, mtypes, skipped, check = build_contracts(game, hct)
+    brief_src = {}
+    contracts, gens, titles, title_pats, mtypes, skipped, check = build_contracts(game, hct, brief_src)
     hand_keys['contracts'] = set()
     con_doc = {'_meta': meta(game, 'contracts', {
         'lookup': 'From a mission marker line (generator name [<G>], contract [<C>]) and the notice title, the '
@@ -2986,6 +3687,66 @@ def main(argv=None):
         'rules': hct.get('rules') or [], 'contracts': contracts}
     print('  contracts: %d (%d generators); the fallback rules agree on %d, differ on %d, no rule %d'
           % (len(contracts), len(gens), check['same_view'], check['other_view'], check['no_rule']))
+
+    # ---- briefs: what the records say about each contract (dashboard/UPDATES.md section 5.3)
+    hb = hand['briefs']
+    hand_keys['briefs'] = set()
+    bdoc, bcounts, left_out = build_briefs(game, hb, contracts, brief_src, res, loc_entries)
+    top_level = len(brief_src.get('entries') or [])
+    bfails, bnotes = check_brief_counts(bcounts, hb.get('expect'), game.build['version'], top_level)
+    brief_doc = {'_meta': meta(game, 'briefs', {
+        'lookup': 'contracts.<C> has exactly the keys of contracts.json contracts. Its `family` is a key of `families`: '
+                  '"<giver>/<shape id>/<setting or ->/<lawful, unlawful or ->", the giver through names.norm() word by '
+                  'word joined by hyphens, "-" for no giver or no side of the law (null where the handler and the '
+                  'template flag disagree). `shape` is a key of `shapes` (briefs.hand.json; "other" when none fits). '
+                  '`rank` is [lowest, highest] step on the contract\'s own ladder (the handler\'s reputation scope; '
+                  'a legacy haul\'s, the scope its requirement names), the family\'s `ladder` when its rows share '
+                  'one (ladders.<key>.ranks, counted from 0, in rising standing as the records\' minReputation orders '
+                  'them); skill, mental, risk and knowledge '
+                  'are steps of scales.<name>, read as scales.<name>[step - 1]; `tier` is one of `tiers`. `expected` '
+                  '(contractResults.timeToComplete) and `deadline` (MissionDeadline) are in a unit no record states: '
+                  '_meta.units says it once known. A result (reputation, pay, items) counts where it pays on '
+                  'Completed, a blueprint pool where it pays on Completed or InProgress (its missionResults flags, '
+                  'one per option of the enum EMissionResult). `pay_kind` "calculated" means the server computes the '
+                  'pay and `pay` is null; a family\'s `pay_kind` is the sorted list of its rows\' kinds. `rep` is the '
+                  'amount paid on the contract\'s own ladder (the handler\'s faction and reputation scope), added '
+                  'where the record holds two such results; amounts on other ladders are left out. `blueprints` is a '
+                  'list of {pool, size, chance} in the records\' order, null with none; a family\'s is {pools: the '
+                  'different pools over its rows, chance: [lowest, highest] over every entry}. `marks` and '
+                  '`do_not_harm` are null when the record gives none of their parts. A sub-contract row (`sub_of`) is '
+                  'its parent\'s row whole; `legacy` marks a Covalex haul read from its mission broker entry. A '
+                  'family\'s figures are [lowest, highest] over its rows, null when none has the figure; its flags are '
+                  '"all", "some" or "none" over the rows that carry the field, null when none does. In every row and '
+                  'family a null means the record does not say. `encounter` will be a key of `encounters` (stage '
+                  'FW2c); `encounter`, `sites` and `site` are null and `sites` and `encounters` are empty until stages '
+                  'FW2b and FW2c. `_meta.read` holds the counts over every released top-level contract (an unnamed '
+                  'one and a name under two generators included) that briefs.hand.json `expect` is checked against, '
+                  'among them what was left out: rep_other_ladder, rep_other_outcome and rep_other_calculated '
+                  '(reputation on another ladder, on another outcome or none, and calculated reputation, which holds '
+                  'no amount), item_other_outcome, blueprint_other_outcome, pay_no_outcome (a pay result on no '
+                  'counted outcome and no other pay), max_box_no_haul (a box size with no order and no route), '
+                  'rank_off_ladder and orders_unknown.',
+        'units': hb.get('units') or {'expected': None, 'deadline': None},
+        'counts': {'rows': len(bdoc['contracts']), 'top_level': top_level,
+                   'legacy': sum(1 for e in brief_src.get('entries') or [] if e['be'] is not None),
+                   'sub_rows': sum(1 for e in contracts.values() if e.get('sub_of')),
+                   'also': sum(1 for e in contracts.values() if e.get('also')), 'families': len(bdoc['families']),
+                   'lawful_disagree': bcounts.get('lawful_disagree', 0),
+                   'other_shapes': (bcounts.get('shapes') or {}).get('other', 0),
+                   'localities_left_out': len(left_out), 'no_site_list': None},
+        'read': bcounts})}
+    brief_doc.update(bdoc)
+    print('  briefs: %d rows, %d families, %d top-level contracts%s'
+          % (len(bdoc['contracts']), len(bdoc['families']), top_level,
+             ('; localities left out: ' + ', '.join(left_out)) if left_out else ''))
+    for n in bnotes:
+        print('  briefs (another build than briefs.hand.json expect): ' + n)
+    if bfails:
+        print('\nNOT WRITTEN - briefs.json does not give the counts briefs.hand.json expects on this build:')
+        for f in bfails:
+            print('  ' + f)
+        game.close()
+        return 3
 
     # ---- prices (UEX snapshot on disk, never fetched here; the output is git-ignored)
     snap = load_uex()
@@ -3023,7 +3784,7 @@ def main(argv=None):
         'cards': 'tools/regen_cards.py', 'counts': {'modes': len(ctl_modes)}}), 'modes': ctl_modes}
 
     docs = {'locations': loc_doc, 'resources': res_doc, 'ores': ore_doc, 'salvage': salvage_doc, 'refineries': ref_doc,
-            'controls': ctl_doc, 'ships': ship_doc, 'contracts': con_doc, 'shops': shop_doc}
+            'controls': ctl_doc, 'ships': ship_doc, 'contracts': con_doc, 'shops': shop_doc, 'briefs': brief_doc}
     if price_doc is not None:
         docs['prices'] = price_doc
     for name, doc in docs.items():

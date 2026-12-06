@@ -17,8 +17,10 @@ import re
 import subprocess
 import sys
 import tempfile
+import types
 import unicodedata
 import unittest
+from collections import defaultdict
 from pathlib import Path
 from unittest import mock
 
@@ -29,7 +31,7 @@ ROOT = REF.parent.parent
 SAMPLES = Path(__file__).resolve().parent / 'samples'
 PRICES = REF.parent / 'data' / 'reference' / 'prices.json'
 CARDS = ROOT / 'tools' / 'regen_cards.py'
-TABLES = ('locations', 'resources', 'ores', 'salvage', 'refineries', 'controls', 'ships', 'contracts', 'shops')
+TABLES = ('locations', 'resources', 'ores', 'salvage', 'refineries', 'controls', 'ships', 'contracts', 'shops', 'briefs')
 BUILD = ('4.10.201.48085', '13220821')     # the build the pinned counts below were read from
 VIEWS = ('combat', 'cargo', 'salvage', 'mining', 'mission')
 SETTINGS = ('foot', 'ship', 'vehicle', None)
@@ -844,6 +846,402 @@ class Contracts(unittest.TestCase):
 
 
 # ====================================================================== shops
+# ====================================================================== briefs (UPDATES.md section 5.3, stage FW2a)
+SHAPE_COUNTS = {        # UPDATES.md section 5.3.4's column, build 4.10.201.48085 (legacy rows included)
+    'bombing-run': 13, 'destroy': 67, 'courier-fight': 67, 'courier-goto': 17, 'courier': 82, 'haul-many-one': 108,
+    'haul-one-many': 220, 'haul-a-b': 358, 'delivery-run': 48, 'gather': 300, 'recover-cargo': 109,
+    'ship-bounty': 105, 'defend-ship': 117, 'defend-place': 122, 'ambush': 55, 'patrol': 54, 'wave-attack': 43,
+    'heist': 25, 'destroy-ships': 4, 'eliminate-boss': 19, 'eliminate-target': 57, 'eliminate-all': 64,
+    'board-ship': 3, 'hunt': 5, 'missing-person': 12, 'refuel': 66, 'maintenance': 48, 'salvage': 36, 'scan': 10,
+    'pvp': 4, 'revive': 1, 'story': 37}
+BRIEF_ROW_KEYS = {'family', 'shape', 'system', 'rank', 'crimestat', 'skill', 'mental', 'risk', 'knowledge', 'tier',
+                  'expected', 'deadline', 'buy_in', 'rep', 'pay', 'pay_kind', 'blueprints', 'items', 'marks',
+                  'do_not_harm', 'waves', 'escape', 'partial_pay', 'haul', 'encounter', 'sites'}
+# bytes (ruling U37): 1,755,713 measured at stage FW2a's fix round, plus 15 %, rounded up to the next 50,000;
+# FW2b and FW2c move it the same way. Ceiling 2,500,000: an Architect rules before any stage passes it.
+BRIEF_SIZE_MAX = 2050000
+
+
+class Briefs(unittest.TestCase):
+    """briefs.json against contracts.json, briefs.hand.json and values read from the records by hand (no game)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = load('briefs.json')
+        cls.hand = load('briefs.hand.json')
+        cls.con = load('contracts.json')['contracts']
+        cls.rows, cls.fams = cls.doc['contracts'], cls.doc['families']
+
+    def test_shape(self):
+        """UP-R9: the same keys as contracts.json; each row's family exists and counts it; a sub row is its
+        parent's row but for `sub_of`. And the parts of section 5.3.1."""
+        d = self.doc
+        self.assertEqual(list(d), ['_meta', 'scales', 'tiers', 'shapes', 'ladders', 'families', 'contracts', 'sites',
+                                   'encounters'])
+        self.assertEqual(set(self.rows), set(self.con))
+        self.assertEqual(d['sites'], {})
+        self.assertEqual(d['encounters'], {})          # ruling U36: stage FW2c fills it
+        self.assertEqual(d['tiers'], ['Intro', 'VeryEasy', 'Easy', 'Medium', 'Hard', 'VeryHard', 'Super'])
+        self.assertEqual(set(d['scales']), {'skill', 'mental', 'risk', 'knowledge'})
+        self.assertEqual(d['shapes'], dict([(s['id'], s['word']) for s in self.hand['shapes']] + [('other', 'Other')]))
+        c = d['_meta']['counts']
+        self.assertEqual(set(c), {'rows', 'top_level', 'legacy', 'sub_rows', 'also', 'families', 'lawful_disagree',
+                                  'other_shapes', 'localities_left_out', 'no_site_list'})
+        self.assertIsNone(c['no_site_list'])
+        self.assertEqual(c['rows'], len(self.rows))
+        self.assertEqual(c['families'], len(self.fams))
+        self.assertEqual(c['sub_rows'], sum(1 for e in self.con.values() if e.get('sub_of')))
+        self.assertEqual(c['also'], sum(1 for e in self.con.values() if e.get('also')))
+        named = {}
+        for name, b in self.rows.items():
+            with self.subTest(contract=name):
+                self.assertEqual(set(b) - {'legacy', 'sub_of'}, BRIEF_ROW_KEYS)
+                self.assertIn(b['family'], self.fams)
+                self.assertIn(b['shape'], d['shapes'])
+                self.assertIsNone(b['encounter'])
+                self.assertIsNone(b['sites'])
+                self.assertTrue(b['tier'] is None or b['tier'] in d['tiers'])
+                for s in ('skill', 'mental', 'risk', 'knowledge'):
+                    self.assertTrue(b[s] is None or 1 <= b[s] <= len(d['scales'][s]))
+                if 'sub_of' in b:
+                    self.assertEqual(self.con[name]['sub_of'], b['sub_of'])
+                    self.assertEqual({k: v for k, v in b.items() if k != 'sub_of'}, self.rows[b['sub_of']])
+                else:
+                    self.assertNotIn('sub_of', self.con[name])
+                named[b['family']] = named.get(b['family'], 0) + 1
+        for key, f in self.fams.items():
+            with self.subTest(family=key):
+                self.assertEqual(f['contracts'], named.get(key, 0))
+                self.assertEqual(key.split('/')[1], f['shape'])
+                self.assertIsNone(f['site'])
+                self.assertTrue(f['ladder'] is None or f['ladder'] in d['ladders'])
+                self.assertEqual(sum(f['tiers'].values()), sum(1 for b in self.rows.values()
+                                                               if b['family'] == key and b['tier']))
+
+    def test_pinned_rows(self):
+        """UP-R10: rows against values read from the records with DataCore.record, apart from build_briefs
+        (ruling U22; scratch dump of 2026-12-05, build 4.10.201.48085)."""
+        haul = self.rows['HaulCargo_SingleToMulti_Interstellar_Bulk_AltUnpro_Trit']
+        # c.minStanding ReputationStanding_Hauling_Rank1, c.maxStanding ..._Rank6; the Hauling ladder in rising
+        # standing (minReputation): NotEligible -1000 is step 0, Rank0 step 1, so Rank1 to Rank6 are steps 2 to 7
+        self.assertEqual(haul['rank'], [2, 7])
+        lad = self.doc['ladders'][self.fams[haul['family']]['ladder']]
+        self.assertEqual((lad['ranks'][2], lad['ranks'][7]), ('Rookie', 'Master'))
+        self.assertEqual(haul['expected'], 42)          # c.contractResults.timeToComplete 42.0
+        self.assertEqual(haul['risk'], 5)               # riskOfLoss Player_might_die_Ship_could_explode_5
+        self.assertEqual(haul['haul']['route'], 'Interstellar')    # c prop CargoRouteToken @HaulCargo_CargoRoute_Interstellar
+        # HaulingOrderForDropoff1 and HaulingOrderForDropoff2 each hold the same two orders:
+        # minSCU 48, maxContainerSize 16, maxSCU 0 and minSCU 8, maxContainerSize 2, maxSCU 0
+        orders = haul['haul']['orders']
+        self.assertEqual(len(orders), 4)
+        self.assertEqual({(o['min_scu'], o['max_box_scu']) for o in orders}, {(48, 16), (8, 2)})
+        self.assertTrue(all(o['max_scu'] is None for o in orders))
+        # resource ResourceType.AltruciaToxin_unprocessed and ResourceType.Tritium, named as resources.json names them
+        self.assertEqual({o['what'] for o in orders}, {'Revenant Tree Pollen', 'Tritium'})
+        records = {e['record']: e['name'] for e in load('resources.json')['resources'].values()}
+        for name, row in self.rows.items():         # an order names its resource, never the bare record
+            for o in (row['haul'] or {}).get('orders') or []:
+                self.assertFalse(o['what'] in records and records[o['what']] != o['what'], (name, o['what']))
+        # tpl.contractClass.autoFinishSettings.contractDeadline: missionCompletionTime 7200.0, missionAutoEnd true
+        self.assertEqual(self.rows['Foxwell_Legal_DestroySatellite']['deadline'], 7200)
+        # a ship bounty: generator BountyHuntersGuild_KIllShip, template Bounty
+        b = self.rows['BountyHuntersGuild_Bounty_Nyx_Hard']
+        self.assertEqual(b['family'], 'bounty-hunters-guild/ship-bounty/ship/lawful')  # h.factionReputation _Lawful_
+        self.assertEqual(b['rank'], [2, 7])             # Bounty_Probation (step 2) to Bounty_MasterAgent (step 7)
+        self.assertEqual((b['skill'], b['mental'], b['risk'], b['knowledge']), (5, 5, 5, 5))  # the four enum words
+        self.assertEqual(b['expected'], 9)              # timeToComplete 9.0
+        self.assertEqual(b['rep'], 4000)                # RepuationRewardAmount ..._Positive_L: reputationAmount 4000
+        # BlueprintRewards.blueprintPool, chance 1.0; the pool record (libs/foundry/records/crafting/blueprintrewards/
+        # blueprintmissionpools/bp_missionreward_rdc_generic.xml) holds 10 blueprintRewards, each naming a blueprint
+        self.assertEqual(b['blueprints'], [{'pool': 'BP_MISSIONREWARD_RDC_Generic', 'size': 10, 'chance': 1}])
+        self.assertEqual(b['pay_kind'], 'calculated')   # ContractResult_CalculatedReward
+        self.assertIs(b['marks']['from_start'], True)   # template prop MarkTargets_BP true
+        self.assertIsNone(b['escape'])                  # template prop TimeBeforeTargetEscape_BP 0.0
+        self.assertEqual(b['system'], 'Nyx')            # prerequisite MissionLocality.Nyx
+        self.assertEqual(b['tier'], 'Hard')
+        # an on-foot eliminate: generator VisitingIasi, template EliminateAll
+        e = self.rows['Iasi_EliminateAll_Medium']
+        self.assertEqual(self.con['Iasi_EliminateAll_Medium']['setting'], 'foot')
+        self.assertTrue(e['family'].endswith('/eliminate-all/foot/-'))    # no factionReputation on the handler
+        self.assertIsNone(e['rank'])                    # no minStanding, no maxStanding
+        self.assertEqual((e['skill'], e['mental'], e['risk'], e['knowledge']), (4, 4, 5, 4))
+        self.assertEqual(e['expected'], 12.8)           # timeToComplete 12.8
+        # BP_DontHarmAllies and BP_DontHarmCivs: template 1, the contract's override 0, so false
+        self.assertIs(e['do_not_harm']['allies'], False)
+        self.assertIs(e['do_not_harm']['civilians'], False)
+        for name, row in self.rows.items():         # a flag, never the record's integer 0 / 1
+            for v in (row['do_not_harm'] or {}).values():
+                self.assertIn(v, (None, True, False))
+                self.assertTrue(v is None or isinstance(v, bool), name)
+        self.assertEqual(e['marks']['at_percent_left'], 34)    # template prop PercentageRemainingToMark_BP 34
+        self.assertIsNone(e['rep'])                     # no ContractResult_LegacyReputation
+        self.assertEqual(e['system'], 'Stanton')        # prerequisite MissionLocality.Stanton1
+
+    def test_shapes(self):
+        """UP-R11: on the pinned build each shape's count is section 5.3.4's, 2,276 in all, none in `other`."""
+        br = import_generator()
+        if (self.doc['_meta']['build'], self.doc['_meta']['change']) == BUILD:
+            self.assertEqual(self.doc['_meta']['read']['shapes'], SHAPE_COUNTS)
+            self.assertEqual(sum(SHAPE_COUNTS.values()), 2276)
+            self.assertEqual(self.doc['_meta']['counts']['top_level'], 2276)
+        self.assertEqual(self.doc['_meta']['counts']['other_shapes'], 0)
+        self.assertFalse([n for n, b in self.rows.items() if b['shape'] == 'other'])
+        shapes = self.hand['shapes']
+        self.assertEqual(br.shape_of('HaulCargo_SingleToMulti_Interstellar_Bulk_AltUnpro_Trit', False, shapes),
+                         'haul-one-many')
+        self.assertEqual(br.shape_of('VeryHard_NoSuchTemplate', False, shapes), 'other')     # invented
+        self.assertEqual(br.shape_of('@Covalex_HaulCargo_AToB_title', True, shapes), 'haul-a-b')
+        self.assertEqual(br.shape_of('@Covalex_HaulCargo_AToB_title', False, shapes), 'other')
+        counts = {'shapes': {'other': 46, 'courier': 2230}}            # 46 of 2,276 is over 2 %
+        fails, _notes = br.check_brief_counts(counts, None, 'any', 2276)
+        self.assertEqual(len(fails), 1)
+        self.assertIn('shapes.other', fails[0])
+        self.assertEqual(br.check_brief_counts({'shapes': {'other': 45}}, None, 'any', 2276), ([], []))
+
+    def test_nothing_invented(self):
+        """UP-R12: no 0 where the record lacks a figure; units null; no `classes` anywhere."""
+        self.assertEqual(self.doc['_meta']['units'], {'expected': None, 'deadline': None})
+        self.assertEqual(self.hand['units'], {'expected': None, 'deadline': None})
+        self.assertNotIn('"classes"', (REF / 'briefs.json').read_text(encoding='utf-8'))
+        for name, b in self.rows.items():
+            with self.subTest(contract=name):
+                self.assertTrue(b['expected'] is None or b['expected'] > 0)
+                for k in ('deadline', 'buy_in', 'waves', 'escape'):
+                    self.assertNotEqual(b[k], 0)
+                if b['pay_kind'] == 'calculated':
+                    self.assertIsNone(b['pay'])
+                for o in (b['haul'] or {}).get('orders') or []:
+                    self.assertNotEqual(o.get('max_scu'), 0)
+                    self.assertTrue(o.get('max_box_scu') is None or o['max_box_scu'] > 0)
+                    for k in ('min_count', 'max_count'):
+                        self.assertTrue(o.get(k) is None or o[k] >= 1)
+
+    def test_legacy_rows(self):
+        """UP-R49: every legacy row, as the broker entry gives it."""
+        leg = {n: b for n, b in self.rows.items() if b.get('legacy')}
+        self.assertEqual(len(leg), 402)
+        self.assertEqual(self.doc['_meta']['counts']['legacy'], 402)
+        for name, b in leg.items():
+            with self.subTest(contract=name):
+                self.assertEqual(b['pay_kind'], 'fixed')
+                self.assertTrue(33250 <= b['pay'] <= 711750)
+                self.assertIn(b['deadline'], (300, 360, 420, 480, 540))
+                self.assertTrue(b['family'].endswith('/lawful'))
+                self.assertGreaterEqual(len(b['haul']['orders']), 1)
+                for k in ('skill', 'mental', 'risk', 'knowledge', 'tier', 'expected'):
+                    self.assertIsNone(b[k])
+        self.assertEqual(min(b['pay'] for b in leg.values()), 33250)
+        self.assertEqual(max(b['pay'] for b in leg.values()), 711750)
+
+    def test_counts(self):
+        """UP-R50: the counts of briefs.hand.json `expect` hold on its build; one changed by hand fails there
+        and names it, and on another build is only a note."""
+        br = import_generator()
+        exp, m = self.hand['expect'], self.doc['_meta']
+        self.assertEqual(exp['build'], BUILD[0])
+        if m['build'] == exp['build']:
+            self.assertEqual(br.check_brief_counts(m['read'], exp, m['build'], m['counts']['top_level']), ([], []))
+            self.assertEqual(m['counts']['lawful_disagree'], 58)
+        bad = json.loads(json.dumps(exp))
+        bad['counts']['deadline'] += 1
+        fails, notes = br.check_brief_counts(m['read'], bad, exp['build'], m['counts']['top_level'])
+        self.assertEqual((len(fails), notes), (1, []))
+        self.assertIn('deadline', fails[0])
+        fails, notes = br.check_brief_counts(m['read'], bad, '9.99.0.0', m['counts']['top_level'])
+        self.assertEqual((fails, len(notes)), ([], 1))
+
+    def test_family_key_span_and_flag(self):
+        """Section 10 item 11: a key holds the shape's id and the giver word by word through names.norm()."""
+        br = import_generator()
+        self.assertEqual(br.family_key('Bounty Hunters Guild', 'ship-bounty', 'ship', True),
+                         'bounty-hunters-guild/ship-bounty/ship/lawful')
+        self.assertEqual(br.family_key("Rough & Ready", 'heist', None, False), 'rough-ready/heist/-/unlawful')
+        self.assertEqual(br.family_key("Vaughn's Crew, Inc.", 'courier', 'foot', None), 'vaughns-crew-inc/courier/foot/-')
+        self.assertEqual(br.family_key(None, 'story', None, None), '-/story/-/-')
+        self.assertEqual(br.family_key('  ', 'story', None, None), '-/story/-/-')
+        self.assertEqual(br.span([None, 5, None]), [5, 5])               # one contract's figure
+        self.assertEqual(br.span([[0, 2], [1, 5], None]), [0, 5])
+        self.assertEqual(br.span([5, None, 3, 4]), [3, 5])              # the lowest is not the first
+        self.assertEqual(br.span([[2, 4], [1, 9], [3, 3]]), [1, 9])
+        self.assertEqual(br.span([None, None]), None)
+        self.assertEqual(br.flag([True, None, False]), 'some')
+        self.assertEqual((br.flag([True, True]), br.flag([False]), br.flag([None])), ('all', 'none', None))
+        for key in self.fams:
+            giver = self.fams[key]['giver']
+            self.assertEqual(key.split('/')[0], br.family_key(giver, 'x', None, None).split('/')[0])
+
+    def test_pools(self):
+        """Ruling U27: a row's `blueprints` is every counted pool in the records' order; a family's `pools` is the
+        number of different names over its rows' lists. (Scratch dump of 2026-12-05, apart from build_briefs.)"""
+        armour = self.rows['TheCollector_GreyHeavyCombatArmour']['blueprints']
+        self.assertEqual([p['pool'] for p in armour], ['BP_REWARD_kap_combat_heavy_%s_01_04_01' % part
+                                                       for part in ('arms', 'legs', 'helmet', 'core', 'backpack')])
+        self.assertEqual([p['chance'] for p in armour], [1] * 5)
+        # its one BlueprintRewards result pays on InProgress (missionResults [false, true, false, false, false])
+        self.assertEqual([p['pool'] for p in self.rows['TheCollector_Vehicle_L22_Wolf']['blueprints']],
+                         ['BP_REWARD_CollectorMaterial_001'])
+        names = defaultdict(set)
+        for name, b in self.rows.items():
+            with self.subTest(contract=name):
+                self.assertTrue(b['blueprints'] is None or (isinstance(b['blueprints'], list) and b['blueprints']))
+                for p in b['blueprints'] or []:
+                    self.assertEqual(set(p), {'pool', 'size', 'chance'})
+                    names[b['family']].add(p['pool'])
+        for key, f in self.fams.items():
+            with self.subTest(family=key):
+                if names[key]:
+                    self.assertEqual(f['blueprints']['pools'], len(names[key]))
+                else:
+                    self.assertIsNone(f['blueprints'])
+        read = self.doc['_meta']['read']
+        self.assertEqual(read['blueprint_pools'], sum(read['blueprint_outcome'].values()))
+
+    def test_reputation(self):
+        """Ruling U28: `rep` is what the contract pays on Completed on its handler's own faction and scope, added;
+        ruling U26: a result that pays on another outcome counts for nothing. (Scratch dump, apart from the
+        builder.)"""
+        # two results on Completed, FactionReputation_Lawful_CitizensForProsperity / FactionReputationScope (the
+        # handler's own): RepuationRewardAmount_Positive_200 and _Positive_50
+        self.assertEqual(self.rows['CFP_Pyro_VeryHard_RecoverCargo']['rep'], 250)
+        # its one result is on FactionReputationScope; the handler's scope is ReputationScope_Hauling
+        self.assertIsNone(self.rows['Ling_Stanton_VeryEasy_RecoverCargo']['rep'])
+        # its one result pays on Failed (missionResults [false, false, true, false, false])
+        self.assertIsNone(self.rows['Vaughn_Stanton1_EliminateSpecific_Standard']['rep'])
+        # 200 on the handler's scope, 50 on ReputationScope_Affinity: only the first is this ladder's
+        self.assertEqual(self.rows['CFP_Pyro_RegionC_XSOutpost_XTEliminateAll']['rep'], 200)
+
+    def test_pay(self):
+        """Ruling U26: pay is read from a result that pays on Completed; ruling U29: a family's kinds are a list."""
+        # its one ContractResult_CalculatedReward has missionResults all false
+        self.assertIsNone(self.rows['CFP_Pyro_RegionC_XSOutpost_XTEliminateAll']['pay_kind'])
+        # two calculated rewards, one on Completed, one on no outcome
+        self.assertEqual(self.rows['HH_Pyro_RegionB_VE_1AsteroidBase_Criminals_Sabotage']['pay_kind'], 'calculated')
+        kinds = defaultdict(set)
+        for b in self.rows.values():
+            self.assertIn(b['pay_kind'], (None, 'calculated', 'fixed'))
+            if b['pay_kind']:
+                kinds[b['family']].add(b['pay_kind'])
+        mixed = 0
+        for key, f in self.fams.items():
+            with self.subTest(family=key):
+                self.assertTrue(f['pay_kind'] is None or f['pay_kind'] in (['calculated'], ['fixed'],
+                                                                           ['calculated', 'fixed']))
+                self.assertEqual(f['pay_kind'], sorted(kinds[key]) or None)
+                mixed += f['pay_kind'] == ['calculated', 'fixed']
+        self.assertGreater(mixed, 0)
+
+    def test_ladder(self):
+        """Ruling U30: a standing is a step on the contract's own ladder; the Covalex legacy hauls are on Hauling."""
+        for shape in ('haul-a-b', 'haul-many-one', 'haul-one-many'):
+            self.assertEqual(self.fams['covalex-independent-contractors/%s/-/lawful' % shape]['ladder'], 'hauling')
+        # broker entry: reputationRequirements.expression[0] = {reputationScope ReputationScope_Hauling, comparison
+        # GreaterThanOrEqualTo, standing ReputationStanding_Hauling_Rank3}; the Hauling ladder in rising
+        # minReputation: NotEligible -1000, Rank0 0, Rank1 50, Rank2 250, Rank3 5250, ... Rank6 237750, so Rank3 is
+        # step 4 and the top step 7. The Rank2 and higher standings also sit in ReputationScope_Delivery_RoughAndReady
+        # and ReputationScope_Delivery_CitizensForPyro (8 standings each).
+        row = self.rows['HaulCargo_AToB_Processed_Stims_Interstellar_SupplyGrade']
+        self.assertTrue(row.get('legacy'))
+        self.assertEqual(row['rank'], [4, 7])
+        self.assertEqual(self.fams[row['family']]['ladder'], 'hauling')
+        read = self.doc['_meta']['read']
+        self.assertEqual((read['rank_off_ladder'], read['ladder_legacy']), (0, 402))
+
+    def test_tiers(self):
+        """Ruling U32: a tier word is a whole part of the name, digits allowed after it."""
+        br = import_generator()
+        for name in ('A_MediumQuantity_B', 'A_RMCMedium', 'A_SuperHeavyCombat', 'A_HaulingMedium', '', None):
+            self.assertIsNone(br.tier_of(name), name)
+        for name, tier in (('A_Intro01', 'Intro'), ('A_VeryHard_B', 'VeryHard'), ('Hard_A', 'Hard'), ('A_Easy', 'Easy'),
+                           ('A_VeryEasy2_B', 'VeryEasy'), ('Super', 'Super')):
+            self.assertEqual(br.tier_of(name), tier, name)
+        self.assertIsNone(self.rows['TheCollector_SuperHeavyCombat']['tier'])
+
+    def test_drops(self):
+        """Ruling U33: property names are compared without case, the higher layer standing; drops and pickups are
+        counted by the property's name alone."""
+        br = import_generator()
+        tpl = [{'missionVariableName': 'DropoffLocation_BP', 'extendedTextToken': 'DropoffLocation_BP', 'value': {'v': 1}}]
+        over = [{'missionVariableName': 'DropOffLocation_BP', 'extendedTextToken': 'DropOffLocation_BP', 'value': {'v': 2}}]
+        props = br._props(tpl, None, over)
+        self.assertEqual(len(props), 1)
+        self.assertEqual(br._prop(props, 'DropoffLocation_BP'), {'v': 2})
+        self.assertEqual(br._prop(props, 'DROPOFFLOCATION_BP'), {'v': 2})
+        self.assertEqual(sum(1 for n in props if br.DROP_RE.match(n)), 1)
+        self.assertTrue(br._case_variants(tpl, None, over))
+        self.assertFalse(br._case_variants(tpl, tpl))
+        self.assertEqual(br._stops(props, False), (1, 0))
+        # by the name alone: a property whose text token reads like a destination is no drop
+        other = br._props([{'missionVariableName': 'Other', 'extendedTextToken': 'Destination1', 'value': {}},
+                           {'missionVariableName': 'pickuplocation2_bp', 'value': {}}])
+        self.assertEqual(br._stops(other, True), (0, 1))
+        orders = br._props([{'missionVariableName': 'HaulingOrderForDropoff1'}, {'missionVariableName': 'haulingorderfordropoff2'}])
+        self.assertEqual((br._stops(orders, False), br._stops(orders, True)), ((2, 0), (0, 0)))
+        self.assertEqual(self.rows['CleanAir_Small_MoldTreatment']['haul']['drops'], 1)
+        want = {'haul-a-b': ({1}, {1}), 'haul-one-many': ({2, 3, 4}, {1}), 'haul-many-one': ({1}, {2, 3, 4})}
+        seen = defaultdict(int)
+        for name, b in self.rows.items():
+            if b['shape'] in want and b['haul']:
+                with self.subTest(contract=name):
+                    drops, pickups = want[b['shape']]
+                    self.assertIn(b['haul']['drops'], drops)
+                    self.assertIn(b['haul']['pickups'], pickups)
+                    seen[(b['shape'], bool(b.get('legacy')))] += 1
+        self.assertEqual(set(seen), {(s, leg) for s in want for leg in (False, True)})    # legacy rows included
+
+    def test_orders(self):
+        """Ruling U34: an order carries its own kind's keys only."""
+        kinds = defaultdict(int)
+        for name, b in self.rows.items():
+            for o in (b['haul'] or {}).get('orders') or []:
+                keys = frozenset(o)
+                self.assertIn(keys, ({'what', 'min_scu', 'max_scu', 'max_box_scu'}, {'what', 'min_count', 'max_count'},
+                                     {'what'}), name)
+                kinds[len(keys)] += 1
+        self.assertGreater(kinds[4], 0)
+        self.assertGreater(kinds[3], 0)
+        self.assertEqual(self.doc['_meta']['read']['orders_unknown'], 0)
+
+    def test_null_objects(self):
+        """Ruling U35: `marks` and `do_not_harm` are null, never an object of nulls; every key of a row stays."""
+        for where, items in (('row', self.rows.items()), ('family', self.fams.items())):
+            for name, b in items:
+                for k in ('marks', 'do_not_harm'):
+                    self.assertIn(k, b)
+                    v = b[k]
+                    self.assertTrue(v is None or any(x is not None for x in v.values()), (where, name, k))
+        some = [b for b in self.rows.values() if b['marks'] is None]
+        self.assertTrue(some and len(some) < len(self.rows))
+        for name, b in self.rows.items():
+            if not b.get('legacy') and 'sub_of' not in b:
+                self.assertEqual(set(b), BRIEF_ROW_KEYS, name)
+
+    def test_outcome_enum(self):
+        """Ruling U26: the run stops when EMissionResult is missing or moved, or a result's flags do not fit it."""
+        br = import_generator()
+
+        def reader(opts):
+            dc = types.SimpleNamespace(records=[], enum=lambda name: opts if name == 'EMissionResult' else None)
+            return br.BriefReader(types.SimpleNamespace(dc=dc), {}, {}, {})
+        good = ['Completed', 'InProgress', 'Failed', 'Abandoned', 'Withdrawn']
+        for opts in (None, [], ['InProgress', 'Completed', 'Failed'], ['Completed']):
+            with self.assertRaises(SystemExit):
+                reader(opts)
+        r = reader(good)
+        res = lambda flags: {'contractResults': {'contractResults': [{'_type': 'X', 'missionResults': flags}]}}  # noqa: E731
+        self.assertEqual(len(r.paid(res([True, False, False, False, False]), 'X')[0]), 1)
+        self.assertEqual(r.paid(res([False, True, False, False, False]), 'X')[1], 1)
+        self.assertEqual(r.paid(res([False, True, False, False, False]), 'X', pool=True)[0][0][1], 'InProgress')
+        self.assertEqual(r.paid(res([False, False, True, True, False]), 'X'), ([], 1))
+        for flags in ([True, False, False, False], None):
+            with self.assertRaises(SystemExit):
+                r.paid(res(flags), 'X')
+
+    def test_size(self):
+        """T6 (rulings U15, U37): the file's size, under the bound set from stage FW2a's measurement."""
+        self.assertLess((REF / 'briefs.json').stat().st_size, BRIEF_SIZE_MAX)
+        self.assertLessEqual(BRIEF_SIZE_MAX, 2500000)      # the ceiling no stage passes
+
+
 class Shops(unittest.TestCase):
 
     @classmethod
@@ -1342,9 +1740,10 @@ class HandAndGenerated(unittest.TestCase):
         self.assertEqual(set(load('shops.hand.json')), {'_doc', 'kinds', 'labels', 'shops'})
         self.assertEqual(set(load('contracts.hand.json')),
                          {'_doc', 'types', 'templates', 'template_settings', 'setting_rules', 'rules'})
+        self.assertEqual(set(load('briefs.hand.json')), {'_doc', 'shapes', 'localities', 'units', 'expect'})
 
     def test_outputs_say_they_are_generated(self):
-        for name in ('ships', 'contracts', 'shops', 'refineries'):
+        for name in ('ships', 'contracts', 'shops', 'refineries', 'briefs'):
             with self.subTest(table=name):
                 m = load('%s.json' % name)['_meta']
                 self.assertIn('%s.hand.json' % name, m['generated_by'])

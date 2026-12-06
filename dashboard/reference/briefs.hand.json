@@ -1,0 +1,497 @@
+{
+ "_doc": "Hand-entered data for briefs.json (build_reference.py reads it, never writes it). shapes: the shape of a contract, from its template's name (legacy: its title key), the first row whose `match` (or `legacy`) expression matches; the id is what a family key holds and never changes, the word may be reworded. localities: the MissionLocality records (and the star-map records legacy contracts name) by short record name: the systems and the words; `body` is a locations.json code whose name is added. units: the unit of the time figures, null until known (never guessed). expect: the counts read from the records on `build`, the reads of dashboard/UPDATES.md sections 5.3.2 and 5.3.4; on that build a run fails when one differs, on another it prints the differences. Source: dashboard/UPDATES.md section 5.3 (reads of 2026-12-05).",
+ "shapes": [
+  {
+   "id": "bombing-run",
+   "word": "Bombing run",
+   "match": "^DestroyItems_BombingRun",
+   "legacy": null
+  },
+  {
+   "id": "destroy",
+   "word": "Destroy items",
+   "match": "^(DestroyItems|DestroySatellite)",
+   "legacy": null
+  },
+  {
+   "id": "courier-fight",
+   "word": "Courier with a ship fight",
+   "match": "^Courier_Goto_ShipCombatEncounter",
+   "legacy": null
+  },
+  {
+   "id": "courier-goto",
+   "word": "Courier, go and collect",
+   "match": "^Courier_Goto",
+   "legacy": null
+  },
+  {
+   "id": "courier",
+   "word": "Courier",
+   "match": "^Courier",
+   "legacy": null
+  },
+  {
+   "id": "haul-many-one",
+   "word": "Haul many to one",
+   "match": "^HaulCargo_.*Multi\\d?ToSingle",
+   "legacy": "^@Covalex_HaulCargo_MultiToSingle"
+  },
+  {
+   "id": "haul-one-many",
+   "word": "Haul one to many",
+   "match": "^HaulCargo_.*SingleToMulti",
+   "legacy": "^@Covalex_HaulCargo_SingleToMulti"
+  },
+  {
+   "id": "haul-a-b",
+   "word": "Haul A to B",
+   "match": "^HaulCargo_",
+   "legacy": "^@Covalex_HaulCargo_AToB"
+  },
+  {
+   "id": "delivery-run",
+   "word": "Delivery run",
+   "match": "^DeliveryPilot_",
+   "legacy": null
+  },
+  {
+   "id": "gather",
+   "word": "Gather and deliver",
+   "match": "^(ItemResourceGathering|TheCollector)",
+   "legacy": null
+  },
+  {
+   "id": "recover-cargo",
+   "word": "Recover cargo",
+   "match": "^RecoverCargo",
+   "legacy": null
+  },
+  {
+   "id": "ship-bounty",
+   "word": "Ship bounty",
+   "match": "^Bounty",
+   "legacy": null
+  },
+  {
+   "id": "defend-ship",
+   "word": "Defend a ship",
+   "match": "^(SupportAttackedShip|AssistShipInCombat|DefendShip_|MissingPerson_Space_ShipDefence)",
+   "legacy": null
+  },
+  {
+   "id": "defend-place",
+   "word": "Defend or escort",
+   "match": "^(DefendLocationSpace|DefendDestructibleEntities|Defend$|DefendEntitesAndEscort|EscortShip)",
+   "legacy": null
+  },
+  {
+   "id": "ambush",
+   "word": "Ambush",
+   "match": "^(ShipAmbush|ShipRefuellingAmbush)",
+   "legacy": null
+  },
+  {
+   "id": "patrol",
+   "word": "Patrol",
+   "match": "^SecurityPatrol",
+   "legacy": null
+  },
+  {
+   "id": "wave-attack",
+   "word": "Wave attack",
+   "match": "^ShipWaveAttack",
+   "legacy": null
+  },
+  {
+   "id": "heist",
+   "word": "Ship heist",
+   "match": "^(ShipHeist|HijackedShip)",
+   "legacy": null
+  },
+  {
+   "id": "destroy-ships",
+   "word": "Destroy ships",
+   "match": "^MultiKillShip",
+   "legacy": null
+  },
+  {
+   "id": "eliminate-boss",
+   "word": "Eliminate a boss",
+   "match": "^(EliminateBoss|MultiEliminateAllAndBoss)",
+   "legacy": null
+  },
+  {
+   "id": "eliminate-target",
+   "word": "Eliminate a target",
+   "match": "^(EliminateSpecific|ChainEliminateAll_.*EliminateSpecific)",
+   "legacy": null
+  },
+  {
+   "id": "eliminate-all",
+   "word": "Eliminate all",
+   "match": "^(EliminateAll|ChainEliminateAll)",
+   "legacy": null
+  },
+  {
+   "id": "board-ship",
+   "word": "Board a ship",
+   "match": "^BoardShip",
+   "legacy": null
+  },
+  {
+   "id": "hunt",
+   "word": "Hunt animals",
+   "match": "^KillAnimals",
+   "legacy": null
+  },
+  {
+   "id": "missing-person",
+   "word": "Missing person",
+   "match": "^MissingPerson",
+   "legacy": null
+  },
+  {
+   "id": "refuel",
+   "word": "Refuel a ship",
+   "match": "^(ShipRefueling|RefuelBeacon)",
+   "legacy": null
+  },
+  {
+   "id": "maintenance",
+   "word": "Maintenance",
+   "match": "^(Handyman|InteractionOrStateMachineCheck|RepairO2Kiosk)",
+   "legacy": null
+  },
+  {
+   "id": "salvage",
+   "word": "Salvage",
+   "match": "^Salvage",
+   "legacy": null
+  },
+  {
+   "id": "scan",
+   "word": "Scan",
+   "match": "^ScanEntities",
+   "legacy": null
+  },
+  {
+   "id": "pvp",
+   "word": "PvP",
+   "match": "^PVP_",
+   "legacy": null
+  },
+  {
+   "id": "revive",
+   "word": "Revive beacon",
+   "match": "^ReviveBeacon",
+   "legacy": null
+  },
+  {
+   "id": "story",
+   "word": "Story or one-off",
+   "match": "^(Tutorial|Phase[23]|Battaglia_Story|SOO2|TSG_|RCD_|DataDownload|RecoverEncryptedData|CreateUplink|SandboxCriminalKills|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)",
+   "legacy": null
+  }
+ ],
+ "localities": {
+  "Stanton": {
+   "systems": [
+    "Stanton"
+   ],
+   "word": "Stanton"
+  },
+  "Stanton1": {
+   "systems": [
+    "Stanton"
+   ],
+   "word": "Stanton 1",
+   "body": "Stanton1"
+  },
+  "Stanton2": {
+   "systems": [
+    "Stanton"
+   ],
+   "word": "Stanton 2",
+   "body": "Stanton2"
+  },
+  "Stanton3": {
+   "systems": [
+    "Stanton"
+   ],
+   "word": "Stanton 3",
+   "body": "Stanton3"
+  },
+  "Stanton4": {
+   "systems": [
+    "Stanton"
+   ],
+   "word": "Stanton 4",
+   "body": "Stanton4"
+  },
+  "Nyx": {
+   "systems": [
+    "Nyx"
+   ],
+   "word": "Nyx"
+  },
+  "Pyro": {
+   "systems": [
+    "Pyro"
+   ],
+   "word": "Pyro"
+  },
+  "Pyro1": {
+   "systems": [
+    "Pyro"
+   ],
+   "word": "Pyro 1"
+  },
+  "Pyro2": {
+   "systems": [
+    "Pyro"
+   ],
+   "word": "Pyro 2"
+  },
+  "Pyro3": {
+   "systems": [
+    "Pyro"
+   ],
+   "word": "Pyro 3"
+  },
+  "Pyro5": {
+   "systems": [
+    "Pyro"
+   ],
+   "word": "Pyro 5"
+  },
+  "Pyro6": {
+   "systems": [
+    "Pyro"
+   ],
+   "word": "Pyro 6"
+  },
+  "RegionA": {
+   "systems": [
+    "Pyro"
+   ],
+   "word": "Pyro A: Pyro 1, Pyro 2, their L-points and Pyro 3's L3 to L5"
+  },
+  "RegionB": {
+   "systems": [
+    "Pyro"
+   ],
+   "word": "Pyro B: Pyro 3 and its L1, L2 and L4"
+  },
+  "RegionC": {
+   "systems": [
+    "Pyro"
+   ],
+   "word": "Pyro C: Pyro 4, Pyro 5 and its moons"
+  },
+  "RegionD": {
+   "systems": [
+    "Pyro"
+   ],
+   "word": "Pyro D: Pyro 6 and its L1 and L2"
+  },
+  "PyroAndNyx": {
+   "systems": [
+    "Pyro",
+    "Nyx"
+   ],
+   "word": "Pyro and Nyx"
+  },
+  "StantonAndNyx": {
+   "systems": [
+    "Stanton",
+    "Nyx"
+   ],
+   "word": "Stanton and Nyx"
+  },
+  "StantonAndPyro": {
+   "systems": [
+    "Stanton",
+    "Pyro"
+   ],
+   "word": "Stanton and Pyro"
+  },
+  "StantonPyroNyx": {
+   "systems": [
+    "Stanton",
+    "Pyro",
+    "Nyx"
+   ],
+   "word": "Stanton, Pyro and Nyx"
+  },
+  "StantonStar": {
+   "systems": [
+    "Stanton"
+   ],
+   "word": "Stanton"
+  }
+ },
+ "units": {
+  "expected": null,
+  "deadline": null
+ },
+ "expect": {
+  "build": "4.10.201.48085",
+  "counts": {
+   "lawful": 1131,
+   "unlawful": 398,
+   "lawful_disagree": 58,
+   "rank": 1542,
+   "rank_legacy": 402,
+   "crimestat": 946,
+   "crimestat_legacy": 402,
+   "scales": 1733,
+   "tiers": {
+    "Medium": 119,
+    "Hard": 101,
+    "Easy": 95,
+    "Super": 83,
+    "VeryHard": 83,
+    "VeryEasy": 82,
+    "Intro": 53,
+    "none": 1660
+   },
+   "expected": 1776,
+   "deadline": 987,
+   "pay_fixed": 409,
+   "pay_calculated": 1725,
+   "blueprints": 709,
+   "marks_from_start": 141,
+   "marks_at_percent_left": 59,
+   "do_not_harm_allies": 129,
+   "do_not_harm_civilians": 129,
+   "orders": 2012,
+   "order_contracts": 889,
+   "shapes": {
+    "bombing-run": 13,
+    "destroy": 67,
+    "courier-fight": 67,
+    "courier-goto": 17,
+    "courier": 82,
+    "haul-many-one": 108,
+    "haul-one-many": 220,
+    "haul-a-b": 358,
+    "delivery-run": 48,
+    "gather": 300,
+    "recover-cargo": 109,
+    "ship-bounty": 105,
+    "defend-ship": 117,
+    "defend-place": 122,
+    "ambush": 55,
+    "patrol": 54,
+    "wave-attack": 43,
+    "heist": 25,
+    "destroy-ships": 4,
+    "eliminate-boss": 19,
+    "eliminate-target": 57,
+    "eliminate-all": 64,
+    "board-ship": 3,
+    "hunt": 5,
+    "missing-person": 12,
+    "refuel": 66,
+    "maintenance": 48,
+    "salvage": 36,
+    "scan": 10,
+    "pvp": 4,
+    "revive": 1,
+    "story": 37
+   },
+   "buy_in": 59,
+   "do_not_harm_allies_true": 54,
+   "do_not_harm_civilians_true": 55,
+   "items": 1874,
+   "offered": 1480,
+   "offered_legacy": 402,
+   "orders_named": 1685,
+   "system": 1870,
+   "system_prop": 262,
+   "deadlines": {
+    "300": 584,
+    "7200": 1,
+    "legacy 300": 262,
+    "legacy 360": 62,
+    "legacy 420": 13,
+    "legacy 480": 62,
+    "legacy 540": 3
+   },
+   "haul_drops": {
+    "1 drops": 647,
+    "2 drops": 34,
+    "3 drops": 24,
+    "4 drops": 18,
+    "5 drops": 1,
+    "legacy 1 drops": 235,
+    "legacy 2 drops": 69,
+    "legacy 3 drops": 55,
+    "legacy 4 drops": 43,
+    "legacy valued": 402,
+    "valued": 724
+   },
+   "haul_grade": {
+    "legacy valued": 402,
+    "valued": 302
+   },
+   "haul_max_box_scu": {
+    "legacy valued": 402,
+    "valued": 336
+   },
+   "haul_route": {
+    "legacy valued": 402,
+    "valued": 283
+   },
+   "partial_pay": {
+    "3 ranges": 284,
+    "legacy 1 ranges": 8,
+    "legacy 3 ranges": 394
+   },
+   "rank_legacy_bands": {
+    "1-1": 8,
+    "2-7": 128,
+    "3-7": 101,
+    "4-7": 55,
+    "5-7": 70,
+    "6-7": 31,
+    "7-7": 9
+   },
+   "pay_no_outcome": 3,
+   "blueprint_pools": 968,
+   "blueprint_pools_per_contract": {
+    "1": 545,
+    "2": 111,
+    "3": 12,
+    "4": 40,
+    "5": 1
+   },
+   "blueprint_chance": {
+    "0.25": 6,
+    "1.0": 962
+   },
+   "blueprint_outcome": {
+    "Completed": 965,
+    "InProgress": 3
+   },
+   "blueprint_pool_names": 126,
+   "blueprint_other_outcome": 0,
+   "rep": 1427,
+   "rep_legacy": 402,
+   "rep_added": 62,
+   "rep_other_ladder": 482,
+   "rep_other_outcome": 35,
+   "rep_other_calculated": 3,
+   "item_results": 292,
+   "item_contracts": 284,
+   "item_other_outcome": 3,
+   "ladder": 1554,
+   "ladder_legacy": 402,
+   "rank_off_ladder": 0,
+   "orders_unknown": 0,
+   "max_box_no_haul": 105,
+   "props_case_variants": 42
+  }
+ }
+}

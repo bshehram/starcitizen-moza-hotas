@@ -297,10 +297,10 @@ Worker who builds the table works from this section and from the two data files 
      "rank": [0, 5], "crimestat": [0, 2],
      "skill": [2, 5], "mental": [2, 4], "risk": [3, 6], "knowledge": [2, 3],
      "expected": [5, 45], "deadline": null, "buy_in": null,
-     "rep": [25, 250], "pay": null, "pay_kind": "calculated",
+     "rep": [25, 250], "pay": null, "pay_kind": ["calculated"],
      "blueprints": {"pools": 2, "chance": [0.25, 1.0]}, "items": 0,
      "marks": {"from_start": "all", "at_percent_left": null},
-     "do_not_harm": {"allies": null, "civilians": null},
+     "do_not_harm": null,
      "waves": [1, 3], "escape": "some", "partial_pay": "none", "has_deadline": "none",
      "site": null}},
  "contracts": {
@@ -310,25 +310,30 @@ Worker who builds the table works from this section and from the two data files 
      "skill": 4, "mental": 3, "risk": 5, "knowledge": 3,
      "expected": 30, "deadline": null, "buy_in": null,
      "rep": 100, "pay": null, "pay_kind": "calculated",
-     "blueprints": {"pool": "Example_Pool", "size": 12, "chance": 0.25}, "items": 0,
+     "blueprints": [{"pool": "Example_Pool", "size": 12, "chance": 0.25}], "items": 0,
      "marks": {"from_start": true, "at_percent_left": null},
-     "do_not_harm": {"allies": null, "civilians": null},
+     "do_not_harm": null,
      "waves": 2, "escape": 600, "partial_pay": null,
      "encounter": null, "haul": null, "sites": null}},
- "sites": {}}
+ "sites": {},
+ "encounters": {}}
 ```
 
 (Invented names and figures in the shapes of the real ones; the counts in `_meta` are the builder's
 to fill, and only `top_level`, `legacy`, `lawful_disagree` and `no_site_list` are known ahead. The
 scale words are the records' own, with underscores as spaces. `encounter`, `haul` and `sites` are
-shown filled in §5.3.2, §5.3.7 and §5.3.8.)
+shown filled in §5.3.2, §5.3.7 and §5.3.8. `"encounter": null` (a key of `encounters`). `"marks":
+{"from_start": true, "at_percent_left": null}` or null when the record gives neither, and the same
+for `do_not_harm`.)
 
 #### 5.3.2 Each field and the record it is read from
 
 `h.` is the generator's handler, `c.` the contract entry, `b.` a legacy contract's broker entry,
 `tpl.` the contract's template, and "prop X" a mission property named X, read as the game layers it:
 the contract's override, else the handler's, else the template's. Counts are over the 2,276 and are
-this build's; the builder's check pins them (UP-R50).
+this build's; the builder's check pins them (UP-R50). A result counts where it pays on Completed (a
+blueprint pool: on Completed or InProgress); `missionResults` holds one flag for each of
+`EMissionResult`'s five outcomes.
 
 | Field of a contract row | Read from | Counts on this build [game] |
 | --- | --- | --- |
@@ -337,19 +342,19 @@ this build's; the builder's check pins them (UP-R50).
 | `family`: `shape` | the template's name, legacy the title key, through §5.3.4 | every contract falls in a shape |
 | `family`: `lawful` | the name of `h.factionReputation` (`..._Lawful_<giver>` true, `..._Unlawful_<giver>` false); prop `IsMissionLawful_BP`; legacy `b.lawfulMission`. The handler's side stands; with no side on the handler, the flag; **where both are present and disagree, null** | Lawful 1,131, Unlawful 398; the flag on 113; 58 disagree; legacy true on all 402 |
 | `ladder` (on the family) | `h.reputationScope`; legacy the scope of `b.reputationRequirements` | a scope on 1,554; legacy Hauling on all 402 |
-| `rank` | `c.minStanding`, `c.maxStanding`, each as a step on the ladder counted from 0; legacy `b.reputationRequirements` (a standing with "=" gives `[n, n]`, with ">=" gives `[n, top]`) | a band on 1,542; legacy on all 402 |
+| `rank` | `c.minStanding`, `c.maxStanding`, each as a step on the contract's own ladder (`h.reputationScope`; legacy the scope the requirement names) counted from 0; legacy `b.reputationRequirements` (a standing with "=" gives `[n, n]`, with ">=" gives `[n, top]`) | a band on 1,542; legacy on all 402 |
 | `crimestat` | `ContractPrerequisite_CrimeStat` (`minCrimeStat`, `maxCrimeStat`) among `h.defaultAvailability.prerequisites[]` or `c.additionalPrerequisites[]`; legacy `b.reputationPrerequisites.wantedLevel` | 946 (0 to 2 on 945); legacy 0 to 2 |
 | `system` | prop `System` when it has a value, else the system of the locality (§5.3.6) when it is one system, else null | `System` valued on 262 |
 | `offered` (on the family) | `ContractPrerequisite_Locality.localityAvailable`; legacy `b.localityAvailable` or `b.locationMissionAvailable`; worded by §5.3.6 | a locality on 1,480 |
 | `skill`, `mental`, `risk`, `knowledge` | `c.contractResults.difficulty`: `mechanicalSkill`, `mentalLoad`, `riskOfLoss`, `gameKnowledge`, each the step number its word ends in | 1,733; null on the 402 legacy rows (their integer `missionDifficulty` is not one of the scales and is left out) |
-| `tier` | one of the seven tier words as a whole part of `c.debugName` (the longest word that fits, so "VeryHard" is not "Hard") | Medium 137, Hard 101, Easy 95, Super 84, VeryHard 83, VeryEasy 82, Intro 57; none 1,637 |
+| `tier` | one of the seven tier words as a whole part of `c.debugName`: between underscores, digits allowed after the word (the longest word that fits, so "VeryHard" is not "Hard") | Medium 119, Hard 101, Easy 95, Super 83, VeryHard 83, VeryEasy 82, Intro 53; none 1,660 |
 | `expected` | `c.contractResults.timeToComplete` when above 0, else null | above 0 on 1,776 |
-| `deadline` | `MissionDeadline.missionCompletionTime` where its `missionAutoEnd` is true: among the template's objective tokens; legacy `b.missionDeadline` | 987: 584 templated (300), 402 legacy (300 on 262, 360 on 62, 480 on 62, 420 on 13, 540 on 3), 1 at 7200 |
+| `deadline` | `MissionDeadline.missionCompletionTime` where its `missionAutoEnd` is true: `tpl.contractClass.autoFinishSettings.contractDeadline`; legacy `b.missionDeadline` | 987: 584 templated (300), 402 legacy (300 on 262, 360 on 62, 480 on 62, 420 on 13, 540 on 3), 1 at 7200 |
 | `buy_in` | `c.contractResults.contractBuyInAmount` when not 0 | 59 |
-| `rep` | the amount of the record named by `ContractResult_LegacyReputation.contractResultReputationAmounts.reward`; legacy `b.missionResultReputationRewards` | 2,006 results |
-| `pay`, `pay_kind` | `ContractResult_Reward.contractReward.reward`: `"fixed"` with the figure; legacy `b.missionReward.reward`: `"fixed"` with the figure; `ContractResult_CalculatedReward`: `"calculated"` and `pay` null; none of them: both null | fixed 7 (134,500 twice, 40,000 four times, 3,000) and all 402 legacy (33,250 to 711,750); calculated 1,728 |
-| `blueprints` | `BlueprintRewards.blueprintPool` (the pool record's name; `size` is its entries that name a blueprint) and `.chance` | 968 (1.0 on 962, 0.25 on 6) |
-| `items` | the number of `ContractResult_Item` results | 295 contracts |
+| `rep` | the amounts paid on Completed to the handler's own faction and scope, added: each the amount of the record named by `ContractResult_LegacyReputation.contractResultReputationAmounts.reward`; legacy `b.missionResultReputationRewards` | on 1,427 templated contracts (two results on 62) and all 402 legacy; 482 results on other ladders are left out |
+| `pay`, `pay_kind` | `ContractResult_Reward.contractReward.reward`: `"fixed"` with the figure; legacy `b.missionReward.reward`: `"fixed"` with the figure; `ContractResult_CalculatedReward`: `"calculated"` and `pay` null; none of them: both null | fixed 7 (134,500 twice, 40,000 four times, 3,000) and all 402 legacy (33,250 to 711,750); calculated 1,725 |
+| `blueprints` | every pool that pays on Completed or InProgress, in the records' order: `BlueprintRewards.blueprintPool` (the pool record's name; `size` is its entries that name a blueprint) and `.chance` | 968 pools on 709 contracts (1.0 on 962, 0.25 on 6) |
+| `items` | the number of `ContractResult_Item` results | 292 results on 284 contracts |
 | `marks.from_start` | prop `MarkTargets_BP` | 141 (true 105, false 36) |
 | `marks.at_percent_left` | prop `PercentageRemainingToMark_BP` | 59 (34 on 54, 40 on 4, 50 on 1) |
 | `do_not_harm.allies`, `.civilians` | props `BP_DontHarmAllies`, `BP_DontHarmCivs` (1 true, 0 false) | 129 each (true on 54 and on 55) |
@@ -358,8 +363,8 @@ this build's; the builder's check pins them (UP-R50).
 | `partial_pay` | `tpl.partialRewardPayout.percentageThresholds[]` as `[[least %, most %, share of pay], ...]`, rows that pay nothing left out; legacy `b.partialRewardPayout` | 284 templated, all `[[76, 99, 0.76], [51, 75, 0.45], [26, 50, 0.15]]`; legacy that ladder on 394 and `[[33, 99, 0.76]]` on 8 |
 | `haul.route` | prop `CargoRouteToken` (a text key ending in Local, Planetary, Solar or Interstellar), else the mission type `Hauling_<route>`; legacy in `b.properties[]` | templated 283 valued; legacy all 402 |
 | `haul.grade` | prop `CargoGradeToken` | templated 302 valued; legacy 402 (Small 176, Supply 140, ExtraSmall 65, Bulk 21) |
-| `haul.max_box_scu` | prop `MissionMaxSCUSize` (`@FreightElevator_<n>SCU`) | templated 441 valued; legacy 402 |
-| `haul.drops`, `haul.pickups` | templated: the number of destination properties (`Destination`, `Destination1`, `DropoffLocation_BP<n>`) or of `HaulingOrderForDropoff<n>`; legacy: the number of `DropoffLocation<n>_BP` and of `PickupLocation<n>_BP` in `b.properties[]` | legacy drops: 1 on 235, 2 on 69, 3 on 55, 4 on 43 |
+| `haul.max_box_scu` | prop `MissionMaxSCUSize` (`@FreightElevator_<n>SCU`) | templated 441 valued, 336 of them with a haul; the 105 without are recover-cargo contracts, all 32; legacy 402 |
+| `haul.drops`, `haul.pickups` | the properties so named, compared without case: templated: the number of destination properties (`Destination`, `Destination1`, `DropoffLocation_BP<n>`) or of `HaulingOrderForDropoff<n>`; legacy: the number of `DropoffLocation<n>_BP` and of `PickupLocation<n>_BP` in `b.properties[]` | templated: 1 drop on 647, 2 on 34, 3 on 24, 4 on 18, 5 on 1; legacy drops: 1 on 235, 2 on 69, 3 on 55, 4 on 43 |
 | `haul.orders` | the properties of type `HaulingOrders` (`HaulingOverride`, `HaulingOrderContent`, `HaulingOrderForDropoff<n>`), their `haulingOrderContent[]`; legacy `b.objectiveTokens[0].objectiveHandler.haulingOrders[]` | 2,012 orders on 889 contracts (templated 1,074, legacy 938) |
 
 A filled `haul` (invented figures):
@@ -372,7 +377,8 @@ A filled `haul` (invented figures):
 ```
 
 `what` is the resource's name as `resources.json` has it for a resource order, the item's name for a
-mission item or an entity class, and "one of <n> items" for a list or a choice. `max_scu` is null
+mission item or an entity class, and "one of <n> items" for a list or a choice. An item order is
+`{"what", "min_count", "max_count"}`. `max_scu` is null
 where the record has 0 (no upper bound given `[verify]`), `max_box_scu` null where it has -1. At most
 8 orders are kept; `orders_more` counts the rest. A contract has a `haul` when it has an order or a
 route token.
@@ -453,6 +459,7 @@ spaces as hyphens, `-` for no giver and for a side of the law that is null.
   `escape`, a `partial_pay`, a deadline: `has_deadline`) is `"all"`, `"some"` or `"none"` over the
   contracts that carry the field, null when none carries it. A page words "some" as "some", never as
   yes.
+- **`pay_kind`:** a family's `pay_kind` is the sorted list of its contracts' kinds, null with none.
 - **`tiers`** counts the family's contracts by tier word; empty when none carries one. A pick's
   `up_to` narrows a family to its contracts at or below that tier in the order of `tiers`; the
   contracts with no tier word are then left out. `RefData.family_span(key, up_to)` gives the family's
@@ -571,6 +578,9 @@ For people (the properties of type `NPCSpawnDescriptions`: `BP_SpawnDescriptions
 `maxConcurrentSpawns` added, and the factions among their character tags. A contract with both kinds
 carries both keys. Filled on 837 contracts for ships and 168 for people on this build.
 
+Each different encounter is written once in the table's `encounters`, under a key made from its
+content; a contract row's `encounter` is the key.
+
 #### 5.3.9 Pay
 
 What a contract pays comes from the first of these that has it; the page says which:
@@ -617,7 +627,8 @@ second step of the builder that goes online, and only with that flag:
   `infractions` (`{"name", "felony": true, "fine_x", "hours"}` per crime, keyed by the name the log's
   notice prints) and `jurisdictions` (which crimes each enforces).
 - Size (T6): each builder stage measures the file and what `RefData` gains in memory with it read,
-  and sets the table check's bound from the measurement; the estimate is under 2.5 MB on disk with
+  and sets the table check's bound from the measurement: the bound is the stage's measured size plus
+  15 %, rounded up to 50,000, and never above 2,500,000; the estimate is under 2.5 MB on disk with
   the sites and encounters `[verify]`. `RefData` reads it once per service run, as every table.
 - `RefData` gains: `brief(internal)` (the contract row joined with its family, or None),
   `family(key)`, `family_span(key, up_to)`, `ladder(key)`, `site_for(internal, text)`,
@@ -1229,10 +1240,12 @@ T277's rows, plus the goods rows of 7.5. Nothing else.
   ["Fuel use", "Speed"], "pools": ["Example_Pool"]}`. `pools` names the reward pools that hold the
   blueprint, as the tool already reads them from the pool records. Its size is measured by the stage
   that writes it.
-- **Where a blueprint comes from.** A contract's brief names its pool (§5.3.2), so
-  `RefData.families_awarding(key)` joins a blueprint to the contract families whose contracts hand
-  out a pool that holds it: `[{"family", "giver", "shape", "chance": 0.25, "pool_size": 12}]`, the
-  highest chance first. A picked blueprint thereby leads to the families to pick.
+- **Where a blueprint comes from.** The lookup reads the rows (§5.3.2). `families_awarding(key)` takes the
+  pools `blueprints.json` names for the blueprint, finds every contract row with an entry for one of
+  them, and answers one row a family, from the entry with the highest chance among that family's
+  contracts (the smaller pool on a tie): `{"family", "giver", "shape", "chance", "pool_size"}`.
+  FW3's slim loader keeps each row's list for it; the lookup itself is AC1's. A picked blueprint
+  thereby leads to the families to pick.
 - **Hand choices.** Up to 4 blueprints.
 - **View: `crafting`** (§11, Q5), reached by hand only: the log is silent on crafting [seen], so no
   rule can have evidence. Model: `{"view": "crafting", "cards": [{"key", "name": "Example Drive",
@@ -1380,8 +1393,8 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
 - **UP-R50.** The counts of §5.3.2 hold on build 4.10.201.48085: lawful 1,131 and unlawful 398 by
   the handler, 58 rows null by disagreement; a rank band on 1,542 templated rows and all 402 legacy;
   a CrimeStat band on 946 and all 402 legacy; the scales on 1,733; the tier words as listed;
-  `expected` on 1,776; `deadline` on 987; fixed pay on 409, calculated on 1,728; a blueprint pool on
-  968; marks on 141 and 59; the do-not-harm flags on 129 each; 2,012 orders on 889 contracts. They
+  `expected` on 1,776; `deadline` on 987; fixed pay on 409, calculated on 1,725; 968 blueprint pools
+  on 709 contracts; marks on 141 and 59; the do-not-harm flags on 129 each; 2,012 orders on 889 contracts. They
   are data in `briefs.hand.json` `expect`, with the build they are for: `--check` fails on a
   difference on that build, and on another build prints the differences for the after-patch routine.
 - **UP-R51.** (FW2b) `sites` holds the sites on-foot contracts can pick (227 on this build: 53 with
