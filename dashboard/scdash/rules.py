@@ -301,9 +301,10 @@ def _downed_view(f):
 # a station, held so that they can only stand where Now would have stood. Five limits do it: they are
 # the last rows above `else`; they carry Now's own context key (`now:<here>`, `_context`'s last
 # line), so a view picked by hand outlives them; each needs evidence, not a location, and no plan run
-# current; each needs the user on foot (`Facts.on_foot`), Refinery also docked; and each ends by
-# itself, by a limit in the log's event time (`session["last_t"]`, never the clock) or when the place
-# changes. A missing fact never makes one fit: no place, no arrival (`stay["docked_t"]`), no table.
+# current; each needs the user on foot (`Facts.on_foot`), Refinery also docked, with a pilot seat
+# left since the arrival (`state.ship_left`, round 5f, NP-R63); and each ends by itself, by a limit in
+# the log's event time (`session["last_t"]`, never the clock) or when the place changes. A missing
+# fact never makes one fit: no place, no arrival (`stay["docked_t"]`), no seat left, no table.
 
 def _station_base(f):
     """What both rules need first: in the game world, no plan run current, on foot, at a known place."""
@@ -348,7 +349,11 @@ def _refinery_here(f):
     came before this stay's arrival, else ("order", t) for the newest order completed here. Needs a
     docked location at a place with a refinery, an arrival in this stay (`stay["docked_t"]`, None
     after a log-in, a return from the menu or a respawn there) at most STATION_HOLD_S before the
-    session's last event, and no sale here since that arrival."""
+    session's last event, no sale here since that arrival, and a pilot seat left at or after that
+    arrival (`state.ship_left`, NP-R63): flying through a place's landing zone never fits. The
+    landing id, and so the arrival, is gained in flight on entering the zone, and "on foot" is only
+    "not known to be seated", which stays true after the user sits down again; the seat left is the
+    line that shows a stop. A `ship_left` with no number `t` gives no fit."""
     if not _station_base(f):
         return None
     st = f.state
@@ -358,6 +363,9 @@ def _refinery_here(f):
     if not (stay and stay["place"] == f.here and stay["docked_t"] is not None):
         return None
     docked = stay["docked_t"]
+    left = st.ship_left
+    if not (isinstance(left, dict) and isinstance(left.get("t"), (int, float)) and left["t"] >= docked):
+        return None
     if st.session["last_t"] - docked > STATION_HOLD_S or not st.ref.has_refinery(f.here):
         return None
     if any(r["t"] > docked for r in _sales_here(f)):

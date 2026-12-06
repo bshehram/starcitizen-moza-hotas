@@ -460,7 +460,8 @@ class BoughtRuleTest(unittest.TestCase):
         st = self.bought().sell(rid="f0000102-0000-4000-8000-000000000102").st      # another resource sold here
         self.assertEqual(st.bought["resource"], GOLD, "the buy still stands")
         self.assertEqual(choose(st)["rule"], "sold_here")
-        st = self.bought().ev(E.RefineryDone, count=1, station="ARC-L1 Station").st  # an order completed here
+        p = self.bought().ev(E.SeatLeft, vehicle_class="ANVL_Liberator", vehicle_id="2")  # a seat left since the arrival
+        st = p.ev(E.RefineryDone, count=1, station="ARC-L1 Station").st  # an order completed here
         self.assertIsNotNone(st.bought)
         self.assertEqual(choose(st)["rule"], "refinery_here")
 
