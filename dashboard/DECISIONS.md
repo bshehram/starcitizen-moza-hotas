@@ -524,7 +524,8 @@ one. *Widened the same day to every view with a controls block* (the five views 
 controls block: the steps come first in each, and the block still gives way at its own level, Travel 5,
 Mining 2.15, the others 3): the user spoke of "the controls section" in general; Claude's reading, on
 the Designer's and the design review's recommendation (tasks T384, T385), open to the user's change.
-The design is in [`design/picks/PICKS.md`](design/picks/PICKS.md) S1.
+The design is in [`design/picks/PICKS.md`](design/picks/PICKS.md) S1. *Confirmed by the user* (Dec 6, about 10 AM), told the feed lines are
+18 px and asked whether that should be the floor everywhere: keep 12 px, the controls block only.
 
 ## 6. Settings: color, light look, layout
 
