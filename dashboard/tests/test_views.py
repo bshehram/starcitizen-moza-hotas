@@ -2557,9 +2557,35 @@ class PlaceKeyCleanedTest(FixRoundCase):
                 self.check(key, at)
 
     def test_a_key_that_cleans_to_nothing_names_no_place_in_the_card_or_the_catalog(self):
-        for key in ("", "   ", "\u202e\x07", "\u2066\u2069\x85", "\t\r\n"):
+        # The last two: zero-width characters and a line separator (review T379 N3, T387).
+        for key in ("", "   ", "\u202e\x07", "\u2066\u2069\x85", "\t\r\n",
+                    "\N{ZERO WIDTH SPACE}\N{ZERO WIDTH NO-BREAK SPACE}",
+                    "\N{WORD JOINER}\N{LINE SEPARATOR}\N{ZERO WIDTH JOINER}"):
             with self.subTest(key=key):
                 self.check(key, None)
+
+    def test_a_refinery_key_that_cleans_to_nothing_is_named_by_its_station(self):
+        """Review T379 N1 (T387): a refinery-table station whose key cleans to nothing is named by the
+        table's own station name, the fallback `catalog.place_text` takes before the key: the
+        catalog's ore-row `refine.at` and the Refinery view's `better.at` alike, and the board's
+        model as the page gets it."""
+        want = {"at": "RMB-PURI Station", "bonus": "+12%", "date": "Nov 10"}
+        for key in ("\N{RIGHT-TO-LEFT OVERRIDE}\x07", "\N{ZERO WIDTH SPACE}\N{ZERO WIDTH NO-BREAK SPACE}", "  "):
+            with self.subTest(key=key):
+                refin = json.loads(json.dumps(FIX_REFINERIES))
+                refin["stations"][key] = refin["stations"].pop("rmb-puri")
+                t = FixTables(refineries=refin)
+                self.addCleanup(t.close)
+                self.ref = t.ref
+                log = self.log("Somewhere_Else")                 # no place: the best anywhere
+                st = log.st
+                ctx = V.Ctx(st, None, rules.choose(st, None, None, True)[1], log.t, PACIFIC)
+                row = {r["ore"]: r for r in catalog.build(t.ref, TP_NAMES)["ores"]}["Alpha"]
+                self.assertEqual(V._better(ctx, "Alpha", None, None, None), want)
+                self.assertEqual(row["refine"], {"bonus": "+12%", "at": "RMB-PURI Station", "date": "Nov 10",
+                                                 "value": 12})
+                r, _ = self.model(log, "refinery", [("Alpha", None)])
+                self.assertEqual(r["refine"][0]["better"], want)
 
     def test_n2_one_first_dated_for_the_card_and_the_catalog(self):
         """Review T353 N2 (T379): the card's `sell`, Selling's `best`, Salvage's `sell` and the catalog's
@@ -2577,6 +2603,26 @@ class PlaceKeyCleanedTest(FixRoundCase):
             self.assertEqual(V._sell_row(ctx, "Alpha Bar", None, "Stanton")["best"], want)
             self.assertEqual(V._salvage_sell(ctx)["lines"][0], "Recycled Material Composite 1,234 (Nov 2) at HUR-L2")
         self.assertEqual(rows["Alpha"]["sell"], dict(want, value=1234))
+
+    def test_n4_cargo_takes_its_prices_from_the_one_rule(self):
+        """Review T379 N4 (T387): Cargo's `best` is the first three of `catalog.dated_prices`, the dated
+        entries `catalog.first_dated` takes its one price from: a stand-in for it is what Cargo shows
+        (and the card, through first_dated), so a copy of the dated filter in the views would show the
+        table's prices instead."""
+        log = self.log()
+        st = log.st
+        ctx = V.Ctx(st, None, rules.choose(st, None, None, True)[1], log.t, PACIFIC)
+        places = ("hur-l2", "arc-l1", "a-city", "rmb-puri")
+        fixed = [{"commodity": "X", "place": p, "system": "Stanton", "sell": s, "date": "2026-11-02"}
+                 for p, s in zip(places, (1234, 1200, 1100, 1000))]
+        with mock.patch.object(catalog, "dated_prices", side_effect=lambda *a: iter(fixed)) as spy:
+            best = V._trade_best(ctx, {"commodity": "Alpha Bar", "scu": 2, "per_scu": 1000})
+            card = V._card_sell(ctx, "Alpha", None)
+        self.assertIn(mock.call(ctx.ref, "Alpha Bar"), spy.call_args_list)
+        self.assertEqual([(r["price"], r["date"], r["gain"]) for r in best],
+                         [("1,234", "Nov 2", "+468"), ("1,200", "Nov 2", "+400"), ("1,100", "Nov 2", "+200")])
+        self.assertEqual([r["at"] for r in best], [V._place_short(ctx, p) for p in places[:3]])
+        self.assertEqual(card, {"price": "1,234", "at": "HUR-L2", "date": "Nov 2"})
 
 
 class PlaceLinesTest(FixRoundCase):

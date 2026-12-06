@@ -12,6 +12,7 @@ Prices come from data/reference/prices.json when it exists, always with their da
 Every function takes a `Ctx` (below) and returns a dict. dashboard/STATE.md describes each key.
 """
 import re
+from itertools import islice
 
 from . import catalog
 from . import config
@@ -965,7 +966,7 @@ def _share_word(share):
 
 def _place_short(ctx, place, fallback=None):
     """A place key's short name for a line (a price row's or a station's place): `catalog.place_text`,
-    the catalog's own rule, so the text is cleaned of control and bidi characters, within
+    the catalog's own rule, so the text is cleaned of control, bidi and zero-width characters, within
     `catalog.PLACE_CHARS` (60, as MAX_NAME_TEXT), and a card and the catalog name a place alike
     (review T353 N1, T379). None when the names, `fallback` and the key all clean to nothing: the
     caller then words no place, never a bare "at"."""
@@ -1657,8 +1658,9 @@ def _trade_best(ctx, buy):
     MAX_BEST entries of `RefData.best_prices` that have a date (each place's best row; the best price
     first, ties the newer, then the place's key), each {"at", "price", "date", "gain"}: `gain` the
     bought quantity times the price less the buy price, when the log gave both, else None. None with
-    no dated price."""
-    rows = [e for e in ctx.ref.best_prices(buy["commodity"]) if _day(e.get("date"))][:MAX_BEST]
+    no dated price. The dated entries are `catalog.dated_prices`, the rule `_first_dated` takes its one
+    price from (review T379 N4, T387): not `first_dated` itself, which gives only the first."""
+    rows = list(islice(catalog.dated_prices(ctx.ref, buy["commodity"]), MAX_BEST))
     amount, cost = buy.get("scu"), buy.get("per_scu")
     out = [{"at": _place_short(ctx, e["place"]), "price": money(e["sell"]), "date": _day(e["date"]),
             "gain": _signed_money(amount * (e["sell"] - cost)) if amount and cost is not None else None}

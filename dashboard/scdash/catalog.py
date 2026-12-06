@@ -12,10 +12,11 @@ at each spot, its mode and one rock's reading come from RefData's one index of t
 PG). The best refinery comes from `RefData.best_refinery`; the best price is the first dated entry of
 `RefData.best_prices` (`data/reference/prices.json` when it exists), the rule a Mining card's `sell`
 follows with no place known (review T342 F3, T353), so an undated top row does not leave the row's
-`sell` null while the card shows a price: `first_dated`, the rule's one copy, which the views take
-too (review T353 N2, T379); what an ore crafts comes from `RefData.crafts`
-(`reference/crafting.json`). Places are named by the service's `LocationNames` through `place_text`,
-which the views name every price-table place by too (review T353 N1, T379).
+`sell` null while the card shows a price: `first_dated` over `dated_prices`, the rule's one copy,
+which the views take too (review T353 N2, T379; review T379 N4, T387); what an ore crafts comes from
+`RefData.crafts` (`reference/crafting.json`). Places are named by the service's `LocationNames`
+through `place_text`, which the views name every price-table place by too (review T353 N1, T379), and
+the goods catalog (`catalogs.py`) its places (review T379 N4, T387).
 
 Nothing here writes anything or keeps anything between calls. An ore table that judges nothing
 (missing, not JSON, or read with `ores` or `spots` not an object that holds something:
@@ -26,11 +27,12 @@ counts them): a spot key or an ore name a page could not send back as it is (an 
 characters is left out, never cut: `POST /api/picks/ores` takes it back), a rock row of the wrong shape
 or a share out of 0 to 1; a reading that is not a whole number from 1 to 10**9 is no reading.
 
-Every text is cleaned of control and bidirectional characters and bounded; every figure is a worded
-string (STATE.md, "Conventions"); every crowd-reported figure carries its date ("Nov 26"). The answer's
-shape is in STATE.md ("The endpoints", `GET /api/catalog`).
+Every text is cleaned of control, bidirectional and zero-width characters (`words.clean_text`) and
+bounded; every figure is a worded string (STATE.md, "Conventions"); every crowd-reported figure
+carries its date ("Nov 26"). The answer's shape is in STATE.md ("The endpoints", `GET /api/catalog`).
 """
 import hashlib
+import re
 
 from .names import norm
 from .refdata import ORE_KEY_CHARS, SPOT_KEY_CHARS
@@ -57,12 +59,20 @@ class TableError(ValueError):
     something (`RefData.ore_table_has("ores", "spots")` false)."""
 
 
+# The zero-width characters (U+200B-200D, the word joiner U+2060, the byte-order mark U+FEFF): they
+# show as nothing, so a place key of only them would word a bare "at" (review T379 N3). Taken out
+# here, where places and keys are worded, not in `words.clean_text`, where they keep a player's
+# name apart from the word beside it for the scrubber (review T387 F1).
+_ZERO_WIDTH = re.compile("[\u200b-\u200d\u2060\ufeff]")
+
+
 def cut(text, n):
-    """`text` cleaned of control and bidi characters, within `n` characters (an ellipsis where cut);
-    None for anything that is not a text, or nothing left."""
+    """`text` cleaned of control and bidi characters (`words.clean_text`) and of the zero-width ones
+    (`_ZERO_WIDTH`), within `n` characters (an ellipsis where cut); None for anything that is not a
+    text, or nothing left."""
     if not isinstance(text, str):
         return None
-    text = clean_text(text).strip()
+    text = _ZERO_WIDTH.sub("", clean_text(text)).strip()
     if not text:
         return None
     return text if len(text) <= n else text[:n - 1].rstrip() + "…"
@@ -109,11 +119,12 @@ def share_text(share):
 
 def place_text(names, place, fallback=None):
     """A place key's short name for a line, the one rule for the catalog's `at` and every place the
-    views word from a price or refinery table (review T353 N1, T379): the first of the place's short
-    name, its name (`names`, the service's `LocationNames`; None: neither), `fallback` and the key
-    itself that is still a text once `cut` has cleaned it of control and bidi characters and trimmed
-    it, within PLACE_CHARS. None when all of them clean to nothing (an empty or blank key, or one of
-    only such characters): then no place is worded, never a bare "at"."""
+    views word from a price or refinery table (review T353 N1, T379), and the goods catalog's `at`
+    (review T379 N4, T387): the first of the place's short name, its name (`names`, the service's
+    `LocationNames`; None: neither), `fallback` and the key itself that is still a text once `cut` has
+    cleaned it of control, bidi and zero-width characters and trimmed it, within PLACE_CHARS. None
+    when all of them clean to nothing (an empty or blank key, or one of only such characters): then no
+    place is worded, never a bare "at"."""
     known = names is not None and isinstance(place, str) and place
     for text in (names.place_short(place) if known else None, names.place_name(place) if known else None,
                  fallback, place):
@@ -123,13 +134,20 @@ def place_text(names, place, fallback=None):
     return None
 
 
+def dated_prices(ref, what, system=None):
+    """The prices of a good that can be shown, best first: the entries of `ref.best_prices(what,
+    system)` (`system` None: anywhere) whose date is a day (`day`), in that order, as an iterator. An
+    undated price, or one whose date is not a day, is never shown: a dated one below it is taken
+    instead (NP-R16; round 5c, lead, Dec 5). The one copy of the rule (review T353 N2, T379; review
+    T379 N4, T387): `first_dated` takes the first, the views' Cargo `best` the first three."""
+    return (e for e in ref.best_prices(what, system) if day(e.get("date")))
+
+
 def first_dated(ref, what, system=None):
-    """Where a good sells best by a price that can be shown: the first entry of `ref.best_prices(what,
-    system)` (`system` None: anywhere) whose date is a day (`day`), or None. An undated price, or one
-    whose date is not a day, is never shown: a dated one below it is taken instead (NP-R16; round 5c,
-    lead, Dec 5). The one copy of the rule (review T353 N2, T379): the catalog's ore-row `sell` and the
-    views' Mining card `sell`, Selling's `best` and Salvage's `sell` all take their price here."""
-    return next((e for e in ref.best_prices(what, system) if day(e.get("date"))), None)
+    """Where a good sells best by a price that can be shown: the first of `dated_prices`, or None. The
+    catalog's ore-row `sell` and the views' Mining card `sell`, Selling's `best` and Salvage's `sell`
+    all take their price here (review T353 N2, T379)."""
+    return next(dated_prices(ref, what, system), None)
 
 
 def _ore_row(name, ref, names):

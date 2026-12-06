@@ -22,7 +22,7 @@ A brief table that judges nothing (missing, not JSON, or with no `families` obje
 missing price table is no error: the goods answer has no rows and `prices_from` null. The answers'
 shapes are in STATE.md ("The endpoints", "The contract catalog", "The goods catalog").
 """
-from .catalog import PLACE_CHARS, TEXT_CHARS, TableError, cut, day, encode
+from .catalog import TEXT_CHARS, TableError, cut, day, encode, place_text
 from .pickgroups import TIER_WORDS, TIERS, valid_key
 from .words import number
 
@@ -332,8 +332,10 @@ def build_contracts(ref):
 # ---------------------------------------------------------------------------- goods
 
 def _place(names, place):
-    name = names.place_short(place) if names is not None and place else None
-    return cut(name, PLACE_CHARS) or cut(place, PLACE_CHARS)
+    """A price's place for the goods catalog: `catalog.place_text`, the rule of the ore catalog and of
+    every card (review T379 N4, T387), so a place is named alike everywhere: its short name, else its
+    name, else the key, each cleaned and within 60 characters; None when all of them clean to nothing."""
+    return place_text(names, place)
 
 
 def _price_entry(e, names):

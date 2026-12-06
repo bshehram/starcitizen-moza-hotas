@@ -882,8 +882,29 @@ class GoodsCatalog(TablesCase):
         class Names:
             def place_short(self, place):
                 return {"example-city": "Example City"}.get(place)
+
+            def place_name(self, place):
+                return None
         row = {r["key"]: r for r in goods_answer(self.ref(prices=PRICES), Names())[0]["rows"]}["Titanium"]
         self.assertEqual((row["sell"]["at"], row["buy"]["at"]), ("Example City", "example-outpost"))
+
+    def test_places_are_named_by_the_ore_catalogs_rule(self):
+        """Review T379 N4 (T387): a price's `at` is `catalog.place_text`'s, as the ore catalog and every
+        card name a place: the short name, else the name (a short name that cleans to nothing gives
+        way to it), else the key, each cleaned; null when all of them clean to nothing."""
+        class Names:
+            def place_short(self, place):
+                return {"example-city": "\N{RIGHT-TO-LEFT OVERRIDE}\x07", "example-outpost": "Out\x07post"}.get(place)
+
+            def place_name(self, place):
+                return {"example-city": "Example City \x07Long Name"}.get(place)
+        row = {r["key"]: r for r in goods_answer(self.ref(prices=PRICES), Names())[0]["rows"]}["Titanium"]
+        self.assertEqual((row["sell"]["at"], row["buy"]["at"]), ("Example City Long Name", "Outpost"))
+        for key in ("\N{ZERO WIDTH SPACE}\N{ZERO WIDTH NO-BREAK SPACE}", "\x07 \N{RIGHT-TO-LEFT OVERRIDE}"):
+            with self.subTest(key=key):
+                prices = {"commodities": {"Iron": {"rows": [_price(key, 900, 1200, "2026-12-01")]}}}
+                row = goods_answer(self.ref(prices=prices), Names())[0]["rows"][0]
+                self.assertEqual((row["buy"]["at"], row["sell"]["at"], row["sell"]["price"]), (None, None, "1,200"))
 
     def test_no_price_table(self):
         for prices in (None, b"{", b"[]"):

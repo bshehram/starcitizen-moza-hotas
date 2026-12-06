@@ -617,7 +617,8 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
   is not in the effective place's mix or there is no place (else null), with `found_more` (how many
   more, 0 when none or not sent); `sell` (`{"price": "9,900", "at": "HUR-L2", "date": "Nov 20"}`: the
   best price of its refined good in the effective place's system, else anywhere; null with no dated
-  price) and `crafts` (`RefData.crafts(ore, card=True)` plus `line` `"41 blueprints: ship components
+  price; its `at` null when the place's names and key all clean to nothing, as the catalog's
+  `sell.at`: `catalog.place_text`, review T353 N1, T379) and `crafts` (`RefData.crafts(ore, card=True)` plus `line` `"41 blueprints: ship components
   22, armor 12, ship weapons 7"` or `"1 blueprint: armor 1"`, `quality` `"moves Integrity,
   Cooling"` (`stats` without "Quality ", whole when it does not start so, null with `stats`) and
   `most` (`top` without "Most: ", the same rule); null with no crafting table or no row). A hand or
@@ -657,7 +658,9 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
   ores, else the 8 best bonuses here. A row is `{"ore", "bonus": "+3%", "date": "Oct 24", "positive",
   "better": {"at": "HUR-L2", "bonus": "+7%", "date": "Nov 17"}}`: the bonus here and its report's
   date (both null with no report here), `better` another station in the effective place's system,
-  else anywhere, 2 points or more better (null when none). New `refine_from`: `"plan"`, `"picks"`,
+  else anywhere, 2 points or more better (null when none); `better.at` the station's short name, else
+  its name, else the refinery table's name for the station, else its key, null when all of them clean
+  to nothing (`catalog.place_text`, as the catalog's `refine.at`). New `refine_from`: `"plan"`, `"picks"`,
   `"place"`, or null.
 - **`selling`.** With no plan rows here: the picked ores' refined goods, else the first 8 dated
   goods of `RefData.pays_most` here, the highest first. A row `{"what", "scu": null, "quality": null,
@@ -668,7 +671,7 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
   `sell_date`), never a buy row's; plan rows gain it too. On every such row, picks' and the place's
   alike, `best` is the first entry of `RefData.best_prices` whose date is a day, as a Mining card's
   `sell`: in the effective place's system when the good has such a price there, else anywhere (null
-  when no price of it is dated). With picks and no place known: the same rows with `uex`,
+  when no price of it is dated), its `at` null when the place cleans to nothing, as the card's. With picks and no place known: the same rows with `uex`,
   `uex_date` and `note` null and `best` filled, `where` null. New
   `rows_from`: `"plan"`, `"picks"`, `"place"`, or null. New `prices_note`: `"No price table on this
   PC: prices here and elsewhere are not known."` when the price table is missing, else null (the rows
@@ -677,11 +680,14 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
   above ("any field" for a spot the salvage table lacks), and `where` follows the same. `sell`, when the
   plan gives none: `{"title": "Sell", "asof": "best in Stanton", "lines": ["Recycled Material
   Composite 7,700 (Nov 26) at Area 18", ...], "rows": [], "foot": null}`, `asof` `"best anywhere"`
-  when the system is not known or has no dated price; null with no price table.
+  when the system is not known or has no dated price; null with no price table. A line names its
+  place as the card does, and has no " at ..." when the place cleans to nothing.
 - **`cargo`.** `trade.best`: for the commodity the log saw bought, up to 3 `{"at": "Area 18",
   "price": "1,650", "date": "Nov 26", "gain": "+10,800"}`, the first 3 dated entries of
   `RefData.best_prices` (so its first line and a Mining card's `sell` agree), the best first, `gain` the bought
   quantity times the price less the buy price, null when either was not logged; null with no price.
+  Each `at` null when the place cleans to nothing, as the card's; the dated entries are
+  `catalog.dated_prices`, the card's rule (review T379 N4, T387).
 - **`idle`.** `lists` gains `{"label": "Picked", "text": "Laranite 600+, Titanium · place: Lyria
   (picked Nov 30, 4:04 PM)", "ok": false}`, absent when nothing is picked and no place pick stands.
 
@@ -1642,7 +1648,8 @@ afterwards (2.6 MB when stage P2 read `ores.json` a second time, whole) and its 
 about 1.3 MB higher. Under `tracemalloc` (which slows it to about 75 ms) Python's allocations peak at
 1.44 MB, of which 1.13 MB stays: the price, crafting, refinery and slim ore tables `RefData` keeps for
 the views, and the index (the price and crafting tables are read at the start, not when a view first
-asks for them). Every text is cleaned of control and bidi characters and bounded (a place's name 60
+asks for them). Every text is cleaned of control, bidi and zero-width characters (`catalog.cut`: the
+zero-width ones since review T387) and bounded (a place's name 60
 characters, every other text 60); every figure is a worded string; a crowd-reported figure always
 carries its date, and one whose date cannot be read is left out (null).
 
@@ -1702,7 +1709,7 @@ signature, scan reading or count of rocks that is not a whole number from 1 to 1
 | `spots`, `systems` | How many keys `at` has, and their systems A to Z joined by ", " (null with none). |
 | `found_text` | The Found cell as drawn: `"5 spots · Pyro, Stanton"`, `"1 spot · Stanton"`, `"no spawn record"` for an ore that cannot be picked. |
 | `refine` | The best dated bonus anywhere (`RefData.best_refinery`): `{"bonus": "+7%", "at" (the station's short name), "date", "value" (the number, for sorting)}`, or null. |
-| `sell` | The best dated price anywhere for the refined commodity (`ores.json`'s `refined`): the first entry of `RefData.best_prices` whose date is a day, the rule a Mining card's `sell` follows with no place known, so the two agree when the top row has no date or one that is not a day (review T342 F3, T353; before, the row took `best_price` and was null then): `{"price": "33,000", "at" (the place's short name), "date", "value"}`, or null (always null with no price table, or with no dated price). Its `at`, and `refine`'s, is `catalog.place_text`, the rule the views name every price-table place by too (a card's `sell`, Selling's `best`, Salvage's lines, Cargo's `best`): cleaned of control and bidi characters before it is cut, and null when the place's names and key all clean to nothing, so no bare "at" is worded (review T353 N1, T379). |
+| `sell` | The best dated price anywhere for the refined commodity (`ores.json`'s `refined`): the first entry of `RefData.best_prices` whose date is a day, the rule a Mining card's `sell` follows with no place known, so the two agree when the top row has no date or one that is not a day (review T342 F3, T353; before, the row took `best_price` and was null then): `{"price": "33,000", "at" (the place's short name), "date", "value"}`, or null (always null with no price table, or with no dated price). Its `at`, and `refine`'s, is `catalog.place_text`, the rule the views name every price-table place by too (a card's `sell`, Selling's `best`, Salvage's lines, Cargo's `best`): cleaned of control, bidi and zero-width characters before it is cut, and null when the place's names and key all clean to nothing, so no bare "at" is worded (review T353 N1, T379). |
 | `crafts` | `RefData.crafts(ore)` (`{"count", "kinds", "value"}`, from `reference/crafting.json`) with `cell`, the Crafts cell as drawn: the count, " · ", and the first kind's name without its count (`"41 · ship components"`), the count alone when no kind is named. Null when the table is missing or has no entry for the ore. |
 | `places` | The spots that count by system (Stanton, Pyro, Nyx, then any other A to Z), then by group (`body`). Since stage PG a group is a planet with its moons and its L-point fields: a spot's group is its `planet` in `ores.json` (`RefData.spot_info`: the planet it is or orbits, from the game's star map), null when it has none (belts, clusters, asteroid base groups, a station in a belt). In a system the groups stand in orbit order (`RefData.system_planets`, `ores.json`'s `systems.<system>.planets`), then any planet that list lacks, A to Z, then the null group, last; in a group the planet's own spot first, then its moons in orbit order (`RefData.planet_moons`, `systems.<system>.moons.<planet>`: by the letter of the moon's star-map record, Pyro5a to Pyro5f being Ignis, Vatra, Adir, Fairo, Fuego, Vuur; a moon that list lacks after them, A to Z), then the other spots by name. In 4.10.3: Stanton Hurston (10 spots), Crusader (8), ArcCorp (7), microTech (9), null (2); Pyro Pyro I (6), Monox (6), Bloom (6), Pyro IV (1), Pyro V (11: five fields and six moons), Terminus (6), null (2); Nyx one null group (5). An ore table from before stage PG (no spot names a `planet` and there is no `systems`) groups by the table's `body`, A to Z, null (last) for a spot whose `body` is null or is the name of a belt, each group's planet or moon first, then by name. |
 | `spot`, `name`, `kind` | The spot's key (what `POST /api/picks/place` takes back), its name and its kind as `ores.json` gives them. |
@@ -1803,7 +1810,9 @@ among the figures shown, as the ore catalog words it), null with no row. One row
 `data/reference/prices.json` with a price that counts (a place, a day "YYYY-MM-DD", a figure above 0), A to
 Z: `{"key", "pickable", "legal", "buy", "sell", "margin", "at"}`. `buy` is the lowest dated buy price
 anywhere and `sell` the highest dated sell price anywhere (ties: the newer day, then the place key), each
-`{"price": "7,100", "at" (the place's short name), "system", "date": "Dec 2", "value"}` or null; `margin`
+`{"price": "7,100", "at" (`catalog.place_text`, as the ore catalog's: the short name, else the name,
+else the key, null when all clean to nothing; review T379 N4, T387), "system", "date": "Dec 2", "value"}`
+or null; `margin`
 `{"text": "+2,300 a SCU", "value"}` is absent when either is null (UP-R17); `at` maps each place key to its
 own `{"buy", "sell"}`, worded. `legal` is null on every row: the price table's builder (`build_prices` in
 `reference/build_reference.py`) keeps only each row's terminal, place, buy, sell and day, and each

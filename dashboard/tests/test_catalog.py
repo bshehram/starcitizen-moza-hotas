@@ -382,6 +382,16 @@ class Rows(TablesCase):
             rows = {r["ore"]: r for r in catalog.build(ref, NAMES)["ores"]}
         self.assertEqual(rows["Laranite"]["sell"], {"price": "1,234", "at": "Checkmate", "date": "Nov 2", "value": 1234})
         self.assertIn(mock.call(ref, "Laranite"), spy.call_args_list)
+        # Review T379 N4 (T387): the filter itself is `dated_prices`, every dated entry in best_prices'
+        # order; `first_dated` is its first (a stand-in for it is what first_dated gives), and the
+        # views' Cargo `best` its first three (test_views.PlaceKeyCleanedTest).
+        self.assertEqual([e["place"] for e in catalog.dated_prices(ref, "Laranite")], ["area18"])
+        self.assertEqual(list(catalog.dated_prices(ref, "Laranite", "Pyro")), [])
+        self.assertEqual([e["place"] for e in catalog.dated_prices(self.tables().ref(), "Laranite")],
+                         ["checkmate", "area18"])
+        with mock.patch.object(catalog, "dated_prices", side_effect=lambda *a: iter([fixed])) as spy:
+            self.assertIs(catalog.first_dated(ref, "Gold", "Pyro"), fixed)
+        spy.assert_called_once_with(ref, "Gold", "Pyro")
 
     def test_place_text_cleans_before_it_cuts_and_names_nothing_when_nothing_is_left(self):
         """Review T353 N1 (T379): `catalog.place_text` is the first of the place's short name, its name,
@@ -401,6 +411,20 @@ class Rows(TablesCase):
                 self.assertEqual(catalog.place_text(names, place, fallback), want)
         self.assertEqual(catalog.place_text(None, "Bad\x07Port"), "BadPort", "no names: the key, cleaned")
         self.assertIsNone(catalog.place_text(None, "\x07 "))
+        # Review T379 N1 (T387): with no names, the fallback still comes before the key.
+        self.assertEqual(catalog.place_text(None, "key", "Fallback"), "Fallback")
+
+    def test_a_refinery_key_that_cleans_to_nothing_is_named_by_its_station(self):
+        """Review T379 N1 (T387): the ore row's `refine.at` passes the refinery table's station name to
+        `place_text` as the fallback, so a station whose key cleans to nothing is named by it, never
+        left unnamed. The views' `better` does the same: test_views.PlaceKeyCleanedTest."""
+        for key in ("\N{RIGHT-TO-LEFT OVERRIDE}\x07", "\N{ZERO WIDTH SPACE}\N{ZERO WIDTH NO-BREAK SPACE}", "  "):
+            with self.subTest(key=key):
+                refin = json.loads(json.dumps(REFINERIES))
+                refin["stations"][key] = dict(refin["stations"].pop("checkmate"), name="Checkmate \x07Station")
+                rows = self.rows(refineries=refin)[1]
+                self.assertEqual(rows["Laranite"]["refine"],
+                                 {"bonus": "+9%", "at": "Checkmate Station", "date": "Nov 17", "value": 9})
 
     def test_texts_are_cleaned_and_bounded(self):
         """NP-R8: a place's name at most 60 characters, found_text, cell and a place's ores 60; the

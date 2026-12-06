@@ -12,13 +12,20 @@ from datetime import datetime, timedelta, timezone
 # order of the dashboard's own words after them (U+202A-202E, U+2066-2069, and the marks
 # U+200E/U+200F/U+061C), and lone surrogates (U+D800 to U+DFFF: a JSON file can hold one as
 # an escape, and it makes every UTF-8 encode raise; stage 3 review, round 3). Tabs and line
-# breaks become a space; the rest are dropped.
-_UNSAFE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f؜‎‏‪-‮⁦-⁩\ud800-\udfff]")
-_SPACES = re.compile("[\t\n\r]")
+# breaks, U+2028/U+2029 (the line and paragraph separators) among them, become a space (review
+# T379 N3, T387); the rest are dropped. The zero-width characters (U+200B-200D, U+2060, U+FEFF)
+# stay: taken out here they would glue another player's name to the word beside it, and the
+# scrubber, which finds whole words, would miss it (review T387 F1). Where places and keys are
+# worded, `catalog.cut` takes them out. Combining marks stay: an accent written as one is part of
+# a letter.
+_UNSAFE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069"
+                     "\ud800-\udfff]")
+_SPACES = re.compile("[\t\n\r\u2028\u2029]")
 
 
 def clean_text(s):
-    """`s` with the control and bidi characters taken out (BUILD-HISTORY §8: what the log says is data)."""
+    """`s` with the control and bidi characters taken out, and tabs and line breaks as a space
+    (`_UNSAFE`, `_SPACES`; BUILD-HISTORY §8: what the log says is data)."""
     if not s or not isinstance(s, str):
         return s
     if _UNSAFE.search(s) is None and _SPACES.search(s) is None:
