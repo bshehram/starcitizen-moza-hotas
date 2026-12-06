@@ -191,6 +191,24 @@
     if (text) n.title = String(text);
     return n;
   }
+  /* A lead: a view's main words (plan T390 §5; DECISIONS PG-15). Built like t(), but with no clamp
+     class: `data-lead` names its role, `data-built` the lines it is built with, and fitText() writes
+     the lines it is drawn on (`data-lines`, which the stylesheet's `.lead` rules clamp) and, when it
+     does not fit, a smaller size from the type scale. A name steps down to `--t-2xl`, then takes a
+     second line; a sentence steps down to `--t-xl`, then takes one line more than built. */
+  const LEADS = Object.freeze({           // a view's main words; fitText() keeps them whole (plan T390)
+    name:     { floor: "2xl", max: (built) => Math.max(built, 2) },   // lines it may reach
+    sentence: { floor: "xl",  max: (built) => built + 1 },
+  });
+  const LEAD_TOKENS = ["5xl", "4xl", "3xl", "2xl", "xl"];              // the scale, largest first
+  function lead(tag, cls, text, role, lines) {      // like t(), for a lead: no clamp class, the fit sets its lines
+    const n = h(tag, (cls ? cls + " " : "") + "lead", text === null || text === undefined ? "" : String(text));
+    n.dataset.lead = role;
+    n.dataset.built = String(lines || 1);
+    n.dataset.lines = String(lines || 1);
+    if (text) n.title = String(text);
+    return n;
+  }
   function icon(name, extra) {
     const NS = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(NS, "svg");
@@ -932,6 +950,7 @@
     // the figures are sized with every block drawn: a card the last fit dropped is measured too, so
     // it comes back stepped down with its row, not at the stylesheet's size past its column (T343 fix1)
     fitFigures();
+    fitText();
     writeMore();
     ui.view.classList.remove("is-over");
     // a row's "+N more" line is written before each measure, so the room it takes is counted
@@ -1054,6 +1073,42 @@
         for (const n of figs) n.style.fontSize = Math.max(18, Math.floor(fs * ratio)) + "px";
       }
     }
+  }
+  /* The leads (lead(), plan T390 §5), fitted once per fit() with every block drawn, before the height
+     pass. Each starts from the stylesheet (its own size, its built lines, no cut mark); one that is not
+     whole takes the next smaller step of its ladder (its own size, then each `--t-*` token under it
+     and not under its role's floor, all read on the element, so a region's larger tokens apply), then
+     its extra lines at the floor, and only then is cut and marked (`data-cut-text`; the whole text
+     stays in its title). A lead not drawn is skipped and sized at the next fit that draws it. The
+     ladder is kept in `data-ladder`. */
+  function fitText() {
+    for (const n of ui.host.querySelectorAll(".lead")) {
+      const role = LEADS[n.dataset.lead], built = +n.dataset.built || 1;
+      n.style.fontSize = ""; n.dataset.lines = String(built); delete n.dataset.cutText;
+      if (!role || !n.offsetParent || !n.textContent) continue;        // not drawn, or nothing to fit
+      const cs = getComputedStyle(n), own = parseFloat(cs.fontSize);
+      const floor = parseFloat(cs.getPropertyValue("--t-" + role.floor)) || own;
+      const sizes = [own].concat(LEAD_TOKENS.map((k) => parseFloat(cs.getPropertyValue("--t-" + k)))
+        .filter((v) => v < own && v >= floor).sort((a, b) => b - a));
+      n.dataset.ladder = sizes.join(" ");                               // for growLeads()
+      let ok = wholeLead(n);
+      for (let i = 1; !ok && i < sizes.length; i++) { n.style.fontSize = Math.max(18, sizes[i]) + "px"; ok = wholeLead(n); }
+      for (let k = built + 1; !ok && k <= role.max(built); k++) { n.dataset.lines = String(k); ok = wholeLead(n); }
+      if (!ok) n.dataset.cutText = "";
+    }
+  }
+  /* Whether a lead is drawn whole, the one measure (plan T390 §5): on one line, the painted width of
+     its text (a Range over its contents, which an ellipsis does not shorten) against its own box;
+     under a clamp, less than half a line hidden. Both boxes are divided by the drawn scale, as every
+     box measured on the screen is here; the comparison is the same in any scale. */
+  function wholeLead(n) {
+    if (n.dataset.lines === "1") {
+      const k = drawnScale(), r = document.createRange();
+      r.selectNodeContents(n);
+      return r.getBoundingClientRect().width / k <= n.getBoundingClientRect().width / k;
+    }
+    const cs = getComputedStyle(n), lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
+    return n.scrollHeight - n.clientHeight < lh / 2;
   }
   function overflows() {
     const v = ui.view;
@@ -1268,7 +1323,7 @@
       } else {
         const where = d.loc ? (d.loc.name || d.loc.short) : (d.where && d.where.text);
         row.appendChild(h("div", "now__place", cap(d.loc ? "You are at" : "Where"),
-                          t("p", "place__name", where || "Not known yet", 2),
+                          lead("p", "place__name", where || "Not known yet", "name", 2),
                           d.loc && d.loc.body ? t("p", "place__sub", "Near " + d.loc.body) : null));
       }
       if (d.timer) {
@@ -1328,7 +1383,7 @@
                                        from: m.from, fuel: m.fuel, obstructed: m.obstructed }, (d, live) => {
       const main = h("div", "dest__main", cap("Heading to"));
       if (d.dest) {
-        main.appendChild(t("p", "dest__name", d.dest.short || d.dest.name));
+        main.appendChild(lead("p", "dest__name", d.dest.short || d.dest.name, "name", 1));
         const subs = [d.dest.name && d.dest.name !== d.dest.short ? d.dest.name : null, d.dest.sub].filter(Boolean).join(" · ");
         if (subs) main.appendChild(t("p", "dest__sub", subs, 2));
       } else {
@@ -1774,7 +1829,7 @@
     const mine = (m.timers || []).find((x) => x.state === "running") || null;
     out.push(B("hero", "act__hero refhero frame", { st: st, method: m.method, timer: mine }, (d, live) => {
       const n = h("div", "", h("div", "refhero__main", cap("Station"),
-        t("p", "refhero__name", d.st.short || d.st.name || "Unknown station"),
+        lead("p", "refhero__name", d.st.short || d.st.name || "Unknown station", "name", 1),
         d.st.name && d.st.name !== d.st.short ? t("p", "refhero__sub", d.st.name) : null,
         d.method ? h("p", "refhero__method", h("span", "cap", "Method"), t("b", "", d.method.name), d.method.detail ? t("span", "refhero__detail", d.method.detail) : null) : null));
       if (d.timer) {
@@ -5711,10 +5766,21 @@
     return out;
   }
 
+  /* Every lead in the view, in the page's order (plan T390, TY-R10): its classes without `lead`, its
+     role, its text, its computed size in px, the lines it is drawn on, whether it is cut and marked,
+     and whether it is drawn (fitText()'s test: a lead in a dropped block has no box, and its `cut` says nothing). */
+  function leadsSummary() {
+    return Array.from(ui.host.querySelectorAll(".lead")).map((n) => ({
+      cls: Array.from(n.classList).filter((c) => c !== "lead").join(" "), role: n.dataset.lead || null,
+      text: n.textContent, size: parseFloat(getComputedStyle(n).fontSize), lines: +n.dataset.lines || null,
+      cut: n.dataset.cutText !== undefined, drawn: !!n.offsetParent }));
+  }
+
   // For the page's own tests: the names it can draw. Not a way in: nothing here changes anything.
   window.scdash = Object.freeze({ post: post, openPrivateStream: openPrivateStream, views: Object.freeze(Object.keys(RENDERERS)),
                                   rig: () => (rig.api ? rig.api.summary() : null), term: termSummary,
                                   rigChoose: rigChoose,   // the rig layout's rule (pure), for its test
+                                  leads: leadsSummary,    // plan T390 (TY-R10): every lead in the view, as fitText() left it
                                   // stage P4b (NP-R47): the table component drawn from a spec, detached from the page
                                   otab: (spec, rows, st) => { const tb = otabTable(spec, rows, Object.assign({ sort: null, draft: [], refused: null }, st), {},
                                     { tick() {}, quality() {}, sort() {} }); return h("div", "otab", tb.heads, tb.rows); } });

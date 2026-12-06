@@ -2012,5 +2012,88 @@ class OreTable(unittest.TestCase):
             self.assertIn(w, self.fields, "the ore columns read %s" % w)
 
 
+def call_args(js, start):
+    """The arguments of the call whose `(` is at `start`, split at the top level: brackets and
+    string literals are stepped over."""
+    args, depth, i, cur, quote = [], 0, start + 1, "", None
+    while i < len(js):
+        c = js[i]
+        if quote:
+            cur += c
+            if c == "\\":
+                cur += js[i + 1]
+                i += 1
+            elif c == quote:
+                quote = None
+        elif c in "\"'`":
+            quote = c
+            cur += c
+        elif c in "([{":
+            depth += 1
+            cur += c
+        elif c in ")]}":
+            if depth == 0:
+                args.append(cur.strip())
+                return args
+            depth -= 1
+            cur += c
+        elif c == "," and depth == 0:
+            args.append(cur.strip())
+            cur = ""
+        else:
+            cur += c
+        i += 1
+    raise AssertionError("an unclosed call at %d" % start)
+
+
+class Leads(unittest.TestCase):
+    """The leads (plan T390 §5, stage W1): every call of lead() names a role of LEADS, and the
+    stylesheet clamps a lead to the lines fitText() can write, 1 to 4, and to no other number."""
+
+    def setUp(self):
+        self.js = strip_js_comments(read("app.js"))
+        self.css = strip_css_comments(read("style.css"))
+
+    def roles(self):
+        m = re.search(r"const LEADS = Object\.freeze\(\{(.*?)\}\);", self.js, re.S)
+        self.assertIsNotNone(m, "app.js has LEADS")
+        return set(re.findall(r"^\s*(\w+)\s*:\s*\{\s*floor:", m.group(1), re.M))
+
+    def test_every_lead_call_names_a_role_of_leads(self):
+        roles = self.roles()
+        self.assertEqual(roles, {"name", "sentence"})
+        calls = [m for m in re.finditer(r"(?<![\w$.])lead\s*\(", self.js) if not self.js[:m.start()].rstrip().endswith("function")]
+        self.assertGreaterEqual(len(calls), 3, "the three name leads (stage W1)")
+        bad = []
+        for m in calls:
+            args = call_args(self.js, m.end() - 1)
+            role = args[3] if len(args) > 3 else ""
+            if not re.fullmatch(r"\"(\w+)\"", role) or role.strip('"') not in roles:
+                bad.append("%s: role %s" % (", ".join(args[:2]), role or "(none)"))
+        self.assertEqual(bad, [])
+        # a made-up call with a role LEADS lacks is caught, and one without a role
+        for made_up in ('lead("p", "x", y, "title", 1)', 'lead("p", "x", f(a, b))'):
+            args = call_args(made_up, made_up.index("("))
+            self.assertFalse(len(args) > 3 and args[3].strip('"') in roles, made_up)
+
+    def test_the_names_are_leads_and_nothing_else_changed_its_builder(self):
+        for cls, lines in (("dest__name", "1"), ("refhero__name", "1"), ("place__name", "2")):
+            self.assertRegex(self.js, r'lead\("p", "%s", [^\n]*, "name", %s\)' % (cls, lines), cls)
+            self.assertIsNone(re.search(r't\("p", "%s"' % cls, self.js), "%s still built by t()" % cls)
+
+    def test_the_stylesheet_clamps_a_lead_to_one_to_four_lines(self):
+        got = sorted(int(n) for n in re.findall(r"\.lead\[data-lines=\"(\d+)\"\]", self.css))
+        self.assertEqual(sorted(set(got)), [1, 2, 3, 4])
+        for n in (2, 3, 4):
+            self.assertRegex(self.css, r"\.lead\[data-lines=\"%d\"\]\s*\{\s*-webkit-line-clamp:\s*%d;\s*\}" % (n, n))
+        self.assertRegex(self.css, r"\.lead\[data-lines=\"1\"\]\s*\{[^}]*white-space:\s*nowrap")
+        # the most lines fitText() can write: a name's max(built, 2), a sentence's built + 1, of the built lines used
+        built = [int(a[4]) for m in re.finditer(r"(?<![\w$.])lead\s*\(", self.js)
+                 if not self.js[:m.start()].rstrip().endswith("function")
+                 for a in [call_args(self.js, m.end() - 1)] if len(a) > 4 and a[4].isdigit()]
+        most = max([max(b, 2) for b in built] or [2])
+        self.assertLessEqual(most, 4)
+
+
 if __name__ == "__main__":
     unittest.main()

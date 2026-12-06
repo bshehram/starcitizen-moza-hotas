@@ -1362,7 +1362,16 @@ that throws draws a "This view could not be drawn" pane, and the next message tr
 again. Every text from the log or the plan goes in as a text node (`h()` turns strings into text
 nodes, `t()` adds a one-, two- or three-line clamp and the whole text as the title; the Preflight
 verdict and its notes get three lines from the stylesheet over `t()`'s two, T211), and
-everything inside the view, the panel and the pick bar has `unicode-bidi: isolate`.
+everything inside the view, the panel and the pick bar has `unicode-bidi: isolate`. A view's
+main words are a *lead* instead (plan T390, DECISIONS PG-15; stage W1): `lead(tag, cls, text,
+role, lines)` builds the node as `t()` does, the whole text as its title, but with no clamp class:
+it gets the class `lead`, `data-lead` (its role, a key of `LEADS`), `data-built` (the lines it is
+built with) and `data-lines` (the lines it is drawn on, which the stylesheet's `.lead[data-lines]`
+rules clamp, 1 to 4). The leads today are the three names: Travel's destination (`.dest__name`,
+one line), Refinery's station (`.refhero__name`, one line) and Now's place (`.place__name`, two
+lines); every other text keeps `t()`. A name's role steps down to `--t-2xl` and may then take a
+second line (`LEADS.name`); the sentence role (to `--t-xl`, then one line more than built) is
+defined for the next stage and has no lead yet.
 
 **The alerts.** At most `ALERTS_SHOWN` (3) are drawn, the most severe first: the first
 `FULL_ALERTS` (1) in full, the next as one line each, and past three the rest are a single
@@ -1422,7 +1431,22 @@ the rig reference (`RIG_FEED_LINES`).
 
 **The fit.** After each change and each resize of the view region (a `ResizeObserver`, never on
 the tick), `fit()` first steps a row of large figures (the Mining view's scan readings,
-`fitFigures()`) down together when one is wider than its column, never under 18 px. Then, while
+`fitFigures()`) down together when one is wider than its column, never under 18 px. Next, with
+every block still drawn, `fitText()` fits the leads (plan T390 §5): each starts from the
+stylesheet (no inline size, `data-lines` back to `data-built`, no `data-cut-text`); one that is not
+whole takes the next smaller step of its ladder until it is (the ladder: its own size, then each
+`--t-*` token of `LEAD_TOKENS` under it and not under its role's floor, all read on the element, so
+the *tall* region's larger tokens apply; written to `data-ladder`), then its extra lines at the
+floor, and only then is it left cut, marked `data-cut-text`. "Whole" is one measure,
+`wholeLead()`: on one line the painted width of the text (a `Range` over its contents, which an
+ellipsis does not shorten) against the lead's box, both divided by the drawn scale; under a clamp,
+less than half a line hidden. A lead in a block that is not drawn is skipped and sized at the next
+fit that draws it. `window.scdash.leads()` reports every lead in the view (`cls`, `role`, `text`,
+`size`, `lines`, `cut`, `drawn`), and `test_page_browser.LeadsWhole` holds the rules (TY-R1 to R4,
+R8, R10) over the corpus of plan T390 §4. With the service's clock label ("Since the target was
+set") Travel's clock column is as wide as the label, so a count-up gaining a digit does not narrow
+the destination's line in the four shapes [seen, T399]; the tick's refit is tested under a shorter
+label, where it does. Then, while
 the region overflows, it drops the block with the highest `data-cut` (later ones first), then puts
 back, most important first, any dropped block the region has room for. The order, high to low: a
 control past the first six (7), the head's timer chip and the haul's "unverified" lines (6), notes

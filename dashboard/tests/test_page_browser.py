@@ -7806,5 +7806,405 @@ class PickerInTheBrowser(_StreamPage, unittest.TestCase):
         for key, got in self.sight.items():
             self.assertGreaterEqual(min(got), 3, "rows in sight %s: %s" % (key, got))
 
+
+# ---------------------------------------------------------------- the leads (plan T390, stage W1)
+
+# The corpus (plan T390 §4): the game's own place names, each in dashboard/reference/locations.json
+# (the 46-character one two of them joined, as the game joins a pair), and the 76-character one,
+# which may end cut and marked.
+LEAD_NAMES = ("Levski", "Mission beacon", "Nyx Gateway (Stanton)", "Stanton Gateway (Pyro)", "Transit Point Glaciem Alpha",
+              "People's Service Station Alpha", "Stanton-Pyro Jump Point Wreck Site", "Greycat Stanton IV Production Complex-A",
+              "Stanton Gateway (Nyx) / Stanton Gateway (Pyro)")
+LEAD_LONGEST = "Brio's Breaker Yard / Samson & Son's Salvage Center / Devlin Scrap & Salvage"
+LEAD_TOKENS = ("5xl", "4xl", "3xl", "2xl", "xl")          # app.js LEAD_TOKENS
+LEAD_FLOOR = "2xl"                                         # a name's floor (app.js LEADS.name)
+LEAD_MAX_LINES = {"1": 2, "2": 2}                          # a name's lines it may reach, by its built lines
+# A name at its limit beside Travel's count-up (TY-R8): whole at its own size with "9:59:59" (painted 809 px in
+# an 816 px line), not with "10:00:00" (788 px), under the clock label LEAD_CLOCK_LABEL [seen, T399's probe].
+# With the service's label ("Since the target was set", 263 px here, 292 in P-off) the label sets the clock's
+# width and a figure up to "100:00:05" (220 px, 264) moves nothing, so the test takes a label narrower than
+# the figure: there the figure sets the width, and the tick's refit has something to do.
+LEAD_AT_LIMIT = ("Mission beacon", (1920, 1080, "on"))
+LEAD_CLOCK_LABEL = "Since"
+
+# The page's EventSource with the last state message kept as it came, and the page's own handler, so a
+# test draws a model of its own at once: `__feed.show(model, picked)` writes `model` over the view the
+# message names (picked by hand or not, with the seat's readouts once `__feed.seat` holds them) in this
+# message and every later one, then waits two frames, so the fit the region's resize asks for has run.
+# A string "NOW+n" or "NOW-n" in the model is the page's clock plus or minus n ms, read when it is shown.
+LEAD_FEED = r"""
+(() => {
+  const Real = window.EventSource;
+  const g = window.__feed = { last: null, fn: null, edit: null, seat: null };
+  const W = function (url) {
+    const es = new Real(url);
+    const add = es.addEventListener.bind(es);
+    es.addEventListener = (type, fn, opt) => {
+      if (type !== "state") return add(type, fn, opt);
+      g.fn = fn;
+      return add(type, (e) => { g.last = e.data; fn({ data: g.edit ? JSON.stringify(g.edit(JSON.parse(e.data))) : e.data }); }, opt);
+    };
+    return es;
+  };
+  W.CLOSED = Real.CLOSED; W.OPEN = Real.OPEN; W.CONNECTING = Real.CONNECTING;
+  window.EventSource = W;
+  g.frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  g.now = () => {
+    const c = (g.last && JSON.parse(g.last).clock) || {};
+    return typeof c.virtual === "number" ? c.virtual + (Date.now() - c.real) * (c.rate || 1) : Date.now();
+  };
+  g.show = async (model, picked) => {
+    const now = g.now();
+    const m = JSON.parse(JSON.stringify(model), (k, v) => typeof v === "string" && /^NOW[+-]\d+$/.test(v) ? now + Number(v.slice(3)) : v);
+    g.edit = (p) => {
+      if (p.board) {
+        p.board.view = Object.assign({}, p.board.view, { name: m.view, picked: !!picked, auto: picked ? "now" : m.view });
+        p.board.model = m;
+        if (g.seat) p.board.readouts = g.seat;
+      }
+      return p;
+    };
+    if (g.last && g.fn) g.fn({ data: JSON.stringify(g.edit(JSON.parse(g.last))) });
+    await g.frames();
+  };
+})();
+"""
+
+# The one measure of "whole" (plan T390 §5; the expression of app.js wholeLead(), whose boxes are also
+# divided by the drawn scale, 1 here): on one line the painted width of the text, a Range over the
+# lead's contents, against the lead's own box; under a clamp, less than half a line hidden.
+LEAD_WHOLE = r"""((n) => {
+  if (n.dataset.lines === "1") {
+    const r = document.createRange(); r.selectNodeContents(n);
+    return r.getBoundingClientRect().width <= n.getBoundingClientRect().width;
+  }
+  const cs = getComputedStyle(n), lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.2;
+  return n.scrollHeight - n.clientHeight < lh / 2;
+})"""
+
+# Every lead in the view: its size, its stylesheet size (read with the inline size cleared for a moment),
+# the scale's tokens in its own scope, its lines, its marks, whether it is whole by the one measure and
+# whether every rectangle of its painted text lies across its box; and whether the view overflows.
+LEAD_READ = r"""
+(() => {
+  const whole = WHOLE;
+  const v = document.getElementById("view");
+  return { over: v.classList.contains("is-over"), overflow: v.scrollHeight > v.clientHeight + 1 || v.scrollWidth > v.clientWidth + 1,
+    leads: Array.from(document.querySelectorAll("#view-host .lead")).map((n) => {
+      const size = parseFloat(getComputedStyle(n).fontSize), was = n.style.fontSize;
+      n.style.fontSize = "";
+      const own = parseFloat(getComputedStyle(n).fontSize);
+      n.style.fontSize = was;
+      const cs = getComputedStyle(n), tokens = {};
+      for (const k of TOKENS) tokens[k] = parseFloat(cs.getPropertyValue("--t-" + k));
+      const r = document.createRange(); r.selectNodeContents(n);
+      const box = n.getBoundingClientRect(), rects = Array.from(r.getClientRects());
+      return { cls: Array.from(n.classList).filter((c) => c !== "lead").join(" "), text: n.textContent, title: n.title,
+               size: size, own: own, tokens: tokens, lines: n.dataset.lines, built: n.dataset.built, ladder: n.dataset.ladder || "",
+               cut: n.dataset.cutText !== undefined, drawn: !!n.offsetParent, whole: n.offsetParent ? whole(n) : null,
+               across: rects.every((q) => q.left >= box.left - 0.5 && q.right <= box.right + 0.5),
+               line: Math.round(box.width), painted: Math.round(r.getBoundingClientRect().width) };
+    }) };
+})()
+""".replace("WHOLE", LEAD_WHOLE).replace("TOKENS", json.dumps(list(LEAD_TOKENS)))
+
+# TY-R4: each lead under its stylesheet size put on the next larger step of its ladder (the ladder read
+# here, not the page's `data-ladder`), on its built lines: [cls, size tried, whole, the view overflows];
+# then put back as the fit left it.
+LEAD_LARGER = r"""
+(() => {
+  const whole = WHOLE;
+  const v = document.getElementById("view"), out = [];
+  for (const n of document.querySelectorAll("#view-host .lead")) {
+    if (!n.offsetParent || !n.style.fontSize) continue;
+    const was = n.style.fontSize, lines = n.dataset.lines, size = parseFloat(getComputedStyle(n).fontSize);
+    n.style.fontSize = "";
+    const cs = getComputedStyle(n), own = parseFloat(cs.fontSize), floor = parseFloat(cs.getPropertyValue("--t-FLOOR")) || own;
+    const ladder = [own].concat(TOKENS.map((k) => parseFloat(cs.getPropertyValue("--t-" + k))).filter((x) => x < own && x >= floor))
+      .sort((a, b) => b - a);
+    const i = ladder.indexOf(size);
+    if (i > 0) {
+      n.style.fontSize = ladder[i - 1] + "px";
+      n.dataset.lines = n.dataset.built;
+      out.push([Array.from(n.classList).filter((c) => c !== "lead").join(" "), ladder[i - 1], whole(n),
+                v.scrollHeight > v.clientHeight + 1 || v.scrollWidth > v.clientWidth + 1]);
+    } else out.push([n.className, size, "not on its ladder", ladder]);
+    n.style.fontSize = was; n.dataset.lines = lines;
+  }
+  return out;
+})()
+""".replace("WHOLE", LEAD_WHOLE).replace("TOKENS", json.dumps(list(LEAD_TOKENS))).replace("FLOOR", LEAD_FLOOR)
+
+
+def lead_travel(name, ago=20000, full=False):
+    """Travel's model with `name` the destination: the count-up started `ago` ms before it is shown; with
+    `full`, legs, an arrival list, a refinery timer and the controls too (plan T390 TY-R8)."""
+    m = {"view": "travel", "dest": {"name": name, "short": name, "sub": "Stanton"}, "since_ms": "NOW-%d" % ago,
+         "since_text": "since 2:04 PM", "clock_label": None, "from": "Port Tressler", "fuel": "62%", "obstructed": False,
+         "legs": [], "arrive": [], "run": None}
+    if full:
+        m.update(run="Made-up run", legs=[
+            {"state": "done", "place": "Port Tressler", "gm": None, "why": "Refuel and restock before the run"},
+            {"state": "now", "place": name, "gm": "21.4", "why": "Collect the refined lots at the made-up order"},
+            {"state": "later", "place": "Levski", "gm": "38.0", "why": "Sell the low lots at the trade terminal"}],
+            arrive=["Request landing and take the assigned pad", "Collect the order at the refinery deck",
+                    "Load the lots into the cargo grid before leaving"],
+            timer={"id": "t1", "kind": "refinery", "label": "Refinery order", "where_short": "ARC-L1", "text": "ready at 6:40 PM",
+                   "state": "running", "started_ms": "NOW-600000", "ready_ms": "NOW+5400000", "source": "log"},
+            controls={"mode": "travel", "title": "Travel controls",
+                      "items": [{"where": "Control %d" % i, "what": "What control %d does" % i, "status": None} for i in range(8)]})
+    return m
+
+
+def lead_refinery(name, full=False):
+    m = {"view": "refinery", "station": {"name": name, "short": name}, "method": None, "timers": [], "refine": [], "leave": [],
+         "done_here": [], "sold_ore": False, "note": None}
+    if full:
+        m.update(method={"name": "Pyrometric Chromalysis", "detail": "fast, high yield"},
+                 timers=[{"id": "t2", "kind": "refinery", "label": "Refinery order", "where": name, "where_short": "here",
+                          "text": "ready at 6:40 PM", "state": "running", "started_ms": "NOW-600000", "ready_ms": "NOW+5400000",
+                          "source": "log"}],
+                 refine=[{"ore": "Borase", "date": None, "bonus": "+7%", "positive": True},
+                         {"ore": "Iron", "date": None, "bonus": "-3%", "positive": False}],
+                 leave=[{"ore": "Quartz", "why": "worth less refined"}], note="Refine every line, keep the target-quality lots.")
+    return m
+
+
+def lead_now(name, full=False):
+    m = {"view": "now", "next": None, "steps": [], "location": {"name": name, "short": name, "body": "Crusader"},
+         "timer": None, "here": None, "materials": None, "contract": None, "notes": []}
+    if full:
+        m.update(timer={"id": "t3", "kind": "refinery", "label": "Refinery order", "where": name, "where_short": "here",
+                        "text": "ready at 6:40 PM", "state": "running", "started_ms": "NOW-600000", "ready_ms": "NOW+5400000",
+                        "source": "log"},
+                 notes=["A made-up note %d, long enough to wrap in a narrow column of the view" % i for i in range(3)])
+    return m
+
+
+LEAD_MODELS = {"dest__name": lead_travel, "refhero__name": lead_refinery, "place__name": lead_now}
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
+class LeadsWhole(_StreamPage, unittest.TestCase):
+    """A view's main name is never cut (plan T390 §4 TY-R1 to R4, R8, R10; DECISIONS PG-15; stage W1).
+    One service on run_a.log with a played stream, seated (the ship band drawn), the page fed models of
+    the test's own through LEAD_FEED: the corpus's names (the game's place names) in Travel's destination,
+    Refinery's station and Now's place, in the four shapes, the hand-pick bar off and on."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=RUN_A_PLAN, terminal=True, stream=True,
+                          settings={"keepalive_seconds": 2})
+        cls.addClassCleanup(cls.scene.stop)
+        cls.scene.start()
+        cls.edge = Edge(find_edge())
+        cls.addClassCleanup(cls.edge.close)
+        cls.page = cls.edge.new_page(cls.scene.url, before=(LEAD_FEED,))
+        cls.addClassCleanup(cls.page.close)
+        # a tab in the background gets no rendering step: no frame, so no fit the region's resize asks for
+        cls.page.call("Page.bringToFront")
+        if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait') && !!window.__feed.last", 20):
+            raise AssertionError("the page drew nothing")
+        cls.scene.stream.seat(speed=144.0, cls="ORIG_m80", entity="TEST_M80_leads_1", fuel=0.9964, gear="RETRACTED",
+                              power=_power_all())
+        if not cls.page.wait("(() => { const p = JSON.parse(window.__feed.last).board; return !!(p.readouts && p.readouts.ship); })()", 20):
+            raise AssertionError("no seat in the state")
+        cls.page.js("window.__feed.seat = JSON.parse(window.__feed.last).board.readouts")
+
+    def tearDown(self):
+        self.page.js("window.__feed.edit = null")
+        self.page.size(1920, 1080)
+        self.page.js("document.documentElement.dataset.terminal = 'on'")
+
+    def shape(self, w, h, term):
+        self.page.size(w, h)
+        self.page.js("(async () => { document.documentElement.dataset.terminal = %s; await window.__feed.frames();"
+                     " await window.__feed.frames(); })()" % json.dumps(term))
+
+    def show(self, model, picked=False):
+        self.page.js("window.__feed.show(%s, %s)" % (json.dumps(model), json.dumps(picked)))
+        got = self.page.js(LEAD_READ)
+        self.assertTrue(got["leads"], "no lead drawn: %s" % model["view"])
+        return got
+
+    def one(self, got, cls):
+        mine = [x for x in got["leads"] if x["cls"] == cls]
+        self.assertEqual(len(mine), 1, "%s in %s" % (cls, [x["cls"] for x in got["leads"]]))
+        return mine[0]
+
+    def corpus(self, names, picks=(False, True)):
+        """(cls, name, shape, picked, the lead's reading, the view's) for each lead, name and shape."""
+        out = []
+        for w, h, term in SHAPES:
+            self.shape(w, h, term)
+            for picked in picks:
+                for cls, model in LEAD_MODELS.items():
+                    for name in names:
+                        got = self.show(model(name), picked)
+                        out.append((cls, name, "%dx%d %s" % (w, h, term), picked, self.one(got, cls), got))
+        return out
+
+    @staticmethod
+    def tag(cls, name, shape, picked, x):
+        return "%s %r %s bar=%s: %s px on %s lines, painted %s of %s px" % (cls, name, shape, picked, x["size"], x["lines"], x["painted"], x["line"])
+
+    # TY-R1: the user's case (T389's capture: "Mission ..." at 168 px in a 636 px line, P-off, in a seat)
+    def test_the_user_s_case_mission_beacon_is_whole(self):
+        for term in ("off", "on"):
+            self.shape(1080, 1920, term)
+            got = self.show(lead_travel("Mission beacon"))
+            self.assertTrue(self.page.js("document.getElementById('band').getClientRects().length > 0"), "in a seat")
+            x = self.one(got, "dest__name")
+            tag = "P-%s: %s" % (term, x)
+            self.assertEqual(x["text"], "Mission beacon", tag)
+            self.assertEqual(x["title"], "Mission beacon", tag)
+            self.assertTrue(x["whole"] and x["across"], tag)
+            self.assertFalse(x["cut"], tag)
+            self.assertEqual(x["lines"], "1", tag)
+            self.assertLess(x["size"], x["own"], "it did not fit at its own size, so it stepped: " + tag)
+            rep = self.page.js("window.scdash.leads()")
+            self.assertFalse(rep[0]["cut"], rep)
+
+    # TY-R1: every corpus name up to 46 characters, every name lead, the four shapes, the pick bar off and on
+    def test_every_corpus_name_is_whole_in_every_name_lead(self):
+        bad, stepped = [], 0
+        for cls, name, shape, picked, x, got in self.corpus(LEAD_NAMES):
+            if x["text"] != name or not x["drawn"] or not x["whole"] or not x["across"] or x["cut"]:
+                bad.append(self.tag(cls, name, shape, picked, x) + (" (cut)" if x["cut"] else ""))
+            stepped += x["size"] < x["own"]
+        self.assertEqual(bad, [])
+        self.assertGreater(stepped, 0, "no name stepped down: the check proves nothing")
+
+    # TY-R2: the 76-character name is whole, or at its floor on its last line and marked
+    def test_the_longest_name_is_whole_or_marked(self):
+        bad, marked = [], 0
+        for cls, name, shape, picked, x, got in self.corpus((LEAD_LONGEST,)):
+            tag = self.tag(cls, name, shape, picked, x)
+            self.assertEqual(x["title"], LEAD_LONGEST, tag)
+            if x["whole"] and x["across"]:
+                if x["cut"]:
+                    bad.append("whole yet marked: " + tag)
+                continue
+            marked += 1
+            floor = x["tokens"][LEAD_FLOOR] if x["own"] > x["tokens"][LEAD_FLOOR] else x["own"]
+            if not (x["cut"] and x["size"] == floor and int(x["lines"]) == LEAD_MAX_LINES[x["built"]]):
+                bad.append("cut without its floor, its last line and the mark: " + tag)
+        self.assertEqual(bad, [])
+
+    # TY-R3: a lead's size is its stylesheet size or a token of its scope, never under its floor or 18 px
+    def test_a_lead_s_size_is_on_its_ladder(self):
+        bad = []
+        for cls, name, shape, picked, x, got in self.corpus(LEAD_NAMES + (LEAD_LONGEST,), picks=(False,)):
+            floor = x["tokens"][LEAD_FLOOR]
+            ok = x["size"] == x["own"] or (x["size"] in x["tokens"].values() and x["size"] >= floor)
+            if not ok or x["size"] < 18:
+                bad.append(self.tag(cls, name, shape, picked, x) + " (own %s, tokens %s)" % (x["own"], x["tokens"]))
+        self.assertEqual(bad, [])
+
+    # TY-R4: a lead under its stylesheet size has the largest step that fits
+    def test_a_lead_has_the_largest_step_that_fits(self):
+        bad, tried = [], 0
+        for w, h, term in SHAPES:
+            self.shape(w, h, term)
+            for picked in (False, True):
+                for cls, model in LEAD_MODELS.items():
+                    for name in LEAD_NAMES + (LEAD_LONGEST,):
+                        self.show(model(name), picked)
+                        for row in self.page.js(LEAD_LARGER):
+                            tried += 1
+                            if row[2] == "not on its ladder" or (row[2] and not row[3]):
+                                bad.append("%s %r %dx%d %s bar=%s: %s" % (cls, name, w, h, term, picked, row))
+                        after = self.page.js(LEAD_READ)
+                        self.assertTrue(all(x["whole"] or x["cut"] for x in after["leads"] if x["drawn"]), "put back as it was")
+        self.assertEqual(bad, [])
+        self.assertGreater(tried, 20, "too few leads under their size: the check proves nothing")
+
+    # TY-R8: the tick's refit when the count-up gains a digit beside a name at its limit
+    def test_a_count_up_that_gains_a_digit_refits_the_name(self):
+        name, (w, h, term) = LEAD_AT_LIMIT
+        self.shape(w, h, term)
+        # 9:59:57 when shown: "10:00:00" within three seconds
+        model = dict(lead_travel(name, ago=36000000 - 2600), clock_label=LEAD_CLOCK_LABEL)
+        self.page.js("window.__feed.show(%s, false)" % json.dumps(model))
+        before = self.one(self.page.js(LEAD_READ), "dest__name")
+        fig = "document.querySelector('#view-host .dest__fig').textContent"
+        self.assertRegex(self.page.js(fig), r"^9:59:5\d$")
+        self.assertTrue(before["whole"], before)
+        self.assertTrue(self.page.wait("%s === '10:00:00'" % fig, 6), self.page.js(fig))
+        self.page.js("window.__feed.frames()")
+        after = self.one(self.page.js(LEAD_READ), "dest__name")
+        self.assertTrue(after["whole"] and after["across"] and not after["cut"], after)
+        self.assertLess(after["size"], before["size"], "the name was at its limit: the longer clock steps it down (%s, %s)" % (before, after))
+
+    # TY-R8: after the height pass, in the tight shapes with the pick bar and full views, no lead is cut
+    def test_no_lead_is_cut_after_the_height_pass(self):
+        bad, dropped = [], 0
+        for w, h, term in ((1080, 1920, "on"), (1920, 1080, "on")):
+            self.shape(w, h, term)
+            for cls, model in LEAD_MODELS.items():
+                for name in LEAD_NAMES:
+                    got = self.show(model(name, full=True), True)
+                    dropped += self.page.js("document.querySelectorAll('#view-host .is-cut').length")
+                    tag = "%s %r %dx%d %s" % (cls, name, w, h, term)
+                    if got["over"] or got["overflow"]:
+                        bad.append("the view overflows: " + tag)
+                    for x in got["leads"]:
+                        if x["drawn"] and (not x["whole"] or not x["across"] or x["cut"]):
+                            bad.append(self.tag(x["cls"], name, "%dx%d %s" % (w, h, term), True, x))
+        self.assertEqual(bad, [])
+        self.assertGreater(dropped, 0, "the height pass dropped nothing: the check proves nothing")
+
+    # TY-R10: the page's own report of its leads
+    def test_the_page_reports_its_leads(self):
+        self.shape(1080, 1920, "off")
+        for model, cls, name, lines in ((lead_travel("Mission beacon"), "dest__name", "Mission beacon", 1),
+                                        (lead_now("Levski"), "place__name", "Levski", 2)):
+            self.page.js("window.__feed.show(%s, false)" % json.dumps(model))
+            rep = self.page.js("window.scdash.leads()")
+            size = self.page.js("parseFloat(getComputedStyle(document.querySelector('#view-host .%s')).fontSize)" % cls)
+            self.assertEqual(rep, [{"cls": cls, "role": "name", "text": name, "size": size, "lines": lines, "cut": False, "drawn": True}])
+        # a lead in a dropped block has no box
+        self.assertFalse(self.page.js("(() => { const b = document.querySelector('#view-host .now__top'); b.classList.add('is-cut');"
+                                      " const d = window.scdash.leads()[0].drawn; b.classList.remove('is-cut'); return d; })()"))
+
+    def refit_same(self, w, h, term):
+        """The destination after a resize with no new message: (its reading, whether it is the element
+        drawn before, so the fit the resize asked for refitted it and no new draw made it afresh)."""
+        self.page.js("document.querySelector('#view-host .dest__name').__before = true")
+        self.shape(w, h, term)
+        self.page.js("window.__feed.frames()")
+        same = self.page.js("document.querySelector('#view-host .dest__name').__before === true")
+        return self.one(self.page.js(LEAD_READ), "dest__name"), same
+
+    # TY-R2 (W1's review, F1): every fit starts from the stylesheet (no inline size, the built lines, no
+    # mark), so a name a narrow line stepped down, put on two lines or marked takes the wider line's size
+    def test_a_fit_starts_from_the_stylesheet(self):
+        for name, before, after in ((LEAD_NAMES[-1], (44, "1"), (60, "1", False)),
+                                    (LEAD_LONGEST, (44, "1"), (44, "1", False))):
+            self.shape(1080, 1920, "on")
+            x = self.one(self.show(lead_travel(name)), "dest__name")
+            self.assertEqual((x["size"], x["built"]), before, x)
+            self.assertEqual(x["lines"], "2", "P-on: on its second line: %s" % x)
+            self.assertEqual(x["cut"], name == LEAD_LONGEST, "P-on: marked only when cut: %s" % x)
+            y, same = self.refit_same(1920, 1080, "off")
+            self.assertTrue(same, "L-off: the same element, refitted by the resize")
+            self.assertEqual((y["size"], y["lines"], y["cut"]), after, "L-off: %s" % y)
+            self.assertTrue(y["whole"] and y["across"], "L-off: %s" % y)
+
+    # TY-R1 (W1's review, F2): the borderline, "Nyx Gateway (Stanton)" whole at 72 px in P-off's 636 px
+    # line (635 px painted); a page one pixel narrower leaves a line under the painted text, and only the
+    # Range measure sees it (scrollWidth is rounded): the name steps to 52 px
+    def test_the_borderline_name_steps_when_its_line_is_a_pixel_narrower(self):
+        self.shape(1080, 1920, "off")
+        x = self.one(self.show(lead_travel("Nyx Gateway (Stanton)")), "dest__name")
+        self.assertEqual((x["size"], x["lines"], x["cut"]), (72, "1", False), x)
+        self.assertTrue(x["whole"] and x["across"], x)
+        y, same = self.refit_same(1079, 1920, "off")
+        self.assertTrue(same, "1079 px: the same element, refitted by the resize")
+        self.assertEqual((y["size"], y["lines"], y["cut"]), (52, "1", False), "1079 px: %s" % y)
+        self.assertTrue(y["whole"] and y["across"], "1079 px: %s" % y)
+
+
 if __name__ == "__main__":
     unittest.main()

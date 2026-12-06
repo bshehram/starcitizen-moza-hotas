@@ -187,6 +187,16 @@ button, input { font: inherit; color: inherit; }
 .clamp2, .clamp3 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; min-width: 0; }
 .clamp2 { -webkit-line-clamp: 2; }
 .clamp3 { -webkit-line-clamp: 3; }
+/* A lead (app.js lead(), plan T390 §5): a view's main words, clamped to the lines fitText() writes in
+   `data-lines`; a name breaks between words, and inside one only when the word alone is wider than the
+   line. A one-line name on its second line takes a line height a two-line text can be read in. */
+.lead { min-width: 0; overflow: hidden; }
+.lead[data-lines="1"] { display: block; white-space: nowrap; text-overflow: ellipsis; }
+.lead:not([data-lines="1"]) { display: -webkit-box; -webkit-box-orient: vertical; overflow-wrap: break-word; }
+.lead[data-lines="2"] { -webkit-line-clamp: 2; }
+.lead[data-lines="3"] { -webkit-line-clamp: 3; }
+.lead[data-lines="4"] { -webkit-line-clamp: 4; }
+.lead[data-built="1"]:not([data-lines="1"]) { line-height: 1.02; }   /* a one-line name on its second line */
 
 /* Text that can come from the game's log or the plan is kept apart from the page's own words, so
    a stray direction mark cannot reorder them (the service also strips such characters). */
