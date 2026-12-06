@@ -506,6 +506,21 @@ the screen in all four frames, where the page before kept them in portrait (PICK
 controls to give way first). *Who:* the user, Dec 6, about 7:25 AM (the recommendation). *Turned down:*
 the controls giving way first, as PICKS.md S1 had it; captures before choosing. *Source:* review
 T343 of P4a (`.claude/scbot/notes/P4a-review/`, git-ignored). PICKS.md S1's level order changes with it.
+*Widened the same day:* the compact contract, the goal pane and the row that holds them give way
+before the controls too, which give way at 2.15, just before the readings list. In a seat with one
+plan target only that order keeps the controls in all four frames, band on and off. *Who:* the user,
+Dec 6, about 8:05 AM (the recommendation, from the Designer's measurements, task T382). *Turned down:*
+the controls at 2.45, just after the cards' lines, which keeps them in portrait with the terminal on
+only.
+
+**PG-14. Mining's controls shrink before anything gives way (Dec 6).** When the Mining view runs short
+of room, the controls block's text steps down from 18 px toward 12 px before any other line gives
+way; the block gives way (PG-13) only if it still does not fit at 12 px. The controls are a
+reference the user glances at, not the view's main information, so they are the part drawn smaller.
+An exception to PG-2 for this block alone. *Who:* the user, Dec 6, about 8:10 AM: "i like having
+controls reference on the panel but if it cant be its normal font size lets just make that part
+smaller"; the 12 px floor is theirs. *Turned down:* a 14 px floor (the recommendation) and a 16 px
+one.
 
 ## 6. Settings: color, light look, layout
 
