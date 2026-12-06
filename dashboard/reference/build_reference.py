@@ -33,9 +33,21 @@ and one into dashboard/data/reference/ (git-ignored, see PRICES_WHY):
 
   prices.json       commodity buy and sell prices per terminal, from a UEX snapshot on disk
 
+Its own step, `--fetch-pay`, writes one more file there; a plain run and --check never read or write
+it:
+
+  pay.json          SCMDB's pay estimate for each contract whose pay the game's records mark "calculated"
+                    (the server works it out; no game file holds it), for the installed build only:
+                    fetched from SCMDB's site, the two files saved as received in data/reference/scmdb/,
+                    joined to briefs.json by the contract's internal name. Not tracked, because SCMDB's
+                    license text contradicts itself: nothing of SCMDB's goes into the public repo
+                    (dashboard/DECISIONS.md DP-6), and the user widened that for this one use (DP-11):
+                    local, dated, always shown worded "est.". The step reads no archive (see fetch_pay)
+
 Game facts are read from the installed build: `Data\\Game2.dcb` (the game's record database),
 `global.ini` (English text) and the object containers (`.socpak`), all inside Data.p4k, read-only.
-Nothing goes online unless --fetch is given (and --check never fetches).
+Nothing goes online unless --fetch (UEX's prices) or --fetch-pay (SCMDB's pay estimates) is given,
+and --check never fetches.
 
 Generated and hand-entered data are kept apart by file:
   * `<name>.json` is output only. Every run rebuilds it from the game files plus `<name>.hand.json`.
@@ -63,7 +75,9 @@ without running this script.
 Usage (from the project root):
     python dashboard/reference/build_reference.py           rebuild the files
     python dashboard/reference/build_reference.py --check   rebuild in memory, report differences, write nothing
-    python dashboard/reference/build_reference.py --fetch   first save a new UEX snapshot (the only online step)
+    python dashboard/reference/build_reference.py --fetch   first save a new UEX snapshot (online: UEX)
+    python dashboard/reference/build_reference.py --fetch-pay   only fetch SCMDB's pay estimates into pay.json
+                                                                (online: SCMDB; builds no table)
     python dashboard/reference/build_reference.py --p4k "D:\\...\\LIVE\\Data.p4k"
 
 Needs the game installed and a zstd decoder (Python 3.14+, or `python -m pip install zstandard`).
@@ -3001,10 +3015,11 @@ def _get_json(url):
 
 
 def fetch_snapshots(dest=None):
-    """The one step that goes online, and only with --fetch: UEX's commodity prices and terminals,
-    saved as received into dashboard/data/reference/uex/ (git-ignored)."""
+    """The step that reaches UEX, and only with --fetch: UEX's commodity prices and terminals, saved
+    into dashboard/data/reference/uex/ (git-ignored). (The other online step, fetch_pay, reaches
+    SCMDB only, with --fetch-pay.)"""
     dest = Path(dest or UEX_DIRS[0])
-    print('Fetching UEX prices and terminals (the only online step) ...')
+    print('Fetching UEX prices and terminals (the step that reaches UEX) ...')
     dest.mkdir(parents=True, exist_ok=True)
     for key, fn in UEX_FILES.items():
         doc = _get_json(UEX + fn[:-len('.json')])
@@ -3111,6 +3126,237 @@ def build_prices(locs_entries, resources, shops, snap):
               'terminals_with_shop': sum(1 for t in tout.values() if t['shop']),
               'commodities_without_game_name': sum(1 for e in out.values() if e['resource'] is None)}
     return sort_map(out), tout, counts
+
+
+# =========================================================================== pay estimates (SCMDB, --fetch-pay)
+# The game's records mark most contracts' pay "calculated": the server works the figure out and no game
+# file holds it. SCMDB publishes an estimate per contract. `--fetch-pay` (and nothing else in this
+# script) fetches it, for the installed build only, and keeps it on this PC: SCMDB's license text
+# contradicts itself, so nothing of its goes into the public repo (dashboard/DECISIONS.md DP-6); the user
+# widened that for this one use (DP-11): local, dated, always shown worded "est." with its source.
+SCMDB = 'https://scmdb.net/data/'                # the only use of SCMDB's host in this script: fetch_pay
+SCMDB_VERSIONS = 'game-versions.json'           # its list of datasets: [{"version": "<x.y.z>-<channel>.<change>", "file"}]
+SCMDB_DIR = DATA_REF / 'scmdb'                   # git-ignored: game-versions.json and the dataset, as received
+PAY_FILE = DATA_REF / 'pay.json'                 # git-ignored: one figure per calculated-reward contract
+SCMDB_MAX = 64 * 1024 * 1024                     # a file over this is refused (4.10.3's dataset: about 13 MB)
+SCMDB_FILE_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*\.json')   # a dataset's name, whole (fullmatch): a bare name
+SCMDB_RESERVED = {'CON', 'PRN', 'AUX', 'NUL'} | {'%s%d' % (d, i) for d in ('COM', 'LPT') for i in range(1, 10)}
+SCMDB_LISTS = ('contracts', 'legacyContracts')   # the dataset's two lists of contract rows
+PAY_MAX = 100000000                              # a figure above this many aUEC is taken as no figure
+PAY_FLOOR = 0.95                                 # under this share of `of` joined, nothing is written: the join broke
+REPLACE_TRIES, REPLACE_WAIT = 40, 0.05           # a held file's replace is retried for about two seconds
+
+
+def _get_scmdb(url):
+    """One file from SCMDB, as received (bytes). Only fetch_pay calls this."""
+    import urllib.request                        # imported here: a normal run never loads it
+    req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT, 'Accept': 'application/json'})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        raw = r.read(SCMDB_MAX + 1)
+    if len(raw) > SCMDB_MAX:
+        raise ValueError('%s is over %d bytes' % (url, SCMDB_MAX))
+    return raw
+
+
+def scmdb_dataset(versions, change):
+    """The file name of the dataset whose change number is `change`, from game-versions.json's parsed
+    list, or None: with none, or with more than one different file, nothing is taken (never another
+    build's). A version's change number is its part after the last dot; a file name must be a bare
+    name, and not one Windows keeps for a device (NUL.json, COM1.json): untrusted data."""
+    files = set()
+    for v in versions if isinstance(versions, list) else ():
+        if not isinstance(v, dict) or not isinstance(v.get('version'), str) or not isinstance(v.get('file'), str):
+            continue
+        name = v['file']
+        if v['version'].rsplit('.', 1)[-1] == str(change) and SCMDB_FILE_RE.fullmatch(name) \
+                and name.split('.', 1)[0].upper() not in SCMDB_RESERVED:
+            files.add(v['file'])
+    return files.pop() if len(files) == 1 else None
+
+
+def _figure(v):
+    """A whole aUEC figure from 0 to PAY_MAX, or None (untrusted data: a bool, a fraction, a negative,
+    a figure over PAY_MAX, a string or a missing value gives none)."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, float) and math.isfinite(v) and v == int(v):
+        v = int(v)
+    if isinstance(v, int) and 0 <= v <= PAY_MAX:
+        return v
+    return None
+
+
+def build_pay(dataset, briefs):
+    """SCMDB's estimate for each contract of briefs.json whose `pay_kind` is "calculated", joined by the
+    internal name: a row names its contract in `debugName` and, when it stands for several, in
+    `debugNames` (contracts.json's keys are the same names). A contract gets a figure only when every
+    row naming it gives the same whole `rewardUEC`; one that no row names, or whose rows give
+    different values (a null counts as one), gets none. Nothing is matched by title or likeness.
+    Returns (pay, counts)."""
+    values = defaultdict(set)
+    for lst in SCMDB_LISTS:
+        rows = dataset.get(lst) if isinstance(dataset, dict) else None
+        for r in rows if isinstance(rows, list) else ():
+            if not isinstance(r, dict):
+                continue
+            many = r.get('debugNames') if isinstance(r.get('debugNames'), list) else []
+            names = {n for n in [r.get('debugName')] + many if isinstance(n, str) and n}   # anything else: no name
+            fig = _figure(r.get('rewardUEC'))
+            for n in names:
+                values[n].add(fig)
+    calc = sorted(k for k, b in (briefs.items() if isinstance(briefs, dict) else ())
+                  if isinstance(b, dict) and b.get('pay_kind') == 'calculated')
+    pay = {}
+    counts = {'of': len(calc), 'not_named': 0, 'rows_disagree': 0, 'no_figure': 0}
+    for k in calc:
+        vals = values.get(k)
+        if not vals:
+            counts['not_named'] += 1
+        elif len(vals) > 1:
+            counts['rows_disagree'] += 1
+        elif None in vals:
+            counts['no_figure'] += 1
+        else:
+            pay[k] = next(iter(vals))
+    counts['joined'] = len(pay)
+    return sort_map(pay), counts
+
+
+def _stage(path, data):
+    """Write bytes to a new temporary file beside `path` ('.<name>.<random>.part'); returns its path."""
+    import os
+    import tempfile
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix='.' + path.name + '.', suffix='.part', dir=str(path.parent))
+    with os.fdopen(fd, 'wb') as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    return Path(tmp)
+
+
+def _put(tmp, path):
+    """Rename a staged file into place. On Windows the rename fails while another program holds the
+    old file open (the dashboard's service reading it): it is retried for about two seconds
+    (REPLACE_TRIES x REPLACE_WAIT), as tools/regen_cards.py's write_atomic does; then it raises."""
+    import os
+    import time
+    for attempt in range(REPLACE_TRIES):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == REPLACE_TRIES - 1 or path.is_dir():    # a folder in its place never goes away
+                raise
+            time.sleep(REPLACE_WAIT)
+
+
+def write_pay_files(files):
+    """Write [(path, bytes)] in order, pay.json first: every file is staged before any is renamed into
+    place, so a failure while staging changes nothing; a held pay.json (the first rename) changes
+    nothing either. A later rename that fails leaves pay.json new and that saved copy the earlier one.
+    No staged file is left behind. Returns None, or the reason nothing (or not everything) was
+    written."""
+    staged, done = [], []
+    try:
+        for path, data in files:
+            staged.append((_stage(path, data), path))
+        for tmp, path in staged:
+            _put(tmp, path)
+            done.append(path)
+        return None
+    except OSError as e:
+        if not done:
+            return 'nothing written (%s)' % e
+        return ('%s written, but %s (%s); the saved copies not written are the earlier ones'
+                % (', '.join(p.name for p in done), 'the next file could not be replaced', e))
+    finally:
+        for tmp, _path in staged:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+
+
+def pay_text(doc):
+    """pay.json's text: `_meta` indented, then one line per contract, keys sorted."""
+    lines = ['{', '  "_meta": %s,' % json.dumps(doc['_meta'], ensure_ascii=False, indent=2).replace('\n', '\n  '),
+             '  "pay": {']
+    items = list(doc['pay'].items())
+    for i, (k, v) in enumerate(items):
+        lines.append('    %s: %d%s' % (json.dumps(k, ensure_ascii=False), v, ',' if i < len(items) - 1 else ''))
+    lines += ['  }', '}']
+    return '\n'.join(lines) + '\n'
+
+
+def fetch_pay(p4k, tables=HERE, dest=DATA_REF):
+    """The pay step, run only with --fetch-pay: reads no archive (ruling U23), only build_manifest.id
+    next to `p4k`, and contracts.json and briefs.json in `tables`. It writes nothing and returns 1 when
+    they are for another change than the installed build, when SCMDB has no dataset for the installed
+    build's change, when a file cannot be read, and when under PAY_FLOOR of the calculated-reward
+    contracts join (the join is then taken as broken, and the earlier pay.json stays). Otherwise it
+    writes `dest`/pay.json and saves game-versions.json and the dataset as received in `dest`/scmdb/
+    (write_pay_files: pay.json first, a held file retried); returns 0, or 1 with the reason when a
+    file could not be replaced."""
+    dest = Path(dest)
+    build = Game._build_id(Path(p4k)) if p4k else {'version': 'unknown', 'change': 'unknown'}
+    change = str(build['change'])
+    if not re.match(r'^\d+$', change):
+        print('--fetch-pay: no build change number in build_manifest.id next to %s; nothing written' % p4k)
+        return 1
+    docs = {}
+    for name in ('contracts', 'briefs'):
+        try:
+            docs[name] = json.loads((Path(tables) / ('%s.json' % name)).read_text(encoding='utf-8'))
+            tchange = str(docs[name]['_meta']['change'])
+        except (OSError, ValueError, KeyError, TypeError):
+            print('--fetch-pay: %s.json cannot be read; nothing written' % name)
+            return 1
+        if tchange != change:
+            print('--fetch-pay: %s.json is for change %s, the installed build is %s: rebuild the tables first '
+                  '(a plain run); nothing written' % (name, tchange, change))
+            return 1
+    print('Fetching SCMDB\'s pay estimates for change %s (the only step that reaches SCMDB) ...' % change)
+    try:
+        vraw = _get_scmdb(SCMDB + SCMDB_VERSIONS)
+        fn = scmdb_dataset(json.loads(vraw.decode('utf-8')), change)
+        if fn is None:
+            print('--fetch-pay: SCMDB has no dataset for change %s (or more than one); nothing written. Another '
+                  'build\'s estimates are never taken.' % change)
+            return 1
+        draw = _get_scmdb(SCMDB + fn)
+        dataset = json.loads(draw.decode('utf-8'))
+    except (OSError, ValueError, RecursionError) as e:    # URLError, HTTPError: OSErrors; nesting too deep
+        print('--fetch-pay: %s; nothing written' % (e if not isinstance(e, RecursionError) else
+                                                     'a file nests too deep to read'))
+        return 1
+    own = dataset.get('version') if isinstance(dataset, dict) else None
+    if not isinstance(own, str) or own.rsplit('.', 1)[-1] != change:
+        print('--fetch-pay: %s does not say it is for change %s; nothing written' % (fn, change))
+        return 1
+    try:
+        pay, counts = build_pay(dataset, docs['briefs'].get('contracts') or {})
+    except (TypeError, ValueError, RecursionError) as e:  # a shape no check above foresaw: say so, write nothing
+        print('--fetch-pay: %s cannot be read (%s); nothing written' % (fn, type(e).__name__))
+        return 1
+    print('  %(joined)d of %(of)d calculated-reward contracts joined by internal name; without a figure: '
+          '%(not_named)d named by no row, %(rows_disagree)d whose rows disagree, %(no_figure)d whose row gives '
+          'none' % counts)
+    if counts['joined'] < math.ceil(PAY_FLOOR * counts['of']):
+        print('--fetch-pay: under %d%% of the calculated-reward contracts joined, so the join is taken as broken '
+              '(SCMDB\'s files may have changed shape); nothing written, the earlier pay.json stays'
+              % round(PAY_FLOOR * 100))
+        return 1
+    doc = {'_meta': {'source': 'SCMDB', 'fetched': TODAY, 'build': build['version'], 'change': change, 'file': fn,
+                     'join': 'internal name', 'joined': counts['joined'], 'of': counts['of']},
+           'pay': pay}
+    why = write_pay_files([(dest / PAY_FILE.name, pay_text(doc).encode('utf-8')),
+                           (dest / SCMDB_DIR.name / SCMDB_VERSIONS, vraw), (dest / SCMDB_DIR.name / fn, draw)])
+    if why:
+        print('--fetch-pay: %s' % why)
+        return 1
+    print('  wrote pay.json; saved %s/%s and %s/%s' % (SCMDB_DIR.name, SCMDB_VERSIONS, SCMDB_DIR.name, fn))
+    return 0
 
 
 # =========================================================================== controls (from the card tables)
@@ -3461,13 +3707,18 @@ def parse_args(argv=None):
     mode.add_argument('--check', action='store_true', help='build in memory and report; write nothing, fetch nothing')
     mode.add_argument('--fetch', action='store_true',
                       help='first download a new UEX price snapshot into dashboard/data/reference/uex/ '
-                           '(the only step that goes online)')
+                           '(the only step that reaches UEX)')
+    mode.add_argument('--fetch-pay', action='store_true',
+                      help="only fetch SCMDB's pay estimates for the installed build into dashboard/data/reference/"
+                           'pay.json (the only step that reaches SCMDB; reads no archive, builds no table)')
     ap.add_argument('--force', action='store_true', help='overwrite even if hand edits in an output would be lost')
     return ap.parse_args(argv)
 
 
 def main(argv=None):
     args = parse_args(argv)
+    if args.fetch_pay:
+        return fetch_pay(args.p4k)
     if args.p4k is None or not args.p4k.exists():
         sys.exit('Data.p4k not found (%s). Pass --p4k.' % args.p4k)
     if args.fetch:

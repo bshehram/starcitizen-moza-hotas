@@ -2,8 +2,8 @@
   "_meta": {
     "build": "4.10.201.48085",
     "change": "13220821",
-    "generated": "2026-12-05",
-    "generator": "15b961cdfb7c",
+    "generated": "2026-12-06",
+    "generator": "739adaeefd55",
     "inputs": "8e02bb52bcf9",
     "generated_by": "dashboard/reference/build_reference.py (do not edit by hand; put hand-entered data in resources.hand.json)",
     "sources": {

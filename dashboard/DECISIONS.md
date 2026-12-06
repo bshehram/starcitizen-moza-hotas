@@ -244,7 +244,7 @@ the PC by its own step of the reference builder (`--fetch-pay`), only for the in
 dataset, kept in the git-ignored `data/reference/pay.json` and never in a tracked file, and shown
 as "est." with its source and date. The per-ship trade figure on Cargo, arithmetic on dated crowd
 prices, is worded "est." the same way. Nothing else of SCMDB's is used, and VW-5's rule stands
-everywhere else. Not built yet (UPDATES stage FW2e). *Who:* the user, Dec 5, between about 6:00 and
+everywhere else. Built Dec 6 (UPDATES stage FW2e: `build_reference.py --fetch-pay`, joined by internal name, 1,759 of 1,763 calculated contracts on build 13220821). *Who:* the user, Dec 5, between about 6:00 and
 6:45 AM, against the review's and the lead's recommendation; they were told that SCMDB's license
 text is contradictory (DP-6's reason) and that no stage built the fetch yet. *Turned down:* "?"
 until the log prints the pay (review T301's and the lead's recommendation). *Source:*

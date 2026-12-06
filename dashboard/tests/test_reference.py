@@ -12,8 +12,10 @@ prices against what the log samples print; and that the generator never goes onl
 import ast
 import hashlib
 import json
+import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1693,43 +1695,481 @@ class StaysOffline(unittest.TestCase):
         self.assertEqual(out.stdout.split(), ['False', 'False'], out.stderr)
 
     def test_check_and_fetch_exclude_each_other(self):
+        """--check, --fetch and --fetch-pay: any two together are refused."""
         br = import_generator()
-        self.assertFalse(br.parse_args(['--check']).fetch)
-        with mock.patch('sys.stderr'), self.assertRaises(SystemExit):
-            br.parse_args(['--check', '--fetch'])
+        a = br.parse_args(['--check'])
+        self.assertFalse(a.fetch or a.fetch_pay)
+        self.assertTrue(br.parse_args(['--fetch-pay']).fetch_pay)
+        for pair in (['--check', '--fetch'], ['--check', '--fetch-pay'], ['--fetch', '--fetch-pay']):
+            with self.subTest(pair=pair), mock.patch('sys.stderr'), self.assertRaises(SystemExit):
+                br.parse_args(pair)
 
     def test_only_fetch_goes_online(self):
-        """In the generator's source, urlopen is reached only through _get_json, _get_json only from
-        fetch_snapshots, and fetch_snapshots only under `if args.fetch:` in main."""
-        tree = ast.parse((REF / 'build_reference.py').read_text(encoding='utf-8'))
-        calls = {}
-        guarded = []
+        """In the generator's source, urlopen is reached only through _get_json and _get_scmdb;
+        _get_json only from fetch_snapshots, which main calls only under `if args.fetch:`; _get_scmdb
+        only from fetch_pay, which main calls only under `if args.fetch_pay:`. SCMDB's host is named
+        once (SCMDB), and only fetch_pay uses that name: no other code requests SCMDB."""
+        src = (REF / 'build_reference.py').read_text(encoding='utf-8')
+        tree = ast.parse(src)
+        calls, names = {}, {}
+        guarded = {}
         for fn in [n for n in tree.body if isinstance(n, ast.FunctionDef)]:
             for node in ast.walk(fn):
                 if isinstance(node, ast.Call):
                     f = node.func
                     name = f.attr if isinstance(f, ast.Attribute) else getattr(f, 'id', None)
                     calls.setdefault(name, set()).add(fn.name)
+                if isinstance(node, ast.Name):
+                    names.setdefault(node.id, set()).add(fn.name)
             if fn.name == 'main':
                 for node in ast.walk(fn):
-                    if isinstance(node, ast.If) and ast.unparse(node.test) == 'args.fetch':
-                        guarded += [ast.unparse(s) for s in node.body]
-        self.assertEqual(calls.get('urlopen'), {'_get_json'})
+                    if isinstance(node, ast.If) and ast.unparse(node.test) in ('args.fetch', 'args.fetch_pay'):
+                        guarded.setdefault(ast.unparse(node.test), []).extend(ast.unparse(s) for s in node.body)
+        self.assertEqual(calls.get('urlopen'), {'_get_json', '_get_scmdb'})
         self.assertEqual(calls.get('_get_json'), {'fetch_snapshots'})
         self.assertEqual(calls.get('fetch_snapshots'), {'main'})
-        self.assertIn('fetch_snapshots()', guarded)
-        src = ast.unparse(next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'main'))
-        self.assertEqual(src.count('fetch_snapshots('), 1)
+        self.assertEqual(calls.get('_get_scmdb'), {'fetch_pay'})
+        self.assertEqual(calls.get('fetch_pay'), {'main'})
+        self.assertIn('fetch_snapshots()', guarded.get('args.fetch', []))
+        self.assertIn('return fetch_pay(args.p4k)', guarded.get('args.fetch_pay', []))
+        main_src = ast.unparse(next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'main'))
+        self.assertEqual(main_src.count('fetch_snapshots('), 1)
+        self.assertEqual(main_src.count('fetch_pay('), 1)
+        self.assertEqual(src.count('scmdb.net'), 1)
+        self.assertIn("SCMDB = 'https://scmdb.net/data/'", src)
+        self.assertEqual(names.get('SCMDB'), {'fetch_pay'})
+        self.assertEqual(names.get('UEX'), {'fetch_snapshots'})
+
+    def test_plain_run_and_check_leave_pay_alone(self):
+        """No function but fetch_pay names the pay file or SCMDB's folder (ruling U23: a plain run and
+        --check neither read nor write pay.json), and pay is no output of a plain run."""
+        br = import_generator()
+        tree = ast.parse((REF / 'build_reference.py').read_text(encoding='utf-8'))
+        users = defaultdict(set)
+        for fn in [n for n in tree.body if isinstance(n, ast.FunctionDef)]:
+            for node in ast.walk(fn):
+                if isinstance(node, ast.Name) and node.id in ('PAY_FILE', 'SCMDB_DIR', 'SCMDB_VERSIONS', 'build_pay',
+                                                               'pay_text', 'scmdb_dataset'):
+                    users[node.id].add(fn.name)
+                if isinstance(node, ast.Constant) and isinstance(node.value, str) and fn.name == 'main':
+                    self.assertNotIn('pay.json', node.value)
+                    self.assertNotIn('scmdb', node.value.lower())
+        self.assertEqual(set(users), {'PAY_FILE', 'SCMDB_DIR', 'SCMDB_VERSIONS', 'build_pay', 'pay_text',
+                                      'scmdb_dataset'})
+        for name, fns in users.items():
+            self.assertEqual(fns, {'fetch_pay'}, name)
+        self.assertNotIn('pay', br.OUTPUTS)
+        self.assertEqual(br.out_path('prices'), br.DATA_REF / 'prices.json')
 
     def test_check_never_reaches_the_network(self):
-        """`main(['--check', ...])` with no game stops before anything else, and never opens a socket."""
+        """`main([mode, ...])` with no game stops before anything else, and never opens a socket nor
+        reaches UEX or SCMDB: --check, --fetch and a plain run alike."""
         br = import_generator()
 
         def refuse(*a, **k):
             raise AssertionError('network use')
-        with mock.patch('socket.socket.connect', refuse), mock.patch.object(br, '_get_json', refuse), \
-                mock.patch.object(br, 'fetch_snapshots', refuse), self.assertRaises(SystemExit):
-            br.main(['--check', '--p4k', os.path.join(tempfile.gettempdir(), 'no-such-Data.p4k')])
+        missing = os.path.join(tempfile.gettempdir(), 'no-such-Data.p4k')
+        for mode in (['--check'], ['--fetch'], []):
+            with self.subTest(mode=mode), mock.patch('socket.socket.connect', refuse), \
+                    mock.patch.object(br, '_get_json', refuse), mock.patch.object(br, 'fetch_snapshots', refuse), \
+                    mock.patch.object(br, '_get_scmdb', refuse), mock.patch.object(br, 'fetch_pay', refuse), \
+                    mock.patch('sys.stdout'), self.assertRaises(SystemExit):
+                br.main(mode + ['--p4k', missing])
+
+
+# ====================================================================== pay estimates (SCMDB, --fetch-pay)
+PAY = REF.parent / 'data' / 'reference' / 'pay.json'
+# The check's floor for the local pay.json: the share of calculated-reward contracts that must get a
+# figure. Set from the one real run (Dec 6 2026, build 4.10.201.48085, change 13220821): 1,759 of 1,763
+# joined by internal name (2 named by no SCMDB row, 2 on SCMDB rows that disagree); 0.95 of 1,763 is
+# 1,675.
+PAY_FLOOR = 0.95
+PAY_CHANGE = '13220821'
+PAY_FILE_NAME = 'merged-9.9.9-live.%s.json' % PAY_CHANGE     # invented, in SCMDB's naming
+
+
+def _pay_tables(d, change=PAY_CHANGE):
+    """Invented contracts.json and briefs.json (names and figures made up) and a build_manifest.id;
+    returns (p4k path, tables folder, output folder)."""
+    d = Path(d)
+    live, tables, out = d / 'live', d / 'tables', d / 'out'
+    for p in (live, tables, out):
+        p.mkdir()
+    (live / 'build_manifest.id').write_text(json.dumps({'Data': {
+        'Version': '9.9.9.1', 'RequestedP4ChangeNum': PAY_CHANGE, 'Branch': 'sc-alpha-9.9.0'}}), encoding='utf-8')
+    kinds = {'Test_Alpha_Calc': 'calculated', 'Test_Beta_Calc_1': 'calculated', 'Test_Beta_Calc_2': 'calculated',
+             'Test_Gamma_Calc': 'calculated', 'Test_Delta_Calc': 'calculated', 'Test_Eps_Calc': 'calculated',
+             'Test_Zeta_Calc': 'calculated', 'Test_Eta_Calc': 'calculated', 'Test_Old_Haul': 'calculated',
+             'Test_Fixed': 'fixed', 'Test_None': None}
+    meta = {'build': '9.9.9.1', 'change': change}
+    (tables / 'contracts.json').write_text(json.dumps({'_meta': meta, 'contracts': {
+        k: {'title': 'Same Title'} for k in kinds}}), encoding='utf-8')
+    (tables / 'briefs.json').write_text(json.dumps({'_meta': meta, 'contracts': {
+        k: {'pay_kind': v} for k, v in kinds.items()}}), encoding='utf-8')
+    return live / 'Data.p4k', tables, out
+
+
+def _pay_dataset(version='9.9.9-live.' + PAY_CHANGE):
+    """An invented dataset in the shape SCMDB's merged file has (Dec 2026)."""
+    return {'version': version, 'contracts': [
+        {'id': 'a1', 'debugName': 'Test_Alpha_Calc', 'title': 'Same Title', 'rewardUEC': 15000},
+        {'id': 'b1', 'debugName': 'Test_Beta_Calc_1', 'debugNames': ['Test_Beta_Calc_1', 'Test_Beta_Calc_2'],
+         'contractDefinitionIds': ['b1', 'b2'], 'title': 'Same Title', 'rewardUEC': 22000},
+        {'id': 'g1', 'debugName': 'Test_Gamma_Other', 'title': 'Same Title', 'rewardUEC': 9000},
+        {'id': 'd1', 'debugName': 'Test_Delta_Calc', 'rewardUEC': 4000},
+        {'id': 'd2', 'debugName': 'Test_Delta_Calc', 'rewardUEC': 4500},
+        {'id': 'e1', 'debugName': 'Test_Eps_Calc', 'rewardUEC': None},
+        {'id': 'z1', 'debugName': 'Test_Zeta_Calc', 'rewardUEC': 7000.0},
+        {'id': 'h1', 'debugName': 'Test_Eta_Calc', 'rewardUEC': 5000},
+        {'id': 'h2', 'debugName': 'Test_Eta_Calc', 'rewardUEC': None},
+        {'id': 'f1', 'debugName': 'Test_Fixed', 'rewardUEC': 50000},
+        {'id': 'n1', 'debugName': 'Test_None', 'rewardUEC': 100}],
+        'legacyContracts': [{'id': 'o1', 'debugName': 'Test_Old_Haul', 'rewardUEC': 31000, 'rewardIsDynamic': True}]}
+
+
+class _FakeScmdb:
+    """Serves invented files by URL and records each request."""
+
+    def __init__(self, br, versions, dataset):
+        self.files = {br.SCMDB + br.SCMDB_VERSIONS: json.dumps(versions).encode('utf-8')}
+        if dataset is not None:
+            self.files[br.SCMDB + PAY_FILE_NAME] = json.dumps(dataset, indent=1).encode('utf-8')
+        self.asked = []
+
+    def __call__(self, url):
+        self.asked.append(url)
+        if url not in self.files:
+            raise OSError('HTTP Error 404: %s' % url)
+        return self.files[url]
+
+
+class PayEstimates(unittest.TestCase):
+    """`--fetch-pay` (stage FW2e, UPDATES.md 5.3.9, UP-R54): on invented files, never SCMDB's."""
+
+    VERSIONS = [{'version': '9.9.8-live.11111111', 'file': 'merged-9.9.8-live.11111111.json'},
+                {'version': '9.9.9-live.' + PAY_CHANGE, 'file': PAY_FILE_NAME}]
+
+    def run_pay(self, d, versions=None, dataset=None, change=PAY_CHANGE, today='2026-12-06', floor=0.0,
+                tables=None, raw=None):
+        """fetch_pay on invented files. `floor` stands in for PAY_FLOOR (0: the join tests' fixture joins
+        5 of 9 on purpose); `raw` serves the dataset's bytes as given; `tables` reuses a folder."""
+        br = import_generator()
+        if tables is None:
+            p4k, tables, out = _pay_tables(d, change)
+        else:
+            p4k, tables, out = tables
+        fake = _FakeScmdb(br, self.VERSIONS if versions is None else versions,
+                          _pay_dataset() if dataset is None else dataset)
+        if raw is not None:
+            fake.files[br.SCMDB + PAY_FILE_NAME] = raw
+        with mock.patch.object(br, '_get_scmdb', fake), mock.patch.object(br, 'TODAY', today), \
+                mock.patch.object(br, 'PAY_FLOOR', floor), mock.patch.object(br, 'REPLACE_WAIT', 0), \
+                mock.patch('sys.stdout'), mock.patch('socket.socket.connect', side_effect=AssertionError('network')):
+            rc = br.fetch_pay(p4k, tables, out)
+        return rc, out, fake
+
+    def written(self, out):
+        return sorted(str(p.relative_to(out)).replace('\\', '/') for p in Path(out).rglob('*') if p.is_file())
+
+    def test_pay_files_are_ignored_by_git(self):
+        """UP-R54: git ignores pay.json and the saved SCMDB files, at the paths the step writes."""
+        br = import_generator()
+        self.assertEqual(br.PAY_FILE, REF.parent / 'data' / 'reference' / 'pay.json')
+        self.assertEqual(br.SCMDB_DIR, REF.parent / 'data' / 'reference' / 'scmdb')
+        if shutil.which('git') is None:
+            self.skipTest('no git')
+        for p in (br.PAY_FILE, br.SCMDB_DIR / PAY_FILE_NAME, br.SCMDB_DIR / br.SCMDB_VERSIONS):
+            rel = p.relative_to(ROOT).as_posix()
+            out = subprocess.run(['git', 'check-ignore', '-q', rel], cwd=str(ROOT), capture_output=True,
+                                 timeout=60)
+            if out.returncode == 128:
+                # git answers 128 when this copy is not a checkout (an export, a zip): nothing here can
+                # be committed, and there is no ignore rule to ask about (as test_open.py does)
+                self.skipTest('not a git checkout')
+            self.assertEqual(out.returncode, 0, '%s is not ignored by git' % rel)
+
+    def test_join_by_internal_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, fake = self.run_pay(d)
+            self.assertEqual(rc, 0)
+            doc = json.loads((out / 'pay.json').read_text(encoding='utf-8'))
+        # Alpha by its debugName; Beta 1 and 2 by the merged row's debugNames; the legacy row joins too;
+        # 7000.0 is a whole figure. Gamma: only a row with the same title and another name: no figure.
+        # Delta: two rows that disagree: none. Eps: its row gives no figure. Eta: one row gives a figure
+        # and another none, and a null counts as a value: none. Fixed and None: not calculated, so no
+        # estimate.
+        self.assertEqual(doc['pay'], {'Test_Alpha_Calc': 15000, 'Test_Beta_Calc_1': 22000, 'Test_Beta_Calc_2': 22000,
+                                      'Test_Old_Haul': 31000, 'Test_Zeta_Calc': 7000})
+        self.assertEqual(doc['_meta'], {'source': 'SCMDB', 'fetched': '2026-12-06', 'build': '9.9.9.1',
+                                        'change': PAY_CHANGE, 'file': PAY_FILE_NAME, 'join': 'internal name',
+                                        'joined': 5, 'of': 9})
+        self.assertEqual(fake.asked, [fake_url for fake_url in fake.files])     # each file once, versions first
+
+    def test_saved_as_received_and_a_second_run_is_the_same(self):
+        with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
+            _rc, out1, fake = self.run_pay(d1, today='2026-12-06')
+            _rc, out2, _ = self.run_pay(d2, today='2027-01-02')
+            self.assertEqual(self.written(out1), sorted(['pay.json', 'scmdb/' + PAY_FILE_NAME, 'scmdb/game-versions.json']))
+            for url, raw in fake.files.items():
+                self.assertEqual((out1 / 'scmdb' / url.rsplit('/', 1)[-1]).read_bytes(), raw)
+            a = (out1 / 'pay.json').read_bytes()
+            b = (out2 / 'pay.json').read_bytes()
+        self.assertNotEqual(a, b)
+        self.assertEqual(a.replace(b'"2026-12-06"', b'"X"'), b.replace(b'"2027-01-02"', b'"X"'))
+        self.assertEqual(a.count(b'"2026-12-06"'), 1)
+
+    def test_no_dataset_for_the_build_writes_nothing(self):
+        """A game-versions.json without the installed build's change: nothing written, nothing else
+        fetched; another build's dataset is never taken, nor a change number found elsewhere in a
+        version string."""
+        for versions in ([{'version': '9.9.8-live.11111111', 'file': 'merged-9.9.8-live.11111111.json'}],
+                         [{'version': '9.9.9-live.%s.1' % PAY_CHANGE, 'file': PAY_FILE_NAME}],
+                         [], {'not': 'a list'}):
+            with self.subTest(versions=versions), tempfile.TemporaryDirectory() as d:
+                rc, out, fake = self.run_pay(d, versions=versions)
+                self.assertEqual(rc, 1)
+                self.assertEqual(self.written(out), [])
+                self.assertEqual(len(fake.asked), 1)
+
+    def test_doubtful_datasets_write_nothing(self):
+        """Two different files for one change, a file name that is not a bare name, a dataset whose own
+        version names another change, and an unreadable dataset: nothing written."""
+        two = self.VERSIONS + [{'version': '9.9.9-ptu.' + PAY_CHANGE, 'file': 'other.json'}]
+        bad_name = [{'version': '9.9.9-live.' + PAY_CHANGE, 'file': '../' + PAY_FILE_NAME}]
+        cases = ((two, None), (bad_name, None), (None, _pay_dataset('9.9.9-live.11111111')), (None, ['a list']))
+        for versions, dataset in cases:
+            with self.subTest(versions=versions, dataset=dataset), tempfile.TemporaryDirectory() as d:
+                rc, out, _fake = self.run_pay(d, versions=versions, dataset=dataset)
+                self.assertEqual(rc, 1)
+                self.assertEqual(self.written(out), [])
+
+    def test_dataset_choice(self):
+        """The dataset is the one entry whose version ends in the change number, and its file must be a
+        bare file name and no Windows device name: a path, an empty name, a trailing newline (review F2),
+        NUL.json or two files for one change give none."""
+        br = import_generator()
+        ok = {'version': '9.9.9-live.' + PAY_CHANGE, 'file': PAY_FILE_NAME}
+        self.assertEqual(br.scmdb_dataset([ok, ok], PAY_CHANGE), PAY_FILE_NAME)
+        for bad in ('../' + PAY_FILE_NAME, 'sub/' + PAY_FILE_NAME, 'C:x.json', 'a\\x.json', '', '.json', 'x.txt',
+                    'x.json\n', PAY_FILE_NAME + '\n', 'NUL.json', 'con.json', 'COM1.json', 'lpt9.x.json'):
+            with self.subTest(file=bad):
+                self.assertIsNone(br.scmdb_dataset([dict(ok, file=bad)], PAY_CHANGE))
+        self.assertIsNone(br.scmdb_dataset([ok, dict(ok, file='other.json')], PAY_CHANGE))
+        self.assertIsNone(br.scmdb_dataset([dict(ok, version=1)], PAY_CHANGE))
+
+    def test_hostile_names_and_nesting_give_a_reason_not_a_traceback(self):
+        """A list as a row's debugName or inside its debugNames is no name (the row's other names still
+        join); a dataset nested too deep to read writes nothing and says so."""
+        ds = _pay_dataset()
+        ds['contracts'] += [{'id': 'x1', 'debugName': ['Test_Gamma_Calc'], 'rewardUEC': 1},
+                            {'id': 'x2', 'debugName': 'Test_Unknown', 'debugNames': [['Test_Gamma_Calc'], 7,
+                                                                                    'Test_Gamma_Calc'],
+                             'rewardUEC': 9100}]
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, _fake = self.run_pay(d, dataset=ds)
+            self.assertEqual(rc, 0)
+            pay = json.loads((out / 'pay.json').read_text(encoding='utf-8'))['pay']
+        self.assertEqual(pay.get('Test_Gamma_Calc'), 9100)
+        version = ('{"version": "9.9.9-live.%s", "contracts": ' % PAY_CHANGE).encode()
+        for raw in (b'[' * 100000 + b']' * 100000, version + b'[' * 100000 + b']' * 100000 + b'}'):
+            with self.subTest(raw=raw[:60]), tempfile.TemporaryDirectory() as d:
+                rc, out, _fake = self.run_pay(d, raw=raw)
+                self.assertEqual(rc, 1)
+                self.assertEqual(self.written(out), [])
+
+    def test_under_the_floor_writes_nothing(self):
+        """Ruling S1: a join under PAY_FLOOR of `of` is taken as broken: nothing is written, the earlier
+        pay.json stays, and the step answers 1. At the floor or above it writes."""
+        br = import_generator()
+        self.assertEqual(br.PAY_FLOOR, PAY_FLOOR)
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, _fake = self.run_pay(d)                      # the fixture joins 5 of 9
+            self.assertEqual(rc, 0)
+            before = {f: (out / f).read_bytes() for f in self.written(out)}
+            tables = (Path(d) / 'live' / 'Data.p4k', Path(d) / 'tables', out)
+            for floor in (0.95, 6 / 9):
+                with self.subTest(floor=floor):
+                    rc, _out, _fake = self.run_pay(d, tables=tables, floor=floor, today='2027-01-02')
+                    self.assertEqual(rc, 1)
+                    self.assertEqual({f: (out / f).read_bytes() for f in self.written(out)}, before)
+            rc, _out, _fake = self.run_pay(d, tables=tables, floor=5 / 9, today='2027-01-02')
+            self.assertEqual(rc, 0)
+            self.assertIn(b'"2027-01-02"', (out / 'pay.json').read_bytes())
+
+    def _two_runs(self, d, replace):
+        """A first run, then a second with other figures and os.replace swapped for `replace`; returns
+        (rc, out, the files before the second run)."""
+        rc, out, _fake = self.run_pay(d)
+        self.assertEqual(rc, 0)
+        before = {f: (out / f).read_bytes() for f in self.written(out)}
+        ds = _pay_dataset()
+        ds['contracts'][0]['rewardUEC'] = 16000
+        tables = (Path(d) / 'live' / 'Data.p4k', Path(d) / 'tables', out)
+        with mock.patch('os.replace', replace):     # the builder imports os where it renames
+            rc, _out, _fake = self.run_pay(d, tables=tables, dataset=ds)
+        return rc, out, before
+
+    def test_a_held_pay_file_changes_nothing(self):
+        """Review F3 and mutation M13: every file is staged and renamed into place, pay.json first. When
+        pay.json stays held (its rename refused every time), nothing changes and no staged file is left;
+        a file written in place instead would show the new figures."""
+        real = os.replace
+        calls = []
+
+        def held(src, dst):
+            calls.append(Path(dst).name)
+            if Path(dst).name == 'pay.json':
+                raise PermissionError(5, 'Access is denied', str(dst))
+            return real(src, dst)
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, before = self._two_runs(d, held)
+            self.assertEqual(rc, 1)
+            self.assertEqual({f: (out / f).read_bytes() for f in self.written(out)}, before)
+        br = import_generator()
+        self.assertEqual(calls, ['pay.json'] * br.REPLACE_TRIES)      # retried, and nothing renamed after it
+
+    def test_a_held_file_is_retried(self):
+        real = os.replace
+        refused = []
+
+        def busy(src, dst):
+            if Path(dst).name == 'pay.json' and len(refused) < 3:
+                refused.append(dst)
+                raise PermissionError(5, 'Access is denied', str(dst))
+            return real(src, dst)
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, _before = self._two_runs(d, busy)
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads((out / 'pay.json').read_text(encoding='utf-8'))['pay']['Test_Alpha_Calc'],
+                             16000)
+            self.assertEqual(len(refused), 3)
+            self.assertFalse([f for f in self.written(out) if f.endswith('.part')])
+
+    def test_a_held_saved_copy_is_said_and_leaves_no_staged_file(self):
+        """pay.json renamed, then the dataset's copy refused: the step answers 1, pay.json is new, the
+        copy is the earlier one, and no staged file is left."""
+        real = os.replace
+
+        def held(src, dst):
+            if Path(dst).name == PAY_FILE_NAME:
+                raise PermissionError(5, 'Access is denied', str(dst))
+            return real(src, dst)
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, before = self._two_runs(d, held)
+            self.assertEqual(rc, 1)
+            now = {f: (out / f).read_bytes() for f in self.written(out)}
+        self.assertEqual(set(now), set(before))
+        self.assertNotEqual(now['pay.json'], before['pay.json'])
+        self.assertEqual(now['scmdb/' + PAY_FILE_NAME], before['scmdb/' + PAY_FILE_NAME])
+
+    @unittest.skipUnless(sys.platform == 'win32', 'a reader blocks a rename only on Windows')
+    def test_a_real_reader_holding_pay_json(self):
+        """On Windows a program reading pay.json (Python opens without delete sharing) blocks the
+        rename: after the retries the step answers 1, and the old files stay whole with nothing left."""
+        br = import_generator()
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, _fake = self.run_pay(d)
+            before = {f: (out / f).read_bytes() for f in self.written(out)}
+            ds = _pay_dataset()
+            ds['contracts'][0]['rewardUEC'] = 16000
+            tables = (Path(d) / 'live' / 'Data.p4k', Path(d) / 'tables', out)
+            with open(out / 'pay.json', 'rb'), mock.patch.object(br, 'REPLACE_TRIES', 3):
+                rc, _out, _fake = self.run_pay(d, tables=tables, dataset=ds)
+            self.assertEqual(rc, 1)
+            self.assertEqual({f: (out / f).read_bytes() for f in self.written(out)}, before)
+
+    def test_tables_of_another_change_write_and_fetch_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            rc, out, fake = self.run_pay(d, change='12345678')
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.written(out), [])
+        self.assertEqual(fake.asked, [])
+
+    def test_a_failed_request_writes_nothing(self):
+        br = import_generator()
+        with tempfile.TemporaryDirectory() as d:
+            p4k, tables, out = _pay_tables(d)
+            fake = _FakeScmdb(br, self.VERSIONS, None)          # the dataset answers 404
+            with mock.patch.object(br, '_get_scmdb', fake), mock.patch('sys.stdout'):
+                self.assertEqual(br.fetch_pay(p4k, tables, out), 1)
+            self.assertEqual(self.written(out), [])
+
+    def test_figures_are_whole_and_untrusted(self):
+        br = import_generator()
+        for v, want in ((15000, 15000), (0, 0), (7000.0, 7000), (True, None), (-5, None), (12.5, None),
+                        ('15000', None), (None, None), (float('nan'), None), (float('inf'), None),
+                        (100000000, 100000000), (100000001, None), (1e9, None), (10 ** 30, None)):
+            self.assertEqual(br._figure(v), want, v)
+
+    def test_request_names_only_scmdb_and_the_generic_client(self):
+        """_get_scmdb sends the builder's generic client name and nothing else of the user's, and
+        refuses a file over the size limit; no socket is opened (urlopen is replaced)."""
+        br = import_generator()
+        import urllib.request
+        seen = []
+
+        class Resp:
+            def __init__(self, body):
+                self.body = body
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, n=-1):
+                return self.body[:n]
+
+        def fake_urlopen(req, timeout=None):
+            seen.append(req)
+            return Resp(b'[]')
+        with mock.patch.object(urllib.request, 'urlopen', fake_urlopen):
+            self.assertEqual(br._get_scmdb(br.SCMDB + br.SCMDB_VERSIONS), b'[]')
+        self.assertEqual(seen[0].full_url, 'https://scmdb.net/data/game-versions.json')
+        self.assertEqual(dict(seen[0].header_items()), {'User-agent': 'reference-builder', 'Accept': 'application/json'})
+        with mock.patch.object(urllib.request, 'urlopen', lambda req, timeout=None: Resp(b'x' * 10)), \
+                mock.patch.object(br, 'SCMDB_MAX', 4), self.assertRaises(ValueError):
+            br._get_scmdb(br.SCMDB + 'big.json')
+
+    def test_main_sends_fetch_pay_to_its_step_alone(self):
+        """main(['--fetch-pay']) runs fetch_pay and nothing else: no Data.p4k needed, no table built."""
+        br = import_generator()
+
+        def refuse(*a, **k):
+            raise AssertionError('a table build started')
+        got = []
+        with mock.patch.object(br, 'fetch_pay', lambda p4k: got.append(p4k) or 0), \
+                mock.patch.object(br, 'Game', refuse), mock.patch.object(br, 'fetch_snapshots', refuse):
+            rc = br.main(['--fetch-pay', '--p4k', os.path.join(tempfile.gettempdir(), 'no-such-Data.p4k')])
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(got), 1)
+
+    def test_local_pay_file(self):
+        """The real pay.json on this PC, when there is one for contracts.json's build: joined by
+        internal name, `of` is briefs.json's count of calculated-reward contracts, every figure is for
+        one of them, and `joined` is at least PAY_FLOOR of `of`."""
+        if not PAY.exists():
+            self.skipTest('no pay.json (git-ignored; written by build_reference.py --fetch-pay)')
+        p = json.loads(PAY.read_text(encoding='utf-8'))
+        self.assertIn('change', p.get('_meta') or {}, 'pay.json has no _meta.change: it cannot be matched to a build')
+        if p['_meta'].get('change') != load('contracts.json')['_meta']['change']:
+            self.skipTest('pay.json is for another build (change %s)' % p['_meta'].get('change'))
+        calc = {k for k, b in load('briefs.json')['contracts'].items() if b.get('pay_kind') == 'calculated'}
+        m = p['_meta']
+        self.assertEqual(set(m), {'source', 'fetched', 'build', 'change', 'file', 'join', 'joined', 'of'})
+        self.assertEqual((m['source'], m['join']), ('SCMDB', 'internal name'))
+        self.assertRegex(m['fetched'], DATE_RE)
+        self.assertEqual(m['of'], len(calc))
+        self.assertEqual(m['joined'], len(p['pay']))
+        self.assertLessEqual(set(p['pay']), calc)
+        for k, v in p['pay'].items():
+            self.assertTrue(isinstance(v, int) and not isinstance(v, bool) and v >= 0, k)
+        sys.stderr.write('\n  pay.json: %d of %d calculated-reward contracts have an estimate; %d without one\n'
+                         % (m['joined'], m['of'], m['of'] - m['joined']))
+        self.assertGreaterEqual(m['joined'], math.ceil(PAY_FLOOR * m['of']),
+                                'pay.json joins %d of %d: under the floor (%d without a figure)'
+                                % (m['joined'], m['of'], m['of'] - m['joined']))
 
 
 # ====================================================================== generated and hand files apart
