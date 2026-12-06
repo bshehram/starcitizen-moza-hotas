@@ -4964,21 +4964,20 @@ class ChecksAreNotDrawn(unittest.TestCase):
 
     def test_every_control_and_idle_figure_drawn_whole(self):
         page = self.seated()
+        page.call("Page.bringToFront")                      # a tab behind another runs no fit (T343 fix2)
         for name in ("mining", "salvage", "travel"):         # Travel since review T231
             self.view(page, name)
+            self.check_whole(name, page)
             if name == "mining":
-                # Since stage P4a (plan T277) the card's new lines (2.9 to 2.5) and the line over the
-                # cards (never dropped) take the room Mining's controls (3) had in this scene, and the
-                # controls give way in all four shapes (PICKS.md S1, the levels). The walk sees
-                # Mining's controls with the model as an older service sends it, which the page draws
-                # as before the stage, and checks Mining as served too.
-                self.check_whole(name, page, need=False)
+                # Since PG-14 (stage P4a) Mining's controls step their text down before they give way,
+                # so in this scene Mining as served draws them in all four shapes (review T343c: all
+                # eight, at 12 px). The walk also sees Mining with the model as an older service sends
+                # it, which the page draws as before the stage.
                 self.check_whole(name + " (older service)", page, edit=self.OLDER_MINING)
-            else:
-                self.check_whole(name, page)
         page.js("window.scdash.post('/api/view/live', {})")
         for key in ("combat", "cargo", "idle"):
             _, p = self.scene(key)
+            p.call("Page.bringToFront")
             self.view(p, key, pick=False)
             self.check_whole(key, p)
 
@@ -5076,6 +5075,12 @@ CTL_FIT = r"""
     const o = over();
     setStep(now); ctl.classList.add("is-cut"); extra.forEach((n) => n.classList.remove("is-cut"));
     if (!o) out.problems.push("(c) dropped, yet fits at " + least + " px with every unit above " + ctl.dataset.cut + " dropped");
+  }
+  // (vi) a view left over (review T343c S1): nothing with a data-cut still drawn, the block's text at its least step
+  if (out.isOver) {
+    const left = all.filter((n) => !n.closest(".is-cut")).map(name);
+    if (left.length) out.problems.push("(vi) left over with " + left.join(", ") + " drawn");
+    if (now !== least) out.problems.push("(vi) left over with the controls at " + now + ", not " + least);
   }
   return out;
 })()
@@ -6254,7 +6259,8 @@ PICKS_INFO = r"""
     pastView: cards.filter((c) => { const r = c.getBoundingClientRect(); return r.right > vr.right + 0.5 || r.bottom > vr.bottom + 0.5 || r.left < vr.left - 0.5; }).length,
     list: drawn(host.querySelector(":scope > .blk.scan")),
     noplace: np ? { cut: np.dataset.cut || null, drawn: drawn(np), line: drawn(np.querySelector(".oreline")),
-                    alike: drawn(np.querySelector(".alike")), lineText: np.querySelector(".oreline").textContent,
+                    alike: drawn(np.querySelector(".alike")), lineText: np.querySelector(".oreline p").textContent,
+                    pick: (np.querySelector(".oreline button") || {}).textContent || null,
                     alikeText: (np.querySelector(".alike") || {}).textContent || null } : null,
     scanNote: !!host.querySelector(":scope > .blk.scan--none"),
     contract: drawn(host.querySelector(".contract--compact")),
@@ -6627,6 +6633,7 @@ class PicksOnMiningInTheBrowser(_StreamPage, unittest.TestCase):
         self.assertEqual(i["noplace"]["cut"], "2", i)
         self.assertTrue(i["noplace"]["line"] and i["noplace"]["alike"], i)
         self.assertEqual(i["noplace"]["lineText"], "Place not known: pick a place for the list of readings there.")
+        self.assertEqual(i["noplace"]["pick"], "Pick a place", "the line's button (stage P4b; PICKS.md S1)")
         self.assertFalse(i["scanNote"], "the built note is not drawn as well")
         # where the fit takes it, both go: the two are one block
         for w, h, term in PICK_FRAMES:
@@ -6792,6 +6799,1012 @@ class PicksOnMiningInTheBrowser(_StreamPage, unittest.TestCase):
         self.bar(False)
         print("\none card left by the fit at L-off: %d heights" % alone)
 
+
+# ---------------------------------------------------------------- plan T277 stage P4b: the picker
+# The page's fetch, seen and steered from the test (installed before the page's script, so on every
+# load): each GET of /api/catalog counted (`cat`), held back until `release()` (`hold`), answered by
+# the hook with a failure (`fail`: {status, body}) or rewritten (`catEdit`, a function of the answer);
+# each POST to a picks route recorded as the page sent it (`posts`: {path, body}), its body rewritten
+# by `reqEdit` before it leaves, or answered once by the hook (`reqFail`). The catalog's real requests
+# are also counted through the browser's network events (NP-R48).
+PICKER_HOOK = r"""
+(() => {
+  const real = window.fetch.bind(window);
+  const g = window.__pk = { cat: 0, posts: [], hold: false, held: [], fail: null, catEdit: null, reqEdit: null, reqFail: null };
+  const json = (status, body) => new Response(JSON.stringify(body), { status: status, headers: { "Content-Type": "application/json" } });
+  g.release = () => { const h = g.held; g.held = []; h.forEach((f) => f()); };
+  window.fetch = function (url, opt) {
+    const u = String(url && url.url ? url.url : url).replace(/^https?:\/\/[^/]+/, "");
+    if (u === "/api/catalog") {
+      g.cat++;
+      if (g.fail) return Promise.resolve(json(g.fail.status, g.fail.body));
+      const go = () => real(url, opt).then((r) => (!g.catEdit ? r : r.json().then((a) => json(r.status, g.catEdit(a)))));
+      if (g.hold) return new Promise((res, rej) => { g.held.push(() => (g.fail ? Promise.resolve(json(g.fail.status, g.fail.body)) : go()).then(res, rej)); });
+      return go();
+    }
+    if (opt && opt.method === "POST" && (u.startsWith("/api/picks/") || u.startsWith("/api/view"))) {
+      let body = null;
+      try { body = JSON.parse(opt.body); } catch (e) { body = opt.body; }
+      g.posts.push({ path: u, body: body });
+      if (g.reqFail) { const f = g.reqFail; g.reqFail = null; return Promise.resolve(json(f.status, f.body)); }
+      if (g.reqEdit) opt = Object.assign({}, opt, { body: JSON.stringify(g.reqEdit(u, body)) });
+    }
+    return real(url, opt);
+  };
+  // `hush`: the stream's states dropped before the page hears them (no message arrives at all)
+  const Prev = window.EventSource;
+  const W2 = function (url) {
+    const es = new Prev(url), add = es.addEventListener.bind(es);
+    es.addEventListener = (type, fn, o) => add(type, (e) => { if (type === "state" && g.hush) return; fn(e); }, o);
+    return es;
+  };
+  W2.CLOSED = Prev.CLOSED; W2.OPEN = Prev.OPEN; W2.CONNECTING = Prev.CONNECTING;
+  window.EventSource = W2;
+  // the messages: the last one drawn kept (as edited); while frozen, that one is drawn again, so the
+  // page sees nothing new (a request's answer arrives, the message carrying it does not)
+  window.__more = null; window.__frozen = null; window.__last = null;
+  window.__edit = (p) => {
+    if (window.__frozen) return JSON.parse(window.__frozen);
+    const q = window.__more ? window.__more(p) : p;
+    window.__last = JSON.stringify(q);
+    return q;
+  };
+  // a button or a label found by its words inside `scope`, tagged for a real pointer click
+  window.__tag = (scope, sel, words) => {
+    const b = Array.from(document.querySelectorAll(scope + " " + sel)).find((x) => x.getClientRects().length && x.textContent.trim() === words);
+    if (!b) return null;
+    b.scrollIntoView({ block: "nearest" });
+    b.dataset.t = "t" + (++window.__tagN);
+    return "[data-t=" + b.dataset.t + "]";
+  };
+  window.__tagN = 0;
+})();
+"""
+# Invented prices for the table's Best price (NP-R33's other case uses none): a scene's service reads
+# no price table of its own (PICK_SELL's note), so the catalog's answer is rewritten on its way in.
+PICKER_PRICES = {"Laranite": 31000, "Quartz": 1550, "Iron": 1200, "Beryl": 4300, "Titanium": 9400, "Agricium": 27100,
+                 "Torite": 3100, "Hadanite": 8500, "Quantainium": 88000, "Taranite": 11800}
+PICKER_SELL = r"""
+(a) => { a.prices_from = "An invented table";
+  for (const r of a.ores) { const v = %s[r.ore]; r.sell = v ? { price: v.toLocaleString("en-US"), date: "Nov 26", at: "Area 18", value: v } : null; }
+  return a; }
+""" % json.dumps(PICKER_PRICES)
+# What a home of the table (the layer when open, else the view's place) shows: its rows' ids in order,
+# which are ticked, the heads, the count, the send button, the first line, the lines under the heads.
+PICKER_READ = r"""
+(() => {
+  const L = document.getElementById("layer");
+  const root = L && !L.hidden ? L : document.getElementById("view-host");
+  const drawn = (n) => !!n && n.getClientRects().length > 0;
+  const q = (s) => root.querySelector(s), t = (s) => (drawn(q(s)) ? q(s).textContent : null);
+  const send = q(".otab__send");
+  return {
+    layer: !!L && !L.hidden, home: root.id, table: !!q(".otab"), places: !!q(".places"),
+    rows: Array.from(root.querySelectorAll(".otab__rows > .orow")).filter(drawn).map((r) => r.dataset.id),
+    ticked: Array.from(root.querySelectorAll(".otab__rows > .orow")).filter((r) => r.querySelector(".tick input").checked).map((r) => r.dataset.id),
+    refused: Array.from(root.querySelectorAll(".orow--refused")).map((r) => r.dataset.id),
+    refuse: t(".orow__refuse"),
+    heads: Array.from(root.querySelectorAll(".otab__cols button.colh")).filter(drawn).map((b) => b.textContent),
+    sorted: Array.from(root.querySelectorAll(".otab__cols [aria-sort]")).filter(drawn).map((b) => [b.textContent, b.getAttribute("aria-sort")]),
+    hereOff: !!Array.from(root.querySelectorAll(".otab__cols button.colh")).find((b) => b.textContent === "Here" && b.disabled),
+    hereFilterOff: !!Array.from(root.querySelectorAll(".otab__bar .seg__b")).find((b) => b.textContent === "Here" && b.querySelector("input").disabled),
+    hereCells: Array.from(root.querySelectorAll(".otab__rows .orow__here")).map((c) => c.textContent).filter(Boolean).length,
+    count: t(".otab__count"), countWarn: drawn(q(".otab__count")) && getComputedStyle(q(".otab__count")).color === getComputedStyle(document.querySelector(".tick--refused") || document.body).borderTopColor,
+    send: send && drawn(send) ? { words: send.textContent, off: send.disabled, busy: send.getAttribute("aria-busy") } : null,
+    first: t(".otab__first"), why: t(".otab__why"), place: t(".otab__place"), suggest: t(".suggest"),
+    state: t(".otab__state"), filters: root.querySelectorAll(".otab__bar .seg, .places__bar .seg").length,
+    back: !!Array.from(root.querySelectorAll("button")).find((b) => drawn(b) && b.textContent.trim() === "Back"),
+    crafts: root.querySelectorAll(".orow__crafts1, .orow__f--crafts").length,
+    scroll: (q(".otab__rows") || {}).scrollTop || 0,
+    filterOn: Array.from(root.querySelectorAll(".otab__bar .seg__b")).filter((b) => b.querySelector("input").checked).map((b) => b.textContent),
+  };
+})()
+"""
+# What the fit leaves (NP-R21, R39): the region, small type, what is painted past its box or sideways,
+# a cut date, what scrolls, and the rows wholly inside the rows' scroll box.
+PICKER_FIT = r"""
+(() => {
+  const L = document.getElementById("layer"), v = document.getElementById("view");
+  const root = L && !L.hidden ? L : document.getElementById("view-host");
+  const drawn = (n) => !!n && n.getClientRects().length > 0;
+  const vr = v.getBoundingClientRect(), rr = root.getBoundingClientRect(), out = [];
+  for (const el of root.querySelectorAll("*")) {
+    if (el.closest("svg") || !drawn(el)) continue;
+    const b = el.getBoundingClientRect();
+    if (b.width && (b.right > rr.right + 0.5 || b.left < rr.left - 0.5)) out.push("sideways " + el.className + ": " + el.textContent.slice(0, 30));
+  }
+  for (const n of root.querySelectorAll(".orow__ore, .spot b, .pgroup__h")) {
+    if (!drawn(n)) continue;
+    const box = n.closest(".orow, .spot, .pgroup").getBoundingClientRect(), b = n.getBoundingClientRect();
+    if (n.scrollWidth > n.clientWidth + 0.5 || b.right > box.right + 0.5) out.push("past its box: " + n.textContent);
+  }
+  for (const d of root.querySelectorAll(".fdate")) {
+    if (!drawn(d)) continue;
+    const c = d.closest(".clamp1");
+    if (c && d.getBoundingClientRect().right > c.getBoundingClientRect().right + 0.5) out.push("date cut: " + c.textContent);
+  }
+  const box = root.querySelector(".otab__rows"), br = box ? box.getBoundingClientRect() : null;
+  const rows = Array.from(root.querySelectorAll(".otab__rows > .orow")).filter(drawn);
+  const scrolls = (n) => !!n && (n.scrollHeight > n.clientHeight + 1);
+  const side = (n) => !!n && n.scrollWidth > n.clientWidth + 1;
+  return {
+    region: [Math.round(vr.width), Math.round(vr.height)], problems: out,
+    whole: br ? rows.filter((r) => { const b = r.getBoundingClientRect(); return b.top >= br.top - 0.5 && b.bottom <= br.bottom + 0.5; }).length : null,
+    viewScrolls: scrolls(v) || side(v), rootScrolls: scrolls(root) || side(root),
+    rowsSide: side(box), bodySide: side(root.querySelector(".pgroups")), bodyScrolls: scrolls(root.querySelector(".pgroups")),
+    pastView: !!(L && !L.hidden) && (rr.bottom > vr.bottom + 0.5 || rr.top < vr.top - 0.5 || rr.right > vr.right + 0.5),
+  };
+})()
+"""
+# PICKS.md "Table rows wholly in sight as it opens" (in a seat | in a seat + bar), and Now's regions there.
+PICKER_SIGHT = {"place": {(1080, 1920, "on"): (9, 8), (1080, 1920, "off"): (14, 13), (1920, 1080, "on"): (7, 6), (1920, 1080, "off"): (11, 9)},
+                "two": {(1080, 1920, "on"): (8, 7), (1080, 1920, "off"): (14, 13), (1920, 1080, "on"): (5, 4), (1920, 1080, "off"): (9, 7)},
+                "six": {(1080, 1920, "on"): (6, 5), (1080, 1920, "off"): (11, 10), (1920, 1080, "on"): (4, 4), (1920, 1080, "off"): (6, 5)}}
+NOW_REGIONS = {(1080, 1920, "on"): (1080, 1006), (1080, 1920, "off"): (1080, 1486), (1920, 1080, "on"): (1140, 811), (1920, 1080, "off"): (1920, 811)}
+PICKER_SIX = ["Laranite", "Titanium", "Agricium", "Beryl", "Gold", "Taranite"]
+PICKER_SIX_DESIGN = ["Laranite", "Beryl", "Quantainium", "Hephaestanite", "Gold", "Taranite"]   # s2-six-refused's four, and two
+LONGEST_SPOT = "stanton-asteroid-mining-bases"           # "Asteroid mining bases in Stanton (51)", the longest Stanton name
+
+
+def _num(s):
+    try:
+        return float(str(s).replace(",", "")) if s not in (None, "") else None
+    except ValueError:
+        return None
+
+
+# Each head's own direction and the value it sorts by (plan §4.6 "How a column sorts"), from the catalog row.
+PICKER_SORTS = {
+    "Ore": (1, lambda r, s: r["ore"]),
+    "Mode": (1, lambda r, s: {"Ship": 0, "ROC": 1, "Hand": 2}.get(r.get("mode"))),
+    "Tier": (-1, lambda r, s: r.get("tier_rank") if r.get("tier") else None),
+    "One rock": (1, lambda r, s: _num(r.get("rock"))),
+    "Likeliest": (1, lambda r, s: _num(r.get("top"))),
+    "Here": (-1, lambda r, s: ((r.get("at") or {}).get(s) or {}).get("share")),
+    "Best price": (-1, lambda r, s: (r.get("sell") or {}).get("value")),
+    "Crafts": (-1, lambda r, s: (r.get("crafts") or {}).get("value")),
+    "Found": (1, lambda r, s: r.get("spots")),
+    "Best refinery": (-1, lambda r, s: (r.get("refine") or {}).get("value")),
+}
+
+
+def picker_sorted(ores, head, d, spot):
+    """The rows in the order a head gives them: by its value in direction `d`, rows with no value after
+    the rest both ways, ties by name A to Z."""
+    f = PICKER_SORTS[head][1]
+    have = [r for r in ores if f(r, spot) is not None]
+    none = sorted([r for r in ores if f(r, spot) is None], key=lambda r: r["ore"])
+    have.sort(key=lambda r: r["ore"])
+    have.sort(key=lambda r: f(r, spot), reverse=d < 0)                 # stable: ties keep the name order
+    return [r["ore"] for r in have + none]
+
+
+def picker_open(ores, spot):
+    """The opening order (PICKS.md S2 "How it opens"; plan §4.6): with a place, its ship ores and then
+    its ROC and hand ores, each by share, the largest first; then every other ore, the rarest tier first
+    and an ore with no tier after those with one; the rows that cannot be picked last; ties by name."""
+    def key(r):
+        if r.get("pickable") is not True:
+            return (3, 0, r["ore"])
+        x = ((r.get("at") or {}).get(spot) or {}) if spot else {}
+        if x:
+            return (0 if r.get("mode") == "Ship" else 1, -x["share"], r["ore"])
+        return (2, -(r["tier_rank"] if r.get("tier") and r.get("tier_rank") is not None else -1), r["ore"])
+    return [r["ore"] for r in sorted(ores, key=key)]
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
+class PickerInTheBrowser(_StreamPage, unittest.TestCase):
+    """The ore table, the place chooser and the desk panel's Picked part (plan T277 §4.6, stage P4b;
+    PICKS.md S2, S3, S5): one service on run_a.log at the arrival at ARC-L4 in the Golem (ARC L4 the
+    place, from the log; no plan, so Mining draws the place's ores and the table opens as a layer from
+    "Ores") with a played stream (in a seat), real pointer clicks, the requests counted by PICKER_HOOK
+    and the browser's network events. The page is reloaded before each test (the table's filters and
+    sort last for a page load), in 1080x1920 with the terminal's band on. EDIT (through the hook's
+    `__more`) only for what the service cannot be brought to here: no place, a `last_seen`, the table in
+    Mining's place with a place known, an older service, another catalog revision."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scene = Scene("run_a.log", until=SCAN_UNTIL, plan=PICK_NO_PLAN, terminal=True, stream=True,
+                          settings={"keepalive_seconds": 2})
+        cls.addClassCleanup(cls.scene.stop)
+        cls.scene.start()
+        cls.edge = Edge(find_edge())
+        cls.addClassCleanup(cls.edge.close)
+        cls.page = cls.edge.new_page("about:blank", before=(GUARD, EDIT, PICKER_HOOK))
+        cls.addClassCleanup(cls.page.close)
+        cls.page.call("Network.enable")
+        cls.net = 0
+        cls.page.call("Page.navigate", {"url": cls.scene.url})
+        if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
+            raise AssertionError("the page drew nothing")
+        cls.speed = 300
+        cls.sight = {}
+        import urllib.request
+        cls.catalog = json.loads(urllib.request.urlopen(cls.scene.url + "api/catalog", timeout=30).read())
+        for r in cls.catalog["ores"]:
+            v = PICKER_PRICES.get(r["ore"])
+            r["sell"] = {"value": v} if v else None
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls.sight:
+            print("\nrows wholly in sight as the table opens (page | PICKS.md), in a seat / + bar:")
+            for (case, frame), got in sorted(cls.sight.items()):
+                print("  %-6s %-16s %s | %s" % (case, frame, tuple(got), PICKER_SIGHT[case][tuple(int(x) if x.isdigit() else x for x in frame.replace("x", " ").split())]))
+
+    def setUp(self):
+        p = self.page
+        p.js("window.__more = null; window.__frozen = null")
+        p.js("window.scdash.post('/api/view/live', {})")
+        p.js("window.scdash.post('/api/picks/ores', {ores: []})")
+        p.js("window.scdash.post('/api/picks/place', {spot: null})")
+        p.call("Page.bringToFront")
+        self.shape(1080, 1920, "on")
+        p.call("Page.reload")
+        time.sleep(0.5)
+        self.assertTrue(p.wait("document.getElementById('view-host') && !document.getElementById('view-wait') && !!window.__pk", 20))
+        p.js("window.__pk.catEdit = %s" % PICKER_SELL)
+        self.msg()
+        self.until("document.getElementById('view-host').className === 'v v--mining'", "Mining")
+        self.nets()
+
+    # --- helpers
+    def msg(self):
+        """A new message (in a seat at a speed no other call used), drawn."""
+        type(self).speed += 1
+        self.seat_until(self.speed)
+
+    def js(self, expr):
+        return self.page.js(expr)
+
+    def read(self):
+        return self.js(PICKER_READ)
+
+    def nets(self):
+        """The GETs of /api/catalog the browser sent so far (network events), since the class began."""
+        self.page.pump(0.3)
+        type(self).net += len([e for e in self.page.take_events("Network.requestWillBeSent")
+                               if e["params"]["request"]["url"].endswith("/api/catalog")])
+        self.page.events = [e for e in self.page.events if not str(e.get("method", "")).startswith("Network.")]
+        return self.net
+
+    def posts(self, clear=False):
+        out = self.js("window.__pk.posts")
+        if clear:
+            self.js("window.__pk.posts = []")
+        return out
+
+    def click_words(self, scope, sel, words):
+        s = self.js("window.__tag(%s, %s, %s)" % (json.dumps(scope), json.dumps(sel), json.dumps(words)))
+        self.assertTrue(s, "no %s %r in %s: %s" % (sel, words, scope, self.read()))
+        self.page.click(s)
+        time.sleep(0.15)
+
+    def open_table(self):
+        """The layer from Mining's "Ores", its rows drawn."""
+        self.page.click("#view-host .act__tools .pbtn--sm")
+        self.until("!document.getElementById('layer').hidden && !!document.querySelector('#layer .otab__rows .orow')", "the table")
+        time.sleep(SETTLE)
+
+    def back(self):
+        self.click_words("#layer", "button", "Back")
+        time.sleep(SETTLE)
+
+    def tick(self, ore, root="#layer"):
+        sel = '%s .orow[data-id="%s"] .tick' % (root, ore)
+        self.js("document.querySelector(%s).scrollIntoView({block: 'nearest'})" % json.dumps(sel))
+        time.sleep(0.1)
+        self.page.click(sel)
+        time.sleep(0.15)
+
+    def edit(self, fn, expr, what):
+        self.js("window.__more = %s" % fn)
+        self.msg()
+        self.until(expr, what, 10)
+
+    def picks_of(self):
+        return self.js("JSON.parse(window.__last).board.picks")
+
+    def panel(self, on=True):
+        self.page.click("#sw-more")
+        self.assertTrue(self.page.wait("document.getElementById('panel').hidden === %s" % json.dumps(not on), 5))
+        time.sleep(0.2)
+
+    # --- NP-R48: the catalog's requests
+    def test_the_catalog_is_fetched_when_a_home_shows_and_after_another_revision(self):
+        self.msg()
+        self.msg()
+        self.assertEqual(self.js("window.__pk.cat"), 0, "a GET with no home on screen")
+        n0 = self.nets()
+        self.open_table()
+        self.assertEqual(self.nets() - n0, 1, "one GET as the table first shows")
+        self.back()
+        self.open_table()
+        self.msg()
+        self.assertEqual(self.nets() - n0, 1, "no second GET for the same revision")
+        # another revision while the table is closed: none until it opens again
+        self.back()
+        self.js("window.__fake = 'aaaaaaaaaaaa'; window.__pk.catEdit = ((f) => (a) => { a = f(a); a.rev = window.__fake; return a; })(window.__pk.catEdit)")
+        self.edit("(p) => { p.board.picks.catalog_rev = window.__fake; return p; }",
+                  "JSON.parse(window.__last).board.picks.catalog_rev === 'aaaaaaaaaaaa'", "another revision")
+        self.msg()
+        self.assertEqual(self.nets() - n0, 1, "a GET while no home is on screen")
+        self.open_table()
+        self.assertEqual(self.nets() - n0, 2, "one GET when the table next opens")
+        # another revision while it is on screen: at once
+        self.js("window.__fake = 'bbbbbbbbbbbb'")
+        self.msg()
+        self.until("window.__pk.cat === 3", "a GET at once")
+        self.assertEqual(self.nets() - n0, 3)
+        # a failure: no GET by itself after it, one on Try again
+        self.js("window.__pk.fail = {status: 503, body: {ok: false, error: 'the catalog is not built yet'}}; window.__fake = 'cccccccccccc'")
+        self.msg()
+        self.until("!!document.querySelector('#layer .vfail')", "the failure")
+        for _ in range(3):
+            self.msg()
+        self.assertEqual(self.js("window.__pk.cat"), 4, "a GET after a failure before Try again")
+        self.js("window.__pk.fail = null")
+        self.click_words("#layer", "button", "Try again")
+        self.until("window.__pk.cat === 5 && !!document.querySelector('#layer .otab__rows .orow')", "Try again's GET")
+
+    # --- NP-R42: loading and error, in each home and in the chooser
+    def assert_state(self, what, loading):
+        r = self.read()
+        if loading:
+            self.assertEqual(r["state"], "Loading the ore table…", "%s: %s" % (what, r))
+        else:
+            self.assertTrue(self.js("!!document.querySelector('%s .vfail')" % ("#layer" if r["layer"] else "#view-host")), "%s: %s" % (what, r))
+            self.assertIn("the catalog is not built yet", r["state"] or "", "%s: %s" % (what, r))
+        self.assertEqual((r["filters"], r["count"], r["heads"], r["send"], r["rows"]), (0, None, [], None, []), "%s: %s" % (what, r))
+        self.assertEqual(r["back"], r["layer"], "%s: Back only in a layer: %s" % (what, r))
+
+    def test_loading_and_a_failure_show_the_frame_and_one_line(self):
+        self.js("window.__pk.hold = true")
+        self.page.click("#view-host .act__tools .pbtn--sm")
+        self.until("!document.getElementById('layer').hidden", "the layer")
+        self.assert_state("the layer, loading", True)
+        self.js("window.__pk.hold = false; window.__pk.release()")
+        self.until("!!document.querySelector('#layer .otab__rows .orow')", "the rows")
+        # the chooser, while a new revision loads and then fails
+        time.sleep(SETTLE)
+        self.click_words("#layer", "button", "Pick a place")
+        self.until("!!document.querySelector('#layer .places .spot')", "the chooser")
+        self.js("window.__pk.hold = true; window.__pk.catEdit = ((f) => (a) => { a = f(a); a.rev = 'dddddddddddd'; return a; })(window.__pk.catEdit)")
+        self.edit("(p) => { p.board.picks.catalog_rev = 'dddddddddddd'; return p; }", "!!document.querySelector('#layer .otab__state')", "the chooser loading")
+        self.assert_state("the chooser, loading", True)
+        self.assertEqual(self.js("document.querySelectorAll('#layer .seg__n, #layer .spot').length"), 0, "no system count while loading")
+        self.js("window.__pk.fail = {status: 503, body: {ok: false, error: 'the catalog is not built yet'}}; window.__pk.release()")
+        self.until("!!document.querySelector('#layer .vfail')", "the chooser's failure")
+        self.assert_state("the chooser, failed", False)
+        n = self.js("window.__pk.cat")
+        self.js("window.__pk.fail = null; window.__pk.hold = false")
+        self.click_words("#layer", "button", "Try again")
+        self.until("window.__pk.cat === %d && !!document.querySelector('#layer .places .spot')" % (n + 1), "the chooser again")
+        # the table in Mining's place (a fresh page load: no catalog held), held back and then failing
+        self.page.call("Page.reload")
+        self.assertTrue(self.page.wait("!!window.__pk && !!document.getElementById('view-host')", 20))
+        self.js("window.__pk.hold = true")
+        self.edit("(p) => { p.board.picks.showing = null; return p; }", "!!document.querySelector('#view-host .otab__state')", "the home in Mining's place")
+        self.assert_state("Mining's place, loading", True)
+        self.js("window.__pk.fail = {status: 503, body: {ok: false, error: 'the catalog is not built yet'}}; window.__pk.release()")
+        self.until("!!document.querySelector('#view-host .vfail')", "its failure")
+        self.assert_state("Mining's place, failed", False)
+
+    # --- NP-R17: nothing picked, no plan, no place: the table in Mining's place, never an empty block
+    def test_mining_with_nothing_to_show_draws_the_table(self):
+        scene = Scene("run_a.log", until="2026-11-26T23:20:00.000Z", plan=PICK_NO_PLAN, terminal=True, stream=True,
+                      settings={"keepalive_seconds": 2}).start()
+        page = None
+        try:
+            page = self.edge.new_page(scene.url, before=(GUARD, EDIT, PICKER_HOOK))
+            self.assertTrue(page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20))
+            scene.stream.seat(speed=201.0, power=_power_all())
+            page.call("Page.bringToFront")
+            a = page.js("window.scdash.post('/api/view', {view: 'mining'})")
+            self.assertTrue(a and a.get("ok"), a)
+            self.assertTrue(page.wait("document.getElementById('view-host').className.includes('v--mining')"
+                                      " && !!document.querySelector('#view-host .otab .otab__rows .orow')", 20),
+                            page.js("document.getElementById('view-host').textContent.slice(0, 300)"))
+            r = page.js(PICKER_READ)
+            self.assertFalse(r["layer"])
+            self.assertEqual(len(r["rows"]), 39, r)
+            self.assertFalse(r["back"], "no Back in Mining's place")
+            self.assertIn("Place not known", r["place"], r)
+            self.assertNotIn("No ores to show", page.js("document.getElementById('view-host').textContent"))
+            self.assertEqual(page.js("JSON.parse(window.__last).board.picks.showing"), None, "the service's own state")
+            self.assertEqual(page.js(SMALL_TYPE), [])
+        finally:
+            if page is not None:
+                page.close()
+            scene.stop()
+            self.page.call("Page.bringToFront")
+
+    # --- NP-R18, R49: the draft
+    def test_the_draft_is_page_state_until_one_send(self):
+        self.open_table()
+        r = self.read()
+        self.assertEqual((r["send"]["words"], r["send"]["off"]), ("Show ores", True), "nothing ticked: %s" % r)
+        self.assertIn("Tick up to six ores", r["first"] or "", r)
+        self.posts(clear=True)
+        a, b = r["rows"][0], r["rows"][2]
+        self.tick(a)
+        self.tick(b)
+        self.click_words('#layer .orow[data-id="%s"]' % a, ".seg__b", "600")
+        r = self.read()
+        self.assertEqual(r["ticked"], [a, b] if r["rows"].index(a) < r["rows"].index(b) else [b, a], r)
+        self.assertEqual(r["count"], "2 of 6 picked", r)
+        self.assertEqual(r["send"]["words"], "Show 2 ores", r)
+        self.assertIsNone(r["first"], "the first-time line goes once a row is ticked")
+        self.assertEqual(self.posts(), [], "a tick or a quality sends nothing")
+        # the request's answer alone changes nothing: the message carrying it does
+        self.js("window.__frozen = window.__last")
+        self.page.click("#layer .otab__send")
+        self.until("window.__pk.posts.length === 1", "one request")
+        self.page.click("#layer .otab__send")                      # a second click in the busy span
+        time.sleep(1.0)
+        self.assertEqual(self.posts(), [{"path": "/api/picks/ores", "body": {"ores": [{"ore": a, "min_quality": 600}, {"ore": b, "min_quality": None}]}}])
+        r = self.read()
+        self.assertTrue(r["layer"] and r["ticked"] == [a, b], "the answer alone closed nothing: %s" % r)
+        self.assertEqual(r["send"]["words"], "Showing 2 ores…", r)
+        self.js("window.__frozen = null")
+        self.msg()
+        self.until("document.getElementById('layer').hidden && Array.from(document.querySelectorAll('#view-host .ores__cards .ore__name'))"
+                   ".map((n) => n.textContent).join('|') === %s" % json.dumps(a + "|" + b), "the cards")
+        # the draft starts from the message's picks; a picked row shows LOWEST with the payload's steps
+        self.open_table()
+        r = self.read()
+        self.assertEqual(r["ticked"], [a, b], r)
+        q = self.js("Array.from(document.querySelectorAll('#layer .orow[data-id=\"%s\"] .orow__q .seg__b')).map((l) => [l.textContent, l.querySelector('input').checked])" % a)
+        self.assertEqual([w for w, _ in q], ["Any"] + [str(s) for s in self.picks_of()["quality_steps"]])
+        self.assertEqual([w for w, c in q if c], ["600"])
+
+    def test_a_seventh_tick_is_refused_in_place(self):
+        self.post_ores(PICKER_SIX)
+        self.open_table()
+        self.posts(clear=True)
+        other = [x for x in self.read()["rows"] if x not in PICKER_SIX][0]
+        self.tick(other)
+        r = self.read()
+        self.assertEqual((r["refused"], r["count"]), ([other], "6 of 6 picked"), r)
+        self.assertEqual(sorted(r["ticked"]), sorted(PICKER_SIX), "the draft still has six")
+        self.assertEqual(r["refuse"], "Six at most: untick one to pick %s." % other, r)
+        warn = self.js("getComputedStyle(document.querySelector('#layer .tick--refused')).borderTopColor")
+        self.assertEqual(self.js("getComputedStyle(document.querySelector('#layer .otab__count')).color"), warn)
+        self.assertEqual(self.posts(), [])
+        self.tick(PICKER_SIX[0])                                       # the draft changes: the mark goes
+        r = self.read()
+        self.assertEqual((r["refused"], r["refuse"], r["count"]), ([], None, "5 of 6 picked"), r)
+        self.assertNotEqual(self.js("getComputedStyle(document.querySelector('#layer .otab__count')).color"), warn)
+
+    def post_ores(self, names, q=600):
+        a = self.js("window.scdash.post('/api/picks/ores', %s)" % json.dumps({"ores": [{"ore": n, "min_quality": q if i == 0 else None} for i, n in enumerate(names)]}))
+        self.assertTrue(a and a.get("ok"), a)
+        self.msg()
+        self.until("JSON.parse(window.__last).board.picks.ores.length === %d" % len(names), "the picks")
+
+    def test_a_refusal_keeps_the_draft_and_back_drops_it(self):
+        self.open_table()
+        rows = self.read()["rows"]
+        self.tick(rows[0])
+        self.tick(rows[1])
+        # the service refuses the list (a page hook sends the first ore twice): the toast, the draft kept
+        self.js("window.__pk.reqEdit = (u, b) => { b.ores.push(b.ores[0]); return b; }")
+        self.page.click("#layer .otab__send")
+        self.until("!document.getElementById('toast').hidden", "the toast")
+        self.assertTrue(self.js("document.getElementById('toast').textContent").startswith("Not taken: "))
+        time.sleep(SETTLE)
+        r = self.read()
+        self.assertTrue(r["layer"] and r["ticked"] == rows[:2] and r["count"] == "2 of 6 picked", r)
+        self.assertEqual(self.picks_of()["ores"], [], "nothing changed on the service")
+        self.js("window.__pk.reqEdit = null")
+        # the filters and a sort, then Back: the draft goes, the filters and the sort stay
+        self.click_words("#layer .otab__bar", ".seg__b", "Ship")
+        self.click_words("#layer .otab__cols", "button.colh", "Ore")
+        time.sleep(SETTLE)
+        self.back()
+        self.assertTrue(self.js("document.getElementById('layer').hidden"))
+        self.open_table()
+        r = self.read()
+        self.assertEqual(r["ticked"], [], "Back dropped the draft")
+        self.assertEqual(r["filterOn"], ["All", "Ship"], r)
+        self.assertEqual(r["sorted"], [["Ore", "ascending"]], r)
+        # gone after a reload
+        self.page.call("Page.reload")
+        self.assertTrue(self.page.wait("!!window.__pk && !!document.querySelector('#view-host .act__tools .pbtn--sm')", 20))
+        self.js("window.__pk.catEdit = %s" % PICKER_SELL)
+        self.open_table()
+        r = self.read()
+        self.assertEqual((r["filterOn"], r["sorted"]), (["All", "All"], [["Here", "descending"]]), r)
+
+    def test_a_draft_survives_messages_and_a_change_of_view_under_the_layer(self):
+        self.posts(clear=True)
+        self.open_table()
+        rows = self.read()["rows"]
+        self.tick(rows[1])
+        self.tick(rows[3])
+        self.js("(() => { const b = document.querySelector('#layer .otab__rows'); b.scrollTop = 150; window.__row = b.querySelector('.orow'); })()")
+        for _ in range(10):
+            self.msg()
+        self.a_view("now")
+        self.msg()
+        r = self.read()
+        self.assertTrue(r["layer"], "the layer stays over the new view")
+        self.assertEqual((r["ticked"], r["count"]), ([rows[1], rows[3]], "2 of 6 picked"), r)
+        self.assertEqual(r["scroll"], 150, "the scroll is not reset")
+        self.assertTrue(self.js("window.__row === document.querySelector('#layer .otab__rows .orow')"), "the rows were rebuilt")
+        self.assertEqual(self.posts(), [{"path": "/api/view", "body": {"view": "now"}}], "the layer sent nothing; the test's own hand pick only")
+
+    def a_view(self, name):
+        a = self.js("window.scdash.post('/api/view', %s)" % json.dumps({"view": name}))
+        self.assertTrue(a and a.get("ok"), a)
+        self.until("document.getElementById('view-host').classList.contains('v--%s') && JSON.parse(window.__last).board.view.name === %s"
+                   % (name, json.dumps(name)), "the %s view" % name)
+
+    def test_an_untouched_draft_follows_the_picks(self):
+        """Seen in the captures (T392-A): the table in Mining's place started an empty draft; picks made
+        elsewhere then turned Mining to the cards, and the layer opened on that stale empty draft ("0 of 6
+        picked" with two picked). A draft the user has not changed is the message's picks."""
+        self.edit("(p) => { p.board.picks.showing = null; return p; }", "!!document.querySelector('#view-host .otab__rows .orow')", "in place")
+        self.assertEqual(self.read()["ticked"], [])
+        self.js("window.__more = null")
+        self.post_ores(["Laranite", "Titanium"])
+        self.until("!!document.querySelector('#view-host .ores__cards .ore')", "the cards")
+        self.open_table()
+        r = self.read()
+        self.assertEqual((sorted(r["ticked"]), r["count"]), (["Laranite", "Titanium"], "2 of 6 picked"), r)
+        # on screen and untouched, it follows a change made elsewhere; touched, it stays the user's
+        self.post_ores(["Laranite"])
+        self.until("document.querySelector('#layer .otab__count').textContent === '1 of 6 picked'", "followed")
+        self.tick("Titanium")
+        self.post_ores(["Beryl"])
+        time.sleep(0.5)
+        self.assertEqual(sorted(self.read()["ticked"]), ["Laranite", "Titanium"], "a touched draft survives the message")
+
+    # --- review P4b (READY AFTER FIXES): each with a test seen to fail first
+    def checked_system(self):
+        return self.js("(Array.from(document.querySelectorAll('#layer .places__bar .seg__b')).find((b) => b.querySelector('input').checked) || {}).textContent || null")
+
+    def test_the_chooser_opens_on_the_place_s_system_each_time(self):
+        self.open_table()
+        self.click_words("#layer", "button", "Pick a place")
+        self.until("!!document.querySelector('#layer .places .spot')", "the chooser")
+        self.assertEqual(self.checked_system(), "Stanton36")
+        self.click_words("#layer .places__bar", ".seg__b", "Pyro38")
+        self.assertEqual(self.checked_system(), "Pyro38")
+        self.back()                                       # chose a system, picked nothing
+        self.click_words("#layer", "button", "Pick a place")
+        self.until("!!document.querySelector('#layer .places .spot')", "the chooser again")
+        self.assertEqual(self.checked_system(), "Stanton36", "opens on ARC L4's system, not the last one chosen")
+
+    def test_a_tick_on_rows_just_redrawn_is_not_taken(self):
+        """A tick redraws the rows: a second click at the same point within MOVED_MS is not taken
+        (notTaken(), PLAN §7 items 7 and 13); once they held still it is. One ore is picked first, so no
+        first-time line goes with the first tick and the tick stays under the pointer (checked)."""
+        self.post_ores(["Laranite"])
+        self.open_table()
+        rows = self.read()["rows"]
+        k = [i for i, x in enumerate(rows) if x != "Laranite"][1]
+        sel = '#layer .otab__rows > .orow:nth-child(%d) .tick' % (k + 1)
+        x, y = self.page.center(sel)
+
+        def at():
+            for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
+                self.page.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left",
+                                                            "buttons": 1 if kind == "mousePressed" else 0, "clickCount": 1})
+        at()
+        at()                                              # at once, at the same point: the rows were just redrawn
+        time.sleep(SETTLE)
+        self.assertEqual(self.page.center(sel), [x, y], "the tick moved: the test proves nothing")
+        self.assertEqual(sorted(self.read()["ticked"]), sorted(["Laranite", rows[k]]), "the second click on rows just redrawn was taken")
+        at()                                              # once they held still: taken
+        time.sleep(0.2)
+        self.assertEqual(self.read()["ticked"], ["Laranite"], "the same click once the rows held still")
+
+    def test_an_unchanged_list_sent_again_closes_only_on_a_message(self):
+        self.post_ores(["Laranite"])
+        self.open_table()
+        self.posts(clear=True)
+        self.js("window.__pk.hush = true")
+        self.page.click("#layer .otab__send")
+        self.until("window.__pk.posts.length === 1", "the request")
+        time.sleep(1.0)
+        self.assertEqual(self.posts(), [{"path": "/api/picks/ores", "body": {"ores": [{"ore": "Laranite", "min_quality": 600}]}}])
+        self.assertTrue(self.read()["layer"], "closed on the request's answer alone")
+        self.js("window.__pk.hush = false")
+        self.msg()
+        self.until("document.getElementById('layer').hidden", "closed by the message")
+
+    def test_use_in_the_chooser_closes_it_once_the_message_carries_the_pick(self):
+        self.edit("(p) => { p.board.picks.place = null; p.board.picks.last_seen = {spot: 'lyria', text: 'Last seen: Lyria, Nov 30, 7:56 AM'}; return p; }",
+                  "JSON.parse(window.__last).board.picks.place === null", "a last-seen place")
+        self.open_table()
+        self.click_words("#layer", "button", "Pick a place")
+        self.until("!!document.querySelector('#layer .places .suggest')", "the chooser with the suggestion")
+        time.sleep(SETTLE)
+        self.js("window.__pk.hush = true")
+        self.click_words("#layer .suggest", "button", "Use")
+        self.until("window.__pk.posts.some((p) => p.path === '/api/picks/place')", "Use's request")
+        time.sleep(0.6)
+        self.assertTrue(self.read()["places"], "closed on the answer alone")
+        self.js("window.__more = null; window.__pk.hush = false")
+        self.msg()
+        self.until("!document.querySelector('#layer .places') && !!document.querySelector('#layer .otab__rows .orow')", "back to the table")
+        self.assertIn("Lyria", self.read()["place"])
+
+    def test_a_sort_on_here_goes_with_the_place(self):
+        self.open_table()
+        self.click_words("#layer .otab__cols", "button.colh", "Likeliest")
+        self.click_words("#layer .otab__cols", "button.colh", "Here")
+        time.sleep(SETTLE)
+        self.assertEqual(self.read()["sorted"], [["Here", "descending"]])
+        self.edit("(p) => { p.board.picks.place = null; p.board.picks.last_seen = null; return p; }",
+                  "JSON.parse(window.__last).board.picks.place === null", "no place")
+        time.sleep(SETTLE)
+        r = self.read()
+        self.assertEqual(r["sorted"], [["Tier", "descending"]], r)
+        self.assertEqual(r["rows"], picker_open(self.catalog["ores"], None))
+
+    # --- NP-R38, R47: the opening order, the filters, the sort, the component
+    def test_the_opening_order_with_a_place_and_without(self):
+        ores = self.catalog["ores"]
+        self.open_table()
+        r = self.read()
+        self.assertEqual(r["rows"], picker_open(ores, "arc-l4-field"), "ARC L4 from the log")
+        self.assertEqual(r["sorted"], [["Here", "descending"]])
+        self.assertIn("ARC L4", r["place"])
+        self.back()
+        # a place picked by hand (the design's own example, Lyria)
+        self.post_place("lyria")
+        self.open_table()
+        r = self.read()
+        self.assertEqual(r["rows"], picker_open(ores, "lyria"), "Lyria")
+        self.assertEqual(r["rows"][:3], [x for x in picker_open(ores, "lyria") if (self.ore(x).get("at") or {}).get("lyria")][:3])
+        self.back()
+        # no place: Here cannot be chosen, its column is empty, the head marks Tier
+        self.edit("(p) => { p.board.picks.place = null; p.board.picks.last_seen = null; return p; }",
+                  "JSON.parse(window.__last).board.picks.place === null", "no place")
+        self.open_table()
+        r = self.read()
+        self.assertEqual(r["rows"], picker_open(ores, None), "no place")
+        self.assertEqual(r["sorted"], [["Tier", "descending"]])
+        self.assertTrue(r["hereOff"] and r["hereFilterOff"], r)
+        self.assertEqual(r["hereCells"], 0)
+        self.assertIn("Place not known", r["place"])
+
+    def ore(self, name):
+        return [r for r in self.catalog["ores"] if r["ore"] == name][0]
+
+    def post_place(self, spot):
+        a = self.js("window.scdash.post('/api/picks/place', %s)" % json.dumps({"spot": spot}))
+        self.assertTrue(a and a.get("ok"), a)
+        self.msg()
+        self.until("(JSON.parse(window.__last).board.picks.place || {}).spot === %s" % json.dumps(spot), "the place %s" % spot)
+
+    def test_a_ticked_row_is_shown_under_every_filter(self):
+        ores = self.catalog["ores"]
+        here = {r["ore"] for r in ores if (r.get("at") or {}).get("arc-l4-field")}
+        hand = [r["ore"] for r in ores if r.get("mode") == "Hand" and r["ore"] not in here][0]
+        self.open_table()
+        self.tick(hand)
+        for f, keep in (("Here", lambda r: r["ore"] in here), ("Ship", lambda r: r.get("mode") == "Ship"),
+                        ("ROC", lambda r: r.get("mode") == "ROC")):
+            self.click_words("#layer .otab__bar", ".seg__b", f)
+            time.sleep(SETTLE)
+            rows = self.read()["rows"]
+            self.assertIn(hand, rows, "%s hides the ticked row" % f)
+            self.assertEqual(sorted(rows), sorted({r["ore"] for r in ores if keep(r)} | {hand}), f)
+            if f == "Here":
+                self.click_words("#layer .otab__bar .seg:first-child", ".seg__b", "All")
+        self.assertEqual(self.read()["count"], "1 of 6 picked")
+
+    def test_each_column_sorts_both_ways_with_empty_values_last(self):
+        self.shape(1920, 1080, "off")                    # from a region of 1700 px every column is on line 1
+        self.open_table()
+        heads = self.read()["heads"]
+        self.assertEqual(sorted(heads), sorted(PICKER_SORTS), heads)
+        for head in heads:
+            d = PICKER_SORTS[head][0]
+            for n, want in ((1, d), (2, -d)):
+                self.click_words("#layer .otab__cols", "button.colh", head)
+                time.sleep(SETTLE)
+                r = self.read()
+                self.assertEqual(r["sorted"], [[head, "ascending" if want > 0 else "descending"]], (head, n))
+                self.assertEqual(r["rows"], picker_sorted(self.catalog["ores"], head, want, "arc-l4-field"), "%s, click %d" % (head, n))
+
+    def test_the_component_draws_from_a_column_list(self):
+        got = self.js(r"""(() => {
+          const spec = { columns: [
+              { key: "a", head: "Alpha", dir: 1, from: 0, hcls: "", ccls: "x", sort: (r) => r.a, cell: (r) => r.a },
+              { key: "b", head: "Beta", dir: -1, from: 0, hcls: "", ccls: "y", sort: (r) => r.b, cell: (r) => String(r.b) } ],
+            id: (r) => r.a, name: (r) => r.a, can: (r) => r.b > 1, open: (rows) => rows.slice().reverse(), marked: () => "b" };
+          const n = window.scdash.otab(spec, [{ a: "one", b: 1 }, { a: "two", b: 2 }, { a: "three", b: 3 }], {});
+          return { heads: Array.from(n.querySelectorAll(".otab__cols .colh")).map((b) => [b.textContent, b.getAttribute("aria-sort")]),
+                   rows: Array.from(n.querySelectorAll(".orow")).map((r) => [r.dataset.id, Array.from(r.querySelectorAll(".x, .y")).map((c) => c.textContent),
+                                                                     r.querySelector(".tick input").disabled]) };
+        })()""")
+        self.assertEqual(got["heads"], [["Alpha", None], ["Beta", "descending"]])
+        self.assertEqual(got["rows"], [["three", ["three", "3"], False], ["two", ["two", "2"], False], ["one", ["one", "1"], True]])
+
+    # --- NP-R33: no crafts column with crafts null in every row; no price table: the line, the column kept
+    def test_no_crafts_and_no_price_table(self):
+        self.js("window.__pk.catEdit = (a) => { a.prices_from = null; for (const r of a.ores) { r.crafts = null; r.sell = null; } return a; }")
+        for w, h, term in PICK_FRAMES:
+            self.shape(w, h, term)
+            self.open_table()
+            r = self.read()
+            self.assertNotIn("Crafts", r["heads"], (w, h))
+            self.assertEqual(r["crafts"], 0)
+            self.assertIn("Best price", r["heads"])
+            self.assertEqual(r["why"], "Best price: no price table on this PC yet.")
+            self.back()
+
+    # --- NP-R20, R32: the place
+    def test_a_place_is_picked_and_cleared_through_the_messages(self):
+        self.open_table()
+        self.click_words("#layer", "button", "Pick a place")
+        self.until("!!document.querySelector('#layer .places .spot')", "the chooser")
+        time.sleep(SETTLE)
+        heads = self.js("Array.from(document.querySelectorAll('#layer .pgroup__h')).map((n) => n.textContent)")
+        self.assertEqual(heads[-1], "Belts and bases")
+        self.assertEqual(heads, [g["body"] or "Belts and bases" for g in self.catalog["places"][0]["groups"]], "the catalog's order")
+        self.posts(clear=True)
+        self.js("window.__frozen = window.__last")
+        self.js("document.querySelectorAll('#layer .spot').forEach((b) => { if (b.querySelector('b').textContent === 'Lyria') b.dataset.t = 'lyria'; })")
+        self.page.click("#layer .spot[data-t=lyria]")
+        self.until("window.__pk.posts.length === 1", "the request")
+        time.sleep(1.0)
+        self.assertEqual(self.posts(), [{"path": "/api/picks/place", "body": {"spot": "lyria"}}])
+        self.assertEqual(self.js("Array.from(document.querySelectorAll('#layer .spot')).find((b) => b.querySelector('b').textContent === 'Lyria').getAttribute('aria-pressed')"), "false",
+                         "not shown as picked on the answer alone")
+        self.js("window.__frozen = null")
+        self.msg()
+        self.until("!document.querySelector('#layer .places') && !!document.querySelector('#layer .otab')", "back to the table")
+        r = self.read()
+        self.assertIn("Lyria", r["place"])
+        self.assertIn("picked by hand", r["place"])
+        self.posts(clear=True)
+        self.click_words("#layer .otab__top", "button", "Clear")
+        self.until("window.__pk.posts.length === 1", "the clear")
+        self.assertEqual(self.posts(), [{"path": "/api/picks/place", "body": {"spot": None}}])
+        self.msg()
+        self.until("document.querySelector('#layer .otab__place').textContent.includes('from the log')", "the log's place again")
+        # a 503 from the service is said in the toast, and nothing changes
+        self.click_words("#layer", "button", "Pick a place")
+        self.until("!!document.querySelector('#layer .places .spot')", "the chooser")
+        time.sleep(SETTLE)
+        self.js("window.__pk.reqFail = {status: 503, body: {ok: false, error: 'still reading the log'}}")
+        self.js("document.querySelectorAll('#layer .spot').forEach((b) => { if (b.querySelector('b').textContent === 'Lyria') b.dataset.t = 'lyria2'; })")
+        self.page.click("#layer .spot[data-t=lyria2]")
+        self.until("!document.getElementById('toast').hidden", "the toast")
+        self.assertIn("busy reading the game log", self.js("document.getElementById('toast').textContent"))
+        self.assertEqual(self.picks_of()["place"]["from"], "log")
+
+    def test_the_suggestion_only_while_no_place_is_known(self):
+        self.open_table()
+        self.assertIsNone(self.read()["suggest"], "a place is known")
+        self.back()
+        self.edit("(p) => { p.board.picks.place = null; p.board.picks.last_seen = {spot: 'lyria', text: 'Last seen: Lyria, Nov 30, 7:56 AM'}; return p; }",
+                  "JSON.parse(window.__last).board.picks.place === null", "a last-seen place")
+        self.open_table()
+        self.assertEqual(self.read()["suggest"].replace("Use", "").strip(), "Last seen: Lyria, Nov 30, 7:56 AM")
+        self.posts(clear=True)
+        self.click_words("#layer .suggest", "button", "Use")
+        self.until("window.__pk.posts.length === 1", "Use")
+        self.assertEqual(self.posts(), [{"path": "/api/picks/place", "body": {"spot": "lyria"}}])
+        self.js("window.__more = null")
+        self.msg()
+        self.until("(JSON.parse(window.__last).board.picks.place || {}).from === 'pick'", "the pick")
+        self.assertIsNone(self.read()["suggest"])
+        self.edit("(p) => { p.board.picks.place = null; p.board.picks.last_seen = null; return p; }",
+                  "JSON.parse(window.__last).board.picks.place === null", "no place and none last seen")
+        self.assertIsNone(self.read()["suggest"])
+
+    def test_the_chooser_draws_the_catalog_s_order_and_sorts_nothing(self):
+        spot = lambda k, n: {"spot": k, "name": n, "kind": "field", "ores": "Iron"}
+        self.js("window.__pk.catEdit = (a) => { a.places = %s; return a; }" % json.dumps([
+            {"system": "Zulu", "groups": [{"body": "Yankee", "spots": [spot("y2", "Yb"), spot("y1", "Ya")]},
+                                          {"body": "Alpha", "spots": [spot("a1", "Aa")]},
+                                          {"body": "Mike", "spots": [spot("m1", "Ma")]},
+                                          {"body": None, "spots": [spot("n1", "Na"), spot("n0", "Nb")]}]},
+            {"system": "Bravo", "groups": [{"body": None, "spots": [spot("b1", "Ba")]}]}]))
+        self.open_table()
+        self.click_words("#layer", "button", "Pick a place")
+        self.until("!!document.querySelector('#layer .places .spot')", "the chooser")
+        got = self.js("({sys: Array.from(document.querySelectorAll('#layer .places__bar .seg__b')).map((b) => b.textContent),"
+                      " heads: Array.from(document.querySelectorAll('#layer .pgroup__h')).map((n) => n.textContent),"
+                      " spots: Array.from(document.querySelectorAll('#layer .spot b')).map((n) => n.textContent)})")
+        self.assertEqual(got, {"sys": ["Zulu6", "Bravo1"], "heads": ["Yankee", "Alpha", "Mike", "Belts and bases"],
+                               "spots": ["Yb", "Ya", "Aa", "Ma", "Na", "Nb"]})
+
+    # --- S5: the desk panel's Picked part
+    PANEL_READ = r"""
+(() => {
+  const p = document.getElementById("panel-picked"), drawn = (n) => !!n && n.getClientRects().length > 0;
+  const pr = document.getElementById("panel").getBoundingClientRect();
+  const dds = Array.from(p.querySelectorAll(".ppick__grp dd"));
+  return { shown: drawn(p), groups: Array.from(p.querySelectorAll(".ppick__grp")).map((g) => [g.querySelector("dt").textContent, g.querySelector("dd").textContent]),
+           bold: (p.querySelector(".ppick__grp:nth-child(2) dd b") || {}).textContent || null,
+           buttons: Array.from(p.querySelectorAll(".ppick__do button")).filter(drawn).map((b) => [b.textContent.trim(), b.disabled]),
+           busy: drawn(p.querySelector(".ppick__busy")) ? p.querySelector(".ppick__busy").textContent : null,
+           inside: pr.left >= -0.5 && pr.top >= -0.5 && pr.right <= innerWidth + 0.5 && pr.bottom <= innerHeight + 0.5,
+           past: dds.filter((d) => { const b = d.getBoundingClientRect(), q = d.closest(".ppick__list").getBoundingClientRect(); return b.right > q.right + 0.5 || b.left < q.left - 0.5 || b.bottom > pr.bottom + 0.5; }).length };
+})()
+"""
+
+    def test_the_desk_panel_s_picked_part(self):
+        # nothing picked, the place from the log
+        self.panel()
+        r = self.js(self.PANEL_READ)
+        self.assertEqual(r["groups"], [["Ores", "Nothing picked"], ["Place", "ARC L4 · from the log"]], r)
+        self.assertEqual(r["buttons"], [["Pick ores", False]], r)
+        self.assertTrue(r["inside"])
+        self.panel(False)
+        # two ores and a place picked
+        self.post_ores(["Laranite", "Titanium"])
+        self.post_place("lyria")
+        text = self.picks_of()["place"]["text"]
+        self.panel()
+        r = self.js(self.PANEL_READ)
+        self.assertEqual(r["groups"], [["Ores", "Laranite 600+, Titanium"], ["Place", "Lyria · " + text]], r)
+        self.assertEqual(r["bold"], "Lyria")
+        self.assertEqual([b for b, _ in r["buttons"]], ["Ore table", "Clear"], r)
+        # "Ore table" opens the layer and closes the panel
+        self.click_words("#panel-picked", "button", "Ore table")
+        self.until("document.getElementById('panel').hidden && !document.getElementById('layer').hidden", "the layer from the panel")
+        time.sleep(SETTLE)
+        self.back()
+        # six ores with the longest place, in every frame: inside the frame, nothing past its box
+        self.post_ores(PICKER_SIX)
+        self.post_place(LONGEST_SPOT)
+        for w, h, term in PICK_FRAMES:
+            self.shape(w, h, term)
+            self.panel()
+            r = self.js(self.PANEL_READ)
+            self.assertTrue(r["inside"] and r["past"] == 0, (w, h, term, r))
+            self.assertEqual(self.js(SMALL_TYPE), [], (w, h, term))
+            self.panel(False)
+        self.shape(1080, 1920, "on")
+        # "Clear": the ores and then the place (a pick stands), in one busy span, "Clearing…" meanwhile
+        self.panel()
+        self.posts(clear=True)
+        self.js("window.__frozen = window.__last")
+        self.click_words("#panel-picked", "button", "Clear")
+        self.until("window.__pk.posts.length === 2", "two requests")
+        r = self.js(self.PANEL_READ)
+        self.assertEqual(r["busy"], "Clearing…", r)
+        self.assertEqual(self.posts(), [{"path": "/api/picks/ores", "body": {"ores": []}}, {"path": "/api/picks/place", "body": {"spot": None}}])
+        self.js("window.__frozen = null")
+        self.msg()
+        self.until("JSON.parse(window.__last).board.picks.ores.length === 0 && JSON.parse(window.__last).board.picks.place.from === 'log'", "cleared")
+        self.until("document.getElementById('panel-picked').textContent.includes('Nothing picked')", "the part redrawn")
+        self.assertIsNone(self.js(self.PANEL_READ)["busy"])
+        self.panel(False)
+        # the place from the log: only the ores are sent; a refusal of the first sends no second
+        self.post_ores(["Laranite"])
+        self.panel()
+        self.posts(clear=True)
+        self.click_words("#panel-picked", "button", "Clear")
+        self.until("window.__pk.posts.length === 1", "one request")
+        time.sleep(1.0)
+        self.assertEqual(self.posts(), [{"path": "/api/picks/ores", "body": {"ores": []}}])
+        self.panel(False)
+        self.post_ores(["Laranite"])
+        self.post_place("lyria")
+        self.panel()
+        self.posts(clear=True)
+        self.js("window.__pk.reqFail = {status: 400, body: {ok: false, error: 'refused here'}}")
+        self.click_words("#panel-picked", "button", "Clear")
+        self.until("!document.getElementById('toast').hidden", "the toast")
+        time.sleep(1.0)
+        self.assertEqual(len(self.posts()), 1, "a refusal of the first sends no second")
+        self.assertEqual(self.picks_of()["place"]["from"], "pick")
+
+    def test_ore_table_from_the_panel_on_mining_with_the_table_in_place_only_closes_the_panel(self):
+        self.edit("(p) => { p.board.picks.showing = null; return p; }", "!!document.querySelector('#view-host .otab__rows .orow')", "the home in place")
+        self.panel()
+        self.click_words("#panel-picked", "button", "Pick ores")
+        self.until("document.getElementById('panel').hidden", "the panel closed")
+        time.sleep(0.3)
+        self.assertTrue(self.js("document.getElementById('layer').hidden"), "one table on screen at a time")
+
+    # --- older service: no picks block
+    def test_an_older_service_has_no_ores_button_and_no_picked_part(self):
+        self.edit("(p) => { delete p.board.picks; return p; }", "!document.querySelector('#view-host .act__tools .pbtn--sm')", "no picks block")
+        self.assertTrue(self.js("!!document.querySelector('#view-host .ores__cards .ore')"), "Mining as before")
+        self.panel()
+        self.assertFalse(self.js("document.getElementById('panel-picked').getClientRects().length > 0"))
+        self.panel(False)
+
+    # --- NP-R21, R39: the four frames, governing and tightest; the rows in sight as the table opens
+    def fit_ok(self, what, chooser=False, landscape_tight=False):
+        f = self.js(PICKER_FIT)
+        self.assertEqual(self.js(SMALL_TYPE), [], what)
+        self.assertEqual(f["problems"], [], what)
+        self.assertFalse(f["viewScrolls"] or f["rootScrolls"] or f["rowsSide"] or f["bodySide"] or f["pastView"], "%s: %s" % (what, f))
+        if chooser and not landscape_tight:
+            self.assertFalse(f["bodyScrolls"], "%s: the chooser's body scrolls" % what)
+        return f
+
+    def region_to(self, w, h, term, want):
+        """The window `w` wide and as tall as gives a view region `want` px high (the feed's lines follow
+        the window, so a window 86 px taller is not always a region 86 px taller); its region."""
+        self.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
+        for _ in range(6):
+            self.page.size(w, h)
+            time.sleep(0.35)
+            got = self.js(PICKER_FIT)["region"]
+            if got[1] == want:
+                return got
+            h += want - got[1]
+        return got
+
+    def test_the_four_frames_governing_and_tightest(self):
+        # (1) in Mining's place, the place from the log, nothing picked: Mining live in a seat, then picked
+        # by hand (the hand-pick bar drawn: the tightest region), each in the frame's own window
+        self.edit("(p) => { p.board.picks.showing = null; return p; }", "!!document.querySelector('#view-host .otab__rows .orow')", "in place")
+        for bar in (False, True):
+            if bar:
+                self.a_view("mining")
+                self.until("!document.getElementById('pickbar').hidden", "the bar")
+            for (w, h, term) in PICK_FRAMES:
+                self.page.size(w, h)
+                self.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
+                time.sleep(0.4)
+                f = self.fit_ok("in place %dx%d %s bar=%s" % (w, h, term, bar))
+                rw, rh = PICK_REGIONS[(w, h, term)]
+                self.assertEqual(f["region"], [rw, rh - (PICK_BAR if bar else 0)], (w, h, term, bar))
+                type(self).sight.setdefault(("place", "%dx%d %s" % (w, h, term)), [None, None])[bar] = f["whole"]
+        self.js("window.__more = null")
+        self.js("window.scdash.post('/api/view/live', {})")
+        self.msg()
+        # (2), (3) a layer over Now (picked by hand, the bar drawn) with two picked, then six picked and a
+        # seventh refused, in Now's regions (PICKS.md): the seat's from a window as much taller as it takes
+        # like the design's screens: Lyria picked by hand, its two and its six picks, Quartz the seventh
+        self.post_place("lyria")
+        for case, names in (("two", ["Laranite", "Titanium"]), ("six", PICKER_SIX_DESIGN)):
+            self.post_ores(names)
+            self.a_view("now")
+            for (w, h, term) in PICK_FRAMES:
+                got = []
+                for bar in (False, True):
+                    rw, rh = NOW_REGIONS[(w, h, term)]
+                    if bar:
+                        self.page.size(w, h)
+                        self.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
+                        time.sleep(0.35)
+                    else:
+                        self.region_to(w, h + PICK_BAR, term, rh)
+                    self.panel()
+                    self.click_words("#panel-picked", "button", "Ore table")
+                    self.until("!document.getElementById('layer').hidden && !!document.querySelector('#layer .otab__rows .orow')", "the layer")
+                    time.sleep(SETTLE)
+                    if case == "six":
+                        self.tick("Quartz")
+                        self.assertTrue(self.read()["refused"])
+                        self.js("document.querySelector('#layer .otab__rows').scrollTop = 0")
+                        time.sleep(0.2)
+                    f = self.fit_ok("%s %dx%d %s bar=%s" % (case, w, h, term, bar))
+                    self.assertEqual(f["region"], [rw, rh - (PICK_BAR if bar else 0)], (case, w, h, term, bar))
+                    got.append(f["whole"])
+                    # the chooser over Now in the same region: every system, Pyro (38) scrolls only in
+                    # landscape's tightest region
+                    if case == "two":
+                        self.click_words("#layer", "button", "Pick a place")
+                        self.until("!!document.querySelector('#layer .places .spot')", "the chooser")
+                        for s in self.catalog["places"]:
+                            self.click_words("#layer .places__bar", ".seg__b", "%s%d" % (s["system"], sum(len(g["spots"]) for g in s["groups"])))
+                            time.sleep(0.3)
+                            self.fit_ok("chooser %s %dx%d %s bar=%s" % (s["system"], w, h, term, bar), chooser=True,
+                                        landscape_tight=bar and w > h)
+                        self.back()
+                    self.back()
+                type(self).sight[(case, "%dx%d %s" % (w, h, term))] = got
+            self.js("window.scdash.post('/api/view/live', {})")
+        for key, got in self.sight.items():
+            self.assertGreaterEqual(min(got), 3, "rows in sight %s: %s" % (key, got))
 
 if __name__ == "__main__":
     unittest.main()

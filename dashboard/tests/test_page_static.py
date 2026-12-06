@@ -26,6 +26,12 @@ policy and its type floor, proven from the source.
   says their text color again, every fixed fill is used only inside a signal surface, the toast's
   shadow is the page's (`--c-shadow-page`, the user's answer of 2026-12-02), and a changed number on
   the rig diagram has its ring.
+- The controls block's type steps (DECISIONS PG-14): CTL_STEPS and the `.ctl[data-step="N"]` rules
+  agree, the title's icon and the leader dots' lift step with the text, Mining's block gives way at
+  2.15 and the empty row of its cards at 2.2, before the block.
+- The ore table (plan T277 stage P4b, NP-R47): the table component between app.js's `<otab>`
+  comments names no column, and the fields of a catalog row that the ore columns read are read only
+  by the column list, the functions it names and the opening order.
 
 test_page_browser.py measures the same floor in the browser, in every view."""
 import re
@@ -133,6 +139,7 @@ def css_tokens(css):
 # `.ctl[data-step]` follows the token (CTL_ICON). Everything else keeps 18 px.
 CTL_FLOOR_PX = 12
 CTL_ICON = "calc(var(--t-cap) + 2px)"
+CTL_LIFT = "translateY(calc(var(--t-s) * -2 / 9))"      # the leader dots' lift, 2/9 of the text (PICKS.md)
 RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 CTL_STEP_SEL = re.compile(r'\.ctl\[data-step="(\d+)"\]')
 
@@ -372,8 +379,9 @@ class TypeFloor(unittest.TestCase):
 class CtlSteps(unittest.TestCase):
     """The controls block's type steps (DECISIONS PG-14, PICKS.md "The controls block's type steps"):
     app.js's CTL_STEPS and the stylesheet's `.ctl[data-step="N"]` rules hold the same sizes both ways
-    round, each rule sets only the block's two type tokens to its own N, never under 12 px; the block
-    carries the steps from `controlsBlock`, at CTL_SHRINK; Mining's block gives way at 2.15 (PG-13)."""
+    round, each rule sets only the block's two type tokens to its own N, never under 12 px; the title's
+    icon and the leader dots' lift step with the text; the block carries the steps from `controlsBlock`,
+    at CTL_SHRINK; Mining's block gives way at 2.15 (PG-13), and the empty row of its cards at 2.2."""
 
     def setUp(self):
         self.css = strip_css_comments(read("style.css"))
@@ -419,6 +427,34 @@ class CtlSteps(unittest.TestCase):
         self.assertEqual(name, "vMining")
         self.assertEqual(re.findall(r"controlsBlock\(m\.controls,\s*([\d.]+)\)", text), ["2.15"],
                          "Mining's controls block gives way at 2.15, after the row and before the readings list (PG-13)")
+
+    def test_the_title_s_icon_and_the_leader_dots_step_with_the_text(self):
+        """PICKS.md "What steps with the text": under `.ctl[data-step]` the title's icon stands 2 px over
+        the title (CTL_ICON: 20, 18, 16, 14 px) and the leader dots are lifted by 2/9 of the text
+        (CTL_LIFT: 4 px at 18, 2.7 at 12). Each is set by its one rule and by no other rule for the same
+        selector (review acdb3bc4e7708caca L1: with the icon's rule taken out, the icon stayed 20 px beside
+        12 to 16 px text and nothing failed)."""
+        want = {(".ctl[data-step] .ctl__title .i", "font-size"): CTL_ICON,
+                (".ctl[data-step] .ctl__item::after", "transform"): CTL_LIFT}
+        for (sel, prop), value in want.items():
+            got = []
+            for sels, body in RULE.findall(self.css):
+                if sel in (" ".join(x.split()) for x in sels.split(",")):
+                    got += [" ".join(v.split()) for k, v in re.findall(r"([\w-]+)\s*:\s*([^;]+)", body)
+                            if k.lower() == prop]
+            self.assertEqual(got, [value], "%s { %s } steps with the text (PICKS.md): %s" % (sel, prop, got))
+
+    def test_mining_s_empty_row_gives_way_at_2_2_before_the_block(self):
+        """Mining's row of cards (goal, contract, look-alikes and refinery) is dropped whole at 2.2 once
+        the fit has dropped what it holds (2.3, 2.4, 4), so an empty row never outlasts the controls block
+        (2.15) by its gap (review acdb3bc4e7708caca L2: with `cut(row, 2)` nothing failed)."""
+        name, text = function_at(self.js, self.js.index("function vMining("))
+        self.assertEqual(name, "vMining")
+        rows = re.findall(r"\bcut\(\s*row\s*,\s*([\d.]+)\s*\)", text)
+        self.assertEqual(rows, ["2.2"], "Mining's row of cards gives way at 2.2: %s" % rows)
+        block = re.findall(r"controlsBlock\(m\.controls,\s*([\d.]+)\)", text)
+        self.assertEqual(len(block), 1, "Mining draws one controls block: %s" % block)
+        self.assertGreater(float(rows[0]), float(block[0]), "the empty row goes before the controls block")
 
 
 # ---------------------------------------------------------------- the base color (design/theme/THEME.md)
@@ -1848,6 +1884,132 @@ class NoCheckMarks(unittest.TestCase):
         m = re.search(r"const RIG_MARKS = \{(.*?)\};", self.js, re.S)
         self.assertIsNotNone(m)
         self.assertEqual(re.findall(r"^\s*(\w+):", m.group(1), re.M), ["trial"])
+
+
+# ---------------------------------------------------------------- the ore table (plan T277 stage P4b)
+
+# The table component stands between these two comments in app.js (PICKS.md S2, "One component fed by a
+# column list"); the ore table follows it, up to the end of the statement `const ORE_TABLE = {...};`: the
+# helpers its cells use, ORE_COLUMNS, the opening order and the spec that joins them.
+OTAB_OPEN, OTAB_CLOSE = "/* <otab>", "/* </otab> */"
+ORE_TABLE_DEF = "const ORE_TABLE = {"
+PICKER_HEADING = re.compile(r"(?m)^[ \t]*// -+ the picker \(")
+# The ore table's heads (brief P4b item 2, PICKS.md S2).
+ORE_HEADS = {"Ore", "Mode", "Tier", "One rock", "Likeliest", "Here", "Best price", "Crafts", "Found", "Best refinery"}
+# The catalog row's fields the cells read (brief P4b item 2: "Cells, from the catalog row").
+ORE_CELL_FIELDS = {"ore", "mode", "tier", "rock", "top", "top_rocks", "at", "sell", "crafts", "found_text", "refine"}
+# Fields the ore columns read under a name the rest of the picker also uses for its own thing: these are
+# held only out of the component, not out of the picker's other code.
+PICKER_NAMES = {
+    "ore": "each pick in the message's picks.ores names its ore, and the catalog check keeps the rows with one",
+    "mode": "the Mode filter's state (pk.mode)",
+    "top": "a home's top part (the title, the place, the filters, the send button)",
+    "spots": "the chooser's groups list their spots",
+    "at": "the component's own index of a ticked row in the draft",
+}
+# Names only the ore catalog's rows carry: nowhere in app.js outside the ore table.
+CATALOG_ONLY = ("found_text", "tier_rank", "top_rocks")
+
+
+def without_strings(js):
+    """Comment-free JavaScript with every string literal emptied (its quotes kept)."""
+    out, i, n = [], 0, len(js)
+    while i < n:
+        c = js[i]
+        if c in "\"'`":
+            j = i + 1
+            while j < n and js[j] != c:
+                j += 2 if js[j] == "\\" else 1
+            out.append(c + c)
+            i = j + 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def ore_table_parts(raw):
+    """app.js cut at the ore table: {component, columns, picker, rest}, each without its comments.
+    `component` is the code between the <otab> comments; `columns` the code after it to the end of
+    ORE_TABLE's statement; `picker` the picker's section (its heading to `const RENDERERS`) without
+    `columns`; `rest` the whole file without `columns`. Raises AssertionError when a mark is missing."""
+    assert raw.count(OTAB_OPEN) == 1 and raw.count(OTAB_CLOSE) == 1, "app.js has not one <otab> pair of comments"
+    a, b = raw.index(OTAB_OPEN), raw.index(OTAB_CLOSE) + len(OTAB_CLOSE)
+    assert raw.count(ORE_TABLE_DEF) == 1 and raw.index(ORE_TABLE_DEF) > b, "ORE_TABLE is not defined once after the component"
+    end = raw.index("};", raw.index(ORE_TABLE_DEF)) + 2
+    heading = PICKER_HEADING.search(raw)
+    assert heading and heading.start() < a, "the picker's heading comment is not before the component"
+    stop = raw.index("const RENDERERS")
+    assert stop > end, "the ore table is not inside the picker's section"
+    return {"component": strip_js_comments(raw[a:b]), "columns": strip_js_comments(raw[b:end]),
+            "picker": strip_js_comments(raw[heading.start():b] + raw[end:stop]),
+            "rest": strip_js_comments(raw[:b] + raw[end:])}
+
+
+def named(js):
+    """What comment-free JavaScript names: {props (`.x`), keys (object keys `{x:` or `, x:`), strings
+    (each literal's whole text), idents (every identifier outside strings)}."""
+    code = without_strings(js)
+    return {"props": set(re.findall(r"\.\s*([A-Za-z_$][\w$]*)", code)),
+            "keys": set(re.findall(r"[{,]\s*([A-Za-z_$][\w$]*)\s*:(?!:)", code)),
+            "strings": set(string_literals(js)),
+            "idents": set(re.findall(r"(?<![\w$.])([A-Za-z_$][\w$]*)", code))}
+
+
+class OreTable(unittest.TestCase):
+    """NP-R47 (plan T277 stage P4b; PICKS.md S2, "One component fed by a column list"): the table is drawn
+    from one list of columns. The component's builders (heads, first-line cells, second-line fields, the
+    tick, the quality, the order) read a spec and name no column: no column's key, head or label and no
+    field of a catalog row is a property, an object key or a string in them, and they reach neither
+    ORE_COLUMNS nor ORE_TABLE nor an ore helper. The fields the ore columns read are read nowhere else in
+    the picker, and the names only the catalog carries nowhere else in app.js. test_page_browser draws
+    the same builders from an invented two-column list."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.parts = ore_table_parts(read("app.js"))
+        cols = cls.parts["columns"]
+        m = re.search(r"\bconst\s+ORE_COLUMNS\s*=\s*\[(.*?)\n\s*\];", cols, re.S)
+        assert m, "ORE_COLUMNS is not in the ore table's code"
+        cls.list = m.group(1)
+        cls.keys = set(re.findall(r'\bkey\s*:\s*"([^"]+)"', cls.list))
+        cls.heads = set(re.findall(r'\bhead\s*:\s*"([^"]+)"', cls.list))
+        cls.labels = set(re.findall(r'\blabel\s*:\s*"([^"]+)"', cls.list))
+        cls.fields = set(re.findall(r"(?<![\w$.])r\s*\.\s*([A-Za-z_$][\w$]*)", cols))
+
+    def test_the_ore_table_is_the_component_fed_by_its_columns(self):
+        self.assertEqual(self.heads, ORE_HEADS, "the ore columns' heads")
+        self.assertEqual(sorted(ORE_CELL_FIELDS - self.fields), [], "catalog fields no ore column reads")
+        self.assertGreaterEqual(len(self.keys), len(ORE_HEADS), "every column carries its key: %s" % sorted(self.keys))
+        self.assertRegex(self.parts["columns"], r"\bconst\s+ORE_TABLE\s*=\s*\{\s*columns\s*:\s*ORE_COLUMNS\b",
+                         "ORE_TABLE is the component's spec with ORE_COLUMNS")
+        self.assertRegex(self.parts["picker"], r"\botabTable\(\s*ORE_TABLE\b", "the ore table is drawn by the component")
+
+    def test_the_component_names_no_column(self):
+        got = named(self.parts["component"])
+        words = self.keys | self.fields
+        found = []
+        for kind in ("props", "keys", "strings"):
+            found += ["%s %r" % (kind[:-1], w) for w in sorted(got[kind] & words)]
+        found += ["string %r (a head or a label)" % w for w in sorted({x.strip() for x in got["strings"]} & (self.heads | self.labels))]
+        found += ["identifier %s" % w for w in sorted(got["idents"]) if re.fullmatch(r"ORE_\w+|ore[A-Z][\w$]*", w)]
+        self.assertEqual(found, [], "the table component names a column (NP-R47)")
+        # the check sees the component: its builders and its spec's members are there
+        for fn in ("otabHeads", "otabCell", "otabRow", "otabTable", "otabOrder"):
+            self.assertIn("function %s(" % fn, self.parts["component"])
+        self.assertTrue({"columns", "key", "head", "cell", "line2"} <= got["props"], sorted(got["props"]))
+
+    def test_the_cells_fields_are_read_only_by_the_columns(self):
+        own = sorted(self.fields - set(PICKER_NAMES))
+        self.assertTrue({"sell", "crafts", "refine", "found_text", "tier_rank", "top_rocks"} <= set(own), own)
+        picker = self.parts["picker"]
+        self.assertEqual([w for w in own if re.search(r"(?<![\w$])%s(?![\w$])" % re.escape(w), picker)], [],
+                         "a catalog row's field read in the picker outside the ore columns (NP-R47)")
+        rest = self.parts["rest"]
+        self.assertEqual([w for w in CATALOG_ONLY if re.search(r"(?<![\w$])%s(?![\w$])" % w, rest)], [],
+                         "a name only the ore catalog carries, in app.js outside the ore columns (NP-R47)")
+        for w in CATALOG_ONLY:
+            self.assertIn(w, self.fields, "the ore columns read %s" % w)
 
 
 if __name__ == "__main__":

@@ -108,6 +108,10 @@
         <div class="qmins" id="qmins"></div>
       </div>
     </section>
+    <section class="panel__part" id="panel-picked" hidden>
+      <h2 class="panel__h"><span class="cap">Picked</span></h2>
+      <div class="ppick" id="ppick"></div>
+    </section>
   </div>
   <p class="toast" id="toast" role="status" hidden></p>
 
@@ -123,6 +127,8 @@
   <section class="view" id="view" aria-label="Now">
     <div class="v" id="view-host"><p class="v__wait" id="view-wait">Connecting…</p></div>
   </section>
+  <!-- Stage P4b: the ore table or the place chooser as a layer over the view region (page state, not a view). -->
+  <section class="layer" id="layer" aria-label="Ores" hidden></section>
 
   <section class="feed" id="feed" aria-label="Events">
     <h2 class="cap feed__title">Events</h2>

@@ -78,6 +78,7 @@
     panel: $("panel"), panelAuto: $("panel-auto"), picks: $("picks"), panelLive: $("panel-live"),
     qlist: $("qlist"), qnone: $("qnone"), qlabel: $("q-label"), qmins: $("qmins"),
     toast: $("toast"),
+    layer: $("layer"), panelPicked: $("panel-picked"), ppick: $("ppick"),   // stage P4b: the picker
     pickbar: $("pickbar"), pickbarView: $("pickbar-view"), pickbarWhy: $("pickbar-why"), pickbarLive: $("pickbar-live"),
     alerts: $("alerts"),
     view: $("view"), host: $("view-host"),
@@ -494,6 +495,7 @@
     guarded("plan note", () => renderPlanNote(b));
     guarded("view", () => renderView(b));
     guarded("panel", () => renderPanel(b));
+    guarded("picker", () => renderPicker(b));   // stage P4b: the ore table, the chooser, the Picked part
     guarded("terminal", termHint);     // stage 4b-D: the caution follows the game and the ship
     guarded("clock", () => renderClock(now));
     tick0(now);
@@ -871,6 +873,7 @@
       ui.host.appendChild(h("div", "blk vfail frame", h("p", "vfail__t", "This view could not be drawn"),
                             h("p", "vfail__sub", "The rest of the dashboard goes on. It tries again with the next update.")));
     }
+    ui.host.classList.toggle("v--table", host.blocks.has("otab"));   // stage P4b: the table in Mining's place
     const wait = document.getElementById("view-wait");
     if (wait) wait.remove();
     ui.app.classList.toggle("is-fail", name === "preflight" && m.verdict === "fail");
@@ -1068,13 +1071,15 @@
 
   /* The head of an activity view: its name, where, and the next timer on the right (one the
      view does not already show: `shown` holds those timers' ids). */
-  function headBlock(name, where, b, shown) {
+  function headBlock(name, where, b, shown, tools) {
     const tm = nextTimer(b, shown);
-    return B("head", "act__head", { name: name, where: where, tm: tm }, (d, live) => {
+    return B("head", "act__head", { name: name, where: where, tm: tm, tools: !!tools }, (d, live) => {
       const n = h("header", "",
                   h("h1", "act__kind", icon(VIEW_ICON[d.name] || "dot"), VIEW_LABEL[d.name] || d.name),
                   d.where ? t("p", "act__where", d.where) : null);
       if (d.tm) n.appendChild(timerChip(d.tm, live));
+      // stage P4b: Mining's way to the ore table, only with a `picks` block (PICKS.md S1)
+      if (d.tools) n.appendChild(h("div", "act__tools", pkButton("pbtn--sm", "find", "Ores", (e) => { if (e.detail < 2) pkOpenTable(); })));
       return n;
     });
   }
@@ -1380,7 +1385,10 @@
      the look-alike sentence) 2, the cards after the first 1, the last first. A model from an older
      service (no `ores_line`, no `picks`) is drawn as it was. */
   function vMining(m, b) {
-    const out = [headBlock("mining", m.where, b)];
+    const picks = picksOf(b);
+    // stage P4b (NP-R17): nothing to show and a picker: the ore table stands in the view's place
+    if (picks && picks.showing === null) return [B("otab", "otab", {}, pkViewRoot)];
+    const out = [headBlock("mining", m.where, b, undefined, !!picks)];
     const ores = m.ores || [];
     if (ores.length) {
       const fresh = "ores_line" in m;  // a service that words the line over the cards (stage P3)
@@ -1419,7 +1427,7 @@
     // model from an older service has neither key, and the view is drawn as it was.
     const listed = !!(m.scan && Array.isArray(m.scan.groups) && m.scan.groups.length);
     if (listed) out.push(scanBlock(m.scan, 2, false));
-    else if (m.scan_note && "spot" in m && m.spot === null) out.push(noPlaceBlock(m.scan_note, m.alike, 2));
+    else if (m.scan_note && "spot" in m && m.spot === null) out.push(noPlaceBlock(m.scan_note, m.alike, 2, !!picks));
     else if (m.scan_note) out.push(scanNote(m.scan_note, 2));
     const alike = listed || m.scan_note ? null : m.alike;
     const left = m.goal || m.contract;
@@ -1524,9 +1532,10 @@
 
   /* With no place: the note where the readings list would stand, and the look-alike sentence with
      it; one block, so the two go together (PICKS.md S1, "No place"). */
-  function noPlaceBlock(note, alike, prio) {
-    return B("scan", "noplace", { note: note, alike: alike || null }, (d) => cut(h("div", "",
-      h("div", "oreline frame", icon("pin"), t("p", "", d.note, 2)),
+  function noPlaceBlock(note, alike, prio, pick) {
+    return B("scan", "noplace", { note: note, alike: alike || null, pick: !!pick }, (d) => cut(h("div", "",
+      h("div", "oreline frame", icon("pin"), t("p", "", d.note, 2),
+        d.pick ? pkButton("pbtn--sm pbtn--quiet", "pin", "Pick a place", (e) => { if (e.detail < 2) pkOpenPlaces("view"); }) : null),
       d.alike ? t("p", "alike", d.alike, 3) : null), prio));
   }
 
@@ -3748,6 +3757,701 @@
     };
   }
 
+  // ---------------------------------------------------------------- the picker (plan T277 stage P4b)
+
+  /* PICKS.md S2, S3 and S5 (plan T277 §4.6). The ore table is one component in two homes: in
+     Mining's place while `picks.showing` is null (no Back), else a layer over the view region
+     (`#layer`), opened from Mining's "Ores" or the desk panel's Picked part, with Back. The place
+     chooser is a second layer. Both are page state, not views: they send no hand pick, a message
+     redraws the view under them and leaves them alone, and no change of view closes them. One table
+     is on screen at a time: while a layer is open, the home in Mining's place draws nothing.
+     The catalog (GET /api/catalog) is fetched the first time a home is on screen, never at page load,
+     and again when a message's `picks.catalog_rev` differs from the held catalog's `rev`: at once
+     while a home is on screen, else when one next opens. After a failure nothing is fetched until
+     "Try again" (NP-R48). The draft (ticks and lowest qualities) is page state: it survives
+     messages, a view changing under the layer and the table being left and opened again; "Back"
+     drops it, and so does a message that carries the list sent (NP-R18, R49). No message rebuilds
+     the rows: it redraws the top and the heads, and writes the cells again in place, so nothing
+     moves under the pointer. Every text from the catalog or the payload is set as text; the page
+     words only its own controls (the source words below, the counts, the buttons). */
+  const PICK_SOURCE = { pick: "picked by hand", log: "from the log", body: "nearby, from the log", plan: "from the plan" };
+  const PICK_NO_PLACE = "Place not known";
+  const pk = {
+    p: null,                 // the newest message's picks block, or null (an older service: no picker)
+    cat: null,               // the catalog held: {rev, prices, ores, places}
+    cstate: "none",          // the catalog: "none", "loading", "held" or "failed"
+    cerr: "",                // a failure's reason: the service's `error`, or "no answer"
+    cseq: 0,                 // the newest fetch (an older answer is dropped)
+    layer: null,             // the layer open: null, "table" or "places"
+    back: null,              // where the chooser's Back returns to: "table" (the layer) or "view"
+    draft: null,             // [{id, q}] in ticked order, or null: no draft
+    touched: false,          // the user changed the draft (a tick, a quality); untouched, it is the message's picks
+    refused: null,           // the row a seventh tick was refused for, until the draft next changes
+    sort: null,              // {key, dir}: a head chosen; null: the opening order
+    here: false, mode: "all",   // the filters; with the sort, kept for the page load
+    sys: null,               // the chooser's system
+    gen: 0,                  // a full redraw is due when a home's gen differs (a user's action, the catalog)
+    scrollReset: false,      // the next full redraw starts the rows at the top (a sort or a filter)
+    homes: { view: null, layer: null },
+    rowsAt: 0,               // when a table's rows were last drawn (a click there just after is not taken)
+    sent: null,              // the list a send carried, until a message carries it
+    sending: false, sendTimer: 0,
+    msgs: 0, sentMsg: 0,     // messages drawn so far; how many had been when the list was sent
+    sentPlace: undefined,    // the spot a chooser's click sent, until a message carries it as the pick
+    placesKey: "", placesGen: -1, placesAt: 0,
+    clearing: false, panelKey: "",
+    viewRoot: null,          // the home in Mining's place (kept across messages)
+  };
+
+  function picksOf(b) {
+    const p = b && b.picks;
+    return p && typeof p === "object" && !Array.isArray(p) ? p : null;
+  }
+  const pkStr = (x) => (typeof x === "string" && x ? x : null);
+  const pkObj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : null);
+  const pkCmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  function pkPlace() {
+    const pl = pk.p ? pkObj(pk.p.place) : null;
+    return pl && pkStr(pl.spot) ? pl : null;
+  }
+  function pkSpot() { const pl = pkPlace(); return pl ? pl.spot : null; }
+  function pkMax() { return pk.p && num(pk.p.max_ores) && pk.p.max_ores >= 1 ? Math.floor(pk.p.max_ores) : MAX_PICKS; }
+  function pkSteps() { return pk.p && Array.isArray(pk.p.quality_steps) ? pk.p.quality_steps.filter((q) => Number.isInteger(q)) : []; }
+  function pkQuality(x) {             // a lowest quality as worded in the payload ("600") or sent (600): a number, or null
+    const n = typeof x === "number" ? x : typeof x === "string" && /^\d{1,4}$/.test(x) ? parseInt(x, 10) : NaN;
+    return Number.isInteger(n) && n >= 1 && n <= 1000 ? n : null;
+  }
+  function pkStored() {               // the message's picks, as a draft's entries
+    const xs = pk.p && Array.isArray(pk.p.ores) ? pk.p.ores : [];
+    return xs.filter((x) => pkObj(x) && pkStr(x.ore)).map((x) => ({ id: x.ore, q: pkQuality(x.min_quality) }));
+  }
+  const pkSame = (a, b) => a.length === b.length && a.every((x, i) => x.id === b[i].id && x.q === b[i].q);
+  function pkLastSeen() {
+    const ls = pk.p && !pkObj(pk.p.place) ? pkObj(pk.p.last_seen) : null;
+    return ls && pkStr(ls.spot) && pkStr(ls.text) ? ls : null;
+  }
+
+  // ---- the catalog
+  function pkOnScreen() { return pk.layer !== null || !!(pk.viewRoot && pk.viewRoot.isConnected); }
+  function catEnsure() {
+    if (!pk.p || pk.cstate === "loading" || pk.cstate === "failed") return;
+    if (pk.cstate === "held") {
+      const rev = pk.p.catalog_rev;
+      if (!(typeof rev === "string" && rev && rev !== pk.cat.rev)) return;
+    }
+    catLoad();
+  }
+  function catLoad() {
+    const n = ++pk.cseq;
+    pk.cstate = "loading";
+    pk.cerr = "";
+    pkDraw();
+    fetch("/api/catalog", { cache: "no-store" })
+      .then((r) => r.json().catch(() => null).then((a) => ({ r: r, a: a })))
+      .then((x) => {
+        if (n !== pk.cseq) return;
+        const cat = x.r.ok ? catModel(x.a) : null;
+        if (cat) { pk.cat = cat; pk.cstate = "held"; return; }
+        pk.cstate = "failed";
+        pk.cerr = x.a && pkStr(x.a.error) ? x.a.error : x.r.ok ? "the answer was not an ore table" : "the service answered " + x.r.status;
+      }, () => { if (n === pk.cseq) { pk.cstate = "failed"; pk.cerr = "no answer"; } })
+      .then(() => { if (n === pk.cseq) guarded("picker", pkDraw); });
+  }
+  function catModel(a) {
+    if (!pkObj(a) || !Array.isArray(a.ores) || !Array.isArray(a.places)) return null;
+    return { rev: pkStr(a.rev), prices: a.prices_from !== null && a.prices_from !== undefined,
+             ores: a.ores.filter((r) => pkObj(r) && pkStr(r.ore)),
+             places: a.places.filter((s) => pkObj(s) && pkStr(s.system) && Array.isArray(s.groups)) };
+  }
+
+  /* <otab> The table component (PICKS.md S2, "One component fed by a column list"; NP-R47). Its
+     builders name no column: they read a spec {columns, id(row), name(row), can(row), open(rows, ctx),
+     marked(ctx)} whose columns each carry `key` (what a click on its head sorts by), `head` (its words),
+     `dir` (its own direction: 1 ascending, -1 descending), `sort(row, ctx)` (the value sorted; null or
+     undefined: none), `from` (where it stands on the first line: 0 always, or from a region of 1040 or
+     1700 px, which its classes `hcls` and `ccls` carry), `cell(row, ctx)` (the cell: text, a node or a
+     list), and when needed `extra(row)` (more classes for the cell), `when(rows)` (drawn at all),
+     `can(ctx)` (its head can be chosen) and, for a second-line field, `line2: {label, drop, fcls, hcls}`
+     (the field's label and its order of dropping: the lowest goes first). The tick, the refused
+     seventh and the lowest-quality choice belong to the component: `st` is {sort, draft [{id, q}],
+     refused, keep(row)}, and `on` hears {tick(id, name, e), quality(id, q), sort(column, e)}. A ticked
+     row is never hidden by `keep`. Rows with no value in the sorted column stand after the rows with
+     one, in both directions; ties by name, A to Z. */
+  let otabSeq = 0;
+  function otabCols(spec, rows) {
+    return spec.columns.filter((c) => !c.when || c.when(rows));
+  }
+  function otabMarked(spec, st, ctx) {
+    if (st.sort) return st.sort;
+    const k = spec.marked(ctx);
+    const c = spec.columns.find((x) => x.key === k);
+    return c ? { key: k, dir: c.dir } : null;
+  }
+  function otabOrder(spec, rows, st, ctx) {
+    const c = st.sort ? spec.columns.find((x) => x.key === st.sort.key) : null;
+    if (!c) return spec.open(rows, ctx);
+    const val = (r) => {
+      const v = c.sort(r, ctx);
+      return (typeof v === "number" && isFinite(v)) || (typeof v === "string" && v) ? v : null;
+    };
+    return rows.map((r) => [r, val(r)]).sort((a, b) => {
+      if (a[1] === null || b[1] === null) {
+        if (a[1] !== b[1]) return a[1] === null ? 1 : -1;
+      } else {
+        const d = typeof a[1] === "string" || typeof b[1] === "string" ? pkCmp(String(a[1]), String(b[1])) : a[1] - b[1];
+        if (d) return d * st.sort.dir;
+      }
+      return pkCmp(spec.name(a[0]), spec.name(b[0]));
+    }).map((x) => x[0]);
+  }
+  function otabHeads(spec, cols, st, ctx, on) {
+    const marked = otabMarked(spec, st, ctx);
+    const head = (c, words, cls) => {
+      const b = h("button", "colh" + (cls ? " " + cls : ""), words);
+      b.type = "button";
+      if (marked && marked.key === c.key) {
+        b.setAttribute("aria-sort", marked.dir > 0 ? "ascending" : "descending");
+        b.appendChild(icon("down"));
+      }
+      if (c.can && !c.can(ctx)) b.disabled = true;
+      else b.addEventListener("click", (e) => on.sort(c, e));
+      return b;
+    };
+    const n = h("div", "otab__cols", h("span", ""), cols.map((c) => head(c, c.head, c.hcls)));
+    const two = cols.filter((c) => c.line2).sort((a, b) => b.line2.drop - a.line2.drop);
+    if (two.length) n.appendChild(h("div", "otab__cols2", two.map((c) => head(c, c.line2.label, "colh--quiet" + (c.line2.hcls ? " " + c.line2.hcls : "")))));
+    return n;
+  }
+  function otabCell(c, r, ctx) {
+    const v = c.cell(r, ctx);
+    const n = h("span", c.ccls + (c.extra ? " " + c.extra(r) : ""), v === null || v === undefined ? null : v);
+    if (/\bclamp1\b/.test(n.className)) n.title = n.textContent;
+    return n;
+  }
+  function otabQuality(id, q, steps, on) {
+    const name = "q-" + (++otabSeq);
+    const opt = (v, words) => {
+      const inp = h("input", "");
+      inp.type = "radio";
+      inp.name = name;
+      inp.checked = v === q;
+      inp.addEventListener("change", () => { if (inp.checked) on.quality(id, v); });
+      return h("label", "seg__b", inp, words);
+    };
+    const seg = h("div", "seg", opt(null, "Any"), steps.map((s) => opt(s, String(s))));
+    seg.setAttribute("role", "radiogroup");
+    return h("div", "orow__q", h("span", "cap", "Lowest"), seg);
+  }
+  function otabRow(spec, cols, r, st, ctx, on) {
+    const id = spec.id(r), can = spec.can(r);
+    const at = st.draft ? st.draft.findIndex((d) => d.id === id) : -1;
+    const refused = st.refused === id;
+    const box = h("input", "");
+    box.type = "checkbox";
+    box.checked = at >= 0;
+    box.disabled = !can;
+    const tick = h("label", "tick" + (refused ? " tick--refused" : ""), box, icon("check"));
+    // the label takes the click (the box is the page's state, never the browser's): a click from the
+    // pointer or the keyboard is one change of the draft, or none when it is not taken
+    tick.addEventListener("click", (e) => { e.preventDefault(); if (can) on.tick(id, spec.name(r), e); });
+    const row = h("div", "orow" + (at >= 0 ? " orow--picked" : "") + (can ? "" : " orow--nopick") + (refused ? " orow--refused" : ""),
+                  tick, cols.map((c) => otabCell(c, r, ctx)));
+    row.dataset.id = id;
+    const fields = cols.filter((c) => c.line2).sort((a, b) => b.line2.drop - a.line2.drop).map((c) => {
+      const v = h("span", "", c.cell(r, ctx));
+      if (!v.textContent) return null;
+      v.title = v.textContent;
+      return h("span", "orow__f" + (c.line2.fcls ? " " + c.line2.fcls : ""), h("b", "", c.line2.label), v);
+    }).filter(Boolean);
+    if (fields.length) row.appendChild(h("p", "orow__line2", fields));
+    if (at >= 0) row.appendChild(otabQuality(id, st.draft[at].q, ctx.steps || [], on));
+    if (refused) row.appendChild(h("p", "orow__refuse", icon("warn"), "Six at most: untick one to pick " + spec.name(r) + "."));
+    return row;
+  }
+  /* The heads and the rows of one table: {cols (the drawn columns), heads, rows (the scroll box), items
+     [{el, r}]}. */
+  function otabTable(spec, rows, st, ctx, on) {
+    const cols = otabCols(spec, rows);
+    const ticked = new Set((st.draft || []).map((d) => d.id));
+    const shown = otabOrder(spec, rows, st, ctx).filter((r) => ticked.has(spec.id(r)) || !st.keep || st.keep(r));
+    const box = h("div", "otab__rows");
+    const items = shown.map((r) => { const el = otabRow(spec, cols, r, st, ctx, on); box.appendChild(el); return { el: el, r: r }; });
+    return { cols: cols, heads: otabHeads(spec, cols, st, ctx, on), rows: box, items: items };
+  }
+  /* A message: each drawn row's first-line cells written again in place (the place's share may have
+     changed); no row is added, taken away or moved. */
+  function otabRefresh(spec, tb, ctx) {
+    for (const it of tb.items) {
+      tb.cols.forEach((c, i) => {
+        const old = it.el.children[i + 1];
+        const now = otabCell(c, it.r, ctx);
+        if (old && (old.textContent !== now.textContent || old.className !== now.className)) old.replaceWith(now);
+      });
+    }
+  }
+  /* </otab> */
+
+  // ---- the ore table: its columns (the only code that reads a catalog row's cells) and its rules
+  const pkNum = (s) => {              // a worded figure as a number: "3,570" -> 3570
+    if (typeof s !== "string") return null;
+    const n = parseFloat(s.replace(/,/g, ""));
+    return isFinite(n) ? n : null;
+  };
+  function oreHere(r, ctx) {          // the row's entry for the effective place, or null
+    const at = pkObj(r.at);
+    return ctx.spot && at && Object.prototype.hasOwnProperty.call(at, ctx.spot) ? pkObj(at[ctx.spot]) : null;
+  }
+  const oreTop = (r) => (pkStr(r.top) ? [r.top, pkStr(r.top_rocks) ? [" ", h("i", "", r.top_rocks)] : null] : null);
+  const orePrice = (r) => {
+    const s = pkObj(r.sell);
+    return s && pkStr(s.price) ? [h("b", "", s.price), pkStr(s.date) ? [" ", h("span", "fdate", "(" + s.date + ")")] : null,
+                                  pkStr(s.at) ? " " + s.at : null] : null;
+  };
+  const oreRefine = (r) => {
+    const f = pkObj(r.refine);
+    return f && pkStr(f.bonus) ? f.bonus + (pkStr(f.date) ? " (" + f.date + ")" : "") + (pkStr(f.at) ? " " + f.at : "") : null;
+  };
+  const oreCrafts = (r) => { const c = pkObj(r.crafts); return c && pkStr(c.cell) ? c.cell : null; };
+  const oreValue = (x) => (pkObj(x) && num(x.value) ? x.value : null);
+  const ORE_MODES = { Ship: 0, ROC: 1, Hand: 2 };
+  const anyCrafts = (rows) => rows.some((r) => pkObj(r.crafts));
+  const ORE_COLUMNS = [
+    { key: "ore", head: "Ore", dir: 1, from: 0, hcls: "", ccls: "orow__ore clamp1", sort: (r) => r.ore, cell: (r) => r.ore },
+    { key: "mode", head: "Mode", dir: 1, from: 1700, hcls: "colhw", ccls: "orow__wide clamp1",
+      sort: (r) => (Object.prototype.hasOwnProperty.call(ORE_MODES, r.mode) ? ORE_MODES[r.mode] : null), cell: (r) => pkStr(r.mode) },
+    { key: "tier", head: "Tier", dir: -1, from: 0, hcls: "", ccls: "orow__tier clamp1",
+      extra: (r) => (pkStr(r.tier) ? "" : "orow__tier--mode orow__tierw"),
+      sort: (r) => (pkStr(r.tier) && num(r.tier_rank) ? r.tier_rank : null), cell: (r) => pkStr(r.tier) || pkStr(r.mode) },
+    { key: "rock", head: "One rock", dir: 1, from: 1700, hcls: "colhw colh--num", ccls: "orow__wide num",
+      sort: (r) => pkNum(r.rock), cell: (r) => pkStr(r.rock), line2: { label: "One rock", drop: 1, fcls: "orow__f--one" } },
+    { key: "top", head: "Likeliest", dir: 1, from: 0, hcls: "colh--num", ccls: "orow__clu num", sort: (r) => pkNum(r.top), cell: oreTop },
+    { key: "here", head: "Here", dir: -1, from: 0, hcls: "colh--num", ccls: "orow__here num", can: (ctx) => !!ctx.spot,
+      sort: (r, ctx) => { const x = oreHere(r, ctx); return x && num(x.share) ? x.share : null; },
+      cell: (r, ctx) => { const x = oreHere(r, ctx); return x ? pkStr(x.text) : null; } },
+    { key: "price", head: "Best price", dir: -1, from: 0, hcls: "", ccls: "orow__price clamp1", sort: (r) => oreValue(r.sell), cell: orePrice },
+    { key: "crafts", head: "Crafts", dir: -1, from: 1040, hcls: "colh1", ccls: "orow__crafts1 clamp1", when: anyCrafts,
+      sort: (r) => oreValue(r.crafts), cell: oreCrafts, line2: { label: "Crafts", drop: 4, fcls: "orow__f--crafts", hcls: "colh2-crafts" } },
+    { key: "found", head: "Found", dir: 1, from: 1700, hcls: "colhw", ccls: "orow__wide clamp1",
+      sort: (r) => (num(r.spots) ? r.spots : null), cell: (r) => pkStr(r.found_text), line2: { label: "Found", drop: 2, fcls: "orow__f--found" } },
+    { key: "refine", head: "Best refinery", dir: -1, from: 1700, hcls: "colhw", ccls: "orow__wide clamp1",
+      sort: (r) => oreValue(r.refine), cell: oreRefine, line2: { label: "Refinery", drop: 3, fcls: "orow__f--ref" } },
+    { key: "crafts", head: "Crafts", dir: -1, from: 1700, hcls: "colhw", ccls: "orow__wide clamp1", when: anyCrafts,
+      sort: (r) => oreValue(r.crafts), cell: oreCrafts },
+  ];
+  /* The opening order (plan §4.6): with a place, the ores with an entry there first, the ship ores,
+     then the ROC and hand ores, each by share, the largest first; then every other ore, the rarest
+     tier first (an ore with no tier after those with one); the rows that cannot be picked last; ties
+     by name. Without a place, the same without the first run. */
+  function oreOpen(rows, ctx) {
+    const run = (r) => {
+      if (r.pickable !== true) return [3, 0];
+      const x = oreHere(r, ctx);
+      if (x) return [r.mode === "Ship" ? 0 : 1, -(num(x.share) ? x.share : 0)];
+      return [2, -(pkStr(r.tier) && num(r.tier_rank) ? r.tier_rank : -1)];
+    };
+    return rows.map((r) => [r, run(r)]).sort((a, b) => a[1][0] - b[1][0] || a[1][1] - b[1][1] || pkCmp(a[0].ore, b[0].ore))
+      .map((x) => x[0]);
+  }
+  const ORE_TABLE = { columns: ORE_COLUMNS, id: (r) => r.ore, name: (r) => r.ore, can: (r) => r.pickable === true,
+                      open: oreOpen, marked: (ctx) => (ctx.spot ? "here" : "tier"),
+                      here: (r, ctx) => !!oreHere(r, ctx), mode: (r) => r.mode };
+
+  // ---- a home of the table: the top (title, place, suggestion, filters, count, send, Back), the heads, the rows
+  function pkCtx() { return { spot: pkSpot(), steps: pkSteps() }; }
+  function pkButton(cls, ic, words, onClick) {
+    const b = h("button", "pbtn" + (cls ? " " + cls : ""), ic ? icon(ic) : null, words);
+    b.type = "button";
+    b.addEventListener("click", onClick);
+    return b;
+  }
+  function pkPlaceLine(pick) {        // the place and where it comes from (`pick`: a pick's own text after a dot)
+    const pl = pkPlace();
+    if (!pl) return h("p", "otab__place", h("span", "otab__src", PICK_NO_PLACE));
+    const src = pl.from === "pick" && pick ? (pkStr(pl.text) ? "· " + pl.text : "") : PICK_SOURCE[pl.from] || "";
+    return h("p", "otab__place", t("b", "", pkStr(pl.name) || pl.spot, 1), src ? h("span", "otab__src", src) : null);
+  }
+  function pkClearPlace() {
+    const pl = pkPlace();
+    return pl && pl.from === "pick"
+      ? pkButton("pbtn--sm pbtn--quiet", "x", "Clear", (e) => change("/api/picks/place", { spot: null }, e.currentTarget, "The place", null, e))
+      : null;
+  }
+  function pkSuggest() {              // "Last seen: Lyria, Nov 30, 7:56 AM" and Use, while no place is known
+    const ls = pkLastSeen();
+    if (!ls) return null;
+    const use = pkButton("pbtn--sm", null, "Use", (e) => pkPickPlace(ls.spot, e.currentTarget, e));
+    return h("div", "suggest", icon("pin"), t("p", "", ls.text, 1), use);
+  }
+  function pkSendWords(n) {
+    const ores = n === 1 ? "1 ore" : n + " ores";
+    return pk.sending ? "Showing " + ores + "…" : n ? "Show " + ores : "Show ores";
+  }
+  function pkTopKey(layer) {
+    const pl = pkPlace();
+    return JSON.stringify([layer, pk.cstate, pl && [pl.spot, pl.name, pl.from, pl.text], pkLastSeen(), pkMax(),
+                           pk.draft ? pk.draft.length : 0, !!pk.refused, pk.sending, pk.here, pk.mode, pkStored().length === 0]);
+  }
+  function pkTop(which) {
+    const layer = which === "layer";
+    const held = pk.cstate === "held";
+    const title = h("div", "otab__title", h("h1", "act__kind", icon("find"), "Ores"));
+    const top = h("div", "otab__top", title);
+    const back = layer ? pkButton("pbtn--quiet" + (held ? "" : " pbtn--sm"), "x", "Back", (e) => { if (e.detail < 2) pkBackTable(); }) : null;
+    if (!held) {                       // loading or failed: the frame and one line, nothing that acts on rows
+      if (back) title.appendChild(back);
+      return top;
+    }
+    title.append(pkPlaceLine(false),
+                 pkButton("pbtn--sm pbtn--quiet", "pin", "Pick a place", (e) => { if (e.detail < 2) pkOpenPlaces(layer ? "table" : "view"); }));
+    const clear = pkClearPlace();
+    if (clear) title.appendChild(clear);
+    const sg = pkSuggest();
+    if (sg) top.appendChild(sg);
+    const spot = pkSpot();
+    const seg = (name, opts) => {
+      const s = h("div", "seg");
+      s.setAttribute("role", "radiogroup");
+      for (const o of opts) {
+        const inp = h("input", "");
+        inp.type = "radio";
+        inp.name = name + "-" + which;
+        inp.checked = o.on;
+        inp.disabled = !!o.off;
+        inp.addEventListener("change", () => { if (inp.checked) pkFilter(name, o.v); });
+        s.appendChild(h("label", "seg__b", inp, o.words));
+      }
+      return s;
+    };
+    const here = pk.here && !!spot;
+    const n = pk.draft ? pk.draft.length : 0;
+    const send = pkButton("otab__send", "check", pkSendWords(n), (e) => pkSend(e.currentTarget, e));
+    send.disabled = n === 0 || pk.sending;
+    top.appendChild(h("div", "otab__bar",
+      seg("f-here", [{ v: true, words: "Here", on: here, off: !spot }, { v: false, words: "All", on: !here }]),
+      seg("f-mode", [["Ship", "Ship"], ["ROC", "ROC"], ["Hand", "Hand"], ["all", "All"]].map((x) => ({ v: x[0], words: x[1], on: pk.mode === x[0] }))),
+      h("p", "otab__count" + (pk.refused ? " otab__count--full" : ""), h("b", "num", String(n)), " of " + pkMax() + " picked"),
+      send, back));
+    if (!pkStored().length && !n) {
+      top.appendChild(h("p", "otab__first", "Tick up to six ores to see them as cards on Mining, each with a lowest quality if you want one."));
+    }
+    return top;
+  }
+  function pkStateNode() {            // loading, or the reason it failed and one way to try again
+    if (pk.cstate === "failed") {
+      const again = pkButton("", null, "Try again", (e) => { if (e.detail < 2) catLoad(); });
+      return h("div", "otab__state vfail frame", h("p", "vfail__t", "The ore table could not be loaded"), t("p", "vfail__sub", pk.cerr, 3), again);
+    }
+    return h("div", "otab__state", h("p", "v__wait", "Loading the ore table…"));
+  }
+  const pkOn = {
+    tick(id, name, e) {
+      if (notTaken(e, pk.rowsAt) || !pk.draft) return;
+      const i = pk.draft.findIndex((d) => d.id === id);
+      if (i >= 0) { pk.draft.splice(i, 1); pk.refused = null; }
+      else if (pk.draft.length >= pkMax()) pk.refused = id;     // refused in place; the draft keeps its six
+      else { pk.draft.push({ id: id, q: null }); pk.refused = null; }
+      pk.touched = true;
+      pkDraw();
+    },
+    quality(id, q) {
+      const d = pk.draft && pk.draft.find((x) => x.id === id);
+      if (!d) return;
+      d.q = q;
+      pk.touched = true;
+      const was = pk.refused;
+      pk.refused = null;
+      if (was) pkDraw();
+    },
+    sort(c, e) {
+      if (notTaken(e, pk.rowsAt)) return;
+      pk.sort = pk.sort && pk.sort.key === c.key ? { key: c.key, dir: -pk.sort.dir } : { key: c.key, dir: c.dir };
+      pk.scrollReset = true;
+      pkDraw();
+    },
+  };
+  function pkFilter(name, v) {
+    if (name === "f-here") pk.here = v; else pk.mode = v;
+    pk.scrollReset = true;
+    pkDraw();
+  }
+  function homeDraw(root, which) {
+    const old = pk.homes[which];
+    const keep = old && old.root === root && old.tb && !pk.scrollReset ? old.tb.rows.scrollTop : 0;
+    root.textContent = "";
+    const hm = { root: root, gen: pk.gen, spot: pkSpot(), top: pkTop(which), topKey: pkTopKey(which), tb: null };
+    pk.homes[which] = hm;
+    root.appendChild(hm.top);
+    if (pk.cstate !== "held") { root.appendChild(pkStateNode()); return; }
+    const ctx = pkCtx();
+    const st = { sort: pk.sort, draft: pk.draft || [], refused: pk.refused,
+                 keep: (r) => (!pk.here || !ctx.spot || ORE_TABLE.here(r, ctx)) && (pk.mode === "all" || ORE_TABLE.mode(r) === pk.mode) };
+    hm.tb = otabTable(ORE_TABLE, pk.cat.ores, st, ctx, pkOn);
+    root.appendChild(hm.tb.heads);
+    if (!pk.cat.prices) root.appendChild(h("p", "otab__why", "Best price: no price table on this PC yet."));
+    root.appendChild(hm.tb.rows);
+    hm.tb.rows.scrollTop = keep;
+    pk.rowsAt = Date.now();
+  }
+  function homeSync(root, which) {
+    const hm = pk.homes[which];
+    if (!hm || hm.root !== root || hm.gen !== pk.gen || !root.firstChild) { homeDraw(root, which); return; }
+    const key = pkTopKey(which);
+    if (key !== hm.topKey) {
+      const top = pkTop(which);
+      hm.top.replaceWith(top);
+      hm.top = top;
+      hm.topKey = key;
+    }
+    const spot = pkSpot();
+    if (hm.tb && spot !== hm.spot) {   // another place: the Here cells and the heads, the rows where they are
+      hm.spot = spot;
+      const ctx = pkCtx();
+      otabRefresh(ORE_TABLE, hm.tb, ctx);
+      const heads = otabHeads(ORE_TABLE, hm.tb.cols, { sort: pk.sort }, ctx, pkOn);
+      hm.tb.heads.replaceWith(heads);
+      hm.tb.heads = heads;
+    }
+  }
+
+  // ---- the place chooser (S3): the systems, the groups in the catalog's order, a click picks at once
+  function placesKey() {
+    const pl = pkPlace();
+    return JSON.stringify([pk.cstate, pk.cat && pk.cat.rev, pl && [pl.spot, pl.name, pl.from, pl.text], pkLastSeen(), pk.sys]);
+  }
+  function placesDraw(root) {
+    root.textContent = "";
+    pk.placesKey = placesKey();
+    pk.placesGen = pk.gen;
+    const pl = pkPlace();
+    const title = h("div", "otab__title", h("h1", "act__kind", icon("pin"), "Pick a place"));
+    if (pk.cstate === "held") {
+      title.appendChild(pkPlaceLine(true));
+      const clear = pkClearPlace();
+      if (clear) title.appendChild(clear);
+    }
+    title.appendChild(pkButton("pbtn--sm pbtn--quiet", "x", "Back", (e) => { if (e.detail < 2) pkBackPlaces(); }));
+    root.appendChild(title);
+    if (pk.cstate !== "held") { root.appendChild(pkStateNode()); return; }
+    const systems = pk.cat.places;
+    if (!systems.some((s) => s.system === pk.sys)) {
+      const mine = pl && pkStr(pl.system) && systems.find((s) => s.system === pl.system);
+      pk.sys = mine ? mine.system : systems.length ? systems[0].system : null;
+    }
+    const spotsOf = (g) => (pkObj(g) && Array.isArray(g.spots) ? g.spots.filter((s) => pkObj(s) && pkStr(s.spot)) : []);
+    const seg = h("div", "seg");
+    seg.setAttribute("role", "radiogroup");
+    for (const s of systems) {
+      const inp = h("input", "");
+      inp.type = "radio";
+      inp.name = "sys";
+      inp.checked = s.system === pk.sys;
+      inp.addEventListener("change", () => { if (inp.checked) { pk.sys = s.system; placesDraw(root); } });
+      const count = s.groups.reduce((n, g) => n + spotsOf(g).length, 0);
+      seg.appendChild(h("label", "seg__b", inp, s.system, h("span", "seg__n", String(count))));
+    }
+    root.appendChild(h("div", "places__bar", seg, pkSuggest() || h("p", "otab__first", "A click picks the place at once.")));
+    const inner = h("div", "pgroups__in");
+    const sys = systems.find((s) => s.system === pk.sys);
+    for (const g of sys ? sys.groups : []) {      // the catalog's order: no group or place is sorted here
+      const spots = spotsOf(g);
+      if (!spots.length) continue;
+      inner.appendChild(h("div", "pgroup", t("h3", "pgroup__h cap", pkStr(g.body) || "Belts and bases", 1), spots.map((s) => {
+        const picked = !!pl && pl.from === "pick" && pl.spot === s.spot;
+        const b = h("button", "spot" + (pl && pl.from === "log" && pl.spot === s.spot ? " spot--log" : ""),
+                    h("span", "spot__n", h("b", "", pkStr(s.name) || s.spot), pkStr(s.kind) ? " · " + s.kind : null),
+                    h("span", "spot__o", pkStr(s.ores) || ""));
+        b.type = "button";
+        b.title = pkStr(s.name) || s.spot;
+        b.setAttribute("aria-pressed", String(picked));
+        b.addEventListener("click", (e) => pkPickPlace(s.spot, b, e));
+        return b;
+      })));
+    }
+    root.appendChild(h("div", "pgroups", inner));
+    pk.placesAt = Date.now();
+  }
+  async function pkPickPlace(spot, btn, e) {
+    if (notTaken(e, pk.placesAt) || btn.getAttribute("aria-pressed") === "true") return;
+    if (busy || (e && e.detail > 1)) return;
+    let took = false;
+    pk.sentPlace = spot;
+    await change("/api/picks/place", { spot: spot }, btn, "The place", () => { took = true; }, e);
+    if (!took && pk.sentPlace === spot) pk.sentPlace = undefined;
+    else if (took) pkPlaceArrived();   // the message may have come before the answer
+  }
+  function pkPlaceArrived() {
+    const pl = pkPlace();
+    if (pk.sentPlace !== undefined && pl && pl.from === "pick" && pl.spot === pk.sentPlace) {
+      pk.sentPlace = undefined;
+      if (pk.layer === "places") pkBackPlaces();
+    }
+  }
+
+  // ---- opening and closing
+  function pkOpenTable() {
+    if (!pk.p) return;
+    if (!pk.draft) { pk.draft = pkStored(); pk.touched = false; }
+    pk.layer = "table";
+    pkDraw();
+  }
+  function pkOpenPlaces(back) {
+    if (!pk.p) return;
+    pk.back = back;
+    pk.sys = null;                     // opens on the place's system (else the catalog's first), not the last one chosen
+    pk.layer = "places";
+    pkDraw();
+  }
+  function pkBackTable() {             // Back: the draft is dropped; the filters and the sort stay
+    pk.draft = null;
+    pk.touched = false;
+    pk.refused = null;
+    pk.layer = null;
+    pkDraw();
+  }
+  function pkBackPlaces() {
+    pk.layer = pk.back === "table" ? "table" : null;
+    pkDraw();
+  }
+  function pkSentArrived() {           // a message carries the list sent: the draft is done
+    pk.sent = null;
+    pk.sending = false;
+    clearTimeout(pk.sendTimer);
+    pk.draft = null;
+    pk.touched = false;
+    pk.refused = null;
+    if (pk.layer === "table") pk.layer = null;
+    pk.gen++;
+  }
+  async function pkSend(btn, e) {
+    if (!pk.draft || !pk.draft.length || pk.sending || busy || (e && e.detail > 1)) return;
+    const list = pk.draft.map((d) => ({ id: d.id, q: d.q }));
+    pk.sent = list;
+    pk.sentMsg = pk.msgs;
+    pk.sending = true;
+    btn.lastChild.textContent = pkSendWords(list.length);
+    let took = false;
+    await change("/api/picks/ores", { ores: list.map((d) => ({ ore: d.id, min_quality: d.q })) }, btn, "The pick list", () => { took = true; }, e);
+    if (!took) {                       // refused, or no answer: the draft stays as it was
+      pk.sent = null;
+      pk.sending = false;
+    } else if (pkSentShown()) {
+      pkSentArrived();                 // the message came before the answer
+    } else {
+      clearTimeout(pk.sendTimer);
+      pk.sendTimer = setTimeout(() => { pk.sending = false; guarded("picker", pkRefresh); }, CHANGE_HOLD_MS);
+    }
+    guarded("picker", pkRefresh);
+  }
+  function pkFromPanel(e) {            // "Ore table" and "Pick ores": one table on screen at a time
+    if (e && e.detail > 1) return;
+    closePanel();
+    if (pk.viewRoot && pk.viewRoot.isConnected && !pk.layer) return;
+    pkOpenTable();
+  }
+  async function pkClear(btn, e) {
+    if (busy || (e && e.detail > 1)) return;
+    const pl = pkPlace();
+    const steps = [{ path: "/api/picks/ores", body: { ores: [] }, what: "The pick list" }];
+    if (pl && pl.from === "pick") steps.push({ path: "/api/picks/place", body: { spot: null }, what: "The place" });
+    pk.clearing = true;
+    renderPicked();
+    await changeSteps(steps, btn, e, () => { pk.clearing = false; renderPicked(); });
+  }
+
+  // ---- drawing
+  function pkDraw() {                  // a user's action or the catalog: every home on screen afresh
+    pk.gen++;
+    pkRefresh();
+  }
+  function pkLayerRoot() {
+    const L = ui.layer;
+    const kind = pk.p ? pk.layer : null;
+    if ((L.dataset.kind || "") !== (kind || "")) {
+      L.textContent = "";
+      L.dataset.kind = kind || "";
+      pk.homes.layer = null;
+      pk.placesKey = "";
+      if (kind) L.appendChild(h("div", kind === "table" ? "otab" : "places"));
+      L.setAttribute("aria-label", kind === "places" ? "Pick a place" : "Ores");
+    }
+    show(L, !!kind);
+    return kind ? L.firstChild : null;
+  }
+  function pkRefresh() {
+    // a draft the user has not changed is the message's picks: it follows them (picks changed
+    // elsewhere: the desk panel's Clear, another page), and goes with no home of the table on screen,
+    // so the next opening starts from the picks as they are then
+    if (pk.draft && !pk.touched && !pkSame(pk.draft, pkStored())) { pk.draft = pkOnScreen() ? pkStored() : null; pk.refused = null; pk.gen++; }
+    else if (pk.draft && !pk.touched && !pkOnScreen()) pk.draft = null;
+    const sc = pk.sort && ORE_COLUMNS.find((c) => c.key === pk.sort.key);
+    if (sc && sc.can && !sc.can(pkCtx())) { pk.sort = null; pk.scrollReset = true; pk.gen++; }
+    const lr = pkLayerRoot();
+    if (lr && pk.layer === "table") homeSync(lr, "layer");
+    else if (lr && pk.layer === "places" && (pk.placesKey !== placesKey() || pk.placesGen !== pk.gen)) placesDraw(lr);
+    const vr = pk.viewRoot;
+    if (vr && vr.isConnected) {
+      if (pk.layer) {
+        if (vr.firstChild) { vr.textContent = ""; pk.homes.view = null; }
+      } else {
+        if (!pk.draft) { pk.draft = pkStored(); pk.touched = false; }
+        homeSync(vr, "view");
+      }
+    }
+    pk.scrollReset = false;
+    if (pkOnScreen()) catEnsure();
+  }
+  function pkViewRoot() {              // the table in Mining's place: one node, kept across messages
+    if (!pk.viewRoot) pk.viewRoot = h("div", "otab");
+    return pk.viewRoot;
+  }
+  /* The list sent is shown: a message newer than the send carries it and shows the picks. A list equal
+     to the stored one is sent to show the picks again over a plan, so equal lists alone prove nothing. */
+  function pkSentShown() {
+    return !!(pk.sent && pk.p && pk.msgs > pk.sentMsg && pk.p.showing === "picks" && pkSame(pkStored(), pk.sent));
+  }
+  function renderPicker(b) {
+    pk.msgs++;
+    pk.p = picksOf(b);
+    if (!pk.p) {                       // an older service: no picker
+      pk.layer = null;
+      pkLayerRoot();
+      show(ui.panelPicked, false);
+      return;
+    }
+    if (pkSentShown()) pkSentArrived();
+    pkPlaceArrived();
+    pkRefresh();
+    renderPicked();
+  }
+
+  // ---- the desk panel's Picked part (S5): a list of pick groups, then the actions on all of them
+  function renderPicked() {
+    if (!pk.p) { show(ui.panelPicked, false); return; }
+    show(ui.panelPicked, true);
+    const ores = pkStored(), pl = pkPlace();
+    const some = ores.length > 0 || !!(pl && pl.from === "pick");
+    const key = JSON.stringify([ores, pl && [pl.spot, pl.name, pl.from, pl.text], pk.clearing]);
+    if (key === pk.panelKey) return;
+    pk.panelKey = key;
+    const grp = (group, label, dd) => {
+      const g = h("div", "ppick__grp", h("dt", "cap", label), dd);
+      g.dataset.group = group;
+      dd.title = dd.textContent;
+      return g;
+    };
+    const words = ores.map((x) => x.id + (x.q !== null ? " " + x.q + "+" : "")).join(", ");
+    const src = pl ? (pl.from === "pick" ? pkStr(pl.text) : PICK_SOURCE[pl.from] || null) : null;
+    const list = h("dl", "ppick__list",
+      grp("ores", "Ores", h("dd", "clamp2", ores.length ? h("span", "ppick__ores", words) : h("span", "ppick__none", "Nothing picked"))),
+      grp("place", "Place", h("dd", "clamp1", pl ? [h("b", "", pkStr(pl.name) || pl.spot), src ? " · " + src : null]
+                                                 : "None picked; the log names none")));
+    const open = pkButton("", "find", some ? "Ore table" : "Pick ores", pkFromPanel);
+    const clear = some ? pkButton("pbtn--quiet", "x", "Clear", (e) => pkClear(e.currentTarget, e)) : null;
+    for (const b of [open, clear]) if (b && pk.clearing) { b.disabled = true; b.setAttribute("aria-busy", "true"); }
+    ui.ppick.textContent = "";
+    ui.ppick.append(list, h("div", "ppick__do", open, clear), pk.clearing ? h("p", "ppick__busy", "Clearing…") : "");
+  }
+
   const RENDERERS = {
     now: vNow, travel: vTravel, mining: vMining, salvage: vSalvage, combat: vCombat, cargo: vCargo,
     mission: vMission, refinery: vRefinery, selling: vSelling, preflight: vPreflight, idle: vIdle,
@@ -4281,22 +4985,50 @@
   }
   let held = null;                    // {btn, timer}: a change answered, waiting for its message
   let lastRenderAt = 0;
-  function holdUntilRedrawn(btn, sentAt) {
+  function holdUntilRedrawn(btn, sentAt, done) {
     // the message may have come before the answer: then the page shows it already
     const wait = lastRenderAt >= sentAt ? MOVED_MS : CHANGE_HOLD_MS;
-    held = { btn: btn, timer: setTimeout(() => { if (held) releaseControls(held.btn); }, wait) };
+    held = { btn: btn, done: done || null, timer: setTimeout(() => { if (held) releaseControls(held.btn, held.done); }, wait) };
   }
-  function releaseControls(btn) {
+  function releaseControls(btn, done) {
     if (held) { clearTimeout(held.timer); held = null; }
     busy = false;
     if (btn) btn.removeAttribute("aria-busy");
+    if (done) guarded("picker", done);
+  }
+  /* Changes sent one after another inside one busy span (stage P4b: the desk panel's Clear sends the
+     ores, then the place): the first refused sends no more. The toast and the hold until a message
+     has redrawn are change()'s; `done` hears the end of the span. */
+  async function changeSteps(steps, btn, ev, done) {
+    if (busy || (ev && ev.detail > 1)) return;
+    busy = true;
+    if (btn) btn.setAttribute("aria-busy", "true");
+    const sentAt = Date.now();
+    let taken = false, what = steps.length ? steps[0].what : "";
+    try {
+      for (const s of steps) {
+        what = s.what;
+        const res = await request(s.path, s.body);
+        const a = res.answer;
+        if (!(a && a.ok === true)) { toast(refusal(res.status, a, s.what)); break; }
+        hideToast();
+        taken = true;
+      }
+    } catch (err) {
+      toast(err && err.name === "TimeoutError"
+        ? "Not taken: the dashboard service did not answer within " + REQUEST_SECONDS + " s. " + what + " may be unchanged."
+        : "Not taken: the dashboard service did not answer. " + what + " is unchanged.");
+    } finally {
+      if (taken) holdUntilRedrawn(btn, sentAt, done);
+      else releaseControls(btn, done);
+    }
   }
   function afterRedraw() {            // a message was drawn: a held change is shown, after a moment to settle
     lastRenderAt = Date.now();
     if (held) {
       clearTimeout(held.timer);
-      const b = held.btn;
-      held.timer = setTimeout(() => releaseControls(b), MOVED_MS);
+      const b = held.btn, d = held.done;
+      held.timer = setTimeout(() => releaseControls(b, d), MOVED_MS);
     }
   }
   /* A pointer click that is not taken: the second of a double click, or one at the place of the
@@ -4982,7 +5714,10 @@
   // For the page's own tests: the names it can draw. Not a way in: nothing here changes anything.
   window.scdash = Object.freeze({ post: post, openPrivateStream: openPrivateStream, views: Object.freeze(Object.keys(RENDERERS)),
                                   rig: () => (rig.api ? rig.api.summary() : null), term: termSummary,
-                                  rigChoose: rigChoose });   // the rig layout's rule (pure), for its test
+                                  rigChoose: rigChoose,   // the rig layout's rule (pure), for its test
+                                  // stage P4b (NP-R47): the table component drawn from a spec, detached from the page
+                                  otab: (spec, rows, st) => { const tb = otabTable(spec, rows, Object.assign({ sort: null, draft: [], refused: null }, st), {},
+                                    { tick() {}, quality() {}, sort() {} }); return h("div", "otab", tb.heads, tb.rows); } });
 
   guarded("terminal", termWire);            // stage 4b-D: before the first message, the ticket first of all
   guarded("terminal", () => { termStart().catch((err) => guarded("terminal", () => { throw err; })); });
