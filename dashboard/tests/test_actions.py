@@ -29,6 +29,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
+import browser_gate  # noqa: F401  (the browser tripwire, T347)
+
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ROOT / "tools"
 if str(TOOLS) not in sys.path:

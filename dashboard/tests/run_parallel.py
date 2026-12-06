@@ -24,8 +24,12 @@ ESTIMATE on the first run. Each unit's output goes to its own log file in the ru
 the next start). The console gets one line per unit as it ends, then the failing units' unittest
 blocks, a total in unittest's own form, the wall time and what the run used.
 
+Real-browser tests skip unless SCDASH_BROWSER_TESTS is "1", and while they are off every test
+process carries the browser tripwire (browser_gate.py, T347); each start it refuses, in any process
+of the run, is a line in the run folder's browser-refusals.txt, which fails the run.
+
 Exits 1 when any unit fails, errors, is killed, ends without unittest's summary or cannot be
-started; 130 after Ctrl+C or Ctrl+Break, wherever it comes (the listing included, and a second one
+started, or a browser start was refused; 130 after Ctrl+C or Ctrl+Break, wherever it comes (the listing included, and a second one
 while the running units are being ended, which goes on regardless); 0 otherwise.
 
 Every process it starts is its child, with the runner's console (no window of its own), and on
@@ -50,6 +54,10 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+# The browser tripwire (T347): this import arms it in the runner and puts its folder on PYTHONPATH in
+# the runner's environment, so every unit's process has it before unittest starts (browser_gate.py).
+import browser_gate
 
 TESTS = Path(__file__).resolve().parent
 ROOT = TESTS.parent.parent
@@ -724,16 +732,39 @@ def _main(argv=None):
     print("%d units from %d files (%d split into classes), %d tests loaded, -j %d, limit %g min per unit"
           % (len(units), files, split, loaded, jobs, a.limit))
     say("logs: %s" % logs)
+    say(browser_gate.status())
+    # Every browser start the tripwire refuses, in any process of the run, adds a line here; any line
+    # fails the run, so a refusal that a child process swallowed is still seen (T347).
+    refused_file = logs / "browser-refusals.txt"
+    try:
+        refused_file.unlink()                 # a --logs folder used before: only this run's lines count
+    except FileNotFoundError:
+        pass
+    before = os.environ.get(browser_gate.REFUSALS_ENV)
+    os.environ[browser_gate.REFUSALS_ENV] = str(refused_file)
 
     sampler = Sampler(win)
     t0 = time.monotonic()
-    done, interrupted = run(units, jobs, a.limit * 60, logs, sampler)
+    try:
+        done, interrupted = run(units, jobs, a.limit * 60, logs, sampler)
+    finally:
+        if before is None:
+            os.environ.pop(browser_gate.REFUSALS_ENV, None)
+        else:
+            os.environ[browser_gate.REFUSALS_ENV] = before
     wall = time.monotonic() - t0
     try:
         if not interrupted:
             leftovers(win)
         save_timings(a.timings, units)        # every planned unit: a file counts only when all of it ran
         failed = summary(units, done, interrupted, wall, jobs, logs, win, sampler, job_state)
+        refused = browser_gate.refusals(refused_file)
+        if refused:
+            say("[run_parallel: the run FAILED: %d browser start%s refused (T347): a launch to gate with "
+                "@browser_gate.real_browser, or a stand-in carrying a browser's name]" % (len(refused), "" if len(refused) == 1 else "s"))
+            for line in refused:
+                say("  " + line)
+            failed = True
         loaded_ran = sum(u.result.get("ran", 0) for u in done)
         if not interrupted and loaded_ran != loaded:
             say("[run_parallel: %d of the %d tests loaded ran: set-ups that skipped or failed, or units that"

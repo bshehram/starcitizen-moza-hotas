@@ -24,6 +24,7 @@ import time
 import unittest
 from datetime import timedelta, timezone
 
+import browser_gate
 import scdash_testlib as lib
 import test_page_browser as PB
 from scdash import alerts, board, config, pipeline, timeline
@@ -150,6 +151,7 @@ class TheVerdicts(unittest.TestCase):
 
 
 @unittest.skipUnless(PB.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class VerdictTitlesInTheBrowser(unittest.TestCase):
     """One instance (samples/preflight_fail.log at the main menu, whose Live view is Preflight) and one
     page; each outcome is put on it in turn through the EDIT hook."""

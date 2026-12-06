@@ -36,6 +36,7 @@ import sys
 import time
 import unittest
 
+import browser_gate
 import scdash_testlib as lib
 import test_page_browser as T
 
@@ -336,6 +337,7 @@ EMPTY_BOXES = r"""
 
 
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class RigInTheBrowser(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -804,6 +806,7 @@ class RigInTheBrowser(unittest.TestCase):
 # ---- the rig reference in a frame drawn smaller (design/settings/SETTINGS.md, "Layout", stage S2)
 
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class RigInAFrame(unittest.TestCase):
     """The rig reference under a layout forced on a window of the other shape: the same page,
     smaller, box for box (the diagram's floor, the rows' room and the head are decided in the
@@ -1075,6 +1078,7 @@ Array.from(document.querySelectorAll('.rig .rig__body .rr.rr--quiet')).map((li) 
 
 
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class RigLayoutWithTheBand(unittest.TestCase):
     """The rig reference's layout (design/rig/PASS.md D1, D2, D4) on a service with a played stream,
     seated in a Golem at 186 m/s, so the ship band takes its room as it does in a ship (`band("off")`:
@@ -1880,6 +1884,7 @@ def _act_status(g, a):
 
 
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class ActionsInTheBrowser(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -2912,6 +2917,7 @@ ACT_INSIDE = ("(() => { const a = document.querySelector(%s).getBoundingClientRe
 
 
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class ActionsInAFrame(unittest.TestCase):
     """The rail of the game's groups and an opened action's row, in frames drawn smaller and larger:
     each scroll into sight divides what it measured on the screen by drawnScale() (drawRail and
@@ -3211,6 +3217,7 @@ ACT_PROBLEM_TEXT = [
 
 
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class ActionStatesInTheBrowser(unittest.TestCase):
     """§6.6's states, each said in the page's copy of the service's messages (ACT_STUB), on a real
     instance serving the test list. One page per test: what the page fetched and when is part of
@@ -3728,6 +3735,7 @@ class StepScene(ActScene):
 
 
 @unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class ActionStepInTheBrowser(unittest.TestCase):
     """Three states as the service's own step makes them, with the stand-in builder: a list on
     disk checked while the page is open, then replaced (`rev` 1); a list the builder could not

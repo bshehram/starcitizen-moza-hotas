@@ -22,6 +22,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import browser_gate  # noqa: F401  (the browser tripwire, T347)
+
 REF = Path(__file__).resolve().parent.parent / 'reference'
 ROOT = REF.parent.parent
 SAMPLES = Path(__file__).resolve().parent / 'samples'

@@ -475,6 +475,34 @@ python dashboard/scdash.py timeline --list --since 2026-11-26   # sessions: loca
 **The routine (the user, 2026-11-30):** for a small change, run the test files it touches; the
 whole suite, through `tests/run_parallel.py`, before any stage or fix round goes onto `main`.
 
+**Real-browser tests are off by default (T349, part 1 of T347).** On 2026-12-05 the test browsers
+locked the user's Windows account 13 times: each headless Edge starts with a fresh profile, which
+tries a blank-password Windows sign-in (T345). So every test class that starts a real Edge carries
+`@browser_gate.real_browser` (`tests/browser_gate.py`) and skips unless `SCDASH_BROWSER_TESTS=1`;
+leave it unset until T347's fix is in and proven. While it is not 1, the same module's tripwire
+wraps `subprocess`, `os.startfile`, `os.system` and the `os.spawn*` / `exec*` calls, and they refuse
+a browser start before a process exists (`BrowserLaunchRefused`, a `RuntimeError`, also said on
+stderr): a program that is a browser (`browser_gate.BROWSERS`: msedge, chrome, chromium, ..., or the
+path in `SCDASH_EDGE` or `CARD_BROWSER`); a launcher (cmd and its `start`, PowerShell, explorer,
+rundll32, a shell, or shell=True) whose words name a browser or a web address or page, the default
+browser's routes; and a web address or page handed to `os.startfile`. Other programs pass whatever
+their words say. Not covered: a process started through ctypes `CreateProcessW` or
+`_winapi.CreateProcess` directly, a child started with -I, -E or -S, a Python with a `._pth` file, a
+child given an environment without `PYTHONPATH`, and children that are not Python. It is loaded in
+the test process by `scdash_testlib`'s import (every test file loads it, directly or through a helper,
+which `test_browser_gate` checks, with a plain `python -m unittest` run too), and in every Python
+process a test starts through `tests/browser_tripwire/sitecustomize.py`, which it puts first on
+`PYTHONPATH`. `run_parallel.py` imports it as well (so every unit's process has it before unittest
+starts), prints whether browser tests are on, and fails the run when the run folder's
+`browser-refusals.txt` has a line: a refusal a child process swallowed. A new test class that calls
+`Edge(...)`, itself or through a base class in the same module, needs the gate, or
+`test_browser_gate` fails; a real browser started another way (a module-level helper, `setUpModule`,
+a direct `Popen` of `find_edge()`'s path) is not found by that check, and the tripwire refuses it at
+run time, as an error. A stand-in browser must not carry a browser's name. Capture scripts that use the test pages' `Edge` (`screenshots/capture.py`) import
+`scdash_testlib`, so they refuse too until the variable is 1. Measured with the gate on its default
+[seen 2026-12-05, T349, the game running]: the whole suite in about 2.6 min at -j 10, 267 tests
+skipped by the gate, no browser process from the run, the account's bad-password counter unchanged.
+
 `timeline` reads `joysticks.expected` from `dashboard/data/config.json` (it takes no `--data`); a
 refused list is the default, said on stderr so `--json` stays JSON. `timeline` and `replay` find the game's LIVE folder in the order every command uses (T222; one function, `config.live_folder`, since T248): `--live`, else `live` in `dashboard/data/config.json`, else `SCDASH_LIVE`, else the repo's place in the game install. `--live ""` skips config.json's `live`; an empty `live` in config.json counts as unset. A `live` the file holds and `load_settings` refuses, and a config.json that cannot be read, are said on stderr in the words `run` logs (`config: <note>`), once each (`timeline` of a log leaves the unreadable file to its joystick read). A log path given to either wins. Before T222 both skipped config.json (review T219). Also since T222 (review T236 N2): a plain `timeline` reads the joystick list before the LIVE folder (so its notes come first, and before a "LIVE folder unknown"); both "LIVE folder unknown" texts now also name `"live"` in dashboard/data/config.json; and `timeline --list` never reads the joystick list (it never did).
 

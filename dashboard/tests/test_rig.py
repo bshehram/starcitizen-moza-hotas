@@ -42,6 +42,8 @@ import zlib
 from collections import deque
 from pathlib import Path
 
+import browser_gate  # noqa: F401  (the browser tripwire, T347)
+
 ROOT = Path(__file__).resolve().parents[2]
 CARD_SCRIPT = ROOT / "tools" / "regen_cards.py"
 RIG = ROOT / "dashboard" / "web" / "rig"

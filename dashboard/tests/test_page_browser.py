@@ -42,6 +42,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+import browser_gate
 import scdash_testlib as lib
 import test_service_helpers as H
 from scdash import plan as P
@@ -631,6 +632,7 @@ def view_names():
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class PageInTheBrowser(unittest.TestCase):
     """One service and one browser for all the checks: run_a.log stopped on the arrival at MIC-L2
     (the run's second leg: the Refinery view), with the plan written for it."""
@@ -850,6 +852,7 @@ class PageInTheBrowser(unittest.TestCase):
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class StickBaseMissingInTheBrowser(unittest.TestCase):
     """samples/preflight_fail.log (the keyboard took joystick 1, no AB6) at the main menu: the page
     goes red. The Preflight view is the failure drawn in full (the alert is not repeated above it);
@@ -920,6 +923,7 @@ class StickBaseMissingInTheBrowser(unittest.TestCase):
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class CombatInTheBrowser(unittest.TestCase):
     """samples/built_bounty.log: Combat with a bounty contract. The objective is the largest type
     on the view, the tally smaller under it; no controls row carries a "not yet confirmed" mark
@@ -984,6 +988,7 @@ class CombatInTheBrowser(unittest.TestCase):
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class StaysAliveInTheBrowser(unittest.TestCase):
     """The page against a service that goes quiet, hangs or restarts. The service sends its
     keepalive event every 2 s here (`keepalive_seconds`, the setting's lowest), so the page's
@@ -1153,6 +1158,7 @@ def stylesheet_root():
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class ThemeInTheBrowser(unittest.TestCase):
     """The base color in the browser: one service with a stand-in game (the live look then runs
     once a second) and its config.json changed under it. Colors are read through a probe
@@ -1569,6 +1575,7 @@ def differing(a, b, tolerance=0):
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class LightLookInTheBrowser(unittest.TestCase):
     """theme.appearance on the page (SETTINGS.md, S1's browser tests): the look's tokens on the
     ground, a pane and a label for each appearance under each emulated scheme; the signal surfaces
@@ -2153,6 +2160,7 @@ def inside(a, b, slack=0.5):
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class FrameInTheBrowser(unittest.TestCase):
     """page.orientation on the page (SETTINGS.md, "Layout", S2's browser tests): a forced layout
     that fits is the window; one that does not is the side monitor's page that way up, drawn as large
@@ -3024,6 +3032,7 @@ class EdgeHarness(unittest.TestCase):
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class EdgeTabsStayOutOfAltTab(unittest.TestCase):
     """T114: a test Edge registers no tab with Windows' tab manager, the list Alt+Tab shows, so no
     way it ends, a kill included, can leave a dead entry there. Read from Edge's own verbose log of
@@ -3087,6 +3096,7 @@ SET_STATE = r"""
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class SettingsInTheBrowser(unittest.TestCase):
     """The gear and the settings pop-up (design/settings/SETTINGS.md, "The gear", "The pop-up", S3's
     browser tests), on a real instance whose config.json the pop-up writes: opened by a real pointer
@@ -3560,6 +3570,7 @@ BLUE_DARK_AUTO = ("0,0,255", "dark", "auto")
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class SettingsWithoutTheService(unittest.TestCase):
     """The pop-up with the service stopped: its notice, and every setting's control disabled; and
     with --base, the base fixed in it."""
@@ -3828,6 +3839,7 @@ def _power_all():
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class ReadoutsWithoutAStream(unittest.TestCase):
     """No stream: the band and the balance cell have no box, and the strip's cells are in the order
     they had before stage 6b-C, in the four shapes."""
@@ -3883,6 +3895,7 @@ class _StreamPage:
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
     """board.readouts on the page (stage 6b-C): one service on run_a.log at the arrival at MIC-L2
     with a played stream (`Scene(stream=True)`), keepalives every 2 s (so the banner comes within
@@ -4676,6 +4689,7 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class ReadoutsOnCombat(_StreamPage, unittest.TestCase):
     """7. samples/built_bounty.log (Combat with a bounty contract) with a played stream: with the band
     shown the hero holds the figures it holds without one, and no caption is cut, in the four shapes."""
@@ -4775,6 +4789,7 @@ CUT_WORDS = r"""
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class ChecksAreNotDrawn(unittest.TestCase):
     """T221: no "not yet checked" marking anywhere on the page, in portrait 1080x1920 and landscape
     1920x1080, the terminal on and off, while the data behind each one still says "not checked" (so a
@@ -4930,6 +4945,7 @@ FIT_COUNT = r"""
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class TickRefit(unittest.TestCase):
     """A tick that changes the length of a live text in the view (a countdown going from "10:00:00" to
     "9:59:59", a count-up gaining a digit) fits the view again; a tick that changes no length fits
@@ -5015,6 +5031,7 @@ class TickRefit(unittest.TestCase):
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class NoLogInTheBrowser(unittest.TestCase):
     """service.log_found (T142, item 6): with no game log found, the feed's empty line says so, in two
     ways for the game running or not; with a log it says "No events yet" as before. EDIT writes the
@@ -5090,6 +5107,7 @@ class NoLogInTheBrowser(unittest.TestCase):
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class CargoNextStepInTheBrowser(unittest.TestCase):
     """The Cargo view with no stop under way leads with the plan leg's `do` (T142, item 7; the service's
     `views.cargo_view` sends it as `next` since T141, as `salvage_view` does): run_a.log stopped at MIC-L2,
@@ -5274,6 +5292,7 @@ MIXED_SHAPES = ((1920, 820, "on"), (1920, 1012, "on"), (1280, 1148, "on"), (1080
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class CountedRowsInTheBrowser(unittest.TestCase):
     """A list the fit cuts says how many rows it left out (T142, item 1; "a view picked by hand cuts
     objectives without saying how many it cut", the page review's follow-up). The objectives' "+ N
@@ -5430,6 +5449,7 @@ class CountedRowsInTheBrowser(unittest.TestCase):
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class LiveTextsBeforeTheFit(unittest.TestCase):
     """A view's live texts (countdowns, count-ups) are written before the view is fitted. Travel's
     count-up figure was written after the fit, so the view could overflow by 15 px with nothing to fit
@@ -5577,6 +5597,7 @@ SHAPES = ((1920, 1080, "on"), (1920, 1080, "off"), (1080, 1920, "on"), (1080, 19
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
 class ScanReadingsInTheBrowser(unittest.TestCase):
     """The scan readings list on the Mining and Salvage views (design/scan/SCAN.md, "Done when" 6):
     one service following run_a.log to the arrival at ARC-L4, one browser, and the plan.json

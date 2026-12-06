@@ -14,6 +14,10 @@ SAMPLES = TESTS / "samples"
 if str(DASHBOARD) not in sys.path:
     sys.path.insert(0, str(DASHBOARD))
 
+# No test may start a real browser unless SCDASH_BROWSER_TESTS is "1" (T347): importing browser_gate
+# arms its tripwire in this process and, through PYTHONPATH, in every Python process a test starts.
+import browser_gate  # noqa: E402,F401
+
 # No test may write to the real Desktop (`shortcut --desktop`): winutil.desktop_folder() answers
 # with this temporary folder instead, in this process and in every process a test starts (they
 # inherit the environment). One already set (a mutation run's) is kept.

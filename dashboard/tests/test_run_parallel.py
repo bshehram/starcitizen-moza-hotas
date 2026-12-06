@@ -17,6 +17,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import browser_gate  # noqa: F401  (the browser tripwire, T347)
+
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("run_parallel", HERE / "run_parallel.py")
 rp = importlib.util.module_from_spec(spec)
@@ -50,6 +52,19 @@ FAILED (failures=1, errors=1)
 """
 
 FILES = {
+    # A test that passes although a process it started was refused a browser (T347): the child ends
+    # with the refusal's traceback, and the test ignores how it ended. The browser's name is built in
+    # the child, so the unit's own tripwire never sees it in a command line; the path is in a folder
+    # that does not exist, so even a broken tripwire starts nothing.
+    "test_swallowed_browser.py": """
+        import os, subprocess, sys, unittest
+        CHILD = ("import os, subprocess, sys\\n"
+                 "subprocess.Popen([os.path.join(sys.argv[1], 'ms' + 'edge.exe')])\\n")
+        class A(unittest.TestCase):
+            def test_child(self):
+                subprocess.run([sys.executable, "-c", CHILD, os.path.join(os.getcwd(), "nowhere")],
+                               capture_output=True, timeout=60)
+    """,
     "test_ok.py": """
         import unittest
         class A(unittest.TestCase):
@@ -107,6 +122,8 @@ def make_tree(names):
     tests = root / "dashboard" / "tests"
     tests.mkdir(parents=True)
     shutil.copy2(HERE / "run_parallel.py", tests / "run_parallel.py")
+    shutil.copy2(HERE / "browser_gate.py", tests / "browser_gate.py")             # the runner imports it
+    shutil.copytree(HERE / "browser_tripwire", tests / "browser_tripwire", ignore=shutil.ignore_patterns("__pycache__"))
     for n in names:
         (tests / n).write_text(textwrap.dedent(FILES[n]), encoding="utf-8")
     return root
@@ -395,6 +412,23 @@ class WholeRuns(Case):
         record = json.loads(self.timings.read_text(encoding="utf-8"))
         self.assertEqual(sorted(record["files"]), ["test_ok.py"], "the unusable entries are gone from the file")
         self.assertEqual(record["units"], {"test_ok.py": record["files"]["test_ok.py"]})
+
+    @unittest.skipIf(browser_gate.enabled(), "the tripwire is off while SCDASH_BROWSER_TESTS is 1")
+    def test_a_browser_start_refused_in_a_child_fails_the_run(self):
+        """T347: the unit's test passes, but its child was refused a browser start: the run fails and
+        names it. The same tree without that file passes."""
+        root = self.tree(["test_ok.py", "test_swallowed_browser.py"])
+        code, text = self.run_to_end(root)
+        self.assertIn("[browser tests: off (SCDASH_BROWSER_TESTS is not 1; T347)", text)
+        self.assertIn("test_swallowed_browser.py", text)
+        self.assertIn("OK", text, "unittest itself saw no failure")
+        self.assertIn("the run FAILED: 1 browser start refused (T347)", text)
+        self.assertIn("msedge.exe", text)
+        self.assertEqual(code, 1, text)
+        code, text = self.run_to_end(root, "-p", "test_ok.py")
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("browser start refused", text)
+        self.assertNotIn("msedge.exe", text)
 
     def test_failures_a_crash_and_a_hang_are_reported(self):
         root = self.tree(["test_ok.py", "test_fail.py", "test_exit.py", "test_hang.py"])

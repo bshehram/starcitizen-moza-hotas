@@ -38,6 +38,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import browser_gate
 import scdash_testlib as lib
 import test_service_helpers as h
 import test_terminal_service as tts
@@ -1092,6 +1093,7 @@ STYLE_JS = r"""(() => {
   return [n.length, getComputedStyle(a).width, getComputedStyle(b).width]; })()"""
 
 
+@browser_gate.real_browser
 class InTheBrowser(KeyCase):
     @classmethod
     def setUpClass(cls):

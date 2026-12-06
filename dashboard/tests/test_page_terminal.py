@@ -37,6 +37,7 @@ import time
 import unittest
 from pathlib import Path
 
+import browser_gate
 import scdash_testlib as lib
 import test_page_browser as T
 import test_service_helpers as H
@@ -184,6 +185,7 @@ class TermScene(T.Scene):
         H.wait_until(lambda: H.state(self.inst.port) is not None, 20)
 
 
+@browser_gate.real_browser
 class BrowserCase(unittest.TestCase):
     """One headless Edge for the class; each test's pages are closed after it, and none may have
     raised a policy violation or a page error by then."""

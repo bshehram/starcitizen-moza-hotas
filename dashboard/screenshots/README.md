@@ -37,6 +37,8 @@ python dashboard/screenshots/capture.py --session "mining=<session>@<time>" --se
 python dashboard/screenshots/capture.py --install --out <folder>   # copies the checked images here
 ```
 
+While the dashboard's real-browser tests are off, `capture.py` refuses to start its browser unless `SCDASH_BROWSER_TESTS=1` is set: each fresh test browser tries a blank-password Windows sign-in, and on 2026-12-05 those locked the user's account.
+
 - `<session>` is a piece of a session's name as the game names its logs (the date and the start
   time, for example), or a log's path. `<time>` is the moment to cut that log at, in the log's own
   time (UTC), as `--find` prints it, such as `2026-01-31T18:45:00Z`. `<folder>` is any folder
