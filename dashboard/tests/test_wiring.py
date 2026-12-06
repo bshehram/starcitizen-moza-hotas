@@ -155,7 +155,9 @@ class Endpoints(WiringCase):
     BAD = {"/api/settings": [{"key": "theme.appearance"}, {"key": "x", "value": "dark"}, {"key": "theme.base", "value": [0, 0, 255]},
                              {"key": "theme.appearance", "value": "dark", "x": 1}, {"key": "page.orientation", "value": "up"}],
 "/api/view": [{"view": "nope"}, {"view": 3}, {}, {"view": "mining", "extra": 1}, {"view": "MINING"},
-                         {"view": "live"}],
+                         {"view": "live"},
+                         # UP-R58 (stage FW6): the two views no page draws yet, until TR2 and AC3
+                         {"view": "contracts"}, {"view": "crafting"}],
            "/api/view/live": [{"view": "now"}, {"x": None}],
            "/api/timers/add": [{"label": "Tea"}, {"minutes": 5}, {"label": "", "minutes": 5},
                                {"label": " ", "minutes": 5}, {"label": "x" * 61, "minutes": 5},

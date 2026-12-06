@@ -88,7 +88,7 @@ itself. `state.alerts`, `state.timers`, `state.plan` and `state.view` stay empty
 | Key | Type | Notes |
 | --- | --- | --- |
 | `name` | string | The view to draw: `now`, `travel`, `mining`, `salvage`, `combat`, `cargo`, `mission`, `refinery`, `selling`, `preflight`, `idle`, or `reference` (only by hand, below). |
-| `rule` | string | The row of the rules table that chose `auto` (`no_game`, `menu`, `downed`, `travel`, `leg`, `sell`, `contract`, `ship`, `sold_here`, `refinery_here`, `else`; `error` if the payload failed). `sold_here` and `refinery_here` (PLAN T277 §4.9, stage PR) stand directly above `else` and carry its context key, `now:<place>`, so they show only where Now would have shown and a hand pick outlives them; both need the game world, no plan run current (`plan.current_run`), the user on foot and a place the log names. **`sold_here`** chooses `selling` while `state.trade` holds a `commodity_sell` at this place (`names.place` of its `at`) whose result is `Success` or not logged, at most `rules.SALE_HOLD_S` (900 s) before the session's last event (each sale renews it), and made in the current stay (not earlier than `stay.t`, with `stay.place` this place), so a sale does not bring Selling back after a jump and back, the menu or a respawn; `why`: "A sale was logged here at 4:12 PM". **`refinery_here`** chooses `refinery` while the location is docked at a place with a refinery (`RefData.has_refinery`), the stay has an arrival (`stay.docked_t`, below) at most `rules.STATION_HOLD_S` (1,200 s) before the session's last event, no such sale here is later than that arrival, and either `mined_t` is earlier than the arrival or `state.refinery` holds an order completed at this station (`names.find_place` of its `station`; any row of the session, whenever it completed); `why`: "On foot at a refinery after mining this session (docked 3:52 PM)" or "A work order completed here at 3:40 PM" (the newest such order). The times are in the build's `tz` (None: the machine's zone): the clock without seconds, with the day before it when the time's local date is not that of the session's last event (`rules._why_time`). Limits count in event time, never the clock. |
+| `rule` | string | The row of the rules table that chose `auto` (`no_game`, `menu`, `downed`, `travel`, `leg`, `sell`, `contracts`, `contract`, `ship`, `operator`, `sold_here`, `refinery_here`, `bought`, `else`; `error` if the payload failed; stage FW6's three, `contracts`, `operator` and `bought`, are described under the rules below). `sold_here` and `refinery_here` (PLAN T277 §4.9, stage PR) stand directly above `else` and carry its context key, `now:<place>`, so they show only where Now would have shown and a hand pick outlives them; both need the game world, no plan run current (`plan.current_run`), the user on foot and a place the log names. **`sold_here`** chooses `selling` while `state.trade` holds a `commodity_sell` at this place (`names.place` of its `at`) whose result is `Success` or not logged, at most `rules.SALE_HOLD_S` (900 s) before the session's last event (each sale renews it), and made in the current stay (not earlier than `stay.t`, with `stay.place` this place), so a sale does not bring Selling back after a jump and back, the menu or a respawn; `why`: "A sale was logged here at 4:12 PM". **`refinery_here`** chooses `refinery` while the location is docked at a place with a refinery (`RefData.has_refinery`), the stay has an arrival (`stay.docked_t`, below) at most `rules.STATION_HOLD_S` (1,200 s) before the session's last event, no such sale here is later than that arrival, and either `mined_t` is earlier than the arrival or `state.refinery` holds an order completed at this station (`names.find_place` of its `station`; any row of the session, whenever it completed); `why`: "On foot at a refinery after mining this session (docked 3:52 PM)" or "A work order completed here at 3:40 PM" (the newest such order). The times are in the build's `tz` (None: the machine's zone): the clock without seconds, with the day before it when the time's local date is not that of the session's last event (`rules._why_time`). Limits count in event time, never the clock. |
 | `why` | string | A plain reason, such as `"At leg 2 of Run A: MIC-L2"`. The page shows it only as the tooltip of the desk panel's "auto" tag: the view itself, and the pick bar's "Live would show ...", say what the user acts on; the rule's reason is for a look on demand (T142). |
 | `context` | string | The key a hand pick is kept under: the rule and its subject (this jump, this leg, this contract, this ship, this place), at most 120 characters (a longer one keeps its start and a hash). Informational for the page. |
 | `auto` | string | The view the rules chose; equals `name` unless a hand pick is shown. Never `reference`. |
@@ -118,6 +118,41 @@ plan's current run → that leg's `view`; at a place the plan has a sell list fo
 active contract → its view from the contract table (`combat`, `cargo`, `salvage`, `mining`, or
 `mission` for any other kind, known or not); in the pilot seat of a ship with one job → that job;
 anything else → `now`.
+
+**Stage FW6's three rules and the leading contract** (UPDATES §5.7, rulings U18 to U20). `rules.choose`,
+`auto` and `pick` also get the rig's model (`rig`, `operatormode.Tracker`'s `{"operator", "laser"}`) and
+the pinned mission id (`pin`, read from the user block's `picks.pin.mission` by `rules.pinned`);
+`board.build` and `board.pick` hand both the same values, so a hand pick is made and kept in one
+context. Neither enters the state. Limits count in event time (`session.last_t`, a contract's
+`worked_t`, `bought.t`), never the clock.
+
+- **The leading contract** (`rules.leading(state, pin)`, `Facts.contract`, rule `contract`'s subject): the
+  pinned contract while the pin stands (its status is active); else, when an active contract has a
+  `worked_t` later than the newest accept among the active ones (a contract's accept is `accepted`,
+  else its first-seen `t`, else 0), the one worked last; else the most recently touched. So a marker
+  line on another contract no longer takes the lead; a new accept does, until a contract is worked again.
+- **`contracts`** (directly above `contract`): view `contracts`, the contract tracker. Fits only while
+  `rules.TRACKER_ON` is true, **False as committed** (and `contracts` is not in `plan.VIEWS`, so a hand
+  pick of it is refused); stage TR2 turns both on with the page that draws it. Then: two or more
+  active contracts whose views differ (`view`, or `mission` when null), no pin standing (a waiting
+  pin does not count), and no active contract worked since the newest accept. Context key
+  `contracts:<16 hex digits>` (the SHA-1 of the active contracts' mission ids, else titles, sorted
+  and joined by a line feed), so a hand pick over it stays until the set of held contracts changes;
+  `why`: "2 contracts of different kinds are held, none pinned or worked since the last accept". A
+  haul whose objectives the log does not print is never seen worked: beside a contract of another
+  view the rule keeps fitting until a pin or the other contract's objective (U20).
+- **`operator`** (directly below `ship`): view `mining` or `salvage`. Fits when the user is seated (as
+  for `ship`) in their own ship whose table job is null, the stream's model is an object with an
+  object `ship` part (stale or not: a stale model keeps its seat, as above), and the rig's model's
+  `operator` is `MINE` or `SALV`; never on `?`, another word, or either model missing. Context key
+  `ship:<vehicle id, else the ship's name>:<MINE or SALV>`; `why`: "The mode knob says Mining, in the
+  Gatac Hyun". It fits with a plan run current, as `ship` does.
+- **`bought`** (between `refinery_here` and `else`): view `cargo`. Fits in the game world with no plan
+  run current, no active contract, `state.bought` set, and the session's last event at most
+  `rules.BOUGHT_HOLD_S` (7,200 s) after `bought.t` (a buy two hours old to the second fits, one
+  second older does not). Context key Now's, `now:<place>`, so a hand pick outlives it; `why`:
+  "Bought <commodity> at 4:12 PM" ("a commodity" when the table has no name; the time as
+  `sold_here`'s).
 
 ### `strip`
 

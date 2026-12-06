@@ -21,7 +21,8 @@
   signature, so a changed hint reaches the next message.
 - `rig`: stage M2's operator mode from the rig's own presses (`operatormode.Tracker`'s model,
   `{"operator", "laser"}`), or None when the rig's buttons are not read. Put in the views' context
-  as `ctx.rig` and nothing more (stage M3 draws it). `pick()` takes the same model.
+  as `ctx.rig` (stage M3 draws it) and handed to the view rules (rule `operator`, stage FW6), with
+  the pin read from `user` (`rules.pinned`). `pick()` takes the same model and user block.
 
 A pure function of those: the same inputs give the same payload. It reads no clock and no
 file except the reference tables (loaded once, BUILD-HISTORY §9). The payload changes with `now` only at
@@ -91,7 +92,8 @@ def _clip(x):
 
 def _build(state, plan_obj, notice, user, now, game_running, tz, problems, readouts, rig=None, hints=None):
     u = clean_user(user)
-    view, facts = rules.choose(state, plan_obj, u["view"], game_running, readouts, tz)   # PLAN T277 NP-R50: `why` in the build's zone
+    view, facts = rules.choose(state, plan_obj, u["view"], game_running, readouts, tz,   # PLAN T277 NP-R50: `why` in the build's zone
+                               rig=rig, pin=rules.pinned(u["picks"]))   # stage FW6: as pick() gives them
     # One part that fails must not blank the page: it is left empty and named in `problems`
     # (the service logs them). The view rules above have no such guard: they are the page.
     timers, t_next = _guarded(problems, "timers", lambda: alertlib.build_timers(state, plan_obj, u, now, tz), ([], None))
@@ -140,11 +142,11 @@ def pick(state, plan, view, game_running=True, now=None, readouts=None, rig=None
     """What to save in the user block as `view` when the user picks a view by hand. It stays
     picked until the context changes (rules.choose); "reference" stays until "live" is picked.
     None for "live" (save None: the rules choose again) and for a name that is not a view.
-    `readouts`: the same model the next `build()` gets; `rig` too (stage M2: no rule reads it yet);
-    `user` too, the user block with its pin (UPDATES ruling U12: not read yet, stage FW6 reads it)."""
+    `readouts`: the same model the next `build()` gets; `rig` too (rule `operator` reads it, stage
+    FW6); `user` too, the user block with its pin (UPDATES ruling U12; the rules read the pin, FW6)."""
     plan_obj = plan.plan if isinstance(plan, PlanStore) else plan
     return rules.pick(state, plan_obj, view, game_running, at=iso(now) if now is not None else None,
-                      readouts=readouts)
+                      readouts=readouts, rig=rig, pin=rules.pinned(clean_user(user)["picks"]))   # stage FW6: as build gives them
 
 
 def add_quick_timer(user, label, minutes, now):

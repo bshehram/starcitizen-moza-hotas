@@ -24,6 +24,17 @@ long, so a few seconds of silence do not turn the view or drop a pick (stage 6b-
 Architect's decision in T045; until then a stale model gave the log's answer at once). The ship
 is always the log's record: the stream never invents one. `choose()` and `pick()` must be
 given the same model, or a pick is made in one context and dropped at the next build.
+
+**Stage FW6 (dashboard/UPDATES.md §5.7, rulings U18 to U20).** `choose()`, `auto()` and `pick()` also
+take the rig's model (`rig`, `operatormode.Tracker`'s `{"operator", "laser"}`, or None) and the
+pinned mission id (`pin`, or None); `Facts` keeps both, and neither enters the state. Like the
+stream's model, both must be the same in `choose()` and `pick()` (the board reads them the same
+way in both: `pinned`). Three rows come with them: `contracts` (the tracker, behind
+`TRACKER_ON`, which stays False until the page can draw that view), `operator` (the mode knob in a
+ship with no single job) and `bought` (Cargo where Now would stand after a commodity buy). The
+leading contract is one function, `leading()`: the pinned one while the pin stands, else the one
+worked last when that was after the newest accept, else the most recently touched. Every limit is
+counted in the log's event time.
 """
 import hashlib
 import re
@@ -42,14 +53,29 @@ LEG_WINDOW = 2              # how far ahead of the last leg reached an arrival m
 # from the arrival [user, O3; the figures are the plan's].
 SALE_HOLD_S = 900
 STATION_HOLD_S = 1200
+# Stage FW6 (UPDATES §5.7, §5.5): rule `contracts` brings up the contract tracker, a view no page
+# draws yet. It cannot fit while this is False, and `contracts` is not in plan.VIEWS either; stage
+# TR2 turns both on in the commit that draws the view (UP-R58).
+TRACKER_ON = False
+# How long, in event time, rule `bought` holds Cargo after a commodity buy: two hours [user, UPDATES
+# §11 Q3]. A buy exactly this old still fits; one second older does not.
+BOUGHT_HOLD_S = 7200
+# The operator words of the rig's model (operatormode.py) that rule `operator` follows, and its view.
+OPERATOR_VIEWS = {"MINE": ("mining", "Mining"), "SALV": ("salvage", "Salvage")}
 
 
 class Facts:
-    """What the rules look at, read once from the state, the plan and the stream's model."""
+    """What the rules look at, read once from the state, the plan, the stream's model, the rig's
+    model and the pin."""
 
-    def __init__(self, state, plan, game_running, readouts=None, tz=None):
+    def __init__(self, state, plan, game_running, readouts=None, tz=None, rig=None, pin=None):
         self.state = state
         self.tz = tz                # the build's zone, for the times in a `why` (NP-R50); None: this computer's
+        # Stage FW6: the rig's model (operatormode's {"operator", "laser"}, or None) and the pinned
+        # mission id (or None), as given. Read by rules `operator`, `contracts` and `contract`; never
+        # written into the state.
+        self.rig = rig
+        self.pin = pin if isinstance(pin, str) and pin else None
         # The stream's model as given (the views read it from here), its seat while the log
         # says the user is in the game world, and the class of the vehicle it is in (a key; None
         # without a ship part). A stale model keeps its seat: `Readouts.sample()` ends it after
@@ -77,7 +103,12 @@ class Facts:
         self.sell = [x for x in (plan or {}).get("sell") or []
                      if self.here and x.get("where") and _same_place(state, x["where"], self.here)]
         cs = state.current_contracts()
-        self.contract = cs[0] if cs else None
+        # Stage FW6 (ruling U18): the active contracts, whether the pin stands (its contract is one
+        # of them), the contract worked since the newest accept (or None), and the leading one.
+        self.active = cs
+        self.pin_stands = self.pin is not None and any(c["mission_id"] == self.pin for c in cs)
+        self.worked = _worked_since_accept(cs)
+        self.contract = _leading(cs, self.pin)
         self.combat_contract = next((c for c in cs if c["view"] == "combat"), None)
         sh = state.ship
         info = state.ship_info() if sh else None
@@ -94,6 +125,7 @@ class Facts:
         else:                                       # no model or seat, another vehicle, not in the world
             seated = bool(sh and sh["own"] and sh["aboard"] and sh["seated"] is not False)
         self.ship_job = (info or {}).get("job") if seated else None
+        self.seated = seated
         self.on_foot = not seated
 
 
@@ -118,6 +150,59 @@ def same_ship(sh, cls):
         return True
     name = sh.get("name")
     return isinstance(name, str) and bool(name) and compatible(name, cls)
+
+
+# ---------------------------------------------------------------- the leading contract (stage FW6)
+
+def _accept_t(c):
+    """A contract's accept time for the rules: its `accepted`, else the time the state first saw it
+    (`t`: a contract from an earlier launch has no accept line), else 0 (ruling U18)."""
+    for k in ("accepted", "t"):
+        v = c.get(k)
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return v
+    return 0
+
+
+def _worked_since_accept(cs):
+    """Of the active contracts `cs` (the most recently touched first), the one with the latest
+    `worked_t`, when that is later than the newest accept among them; else None. Ties go to the
+    most recently touched (`max` keeps the first)."""
+    if not cs:
+        return None
+    newest = max(_accept_t(c) for c in cs)
+    worked = [c for c in cs if isinstance(c.get("worked_t"), (int, float)) and c["worked_t"] > newest]
+    return max(worked, key=lambda c: c["worked_t"]) if worked else None
+
+
+def _leading(cs, pin):
+    """`leading()` over the active contracts already read (the most recently touched first)."""
+    if not cs:
+        return None
+    if pin is not None:
+        for c in cs:
+            if c["mission_id"] == pin:
+                return c                        # the pin stands: its contract is active
+    return _worked_since_accept(cs) or cs[0]
+
+
+def leading(state, pin):
+    """The leading contract (UPDATES §5.7, ruling U18): with `pin` a mission id, that contract
+    while the pin stands (it is active in the state); else, when some active contract has a
+    `worked_t` later than the newest accept among the active contracts, the one worked last; else
+    the most recently touched active contract (`state.current_contracts()[0]`). None with none
+    active. `Facts.contract`, so rule `contract` shows the worked contract's view: a marker line on
+    another contract no longer takes the lead; a new accept does, until a contract is worked again."""
+    return _leading(state.current_contracts(), pin if isinstance(pin, str) and pin else None)
+
+
+def pinned(picks):
+    """The pinned mission id in the user's picks as `picks.clean` reads them (`plan.clean_user`'s
+    `picks`), or None. board.build and board.pick both read the pin through this, so the rules get
+    the same value in both."""
+    p = picks.get("pin") if isinstance(picks, dict) else None
+    m = p.get("mission") if isinstance(p, dict) else None
+    return m if isinstance(m, str) and m else None
 
 
 def _same_place(state, text, place):
@@ -304,6 +389,67 @@ def _refinery_here_why(f):
     return "A work order completed here at %s" % _why_time(f, t)
 
 
+# ---------------------------------------------------------------- stage FW6's three rules (UPDATES §5.7)
+
+def _contract_kind(c):
+    return c["view"] or "mission"
+
+
+def _tracker(f):
+    """Rule `contracts`: `TRACKER_ON` (read at each call); two or more active contracts whose views
+    differ; no pin stands (a waiting pin, whose contract is not active, does not); and no active
+    contract worked since the newest accept among them (U18, U20)."""
+    if TRACKER_ON is not True:
+        return False
+    cs = f.active
+    return (len(cs) >= 2 and len({_contract_kind(c) for c in cs}) >= 2
+            and not f.pin_stands and f.worked is None)
+
+
+def _tracker_key(f):
+    ids = sorted((c["mission_id"] or c["title"] or "") for c in f.active)
+    return "contracts:%s" % hashlib.sha1("\n".join(ids).encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def _operator(f):
+    """Rule `operator` (ruling U19): "MINE" or "SALV" when it fits, else None. Seated (as `Facts`
+    works it out) in a ship that is the user's own whose table job is None; the stream's model a
+    dict with a dict `ship` part (without it the band draws no MODE cell); the rig's model a dict
+    whose `operator` is MINE or SALV. Never on "?", any other word, or a missing model of either
+    kind."""
+    sh = f.ship
+    if not (f.seated and sh and sh["own"]) or f.ship_job is not None:
+        return None
+    m = f.readouts
+    if not (isinstance(m, dict) and isinstance(m.get("ship"), dict)):
+        return None
+    op = f.rig.get("operator") if isinstance(f.rig, dict) else None
+    return op if isinstance(op, str) and op in OPERATOR_VIEWS else None
+
+
+def _ship_name(f):
+    return (f.ship_info or {}).get("name") or f.ship["name"] or "your ship"
+
+
+def _bought(f):
+    """Rule `bought`: the state's `bought` fact when it fits, else None. In the game world, no plan
+    run current, no active contract, `state.bought` set, and the session's last event at most
+    BOUGHT_HOLD_S after the buy (event time, never the clock)."""
+    if f.game != "in_game" or f.run is not None or f.active:
+        return None
+    b = getattr(f.state, "bought", None)
+    last = f.state.session["last_t"]
+    if not isinstance(b, dict) or not isinstance(b.get("t"), (int, float)) or last is None:
+        return None
+    return b if last - b["t"] <= BOUGHT_HOLD_S else None
+
+
+def _bought_why(f):
+    b = _bought(f)
+    # The commodity's name from the reference table; never the resource's id, which is a GUID.
+    return "Bought %s at %s" % (b.get("commodity") or "a commodity", _why_time(f, b["t"]))
+
+
 RULES = [
     # (rule, test, view, why)
     ("no_game", lambda f: not f.live, "idle",
@@ -319,14 +465,23 @@ RULES = [
      lambda f: "At leg %d of %s: %s" % (f.progress["at"] + 1, f.run["name"], f.run["legs"][f.progress["at"]]["to"])),
     ("sell", lambda f: bool(f.sell), "selling",
      lambda f: "The plan has a sell list for this place"),
+    # Stage FW6: directly above `contract`, the one case where `contract` guesses (UPDATES §5.7).
+    ("contracts", _tracker, "contracts",
+     lambda f: "%d contracts of different kinds are held, none pinned or worked since the last accept" % len(f.active)),
     ("contract", lambda f: f.contract is not None, _contract_view,
      lambda f: "Active contract: %s (%s)" % (f.contract["title"] or f.contract["internal"] or "untitled",
                                              f.contract["kind"] or "unknown kind")),
     ("ship", lambda f: f.ship_job in ("mining", "salvage", "cargo", "combat"), lambda f: f.ship_job,
      lambda f: "In the %s, a %s ship" % ((f.ship_info or {}).get("name") or f.ship["name"], f.ship_job)),
+    # Stage FW6: directly below `ship`, so a ship with a job keeps it.
+    ("operator", lambda f: _operator(f) is not None, lambda f: OPERATOR_VIEWS[_operator(f)][0],
+     lambda f: "The mode knob says %s, in the %s" % (OPERATOR_VIEWS[_operator(f)][1], _ship_name(f))),
     # PLAN T277 §4.9: directly above `else`, in this order (a sale just made is the newer evidence).
     ("sold_here", lambda f: _sold_here(f) is not None, "selling", _sold_here_why),
     ("refinery_here", lambda f: _refinery_here(f) is not None, "refinery", _refinery_here_why),
+    # Stage FW6: last of Now's variants (a sale or a refinery stop here is the newer evidence), with
+    # Now's key (`_context`'s last line), so a view picked by hand outlives it.
+    ("bought", lambda f: _bought(f) is not None, "cargo", _bought_why),
     ("else", lambda f: True, "now",
      lambda f: "Nothing more specific in the log"),
 ]
@@ -347,15 +502,19 @@ def _context(rule, f):
         return "leg:%s:%d" % (f.run["id"], f.progress["at"])
     if rule == "sell":
         return "sell:%s" % f.here
+    if rule == "contracts":                    # stage FW6: the set of held contracts
+        return _tracker_key(f)
     if rule == "contract":
         return "contract:%s" % (f.contract["mission_id"] or f.contract["title"])
     if rule == "ship":
         return "ship:%s" % (f.ship["vehicle_id"] or f.ship["name"])
+    if rule == "operator":                     # stage FW6: the ship and the knob's word
+        return "ship:%s:%s" % (f.ship["vehicle_id"] or f.ship["name"], _operator(f))
     # The place alone: walking between zones of one place, or opening the storage screen, moves
     # the location's time but is no change of context (stage 3 review). `sold_here` and
     # `refinery_here` come here too, on purpose (PLAN T277 §4.9): they are Now's variants at one
     # place, so a pick made under Now survives a sale logged here, and one made while they show
-    # survives their time running out.
+    # survives their time running out. Stage FW6's `bought` too, for the same reason.
     return "now:%s" % f.here
 
 
@@ -370,11 +529,13 @@ def _short(ctx):
     return "%s#%s" % (ctx[:80], hashlib.sha1(ctx.encode("utf-8", "replace")).hexdigest()[:16])
 
 
-def auto(state, plan, game_running, readouts=None, tz=None):
+def auto(state, plan, game_running, readouts=None, tz=None, rig=None, pin=None):
     """(rule, view, why, context, facts): the first row of RULES that fits. `readouts` is the
     stream's model (`readouts.clean`) or None; `tz` the zone a `why` words its times in (None: this
-    computer's)."""
-    f = Facts(state, plan, game_running, readouts, tz)
+    computer's); `rig` the rig's model (operatormode's) or None; `pin` the pinned mission id or None
+    (stage FW6). A view that is not in plan.VIEWS becomes Now, the rule keeping its name: with
+    `TRACKER_ON` true before stage TR2, rule `contracts` shows Now."""
+    f = Facts(state, plan, game_running, readouts, tz, rig, pin)
     for rule, test, view, why in RULES:
         if test(f):
             v = view(f) if callable(view) else view
@@ -394,16 +555,17 @@ def suggested_mode(view, f):
     return "flight"
 
 
-def choose(state, plan, pick=None, game_running=True, readouts=None, tz=None):
+def choose(state, plan, pick=None, game_running=True, readouts=None, tz=None, rig=None, pin=None):
     """The view to show: {"name", "rule", "why", "context", "auto", "mode", "picked",
     "pick_dropped"}. `pick` is the user's hand pick as `pick()` made it, or None; `readouts`
     the stream's model, the same one `pick()` was given; `tz` the build's zone, for the times in
-    `why` (`_why_time`, NP-R50).
+    `why` (`_why_time`, NP-R50); `rig` and `pin` (stage FW6) the rig's model and the pinned
+    mission id, the same ones `pick()` was given.
 
     The reference cards are the one pick a change of context does not drop: they stay until
     the user picks Live again (the service then removes the pick). `auto` still says what the
     rules would show, so the page can go back to it."""
-    rule, view, why, ctx, f = auto(state, plan, game_running, readouts, tz)
+    rule, view, why, ctx, f = auto(state, plan, game_running, readouts, tz, rig, pin)
     out = {"name": view, "rule": rule, "why": why, "context": ctx, "auto": view,
            "mode": suggested_mode(view, f), "picked": False, "pick_dropped": False}
     if pick and pick.get("view") == REFERENCE:
@@ -419,13 +581,15 @@ def choose(state, plan, pick=None, game_running=True, readouts=None, tz=None):
 LIVE = "live"                          # the pick that ends a hand pick: back to the rules
 
 
-def pick(state, plan, view, game_running=True, at=None, readouts=None):
+def pick(state, plan, view, game_running=True, at=None, readouts=None, rig=None, pin=None):
     """The record the service saves in the user block when the user picks a view by hand:
     {"view", "context", "at"}. None for "live" (save no pick: the rules choose again) and for a
-    name that is not a view. `readouts`: the stream's model, as `choose()` gets it."""
+    name that is not a view (`contracts` and `crafting` until their pages exist, UP-R58).
+    `readouts`, `rig` and `pin`: the stream's model, the rig's model and the pinned mission id, as
+    `choose()` gets them."""
     if view == LIVE or view not in VIEWS:
         return None
     if view == REFERENCE:
         return {"view": REFERENCE, "context": REFERENCE, "at": at}
-    _, _, _, ctx, _ = auto(state, plan, game_running, readouts)
+    _, _, _, ctx, _ = auto(state, plan, game_running, readouts, rig=rig, pin=pin)
     return {"view": view, "context": ctx, "at": at}
