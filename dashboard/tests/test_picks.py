@@ -1,5 +1,6 @@
 """The user's picks in the board (PLAN T277 stage P1 and its fix round, requirements NP-R3 to R7,
-NP-R34 and NP-R40, and round 5d's NP-R59 and NP-R60): the stored block read with bounds, the
+NP-R34 and NP-R40, round 5d's NP-R59 and NP-R60, and round 5e's NP-R61 and NP-R62): the stored
+block read with bounds, the
 payload's `picks` block, `showing`, the
 place pick's drop rule with its six named tests and round 4's four (a log-in, a return from the
 menu, a respawn: no arrival), `state.stay` (its arrival and its ends), `effective_place`'s five
@@ -127,6 +128,11 @@ class Log:
 
     def zone_walk(self, landing="7"):
         return self.apply(InventoryLocation, landing_from=landing, landing_to=landing, location_from="1", location_to="2")
+
+    def straight(self, to, frm="7", dt=1.0):
+        """The landing id straight from one non-zero id to another, no zero between: a jump
+        through a jump point, or the game writing a respawn's place again [seen 2026-12-06]."""
+        return self.apply(InventoryLocation, dt, landing_from=frm, landing_to=to, location_from=frm, location_to="2")
 
     def quantum(self, code):
         return self.apply(QuantumTarget, vehicle_class=None, vehicle_id=None, code=code)
@@ -638,6 +644,137 @@ class StayTest(unittest.TestCase):
         log.menu()
         self.assertEqual(log.st.session["game"], "menu")
         self.assertIsNone(log.st.stay)
+
+    # Round 5e (T373, NP-R61, NP-R62): a line that changes the landing id straight from one non-zero
+    # id to another is no landing. It keeps the standing of the id it replaced (and only while it is
+    # itself in play with no incident open), and never gains it; leaving the world ends it.
+
+    @staticmethod
+    def died_at_a():
+        """Landed at A in play, died there; the respawn's landing line names the id held, and A is
+        named after `Spawned!` (the real case's first half)."""
+        return Log().dock("RR_ARC_L1").respawn(landing="7", code="RR_ARC_L1", named_before=False)
+
+    def test_a_respawn_whose_place_the_game_writes_again_after_spawned_is_no_arrival(self):
+        """C1, seen once in the real logs: the place the user woke at written 4.3 s after
+        `Spawned!`, the id straight from the one died at to another."""
+        log = self.died_at_a()
+        self.assertEqual((log.st.stay["place"], log.st.stay["docked_t"]), ("arc-l1", None))
+        log.straight("8", dt=4.3).apply(LocationInventory, 0.002, code="RR_HUR_L2")
+        self.assertEqual(log.st.stay, {"place": "hur-l2", "t": log.t, "docked_t": None})
+
+    def test_a_respawn_moved_straight_to_another_landing_is_no_arrival_however_long_after(self):
+        """C3 and C3b: died away from any landing, woke at a new id, then straight to another; the
+        rule has no time limit."""
+        for wait in (9.0, 600.0):
+            with self.subTest(wait=wait):
+                log = Log().dock("RR_ARC_L1").undock().respawn(landing="8", code="RR_HUR_L2", named_before=False)
+                log.straight("9", frm="8", dt=wait).apply(LocationInventory, 0.002, code="RR_ARC_L1_Hab")
+                self.assertEqual(log.st.stay, {"place": "arc-l1", "t": log.t, "docked_t": None})
+
+    def test_a_respawn_moved_twice_is_no_arrival_at_either_place(self):
+        """C4."""
+        log = self.died_at_a()
+        log.straight("8", dt=4.3).apply(LocationInventory, 0.002, code="RR_HUR_L2")
+        self.assertIsNone(log.st.stay["docked_t"])
+        log.straight("9", frm="8", dt=3.0).apply(LocationInventory, 0.002, code="RR_ARC_L1_Hab")
+        self.assertEqual(log.st.stay, {"place": "arc-l1", "t": log.t, "docked_t": None})
+
+    def test_a_respawn_moved_straight_to_a_landing_named_before_is_no_arrival(self):
+        """C5: the far id's code is known, so the location is set at the straight line itself."""
+        log = Log().dock("RR_HUR_L2", landing="8").undock(landing="8").dock("RR_ARC_L1")
+        log.respawn(landing="7", code="RR_ARC_L1", named_before=False)
+        log.straight("8", dt=4.3)
+        self.assertEqual(log.st.stay, {"place": "hur-l2", "t": log.t, "docked_t": None})
+
+    def test_after_a_respawn_was_moved_a_take_off_and_a_landing_in_play_is_an_arrival(self):
+        """C6: a landing from zero in play gains the standing again; both ids are named, so the
+        arrival is at the landing line."""
+        for code, landing in (("RR_ARC_L1", "7"), ("RR_HUR_L2", "8")):
+            with self.subTest(code=code):
+                log = self.died_at_a()
+                log.straight("8", dt=4.3).apply(LocationInventory, 0.002, code="RR_HUR_L2")
+                log.undock(landing="8")
+                t_landing = log.t + 1.0                          # `dock`'s landing line, its first event
+                log.dock(code, landing=landing)
+                self.assertAlmostEqual(log.st.stay["docked_t"], t_landing, delta=0.001)
+
+    def test_a_change_straight_from_a_landing_made_in_play_to_another_is_an_arrival(self):
+        """C8, the two real jumps through a jump point: the standing is kept. The far id named after
+        the line (the arrival at the naming line) and named before it (at the straight line)."""
+        for named in ("after", "before"):
+            with self.subTest(named=named):
+                if named == "after":
+                    log = Log().dock("RR_ARC_L1")
+                    log.straight("8", dt=230.0).apply(LocationInventory, 0.002, code="RR_HUR_L2")
+                else:
+                    log = Log().dock("RR_HUR_L2", landing="8").undock(landing="8").dock("RR_ARC_L1")
+                    log.straight("8", dt=230.0)
+                self.assertEqual(log.st.stay, {"place": "hur-l2", "t": log.t, "docked_t": log.t})
+
+    def test_a_change_straight_from_a_log_in_s_landing_to_another_is_no_arrival(self):
+        """C11: a log-in's landing (written before `Spawned!`) was never one made in play."""
+        log = Log(world=False).enter(landing="7", code="RR_ARC_L1")
+        log.straight("8", dt=230.0).apply(LocationInventory, 0.002, code="RR_HUR_L2")
+        self.assertEqual(log.st.stay, {"place": "hur-l2", "t": log.t, "docked_t": None})
+
+    def test_leaving_the_world_ends_the_landing_s_standing(self):
+        """C12, NP-R62: landed in play, the menu, a re-join at the same id, then straight to another:
+        no arrival. A take-off and a landing in play after it: an arrival at the landing line."""
+        log = Log().dock("RR_ARC_L1").menu().enter(landing="7", code="RR_ARC_L1")
+        log.straight("8", dt=230.0).apply(LocationInventory, 0.002, code="RR_HUR_L2")
+        self.assertEqual(log.st.stay, {"place": "hur-l2", "t": log.t, "docked_t": None})
+        log.undock(landing="8").dock("RR_ARC_L1")
+        self.assertAlmostEqual(log.st.stay["docked_t"], log.t - 0.01, delta=0.001)
+
+    def test_died_docked_and_woke_at_another_docked_place_at_no_moment_an_arrival(self):
+        """C9: the respawn's own line goes straight to another id while the incident is open; the
+        line itself is not in play, whatever the standing of the id it replaced."""
+        log = Log().dock("RR_ARC_L1")
+        seen = []
+        log.respawn(landing="8", code="RR_HUR_L2",
+                    each=lambda step: seen.append((step, log.st.stay and dict(log.st.stay))))
+        self.assertEqual([s for s, _ in seen], ["downed", "landing line", "named", "Spawned!"])
+        for step, stay in seen:
+            self.assertTrue(stay is None or stay["place"] == "arc-l1" or stay["docked_t"] is None, (step, stay))
+        self.assertEqual((log.st.stay["place"], log.st.stay["docked_t"]), ("hur-l2", None))
+
+    def test_a_server_change_whose_landing_line_follows_its_spawned_line_is_no_arrival(self):
+        """C10: a change of server in game (no incident), its landing line after its `Spawned!`."""
+        log = Log().dock("RR_ARC_L1").apply(JoinServer, 1.0, shard="y").apply(Spawned, 0.5)
+        log.straight("8", dt=0.004).apply(LocationInventory, 1.5, code="RR_HUR_L2")
+        self.assertEqual(log.st.stay, {"place": "hur-l2", "t": log.t, "docked_t": None})
+
+    def test_woke_with_no_landing_then_a_landing_in_play_is_an_arrival(self):
+        """C7: died in flight, the respawn's line `[0] -> [0]` (woke aboard a ship), then a landing
+        in play: an arrival (id 8 has no code yet, so at the naming line)."""
+        log = Log().dock("RR_ARC_L1").undock()
+        log.apply(Incapacitated, 5.0)
+        log.apply(InventoryLocation, 18.0, landing_from="0", landing_to="0", location_from="0", location_to="0")
+        log.apply(Spawned, 0.003)
+        self.assertIsNone(log.st.stay)
+        log.dock("RR_HUR_L2", landing="8")
+        self.assertEqual(log.st.stay, {"place": "hur-l2", "t": log.t, "docked_t": log.t})
+
+    # The id the state holds decides whether a line is a straight change, not the line's own
+    # `Landing [a]` (review of RULING T373): `a` is `[0]` on every entry into the world and keeps the
+    # last non-zero id in flight [seen 2026-12-06].
+
+    def test_a_straight_change_whose_own_from_is_zero_is_no_arrival(self):
+        """C10 with the line's own "from" `[0]`: the state holds 7, so the line is still a straight
+        change, and the standing the respawn ended is not gained."""
+        log = Log().dock("RR_ARC_L1").apply(JoinServer, 1.0, shard="y").apply(Spawned, 0.5)
+        log.straight("8", frm="0", dt=0.004).apply(LocationInventory, 1.5, code="RR_HUR_L2")
+        self.assertEqual(log.st.stay, {"place": "hur-l2", "t": log.t, "docked_t": None})
+
+    def test_a_landing_from_flight_whose_own_from_is_the_last_landing_s_id_is_an_arrival(self):
+        """Took off (the state holds "0"), then landed elsewhere in play with a line whose own "from"
+        is the last landing's id, as the game writes it in flight: a landing from zero, an arrival
+        (id 8 has no code yet, so at the naming line)."""
+        log = Log().dock("RR_ARC_L1").undock()
+        log.apply(InventoryLocation, 60.0, landing_from="7", landing_to="8", location_from="0", location_to="1")
+        log.apply(LocationInventory, 0.002, code="RR_HUR_L2")
+        self.assertEqual(log.st.stay, {"place": "hur-l2", "t": log.t, "docked_t": log.t})
 
 
 # ---------------------------------------------------------------------------- NP-R7: effective_place

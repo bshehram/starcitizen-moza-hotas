@@ -328,10 +328,12 @@ class State:
         self.codes = set()
         self._loc_ids = {}                                    # landing id -> location code
         self._landing = None
-        # PLAN T277 §4.9 (round 4): was the landing id held now (`_landing`) set, by the line that
-        # last changed it to a non-zero value, while the session was in the game world and no
-        # incident was open? False while no landing is held (None or "0"), after a reset, and from
-        # a respawn until the next such line (round 5d, NP-R60).
+        # PLAN T277 §4.9 (round 4): was the landing id held now (`_landing`) set by a landing made in
+        # play? Gained by a line that changes the id from zero or none to a non-zero value while the
+        # session is in the game world and no incident is open; kept through a change straight from
+        # one non-zero id to another only if that line is in play too, never gained by one. False
+        # while no landing is held (None or "0"), after a reset, from a respawn (round 5d, NP-R60)
+        # and from leaving the world (round 5e, NP-R62) until a line gains it anew (NP-R61).
         self._landed_in_play = False
         self._last_disconnect = None
         self._storage_seen = {}
@@ -378,6 +380,7 @@ class State:
         out = handler(ev) if handler else None
         if in_world and self.session["game"] != "in_game":
             self.stay = None                       # left the world (the menu, a disconnect, a quit): the stay ends
+            self._landed_in_play = False           # and the landing's standing with it (round 5e, NP-R62)
         if self.mined_t is None and self._mining_seen(ev):
             self.mined_t = ev.t
         self._vehicle_facts(ev)
@@ -944,7 +947,9 @@ class State:
         # key (a new code of it, the storage screen), and a landing made outside play (a log-in at
         # a station and a re-join after the menu write theirs before `Spawned!`) or while an
         # incident was open (a respawn's place), or one never seen (a log fragment), or one a
-        # respawn came after (round 5d, NP-R60: `_respawn` ends its standing).
+        # respawn came after (round 5d, NP-R60: `_respawn` ends its standing), or a place the id
+        # reached straight from a landing that was not one made in play (round 5e, NP-R61: a
+        # respawn's place written again after `Spawned!`, a log-in's or a re-join's moved on).
         arrival = docked and self._landed_in_play and not (
             loc and loc["docked"] and loc["left"] is None
             and self.names.place(loc["code"]) == self.names.place(code))
@@ -976,10 +981,19 @@ class State:
         # line 35]. A line that leaves the id as it was (a walk between zones, a re-join or a
         # respawn at the same station) changes nothing. Made in play also means no respawn came
         # after that line: `_respawn` sets the mark False (round 5d, NP-R60).
+        # Round 5e (T373, NP-R61): only a change from zero or none is a landing. A line that takes
+        # the id straight from one non-zero id to another is none: a jump through a jump point, or
+        # the game writing a respawn's place again seconds after `Spawned!` [seen 2026-12-06]. It
+        # keeps the standing of the landing it continues, and only while it is itself in play with
+        # no incident open; it never gains it. The id held decides, not the line's own `Landing
+        # [a]`: `a` keeps the last non-zero id in flight and is `[0]` on every entry into the world.
         if not ev.landing_to or ev.landing_to == "0":
             self._landed_in_play = False
         elif ev.landing_to != self._landing:
-            self._landed_in_play = self.session["game"] == "in_game" and self._incident is None
+            in_play = self.session["game"] == "in_game" and self._incident is None
+            if self._landing not in (None, "0"):
+                in_play = in_play and self._landed_in_play
+            self._landed_in_play = in_play
         self._landing = ev.landing_to
         loc = self.location
         if ev.landing_to == "0":
@@ -1525,8 +1539,9 @@ class State:
         self.stay = {"place": self.names.place(loc["code"]), "t": ev.t, "docked_t": None} \
             if loc is not None and loc["left"] is None else None
         # Round 5d (NP-R60): the respawn ends the landing's standing with the stay, whether a
-        # location was kept or not: until a new landing in play, a location set anew (a walk
-        # between zones at the same landing id, after a respawn that forgot the place) is no arrival.
+        # location was kept or not: until a landing from zero or none in play (round 5e, NP-R61), a
+        # location set anew (a walk between zones at the same landing id, after a respawn that
+        # forgot the place, or a change straight to another landing id) is no arrival.
         self._landed_in_play = False
         return MAJOR, "Respawned"
 

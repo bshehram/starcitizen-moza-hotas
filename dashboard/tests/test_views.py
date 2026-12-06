@@ -1094,6 +1094,11 @@ class Stop:
         """A walk between zones: the landing id stays, the zone changes."""
         return self.ev(E.InventoryLocation, landing_from=landing, landing_to=landing, location_from="1", location_to="2")
 
+    def straight(self, to, frm="7", dt=1.0):
+        """The landing id straight from one non-zero id to another, no zero between: a jump
+        through a jump point, or the game writing a respawn's place again [seen 2026-12-06]."""
+        return self.ev(E.InventoryLocation, dt, landing_from=frm, landing_to=to, location_from=frm, location_to="2")
+
     def server_change(self, dt=1.0):
         """A change of server in game: `<Join PU>` then `Spawned!` while in the game world, no
         downing line (a respawn with no incident). The join comes `dt` after the last event and
@@ -1503,6 +1508,30 @@ class RefineryHereTest(StationCase):
         self.assertEqual(s.st.location["code"], "RR_ARC_L1", "the location is kept")
         self.assertIsNone(s.st.stay["docked_t"])
         self.assertRule(s, "else")
+
+    # Round 5e (T373, NP-R61): a change straight from one landing id to another is no landing; it
+    # keeps the standing of the landing it continues.
+
+    def test_a_respawn_moved_to_a_refinery_seconds_after_spawned_does_not_bring_refinery(self):
+        """C1 on screen: mined, died docked at a city with no refinery, woke there, then the place
+        written again 4.3 s after `Spawned!`, straight to a station with one: Now."""
+        s = Stop().board().dock("Somewhere_Else").up()
+        self.assertRule(s, "else")
+        s.respawn("7", "Somewhere_Else")
+        s.straight("8", dt=4.3)
+        s.ev(E.LocationInventory, 0.002, code="RR_HUR_L2")
+        self.assertEqual((s.st.location["code"], s.st.stay["place"]), ("RR_HUR_L2", "hur-l2"))
+        self.assertTrue(s.st.ref.has_refinery("hur-l2"), "the premise: the place has a refinery")
+        self.assertIsNone(s.st.stay["docked_t"])
+        self.assertRule(s, "else")
+
+    def test_mined_then_straight_from_one_landing_made_in_play_to_a_refinery_brings_refinery(self):
+        """C8 on screen: a jump through a jump point after a landing made in play is an arrival."""
+        s = Stop().board().dock("Somewhere_Else").up()
+        self.assertRule(s, "else")
+        s.straight("8", dt=230.0)
+        s.ev(E.LocationInventory, 0.002, code="RR_HUR_L2")
+        self.assertRule(s, "refinery_here")
 
     def test_ores_picked_on_foot_at_a_refinery_station_with_no_mining_stays_now(self):
         """§7 item 8: the picks are no evidence."""

@@ -1199,11 +1199,13 @@ quantum arrival) has no line for leaving it, so its stay lasts until one of the 
 `docked_t` is the time of the stay's **arrival**, and null while it has none: a location event
 that sets a docked location, where the location just before it was not a docked, unleft location
 of the same place key, and whose landing was made in play (the `Update Inventory Location` line
-that last changed the landing id to its present non-zero value came while the session was
-`in_game` and no incident was open, and no respawn came after that line). So a log-in at a
+that last changed the landing id from zero or none to a non-zero value came while the session was
+`in_game` and no incident was open, every later line that changed it straight from one non-zero
+value to another came so too, and since the first of those lines there was no respawn and the game
+did not leave `in_game`). So a log-in at a
 station and a re-join after the menu (the
 game writes their landing line a few ms before `Spawned!`), a respawn's place (written while the
-user is down) and a place named with no landing line seen leave it null, and leaving and docking
+user is down, or again seconds after `Spawned!`) and a place named with no landing line seen leave it null, and leaving and docking
 again at the same code starts a new stay with a new `docked_t`. `mined_t` (PLAN T277 §4.9, stage
 PR) is the time of the session's **first** mining evidence, or null: the first event after which the
 ship record was the user's own, aboard, with the ship table's job `mining` (`ships.hand.json`; only
