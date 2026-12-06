@@ -541,15 +541,18 @@
    "encounter_both": 27,
    "encounter_groups": 2542,
    "encounter_groups_more": 166,
-   "encounter_no_classes": 306,
-   "encounter_groups_null_classes": 1087,
-   "encounter_groups_no_class": 226,
+   "encounter_no_classes": 189,
+   "encounter_groups_null_classes": 1129,
+   "encounter_groups_unresolved": 80,
    "encounter_class_off_scale": 0,
    "encounter_tag_sets": 606,
-   "encounter_tag_sets_no_class": 64,
-   "encounter_tag_sets_no_selecting": 1,
+   "encounter_tag_sets_no_class": 18,
+   "encounter_tag_sets_uncarried": 5,
+   "encounter_tag_sets_no_selecting": 0,
    "encounter_vehicle_classes": 1099,
-   "encounters": 367
+   "encounter_people_no_most": 18,
+   "encounter_people_no_at_once": 17,
+   "encounters": 377
   }
  }
 }

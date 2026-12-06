@@ -590,7 +590,7 @@ and the contract's own do-not-harm flags (§5.3.2).
 
 #### 5.3.8 The encounter: who a contract brings
 
-Filled from the spawn description properties (stage FW2c). For ships (`MissionTargets_BP`,
+Filled from the spawn description properties (stages FW2c and FW2c-b). For ships (`MissionTargets_BP`,
 `TargetSpawnDescriptions_BP`, `HostileShipSpawnDescriptions_BP`, `ShipsToSpawn_BP`, `AcePilot_BP`,
 `DefendingShips_BP` and the other properties of type `ShipSpawnDescriptions`: each a list of groups
 with a `Name`, each group a list of ship slots, each slot a list of weighted options with `tags`,
@@ -598,33 +598,78 @@ with a `Name`, each group a list of ship slots, each slot a list of weighted opt
 
 ```json
 "encounter": {"groups": [{"name": "Target", "ships": [1, 1], "faction": ["Criminal"],
-                          "class": ["VeryEasy", "Easy"], "skill": [40, 60]}],
-              "groups_more": 0, "classes": {"Target": ["AI Example Fighter", "AI Example Bomber"]},
+                          "class": ["VeryEasy", "Easy"], "skill": [40, 60]},
+                         {"name": null, "ships": [2, 4], "faction": null, "class": null,
+                          "skill": null}],
+              "groups_more": 0,
+              "classes": [["EXMP_Bomber_PU_AI_CRIM", "EXMP_Fighter_PU_AI_CRIM"], null],
               "classes_src": "tags, unverified"}
 ```
 
 - `ships` is the span of the group's count (per slot, the least and the most `concurrentAmount`
-  among its options, added over the slots); `faction` the `AI/Faction/<x>` tags among its options;
-  `class` the `AI/Ship/CombatClass/<x>` tags, in the scale's order; `skill` the span of the
-  `AI/SkillDefinitions/Description/HumanPilot<nn>` tags. A group with no slot is left out. At most 6
-  groups are kept, the first as the records order them; `groups_more` counts the rest (a contract has
-  1 to 46).
-- **`classes` is kept and never drawn.** It lists, per group, the ship classes whose entity tags hold
-  every selecting tag of an option (after dropping the tags no ship carries: cargo manifests, spawn
-  flags, spawning identifiers, skills, crew manifests), at most 12 names, else null. The rule is an
-  assumption: the spawner's own rule is not in the client's files, and with it 64 of 606 tag sets fit
-  no class. It is in the table so that check K14 can compare it with the ships the log shows
-  destroyed; a view words a class name only after `views.ENCOUNTER_CLASSES_CHECKED` is turned true by
-  an Architect who has read K14's notes.
+  among its options, added over the slots); `faction` the `AI/Faction/<x>` tags among its options,
+  sorted; `class` the `AI/Ship/CombatClass/<x>` tags, in the scale's order (VeryEasy to VeryHard,
+  then Super and EndGame, which the options also carry [verify: the records give those two no
+  place]); `skill` the span of the `AI/SkillDefinitions/Description/HumanPilot<nn>` tags. `faction`,
+  `class` and `skill` are null with no such tag, and `name` is null when the record's is empty. A slot
+  with no option is no slot, and a group with no slot is left out. At most 6 groups are kept, the
+  first as the records order them; `groups_more` counts the rest (a contract has at most 18 on this
+  build, and 166 contracts have more than 6).
+- **`classes` is kept and never drawn.** It is a list beside `groups`, one entry per kept group in
+  the same order (group names repeat within a contract and some are empty, so a map by name cannot
+  hold them). An entry is the group's ship classes as keys of `ships.json` (the class codes the log
+  prints; display names repeat across variants), sorted, at most 12, or null. The rule behind it is
+  an assumption, since the spawner's own rule is not in the client's files:
+  - An option's **selecting tags** are its positive tags outside five families that tell the spawner
+    what to do with the ship and not which ship: `AI/CargoManifest/`, `AI/Ship/SpawnFlags/`,
+    `AI/Spawning/Identifier/`, `AI/SkillDefinitions/`, `AI/CrewManifest/`. The same five are ignored
+    among its negative tags.
+  - An option **resolves** to the classes whose entity tags hold every selecting tag and none of the
+    negative tags. It does not resolve when it has no selecting tag, when a selecting tag is carried
+    by no class, or when no class fits.
+  - A group's entry is the union over its options when every option resolves and the union has at
+    most 12 classes, and null otherwise. It is never an empty list: an option the rule cannot
+    resolve is the rule's failure, not a statement that nothing spawns, and a list without that
+    option's ships would read as complete.
+  - `classes` and `classes_src` stand only when at least one kept group has a list.
+
+  On this build 583 of 606 different tag sets resolve, 18 fit no class and 5 name a tag no class
+  carries; 1,413 of the 2,542 kept groups have a list. The table carries it so that check K14 can
+  compare the lists with the ships the log shows destroyed (only against groups that have a list); a
+  view words a class name only after `views.ENCOUNTER_CLASSES_CHECKED` is turned true by an Architect
+  who has read K14's notes.
 
 For people (the properties of type `NPCSpawnDescriptions`: `BP_SpawnDescriptions`,
-`NPCSpawnDescriptions_BP`, ...): `"encounter": {"people": {"groups": 6, "most": 18, "at_once": 12,
-"factions": ["Example Gang"]}}`: the number of groups, their `maxSpawns` added, their
-`maxConcurrentSpawns` added, and the factions among their character tags. A contract with both kinds
-carries both keys. Filled on 837 contracts for ships and 168 for people on this build.
+`NPCSpawnDescriptions_BP`, ...; each a list of groups, each group a list of weighted options with an
+`autoSpawnSettings`): `"encounter": {"people": {"groups": 6, "most": 18, "at_once": 12, "factions":
+["Example Gang"]}}`.
+
+- `groups`: the groups with at least one option.
+- `most`: no more than this many people come from the contract's own groups over its whole course:
+  per group the largest `maxSpawns` among its options (one option is picked), added over the groups.
+- `at_once`: no more than this many of them are alive at one time: the same with
+  `maxConcurrentSpawns`.
+- Both count people, and `minGroupSize` / `maxGroupSize`, which say how many arrive together, are in
+  neither [game: the records' own group names, "CQC x 3", agree with `maxSpawns` on 2,449 of 2,612
+  named options and with the product only where `maxSpawns` is 1; verify: the spawner's code is not
+  in the client's files].
+- A figure counts only as a whole number from 0 up (a `maxSpawns` of -1 is none). An option whose
+  own figures contradict each other gives neither figure: `maxConcurrentSpawns` above `maxSpawns`,
+  or a `minGroupSize` of 1 or more above either. A total with an option that gives no figure is null
+  and reads "?". So where both stand, `at_once` is never above `most`.
+- `factions`: the `AI/Faction/<x>` tags among the options' character tags, sorted; null with none.
+- The people a site itself holds (§5.3.7, `own`) are not in these figures.
+
+On this build both figures stand on 150 of the 168 contracts with people and are equal on every one;
+`most` is null on 18 and `at_once` on 17.
+
+A contract with both kinds carries both keys. Filled on 837 contracts for ships and 168 for people
+on this build, 27 of them with both.
 
 Each different encounter is written once in the table's `encounters`, under a key made from its
-content; a contract row's `encounter` is the key.
+content ("e" and the first 10 hex digits of the SHA-1 of the object as JSON with sorted keys); a
+contract row's `encounter` is the key, and a sub row carries its parent's. On this build 377
+encounters: 290 with ship groups (in 256 different group lists) and 87 with people only.
 
 #### 5.3.9 Pay
 
@@ -1266,7 +1311,10 @@ label; what shows as "?"; what the recorder checks (the K numbers are in §8); q
     one fits);
   - from the contract's own flags [game]: "Enemies are marked when 34% are left" or "Targets are
     marked from the start"; "Allies at the site: do not harm"; "Civilians at the site: do not harm".
-  - `expect` gains the people line, "Up to 18 people, 12 at once: Example Gang" (§5.3.8).
+  - `expect` gains the people line, "Up to 18 people: Example Gang" (§5.3.8). ", 12 at once" follows
+    the count only when `at_once` is a figure below `most` (no contract of this build has one). With
+    `most` null the count reads "?" ("? people: Example Gang"), and a known `at_once` still follows
+    it.
   Hunting contracts are the same view.
 - **Rules, alerts, timers.** As today; the crime alerts already cover a friendly hit.
 - **Shows "?" or nothing.** Kills on foot (never logged since 4.3); in the open or indoors wherever
@@ -1532,12 +1580,17 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
   the faction records, whose path FW2b confirms first and whose count it
   pins (T074's read, not re-read); `RefData.site_for` gives a fact only when every
   candidate has the same non-null value (two candidates that differ give None).
-- **UP-R52.** (FW2c) Ship groups are filled on 837 contracts and people on 168 on this build; a
+- **UP-R52.** (FW2c, FW2c-b) Ship groups are filled on 837 contracts and people on 168 on this build; a
   group's figures are the spans §5.3.8 defines, pinned for two contracts the survey read
   apart from the builder: a Bounty Hunters Guild certification bounty of the VeryEasy tier (a group
   "Target" of one option with the faction tag Criminal and a count of 1; its empty group "Defenders"
   left out) and a Headhunters intro ambush in Stanton (a group "Wave1" of three options, each tagged
-  VeryEasy and Criminal); `classes` is present only beside `classes_src`.
+  VeryEasy and Criminal). `classes` is present only beside `classes_src`, with one entry per kept
+  group, each null or a sorted list of 1 to 12 `ships.json` keys and never an empty list; the rule's
+  counts on this build are pinned (of 606 tag sets 18 fit no class, 5 name a tag no class carries and
+  none is without a selecting tag; 1,129 of the 2,542 kept groups are null). A people total is null
+  when an option gives no figure, and `at_once` is never above `most` (`most` null on 18 contracts,
+  `at_once` on 17). Six contracts read apart from the builder pin both rules (ruling U53).
 - **UP-R13.** (FW2d) `law.json` holds the 43 infractions, each under the name the log's notice
   prints (the game's own text), and the 13 jurisdictions.
 - **UP-R53.** (FW2d) `ships.json`'s new `fit` equals what root `CLAUDE.md` §11 states from the
@@ -1758,6 +1811,7 @@ chain for P5.
 | **FW2e** (online; no `Data.p4k`) | The pay estimates (§5.3.9): `--fetch-pay`, the saved files, `data/reference/pay.json`. Its first step reads the shapes of SCMDB's files and finds the join key; with no key that joins, it stops and reports | the builder chain's files (the fetch and the pay builder, their checks with an invented file as the fixture) | everything tracked but those; nothing of SCMDB's in a tracked file | FW2a | UP-R54's first two sentences, tested; the fetch run once for real, with the join key, the joined count and the check's floor in the report |
 | **FW2b** (game closed) | The sites (§5.3.7): `sites`, each contract's `sites`, each family's `site`, the faction reactions, and `briefs.hand.json` `sites` filled from cited sources. Its first step confirms the factions' record path to the default reaction (`Faction.<x>.defaultReaction`, T074's read, not re-read) and pins the count of factions it reads | the builder chain's files | as FW2a | FW2e | UP-R51; every hand entry carries its `src`; `--check` answers 0 |
 | **FW2c** (game closed) | The encounters (§5.3.8): ship groups, people, `classes` | the builder chain's files | as FW2a | FW2b | UP-R52; `--check` answers 0; the table's size measured again |
+| **FW2c-b** (game closed) | The encounters' class rule and people figures as rulings U51 to U53 have them (§5.3.8) | the builder chain's files | as FW2a | FW2c | UP-R52 as amended; `--check` answers 0; the table's size measured again |
 | **FW2d** (game closed) | `law.json` (§5.3.10) and the ships' stock fit: `ships.json`'s new key `fit`. Its first step walks the default loadouts of UP-R53's four ships to find how mounts, turrets, racks and shields nest (the one read still pending, §3.4) | the builder chain's files; `reference/law.json`, `reference/ships.json` (the one new key) | every other key of `ships.json` | FW2c | UP-R13, R53 |
 | **FW4** | The state's new events and facts (§6.3: the two events, the mapping, `pushes`, `worked_t`, `unknown_states`; §7.5: `bought`); the alerts (§7.1, §7.3); the summaries' new fields (§6.5, §7.12) | `scdash/events.py`, `scdash/state.py`, `scdash/summary.py`, `scdash/alerts.py`, their tests, new sanitized sample lines, `STATE.md` | `web/`, `scdash/rules.py`, `scdash/views.py` | T277 P3 on `main` | UP-R18 to R22, R59 |
 | **FW1** | The pick groups: storage, three changing routes (group, group/show, pin), the payload keys (§5.2, §5.5, §5.8) | `scdash/pickgroups.py` (new), `scdash/picks.py` (the calls), `scdash/service.py` (the three routes and their operations), `tests/test_pickgroups.py` (new), `tests/test_wiring.py`, `STATE.md` | `web/`, `scdash/rules.py`, `scdash/state.py`, `reference/`, P1's three routes | FW4 | UP-R1 to R8 and R55's first two clauses, each with a test that fails on the old code; each route refuses a missing token, a doubled field and a 65 KB body; the whole suite passes |
@@ -2026,7 +2080,7 @@ table of its own:
   many sites and the server picks one, so a family-level word says more than any record does.
 - **"Surface" read as "in the open":** bunkers are surface sites.
 - **Naming target ships from the spawn tags:** the rule that turns tags into classes is assumed, and
-  it fits no class for 64 of 606 tag sets (K14 gathers the evidence first).
+  it fails on 23 of 606 tag sets (K14 gathers the evidence first).
 - **A deadline counted from the record at once, marked "est.":** two unknowns stacked, the unit and
   the start (§5.6).
 - **`timeToComplete` shown as the time allowed:** it is the pay calculation's expected duration, not

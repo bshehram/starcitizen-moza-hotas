@@ -2199,6 +2199,11 @@ SITE_LIST_BUCKETS = ((1, 1, '1'), (2, 2, '2'), (3, 3, '3'), (4, 9, '4-9'), (10, 
 ENCOUNTER_GROUPS_KEPT = 6                   # ship groups kept per encounter, in the records' order; `groups_more` the rest
 ENCOUNTER_CLASSES_MAX = 12                  # a group whose options select more ship classes than this: null
 ENCOUNTER_CLASSES_SRC = 'tags, unverified'  # stands beside every `classes` (UP-R52): a method kept for check K14
+# the tag families that never select a ship class, whoever carries them (ruling U51): they tell the spawner what to
+# do with the ship, not which ship: its cargo, its spawn flags, its role in the mission, its pilot's skill, its crew.
+# Ignored among an option's positive tags (every other positive tag is a selecting tag) and among its negative ones
+ENCOUNTER_NOT_SELECTING = ('AI/CargoManifest/', 'AI/Ship/SpawnFlags/', 'AI/Spawning/Identifier/',
+                           'AI/SkillDefinitions/', 'AI/CrewManifest/')
 ENCOUNTER_FACTION = 'AI/Faction/'           # a spawn option's faction tag; the rest of the path is the word kept
 ENCOUNTER_CLASS = 'AI/Ship/CombatClass/'    # its combat class tag, likewise
 # the combat classes in the scale's order (VeryEasy to VeryHard), then the two the options also carry, Super as the
@@ -2446,50 +2451,84 @@ def ship_group(g, paths):
             'skill': span(skills)}, opts
 
 
+def option_people(settings):
+    """(most, at_once) of one people option's autoSpawnSettings (ruling U52): its maxSpawns and its
+    maxConcurrentSpawns, each only where _amount takes it as a figure, else None. An option whose own figures
+    contradict each other gives (None, None): maxConcurrentSpawns above maxSpawns (both figures), or a minGroupSize of
+    1 or more above maxConcurrentSpawns or above maxSpawns (each compared only where it is a figure). minGroupSize
+    and maxGroupSize say how many arrive together and are in neither figure; maxGroupSize is not read."""
+    s = settings or {}
+    most, at_once, least = (_amount(s.get(f)) for f in ('maxSpawns', 'maxConcurrentSpawns', 'minGroupSize'))
+    if most is not None and at_once is not None and at_once > most:
+        return None, None
+    if least is not None and least >= 1 and any(v is not None and least > v for v in (most, at_once)):
+        return None, None
+    return most, at_once
+
+
 def people_of(npc_values, paths):
-    """The `people` of an encounter from the NPCSpawnDescriptions values (section 5.3.8): {groups: the groups with
-    at least one option, most: their maxSpawns added, at_once: their maxConcurrentSpawns added, factions: the words of
-    the AI/Faction tags among the options' positive character tags, sorted}; a group's figure is the most among its
-    options (they are weighted alternatives), and a total is null when an option gives no figure; factions null with
-    none. None with no group."""
+    """The `people` of an encounter from the NPCSpawnDescriptions values (section 5.3.8, ruling U52): {groups: the
+    groups with at least one option, most: no more than this many people come from the contract's own groups over its
+    whole course, at_once: no more than this many of them are alive at one time, factions: the words of the AI/Faction
+    tags among the options' positive character tags, sorted, null with none}. Both count people: per option its
+    maxSpawns and its maxConcurrentSpawns (option_people: no figure from an option that contradicts itself); per
+    group the largest among its options (they are weighted alternatives, one is picked), none when any option gives
+    none; added over the groups, null when any group gives none. The group sizes are not multiplied in. That the
+    figures count people is read from the records' own group names ("CQC x 3"), [verify] about the spawner, whose code
+    is not in the client's files. None with no group."""
     groups = [s for s in ([o for o in (g.get('options') or []) if o] for v in npc_values
                           for g in v.get('spawnDescriptions') or [] if g) if s]
     if not groups:
         return None
 
-    def total(field):
+    def total(i):
         per = []
         for g in groups:
-            vals = [_amount((o.get('autoSpawnSettings') or {}).get(field)) for o in g]
+            vals = [option_people(o.get('autoSpawnSettings'))[i] for o in g]
             per.append(None if None in vals else max(vals))
         return None if None in per else sum(per)
     factions = set(t[len(ENCOUNTER_FACTION):] for g in groups for o in g
                    for t in _tag_paths((o.get('autoSpawnSettings') or {}).get('positiveCharacterTags'), paths)
                    if t.startswith(ENCOUNTER_FACTION) and len(t) > len(ENCOUNTER_FACTION))
-    return {'groups': len(groups), 'most': total('maxSpawns'), 'at_once': total('maxConcurrentSpawns'),
-            'factions': sorted(factions) or None}
+    return {'groups': len(groups), 'most': total(0), 'at_once': total(1), 'factions': sorted(factions) or None}
+
+
+def option_resolve(pos, neg, vehicles, carried):
+    """(classes, why) for one spawn option (ruling U51): `classes` the sorted, non-empty list of the classes (keys of
+    `vehicles`: a class to its entity tag paths) whose tags hold every selecting tag of `pos` and none of the tags of
+    `neg`, `why` None; or (None, why) when the option does not resolve, `why` naming which of the three ways:
+    'no_selecting' (no positive tag outside ENCOUNTER_NOT_SELECTING), 'uncarried' (a selecting tag is in no class's
+    tags, `carried`: the option names something the method cannot see, so it is not dropped either) or 'no_class'
+    (each selecting tag is carried, but no class fits). The five families are ignored among the negative tags too.
+    The spawner's own rule is not in the client's files: this is an assumption kept for check K14, never a fact
+    (UP-R52, [verify])."""
+    sel = [t for t in pos if not t.startswith(ENCOUNTER_NOT_SELECTING)]
+    if not sel:
+        return None, 'no_selecting'
+    if any(t not in carried for t in sel):
+        return None, 'uncarried'
+    excl = [t for t in neg if not t.startswith(ENCOUNTER_NOT_SELECTING)]
+    fit = sorted(k for k, tags in vehicles.items() if all(t in tags for t in sel) and not any(n in tags for n in excl))
+    return (fit, None) if fit else (None, 'no_class')
 
 
 def option_classes(pos, neg, vehicles, carried):
-    """The ship classes (keys of `vehicles`: a class to its entity tag paths) one spawn option selects, sorted: the
-    classes holding every positive tag that some class carries (`carried`) and none of the negative tags. The tags
-    no class carries are dropped first: on this build cargo manifests, spawning identifiers, pilot skills, crew
-    manifests and the spawn flags but three (READS section 1.5; T303 reached 541 / 64 / 1 of 606 tag sets so).
-    An option left with no selecting tag selects every class. The spawner's own rule is not in the client's files:
-    this is an assumption kept for check K14, never a fact (UP-R52)."""
-    sel = [t for t in pos if t in carried]
-    return sorted(k for k, tags in vehicles.items() if all(t in tags for t in sel) and not any(n in tags for n in neg))
+    """The ship classes one spawn option resolves to, sorted and never empty, or None when it does not resolve
+    (option_resolve says which way; ruling U51)."""
+    return option_resolve(pos, neg, vehicles, carried)[0]
 
 
-def encounter_of(ship_values, npc_values, paths, classes_of=None, notes=None):
+def encounter_of(ship_values, npc_values, paths, classes_of=None, notes=None, unresolved_of=None):
     """A contract's encounter (section 5.3.8) from its ShipSpawnDescriptions and NPCSpawnDescriptions values, in
     the order its properties are layered: {groups, groups_more, classes, classes_src, people}, each part only where
     the records give it; None with neither kind. `groups` are the first ENCOUNTER_GROUPS_KEPT groups with a slot,
-    `groups_more` the number of the rest. `classes_of(options)` gives a group's classes (a sorted list of at most
-    ENCOUNTER_CLASSES_MAX classes, else None); `classes` is a list beside `groups`, one entry per kept group (group
-    names repeat within a contract and some are empty, so a map by name cannot hold them), and stands, with
-    `classes_src`, only when one kept group has at least one class (UP-R52). `notes` (a dict), when given, gets
-    `classes`: every kept group's classes, kept or not, for the counts."""
+    `groups_more` the number of the rest. `classes_of(options)` gives a group's classes (a sorted, non-empty list of
+    at most ENCOUNTER_CLASSES_MAX classes, else None, never an empty list: ruling U51); `classes` is a list beside
+    `groups`, one entry per kept group, a null entry kept in its place (group names repeat within a contract and some
+    are empty, so a map by name cannot hold them), and stands, with `classes_src`, only when one kept group has a
+    list (UP-R52). `notes` (a dict), when given, gets `classes`: every kept group's entry, kept or not, and with
+    `unresolved_of(options)` (true when an option of the group does not resolve) `unresolved`: how many kept groups
+    have such an option, for the counts."""
     rows, opts = [], []
     for v in ship_values:
         for g in v.get('spawnDescriptions') or []:
@@ -2507,7 +2546,9 @@ def encounter_of(ship_values, npc_values, paths, classes_of=None, notes=None):
             kept = every[:ENCOUNTER_GROUPS_KEPT]
             if notes is not None:
                 notes['classes'] = kept
-            if any(kept):
+                if unresolved_of is not None:
+                    notes['unresolved'] = sum(1 for o in opts[:ENCOUNTER_GROUPS_KEPT] if unresolved_of(o))
+            if any(c is not None for c in kept):
                 out['classes'] = kept
                 out['classes_src'] = ENCOUNTER_CLASSES_SRC
     people = people_of(npc_values, paths)
@@ -2535,9 +2576,11 @@ def keep_encounter(encounters, enc):
 
 
 class EncounterReader:
-    """The ship classes a spawn option can select (section 5.3.8's `classes`): the entity tags of every class
-    build_ships keeps (`ship_codes`, read from the same folders), and the tag paths of the site reader. Each
-    option's classes are read once; `counts()` gives the tag-set counts briefs.hand.json `expect` pins."""
+    """The ship classes a spawn option resolves to (section 5.3.8's `classes`, ruling U51): the entity tags of every
+    class build_ships keeps (`ship_codes`, read from the same folders), and the tag paths of the site reader. Each
+    different option is resolved once (option_resolve: the five families of ENCOUNTER_NOT_SELECTING select nothing;
+    an option resolves to a non-empty list, or does not resolve in one of three ways); `counts()` gives the tag-set
+    counts briefs.hand.json `expect` pins, the three ways apart. An assumption kept for check K14, [verify]."""
 
     def __init__(self, game, paths, ship_codes):
         self.paths = paths
@@ -2553,26 +2596,41 @@ class EncounterReader:
         self.carried = frozenset(t for tags in self.vehicles.values() for t in tags)
         self._options = {}
 
-    def option(self, pos, neg):
+    def _resolve(self, pos, neg):
         k = (tuple(sorted(pos)), tuple(sorted(neg)))
         if k not in self._options:
-            self._options[k] = option_classes(pos, neg, self.vehicles, self.carried)
+            self._options[k] = option_resolve(pos, neg, self.vehicles, self.carried)
         return self._options[k]
 
+    def option(self, pos, neg):
+        """The classes one option resolves to (a sorted, non-empty list), or None when it does not resolve."""
+        return self._resolve(pos, neg)[0]
+
+    def unresolved(self, opts):
+        """True when an option of a group (`opts`: its (positive, negative) tag paths) does not resolve."""
+        return any(self.option(pos, neg) is None for pos, neg in opts)
+
     def classes(self, opts):
-        names = sorted(set(c for pos, neg in opts for c in self.option(pos, neg)))
+        """A group's entry in `classes`: the sorted union of its options' classes when every option resolves and the
+        union has at most ENCOUNTER_CLASSES_MAX classes, else None; never an empty list (ruling U51)."""
+        sets = [self.option(pos, neg) for pos, neg in opts]
+        if None in sets:
+            return None
+        names = sorted(set(c for s in sets for c in s))
         return names if len(names) <= ENCOUNTER_CLASSES_MAX else None
 
     def encounter(self, ship_values, npc_values, notes=None):
-        return encounter_of(ship_values, npc_values, self.paths, self.classes, notes)
+        return encounter_of(ship_values, npc_values, self.paths, self.classes, notes, self.unresolved)
 
     def counts(self):
-        """Over every different (positive, negative) tag set of the options read: how many, how many select no
-        class, how many have no selecting tag left (and so select every class); and the classes read."""
-        sets = self._options
-        return {'encounter_tag_sets': len(sets),
-                'encounter_tag_sets_no_class': sum(1 for v in sets.values() if not v),
-                'encounter_tag_sets_no_selecting': sum(1 for (pos, _neg) in sets if not any(t in self.carried for t in pos)),
+        """Over every different (positive, negative) tag set of the options read: how many, and of those that do not
+        resolve how many have no selecting tag, name a selecting tag no class carries, or fit no class although each
+        selecting tag is carried (ruling U51 point 2, a to c); and the classes read."""
+        why = [w for _c, w in self._options.values()]
+        return {'encounter_tag_sets': len(why),
+                'encounter_tag_sets_no_class': why.count('no_class'),
+                'encounter_tag_sets_uncarried': why.count('uncarried'),
+                'encounter_tag_sets_no_selecting': why.count('no_selecting'),
                 'encounter_vehicle_classes': len(self.vehicles)}
 
 
@@ -3117,15 +3175,17 @@ def brief_counts(entries):
             n['encounter_ships'] += 1
             n['encounter_groups'] += len(enc['groups'])
             n['encounter_groups_more'] += enc['groups_more'] > 0
-            cl = info.get('classes') or []     # every kept group's classes, `classes` kept or not
+            cl = info.get('classes') or []     # every kept group's entry, `classes` kept or not
             n['encounter_no_classes'] += 'classes' not in enc
             n['encounter_groups_null_classes'] += sum(1 for c in cl if c is None)
-            n['encounter_groups_no_class'] += sum(1 for c in cl if c == [])
+            n['encounter_groups_unresolved'] += info.get('unresolved', 0)   # of those, with an option not resolved
             n['encounter_class_off_scale'] += sum(1 for g in enc['groups'] for w in g['class'] or []
                                                   if w not in ENCOUNTER_CLASS_SCALE)
         if enc.get('people'):
             n['encounter_people'] += 1
             n['encounter_both'] += bool(enc.get('groups'))
+            n['encounter_people_no_most'] += enc['people']['most'] is None          # ruling U52
+            n['encounter_people_no_at_once'] += enc['people']['at_once'] is None
         n['orders'] += info['orders']
         n['order_contracts'] += info['orders'] > 0
         # the other reads of section 5.3.2, each from the row as written, so a field lost on the way shows
@@ -4457,13 +4517,24 @@ def main(argv=None):
                   'a slot, each {name, ships: [least, most] (per slot the least and the most concurrentAmount among its '
                   'options, added over the slots), faction and class: the words of the AI/Faction and AI/Ship/CombatClass '
                   'tags (class in the scale\'s order), skill: [lowest, highest] HumanPilot<nn>}, null where the records give '
-                  'none; `groups_more` the rest; `people` {groups, most: their maxSpawns added, at_once: their '
-                  'maxConcurrentSpawns added (per group the most among its options), factions: the AI/Faction words of '
-                  'their character tags}. `classes` (only beside `classes_src` \"tags, unverified\") is a list beside '
-                  '`groups`, per group the ship classes (ships.json keys) whose entity tags hold every tag of one of its '
-                  'options that some class carries and none of its negative tags, at most 12, else null: an assumption '
-                  'kept for check K14 (dashboard/UPDATES.md section 8), not a fact; the spawner\'s rule is not in the '
-                  'client\'s files, and no view reads it. A row\'s `sites` is the sorted union of the `sites` '
+                  'none; `groups_more` the rest; `people` {groups, most: no more than this many people come from the '
+                  'contract\'s own groups over its whole course (per group the largest maxSpawns among its options, '
+                  'added), at_once: no more than this many of them alive at one time (the same with '
+                  'maxConcurrentSpawns), factions: the AI/Faction words of their character tags}; both count people, '
+                  'the group sizes (how many arrive together) are in neither, and a figure is a whole number from 0 up; '
+                  'an option whose own figures contradict each other (maxConcurrentSpawns above maxSpawns, or a '
+                  'minGroupSize of 1 or more above either) gives none, and a total with an option that gives none is '
+                  'null, so where both stand at_once is never above most ([verify]: read from the records\' own group '
+                  'names, not from the spawner). `classes` (only beside `classes_src` \"tags, unverified\", and only when '
+                  'one kept group has a list) is a list beside `groups`, one entry per kept group: the sorted union of '
+                  'the ship classes (ships.json keys) its options resolve to, at most 12, else null, never an empty '
+                  'list. An option resolves to the classes whose entity tags hold every selecting tag (a positive tag '
+                  'outside the five families AI/CargoManifest, AI/Ship/SpawnFlags, AI/Spawning/Identifier, '
+                  'AI/SkillDefinitions and AI/CrewManifest, which select nothing) and none of its negative tags (the '
+                  'same five ignored); it does not resolve when it has no selecting tag, when a selecting tag is carried '
+                  'by no class, or when no class fits, and a group with such an option is null (`_meta.read` counts '
+                  'each). An assumption kept for check K14 (dashboard/UPDATES.md section 8), not a fact ([verify]); the '
+                  'spawner\'s rule is not in the client\'s files, and no view reads it. A row\'s `sites` is the sorted union of the `sites` '
                   'its mission-location searches pick (ruling U48) (a MissionLocationTemplate by its short record name), for a contract that '
                   'spawns people and no ships; null for every other contract and where the search picks none '
                   '(`_meta.counts.no_site_list` counts those among the top-level contracts). A site\'s `where` is '

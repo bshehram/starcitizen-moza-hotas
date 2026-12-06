@@ -859,9 +859,9 @@ SHAPE_COUNTS = {        # UPDATES.md section 5.3.4's column, build 4.10.201.4808
 BRIEF_ROW_KEYS = {'family', 'shape', 'system', 'rank', 'crimestat', 'skill', 'mental', 'risk', 'knowledge', 'tier',
                   'expected', 'deadline', 'buy_in', 'rep', 'pay', 'pay_kind', 'blueprints', 'items', 'marks',
                   'do_not_harm', 'waves', 'escape', 'partial_pay', 'haul', 'encounter', 'sites'}
-# bytes (ruling U37): 2,083,515 at FW2c's (1,898,886 at FW2b's fix round 2, 1,755,713 at FW2a's), plus 15 %,
-# rounded up to the next 50,000. Ceiling 2,500,000: an Architect rules before any stage passes it.
-BRIEF_SIZE_MAX = 2400000
+# bytes (ruling U37): 2,088,118 at FW2c-b's (2,083,515 at FW2c's, 1,898,886 at FW2b's fix round 2, 1,755,713 at
+# FW2a's), plus 15 %, rounded up to the next 50,000. Ceiling 2,500,000: an Architect rules before any stage passes it.
+BRIEF_SIZE_MAX = 2450000
 SITE_KEYS = {'name', 'system', 'setting', 'types', 'where', 'where_src', 'own'}
 
 
@@ -1459,24 +1459,33 @@ class Encounters(unittest.TestCase):
         cls.ships = load('ships.json')['ships']
         cls.rows, cls.enc = cls.doc['contracts'], cls.doc['encounters']
 
+    # ruling U53's counts on this build, from the Architect's read apart from the builder (T394); briefs.hand.json
+    # `expect` holds the same, so --check fails on another value too
+    U53_COUNTS = {'encounter_ships': 837, 'encounter_people': 168, 'encounter_both': 27, 'encounter_groups': 2542,
+                  'encounter_groups_more': 166, 'encounter_no_classes': 189, 'encounter_groups_null_classes': 1129,
+                  'encounter_groups_unresolved': 80, 'encounter_class_off_scale': 0, 'encounter_tag_sets': 606,
+                  'encounter_tag_sets_no_class': 18, 'encounter_tag_sets_uncarried': 5,
+                  'encounter_tag_sets_no_selecting': 0, 'encounter_vehicle_classes': 1099,
+                  'encounter_people_no_most': 18, 'encounter_people_no_at_once': 17, 'encounters': 377}
+
     def test_up_r52_counts(self):
-        """UP-R52 on this build: ship groups on 837 contracts, people on 168 (27 with both), over every released
-        top-level contract as `_meta.read` counts; 606 different option tag sets, 64 selecting no class and 1 with
-        no selecting tag left, as T303 read them (READS section 1.5); and the different encounters. Each is in
-        briefs.hand.json `expect`, so --check holds it too."""
+        """UP-R52 and ruling U53 on this build, over every released top-level contract as `_meta.read` counts: ship
+        groups on 837 contracts, people on 168 (27 with both); of 606 different option tag sets 18 fit no class, 5 name
+        a selecting tag no class carries and none is without a selecting tag (U51); 189 contracts with ship groups and
+        no `classes`; 1,129 null groups, 80 of them with an option that does not resolve; `most` null on 18 contracts
+        with people and `at_once` on 17 (U52); 377 encounters. Each is in briefs.hand.json `expect`, so --check holds
+        it too, and the count FW2c had for empty lists is gone from both."""
         r = self.doc['_meta']['read']
         if self.doc['_meta']['build'] != BUILD[0]:
             self.skipTest('another build')
-        self.assertEqual((r['encounter_ships'], r['encounter_people'], r['encounter_both']), (837, 168, 27))
-        self.assertEqual((r['encounter_tag_sets'], r['encounter_tag_sets_no_class'],
-                          r['encounter_tag_sets_no_selecting']), (606, 64, 1))
+        exp = self.hand['expect']['counts']
+        for k, want in self.U53_COUNTS.items():
+            self.assertEqual(r[k], want, k)
+            self.assertEqual(exp[k], want, k)                # held by --check, not only here
         self.assertEqual(r['encounters'], len(self.enc))
-        self.assertEqual(r['encounter_class_off_scale'], 0)
-        for k in ('encounter_ships', 'encounter_people', 'encounter_both', 'encounter_groups', 'encounter_groups_more',
-                  'encounter_no_classes', 'encounter_groups_null_classes', 'encounter_groups_no_class',
-                  'encounter_class_off_scale', 'encounter_tag_sets', 'encounter_tag_sets_no_class',
-                  'encounter_tag_sets_no_selecting', 'encounter_vehicle_classes', 'encounters'):
-            self.assertEqual(self.hand['expect']['counts'][k], r[k], k)      # held by --check, not only here
+        self.assertNotIn('encounter_groups_no_class', r)
+        self.assertNotIn('encounter_groups_no_class', exp)
+        self.assertEqual(set(k for k in exp if k.startswith('encounter')), set(self.U53_COUNTS))
 
     def test_keys(self):
         """Ruling U36 on the committed table: every row's `encounter` is null or a key of `encounters`; every key is
@@ -1498,8 +1507,9 @@ class Encounters(unittest.TestCase):
 
     def test_shape(self):
         """Section 5.3.8's shape on every encounter; `classes` only beside `classes_src` "tags, unverified" (UP-R52),
-        a list beside `groups`, each entry null or at most 12 sorted ships.json classes; a span is [least, most];
-        no figure is 0 for a missing one."""
+        a list beside `groups` with one entry per kept group, each entry null or a sorted list of 1 to 12 different
+        ships.json classes, never an empty list, and at least one a list (ruling U51); a span is [least, most]; no
+        figure is 0 for a missing one; where both people figures stand, `at_once` is not above `most` (U52)."""
         scale = ['VeryEasy', 'Easy', 'Medium', 'Hard', 'VeryHard', 'Super', 'EndGame']
         for k, e in self.enc.items():
             with self.subTest(encounter=k):
@@ -1512,10 +1522,11 @@ class Encounters(unittest.TestCase):
                 if 'classes' in e:
                     self.assertEqual(e['classes_src'], 'tags, unverified')
                     self.assertEqual(len(e['classes']), len(e['groups']))
-                    self.assertTrue(any(e['classes']))
+                    self.assertTrue(any(isinstance(c, list) for c in e['classes']))
                     for c in e['classes']:
-                        self.assertTrue(c is None or (len(c) <= 12 and c == sorted(set(c))
-                                                      and all(x in self.ships for x in c)))
+                        self.assertNotEqual(c, [])                  # never an empty list (U51)
+                        self.assertTrue(c is None or (isinstance(c, list) and 1 <= len(c) <= 12
+                                                      and c == sorted(set(c)) and all(x in self.ships for x in c)), c)
                 if 'groups' in e:
                     self.assertTrue(1 <= len(e['groups']) <= 6)
                     self.assertTrue(e['groups_more'] >= 0 and (e['groups_more'] == 0 or len(e['groups']) == 6))
@@ -1532,8 +1543,10 @@ class Encounters(unittest.TestCase):
                     p = e['people']
                     self.assertEqual(set(p), {'groups', 'most', 'at_once', 'factions'})
                     self.assertGreaterEqual(p['groups'], 1)
-                    for fld in ('most', 'at_once'):         # the records' figures: at_once may pass most
-                        self.assertTrue(p[fld] is None or p[fld] >= 0)
+                    for fld in ('most', 'at_once'):
+                        self.assertTrue(p[fld] is None or (isinstance(p[fld], int) and p[fld] >= 0))
+                    if p['most'] is not None and p['at_once'] is not None:
+                        self.assertLessEqual(p['at_once'], p['most'])    # an option that says otherwise gives none
                     self.assertTrue(p['factions'] is None or (p['factions'] and p['factions'] == sorted(p['factions'])))
 
     def test_pinned_contracts(self):
@@ -1569,11 +1582,66 @@ class Encounters(unittest.TestCase):
         for e in (bhg, hh):
             self.assertEqual(e.get('classes_src'), 'tags, unverified')
 
+    def test_pinned_u53(self):
+        """Ruling U53's six contracts, as the Architect read them apart from the builder (T394, 2026-12-06, build
+        4.10.201.48085), value for value. CFP_Pyro_VeryEasy_RecoverCargo: its first group's option carries the spawn
+        flags IgnoreCrimes and IgnoreHostility, which select nothing (U51), so it resolves to the unmanned salvage
+        Cutlass. GillysPilotSchool_Mission06: one option names Ship/Model/Constellation_Andromeda, which no class
+        carries, so its one group is null and there is no `classes`. FTL_RecoverItem_Space_Stanton_Intro: Ninetails
+        with VeryEasy fits no class. SOO2: two null groups, three Freelancers; one people option's maxSpawns is -1.
+        HH_Pyro_RegionA_M_2AsteroidBase_Criminals_EliminateBoss: an option contradicts itself (U52), both totals null.
+        Vaughn_Stanton1_EliminateSpecific_Standard: options of 1 / 1 (group size -1) and 9 / 9 in threes: 10 and 10."""
+        def enc(name):
+            return self.enc[self.rows[name]['encounter']]
+        e = enc('CFP_Pyro_VeryEasy_RecoverCargo')
+        self.assertEqual(len(e['groups']), 3)
+        self.assertEqual(e['classes'], [['DRAK_Cutlass_Black_Unmanned_Salvage'],
+                                        ['ANVL_C8R_Pisces_PU_AI_CRIM', 'ANVL_C8X_Pisces_Expedition_PU_AI_CRIM',
+                                         'ANVL_C8_Pisces_PU_AI_CRIM', 'MISC_Hull_A_PU_AI_CRIM', 'ORIG_85X_PU_AI_CRIM',
+                                         'RSI_Aurora_LN_PU_AI_CRIM'], None])
+        self.assertEqual(e['classes_src'], 'tags, unverified')
+        for name, group in (('GillysPilotSchool_Mission06', 'Wave1'), ('FTL_RecoverItem_Space_Stanton_Intro',
+                                                                         'Enemy Ships')):
+            e = enc(name)
+            self.assertEqual([g['name'] for g in e['groups']], [group], name)
+            self.assertNotIn('classes', e, name)
+            self.assertNotIn('classes_src', e, name)
+        e = enc('SOO2')
+        self.assertEqual(e['classes'], [None, None] + [['MISC_Freelancer_PU_AI_CRIM']] * 3)
+        self.assertEqual(e['people'], {'groups': 32, 'most': None, 'at_once': 34, 'factions': ['Ninetails']})
+        self.assertEqual(enc('HH_Pyro_RegionA_M_2AsteroidBase_Criminals_EliminateBoss')['people'],
+                         {'groups': 11, 'most': None, 'at_once': None, 'factions': ['ContestedZone', 'Pyro_Outlaw']})
+        self.assertEqual(enc('Vaughn_Stanton1_EliminateSpecific_Standard')['people'],
+                         {'groups': 2, 'most': 10, 'at_once': 10, 'factions': ['PrivateSecurity']})
+
+    # ruling U52: the 17 contracts whose people totals go null with an option that contradicts itself
+    U52_NULL = (['HH_Pyro_Region%s_M_2AsteroidBase_Criminals_EliminateBoss' % r for r in 'ABCD']
+                + ['Unafilliated%s_Pyro_Region%s_H_3AsteroidBase_XenoThreat_ShipHeist' % (g, r)
+                   for g in ('HH', 'CFP') for r in 'ABCD']
+                + ['EckhartSecurity_DC_Stanton1_HDPC-Cassillo_MarkupWing_EliminateAll',
+                   'EckhartSecurity_DC_Stanton4_S4LD01_MarkupWing_EliminateAll',
+                   'EckhartSecurity_DC_Stanton1_Dupree_Lobby_EliminateSpecific',
+                   'EckhartSecurity_DC_Stanton1_Greycat_Lobby_EliminateSpecific', 'IDS_RecoverEncryptedData_Intro'])
+
+    def test_people_null(self):
+        """Ruling U52 on this build: among the rows that are no sub row, `at_once` is null on exactly the 17
+        contracts the ruling names and `most` on those and SOO2 (whose one maxSpawns of -1 is no figure); where both
+        stand they are equal."""
+        if self.doc['_meta']['build'] != BUILD[0]:
+            self.skipTest('another build')
+        people = {n: self.enc[b['encounter']]['people'] for n, b in self.rows.items()
+                  if 'sub_of' not in b and b['encounter'] and 'people' in self.enc[b['encounter']]}
+        self.assertEqual(sorted(n for n, p in people.items() if p['at_once'] is None), sorted(self.U52_NULL))
+        self.assertEqual(sorted(n for n, p in people.items() if p['most'] is None), sorted(self.U52_NULL + ['SOO2']))
+        self.assertTrue(all(p['most'] == p['at_once'] for p in people.values()
+                            if p['most'] is not None and p['at_once'] is not None))
+
     def test_invented(self):
         """Section 5.3.8 on the builder's functions without the game: two slots whose options count 1 to 2 and 2 to
         4 give `ships` [3, 6]; a seventh group goes to `groups_more`; a group whose options select 13 classes gives
-        null; an empty group name is null; no `classes` without `classes_src`; people add the most of each group's options, a negative figure is
-        null; two contracts with the same groups share one key and one entry; two objects under one key stop."""
+        null; an option whose only tag no class carries does not resolve; an empty group name is null; no `classes`
+        without `classes_src`; people add the most of each group's options, a negative figure is null; two contracts
+        with the same groups share one key and one entry; two objects under one key stop."""
         br = import_generator()
 
         def opt(n, *tags, neg=()):
@@ -1594,17 +1662,18 @@ class Encounters(unittest.TestCase):
         seven = [group('G%d' % i, [opt(1, 'X')]) for i in range(7)]
         e = br.encounter_of([{'spawnDescriptions': seven[:3]}, {'spawnDescriptions': seven[3:]}], [], {})
         self.assertEqual(([g['name'] for g in e['groups']], e['groups_more']), (['G0', 'G1', 'G2', 'G3', 'G4', 'G5'], 1))
-        # the classes: tags no class carries are dropped, negative tags exclude, more than 12 is null
+        # the classes: the five families select nothing, negative tags exclude, more than 12 is null (ruling U51)
         veh = {'C%02d' % i: frozenset({'AI/Faction/Criminal', 'Ship/Model/M%d' % (i % 2)}) for i in range(13)}
         carried = frozenset(t for v in veh.values() for t in v)
         self.assertEqual(len(br.option_classes(('AI/Faction/Criminal', 'AI/CargoManifest/Bounty'), (), veh, carried)), 13)
         self.assertEqual(br.option_classes(('AI/Faction/Criminal',), ('Ship/Model/M0',), veh, carried),
                          ['C%02d' % i for i in range(1, 13, 2)])
-        self.assertEqual(len(br.option_classes(('Nothing/Carried',), (), veh, carried)), 13)
+        self.assertIsNone(br.option_classes(('Nothing/Carried',), (), veh, carried))
 
         def classes_of(opts):
-            names = sorted(set(c for p, n in opts for c in br.option_classes(p, n, veh, carried)))
-            return names if len(names) <= br.ENCOUNTER_CLASSES_MAX else None
+            sets = [br.option_classes(p, n, veh, carried) for p, n in opts]
+            names = sorted(set(c for s in sets for c in s or ()))
+            return names if None not in sets and len(names) <= br.ENCOUNTER_CLASSES_MAX else None
         wide = group('Wide', [opt(1, 'AI/Faction/Criminal')])
         narrow = group('Narrow', [opt(1, 'AI/Faction/Criminal', 'Ship/Model/M1')])
         e = br.encounter_of([{'spawnDescriptions': [wide, narrow]}], [], {}, classes_of)
@@ -1638,6 +1707,127 @@ class Encounters(unittest.TestCase):
         with mock.patch.object(br, 'encounter_key', lambda enc: ka):
             with self.assertRaises(SystemExit):
                 br.keep_encounter(encs, br.encounter_of([{'spawnDescriptions': seven}], [], {}))
+
+    # ruling U53's invented cases: A, B, C are invented classes; F and M invented model tags; FLAG a spawn flag
+    F, M, FLAG = 'Ship/Model/F', 'Ship/Model/M', 'AI/Ship/SpawnFlags/IgnoreCrimes'
+
+    @staticmethod
+    def reader(classes):
+        """(the builder, an EncounterReader over `classes`, a class code to its entity tags), through a stand-in for
+        the game's records: one EntityClassDefinition per class in a spaceships folder, tag names as paths."""
+        br = import_generator()
+        recs = [{'struct': 'EntityClassDefinition', 'file': 'libs/foundry/records/entities/spaceships/%s.xml' % k,
+                 'name': 'EntityClassDefinition.' + k} for k in classes]
+        dc = types.SimpleNamespace(records=recs,
+                                   record=lambda r, depth: {'tags': sorted(classes[r['name'].split('.', 1)[1]])})
+        return br, br.EncounterReader(types.SimpleNamespace(dc=dc), {}, set(classes))
+
+    def assertCause(self, rd, cause):
+        """The reader's counts after one option: the tag set counted under `cause` (a key of counts(), or None when
+        it resolves) and under no other of the three."""
+        c = rd.counts()
+        self.assertEqual(c['encounter_tag_sets'], 1)
+        for k in ('encounter_tag_sets_no_class', 'encounter_tag_sets_uncarried', 'encounter_tag_sets_no_selecting'):
+            self.assertEqual(c[k], int(k == cause), k)
+
+    def test_u51_case1_family_tag_carried(self):
+        """U53 case 1: a carried family tag does not select: classes A {F}, B {F, flag}; the option [F, flag] gives
+        [A, B] (the literal rule gave [B])."""
+        br, rd = self.reader({'A': {self.F}, 'B': {self.F, self.FLAG}})
+        self.assertEqual(rd.option((self.F, self.FLAG), ()), ['A', 'B'])
+        self.assertEqual(br.option_classes((self.F, self.FLAG), (), rd.vehicles, rd.carried), ['A', 'B'])
+        self.assertCause(rd, None)
+
+    def test_u51_case2_family_tag_negative(self):
+        """U53 case 2: a family tag among the negatives excludes nothing: class B {F, flag}; the option [F] with the
+        negative [flag] gives [B]."""
+        _br, rd = self.reader({'B': {self.F, self.FLAG}})
+        self.assertEqual(rd.option((self.F,), (self.FLAG,)), ['B'])
+        self.assertCause(rd, None)
+
+    def test_u51_case3_uncarried(self):
+        """U53 case 3: a selecting tag no class carries: class A {F}; the option [F, M] does not resolve (the review's
+        rule gave [A]), counted under encounter_tag_sets_uncarried."""
+        br, rd = self.reader({'A': {self.F}})
+        self.assertIsNone(rd.option((self.F, self.M), ()))
+        self.assertIsNone(br.option_classes((self.F, self.M), (), rd.vehicles, rd.carried))
+        self.assertCause(rd, 'encounter_tag_sets_uncarried')
+
+    def test_u51_case4_no_class(self):
+        """U53 case 4: every tag carried, no class with all: classes A {F}, C {M}; the option [F, M] does not resolve,
+        counted under encounter_tag_sets_no_class."""
+        br, rd = self.reader({'A': {self.F}, 'C': {self.M}})
+        self.assertIsNone(rd.option((self.F, self.M), ()))
+        self.assertIsNone(br.option_classes((self.F, self.M), (), rd.vehicles, rd.carried))
+        self.assertCause(rd, 'encounter_tag_sets_no_class')
+
+    def test_u51_case5_no_selecting(self):
+        """U53 case 5: only family tags: the option [flag] does not resolve (as landed it selected every class),
+        counted under encounter_tag_sets_no_selecting."""
+        br, rd = self.reader({'A': {self.F}, 'C': {self.M}})
+        self.assertIsNone(rd.option((self.FLAG,), ()))
+        self.assertIsNone(br.option_classes((self.FLAG,), (), rd.vehicles, rd.carried))
+        self.assertCause(rd, 'encounter_tag_sets_no_selecting')
+
+    def test_u51_case6_group_with_unresolved_option(self):
+        """U53 case 6: a group of two options, one giving [A] and one that does not resolve, has the entry null, not
+        [A], and is counted as unresolved; an encounter whose every group is null has neither `classes` nor
+        `classes_src`. A group of more than 12 classes is null and not unresolved."""
+        def group(name, *opts):
+            return {'Name': name, 'ships': [{'options': [{'tags': {'tags': list(o)}, 'concurrentAmount': 1}
+                                                         for o in opts]}]}
+        _br, rd = self.reader({'A': {self.F}})
+        mixed, good = group('Mixed', (self.F,), (self.F, self.M)), group('Good', (self.F,))
+        notes = {}
+        e = rd.encounter([{'spawnDescriptions': [mixed, good]}], [], notes)
+        self.assertEqual(e['classes'], [None, ['A']])
+        self.assertEqual(e['classes_src'], 'tags, unverified')
+        self.assertEqual((notes['classes'], notes['unresolved']), ([None, ['A']], 1))
+        notes = {}
+        e = rd.encounter([{'spawnDescriptions': [mixed]}], [], notes)
+        self.assertEqual(set(e), {'groups', 'groups_more'})
+        self.assertEqual((notes['classes'], notes['unresolved']), ([None], 1))
+        _br, rd = self.reader({'C%02d' % i: {self.F} for i in range(13)})
+        notes = {}
+        e = rd.encounter([{'spawnDescriptions': [good]}], [], notes)
+        self.assertEqual(set(e), {'groups', 'groups_more'})
+        self.assertEqual((notes['classes'], notes['unresolved']), ([None], 0))
+
+    @staticmethod
+    def people(*groups):
+        """NPCSpawnDescriptions values of invented groups, each a list of options (maxSpawns, maxConcurrentSpawns,
+        minGroupSize, maxGroupSize)."""
+        return [{'spawnDescriptions': [{'Name': 'G%d' % i, 'options': [
+            {'autoSpawnSettings': {'maxSpawns': a, 'maxConcurrentSpawns': b, 'minGroupSize': c, 'maxGroupSize': d,
+                                   'positiveCharacterTags': {'tags': []}}} for a, b, c, d in g]}
+            for i, g in enumerate(groups)]}]
+
+    def figures(self, *groups):
+        p = import_generator().people_of(self.people(*groups), {})
+        return p['most'], p['at_once']
+
+    def test_u52_case7_figures(self):
+        """U53 case 7, the options that do not contradict themselves: (3, 3, 1, 3) and (2, 2, 2, 2) in two groups give
+        5 and 5 (no group size multiplied in); (7, 4, 1, 1) gives 7 and 4; (-1, 1, 1, 1) leaves `most` null and
+        `at_once` 1; a group of two options (2, 2, 1, 1) and (5, 5, 1, 1) counts 5."""
+        self.assertEqual(self.figures([(3, 3, 1, 3)], [(2, 2, 2, 2)]), (5, 5))
+        self.assertEqual(self.figures([(7, 4, 1, 1)]), (7, 4))
+        self.assertEqual(self.figures([(-1, 1, 1, 1)]), (None, 1))
+        self.assertEqual(self.figures([(2, 2, 1, 1), (5, 5, 1, 1)]), (5, 5))
+        # minGroupSize is compared only with a figure: beside a maxSpawns of -1 it is held against at_once alone
+        self.assertEqual(self.figures([(-1, 3, 2, 2)]), (None, 3))
+
+    def test_u52_case7_contradictions(self):
+        """U53 case 7, the options that contradict themselves (ruling U52 point 5): a group with (1, 2, 1, 2),
+        maxConcurrentSpawns above maxSpawns, makes both totals null; a group with (1, 1, 2, 2), minGroupSize above
+        both, makes both null; each beside a group that gives figures, and as one option of a group."""
+        for bad in ((1, 2, 1, 2), (1, 1, 2, 2)):
+            with self.subTest(option=bad):
+                self.assertEqual(self.figures([bad], [(3, 3, 1, 3)]), (None, None))
+                self.assertEqual(self.figures([(5, 5, 1, 1), bad]), (None, None))
+        # minGroupSize above maxSpawns when maxConcurrentSpawns is not a figure (review FW2c-b-review
+        # finding 1, its mutant m07): still a contradiction, both totals null.
+        self.assertEqual(self.figures([(2, -1, 3, 3)]), (None, None))
 
     def test_props_layered(self):
         """Ruling U33: a contract's spawn properties are read through _props, the contract's override standing over
