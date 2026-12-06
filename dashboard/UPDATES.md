@@ -53,7 +53,9 @@ of its own: the user plays alone.
   review asked for, with the game closed (T303); revised (T304). Every finding of the review is
   answered in place, and §15 lists where. Confirmed by T301 round 2 (ready to commit after small
   text changes, made by T308); committed on 2026-12-05.
-- **Nothing is built, nothing is drawn, no stage brief is written.**
+- **2026-12-06:** phase 1 is being built from the stage briefs. FW4, FW1, FW2a, FW2e, FW5, FW6 and
+  FW3 are on `main`; FW3b, FW2b, FW2c and FW2d are to come (§9). Nothing is drawn, and no page stage
+  has begun. (When this plan was committed, on 2026-12-05, nothing was built and no brief written.)
 - **T277 is being built** and this plan stands on it: P1 (the picks in the service) is on `main`
   (`428d3ef`), PC (the crafting table) is on `main` (`e6ccf96`), and the user chose D1's design on
   2026-12-05 (`DECISIONS.md` PG-10 to PG-12; filed in `design/picks/`); PR, P2, P3 and P4 to P6 follow. §9 says which stage here waits on which stage there. §12 lists what
@@ -103,7 +105,7 @@ table]. Counts below are over the 2,276 unless they say otherwise.
 | `reputationScope`, `minStanding`, `maxStanding` | the rank ladder a contract sits on and the band of ranks it is offered to: a band on 1,542; legacy rows name a hauling rank | the brief's rank requirement |
 | Prerequisites | a locality on 1,480, a CrimeStat band on 946 (0 to 2 on 945), a location on 468, a reputation band on 245 | the brief |
 | `MissionLocality` (20 records, all read) | where a contract is offered. "RegionA" to "RegionD" are four parts of Pyro (§5.3.6) | the brief's "offered in" |
-| `contractResults.difficulty` | a profile and four 7-step scales the designers set (mechanical skill, mental load, risk of loss, game knowledge), on 1,733; the mental load's top step is named "not soloable" (114) and the sixth "extremely hard to manage alone" (102). The 402 legacy rows carry only an integer (2 or 3) | the brief; the solo filter |
+| `contractResults.difficulty` | a profile and four 7-step scales the designers set (mechanical skill, mental load, risk of loss, game knowledge), on 1,733; the mental load's top step is named "not soloable" (114) and the sixth "extremely hard to manage alone" (102); the risk scale's top step reads "without help player and ship die" and the skill scale's "large group action" (§5.4 counts the three over the brief table's rows, sub rows included: 133). The 402 legacy rows carry only an integer (2 or 3) | the brief; the solo filter |
 | `contractResults.contractResults[]` | reputation gained (2,006), a blueprint pool with its chance (968: 1.0 on 962, 0.25 on 6), items (295), a fixed aUEC reward (7). **A calculated reward (1,728 contracts) has no amount in the record**: the server computes the pay. **Every legacy haul carries a fixed pay figure** (33,250 to 711,750). | the brief's rewards; pay (§5.3.9) |
 | `contractResults.timeToComplete` | above 0 on all 1,728 contracts with a calculated reward and on 48 others; 0 on 488, -1 on 12. It follows the work (patrols 14.9 to 39.85, bounties 5 to 45). **It is the expected duration the pay calculation uses, not a deadline** [game, inference]. Its unit is stated nowhere; minutes fit `[verify]`. | §5.6 |
 | `MissionDeadline` (a template's objective, or the legacy broker entry) | completion time, auto-end, the result after the timer ("Failed"), when the game shows its timer, and the end reason. **Set to auto-end only on contracts with a hauling objective**: 584 templated at 300 with the timer shown at 15, 402 legacy at 300 to 540, and one satellite contract at 7200. The end reason's text is "Delivery Window Expired". Unit stated nowhere: minutes fit the hauls, seconds fit the satellite `[verify]`. | §5.6 |
@@ -177,7 +179,7 @@ plan; §7 has each activity's entry under the same number.
 | 18 | **Events and scenarios** | 59 event contracts, switched by 15 scenario records [game]. | Mission, with the brief | low |
 | 19 | **Law, crime and prison** | 43 infractions, 13 jurisdictions, a prison generator [game]; notices parsed, none seen. | Combat's law pane; alerts | with 1 and 2 |
 | 20 | **Ground vehicles** | The Ursa and any rover are driven on the Xbox controller; the rig is inert there (root `CLAUDE.md` §1). ROC mining is under 6. | as on foot | low |
-| 21 | **Group content**: crewed turrets, escort for other players, shared contracts, player beacons, PvP, piracy | Contracts whose record rates them "not soloable" (114) [game]; shared-contract and party lines exist in the log [ref]. **Group content: ranked low, no work of its own.** | marked in the catalog | low |
+| 21 | **Group content**: crewed turrets, escort for other players, shared contracts, player beacons, PvP, piracy | Contracts whose record rates them "not soloable" or as needing help (133 rows of the brief table, §5.4) [game]; shared-contract and party lines exist in the log [ref]. **Group content: ranked low, no work of its own.** | marked in the catalog | low |
 | 22 | **Not served**: Arena Commander and Star Marine, engineering and damage control, insurance claims, shops and outfitting, looting, contested zones, smuggling, stealth | Each is in the game today; none leaves in the log or the stream what a view could stand on, or it belongs to the game plan. §13 says why, one by one. | nothing | not planned |
 
 **What 5.0 is known to change** [5.0, provisional; the project's 5.0 watch, PTU build 5.0.203.25460]:
@@ -464,7 +466,10 @@ spaces as hyphens, `-` for no giver and for a side of the law that is null.
   `up_to` narrows a family to its contracts at or below that tier in the order of `tiers`; the
   contracts with no tier word are then left out. `RefData.family_span(key, up_to)` gives the family's
   figures over that part, so a card for "Ship bounty, up to Hard" reads the ranks, the risk and the
-  reputation of those contracts and not of the whole ladder.
+  reputation of those contracts and not of the whole ladder. Three things stay the whole family's
+  on such a card, because no contract row carries them: `ladder`, `offered`, and `site` (a summary
+  of the sites table). `RefData.family_group(key, up_to)` counts, over the same part, the contracts
+  the record rates not soloable (§5.4).
 - **`site`** is the family's summary of §5.3.7, null for a family with no on-foot contract.
 
 #### 5.3.6 Where a contract is offered
@@ -526,13 +531,17 @@ shows a fact only when every site it can still be at agrees.
 - **A family's `site`**: `{"sites": 37, "indoors": 5, "open": 0, "own_not_hostile": 37, "no_list":
   4}`: over the sites of all its contracts' lists, how many are indoors, how many open, how many
   have own people who are not hostile; `no_list` counts its contracts with a null list. The contract
-  table words each as all, some or none ("Indoors: 5 of 37 sites").
+  table words each as all, some or none, or "?" ("Indoors at 5 of 37 sites"), by §5.4's flag rule,
+  in which a contract with a null list is a member whose site is unknown.
 - **A held contract's site** is one lookup, `RefData.site_for(internal, text)`: of the contract's
   `sites`, those whose `name` fits the place the objective names (§6.2's `where.text`; the filler
   `~mission(...)` fits any text; compared through `names.norm()`), or all of them while no objective
   has named a place. It answers `{"candidates": 12, "where": "indoors" or "open" or None,
-  "own_not_hostile": True or False or None}`, **each fact only when every candidate has the same
-  non-null value**. With a null `sites` it answers None.
+  "own_people": True or False or None, "own_not_hostile": True or False or None}`, **each fact only
+  when every candidate has the same non-null value**. `own_people` is whether the site has people of
+  its own (its `own` is not null); a site with none has nobody who is not hostile, so its
+  `own_not_hostile` is False, a known fact, and `own_people` is what tells "nobody of its own" from
+  "its own people are hostile". With a null `sites` it answers None.
 
 The stage that builds this (FW2b) also **fills the hand file**: an entry only where a source the
 Worker reads and names says a site kind is in the open or indoors (the game's own location records,
@@ -599,7 +608,7 @@ second step of the builder that goes online, and only with that flag:
 ```json
 {"_meta": {"source": "SCMDB", "fetched": "2026-12-05", "build": "4.10.201.48085",
            "change": "13220821", "file": "merged-4.10.3-live.13220821.json",
-           "join": "internal name", "joined": 1650, "of": 1728},
+           "join": "internal name", "joined": 1759, "of": 1763},
  "pay": {"BHG_ShipBounty_Example_Hard_03": 15000}}
 ```
 
@@ -609,17 +618,32 @@ second step of the builder that goes online, and only with that flag:
   project's notes on SCMDB's files, Nov 2026; the stage reads the files' shapes again before it
   builds on them]. With no dataset for the installed build it writes nothing and says so; it never
   falls back to another build's.
-- **The join** is by the contract's internal name where SCMDB's rows carry it, else by the record's
-  id; a row that joins neither way gets no figure (a title is not a key: many contracts share one).
-  Which key joined, and how many of the calculated-reward contracts got a figure, are in `_meta`; the
-  stage reports them and sets its check's floor from the count.
+- **The join** is by the contract's internal name, which SCMDB's rows carry (`debugName`, and a
+  `debugNames` list on a row that stands for several), and by nothing else: a row that does not join
+  that way gets no figure. A title is not a key (many contracts share one), and the game-side tables
+  hold no record id to join on. `of` counts every row of `briefs.json` whose `pay_kind` is
+  "calculated" (1,763 on this build, sub rows included), `joined` those that got a figure. On the run of 2026-12-06,
+  1,759 joined: 2 are named by no row of SCMDB's and 2 by rows that disagree with each other, and
+  those 4 show "?" [seen].
+- **The floor.** With fewer than 95 % of `of` joined (`PAY_FLOOR`) the step writes nothing, leaves
+  the earlier `pay.json` as it is, says why and exits non-zero: a changed shape of SCMDB's file must
+  not replace good figures with none.
+- **A figure** counts only as a whole number from 0 to 100,000,000 aUEC (`PAY_MAX`); anything else
+  is no figure for that row.
+- The test that reads this PC's own `pay.json` skips when the file is absent or of another change,
+  and fails, not skips, when the file is there and its `_meta` has no `change`.
 - `RefData.pay_estimate(internal)` answers a figure only when `pay.json`'s `change` equals
   `contracts.json`'s: **after a patch the old estimates go quiet** until the step is run again.
 - Nothing of SCMDB's is ever tracked: its license text contradicts itself, which is why DP-6 kept its
   rows out of git. This use is DP-6 widened by the user for one thing, the way UEX's prices are used:
   local, dated, named on the page. The request carries a generic client name and nothing else.
 - A family's `pay` in the contract table is the span of its contracts' figures by this order
-  without the log ("est. 12,000 to 45,000 aUEC" when any figure in it is an estimate), "?" with none.
+  without the log, each contract giving the record's figure, else the estimate; "?" with none. **The
+  span is worded "est." when any figure in it is an estimate** ("est. 12,000 to 45,000 aUEC"), and
+  only then: a span speaks for every contract of the family and is as known as its least known
+  part, so it carries "est." even where a record's figure is one of its ends (three families on
+  this build [seen]). A single contract's figure from the log or the record never carries it. The
+  same holds for a card's `pay` over a family's part.
 
 #### 5.3.10 The law table, the size, the lookups
 
@@ -630,8 +654,22 @@ second step of the builder that goes online, and only with that flag:
   and sets the table check's bound from the measurement: the bound is the stage's measured size plus
   15 %, rounded up to 50,000, and never above 2,500,000; the estimate is under 2.5 MB on disk with
   the sites and encounters `[verify]`. `RefData` reads it once per service run, as every table.
+- Memory (T6): the service reads the brief table at its start, for the contract catalog, and keeps
+  it. Measured by FW3's review on 2026-12-06, as the service's **private working set**, steady in a
+  `scdash.py run` with this PC's tables and no game followed: 32.3 MB on `main` before the stage,
+  35.9 to 37.0 MB with it (the slim table 2.1 to 2.7 MB, the two catalogs' bytes 0.25 MB, and what
+  the allocator keeps of the read's peak) [seen by the review]. That cost is accepted, and the read
+  is not put off to the first lookup: the catalog's `rev` belongs in the first payload, a picked
+  family or a held contract asks for the table within seconds of a start anyway, and a read of 0.2
+  to 0.4 s would land inside a board build. The build history's 30 MB for the service (its §9, of
+  2026-11-27) was passed before FW3: `main` stood at 32.3 MB with this plan's FW4, FW1 and FW2a
+  already in it. **The line for this plan's stages is 45 MB of private working set** (§11, M19), as
+  `/api/status` reports it, read 10 s after the start of such a run. A service stage that reads a
+  new table or builds a catalog measures before and after and reports both, says where more than 2
+  MB went, and stops and reports if it would pass the line (UP-R61).
 - `RefData` gains: `brief(internal)` (the contract row joined with its family, or None),
-  `family(key)`, `family_span(key, up_to)`, `ladder(key)`, `site_for(internal, text)`,
+  `family(key)`, `family_span(key, up_to)`, `family_group(key, up_to)`, `ladder(key)`,
+  `site_for(internal, text)`,
   `families_awarding(blueprint_key)` (§7.9), `pay_estimate(internal)`, `infraction(name)`,
   `has_briefs()`. Each answers None for what the tables lack and never raises. A contract the brief
   table lacks has no brief; nothing is inferred from its name.
@@ -651,9 +689,10 @@ when it could not be built, and the page says so in the table's place.
            "giver": "Bounty Hunters Guild", "shape": "Ship bounty", "view": "combat",
            "setting": "Ship", "law": "Lawful", "contracts": "76", "systems": "Pyro, Stanton",
            "rank": "Applicant to Hunter", "rank_min": 0,
-           "tiers": [{"tier": "VeryEasy", "word": "Very easy", "contracts": "12"},
-                     {"tier": "Hard", "word": "Hard", "contracts": "16"}],
+           "tiers": [{"tier": "VeryEasy", "word": "Very easy", "contracts": "12", "group": "none"},
+                     {"tier": "Hard", "word": "Hard", "contracts": "16", "group": "none"}],
            "solo": {"text": "Manageable alone", "worst": 4},
+           "group": "none", "group_text": null,
            "risk": {"text": "Ship could be lost", "worst": 6},
            "site": null, "marks": "From the start", "window": null,
            "rep": "+25 to +250", "pay": "est. 12,000 to 45,000 aUEC", "pay_from": "estimate",
@@ -667,12 +706,52 @@ when it could not be built, and the page says so in the table's place.
   requirement only**: nothing says whether the user meets it (§11, Q4).
 - `tiers` lists the tier words the family's contracts carry, in order, each with its count; empty
   for a family with none. A picked row offers "up to: <word>" from this list, "any" first.
-- `solo.worst` is the family's highest mental-load step; a family whose every contract is at step 7
-  ("not soloable") is **group content**: `"pickable": true` still, listed last, and hidden by the
-  table's "Solo" filter, which is on when the table opens (§11, M4).
+- `solo` is the word of the family's highest mental-load step and that step (`worst`); null when no
+  contract of the family is rated.
+- **Group content.** A contract is *not soloable* when its `mental`, its `risk` or its `skill` is
+  step 7: each of the three scales names help or a group at that step in the record's own words
+  ("Insane complexity NOT soloable", "Without help Player and Ship die", "PvE PvP large group
+  action eg warzone"; the user plays alone and wants anything that says it needs help marked: the
+  lead's ruling, 2026-12-06). The knowledge scale's step 7 ("Basically a Dev") names none and is not
+  read. A contract none of whose three is at 7 is *rated* when all three are whole numbers from 1
+  to 6 and *unrated* when any of them is null: a contract rated on one scale and null on another is
+  unknown, not soloable only if a scale it does carry is at 7. A value outside 1 to 7 (the scales'
+  eighth word, "No content like this yet", or a 0) is no rating and counts as null (the lead's
+  ruling). (On this build the three are null together, on 572 rows, and no value is outside 1 to 7
+  [game].) `group` says how much of the family is not soloable, by the flag rule below,
+  and `group_text` words the share: "6 of 76 not soloable", and "1 of 12 not soloable, 3 not rated"
+  where the family also has unrated contracts; null when none is not soloable. Each entry of
+  `tiers` carries the same `group` over that tier's own contracts. A family that holds such
+  contracts beside others reads `"solo": {"text": "Insane complexity NOT soloable", "worst": 7},
+  "group": "some", "group_text": "6 of 76 not soloable"`, with `"group": "all"` on its "Super"
+  tier. A family is **group content** exactly when its `group` is `"all"`: `"pickable": true`
+  still, listed last, and hidden by the table's "Solo" filter, which is on when the table opens
+  (§11, M4). A `"some"` family is never hidden or moved: the page marks its row with `group_text`,
+  and the tier choices whose `group` is "all" or "some". **`solo.worst` is not the test**: `solo`
+  is the mental scale's cell alone. On this build, of the 170 families, 2 are group content (each
+  of one contract), 22 hold such contracts beside others, 133 hold none and 13 are "?"; 133 rows
+  are not soloable (116 by `mental`; 17 more by `risk` or `skill`) [game]. The counts come from one
+  lookup, `RefData.family_group(key, up_to)`: `{"of": 76, "at": 6, "unrated": 0, "tiers": {"Super":
+  {"of": 6, "at": 6, "unrated": 0}}}` over exactly the contracts `family_span(key, up_to)` covers,
+  None where that answers None. (Stage FW3 built all of this on `mental` alone; stage FW3b reads
+  the three scales.)
+- **The flag rule**, for every three-word flag of this catalog (`group`, and the site cell's
+  three): over the members it is about, `"all"` when every member has the fact, `"some"` when at
+  least one does and not all, `"none"` only when every member's fact is known and none has it, and
+  `"?"` otherwise, which includes no member at all. An unrated contract, a site whose fact is null
+  and a contract with no site list are members whose fact is unknown: one of them keeps "all" and
+  "none" from being said.
 - `site`, on a family with on-foot contracts: `{"sites": "37", "indoors": "some", "open": "none",
-  "own_not_hostile": "all", "text": "Indoors at 5 of 37 sites"}` (§5.3.7), each word all, some or
-  none, or "?" when no site has the fact.
+  "own_not_hostile": "all", "no_list": null, "text": "Indoors at 5 of 37 sites"}` (§5.3.7): the
+  three words by the flag rule over the different sites its contracts' lists name, worked out from
+  those lists and the sites table (the family's own `site` counts do not hold the unknowns; a test
+  on the real table makes the two agree). `no_list` is the family's own `site.no_list` in words
+  ("4"; null for 0): its on-foot contracts whose search found no site, each an unknown member for
+  all three words. It is read from the family's record and never counted from the rows, because a
+  contract that is not on foot has a null list too. A family whose on-foot contracts all lack a
+  list still has a cell (`sites` "0", the three words "?", `text` "Site: ?"); `site` is null only
+  for a family whose `site` in the table is null (no on-foot contract). (Stage FW3b; FW3's cell has
+  no `no_list` and passes the unlisted contracts over.)
 - `window` is "Delivery window" where every contract of the family has a deadline, "Delivery window
   on some" where some do, null where none does. No figure (§5.6).
 - `pay` and `pay_from` ("record", "estimate" or null) are §5.3.9's; `est_from` names the estimates'
@@ -681,7 +760,7 @@ when it could not be built, and the page says so in the table's place.
 **`GET /api/catalog/goods`**: one row per commodity that has a price.
 
 ```json
-{"schema": 1, "rev": "77b2e0", "prices_from": "UEX, Dec 3",
+{"schema": 1, "rev": "77b2e0", "prices_from": "UEX, newest Dec 3",
  "rows": [{"key": "Titanium", "pickable": true, "legal": null,
            "buy": {"price": "7,100", "at": "Example Mining Outpost", "system": "Stanton", "date": "Dec 2", "value": 7100},
            "sell": {"price": "9,400", "at": "Example City", "system": "Stanton", "date": "Nov 26", "value": 9400},
@@ -692,8 +771,10 @@ when it could not be built, and the page says so in the table's place.
 `buy` is the lowest dated buy price anywhere and `sell` the highest dated sell price anywhere, each
 null when the table has none; `margin` is their difference, absent when either is missing; `at` maps
 each place key to that terminal's own prices (the page's "here" column). `legal` is true, false, or
-null when the price table does not say (T7). With `prices.json` missing: 200 with no rows and
-`prices_from` null.
+null when the price table does not say; on this build it is null on every row, the price table's
+builder keeping neither stock nor a legal flag (T7). `prices_from` names the source and the newest
+day among the figures shown, as the ore catalog words it. With `prices.json` missing: 200 with no
+rows and `prices_from` null.
 
 **`GET /api/catalog/blueprints`**: one row per player blueprint, from `reference/blueprints.json`
 (§7.9): `{"key", "name", "kind": "Ship component", "slot", "time": "28 min", "needs": "Agricium
@@ -946,7 +1027,8 @@ next thing each one wants. It is a new view, **`contracts`** ("Contracts" on the
 - **`brief`** is null for a contract the brief table lacks. `needs` is the record's lowest rank in
   the ladder's words, the requirement only. `site`, on an on-foot contract, is §5.3.7's lookup in
   words: `{"where": "Indoors", "own": "The site's own people are hostile by default", "candidates":
-  12}`, each part "?" where the candidate sites do not agree.
+  12}`, each part "?" where the candidate sites do not agree on it; `own` is worded from the
+  lookup's `own_people` and `own_not_hostile` by §7.2's five lines.
 - **`ended`**: this session's ended contracts, newest first, at most 6; `end` is the log's completion
   type in a word: Complete, Failed, Abandoned, Withdrawn.
 - **`carried`**, **`history`**: §6.5; each null when it has nothing.
@@ -1097,10 +1179,15 @@ label; what shows as "?"; what the recorder checks (the K numbers are in §8); q
     Criminal, Very easy to Easy, pilot 40 to 60" (§5.3.8; **no ship class is named**). `caption`:
     "From the game's records".
   - `after`, with no combat contract and families picked: up to 3 cards `{"key", "giver", "shape",
-    "up_to", "law", "needs", "solo", "risk", "rep", "pay", "blueprints", "offered", "marks",
-    "encounter"}` and `after_more`, each figure over the part of the family the pick's `up_to`
-    leaves (§5.3.5). `needs` is that part's lowest rank ("Needs Tracker"): the requirement, with
-    nothing about the user's own rank (§11, Q4).
+    "up_to", "law", "needs", "solo", "group", "group_text", "risk", "rep", "pay", "blueprints",
+    "offered", "marks", "encounter"}` and `after_more`, each figure over the part of the family the
+    pick's `up_to` leaves (§5.3.5), but `offered`, which is the whole family's. `needs` is that
+    part's lowest rank ("Needs Tracker"): the requirement, with nothing about the user's own rank
+    (§11, Q4). `group` and `group_text` are §5.4's two over that part, from
+    `RefData.family_group(key, up_to)` and the catalog's own two wording functions: the word ("all",
+    "some", "none" or "?") and the share ("5 of 41 not soloable"; null when none of the part is so
+    rated). Beside `solo`, the part's worst word, they keep a family that is mostly soloable from
+    reading only "NOT soloable".
   - `tally.recent`: the last 3 of `{"what": "Destroyed", "ship": "Cutlass Black", "text": "4:41 PM"}`
     (Destroyed, Crippled, Lost), from the log's vehicle lines and the ship table.
   - `ship.fit`: the ship's stock guns, racks and shields, `{"guns": "2x S5, 2x S4", "missiles": "4
@@ -1135,8 +1222,10 @@ label; what shows as "?"; what the recorder checks (the K numbers are in §8); q
   `RefData.site_for` with the place its objective names:
   - `site.where`: "Indoors", "In the open" or "?" (only when every site the contract can be at
     agrees);
-  - `site.own`: "The site's own people are hostile by default", "The site's own people are not
-    hostile by default", "No people of the site's own", or "?";
+  - `site.own`, from the lookup's `own_people` and `own_not_hostile` (§5.3.7): "The site's own
+    people are hostile by default", "The site's own people are not hostile by default", "No people
+    of the site's own" (no candidate has any), "The site's own people, if any, are hostile by
+    default" (some candidates have none, and at none is anyone of its own not hostile), or "?";
   - `site.candidates`: how many sites it can still be at ("1 site" once the objective names it and
     one fits);
   - from the contract's own flags [game]: "Enemies are marked when 34% are left" or "Targets are
@@ -1313,7 +1402,7 @@ SCU") and the goods lines of 7.5. Nothing else changes.
 | 18 | Events and scenarios | Mission, with the brief | event contracts come and go with scenario switches |
 | 19 | Law, crime and prison | `law.json`'s detail on a crime (7.1); the alerts as today | prison contracts land on Mission |
 | 20 | Ground vehicles | nothing | driven on the Xbox controller; the views follow contracts and places as on foot |
-| 21 | Group content | marked in the contract table, listed last, hidden by its "Solo" filter | the user plays alone |
+| 21 | Group content | marked in the contract table: a family's share of contracts the record rates not soloable, on its row and on the tier it sits in; a family that is all so rated is listed last and hidden by the "Solo" filter (2 of the 170 on this build, §5.4) | the user plays alone |
 | 22 | The activities not served | nothing | §13, one by one |
 
 ### 7.22 For the Designer: states and longest values of the new blocks
@@ -1333,6 +1422,7 @@ Each new block follows its view's own stale and catching-up marks and adds no st
 | The contract line on every block | absent with one contract | - | - | "Contract 12 of 30 · pinned" |
 | Pay, wherever shown | "?" | "?" | "?" | "est. 1,234,500 aUEC" and, once per block, "est.: SCMDB, Dec 5" |
 | The tracker's rows | §6.6 | §6.6 | §6.6 | 8 held rows, 6 ended, the carried group; §6.2's longest values |
+| The contract table's group mark (§5.4), on a row, a tier choice and a picked family's card | no mark (`group` "none") | the table's own line | "?": none rated not soloable and some contract unrated | "1,000 of 1,234 not soloable, 234 not rated" (today's longest: "30 of 102 not soloable"); a tier choice whose `group` is "all" or "some" |
 
 ## 8. Requirements
 
@@ -1420,10 +1510,14 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
   was.
 - **UP-R54.** (FW2e, FW3, TR1) `--fetch-pay` is the only code that requests SCMDB; it writes only
   under `dashboard/data/reference/`, which git ignores (a test asks `git check-ignore` for both
-  paths); with no dataset of the installed build it writes nothing. `RefData.pay_estimate` answers
-  None when `pay.json` is missing, malformed or of another change number. Every estimate that
-  reaches a payload or a catalog is worded "est." and its block or table names the source and its
-  date; a figure from the log or the record is never worded "est.".
+  paths); it joins by the contract's internal name and by nothing else; with no dataset of the
+  installed build it writes nothing; with fewer than 95 % of the calculated-reward rows joined it
+  writes nothing, keeps the earlier file and exits non-zero; a figure that is not a whole number
+  from 0 to 100,000,000 is no figure. `RefData.pay_estimate` answers None when `pay.json` is
+  missing, malformed or of another change number. Every estimate that reaches a payload or a
+  catalog is worded "est." and its block or table names the source and its date. A single
+  contract's figure from the log or the record is never worded "est."; a span over several
+  contracts is worded "est." when any figure in it is an estimate (§5.3.9), and never otherwise.
 
 **Lookups and catalogs (stage FW3)**
 
@@ -1432,8 +1526,27 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
 - **UP-R15.** Each catalog is built once per service run, carries a `rev` that changes when its bytes
   do, answers 503 when it could not be built, is under a bound the stage sets from its measurement,
   and leaves no figure for the page to format.
-- **UP-R16.** A family whose every contract is at mental-load step 7 is listed last in the contract
-  catalog and is the only kind the "Solo" filter hides.
+- **UP-R16.** (FW3 on `mental` alone; FW3b as written here) Every row of the contract catalog
+  carries `group` and `group_text`, and every entry of its `tiers` a `group`, by §5.4's flag rule
+  over the contracts `RefData.family_group` counts. A contract is not soloable when its `mental`,
+  `risk` or `skill` is 7, whatever the other two hold; with none of the three at 7 it is unknown
+  when any of them is null or outside 1 to 7. So "all" needs every contract at 7 on one of the
+  three, and "none" needs every contract rated on all three. A family whose `group` is "all" is
+  listed last in the contract catalog and is the only kind the "Solo" filter hides; `solo.worst`
+  decides neither. On this build: all 2, some 22, none 133, "?" 13 of the 170 families.
+- **UP-R60.** (FW3) Every three-word flag of the contract catalog follows §5.4's flag rule.
+- **UP-R62.** (FW3b) In the contract catalog's site cell the family's `site.no_list` contracts are
+  unknown members and are worded in `no_list`, read from the family's record and not counted from
+  the rows; a family whose `site` is not null and whose contracts name no site has a cell of three
+  "?"; on the real table the cell agrees with the family's `site` counts (that test skips while
+  the table holds no sites).
+- **UP-R63.** (TR1) `RefData.site_facts` and `site_for` give `own_people` (True, False or None;
+  in `site_for` agreed over the candidates), a site with no people of its own gives
+  `own_not_hostile` False, and `site.own` is worded from the two by §7.2's five lines.
+- **UP-R61.** (FW3, FW3b, AC1, and any other service stage that reads a new table or builds a
+  catalog) The service's private working set as `/api/status` reports it, read 10 s after the start
+  of a `scdash.py run` with this PC's tables and no game followed, stays under 45 MB (§5.3.10);
+  the stage's report gives the figure before and after.
 - **UP-R17.** In the goods catalog `buy` is the lowest dated buy price and `sell` the highest dated
   sell price; `margin` is absent when either is; with no price table the answer is 200 with no rows.
 
@@ -1509,8 +1622,8 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
   `after`'s figures follow the pick's `up_to`; nothing in the model states or compares the user's
   rank; with the brief table missing the model equals today's but for null keys.
 - **UP-R36.** On foot, each site line comes only from `RefData.site_for` and the contract's own
-  flags; candidates that differ give "?"; a null stays a present key with null, never a default
-  word.
+  flags; a fact on which the candidates differ gives "?", and `site.own` words only what they
+  agree on (§7.2); a null stays a present key with null, never a default word.
 - **UP-R37.** Cargo's `manifest` holds the stops of every active cargo contract by place; `stops` and
   `this_stop` are unchanged for the leading contract; while any held cargo contract has no stop
   logged, `total.at_least` is true and `grid` gives no "fits".
@@ -1587,7 +1700,7 @@ across chains is in the stage's row.
 | Chain | Owns | Order |
 | --- | --- | --- |
 | **Builder** | `dashboard/reference/build_reference.py`, the tables it writes, `tests/test_reference.py`, the reference folder's two docs | FW2a, FW2e, FW2b, FW2c, FW2d |
-| **Service** | everything under `dashboard/scdash/`, the tests of those modules, `STATE.md` | FW4, FW1, FW3, FW5, FW6, TR1, CB1, CG1a, CG1b, AC1, AC2a, AC2b, RC1, RC2 |
+| **Service** | everything under `dashboard/scdash/`, the tests of those modules, `STATE.md` | FW4, FW1, FW3, FW3b, FW5, FW6, TR1, CB1, CG1a, CG1b, AC1, AC2a, AC2b, RC1, RC2 |
 | **Design** | drafts under `dashboard/data/design/updates/`, then `dashboard/design/updates/` once chosen | TR-D, CB-D, CG-D, AC-D, each after the user's choice of the one before |
 | **Page** | `web/app.js`, `web/style.css`, `web/index.html`, `tests/test_page_browser.py`, `tests/test_page_static.py` | TR2, CB2, CG2, AC3 |
 
@@ -1610,7 +1723,8 @@ chain for P5.
 | **FW2d** (game closed) | `law.json` (§5.3.10) and the ships' stock fit: `ships.json`'s new key `fit`. Its first step walks the default loadouts of UP-R53's four ships to find how mounts, turrets, racks and shields nest (the one read still pending, §3.4) | the builder chain's files; `reference/law.json`, `reference/ships.json` (the one new key) | every other key of `ships.json` | FW2c | UP-R13, R53 |
 | **FW4** | The state's new events and facts (§6.3: the two events, the mapping, `pushes`, `worked_t`, `unknown_states`; §7.5: `bought`); the alerts (§7.1, §7.3); the summaries' new fields (§6.5, §7.12) | `scdash/events.py`, `scdash/state.py`, `scdash/summary.py`, `scdash/alerts.py`, their tests, new sanitized sample lines, `STATE.md` | `web/`, `scdash/rules.py`, `scdash/views.py` | T277 P3 on `main` | UP-R18 to R22, R59 |
 | **FW1** | The pick groups: storage, three changing routes (group, group/show, pin), the payload keys (§5.2, §5.5, §5.8) | `scdash/pickgroups.py` (new), `scdash/picks.py` (the calls), `scdash/service.py` (the three routes and their operations), `tests/test_pickgroups.py` (new), `tests/test_wiring.py`, `STATE.md` | `web/`, `scdash/rules.py`, `scdash/state.py`, `reference/`, P1's three routes | FW4 | UP-R1 to R8 and R55's first two clauses, each with a test that fails on the old code; each route refuses a missing token, a doubled field and a 65 KB body; the whole suite passes |
-| **FW3** | `RefData`'s lookups (§5.3.10, all but `families_awarding`); the contract and goods catalogs and the three reading routes (§5.4; the blueprint route answers 503 until AC1) | `scdash/refdata.py` (new methods), `scdash/catalogs.py` (new), `scdash/service.py` (three reading routes, the build at start, the hints), `tests/test_catalogs.py` (new), `STATE.md` | `web/`, `scdash/picks.py`, T277's `scdash/catalog.py` | FW1; FW2a on `main` (the later builder stages' parts are read through fixtures in the plan's shapes when they are not in yet) | UP-R14 to R17, R55's last clause, R54's lookup; each answer's size measured and its bound set |
+| **FW3** | `RefData`'s lookups (§5.3.10, all but `families_awarding`); the contract and goods catalogs and the three reading routes (§5.4; the blueprint route answers 503 until AC1) | `scdash/refdata.py` (new methods), `scdash/catalogs.py` (new), `scdash/service.py` (three reading routes, the build at start, the hints), `tests/test_catalogs.py` (new), `STATE.md` | `web/`, `scdash/picks.py`, T277's `scdash/catalog.py` | FW1; FW2a on `main` (the later builder stages' parts are read through fixtures in the plan's shapes when they are not in yet) | UP-R14 to R17 (R16 on `mental` alone), R60, R61, R55's last clause, R54's lookup; each answer's size measured and its bound set |
+| **FW3b** | FW3's follow-up, from the rulings on its review: group content read from three scales (UP-R16 as written); the site cell's unlisted contracts and `no_list` (UP-R62); two tests made able to fail (the "est." test against a span worded by its ends only; the unrated test against a `mental` of `true` or `"7"` read as a rating) | `scdash/refdata.py` (`family_group`'s counting), `scdash/catalogs.py`, `tests/test_catalogs.py`, `STATE.md` (the contract catalog and the lookups) | `web/`, `scdash/service.py`, `scdash/views.py`, `dashboard/reference/` | FW3 on `main`; it runs before TR1 and CB1 (TR1 edits `refdata.py` and `test_catalogs.py` too) | UP-R16, R62; each of the two tests fails on the build it is aimed at; the contract catalog measured and its bound set to 130,000 (room for the site cells FW2b fills); UP-R61's figures |
 | **FW5** | The ledger and its route (§6.5); the hints `ledger` and `carried_ids` | `scdash/ledger.py` (new), `scdash/service.py` (reading the summaries, the hints, the dismiss route and the user block's `tracker` key), `tests/test_ledger.py` (new), `STATE.md` | `web/`, `scdash/state.py` | FW3 | UP-R23 to R26; UP-R6's waiting pin shown with a real carried row |
 | **FW6** | The three rules (§5.7), `contracts` behind `rules.TRACKER_ON = False` | `scdash/rules.py`, the one place that builds the rules' facts (the brief names it), the rules' tests | `web/`, `scdash/state.py`, `scdash/views.py`, `plan.VIEWS` | FW5 | UP-R27 to R31 (R27 with the constant patched true in the test), R58; UP-R30's list in the report |
 
@@ -1618,7 +1732,7 @@ chain for P5.
 
 | Stage | What | Owns | Waits on | Done when |
 | --- | --- | --- | --- | --- |
-| **TR1** | The tracker's model, `contract_row`, `leading_contract`, the brief on every contract block (§6), pay by §5.3.9's order | `scdash/views.py`, `scdash/board.py` (the new view's dispatch), `tests/test_views.py`, `STATE.md` | FW6; FW2e on `main` | UP-R32 to R34, R57, R54's wording; the sanitized samples' models differ only by new keys |
+| **TR1** | The tracker's model, `contract_row`, `leading_contract`, the brief on every contract block (§6), pay by §5.3.9's order | `scdash/views.py`, `scdash/board.py` (the new view's dispatch), `tests/test_views.py`, `STATE.md`; for `own_people`: `scdash/refdata.py` (`site_facts` and `site_for` only) and `tests/test_catalogs.py` (`SiteFor` only) | FW6; FW2e on `main`; FW3b (shared files) | UP-R32 to R34, R57, R63, R54's wording; the sanitized samples' models differ only by new keys |
 | **TR-D** | The design: the tracker in every state of §6.6, the contract block's new line, pay with and without "est.", the desk panel's "Picked" groups. A Designer; portrait 1080x1920 first, with the terminal's band on and off, then landscape | the design chain's folders | T277 D1's chosen design (it sets the table's and the cards' look) | a Reviewer's check against §6 and §7.22, and the user's choice from captures |
 | **TR2** | The page: the tracker, the pin, dismiss, the contract line on every view. **Turns the view on**: adds `contracts` to `plan.VIEWS` and sets `rules.TRACKER_ON` true, in the same commit | the page chain's files; `scdash/plan.py` (the one name), `scdash/rules.py` (the one constant), `tests/test_wiring.py` (the turned-on case) | TR1, TR-D, T277 P5 | UP-R43, R58's last sentence; captures of each state beside the chosen mockup, in the four frames |
 
@@ -1626,7 +1740,7 @@ chain for P5.
 
 | Stage | What | Owns | Waits on | Done when |
 | --- | --- | --- | --- | --- |
-| **CB1** | Combat's model in a ship and on foot (§7.1, §7.2) | `scdash/views.py` (Combat's parts), `tests/test_views.py`, `STATE.md` | TR1; FW2d on `main` (the builder chain whole) | UP-R35, R36 |
+| **CB1** | Combat's model in a ship and on foot (§7.1, §7.2) | `scdash/views.py` (Combat's parts), `tests/test_views.py`, `STATE.md` | TR1; FW3b; FW2d on `main` (the builder chain whole) | UP-R35, R36 |
 | **CB-D** | The design: Combat with a brief, with picked families, on foot with the site lines; the contract table with its tier choice | as TR-D | TR-D chosen | as TR-D, against §7.1, §7.2 and §5.4 |
 | **CB2** | The page: Combat's blocks; the contract table as the catalog component's second use | the page chain's files | CB1, CB-D, TR2, T277 P4 | UP-R44 for the contract table, UP-R45 for Combat; captures in the four frames |
 
@@ -1643,7 +1757,7 @@ chain for P5.
 
 | Stage | What | Owns | Waits on | Done when |
 | --- | --- | --- | --- | --- |
-| **AC1** (game closed) | `blueprints.json` with each blueprint's `pools`, its loader, `families_awarding`, the blueprint catalog (§7.9) | `tools/gameplan_catalog.py`, its test and fixture, `dashboard/reference/blueprints.json`, `scdash/refdata.py` (the loader and the one lookup), `scdash/catalogs.py` (the blueprint catalog and its route's body), `tests/test_reference.py` (the table's check), `tests/test_catalogs.py` | CG1b; FW2d on `main` | UP-R40, R56; the table's size and the tool's run time in the report |
+| **AC1** (game closed) | `blueprints.json` with each blueprint's `pools`, its loader, `families_awarding`, the blueprint catalog (§7.9) | `tools/gameplan_catalog.py`, its test and fixture, `dashboard/reference/blueprints.json`, `scdash/refdata.py` (the loader and the one lookup), `scdash/catalogs.py` (the blueprint catalog and its route's body), `tests/test_reference.py` (the table's check), `tests/test_catalogs.py` | CG1b; FW2d on `main` | UP-R40, R56, R61; the table's size and the tool's run time in the report |
 | **AC2a** | The Crafting view's model; Now's digest of the picked blueprints; Idle's "Picked" line (§7.9) | `scdash/views.py` (those parts), `scdash/board.py` (the view's dispatch), `tests/test_views.py`, `STATE.md` | AC1 | UP-R41 |
 | **AC2b** | Idle's fleet block; the health block on Now; Salvage's scan list from the effective place, unless T277's P3 built it (§7.10, §7.12, §7.13) | `scdash/views.py` (those parts), `tests/test_views.py`, `STATE.md` | AC2a | UP-R42 |
 | **AC-D** | The design: Crafting, the blueprint table, Now's and Idle's new lines | as TR-D | CG-D chosen | as TR-D, against §7.9 and §7.12 |
@@ -1664,7 +1778,8 @@ chain for P5.
 - Nothing P1 built is renamed, reshaped or re-read differently. New keys and new routes only.
 - A missing table judges nothing, and a null from a table is drawn as nothing or "?", never as a
   default word or a zero.
-- **An estimate is worded "est." and names its source**; a figure from the log or a record never is.
+- **An estimate is worded "est." and names its source**; a single contract's figure from the log or
+  a record never is, and a span over several contracts is when any figure in it is an estimate.
   Nothing of SCMDB's goes into a tracked file.
 - **Nothing states or compares the user's rank.** A rank requirement is the record's, and that is all.
 - **No ship class is named from tags**, and no time figure is worded while its unit is null.
@@ -1753,8 +1868,11 @@ VW-15, Q6 is DP-11 (DP-6 amended with it), Q7 VW-16, (a) VW-17 and (b) TM-18.
   place and rank. A family's key holds a shape id that never changes (§5.3.4).
 - **M3.** A pin by mouse says which contract leads; without one the most recently touched leads, as
   today. A pin waits across a launch while its contract is a carried row (§6.4).
-- **M4.** The contract table opens with its "Solo" filter on, which hides only families the record
-  itself rates "not soloable".
+- **M4.** The contract table opens with its "Solo" filter on, which hides only a family every
+  contract of which the record itself rates as not to be done alone: step 7 of its mental-load,
+  risk or skill scale (the three scales are the lead's ruling of 2026-12-06, for a user who plays
+  alone). 2 of the 170 are on this build, each of one contract; the 22 families that hold such
+  contracts beside others stay, marked with the share on the row and on the tier it sits in (§5.4).
 - **M5.** No countdown, and no time figure at all, until two recordings agree on the unit (§5.6).
 - **M6.** Carried contracts come from the last session in the world only, within 72 hours, in their
   own group, and drive no rule.
@@ -1782,6 +1900,10 @@ VW-15, Q6 is DP-11 (DP-6 amended with it), Q7 VW-16, (a) VW-17 and (b) TM-18.
   view turns them on (§5.5).
 - **M17.** Four chains of stages, and no two stages that share a file side by side (§9).
 - **M18.** The quick timer on Refinery and the med bed's "treated" mark are dropped (§13).
+- **M19.** The service's memory line for this plan's stages is 45 MB of private working set, in
+  place of the build history's 30 MB, which the service had passed before FW3 (32.3 MB on `main`);
+  the brief table is read at the start and kept (§5.3.10). The user set no figure, only
+  "performant as much as possible".
 
 ## 12. What this plan asked of T277, and what T277 took
 
@@ -1889,6 +2011,19 @@ table of its own:
 - **A "treated" mark from a med bed's surgery line:** the line is in none of the user's logs (W3).
 - **The salvage line `SetSalvageRepairAmmoCount_NoTarget` as evidence of scraping:** every one of
   its 671 lines in the logs names another player's salvage head.
+- **A "Solo" filter on a family's worst mental-load step:** it would hide 20 families in which 437
+  of 553 contracts are not rated "not soloable" (§5.4).
+- **Group content read from the mental-load scale alone** (as FW3 built it): 17 rows the mental
+  scale rates lower are at step 7 of the risk scale ("Without help Player and Ship die") or of the
+  skill scale ("PvE PvP large group action eg warzone"), and two families of one such contract each
+  would read as soloable (§5.4).
+- **The site cell's unlisted contracts counted from the rows:** a contract that is not on foot has
+  a null `sites` too; the family's `site.no_list` is the count (§5.4).
+- **"est." only where an end of a family's pay span is an estimate, or before each end by its own
+  source:** the first gives, as the record's, a range that estimated contracts are only believed to
+  fall in; the second reads the same for one estimated end as for two (§5.3.9).
+- **Reading the brief table at the first lookup instead of at the start:** the contract catalog
+  needs it at the start, and the first pick or contract asks for it seconds later (§5.3.10).
 
 ## 14. Open points
 
@@ -1900,12 +2035,12 @@ step, a self-check that gathers its evidence, or shows as "?" until then.
 | PENDING-4 | how a ship's default loadout nests mounts, turrets, racks and shields | FW2d's first step, against UP-R53's four known ships |
 | T1, T2 | the unit of `expected` and of `deadline`; whether the window counts from the accept | K8, from two timed-out contracts that agree; an Architect then sets the unit and the constant (§5.6) |
 | T3 | whether a held contract outlives a launch | K9, from the logs of two launches with a contract held between them |
-| T6 | the brief table's size and memory | each builder stage measures |
-| T7 | stock and a legal flag in the price table | FW3 reads `prices.json`'s builder; if absent they stay "?" and a later fetch may add them |
+| T6 | the brief table's size and memory | The size: each builder stage measures. The memory: measured by FW3 and its review (§5.3.10); each later service stage measures against the 45 MB line (UP-R61) |
+| T7 | stock and a legal flag in the price table | **Read by FW3:** the price table's builder keeps neither, so `legal` is null on every row; a later fetch may add them |
 | T8 | how many rows and cards fit the portrait page | each design stage measures, in the region the screen is met in |
 | S1 | the site of the 32 on-foot contracts whose search finds none (a parent location or produced tags) | a further read with the game closed, when a family the user picks is among them; "?" until then |
 | S2 | that an interior type tag means indoors, and that a group's `factionOverride` wins over its tag | FW2b's report lists the tags it took as interior with the sites of each; an Architect reads it before CB1's brief |
-| S3 | the shapes of SCMDB's files and the key that joins its contracts to the game's | FW2e's first step; with no key it stops and reports |
+| S3 | the shapes of SCMDB's files and the key that joins its contracts to the game's | **Settled by FW2e (2026-12-06):** the contract's internal name, and nothing else; 1,759 of 1,763 joined (§5.3.9) |
 | S4 | whether a timed-out contract's `<EndMission>` line prints the time-out text | the first such line in a log; if it prints a key instead, an Architect corrects K8's match |
 | S5 | `ACCEPT_BURST_S` (60 s) | K13's notes |
 | S6 | which ship classes answer a spawn option's tags | K14's notes |
