@@ -373,8 +373,8 @@ a crew of your own.
 
 - Read [`../SCBOT.md`](../SCBOT.md) whole. Its sections *Running a crew*, *Context budget*,
   *Other sessions* and *Leaving things for the next session* apply to you exactly as they do
-  to the orchestrator: at most eight sub-agents running at once, your own line at 65 percent
-  (never past 75),
+  to the orchestrator: at most eight sub-agents running at once, your own line at 80 percent
+  (never past 90),
   questions to me with AskUserQuestion, a clean close, and what to do until the guard is
   installed.
 - For a big review, split it into parts that can be judged apart, by area or by kind of

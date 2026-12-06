@@ -47,8 +47,8 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   IDs: an alias such as `opus` can resolve to the parent's version of that family. Do not
   suggest `claude --agent scbot-worker` for a stand-alone lead: it replaces the whole system
   prompt and, with `Agent` disallowed, such a session cannot run a crew.
-- **The numbers appear in several places and have to change together:** the lead's lines (45,
-  65, 75: heads-up, pending closing, and reading closed at the line + 10, its hard closing), the
+- **The numbers appear in several places and have to change together:** the lead's lines (60,
+  80, 90: heads-up, pending closing, and reading closed at the line + 10, its hard closing), the
   crew's three steps (25 plan the rest to fit, 40 its pending closing and wrap up, 45 only the
   handoff note and the report, never past 50), a fork refused from 40, eight running at once,
   and 6,000 characters for a crew member's report. They apply to all four crew types alike.
@@ -58,8 +58,9 @@ queue, and `install` / `uninstall` / `check` / `status` / `close`. Its tests are
   definition bodies speak to "you", `../SCBOT.md` of "a crew member"): keep them so. The
   settings fragment carries the eight a second time, as `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`. Running at once: 6 until 2026-12-04; 8 since, the
   user's choice. The lines: crew 80 / lead 90 (reading closed at 96, the line + 6) until
-  2026-12-04; crew 45 (never past 50) / lead 65 (reading closed at 75, the line + 10) since,
-  the user's choice.
+  2026-12-04; crew 45 (never past 50) / lead 65 (reading closed at 75, the line + 10) from
+  then; lead 80 (reading closed at 90) since 2026-12-06, the crew's unchanged, the user's
+  choice.
 - **A few preferences are restated in the role prompts** because a crew member acts on them:
   the complete result, whose decision a layout is, nothing personal in a tracked file, source
   and license for community code, and the profile-copy rule. Their home is `../SCBOT.md`,

@@ -162,7 +162,7 @@ def env_int(name, default):
 # Every value a user can set, with its default: `check` prints them all with their current
 # values, so the guide's table can be held against the script.
 SETTINGS = (
-    ("SCBOT_LEAD_LIMIT", 65, "percent at which a lead is pending closing"),
+    ("SCBOT_LEAD_LIMIT", 80, "percent at which a lead is pending closing"),
     ("SCBOT_CREW_LIMIT", 45, "percent at which a sub-agent is at its cap"),
     ("SCBOT_CREW_MAX", 8, "sub-agents running at once per session"),
     ("SCBOT_REPORT_MAX_CHARS", 6000, "longest final report from a crew role"),

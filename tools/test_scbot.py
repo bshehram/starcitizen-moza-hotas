@@ -941,11 +941,11 @@ class Lead(Sandbox):
 
     def test_the_defaults_are_the_users_figures(self):
         # The user, 2026-12-04: eight running at once; a crew member's line at 45 (never past
-        # 50), a lead pending closing at 65 with its reading closed at 75. Until then 6, 80, 90
-        # and a reserve from 96.
-        self.assertEqual((DEFAULTS["SCBOT_CREW_MAX"], CREW, LEAD), (8, 45, 65))
+        # 50). The user, 2026-12-06: a lead pending closing at 80 with its reading closed at
+        # 90 (65 and 75 from 2026-12-04). Until 2026-12-04 6, 80, 90 and a reserve from 96.
+        self.assertEqual((DEFAULTS["SCBOT_CREW_MAX"], CREW, LEAD), (8, 45, 80))
         scbot.load_limits()
-        self.assertEqual((scbot.CREW_WRAP, scbot.LEAD_HEADS_UP, scbot.LEAD_LOW), (40, 45, 75))
+        self.assertEqual((scbot.CREW_WRAP, scbot.LEAD_HEADS_UP, scbot.LEAD_LOW), (40, 60, 90))
 
     def test_limits_come_from_the_environment(self):
         self.transcript("s1", 520_000)

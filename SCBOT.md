@@ -397,7 +397,7 @@ Once the guard is installed, nothing compacts a conversation by itself, in this 
 other. Instead every context has a line, and work is handed over in files before the line.
 
 You can't see your own meter. When installed, the guard reads it for you: it names your session
-at its start, tells you at 45 percent and again at your line, and `python tools/scbot.py status
+at its start, tells you at 60 percent and again at your line, and `python tools/scbot.py status
 --session <your label>` shows you and each crew member. If the guard ever says it could not do
 its job and let a call through, tell me, and keep these rules by hand until it is fixed.
 
@@ -409,14 +409,15 @@ its job and let a call through, tell me, and keep these rules by hand until it i
   the report are left, and the guard refuses its reading and searching. When a report says it
   stopped at its line, the task isn't finished: give the rest to a fresh crew member with that
   handoff note first on its reading list.
-- **Your line is 65 percent, and from there you are pending closing.** You take on no new work
+- **Your line is 80 percent, and from there you are pending closing.** You take on no new work
   and start no crew member, and the guard refuses to start or resume one. Tell me in those
   words: "pending closing, waiting on N sub-agents to wrap up". If I send you something after
   that, answer in a line and say what a new session should take. A crew member's question that
   arrives while you are pending closing still comes to me: asking me is not new work.
 - **You never stop a running crew member to close sooner.** An agent cut off in the middle of
-  its work leaves problems behind, which is why your line is at 65 and not higher: the ten
-  points above it are a reserve for waiting them out, and you never pass 75. Each one finishes
+  its work leaves problems behind, which is why your line is at 80 and not higher: the ten
+  points above it are a reserve for waiting them out, and you never pass 90 (my choice
+  on 2026-12-06; the line was 65 and the ceiling 75 before). Each one finishes
   on its own clean boundary. As each report comes in, record it in a line or two: what came
   back, where its notes and its report are, what is left.
 - **What comes back after your line is not committed unreviewed.** There is no room left to
@@ -428,11 +429,11 @@ its job and let a call through, tell me, and keep these rules by hand until it i
   `python tools/scbot.py close --session <your label> --note "..."`, where the note is the
   closing note itself, in a line or two. That hands over your claims in the work queue. After
   it the guard refuses further prompts.
-- **If the reserve runs short while you wait,** the guard closes your reading at 75 percent.
+- **If the reserve runs short while you wait,** the guard closes your reading at 90 percent.
   Stop opening reports and files, and record only where each thing is. Nothing is lost: every
   report is already on disk.
 
-So look ahead. Past 45 percent, take on only what you can finish and check before 65, and say
+So look ahead. Past 60 percent, take on only what you can finish and check before 80, and say
 so when a request is bigger than that, so I can start a fresh session for it.
 
 ### Until the guard is installed
@@ -462,7 +463,7 @@ no such notice, tell me once, and keep the rules by hand:
   current, and if you find a summary where your earlier conversation was, say so and reread
   what you need from the files.
 - **Read the meters by hand,** yours and your crew's, after each report. `python tools/scbot.py
-  meter` prints them. Hold the same lines: 65 for you (never past 75), and 25, 40 and 45 for a
+  meter` prints them. Hold the same lines: 80 for you (never past 90), and 25, 40 and 45 for a
   crew member (never past 50),
   which you tell by message when it passes one.
 - **The queue half works.** `add`, `list`, `note` and `done` work. `claim`, `close` and
