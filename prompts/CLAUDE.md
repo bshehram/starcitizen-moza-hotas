@@ -219,6 +219,13 @@ role prompts.
   dashboard/tests/run_parallel.py`, before any stage or fix round goes onto `main` (1,913 tests in
   363 s at `-j 8` on 2026-12-01; `../dashboard/CLAUDE.md`, "Running", has the rest). The game plan
   knowledge base's own tests are `python tools/test_gameplan.py`.
+- **No browser tests until queue task T347 is on `main`** (2026-12-05): the dashboard's headless Edge /
+  Chrome tests locked the user's Windows account 13 times that afternoon. Each test browser starts with a
+  fresh profile, and Chromium then checks whether the Windows password is blank by trying a sign-in with an
+  empty one; Windows counts each as a wrong password and locks the account at 10 in 10 minutes, the boot
+  sign-in screen included (129 failed logons, Security log, T345). Until T347 makes the browsers skip that
+  check (and run without the GPU) and proves it with no failed logon during a browser test run, briefs say:
+  no browser test classes, no capture scripts, and the whole suite only with them skipped.
 - **While the game runs** (rule retired 2026-12-05, about 10:28 AM, by the user): crew members run
   test suites, mutation runs, browser runs, `Data.p4k` reads and device probes whether or not
   `StarCitizen.exe` is running, and a brief no longer says whether a heavy run is allowed. The user
