@@ -535,7 +535,21 @@
    },
    "site_slots_no_search": 6,
    "site_search_partial": 0,
-   "site_no_mission_location": 0
+   "site_no_mission_location": 0,
+   "encounter_ships": 837,
+   "encounter_people": 168,
+   "encounter_both": 27,
+   "encounter_groups": 2542,
+   "encounter_groups_more": 166,
+   "encounter_no_classes": 306,
+   "encounter_groups_null_classes": 1087,
+   "encounter_groups_no_class": 226,
+   "encounter_class_off_scale": 0,
+   "encounter_tag_sets": 606,
+   "encounter_tag_sets_no_class": 64,
+   "encounter_tag_sets_no_selecting": 1,
+   "encounter_vehicle_classes": 1099,
+   "encounters": 367
   }
  }
 }

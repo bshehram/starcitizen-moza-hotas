@@ -27,7 +27,10 @@ Writes these files next to this script:
                     setting and side of the law (spans and all / some / none flags). `sites`: each site an on-foot
                     contract can pick (its type tags, indoors from an interior type tag or a hand entry, in the open
                     only from a hand entry with its source, its own people and whether their faction is hostile by
-                    default), each such contract's list of them and each family's count of them. Shapes and localities are
+                    default), each such contract's list of them and each family's count of them. `encounters`: who
+                    a contract brings, written once each and named by key from the rows: ship groups by the records'
+                    tags (count, faction, combat class, pilot skill), people (groups, counts, factions), and the ship
+                    classes the tags may select, an unverified method kept for a later check. Shapes and localities are
                     words from briefs.hand.json, which also holds the counts this build must give (`expect`): on
                     that build a run that gives other counts writes nothing and fails. A figure the record lacks
                     is null, never 0. `_meta.lookup` says how each part is keyed
@@ -2193,6 +2196,18 @@ SITE_NAME_TAG = 'Missions/Text/Name'        # the string variant that holds a si
 SITE_LOCATION_TYPES = ('Location', 'Locations')     # _type endings of a location property (MissionPropertyValue_...)
 SITE_LOCATION_FIRST = re.compile(r'missionlocation|^location$')   # a mission-location property's name (U48)
 SITE_LIST_BUCKETS = ((1, 1, '1'), (2, 2, '2'), (3, 3, '3'), (4, 9, '4-9'), (10, 49, '10-49'), (50, None, '50+'))
+ENCOUNTER_GROUPS_KEPT = 6                   # ship groups kept per encounter, in the records' order; `groups_more` the rest
+ENCOUNTER_CLASSES_MAX = 12                  # a group whose options select more ship classes than this: null
+ENCOUNTER_CLASSES_SRC = 'tags, unverified'  # stands beside every `classes` (UP-R52): a method kept for check K14
+ENCOUNTER_FACTION = 'AI/Faction/'           # a spawn option's faction tag; the rest of the path is the word kept
+ENCOUNTER_CLASS = 'AI/Ship/CombatClass/'    # its combat class tag, likewise
+# the combat classes in the scale's order (VeryEasy to VeryHard), then the two the options also carry, Super as the
+# tiers place it and EndGame last [verify: the records give no order]; a word not here sorts after them by name and
+# is counted (`encounter_class_off_scale`)
+ENCOUNTER_CLASS_SCALE = ('VeryEasy', 'Easy', 'Medium', 'Hard', 'VeryHard', 'Super', 'EndGame')
+ENCOUNTER_SKILL_RE = re.compile(r'^AI/SkillDefinitions/Description/HumanPilot(\d+)$')   # the pilot skill tag
+ENCOUNTER_KEY_DIGITS = 10                   # hex digits of SHA-1 in an encounter's key (ruling U36)
+VEHICLE_FOLDERS = ('/entities/spaceships/', '/entities/groundvehicles/')   # where build_ships finds its classes
 
 
 def family_key(giver, shape, setting, lawful):
@@ -2387,6 +2402,180 @@ def site_list_bucket(n):
     return None
 
 
+# ------------------------------------------------------------------ the encounter (UPDATES.md section 5.3.8)
+def _tag_paths(tl, paths):
+    """The tag paths of a TagList (`paths`: a Tag record's name to its path; a name not in it is kept as it is)."""
+    return [paths.get(t, t) for t in (tl or {}).get('tags') or [] if t]
+
+
+def _amount(v):
+    """A count of ships or people as the record gives it: a whole number of at least 0, else None (a negative one,
+    such as the maxSpawns of -1 on one option of this build, is no figure)."""
+    v = _whole(v)
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+
+def _class_order(word):
+    return (ENCOUNTER_CLASS_SCALE.index(word) if word in ENCOUNTER_CLASS_SCALE else len(ENCOUNTER_CLASS_SCALE), word)
+
+
+def ship_group(g, paths):
+    """(row, options) of one group of a ShipSpawnDescriptions value: the row in section 5.3.8's shape {name, ships,
+    faction, class, skill}, and each option's (positive, negative) tag paths; (None, []) for a group with no slot.
+    A slot is an entry of the group's `ships` with at least one option (the options are weighted alternatives).
+    `ships` is per slot the least and the most concurrentAmount among its options, added over the slots (null when
+    an option gives none); `faction` and `class` the words of the AI/Faction and AI/Ship/CombatClass tags among the
+    options' positive tags, sorted and in the scale's order, null with none; `skill` the span of the HumanPilot<nn>
+    tags, null with none; `name` the group's Name, null when empty. Nothing else is read from the tags."""
+    slots = [s for s in ([o for o in (sl.get('options') or []) if o] for sl in g.get('ships') or [] if sl) if s]
+    if not slots:
+        return None, []
+    opts = [(tuple(_tag_paths(o.get('tags'), paths)), tuple(_tag_paths(o.get('negativeTags'), paths)))
+            for s in slots for o in s]
+    spans = []
+    for s in slots:
+        amounts = [_amount(o.get('concurrentAmount')) for o in s]
+        spans.append(None if None in amounts else (min(amounts), max(amounts)))
+    pos = [t for p, _neg in opts for t in p]
+    words = lambda root: set(t[len(root):] for t in pos if t.startswith(root) and len(t) > len(root))  # noqa: E731
+    skills = [int(m.group(1)) for m in (ENCOUNTER_SKILL_RE.match(t) for t in pos) if m]
+    return {'name': g.get('Name') or None,
+            'ships': None if None in spans else [sum(a for a, _b in spans), sum(b for _a, b in spans)],
+            'faction': sorted(words(ENCOUNTER_FACTION)) or None,
+            'class': sorted(words(ENCOUNTER_CLASS), key=_class_order) or None,
+            'skill': span(skills)}, opts
+
+
+def people_of(npc_values, paths):
+    """The `people` of an encounter from the NPCSpawnDescriptions values (section 5.3.8): {groups: the groups with
+    at least one option, most: their maxSpawns added, at_once: their maxConcurrentSpawns added, factions: the words of
+    the AI/Faction tags among the options' positive character tags, sorted}; a group's figure is the most among its
+    options (they are weighted alternatives), and a total is null when an option gives no figure; factions null with
+    none. None with no group."""
+    groups = [s for s in ([o for o in (g.get('options') or []) if o] for v in npc_values
+                          for g in v.get('spawnDescriptions') or [] if g) if s]
+    if not groups:
+        return None
+
+    def total(field):
+        per = []
+        for g in groups:
+            vals = [_amount((o.get('autoSpawnSettings') or {}).get(field)) for o in g]
+            per.append(None if None in vals else max(vals))
+        return None if None in per else sum(per)
+    factions = set(t[len(ENCOUNTER_FACTION):] for g in groups for o in g
+                   for t in _tag_paths((o.get('autoSpawnSettings') or {}).get('positiveCharacterTags'), paths)
+                   if t.startswith(ENCOUNTER_FACTION) and len(t) > len(ENCOUNTER_FACTION))
+    return {'groups': len(groups), 'most': total('maxSpawns'), 'at_once': total('maxConcurrentSpawns'),
+            'factions': sorted(factions) or None}
+
+
+def option_classes(pos, neg, vehicles, carried):
+    """The ship classes (keys of `vehicles`: a class to its entity tag paths) one spawn option selects, sorted: the
+    classes holding every positive tag that some class carries (`carried`) and none of the negative tags. The tags
+    no class carries are dropped first: on this build cargo manifests, spawning identifiers, pilot skills, crew
+    manifests and the spawn flags but three (READS section 1.5; T303 reached 541 / 64 / 1 of 606 tag sets so).
+    An option left with no selecting tag selects every class. The spawner's own rule is not in the client's files:
+    this is an assumption kept for check K14, never a fact (UP-R52)."""
+    sel = [t for t in pos if t in carried]
+    return sorted(k for k, tags in vehicles.items() if all(t in tags for t in sel) and not any(n in tags for n in neg))
+
+
+def encounter_of(ship_values, npc_values, paths, classes_of=None, notes=None):
+    """A contract's encounter (section 5.3.8) from its ShipSpawnDescriptions and NPCSpawnDescriptions values, in
+    the order its properties are layered: {groups, groups_more, classes, classes_src, people}, each part only where
+    the records give it; None with neither kind. `groups` are the first ENCOUNTER_GROUPS_KEPT groups with a slot,
+    `groups_more` the number of the rest. `classes_of(options)` gives a group's classes (a sorted list of at most
+    ENCOUNTER_CLASSES_MAX classes, else None); `classes` is a list beside `groups`, one entry per kept group (group
+    names repeat within a contract and some are empty, so a map by name cannot hold them), and stands, with
+    `classes_src`, only when one kept group has at least one class (UP-R52). `notes` (a dict), when given, gets
+    `classes`: every kept group's classes, kept or not, for the counts."""
+    rows, opts = [], []
+    for v in ship_values:
+        for g in v.get('spawnDescriptions') or []:
+            if g:
+                row, o = ship_group(g, paths)
+                if row is not None:
+                    rows.append(row)
+                    opts.append(o)
+    out = {}
+    if rows:
+        out['groups'] = rows[:ENCOUNTER_GROUPS_KEPT]
+        out['groups_more'] = len(rows) - len(out['groups'])
+        if classes_of is not None:
+            every = [classes_of(o) for o in opts]          # every group read, so the counts cover every tag set
+            kept = every[:ENCOUNTER_GROUPS_KEPT]
+            if notes is not None:
+                notes['classes'] = kept
+            if any(kept):
+                out['classes'] = kept
+                out['classes_src'] = ENCOUNTER_CLASSES_SRC
+    people = people_of(npc_values, paths)
+    if people is not None:
+        out['people'] = people
+    return out or None
+
+
+def encounter_key(enc):
+    """An encounter's key (ruling U36): "e" and the first ENCOUNTER_KEY_DIGITS hex digits of the SHA-1 of the
+    object as JSON with sorted keys, the separators "," and ":", ensure_ascii off, in UTF-8."""
+    text = json.dumps(enc, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+    return 'e' + hashlib.sha1(text.encode('utf-8')).hexdigest()[:ENCOUNTER_KEY_DIGITS]
+
+
+def keep_encounter(encounters, enc):
+    """The key of `enc` in `encounters` (a dict, added to); None for no encounter. Two different objects under one
+    key stop the run."""
+    if enc is None:
+        return None
+    k = encounter_key(enc)
+    if encounters.setdefault(k, enc) != enc:
+        sys.exit('briefs: two different encounters share the key %s; lengthen ENCOUNTER_KEY_DIGITS (ruling U36).' % k)
+    return k
+
+
+class EncounterReader:
+    """The ship classes a spawn option can select (section 5.3.8's `classes`): the entity tags of every class
+    build_ships keeps (`ship_codes`, read from the same folders), and the tag paths of the site reader. Each
+    option's classes are read once; `counts()` gives the tag-set counts briefs.hand.json `expect` pins."""
+
+    def __init__(self, game, paths, ship_codes):
+        self.paths = paths
+        want = set(ship_codes or ())
+        self.vehicles = {}
+        for r in game.dc.records:
+            if r['struct'] != 'EntityClassDefinition' or not any(f in r['file'] for f in VEHICLE_FOLDERS):
+                continue
+            code = short_record(r['name'])
+            if code in want:
+                d = game.dc.record(r, 2) or {}
+                self.vehicles[code] = frozenset(paths.get(t, t) for t in d.get('tags') or [] if t)
+        self.carried = frozenset(t for tags in self.vehicles.values() for t in tags)
+        self._options = {}
+
+    def option(self, pos, neg):
+        k = (tuple(sorted(pos)), tuple(sorted(neg)))
+        if k not in self._options:
+            self._options[k] = option_classes(pos, neg, self.vehicles, self.carried)
+        return self._options[k]
+
+    def classes(self, opts):
+        names = sorted(set(c for pos, neg in opts for c in self.option(pos, neg)))
+        return names if len(names) <= ENCOUNTER_CLASSES_MAX else None
+
+    def encounter(self, ship_values, npc_values, notes=None):
+        return encounter_of(ship_values, npc_values, self.paths, self.classes, notes)
+
+    def counts(self):
+        """Over every different (positive, negative) tag set of the options read: how many, how many select no
+        class, how many have no selecting tag left (and so select every class); and the classes read."""
+        sets = self._options
+        return {'encounter_tag_sets': len(sets),
+                'encounter_tag_sets_no_class': sum(1 for v in sets.values() if not v),
+                'encounter_tag_sets_no_selecting': sum(1 for (pos, _neg) in sets if not any(t in self.carried for t in pos)),
+                'encounter_vehicle_classes': len(self.vehicles)}
+
+
 class SiteReader:
     """The records behind the sites (UPDATES.md section 5.3.7): every MissionLocationTemplate's tags and own
     spawn groups, the factions' default reactions, and the entity classes a spawn group can pick. Read once.
@@ -2551,6 +2740,7 @@ class BriefReader:
         self._cache = {}
         self.left_out = set()
         self.sites = None                      # a SiteReader, set by build_briefs (stage FW2b)
+        self.enc = None                        # an EncounterReader, set by build_briefs (stage FW2c)
 
     def _ladder(self, r):
         d = self.dc.record(r, 3)
@@ -2839,7 +3029,11 @@ def brief_row(br, row, src):
                        'orders_more': max(0, len(orders) - BRIEF_ORDERS_KEPT)}
     else:
         out['haul'] = None                     # a box size alone is no haul (ruling U31): counted in max_box_no_haul
-    out['encounter'] = None                    # stage FW2c: a key of the table's `encounters` (ruling U36)
+    # the encounter (stage FW2c): the object here, its key in the table's `encounters` once build_briefs keeps it
+    # (ruling U36); every spawn-description property in the layers' order, read through _props (ruling U33)
+    vals = [p.get('value') or {} for p in props.values()]
+    out['encounter'] = br.enc.encounter([v for v in vals if v.get('_type') == SPAWN_SHIP],
+                                        [v for v in vals if v.get('_type') == SPAWN_NPC], info) if br.enc else None
     # the sites (stage FW2b): for a contract that spawns people and no ships, the sites its search picks
     spawns = set((p.get('value') or {}).get('_type') for p in props.values()
                  if (p.get('value') or {}).get('spawnDescriptions'))
@@ -2918,6 +3112,20 @@ def brief_counts(entries):
                 n['no_site_list'] += 1
             else:
                 more['site_lists'][site_list_bucket(len(b['sites']))] += 1
+        enc = b['encounter'] or {}             # the encounter (stage FW2c, UP-R52): the object, before it is keyed
+        if enc.get('groups'):
+            n['encounter_ships'] += 1
+            n['encounter_groups'] += len(enc['groups'])
+            n['encounter_groups_more'] += enc['groups_more'] > 0
+            cl = info.get('classes') or []     # every kept group's classes, `classes` kept or not
+            n['encounter_no_classes'] += 'classes' not in enc
+            n['encounter_groups_null_classes'] += sum(1 for c in cl if c is None)
+            n['encounter_groups_no_class'] += sum(1 for c in cl if c == [])
+            n['encounter_class_off_scale'] += sum(1 for g in enc['groups'] for w in g['class'] or []
+                                                  if w not in ENCOUNTER_CLASS_SCALE)
+        if enc.get('people'):
+            n['encounter_people'] += 1
+            n['encounter_both'] += bool(enc.get('groups'))
         n['orders'] += info['orders']
         n['order_contracts'] += info['orders'] > 0
         # the other reads of section 5.3.2, each from the row as written, so a field lost on the way shows
@@ -2994,12 +3202,14 @@ def site_counts(reader, sites):
     return out
 
 
-def build_briefs(game, hand, contracts, sources, resources, locations):
+def build_briefs(game, hand, contracts, sources, resources, locations, ship_codes=()):
     """briefs.json without its `_meta`: per contract of contracts.json (same keys) what the records say about
-    it, per family the same summed up, and the shared lists (scales, tiers, shapes, ladders). Returns
-    (doc, counts, localities left out). `sources` is what build_contracts filled."""
+    it, per family the same summed up, and the shared lists (scales, tiers, shapes, ladders), the sites and the
+    encounters. Returns (doc, counts, localities left out). `sources` is what build_contracts filled; `ship_codes`
+    the classes of ships.json, the ones an encounter's `classes` may name."""
     br = BriefReader(game, hand, resources, locations)
     br.sites = SiteReader(game, hand)
+    br.enc = EncounterReader(game, br.sites.paths, ship_codes)
     shapes = hand.get('shapes') or []
 
     def one(src):
@@ -3013,11 +3223,12 @@ def build_briefs(game, hand, contracts, sources, resources, locations):
 
     entries = [one(src) for src in sources.get('entries') or []]
     counts = brief_counts(entries)
-    rows, fams = {}, {}
+    rows, fams, encounters = {}, {}, {}
     for name, e in contracts.items():
         if e.get('sub_of'):
             continue
         b, _info = one(sources['rows'][name])
+        b['encounter'] = keep_encounter(encounters, b['encounter'])   # a key of `encounters` (ruling U36)
         key = family_key(e.get('giver'), b['shape'], e.get('setting'), b['lawful'])
         f = fams.setdefault(key, {'giver': e.get('giver'), 'shape': b['shape'], 'kind': e.get('kind'),
                                   'view': e.get('view'), 'setting': e.get('setting'), 'lawful': b['lawful'],
@@ -3074,6 +3285,8 @@ def build_briefs(game, hand, contracts, sources, resources, locations):
         for k in ROW_ONLY + ('_foot',):
             b.pop(k, None)
     counts.update(site_counts(br.sites, sites))
+    counts.update(br.enc.counts())
+    counts['encounters'] = len(encounters)
     used = set(f['ladder'] for f in families.values() if f['ladder'])
     ladders = {v['key']: {'name': v['name'], 'scope': v['scope'], 'ranks': v['ranks']}
                for v in br.ladders.values() if v['key'] in used}
@@ -3083,7 +3296,8 @@ def build_briefs(game, hand, contracts, sources, resources, locations):
         scales[key] = [STEP_RE.sub('', o).replace('_', ' ') for o in opts]
     doc = {'scales': scales, 'tiers': list(BRIEF_TIERS),
            'shapes': {s['id']: s['word'] for s in shapes}, 'ladders': sort_map(ladders),
-           'families': families, 'contracts': rows, 'sites': sites, 'encounters': {}}   # stage FW2c (U36)
+           'families': families, 'contracts': rows, 'sites': sites,
+           'encounters': dict(sorted(encounters.items()))}
     doc['shapes'].setdefault('other', 'Other')
     return doc, counts, sorted(br.left_out)
 
@@ -4209,7 +4423,7 @@ def main(argv=None):
     # ---- briefs: what the records say about each contract (dashboard/UPDATES.md section 5.3)
     hb = hand['briefs']
     hand_keys['briefs'] = set()
-    bdoc, bcounts, left_out = build_briefs(game, hb, contracts, brief_src, res, loc_entries)
+    bdoc, bcounts, left_out = build_briefs(game, hb, contracts, brief_src, res, loc_entries, set(ships))
     top_level = len(brief_src.get('entries') or [])
     bfails, bnotes = check_brief_counts(bcounts, hb.get('expect'), game.build['version'], top_level)
     brief_doc = {'_meta': meta(game, 'briefs', {
@@ -4235,8 +4449,21 @@ def main(argv=None):
                   'its parent\'s row whole; `legacy` marks a Covalex haul read from its mission broker entry. A '
                   'family\'s figures are [lowest, highest] over its rows, null when none has the figure; its flags are '
                   '"all", "some" or "none" over the rows that carry the field, null when none does. In every row and '
-                  'family a null means the record does not say. `encounter` will be a key of `encounters` (stage '
-                  'FW2c): null, and `encounters` empty, until then. A row\'s `sites` is the sorted union of the `sites` '
+                  'family a null means the record does not say. A row\'s `encounter` is a key of `encounters` (each '
+                  'different encounter written once there, under \"e\" and the first 10 hex digits of the SHA-1 of its JSON '
+                  'with sorted keys, so a key stays from build to build), null when the contract spawns neither ships nor '
+                  'people; a sub row carries its parent\'s. An encounter is read from the contract\'s ShipSpawnDescriptions '
+                  'and NPCSpawnDescriptions properties, layered as every property is: `groups` the first 6 ship groups with '
+                  'a slot, each {name, ships: [least, most] (per slot the least and the most concurrentAmount among its '
+                  'options, added over the slots), faction and class: the words of the AI/Faction and AI/Ship/CombatClass '
+                  'tags (class in the scale\'s order), skill: [lowest, highest] HumanPilot<nn>}, null where the records give '
+                  'none; `groups_more` the rest; `people` {groups, most: their maxSpawns added, at_once: their '
+                  'maxConcurrentSpawns added (per group the most among its options), factions: the AI/Faction words of '
+                  'their character tags}. `classes` (only beside `classes_src` \"tags, unverified\") is a list beside '
+                  '`groups`, per group the ship classes (ships.json keys) whose entity tags hold every tag of one of its '
+                  'options that some class carries and none of its negative tags, at most 12, else null: an assumption '
+                  'kept for check K14 (dashboard/UPDATES.md section 8), not a fact; the spawner\'s rule is not in the '
+                  'client\'s files, and no view reads it. A row\'s `sites` is the sorted union of the `sites` '
                   'its mission-location searches pick (ruling U48) (a MissionLocationTemplate by its short record name), for a contract that '
                   'spawns people and no ships; null for every other contract and where the search picks none '
                   '(`_meta.counts.no_site_list` counts those among the top-level contracts). A site\'s `where` is '

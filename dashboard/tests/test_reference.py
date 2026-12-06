@@ -859,9 +859,9 @@ SHAPE_COUNTS = {        # UPDATES.md section 5.3.4's column, build 4.10.201.4808
 BRIEF_ROW_KEYS = {'family', 'shape', 'system', 'rank', 'crimestat', 'skill', 'mental', 'risk', 'knowledge', 'tier',
                   'expected', 'deadline', 'buy_in', 'rep', 'pay', 'pay_kind', 'blueprints', 'items', 'marks',
                   'do_not_harm', 'waves', 'escape', 'partial_pay', 'haul', 'encounter', 'sites'}
-# bytes (ruling U37): 1,898,886 at FW2b's fix round 2 (1,755,713 at FW2a's), plus 15 %, rounded up to
-# the next 50,000; FW2c moves it the same way. Ceiling 2,500,000: an Architect rules before any stage passes it.
-BRIEF_SIZE_MAX = 2200000
+# bytes (ruling U37): 2,083,515 at FW2c's (1,898,886 at FW2b's fix round 2, 1,755,713 at FW2a's), plus 15 %,
+# rounded up to the next 50,000. Ceiling 2,500,000: an Architect rules before any stage passes it.
+BRIEF_SIZE_MAX = 2400000
 SITE_KEYS = {'name', 'system', 'setting', 'types', 'where', 'where_src', 'own'}
 
 
@@ -883,7 +883,7 @@ class Briefs(unittest.TestCase):
                                    'encounters'])
         self.assertEqual(set(self.rows), set(self.con))
         self.assertEqual(set(d['sites']), set(k for b in self.rows.values() for k in b['sites'] or []))   # FW2b
-        self.assertEqual(d['encounters'], {})          # ruling U36: stage FW2c fills it
+        self.assertEqual(list(d['encounters']), sorted(d['encounters']))   # ruling U36: each encounter once, by key
         self.assertEqual(d['tiers'], ['Intro', 'VeryEasy', 'Easy', 'Medium', 'Hard', 'VeryHard', 'Super'])
         self.assertEqual(set(d['scales']), {'skill', 'mental', 'risk', 'knowledge'})
         self.assertEqual(d['shapes'], dict([(s['id'], s['word']) for s in self.hand['shapes']] + [('other', 'Other')]))
@@ -901,7 +901,7 @@ class Briefs(unittest.TestCase):
                 self.assertEqual(set(b) - {'legacy', 'sub_of'}, BRIEF_ROW_KEYS)
                 self.assertIn(b['family'], self.fams)
                 self.assertIn(b['shape'], d['shapes'])
-                self.assertIsNone(b['encounter'])
+                self.assertTrue(b['encounter'] is None or b['encounter'] in d['encounters'])
                 self.assertTrue(b['sites'] is None or (b['sites'] and b['sites'] == sorted(set(b['sites']))
                                                        and all(k in d['sites'] for k in b['sites'])))
                 self.assertTrue(b['tier'] is None or b['tier'] in d['tiers'])
@@ -1004,10 +1004,13 @@ class Briefs(unittest.TestCase):
         self.assertEqual(br.check_brief_counts({'shapes': {'other': 45}}, None, 'any', 2276), ([], []))
 
     def test_nothing_invented(self):
-        """UP-R12: no 0 where the record lacks a figure; units null; no `classes` anywhere."""
+        """UP-R12: no 0 where the record lacks a figure; units null; `classes` nowhere but in an encounter beside
+        `classes_src` (UP-R52)."""
         self.assertEqual(self.doc['_meta']['units'], {'expected': None, 'deadline': None})
         self.assertEqual(self.hand['units'], {'expected': None, 'deadline': None})
-        self.assertNotIn('"classes"', (REF / 'briefs.json').read_text(encoding='utf-8'))
+        text = (REF / 'briefs.json').read_text(encoding='utf-8')
+        beside = sum(1 for e in self.doc['encounters'].values() if 'classes' in e and 'classes_src' in e)
+        self.assertEqual((text.count('"classes": '), text.count('"classes_src": ')), (beside, beside))
         for name, b in self.rows.items():
             with self.subTest(contract=name):
                 self.assertTrue(b['expected'] is None or b['expected'] > 0)
@@ -1442,6 +1445,212 @@ class Sites(unittest.TestCase):
                 self.assertEqual(st['no_list'], sum(1 for b in ms if b['sites'] is None))   # every row, sub rows too
                 self.assertTrue(keys or st['no_list'])
         self.assertTrue(any(f['site'] and f['site']['no_list'] for f in self.fams.values()))
+
+
+class Encounters(unittest.TestCase):
+    """Stage FW2c (UPDATES.md section 5.3.8, UP-R52, M15; rulings U33, U36, U37): who a contract brings, as the
+    records' tags, each different encounter written once in `encounters` and named by key from the rows; the ship
+    classes the tags may select kept only beside `classes_src`, an unverified method for check K14."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = load('briefs.json')
+        cls.hand = load('briefs.hand.json')
+        cls.ships = load('ships.json')['ships']
+        cls.rows, cls.enc = cls.doc['contracts'], cls.doc['encounters']
+
+    def test_up_r52_counts(self):
+        """UP-R52 on this build: ship groups on 837 contracts, people on 168 (27 with both), over every released
+        top-level contract as `_meta.read` counts; 606 different option tag sets, 64 selecting no class and 1 with
+        no selecting tag left, as T303 read them (READS section 1.5); and the different encounters. Each is in
+        briefs.hand.json `expect`, so --check holds it too."""
+        r = self.doc['_meta']['read']
+        if self.doc['_meta']['build'] != BUILD[0]:
+            self.skipTest('another build')
+        self.assertEqual((r['encounter_ships'], r['encounter_people'], r['encounter_both']), (837, 168, 27))
+        self.assertEqual((r['encounter_tag_sets'], r['encounter_tag_sets_no_class'],
+                          r['encounter_tag_sets_no_selecting']), (606, 64, 1))
+        self.assertEqual(r['encounters'], len(self.enc))
+        self.assertEqual(r['encounter_class_off_scale'], 0)
+        for k in ('encounter_ships', 'encounter_people', 'encounter_both', 'encounter_groups', 'encounter_groups_more',
+                  'encounter_no_classes', 'encounter_groups_null_classes', 'encounter_groups_no_class',
+                  'encounter_class_off_scale', 'encounter_tag_sets', 'encounter_tag_sets_no_class',
+                  'encounter_tag_sets_no_selecting', 'encounter_vehicle_classes', 'encounters'):
+            self.assertEqual(self.hand['expect']['counts'][k], r[k], k)      # held by --check, not only here
+
+    def test_keys(self):
+        """Ruling U36 on the committed table: every row's `encounter` is null or a key of `encounters`; every key is
+        named by a row; each key is "e" and the first 10 hex digits of the SHA-1 of its own content (JSON, sorted keys,
+        separators "," and ":", ensure_ascii off, UTF-8), so a hand edit shows; a sub row carries its parent's key."""
+        named = set()
+        for name, b in self.rows.items():
+            k = b['encounter']
+            self.assertTrue(k is None or k in self.enc, name)
+            if k is not None:
+                named.add(k)
+            if 'sub_of' in b:
+                self.assertEqual(k, self.rows[b['sub_of']]['encounter'])
+        self.assertEqual(named, set(self.enc))
+        for k, e in self.enc.items():
+            text = json.dumps(e, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+            self.assertEqual(k, 'e' + hashlib.sha1(text.encode('utf-8')).hexdigest()[:10])
+        self.assertTrue(len(self.enc) < sum(1 for b in self.rows.values() if b['encounter']))   # written once each
+
+    def test_shape(self):
+        """Section 5.3.8's shape on every encounter; `classes` only beside `classes_src` "tags, unverified" (UP-R52),
+        a list beside `groups`, each entry null or at most 12 sorted ships.json classes; a span is [least, most];
+        no figure is 0 for a missing one."""
+        scale = ['VeryEasy', 'Easy', 'Medium', 'Hard', 'VeryHard', 'Super', 'EndGame']
+        for k, e in self.enc.items():
+            with self.subTest(encounter=k):
+                self.assertTrue(e)
+                self.assertLessEqual(set(e), {'groups', 'groups_more', 'classes', 'classes_src', 'people'})
+                self.assertEqual('classes' in e, 'classes_src' in e)
+                self.assertEqual('groups' in e, 'groups_more' in e)
+                self.assertTrue('groups' in e or 'people' in e)
+                self.assertTrue('classes' not in e or 'groups' in e)
+                if 'classes' in e:
+                    self.assertEqual(e['classes_src'], 'tags, unverified')
+                    self.assertEqual(len(e['classes']), len(e['groups']))
+                    self.assertTrue(any(e['classes']))
+                    for c in e['classes']:
+                        self.assertTrue(c is None or (len(c) <= 12 and c == sorted(set(c))
+                                                      and all(x in self.ships for x in c)))
+                if 'groups' in e:
+                    self.assertTrue(1 <= len(e['groups']) <= 6)
+                    self.assertTrue(e['groups_more'] >= 0 and (e['groups_more'] == 0 or len(e['groups']) == 6))
+                    for g in e['groups']:
+                        self.assertEqual(set(g), {'name', 'ships', 'faction', 'class', 'skill'})
+                        self.assertTrue(g['name'] is None or (isinstance(g['name'], str) and g['name']))
+                        for fld in ('ships', 'skill'):
+                            v = g[fld]
+                            self.assertTrue(v is None or (len(v) == 2 and 0 <= v[0] <= v[1]), (fld, v))
+                        self.assertTrue(g['faction'] is None or (g['faction'] and g['faction'] == sorted(set(g['faction']))))
+                        self.assertTrue(g['class'] is None or (g['class'] and g['class'] == sorted(set(g['class']),
+                                                                                                   key=scale.index)))
+                if 'people' in e:
+                    p = e['people']
+                    self.assertEqual(set(p), {'groups', 'most', 'at_once', 'factions'})
+                    self.assertGreaterEqual(p['groups'], 1)
+                    for fld in ('most', 'at_once'):         # the records' figures: at_once may pass most
+                        self.assertTrue(p[fld] is None or p[fld] >= 0)
+                    self.assertTrue(p['factions'] is None or (p['factions'] and p['factions'] == sorted(p['factions'])))
+
+    def test_pinned_contracts(self):
+        """UP-R52: two contracts against my read of their records with DataCore.record in a scratch script, apart
+        from the builder's encounter code (T388, 2026-12-06, build 4.10.201.48085; tag records resolved to paths).
+
+        BountyHuntersGuild_Certification_VeryEasy: ContractGenerator.BountyHuntersGuild_KIllShip generators[0].
+        contracts[0], template ContractTemplate.Bounty; the contract's MissionTargets_BP (overriding the template's)
+        holds group "Target" with one slot of one option, concurrentAmount 1, tags AI/Spawning/Identifier/Target,
+        AI/Faction/Criminal, AI/Ship/SpawnFlags/ArriveViaQT, AI/Ship/CombatRaiting/CombatRaiting1 (no combat class, no
+        pilot skill), and group "Defenders" with no slot, left out.
+
+        HeadHunters_ShipAmbush_Stanton_Intro: ContractGenerator.HeadHunters_ShipAmbush generators[0].contracts[0],
+        template ContractTemplate.ShipAmbush, whose properties run ScoutsSpawnDescriptions_BP,
+        TargetSpawnDescriptions_BP, AlliedSpawnDescriptions_BP, AcePilot_BP, each overridden by the contract:
+        "Wave1" one slot of three options (concurrentAmount 1, 2, 3; each AI/Ship/CombatClass/VeryEasy,
+        AI/Faction/Criminal; HumanPilot30, 20, 10); a group with an empty Name, one slot of two options (1 each,
+        Criminal, HumanPilot30); "Allies" one option (1, AI/Faction/Civilians, VeryEasy); "AcePilotShip" one option
+        (1, Criminal, HumanPilot100). No NPCSpawnDescriptions on either."""
+        bhg = self.enc[self.rows['BountyHuntersGuild_Certification_VeryEasy']['encounter']]
+        self.assertEqual(bhg['groups'], [{'name': 'Target', 'ships': [1, 1], 'faction': ['Criminal'], 'class': None,
+                                          'skill': None}])
+        self.assertEqual(bhg['groups_more'], 0)
+        self.assertNotIn('people', bhg)
+        hh = self.enc[self.rows['HeadHunters_ShipAmbush_Stanton_Intro']['encounter']]
+        self.assertEqual(hh['groups'], [
+            {'name': 'Wave1', 'ships': [1, 3], 'faction': ['Criminal'], 'class': ['VeryEasy'], 'skill': [10, 30]},
+            {'name': None, 'ships': [1, 1], 'faction': ['Criminal'], 'class': None, 'skill': [30, 30]},
+            {'name': 'Allies', 'ships': [1, 1], 'faction': ['Civilians'], 'class': ['VeryEasy'], 'skill': None},
+            {'name': 'AcePilotShip', 'ships': [1, 1], 'faction': ['Criminal'], 'class': None, 'skill': [100, 100]}])
+        self.assertEqual(hh['groups_more'], 0)
+        self.assertNotIn('people', hh)
+        for e in (bhg, hh):
+            self.assertEqual(e.get('classes_src'), 'tags, unverified')
+
+    def test_invented(self):
+        """Section 5.3.8 on the builder's functions without the game: two slots whose options count 1 to 2 and 2 to
+        4 give `ships` [3, 6]; a seventh group goes to `groups_more`; a group whose options select 13 classes gives
+        null; an empty group name is null; no `classes` without `classes_src`; people add the most of each group's options, a negative figure is
+        null; two contracts with the same groups share one key and one entry; two objects under one key stop."""
+        br = import_generator()
+
+        def opt(n, *tags, neg=()):
+            return {'tags': {'tags': list(tags)}, 'negativeTags': {'tags': list(neg)}, 'concurrentAmount': n}
+
+        def group(name, *slots):
+            return {'Name': name, 'ships': [{'options': list(s)} for s in slots]}
+
+        two = group('Target', [opt(1, 'AI/Faction/Criminal', 'AI/Ship/CombatClass/Hard'),
+                               opt(2, 'AI/Faction/Criminal', 'AI/Ship/CombatClass/VeryEasy',
+                                   'AI/SkillDefinitions/Description/HumanPilot40')],
+                    [opt(2, 'AI/Faction/Vanduul'), opt(4, 'AI/Faction/Criminal',
+                                                       'AI/SkillDefinitions/Description/HumanPilot70')])
+        e = br.encounter_of([{'spawnDescriptions': [two, group('Empty'), group('NoOption', [])]}], [], {})
+        self.assertEqual(e, {'groups': [{'name': 'Target', 'ships': [3, 6], 'faction': ['Criminal', 'Vanduul'],
+                                         'class': ['VeryEasy', 'Hard'], 'skill': [40, 70]}], 'groups_more': 0})
+        self.assertIsNone(br.ship_group(group('', [opt(1, 'X')]), {})[0]['name'])     # an empty Name is null
+        seven = [group('G%d' % i, [opt(1, 'X')]) for i in range(7)]
+        e = br.encounter_of([{'spawnDescriptions': seven[:3]}, {'spawnDescriptions': seven[3:]}], [], {})
+        self.assertEqual(([g['name'] for g in e['groups']], e['groups_more']), (['G0', 'G1', 'G2', 'G3', 'G4', 'G5'], 1))
+        # the classes: tags no class carries are dropped, negative tags exclude, more than 12 is null
+        veh = {'C%02d' % i: frozenset({'AI/Faction/Criminal', 'Ship/Model/M%d' % (i % 2)}) for i in range(13)}
+        carried = frozenset(t for v in veh.values() for t in v)
+        self.assertEqual(len(br.option_classes(('AI/Faction/Criminal', 'AI/CargoManifest/Bounty'), (), veh, carried)), 13)
+        self.assertEqual(br.option_classes(('AI/Faction/Criminal',), ('Ship/Model/M0',), veh, carried),
+                         ['C%02d' % i for i in range(1, 13, 2)])
+        self.assertEqual(len(br.option_classes(('Nothing/Carried',), (), veh, carried)), 13)
+
+        def classes_of(opts):
+            names = sorted(set(c for p, n in opts for c in br.option_classes(p, n, veh, carried)))
+            return names if len(names) <= br.ENCOUNTER_CLASSES_MAX else None
+        wide = group('Wide', [opt(1, 'AI/Faction/Criminal')])
+        narrow = group('Narrow', [opt(1, 'AI/Faction/Criminal', 'Ship/Model/M1')])
+        e = br.encounter_of([{'spawnDescriptions': [wide, narrow]}], [], {}, classes_of)
+        self.assertEqual(e['classes'], [None, ['C%02d' % i for i in range(1, 13, 2)]])
+        self.assertEqual(e['classes_src'], 'tags, unverified')
+        e = br.encounter_of([{'spawnDescriptions': [wide]}], [], {}, classes_of)
+        self.assertNotIn('classes', e)
+        self.assertNotIn('classes_src', e)
+        # people
+        def npc(spawns, at_once, *tags):
+            return {'autoSpawnSettings': {'maxSpawns': spawns, 'maxConcurrentSpawns': at_once,
+                                          'positiveCharacterTags': {'tags': list(tags)}}}
+        vals = [{'spawnDescriptions': [{'Name': 'A', 'options': [npc(3, 2, 'AI/Faction/Pyro_Outlaw', 'AI/Archetype/X')]},
+                                       {'Name': 'B', 'options': [npc(1, 1, 'AI/Faction/HeadHunters'),
+                                                                 npc(4, 2, 'AI/Faction/Pyro_Outlaw')]},
+                                       {'Name': 'C', 'options': []}]}]
+        self.assertEqual(br.encounter_of([], vals, {}), {'people': {'groups': 2, 'most': 7, 'at_once': 4,
+                                                                    'factions': ['HeadHunters', 'Pyro_Outlaw']}})
+        vals[0]['spawnDescriptions'][1]['options'][0]['autoSpawnSettings']['maxSpawns'] = -1
+        self.assertEqual(br.encounter_of([], vals, {})['people']['most'], None)
+        self.assertIsNone(br.encounter_of([{'spawnDescriptions': [group('Empty')]}], [{'spawnDescriptions': []}], {}))
+        # one key for the same encounter from two contracts; two objects under one key stop the run
+        encs = {}
+        a = br.encounter_of([{'spawnDescriptions': [two]}], [], {})
+        b = br.encounter_of([{'spawnDescriptions': [json.loads(json.dumps(two))]}], [], {})
+        ka, kb = br.keep_encounter(encs, a), br.keep_encounter(encs, b)
+        self.assertEqual(ka, kb)
+        self.assertEqual(len(encs), 1)
+        self.assertRegex(ka, r'^e[0-9a-f]{10}$')
+        self.assertIsNone(br.keep_encounter(encs, None))
+        with mock.patch.object(br, 'encounter_key', lambda enc: ka):
+            with self.assertRaises(SystemExit):
+                br.keep_encounter(encs, br.encounter_of([{'spawnDescriptions': seven}], [], {}))
+
+    def test_props_layered(self):
+        """Ruling U33: a contract's spawn properties are read through _props, the contract's override standing over
+        the template's whatever the spelling, and kept in the template's order."""
+        br = import_generator()
+
+        def prop(name, group_name):
+            return {'missionVariableName': name, 'value': {'_type': br.SPAWN_SHIP, 'spawnDescriptions': [
+                {'Name': group_name, 'ships': [{'options': [{'tags': {'tags': []}, 'concurrentAmount': 1}]}]}]}}
+        props = br._props([prop('TargetSpawnDescriptions_BP', 'T'), prop('AcePilot_BP', 'A')], [],
+                          [prop('targetspawndescriptions_bp', 'Override')])
+        vals = [p['value'] for p in props.values() if p['value']['_type'] == br.SPAWN_SHIP]
+        self.assertEqual([g['name'] for g in br.encounter_of(vals, [], {})['groups']], ['Override', 'A'])
 
 
 class Shops(unittest.TestCase):

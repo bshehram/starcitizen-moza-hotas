@@ -923,7 +923,7 @@ class GoodsCatalog(TablesCase):
 # ---------------------------------------------------------------------------- the real tables
 
 class RealTable(unittest.TestCase):
-    """Real table: dashboard/reference/briefs.json as committed (with FW2b's sites, before FW2c's encounters)."""
+    """Real table: dashboard/reference/briefs.json as committed (with FW2b's sites and FW2c's encounters)."""
 
     @classmethod
     def setUpClass(cls):
@@ -949,7 +949,13 @@ class RealTable(unittest.TestCase):
         for internal in list(self.raw["contracts"])[::50]:
             b = self.ref.brief(internal)
             self.assertEqual(b["family"]["key"], self.raw["contracts"][internal]["family"])
-            self.assertIsNone(b["contract"]["encounter"])
+            key = self.raw["contracts"][internal]["encounter"]
+            if key is None:
+                self.assertIsNone(b["contract"]["encounter"])
+            else:   # stage FW2c: the table's encounter under the row's key, without `classes` (UP-R12)
+                self.assertEqual(b["contract"]["encounter"],
+                                 {k: v for k, v in self.raw["encounters"][key].items()
+                                  if k not in ("classes", "classes_src")})
         # stage FW2b: every row with a site list gets one candidate per different site, a row without one None
         listed = 0
         for internal, row in self.raw["contracts"].items():
