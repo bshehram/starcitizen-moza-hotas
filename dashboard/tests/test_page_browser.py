@@ -4970,17 +4970,22 @@ class ChecksAreNotDrawn(unittest.TestCase):
         self.assertGreater(drawn, 0, "%s: the walk saw rows" % name)
 
 
-# Installed before the page's script: whenever the view region's scrollHeight is read (the fit reads
-# it), every element in the view that has no child and no text yet is noted. One that holds text a
-# moment later was written after the view was fitted.
+# Installed before the page's script: whenever the view region's scrollHeight is read (only the fit
+# reads it, through overflows()), the elements in the view that have no child and no text at that
+# moment become window.__fitEmpty, in place of the last measure's. One of them that holds text a
+# moment later was written after the view's last measure, so nothing fitted the view with it.
+# Each measure replaces the set (T365): a text the fit writes itself between its measures (a list's
+# "+ N more" once it cuts a row: empty at the first measure, written before the next) was counted as
+# late while the set only grew, and Selling's line failed whenever the view overflowed.
 FIT_WATCH = r"""
 (() => {
-  const seen = window.__fitEmpty = new Set();
+  window.__fitEmpty = new Set();
   const d = Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight");
   Object.defineProperty(Element.prototype, "scrollHeight", { configurable: true, get() {
     if (this.id === "view") {
-      const host = document.getElementById("view-host");
-      if (host) for (const n of host.querySelectorAll("*")) if (!n.children.length && !n.textContent && !(n instanceof SVGElement)) seen.add(n);
+      const host = document.getElementById("view-host"), empty = new Set();
+      if (host) for (const n of host.querySelectorAll("*")) if (!n.children.length && !n.textContent && !(n instanceof SVGElement)) empty.add(n);
+      window.__fitEmpty = empty;
     }
     return d.get.call(this);
   } });
@@ -5513,17 +5518,29 @@ class CountedRowsInTheBrowser(unittest.TestCase):
         self.assertGreater(cut, 0, "no shape cut an objective: the check proves nothing")
 
 
+# RUN_A_PLAN with twelve lots to sell at MIC-L2, where run_a.log stops at 00:03:10 (LiveTextsBeforeTheFit).
+LONG_SELL_PLAN = dict(RUN_A_PLAN, sell=[
+    {"what": w, "where": "MIC-L2", "scu": 1.0 + i / 4, "price": 4000 + 250 * i, "quality": 600 + 20 * i}
+    for i, w in enumerate(("Tungsten", "Beryl", "Agricium", "Taranite", "Bexalite", "Gold", "Laranite",
+                           "Titanium", "Copper", "Corundum", "Quartz", "Aluminum"))])
+
+
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
 @browser_gate.real_browser
 class LiveTextsBeforeTheFit(unittest.TestCase):
     """A view's live texts (countdowns, count-ups) are written before the view is fitted. Travel's
     count-up figure was written after the fit, so the view could overflow by 15 px with nothing to fit
     it again: PageInTheBrowser's every-view check failed now and then, on main too (T032, 2026-11-30).
-    This sees the order itself, so it fails at any time of day."""
+    This sees the order itself, so it fails at any time of day.
+
+    The plan sells twelve lots at MIC-L2, where the scene stops, so Selling's list is longer than the
+    view in every checkout and the fit cuts rows and writes the list's "+ N more" itself (T365: the
+    list came from the git-ignored prices.json, so only a checkout that has one drew it, and the watch
+    then counted the fit's own line as late)."""
 
     @classmethod
     def setUpClass(cls):
-        cls.scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=RUN_A_PLAN, terminal=True)
+        cls.scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=LONG_SELL_PLAN, terminal=True)
         cls.addClassCleanup(cls.scene.stop)
         cls.scene.start()
         cls.edge = Edge(find_edge())
@@ -5545,8 +5562,26 @@ class LiveTextsBeforeTheFit(unittest.TestCase):
             got = p.js(LATE_TEXT)
             if got:
                 late[name] = got
+            if name == "selling":
+                more = p.js("(document.querySelector('#view-host .sr__more') || {}).textContent || ''")
+                self.assertRegex(more, r"^\+ \d+ more$", "the fit cut Selling's rows and wrote its line")
         p.js("window.scdash.post('/api/view/live', {})")
         self.assertEqual(late, {}, "texts written after the view was fitted")
+
+    def test_the_watch_counts_a_text_written_after_the_last_measure_only(self):
+        """The watch itself, on a probe in the view: written after a measure, it is late; measured
+        again once written (as the fit does after it writes a "+ N more"), it is not."""
+        p = self.page
+        measure = "document.getElementById('view').scrollHeight"
+        try:
+            p.js("document.getElementById('view-host').appendChild(document.createElement('span')).className = 'fitwatch-probe'")
+            p.js(measure)
+            p.js("document.querySelector('.fitwatch-probe').textContent = 'written'")
+            self.assertIn("fitwatch-probe", p.js(LATE_TEXT), "written after the last measure")
+            p.js(measure)
+            self.assertNotIn("fitwatch-probe", p.js(LATE_TEXT), "measured with its text")
+        finally:
+            p.js("document.querySelectorAll('.fitwatch-probe').forEach((n) => n.remove())")
 
 
 # ---------------------------------------------------------------- the scan readings list (T063)

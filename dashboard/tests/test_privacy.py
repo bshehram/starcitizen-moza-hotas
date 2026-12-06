@@ -8,6 +8,14 @@ few seconds (newest first), using every context a name was found in (`sanitize.N
 They are never printed: a failure names the kind of value and the file, not the value. The test
 skips when there is no local game log (a clone on another machine).
 
+A captured word that is a word of the game's own text is not taken for a player's name
+(`player_names`, the rule `law.guessable` keeps for the live page): the game writes such words
+where a name would stand. On 2026-12-05 an [Error] line of a mission marker named "Player: <an
+ordinary notice word>[0]" (player id 0, nobody), and the test then counted that word in 11 files
+that quote the game's notices (T365). The user's own handle, from the login line, is kept
+whatever it is. The sample maker (`sanitize.Sanitizer`) keeps learning every capture: in a sample,
+replacing a game word does no harm, and leaving a real name that happens to be one would.
+
 A PNG is read without its image data (`scannable`, the rule of the privacy scan helper privscan2.py
 since T141): the bodies of its IDAT and fdAT chunks are left out, every other byte is scanned raw,
 and so is the decompressed text of each zTXt and iTXt chunk. Compressed pixels hold every byte
@@ -27,11 +35,13 @@ from pathlib import Path
 
 import scdash_testlib as lib
 import sanitize
-from scdash import config
+from scdash import config, law
 
 MIN_LOGS = 15                      # always learn from at least the newest 15 logs, however slow
 BUDGET_S = 4.0                     # then go on, newest first, until this long has passed
 NAMES = [re.compile(p.encode("utf-8")) for p in sanitize.NAME_CONTEXTS]
+OWN_HANDLE = re.compile(rb"User Login Success - Handle\[([^\]]+)\]")
+GAME_WORDS = law.fixed_words() | law.NOTICE_WORDS   # the stoplist, crimes, jurisdictions, notice words
 IDS = {
     "windows user": [rb"username (\S+) signedIn"],
     "pc name": [rb"<Hostname> Name: ([^,\r\n]+), Hostname: ([^\s\]]+)"],
@@ -55,6 +65,33 @@ def logs(live):
     return ([gl] if gl.exists() else []) + found
 
 
+def learn_names(data, captured, own):
+    """Add to `captured` every name-context capture in a log's bytes that `sanitize.is_name`
+    accepts, and to `own` the user's handle from its login line."""
+    for rx in NAMES:
+        for m in rx.finditer(data):
+            for g in m.groups():
+                v = (g or b"").decode("utf-8", "replace").strip()
+                if sanitize.is_name(v):
+                    captured.add(v)
+    for m in OWN_HANDLE.finditer(data):
+        own.add(m.group(1).decode("utf-8", "replace").strip())
+
+
+def game_word(value):
+    """Is the value a word of the game's own text: handle-shaped, but refused by `law.guessable`
+    (a stoplist, crime or jurisdiction word, a word of the game's notices, or a plural of one)?"""
+    t = law.token(value)
+    return (bool(law.HANDLE_RE.match(t)) and any(c.isalpha() for c in t)
+            and law.guessable(t, GAME_WORDS) is None)
+
+
+def player_names(captured, own):
+    """The captures that count as player names: all but the words of the game's own text, and
+    the user's own handle always."""
+    return {v for v in captured if v in own or not game_word(v)}
+
+
 def identifiers():
     """{kind: set of values}, or None without local logs."""
     live = config.default_live()
@@ -62,6 +99,7 @@ def identifiers():
         return None
     found = {"player name": set()}
     found.update({k: set() for k in IDS})
+    captured, own = set(), set()
     start, read = time.monotonic(), 0
     for path in logs(live):
         if read >= MIN_LOGS and time.monotonic() - start > BUDGET_S:
@@ -73,12 +111,7 @@ def identifiers():
         except OSError:
             continue
         read += 1
-        for rx in NAMES:
-            for m in rx.finditer(data):
-                for g in m.groups():
-                    v = (g or b"").decode("utf-8", "replace").strip()
-                    if sanitize.is_name(v):
-                        found["player name"].add(v)
+        learn_names(data, captured, own)
         for kind, rxs in IDS.items():
             for rx in rxs:
                 for m in rx.finditer(data):
@@ -86,6 +119,7 @@ def identifiers():
                         v = (g or b"").decode("utf-8", "replace").strip()
                         if len(v) >= 3 and v not in NOT_SECRET and v.strip("0.") != "":
                             found[kind].add(v)
+    found["player name"] = player_names(captured, own)
     identifiers.logs_read = read
     identifiers.logs_available = len([p for p in logs(live) if p.stat().st_size <= 32 * 1024 * 1024])
     if not read:
@@ -269,6 +303,44 @@ class PngRule(unittest.TestCase):
         after = _png(_chunk(b"IDAT", b"Quill_Invented")) + b" Zed_Invented"
         self.assertEqual(self.found(after)[0], ["Zed_Invented"], "bytes after IEND")
         self.assertEqual(self.found(b"plain Quill_Invented text")[0], ["Quill_Invented"])
+
+
+class NameLearning(unittest.TestCase):
+    """T365: a word of the game's own text standing where a name would is not learned as one
+    (it then hit 11 files that quote the game's notices); a handle is, and so is the user's own
+    handle whatever it is. Runs without game logs: the log text here is invented in the real
+    lines' shapes."""
+
+    MARKER = ("<2026-11-26T23:20:00.000Z> [Error] <CObjectiveMarkerComponent::RemoveFromPlayerDataBank> "
+              "MissionObjectiveMarker_10001[10001] - Player: %s[0] has no ObjectDataBank "
+              "[Team_MissionFeatures][Missions]")
+
+    def learned(self, *lines):
+        captured, own = set(), set()
+        learn_names("\r\n".join(lines).encode("utf-8"), captured, own)
+        return player_names(captured, own)
+
+    def test_a_notice_word_in_a_name_context_is_not_a_name(self):
+        for word in ("Pending", "Offline", "Disconnected"):
+            self.assertIn(word.lower(), law.NOTICE_WORDS, "the probe must be a notice word")
+            self.assertNotIn(word.lower(), sanitize.NOT_NAMES, "the probe must pass is_name")
+            self.assertEqual(self.learned(self.MARKER % word), set(), word)
+
+    def test_a_stoplist_word_and_a_plural_of_a_game_word_are_not_names(self):
+        self.assertEqual(self.learned(self.MARKER % "Officer", self.MARKER % "Beacons"), set())
+
+    def test_a_handle_in_the_same_line_is_still_learned(self):
+        self.assertEqual(self.learned(self.MARKER % "Quill_Invented", self.MARKER % "Pending"),
+                         {"Quill_Invented"})
+
+    def test_the_users_own_handle_is_kept_even_when_it_is_a_game_word(self):
+        login = ("<2026-11-26T23:11:39.902Z> [Notice] <Legacy login response> [CIG-net] "
+                 "User Login Success - Handle[Pending] - Time[1]")
+        self.assertEqual(self.learned(login, self.MARKER % "Offline"), {"Pending"})
+
+    def test_a_name_that_is_not_handle_shaped_is_still_learned(self):
+        line = "<2026-11-26T23:13:40.877Z> [Notice] <X> killer 'Zed.Invented' [1]"
+        self.assertEqual(self.learned(line), {"Zed.Invented"})
 
 
 class SanitizerTest(unittest.TestCase):

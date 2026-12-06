@@ -387,7 +387,11 @@ measurement):
 - The privacy scan helper does not catch text inside an APNG frame's image data, on purpose
   ([`../prompts/CLAUDE.md`](../prompts/CLAUDE.md#how-a-crew-build-is-run)). It and
   `tests/test_privacy.py` learn the user's handle and ids from the local logs: on a PC with no logs
-  they know only the Windows user and PC names.
+  they know only the Windows user and PC names. The test also learns other players' names, but
+  never a word of the game's own text (`player_names`, T365: the game wrote one where a name stands,
+  and 11 files quoting its notices failed). In a worktree under `.claude/worktrees/` it finds no log
+  (`config.default_live()` looks four folders above the checkout) and its log tests skip, unless
+  `SCDASH_LIVE` names the game's `LIVE` folder.
 
 ## Module map
 
