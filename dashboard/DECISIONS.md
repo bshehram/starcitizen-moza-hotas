@@ -712,6 +712,19 @@ in sight come before a larger drawing (the lead's rules after review T148); MOZA
 painted out, the device's engravings stay. *Who:* the pass's designer (D4 to D8) and the lead.
 *Turned down:* stacking every page; a 2x image set. *Source:* [PASS.md, "Decisions"][passd].
 
+**RG-7. The rig reference cuts none of its own words (Dec 6).** A control's name sits beside its job
+when it is whole there and on a line of its own when it is not (the stacked pages' rule, PASS.md D2,
+now every page's); a gray row that does nothing in the mode (RG-5) keeps one line when its job fits and
+takes a second when it does not, which changes RG-5 Q2's "one line" for a job wider than its line.
+Nothing is drawn smaller for it: the names are at the 18 px floor (PG-2), and PG-15's steps are for the
+live views' main words, not the rig reference's rows. Where a page has no spare height, RG-6 stands:
+rows in sight come before a larger drawing, so that page's drawing may be a little smaller. The build
+comes back to the user before it lands if any drawing would be more than 10 % smaller, a page would
+change its arrangement, or a row would leave sight. *Who:* the user, Dec 6, about 3:40 PM, as
+recommended (14 cuts found by survey T389: long control names and the jobs of gray rows). *Turned
+down:* building first and choosing from before and after captures; leaving the cut texts whole only in
+the tooltip and an opened row. *Source:* plan T395 (the lead's notes, `.claude/scbot/notes/T395/`).
+
 ## 9. The game's actions list
 
 **AC-1. Every action the game has, bound or not, from the game's own files**: its
