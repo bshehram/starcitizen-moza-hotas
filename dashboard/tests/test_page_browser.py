@@ -539,11 +539,18 @@ SMALL_TYPE = r"""
     const own = Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim());
     const cs = getComputedStyle(el);
     const what = el.tagName + "." + el.className;
-    if (own) {
+    // the controls block's type steps (DECISIONS PG-14): inside a .ctl with a data-step, every text is
+    // exactly that step's size, never under 12 px; nowhere else under the floor
+    const stepped = el.closest(".ctl[data-step]");
+    if (own && stepped) {
+      const n = +stepped.dataset.step, px = parseFloat(cs.fontSize);
+      if (!(n >= 12) || Math.abs(px - n) > 0.01 || px * drawn(el) < 12 - 0.01)
+        out.push("step " + stepped.dataset.step + ": " + px + "px " + what + ": " + el.textContent.trim().slice(0, 40));
+    } else if (own) {
       const fs = parseFloat(cs.fontSize) * drawn(el);
       if (fs < floor - 0.01) out.push(Math.round(fs * 10) / 10 + "px " + what + ": " + el.textContent.trim().slice(0, 40));
-      if (cs.fontSizeAdjust && cs.fontSizeAdjust !== "none") out.push("font-size-adjust " + cs.fontSizeAdjust + " " + what);
     }
+    if (own && cs.fontSizeAdjust && cs.fontSizeAdjust !== "none") out.push("font-size-adjust " + cs.fontSizeAdjust + " " + what);
     for (const pse of ["::before", "::after"]) {
       const ps = getComputedStyle(el, pse);
       const c = ps.content;
@@ -4948,26 +4955,251 @@ class ChecksAreNotDrawn(unittest.TestCase):
                 with self.subTest(view=name, shape="%dx%d %s" % (w, h, term)):
                     self.assertEqual(p.js(CHECK_MARKS), [])
 
+    # Mining's model as an older service sends it: no picks block, no line over the cards, no card's new
+    # lines (plan T277 stage P4a: the page then draws the cards as before the stage).
+    OLDER_MINING = ("(p) => { window.__seen = p; const b = p.board, m = b && b.model;"
+                    " if (m && m.view === 'mining') { delete b.picks; delete m.ores_line;"
+                    " for (const o of m.ores || []) for (const k of ['sell', 'crafts', 'found', 'found_more']) delete o[k]; }"
+                    " return p; }")
+
     def test_every_control_and_idle_figure_drawn_whole(self):
         page = self.seated()
         for name in ("mining", "salvage", "travel"):         # Travel since review T231
             self.view(page, name)
-            self.check_whole(name, page)
+            if name == "mining":
+                # Since stage P4a (plan T277) the card's new lines (2.9 to 2.5) and the line over the
+                # cards (never dropped) take the room Mining's controls (3) had in this scene, and the
+                # controls give way in all four shapes (PICKS.md S1, the levels). The walk sees
+                # Mining's controls with the model as an older service sends it, which the page draws
+                # as before the stage, and checks Mining as served too.
+                self.check_whole(name, page, need=False)
+                self.check_whole(name + " (older service)", page, edit=self.OLDER_MINING)
+            else:
+                self.check_whole(name, page)
         page.js("window.scdash.post('/api/view/live', {})")
         for key in ("combat", "cargo", "idle"):
             _, p = self.scene(key)
             self.view(p, key, pick=False)
             self.check_whole(key, p)
 
-    def check_whole(self, name, page):
-        drawn = 0
-        for w, h, term in FOUR_SHAPES:
-            self.shape(page, w, h, term)
-            got = page.js(CUT_WORDS)
-            with self.subTest(view=name, shape="%dx%d %s" % (w, h, term)):     # every view and shape reported
-                self.assertEqual(got["cut"], [])
-            drawn += got["rows"] + got["facts"]
-        self.assertGreater(drawn, 0, "%s: the walk saw rows" % name)
+    def check_whole(self, name, page, need=True, edit=None):
+        """Every control row and idle figure drawn in the four shapes is whole; `need`: the walk saw
+        some. `edit`: the band's messages rewritten by it during the walk (a new message brings it in)."""
+        if edit:
+            page.js("window.__edit = %s" % edit)
+            self.scene("band")[0].stream.seat(speed=612.0, fuel=0.9964, gear="RETRACTED", power=_power_all())
+            self.assertTrue(page.wait("(() => { const n = document.querySelector('#band .rd__n'); return !!n && n.textContent === '612'"
+                                      " && !document.querySelector('#view-host .ores__top, #view-host .ofacts'); })()", 20), name)
+        try:
+            drawn = 0
+            for w, h, term in FOUR_SHAPES:
+                self.shape(page, w, h, term)
+                got = page.js(CUT_WORDS)
+                with self.subTest(view=name, shape="%dx%d %s" % (w, h, term)):     # every view and shape reported
+                    self.assertEqual(got["cut"], [])
+                drawn += got["rows"] + got["facts"]
+            if need:
+                self.assertGreater(drawn, 0, "%s: the walk saw rows" % name)
+        finally:
+            if edit:
+                page.js("window.__edit = %s" % self.SEEN)
+                self.seated()
+
+
+# The controls block's type steps (DECISIONS PG-13, PG-14; PICKS.md "The controls block's type steps"),
+# read in one synchronous call so no fit runs between a change and its measure, and everything put back.
+# CTL_FIT: the block's step, level and the view's levels, and the design review's checks after a fit
+# (T385): (a) with the block drawn, a dropped unit (a kind at the head of its run, a list's row next to
+# its drawn rows, any other block) overflows the view when put back with the text at the least step;
+# (b) with the block drawn, one step larger overflows (at its own size: the view does not overflow);
+# (c) a dropped block still overflows at the least step with every unit above its level dropped.
+CTL_FIT = r"""
+(() => {
+  const v = document.getElementById("view"), host = document.getElementById("view-host");
+  const over = () => v.scrollHeight > v.clientHeight + 1 || v.scrollWidth > v.clientWidth + 1;
+  const shown = (n) => !!n && !n.closest(".is-cut") && n.getClientRects().length > 0;
+  const ctl = host.querySelector(":scope > .blk.ctl");
+  const out = { view: host.className, ctl: !!ctl, problems: [] };
+  if (!ctl) return out;
+  const all = Array.from(host.querySelectorAll("[data-cut]"));
+  const lvl = (n) => +n.dataset.cut;
+  const steps = (ctl.dataset.steps || "").split(/\s+/).filter(Boolean), least = steps[steps.length - 1];
+  const now = ctl.dataset.step || "full";
+  Object.assign(out, { step: now, kept: shown(ctl), cut: ctl.dataset.cut || null, shrink: ctl.dataset.shrink || null,
+                       steps: ctl.dataset.steps || null, levels: Array.from(new Set(all.map(lvl))).sort((a, b) => b - a),
+                       isOver: v.classList.contains("is-over"),
+                       dropped: all.filter((n) => n.classList.contains("is-cut") && !n.parentElement.closest(".is-cut"))
+                                   .map((n) => n.dataset.group || n.dataset.key || n.className.replace(" is-cut", "")) });
+  if (!(+ctl.dataset.shrink > Math.max(...out.levels))) out.problems.push("level: data-shrink " + ctl.dataset.shrink + " not above " + Math.max(...out.levels));
+  const setStep = (s) => { if (!s || s === "full") delete ctl.dataset.step; else ctl.dataset.step = s; };
+  const name = (n) => n.dataset.group || n.dataset.key || n.className.replace(" is-cut", "");
+  const runOf = (n) => {
+    const nw = n.parentNode.querySelector(":scope > .obj--now");
+    return !nw ? "all" : n.compareDocumentPosition(nw) & Node.DOCUMENT_POSITION_FOLLOWING ? "above" : "below";
+  };
+  const dropped = all.filter((n) => n.classList.contains("is-cut") && !n.parentElement.closest(".is-cut"));
+  if (out.kept && !out.isOver) {
+    const kinds = dropped.filter((n) => n.dataset.group !== undefined);
+    const minKind = kinds.length ? Math.min(...kinds.map(lvl)) : null;
+    const near = new Map();                          // a list's run -> its cut row next to the drawn ones
+    for (const r of dropped) {
+      if (r.dataset.row === undefined) continue;
+      const k = r.parentNode, run = runOf(r);
+      if (!near.has(k)) near.set(k, {});
+      const m = near.get(k);
+      if (run === "above") m[run] = r; else if (!m[run]) m[run] = r;
+    }
+    const nearRows = new Set([].concat(...Array.from(near.values()).map((m) => Object.values(m))));
+    const units = [];
+    for (const n of dropped) {
+      if (n.dataset.group !== undefined) {
+        if (lvl(n) === minKind && !units.some((u) => u[0].dataset.group === n.dataset.group)) units.push(dropped.filter((g) => g.dataset.group === n.dataset.group));
+      } else if (n.dataset.row !== undefined) {
+        if (nearRows.has(n)) units.push([n]);
+      } else units.push([n]);
+    }
+    for (const u of units) {
+      setStep(least); u.forEach((n) => n.classList.remove("is-cut"));
+      const o = over();
+      u.forEach((n) => n.classList.add("is-cut")); setStep(now);
+      if (!o) out.problems.push("(a) fits back with the text at " + least + " px: " + name(u[0]) + " (step " + now + ")");
+    }
+    if (now !== "full") {
+      const k = steps.indexOf(now), bigger = k > 0 ? steps[k - 1] : "full";
+      setStep(bigger); const o = over(); setStep(now);
+      if (!o) out.problems.push("(b) one step larger fits: " + now + " -> " + bigger);
+    } else if (over()) out.problems.push("(b) at its own size and the view overflows");
+  }
+  if (!out.kept && ctl.classList.contains("is-cut")) {
+    const extra = all.filter((n) => lvl(n) > lvl(ctl) && !n.classList.contains("is-cut"));
+    extra.forEach((n) => n.classList.add("is-cut")); ctl.classList.remove("is-cut"); setStep(least);
+    const o = over();
+    setStep(now); ctl.classList.add("is-cut"); extra.forEach((n) => n.classList.remove("is-cut"));
+    if (!o) out.problems.push("(c) dropped, yet fits at " + least + " px with every unit above " + ctl.dataset.cut + " dropped");
+  }
+  return out;
+})()
+"""
+# CTL_FORCE % N: the block (and its rows) drawn at step N: every text in it is N px and paints inside its
+# row (a control) or the title, and inside the block; everything put back.
+CTL_FORCE = r"""
+(() => {
+  const host = document.getElementById("view-host"), ctl = host.querySelector(":scope > .blk.ctl");
+  if (!ctl) return null;
+  const N = %s, was = ctl.dataset.step;
+  const cut = Array.from(ctl.querySelectorAll(".is-cut")).concat(ctl.classList.contains("is-cut") ? [ctl] : []);
+  cut.forEach((n) => n.classList.remove("is-cut"));
+  ctl.dataset.step = String(N);
+  const out = { n: N, texts: 0, sizes: [], bad: [] };
+  const br = ctl.getBoundingClientRect();
+  const outside = (b, r) => b.left < r.left - 0.5 || b.right > r.right + 0.5 || b.top < r.top - 0.5 || b.bottom > r.bottom + 0.5;
+  for (const el of ctl.querySelectorAll("*")) {
+    if (el.closest("svg") || !el.getClientRects().length) continue;
+    const own = Array.from(el.childNodes).filter((t) => t.nodeType === 3 && t.textContent.trim());
+    if (!own.length) continue;
+    out.texts++;
+    const px = parseFloat(getComputedStyle(el).fontSize);
+    if (!out.sizes.includes(px)) out.sizes.push(px);
+    const what = el.tagName + "." + el.className + " " + el.textContent.trim().slice(0, 24);
+    if (Math.abs(px - N) > 0.01) out.bad.push(px + "px: " + what);
+    const row = (el.closest(".ctl__item") || el.closest(".ctl__title") || ctl).getBoundingClientRect();
+    for (const t of own) {
+      const r = document.createRange(); r.selectNodeContents(t);
+      for (const b of r.getClientRects()) {
+        if (b.width < 0.5) continue;
+        if (outside(b, row)) out.bad.push("past its row: " + what);
+        if (outside(b, br)) out.bad.push("past the block: " + what);
+      }
+    }
+  }
+  if (was === undefined) delete ctl.dataset.step; else ctl.dataset.step = was;
+  cut.forEach((n) => n.classList.add("is-cut"));
+  return out;
+})()
+"""
+CTL_VIEWS = ("mining", "salvage", "travel", "combat", "cargo")      # every view with a controls block
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
+class ControlsStepsInTheBrowser(unittest.TestCase):
+    """The controls block's type steps in the five views that draw one (DECISIONS PG-14, PICKS.md "The
+    controls block's type steps"): Mining, Salvage and Travel picked by hand in the band scene (seated,
+    with the hand-pick bar), Combat (built_bounty) and Cargo (built_hauling) as live views, in the four
+    shapes. ChecksAreNotDrawn's scenes and helpers."""
+
+    SEEN = ChecksAreNotDrawn.SEEN
+    setUpClass = ChecksAreNotDrawn.__dict__["setUpClass"]
+    scene = ChecksAreNotDrawn.scene
+    shape = ChecksAreNotDrawn.shape
+    seated = ChecksAreNotDrawn.seated
+    view = ChecksAreNotDrawn.view
+
+    def front(self, page):
+        """The page's tab brought to the front. A tab opened later (Combat's, Cargo's) takes the
+        foreground, and a tab behind it runs no rendering step: no ResizeObserver delivers, so the
+        page's fit never runs for a new shape and the checks read the last shape's fit (T343 fix2:
+        "(a) crafts fits back at 12 px" at Mining 1920x1080 on was that, seen with a probe)."""
+        page.call("Page.bringToFront")
+        self.assertTrue(page.wait("document.visibilityState === 'visible'", 5), "the tab in front")
+
+    def pages(self):
+        """(name, page) for each view with a controls block, the page showing it, in front."""
+        page = self.seated()
+        self.front(page)
+        for name in CTL_VIEWS[:3]:
+            self.view(page, name)
+            yield name, page
+        page.js("window.scdash.post('/api/view/live', {})")
+        for name in CTL_VIEWS[3:]:
+            _, p = self.scene(name)
+            self.front(p)
+            self.view(p, name, pick=False)
+            yield name, p
+
+    def test_each_step_forced_draws_every_text_at_its_size_inside_its_row(self):
+        """The review's F3: a step drawn at the wrong size fails, whether or not a fit reaches it."""
+        for name, page in self.pages():
+            steps = [int(s) for s in page.js("document.querySelector('#view-host > .blk.ctl').dataset.steps").split()]
+            self.assertEqual(steps, [18, 16, 14, 12], name)
+            for w, h, term in FOUR_SHAPES:
+                self.shape(page, w, h, term)
+                for n in steps:
+                    f = page.js(CTL_FORCE % n)
+                    what = "%s, %dx%d %s, step %d: %s" % (name, w, h, term, n, f)
+                    self.assertGreater(f["texts"], 2, what)
+                    self.assertEqual(f["bad"], [], what)
+                    self.assertEqual(f["sizes"], [float(n)], what)
+
+    def test_the_steps_go_first_and_mining_s_block_at_2_15(self):
+        """In each view the steps' level is above every data-cut; Mining's block gives way at 2.15."""
+        for name, page in self.pages():
+            for w, h, term in FOUR_SHAPES:
+                self.shape(page, w, h, term)
+                s = page.js(CTL_FIT)
+                what = "%s, %dx%d %s: %s" % (name, w, h, term, s)
+                self.assertTrue(s["ctl"], what)
+                self.assertEqual((s["shrink"], s["steps"]), ("8", "18 16 14 12"), what)
+                self.assertGreater(float(s["shrink"]), max(s["levels"]), what)
+                if name == "mining":
+                    self.assertEqual(s["cut"], "2.15", what)
+
+    def test_the_fit_takes_the_largest_step_that_fits(self):
+        """The review's (a), (b) and (c) after every fit, walking each shape down by 60 px for 600 px in
+        each view, with the floor held (text under 18 px only in the stepped block, at its step)."""
+        seen = {}
+        for name, page in self.pages():
+            for w, h, term in FOUR_SHAPES:
+                for k in range(11):
+                    self.shape(page, w, h - 60 * k, term)
+                    s = page.js(CTL_FIT)
+                    what = "%s, %dx%d %s: %s" % (name, w, h - 60 * k, term, s)
+                    self.assertEqual(s["problems"], [], what)
+                    self.assertEqual(page.js(SMALL_TYPE), [], what)
+                    seen.setdefault(name, set()).add(s["step"] if s["kept"] else "dropped")
+        for name in CTL_VIEWS:
+            self.assertTrue(seen.get(name, set()) - {"full"}, "%s: no step taken at any height: %s" % (name, seen))
+        print("\nsteps seen per view:", {k: sorted(v) for k, v in seen.items()})
 
 
 # Installed before the page's script: whenever the view region's scrollHeight is read (only the fit
@@ -5306,6 +5538,9 @@ COUNTED_MODELS = {
 }
 COUNTED_SHAPES = ((1920, 1080, "on"), (1920, 1080, "off"), (1080, 1920, "on"), (1080, 1920, "off"), (1920, 950, "on"),
                   (1280, 720, "on"), (1280, 720, "off"), (1080, 1300, "on"), (980, 1300, "on"), (1500, 700, "off"))
+# Mining's controls step down to 12 px before one of them is cut (DECISIONS PG-14), so COUNTED_SHAPES no
+# longer cut a control in this scene: in these shapes the fit does (probed in fix round 2 of T343).
+COUNTED_CTL_SHAPES = ((1920, 1000, "on"), (1080, 1800, "on"), (1080, 1280, "off"), (1500, 840, "off"))
 
 
 def _contract(objectives, now, kind_name):
@@ -5475,7 +5710,7 @@ class CountedRowsInTheBrowser(unittest.TestCase):
     def test_the_controls_and_the_ores(self):
         self.show("mining")
         cut_ctl = cut_ores = 0
-        for shape, r in self.readings("mining").items():
+        for shape, r in self.readings("mining", COUNTED_SHAPES + COUNTED_CTL_SHAPES).items():
             tag = "%dx%d %s: %s" % (shape + (r,))
             for x in r["ctl"]:
                 self.assertEqual(x["text"], self.plus(x["cut"]), tag)
@@ -5687,6 +5922,10 @@ SCAN_INFO = r"""
     clipped: rows.map((r) => r.querySelector(".scan__what")).filter((n) => n.getClientRects().length && n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent),
     alikePane: Array.from(host.querySelectorAll(".cap")).some((n) => n.textContent === "Look-alikes here"),
     mainCut: !!host.querySelector(':scope > .blk[data-key="main"].is-cut'),
+    // the row under the list draws nothing: cut itself, or each pane in it cut (the goal pane and the
+    // refine pane give way on their own levels, 2.3 and 4, before the row at 2.2: plan T277 §4.6)
+    mainEmpty: (() => { const r = host.querySelector(':scope > .blk[data-key="main"]');
+      return !!r && (r.classList.contains("is-cut") || Array.from(r.children).every((c) => c.classList.contains("is-cut"))); })(),
     oresCut: Array.from(host.querySelectorAll(".ores .ore")).map((n) => n.classList.contains("is-cut")),
     anyCut: Array.from(host.querySelectorAll(".is-cut")).map((n) => n.dataset.key || n.className.replace(" is-cut", "")),
     over: document.getElementById("view").classList.contains("is-over"),
@@ -5755,14 +5994,22 @@ class ScanReadingsInTheBrowser(unittest.TestCase):
         self.assertTrue(i["shown"], i)
         self.assertEqual(i["clipped"], [])
         self.assertFalse(i["alikePane"], "the list replaces the look-alike sentence")
-        self.assertTrue(i["mainCut"], "with two targets the Goal and Refine pair goes first: %s" % i)
+        self.assertTrue(i["mainEmpty"], "with two targets the Goal and Refine pair goes first: %s" % i)
         self.assertEqual(i["oresCut"], [False, False])
         self.assertEqual(i["key"], ["plan target", "none within 1%"])
         nums = [int(x.replace(",", "")) for x in i["numbers"]]
         self.assertEqual(nums, sorted(nums), "ascending as numbers")
         self.assertFalse(i["over"])
         i = self.shape(1080, 1920, "off")
-        self.assertEqual(i["anyCut"], [], "the tall shape holds everything: %s" % i)
+        # The tall shape keeps the controls, the list and the row under it: each card carries its CRAFTS,
+        # QUALITY and MOST lines (plan T277 stage P4a), and those kinds (2.9 to 2.5) and the list's foot (5)
+        # give way before the controls (2.15, their text stepped down first), the list (2) and the row
+        # (2.2) (DECISIONS PG-13, PG-14; PICKS.md S1, the levels). Before PG-13 the controls went first.
+        self.assertNotIn("ctl", i["anyCut"], "the tall shape keeps the controls: %s" % i)
+        self.assertEqual(set(i["anyCut"]) - {"ofact", "scan__foot clamp2"}, set(),
+                         "only the cards' lines and the list's foot give way in the tall shape: %s" % i)
+        self.assertTrue(i["shown"], i)
+        self.assertFalse(i["mainEmpty"], i)
         self.assertFalse(i["over"])
 
     def test_three_targets_cut_the_list_and_no_ore(self):
@@ -5770,7 +6017,7 @@ class ScanReadingsInTheBrowser(unittest.TestCase):
         i = self.shape(1920, 1080, "on")
         self.assertEqual(i["oresCut"], [False, False, False], i)
         self.assertFalse(i["shown"], "the list goes before any ore: %s" % i)
-        self.assertTrue(i["mainCut"], i)
+        self.assertTrue(i["mainEmpty"], i)
         self.assertFalse(i["over"])
 
     def test_a_spot_of_two_places_has_two_captions_in_one_list(self):
@@ -5916,6 +6163,634 @@ class ScanReadingsInTheBrowser(unittest.TestCase):
                 if over:
                     problems.append("%s %dx%d %s: the view overflows" % (name, w, h, term))
         self.assertEqual(problems, [])
+
+
+# Plan T277 stage P4a: Mining's picked ores as the design's cards (dashboard/design/picks/PICKS.md S1
+# and S4). Ore and place names are the game's own; every figure is invented. A service instance reads
+# prices.json from the checkout's dashboard/data/reference (refdata.RefData: config.DATA_DIR, not the
+# instance's data folder), so a scene cannot be given an invented price table; every message is
+# rewritten instead (SELLS), each card's `sell` from this table, so no real price ever reaches a check.
+PICK_ORES = ["Laranite", "Titanium", "Agricium", "Beryl", "Gold", "Taranite"]   # Taranite is in ARC-L4's mix
+PICK_SELL = {name: {"price": price, "date": "Nov 26", "at": "Area 18"}
+             for name, price in (("Laranite", "31,000"), ("Titanium", "9,400"), ("Agricium", "27,500"), ("Beryl", "4,250"),
+                                 ("Gold", "6,100"), ("Taranite", "11,800"), ("Hadanite", "8,500"), ("Tungsten", "4,400"))}
+SELLS = r"""
+(() => {
+  window.__sells = %s;
+  window.__more = null;
+  window.__edit = (p) => {
+    const m = p.board && p.board.model;
+    if (m && m.view === "mining" && Array.isArray(m.ores)) for (const o of m.ores) o.sell = window.__sells[o.name] || null;
+    return window.__more ? window.__more(p) : p;
+  };
+})()
+""" % json.dumps(PICK_SELL)
+PICK_PLAN = scan_plan([("Tungsten", 600)], name="Pick plan")
+PICK_FIVE = scan_plan([("Tungsten", 600), ("Taranite", 600), ("Corundum", 600), ("Aluminum", 600), ("Hephaestanite", 600)],
+                      name="Plan five")
+# No run and no objective with materials: no plan key, so no plan targets (Mining then comes from the
+# Golem's one job, the `ship` rule).
+PICK_NO_PLAN = {"updated": "2026-11-26T15:00:00-08:00", "objectives": [], "runs": []}
+PICK_TOKEN = {"plan": "plan: Pick plan", "five": "plan: Plan five", "none": "ARC L4"}
+PICK_PLANS = {"plan": PICK_PLAN, "five": PICK_FIVE, "none": PICK_NO_PLAN}
+KIND_ORDER = ["sell", "crafts", "found", "quality", "most"]          # the order the kinds stay in (NP-R46)
+
+# What Mining's cards show, read off the page: each drawn card with the kinds of new line its markup has
+# (`has`: what its model gave) and the kinds it shows, what is painted past it, whether a sell line's
+# date is cut; the line over the cards, the switch, "Also:", the blocks under the cards.
+PICKS_INFO = r"""
+(() => {
+  const host = document.getElementById("view-host"), v = document.getElementById("view");
+  const vr = v.getBoundingClientRect();
+  const drawn = (n) => !!n && !n.closest(".is-cut") && n.getClientRects().length > 0;
+  const all = Array.from(host.querySelectorAll(".ores__cards > .ore"));
+  const cards = all.filter(drawn);
+  const info = cards.map((c) => {
+    const r = c.getBoundingClientRect();
+    const fig = c.querySelector(".read__fig");
+    const facts = Array.from(c.querySelectorAll(".ofact[data-group]"));
+    const past = Array.from(c.querySelectorAll("*")).filter((n) => !n.closest("svg") && drawn(n)).filter((n) => {
+      const b = n.getBoundingClientRect();
+      return b.width > 0 && (b.left < r.left - 0.5 || b.right > r.right + 0.5 || b.top < r.top - 0.5 || b.bottom > r.bottom + 0.5);
+    }).map((n) => n.className + ": " + n.textContent.slice(0, 30));
+    const date = c.querySelector('.ofact[data-group="sell"] .fdate');
+    let dateCut = false;
+    if (date && drawn(date)) {
+      const box = date.closest(".clamp1").getBoundingClientRect(), d = date.getBoundingClientRect();
+      dateCut = d.right > box.right + 0.5;
+    }
+    return { name: c.querySelector(".ore__name").textContent, half: c.classList.contains("ore--half"),
+             top: Math.round(r.top), left: Math.round(r.left), width: r.width,
+             figTop: fig ? fig.getBoundingClientRect().top : null, figPx: fig ? parseFloat(getComputedStyle(fig).fontSize) : null,
+             figsPx: Array.from(c.querySelectorAll(".read__fig")).map((n) => parseFloat(getComputedStyle(n).fontSize)),
+             figsFit: Array.from(c.querySelectorAll(".read__fig")).every((n) => n.scrollWidth <= n.clientWidth + 0.5),
+             has: facts.map((n) => n.dataset.group), shows: facts.filter(drawn).map((n) => n.dataset.group),
+             cuts: facts.map((n) => n.dataset.cut), past: past, dateCut: dateCut,
+             one: !!c.querySelector(".reads--one"), meters: c.querySelectorAll(".meter").length,
+             sub: Array.from(c.querySelectorAll(".read__sub")).map((n) => n.textContent),
+             tier: (c.querySelector(".ore__tier") || {}).textContent || null,
+             sell: (c.querySelector('.ofact[data-group="sell"] dd > span') || {}).title || null,
+             found: (c.querySelector('.ofact[data-group="found"] dd > span') || {}).textContent || null,
+             ofacts: !!c.querySelector(".ofacts"), rule: !!c.querySelector(".ore__rule") };
+  });
+  let other = 0;
+  for (const el of host.querySelectorAll("*")) {
+    if (el.closest("svg") || !drawn(el) || el.classList.contains("read__fig")) continue;
+    if (!Array.from(el.childNodes).some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+    other = Math.max(other, parseFloat(getComputedStyle(el).fontSize));
+  }
+  const more = host.querySelector(".ores__more");
+  const np = host.querySelector(":scope > .blk.noplace");
+  return {
+    view: host.className, region: [Math.round(vr.width), Math.round(vr.height)],
+    count: all.length, drawn: cards.length, cards: info,
+    halfBox: !!host.querySelector(".ores__cards.ores--half"), grid: !!host.querySelector(".ores__cards.ores--grid"),
+    cardsW: host.querySelector(".ores__cards") ? host.querySelector(".ores__cards").getBoundingClientRect().width : null,
+    from: (host.querySelector(".ores__top .ores__from") || {}).textContent || null,
+    sw: (host.querySelector(".ores__top .swl .pick__t") || {}).textContent || null,
+    swDrawn: drawn(host.querySelector(".ores__top .swl")), topDrawn: drawn(host.querySelector(".ores__top")),
+    also: more && !more.hidden ? more.textContent : "",
+    over: v.classList.contains("is-over"), scrolls: v.scrollHeight > v.clientHeight + 1 || v.scrollWidth > v.clientWidth + 1,
+    pastView: cards.filter((c) => { const r = c.getBoundingClientRect(); return r.right > vr.right + 0.5 || r.bottom > vr.bottom + 0.5 || r.left < vr.left - 0.5; }).length,
+    list: drawn(host.querySelector(":scope > .blk.scan")),
+    noplace: np ? { cut: np.dataset.cut || null, drawn: drawn(np), line: drawn(np.querySelector(".oreline")),
+                    alike: drawn(np.querySelector(".alike")), lineText: np.querySelector(".oreline").textContent,
+                    alikeText: (np.querySelector(".alike") || {}).textContent || null } : null,
+    scanNote: !!host.querySelector(":scope > .blk.scan--none"),
+    contract: drawn(host.querySelector(".contract--compact")),
+    pickbar: !document.getElementById("pickbar").hidden,
+    other: other,
+  };
+})()
+"""
+
+# The goal pane and what stands around it (review T343 M14): its level, whether it, the row that holds
+# it and the readings list are drawn.
+PICKS_GOAL = r"""
+(() => {
+  const host = document.getElementById("view-host");
+  const drawn = (n) => !!n && !n.closest(".is-cut") && n.getClientRects().length > 0;
+  const g = host.querySelector(".goal");
+  return { goal: !!g, cut: g ? g.dataset.cut || null : null, drawn: drawn(g),
+           row: drawn(host.querySelector(":scope > .blk.act__main")), list: drawn(host.querySelector(":scope > .blk.scan")) };
+})()
+"""
+# The switch on the line over the cards (review T343 M19): its width against the line's, whether its
+# label is cut by an ellipsis, whether it is painted past the line or over the words beside it.
+PICKS_SWITCH = r"""
+(() => {
+  const top = document.querySelector("#view-host .ores__top"), sw = top && top.querySelector(".swl");
+  if (!sw) return null;
+  const from = top.querySelector(".ores__from"), pt = sw.querySelector(".pick__t");
+  const tr = top.getBoundingClientRect(), s = sw.getBoundingClientRect(), f = from ? from.getBoundingClientRect() : null;
+  return { lineW: tr.width, swW: s.width, ellipsis: pt.scrollWidth > pt.clientWidth + 0.5,
+           drawn: sw.getClientRects().length > 0 && !sw.closest(".is-cut"),
+           past: s.left < tr.left - 0.5 || s.right > tr.right + 0.5,
+           over: !!f && f.width > 0 && f.left < s.right - 0.5 && s.left < f.right - 0.5 && f.top < s.bottom - 0.5 && s.top < f.bottom - 0.5 };
+})()
+"""
+
+# The line over the cards (PG-13: short with no switch) and the cards' labels (review T343 F-dt): the line's
+# height, its words' height, and each drawn label's text against its column and its value.
+PICKS_LINE = r"""
+(() => {
+  const host = document.getElementById("view-host");
+  const top = host.querySelector(".ores__top"), from = top && top.querySelector(".ores__from");
+  const drawn = (n) => !!n && !n.closest(".is-cut") && n.getClientRects().length > 0;
+  const text = (el) => {
+    const r = document.createRange(); r.selectNodeContents(el);
+    const rs = Array.from(r.getClientRects()).filter((x) => x.width > 0);
+    return rs.length ? { left: Math.min(...rs.map((x) => x.left)), right: Math.max(...rs.map((x) => x.right)) } : null;
+  };
+  const labels = Array.from(host.querySelectorAll(".ofact > dt")).filter(drawn).map((dt) => {
+    const t = text(dt), b = dt.getBoundingClientRect(), v = text(dt.nextElementSibling);
+    return { k: dt.textContent, past: t ? t.right - b.right : null, gap: t && v ? v.left - t.right : null };
+  });
+  return { sw: !!(top && top.querySelector(".swl")), topH: top ? top.getBoundingClientRect().height : null,
+           fromH: from ? from.getBoundingClientRect().height : null, labels: labels };
+})()
+"""
+
+# The four frames (PICKS.md "Frames and regions"); the regions of a seat with and without the bar.
+PICK_FRAMES = ((1080, 1920, "on"), (1080, 1920, "off"), (1920, 1080, "on"), (1920, 1080, "off"))
+PICK_REGIONS = {(1080, 1920, "on"): (1080, 1006), (1080, 1920, "off"): (1080, 1486),
+                (1920, 1080, "on"): (1140, 838), (1920, 1080, "off"): (1920, 838)}
+PICK_BAR = 86                       # px the hand-pick bar takes from the region
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
+class PicksOnMiningInTheBrowser(_StreamPage, unittest.TestCase):
+    """Mining's cards without a plan (plan T277 §4.6, stage P4a; PICKS.md S1 and S4): one service on
+    run_a.log at the arrival at ARC-L4 in the Golem with a played stream (in a seat: the band drawn),
+    the picks made through the routes, and EDIT only for what the service cannot be brought to here:
+    the cards' prices (SELLS, on every message), the longest values, no place, a missing key, a contract."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scene = Scene("run_a.log", until=SCAN_UNTIL, plan=PICK_PLAN, terminal=True, stream=True,
+                          settings={"keepalive_seconds": 2})
+        cls.addClassCleanup(cls.scene.stop)
+        cls.scene.start()
+        cls.edge = Edge(find_edge())
+        cls.addClassCleanup(cls.edge.close)
+        cls.page = cls.edge.new_page(cls.scene.url, before=(GUARD, EDIT))
+        cls.addClassCleanup(cls.page.close)
+        if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
+            raise AssertionError("the page drew nothing")
+        cls.at = "plan"
+        cls.speed = 200
+
+    def setUp(self):
+        self.page.js(SELLS)
+        self.seat()
+
+    def tearDown(self):
+        self.page.js("window.__more = null")
+        self.page.js("window.scdash.post('/api/view/live', {})")
+        if self.at != "plan":
+            self.load("plan")
+        self.page.js("window.scdash.post('/api/picks/place', {spot: null})")
+        self.page.size(1920, 1080)
+        self.page.js("document.documentElement.dataset.terminal = 'on'")
+
+    # --- helpers
+    def seat(self):
+        """In a seat at a speed no other call used: also a new message, so an edit reaches the page."""
+        type(self).speed += 1
+        self.seat_until(self.speed)
+
+    def load(self, name):
+        """Write one of the plans and wait until the page's head names it (the service rereads it)."""
+        path = self.scene.inst.data / "plan.json"
+        tmp = path.with_name("plan.json.tmp")
+        tmp.write_text(json.dumps(shift_plan(PICK_PLANS[name], self.scene.delta)), encoding="utf-8")
+        os.replace(tmp, path)
+        type(self).at = name
+        self.until("(() => { const w = document.querySelector('.act__where'); return document.getElementById('view-host')"
+                   ".className === 'v v--mining' && !!w && w.textContent.includes(%s) && (%s || !w.textContent.includes('plan:')); })()"
+                   % (json.dumps(PICK_TOKEN[name]), json.dumps(name != "none")), "the plan %s" % name)
+
+    def post(self, path, body):
+        a = self.page.js("window.scdash.post(%s, %s)" % (json.dumps(path), json.dumps(body)))
+        self.assertTrue(a and a.get("ok"), "%s: %s" % (path, a))
+        return a
+
+    def pick(self, names, quality=600):
+        """Pick `names` (the first with a lowest quality) and wait until the cards show them."""
+        self.post("/api/picks/ores", {"ores": [{"ore": n, "min_quality": quality if i == 0 else None} for i, n in enumerate(names)]})
+        self.until("Array.from(document.querySelectorAll('#view-host .ores__cards > .ore .ore__name')).map((n) => n.textContent)"
+                   ".join('|') === %s" % json.dumps("|".join(names)), "the picks %s" % names)
+
+    def info(self, w, h, term, bar=False, js=PICKS_INFO):
+        self.page.size(w, h - (PICK_BAR if bar else 0))
+        self.page.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
+        time.sleep(0.3)
+        return self.page.js(js)
+
+    def unpick(self):
+        """No picks: the plan's one target (Tungsten) on one card."""
+        self.post("/api/picks/ores", {"ores": []})
+        self.until("Array.from(document.querySelectorAll('#view-host .ores__cards > .ore .ore__name')).map((n) => n.textContent)"
+                   ".join('|') === 'Tungsten'", "the plan's card")
+
+    def edit(self, fn, expr, what):
+        """Rewrite the next messages with `fn` (a function of the message, after SELLS), and wait until
+        `expr` holds."""
+        self.page.js("window.__more = %s" % fn)
+        self.seat()
+        self.until(expr, what, 10)
+
+    def kinds_hold(self, i, what):
+        """No drawn card lacks a kind another drawn card shows while its own markup has it, and the kinds
+        shown are a leading part of SELL, CRAFTS, FOUND, QUALITY, MOST (counting the kinds a drawn card has)."""
+        cards = i["cards"]
+        shown = {k for c in cards for k in c["shows"]}
+        present = [k for k in KIND_ORDER if any(k in c["has"] for c in cards)]
+        for c in cards:
+            self.assertEqual([k for k in KIND_ORDER if k in shown and k in c["has"] and k not in c["shows"]], [],
+                             "%s: %s keeps fewer kinds than its neighbours: %s" % (what, c["name"], cards))
+        kept = [k for k in present if k in shown]
+        self.assertEqual(kept, present[:len(kept)], "%s: the kinds shown are not a leading part: %s" % (what, cards))
+
+    def sound(self, i, what):
+        """What holds in every frame and region: no scroll, nothing past its card or the view, no date cut,
+        the figures the largest type and not under the floor, the cards of one row lined up."""
+        self.assertFalse(i["scrolls"], "%s: the view scrolls" % what)
+        self.assertFalse(i["over"], "%s: the view is over" % what)
+        self.assertEqual(i["pastView"], 0, "%s: a card past the view" % what)
+        for c in i["cards"]:
+            self.assertEqual(c["past"], [], "%s: painted past the card %s" % (what, c["name"]))
+            self.assertFalse(c["dateCut"], "%s: a date cut on %s" % (what, c["name"]))
+            self.assertTrue(c["figsFit"], "%s: a figure of %s wider than its column: %s" % (what, c["name"], c["figsPx"]))
+            if c["figPx"] is not None:
+                self.assertGreaterEqual(c["figPx"], FLOOR_PX, what)
+                self.assertGreaterEqual(c["figPx"], i["other"], "%s: the scan figures are not the largest type" % what)
+        rows = {}
+        for c in i["cards"]:
+            rows.setdefault(c["top"], []).append(c)
+        for top, row in rows.items():
+            tops = [c["figTop"] for c in row if c["figTop"] is not None]
+            if len(tops) > 1:
+                self.assertLessEqual(max(tops) - min(tops), 1.0, "%s: the first figures of a row: %s" % (what, row))
+            # the figures of a row step down together (plan T277 §7 item 13; review T343 F-figs): one size
+            sizes = [px for c in row for px in c["figsPx"]]
+            if sizes:
+                self.assertLessEqual(max(sizes) - min(sizes), 1.0, "%s: the figure sizes of a row: %s"
+                                     % (what, [(c["name"], c["figsPx"]) for c in row]))
+        self.assertEqual(self.page.js(SMALL_TYPE), [], what)
+        self.kinds_hold(i, what)
+
+    def first_row(self, i):
+        return len([c for c in i["cards"] if c["top"] == i["cards"][0]["top"]])
+
+    def bar(self, on):
+        """The hand-pick bar: Mining picked by hand (the tightest region), or Live again."""
+        if on:
+            self.post("/api/view", {"view": "mining"})
+            self.until("!document.getElementById('pickbar').hidden", "the hand-pick bar")
+        else:
+            self.post("/api/view/live", {})
+            self.until("document.getElementById('pickbar').hidden", "no hand-pick bar")
+
+    # --- NP-R45, R19, R21, R37, R46: 1 to 6 picks in the four frames, governing and tightest
+    def test_one_to_six_picks_in_every_frame_and_region(self):
+        for n in range(1, 7):
+            self.pick(PICK_ORES[:n])
+            for bar in (False, True):
+                self.bar(bar)
+                for w, h, term in PICK_FRAMES:
+                    i = self.info(w, h, term)
+                    what = "%d picks, %dx%d %s%s" % (n, w, h, term, " + bar" if bar else "")
+                    self.assertTrue(i["pickbar"] == bar, what)
+                    rw, rh = PICK_REGIONS[(w, h, term)]
+                    self.assertEqual(i["region"], [rw, rh - (PICK_BAR if bar else 0)], what)
+                    self.assertEqual(i["count"], n, what)
+                    self.assertEqual(i["halfBox"], n > 3, what)
+                    self.assertEqual([c["half"] for c in i["cards"]], [n > 3] * i["drawn"], what)
+                    self.assertTrue(i["cards"] and i["cards"][0]["name"] == PICK_ORES[0], "%s: the first card stays" % what)
+                    gone = PICK_ORES[i["drawn"]:n]
+                    self.assertEqual(i["also"], "Also: " + ", ".join(gone) if gone else "", what)
+                    for c in i["cards"]:
+                        if c["half"]:
+                            self.assertNotIn("quality", c["has"], what)
+                            self.assertNotIn("most", c["has"], what)
+                    wide = rw >= 1500
+                    if i["drawn"] > 1:
+                        self.assertEqual(self.first_row(i), min(i["drawn"], (3 if wide else 2) if n > 3 else (2 if wide else 1)), what)
+                    self.assertTrue((i["from"] or "").startswith("Your picks · "), what)
+                    self.assertEqual(i["sw"], "Back to the plan: Tungsten", what)
+                    self.sound(i, what)
+            self.bar(False)
+
+    def test_two_full_cards_side_by_side_keep_the_portrait_figure_size(self):
+        self.pick(PICK_ORES[:2])
+        p = self.info(1080, 1920, "on")
+        wide = self.info(1920, 1080, "off")
+        self.assertEqual(self.first_row(wide), 2, wide)
+        self.assertEqual(self.first_row(p), 1, p)
+        self.assertGreaterEqual(min(c["figPx"] for c in wide["cards"]), max(c["figPx"] for c in p["cards"]), (wide, p))
+        lon = self.info(1920, 1080, "on")
+        self.assertEqual(self.first_row(lon), 1, "the column on: the region is 1140 px wide")
+
+    def test_the_kinds_hold_at_every_height(self):
+        for n in range(1, 7):
+            self.pick(PICK_ORES[:n])
+            for w, h, term in PICK_FRAMES:
+                for k in range(31):
+                    i = self.info(w, h - 20 * k, term)
+                    self.kinds_hold(i, "%d picks, %dx%d %s" % (n, w, h - 20 * k, term))
+
+    def test_a_plan_of_five_and_a_place_of_eight_draw_three_full_cards(self):
+        self.post("/api/picks/ores", {"ores": []})
+        self.load("five")
+        self.until("document.querySelectorAll('#view-host .ores__cards > .ore').length === 3", "the plan's three cards")
+        i = self.info(1080, 1920, "off")
+        self.assertEqual((i["count"], i["halfBox"]), (3, False), i)
+        self.assertTrue(i["also"].startswith("Also: ") and i["also"].count(", ") >= 1, i["also"])
+        self.assertIsNone(i["sw"], "no picks: no switch")
+        self.assertTrue(i["from"].startswith("Plan: Plan five"), i["from"])
+        self.sound(i, "plan of five")
+        self.load("none")
+        self.post("/api/picks/place", {"spot": "lyria"})
+        self.until("(document.querySelector('.ores__from') || {}).textContent === 'Nothing picked: the ores of this place, the rarest first'"
+                   " && document.querySelector('.act__where').textContent.startsWith('Lyria')", "Lyria's own ores")
+        i = self.info(1080, 1920, "on")
+        self.assertEqual((i["count"], i["halfBox"]), (3, False), i)
+        self.assertGreaterEqual(len(i["also"][len("Also: "):].split(", ")) + 3, 8, "Lyria's ores, eight and more: %s" % i["also"])
+        self.assertIsNone(i["sw"])
+        self.sound(i, "place of eight")
+
+    def test_the_switch(self):
+        self.pick(PICK_ORES[:2])
+        self.page.js("window.__shows = 0; if (!window.__realFetch) { window.__realFetch = window.fetch;"
+                     " window.fetch = (u, o) => { if (String(u).includes('/api/picks/show')) window.__shows++; return window.__realFetch(u, o); }; }")
+        self.assertEqual(self.page.js("document.querySelector('.swl .pick__t').textContent"), "Back to the plan: Tungsten")
+        self.page.click(".swl")
+        self.assertEqual(self.page.js("document.querySelector('.swl .pick__t').textContent"), "Back to the plan: Tungsten",
+                         "nothing changes before the message")
+        self.page.click(".swl")                       # within the busy span
+        self.until("(document.querySelector('.swl .pick__t') || {}).textContent === 'Show my picks: Laranite, Titanium'", "the plan shown")
+        self.assertEqual(self.page.js("window.__shows"), 1, "one click, one request")
+        names = self.page.js("Array.from(document.querySelectorAll('.ores__cards > .ore .ore__name')).map((n) => n.textContent)")
+        self.assertEqual(names, ["Tungsten"], "the plan's cards")
+        time.sleep(SETTLE)
+        self.page.click(".swl")
+        self.until("(document.querySelector('.swl .pick__t') || {}).textContent === 'Back to the plan: Tungsten'", "the picks again")
+        self.assertEqual(self.page.js("window.__shows"), 2)
+        # no plan key: no switch
+        self.load("none")
+        self.until("!document.querySelector('.swl') && document.querySelectorAll('.ores__cards > .ore').length === 2", "no switch")
+        # a message with no picks block (an older service): no switch over the plan's picks either
+        self.load("plan")
+        self.edit("(p) => { delete p.board.picks; return p; }", "!document.querySelector('.swl')", "no picks block")
+        self.assertEqual(self.page.js("document.querySelectorAll('.ores__cards > .ore').length"), 2, "the cards as before")
+
+    def test_lines_follow_the_model(self):
+        self.pick(PICK_ORES[:3])
+        i = self.info(1080, 1920, "off")
+        self.assertTrue(all("sell" in c["has"] for c in i["cards"]), i)
+        self.assertEqual(i["cards"][0]["sell"], "31,000 (Nov 26) at Area 18", i)
+        levels = {"most": "2.9", "quality": "2.8", "found": "2.7", "crafts": "2.6", "sell": "2.5"}     # PICKS.md S1
+        for c in i["cards"]:
+            self.assertEqual([levels[k] for k in c["has"]], c["cuts"], c)
+        # one card without sell: the others keep theirs
+        self.edit("(p) => { p.board.model.ores[1].sell = null; return p; }",
+                  "document.querySelectorAll('.ores__cards > .ore')[1] && !document.querySelectorAll('.ores__cards > .ore')[1].querySelector('[data-group=sell]')",
+                  "one card without sell")
+        # a window with room for every kind: at 1080x1920 the three cards' kinds give way before the
+        # controls (DECISIONS PG-13, PICKS.md's three-picks table: P-off keeps none)
+        i = self.info(1080, 2520, "off")
+        self.assertEqual(["sell" in c["shows"] for c in i["cards"]], [True, False, True], i)
+        # no crafting table: no CRAFTS, QUALITY or MOST; no price table: no SELL
+        self.edit("(p) => { for (const o of p.board.model.ores) { o.crafts = null; o.sell = null; } return p; }",
+                  "!document.querySelector('.ores__cards [data-group=crafts], .ores__cards [data-group=sell]')", "no crafts, no sell")
+        i = self.info(1080, 1920, "on")
+        self.assertEqual({k for c in i["cards"] for k in c["has"]} & {"crafts", "quality", "most", "sell"}, set(), i)
+        # a card with none of the new keys: the built card
+        self.edit("(p) => { for (const o of p.board.model.ores) { delete o.crafts; delete o.sell; delete o.found; delete o.found_more; delete o.mode; } return p; }",
+                  "!document.querySelector('.ores__cards .ofacts')", "no new keys")
+        i = self.info(1080, 1920, "on")
+        self.assertFalse(any(c["ofacts"] for c in i["cards"]), i)
+
+    def test_a_sell_line_with_no_place_words_no_at(self):
+        """A price with no place (`sell.at` null or empty: the service can give one since stage T379): the
+        SELL line, its text and its title, is the price and its date, with no " at " and no "null"."""
+        self.pick(PICK_ORES[:2])
+        self.info(1080, 1920, "off")
+        lines = ("Array.from(document.querySelectorAll('#view-host .ores__cards > .ore')).map((c) => {"
+                 " const s = c.querySelector('.ofact[data-group=sell] dd > span');"
+                 " return [c.querySelector('.ore__name').textContent, s ? s.textContent : null, s ? s.title : null]; })")
+        for at in (None, ""):
+            self.edit("(p) => { for (const o of p.board.model.ores) if (o.sell) o.sell = Object.assign({}, o.sell, {at: %s}); return p; }"
+                      % json.dumps(at),
+                      "(() => { const s = document.querySelectorAll('#view-host .ores__cards .ofact[data-group=sell] dd > span');"
+                      " return s.length === 2 && Array.from(s).every((n) => !n.textContent.includes('Area 18')); })()",
+                      "the SELL lines with at %r" % (at,))
+            got = self.page.js(lines)
+            self.assertEqual(len(got), 2, got)
+            for name, text, title in got:
+                want = "%s (Nov 26)" % PICK_SELL[name]["price"]
+                self.assertEqual((text, title), (want, want), "at %r: %s" % (at, got))
+
+    def test_longest_values(self):
+        long = ("(p) => { const m = p.board.model; m.where = 'Asteroid mining bases in Stanton (51) · place picked by hand';"
+                " for (const o of m.ores) { o.name = 'Hephaestanite'; o.tier_text = 'Uncommon · not in this spot\\'s rock mix';"
+                " o.sell = {price: '1,800,000', date: 'Nov 26', at: 'MIC-L1 Shallow Frontier Station'};"
+                " o.found = [{name: 'Asteroid mining bases in Stanton (51)', share: '28%'}, {name: 'Lyria', share: '5%'}, {name: 'Wala', share: '5%'}];"
+                " o.found_more = 9; o.crafts = {line: '128 blueprints: ship components 61, armor 40, ship weapons 17, personal weapons 10',"
+                " quality: 'moves Integrity, Cooling, Power draw, Heat, Distortion', most: 'Omnisky XII Cannon and its many variants, 2.08 SCU'}; }"
+                " return p; }")
+        for n in (3, 6):
+            self.pick(PICK_ORES[:n])
+            self.edit(long, "Array.from(document.querySelectorAll('.ores__cards .ore__name')).every((x) => x.textContent === 'Hephaestanite')",
+                      "the longest values")
+            for bar in (False, True):
+                self.bar(bar)
+                for w, h, term in PICK_FRAMES:
+                    i = self.info(w, h, term)
+                    what = "longest, %d picks, %dx%d %s%s" % (n, w, h, term, " + bar" if bar else "")
+                    self.sound(i, what)
+                    for c in i["cards"]:
+                        if c["sell"]:
+                            self.assertEqual(c["sell"], "1,800,000 (Nov 26) at MIC-L1 Shallow Frontier Station", what)
+            self.bar(False)
+            self.page.js("window.__more = null")
+
+    def test_no_place_draws_the_line_and_the_look_alikes_together(self):
+        self.pick(PICK_ORES[:2])
+        self.edit("(p) => { const m = p.board.model; m.spot = null; m.scan = null;"
+                  " m.scan_note = 'Place not known: pick a place for the list of readings there.';"
+                  " m.alike = 'Within 1% anywhere: Torite 11,700 reads like Laranite at 3 rocks.'; return p; }",
+                  "!!document.querySelector('#view-host > .blk.noplace')", "no place")
+        i = self.info(1080, 1920, "off")
+        self.assertEqual(i["noplace"]["cut"], "2", i)
+        self.assertTrue(i["noplace"]["line"] and i["noplace"]["alike"], i)
+        self.assertEqual(i["noplace"]["lineText"], "Place not known: pick a place for the list of readings there.")
+        self.assertFalse(i["scanNote"], "the built note is not drawn as well")
+        # where the fit takes it, both go: the two are one block
+        for w, h, term in PICK_FRAMES:
+            self.sound(self.info(w, h, term), "no place, %dx%d %s" % (w, h, term))
+            for k in range(0, 31, 3):
+                i = self.info(w, h - 20 * k, term)
+                self.assertEqual(i["noplace"]["line"], i["noplace"]["alike"], i)
+
+    def test_a_hand_ore_has_one_reading(self):
+        self.pick(["Laranite", "Hadanite"])
+        i = self.info(1080, 1920, "off")
+        hand = i["cards"][1]
+        self.assertEqual((hand["tier"], hand["one"], hand["meters"], hand["sub"]), ("Hand-mined", True, 0, ["each deposit"]), hand)
+        self.assertFalse(hand["rule"], "no Take / Skip with no quality: no room kept for one")
+        self.assertFalse(i["cards"][0]["one"])
+
+    def test_with_a_contract(self):
+        self.pick(PICK_ORES[:1])
+        self.edit("(p) => { p.board.model.contract = {giver: 'Shubin Interstellar', kind_name: 'Mining', reward: '48,500',"
+                  " title: 'Deliver Laranite to the refinery', before: 0, objectives: [{state: 'now', text: 'Mine 2 SCU of Laranite'}]}; return p; }",
+                  "!!document.querySelector('.contract--compact')", "a contract")
+        # the compact contract outlasts the cards' new lines (2.4 under SELL's 2.5) and goes before the goal pane
+        self.assertEqual(self.page.js("document.querySelector('.contract--compact').dataset.cut"), "2.4")
+        for w, h, term in PICK_FRAMES:
+            self.sound(self.info(w, h, term), "a contract, %dx%d %s" % (w, h, term))
+
+    # --- review T343: the faults its first tests let through
+    def test_one_card_spans_the_region(self):
+        """F-single: one card (one pick, or the plan's one target) is as wide as the cards' box in every
+        frame, as the built card was; at 1920x1080 with the column off it is not the left half of a grid
+        of two with the right half empty. Two cards there stand in a grid of two."""
+        for picks in (PICK_ORES[:1], None):
+            if picks:
+                self.pick(picks)
+            else:
+                self.unpick()
+            for w, h, term in PICK_FRAMES:
+                i = self.info(w, h, term)
+                what = "%s, %dx%d %s" % ("one pick" if picks else "the plan's one target", w, h, term)
+                self.assertEqual(i["drawn"], 1, what)
+                self.assertFalse(i["grid"], "%s: one card in a grid of two" % what)
+                self.assertAlmostEqual(i["cards"][0]["width"], i["cardsW"], delta=1, msg="%s: the card is not as wide as its box: %s" % (what, i))
+                rw = PICK_REGIONS[(w, h, term)][0]
+                self.assertLessEqual(rw - i["cards"][0]["width"], 130, "%s: the card does not span the region (%d px): %s" % (what, rw, i))
+                self.sound(i, what)
+        self.pick(PICK_ORES[:2])
+        i = self.info(1920, 1080, "off")
+        self.assertTrue(i["grid"] and self.first_row(i) == 2, "two cards: a grid of two, one row: %s" % i)
+
+    def test_the_figures_of_a_row_step_down_together(self):
+        """F-figs: cards side by side whose figures need different room draw them at one size, the size the
+        widest needs; a card alone in its row keeps its own (plan T277 §7 item 13)."""
+        wide = ("(p) => { const o = p.board.model.ores; for (const r of o[0].reads || []) r.scan = '188,750';"
+                " for (const c of o.slice(1)) for (const r of c.reads || []) r.scan = '3,400'; return p; }")
+        rows = 0
+        for n in (2, 3, 6):
+            self.pick(PICK_ORES[:n])
+            self.edit(wide, "(document.querySelector('#view-host .read__fig') || {}).textContent === '188,750'", "one card's wide figures")
+            for w, h, term in PICK_FRAMES:
+                i = self.info(w, h, term)
+                what = "%d picks, one card's figures wide, %dx%d %s" % (n, w, h, term)
+                self.sound(i, what)                  # one size in each row, every figure inside its column
+                row = [c for c in i["cards"] if c["top"] == i["cards"][0]["top"]]
+                if len(row) > 1:
+                    rows += 1
+                    # the short figures stepped down with the wide one (their own room would have kept them larger)
+                    self.assertEqual({px for c in row for px in c["figsPx"]}, {row[0]["figsPx"][0]}, what)
+            self.page.js("window.__more = null")
+        self.assertGreaterEqual(rows, 4, "cards side by side in too few frames: %d" % rows)
+
+    def test_the_goal_pane_gives_way_at_its_level(self):
+        """M14: the goal pane gives way at its own level, 2.3: on the way down it goes before the row that
+        holds it (2.2) and the readings list (2), so where it first goes, both still stand."""
+        self.unpick()
+        self.until("!!document.querySelector('#view-host .goal')", "the plan's goal pane")
+        seen = []
+        for w, h, term in PICK_FRAMES:
+            was = None
+            for k in range(31):
+                s = self.info(w, h - 20 * k, term, js=PICKS_GOAL)
+                what = "the goal pane, %dx%d %s" % (w, h - 20 * k, term)
+                self.assertTrue(s["goal"], what)
+                self.assertEqual(s["cut"], "2.3", what)
+                if was and not s["drawn"]:
+                    self.assertTrue(s["row"], "%s: went with its row, not before it: %s" % (what, s))
+                    self.assertTrue(s["list"], "%s: went after the readings list: %s" % (what, s))
+                    seen.append(what)
+                    break
+                was = s["drawn"]
+        self.assertTrue(seen, "the goal pane went at no height of any frame")
+
+    def test_the_scan_key_follows_the_model(self):
+        """M15: the readings list's target key is the model's `scan.target_word` ("picked" with picks,
+        "plan target" with the plan), and "plan target" when the key is missing."""
+        key = ("Array.from(document.querySelectorAll('#view-host .scan__k--target')).map((n) => n.textContent).join('|') === %s")
+        self.pick(["Taranite", "Laranite"])                  # Taranite is in ARC-L4's mix: a target row in the list
+        self.until(key % json.dumps("picked"), "the key with picks")
+        self.unpick()
+        self.until(key % json.dumps("plan target"), "the key with the plan")
+        self.pick(["Taranite", "Laranite"])
+        self.until(key % json.dumps("picked"), "the key with picks again")
+        self.edit("(p) => { p.board.model.scan.target_word = 'hand pick'; return p; }", key % json.dumps("hand pick"), "the model's own word")
+        self.edit("(p) => { delete p.board.model.scan.target_word; return p; }", key % json.dumps("plan target"), "no word in the model")
+
+    def test_a_long_switch_label_is_capped(self):
+        """M19: the switch takes at most 62 % of the line over the cards; a longer label is cut by an
+        ellipsis, never painted past the line or over the words beside it."""
+        self.pick(PICK_ORES[:2])
+        names = ["Hephaestanite", "Quantainium", "Aslarite", "Corundum", "Taranite", "Stileron"]
+        text = "Back to the plan: " + ", ".join(names)
+        self.edit("(p) => { p.board.picks.plan_targets = %s; return p; }" % json.dumps(names),
+                  "(document.querySelector('.swl .pick__t') || {}).textContent === %s" % json.dumps(text), "a long switch label")
+        cut = 0
+        for w, h, term in PICK_FRAMES:
+            s = self.info(w, h, term, js=PICKS_SWITCH)
+            what = "a long switch label, %dx%d %s: %s" % (w, h, term, s)
+            self.assertTrue(s and s["drawn"], what)
+            self.assertLessEqual(s["swW"], 0.62 * s["lineW"] + 1, what)
+            self.assertFalse(s["past"], what)
+            self.assertFalse(s["over"], what)
+            cut += s["ellipsis"]
+        self.assertGreater(cut, 0, "the label was cut in no frame: the test proves nothing")
+
+    # --- round 2: the amended design (DECISIONS PG-13, PICKS.md S1)
+    def test_the_line_over_the_cards_is_short_without_the_switch(self):
+        """PG-13: with no switch the line over the cards is only its words; with the switch it keeps the
+        button's 48 px row. F-dt: every drawn label paints inside its column, at least 12 px before its
+        value, in every frame (at the frame's height, and 600 px taller where every kind is drawn)."""
+        labels = 0
+        for picks in (PICK_ORES[:3], None):
+            if picks:
+                self.pick(picks)
+            else:
+                self.unpick()
+            for w, h, term in PICK_FRAMES:
+                for extra in (0, 600):
+                    s = self.info(w, h + extra, term, js=PICKS_LINE)
+                    what = "%s, %dx%d %s: %s" % ("three picks" if picks else "the plan's one target", w, h + extra, term, s)
+                    self.assertEqual(s["sw"], bool(picks), what)
+                    if picks:
+                        self.assertGreaterEqual(s["topH"], 47.5, what)
+                    else:
+                        self.assertLessEqual(s["topH"], s["fromH"] + 0.5, "%s: the short line is only its words" % what)
+                    for lb in s["labels"]:
+                        labels += 1
+                        self.assertLessEqual(lb["past"], 0.5, "%s: %s past its column" % (what, lb["k"]))
+                        self.assertGreaterEqual(lb["gap"], 11.5, "%s: %s too near its value" % (what, lb["k"]))
+        self.assertGreater(labels, 20, "too few labels drawn to prove anything")
+
+    def test_one_card_left_by_the_fit_spans_the_region(self):
+        """Round 1's open question: when the fit drops the second of two cards at 1920x1080 with the column
+        off, the first does not stay in the left half of the grid of two."""
+        self.pick(PICK_ORES[:2])
+        alone = 0
+        for bar in (False, True):
+            self.bar(bar)
+            for k in range(41):
+                i = self.info(1920, 1080 - 15 * k, "off", bar=bar)
+                if i["drawn"] == 1:
+                    alone += 1
+                    self.assertAlmostEqual(i["cards"][0]["width"], i["cardsW"], delta=1,
+                                           msg="1920x%d off%s: one card left in half the grid: %s" % (1080 - 15 * k, " + bar" if bar else "", i))
+        self.bar(False)
+        print("\none card left by the fit at L-off: %d heights" % alone)
 
 
 if __name__ == "__main__":

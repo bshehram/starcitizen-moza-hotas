@@ -34,7 +34,14 @@
   const QUICK_LABEL = "Timer";         // a quick timer's name when none is typed
   const MAX_OTHER_TIMERS = 3;          // timers listed under the Now view's countdown
   const MAX_ORES = 3;                  // ores drawn on the Mining view (the rest are named)
+  const MAX_PICKS = 6;                 // picked ores, all drawn: past MAX_ORES as half cards (PICKS.md S1)
   const CTL_KEEP = 6;                  // controls kept in a crowded view (the table's order); the rest go first
+  // The controls block's type steps (DECISIONS PG-14, PICKS.md "The controls block's type steps"): before
+  // anything else gives way the fit steps the block's text down through these sizes, the 12 px floor the
+  // user's; each step is a unit of the fit at CTL_SHRINK, above every data-cut of a view with the block.
+  // style.css holds a `.ctl[data-step="N"]` rule for each N, and the static tests hold the two together.
+  const CTL_SHRINK = 8;
+  const CTL_STEPS = "18 16 14 12";
   const HIDE_ALERT_THE_VIEW_SHOWS = true;   // the Preflight view's failure is not repeated as an alert above it
   const ALERTS_SHOWN = 3;              // alerts drawn at most (the most severe first); the rest are a "+N more" line
   const REQUEST_SECONDS = 8;           // a change with no answer by then is given up and said so
@@ -908,11 +915,20 @@
   /* Drop the least important blocks until the view fits its region (never on the tick): the
      highest `data-cut` first, later ones before earlier ones (a list's rows with `data-drop` in
      that order instead); then put back, most important first, any dropped block the view has room
-     for after all (dropping it did not help), a counted row only next to its list's drawn rows. */
+     for after all (dropping it did not help), a counted row only next to its list's drawn rows. A
+     kind of line (`data-group`) is one unit in both passes, and the kinds are one run. A block with
+     `data-shrink` (the controls block) has type steps (`data-steps`, CTL_STEPS), each a unit at the
+     `data-shrink` level (CTL_SHRINK, above every `data-cut`): taking one writes `data-step="N"` on the
+     block and the stylesheet re-scopes its type tokens; a block's steps are taken largest first and
+     are one run, tried back last in the second pass, the smallest first (PICKS.md, PG-14). */
   function fit() {
-    fitFigures();
     const cuts = Array.from(ui.host.querySelectorAll("[data-cut]"));   // in the page's order
     for (const n of cuts) n.classList.remove("is-cut");
+    const shrinks = Array.from(ui.host.querySelectorAll("[data-shrink]"));
+    for (const b of shrinks) delete b.dataset.step;                    // every fit measures from the block's own size
+    // the figures are sized with every block drawn: a card the last fit dropped is measured too, so
+    // it comes back stepped down with its row, not at the stylesheet's size past its column (T343 fix1)
+    fitFigures();
     writeMore();
     ui.view.classList.remove("is-over");
     // a row's "+N more" line is written before each measure, so the room it takes is counted
@@ -936,11 +952,37 @@
         const places = rows.map((n) => at.get(n));
         rows.slice().sort((a, b) => +a.dataset.drop - +b.dataset.drop).forEach((n, k) => at.set(n, places[places.length - 1 - k]));
       }
-      cuts.sort((a, b) => (+b.dataset.cut - +a.dataset.cut) || (at.get(b) - at.get(a)));
+      // a type step: {step, block, size, prev (the size before it, null for the first), k, level}
+      const steps = [];
+      for (const b of shrinks) {
+        const sizes = (b.dataset.steps || "").split(/\s+/).filter(Boolean);
+        sizes.forEach((s, k) => steps.push({ step: true, block: b, size: s, prev: k ? sizes[k - 1] : null, k: k, level: +b.dataset.shrink }));
+      }
+      const lv = (x) => (x.step ? x.level : +x.dataset.cut);
+      const pos = (x) => (x.step ? (at.has(x.block) ? at.get(x.block) : -1) : at.get(x));
+      // the highest level first; at one level a block's own steps in their order (the largest first),
+      // anything else later before earlier
+      const order = cuts.concat(steps).sort((a, b) => (lv(b) - lv(a))
+        || (a.step && b.step && a.block === b.block ? a.k - b.k : pos(b) - pos(a)));
+      // A unit of the fit: one block, a kind of line (`data-group`: a Mining card's SELL, FOUND,
+      // CRAFTS, QUALITY, MOST), every element of it in the view, dropped in one step and put back
+      // in one step (plan T277 §4.6, "The second pass"): no card keeps a line its neighbour lost;
+      // or one type step of a block that shrinks.
+      const unitOf = (n) => (n.step || n.dataset.group === undefined ? [n]
+        : cuts.filter((g) => g.dataset.group === n.dataset.group));
+      const isStep = (u) => !!u[0].step;
+      const isKind = (u) => !isStep(u) && u[0].dataset.group !== undefined;
+      const setStep = (x, on) => {
+        const s = on ? x.size : x.prev;
+        if (s) x.block.dataset.step = s; else delete x.block.dataset.step;
+      };
+      const markUnit = (u, on) => { for (const g of u) if (g.step) setStep(g, on); else mark(g, on); };
       const dropped = [];
-      for (const n of cuts) {
-        mark(n, true);
-        dropped.push(n);
+      for (const n of order) {
+        if (!n.step && n.classList.contains("is-cut")) continue; // went with its kind
+        const u = unitOf(n);
+        markUnit(u, true);
+        dropped.push(u);
         if (!overflows()) break;
       }
       // A counted row's run: its list, and the side of the current objective it is on. Once a row of
@@ -958,24 +1000,50 @@
         held.get(n.parentNode).add(runOf(n));
       };
       const isHeld = (n) => n.dataset.row !== undefined && held.has(n.parentNode) && held.get(n.parentNode).has(runOf(n));
-      if (dropped.length) hold(dropped[dropped.length - 1]);
+      // The kinds of line are one run too, as a list's rows are: once a kind stays dropped, every
+      // kind dropped before it stays dropped and is not tried, so what the cards show is always a
+      // leading part of SELL, CRAFTS, FOUND, QUALITY, MOST (NP-R46).
+      // A block's type steps are one run as well (taken first, so tried back last, the smallest
+      // first): once one stays, the steps taken before it stay, and the text never grows out of order.
+      let kindHeld = false;
+      const stepHeld = new Set();
+      const holdUnit = (u) => {
+        if (isStep(u)) { stepHeld.add(u[0].block); return; }
+        hold(u[0]);
+        if (isKind(u)) kindHeld = true;
+      };
+      if (dropped.length) holdUnit(dropped[dropped.length - 1]);
       for (let i = dropped.length - 2; i >= 0; i--) {
-        if (isHeld(dropped[i])) continue;
-        mark(dropped[i], false);
+        const u = dropped[i];
+        if (isStep(u) ? stepHeld.has(u[0].block) : isKind(u) ? kindHeld : isHeld(u[0])) continue;
+        markUnit(u, false);
         if (overflows()) {
-          mark(dropped[i], true);
-          hold(dropped[i]);
+          markUnit(u, true);
+          holdUnit(u);
         }
       }
       ui.view.classList.toggle("is-over", overflows());
     }
   }
   /* A row of large figures (the Mining view's scan readings) shares one size: the stylesheet's,
-     or less when one of them is wider than its column, never under 18 px. */
+     or less when one of them is wider than its column, never under 18 px. A row is every card that
+     stands in one row of the cards (two full cards side by side, two or three half cards: one top
+     in one `.ores__cards`), so the cards of a row step down together (plan T277 §7 item 13; review
+     T343 F-figs); a card alone in its row, or readings outside a card, are a row of their own. */
   function fitFigures() {
-    for (const row of ui.host.querySelectorAll(".reads")) {
-      const figs = Array.from(row.querySelectorAll(".read__fig"));
-      for (const n of figs) n.style.fontSize = "";
+    const all = Array.from(ui.host.querySelectorAll(".reads"));
+    for (const r of all) for (const n of r.querySelectorAll(".read__fig")) n.style.fontSize = "";
+    const rows = [];                   // [{box, top, figs}], read after every size is reset
+    for (const r of all) {
+      const card = r.closest(".ores__cards > .ore");
+      const box = card && card.offsetParent ? card.parentNode : r;        // a card not drawn: a row of its own
+      const top = card ? card.offsetTop : 0;                               // layout px: no screen scale in it
+      let row = rows.find((x) => x.box === box && Math.abs(x.top - top) <= 1);
+      if (!row) rows.push(row = { box: box, top: top, figs: [] });
+      row.figs.push(...r.querySelectorAll(".read__fig"));
+    }
+    for (const { figs } of rows) {
+      if (!figs.length) continue;
       let ratio = 1;
       for (const n of figs) if (n.clientWidth > 0 && n.scrollWidth > n.clientWidth) ratio = Math.min(ratio, n.clientWidth / n.scrollWidth);
       if (ratio < 1) {
@@ -1131,6 +1199,9 @@
                     return i >= CTL_KEEP ? countRow(item, 7) : item;
                   })));
       n.dataset.moreScope = "";
+      // the text steps down first (the fit writes data-step="N"; the stylesheet re-scopes the type tokens)
+      n.dataset.shrink = String(CTL_SHRINK);
+      n.dataset.steps = CTL_STEPS;
       return cut(n, prio || 3);
     });
   }
@@ -1296,40 +1367,59 @@
     return out;
   }
 
+  /* Mining (plan T277 §4.6, the design dashboard/design/picks/PICKS.md S1 and S4). Picked ores
+     (`ores_from` "picks"): one to three are full cards, four to six half cards, all drawn. Any other
+     list (the plan's targets, the place's own ores): full cards, the first MAX_ORES, the rest named
+     on "Also:". The line over the cards is the model's `ores_line`, with the switch between the picks
+     and the plan beside it while `picks.can_switch` is true. What gives way, the first to go first
+     (`data-cut`): the controls' type steps (CTL_SHRINK, 8), a control past the first six 7, the head's
+     chip 6, the readings list's foot 5, the refine pane 4, the cards' new lines one kind at a time
+     (MOST 2.9, QUALITY 2.8, FOUND 2.7, CRAFTS 2.6, SELL 2.5: fit() drops and puts back a kind on every
+     card at once), the compact contract 2.4, the goal pane 2.3, the row that held them 2.2, the
+     controls block 2.15 (DECISIONS PG-13), the readings list (or, with no place, its one line with
+     the look-alike sentence) 2, the cards after the first 1, the last first. A model from an older
+     service (no `ores_line`, no `picks`) is drawn as it was. */
   function vMining(m, b) {
     const out = [headBlock("mining", m.where, b)];
     const ores = m.ores || [];
     if (ores.length) {
-      out.push(B("ores", "act__hero ores frame", { ores: ores, from: m.ores_from }, (d) => {
+      const fresh = "ores_line" in m;  // a service that words the line over the cards (stage P3)
+      const picked = m.ores_from === "picks";
+      const shown = ores.slice(0, picked ? MAX_PICKS : MAX_ORES);
+      out.push(B("ores", "act__hero ores frame", {
+        ores: shown, rest: ores.slice(shown.length).map((o) => o.name), from: m.ores_from,
+        line: fresh ? m.ores_line || null : undefined, fresh: fresh,
+        half: picked && shown.length > MAX_ORES, sw: switchOf(b && b.picks),
+      }, (d) => {
         const n = h("div", "");
-        if (d.from === "spot") n.appendChild(h("p", "ores__from", "No plan targets: the most common ores at this spot"));
-        d.ores.slice(0, MAX_ORES).forEach((o, i) => {
-          const rule = h("div", "ore__rule",
-            o.take ? h("span", "q q--take", icon("ok"), h("span", "q__k", "Take"), h("b", "num", o.take)) : null,
-            o.skip ? h("span", "q q--skip", icon("x"), h("span", "q__k", "Skip below"), h("b", "num", o.skip)) : null);
-          const reads = (o.reads || []).slice(0, 3);
-          const ore = h("div", "ore",
-            h("div", "ore__head", t("h2", "ore__name", o.name), o.tier_text ? t("span", "ore__tier", o.tier_text) : null, rule),
-            reads.length
-              ? h("div", "reads", reads.map((r) => h("div", "read" + (r.top ? " read--top" : ""),
-                  h("p", "read__fig num", r.scan),
-                  h("p", "read__sub", h("span", "", r.rocks_text), meter(r.chance), h("span", "num", r.chance_text)))))
-              : h("p", "ore__none", o.known === false ? "Not in the ore table: no scan figures" : "No scan figures for this spot"));
-          if (i > 0) countRow(ore, 2, o.name || "an ore");
-          n.appendChild(ore);
+        if (d.line || d.sw) {
+          n.appendChild(h("div", "ores__top", d.line ? t("p", "ores__from", d.line) : null, d.sw ? switchButton(d.sw) : null));
+        } else if (!d.fresh && d.from === "spot") {
+          n.appendChild(h("p", "ores__from", "No plan targets: the most common ores at this spot"));
+        }
+        // two full cards to a row only when there are two: one card spans the region, as the built
+        // card did (the mockup's one-card screen has no grid; review T343 F-single)
+        const cards = h("div", "ores__cards" + (d.half ? " ores--half" : d.fresh && d.ores.length > 1 ? " ores--grid" : ""));
+        d.ores.forEach((o, i) => {
+          const ore = oreCard(o, d.half);
+          if (i > 0) countRow(ore, 1, o.name || "an ore");
+          cards.appendChild(ore);
         });
-        // the ores past MAX_ORES, and any the fit drops, are named: "Also: Beryl, Gold"
-        n.appendChild(moreLine("p", "ores__more clamp1", "names", d.ores.slice(MAX_ORES).map((o) => o.name)));
+        n.appendChild(cards);
+        // the ores past the drawn ones, and any the fit drops, are named: "Also: Beryl, Gold"
+        n.appendChild(moreLine("p", "ores__more clamp1", "names", d.rest));
         return n;
       }));
     } else {
       out.push(emptyBlock("No ores to show", "The plan names no target ores, and this spot is not in the ore table."));
     }
     // The scan readings list (or, at a spot the ore table lacks, its one-line note) stands under the
-    // hero and replaces the look-alike sentence: its marks say the same, in place. A model from an
-    // older service has neither key, and the view is drawn as it was.
+    // hero and replaces the look-alike sentence: its marks say the same, in place. With no place
+    // (`spot` null) the note and the look-alike sentence stand there together, and go together. A
+    // model from an older service has neither key, and the view is drawn as it was.
     const listed = !!(m.scan && Array.isArray(m.scan.groups) && m.scan.groups.length);
     if (listed) out.push(scanBlock(m.scan, 2, false));
+    else if (m.scan_note && "spot" in m && m.spot === null) out.push(noPlaceBlock(m.scan_note, m.alike, 2));
     else if (m.scan_note) out.push(scanNote(m.scan_note, 2));
     const alike = listed || m.scan_note ? null : m.alike;
     const left = m.goal || m.contract;
@@ -1338,22 +1428,106 @@
       out.push(B("main", "act__main", { goal: m.goal, contract: m.contract, alike: alike, refine: m.refine }, (d) => {
         const row = h("div", "");
         if (d.goal) {
-          row.appendChild(h("div", "goal frame",
+          row.appendChild(cut(h("div", "goal frame",
             h("h2", "label", h("span", "cap", "Goal"), t("span", "asof", d.goal.asof)),
-            needRows(d.goal.items), d.goal.first ? t("p", "goal__next", d.goal.first, 2) : null));
+            needRows(d.goal.items), d.goal.first ? t("p", "goal__next", d.goal.first, 2) : null), 2.3));
         }
-        if (d.contract) row.appendChild(cut(contractCard(d.contract, "compact"), 3));
+        if (d.contract) row.appendChild(cut(contractCard(d.contract, "compact"), 2.4));
         if (d.alike || d.refine) {
           const ref = cut(h("div", "act__ref frame"), 4);
           if (d.alike) ref.appendChild(h("div", "ref", cap("Look-alikes here"), t("p", "", d.alike, 3)));
           if (d.refine) ref.appendChild(refinePane(d.refine));
           row.appendChild(ref);
         }
-        return cut(row, 2);
+        return cut(row, 2.2);
       }));
     }
-    if (m.controls) out.push(controlsBlock(m.controls, 3));
+    if (m.controls) out.push(controlsBlock(m.controls, 2.15));      // PG-13: after the row, before the list
     return out;
+  }
+
+  /* The switch over Mining's cards (PICKS.md S4): the other list, while both a plan's targets and
+     picks stand (`picks.can_switch`). Null otherwise, and with no `picks` block (an older service). */
+  function switchOf(pk) {
+    if (!pk || typeof pk !== "object" || pk.can_switch !== true) return null;
+    const names = (xs) => (Array.isArray(xs) ? xs : []).map((x) => (x && typeof x === "object" ? x.ore : x))
+      .filter((x) => typeof x === "string" && x);
+    if (pk.showing === "picks") return { show: "plan", text: "Back to the plan: " + names(pk.plan_targets).join(", ") };
+    if (pk.showing === "plan") return { show: "picks", text: "Show my picks: " + names(pk.ores).join(", ") };
+    return null;
+  }
+  /* One click sends the change; the label and the cards change only when a message carries it. */
+  function switchButton(sw) {
+    const btn = h("button", "pick swl", icon("live"), t("span", "pick__t", sw.text));
+    btn.type = "button";
+    btn.addEventListener("click", (e) => change("/api/picks/show", { show: sw.show }, btn, "The view", null, e));
+    return btn;
+  }
+
+  /* An ore's card: the built card (name, tier line, Take / Skip, the readings) and its new lines.
+     `half`: the dense form of four to six picks (PICKS.md S1). A hand or ROC ore has one reading
+     with no chance: no meter. */
+  function oreCard(o, half) {
+    const rule = o.take || o.skip ? h("div", "ore__rule",
+      o.take ? h("span", "q q--take", icon("ok"), h("span", "q__k", "Take"), h("b", "num", o.take)) : null,
+      o.skip ? h("span", "q q--skip", icon("x"), h("span", "q__k", "Skip below"), h("b", "num", o.skip)) : null) : null;
+    const reads = (o.reads || []).slice(0, 3);
+    const one = reads.length === 1 && (reads[0].chance === null || reads[0].chance === undefined);
+    return h("div", "ore" + (half ? " ore--half" : ""),
+      h("div", "ore__head", t("h2", "ore__name", o.name), o.tier_text ? t("span", "ore__tier", o.tier_text) : null, rule),
+      reads.length
+        ? h("div", "reads" + (one ? " reads--one" : ""), reads.map((r) => h("div", "read" + (r.top ? " read--top" : "") + (one ? " read--one" : ""),
+            h("p", "read__fig num", r.scan),
+            one ? h("p", "read__sub", h("span", "", r.rocks_text))
+                : h("p", "read__sub", h("span", "", r.rocks_text), meter(r.chance), h("span", "num", r.chance_text)))))
+        : h("p", "ore__none", o.known === false ? "Not in the ore table: no scan figures" : "No scan figures for this spot"),
+      oreFacts(o, half));
+  }
+
+  /* A card's new lines (PICKS.md S1): SELL and FOUND in the first column, CRAFTS, QUALITY and MOST
+     in the second; a half card has SELL, FOUND and CRAFTS only, in one column. Each is a kind
+     (`data-group`) that fit() drops from every card at once and puts back on every card at once,
+     at its level. A line whose key is null or missing is not drawn; with none, nothing is. Every
+     figure, date and name is the model's: the page lays them out with its fixed words. */
+  const FACT_CUT = { most: 2.9, quality: 2.8, found: 2.7, crafts: 2.6, sell: 2.5 };
+  function oreFacts(o, half) {
+    const fact = (kind, label, value) => {
+      const n = h("div", "ofact", h("dt", "", label), h("dd", "", value));
+      n.dataset.group = kind;
+      return cut(n, FACT_CUT[kind]);
+    };
+    const words = (x) => typeof x === "string" && x ? x : null;
+    let sell = null;
+    const s = o.sell && typeof o.sell === "object" ? o.sell : null;
+    if (s && words(s.price)) {
+      // the date right after the price: a long place is what the ellipsis cuts, never the date
+      const v = h("span", "clamp1", h("b", "", s.price), words(s.date) ? [" ", h("span", "fdate", "(" + s.date + ")")] : null,
+                  words(s.at) ? " at " + s.at : null);
+      v.title = v.textContent;
+      sell = fact("sell", "Sell", v);
+    }
+    let found = null;
+    const fl = Array.isArray(o.found) ? o.found.filter((x) => x && words(x.name)) : [];
+    if (fl.length) {
+      const parts = fl.map((x) => x.name + (words(x.share) ? " " + x.share : ""));
+      if (num(o.found_more) && o.found_more >= 1) parts.push("+" + Math.floor(o.found_more) + " more");
+      found = fact("found", "Found", t("span", "", parts.join(" · "), 2));
+    }
+    const c = o.crafts && typeof o.crafts === "object" ? o.crafts : null;
+    const line = (kind, label, v, lines) => (words(v) ? fact(kind, label, t("span", "", v, lines)) : null);
+    const one = [sell, found].filter(Boolean);
+    const two = c ? [line("crafts", "Crafts", c.line, 2), half ? null : line("quality", "Quality", c.quality, 1),
+                     half ? null : line("most", "Most", c.most, 1)].filter(Boolean) : [];
+    if (!one.length && !two.length) return null;
+    return h("dl", "ofacts", one.length ? h("div", "ofacts__col", one) : null, two.length ? h("div", "ofacts__col", two) : null);
+  }
+
+  /* With no place: the note where the readings list would stand, and the look-alike sentence with
+     it; one block, so the two go together (PICKS.md S1, "No place"). */
+  function noPlaceBlock(note, alike, prio) {
+    return B("scan", "noplace", { note: note, alike: alike || null }, (d) => cut(h("div", "",
+      h("div", "oreline frame", icon("pin"), t("p", "", d.note, 2)),
+      d.alike ? t("p", "alike", d.alike, 3) : null), prio));
   }
 
   /* The scan readings list (design/scan/SCAN.md), one block for the Mining and the Salvage view: a
@@ -1371,7 +1545,8 @@
       // within 1%"), so it never says "none within 1%" while two of them do.
       const pairs = anyT && Array.isArray(d.pairs) ? d.pairs.filter((x) => typeof x === "string" && x).slice(0, 3) : [];
       const key = anyT || more ? h("span", "scan__key",
-        anyT ? h("span", "scan__k scan__k--target", h("i", "scan__m"), "plan target") : null,
+        // the marked rows' word is the model's ("picked", "plan target"); an older service sends none
+        anyT ? h("span", "scan__k scan__k--target", h("i", "scan__m"), typeof d.target_word === "string" && d.target_word ? d.target_word : "plan target") : null,
         anyN ? h("span", "scan__k scan__k--near", h("i", "scan__m"), "within 1% of a target") : null,
         pairs.map((x) => h("span", "scan__k scan__k--pair", x + " within 1%")),
         anyT && !anyN && !pairs.length ? h("span", "scan__k", "none within 1%") : null,

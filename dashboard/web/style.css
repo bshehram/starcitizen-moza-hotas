@@ -923,6 +923,21 @@ body.is-offline .band { display: none; }
                     border-bottom: 2px dotted var(--c-line-2); transform: translateY(-4px); }
 .ctl__item dd { order: 2; flex: 0 1 auto; min-width: 0; font-size: var(--t-s); font-weight: 600; text-transform: uppercase; letter-spacing: .03em;
                 font-stretch: var(--w-cond); text-align: right; overflow-wrap: break-word; }
+/* the controls block's type steps (DECISIONS PG-14; PICKS.md "The controls block's type steps"): when a
+   view runs short of room, app.js fit() writes data-step="18", "16", "14" or "12" on the block (its
+   data-shrink, CTL_SHRINK, is the steps' level, above every data-cut) before anything else gives way,
+   and each step re-scopes the block's two type tokens, so the title, the "+N more" count, each control's
+   name and its job take one size at once. The one exception to the 18 px floor, down to 12 px, for this
+   block alone: these four rules are app.js's CTL_STEPS (the static tests hold them together). What steps
+   with the text: the title's icon (2 px over it) and the leader dots' lift (2/9 of it); P-off's 6 px
+   between rows takes the other frames' 2 px from the first step. */
+.ctl[data-step="18"] { --t-cap: 18px; --t-s: 18px; }
+.ctl[data-step="16"] { --t-cap: 16px; --t-s: 16px; }
+.ctl[data-step="14"] { --t-cap: 14px; --t-s: 14px; }
+.ctl[data-step="12"] { --t-cap: 12px; --t-s: 12px; }
+.ctl[data-step] .ctl__title .i { font-size: calc(var(--t-cap) + 2px); }
+.ctl[data-step] .ctl__item::after { transform: translateY(calc(var(--t-s) * -2 / 9)); }
+.ctl[data-step] .ctl__list { row-gap: 2px; }
 
 /* mining hero */
 .ores { display: grid; gap: var(--s-4); }
@@ -948,6 +963,77 @@ body.is-offline .band { display: none; }
              font-stretch: var(--w-semi); color: var(--c-text-2); white-space: nowrap; }
 .read__sub .meter { width: 70px; height: 8px; --seg: 5px; --gap: 2px; flex: none; }
 .read__sub .num { color: var(--c-text-3); }
+
+/* Mining's cards without a plan (plan T277 §4.6; the rules of design/picks/picks.css this markup
+   uses, PICKS.md S1 and S4): the line over the cards with the switch, a card's new lines, the half
+   card, two or three cards to a row by the view region's width (never the window's), the cards of
+   one row lined up (subgrid), and with no place the note and the look-alike sentence. */
+.ores__top { display: flex; align-items: center; gap: var(--s-4); min-width: 0; min-height: 44px; margin-top: calc(-1 * var(--s-2)); }
+.ores__top .ores__from { flex: 1 1 auto; min-width: 0; }
+/* with no switch the line is only its words, so it is drawn shorter (DECISIONS PG-13): no 48 px row for a
+   button, at the hero's own top padding as any pane's first line, and 8 px over the cards */
+.ores__top:not(:has(.swl)) { min-height: 0; margin: 0 0 calc(-1 * var(--s-2)); }
+.swl { flex: 0 1 auto; min-width: 0; max-width: 62%; }
+.swl .pick__t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ofacts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--s-2) var(--s-6);
+          margin-top: var(--s-4); padding-top: var(--s-3); border-top: var(--hair); }
+.ofacts__col { display: grid; gap: var(--s-2); align-content: start; min-width: 0; }
+/* the label column: 4.5 times the label size, which holds QUALITY, the longest label, in every frame,
+   and grows to any longer label (max-content), so no label paints past its box (review T343 F-dt) */
+.ofact { display: grid; grid-template-columns: minmax(calc(4.5 * var(--t-cap)), max-content) minmax(0, 1fr); gap: var(--s-3); align-items: baseline; min-width: 0;
+         font-size: var(--t-s); font-stretch: var(--w-semi); color: var(--c-text-2); }
+.ofact > dt { font: 600 var(--t-cap)/1.2 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .16em; text-transform: uppercase;
+              color: var(--c-text-3); }
+.ofact > dd { display: grid; gap: 2px; min-width: 0; }
+.ofact b { color: var(--c-text); font-weight: 500; }
+.fdate { color: var(--c-text-3); font-weight: 400; white-space: nowrap; }
+.ofacts:not(:has(.ofact:not(.is-cut))) { display: none; }
+.ofacts__col:not(:has(.ofact:not(.is-cut))) { display: none; }
+.ofacts:has(> .ofacts__col:only-child) { grid-template-columns: minmax(0, 1fr); }
+.read--one .read__sub { gap: var(--s-2); }
+.reads--one { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.ores__cards { display: grid; gap: var(--s-4); min-width: 0; }
+@container view (min-width: 1500px) {
+  .ores--grid { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s-6); }
+  .ores--grid > .ore + .ore { padding-top: 0; border-top: 0; }
+  .ores--grid > .ore:nth-of-type(n+3) { padding-top: var(--s-4); border-top: var(--hair); }
+  .ores--grid > .ore:nth-of-type(2n) { padding-left: var(--s-6); border-left: var(--hair); margin-left: calc(-1 * var(--s-6) / 2); }
+  .ores--grid { row-gap: 0; }
+  .ores--grid > .ore { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; align-content: start; }
+  .ores--grid > .ore:nth-of-type(n+3) { margin-top: var(--s-4); }
+  .ores--grid > .ore > .ore__head { align-content: start; }
+  /* the fit dropped the second card (the grid holds two, the last dropped first): the one left
+     spans the region, as one card does (review T343 F-single; fix round 2) */
+  .ores--grid:has(> .ore:nth-of-type(2).is-cut) { grid-template-columns: minmax(0, 1fr); }
+}
+.ores--half { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s-6); row-gap: 0; }
+.ores--half > .ore { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; align-content: start; }
+.ores--half > .ore:nth-of-type(n+3) { margin-top: var(--s-4); }
+.ores--half > .ore + .ore { padding-top: 0; border-top: 0; }
+.ores--half > .ore:nth-of-type(n+3) { padding-top: var(--s-4); border-top: var(--hair); }
+.ore--half .ore__head { gap: 2px var(--s-3); align-content: start; }
+.ore--half .ore__name { font-size: var(--t-l); max-width: 100%; }
+.ore--half .ore__tier { flex-basis: 100%; order: 3; }
+.ore--half .ore__rule { margin-left: auto; }
+.ore--half .q { padding: 2px 10px 3px; }
+.ore--half .q b { font-size: var(--t-l); }
+.ore--half .read { padding: 0 var(--s-3); }
+.ore--half .read:first-child { padding-left: 0; }
+.ore--half .read__fig { font-size: var(--t-2xl); }
+.ore--half .read__sub .meter { display: none; }
+.ore--half .read__sub { gap: var(--s-2); }
+.ore--half .ofacts { grid-template-columns: minmax(0, 1fr); margin-top: var(--s-3); padding-top: var(--s-2); }
+@container view (min-width: 1500px) {
+  .ores--half { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ores--half > .ore:nth-of-type(n+3) { padding-top: 0; border-top: 0; margin-top: 0; }
+  .ores--half > .ore:nth-of-type(n+4) { padding-top: var(--s-4); border-top: var(--hair); margin-top: var(--s-4); }
+}
+.noplace { display: grid; gap: var(--s-4); min-width: 0; }
+.oreline { display: flex; align-items: center; gap: var(--s-4); min-width: 0; padding: var(--s-3) var(--s-5);
+           color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); --fill: var(--c-pane); }
+.oreline > .i { font-size: 22px; color: var(--c-text-3); }
+.oreline > p { flex: 1 1 auto; min-width: 0; }
+.alike { color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
 
 /* mining goal */
 .goal { padding: var(--s-4) var(--s-5); --fill: var(--c-pane); min-width: 0; }

@@ -127,6 +127,37 @@ def css_tokens(css):
     return out
 
 
+# The controls block's type steps (DECISIONS PG-14; PICKS.md "The controls block's type steps"): the one
+# exception to the floor. A rule whose selector is exactly `.ctl[data-step="N"]` sets the block's two type
+# tokens to N px, N one of app.js's CTL_STEPS, never under CTL_FLOOR_PX; the title's icon under
+# `.ctl[data-step]` follows the token (CTL_ICON). Everything else keeps 18 px.
+CTL_FLOOR_PX = 12
+CTL_ICON = "calc(var(--t-cap) + 2px)"
+RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
+CTL_STEP_SEL = re.compile(r'\.ctl\[data-step="(\d+)"\]')
+
+
+def ctl_steps(js):
+    """app.js's CTL_STEPS as numbers ([] when it is missing)."""
+    m = re.search(r'\bconst\s+CTL_STEPS\s*=\s*"([\d ]+)"', js)
+    return [int(x) for x in m.group(1).split()] if m else []
+
+
+def ctl_step_rules(css):
+    """(N, body) for every rule whose whole selector is `.ctl[data-step="N"]`."""
+    out = []
+    for sel, body in RULE.findall(css):
+        m = CTL_STEP_SEL.fullmatch(sel.strip())
+        if m:
+            out.append((int(m.group(1)), body))
+    return out
+
+
+def without_ctl_steps(css):
+    """The stylesheet without those rules (they are checked on their own, against CTL_STEPS)."""
+    return RULE.sub(lambda m: "" if CTL_STEP_SEL.fullmatch(m.group(1).strip()) else m.group(0), css)
+
+
 def px_of(value, tokens, seen=()):
     """The pixel sizes a font size can take: a list, empty when it cannot be resolved."""
     value = value.strip()
@@ -284,7 +315,8 @@ class ContentPolicy(unittest.TestCase):
 class TypeFloor(unittest.TestCase):
     def setUp(self):
         self.css = strip_css_comments(read("style.css"))
-        self.tokens = css_tokens(self.css)
+        # the controls block's step rules are the one exception, checked by CtlSteps against CTL_STEPS
+        self.tokens = css_tokens(without_ctl_steps(self.css))
 
     def test_every_type_token_is_18_px_or_more_wherever_it_is_set(self):
         small = []
@@ -301,6 +333,11 @@ class TypeFloor(unittest.TestCase):
     def test_every_font_size_resolves_to_18_px_or_more(self):
         bad = []
         for sel, value in font_sizes(self.css):
+            if value == CTL_ICON:
+                # the controls' title icon follows the block's step: only there, 2 px over the text
+                if not sel.startswith(".ctl[data-step]"):
+                    bad.append("%s: %s outside a stepped controls block" % (sel, value))
+                continue
             sizes = px_of(value, self.tokens)
             if not sizes:
                 bad.append("%s: %s (not a size this test can read)" % (sel, value))
@@ -330,6 +367,58 @@ class TypeFloor(unittest.TestCase):
         sizes = font_sizes(self.css)
         self.assertGreater(len(sizes), 100)        # the stylesheet sets many; a parser that sees none proves nothing
         self.assertIn(("body", "var(--t-m)"), sizes)
+
+
+class CtlSteps(unittest.TestCase):
+    """The controls block's type steps (DECISIONS PG-14, PICKS.md "The controls block's type steps"):
+    app.js's CTL_STEPS and the stylesheet's `.ctl[data-step="N"]` rules hold the same sizes both ways
+    round, each rule sets only the block's two type tokens to its own N, never under 12 px; the block
+    carries the steps from `controlsBlock`, at CTL_SHRINK; Mining's block gives way at 2.15 (PG-13)."""
+
+    def setUp(self):
+        self.css = strip_css_comments(read("style.css"))
+        self.js = strip_js_comments(read("app.js"))
+
+    def test_the_steps_and_their_rules_agree_both_ways(self):
+        steps = ctl_steps(self.js)
+        self.assertTrue(steps, "app.js has no CTL_STEPS")
+        self.assertEqual(steps, sorted(steps, reverse=True), "the steps go down: %s" % steps)
+        self.assertEqual(len(set(steps)), len(steps), "a step twice: %s" % steps)
+        for n in steps:
+            self.assertTrue(CTL_FLOOR_PX <= n <= FLOOR_PX, "a step outside 12 to 18 px: %s" % n)
+        rules = ctl_step_rules(self.css)
+        sizes = [n for n, _ in rules]
+        self.assertEqual(sorted(set(sizes) - set(steps)), [], "a step rule for a size CTL_STEPS lacks")
+        self.assertEqual(sorted(set(steps) - set(sizes)), [], "a step in CTL_STEPS with no rule")
+        self.assertEqual(len(sizes), len(set(sizes)), "a step's rule written twice: %s" % sizes)
+        for n, body in rules:
+            decl = sorted((k.strip(), v.strip()) for k, v in re.findall(r"([\w-]+)\s*:\s*([^;]+)", body))
+            self.assertEqual(decl, [("--t-cap", "%dpx" % n), ("--t-s", "%dpx" % n)],
+                             '.ctl[data-step="%d"] sets something other than its two tokens at %d px: %s' % (n, n, decl))
+
+    def test_no_other_rule_sets_type_under_18_px(self):
+        """Taking the exact step rules out leaves no type token under the floor anywhere (TypeFloor
+        reads the stylesheet so), and no step-like selector sets one either."""
+        for sel, body in RULE.findall(self.css):
+            if "data-step" in sel and not CTL_STEP_SEL.fullmatch(sel.strip()):
+                for name, value in re.findall(r"(--t-[\w-]+)\s*:\s*([^;]+)", body):
+                    self.assertTrue(all(s >= FLOOR_PX for s in px_of(value.strip(), {})),
+                                    "%s sets %s: %s" % (sel.strip(), name, value))
+
+    def test_the_block_carries_its_steps_and_their_level(self):
+        name, text = function_at(self.js, self.js.index("function controlsBlock("))
+        self.assertEqual(name, "controlsBlock")
+        self.assertIn("n.dataset.shrink = String(CTL_SHRINK)", text)
+        self.assertIn("n.dataset.steps = CTL_STEPS", text)
+        m = re.search(r"\bconst\s+CTL_SHRINK\s*=\s*(\d+(?:\.\d+)?)\s*;", self.js)
+        self.assertTrue(m, "app.js has no CTL_SHRINK")
+        self.assertGreater(float(m.group(1)), 7, "the steps go before a control past the first six (7)")
+
+    def test_mining_s_block_gives_way_at_2_15(self):
+        name, text = function_at(self.js, self.js.index("function vMining("))
+        self.assertEqual(name, "vMining")
+        self.assertEqual(re.findall(r"controlsBlock\(m\.controls,\s*([\d.]+)\)", text), ["2.15"],
+                         "Mining's controls block gives way at 2.15, after the row and before the readings list (PG-13)")
 
 
 # ---------------------------------------------------------------- the base color (design/theme/THEME.md)
