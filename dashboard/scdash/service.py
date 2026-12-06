@@ -74,6 +74,7 @@ from . import actions as actionslib
 from . import catalog as cataloglib                          # PLAN T277 stage P2: the catalog
 from . import picks as pickslib                              # PLAN T277 stage P1: the user's picks
 from . import pickgroups                                     # UPDATES stage FW1: the pick groups, the pin
+from . import ledger as ledgerlib                            # UPDATES stage FW5: the ledger
 from .names import LocationNames
 from .pipeline import LogReader
 from .plan import MAX_QUICK, PlanStore, VIEWS as VIEW_NAMES
@@ -386,6 +387,85 @@ def last_seen(folder, current, names, ref, tz=None, linked=None):
         return None, skipped
 
 
+# UPDATES §6.5 (stage FW5): the ledger's walk back over the session summaries. Bounds: at most this
+# many files opened, each read only when it is at most this many bytes; the walk also stops after the
+# first summary that ended more than `ledger.WEEK_S` before now.
+LEDGER_FILES = 200
+LEDGER_BYTES = 1 << 20
+
+
+def _read_ledger_summary(path):
+    """A summary file's parsed JSON value, or None when it is over LEDGER_BYTES."""
+    with open(path, "rb") as f:
+        raw = f.read(LEDGER_BYTES + 1)
+    if len(raw) > LEDGER_BYTES:
+        return None
+    return json.loads(raw.decode("utf-8"))
+
+
+def ledger_walk(folder, current, now, pending=(), linked=None):
+    """The ledger's walk (UPDATES §6.5): (digests, reached_back, skipped, opened), the digests
+    (`ledger.digest`) newest first for `ledger.build`.
+
+    The summaries in `folder` and those in `pending` (summaries the service has queued and not yet
+    written: a write that failed or waits for its retry) are taken together, newest first by
+    `summary_order` (a pending one by the name it will be written under; one without a dated name is
+    the newest). The current session's own (its `session` equal to `current`) is left out, and so is
+    a file of a session a pending summary already gives. Each file is read only when it is at most
+    LEDGER_BYTES; one that is larger, unreadable, not JSON, nested too deep, not a summary
+    `ledger.digest` can read, or behind a link (`linked(path)`; the folder itself too) is skipped and
+    counted in `skipped`. The walk stops after the first summary whose `end` is more than
+    `ledger.WEEK_S` before `now` (`reached_back` true), or once LEDGER_FILES files have been opened
+    (`opened`). Never raises: a fault of its own ends the walk with what it has."""
+    digests, skipped, opened = [], 0, 0
+    try:
+        folder = Path(folder)
+        items, given = [], set()
+        for sm in pending or ():
+            if not isinstance(sm, dict) or (sm.get("ended") or {}).get("how") == "running":
+                continue
+            sid = sm.get("session")
+            if not sid or sid == current:
+                continue
+            name = summary_name(sm)
+            items.append((name[:20] if re.match(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T", name) else "~", None, sm))
+            given.add(sid)
+        if linked is None or not linked(folder):
+            try:
+                names = [n for n in os.listdir(folder) if n.endswith(".json")]
+            except OSError:
+                names = []
+            items.extend((summary_order(folder, n), n, None) for n in names)
+        items.sort(key=lambda x: x[0], reverse=True)
+        for _, name, sm in items:
+            if name is not None:
+                if opened >= LEDGER_FILES:
+                    break
+                opened += 1
+                path = folder / name
+                try:
+                    sm = None if (linked is not None and linked(path)) else _read_ledger_summary(path)
+                except (OSError, ValueError, RecursionError):     # not JSON, not UTF-8, nested too deep
+                    sm = None
+                d = ledgerlib.digest(sm) if sm is not None else None
+                if d is None:
+                    skipped += 1
+                    continue
+                if d["session"] is not None and (d["session"] == current or d["session"] in given):
+                    continue
+            else:
+                d = ledgerlib.digest(sm)
+                if d is None:
+                    continue
+            digests.append(d)
+            end = parse_time(d["end"])
+            if end is not None and now - end > ledgerlib.WEEK_S:
+                return digests, True, skipped, opened
+        return digests, False, skipped, opened
+    except Exception:                                  # noqa: BLE001 - the ledger never stops the service
+        return digests, False, skipped, opened
+
+
 def valid_run(obj):
     return (isinstance(obj, dict) and isinstance(obj.get("pid"), int) and isinstance(obj.get("port"), int)
             and isinstance(obj.get("started"), str) and isinstance(obj.get("token"), str))
@@ -645,10 +725,18 @@ class ReplayFeeder(threading.Thread):
 #   ("picks_group", {"group", "value"})           a pick group set whole (UPDATES §5.2, stage FW1)
 #   ("picks_group_show", plan key or None)        what picked goods are shown over (goods' `over`)
 #   ("picks_pin", record or None)                 the pinned contract, or none (cleared, dropped)
+#   ("tracker_dismiss", mission id)               a carried contract dismissed (UPDATES §6.5, stage FW5)
+#   ("tracker_prune", [mission ids])              the dismissed ids kept: only those still carried rows
 
 def _picks_of(out):
     p = out.get("picks")
     return dict(p) if isinstance(p, dict) else pickslib.empty()
+
+
+def _dismissed_of(out):
+    t = out.get("tracker")
+    ids = t.get("dismissed") if isinstance(t, dict) else None
+    return [x for x in ids if isinstance(x, str)] if isinstance(ids, list) else []
 
 
 def apply_user_op(user, op):
@@ -687,7 +775,52 @@ def apply_user_op(user, op):
         else:
             p["pin"] = value
         out["picks"] = p
+    elif kind == "tracker_dismiss":
+        ids = [x for x in _dismissed_of(out) if x != value] + [value]
+        out["tracker"] = {"dismissed": ids[-ledgerlib.MAX_DISMISSED:]}     # past 30 the oldest goes first
+    elif kind == "tracker_prune":
+        keep = set(value)
+        out["tracker"] = {"dismissed": [x for x in _dismissed_of(out) if x in keep]}
     return out
+
+
+TRACKER_TAIL = 4 * ledgerlib.MAX_DISMISSED          # entries of tracker.dismissed looked at, from its end
+
+
+def tracker_from_file(raw):
+    """The user block's `tracker` (UPDATES §6.5, ruling U17) as the service keeps it, from what
+    state.json held there (any JSON value), and a list of what was left out: {"dismissed": [mission
+    id, ...]}, each id as `ledger.mission_key` takes it (a text of at most 40 characters in a mission
+    id's shape), each once, at most 30 (the newest, the list's end, kept). Only the list's last
+    TRACKER_TAIL entries are looked at (a bounded tail, as `plan.clean_user` reads the timers): what
+    comes before them is left out and counted, so a list of any length is read in the same time
+    (review of FW5, F-A: 60,000 ids took 15 s under the lock). None when the value is not an object.
+    Never raises."""
+    if not isinstance(raw, dict):
+        return None, ["a tracker that is not an object"]
+    left_out, ids, seen, bad = [], [], set(), 0
+    given = raw.get("dismissed", [])
+    if not isinstance(given, list):
+        left_out.append("a tracker.dismissed that is not a list")
+        given = []
+    cut = max(0, len(given) - TRACKER_TAIL)
+    for x in given[cut:]:
+        key = ledgerlib.mission_key(x)
+        if key is None or key in seen:
+            bad += 1
+        else:
+            seen.add(key)
+            ids.append(key)
+    if bad:
+        left_out.append("%d dismissed contract id(s) that were not mission ids, or doubled" % bad)
+    over = cut + max(0, len(ids) - ledgerlib.MAX_DISMISSED)
+    if over:
+        left_out.append("%d dismissed contract id(s) over %d" % (over, ledgerlib.MAX_DISMISSED))
+        ids = ids[-ledgerlib.MAX_DISMISSED:]
+    other = [k for k in raw if k != "dismissed"]
+    if other:
+        left_out.append("%d tracker key(s) it does not know" % len(other))
+    return {"dismissed": ids}, left_out
 
 
 def user_block_from_file(raw):
@@ -702,6 +835,8 @@ def user_block_from_file(raw):
     - `view`: the hand pick as `clean_user` takes it, or none.
     - `picks` (PLAN T277 §4.2): the user's picks as `picks.clean` reads them (shape and bounds; what
       it leaves out is listed); kept when the file held an object there, absent otherwise.
+    - `tracker` (UPDATES §6.5, stage FW5): the dismissed carried contracts as `tracker_from_file`
+      reads them (bounded; what it leaves out is listed); kept when the file held an object there.
     - Any other key is kept for a later stage when its name is a text of at most 64 characters,
       its value nests at most MAX_USER_EXTRA_DEPTH deep, and all such keys together are at most
       MAX_USER_EXTRA_KEYS keys and MAX_USER_EXTRA_BYTES of JSON (findings A and D: a value nested
@@ -726,9 +861,14 @@ def user_block_from_file(raw):
         left_out.extend(why)
         if isinstance(raw.get("picks"), dict):
             out["picks"] = picks
+    if "tracker" in raw:
+        tracker, why = tracker_from_file(raw.get("tracker"))
+        left_out.extend(why)
+        if tracker is not None:
+            out["tracker"] = tracker
     size, extra = 0, 0
     for k, v in raw.items():
-        if k in ("timers", "view", "picks"):
+        if k in ("timers", "view", "picks", "tracker"):
             continue
         why = None
         if not isinstance(k, str) or len(k) > 64:
@@ -1296,11 +1436,18 @@ class Service:
         # PLAN T277 §4.4: what board.build gets as `hints`, part of `_board_inputs()`. Stage PR fills
         # `last_seen` (the place suggestion, `_refresh_last_seen`), stage P2 `catalog_rev`. UPDATES
         # stage FW1 adds `caught_up` (kept current by `_hints`), `catalog_revs` (FW3 fills it) and
-        # `carried_ids` (FW5 fills it; FW5 also adds `carried_for`, absent until then).
+        # `carried_ids` (FW5 fills it). UPDATES stage FW5 adds `ledger` (the ledger, None before the
+        # first walk) and `carried_for` (the session the walk was made for). `carried_for` starts as
+        # False, which no session id is (ids are texts, or None before a log's first line): until a
+        # walk is done for the state's session the pin is neither waiting nor dropped
+        # (`pickgroups.pin_block`). None would match a state whose session id is None.
         self.board_hints = {"last_seen": None, "catalog_rev": None, "caught_up": False,
                             "catalog_revs": {"contracts": None, "goods": None, "blueprints": None},
-                            "carried_ids": []}
+                            "carried_ids": [], "ledger": None, "carried_for": False}
         self._hint_session = _NOT_LOOKED          # the session `last_seen` was worked out for
+        self._ledger_session = _NOT_LOOKED        # stage FW5: the session the ledger's walk was last started for
+        self._ledger_for = False                  # the session of the walk whose digests are kept
+        self._ledger_walked = None                # that walk's (digests, reached_back, skipped)
         # PLAN T277 §4.4 (stage P2): the catalog, built once per run by `_build_catalog`: None before
         # that, then {"bytes", "rev", "error", "took_ms"} (bytes and rev None when it could not be built).
         self.catalog = None
@@ -1633,6 +1780,7 @@ class Service:
         srv.route("POST", "/api/picks/group", self._api_picks_group, CHANGE)   # UPDATES stage FW1
         srv.route("POST", "/api/picks/group/show", self._api_picks_group_show, CHANGE)
         srv.route("POST", "/api/picks/pin", self._api_picks_pin, CHANGE)
+        srv.route("POST", "/api/contracts/dismiss", self._api_contracts_dismiss, CHANGE)    # UPDATES stage FW5
         srv.route("GET", "/rig/actions.json", self._rig_actions, READ)   # from the data folder (ACTIONS.md §5.6)
         srv.route("GET", "/api/catalog", self._api_catalog, READ)        # PLAN T277 stage P2: built once per run
         if self.terminal is not None:                  # stage 4b-B (dashboard/STATE.md, "The terminal")
@@ -1894,6 +2042,30 @@ class Service:
             if not pickgroups.is_active(pickgroups.contract_of(state, mission)):
                 return 400, {"error": SURROGATES.sub("", "no such contract held: %s" % pickslib.error_name(mission))}
             self._change_user(("picks_pin", pickgroups.pin_record(state, mission, now)))
+            return 200, {"ok": True}
+        return self._locked_change(do)
+
+    def _api_contracts_dismiss(self, req):
+        """UPDATES §5.8, §6.5 (stage FW5): {"mission": "<mission id>"} takes a carried contract out of
+        the tracker: 400 "no such carried contract" unless the id is a carried row now (the ledger's
+        rows less those the current state holds, `ledger.carried_now`); else the operation
+        ("tracker_dismiss", id) and the ledger's hints worked out again (`_work_ledger`), so the next
+        message has it. 503 while catching up on a large log, as `/api/picks/pin`: the state is half
+        read. A refusal changes nothing."""
+        try:
+            mission = body_fields(req.json, ("mission",))["mission"]
+        except BadRequest as e:
+            return 400, {"error": SURROGATES.sub("", str(e))}
+
+        def do(now):
+            if self._busy_since is not None:
+                return 503, {"error": "still reading the log: try again in a moment"}
+            key = ledgerlib.mission_key(mission)
+            rows = ledgerlib.carried_now(self.board_hints.get("ledger"), self.reader.state)
+            if key is None or key not in {r.get("id") for r in rows}:
+                return 400, {"error": "no such carried contract"}
+            self._change_user(("tracker_dismiss", key))
+            self._work_ledger(now)
             return 200, {"ok": True}
         return self._locked_change(do)
 
@@ -3563,13 +3735,19 @@ class Service:
             if self._last_read_due:
                 self._read_last_log()
             self._flush_summaries()
-            if not running:
-                # The last log is read whole: the first read is done before the board is built,
-                # so its hint `caught_up` (stage FW1) is true at that build (T344 finish). The lock
-                # is held: no change is taken in between.
+            seq = self._take_pending_save() if running else None
+        if not running:
+            # The last log is read whole. UPDATES stage FW5: the ledger's walk for its session runs
+            # now, outside the lock, so the first board is built with the ledger's hints (a stored
+            # pin is judged against the carried rows, not against none). Changes are refused (503)
+            # until the first read is marked done below, so none is taken in between. The first read
+            # is done before the board is built, so its hint `caught_up` (stage FW1) is true at that
+            # build (T344 finish).
+            self._refresh_ledger()
+            with self._lock:
                 self._first_read_done = True
                 self._after_read(self.clock.now(), write=False)
-            seq = self._take_pending_save()
+                seq = self._take_pending_save()
         if seq:
             self._write_snapshot(seq)
         self._refresh_last_seen()                      # PLAN T277 §4.3: the loop's first turn sends it
@@ -3638,6 +3816,7 @@ class Service:
             self._user_version += 1
         self._user_ops = []
         self._user_loaded = True                         # only now: the file's block is taken
+        self._work_ledger(self.clock.now())             # stage FW5: with the file's dismissed ids
         return True
 
     def _read_data_file(self, path):
@@ -3718,6 +3897,8 @@ class Service:
             self._write_snapshot(seq)
         if self._refresh_last_seen():
             busy = True                                # the next turn at once: it sends the new hint
+        if self._refresh_ledger():
+            busy = True                                # stage FW5: the same for the ledger's hints
         return busy
 
     def _refresh_last_seen(self):
@@ -3738,6 +3919,74 @@ class Service:
         with self._lock:
             changed = self.board_hints.get("last_seen") != hint
             self.board_hints["last_seen"] = hint
+        return changed
+
+    def _refresh_ledger(self):
+        """UPDATES §6.5 (stage FW5): the ledger's walk (`ledger_walk`) at the service's start and at
+        each session start, that is whenever the reader's session is not the one it was last
+        started for, as `_refresh_last_seen`. The walk reads files, so it runs outside the lock, on
+        the loop's own thread (the only one that changes the reader's state or queues summaries);
+        what it found is taken under the lock (`_take_ledger_walk`), which sets the hints `ledger`,
+        `carried_ids` and `carried_for` together. Until then they still name the walk before, so a
+        new session's first boards (built before its walk) neither mark nor drop the pin.
+
+        The session before the new one is in the walk even when its summary is not written yet:
+        the reader queues it (`_queue_summary`) in the read that starts the new session, the turn's
+        `_flush_summaries` writes it before this runs, and a summary still queued (its write failed,
+        or waits for the retry) is handed to the walk from `_pending`. True when a hint changed.
+        Never raises: a fault is logged and the hints are left as they were (the pin then waits on
+        nothing and is not dropped)."""
+        try:
+            sid = self.reader.state.session["id"]
+            if sid == self._ledger_session:
+                return False
+            self._ledger_session = sid
+            with self._lock:
+                pending = [sm for sm, _ in self._pending]
+            walk = ledger_walk(self.paths.sessions, sid, self.clock.now(), pending,
+                               linked=lambda p: self._linked(p, include_self=True))
+            with self._lock:
+                return self._take_ledger_walk(sid, walk)
+        except Exception:                              # noqa: BLE001 - the ledger never stops the service
+            self._error("working out the ledger")
+            return False
+
+    def _take_ledger_walk(self, sid, walk):
+        """Under the lock: keep what the walk for session `sid` read (its digests, whether it
+        reached back 7 days, how many it skipped; one log line for those) and work the hints out."""
+        digests, reached_back, skipped, opened = walk
+        if skipped:
+            self.log.info("the ledger passed over %d session summaries that could not be read", skipped)
+        self._ledger_walked = (digests, reached_back, skipped)
+        self._ledger_for = sid
+        return self._work_ledger(self.clock.now())
+
+    def _dismissed_ids(self):
+        t = self.user_data.get("tracker") if isinstance(self.user_data, dict) else None
+        ids = t.get("dismissed") if isinstance(t, dict) else None
+        return [x for x in ids if ledgerlib.mission_key(x) is not None] if isinstance(ids, list) else []
+
+    def _work_ledger(self, now):
+        """Under the lock: the hints `ledger`, `carried_ids` and `carried_for` worked out from the
+        kept walk (`ledger.build`, pure, no file) with the dismissed ids of the user block. Done after
+        each walk, after a dismiss and once the user block is read. Whenever the carried rows are
+        worked out, a dismissed id that is not a carried row of the newest world summary is taken out
+        of `tracker.dismissed` (the operation ("tracker_prune", kept ids)). True when a hint changed."""
+        if self._ledger_walked is None:
+            return False
+        digests, reached_back, skipped = self._ledger_walked
+        dismissed = self._dismissed_ids()
+        rows = set(ledgerlib.carried_candidates(digests, now, digested=True))
+        keep = [x for x in dismissed if x in rows]
+        t = self.user_data.get("tracker") if isinstance(self.user_data, dict) else None
+        stored = t.get("dismissed") if isinstance(t, dict) else None
+        if isinstance(stored, list) and stored != keep:
+            self._change_user(("tracker_prune", keep))
+        hint = ledgerlib.build(digests, now, keep, reached_back, skipped, digested=True)
+        ids = [r["id"] for r in hint["carried"]["rows"]] if hint["carried"] else []
+        h = self.board_hints
+        changed = (h.get("ledger"), h.get("carried_ids"), h.get("carried_for")) != (hint, ids, self._ledger_for)
+        h.update(ledger=hint, carried_ids=ids, carried_for=self._ledger_for)
         return changed
 
     def _tick(self):

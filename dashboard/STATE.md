@@ -400,6 +400,16 @@ keys: a name of at most 64 characters, an object nested at most 16 deep, at most
 16 KB of JSON together, taken in the file's order; one that fails is left out and counted in the
 same log line. A carried key never reaches the payload.
 
+**The user block's `tracker`** (UPDATES §6.5, stage FW5; ruling U17): `{"dismissed": ["<mission id>",
+...]}`, the carried contracts the user dismissed, oldest first. `service.user_block_from_file` reads
+it with bounds (`tracker_from_file`): an object, else left out; `dismissed` a list, each id as
+`ledger.mission_key` takes it, each once, at most 30 (the list's end kept); only the list's last
+`TRACKER_TAIL` (120) entries are looked at, so a list of any length reads in the same time, and what
+comes before them is counted with the ids over 30; what fails is left out and counted in the load's
+log line; other keys under `tracker` are left out. It changes by the operations
+`("tracker_dismiss", id)` (the route) and `("tracker_prune", [ids])` (the ids still carried rows,
+when the hints are worked out). It is absent until the first dismiss.
+
 **The pick groups in the user block's `picks`** (UPDATES §5.2, stage FW1), beside P1's four keys,
 each an object, absent until the user sets it: `"contracts": {"items": [{"key", "up_to"?}], "at"}`,
 `"goods": {"items": [{"key"}], "at", "over": <plan key or null>}`, `"crafts": {"items": [{"key"}],
@@ -418,15 +428,15 @@ does not know them. Nothing deletes a list but the user;
 the service removes only a dropped pin.
 
 **`hints`**: what the service works out beside the build and hands to `board.build(..., hints=)`:
-`{"last_seen": ..., "catalog_rev": ..., "caught_up": ..., "catalog_revs": ..., "carried_ids": ...}`. It is part of the
+`{"last_seen": ..., "catalog_rev": ..., "caught_up": ..., "catalog_revs": ..., "carried_ids": ..., "ledger": ..., "carried_for": ...}`. It is part of the
 service's rebuild signature (`Service._board_inputs()`), so a changed hint is in the next message
 with no other change. **`caught_up`** (UPDATES stage FW1) is true when the log is not being caught
 up (`_busy_since` none) and was read once; `Service._hints()` sets it each time the signature is
 read and a board is built, so both agree. With no game running, the last log is read whole at
 the start and the first read is marked done before the first board, so that board is caught up
 (a stored pin the log does not hold goes at once). **`catalog_revs`** (`{"contracts", "goods", "blueprints"}`,
-all null until stage FW3 fills them) and **`carried_ids`** (`[]` until stage FW5 fills it; FW5 also
-adds `carried_for`, absent until then) feed the pick groups' block. **`catalog_rev`** (PLAN T277 §4.4, stage P2) is set once, when the catalog is
+all null until stage FW3 fills them), **`carried_ids`** and **`carried_for`** (stage FW5, below)
+feed the pick groups' block. **`catalog_rev`** (PLAN T277 §4.4, stage P2) is set once, when the catalog is
 built at the service's start (`Service._build_catalog`, before the first board), and stays for the
 run; null when it could not be built. **`last_seen`** (PLAN T277 §4.3, stage PR) is worked out by
 `service.last_seen` at the service's start and whenever the reader's session is not the one it was
@@ -443,6 +453,73 @@ time in `text` is the summary's `end` (else the place's own `t`, else none) in t
 summary that cannot be read (too large, not JSON or nested too deep to read, not an object, `places` or `jumps` not a list, a
 last place that is not an object, a file behind a junction) is passed over and counted in one log
 line; the walk never raises.
+
+**The ledger's hints** (UPDATES §6.5, stage FW5): **`ledger`**, **`carried_ids`** and
+**`carried_for`**, set together, and only after a walk. `ledger` is null before the first walk, then
+the object `scdash/ledger.py`'s `build` makes from the earlier sessions' summaries (data, not words:
+stage TR1 words it; no rule reads it, and nothing from it is ever put into the state):
+
+```json
+{"carried": {"session_end": "2026-12-01T20:14:00.000Z",
+             "rows": [{"id": "<mission id>", "title": "Direct Bulk Cargo Haul", "giver": "Covalex Shipping",
+                       "kind": "hauling", "view": "cargo", "internal": "Example_Haul_AToB",
+                       "accepted": "2026-12-01T19:40:00.000Z", "done": 0, "open": 2, "failed": 0}]},
+ "history": {"completed": 14, "failed": 1, "abandoned": 2, "withdrawn": 0,
+             "by_giver": [["Covalex Shipping", 8]], "pay": 61000.0, "at_least": false},
+ "bought": {"commodity": "Titanium", "scu": 64.0, "price": 454400.0, "place": "Example Mining Outpost",
+            "t": "2026-12-01T20:01:00.000Z"},
+ "ships": [{"ship": "Drake Golem", "class": "DRAK_Golem", "event": "seat_left", "place": "Example Station",
+            "t": "2026-11-30T23:05:00.000Z", "state": "seen"}]}
+```
+
+- `carried`: from the newest summary read whose `world_entries` is above 0, when its `end` is less
+  than 72 hours before the walk's clock: its contracts with status `active`, a mission id
+  (`ledger.mission_key`: a text of 1 to 40 characters, no space, control or bidi character, not all
+  zeros) and stage FW4's `objectives` counts, each id once, less the ids in the user block's
+  `tracker.dismissed`; at most 30. Null with no row. A summary from before FW4 gives none.
+- `history`: over every summary read, each contract with status complete, failed, abandoned or
+  withdrawn counted once (by mission id; a row with no id counts each time) when its `ended` (else its
+  summary's `end`) is within 7 days before now; `by_giver` the four givers (`giver_name`, else
+  `giver`) with the most completed, ties A to Z; `pay` the sum of the counted contracts' `reward`
+  figures (finite, not negative), null when none has one; `at_least` false only when the walk passed
+  a summary older than 7 days and skipped none. Null when nothing counts.
+- `bought`: that same newest world summary's `bought`, its place worded (the place's name), or null.
+- `ships`: the user's own ships (`own` true) with a `last`, each once by its newest `last` (by vehicle
+  id), `state` `destroyed` (`vehicle_destroyed`), `retrieved` (`ship_retrieved`) or `seen`; at most 6,
+  the newest first. Never null.
+- Texts are cleaned (`words.clean_text`) and cut (title 120, giver 80, kind and view 40, internal 120,
+  commodity 80, place 120, ship and class 80, event 40); times are written again as ISO 8601 UTC.
+
+`carried_ids` is the carried rows' mission ids. `carried_for` is the session the walk was made for;
+it starts as `false`, which no session id is (ids are texts, or null before a log's first line), and
+is not set to null before a walk: a state whose session id is null would match it. While it names
+another session than the state's, the pin is neither waiting nor dropped (`pickgroups.pin_block`), so
+a new session's first boards, built before its walk, never drop a pin against the earlier walk.
+
+**The walk** (`service.ledger_walk`, called by `Service._refresh_ledger`) runs when `last_seen`'s
+does (the service's start, and whenever the reader's session is not the one it was last started
+for), on the loop's thread outside its lock; the hints are set under it. With no game running the
+walk for the last log's session runs before the first board is built, between the read and the build
+(changes answer 503 until then), so that board judges a stored pin against the carried rows; with
+the game running the first turn builds before its walk. The summaries in `data/sessions/` and those
+the service has queued and not yet written (`Service._pending`: a write that failed or waits for
+its retry) are taken together, newest first by `summary_order`; the session before a new one is
+queued in the very read that starts the new one, so its summary is always in that session's walk. The
+current session's own is left out, and so is a file of a session a queued summary already gives.
+Each file is read only when it is at most `LEDGER_BYTES` (1 MB); one that is larger, not JSON, nested
+too deep, not an object, with a `contracts` or `ships` that is not a list, or behind a junction is
+skipped and counted in one log line ("the ledger passed over N session summaries that could not be
+read"); a row that is not an object, a time that is not one or a title that is a number is left out
+of its summary, never fatal. The walk stops after the first summary whose `end` is more than 7 days
+before now, or once `LEDGER_FILES` (200) files have been opened. What it read is kept as small digests
+(`ledger.digest`), so the hints are worked out again under the lock, without reading a file or
+cleaning a row again (`build(..., digested=True)`), after a dismiss and once the user block is read (`Service._work_ledger`, with the clock then). Whenever they
+are worked out, a dismissed id that is not a carried row of the newest world summary is taken out of
+`tracker.dismissed`. For stage TR1, `ledger.carried_now(ledger, state)` (the rows less those whose
+mission id the current state holds, active or ended) and `ledger.history_now(ledger, state, now)`
+(the history with the current session's own ended contracts added by the same rule; `at_least`
+kept, true when the ledger has no history; the state's givers are merged into the ledger's four, so a
+fifth giver the hint left out can be missed).
 
 ### `plan`
 
@@ -1383,6 +1460,7 @@ object names a key twice, at any depth (400 `a field is named twice`; stage FW1)
 | `POST /api/picks/group` | `{"group": "contracts" or "goods" or "crafts", "items": [{"key": "<key>"}, ...]}`; a `contracts` entry may also have `"up_to": "<tier>"` (or null); nothing else | `{"ok": true, "view": {...}}` (UPDATES §5.8, stage FW1). Sets that group's whole list (`[]` clears it) in the table's own spelling (`"titanium"` is stored as `"Titanium"`), stamps `at`, and for goods sets the group's `over` to the current plan key. Refusals in this order: the body's fields; 400 `no such group: <name>`; `items must be a list of at most <6, 6 or 4>`; `each entry of items must be {"key": <key>}` (contracts: `... or {"key": <key>, "up_to": <tier>}`); **409** `the <brief, price or blueprint> table is missing: nothing to pick from`; 400 `<key> is listed twice` (as `names.norm()` compares, or two keys that are one table key); `no such <contract family, commodity or blueprint>: <key>`; `no such tier for <key>: <word>` (not one of the seven tiers, or one the family's `tiers` lacks). Each key in an error is cut to 40 characters, control and bidi characters out. |
 | `POST /api/picks/group/show` | `{"group": "goods", "show": "picks" or "plan"}` | `{"ok": true, "view": {...}}`. For goods what `POST /api/picks/show` does for the ores: `"picks"` sets the goods group's `over` to the current plan key, `"plan"` to null; the goods are kept either way. 400 `no such group: <name>` (any group but goods); `show must be one of: picks, plan`. |
 | `POST /api/picks/pin` | `{"mission": "<mission id>"}` or `{"mission": null}` | `{"ok": true, "view": {...}}`. Pins a contract whose status is active in the state (stored as `{"mission", "at", "at_event"}`), or clears the pin (the key then absent). 400 `no such contract held: <id>` (cut and cleaned as above; any id not active in the state, or not a text of 1 to 120 characters without control or bidi characters). **503** `still reading the log: pick again in a moment` while catching up on a large log, as `/api/view`. |
+| `POST /api/contracts/dismiss` | `{"mission": "<mission id>"}`, nothing else | `{"ok": true, "view": {...}}` (UPDATES §5.8, §6.5, stage FW5). Takes a carried contract out of the tracker: adds the id to the user block's `tracker.dismissed` (moved to the end when it is there; past 30 the oldest goes) and works the ledger's hints out again, so the next message has it. 400 `no such carried contract` unless the id is a carried row now (`ledger.carried_now`: a row of the hint the state does not hold); 503 `still reading the log: try again in a moment` while a large log is caught up. A refusal leaves the user block and `state.json` as they were. |
 | `POST /api/shutdown` | `{"reason": "<text>"}` (optional) | `{"ok": true, "pid"}`; the service stops. For the commands, not the page. |
 
 **The changing routes above (the pick routes too) can also answer 503**, each as `{"error": "<reason>"}`, and each means
