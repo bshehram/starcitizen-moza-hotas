@@ -14,7 +14,9 @@ Writes these files next to this script:
                     yield bonus by station and ore (player-reported, from refineries.hand.json)
   controls.json     the controls strip per operator mode, worded from tools/regen_cards.py
   ships.json        every vehicle class as the log prints it -> name, maker, crew, career, role,
-                    cargo grid in SCU; plus `fleet` (the player's ships and their job, ships.hand.json)
+                    cargo grid in SCU, the pilot seat's operator modes, the stock `fit` (guns in no turret,
+                    missile racks, shields, from the default loadout; absent where it does not walk); plus
+                    `fleet` (the player's ships and their job, ships.hand.json)
   contracts.json    every released contract by its internal name -> mission type, kind, view, on foot
                     or in a ship, giver, title; per generator; titles; the fallback rules
   shops.json        every shop name a purchase or sale line prints -> kind, display name, place(s)
@@ -34,6 +36,9 @@ Writes these files next to this script:
                     words from briefs.hand.json, which also holds the counts this build must give (`expect`): on
                     that build a run that gives other counts writes nothing and fails. A figure the record lacks
                     is null, never 0. `_meta.lookup` says how each part is keyed
+  law.json          every crime the game defines, by the name a "Crime Committed" notice prints -> felony,
+                    fine multiplier, lifetime in hours (records sharing a name kept in `same_name`); every
+                    jurisdiction, by its name -> the crimes it enforces, its parent. No hand file
 
 and one into dashboard/data/reference/ (git-ignored, see PRICES_WHY):
 
@@ -113,10 +118,10 @@ SYSTEM_ROOTS = ('Data\\ObjectContainers\\PU\\system\\stanton\\stantonsystem.socp
                 'Data\\ObjectContainers\\PU\\system\\pyro\\pyrosystem.socpak',
                 'Data\\ObjectContainers\\PU\\system\\nyx\\nyxsystem.socpak')
 OUTPUTS = ('locations', 'resources', 'ores', 'salvage', 'refineries', 'controls', 'ships', 'contracts', 'shops',
-           'briefs', 'prices')
+           'briefs', 'law', 'prices')
 MAIN_MAP = {'locations': 'locations', 'resources': 'resources', 'ores': 'ores', 'salvage': 'pieces',
             'refineries': 'stations', 'controls': 'modes', 'ships': 'ships', 'contracts': 'contracts', 'shops': 'shops',
-            'briefs': 'contracts', 'prices': 'commodities'}
+            'briefs': 'contracts', 'law': 'infractions', 'prices': 'commodities'}
 SOURCES = {
     'game': 'Read from the installed game files for this build: Data\\Game2.dcb records, '
             'Data\\Localization\\english\\global.ini, and the solar-system object containers (.socpak) '
@@ -1736,6 +1741,155 @@ def seat_operator_modes(dc, entries, by_short, ops, masters):
             'by_master': {'SCM': second['SCM'], 'NAV': second['NAV']}}
 
 
+# A ship's stock fit (dashboard/UPDATES.md section 7.1 `ship.fit`, stage FW2d; the walk was read by hand on four
+# ships first). The vehicle's default loadout (SEntityComponentDefaultLoadoutParams.loadout, an
+# SItemPortLoadoutManualParams) lists one item per port as `entries` of {itemPortName, entityClassName,
+# entityClassReference, loadout: {entries}}, nested. On the Origin M80 a gimbal mount (Mount_Gimbal_S5_Orig_m80: its
+# record's SAttachableComponentParams.AttachDef has Type Turret, SubType GunTurret) holds the gun
+# (KLWE_LaserRepeater_S5: WeaponGun, Gun, Size 5); a missile rack (MRCK_S04_BEHR_Dual_S03: MissileLauncher,
+# MissileRack, Size 4) holds its missiles; a shield generator (SHLD_BEHR_S02_5MA: Shield, Size 2) has a port of its
+# own. On the Anvil Liberator the guns sit on the same gimbal mounts inside turrets, remote
+# (ANVL_Liberator_SCItem_Remote_Turret: Turret, TopTurret) and manned (ANVL_Liberator_Turret_Top: TurretBase,
+# MannedTurret) [game]. Each item's kind and size is its own record's AttachDef (Type, SubType, Size). SubType
+# GunTurret is carried by gimbal mounts and by turrets alike (AEGS_Javelin_SCItem_Turret_Large), so it does not tell
+# them apart. What does: a manned turret's record has a seat (SCItemSeatParams), a remote one's an interaction link
+# (SInteractionLinkParams, beside its "Activate Remote Camera" interaction), and no mount that holds a gun in any
+# vehicle's loadout has either [game: every turret-type class in the default loadouts of the 1,099 vehicle classes,
+# build 4.10.201.48085]. Who fires a gun in no turret is not in the readable records (the vehicle definitions are
+# encrypted in this build): it is taken as the pilot's [verify]. The walk reads only what the ship's own loadout
+# lists: an item it lists with nothing under it, whose record's own default loadout holds a gun, rack or shield
+# that would count, stops the walk ('own loadout'): whether the game fills that port from the item's own default
+# is not in the records [verify]. Two more kinds sit in some loadouts: a door gun (WeaponMount_Gun_S1_ANVL_Asgard_Door_
+# Right: WeaponMount, WeaponControl, with an interaction link) is a crew weapon like a turret, and a vehicle carried
+# in the loadout (the Constellation's KRIG_P52_Merlin, the Ironclad's DRAK_Command_Module: Type NOITEM_Vehicle) is a
+# ship of its own, so nothing under it counts [game].
+FIT_TURRET_TYPES = ('Turret', 'TurretBase', 'UtilityTurret', 'WeaponMount')
+FIT_VEHICLE = 'NOITEM_Vehicle'                    # an item that is a vehicle of its own: it and all under it skipped
+FIT_TURRET_SIGNS = ('SCItemSeatParams', 'SInteractionLinkParams')     # a seat (manned) or an interaction link (remote)
+FIT_LOADOUT = 'SItemPortLoadoutManualParams'      # the loadout kind the walk reads; an XML one lives outside Game2.dcb
+FIT_KINDS = {('WeaponGun', 'Gun'): 'guns', ('MissileLauncher', 'MissileRack'): 'racks'}     # counted in no turret
+FIT_SHIELD = 'Shield'                             # counted wherever it sits
+FIT_DEPTH = 40                                    # a record read for the walk this deep; an entry cut short stops it
+FIT_WHY = {
+    'no loadout': 'the class has no default loadout',
+    'xml loadout': 'the loadout (or a part of it) is an SItemPortLoadoutXMLParams: its entries are not in Game2.dcb',
+    'unresolved item': 'an item the loadout names has no record in Game2.dcb',
+    'own loadout': "an item listed with nothing under it whose own default loadout holds a gun, rack or shield",
+    'too deep': 'the loadout nests deeper than the walk reads',
+}
+
+
+class NoFit(Exception):
+    """The default loadout does not walk; the message is a key of FIT_WHY."""
+
+
+def fit_of(entries, item_of):
+    """A ship's stock fit from its default loadout's top-level `entries` (the comment above FIT_TURRET_TYPES):
+    {'guns', 'racks', 'shields'}, each a list of {'size', 'n'}, the largest size first, [] for none. A size is the
+    record's whole Size from 0 up (the ground vehicles' S00 shield generators, SHLD_SECO_S00_PIN_SCItem and
+    SHLD_BASL_S00_Castra_SCItem, have Size 0 [game]); a counted item whose record gives none is no entry. Raises
+    NoFit when the loadout does not walk.
+
+    item_of(entry) answers None for a port with no item named, False for an item named that has no record, else
+    (Type, SubType, Size, is a turret, own) with own True when the item's own default loadout holds a counted item."""
+    found = {'guns': {}, 'racks': {}, 'shields': {}}
+
+    def walk(es, in_turret):
+        for e in es or []:
+            if not e:
+                continue
+            if 'itemPortName' not in e:
+                raise NoFit('too deep')
+            sub = e.get('loadout') or {}
+            if sub.get('_type') not in (None, FIT_LOADOUT):
+                raise NoFit('xml loadout')
+            kids = [x for x in sub.get('entries') or [] if x]
+            it = item_of(e)
+            if it is None:
+                if kids:
+                    raise NoFit('unresolved item')
+                continue
+            if it is False:
+                raise NoFit('unresolved item')
+            typ, subtype, size, turret, own = it
+            if typ == FIT_VEHICLE:
+                continue
+            turret = in_turret or turret
+            kind = 'shields' if typ == FIT_SHIELD else None if turret else FIT_KINDS.get((typ, subtype))
+            if kind and isinstance(size, int) and not isinstance(size, bool) and size >= 0:
+                found[kind][size] = found[kind].get(size, 0) + 1
+            if not kids and own and not turret:
+                raise NoFit('own loadout')
+            walk(kids, turret)
+
+    walk(entries, False)
+    return {k: [{'size': s, 'n': n} for s, n in sorted(c.items(), reverse=True)] for k, c in found.items()}
+
+
+class FitReader:
+    """`fit_of` over Game2.dcb: the items of a loadout by their records, each read once; `why` counts the classes
+    whose loadout does not walk, by FIT_WHY's key."""
+
+    def __init__(self, dc, by_short):
+        self.dc, self.by_short = dc, by_short
+        self.items = {}
+        self.why = defaultdict(int)
+
+    def _record(self, e):
+        ref, nm = e.get('entityClassReference'), e.get('entityClassName')
+        if not ref and not nm:
+            return None
+        return self.dc.by_name.get(ref or '') or self.by_short.get((nm or '').lower()) or False
+
+    def item(self, e):
+        rec = self._record(e)
+        if not rec:
+            return rec
+        name = rec['name']
+        if name not in self.items:
+            self.items[name] = None                     # in progress: an item that holds itself counts nothing more
+            d = self.dc.record(rec, 3)
+            ad = (_comp(d, 'SAttachableComponentParams') or {}).get('AttachDef') or {}
+            typ = ad.get('Type')
+            turret = typ in FIT_TURRET_TYPES and any(_comp(d, s) for s in FIT_TURRET_SIGNS)
+            own = False
+            lo = _comp(d, 'SEntityComponentDefaultLoadoutParams')
+            if ((lo or {}).get('loadout') or {}).get('entries'):
+                deep = _comp(self.dc.record(rec, FIT_DEPTH), 'SEntityComponentDefaultLoadoutParams')
+                own = self._holds(((deep or {}).get('loadout') or {}).get('entries'))
+            self.items[name] = (typ, ad.get('SubType'), ad.get('Size'), turret, own)
+        it = self.items[name]
+        return it if it is not None else (None, None, None, False, False)
+
+    def _holds(self, entries):
+        """True when an item counted by fit_of sits anywhere in these entries (a turret's guns and racks too)."""
+        for e in entries or []:
+            if not e:
+                continue
+            it = self.item(e)
+            if it and it[0] == FIT_VEHICLE:
+                continue
+            if it and (it[0] == FIT_SHIELD or (it[0], it[1]) in FIT_KINDS or it[4]):
+                return True
+            if self._holds((e.get('loadout') or {}).get('entries')):
+                return True
+        return False
+
+    def fit(self, lo_component):
+        """The fit of a vehicle from its SEntityComponentDefaultLoadoutParams read FIT_DEPTH deep, or None (counted
+        in `why`)."""
+        lo = (lo_component or {}).get('loadout') or {}
+        try:
+            if not lo_component or not lo:
+                raise NoFit('no loadout')
+            if lo.get('_type') != FIT_LOADOUT:
+                raise NoFit('xml loadout')
+            return fit_of(lo.get('entries'), self.item)
+        except NoFit as x:
+            self.why[str(x)] += 1
+            return None
+
+
 def build_ships(game):
     """Every vehicle entity class: name, maker, cargo grid (SCU), crew, the game's career and role.
 
@@ -1799,6 +1953,7 @@ def build_ships(game):
     for r in dc.records:
         if r['struct'] == 'EntityClassDefinition':
             by_short.setdefault(short_record(r['name']).lower(), r)
+    fits = FitReader(dc, by_short)
     for r in dc.records:
         if r['struct'] != 'EntityClassDefinition':
             continue
@@ -1842,8 +1997,12 @@ def build_ships(game):
                 e['operator_modes'] = om
         if SHIP_NPC_RE.search(code):
             e['variant'] = 'npc or special'
+        fit = fits.fit(_comp(dc.record(r, FIT_DEPTH), 'SEntityComponentDefaultLoadoutParams'))
+        if fit is not None:
+            e['fit'] = fit
         e['src'] = 'game'
         out[code] = e
+    build_ships.fit_why = dict(sorted(fits.why.items(), key=lambda kv: (-kv[1], kv[0])))
     return out
 
 
@@ -1888,6 +2047,99 @@ def assemble_ships(ships, hand):
     if missing:
         sys.exit('ships.hand.json names fleet classes this build does not have: %s' % ', '.join(missing))
     return sort_map(ships), fleet
+
+
+# The law table (dashboard/UPDATES.md section 5.3.10, stage FW2d). InfractionDefinition records (43 in 4.10.3, under
+# libs/foundry/records/lawsystem/infractiondefinitions/) give a crime's `name` (an @Infractions_Name_nnn text, the
+# name a "Crime Committed: %ls" notice prints, hud_law_CrimeCommitted) and its `defaultParameters`: `isFelony` (1,
+# 0, or -1 for not set), `escalatedPaymentFineMultiplier` (the fine multiplier) and `lifetime` (read as hours: 168
+# on most crimes, a week), -1 where not set. Jurisdiction records (13) give a `name` (the name "Entered %ls
+# Jurisdiction" prints, hud_law_EnteredJurisdiction, by inference: no such notice has been seen in a log), their
+# own `infractions` (each a definition with parameterOverrides), a `parentJurisdiction` and
+# `respectsParentJurisdictionLaws` [game]. Two crimes can share a name ("Trespassing (Second Degree)" is three
+# records in 4.10.3): the entry keeps each record in `same_name`, and a figure the records disagree on is null.
+LAW_FELONY = {1: True, 0: False}                  # isFelony; -1 (not set) and anything else: null
+
+
+def law_figure(v):
+    """A fine multiplier or a lifetime as the record gives it: a finite number from 0 up, else None (-1 is
+    'not set')."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or v in (float('inf'), float('-inf')) \
+            or v < 0:
+        return None
+    return r3(v)
+
+
+def law_merge(name, rows, figures):
+    """One entry from the records sharing an English name: each figure where they agree, else null; `record` the
+    one record, or null with every record in `same_name` (sorted by record)."""
+    rows = sorted(rows, key=lambda x: x['record'])
+    e = {'name': name}
+    for k in figures:
+        vals = {json.dumps(x[k], sort_keys=True) for x in rows}
+        e[k] = rows[0][k] if len(vals) == 1 else None
+    e['record'] = rows[0]['record'] if len(rows) == 1 else None
+    if len(rows) > 1:
+        e['same_name'] = rows
+    e['src'] = 'game'
+    return e
+
+
+def build_law(game):
+    """law.json's two maps and its counts: `infractions` keyed by the crime's English name, `jurisdictions` by the
+    jurisdiction's (the comment above LAW_FELONY)."""
+    dc = game.dc
+    by_name, name_of, counts = defaultdict(list), {}, defaultdict(int)
+    for r in dc.records:
+        if r['struct'] != 'InfractionDefinition':
+            continue
+        counts['records'] += 1
+        d = dc.record(r, 3) or {}
+        name = game.label(d.get('name'))
+        if not valid_name(name):
+            counts['no_name'] += 1
+            continue
+        p = d.get('defaultParameters') or {}
+        fel = p.get('isFelony')
+        row = {'record': short_record(r['name']),
+               'felony': LAW_FELONY.get(fel) if isinstance(fel, int) and not isinstance(fel, bool) else None,
+               'fine_x': law_figure(p.get('escalatedPaymentFineMultiplier')), 'hours': law_figure(p.get('lifetime'))}
+        counts['felony_unset'] += row['felony'] is None
+        by_name[name].append(row)
+        name_of[r['name']] = name
+    infractions = sort_map({n: law_merge(n, rows, ('felony', 'fine_x', 'hours')) for n, rows in by_name.items()})
+    jur_rows, parents = defaultdict(list), {}
+    for r in dc.records:
+        if r['struct'] != 'Jurisdiction':
+            continue
+        counts['jurisdiction_records'] += 1
+        d = dc.record(r, 3) or {}
+        name = game.label(d.get('name'))
+        if not valid_name(name):
+            counts['jurisdiction_no_name'] += 1
+            continue
+        enforces = set()
+        for i in d.get('infractions') or []:
+            n = name_of.get((i or {}).get('definition') or '')
+            if n is None:
+                counts['enforced_unnamed'] += 1
+            else:
+                enforces.add(n)
+        parents[r['name']] = name
+        jur_rows[name].append({'record': short_record(r['name']), 'enforces': sorted(enforces, key=str.casefold),
+                               'parent': d.get('parentJurisdiction') or None,
+                               'respects_parent': d.get('respectsParentJurisdictionLaws') is True})
+    for rows in jur_rows.values():
+        for row in rows:
+            row['parent'] = parents.get(row['parent']) if row['parent'] else None
+    jurisdictions = sort_map({n: law_merge(n, rows, ('enforces', 'parent', 'respects_parent'))
+                              for n, rows in jur_rows.items()})
+    counts = {'infractions': len(infractions), 'records': counts['records'], 'no_name': counts['no_name'],
+              'same_name': sum(1 for e in infractions.values() if 'same_name' in e),
+              'felony_unset': counts['felony_unset'], 'jurisdictions': len(jurisdictions),
+              'jurisdiction_records': counts['jurisdiction_records'],
+              'jurisdiction_no_name': counts['jurisdiction_no_name'], 'enforced_unnamed': counts['enforced_unnamed']}
+    return infractions, jurisdictions, counts
 
 
 FLEET_JOBS = {'mining', 'salvage', 'cargo', 'combat', None}
@@ -4447,13 +4699,47 @@ def main(argv=None):
                   'cells; `cargo_how` says where it came from (see `cargo_how_means`); null when the records do '
                   'not settle it. `variant` marks NPC, template and tutorial classes. `fleet` (from '
                   'ships.hand.json, src user) is the player\'s fleet: `job` is the one activity view a ship '
-                  'stands for (mining, salvage, cargo, combat) or null for a ship with no single job.',
+                  'stands for (mining, salvage, cargo, combat) or null for a ship with no single job. `fit` is the '
+                  'class\'s stock guns, missile racks and shield generators, read from its default loadout in the '
+                  'game\'s records (not what is fitted on a ship now, which is not known): `guns`, `racks` and '
+                  '`shields`, each a list of {size, n}, the largest size first, [] for none; `guns` are the '
+                  'WeaponGun items of SubType Gun in no turret, manned (the turret\'s record has a seat) or remote '
+                  '(it has an interaction link), taken as the pilot\'s [verify]; `racks` the missile racks in no '
+                  'turret, by the rack\'s own size; `shields` every shield generator. Rocket pods, bomb racks and '
+                  'mining and salvage tools are in none of them. A row without `fit` has a loadout the walk cannot '
+                  'read: an XML loadout, an item with no record, or an item listed with nothing under it whose own '
+                  'default loadout holds a gun, rack or shield.',
         'cargo_how_means': CARGO_HOW,
         'operator_modes_means': OPERATOR_MODES_MEANS,
         'counts': {'ships': len(ships), 'fleet': len(fleet),
                    'operator_modes': sum(1 for v in ships.values() if isinstance(v, dict) and 'operator_modes' in v),
                    'operator_records': len(op_records)}}),
         'fleet': fleet, 'ships': ships, 'operator_records': op_records}
+    print('  ships: %d with a stock fit, %d without (%s)'
+          % (sum(1 for v in ships.values() if isinstance(v, dict) and 'fit' in v),
+             sum(1 for v in ships.values() if isinstance(v, dict) and 'fit' not in v),
+             ', '.join('%s %d' % kv for kv in getattr(build_ships, 'fit_why', {}).items()) or 'none'))
+
+    # ---- the law table (stage FW2d): every crime and jurisdiction the game defines; no hand file
+    infractions, jurisdictions, law_counts = build_law(game)
+    hand_keys['law'] = set()
+    law_doc = {'_meta': meta(game, 'law', {
+        'lookup': 'infractions.<crime> is keyed by the crime\'s English name as the game\'s text has it, the name a '
+                  '"Crime Committed: <name>" notice prints: `felony` from the record\'s isFelony (null where it is not '
+                  'set), `fine_x` its escalatedPaymentFineMultiplier, `hours` its lifetime (read as hours; 168 is a '
+                  'week), each null where the record has none, and `record` the InfractionDefinition. Records that '
+                  'share an English name are one entry with `record` null, each of them in `same_name` '
+                  '({record, felony, fine_x, hours}), and a figure they disagree on null. jurisdictions.<name> is '
+                  'keyed by the name an "Entered <name> Jurisdiction" notice prints (inferred: not seen in a log): '
+                  '`enforces` the crimes its own record lists (sorted), `parent` its parentJurisdiction by name and '
+                  '`respects_parent` its respectsParentJurisdictionLaws, so the crimes of a parent it respects '
+                  'apply too ([verify]); per-jurisdiction parameter overrides are not kept. Every value is the '
+                  'game\'s; no figure is entered by hand.',
+        'generated_by': 'dashboard/reference/build_reference.py (do not edit by hand; this table is all the '
+                        'game\'s and has no hand file)',
+        'counts': law_counts}), 'infractions': infractions, 'jurisdictions': jurisdictions}
+    print('  law: %(infractions)d crimes from %(records)d records (%(same_name)d names shared), '
+          '%(jurisdictions)d jurisdictions' % law_counts)
 
     # ---- contract kinds
     hct = hand['contracts']
@@ -4611,7 +4897,8 @@ def main(argv=None):
         'cards': 'tools/regen_cards.py', 'counts': {'modes': len(ctl_modes)}}), 'modes': ctl_modes}
 
     docs = {'locations': loc_doc, 'resources': res_doc, 'ores': ore_doc, 'salvage': salvage_doc, 'refineries': ref_doc,
-            'controls': ctl_doc, 'ships': ship_doc, 'contracts': con_doc, 'shops': shop_doc, 'briefs': brief_doc}
+            'controls': ctl_doc, 'ships': ship_doc, 'contracts': con_doc, 'shops': shop_doc, 'briefs': brief_doc,
+            'law': law_doc}
     if price_doc is not None:
         docs['prices'] = price_doc
     for name, doc in docs.items():
