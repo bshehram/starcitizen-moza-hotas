@@ -5,14 +5,19 @@ or Chrome started with a fresh profile (a new temporary profile folder) asks Win
 after start-up, whether the account's password is blank, by trying a sign-in with an empty one;
 Windows counts each try as a wrong password and locks the account at 10 in 10 minutes (129 failed
 logons that afternoon, all from the suite's browsers; T345). T347's fix is tools/headless.py, which
-seeds each profile with the answer so the browser asks nothing, and guards every launch (T350). Until
-that fix is proven, no test starts a real browser unless the run asks for it; and in a test process
-no browser starts at all except through the helper.
+seeds each profile with the answer so the browser asks nothing, and guards every launch (T350). The
+fix was proven on 2026-12-05 (stage P of T350), and since then real-browser tests run by default (T350
+R22); in a test process no browser starts at all except through the helper.
 
-The gate. `@real_browser` goes on a test class (or a test) that starts a real browser: it is skipped
-unless the environment variable SCDASH_BROWSER_TESTS is exactly "1", with REASON as the skip's
-reason. On a class that already has `@unittest.skipUnless(find_edge() ...)` it goes under that
-line, so on a PC without Edge the older reason shows. A base class's gate holds for its subclasses.
+The gate. `@real_browser` goes on a test class (or a test) that starts a real browser. It runs when
+the environment variable SCDASH_BROWSER_TESTS is unset, empty or exactly "1" (`enabled()`). Any other
+value ("0", "false", "off", "no", "00", " 1 ", anything) switches real-browser tests off: the test is
+skipped with REASON, which names the variable, and the tripwire below refuses every browser start. On
+a class that already has `@unittest.skipUnless(find_edge() ...)` it goes under that line, so on a PC
+without Edge the older reason shows. A base class's gate holds for its subclasses. When the guard's
+latch is set, or the account's bad-password count is not 0, a gated test does not skip: its browser
+start raises (`headless.GuardTripped`, `headless.GuardUnavailable`) and the test errors, so a run
+cannot pass quietly without its browser tests.
 
 The tripwire. Importing this module wraps these ways of starting a program, which then refuse a
 browser start before any process exists, with the gate on or off: `subprocess` (all of it,
@@ -70,15 +75,14 @@ import sys
 import time
 from pathlib import Path
 
-VAR = "SCDASH_BROWSER_TESTS"                 # "1": real-browser tests run, and there is no tripwire
+VAR = "SCDASH_BROWSER_TESTS"                 # unset, "" or "1": real-browser tests run; any other value: off
 REFUSALS_ENV = "SCDASH_BROWSER_REFUSALS"     # a file every refusal appends a line to (run_parallel's)
 NAMED_ENV = ("SCDASH_EDGE", "CARD_BROWSER")  # paths the test pages and regen_cards.py take a browser from
 HERE = Path(__file__).resolve().parent
 SITE = HERE / "browser_tripwire"             # the folder put on children's PYTHONPATH
 
-REASON = ("a real-browser test, off until T347's fix is in and proven: each test Edge or Chrome tries a "
-          "blank-password Windows sign-in, and on 2026-12-05 those locked the user's account (T345); "
-          "SCDASH_BROWSER_TESTS=1 turns these tests on")
+REASON = ("a real-browser test, switched off: SCDASH_BROWSER_TESTS is set to a value other than empty or 1 "
+          "(unset, empty or 1 runs these tests, T350 R22); a run that switches them off says so in its report")
 
 # File names without ".exe", lower case. Window.find_browser() returns msedge.exe or chrome.exe from
 # App Paths and the install folders, or one of window.ON_PATH from PATH; regen_cards.py and
@@ -111,9 +115,10 @@ class BrowserLaunchRefused(RuntimeError):
 
 
 def enabled(environ=None):
-    """True when real-browser tests are on: SCDASH_BROWSER_TESTS is exactly "1"."""
+    """True when real-browser tests are on: SCDASH_BROWSER_TESTS is unset, empty or exactly "1" (T350
+    R22). Every other value is off, whatever it looks like ("0", "false", "off", "no", "00", " 1 ")."""
     env = os.environ if environ is None else environ
-    return env.get(VAR) == "1"
+    return env.get(VAR, "") in ("", "1")
 
 
 def real_browser(obj):
@@ -302,10 +307,11 @@ def refuse(what, hit):
                 "seeds the profile so the browser tries no blank-password Windows sign-in; those locked the account "
                 "(T345, T347). A stand-in must not carry a browser's name." % (hit, what))
     else:
-        text = ("refused to start a browser (%s, through %s): real-browser tests are off until T347's fix is in and "
-                "proven, because a test browser tries a blank-password Windows sign-in and those locked the account "
-                "(T345). A test that starts a real browser on purpose carries @browser_gate.real_browser; a stand-in "
-                "must not carry a browser's name. SCDASH_BROWSER_TESTS=1 turns real-browser tests on." % (hit, what))
+        text = ("refused to start a browser (%s, through %s): real-browser tests are switched off, because "
+                "SCDASH_BROWSER_TESTS is set to a value other than empty or 1, and then no browser starts from a test "
+                "process (T347, T350). A test that starts a real browser on purpose carries @browser_gate.real_browser; "
+                "a stand-in must not carry a browser's name. Unset SCDASH_BROWSER_TESTS, or set it to 1, to turn "
+                "real-browser tests on; even then a browser starts only through tools/headless.py." % (hit, what))
     try:
         sys.stderr.write("[browser_gate, pid %d] %s\n" % (os.getpid(), text))
         sys.stderr.flush()
@@ -394,10 +400,10 @@ def refusals(path):
 def status():
     """One line for a run's console: whether real-browser tests run, and whether the tripwire is armed."""
     if enabled():
-        return ("[browser tests: ON (%s=1): real browsers start only through tools/headless.py; any other browser "
-                "start from a test process is refused]" % VAR)
-    return ("[browser tests: off (%s is not 1; T347): they skip, and a browser start from any test process is "
-            "refused]" % VAR)
+        return ("[browser tests: ON (%s unset, empty or 1): real browsers start only through tools/headless.py; any "
+                "other browser start from a test process is refused]" % VAR)
+    return ("[browser tests: OFF (%s=%r, switched off: any value but empty or 1): they skip, and a browser start "
+            "from any test process is refused]" % (VAR, os.environ.get(VAR, "")))
 
 
 install()

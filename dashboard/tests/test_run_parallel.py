@@ -413,13 +413,16 @@ class WholeRuns(Case):
         self.assertEqual(sorted(record["files"]), ["test_ok.py"], "the unusable entries are gone from the file")
         self.assertEqual(record["units"], {"test_ok.py": record["files"]["test_ok.py"]})
 
-    @unittest.skipIf(browser_gate.enabled(), "the tripwire is off while SCDASH_BROWSER_TESTS is 1")
     def test_a_browser_start_refused_in_a_child_fails_the_run(self):
         """T347: the unit's test passes, but its child was refused a browser start: the run fails and
-        names it. The same tree without that file passes."""
+        names it. The same tree without that file passes. Both runs have real-browser tests switched
+        off through the variable (T350 R22), so this runs whatever the outer run's setting."""
+        off = mock.patch.dict(os.environ, {browser_gate.VAR: "0"})
+        off.start()
+        self.addCleanup(off.stop)
         root = self.tree(["test_ok.py", "test_swallowed_browser.py"])
         code, text = self.run_to_end(root)
-        self.assertIn("[browser tests: off (SCDASH_BROWSER_TESTS is not 1; T347)", text)
+        self.assertIn("[browser tests: OFF (SCDASH_BROWSER_TESTS='0', switched off: any value but empty or 1)", text)
         self.assertIn("test_swallowed_browser.py", text)
         self.assertIn("OK", text, "unittest itself saw no failure")
         self.assertIn("the run FAILED: 1 browser start refused (T347)", text)

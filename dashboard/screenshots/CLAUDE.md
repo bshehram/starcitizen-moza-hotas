@@ -12,7 +12,7 @@ built in T205 (2026-12-03). The human page is [`README.md`](README.md).
 | `terminal-screen.txt` | The staged Claude panel: an invented exchange with a few ANSI colors (raw ESC bytes). No logo, banner, account line or path, and no `{` (the test reads a `{` as the stand-in's probe line). Lines of 56 columns at most: the landscape panel wraps a longer one mid-word. |
 | `*.png` | The 26 images, named `<id>.png`. |
 
-`capture.py` takes its browser from `../tests/test_page_browser.py` and so carries the tests' browser tripwire (`../tests/browser_gate.py`, T347): it refuses to start Edge unless `SCDASH_BROWSER_TESTS=1`, because each fresh test browser tries a blank-password Windows sign-in, and those locked the user's account on 2026-12-05 (T345).
+`capture.py` takes its browser from `../tests/test_page_browser.py`, so it starts Edge through `../../tools/headless.py`, which seeds the profile so the browser tries no blank-password Windows sign-in and guards the launch (unseeded test browsers locked the user's account on 2026-12-05, T345, T347), and it carries the tests' browser tripwire (`../tests/browser_gate.py`): it refuses to start Edge when `SCDASH_BROWSER_TESTS` is set to any value but empty or `1` (T350).
 
 ## The manifest
 

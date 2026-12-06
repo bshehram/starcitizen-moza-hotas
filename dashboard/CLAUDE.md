@@ -479,12 +479,34 @@ python dashboard/scdash.py timeline --list --since 2026-11-26   # sessions: loca
 **The routine (the user, 2026-11-30):** for a small change, run the test files it touches; the
 whole suite, through `tests/run_parallel.py`, before any stage or fix round goes onto `main`.
 
-**Real-browser tests are off by default (T349, part 1 of T347).** On 2026-12-05 the test browsers
-locked the user's Windows account 13 times: each headless Edge starts with a fresh profile, which
-tries a blank-password Windows sign-in (T345). So every test class that starts a real Edge carries
-`@browser_gate.real_browser` (`tests/browser_gate.py`) and skips unless `SCDASH_BROWSER_TESTS=1`;
-leave it unset until T347's fix is in and proven. The same module's tripwire, armed with the
-gate on or off, wraps `subprocess`, `os.startfile`, `os.system` and the `os.spawn*` / `exec*` calls,
+**Real-browser tests run by default (T350 R22, stage E).** On 2026-12-05 the test browsers locked
+the user's Windows account 13 times: each headless Edge started with a fresh profile, which tried a
+blank-password Windows sign-in (T345). Since T347's fix, every test browser starts through
+`tools/headless.py` (the next paragraph), which prepares the profile so the browser makes no sign-in
+and guards the launch; stage P of T350 proved it on 2026-12-05 (no failed sign-in in any step, the
+check seen answered by the prepared profile in Edge and in Chrome). Every test class that starts a real Edge
+carries `@browser_gate.real_browser` (`tests/browser_gate.py`), which runs it when
+`SCDASH_BROWSER_TESTS` is unset, empty or `1`. **Any other value** (`0`, `false`, `off`, `no`,
+` 1 `, anything) switches them off: the class skips with a reason that names the variable, and the
+tripwire refuses every browser start. A session or crew member that switched them off says in its
+report that the browser tests did not run. With them on:
+
+- **The first browser of a run may wait ten seconds.** A start is the canary (the next paragraph)
+  when there is no proof from the last ten minutes for that browser and that version of the helper;
+  only a canary or `prove` writes one. So in a long run a start waits ten seconds about once every
+  ten minutes.
+- **Nothing starts while the account's bad-password count is not 0.** A count that is not 0 is an
+  earlier failed sign-in that Windows still counts, and it would hide the next one: when the last
+  failure is more than ten minutes old Windows sets the count to 1 again instead of adding, so 1
+  stays 1 [ref: MS-SAMR; verify: not seen here, it needs a failed sign-in; the ten-minute window is
+  seen in `net accounts`, 2026-12-06]. It clears at the user's next good sign-in (locking and unlocking the PC once does it).
+- **A run with the latch set, or with a count that is not 0, fails loudly instead of skipping.**
+  The latch is `%LOCALAPPDATA%\scdash\testbrowser\TRIPPED.json`. Each browser class then errors
+  (`headless.GuardTripped`, `headless.GuardUnavailable`), and a latch at the end fails the run.
+  `python tools/headless.py status` shows the count and the latch, and starts and writes nothing.
+  What a session does then is in `prompts/CLAUDE.md`, "Browser tests and the guard".
+
+**The tripwire.** The same module's tripwire, armed with the gate on or off, wraps `subprocess`, `os.startfile`, `os.system` and the `os.spawn*` / `exec*` calls,
 and they refuse a browser start before a process exists (`BrowserLaunchRefused`, a `RuntimeError`, also said on
 stderr): a program that is a browser (`browser_gate.BROWSERS`: msedge, chrome, chromium, ..., or the
 path in `SCDASH_EDGE` or `CARD_BROWSER`); a launcher (cmd and its `start`, PowerShell, explorer,
@@ -507,7 +529,8 @@ starts), prints whether browser tests are on, and fails the run when the run fol
 `test_browser_gate` fails; a real browser started another way (a module-level helper, `setUpModule`,
 a direct `Popen` of `find_edge()`'s path) is not found by that check, and the tripwire refuses it at
 run time, as an error. A stand-in browser must not carry a browser's name. Capture scripts that use the test pages' `Edge` (`screenshots/capture.py`) import
-`scdash_testlib`, so they refuse too until the variable is 1.
+`scdash_testlib`, so they start their browser through the helper, and refuse to start one while the
+variable switches browser tests off.
 
 **Every test browser starts through `tools/headless.py` (T350, stage S).** `test_page_browser.Edge`
 makes its profile with `headless.new_profile("scdash-edge-")`, starts Edge with `headless.start`
@@ -526,21 +549,31 @@ a person removes it, on the user's word; and a browser started without a proof m
 minutes is the canary: it runs alone under a machine-wide lock for ten seconds, the count read every
 half second, so the first browser class of a run waits ten seconds. `python tools/headless.py status`
 prints the count, the latch, the last count read and the proof, and starts and writes nothing.
-`tools/headless.py prove` is run only by the stage that owns the proof (T350 stage P), never by a
-crew member otherwise. Every test that drives `Edge` or the helper with a stand-in (`EdgeHarness`,
+`tools/headless.py prove` is run only by a task whose brief gives it the proof (T350 stage P did;
+after a latch is removed on the user's word, the first launch is a `prove`), never by a crew member
+otherwise. Every test that drives `Edge` or the helper with a stand-in (`EdgeHarness`,
 `tools/test_gameplan.py`, `tools/test_headless_scan.py`, `test_run_parallel.Guard`) uses a fake account
 read, a temp state folder and no canary hold (R14). `test_headless_browser.py` (a gated browser class)
 asks a real test browser over DevTools whether GPU compositing is off, whether its profile's
 `Local State` holds the seed or an answer the browser wrote back over it (blank false, a real date
 not in the future: the browser's check writes its own value, and that write-back is part of a pass,
-plan T350 §4 and §9), and whether the count stayed put. With browser tests on, `run_parallel.py` prints the
-guard's state before the first unit and the count before and after in its summary; a latch at the end
-fails the run, and its last lines say to stop all browser work, tell the lead and leave the latch.
-Browser tests stay off by default until the helper is proven (T347).
+plan T350 §4 and §9), and whether the count stayed put. With browser tests on (the default), on
+Windows, `run_parallel.py` prints the guard's state before the first unit and the count before and
+after in its summary; a latch at the end fails the run, and its last lines say to stop all browser
+work, tell the lead and leave the latch.
 
-Measured with the gate on its default
-[seen 2026-12-05, T349, the game running]: the whole suite in about 2.6 min at -j 10, 267 tests
-skipped by the gate, no browser process from the run, the account's bad-password counter unchanged.
+Measured with the gate off [seen 2026-12-05, T349, the game running]: the whole suite in about
+2.6 min at -j 10, 267 tests skipped by the gate, no browser process from the run, the account's
+bad-password counter unchanged.
+
+Measured with the gate on, its default since stage E [seen 2026-12-06, the review of stage E, a
+frozen copy of `main` with E's files, the game running]: the whole suite, 3189 tests in 23.1 min at
+-j 10, OK with 15 skips (none by the gate) and 1 expected failure. `test_page_browser.py` ran as one
+unit for 1267.5 s ("66 units (0 split)"): the runner splits a file into classes only when the timing
+record holds a long time for it, and a run with the gate off writes its short time back (9.0 s, seen
+the same morning), so the file is split only after a gate-on run that no gate-off run has followed.
+The account's bad-password count was 0 before, after and in each of 287 reads every 5 s, and no
+latch was written.
 
 `timeline` reads `joysticks.expected` from `dashboard/data/config.json` (it takes no `--data`); a
 refused list is the default, said on stderr so `--json` stays JSON. `timeline` and `replay` find the game's LIVE folder in the order every command uses (T222; one function, `config.live_folder`, since T248): `--live`, else `live` in `dashboard/data/config.json`, else `SCDASH_LIVE`, else the repo's place in the game install. `--live ""` skips config.json's `live`; an empty `live` in config.json counts as unset. A `live` the file holds and `load_settings` refuses, and a config.json that cannot be read, are said on stderr in the words `run` logs (`config: <note>`), once each (`timeline` of a log leaves the unreadable file to its joystick read). A log path given to either wins. Before T222 both skipped config.json (review T219). Also since T222 (review T236 N2): a plain `timeline` reads the joystick list before the LIVE folder (so its notes come first, and before a "LIVE folder unknown"); both "LIVE folder unknown" texts now also name `"live"` in dashboard/data/config.json; and `timeline --list` never reads the joystick list (it never did).

@@ -37,7 +37,7 @@ python dashboard/screenshots/capture.py --session "mining=<session>@<time>" --se
 python dashboard/screenshots/capture.py --install --out <folder>   # copies the checked images here
 ```
 
-While the dashboard's real-browser tests are off, `capture.py` refuses to start its browser unless `SCDASH_BROWSER_TESTS=1` is set: each fresh test browser tries a blank-password Windows sign-in, and on 2026-12-05 those locked the user's account.
+`capture.py` starts its browser the way the dashboard's tests do, with a prepared profile that keeps it from trying a blank-password Windows sign-in (on 2026-12-05 unprepared test browsers locked the user's account). It refuses to start its browser when `SCDASH_BROWSER_TESTS` is set to any value but empty or `1`, the setting that switches the real-browser tests off.
 
 - `<session>` is a piece of a session's name as the game names its logs (the date and the start
   time, for example), or a log's path. `<time>` is the moment to cut that log at, in the log's own

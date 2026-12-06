@@ -20,41 +20,65 @@ from unittest import mock
 import browser_gate as G
 
 TESTS = Path(__file__).resolve().parent
-TRIPWIRE_OFF = "these tests read the refusals of a run with the gate off; SCDASH_BROWSER_TESTS is 1"
+ON = (None, "", "1")                                  # T350 R22: unset, empty or exactly "1" (None: unset)
+OFF = ("0", "false", "off", "no", "00", " 1 ", " 1", "1 ", " ", "true", "yes", "on", "01", "1.0", "\t1")
+
+
+def gate_env(value):
+    """os.environ with SCDASH_BROWSER_TESTS set to `value`, or without it when `value` is None."""
+    env = {k: v for k, v in os.environ.items() if k != G.VAR}
+    if value is not None:
+        env[G.VAR] = value
+    return env
 
 
 class Gate(unittest.TestCase):
     def test_the_decision(self):
-        for env, want in (({}, False), ({G.VAR: "0"}, False), ({G.VAR: ""}, False), ({G.VAR: "true"}, False),
-                          ({G.VAR: " 1"}, False), ({G.VAR: "yes"}, False), ({G.VAR: "1"}, True)):
-            with self.subTest(env=env):
-                self.assertIs(G.enabled(env), want)
+        """Unset, empty or exactly "1" is on; every other value is off, even one that reads as yes."""
+        for value in ON + OFF:
+            env = {} if value is None else {G.VAR: value}
+            with self.subTest(value=value):
+                self.assertIs(G.enabled(env), value in ON)
 
-    def test_the_decorator_skips_unless_one(self):
+    def test_it_reads_this_process_environment_by_default(self):
+        for value in ON + OFF:
+            with self.subTest(value=value), mock.patch.dict(os.environ, gate_env(value), clear=True):
+                self.assertIs(G.enabled(), value in ON)
+
+    def test_the_decorator_runs_unless_switched_off(self):
         def make():
             @G.real_browser
             class Probe(unittest.TestCase):
                 def test_it(self):
                     pass
             return Probe
-        for value in (None, "0", "1"):
-            env = {k: v for k, v in os.environ.items() if k != G.VAR}
-            if value is not None:
-                env[G.VAR] = value
-            with self.subTest(value=value), mock.patch.dict(os.environ, env, clear=True):
+        for value in ON + ("0", "false", "off", " 1 "):
+            with self.subTest(value=value), mock.patch.dict(os.environ, gate_env(value), clear=True):
                 probe = make()
                 result = unittest.TestResult()
                 unittest.defaultTestLoader.loadTestsFromTestCase(probe).run(result)
-                if value == "1":
+                if value in ON:
                     self.assertFalse(getattr(probe, "__unittest_skip__", False))
                     self.assertEqual((result.testsRun, result.skipped), (1, []))
                 else:
                     self.assertTrue(probe.__unittest_skip__)
                     self.assertEqual([why for _, why in result.skipped], [G.REASON])
 
-    def test_the_reason_says_why_and_how(self):
-        for words in ("T347", "blank-password Windows sign-in", "locked", "SCDASH_BROWSER_TESTS=1"):
+    def test_the_reason_names_the_variable_and_the_values_that_run(self):
+        for words in ("switched off", "SCDASH_BROWSER_TESTS", "other than empty or 1", "unset, empty or 1 runs",
+                      "says so in its report"):
             self.assertIn(words, G.REASON)
+        self.assertNotIn("until", G.REASON)
+
+    def test_the_status_line_follows_the_variable(self):
+        for value in ON:
+            with self.subTest(value=value), mock.patch.dict(os.environ, gate_env(value), clear=True):
+                self.assertIn("[browser tests: ON (SCDASH_BROWSER_TESTS unset, empty or 1)", G.status())
+        for value in ("0", "false", " 1 "):
+            with self.subTest(value=value), mock.patch.dict(os.environ, gate_env(value), clear=True):
+                line = G.status()
+                self.assertIn("[browser tests: OFF (SCDASH_BROWSER_TESTS=%r, switched off" % value, line)
+                self.assertIn("they skip", line)
 
     def test_a_base_class_gate_holds_for_its_subclasses(self):
         with mock.patch.dict(os.environ, {G.VAR: "0"}):
@@ -70,17 +94,20 @@ class Gate(unittest.TestCase):
         self.assertEqual([why for _, why in result.skipped], [G.REASON])
 
 
-@unittest.skipIf(G.enabled(), TRIPWIRE_OFF)
 class Tripwire(unittest.TestCase):
+    """The refusals of a run with the gate off. Each test switches the gate off itself, through the
+    variable (so the Python children it starts are off too), and so runs whatever the run's setting."""
+
     def setUp(self):
         d = tempfile.TemporaryDirectory(prefix="scdash-tripwire-")
         self.addCleanup(d.cleanup)
         self.root = Path(d.name)
         self.nowhere = self.root / "nowhere"          # never made: nothing in it can start
         self.log = self.root / "refusals.txt"
-        p = mock.patch.dict(os.environ, {G.REFUSALS_ENV: str(self.log)})
+        p = mock.patch.dict(os.environ, {G.REFUSALS_ENV: str(self.log), G.VAR: "0"})
         p.start()
         self.addCleanup(p.stop)
+        self.assertFalse(G.enabled())
         for k in G.NAMED_ENV:
             if k in os.environ:
                 q = mock.patch.dict(os.environ)
@@ -282,7 +309,8 @@ class FromTheHelper(unittest.TestCase):
     """T350 R19: with the gate on, a browser start is let through only from inside tools/headless.py's
     own launch call, in that thread; with the gate off, never. Every browser here is a path in a folder
     that does not exist, so a start let through ends in FileNotFoundError and nothing runs. The gate is
-    turned on by patching enabled(), never through SCDASH_BROWSER_TESTS. Also T349's review leftovers:
+    turned on and off by patching enabled(), except in test_the_variable_decides_end_to_end, which sets
+    SCDASH_BROWSER_TESTS itself (T350 R22) behind the same folder that does not exist. Also T349's review leftovers:
     a generator command reaches Popen whole, a page in parentheses, batch files, shell=1."""
 
     def setUp(self):
@@ -340,6 +368,29 @@ class FromTheHelper(unittest.TestCase):
         self.quiet_guard()
         with self.gate(False), self.assertRaises(G.BrowserLaunchRefused):
             self.helper.run(self.edge, self.root / "p1", ["--screenshot=x.png"], timeout=5)
+
+    def test_the_variable_decides_end_to_end(self):
+        """T350 R22 through SCDASH_BROWSER_TESTS itself, not a patched enabled(): unset, empty or "1" lets
+        the helper's own start reach the program (here one in a folder that does not exist, so nothing
+        runs) and still refuses a start from outside it; any other value refuses both, naming the
+        variable."""
+        for value in ON:
+            with self.subTest(value=value), mock.patch.dict(os.environ, gate_env(value), clear=True):
+                with mock.patch.object(self.helper, "in_launch", return_value=True), \
+                        self.assertRaises(FileNotFoundError):
+                    subprocess.Popen([self.edge, "--headless=new"])
+                with mock.patch.object(self.helper, "in_launch", return_value=False), \
+                        self.assertRaises(G.BrowserLaunchRefused) as cm:
+                    subprocess.Popen([self.edge, "--headless=new"])
+                self.assertIn("only through tools/headless.py", str(cm.exception))
+        for value in ("0", "false", "off", "no", " 1 "):
+            for inside in (True, False):
+                with self.subTest(value=value, inside=inside), \
+                        mock.patch.dict(os.environ, gate_env(value), clear=True), \
+                        mock.patch.object(self.helper, "in_launch", return_value=inside), \
+                        self.assertRaises(G.BrowserLaunchRefused) as cm:
+                    subprocess.Popen([self.edge, "--headless=new"])
+                self.assertIn("SCDASH_BROWSER_TESTS is set to a value other than empty or 1", str(cm.exception))
 
     def test_the_helpers_own_launches_are_let_through_in_their_thread_only(self):
         import threading

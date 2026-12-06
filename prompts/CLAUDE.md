@@ -219,11 +219,46 @@ role prompts.
   dashboard/tests/run_parallel.py`, before any stage or fix round goes onto `main` (1,913 tests in
   363 s at `-j 8` on 2026-12-01; `../dashboard/CLAUDE.md`, "Running", has the rest). The game plan
   knowledge base's own tests are `python tools/test_gameplan.py`.
-- **No browser tests until T347's proper fix is in and proven** (the user, 2026-12-05: fix first, then re-enable, "it is important that we make sure it looks right on screen"): the dashboard's headless Edge /
-  Chrome tests locked the user's Windows account 13 times that afternoon. Each test browser starts with a
-  fresh profile, and Chromium then checks whether the Windows password is blank by trying a sign-in with an
-  empty one; Windows counts each as a wrong password and locks the account at 10 in 10 minutes, the boot
-  sign-in screen included (129 failed logons, Security log, T345). So no crew member runs a browser test class, a capture script or any headless browser. Skipping is the default since T349: every real-browser test class carries the gate `@browser_gate.real_browser` (`../dashboard/tests/browser_gate.py`) and skips unless `SCDASH_BROWSER_TESTS=1`, which nobody sets until T347's fix is proven; while it is not 1, the tripwire in the same module refuses a browser start through `subprocess`, `os.startfile`, `os.system` or the `os.spawn*` / `exec*` calls, from a test process or a Python process a test starts, before the process exists (a browser program, or a launcher such as `cmd /c start`, explorer or PowerShell aimed at a browser or a web address), and `run_parallel.py` fails a run in which a start was refused. It does not cover ctypes `CreateProcessW` or `_winapi` calls, children started with -I, -E or -S, a Python with a `._pth` file, or children that are not Python (`../dashboard/CLAUDE.md`, "Running").
+- **Browser tests and the guard** (T347, plan T350; the user, 2026-12-05: fix first, then
+  re-enable, "it is important that we make sure it looks right on screen"). On 2026-12-05 the
+  dashboard's headless test browsers locked the user's Windows account 13 times, because Chromium on
+  a fresh profile checks whether the Windows password is blank by trying a sign-in with an empty one
+  (129 failed logons, T345). Since the fix, proven on 2026-12-05 (T350 stage P), browser tests run
+  by default; any value of `SCDASH_BROWSER_TESTS` but empty and `1` switches them off, and a report
+  says when that was used (`../dashboard/CLAUDE.md`, "Running", has the rest).
+  - Every headless browser, in a test, a capture script or a tool, starts through
+    `../tools/headless.py` (or `test_page_browser.Edge`, which does), never through a command line
+    of your own. The helper prepares the profile so the browser tries no sign-in, and starts
+    nothing unless the account's bad-password count is 0.
+  - No older capture or probe script is run as it is: the old ones stop at their first line and say
+    why, and one that is needed again is moved onto the helper first.
+  - In a tree without `../tools/headless.py` (a branch, worktree or copy from before commit
+    `c4b62e1`), nothing that starts a browser is run, the whole suite included: there the suite
+    starts unprepared browsers ten at a time, as on Dec 5 (from before T349's gate, or with
+    `SCDASH_BROWSER_TESTS=1` set).
+  - **If the count is not 0 and there is no latch** (`GuardUnavailable` says so): an earlier failed
+    sign-in is still counted, from whatever source. Nothing is broken and nothing starts. The crew
+    member reports it; the lead tells the user that browser tests wait for their next good sign-in
+    (locking and unlocking the PC once does it), and starts nothing until
+    `python tools/headless.py status` shows 0.
+  - **If the guard fires** (`GuardTripped` anywhere, or the latch
+    `%LOCALAPPDATA%\scdash\testbrowser\TRIPPED.json` exists):
+    1. A crew member stops all browser work, starts nothing again, and reports to its lead with the
+       latch file's text and `python tools/headless.py status`.
+    2. The lead tells the user at once: one failed sign-in was counted (the count is in the latch),
+       which is not a lockout; no test or tool browser will start until they say so.
+    3. The lead opens a task for an Architect with the latch, the browsers' file versions and the
+       last runs' logs. The causes, most likely first: the browser's own cache race, a single
+       failure while the fix works (its sign: one step up, and the test profiles' `Local State`
+       show the browser's own write-back, not the seed, so the seed answered the first check and the
+       browser's cache a later one); the user's own Edge or Chrome, or the dashboard's window,
+       rechecking once, after a Windows password change or on a new profile (ask the user); the
+       user's own mistyped password at that minute (ask the user); a launch outside the helper (a
+       script with its own command line, a tree without the helper); a browser update that changed
+       the check (then the next `prove` fails too).
+    4. Nobody deletes `TRIPPED.json` except on the user's word: after "that was me", or after the
+       cause is found. The first launch afterwards is `python tools/headless.py prove`, which itself
+       needs the count at 0.
 - **While the game runs** (rule retired 2026-12-05, about 10:28 AM, by the user): crew members run
   test suites, mutation runs, browser runs, `Data.p4k` reads and device probes whether or not
   `StarCitizen.exe` is running, and a brief no longer says whether a heavy run is allowed. The user

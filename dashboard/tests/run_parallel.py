@@ -24,7 +24,8 @@ ESTIMATE on the first run. Each unit's output goes to its own log file in the ru
 the next start). The console gets one line per unit as it ends, then the failing units' unittest
 blocks, a total in unittest's own form, the wall time and what the run used.
 
-Real-browser tests skip unless SCDASH_BROWSER_TESTS is "1", and every test process carries the
+Real-browser tests run unless SCDASH_BROWSER_TESTS is set to a value other than empty or "1" (T350
+R22), and every test process carries the
 browser tripwire (browser_gate.py, T347), which with them on lets only tools/headless.py's own
 starts through; each start it refuses, in any process of the run, is a line in the run folder's
 browser-refusals.txt, which fails the run. With them on, on Windows, the test-browser guard's state

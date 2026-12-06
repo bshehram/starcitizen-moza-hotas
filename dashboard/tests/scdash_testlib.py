@@ -14,7 +14,8 @@ SAMPLES = TESTS / "samples"
 if str(DASHBOARD) not in sys.path:
     sys.path.insert(0, str(DASHBOARD))
 
-# No test may start a real browser unless SCDASH_BROWSER_TESTS is "1" (T347): importing browser_gate
+# No test may start a real browser except through tools/headless.py, and none at all while
+# SCDASH_BROWSER_TESTS is set to a value other than empty or "1" (T347, T350): importing browser_gate
 # arms its tripwire in this process and, through PYTHONPATH, in every Python process a test starts.
 import browser_gate  # noqa: E402,F401
 

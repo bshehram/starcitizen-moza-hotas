@@ -129,10 +129,14 @@ at `LIVE\user\client\0\controls\mappings`.
   where git put it: worktrees live under `.claude/worktrees/` (the game did not list the copies
   there, seen once), frozen exports for a reviewer go outside this folder, in the session's
   scratch folder, and nobody renames or deletes a tracked `MOZA.xml`.
-- **No browser tests.** The dashboard's headless test browsers locked my Windows account on Dec 5
-  (each tried a blank-password sign-in). No crew member runs a browser test, a capture script or
-  any headless browser until a proper fix (queue T347) is in and proven safe; then they come back,
-  because the page has to look right on screen.
+- **Browser tests run behind a guard.** The dashboard's headless test browsers locked my Windows
+  account on Dec 5 (each tried a blank-password sign-in). Since the fix (queue T347, proven Dec 5)
+  every test and tool browser starts through `tools/headless.py`, which gives it a profile that
+  never tries that sign-in and watches my account's bad-password count. Nobody starts a headless
+  browser any other way: no command line of your own, no older capture or probe script run as it
+  is, and nothing that starts a browser in a tree without `tools/headless.py`, the whole suite
+  included. If the guard fires, no browser starts again until I say so. The page has to look right
+  on screen, so browser tests are part of dashboard work.
 - **The rig is for ships only.** On foot and in ground vehicles I use an Xbox controller on the
   game's stock layout, so on-foot and ground bindings would be clutter. The few entries in those
   actionmaps are clears of stock defaults, and they stay.
