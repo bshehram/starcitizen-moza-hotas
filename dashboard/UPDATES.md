@@ -55,11 +55,13 @@ of its own: the user plays alone.
   text changes, made by T308); committed on 2026-12-05.
 - **2026-12-06:** phase 1 is on `main` whole: FW4, FW1, FW2a, FW2e, FW5, FW6, FW3, FW3b, FW2b,
   FW2c, FW2c-b and FW2d, the last (`3dab06e`). Its follow-up FW2d-b (the fit's turrets and the law
-  table's `lifetime`, rulings U56 to U62) is being built and lands before TR1 (§9). The user answered
-  one more question, raised by FW2d's review (§11, Q8). Phase 2's stage
-  briefs (TR1, TR-D, TR2) are written and reviewed (`.claude/scbot/notes/UPD2/`), and TR-D, the
-  tracker's design, is being drawn. No page stage has begun. (When this plan was committed, on
-  2026-12-05, nothing was built and no brief written.)
+  table's `lifetime`, rulings U56 to U62) is on `main` (`fb13df4`), and TR1 is being built. The user
+  answered one more question, raised by FW2d's review (§11, Q8). Phase 2's stage
+  briefs (TR1, TR-D, TR2) are written and reviewed (`.claude/scbot/notes/UPD2/`); TR-D, the
+  tracker's design, was drawn, reviewed and fixed (rulings U73 to U76), and the user chose it on
+  2026-12-06 (`DECISIONS.md` VW-19, VW-20; §6.10): it is filed in `design/updates/tracker/`. No page
+  stage of this plan has begun. (When this plan was committed, on 2026-12-05, nothing was built and no
+  brief written.)
 - **T277 is being built** and this plan stands on it: P1 (the picks in the service) is on `main`
   (`428d3ef`), PC (the crafting table) is on `main` (`e6ccf96`), and the user chose D1's design on
   2026-12-05 (`DECISIONS.md` PG-10 to PG-12; filed in `design/picks/`); PR, P2, P3, P4a and P4b are
@@ -68,8 +70,8 @@ of its own: the user plays alone.
 - **The reads are in.** What the first version called PENDING-1 to PENDING-3 is settled as far as
   the game's records go and written into §5.3 as data; PENDING-4 (each ship's stock fit) is settled
   by FW2d (§5.3.10). What is still open is in §14: none of it blocks a stage.
-- **Next:** FW2d-b, then phase 2 (§9): TR1 once FW2d-b is on `main`; TR2 once TR1, the user's choice
-  from TR-D's design and T277's P5 are in.
+- **Next:** phase 2 (§9): TR1, which is being built; TR2 once TR1 (with §6.10's three keys), T277's
+  P5 and the page stages queued before it are in; its design is chosen (§6.10).
 
 ## 3. The facts it rests on
 
@@ -1299,7 +1301,9 @@ row is counted away only when the region cannot hold it with every other unit th
 dropped, the rows at the end of the model's order first (what still fits in the room left is then
 put back, as on every view), and one line, "+N more held", says how many are not drawn: N is
 `more_held` and the rows the fit put away, so the head's count is always the rows drawn and N
-together. The carried and the ended group count the same way into their own "+N more".
+together. The carried group, the group of `last` and the ended group count the same way into their
+own "+N more", and each is drawn with at least its first row or not at all (a carried group's first
+row is the pin's while one waits, and that group is always drawn).
 
 ### 6.7 How it is reached, and when it comes up by itself
 
@@ -1325,6 +1329,25 @@ tracker.
 Offers on the contract board (the log has them as notices with no contract behind them); a
 countdown (§5.6); reputation as a figure the game holds (never logged); the user's rank (§11, Q4);
 shared and party contracts' other members.
+
+### 6.10 The design to build
+
+The user chose the tracker's design from stage TR-D's captures on 2026-12-06 [user]: the leading
+contract is one full card whose next objective is the view's largest text, and every other held
+contract is a row of one pane (`DECISIONS.md` VW-19); a row that does not lead carries a short
+brief on one line (VW-20). The design is tracked in `design/updates/tracker/`: `TRACKER.md` (the
+layout, what wins and what gives way, how many rows fit each region, the rules a build could get
+wrong, the markup), `tracker.css` and the captures. Drawn and measured in a mockup: nothing of it
+is built or seen on the panel. No count of the model was lowered: 8 held, 6 carried, 6 ended.
+
+In the model's keys, the short brief is `brief.law`, `brief.shape`, then `brief.group` when it is
+set, else `brief.solo`; the card's brief, and a block's on another view, is `law`, `shape`, `solo`,
+`group`, `risk`, `needs`, `marks`. A null part is left out; the page joins the parts and words
+none.
+
+The page marks by a key, never by comparing a word of the model: `brief.unlawful` and
+`brief.group` say which parts of a brief are drawn strong, and an ended row's `tone` gives its end
+word its color (§6.2).
 
 ## 7. Activity by activity
 
@@ -1851,9 +1874,10 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
 
 - **UP-R43.** The tracker draws every state of §6.6; a click on a row's pin sends one request and the
   next message shows it; a held row the region cannot hold is counted into "+N more held", never the
-  leading one, and the head's count is the rows drawn and N together; in the four frames of T277's
-  design brief nothing is under 18 px, nothing is painted past its box, and nothing scrolls but what
-  the chosen design marks as a list.
+  leading one, and the head's count is the rows drawn and N together; a carried, `last` or ended
+  group is drawn with its first row or not at all; in the four frames of T277's design brief nothing
+  is under 18 px, nothing is painted past its box, and nothing scrolls but what the chosen design
+  marks as a list.
 - **UP-R44.** The contract, goods and blueprint tables are the catalog component T277's ore table
   uses; a draft survives messages and a view changing under the layer.
 - **UP-R45.** Each activity view draws its new blocks, gives way in the chosen design's order, and
@@ -1941,8 +1965,8 @@ chain for P5.
 | Stage | What | Owns | Waits on | Done when |
 | --- | --- | --- | --- | --- |
 | **TR1** | The tracker's model, `contract_row`, `leading_contract`, the brief on every contract block (§6), pay by §5.3.9's order | `scdash/views.py`, `scdash/board.py` (the new view's dispatch), `tests/test_views.py`, `tests/test_views_tracker.py` (new), `STATE.md`; for `own_people`: `scdash/refdata.py` (`site_facts` and `site_for` only) and `tests/test_catalogs.py` (`SiteFor` only) | FW2d-b; FW3, FW3b, FW5, FW6; FW2e on `main` | UP-R32 to R34, R57, R63, R54's wording; the sanitized samples' models, with this stage's new keys taken out, are those of the build before it (digests pinned from `main`), except at an event where the leading contract is not the most recently touched one |
-| **TR-D** | The design: the tracker in every state of §6.6, the contract block's new line, pay with and without "est.", the desk panel's "Picked" groups. A Designer; portrait 1080x1920 first, with the terminal's band on and off, then landscape | the design chain's folders | T277 D1's chosen design (it sets the table's and the cards' look) | a Reviewer's check against §6 and §7.22, and the user's choice from captures |
-| **TR2** | The page: the tracker, the pin, dismiss, the contract line on every view; of the desk panel's "Picked", the pin's row (the other groups come with their tables: CB2, CG2, AC3). **Turns the view on**: adds `contracts` to `plan.VIEWS` and sets `rules.TRACKER_ON` true, in the same commit | the page chain's files; `scdash/plan.py` (the one name), `scdash/rules.py` (the one constant), `tests/test_wiring.py` (the turned-on case) | TR1, TR-D, T277 P5 | UP-R43, R58's last sentence; captures of each state beside the chosen mockup, in the four frames |
+| **TR-D** | The design: the tracker in every state of §6.6, the contract block's new line, pay with and without "est.", the desk panel's "Picked" groups. A Designer; portrait 1080x1920 first, with the terminal's band on and off, then landscape | the design chain's folders | T277 D1's chosen design (it sets the table's and the cards' look) | a Reviewer's check against §6 and §7.22, and the user's choice from captures. **Done 2026-12-06:** drawn (T410), reviewed (T413), fixed (T421), chosen by the user (`DECISIONS.md` VW-19, VW-20), filed in `design/updates/tracker/` (§6.10). |
+| **TR2** | The page: the tracker, the pin, dismiss, the contract line on every view; of the desk panel's "Picked", the pin's row (the other groups come with their tables: CB2, CG2, AC3). **Turns the view on**: adds `contracts` to `plan.VIEWS` and sets `rules.TRACKER_ON` true, in the same commit | the page chain's files; `scdash/plan.py` (the one name), `scdash/rules.py` (the one constant), `tests/test_wiring.py` (the turned-on case) | TR1 with §6.10's three keys; TR-D (chosen, §6.10); T277 P5; the page stages queued before it | UP-R43, R58's last sentence; captures of each state beside the chosen design's (`design/updates/tracker/`), in the four frames |
 
 **Phase 3: combat.**
 
@@ -2068,6 +2092,10 @@ VW-15, Q6 is DP-11 (DP-6 amended with it), Q7 VW-16, (a) VW-17, (b) TM-18 and Q8
 | **(a)** | The fleet block: on Now and Idle, or on Idle only? (Raised by the review.) | **Idle only**: never during play, so it cannot read as a reminder to claim a ship. | §7.12; UP-R42 |
 | **(b)** | The stream's warning lights (hit, missile, shields) as dashboard alerts? (Raised by the review.) | **No.** | §7.1; §13 |
 | **Q8** | On a ship whose guns sit only in turrets, what should Combat's stock-fit line read? (Raised by FW2d's review; put to the user on 2026-12-06.) | **"turrets only"**: two words in place of "none", no figures, and the line keeps its three items. (As recommended; answered 2026-12-06, about 3:42 PM.) | §7.1 `ship.fit` |
+
+**The tracker's design** (the Designer's two questions, put to the user from TR-D's captures on
+2026-12-06): the leading contract as one full card and the rest as rows (`DECISIONS.md` VW-19); a row
+that does not lead carries the short brief (VW-20). §6.10.
 
 ### Mine, open to change
 

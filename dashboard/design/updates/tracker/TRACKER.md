@@ -77,6 +77,9 @@ after" (the way to the contract table; absent in TR2's build, screen `a1-empty-t
   second pass may put back a short line such as the card's place beside a counted row. The "+N more held" figure is
   the model's `more_held` plus the rows the fit put away, so the head's count is always the held rows drawn and N
   together.
+- **A carried, `last` or ended group is drawn with its first row or not at all (ruling U79):** the first row has
+  no cut level of its own; the rows after it are counted at 7.6 and 8.5 as above. The captures
+  `a4-fullest_P-off_bar` and `a11-change_L-on` of the mockup were drawn before this ruling.
 - On a block on another view (B): the brief line gives way before the objective rows (2.5 on Mission's full block)
   and before the compact block itself (3.2 on Now's).
 
