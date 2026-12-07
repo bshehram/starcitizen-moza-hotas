@@ -33,7 +33,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 1. [Scope and platform](#1-scope-and-platform): SP-1 to SP-6
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-11
-4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-18
+4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-20
 5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-15
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-10
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
@@ -424,6 +424,20 @@ in turrets (the Liberator; the Perseus and Ironclad Assault too); the line keeps
 missiles, shields). *Who:* the user, Dec 6, about 3:42 PM, as recommended (asked from ruling U56,
 `fit.turrets`). *Turned down:* the turrets' figures as a fourth item (e.g. "Turrets 4x S8, 8x S3").
 *Source:* [`UPDATES.md`][updates] §7.1 and §11 Q8.
+
+**VW-19. The contract tracker leads with one full card (Dec 6).** The leading contract is a full card
+whose next objective is the largest text on screen; the other held contracts are compact rows in one
+pane. Where a region cannot hold every held row, the rest are counted in "+N more held", from the end,
+never the leading one (ruling U73). *Who:* the user, Dec 6, about 5:23 PM, as recommended, from the
+Designer's captures of stage TR-D (both options drawn at their best after review T413). *Turned down:*
+every contract as a card of the same size with the leading one only marked (it fits 8 in more regions,
+but its leading objective is row-sized). *Source:* [`UPDATES.md`][updates] §6; the mockup in the lead's
+git-ignored drafts, `data/design/updates/tracker/`.
+
+**VW-20. A tracker row that does not lead shows a short brief (Dec 6).** One line: the law, the shape,
+and how hard it is alone, or "Not soloable" in its place; always whole, and the first line to go when
+room is short. *Who:* the user, Dec 6, about 5:23 PM, as recommended. *Turned down:* the whole brief cut
+to one line (often cut mid-phrase at about 1,000 px). *Source:* [`UPDATES.md`][updates] §6.
 
 ## 5. The page and its look
 
