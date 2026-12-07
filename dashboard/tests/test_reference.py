@@ -882,8 +882,31 @@ class ShipFit(unittest.TestCase):
                      'Who fires a turret\'s weapons is not in the readable records', 'a gun, rack or shield with no size',
                      '`_meta.counts` has the rows with a `fit`'):
             self.assertIn(want, lk)
+        # Each of FIT_WHY's six reasons, in the lookup's own words (review T418, plan point P-1).
+        reasons = {'no loadout': 'has no default loadout', 'xml loadout': 'an XML loadout',
+                   'unresolved item': 'an item with no record', 'no size': 'a gun, rack or shield with no size',
+                   'own loadout': 'an item listed with nothing under it whose own default loadout holds a gun, rack or '
+                                  'shield',
+                   'too deep': 'a loadout that nests deeper than the walk reads'}
+        self.assertEqual(set(reasons), set(self.br.FIT_WHY))
+        for why, words in reasons.items():
+            self.assertIn(words, lk, why)
         for gone in ('in no turret', 'no entry', 'dropped'):
             self.assertNotIn(gone, lk)
+
+    def test_fit_counts_stops_on_a_row_with_neither_a_fit_nor_a_reason(self):
+        """fit_counts (review T418, M16): a row with no `fit` counts under the FIT_WHY key its walk stopped at; a row
+        with neither a `fit` nor a recorded reason (or a reason that is not a FIT_WHY key) stops the run, naming the
+        row, so fit plus no_fit always covers the table. A value that is not an object is no row."""
+        fit = _fit()
+        ships = {'Has_Fit': {'fit': fit}, 'No_Fit': {'name': 'x'}, 'Not_A_Row': 'x'}
+        self.assertEqual(self.br.fit_counts(ships, {'No_Fit': 'no loadout'}), {'fit': 1, 'no_fit': {'no loadout': 1}})
+        for no_fit in ({}, {'No_Fit': None}, {'No_Fit': 'not a reason'}, {'Has_Fit': 'no loadout'}):
+            with self.subTest(no_fit=no_fit):
+                with self.assertRaises(SystemExit) as cm:
+                    self.br.fit_counts(ships, no_fit)
+                self.assertIn('No_Fit', str(cm.exception))
+                self.assertIn('no fit and no reason', str(cm.exception))
 
     # ---------------------------------------------------------------- the walk on invented loadouts
     @staticmethod
@@ -1039,6 +1062,10 @@ class ShipFit(unittest.TestCase):
             self.assertEqual(fr.item({'entityClassName': 'PDC_Own_Gun'})[4], frozenset({'guns'}))
         with self.subTest('two of them: 2'):
             self.assertEqual(fr.fit(self.lo(E('pdc_1', 'PDC_Own_Gun'), E('pdc_2', 'PDC_Own_Gun'))), _fit(unlisted=2))
+        with self.subTest('the same turret listed WITH its gun under it: a turret gun, unlisted 0 (review T418, M07)'):
+            fr.why.clear()
+            self.assertEqual(fr.fit(self.lo(E('pdc', 'PDC_Own_Gun', [E('gun', 'Gun_S1')]))), _fit(t_guns=((1, 1),)))
+            self.assertEqual(dict(fr.why), {})
         for name, kinds in (('Turret_Own_Rack', {'racks'}), ('Turret_Own_Shield', {'shields'}),
                             ('Turret_Own_Gun_And_Shield', {'guns', 'shields'})):
             with self.subTest('a turret whose own loadout holds %s: own loadout' % sorted(kinds)):
@@ -1406,6 +1433,27 @@ class LawGenerator(unittest.TestCase):
         self.assertEqual(counts['overrides'], {'escalatedPaymentFineMultiplier': 1, 'graceWarnings': 1, 'isFelony': 1})
         self.assertEqual(br.law_overrides({'_type': 'InfractionParameters', 'isFelony': True, 'lifetime': -1}), [],
                          'a bool is no number set')
+
+    def test_an_override_of_the_felony_flag_to_0_is_counted(self):
+        """Review T418, F1 (mutants M17 and M26): a jurisdiction that overrides isFelony to 0 (a felony counted as a
+        misdemeanor there), the other fields left at -1, gives {'isFelony': 1}: 0 is a number set, only -1 is unset.
+        The likeliest case the every-build check of the overrides exists for."""
+        br = import_generator()
+        unset = {'_type': 'InfractionParameters', 'isFelony': -1, 'graceWarnings': [], 'escalatedPaymentFineMultiplier': -1.0,
+                 'lifetime': -1.0, 'felonyMerits': -1}
+        recs = {'InfractionDefinition.A': {'name': '@crime_a',
+                                           'defaultParameters': {'isFelony': 1, 'escalatedPaymentFineMultiplier': -1.0,
+                                                                 'lifetime': 168.0}},
+                'Jurisdiction.Mild': {'name': '@jur_m', 'parentJurisdiction': None, 'respectsParentJurisdictionLaws': False,
+                                      'infractions': [{'definition': 'InfractionDefinition.A',
+                                                       'parameterOverrides': dict(unset, isFelony=0)}],
+                                      'infractionSets': []}}
+        inf, jur, counts = br.build_law(self.game(recs, {'crime_a': 'Homicide', 'jur_m': 'Example Corp'}))
+        self.assertEqual(counts['overrides'], {'isFelony': 1})
+        self.assertEqual(inf['Homicide']['felony'], True, 'the crime keeps its own flag: overrides are only counted')
+        self.assertEqual(jur['Example Corp']['enforces'], ['Homicide'])
+        self.assertEqual(br.law_overrides(dict(unset, isFelony=0)), [('isFelony', 0)])
+        self.assertEqual(br.law_overrides(dict(unset, lifetime=0.0)), [('lifetime', 0.0)], 'any field set to 0')
 
 
 # ====================================================================== contract kinds

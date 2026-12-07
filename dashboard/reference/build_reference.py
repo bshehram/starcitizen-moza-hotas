@@ -4806,10 +4806,11 @@ def main(argv=None):
                   'no list. Who fires a turret\'s weapons is not in the readable records. `shields` is every shield '
                   'generator, in a turret or not (a ground vehicle\'s has size 0). Rocket pods, bomb racks, mining '
                   'and salvage tools and everything under a carried vehicle are in none of them. A row without '
-                  '`fit` has a loadout the walk cannot read: an XML loadout, an item with no record, a gun, rack or '
-                  'shield with no size, or an item listed with nothing under it whose own default loadout holds a '
-                  'gun, rack or shield (for a turret or an item inside one: a rack or shield). `_meta.counts` has '
-                  'the rows with a `fit` and, by reason, those without.',
+                  '`fit` has no default loadout, or a loadout the walk cannot read: an XML loadout, an item with no '
+                  'record, a gun, rack or shield with no size, an item listed with nothing under it whose own '
+                  'default loadout holds a gun, rack or shield (for a turret or an item inside one: a rack or '
+                  'shield), or a loadout that nests deeper than the walk reads. `_meta.counts` has the rows with a '
+                  '`fit` and, by reason, those without.',
         'cargo_how_means': CARGO_HOW,
         'operator_modes_means': OPERATOR_MODES_MEANS,
         'counts': {'ships': len(ships), 'fleet': len(fleet),

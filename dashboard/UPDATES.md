@@ -771,10 +771,11 @@ second step of the builder that goes online, and only with that flag:
   (point-defense turrets, door guns), whose guns are in no list. `shields` is every shield
   generator; a ground vehicle's is size 0. Rocket pods, bomb racks, mining and salvage tools and
   everything under a carried vehicle are in none of them. The rule is the same for a ship and a
-  ground vehicle and looks at neither the crew nor the kind. **A row has no `fit`** where the walk
-  cannot say: an XML loadout, an item with no record, a counted item with no size, or an item listed
-  with nothing under it whose own default loadout holds a counted item (for a turret or an item inside one: a rack
-  or a shield). On this build 1,008 of the 1,099 rows have one; `_meta.counts` holds `fit` and `no_fit`
+  ground vehicle and looks at neither the crew nor the kind. **A row has no `fit`** where the class
+  has no default loadout, or where the walk cannot say: an XML loadout, an item with no record, a
+  counted item with no size, an item listed with nothing under it whose own default loadout holds a
+  counted item (for a turret or an item inside one: a rack or a shield), or a loadout that nests
+  deeper than the walk reads (FW2d-b's review, T423). On this build 1,008 of the 1,099 rows have one; `_meta.counts` holds `fit` and `no_fit`
   by reason. The example is the Anvil Liberator.
 - Size (T6): each builder stage measures the file and what `RefData` gains in memory with it read,
   and sets the table check's bound from the measurement: the bound is the stage's measured size plus

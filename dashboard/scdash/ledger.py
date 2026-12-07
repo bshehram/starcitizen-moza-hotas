@@ -257,7 +257,7 @@ class _Tally:
         self.n += 1
         if key == "completed" and giver:
             self.givers[giver] = self.givers.get(giver, 0) + 1
-        if reward is not None:
+        if reward is not None and reward >= 0:   # below 0 is no award, 0 a real figure (ruling F4)
             self.pay += reward
             self.paid = True
 

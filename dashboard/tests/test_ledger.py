@@ -226,6 +226,38 @@ class Build(unittest.TestCase):
                          ledger.build(self.six(), NOW, reached_back=True))
         self.assertEqual(ledger.carried_candidates(ds, NOW, digested=True), [M(3)])
 
+    def test_ruling_f4_an_award_below_0_is_no_award_and_0_is_a_real_figure(self):
+        """The lead's ruling F4 (after review T429 of TR1), in the tally itself: a logged award below
+        0 adds nothing to the history's pay and alone leaves it null; an award of 0 is counted (pay 0,
+        not null). `digest` already drops a figure below 0 (`_amount`), so a negative reaches the
+        tally only in a list taken as it is (`digested`) or straight: both are tried."""
+        tally = ledger._Tally()
+        tally.add("complete", "Covalex Shipping", -5.0)
+        self.assertIsNone(tally.out(True)["pay"], "a negative award alone: no pay figure")
+        tally.add("complete", "Covalex Shipping", 1000.0)
+        self.assertEqual(tally.out(True)["pay"], 1000.0, "a negative award does not lower the pay")
+        zero = ledger._Tally()
+        zero.add("complete", "Covalex Shipping", 0.0)
+        self.assertEqual(zero.out(True)["pay"], 0.0)
+        ds = [ledger.digest(summary("S1", 1, contracts=[
+            contract(M(1), "complete", ended=at(2), reward=2000), contract(M(2), "complete", ended=at(2))]))]
+        ds[0]["contracts"][1]["reward"] = -500.0
+        out = ledger.build(ds, NOW, reached_back=True, digested=True)["history"]
+        self.assertEqual((out["completed"], out["pay"]), (2, 2000.0), "counted as completed, no pay")
+        ds[0]["contracts"][0]["reward"] = None
+        self.assertIsNone(ledger.build(ds, NOW, digested=True)["history"]["pay"])
+        for zeros in ([summary("S1", 1, contracts=[contract(M(1), "complete", ended=at(2), reward=0)])],
+                      [ledger.digest(summary("S1", 1, contracts=[contract(M(1), "complete", ended=at(2),
+                                                                         reward=0)]))]):
+            out = ledger.build(zeros, NOW)["history"]
+            self.assertEqual(out["pay"], 0.0, "an award of 0 is a real figure: pay 0, not null")
+            self.assertIsNotNone(out["pay"])
+        state = types.SimpleNamespace(contracts={
+            M(30): {"mission_id": M(30), "status": "complete", "ended": NOW - 60, "giver_name": None, "reward": 0},
+            M(31): {"mission_id": M(31), "status": "complete", "ended": NOW - 60, "giver_name": None,
+                    "reward": -40}})
+        self.assertEqual(ledger.history_now(None, state, NOW)["pay"], 0.0, "the session's own: 0 counted, -40 not")
+
     def test_mission_key(self):
         for good in (M(1), "pickup-1"):
             self.assertEqual(ledger.mission_key(good), good)
