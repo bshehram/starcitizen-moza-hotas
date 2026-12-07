@@ -1,6 +1,19 @@
 # `dashboard/` — working notes for Claude
 
-**Next (2026-12-05, about 10:45 AM).** The recorder's reader faults are fixed on `main` (T278, `6884401`:
+**Next (2026-12-06, 8 PM).** On `main` since the morning: T277's P4a and P4b (the Mining cards, the ore
+picker, the place chooser); the font plan built whole, W1 to W3 (DECISIONS PG-15: main words step down,
+then wrap, never cut; Combat's ship name a lead of role `cell`); UPDATES.md phase 1 complete with its
+follow-up FW2d-b (`fb13df4`: the stock fit's turrets, law's `lifetime`); phase 2's TR1, the contract
+tracker's model with the view still off (`6d98497`); the tracker's design chosen by the user (DECISIONS
+VW-19, VW-20; filed in `design/updates/tracker/`); the name scrubber matching across gap characters
+(`11fc091`, limits L2 to L5 under "Known limits"); the rig reference's rule RG-7 (its build waits). The
+page chain builds next, in order: T277's P5 (`.claude/scbot/notes/T277/briefs/P5.brief.md`), the rig
+reference's cut rows (queue T407, brief `.claude/scbot/notes/T395/briefs/T395.brief.md`), then TR2 (brief
+`.claude/scbot/notes/UPD2/briefs/TR2.brief.md`, which turns the tracker on). Also queued: T416 (a second
+scrubber gap, a design pass first), T432 + T423 (built in worktree `T432`, not reviewed), T434, T368,
+T297. `python tools/scbot.py queue list` has each with its brief.
+
+**Earlier (2026-12-05, about 10:45 AM).** The recorder's reader faults are fixed on `main` (T278, `6884401`:
 each recording merges its own session's log, open reads open, dates are local, no false differed), so its verdicts
 count from here (memory `no-checklists-self-checking`). **The dashboard without a game plan** (plan T277, in the
 git-ignored `.claude/scbot/notes/T277/`, now round 5a): stages P1 (`428d3ef`, the picks in the service), PC
