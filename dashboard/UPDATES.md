@@ -53,18 +53,23 @@ of its own: the user plays alone.
   review asked for, with the game closed (T303); revised (T304). Every finding of the review is
   answered in place, and §15 lists where. Confirmed by T301 round 2 (ready to commit after small
   text changes, made by T308); committed on 2026-12-05.
-- **2026-12-06:** phase 1 is being built from the stage briefs. FW4, FW1, FW2a, FW2e, FW5, FW6 and
-  FW3 are on `main`; FW3b, FW2b, FW2c and FW2d are to come (§9). Nothing is drawn, and no page stage
-  has begun. (When this plan was committed, on 2026-12-05, nothing was built and no brief written.)
+- **2026-12-06:** phase 1 is on `main` whole: FW4, FW1, FW2a, FW2e, FW5, FW6, FW3, FW3b, FW2b,
+  FW2c, FW2c-b and FW2d, the last (`3dab06e`). Its follow-up FW2d-b (the fit's turrets and the law
+  table's `lifetime`, rulings U56 to U62) is being built and lands before TR1 (§9). The user answered
+  one more question, raised by FW2d's review (§11, Q8). Phase 2's stage
+  briefs (TR1, TR-D, TR2) are written and reviewed (`.claude/scbot/notes/UPD2/`), and TR-D, the
+  tracker's design, is being drawn. No page stage has begun. (When this plan was committed, on
+  2026-12-05, nothing was built and no brief written.)
 - **T277 is being built** and this plan stands on it: P1 (the picks in the service) is on `main`
   (`428d3ef`), PC (the crafting table) is on `main` (`e6ccf96`), and the user chose D1's design on
-  2026-12-05 (`DECISIONS.md` PG-10 to PG-12; filed in `design/picks/`); PR, P2, P3 and P4 to P6 follow. §9 says which stage here waits on which stage there. §12 lists what
-  this plan asked of T277 and what T277 took.
+  2026-12-05 (`DECISIONS.md` PG-10 to PG-12; filed in `design/picks/`); PR, P2, P3, P4a and P4b are
+  on `main` too (P4b `5e2e79e` the last), and P5 and P6 follow. §9 says which stage here waits on
+  which stage there. §12 lists what this plan asked of T277 and what T277 took.
 - **The reads are in.** What the first version called PENDING-1 to PENDING-3 is settled as far as
-  the game's records go and written into §5.3 as data; PENDING-4 (each ship's stock fit) has a stage
-  of its own (FW2d). What is still open is in §14: none of it blocks a stage.
-- **Next:** phase 1 (§9). Its first stages (FW4, and FW2a with the game closed) need no design and
-  no further answer.
+  the game's records go and written into §5.3 as data; PENDING-4 (each ship's stock fit) is settled
+  by FW2d (§5.3.10). What is still open is in §14: none of it blocks a stage.
+- **Next:** FW2d-b, then phase 2 (§9): TR1 once FW2d-b is on `main`; TR2 once TR1, the user's choice
+  from TR-D's design and T277's P5 are in.
 
 ## 3. The facts it rests on
 
@@ -142,7 +147,7 @@ Where each stands (the open ones are in §14 with how they are settled):
 | PENDING-1, the ships a combat contract spawns | **Settled as tags** [game]: groups, counts, faction, combat class and pilot skill are in the records and go in the brief (§5.3.8). Ship class names are not: the rule that turns tags into classes is assumed, so no class name is drawn (check K14 gathers the evidence). |
 | PENDING-2, a haul's orders | **Settled** [game]: §5.3.2, over all 889 hauls. |
 | PENDING-3, the people an on-foot contract adds, and a site's own people | **Settled in part** [game]: the people groups, the site's own people by faction, each faction's default reaction. The search that ties a contract to its sites found sites for 109 of 141 on-foot contracts; the other 32 have no site list (§5.3.7). |
-| PENDING-4, the entity records behind a ship's stock fit | **Open, with a stage** (FW2d): the folders that hold ship weapons, missiles and racks are known; no ship's loadout has been walked for them. |
+| PENDING-4, the entity records behind a ship's stock fit | **Settled** [game] (FW2d, FW2d-b): a loadout nests items by port; an item's kind and size are its own record's `AttachDef`; a turret is told by a seat or an interaction link on its record (§5.3.10). |
 | T1, T2: the time figures' unit, and whether a deadline counts from acceptance | The records and the game's text state no unit (§3.2). A recording settles both (§5.6, check K8). |
 | T3: whether a held contract outlives a launch | Open (check K9). |
 | T4: pushed objective ids and notices | **Settled** [seen]: the ids are the notices' ids (§3.3). |
@@ -267,7 +272,7 @@ in P1's functions changes.
 ### 5.3 The brief: what the game's records say about a contract
 
 A new tracked table, **`dashboard/reference/briefs.json`**, built by
-`dashboard/reference/build_reference.py` from `Game2.dcb` (with the game closed) beside
+`dashboard/reference/build_reference.py` from `Game2.dcb` beside
 `contracts.json`, which keeps its shape. It is the contracts' counterpart of `ores.json`: the facts a
 contract's record holds, for the tracker's rows, the activity views and the contract catalog. Every
 path and count in this section is from the reads of 2026-12-05 [game], but one, labeled where it
@@ -728,9 +733,47 @@ second step of the builder that goes online, and only with that flag:
 
 #### 5.3.10 The law table, the size, the lookups
 
-- A second small table, **`dashboard/reference/law.json`**, from the same build (stage FW2d):
-  `infractions` (`{"name", "felony": true, "fine_x", "hours"}` per crime, keyed by the name the log's
-  notice prints) and `jurisdictions` (which crimes each enforces).
+- A second small table, **`dashboard/reference/law.json`**, from the same build (stages FW2d and
+  FW2d-b). `infractions`, keyed by the crime's English name, the name a "Crime Committed: <name>"
+  notice prints: `{"name", "felony", "fine_x", "lifetime", "record", "src"}`. The 43
+  `InfractionDefinition` records carry 40 names: records that share one ("Trespassing (Second
+  Degree)" is three records) are one entry with `record` null, each record in `same_name`, and a
+  figure they disagree on null. `felony` is the record's `isFelony`: true, false, or null where the
+  record does not set it (15 records, 13 names). `fine_x` is its `escalatedPaymentFineMultiplier`, by
+  that name the multiplier of an escalated fine. `lifetime` is its `lifetime`, **in a unit neither
+  the records nor the game's text name**: 168 on 40 of the 43 records, a week if it is hours
+  `[verify]`, so no view words it (ruling U58). `jurisdictions`, keyed by the name an "Entered <name>
+  Jurisdiction" notice prints (inferred: none has been seen in a log): `{"name", "enforces",
+  "parent", "respects_parent", "record", "src"}`. `enforces` is the crimes the jurisdiction's own
+  record lists, sorted; the crimes of a parent it respects are not merged in `[verify]`. What a
+  jurisdiction overrides on a crime's figures is not kept, only counted by field in
+  `_meta.counts.overrides` (two on this build, both Klescher's fine multipliers): an override of
+  `isFelony` would make `felony` wrong inside that jurisdiction, and a check that runs on every build fails when one
+  appears. A jurisdiction's `infractionSets` are empty on all 13 and counted in
+  `_meta.counts.infraction_sets`; a check on every build holds the count at 0, since a set would be
+  crimes `enforces` does not list.
+- **`ships.json`'s `fit`** (stages FW2d and FW2d-b): where a class's default loadout puts its stock
+  weapons and shields. It says where each sits, which the records give, and never who fires it,
+  which they do not (rulings U56 to U61):
+
+  ```json
+  "fit": {"guns": [], "racks": [{"size": 4, "n": 4}], "shields": [{"size": 3, "n": 2}],
+          "turrets": {"guns": [{"size": 5, "n": 2}, {"size": 3, "n": 4}], "racks": [], "unlisted": 2}}
+  ```
+
+  Each list is `{size, n}`, the largest size first, `[]` for none. `guns` and `racks` are the guns
+  and the missile racks (a ground vehicle's missile launcher among them) on mounts outside every
+  turret; that such a gun is the pilot's is an inference `[verify]`. `turrets` holds the same two
+  kinds inside a turret (its record has a seat, or an interaction link), and `unlisted`: how many
+  items that are a turret or sit inside one the loadout lists with nothing under them while their own default loadout holds guns
+  (point-defense turrets, door guns), whose guns are in no list. `shields` is every shield
+  generator; a ground vehicle's is size 0. Rocket pods, bomb racks, mining and salvage tools and
+  everything under a carried vehicle are in none of them. The rule is the same for a ship and a
+  ground vehicle and looks at neither the crew nor the kind. **A row has no `fit`** where the walk
+  cannot say: an XML loadout, an item with no record, a counted item with no size, or an item listed
+  with nothing under it whose own default loadout holds a counted item (for a turret or an item inside one: a rack
+  or a shield). On this build 1,008 of the 1,099 rows have one; `_meta.counts` holds `fit` and `no_fit`
+  by reason. The example is the Anvil Liberator.
 - Size (T6): each builder stage measures the file and what `RefData` gains in memory with it read,
   and sets the table check's bound from the measurement: the bound is the stage's measured size plus
   15 %, rounded up to 50,000, and never above 2,500,000; the estimate is under 2.5 MB on disk with
@@ -935,7 +978,7 @@ clock for either. Whether the window counts from acceptance (T2) is not known. S
 | --- | --- | --- | --- | --- |
 | 1 to 6 | `no_game`, `menu`, `downed`, `travel`, `leg`, `sell` | as today | as today | as today |
 | 7 | **`contracts`** | `contracts` | `rules.TRACKER_ON` is true; two or more active contracts whose views differ (at least two of combat, cargo, mission, mining, salvage among them); **no pin stands**; and **no active contract has been worked since the newest accept** (below) | `contracts:<the active mission ids, sorted, hashed>` |
-| 8 | `contract` | the contract's view | any active contract; the leading one is **the pinned contract while the pin stands**, else the most recently touched, as today | `contract:<mission id>` as today |
+| 8 | `contract` | the contract's view | any active contract; the leading one is **the pinned contract while the pin stands**, else **the contract worked last, when that was after the newest accept**, else the most recently touched | `contract:<mission id>` as today |
 | 9 | `ship` | the ship's one job | as today | as today |
 | 10 | **`operator`** | `mining` or `salvage` | seated in an own ship whose table job is null, and the band's MODE cell gives the operator word Mining or Salvage (never on "?", never on a stale or absent model) | `ship:<vehicle id>:<operator word>` |
 | 11 | `sold_here` (T277) | `selling` | T277 §4.9 | `now:<here>` |
@@ -959,8 +1002,8 @@ contract's own view. A pin is optional and does the same at once.
   active contracts. So accepting a haul while a bounty is held brings the tracker up; flying to the
   bounty and getting its next objective brings Combat; accepting a third contract brings the tracker
   again; finishing the worked contract while two of different kinds remain brings it again.
-- Rule `contract` and the leading contract are as today (the most recently touched), plus the pin.
-  The rule changes only when the tracker shows instead.
+- The leading contract is the pin's, else the one worked last since the newest accept, else the most
+  recently touched (`rules.leading`). The rule changes only when the tracker shows instead.
 - A view picked by hand over the tracker stays until the set of held contracts changes (the key).
 - That a first objective always comes within 60 s of its accept is `[verify]`: check K13 notes the
   gap for every accept, and `ACCEPT_BURST_S` is set from what the recordings show.
@@ -1071,19 +1114,21 @@ next thing each one wants. It is a new view, **`contracts`** ("Contracts" on the
     "progress": {"done": 1, "open": 2, "failed": 0, "text": "1 of 3 done"},
     "where": {"text": "Example Yard", "from": "objective"},
     "time": null,
-    "reward": {"pay": "est. 15,000 aUEC", "pay_from": "estimate", "rep": "+100 with Bounty Hunters Guild",
+    "payout": {"pay": "est. 15,000 aUEC", "pay_from": "estimate", "rep": "+100 with Bounty Hunters Guild",
                "blueprints": "25%: one of 12 in Example pool", "partial": null},
     "brief": {"law": "Lawful", "shape": "Ship bounty", "solo": "Manageable alone",
-              "risk": "Ship could be lost", "needs": "Journeyman or higher", "marks": "From the start",
-              "site": null},
+              "risk": "Ship could be lost", "group": null, "needs": "Journeyman or higher",
+              "marks": "From the start", "site": null},
     "unmapped": false}],
  "more_held": 0,
  "est_from": "SCMDB, Dec 5",
+ "note": null,
  "carried": {"text": "Held when the last session ended, Dec 1, 8:14 PM. Not seen in this one.",
              "rows": [{"id": "7b20e1aa-0000-4000-8000-00000000beef", "title": "Direct Bulk Cargo Haul",
                        "giver": "Covalex Shipping", "kind_name": "Hauling", "progress": "0 of 2 done",
                        "pinned": false}],
              "more": 0},
+ "last": null,
  "ended": {"rows": [{"title": "Courier Run", "giver": "FTL Courier", "end": "Complete",
                      "text": "4:52 PM", "pay": "15,250 aUEC"}], "more": 2},
  "history": {"text": "Last 7 days: 14 completed, 1 failed, 2 abandoned", "at_least": false,
@@ -1092,7 +1137,7 @@ next thing each one wants. It is a new view, **`contracts`** ("Contracts" on the
 
 - **`held`**: every active contract of the state, at most 8 rows (`more_held` counts the rest): the
   pinned one first, then the most recently touched. `leads` marks the one rule `contract` would
-  follow. `can_pin` is false only while the log is being caught up.
+  follow. `can_pin` is false only while the log is being caught up (`hints["caught_up"]`).
 - **`objective`, `progress`** come from the objectives the state keeps from the log's notices and
   pushes (§6.3), as today's contract block does. `progress.text` is null with no objective seen.
 - **`where`** is the place an objective names, read by one fixed rule: the newest objective, open
@@ -1102,19 +1147,28 @@ next thing each one wants. It is a new view, **`contracts`** ("Contracts" on the
   giver; a new lead-in is added to the list when a log shows one.
 - **`time`** is null for a contract with no deadline in its brief; with one it is `{"window": true,
   "text": "Delivery window: ?", "ends_ms": null}` until §5.6 gives a unit and a clock.
-- **`reward.pay`** by §5.3.9's order, with `pay_from` "log", "record" or "estimate", and null (drawn
+- **`payout.pay`** by §5.3.9's order, with `pay_from` "log", "record" or "estimate", and null (drawn
   "?") with none; `est_from` names the estimates' source once, null when no row shows one. `rep`,
-  `blueprints` and `partial` are the record's, null without a brief.
-- **`brief`** is null for a contract the brief table lacks. `needs` is the record's lowest rank in
-  the ladder's words, the requirement only. `site`, on an on-foot contract, is §5.3.7's lookup in
-  words: `{"where": "Indoors", "own": "The site's own people are hostile by default", "candidates":
-  12}`, each part "?" where the candidate sites do not agree on it; `own` is worded from the
-  lookup's `own_people` and `own_not_hostile` by §7.2's five lines.
+  `blueprints` and `partial` are the record's, null without a brief. A contract block's own
+  `reward` key (the log's printed amount, today's) is kept as it is.
+- **`brief`** is null for a contract the brief table lacks. `needs` is the record's band of ranks in
+  the ladder's words ("Journeyman or higher" only when the band reaches the ladder's top, else
+  "Journeyman to Hunter", "Journeyman only"; null when every rank is offered it), the requirement
+  only. `group` is "Not soloable" when the contract's mental load, risk or skill is step 7. `site`,
+  on an on-foot contract, is §5.3.7's lookup in words: `{"where": "Indoors", "own": "The site's own
+  people are hostile by default", "candidates": "12 sites"}`, each part "?" where the candidate
+  sites do not agree on it; `own` is worded from the lookup's `own_people` and `own_not_hostile` by
+  §7.2's five lines.
 - **`ended`**: this session's ended contracts, newest first, at most 6; `end` is the log's completion
-  type in a word: Complete, Failed, Abandoned, Withdrawn.
+  type in a word: Complete, Failed, Abandoned, Withdrawn. `pay` is the log's printed amount only.
 - **`carried`**, **`history`**: §6.5; each null when it has nothing.
+- **`last`**: null while the game is live; with no game running, the state's still-active contracts
+  in the carried row's shape (§6.6).
+- **`note`** is the line "The contract table is missing: no briefs." while the brief table is
+  missing, else null.
 - The longest values: a title of `board.MAX_TEXT` characters (the game writes target and place names
-  into titles), a giver of 32 characters ("Highpoint Wilderness Specialists"), 8 held rows.
+  into titles), a giver of 32 characters ("Highpoint Wilderness Specialists"), 8 held rows, 6 ended,
+  6 carried.
 
 ### 6.3 What the state gains for it (stage FW4)
 
@@ -1157,7 +1211,8 @@ placeholders above.
 ### 6.4 The pin
 
 The log does not say which contract the user is working [ref], so with several held the dashboard
-follows the most recently touched. A click on a row's pin says it instead: `POST /api/picks/pin`.
+follows the one worked last since the newest accept, else the most recently touched
+(`rules.leading`). A click on a row's pin says it instead: `POST /api/picks/pin`.
 
 - **The pin stands** while its contract is active in the state. It is then the leading contract for
   rule `contract`, for every activity view's contract block and for Travel's and Now's contract
@@ -1216,7 +1271,7 @@ When 5.0's stream carries the tracked contract and that reading has been seen on
 | Only carried contracts | the carried group and the line that says they are not confirmed. |
 | The brief table missing | rows from the log alone; one line: "The contract table is missing: no briefs." |
 | Catching up on a large log | the rows so far; pins cannot be set (the existing busy mark). |
-| No game running | the last session's contracts as it ended, under "As the last session ended", from its summary. |
+| No game running | the state's still-active contracts (the state is the last session's, as its summary has it), in the key `last`, under "As the last session ended, <time>"; `held` is empty and the head reads "No game running"; the carried group shows only when that session never reached the world. |
 | A part failed | that part absent, named in `problems`, as on every view. |
 | Unknown | pay, the delivery window, where, the site: "?" where the design gives the figure a fixed place, else absent. |
 
@@ -1230,11 +1285,13 @@ contracts changes.
 
 ### 6.8 How it ties to the activity views
 
-One function, `views.contract_row(ctx, c)`, makes a row; `views.contract_block` (every view's
-contract) gains from it `n`, `of`, `pinned`, `time`, `reward` and a one-line `brief`, and keeps every
-key it has. The leading contract is one function too, `views.leading_contract(ctx)`: the pin while
-it stands, else the most recently touched. Combat, Cargo, Salvage, Mining and Mission each show their
-own contract in full and the rest as a count that opens the tracker.
+One function, `views.contract_row(ctx, c)`, makes a row; `views.contract_block` gains from it `n`,
+`of`, `pinned`, `time`, `payout`, `brief`, `line` and `est_from`. The leading contract is one
+function too, `views.leading_contract(ctx)`, which asks `rules.leading`: the pin while it stands,
+else the contract worked last since the newest accept, else the most recently touched. Now and
+Mission show it; Combat, Cargo, Salvage and Mining each show the leading contract when it is of
+their kind, else the most recently touched of their kind, and the rest as the line that opens the
+tracker.
 
 ### 6.9 Not shown
 
@@ -1271,12 +1328,24 @@ label; what shows as "?"; what the recorder checks (the K numbers are in §8); q
     reading only "NOT soloable".
   - `tally.recent`: the last 3 of `{"what": "Destroyed", "ship": "Cutlass Black", "text": "4:41 PM"}`
     (Destroyed, Crippled, Lost), from the log's vehicle lines and the ship table.
-  - `ship.fit`: the ship's stock guns, racks and shields, `{"guns": "2x S5, 2x S4", "missiles": "4
-    racks", "shields": "2x S2", "from": "stock, from the game's records"}`, from `ships.json`'s new
-    `fit` key (stage FW2d); absent for a ship whose row has none. What is fitted now is not known:
+  - `ship.fit`: the class's stock fit, from `ships.json`'s `fit` (§5.3.10): `{"guns": "2x S5, 2x
+    S4", "missiles": "4 racks", "shields": "2x S2", "from": "stock, from the game's records"}`;
+    absent for a vehicle whose row has no `fit`. `guns` and `missiles` word the row's `guns` and
+    `racks`, the mounts outside turrets. An empty `guns` reads **"none"** when the class's turrets
+    hold no guns either (`turrets.guns` empty and `turrets.unlisted` 0) and **"turrets only"** when
+    they do, with no figures: the user's answer (§11, Q8), on the Liberator and on a Tumbril Storm
+    alike. An empty `missiles` reads "none", or "turrets only" when `turrets.racks` is not empty (an
+    Anvil Ballista): the same two words, carried over to missiles by this plan (§11, M22). The
+    turrets' own figures are not shown, and nothing on the page says who fires a turret. `shields`
+    reads "none" for an empty list, and a size is worded as the record gives it: a ground vehicle's
+    shield generator of size 0 reads "1x S0" (the Ursa Medivac). What is fitted now is not known:
     the stream names only the weapon preset.
-  - `law.crime`, after a crime notice: `{"name": "Assault", "text": "Misdemeanor · stays 1 h"}` from
-    `law.json` [game].
+  - `law.crime`, after a crime notice: `{"name": "Homicide", "text": "Felony"}` from `law.json`
+    [game], found by `RefData.infraction` with the name the notice prints. `text` is "Felony" where
+    the record sets the flag, "Misdemeanor" where it clears it ("Operating a Stolen Vehicle"), and
+    null where the record leaves it unset ("Battery (First Degree)"; 13 of the 40 names) or the
+    table lacks the crime. How long a crime stays is not shown: the records give a `lifetime` of 168
+    on 40 of 43 crimes and name no unit (§5.3.10).
 - **Rules.** `contract` (with the pin) and `ship`, as today. The M80 has the job; the Corsair's pilot
   guns make it a combat ship too, but its table job is null, so Combat comes there by contract or by
   hand. The pilot seats of the Liberator, Perseus and Ironclad Assault have no guns (root `CLAUDE.md`
@@ -1407,7 +1476,7 @@ T277's rows, plus the goods rows of 7.5. Nothing else.
 ### 7.9 Crafting and the fabricator
 
 - **The table.** `dashboard/reference/blueprints.json`, written by `tools/gameplan_catalog.py` (the
-  tool that writes T277's crafting table; a new command), with the game closed: one row per player
+  tool that writes T277's crafting table; a new command): one row per player
   blueprint (1,627 [game]): `{"key", "name", "kind", "slot", "time_s": 1710, "needs": [{"resource":
   "Agricium", "ore": "Agricium", "amount": 4.28, "unit": "SCU", "min_quality": 600}], "stats":
   ["Fuel use", "Speed"], "pools": ["Example_Pool"]}`. `pools` names the reward pools that hold the
@@ -1591,14 +1660,28 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
   none is without a selecting tag; 1,129 of the 2,542 kept groups are null). A people total is null
   when an option gives no figure, and `at_once` is never above `most` (`most` null on 18 contracts,
   `at_once` on 17). Six contracts read apart from the builder pin both rules (ruling U53).
-- **UP-R13.** (FW2d) `law.json` holds the 43 infractions, each under the name the log's notice
-  prints (the game's own text), and the 13 jurisdictions.
-- **UP-R53.** (FW2d) `ships.json`'s new `fit` equals what root `CLAUDE.md` §11 states from the
-  game's files for four ships: the M80 (2x S5 and 2x S4 guns, 4 missile racks, 2x S2 shields), the
-  Golem (2x S1 guns, 2x S1 missile racks, 1x S1 shield), the Salvation (2x S1 guns, 2x S1 shields,
-  no racks) and the Liberator (no pilot guns, 4x S4 missile racks, 2x S3 shields). A ship whose
-  loadout cannot be walked has no `fit`, and every other key of `ships.json` is byte for byte as it
-  was.
+- **UP-R13.** (FW2d, FW2d-b) `law.json` holds the game's 43 infraction records under the 40 names
+  the log's notice prints (the game's own text; two names are shared, each record kept in
+  `same_name`) and the 13 jurisdictions. An entry's `lifetime` is the record's number with no unit
+  named, and no key or text of the table or of `RefData.infraction` calls it hours. A
+  jurisdiction's `enforces` is sorted, by code a test catches unsorted in every run.
+  `_meta.counts.overrides` is pinned on this build (`{"escalatedPaymentFineMultiplier": 2}`), and on
+  every build `isFelony` is not among its keys and `_meta.counts.infraction_sets` is 0.
+- **UP-R53.** (FW2d, FW2d-b) For four ships, `ships.json`'s `fit` gives outside the turrets what
+  root `CLAUDE.md` §11 states from the game's files: the M80 (2x S5 and 2x S4 guns, 4 missile racks,
+  2x S2 shields), the Golem (2x S1 guns, 2x S1 missile racks, 1x S1 shield), the Salvation (2x S1
+  guns, 2x S1 shields, no racks) and the Liberator (no guns, 4x S4 missile racks, 2x S3 shields).
+  Their `turrets` are pinned from the walk of the records (ruling U56), not from §11: nothing in a
+  turret on the first three; on the Liberator 2x S5 and 4x S3 guns and two unlisted items, with §11
+  (one manned S5 turret, two remote S3 turrets) and the Wiki API's extract [ref] agreeing as far as
+  each goes. Every `fit` has `turrets` with `guns`, `racks` and `unlisted`. A gun or a rack inside
+  a turret is in `turrets` and in no other list; a ground vehicle's missile launcher is a rack. A
+  row whose loadout cannot be walked has no `fit`: an item with no size, and a turret or an item
+  inside one, listed empty, whose own loadout holds a rack or a shield, are two of the reasons. The
+  counts on this build are pinned (1,008 rows with a fit; 91 without: 81, 8 and 2 by reason; 480
+  with guns in a turret, 24 with racks in one, 110 with unlisted items, 630 of those in all), and
+  seven rows read apart from the builder pin the rule (ruling U56's walk). Every other key of
+  `ships.json` is as it was.
 - **UP-R54.** (FW2e, FW3, TR1) `--fetch-pay` is the only code that requests SCMDB; it writes only
   under `dashboard/data/reference/`, which git ignores (a test asks `git check-ignore` for both
   paths); it joins by the contract's internal name and by nothing else; with no dataset of the
@@ -1703,8 +1786,9 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
 
 - **UP-R32.** The tracker's model holds every active contract (8 rows and a count of the rest), the
   pinned one first; `pay`, `time`, `where` and `site` are null unless §6.2 names their source.
-- **UP-R33.** Every view's contract block gains `n`, `of`, `pinned`, `time`, `reward` and `brief` and
-  keeps every key it had; the leading contract is the same one on every view.
+- **UP-R33.** Every view's contract block gains `n`, `of`, `pinned`, `leads`, `time`, `payout`,
+  `brief`, `line` and `est_from` and keeps every key it had, each with the value it had; the leading
+  contract is the same one on every view.
 - **UP-R34.** The tracker's states of §6.6 each have a test, the brief table missing among them.
 - **UP-R57.** While a unit of `_meta.units` is null, no text of any payload holds that figure: a
   contract with a deadline says "Delivery window: ?", and `time.ends_ms` is null while
@@ -1779,10 +1863,12 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
 
 ## 9. Stages
 
-Each stage is one Worker in one context, in a worktree, with a Reviewer after it. **No stage runs a
-test, reads `Data.p4k` or opens a browser while `StarCitizen.exe` runs** (the standing rule); the
-stages marked **game closed** cannot be done at all with the game open. A stage brief is written by
-an Architect when its phase is next; none is written yet.
+Each stage is one Worker in one context, in a worktree, with a Reviewer after it. **A stage's tests,
+its browser runs and its reads of `Data.p4k` run beside the game** (the user's rule since 2026-12-05,
+in place of the rule this plan was written under); no stage opens a visible window, and none starts
+or stops the game. The stages marked **reads the game** read `Data.p4k`, about a minute a build. A
+stage brief is written by an Architect when its phase is next: phase 1's are in
+`.claude/scbot/notes/UPD1/briefs/`, phase 2's in `UPD2/briefs/`.
 
 **No two stages that share a file run side by side.** The stages form four chains. Inside a chain
 each stage starts when the one before it is on `main`; the chains run beside each other, and a wait
@@ -1790,10 +1876,10 @@ across chains is in the stage's row.
 
 | Chain | Owns | Order |
 | --- | --- | --- |
-| **Builder** | `dashboard/reference/build_reference.py`, the tables it writes, `tests/test_reference.py`, the reference folder's two docs | FW2a, FW2e, FW2b, FW2c, FW2d |
+| **Builder** | `dashboard/reference/build_reference.py`, the tables it writes, `tests/test_reference.py`, the reference folder's two docs | FW2a, FW2e, FW2b, FW2c, FW2c-b, FW2d, FW2d-b |
 | **Service** | everything under `dashboard/scdash/`, the tests of those modules, `STATE.md` | FW4, FW1, FW3, FW3b, FW5, FW6, TR1, CB1, CG1a, CG1b, AC1, AC2a, AC2b, RC1, RC2 |
 | **Design** | drafts under `dashboard/data/design/updates/`, then `dashboard/design/updates/` once chosen | TR-D, CB-D, CG-D, AC-D, each after the user's choice of the one before |
-| **Page** | `web/app.js`, `web/style.css`, `web/index.html`, `tests/test_page_browser.py`, `tests/test_page_static.py` | TR2, CB2, CG2, AC3 |
+| **Page** | `web/app.js`, `web/style.css`, `web/index.html`, `tests/test_page_browser.py`, `tests/test_page_static.py`; for TR2 and AC3 also the one name in `scdash/plan.py`, for TR2 the one constant in `scdash/rules.py`, and the tests that hold a view off as committed (`tests/test_wiring.py`, `tests/test_view_rules.py`): no service stage edits those lines | TR2, CB2, CG2, AC3 |
 
 `STATE.md` is the service chain's, edited by each of its stages in turn for its own keys. DOC comes
 last, after all four.
@@ -1807,12 +1893,13 @@ chain for P5.
 
 | Stage | What | Owns | Must not touch | Waits on | Done when (each can fail) |
 | --- | --- | --- | --- | --- | --- |
-| **FW2a** (game closed) | The brief table without sites and encounters: `briefs.json` (`_meta`, `scales`, `tiers`, `shapes`, `ladders`, `families`, `contracts`) and `briefs.hand.json` (`shapes`, `localities`, `units`, `expect`), from §5.3.1 to §5.3.6 | the builder chain's files; the two new tables | `contracts.json`'s shape, every other table, `scdash/` | T277 PC's fix round on `main` | UP-R9 to R12, R49, R50; `--check` answers 0 after the build; the file's size and `RefData`'s memory with it, measured, in the report |
+| **FW2a** (reads the game) | The brief table without sites and encounters: `briefs.json` (`_meta`, `scales`, `tiers`, `shapes`, `ladders`, `families`, `contracts`) and `briefs.hand.json` (`shapes`, `localities`, `units`, `expect`), from §5.3.1 to §5.3.6 | the builder chain's files; the two new tables | `contracts.json`'s shape, every other table, `scdash/` | T277 PC's fix round on `main` | UP-R9 to R12, R49, R50; `--check` answers 0 after the build; the file's size and `RefData`'s memory with it, measured, in the report |
 | **FW2e** (online; no `Data.p4k`) | The pay estimates (§5.3.9): `--fetch-pay`, the saved files, `data/reference/pay.json`. Its first step reads the shapes of SCMDB's files and finds the join key; with no key that joins, it stops and reports | the builder chain's files (the fetch and the pay builder, their checks with an invented file as the fixture) | everything tracked but those; nothing of SCMDB's in a tracked file | FW2a | UP-R54's first two sentences, tested; the fetch run once for real, with the join key, the joined count and the check's floor in the report |
-| **FW2b** (game closed) | The sites (§5.3.7): `sites`, each contract's `sites`, each family's `site`, the faction reactions, and `briefs.hand.json` `sites` filled from cited sources. Its first step confirms the factions' record path to the default reaction (`Faction.<x>.defaultReaction`, T074's read, not re-read) and pins the count of factions it reads | the builder chain's files | as FW2a | FW2e | UP-R51; every hand entry carries its `src`; `--check` answers 0 |
-| **FW2c** (game closed) | The encounters (§5.3.8): ship groups, people, `classes` | the builder chain's files | as FW2a | FW2b | UP-R52; `--check` answers 0; the table's size measured again |
-| **FW2c-b** (game closed) | The encounters' class rule and people figures as rulings U51 to U53 have them (§5.3.8) | the builder chain's files | as FW2a | FW2c | UP-R52 as amended; `--check` answers 0; the table's size measured again |
-| **FW2d** (game closed) | `law.json` (§5.3.10) and the ships' stock fit: `ships.json`'s new key `fit`. Its first step walks the default loadouts of UP-R53's four ships to find how mounts, turrets, racks and shields nest (the one read still pending, §3.4) | the builder chain's files; `reference/law.json`, `reference/ships.json` (the one new key) | every other key of `ships.json` | FW2c | UP-R13, R53 |
+| **FW2b** (reads the game) | The sites (§5.3.7): `sites`, each contract's `sites`, each family's `site`, the faction reactions, and `briefs.hand.json` `sites` filled from cited sources. Its first step confirms the factions' record path to the default reaction (`Faction.<x>.defaultReaction`, T074's read, not re-read) and pins the count of factions it reads | the builder chain's files | as FW2a | FW2e | UP-R51; every hand entry carries its `src`; `--check` answers 0 |
+| **FW2c** (reads the game) | The encounters (§5.3.8): ship groups, people, `classes` | the builder chain's files | as FW2a | FW2b | UP-R52; `--check` answers 0; the table's size measured again |
+| **FW2c-b** (reads the game) | The encounters' class rule and people figures as rulings U51 to U53 have them (§5.3.8) | the builder chain's files | as FW2a | FW2c | UP-R52 as amended; `--check` answers 0; the table's size measured again |
+| **FW2d** (reads the game) | `law.json` (§5.3.10) and the ships' stock fit: `ships.json`'s new key `fit`. Its first step walks the default loadouts of UP-R53's four ships to find how mounts, turrets, racks and shields nest (the one read still pending, §3.4) | the builder chain's files; `reference/law.json`, `reference/ships.json` (the one new key) | every other key of `ships.json` | FW2c | UP-R13, R53 |
+| **FW2d-b** | The fit and the law table as rulings U56 to U62 have them: `fit.turrets`, the ground rack, "no size", the turret item with its own loadout, `lifetime` for `hours`, the two new counts, the jurisdiction's crimes sorted without a set | the builder chain's files; of the service chain, named parts only: `scdash/refdata.py` (`_law_hook`, `infraction`), `tests/test_catalogs.py` (the law fixture and its one check), `STATE.md` (the `infraction` row) | every other key of `ships.json`; everything else under `scdash/` | FW2d; it runs before TR1 and CB1 (TR1 edits `refdata.py` and `test_catalogs.py` too) | UP-R13, R53 as amended; `--check` answers 0; `ships.json`'s size measured |
 | **FW4** | The state's new events and facts (§6.3: the two events, the mapping, `pushes`, `worked_t`, `unknown_states`; §7.5: `bought`); the alerts (§7.1, §7.3); the summaries' new fields (§6.5, §7.12) | `scdash/events.py`, `scdash/state.py`, `scdash/summary.py`, `scdash/alerts.py`, their tests, new sanitized sample lines, `STATE.md` | `web/`, `scdash/rules.py`, `scdash/views.py` | T277 P3 on `main` | UP-R18 to R22, R59 |
 | **FW1** | The pick groups: storage, three changing routes (group, group/show, pin), the payload keys (§5.2, §5.5, §5.8) | `scdash/pickgroups.py` (new), `scdash/picks.py` (the calls), `scdash/service.py` (the three routes and their operations), `tests/test_pickgroups.py` (new), `tests/test_wiring.py`, `STATE.md` | `web/`, `scdash/rules.py`, `scdash/state.py`, `reference/`, P1's three routes | FW4 | UP-R1 to R8 and R55's first two clauses, each with a test that fails on the old code; each route refuses a missing token, a doubled field and a 65 KB body; the whole suite passes |
 | **FW3** | `RefData`'s lookups (§5.3.10, all but `families_awarding`); the contract and goods catalogs and the three reading routes (§5.4; the blueprint route answers 503 until AC1) | `scdash/refdata.py` (new methods), `scdash/catalogs.py` (new), `scdash/service.py` (three reading routes, the build at start, the hints), `tests/test_catalogs.py` (new), `STATE.md` | `web/`, `scdash/picks.py`, T277's `scdash/catalog.py` | FW1; FW2a on `main` (the later builder stages' parts are read through fixtures in the plan's shapes when they are not in yet) | UP-R14 to R17 (R16 on `mental` alone), R60, R61, R55's last clause, R54's lookup; each answer's size measured and its bound set |
@@ -1824,17 +1911,17 @@ chain for P5.
 
 | Stage | What | Owns | Waits on | Done when |
 | --- | --- | --- | --- | --- |
-| **TR1** | The tracker's model, `contract_row`, `leading_contract`, the brief on every contract block (§6), pay by §5.3.9's order | `scdash/views.py`, `scdash/board.py` (the new view's dispatch), `tests/test_views.py`, `STATE.md`; for `own_people`: `scdash/refdata.py` (`site_facts` and `site_for` only) and `tests/test_catalogs.py` (`SiteFor` only) | FW6; FW2e on `main`; FW3b (shared files) | UP-R32 to R34, R57, R63, R54's wording; the sanitized samples' models differ only by new keys |
+| **TR1** | The tracker's model, `contract_row`, `leading_contract`, the brief on every contract block (§6), pay by §5.3.9's order | `scdash/views.py`, `scdash/board.py` (the new view's dispatch), `tests/test_views.py`, `tests/test_views_tracker.py` (new), `STATE.md`; for `own_people`: `scdash/refdata.py` (`site_facts` and `site_for` only) and `tests/test_catalogs.py` (`SiteFor` only) | FW2d-b; FW3, FW3b, FW5, FW6; FW2e on `main` | UP-R32 to R34, R57, R63, R54's wording; the sanitized samples' models, with this stage's new keys taken out, are those of the build before it (digests pinned from `main`), except at an event where the leading contract is not the most recently touched one |
 | **TR-D** | The design: the tracker in every state of §6.6, the contract block's new line, pay with and without "est.", the desk panel's "Picked" groups. A Designer; portrait 1080x1920 first, with the terminal's band on and off, then landscape | the design chain's folders | T277 D1's chosen design (it sets the table's and the cards' look) | a Reviewer's check against §6 and §7.22, and the user's choice from captures |
-| **TR2** | The page: the tracker, the pin, dismiss, the contract line on every view. **Turns the view on**: adds `contracts` to `plan.VIEWS` and sets `rules.TRACKER_ON` true, in the same commit | the page chain's files; `scdash/plan.py` (the one name), `scdash/rules.py` (the one constant), `tests/test_wiring.py` (the turned-on case) | TR1, TR-D, T277 P5 | UP-R43, R58's last sentence; captures of each state beside the chosen mockup, in the four frames |
+| **TR2** | The page: the tracker, the pin, dismiss, the contract line on every view; of the desk panel's "Picked", the pin's row (the other groups come with their tables: CB2, CG2, AC3). **Turns the view on**: adds `contracts` to `plan.VIEWS` and sets `rules.TRACKER_ON` true, in the same commit | the page chain's files; `scdash/plan.py` (the one name), `scdash/rules.py` (the one constant), `tests/test_wiring.py` (the turned-on case) | TR1, TR-D, T277 P5 | UP-R43, R58's last sentence; captures of each state beside the chosen mockup, in the four frames |
 
 **Phase 3: combat.**
 
 | Stage | What | Owns | Waits on | Done when |
 | --- | --- | --- | --- | --- |
-| **CB1** | Combat's model in a ship and on foot (§7.1, §7.2) | `scdash/views.py` (Combat's parts), `tests/test_views.py`, `STATE.md` | TR1; FW3b; FW2d on `main` (the builder chain whole) | UP-R35, R36 |
+| **CB1** | Combat's model in a ship and on foot (§7.1, §7.2) | `scdash/views.py` (Combat's parts), `tests/test_views.py`, `STATE.md` | TR1; FW3b; FW2d-b on `main` (the builder chain whole) | UP-R35, R36 |
 | **CB-D** | The design: Combat with a brief, with picked families, on foot with the site lines; the contract table with its tier choice | as TR-D | TR-D chosen | as TR-D, against §7.1, §7.2 and §5.4 |
-| **CB2** | The page: Combat's blocks; the contract table as the catalog component's second use | the page chain's files | CB1, CB-D, TR2, T277 P4 | UP-R44 for the contract table, UP-R45 for Combat; captures in the four frames |
+| **CB2** | The page: Combat's blocks; the contract table as the catalog component's second use; the way from the tracker's empty state to the contract table; the contract families' row of "Picked" | the page chain's files | CB1, CB-D, TR2, T277 P4 | UP-R44 for the contract table, UP-R45 for Combat; captures in the four frames |
 
 **Phase 4: cargo and trade.**
 
@@ -1849,7 +1936,7 @@ chain for P5.
 
 | Stage | What | Owns | Waits on | Done when |
 | --- | --- | --- | --- | --- |
-| **AC1** (game closed) | `blueprints.json` with each blueprint's `pools`, its loader, `families_awarding`, the blueprint catalog (§7.9) | `tools/gameplan_catalog.py`, its test and fixture, `dashboard/reference/blueprints.json`, `scdash/refdata.py` (the loader and the one lookup), `scdash/catalogs.py` (the blueprint catalog and its route's body), `tests/test_reference.py` (the table's check), `tests/test_catalogs.py` | CG1b; FW2d on `main` | UP-R40, R56, R61; the table's size and the tool's run time in the report |
+| **AC1** (reads the game) | `blueprints.json` with each blueprint's `pools`, its loader, `families_awarding`, the blueprint catalog (§7.9) | `tools/gameplan_catalog.py`, its test and fixture, `dashboard/reference/blueprints.json`, `scdash/refdata.py` (the loader and the one lookup), `scdash/catalogs.py` (the blueprint catalog and its route's body), `tests/test_reference.py` (the table's check), `tests/test_catalogs.py` | CG1b; FW2d on `main` | UP-R40, R56, R61; the table's size and the tool's run time in the report |
 | **AC2a** | The Crafting view's model; Now's digest of the picked blueprints; Idle's "Picked" line (§7.9) | `scdash/views.py` (those parts), `scdash/board.py` (the view's dispatch), `tests/test_views.py`, `STATE.md` | AC1 | UP-R41 |
 | **AC2b** | Idle's fleet block; the health block on Now; Salvage's scan list from the effective place, unless T277's P3 built it (§7.10, §7.12, §7.13) | `scdash/views.py` (those parts), `tests/test_views.py`, `STATE.md` | AC2a | UP-R42 |
 | **AC-D** | The design: Crafting, the blueprint table, Now's and Idle's new lines | as TR-D | CG-D chosen | as TR-D, against §7.9 and §7.12 |
@@ -1934,11 +2021,11 @@ Written as properties the design must hold, where each is enforced, and the test
 
 ## 11. Decisions
 
-### The user's (answered 2026-12-05)
+### The user's (answered 2026-12-05; Q8 on 2026-12-06)
 
 Put to the user by the lead on 2026-12-05, each with its recommendation; these are the user's
 answers [user]. Each is also an entry of [`DECISIONS.md`](DECISIONS.md): Q1 to Q5 are VW-11 to
-VW-15, Q6 is DP-11 (DP-6 amended with it), Q7 VW-16, (a) VW-17 and (b) TM-18.
+VW-15, Q6 is DP-11 (DP-6 amended with it), Q7 VW-16, (a) VW-17, (b) TM-18 and Q8 VW-18.
 
 | # | Question | The user's answer | What it set here |
 | --- | --- | --- | --- |
@@ -1951,6 +2038,7 @@ VW-15, Q6 is DP-11 (DP-6 amended with it), Q7 VW-16, (a) VW-17 and (b) TM-18.
 | **Q7** | A last-7-days line on the Contracts screen? | **Yes.** | §6.5's history; UP-R25 |
 | **(a)** | The fleet block: on Now and Idle, or on Idle only? (Raised by the review.) | **Idle only**: never during play, so it cannot read as a reminder to claim a ship. | §7.12; UP-R42 |
 | **(b)** | The stream's warning lights (hit, missile, shields) as dashboard alerts? (Raised by the review.) | **No.** | §7.1; §13 |
+| **Q8** | On a ship whose guns sit only in turrets, what should Combat's stock-fit line read? (Raised by FW2d's review; put to the user on 2026-12-06.) | **"turrets only"**: two words in place of "none", no figures, and the line keeps its three items. (As recommended; answered 2026-12-06, about 3:42 PM.) | §7.1 `ship.fit` |
 
 ### Mine, open to change
 
@@ -1958,8 +2046,8 @@ VW-15, Q6 is DP-11 (DP-6 amended with it), Q7 VW-16, (a) VW-17 and (b) TM-18.
 - **M2.** The pickable unit for contracts is a family (giver, shape, setting, side of the law), not a
   single contract: 2,343 rows cannot be picked from, and the game offers a family's contracts by
   place and rank. A family's key holds a shape id that never changes (§5.3.4).
-- **M3.** A pin by mouse says which contract leads; without one the most recently touched leads, as
-  today. A pin waits across a launch while its contract is a carried row (§6.4).
+- **M3.** A pin by mouse says which contract leads; without one the contract worked last since the
+  newest accept leads, else the most recently touched (`rules.leading`, ruling U18). A pin waits across a launch while its contract is a carried row (§6.4).
 - **M4.** The contract table opens with its "Solo" filter on, which hides only a family every
   contract of which the record itself rates as not to be done alone: step 7 of its mental-load,
   risk or skill scale (the three scales are the lead's ruling of 2026-12-06, for a user who plays
@@ -1996,6 +2084,12 @@ VW-15, Q6 is DP-11 (DP-6 amended with it), Q7 VW-16, (a) VW-17 and (b) TM-18.
   place of the build history's 30 MB, which the service had passed before FW3 (32.3 MB on `main`);
   the brief table is read at the start and kept (§5.3.10). The user set no figure, only
   "performant as much as possible".
+- **M20.** A ship's `fit` says where the stock weapons sit and never who fires them: a turret's guns
+  and racks are apart, in `turrets`, on every row alike (§5.3.10; rulings U56, U57, U60).
+- **M21.** A crime's lifetime is not worded while its unit is unknown; `law.crime`'s text is the
+  felony word alone (§7.1; ruling U58).
+- **M22.** An empty missiles list reads "turrets only" where the turrets hold racks: the user's answer
+  about guns (Q8) carried over to missiles (§7.1). The user was asked about guns only.
 
 ## 12. What this plan asked of T277, and what T277 took
 
@@ -2124,13 +2218,13 @@ step, a self-check that gathers its evidence, or shows as "?" until then.
 
 | # | Open | How it is settled |
 | --- | --- | --- |
-| PENDING-4 | how a ship's default loadout nests mounts, turrets, racks and shields | FW2d's first step, against UP-R53's four known ships |
+| PENDING-4 | how a ship's default loadout nests mounts, turrets, racks and shields | **Settled by FW2d (2026-12-06)**: §5.3.10. |
 | T1, T2 | the unit of `expected` and of `deadline`; whether the window counts from the accept | K8, from two timed-out contracts that agree; an Architect then sets the unit and the constant (§5.6) |
 | T3 | whether a held contract outlives a launch | K9, from the logs of two launches with a contract held between them |
 | T6 | the brief table's size and memory | The size: each builder stage measures. The memory: measured by FW3 and its review (§5.3.10); each later service stage measures against the 45 MB line (UP-R61) |
 | T7 | stock and a legal flag in the price table | **Read by FW3:** the price table's builder keeps neither, so `legal` is null on every row; a later fetch may add them |
 | T8 | how many rows and cards fit the portrait page | each design stage measures, in the region the screen is met in |
-| S1 | the site of the 32 on-foot contracts whose search finds none (a parent location or produced tags) | a further read with the game closed, when a family the user picks is among them; "?" until then |
+| S1 | the site of the 32 on-foot contracts whose search finds none (a parent location or produced tags) | a further read of the game's files, when a family the user picks is among them; "?" until then |
 | S2 | that an interior type tag means indoors, and that a group's faction is read as §5.3.7 says | **Narrowed by FW2b's review (2026-12-06):** six interior tags, the sites under each pinned; the distribution centers' exterior wings and security compounds read "?". Still a method: nobody has compared a site's tag with the place. The first comparison is a run the user reports or captures; an Architect reads `sites_by_interior_tag` before CB1's brief |
 | S3 | the shapes of SCMDB's files and the key that joins its contracts to the game's | **Settled by FW2e (2026-12-06):** the contract's internal name, and nothing else; 1,759 of 1,763 joined (§5.3.9) |
 | S4 | whether a timed-out contract's `<EndMission>` line prints the time-out text | the first such line in a log; if it prints a key instead, an Architect corrects K8's match |

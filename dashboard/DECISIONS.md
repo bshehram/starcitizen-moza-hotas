@@ -33,11 +33,11 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 1. [Scope and platform](#1-scope-and-platform): SP-1 to SP-6
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-11
-4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-17
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-12
+4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-18
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-15
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-10
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
-8. [The rig reference](#8-the-rig-reference): RG-1 to RG-6
+8. [The rig reference](#8-the-rig-reference): RG-1 to RG-7
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-6
 10. [Telemetry](#10-telemetry): TM-1 to TM-18
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-11
@@ -417,6 +417,13 @@ read as a reminder to claim or fetch a ship. It never says that a ship is aboard
 log does not record parking one inside another. *Who:* the user, Dec 5 (the recommendation), a
 question review T301 raised. *Turned down:* the block on Now as well as on Idle. *Source:*
 [`UPDATES.md`][updates] §11 (a), §7.12.
+
+**VW-18. A ship whose guns are all in turrets reads "turrets only" (Dec 6).** On Combat's ship
+block, the stock fit line's guns read "turrets only", with no figures, on a ship whose guns sit only
+in turrets (the Liberator; the Perseus and Ironclad Assault too); the line keeps three items (guns,
+missiles, shields). *Who:* the user, Dec 6, about 3:42 PM, as recommended (asked from ruling U56,
+`fit.turrets`). *Turned down:* the turrets' figures as a fourth item (e.g. "Turrets 4x S8, 8x S3").
+*Source:* [`UPDATES.md`][updates] §7.1 and §11 Q8.
 
 ## 5. The page and its look
 
