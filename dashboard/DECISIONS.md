@@ -561,6 +561,9 @@ about 12:15 PM, both the recommendations): in portrait, Travel's clock sits unde
 the name has the pane's full width (landscape keeps it beside the name); and a name starts no larger
 than the 4xl step (112 px in portrait with the terminal off, 92 px elsewhere). *Turned down:* the clock
 beside the name in portrait; names starting at 5xl (168 / 136 px). *Source:* `.claude/scbot/notes/T390/` (git-ignored).
+Combat's ship name follows the same rule in smaller steps, down to 21 px (24 in portrait with the
+terminal off), then a third line, so the game's longest ship name is drawn whole (font plan ruling after
+stage W2, TY-R15; Claude's design, open to the user's change).
 
 ## 6. Settings: color, light look, layout
 
