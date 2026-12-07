@@ -1044,6 +1044,9 @@
           holdUnit(u);
         }
       }
+      // a drop can widen a lead's line (a pane gone from beside the contract card): it takes back the
+      // steps that now fit, once, with no height pass after it (plan T390 §5, "With the height pass")
+      growLeads();
       ui.view.classList.toggle("is-over", overflows());
     }
   }
@@ -1095,6 +1098,34 @@
       for (let i = 1; !ok && i < sizes.length; i++) { n.style.fontSize = Math.max(18, sizes[i]) + "px"; ok = wholeLead(n); }
       for (let k = built + 1; !ok && k <= role.max(built); k++) { n.dataset.lines = String(k); ok = wholeLead(n); }
       if (!ok) n.dataset.cutText = "";
+    }
+  }
+  /* The grow-back (plan T390 §5, "With the height pass"; TY-R4), called once at the end of fit()'s
+     height pass, only when something was dropped: a drop never narrows a lead's line but can nearly
+     double it (`.act__main`, `.duo` and `.travel__body` become one column when their second child is
+     dropped), so a lead fitText() stepped down for a half-width pane may now fit larger. Each drawn
+     lead under its stylesheet size tries the next larger step of its ladder (`data-ladder`) on its
+     built lines; the step stays only when the lead is whole and the view does not overflow, else the
+     size and lines it had are put back and the lead stops. No height pass follows, so nothing loops:
+     at most a ladder's length of tries a lead. Then a lead still marked cut that is whole as it now
+     stands loses the mark. The names' blocks (`.dest`, `.refhero`, `.now__top`) keep their columns
+     on a drop, so in practice it moves the sentences. */
+  function growLeads() {
+    for (const n of ui.host.querySelectorAll(".lead")) {
+      if (!n.offsetParent) continue;                                   // not drawn
+      if (n.style.fontSize) {                                          // under its own size
+        const sizes = (n.dataset.ladder || "").split(" ").map(Number), built = n.dataset.built || "1";
+        let i = sizes.indexOf(parseFloat(n.style.fontSize));
+        while (i > 0) {
+          const was = n.dataset.lines;
+          n.dataset.lines = built;
+          if (i === 1) n.style.fontSize = ""; else n.style.fontSize = Math.max(18, sizes[i - 1]) + "px";
+          if (wholeLead(n) && !overflows()) { i--; continue; }
+          n.style.fontSize = Math.max(18, sizes[i]) + "px"; n.dataset.lines = was;
+          break;
+        }
+      }
+      if (n.dataset.cutText !== undefined && wholeLead(n)) delete n.dataset.cutText;
     }
   }
   /* Whether a lead is drawn whole, the one measure (plan T390 §5): on one line, the painted width of
@@ -1208,7 +1239,7 @@
         const st = o.state === "now" ? "now" : o.state === "done" ? "done" : o.state === "failed" ? "failed" : o.state === "next" ? "next" : "later";
         const li = h("li", "obj obj--" + st,
                      h("span", "obj__n", st === "done" ? icon("check") : st === "failed" ? icon("x") : two(c.before + i + 1)),
-                     t("span", "obj__t", o.text, st === "now" ? 3 : 2),
+                     st === "now" ? lead("span", "obj__t", o.text, "sentence", 3) : t("span", "obj__t", o.text, 2),
                      o.optional ? h("span", "obj__opt", "optional") : null);
         // Those after the current one go first, the last first; then those above it, the first first, so
         // that "N more above" counts a run at the top of the list, not a gap beside the current one (T142).
@@ -1220,7 +1251,7 @@
         ol.appendChild(li);
       });
       if (kind === "compact" && !objs.some((o) => o.state === "now") && c.current) {
-        ol.appendChild(h("li", "obj obj--now", h("span", "obj__n", "•"), t("span", "obj__t", c.current, 3)));
+        ol.appendChild(h("li", "obj obj--now", h("span", "obj__n", "•"), lead("span", "obj__t", c.current, "sentence", 3)));
       }
       if (kind !== "compact") ol.appendChild(moreLine("li", "obj obj--cut", "below", c.after));
       card.appendChild(ol);
@@ -1314,7 +1345,7 @@
                                     timer: main, planned: hasPlan }, (d, live) => {
       const row = h("div", "");
       if (d.planned) {
-        const left = h("div", "now__next", cap("Next step"), d.next ? t("p", "next", d.next, 3) : null);
+        const left = h("div", "now__next", cap("Next step"), d.next ? lead("p", "next", d.next, "sentence", 3) : null);
         if (d.steps.length) {
           left.appendChild(h("ol", "steps", d.steps.map((s) => h("li", "step step--" + s.state,
             icon(s.state === "done" ? "check" : s.state === "now" ? "now" : "later"), t("span", "", s.text)))));
@@ -1347,7 +1378,7 @@
       return row;
     }));
     if (m.here) {
-      out.push(B("here", "act__next", m.here, (d) => cut(h("p", "", h("span", "cap", "Here"), t("span", "", d.do, 2),
+      out.push(B("here", "act__next", m.here, (d) => cut(h("p", "", h("span", "cap", "Here"), t("span", "", d.do, 4),
                                                       d.run ? h("span", "act__next-run", d.run) : null), 3)));
     }
     if (m.materials) out.push(B("mats", "now__mats frame", m.materials, (d) => cut(matsPane(d), 2)));
@@ -1410,7 +1441,7 @@
           row.appendChild(cut(h("div", "legs frame", d.run ? cap(d.run) : null,
             h("ol", "", d.legs.map((g) => h("li", "leg leg--" + g.state,
               h("span", "leg__dot", g.state === "done" ? icon("check") : null),
-              h("div", "leg__words", t("p", "leg__place", g.place + (g.gm ? " · " + g.gm + " Gm" : "")), g.why ? t("p", "leg__why", g.why) : null))))), 3));
+              h("div", "leg__words", t("p", "leg__place", g.place + (g.gm ? " · " + g.gm + " Gm" : "")), g.why ? t("p", "leg__why", g.why, 2) : null))))), 3));
         }
         if (d.arrive.length) {
           row.appendChild(cut(h("div", "arrive frame", cap("On arrival"), h("ol", "", d.arrive.map((x) => t("li", "", x, 2)))), 2));
@@ -1699,13 +1730,14 @@
     }
     // With a contract its objective leads (the largest type on the view), and the session's tally
     // follows it in smaller figures; without one the tally is the view's hero.
-    const lead = !!m.contract;
+    // (`contractLeads`, not `lead`: that name is the builder lead(), plan T390 stage W2)
+    const contractLeads = !!m.contract;
     const tallyAt = out.length;
     if (m.tally || m.ship) {
-      out.push(B("hero", "act__hero figs tally frame" + (lead ? " tally--minor" : ""), { ship: m.ship, tally: m.tally, downed: m.downed }, (d) => {
+      out.push(B("hero", "act__hero figs tally frame" + (contractLeads ? " tally--minor" : ""), { ship: m.ship, tally: m.tally, downed: m.downed }, (d) => {
         const n = h("div", "");
         if (d.downed) cut(n, 3);           // downed: the contract matters more than the tally
-        else if (lead) cut(n, 4);          // under a contract: a crowded view drops the tally before the controls
+        else if (contractLeads) cut(n, 4);          // under a contract: a crowded view drops the tally before the controls
         const tl = d.tally || {};
         if (d.ship && !d.downed) {
           n.appendChild(h("div", "fig fig--ship", cap("Ship"), t("p", "fig__name", d.ship.name, 2), d.ship.note ? t("p", "fig__sub", d.ship.note, 2) : null));
@@ -1726,14 +1758,14 @@
     const lp = m.law && (m.law.jurisdiction || (m.law.marks || []).length);
     const mainAt = out.length - (m.tally || m.ship ? 1 : 0);   // just before the tally
     if (m.contract || lp) {
-      const main = B("main", "act__main" + (lead ? " combat__lead" : ""), { contract: m.contract, law: m.law }, (d) => {
+      const main = B("main", "act__main" + (contractLeads ? " combat__lead" : ""), { contract: m.contract, law: m.law }, (d) => {
         const row = h("div", "");
         if (d.contract) row.appendChild(contractCard(d.contract, "normal"));
         const law = lawPane(d.law);
         if (law) row.appendChild(cut(h("div", "act__ref frame", law), 4));
-        return lead ? row : cut(row, 2);
+        return contractLeads ? row : cut(row, 2);
       });
-      if (lead) out.splice(mainAt, 0, main);
+      if (contractLeads) out.splice(mainAt, 0, main);
       else out.push(main);
     }
     if (m.controls && !m.downed) out.push(controlsBlock(m.controls, 3));
@@ -1744,12 +1776,13 @@
     const out = [headBlock("cargo", m.head, b)];
     // No stop under way: the next step leads (the model's `next` when it has one, else the trade's
     // sentences), and the grid's size is a plain figure beside it, not the hero.
+    // (`step`, not `lead`: that name is the builder lead(), plan T390 stage W2)
     const tr = m.trade || {};
-    const lead = m.this_stop ? null : (m.next || tr.sell || tr.bought || null);
-    if (!m.this_stop && (lead || m.grid || m.contract_total)) {
-      out.push(B("lead", "act__hero cargo__lead frame", { lead: lead, total: m.contract_total, grid: m.grid }, (d) => h("div", "",
+    const step = m.this_stop ? null : (m.next || tr.sell || tr.bought || null);
+    if (!m.this_stop && (step || m.grid || m.contract_total)) {
+      out.push(B("lead", "act__hero cargo__lead frame", { lead: step, total: m.contract_total, grid: m.grid }, (d) => h("div", "",
         h("div", "cargo__next", cap(d.lead ? "Next step" : "No stop under way"),
-          d.lead ? t("p", "next", d.lead, 3) : h("p", "cargo__none", "No pickup or drop-off is under way.")),
+          d.lead ? lead("p", "next", d.lead, "sentence", 3) : h("p", "cargo__none", "No pickup or drop-off is under way.")),
         d.total || d.grid ? h("div", "figs cargo__figs",
           d.total ? fig("Contract", d.total.big, d.total.unit, d.total.sub) : null,
           d.grid ? fig(d.grid.title || "Cargo grid", d.grid.big, d.grid.unit, d.grid.sub) : null) : null)));
@@ -1770,7 +1803,7 @@
         h("span", "keys", d.map((k) => h("span", "key", t("kbd", "", k.where), t("span", "", k.what))))), 4)));
     }
     if (m.contract || m.trade || m.earned) {
-      out.push(B("main", "act__main", { contract: m.contract, stops: m.stops || [], trade: m.trade, earned: m.earned, used: lead }, (d) => {
+      out.push(B("main", "act__main", { contract: m.contract, stops: m.stops || [], trade: m.trade, earned: m.earned, used: step }, (d) => {
         const row = h("div", "");
         if (d.contract) row.appendChild(contractCard(d.contract, "normal", d.stops));
         const said = d.trade ? [d.trade.bought, d.trade.sell].filter((x) => x && x !== d.used) : [];   // the lead's sentence is not said twice
@@ -1783,7 +1816,7 @@
         return cut(row, 2);
       }));
     }
-    if (!m.this_stop && !lead && !m.contract && !m.trade && !m.grid) {
+    if (!m.this_stop && !step && !m.contract && !m.trade && !m.grid) {
       out.push(emptyBlock("No haul or trade under way", "The log cannot see what is aboard: stops come from a contract, trades from the plan."));
     }
     if (m.controls) {
@@ -1939,7 +1972,7 @@
       out.push(B("bottom", "idle__bottom", { next: m.next, notes: m.notes || [], lists: lists }, (d) => {
         const row = h("div", "");
         if (d.next || d.notes.length) {
-          row.appendChild(h("div", "idle__next", cap("The plan's next step"), d.next ? t("p", "next", d.next, 3) : h("p", "idle__none", "The plan names no next step."),
+          row.appendChild(h("div", "idle__next", cap("The plan's next step"), d.next ? lead("p", "next", d.next, "sentence", 3) : h("p", "idle__none", "The plan names no next step."),
             d.notes.map((x) => countRow(h("p", "note", icon("warn"), t("span", "", x, 2)), 4)),
             d.notes.length ? moreLine("p", "note__more", "below", 0) : null));
         }

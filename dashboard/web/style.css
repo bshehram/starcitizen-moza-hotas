@@ -182,11 +182,13 @@ button, input { font: inherit; color: inherit; }
 .neg { color: var(--c-bad); }
 .sw__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* Bounded text: one line with an ellipsis, or clamped to two or three lines. */
+/* Bounded text: one line with an ellipsis, or clamped to two, three or four lines (four: Now's "Here"
+   line only, plan T390 TY-R11). */
 .clamp1 { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.clamp2, .clamp3 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; min-width: 0; }
+.clamp2, .clamp3, .clamp4 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; min-width: 0; }
 .clamp2 { -webkit-line-clamp: 2; }
 .clamp3 { -webkit-line-clamp: 3; }
+.clamp4 { -webkit-line-clamp: 4; }
 /* A lead (app.js lead(), plan T390 §5): a view's main words, clamped to the lines fitText() writes in
    `data-lines`; a name breaks between words, and inside one only when the word alone is wider than the
    line. A one-line name on its second line takes a line height a two-line text can be read in. */

@@ -2047,8 +2047,10 @@ def call_args(js, start):
 
 
 class Leads(unittest.TestCase):
-    """The leads (plan T390 §5, stage W1): every call of lead() names a role of LEADS, and the
-    stylesheet clamps a lead to the lines fitText() can write, 1 to 4, and to no other number."""
+    """The leads (plan T390 §5, stages W1 and W2): every call of lead() names a role of LEADS, and the
+    stylesheet clamps a lead to the lines fitText() can write, 1 to 4, and to no other number; the
+    sentences (the next step, the current objective) are leads, the grow-back runs once at the end of
+    the height pass, and the two row texts that gained lines (TY-R9, TY-R11) have them."""
 
     def setUp(self):
         self.js = strip_js_comments(read("app.js"))
@@ -2063,7 +2065,7 @@ class Leads(unittest.TestCase):
         roles = self.roles()
         self.assertEqual(roles, {"name", "sentence"})
         calls = [m for m in re.finditer(r"(?<![\w$.])lead\s*\(", self.js) if not self.js[:m.start()].rstrip().endswith("function")]
-        self.assertGreaterEqual(len(calls), 3, "the three name leads (stage W1)")
+        self.assertGreaterEqual(len(calls), 8, "the three name leads (stage W1), the three next steps and the two current objectives (W2)")
         bad = []
         for m in calls:
             args = call_args(self.js, m.end() - 1)
@@ -2088,11 +2090,77 @@ class Leads(unittest.TestCase):
             self.assertRegex(self.css, r"\.lead\[data-lines=\"%d\"\]\s*\{\s*-webkit-line-clamp:\s*%d;\s*\}" % (n, n))
         self.assertRegex(self.css, r"\.lead\[data-lines=\"1\"\]\s*\{[^}]*white-space:\s*nowrap")
         # the most lines fitText() can write: a name's max(built, 2), a sentence's built + 1, of the built lines used
-        built = [int(a[4]) for m in re.finditer(r"(?<![\w$.])lead\s*\(", self.js)
-                 if not self.js[:m.start()].rstrip().endswith("function")
-                 for a in [call_args(self.js, m.end() - 1)] if len(a) > 4 and a[4].isdigit()]
-        most = max([max(b, 2) for b in built] or [2])
-        self.assertLessEqual(most, 4)
+        reach = {'"name"': lambda b: max(b, 2), '"sentence"': lambda b: b + 1}
+        most = [reach[a[3]](int(a[4])) for m in re.finditer(r"(?<![\w$.])lead\s*\(", self.js)
+                if not self.js[:m.start()].rstrip().endswith("function")
+                for a in [call_args(self.js, m.end() - 1)] if len(a) > 4 and a[4].isdigit() and a[3] in reach]
+        self.assertGreaterEqual(len(most), 8, "every lead call read")
+        self.assertEqual(max(most), 4, "a three-line sentence reaches four")
+        self.assertLessEqual(max(most), 4)
+
+    def test_the_sentences_are_leads(self):
+        """Stage W2 (TY-R1, R2): the next step on Now, Cargo and Idle, and the current objective of
+        every contract card (the compact card's stand-in row too), are three-line sentence leads; the
+        objectives that are not current keep t() on two lines."""
+        nexts = re.findall(r'lead\("p", "next", ([^,]+), "sentence", 3\)', self.js)
+        self.assertEqual(sorted(nexts), sorted(["d.next", "d.lead", "d.next"]), "Now, Cargo and Idle")
+        self.assertIsNone(re.search(r't\("p", "next"', self.js), "a next step still built by t()")
+        self.assertRegex(self.js, r'st === "now" \? lead\("span", "obj__t", o\.text, "sentence", 3\) : t\("span", "obj__t", o\.text, 2\)')
+        self.assertRegex(self.js, r'h\("span", "obj__n", "•"\), lead\("span", "obj__t", c\.current, "sentence", 3\)')
+        self.assertEqual(len(re.findall(r'lead\("span", "obj__t"', self.js)), 2)
+        self.assertEqual(len(re.findall(r't\("span", "obj__t"', self.js)), 1, "only the rows that are not current")
+        # no renderer (and not contractCard) hides the builder behind a local of that name: vCargo's `lead`
+        # did, and its next step threw "This view could not be drawn" until it was renamed `step`; vCombat's
+        # is `contractLeads` since W2's review (T409), so a lead() added there later cannot meet it
+        names = re.findall(r"^  function (v[A-Z]\w*)\(", self.js, re.M) + ["contractCard"]
+        self.assertGreaterEqual(len(names), 10, names)
+        for name in ("vNow", "vCargo", "vIdle", "vCombat", "vMission"):
+            self.assertIn(name, names)
+        for name in names:
+            at = self.js.index("function %s(" % name)
+            end = self.js.find("\n  function ", at + 1)
+            body = self.js[at:end if end > 0 else len(self.js)]
+            self.assertIsNone(re.search(r"\b(const|let|var)\s+lead\b|[(,]\s*lead\s*[,)=]", body), "%s shadows lead()" % name)
+
+    def test_the_grow_back_runs_once_at_the_end_of_the_height_pass(self):
+        """Stage W2 (TY-R4): growLeads() is called once, in fit(), after the second pass and before
+        `is-over` is set, and nowhere else; and it writes a size only as the static floor test allows."""
+        calls = [m.start() for m in re.finditer(r"(?<![\w$.])growLeads\s*\(\s*\)", self.js)
+                 if not self.js[:m.start()].rstrip().endswith("function")]
+        self.assertEqual(len(calls), 1, "called once")
+        fit = self.js.index("function fit()")
+        end = self.js.index("function fitFigures()")
+        at = calls[0]
+        self.assertTrue(fit < at < end, "inside fit()")
+        second = self.js.index("for (let i = dropped.length - 2; i >= 0; i--)", fit)
+        over = self.js.index('ui.view.classList.toggle("is-over", overflows());', fit)
+        self.assertTrue(second < at < over, "after the second pass, before is-over is set")
+        self.assertEqual(self.js.count('ui.view.classList.toggle("is-over"'), 1)
+        body = self.js[self.js.index("function growLeads()"):self.js.index("function wholeLead(")]
+        self.assertIn("overflows()", body, "a step is kept only while the view does not overflow")
+        for m in re.finditer(r"\.style\.fontSize\s*=\s*([^;\n]+)", body):
+            v = m.group(1).strip()
+            self.assertTrue(v == '""' or v.startswith("Math.max(18,"), v)
+
+    def test_a_leg_s_reason_takes_two_lines_and_now_s_here_line_four(self):
+        """Stage W2: `.leg__why` takes up to two lines (TY-R9); Now's "Here" line up to four, with a
+        `.clamp4` rule beside `.clamp3` (TY-R11); the activity views' "Next" line stays on two."""
+        self.assertRegex(self.js, r'g\.why \? t\("p", "leg__why", g\.why, 2\) : null')
+        self.assertRegex(self.js, r'h\("span", "cap", "Here"\), t\("span", "", d\.do, 4\)')
+        self.assertRegex(self.js, r'h\("span", "cap", "Next"\), t\("span", "", d, 2\)')
+        self.assertRegex(self.css, r"\.clamp2, \.clamp3, \.clamp4\s*\{[^}]*display:\s*-webkit-box[^}]*\}")
+        self.assertRegex(self.css, r"\.clamp4\s*\{\s*-webkit-line-clamp:\s*4;\s*\}")
+        # every t() with a literal line count has its clamp rule
+        counts = set()
+        for m in re.finditer(r"(?<![\w$.])t\s*\(", self.js):
+            if self.js[:m.start()].rstrip().endswith("function"):
+                continue
+            a = call_args(self.js, m.end() - 1)
+            if len(a) > 3 and a[3].isdigit():
+                counts.add(int(a[3]))
+        self.assertIn(4, counts, "the Here line's four")
+        for n in sorted(counts - {1}):
+            self.assertRegex(self.css, r"\.clamp%d\s*\{\s*-webkit-line-clamp:\s*%d;\s*\}" % (n, n), "t(..., %d)" % n)
 
 
 if __name__ == "__main__":

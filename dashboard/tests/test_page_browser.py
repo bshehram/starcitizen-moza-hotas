@@ -7818,6 +7818,7 @@ LEAD_NAMES = ("Levski", "Mission beacon", "Nyx Gateway (Stanton)", "Stanton Gate
 LEAD_LONGEST = "Brio's Breaker Yard / Samson & Son's Salvage Center / Devlin Scrap & Salvage"
 LEAD_TOKENS = ("5xl", "4xl", "3xl", "2xl", "xl")          # app.js LEAD_TOKENS
 LEAD_FLOOR = "2xl"                                         # a name's floor (app.js LEADS.name)
+ROLE_FLOORS = {"name": "2xl", "sentence": "xl"}            # each role's floor (app.js LEADS)
 LEAD_MAX_LINES = {"1": 2, "2": 2}                          # a name's lines it may reach, by its built lines
 # A name at its limit beside Travel's count-up (TY-R8): whole at its own size with "9:59:59" (painted 809 px in
 # an 816 px line), not with "10:00:00" (788 px), under the clock label LEAD_CLOCK_LABEL [seen, T399's probe].
@@ -7900,7 +7901,7 @@ LEAD_READ = r"""
       const r = document.createRange(); r.selectNodeContents(n);
       const box = n.getBoundingClientRect(), rects = Array.from(r.getClientRects());
       return { cls: Array.from(n.classList).filter((c) => c !== "lead").join(" "), text: n.textContent, title: n.title,
-               size: size, own: own, tokens: tokens, lines: n.dataset.lines, built: n.dataset.built, ladder: n.dataset.ladder || "",
+               role: n.dataset.lead, size: size, own: own, tokens: tokens, lines: n.dataset.lines, built: n.dataset.built, ladder: n.dataset.ladder || "",
                cut: n.dataset.cutText !== undefined, drawn: !!n.offsetParent, whole: n.offsetParent ? whole(n) : null,
                across: rects.every((q) => q.left >= box.left - 0.5 && q.right <= box.right + 0.5),
                line: Math.round(box.width), painted: Math.round(r.getBoundingClientRect().width) };
@@ -7919,7 +7920,8 @@ LEAD_LARGER = r"""
     if (!n.offsetParent || !n.style.fontSize) continue;
     const was = n.style.fontSize, lines = n.dataset.lines, size = parseFloat(getComputedStyle(n).fontSize);
     n.style.fontSize = "";
-    const cs = getComputedStyle(n), own = parseFloat(cs.fontSize), floor = parseFloat(cs.getPropertyValue("--t-FLOOR")) || own;
+    const cs = getComputedStyle(n), own = parseFloat(cs.fontSize);
+    const floor = parseFloat(cs.getPropertyValue("--t-" + FLOORS[n.dataset.lead])) || own;
     const ladder = [own].concat(TOKENS.map((k) => parseFloat(cs.getPropertyValue("--t-" + k))).filter((x) => x < own && x >= floor))
       .sort((a, b) => b - a);
     const i = ladder.indexOf(size);
@@ -7933,7 +7935,7 @@ LEAD_LARGER = r"""
   }
   return out;
 })()
-""".replace("WHOLE", LEAD_WHOLE).replace("TOKENS", json.dumps(list(LEAD_TOKENS))).replace("FLOOR", LEAD_FLOOR)
+""".replace("WHOLE", LEAD_WHOLE).replace("TOKENS", json.dumps(list(LEAD_TOKENS))).replace("FLOORS", json.dumps(ROLE_FLOORS))
 
 
 def lead_travel(name, ago=20000, full=False):
@@ -7982,6 +7984,210 @@ def lead_now(name, full=False):
 
 
 LEAD_MODELS = {"dest__name": lead_travel, "refhero__name": lead_refinery, "place__name": lead_now}
+
+# ---- the sentence leads (plan T390 stage W2)
+
+# The corpus's sentences and objectives (plan T390 §4; invented, none from a real plan or session).
+S_SHORT = "Refuel at the station, then go"
+S_MID = "Mine six Iron rocks in the belt by the station, refine every line there, and carry the best lots back to base."
+S_LONG = "Mine six Iron rocks in the belt by the station, refine every line there, carry the best lots back to base, and sell the low lots at the trade terminal."
+S_OVER = " ".join([S_LONG] * 3)
+OBJ_SHORT = "Scan And Mine Asteroids"
+OBJ_MID = "Deliver the recovered cargo to the drop-off point at the hub"
+OBJ_LONG = "Travel to the distress beacon, find the stranded pilot, and bring them safely to the nearest station's clinic."
+SENTENCE_FLOOR = "xl"                                      # a sentence's floor (app.js LEADS.sentence)
+# For the net (TY-R6): the game's longest ship name [game, reference/ships.json] and the corpus's 46-character place.
+NET_SHIP = "Crusader Ares Star Fighter Inferno Wikelo War Special"
+NET_PLACE = LEAD_NAMES[-1]
+# Elements the net (TY-R6) lets be cut without a mark: each entry needs the Architect's ruling. Empty.
+CUT_BY_DESIGN = ()
+# The net's own corpus cut today [seen, W2 (T402) and its review T409]: Combat's ship (`.fig__name`, two lines)
+# cuts the 53-character ship name with a contract (the tally minor) in L-on (229 px box, 32 px), P-on (216 px,
+# 32 px) and P-off (216 px, 38 px), whole in L-off (424 px); and with no contract (the tally the hero, at its own
+# size) in L-on and P-on (44 px) and P-off (52 px). Mission's "Go next" holds the 46-character place in all
+# four. Not a ruling: the finding as it stands, for the Architect (plan T390 §5: the element becomes a lead or
+# gains a line). The test fails when it changes either way.
+NET_CORPUS_CUTS = {("combat+contract", "1920x1080 on"), ("combat+contract", "1080x1920 on"), ("combat+contract", "1080x1920 off"),
+                   ("combat", "1920x1080 on"), ("combat", "1080x1920 on"), ("combat", "1080x1920 off")}
+# Classes whose elements may carry an inline font size (TY-R5): the leads (fitText), the scan figures
+# (fitFigures), and the rig reference's number discs (`dn`), sized to the drawing's scale by the rig code
+# (app.js, `k.fontSize`, floored at 18 px), which the type plan does not touch.
+SIZED_BY_SCRIPT = ("lead", "read__fig", "dn")
+
+
+def sent_contract(current, kind_name="Mercenary"):
+    """A made-up contract: one objective done, `current` the current one, two later."""
+    objs = [{"text": OBJ_SHORT, "state": "done", "optional": False, "stop": None},
+            {"text": current, "state": "now", "optional": False, "stop": None},
+            {"text": OBJ_MID, "state": "later", "optional": False, "stop": None},
+            {"text": "Return to the made-up station", "state": "later", "optional": False, "stop": None}]
+    return {"id": "c1", "title": "A made-up contract", "giver": "Test Giver", "kind": "unknown", "kind_name": kind_name,
+            "setting": None, "status": "active", "reward": "45,000", "objectives": objs, "before": 0, "after": 0, "more": 0,
+            "count": "Objective 2 of 4", "current": None, "unmapped": False}
+
+
+def sent_now(text=None, objective=None, here=None):
+    """Now with `text` the plan's next step, `objective` the current objective of its compact card, `here`
+    the "Here" line's instruction."""
+    m = lead_now("Levski")
+    m.update(next=text, contract=sent_contract(objective) if objective else None,
+             here={"do": here, "run": None} if here else None)
+    return m
+
+
+def sent_idle(text):
+    return {"view": "idle", "title": "Nothing running", "last": "Last session Thu, Nov 26 · 3:11 PM to 4:37 PM",
+            "facts": [{"value": "1:26", "label": "played"}, {"value": "4", "label": "places"}], "next": text, "notes": [],
+            "lists": []}
+
+
+def sent_cargo(text):
+    return {"view": "cargo", "head": "A made-up haul", "next": text, "grid": {"title": "Cargo grid", "big": "64", "unit": "SCU",
+            "sub": "a made-up ship"}, "contract": None, "stops": [], "controls": None}
+
+
+def sent_mission(objective):
+    return {"view": "mission", "go_next": {"place": "Go to the made-up marker", "sub": None}, "contract": sent_contract(objective),
+            "others": {"count": 0, "items": []}}
+
+
+def sent_combat(objective):
+    return {"view": "combat", "on_foot": False, "downed": False, "where": "A made-up field",
+            "ship": {"name": "M80", "note": None}, "tally": {"destroyed": 2, "lost": 0, "downed": 0, "crippled": 0},
+            "contract": sent_contract(objective, "Bounty"), "law": None, "ship_left": None, "health": None, "controls": None}
+
+
+def sent_foot(objective):
+    return {"view": "combat", "on_foot": True, "downed": False, "where": "A made-up outpost", "ship": None, "tally": None,
+            "contract": sent_contract(objective, "Mercenary"), "law": None,
+            "ship_left": {"name": "M80", "where": "A made-up pad", "when": "2:04 PM"}, "health": None, "controls": None}
+
+
+# Each sentence lead: (where, the lead's classes as LEAD_READ reports them, a model of the view with `text` in it).
+SENTENCE_NEXT = (("now", "next", lambda s: sent_now(text=s)), ("idle", "next", sent_idle), ("cargo", "next", sent_cargo))
+SENTENCE_OBJ = (("mission", "obj__t", sent_mission), ("combat", "obj__t", sent_combat), ("foot", "obj__t", sent_foot),
+                ("now compact", "obj__t", lambda s: sent_now(objective=s)))
+
+# The sentences W1's ladder and step tests (TY-R3, R4) read in every sentence lead.
+SENTENCE_TEXTS = (S_MID, S_LONG, S_OVER, OBJ_LONG)
+
+# TY-R6, the net: every element of the view with text of its own (a text node of its own that is not
+# blank), drawn (it has a box and no dropped block holds it) at 32 px or more, that is cut: wider than its
+# box (`scrollWidth > clientWidth`) or, under a line clamp, a hidden line (`scrollHeight - clientHeight` at
+# least half its line height); and whether it carries `data-cut-text`.
+NET_CUTS = r"""
+(() => {
+  const out = [];
+  for (const n of document.querySelectorAll("#view-host *")) {
+    if (!n.getClientRects().length || n.closest(".is-cut")) continue;
+    if (!Array.from(n.childNodes).some((c) => c.nodeType === 3 && c.textContent.trim())) continue;
+    const cs = getComputedStyle(n), fs = parseFloat(cs.fontSize);
+    if (fs < 32) continue;
+    const lh = parseFloat(cs.lineHeight) || fs * 1.2;
+    const clamp = cs.webkitLineClamp && cs.webkitLineClamp !== "none";
+    const wide = n.scrollWidth > n.clientWidth, tall = !!clamp && n.scrollHeight - n.clientHeight >= lh / 2;
+    if (!wide && !tall) continue;
+    const r = n.getBoundingClientRect();
+    out.push({ cls: n.getAttribute("class") || n.tagName.toLowerCase(), text: n.textContent.slice(0, 90), size: fs, wide: wide, tall: tall,
+               marked: n.dataset.cutText !== undefined, box: [Math.round(r.width), Math.round(r.height)],
+               scroll: [n.scrollWidth, n.scrollHeight], client: [n.clientWidth, n.clientHeight] });
+  }
+  return out;
+})()
+"""
+
+# TY-R5: every element outside the terminal region with a font size of its own (an inline one).
+INLINE_SIZES = r"""
+Array.from(document.querySelectorAll("body *")).filter((n) => n.style && n.style.fontSize && !n.closest("#terminal"))
+  .map((n) => (n.getAttribute("class") || n.tagName.toLowerCase()) + " " + n.style.fontSize)
+"""
+
+# One element's fit, by the net's measure: [drawn, size, line height, its height, hidden height, its text].
+FIT_OF = r"""((n) => {
+  if (!n || !n.getClientRects().length || n.closest(".is-cut")) return null;
+  const cs = getComputedStyle(n), fs = parseFloat(cs.fontSize), lh = parseFloat(cs.lineHeight) || fs * 1.2;
+  return { size: fs, lh: lh, height: n.clientHeight, hidden: n.scrollHeight - n.clientHeight, wide: n.scrollWidth > n.clientWidth,
+           text: n.textContent, cls: n.getAttribute("class"), box: [Math.round(n.getBoundingClientRect().width), Math.round(n.getBoundingClientRect().height)] };
+})"""
+
+# TY-R4: the current objective's size as fitText() gives it in the half-width card: the pane the height
+# pass dropped from beside the card is drawn again for a moment, the largest step of the objective's
+# ladder that is whole on its built lines found (else its floor on built + 1 lines, and whether it is whole
+# there), then all put back. Null when no pane beside the card is dropped.
+HALF_CARD = r"""
+(() => {
+  const whole = WHOLE;
+  const n = document.querySelector("#view-host .obj__t.lead");
+  const main = n && n.closest(".act__main"), ref = main && main.querySelector(":scope > .act__ref");
+  if (!ref || !ref.classList.contains("is-cut")) return null;
+  const was = n.style.fontSize, lines = n.dataset.lines, sizes = n.dataset.ladder.split(" ").map(Number);
+  ref.classList.remove("is-cut");
+  let got = null;
+  for (const s of sizes) { n.style.fontSize = s + "px"; n.dataset.lines = n.dataset.built; if (whole(n)) { got = s; break; } }
+  let ok = got !== null;
+  if (!ok) { got = sizes[sizes.length - 1]; n.style.fontSize = got + "px"; n.dataset.lines = String(+n.dataset.built + 1); ok = whole(n); }
+  const half = Math.round(n.getBoundingClientRect().width);
+  ref.classList.add("is-cut");
+  n.style.fontSize = was; n.dataset.lines = lines;
+  return { size: got, line: half, whole: ok };
+})()
+""".replace("WHOLE", LEAD_WHOLE)
+
+
+def grow_combat(controls, objective=OBJ_LONG):
+    """Combat with `objective` in the contract card and, beside it, a law pane of 24 marks tall enough that
+    the height pass drops it (the card then spans the row), with `controls` controls."""
+    m = sent_combat(objective)
+    m.update(health="Minor injury: left arm, tier 3",
+             law={"jurisdiction": "A made-up jurisdiction",
+                  "marks": [{"icon": "eye", "on": i % 2 == 0, "text": "A made-up mark %d, in words enough to wrap" % i} for i in range(24)]},
+             controls={"mode": "combat", "title": "Combat controls",
+                       "items": [{"where": "Control %d" % i, "what": "What control %d does" % i, "status": None} for i in range(controls)]}
+             if controls else None)
+    return m
+
+
+def grow_cargo(objective=OBJ_LONG, controls=8):
+    """Cargo with `objective` in the contract card beside the trade pane, and `controls` controls: with eight,
+    the height pass drops the trade pane in L-on."""
+    said = "Sell the made-up lots at the made-up terminal, in words enough to take a line or more of the pane"
+    m = sent_cargo(S_SHORT)
+    m.update(contract=sent_contract(objective, "Hauling"), trade={"bought": said + " (bought)", "sell": said},
+             earned={"big": "123,456", "unit": "aUEC"},
+             controls={"mode": "cargo", "title": "Cargo controls",
+                       "items": [{"where": "Control %d" % i, "what": "What control %d does" % i, "status": None} for i in range(controls)]})
+    return m
+
+
+def grow_salvage(objective, controls=8):
+    """Salvage with `objective` in the contract card beside a sell pane of six lots, and `controls` controls:
+    with eight, in P-on with the pick bar, the height pass drops the sell pane."""
+    return {"view": "salvage", "where": "A made-up wreck", "goal": {"title": "Goal", "held": "120", "need": "400", "unit": "RMC",
+            "sub": "a made-up goal", "fill": 0.3}, "hold": {"title": "Hold", "scu": "12", "sub": "a made-up hold"},
+            "next": "Scrape the made-up hull, then fill the hold", "scan": None, "contract": sent_contract(objective, "Salvage"),
+            "sell": {"title": "Sell", "rows": [{"what": "Made-up lot %d" % i, "note": "at a made-up terminal", "price": "1,234"}
+                                                for i in range(6)], "foot": "Prices are made up."},
+            "controls": {"mode": "salvage", "title": "Salvage controls",
+                         "items": [{"where": "Control %d" % i, "what": "What control %d does" % i, "status": None} for i in range(controls)]}}
+
+
+# The grow-back's scenes (TY-R4): (what, what the objective does, model, shape, picked by hand). Combat's
+# objective (the combat lead's, at `--t-2xl`) has a step above the floor in P-on and L-on; Cargo's and
+# Salvage's (`.obj--now` at `--t-xl`, the floor) have none, so there no drop can grow it.
+# - "grows": it takes the larger step back, on its built lines (P-on: 32 px on 4 lines in the half card,
+#   44 on 3 after; S-long in L-on: 44 on 3, where a step tried on the lines it had would leave it on 4);
+# - "held": the larger step is whole but would make the view overflow, so it stays (review T409 F2: L-on with
+#   8 controls);
+# - "floor": Cargo's, for the rule's other half only;
+# - "unmarked": at its own size (the floor), cut and marked in the half card on its four lines, whole once the
+#   pane is gone: the grow-back takes the mark off (review T409 F3: S-long, P-on with the pick bar).
+GROW_SCENES = (("combat", "grows", grow_combat(8), (1080, 1920, "on"), False),
+               ("combat", "grows", grow_combat(0), (1920, 1080, "on"), False),
+               ("combat S-long", "grows", grow_combat(0, S_LONG), (1920, 1080, "on"), False),
+               ("combat", "held", grow_combat(8), (1920, 1080, "on"), False),
+               ("cargo", "floor", grow_cargo(), (1920, 1080, "on"), False),
+               ("salvage S-long", "unmarked", grow_salvage(S_LONG), (1080, 1920, "on"), True))
+
 
 
 @unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
@@ -8095,8 +8301,9 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
     # TY-R3: a lead's size is its stylesheet size or a token of its scope, never under its floor or 18 px
     def test_a_lead_s_size_is_on_its_ladder(self):
         bad = []
-        for cls, name, shape, picked, x, got in self.corpus(LEAD_NAMES + (LEAD_LONGEST,), picks=(False,)):
-            floor = x["tokens"][LEAD_FLOOR]
+        for cls, name, shape, picked, x, got in self.corpus(LEAD_NAMES + (LEAD_LONGEST,), picks=(False,)) + self.sentences(
+                SENTENCE_TEXTS, SHAPES, picks=(False,)):
+            floor = x["tokens"][ROLE_FLOORS[x["role"]]]
             ok = x["size"] == x["own"] or (x["size"] in x["tokens"].values() and x["size"] >= floor)
             if not ok or x["size"] < 18:
                 bad.append(self.tag(cls, name, shape, picked, x) + " (own %s, tokens %s)" % (x["own"], x["tokens"]))
@@ -8117,8 +8324,20 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
                                 bad.append("%s %r %dx%d %s bar=%s: %s" % (cls, name, w, h, term, picked, row))
                         after = self.page.js(LEAD_READ)
                         self.assertTrue(all(x["whole"] or x["cut"] for x in after["leads"] if x["drawn"]), "put back as it was")
+        # stage W2: the sentence leads, each corpus sentence, the four shapes
+        tried_names = tried
+        for w, h, term in SHAPES:
+            self.shape(w, h, term)
+            for where, cls, model in SENTENCE_NEXT + SENTENCE_OBJ:
+                for text in SENTENCE_TEXTS:
+                    self.show(model(text))
+                    for row in self.page.js(LEAD_LARGER):
+                        tried += 1
+                        if row[2] == "not on its ladder" or (row[2] and not row[3]):
+                            bad.append("%s %r %dx%d %s: %s" % (where, text[:30], w, h, term, row))
         self.assertEqual(bad, [])
-        self.assertGreater(tried, 20, "too few leads under their size: the check proves nothing")
+        self.assertGreater(tried_names, 20, "too few names under their size: the check proves nothing")
+        self.assertGreater(tried - tried_names, 20, "too few sentences under their size: the check proves nothing")
 
     # TY-R8: the tick's refit when the count-up gains a digit beside a name at its limit
     def test_a_count_up_that_gains_a_digit_refits_the_name(self):
@@ -8204,6 +8423,196 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
         self.assertTrue(same, "1079 px: the same element, refitted by the resize")
         self.assertEqual((y["size"], y["lines"], y["cut"]), (52, "1", False), "1079 px: %s" % y)
         self.assertTrue(y["whole"] and y["across"], "1079 px: %s" % y)
+
+    # ---- stage W2: the sentence leads, the grow-back, the two row texts with more lines, the net
+
+    def sentences(self, texts, shapes, picks=(False, True), leads=SENTENCE_NEXT + SENTENCE_OBJ):
+        """(where, text, shape, picked, the lead's reading, the view's) for each sentence lead, text and shape;
+        `texts` a tuple, or a function of the lead's classes giving one."""
+        out = []
+        for w, h, term in shapes:
+            self.shape(w, h, term)
+            for picked in picks:
+                for where, cls, model in leads:
+                    for text in (texts(cls) if callable(texts) else texts):
+                        got = self.show(model(text), picked)
+                        out.append((where, text, "%dx%d %s" % (w, h, term), picked, self.one(got, cls), got))
+        return out
+
+    @staticmethod
+    def stag(where, text, shape, picked, x):
+        return "%s %r %s bar=%s: %s px on %s lines (built %s), line %s px" % (where, text[:40], shape, picked, x["size"], x["lines"],
+                                                                                x["built"], x["line"])
+
+    def all_whole(self, rows):
+        bad = []
+        for where, text, shape, picked, x, got in rows:
+            if x["text"] != text or not x["drawn"] or not x["whole"] or not x["across"] or x["cut"]:
+                bad.append(self.stag(where, text, shape, picked, x) + (" (cut)" if x["cut"] else ""))
+        return bad
+
+    # TY-R1: S-mid in the next step, the 110-character objective in every contract card, four shapes, both bars
+    def test_the_mid_sentence_is_whole_in_every_sentence_lead(self):
+        rows = self.sentences(lambda cls: (S_MID,) if cls == "next" else (OBJ_LONG,), SHAPES)
+        self.assertEqual(self.all_whole(rows), [])
+        self.assertEqual(len(rows), 4 * 2 * 7)
+        self.assertGreater(sum(x["size"] < x["own"] for *_, x, got in rows), 0, "no sentence stepped down: the check proves nothing")
+
+    # TY-R1: S-long in the user's frame and in L-off
+    def test_the_long_sentence_is_whole_in_the_user_s_frame(self):
+        rows = self.sentences((S_LONG,), ((1080, 1920, "off"), (1920, 1080, "off")))
+        self.assertEqual(self.all_whole(rows), [])
+        self.assertGreater(sum(x["size"] < x["own"] for *_, x, got in rows), 0, "no sentence stepped down: the check proves nothing")
+
+    # TY-R2: S-over is cut at its floor on built + 1 lines and marked, wherever it is not whole (in L-off
+    # the next step's 1840 px line holds it on three lines at 32 px, and the cards' on four [seen, W2])
+    def test_a_sentence_past_its_lines_is_cut_and_marked(self):
+        bad, marked = [], 0
+        for where, text, shape, picked, x, got in self.sentences((S_OVER,), SHAPES, picks=(False,)):
+            tag = self.stag(where, text, shape, picked, x)
+            self.assertEqual((x["text"], x["title"]), (S_OVER, S_OVER), tag)
+            if x["whole"] and x["across"]:
+                if x["cut"]:
+                    bad.append("whole yet marked: " + tag)
+                continue
+            marked += 1
+            floor = min(x["own"], x["tokens"][SENTENCE_FLOOR])
+            if not (x["cut"] and x["size"] == floor and int(x["lines"]) == int(x["built"]) + 1):
+                bad.append("cut without its floor, its extra line and the mark: " + tag)
+        self.assertEqual(bad, [])
+        self.assertGreaterEqual(marked, 3 * 7, "S-over cut in three shapes at least, in every sentence lead")
+        rep = [r for r in self.page.js("window.scdash.leads()") if r["role"] == "sentence"]
+        self.assertEqual([(r["text"], r["cut"]) for r in rep], [(S_OVER, True)], "the page's report: %s" % rep)
+
+    # TY-R4: the grow-back, when the height pass drops the pane beside the contract card
+    def test_a_lead_grows_back_when_a_drop_widens_its_pane(self):
+        seen = []
+        for what, expect, model, (w, h, term), picked in GROW_SCENES:
+            self.shape(w, h, term)
+            got = self.show(model, picked)
+            tag = "%s %dx%d %s bar=%s" % (what, w, h, term, picked)
+            x = self.one(got, "obj__t")
+            self.assertTrue(x["drawn"] and x["whole"] and x["across"] and not x["cut"], "%s: %s" % (tag, x))
+            self.assertFalse(got["over"] or got["overflow"], "%s: the view overflows" % tag)
+            half = self.page.js(HALF_CARD)
+            self.assertIsNotNone(half, "%s: the pane beside the card was not dropped: the scene proves nothing" % tag)
+            self.assertGreater(x["line"], half["line"] * 1.5, "%s: the drop widened the line (%s, %s)" % (tag, x, half))
+            larger = self.page.js(LEAD_LARGER)
+            for row in larger:
+                self.assertTrue(row[2] != "not on its ladder" and (not row[2] or row[3]),
+                                "%s: a lead fits on its next larger step: %s" % (tag, row))
+            if expect == "grows":
+                self.assertGreater(x["size"], half["size"], "%s: it grew back from the half-width card's size (%s, %s)" % (tag, x, half))
+                self.assertEqual(x["lines"], x["built"], "%s: a larger step is taken on the built lines: %s" % (tag, x))
+            elif expect == "held":
+                self.assertEqual(x["size"], half["size"], "%s: %s, %s" % (tag, x, half))
+                mine = [r for r in larger if r[0] == "obj__t"]
+                self.assertEqual([r[2:] for r in mine], [[True, True]], "%s: the larger step is whole and overflows: %s" % (tag, mine))
+            else:
+                self.assertEqual(x["ladder"], str(int(x["own"])), "%s: the objective has no step above its floor: %s" % (tag, x))
+                if expect == "unmarked":
+                    self.assertFalse(half["whole"], "%s: cut in the half card, on its extra line: %s" % (tag, half))
+            seen.append(expect)
+        self.assertEqual(sorted(set(seen)), ["floor", "grows", "held", "unmarked"])
+
+    # TY-R11: Now's "Here" line takes four lines, never steps, and S-long is whole there
+    def test_now_s_here_line_takes_four_lines(self):
+        bad, sizes, past_two = [], set(), 0
+        for w, h, term in SHAPES:
+            self.shape(w, h, term)
+            # a full Now (a timer, notes, the compact contract) narrows the line, as the service's does
+            self.show(dict(lead_now("Levski", full=True), next=S_SHORT, here={"do": S_LONG, "run": "Made-up run"},
+                           contract=sent_contract(OBJ_MID)))
+            x = self.page.js("%s(document.querySelector('#view-host [data-key=\"here\"] .cap + span'))" % FIT_OF)
+            tag = "%dx%d %s: %s" % (w, h, term, x)
+            if not x or x["text"] != S_LONG or x["hidden"] >= x["lh"] / 2:
+                bad.append(tag)
+                continue
+            sizes.add((w, h, term, x["size"], x["cls"]))
+            past_two += x["height"] > 2.5 * x["lh"]
+            self.assertIsNone(self.page.js("document.querySelector('#view-host [data-key=\"here\"] [style*=\"font-size\"]')"), tag)
+        self.assertEqual(bad, [])
+        self.assertGreater(past_two, 0, "S-long took more than two lines nowhere: the check proves nothing")
+        self.assertEqual({x[4] for x in sizes}, {"clamp4"}, sizes)
+
+    # TY-R9: a leg's reason takes two lines: the 110-character reason is whole in P-off and P-on, on one line
+    # in P-off (the leg's line about 920 px at 21 px) and on two in P-on (18 px) [seen, W2]
+    def test_a_leg_s_reason_takes_two_lines(self):
+        two, classes = [], set()
+        for term in ("off", "on"):
+            self.shape(1080, 1920, term)
+            m = lead_travel("Levski", full=True)
+            m["legs"][1]["why"] = S_MID
+            self.show(m)
+            got = self.page.js("Array.from(document.querySelectorAll('#view-host .leg__why')).map(%s)" % FIT_OF)
+            self.assertEqual(len(got), 3, "P-%s: %s" % (term, got))
+            x = next(g for g in got if g and g["text"] == S_MID)
+            tag = "P-%s: %s" % (term, x)
+            self.assertLess(x["hidden"], x["lh"] / 2, "no hidden line: " + tag)
+            self.assertFalse(x["wide"], "not cut on one line: " + tag)
+            classes.add(x["cls"])
+            self.assertLess(x["height"], 2.5 * x["lh"], "two lines at most: " + tag)
+            if x["height"] > 1.5 * x["lh"]:
+                two.append(term)
+        self.assertEqual(two, ["on"], "on two lines in P-on: the second line is in use")
+        self.assertEqual(classes, {"leg__why clamp2"})
+
+    def fixtures(self):
+        """Each view the service can send, picked by hand with the service's own model (no edit), in the
+        four shapes: yields (view, shape)."""
+        try:
+            for name in view_names():
+                a = self.page.js("window.scdash.post('/api/view', %s)" % json.dumps({"view": name}))
+                self.assertTrue(a.get("ok"), a)
+                self.assertTrue(self.page.wait("document.getElementById('view-host').className === 'v v--%s'" % name, 10), name)
+                for w, h, term in SHAPES:
+                    self.shape(w, h, term)
+                    yield name, "%dx%d %s" % (w, h, term)
+        finally:
+            self.page.js("window.scdash.post('/api/view/live', {})")
+
+    # TY-R5: only the leads and the scan figures are sized by script
+    def test_only_leads_and_scan_figures_are_sized_by_script(self):
+        bad, seen = [], 0
+        for name, shape in self.fixtures():
+            for x in self.page.js(INLINE_SIZES):
+                seen += 1
+                if not set(x.rsplit(" ", 1)[0].split()) & set(SIZED_BY_SCRIPT):
+                    bad.append("%s %s: %s" % (name, shape, x))
+        self.assertEqual(bad, [])
+        # and with sentences stepped down: the leads carry their sizes
+        self.shape(1080, 1920, "off")
+        self.show(sent_mission(S_LONG))
+        self.assertTrue(any(x.startswith("obj__t lead") for x in self.page.js(INLINE_SIZES)), "a stepped objective has its size")
+
+    # TY-R6: no large text is cut without a mark, in every view's fixture and the four shapes; then the
+    # game's longest ship name in Combat's ship and the 46-character place in Mission's "Go next"
+    def test_no_large_text_is_cut_without_a_mark(self):
+        bad, looked = [], 0
+        for name, shape in self.fixtures():
+            looked += self.page.js("document.querySelectorAll('#view-host *').length")
+            for x in self.page.js(NET_CUTS):
+                if not x["marked"] and x["cls"] not in CUT_BY_DESIGN:
+                    bad.append("%s %s: %s" % (name, shape, x))
+        self.assertEqual(bad, [])
+        self.assertGreater(looked, 0)
+        # the net's own corpus: a cut here is a finding for the Architect (the element, shape, box, size)
+        found = []
+        for w, h, term in SHAPES:
+            self.shape(w, h, term)
+            ship = dict(sent_combat(OBJ_SHORT), ship={"name": NET_SHIP, "note": None})
+            for what, model, sel in (("combat+contract", ship, ".fig__name"), ("combat", dict(ship, contract=None), ".fig__name"),
+                                     ("mission", dict(sent_mission(OBJ_SHORT), go_next={"place": NET_PLACE, "sub": None}),
+                                      ".where__place .clamp2")):
+                self.page.js("window.__feed.show(%s, false)" % json.dumps(model))   # Combat with no contract has no lead
+                x = self.page.js("%s(document.querySelector('#view-host %s'))" % (FIT_OF, sel))
+                tag = "%s %s %dx%d %s: %s" % (what, sel, w, h, term, x)
+                self.assertIsNotNone(x, "drawn: " + tag)
+                self.assertIn(x["text"], (NET_SHIP, NET_PLACE), tag)
+                if x["wide"] or x["hidden"] >= x["lh"] / 2:
+                    found.append((what, "%dx%d %s" % (w, h, term)))
+                    print("\nTY-R6 net, for the Architect: " + tag, file=sys.stderr)
+        self.assertEqual(set(found), NET_CORPUS_CUTS, "the net's corpus: cut as found in W2 (a change either way is news for the Architect)")
 
 
 if __name__ == "__main__":

@@ -1402,18 +1402,27 @@ main shapes before the change: a tabular figure is never wider than the widest p
 its length, and none leaves its box. A model with `unavailable` draws the view's frame and a quiet line; a renderer
 that throws draws a "This view could not be drawn" pane, and the next message tries the view
 again. Every text from the log or the plan goes in as a text node (`h()` turns strings into text
-nodes, `t()` adds a one-, two- or three-line clamp and the whole text as the title; the Preflight
-verdict and its notes get three lines from the stylesheet over `t()`'s two, T211), and
+nodes, `t()` adds a one-, two-, three- or four-line clamp and the whole text as the title; the Preflight
+verdict and its notes get three lines from the stylesheet over `t()`'s two, T211; four lines only for
+Now's "Here" line, the plan's instruction for the place the user is at, plan T390 TY-R11, and two for a
+Travel leg's reason, `.leg__why`, TY-R9), and
 everything inside the view, the panel and the pick bar has `unicode-bidi: isolate`. A view's
 main words are a *lead* instead (plan T390, DECISIONS PG-15; stage W1): `lead(tag, cls, text,
 role, lines)` builds the node as `t()` does, the whole text as its title, but with no clamp class:
 it gets the class `lead`, `data-lead` (its role, a key of `LEADS`), `data-built` (the lines it is
 built with) and `data-lines` (the lines it is drawn on, which the stylesheet's `.lead[data-lines]`
-rules clamp, 1 to 4). The leads today are the three names: Travel's destination (`.dest__name`,
-one line), Refinery's station (`.refhero__name`, one line) and Now's place (`.place__name`, two
-lines); every other text keeps `t()`. A name's role steps down to `--t-2xl` and may then take a
-second line (`LEADS.name`); the sentence role (to `--t-xl`, then one line more than built) is
-defined for the next stage and has no lead yet.
+rules clamp, 1 to 4). The leads are the three names, Travel's destination (`.dest__name`, one
+line), Refinery's station (`.refhero__name`, one line) and Now's place (`.place__name`, two lines),
+and since stage W2 the two sentences: the plan's next step (`.next`, three lines, on Now, Cargo and
+Idle) and the current objective of every contract card (`.obj--now .obj__t`, three lines; the
+compact card's stand-in row `c.current` too, while the objectives that are not current keep `t()`
+on two). Every other text keeps `t()`. A name's role steps down to `--t-2xl` and may then take a
+second line (`LEADS.name`); a sentence's steps down to `--t-xl` and may then take one line more
+than built (`LEADS.sentence`); where its own size is `--t-xl` already (Now's next step and Now's
+compact card outside P-off, the objective of Cargo's and Salvage's cards [seen, W2]; Mining's
+compact card by the stylesheet, `.obj--now` at `--t-xl`) it
+only gains the fourth line. A function that calls `lead()` must not hide it behind a local of that
+name (vCargo's `lead` did, and its renderer threw until it became `step`; `test_page_static.Leads`).
 
 **The alerts.** At most `ALERTS_SHOWN` (3) are drawn, the most severe first: the first
 `FULL_ALERTS` (1) in full, the next as one line each, and past three the rest are a single
@@ -1484,8 +1493,25 @@ floor, and only then is it left cut, marked `data-cut-text`. "Whole" is one meas
 ellipsis does not shorten) against the lead's box, both divided by the drawn scale; under a clamp,
 less than half a line hidden. A lead in a block that is not drawn is skipped and sized at the next
 fit that draws it. `window.scdash.leads()` reports every lead in the view (`cls`, `role`, `text`,
-`size`, `lines`, `cut`, `drawn`), and `test_page_browser.LeadsWhole` holds the rules (TY-R1 to R4,
-R8, R10) over the corpus of plan T390 §4. With the service's clock label ("Since the target was
+`size`, `lines`, `cut`, `drawn`), and `test_page_browser.LeadsWhole` holds the rules (TY-R1 to R6,
+R8 to R11) over the corpus of plan T390 §4, with the sentence leads drawn in models of the test's
+own (`sent_*`), the net (TY-R6: no text of 32 px or more cut without `data-cut-text` in any view's
+fixture in the four shapes, `CUT_BY_DESIGN` empty; and the game's longest ship name in Combat's
+`.fig__name`, which cuts it today in L-on, P-on and P-off both with a contract, the tally minor at 32
+and 38 px, and with none, the tally the hero at its own size, 44 and 52 px; pinned as `NET_CORPUS_CUTS`
+for the Architect's ruling), and the inline sizes (TY-R5: only `.lead`, `.read__fig` and the rig reference's discs
+`.dn`, `SIZED_BY_SCRIPT`). A drop can widen a lead's line (`.act__main`, `.duo` and
+`.travel__body` become one column when their second child is dropped), so the height pass ends,
+only when it dropped something, with `growLeads()` (TY-R4): each drawn lead under its stylesheet
+size tries the next larger step of its `data-ladder` on its built lines and keeps it only while it
+is whole and the view does not overflow, else takes back the size and lines it had and stops; a
+lead still marked cut that is now whole loses the mark. No height pass follows it, so nothing
+loops. Seen in Combat with a contract, whose objective (`--t-2xl`) is stepped down beside the law
+pane: when the pane is dropped the card spans the row and the objective grows back from 32 to 44 px
+in P-on and L-on, on its built lines, and in L-on with eight controls the larger step would overflow
+the view, so it stays at 32 (`GROW_SCENES`). Cargo's and Salvage's objective is at its floor there, so a
+drop cannot grow it; but S-long in Salvage's card in P-on with the pick bar is cut and marked on four
+lines beside the sell pane and whole once the pane is dropped, and the grow-back takes the mark off. With the service's clock label ("Since the target was
 set") Travel's clock column is as wide as the label, so a count-up gaining a digit does not narrow
 the destination's line in the four shapes [seen, T399]; the tick's refit is tested under a shorter
 label, where it does. Then, while
