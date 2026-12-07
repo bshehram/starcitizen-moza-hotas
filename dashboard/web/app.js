@@ -195,12 +195,15 @@
      class: `data-lead` names its role, `data-built` the lines it is built with, and fitText() writes
      the lines it is drawn on (`data-lines`, which the stylesheet's `.lead` rules clamp) and, when it
      does not fit, a smaller size from the type scale. A name steps down to `--t-2xl`, then takes a
-     second line; a sentence steps down to `--t-xl`, then takes one line more than built. */
+     second line; a sentence steps down to `--t-xl`, then takes one line more than built; a cell's name (a
+     name in a column of figures: Combat's ship, stage W3, TY-R15) steps down to `--t-m`, then takes one line
+     more than built, which is never taller than its built lines at its own size. */
   const LEADS = Object.freeze({           // a view's main words; fitText() keeps them whole (plan T390)
     name:     { floor: "2xl", max: (built) => Math.max(built, 2) },   // lines it may reach
     sentence: { floor: "xl",  max: (built) => built + 1 },
+    cell:     { floor: "m",   max: (built) => built + 1 },            // a name in a column of figures (Combat's ship)
   });
-  const LEAD_TOKENS = ["5xl", "4xl", "3xl", "2xl", "xl"];              // the scale, largest first
+  const LEAD_TOKENS = ["4xl", "3xl", "2xl", "xl", "l", "m"];          // the scale, largest first ("l" and "m" for a cell)
   function lead(tag, cls, text, role, lines) {      // like t(), for a lead: no clamp class, the fit sets its lines
     const n = h(tag, (cls ? cls + " " : "") + "lead", text === null || text === undefined ? "" : String(text));
     n.dataset.lead = role;
@@ -1740,7 +1743,7 @@
         else if (contractLeads) cut(n, 4);          // under a contract: a crowded view drops the tally before the controls
         const tl = d.tally || {};
         if (d.ship && !d.downed) {
-          n.appendChild(h("div", "fig fig--ship", cap("Ship"), t("p", "fig__name", d.ship.name, 2), d.ship.note ? t("p", "fig__sub", d.ship.note, 2) : null));
+          n.appendChild(h("div", "fig fig--ship", cap("Ship"), lead("p", "fig__name", d.ship.name, "cell", 2), d.ship.note ? t("p", "fig__sub", d.ship.note, 2) : null));
         }
         if (d.tally) {
           const crip = tl.crippled > 0 ? " · " + tl.crippled + " crippled" : "";

@@ -1416,12 +1416,28 @@ line), Refinery's station (`.refhero__name`, one line) and Now's place (`.place_
 and since stage W2 the two sentences: the plan's next step (`.next`, three lines, on Now, Cargo and
 Idle) and the current objective of every contract card (`.obj--now .obj__t`, three lines; the
 compact card's stand-in row `c.current` too, while the objectives that are not current keep `t()`
-on two). Every other text keeps `t()`. A name's role steps down to `--t-2xl` and may then take a
-second line (`LEADS.name`); a sentence's steps down to `--t-xl` and may then take one line more
+on two), and since stage W3 Combat's ship name (`.fig__name`, two lines, with and without a contract;
+TY-R15, ruling T417). Every other text keeps `t()`. A name's role steps down to `--t-2xl` and may then take a
+second line (`LEADS.name`); a cell's name (a name in a column of figures, the role `cell`) steps
+down to `--t-m` and may then take one line more than built (`LEADS.cell`), which is never taller than
+its two built lines at its own size (three lines at 21 px against two at 32, 24 against 38 in the
+*tall* region), so no block of Combat moves for a ship's name; a sentence's steps down to `--t-xl` and may then take one line more
 than built (`LEADS.sentence`); where its own size is `--t-xl` already (Now's next step and Now's
 compact card outside P-off, the objective of Cargo's and Salvage's cards [seen, W2]; Mining's
 compact card by the stylesheet, `.obj--now` at `--t-xl`) it
-only gains the fourth line. A function that calls `lead()` must not hide it behind a local of that
+only gains the fourth line. Since stage W3 no name starts above `--t-4xl` (92 px, 112 in the *tall*
+region; DECISIONS PG-15, the user's pick of `design/type/TYPE.md`): `.dest__name` and `.refhero__name`
+take it in every region, and `--t-5xl` is gone from the scale (`:root`, the *tall* and *large wide*
+blocks); `.dest__name--none` stays at `--t-3xl`. In portrait (keyed by `@container page (orientation:
+portrait)`, the page's orientation, not the view's shape: P-on's region is wider than tall) Travel's
+pane is a column: the name, its sub lines, then the clock on one row under a hairline (label, figure,
+"since ..."), so the name has the pane's whole width; in landscape the clock stays beside it. The
+picked sizes [seen, W3's tests]: "Levski", "Mission beacon", "Nyx Gateway (Stanton)", "People's Service
+Station Alpha" at 112, 112, 72, 72 px in P-off; 92, 92, 92, 60 in P-on; 92, 92, 60, 60 in L-on; 92 for all
+four in L-off; in portrait no name the corpus has is cut. The game's longest ship name (53 characters) is
+drawn at 32 px on two lines in L-on and P-on, 30 in P-off and 44 in L-off without a contract, and with one
+at 21 on two lines in L-on, 21 and 24 on three in P-on and P-off, 32 on two in L-off (`LeadsWhole`, TY-R15).
+A function that calls `lead()` must not hide it behind a local of that
 name (vCargo's `lead` did, and its renderer threw until it became `step`; `test_page_static.Leads`).
 
 **The alerts.** At most `ALERTS_SHOWN` (3) are drawn, the most severe first: the first
@@ -1486,7 +1502,7 @@ the tick), `fit()` first steps a row of large figures (the Mining view's scan re
 every block still drawn, `fitText()` fits the leads (plan T390 §5): each starts from the
 stylesheet (no inline size, `data-lines` back to `data-built`, no `data-cut-text`); one that is not
 whole takes the next smaller step of its ladder until it is (the ladder: its own size, then each
-`--t-*` token of `LEAD_TOKENS` under it and not under its role's floor, all read on the element, so
+`--t-*` token of `LEAD_TOKENS` (`4xl` down to `m`) under it and not under its role's floor, all read on the element, so
 the *tall* region's larger tokens apply; written to `data-ladder`), then its extra lines at the
 floor, and only then is it left cut, marked `data-cut-text`. "Whole" is one measure,
 `wholeLead()`: on one line the painted width of the text (a `Range` over its contents, which an
@@ -1497,9 +1513,9 @@ fit that draws it. `window.scdash.leads()` reports every lead in the view (`cls`
 R8 to R11) over the corpus of plan T390 §4, with the sentence leads drawn in models of the test's
 own (`sent_*`), the net (TY-R6: no text of 32 px or more cut without `data-cut-text` in any view's
 fixture in the four shapes, `CUT_BY_DESIGN` empty; and the game's longest ship name in Combat's
-`.fig__name`, which cuts it today in L-on, P-on and P-off both with a contract, the tally minor at 32
-and 38 px, and with none, the tally the hero at its own size, 44 and 52 px; pinned as `NET_CORPUS_CUTS`
-for the Architect's ruling), and the inline sizes (TY-R5: only `.lead`, `.read__fig` and the rig reference's discs
+`.fig__name`, which W2's build cut in L-on, P-on and P-off both with a contract and without, and
+which since stage W3 is a lead of the role `cell`, drawn smaller and whole: `NET_CORPUS_CUTS` is
+empty, and a cut there is news for the Architect), and the inline sizes (TY-R5: only `.lead`, `.read__fig` and the rig reference's discs
 `.dn`, `SIZED_BY_SCRIPT`). A drop can widen a lead's line (`.act__main`, `.duo` and
 `.travel__body` become one column when their second child is dropped), so the height pass ends,
 only when it dropped something, with `growLeads()` (TY-R4): each drawn lead under its stylesheet
@@ -1513,8 +1529,9 @@ the view, so it stays at 32 (`GROW_SCENES`). Cargo's and Salvage's objective is 
 drop cannot grow it; but S-long in Salvage's card in P-on with the pick bar is cut and marked on four
 lines beside the sell pane and whole once the pane is dropped, and the grow-back takes the mark off. With the service's clock label ("Since the target was
 set") Travel's clock column is as wide as the label, so a count-up gaining a digit does not narrow
-the destination's line in the four shapes [seen, T399]; the tick's refit is tested under a shorter
-label, where it does. Then, while
+the destination's line in landscape [seen, T399], and in portrait the clock is under the name; the
+tick's refit is tested in L-on under a shorter label, where it does ("Nyx Gateway (Stanton)" at 92 px,
+whole beside "9:59:59", stepped to 60 beside "10:00:00": `LEAD_AT_LIMIT`). Then, while
 the region overflows, it drops the block with the highest `data-cut` (later ones first), then puts
 back, most important first, any dropped block the region has room for. The order, high to low: a
 control past the first six (7), the head's timer chip and the haul's "unverified" lines (6), notes

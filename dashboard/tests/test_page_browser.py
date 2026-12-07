@@ -7816,16 +7816,17 @@ LEAD_NAMES = ("Levski", "Mission beacon", "Nyx Gateway (Stanton)", "Stanton Gate
               "People's Service Station Alpha", "Stanton-Pyro Jump Point Wreck Site", "Greycat Stanton IV Production Complex-A",
               "Stanton Gateway (Nyx) / Stanton Gateway (Pyro)")
 LEAD_LONGEST = "Brio's Breaker Yard / Samson & Son's Salvage Center / Devlin Scrap & Salvage"
-LEAD_TOKENS = ("5xl", "4xl", "3xl", "2xl", "xl")          # app.js LEAD_TOKENS
+LEAD_TOKENS = ("4xl", "3xl", "2xl", "xl", "l", "m")       # app.js LEAD_TOKENS ("5xl" gone, "l" and "m" for a cell: stage W3)
 LEAD_FLOOR = "2xl"                                         # a name's floor (app.js LEADS.name)
-ROLE_FLOORS = {"name": "2xl", "sentence": "xl"}            # each role's floor (app.js LEADS)
+ROLE_FLOORS = {"name": "2xl", "sentence": "xl", "cell": "m"}   # each role's floor (app.js LEADS)
 LEAD_MAX_LINES = {"1": 2, "2": 2}                          # a name's lines it may reach, by its built lines
-# A name at its limit beside Travel's count-up (TY-R8): whole at its own size with "9:59:59" (painted 809 px in
-# an 816 px line), not with "10:00:00" (788 px), under the clock label LEAD_CLOCK_LABEL [seen, T399's probe].
+# A name at its limit beside Travel's count-up (TY-R8): whole at its own size with "9:59:59" (painted 811.7 px in
+# an 816.4 px line at 92 px), not with "10:00:00" (788.4 px), under the clock label LEAD_CLOCK_LABEL [seen, W3's
+# probe; until W3 it was "Mission beacon" at 136 px, 809 px in the same line, T399's probe].
 # With the service's label ("Since the target was set", 263 px here, 292 in P-off) the label sets the clock's
 # width and a figure up to "100:00:05" (220 px, 264) moves nothing, so the test takes a label narrower than
 # the figure: there the figure sets the width, and the tick's refit has something to do.
-LEAD_AT_LIMIT = ("Mission beacon", (1920, 1080, "on"))
+LEAD_AT_LIMIT = ("Nyx Gateway (Stanton)", (1920, 1080, "on"))
 LEAD_CLOCK_LABEL = "Since"
 
 # The page's EventSource with the last state message kept as it came, and the page's own handler, so a
@@ -7902,7 +7903,8 @@ LEAD_READ = r"""
       const box = n.getBoundingClientRect(), rects = Array.from(r.getClientRects());
       return { cls: Array.from(n.classList).filter((c) => c !== "lead").join(" "), text: n.textContent, title: n.title,
                role: n.dataset.lead, size: size, own: own, tokens: tokens, lines: n.dataset.lines, built: n.dataset.built, ladder: n.dataset.ladder || "",
-               cut: n.dataset.cutText !== undefined, drawn: !!n.offsetParent, whole: n.offsetParent ? whole(n) : null,
+               cut: n.dataset.cutText !== undefined, drawn: !!n.offsetParent, whole: n.offsetParent ? whole(n) : null, inline: was,
+               height: box.height, top: box.top, bottom: box.bottom, left: box.left, right: box.right,
                across: rects.every((q) => q.left >= box.left - 0.5 && q.right <= box.right + 0.5),
                line: Math.round(box.width), painted: Math.round(r.getBoundingClientRect().width) };
     }) };
@@ -8001,14 +8003,11 @@ NET_SHIP = "Crusader Ares Star Fighter Inferno Wikelo War Special"
 NET_PLACE = LEAD_NAMES[-1]
 # Elements the net (TY-R6) lets be cut without a mark: each entry needs the Architect's ruling. Empty.
 CUT_BY_DESIGN = ()
-# The net's own corpus cut today [seen, W2 (T402) and its review T409]: Combat's ship (`.fig__name`, two lines)
-# cuts the 53-character ship name with a contract (the tally minor) in L-on (229 px box, 32 px), P-on (216 px,
-# 32 px) and P-off (216 px, 38 px), whole in L-off (424 px); and with no contract (the tally the hero, at its own
-# size) in L-on and P-on (44 px) and P-off (52 px). Mission's "Go next" holds the 46-character place in all
-# four. Not a ruling: the finding as it stands, for the Architect (plan T390 §5: the element becomes a lead or
-# gains a line). The test fails when it changes either way.
-NET_CORPUS_CUTS = {("combat+contract", "1920x1080 on"), ("combat+contract", "1080x1920 on"), ("combat+contract", "1080x1920 off"),
-                   ("combat", "1920x1080 on"), ("combat", "1080x1920 on"), ("combat", "1080x1920 off")}
+# The net's own corpus cut today: none. In W2 (T402, review T409) Combat's ship (`.fig__name`, two lines) cut the
+# 53-character ship name in six of the eight scenes; since W3 it is a lead of the role `cell` (TY-R15, ruling
+# T417), drawn smaller and whole. Mission's "Go next" holds the 46-character place in all four. A cut here is
+# news for the Architect: the test fails when the set changes.
+NET_CORPUS_CUTS = set()
 # Classes whose elements may carry an inline font size (TY-R5): the leads (fitText), the scan figures
 # (fitFigures), and the rig reference's number discs (`dn`), sized to the drawing's scale by the rig code
 # (app.js, `k.fontSize`, floored at 18 px), which the type plan does not touch.
@@ -8255,7 +8254,8 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
     def tag(cls, name, shape, picked, x):
         return "%s %r %s bar=%s: %s px on %s lines, painted %s of %s px" % (cls, name, shape, picked, x["size"], x["lines"], x["painted"], x["line"])
 
-    # TY-R1: the user's case (T389's capture: "Mission ..." at 168 px in a 636 px line, P-off, in a seat)
+    # TY-R1: the user's case (T389's capture: "Mission ..." at 168 px in a 636 px line, P-off, in a seat; since W3
+    # the name starts at 112 px with the clock under it, and is whole there at its own size: TY-R12 to R14 below)
     def test_the_user_s_case_mission_beacon_is_whole(self):
         for term in ("off", "on"):
             self.shape(1080, 1920, term)
@@ -8268,7 +8268,9 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
             self.assertTrue(x["whole"] and x["across"], tag)
             self.assertFalse(x["cut"], tag)
             self.assertEqual(x["lines"], "1", tag)
-            self.assertLess(x["size"], x["own"], "it did not fit at its own size, so it stepped: " + tag)
+            # until W3 it stepped down from 168 (136) px; since W3 it starts at 112 (92) and is whole there (TY-R14)
+            self.assertEqual(x["size"], x["own"], "whole at its own size: " + tag)
+            self.assertEqual(x["size"], 112 if term == "off" else 92, tag)
             rep = self.page.js("window.scdash.leads()")
             self.assertFalse(rep[0]["cut"], rep)
 
@@ -8397,32 +8399,36 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
         return self.one(self.page.js(LEAD_READ), "dest__name"), same
 
     # TY-R2 (W1's review, F1): every fit starts from the stylesheet (no inline size, the built lines, no
-    # mark), so a name a narrow line stepped down, put on two lines or marked takes the wider line's size
+    # mark), so a name a narrow line stepped down, put on two lines or marked takes the wider line's size.
+    # Since W3 no corpus name is cut in portrait (the clock under the name), so the narrow line is a landscape
+    # tab's, 1600x1080 with the terminal (a 521 px line [seen, W3's probe]); until W3 it was P-on's.
     def test_a_fit_starts_from_the_stylesheet(self):
         for name, before, after in ((LEAD_NAMES[-1], (44, "1"), (60, "1", False)),
                                     (LEAD_LONGEST, (44, "1"), (44, "1", False))):
-            self.shape(1080, 1920, "on")
+            self.shape(1600, 1080, "on")
             x = self.one(self.show(lead_travel(name)), "dest__name")
             self.assertEqual((x["size"], x["built"]), before, x)
-            self.assertEqual(x["lines"], "2", "P-on: on its second line: %s" % x)
-            self.assertEqual(x["cut"], name == LEAD_LONGEST, "P-on: marked only when cut: %s" % x)
+            self.assertEqual(x["lines"], "2", "1600x1080: on its second line: %s" % x)
+            self.assertEqual(x["cut"], name == LEAD_LONGEST, "1600x1080: marked only when cut: %s" % x)
             y, same = self.refit_same(1920, 1080, "off")
             self.assertTrue(same, "L-off: the same element, refitted by the resize")
             self.assertEqual((y["size"], y["lines"], y["cut"]), after, "L-off: %s" % y)
             self.assertTrue(y["whole"] and y["across"], "L-off: %s" % y)
 
-    # TY-R1 (W1's review, F2): the borderline, "Nyx Gateway (Stanton)" whole at 72 px in P-off's 636 px
-    # line (635 px painted); a page one pixel narrower leaves a line under the painted text, and only the
-    # Range measure sees it (scrollWidth is rounded): the name steps to 52 px
+    # TY-R1 (W1's review, F2): the borderline. Since W3 (the clock under the name in portrait) "Nyx Gateway
+    # (Stanton)" paints 988.09 px at 112 px [seen, W3's probe], so a portrait page 1109 px wide (a 989 px line)
+    # holds it at its own size; a page one pixel narrower leaves the line under the painted text by 0.09 px,
+    # and only the Range measure sees it (scrollWidth is rounded): the name steps to 72 px. Until W3 it was
+    # 72 px in P-off's 636 px line (635 px painted) against 1079 px.
     def test_the_borderline_name_steps_when_its_line_is_a_pixel_narrower(self):
-        self.shape(1080, 1920, "off")
+        self.shape(1109, 1920, "off")
         x = self.one(self.show(lead_travel("Nyx Gateway (Stanton)")), "dest__name")
-        self.assertEqual((x["size"], x["lines"], x["cut"]), (72, "1", False), x)
+        self.assertEqual((x["size"], x["lines"], x["cut"]), (112, "1", False), x)
         self.assertTrue(x["whole"] and x["across"], x)
-        y, same = self.refit_same(1079, 1920, "off")
-        self.assertTrue(same, "1079 px: the same element, refitted by the resize")
-        self.assertEqual((y["size"], y["lines"], y["cut"]), (52, "1", False), "1079 px: %s" % y)
-        self.assertTrue(y["whole"] and y["across"], "1079 px: %s" % y)
+        y, same = self.refit_same(1108, 1920, "off")
+        self.assertTrue(same, "1108 px: the same element, refitted by the resize")
+        self.assertEqual((y["size"], y["lines"], y["cut"]), (72, "1", False), "1108 px: %s" % y)
+        self.assertTrue(y["whole"] and y["across"], "1108 px: %s" % y)
 
     # ---- stage W2: the sentence leads, the grow-back, the two row texts with more lines, the net
 
@@ -8585,6 +8591,181 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
         self.show(sent_mission(S_LONG))
         self.assertTrue(any(x.startswith("obj__t lead") for x in self.page.js(INLINE_SIZES)), "a stepped objective has its size")
 
+    # ---- stage W3: the chosen look (TY-R12 to R14) and Combat's ship name (TY-R15)
+
+    # The four shapes by their names in TYPE.md and the plan.
+    W3_SHAPES = {"P-off": (1080, 1920, "off"), "P-on": (1080, 1920, "on"), "L-on": (1920, 1080, "on"), "L-off": (1920, 1080, "off")}
+
+    # TY-R12: no name starts above `--t-4xl`: 112 px in P-off, 92 in the other three (Refinery in L-off, a region
+    # 700 px high or more, was 136 before W3)
+    def test_no_name_starts_above_4xl(self):
+        for frame, (w, h, term) in self.W3_SHAPES.items():
+            self.shape(w, h, term)
+            want = 112 if frame == "P-off" else 92
+            for cls, model in (("dest__name", lead_travel), ("refhero__name", lead_refinery)):
+                got = self.show(model("Levski"))
+                x = self.one(got, cls)
+                tag = "%s %s: %s" % (cls, frame, x)
+                self.assertEqual(x["own"], want, tag)
+                self.assertEqual(x["size"], want, tag)
+                self.assertEqual(x["inline"], "", tag)
+                self.assertTrue(x["whole"] and not x["cut"], tag)
+                if cls == "refhero__name" and frame == "L-off":
+                    self.assertGreaterEqual(self.page.js("document.getElementById('view').clientHeight"), 700,
+                                            "the region where Refinery's name was 5xl: " + tag)
+
+    # Travel's pane, read: the name's, the sub lines', the clock's and its three parts' boxes, the pane's content edge.
+    DEST_BOXES = r"""
+(() => {
+  const q = (s) => document.querySelector("#view-host " + s), box = (n) => { const r = n.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+  const dest = q(".dest"), cs = getComputedStyle(dest), clock = q(".dest__clock");
+  return { name: box(q(".dest__name")), subs: Array.from(document.querySelectorAll("#view-host .dest__sub, #view-host .dest__via")).map(box),
+           clock: box(clock), parts: Array.from(clock.children).map((n) => Object.assign(box(n), { cls: n.className })),
+           edge: dest.getBoundingClientRect().left + parseFloat(cs.paddingLeft) + parseFloat(cs.borderLeftWidth),
+           fig: parseFloat(getComputedStyle(q(".dest__fig")).fontSize), t3xl: parseFloat(getComputedStyle(q(".dest__fig")).getPropertyValue("--t-3xl")) };
+})()
+"""
+
+    # TY-R13: in portrait (by the page's orientation: P-on's view is wider than tall) the clock is under the name
+    # and its sub lines, at the pane's content edge, its label, figure and "since" on one row; in landscape beside
+    def test_travel_s_clock_is_under_the_name_in_portrait(self):
+        for frame, (w, h, term) in self.W3_SHAPES.items():
+            self.shape(w, h, term)
+            for picked in (False, True):
+                self.show(lead_travel("Mission beacon"), picked)
+                b = self.page.js(self.DEST_BOXES)
+                tag = "%s bar=%s: %s" % (frame, picked, b)
+                self.assertEqual(len(b["parts"]), 3, "label, figure, since: " + tag)
+                self.assertEqual(b["fig"], b["t3xl"], "the clock's figure keeps its size: " + tag)
+                if frame.startswith("P"):
+                    self.assertGreaterEqual(b["clock"]["top"], b["name"]["bottom"] - 0.5, tag)
+                    self.assertTrue(b["subs"], tag)
+                    for sub in b["subs"]:
+                        self.assertGreaterEqual(b["clock"]["top"], sub["bottom"] - 0.5, tag)
+                    self.assertAlmostEqual(b["clock"]["left"], b["edge"], delta=0.5, msg=tag)
+                    self.assertAlmostEqual(b["parts"][0]["left"], b["edge"], delta=0.5, msg=tag)
+                    for a, c in zip(b["parts"], b["parts"][1:]):   # one row: each part right of the one before, the rows overlapping
+                        self.assertGreater(c["left"], a["right"] - 0.5, tag)
+                        self.assertLess(max(a["top"], c["top"]), min(a["bottom"], c["bottom"]), tag)
+                else:
+                    self.assertGreaterEqual(b["clock"]["left"], b["name"]["right"] - 0.5, tag)
+
+    # TY-R4 for the role `cell` (review T430 F1): Combat's ship name takes the largest step of its ladder that
+    # fits: tried one step up on its built lines (LEAD_LARGER), it is not whole there, or the view would overflow
+    def test_combat_s_ship_name_takes_the_largest_step_that_fits(self):
+        bad, tried = [], 0
+        for name in (NET_SHIP, "Drake Ironclad Assault", "Anvil F8C Lightning Executive Edition",
+                     "Aegis Sabre Peregrine Wikelo Speedy Special"):
+            for frame, (w, h, term) in self.W3_SHAPES.items():
+                self.shape(w, h, term)
+                for contract in (True, False):
+                    m = dict(sent_combat(OBJ_SHORT), ship={"name": name, "note": None})
+                    self.show(m if contract else dict(m, contract=None))
+                    for row in self.page.js(LEAD_LARGER):
+                        if not row[0].startswith("fig__name"):
+                            continue
+                        tried += 1
+                        if row[2] is not False and not (row[2] is True and row[3]):
+                            bad.append("%r %s contract=%s: %s" % (name, frame, contract, row))
+        self.assertEqual(bad, [])
+        self.assertGreater(tried, 0, "no ship name stepped: the check proves nothing")
+
+    # Travel's pane in P-off as TYPE.md measured it (review T430 F2): 351, 314, 295 px with a one-line name at
+    # 112, 72, 52 px and 354 with two lines at 52, within 1 px; the clock row under a hairline, its parts with no
+    # top margin, wrapping, and the pane's column gap `--s-4`
+    def test_travel_s_pane_in_p_off_is_as_picked(self):
+        self.shape(*self.W3_SHAPES["P-off"])
+        for name, size, lines, height in (("Levski", 112, "1", 351), ("Nyx Gateway (Stanton)", 72, "1", 314),
+                                          (LEAD_NAMES[-3], 52, "1", 295), (LEAD_NAMES[-1], 52, "2", 354)):
+            x = self.one(self.show(lead_travel(name)), "dest__name")
+            got = self.page.js(r"""(() => { const q = (s) => document.querySelector('#view-host ' + s);
+              const d = q('.dest'), c = q('.dest__clock'), cs = getComputedStyle(c);
+              return { h: d.getBoundingClientRect().height, gap: getComputedStyle(d).rowGap, s4: getComputedStyle(d).getPropertyValue('--s-4').trim(),
+                       border: [cs.borderTopStyle, cs.borderTopWidth], wrap: cs.flexWrap, margins: Array.from(c.children).map((n) => getComputedStyle(n).marginTop) }; })()""")
+            tag = "%r: %s px on %s lines; %s" % (name, x["size"], x["lines"], got)
+            self.assertEqual((x["size"], x["lines"]), (size, lines), tag)
+            self.assertAlmostEqual(got["h"], height, delta=1, msg=tag)
+            self.assertEqual(got["gap"], got["s4"], tag)
+            self.assertEqual(got["border"], ["solid", "1px"], tag)
+            self.assertEqual(got["wrap"], "wrap", tag)
+            self.assertEqual(got["margins"], ["0px", "0px", "0px"], tag)
+
+    # TY-R14: the sizes TYPE.md's mockup gave [seen there], each name on one line and whole (the bar off)
+    PICKED = {"Levski": {"P-off": 112, "P-on": 92, "L-on": 92, "L-off": 92},
+              "Mission beacon": {"P-off": 112, "P-on": 92, "L-on": 92, "L-off": 92},
+              "Nyx Gateway (Stanton)": {"P-off": 72, "P-on": 92, "L-on": 60, "L-off": 92},
+              "People's Service Station Alpha": {"P-off": 72, "P-on": 60, "L-on": 60, "L-off": 92}}
+
+    def test_the_picked_sizes(self):
+        bad = []
+        for frame, (w, h, term) in self.W3_SHAPES.items():
+            self.shape(w, h, term)
+            for name, sizes in self.PICKED.items():
+                x = self.one(self.show(lead_travel(name)), "dest__name")
+                tag = self.tag("dest__name", name, frame, False, x)
+                if x["size"] != sizes[frame] or x["lines"] != "1" or not x["whole"] or not x["across"] or x["cut"]:
+                    bad.append("%s (TYPE.md: %s px)" % (tag, sizes[frame]))
+        self.assertEqual(bad, [])
+
+    # TY-R14: in portrait no name the game has is cut: the 34-, 39-, 46- and 76-character names whole, unmarked
+    def test_no_name_the_game_has_is_cut_in_portrait(self):
+        bad = []
+        names = LEAD_NAMES[-3:] + (LEAD_LONGEST,)
+        self.assertEqual([len(n) for n in names], [34, 39, 46, 76])
+        for frame in ("P-off", "P-on"):
+            self.shape(*self.W3_SHAPES[frame])
+            for picked in (False, True):
+                for name in names:
+                    x = self.one(self.show(lead_travel(name), picked), "dest__name")
+                    if x["text"] != name or not x["whole"] or not x["across"] or x["cut"]:
+                        bad.append(self.tag("dest__name", name, frame, picked, x))
+        self.assertEqual(bad, [])
+
+    def ship_scenes(self, name, picks=(False, True)):
+        """(scene, Combat's ship name read as a lead) for `name` as the ship's, in the four shapes, with and
+        without a contract, the hand-pick bar as `picks`."""
+        out = []
+        for frame, (w, h, term) in self.W3_SHAPES.items():
+            self.shape(w, h, term)
+            for picked in picks:
+                for contract in (True, False):
+                    m = dict(sent_combat(OBJ_SHORT), ship={"name": name, "note": None})
+                    if not contract:
+                        m = dict(m, contract=None)
+                    x = self.one(self.show(m, picked), "fig__name")
+                    out.append(("%s %s bar=%s" % (frame, "contract" if contract else "no contract", picked), x))
+        return out
+
+    # TY-R15: the game's longest ship name (53 characters) is whole in Combat's tally in all 16 scenes, on its
+    # ladder down to `--t-m`, on two lines or three only at `--t-m`, and never taller than two lines at its
+    # stylesheet size. On W2's build `.fig__name` was no lead, and the name was cut in L-on, P-on and P-off both ways.
+    def test_combat_s_longest_ship_name_is_whole(self):
+        bad, stepped = [], 0
+        for scene, x in self.ship_scenes(NET_SHIP):
+            tag = "%s: %s px on %s lines, box %.1f px high, own %s, ladder %r, line %s, painted %s" % (
+                scene, x["size"], x["lines"], x["height"], x["own"], x["ladder"], x["line"], x["painted"])
+            ladder = [float(v) for v in x["ladder"].split()] if x["ladder"] else []
+            ok = (x["role"] == "cell" and x["text"] == NET_SHIP and x["drawn"] and x["whole"] and x["across"] and not x["cut"]
+                  and x["size"] in ladder and x["size"] >= x["tokens"]["m"]
+                  and (x["lines"] == "2" or (x["lines"] == "3" and x["size"] == x["tokens"]["m"]))
+                  and x["height"] <= 2 * x["own"] * 1.05 + 1)
+            if not ok:
+                bad.append(tag)
+            stepped += x["size"] < x["own"]
+            print("\nTY-R15 " + tag, file=sys.stderr)
+        self.assertEqual(bad, [])
+        self.assertGreater(stepped, 0, "the name stepped nowhere: the check proves nothing")
+
+    # TY-R15: a ship name that fits as built keeps its size, its lines and its box (no inline size)
+    def test_a_ship_name_that_fits_keeps_its_size(self):
+        bad = []
+        for scene, x in self.ship_scenes("Drake Corsair", picks=(False,)):
+            if not (x["role"] == "cell" and x["size"] == x["own"] and x["inline"] == "" and x["lines"] == "2" and x["whole"]
+                    and not x["cut"] and x["height"] <= 2 * x["own"] * 1.05 + 1):
+                bad.append("%s: %s" % (scene, x))
+        self.assertEqual(bad, [])
+
     # TY-R6: no large text is cut without a mark, in every view's fixture and the four shapes; then the
     # game's longest ship name in Combat's ship and the 46-character place in Mission's "Go next"
     def test_no_large_text_is_cut_without_a_mark(self):
@@ -8604,7 +8785,7 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
             for what, model, sel in (("combat+contract", ship, ".fig__name"), ("combat", dict(ship, contract=None), ".fig__name"),
                                      ("mission", dict(sent_mission(OBJ_SHORT), go_next={"place": NET_PLACE, "sub": None}),
                                       ".where__place .clamp2")):
-                self.page.js("window.__feed.show(%s, false)" % json.dumps(model))   # Combat with no contract has no lead
+                self.show(model)   # each has a lead: Combat's ship name (stage W3) and Mission's current objective
                 x = self.page.js("%s(document.querySelector('#view-host %s'))" % (FIT_OF, sel))
                 tag = "%s %s %dx%d %s: %s" % (what, sel, w, h, term, x)
                 self.assertIsNotNone(x, "drawn: " + tag)
@@ -8612,7 +8793,7 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
                 if x["wide"] or x["hidden"] >= x["lh"] / 2:
                     found.append((what, "%dx%d %s" % (w, h, term)))
                     print("\nTY-R6 net, for the Architect: " + tag, file=sys.stderr)
-        self.assertEqual(set(found), NET_CORPUS_CUTS, "the net's corpus: cut as found in W2 (a change either way is news for the Architect)")
+        self.assertEqual(set(found), NET_CORPUS_CUTS, "the net's corpus: none cut since W3 (a change is news for the Architect)")
 
 
 if __name__ == "__main__":

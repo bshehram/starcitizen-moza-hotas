@@ -2063,9 +2063,10 @@ class Leads(unittest.TestCase):
 
     def test_every_lead_call_names_a_role_of_leads(self):
         roles = self.roles()
-        self.assertEqual(roles, {"name", "sentence"})
+        self.assertEqual(roles, {"name", "sentence", "cell"})
         calls = [m for m in re.finditer(r"(?<![\w$.])lead\s*\(", self.js) if not self.js[:m.start()].rstrip().endswith("function")]
-        self.assertGreaterEqual(len(calls), 8, "the three name leads (stage W1), the three next steps and the two current objectives (W2)")
+        self.assertGreaterEqual(len(calls), 9, "the three name leads (stage W1), the three next steps and the two current "
+                                "objectives (W2), Combat's ship (W3)")
         bad = []
         for m in calls:
             args = call_args(self.js, m.end() - 1)
@@ -2083,6 +2084,27 @@ class Leads(unittest.TestCase):
             self.assertRegex(self.js, r'lead\("p", "%s", [^\n]*, "name", %s\)' % (cls, lines), cls)
             self.assertIsNone(re.search(r't\("p", "%s"' % cls, self.js), "%s still built by t()" % cls)
 
+    def test_combat_s_ship_name_is_a_lead_of_role_cell(self):
+        """Stage W3 (TY-R15): the ship's name in Combat's tally is a lead of the role `cell` (floor `--t-m`,
+        one line more than built), built on two lines; nothing builds it with t() any more; the scale's
+        tokens the fit reads are the six from `4xl` down to `m`."""
+        m = re.search(r"const LEADS = Object\.freeze\(\{(.*?)\}\);", self.js, re.S)
+        self.assertRegex(m.group(1), r'cell:\s*\{\s*floor:\s*"m",\s*max:\s*\(built\)\s*=>\s*built\s*\+\s*1\s*\}')
+        body = self.js[self.js.index("function vCombat("):]
+        body = body[:body.index("\n  function ", 1)]
+        self.assertIn('lead("p", "fig__name", d.ship.name, "cell", 2)', body)
+        self.assertNotIn('t("p", "fig__name"', self.js)
+        tokens = re.search(r"const LEAD_TOKENS = \[([^\]]*)\];", self.js)
+        self.assertIsNotNone(tokens, "app.js has LEAD_TOKENS")
+        self.assertEqual(re.findall(r'"(\w+)"', tokens.group(1)), ["4xl", "3xl", "2xl", "xl", "l", "m"])
+
+    def test_no_5xl_is_left(self):
+        """Stage W3 (TY-R12): no name starts above `--t-4xl`, so `--t-5xl` is gone from the scale: no rule
+        uses it and no scope sets it, in the stylesheet or the script (comments included)."""
+        for name in ("style.css", "app.js"):
+            self.assertNotIn("--t-5xl", read(name), name)
+            self.assertNotIn('"5xl"', read(name), name)
+
     def test_the_stylesheet_clamps_a_lead_to_one_to_four_lines(self):
         got = sorted(int(n) for n in re.findall(r"\.lead\[data-lines=\"(\d+)\"\]", self.css))
         self.assertEqual(sorted(set(got)), [1, 2, 3, 4])
@@ -2090,11 +2112,11 @@ class Leads(unittest.TestCase):
             self.assertRegex(self.css, r"\.lead\[data-lines=\"%d\"\]\s*\{\s*-webkit-line-clamp:\s*%d;\s*\}" % (n, n))
         self.assertRegex(self.css, r"\.lead\[data-lines=\"1\"\]\s*\{[^}]*white-space:\s*nowrap")
         # the most lines fitText() can write: a name's max(built, 2), a sentence's built + 1, of the built lines used
-        reach = {'"name"': lambda b: max(b, 2), '"sentence"': lambda b: b + 1}
+        reach = {'"name"': lambda b: max(b, 2), '"sentence"': lambda b: b + 1, '"cell"': lambda b: b + 1}
         most = [reach[a[3]](int(a[4])) for m in re.finditer(r"(?<![\w$.])lead\s*\(", self.js)
                 if not self.js[:m.start()].rstrip().endswith("function")
                 for a in [call_args(self.js, m.end() - 1)] if len(a) > 4 and a[4].isdigit() and a[3] in reach]
-        self.assertGreaterEqual(len(most), 8, "every lead call read")
+        self.assertGreaterEqual(len(most), 9, "every lead call read")
         self.assertEqual(max(most), 4, "a three-line sentence reaches four")
         self.assertLessEqual(max(most), 4)
 

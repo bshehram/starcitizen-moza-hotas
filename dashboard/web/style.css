@@ -108,7 +108,6 @@
   --t-3xl: 60px;
   --t-4xl: 92px;
   --t-hero: 120px;
-  --t-5xl: 136px;
   --t-term: 18px;
   --t-clock: 38px;
 
@@ -1156,7 +1155,7 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 /* TRAVEL ---------------------------------------------------------------------- */
 .dest { display: flex; align-items: flex-end; gap: var(--s-6); padding: var(--s-4) var(--s-5) var(--s-5); --fill: var(--c-pane); }
 .dest__main { flex: 1 1 auto; min-width: 0; }
-.dest__name { margin-top: var(--s-2); font: 300 var(--t-5xl)/.92 var(--f-ui); font-stretch: var(--w-semi); }
+.dest__name { margin-top: var(--s-2); font: 300 var(--t-4xl)/.92 var(--f-ui); font-stretch: var(--w-semi); }
 .dest__name--none { font-size: var(--t-3xl); color: var(--c-text-2); }
 .dest__sub { margin-top: var(--s-3); color: var(--c-text-2); font-stretch: var(--w-semi); }
 .dest__via { margin-top: var(--s-2); color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
@@ -1166,6 +1165,16 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 .dest__fig { display: block; margin-top: var(--s-2); font: 300 var(--t-3xl)/1 var(--f-ui); font-stretch: var(--w-semi); font-variant-numeric: tabular-nums;
              color: var(--c-accent); }
 .dest__since { margin-top: var(--s-2); color: var(--c-text-3); font-size: var(--t-s); }
+/* In portrait (the page's orientation, not the view's shape: P-on's view is wider than tall) the clock goes
+   under the name and its sub lines, on one row under a hairline (label, figure, "since ..."), so the name has
+   the pane's whole width (DECISIONS PG-15, design/type/TYPE.md "Portrait (C)"; plan T390 TY-R13). The row wraps
+   only where it is narrower than its three parts; the figure keeps its size. In landscape the clock stays beside. */
+@container page (orientation: portrait) {
+  .dest { flex-direction: column; align-items: stretch; gap: var(--s-4); }
+  .dest__clock { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-4);
+                padding-top: var(--s-3); border-top: var(--hair); text-align: left; }
+  .dest__fig, .dest__since { margin-top: 0; }
+}
 .travel__body { flex: 1 0 auto; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--s-4); align-items: stretch; }
 .travel__body:not(:has(> :nth-child(2):not(.is-cut))) { grid-template-columns: minmax(0, 1fr); }
 .legs { display: grid; align-content: start; gap: var(--s-3); padding: var(--s-4) var(--s-5) var(--s-5); min-width: 0; }
@@ -1810,14 +1819,13 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
 @container view (aspect-ratio >= 1.7) and (height >= 700px) {
   .contract--full .obj--now, .combat__lead .contract .obj--now { font-size: var(--t-3xl); line-height: 1.02; }
   .v--refinery { --fig: 168px; }
-  .refhero__name { font-size: var(--t-5xl); }
 }
 /* tall: terminal off in portrait. The region is half again as tall as it is wide, so the view's
    type is a step larger (the tokens, inside the view only) and the blocks follow one another from
    the top, the controls straight after them, instead of being stretched apart. */
 @container view (aspect-ratio <= .85) {
   .v { --t-cap: 20px; --t-s: 21px; --t-m: 24px; --t-l: 30px; --t-xl: 38px; --t-2xl: 52px; --t-3xl: 72px;
-       --t-4xl: 112px; --t-5xl: 168px; --fig: 120px; --hero: 150px; gap: var(--s-5); }
+       --t-4xl: 112px; --fig: 120px; --hero: 150px; gap: var(--s-5); }
   .v > .ctl { margin-top: 0; }
   .act__main, .travel__body { flex: 0 0 auto; }
   .contract--full .obj--now { font-size: var(--t-3xl); line-height: 1.02; }
@@ -1911,11 +1919,10 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
    step, the figures a step more */
 @container view (aspect-ratio >= 1.7) and (width >= 2200px) and (height >= 860px) {
   .v { --t-cap: 20px; --t-s: 21px; --t-m: 24px; --t-l: 30px; --t-xl: 38px; --t-2xl: 52px; --t-3xl: 72px;
-       --t-4xl: 112px; --t-5xl: 150px; --fig: 132px; --hero: 160px; gap: var(--s-5); }
+       --t-4xl: 112px; --fig: 132px; --hero: 160px; gap: var(--s-5); }
   .v--now { --fig: 168px; }
   .v--now .contract--compact .obj--now { font-size: var(--t-2xl); line-height: 1.06; }
   .v--refinery { --fig: 240px; }
-  .refhero__name { font-size: var(--t-5xl); }
   .now__top--far .now__next .next { font-size: var(--t-3xl); line-height: 1.02; }
   .v--now:has(.now__top--far) .mat__held { font-size: var(--t-2xl); }
   .now__next .next, .idle__next .next { font-size: var(--t-2xl); line-height: 1.08; }
@@ -1959,7 +1966,6 @@ kbd { display: inline-block; max-width: 22em; padding: 1px 8px 2px; border: 1px 
   .tally > .fig--ship { grid-column: 1 / -1; }
   .dest { flex-direction: column; align-items: stretch; }
   .dest__clock { text-align: left; }
-  .dest__name { font-size: var(--t-4xl); }
   .refhero { flex-direction: column; align-items: stretch; }
   .refhero__count { max-width: none; min-width: 0; }
   .sr { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); }
