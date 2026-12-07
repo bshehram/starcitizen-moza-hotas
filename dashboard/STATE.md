@@ -678,7 +678,8 @@ spot's own list. From the plan's leg, the leg's own spot or the log, `where` is 
   else anywhere, 2 points or more better (null when none); `better.at` the station's short name, else
   its name, else the refinery table's name for the station, else its key, null when all of them clean
   to nothing (`catalog.place_text`, as the catalog's `refine.at`). New `refine_from`: `"plan"`, `"picks"`,
-  `"place"`, or null.
+  `"place"`, or null. The page draws `better` only on `"picks"` rows: a `"place"` row's `better` is sent
+  and not drawn (T435 ruling 1b, Dec 7).
 - **`selling`.** With no plan rows here: the picked ores' refined goods, else the first 8 dated
   goods of `RefData.pays_most` here, the highest first. A row `{"what", "scu": null, "quality": null,
   "price": null, "uex": "9,400", "uex_date": "Nov 26", "value": null, "best": {"price", "at",

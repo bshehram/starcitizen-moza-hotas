@@ -427,7 +427,8 @@ the figure "here" included**: `.fdate` (`--c-text-3`) beside its figure, before 
 cut. The rest of each view in the mockup is a stand-in drawn with built classes.
 
 - **Now**: the place first, the contract and the refinery timer as built, then Here (at most 4 lines) and
-  Picked. **Nothing picked: no Picked block.** A place from the log with nothing to say and nothing
+  Picked. The place: the log's place under "You are at"; with none from the log, a place picked by hand
+  under "Place", with its system and "picked by hand" under it (T435 ruling P1, Dec 7, as built). **Nothing picked: no Picked block.** A place from the log with nothing to say and nothing
   picked: the place alone. In landscape Here gives way first, then Picked: with a contract and a timer,
   L-on keeps Picked and L-off keeps neither, a few pixels short [seen]. Here's refinery line dates each
   figure when their dates differ, "Refinery: Laranite +3% (Oct 24), Titanium -2% (Nov 2)", and puts one
@@ -438,8 +439,9 @@ cut. The rest of each view in the mockup is a stand-in drawn with built classes.
 - **Travel**: "On arrival", up to 5 lines; with nothing to say the block is absent.
 - **Refinery** (bare): by the rule, two picks: "Laranite **+3%** (Oct 24) · better: ARC-L2 +7% (Nov
   17)"; Titanium with no report here has no bonus, only the dated best elsewhere; one "Work order
-  complete" line. No picks: the eight best bonuses here, each dated. No place: the station reads "?", the
-  rows carry only "best: …", and nothing says "no report here".
+  complete" line. No picks: the eight best bonuses here, each dated, with no "better" line. No place: the
+  station reads "?", the rows carry only "best: …", and nothing says "no report here". Rows after the
+  third give way as counted rows ("+N more"), a row whole or not at all (T435 ruling 1, Dec 7, as built).
 - **Selling** (bare): rows What · Here "30,200 (Nov 26)" · "best **31,000** (Nov 26) at Area 18". By the
   rule after a first sale: the picks' rows above the logged sale. No picks: the sale, and "This terminal
   pays most for", 8 rows in price order with the longest place. No price table: one line. "flat price at

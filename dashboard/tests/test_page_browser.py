@@ -8796,5 +8796,983 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
         self.assertEqual(set(found), NET_CORPUS_CUTS, "the net's corpus: none cut since W3 (a change is news for the Architect)")
 
 
+# Plan T277 stage P5: the other views' small blocks without a plan (dashboard/design/picks/PICKS.md S6).
+# A scene's service reads prices.json from the checkout's dashboard/data/reference, not from its own
+# folder (PICK_ORES's note), so every key that carries a price or a refinery bonus is written by the page
+# hook P5_HOOK with invented figures; what the service gives without a price table (the view picked by
+# hand, the picks posted, the place pick, Now's `picked`, Idle's "Picked" line) is the real service's.
+# The hook records each new key it writes that the real model did not send (`__p5miss`), and every test
+# fails on one: the hook can never stand in for a model that stopped sending a key. Keys it writes, per
+# view: Now `here` (and `location` for no place); Travel `arrive`, `arrive_from`, `arrive_parts`, `dest`;
+# Refinery `refine`, `refine_from`, `station`; Selling `rows`, `rows_from`, `prices_note`, `where`, `sold`;
+# Salvage `sell`; Cargo `trade`, `next`; Idle none; plus, for the order of giving way only, the blocks the
+# view drew before (`contract`, `controls`, `timer`, `keys`, `notes`, `lists`), which are not checked. The
+# scene has no price table, so its real `trade` and `sell` are null: the keys inside them (`trade.best`,
+# `sell.lines`) are checked without a browser against the real models made with an invented price table,
+# class SmallBlocksModelKeys (T435 FX-4).
+P5_HOOK = r"""
+(() => {
+  window.__p5 = null; window.__p5miss = []; window.__p5n = 0;
+  // where a cell's text is painted, left to right (T435 fix round 2, N1): the union of its text nodes' boxes,
+  // each clipped by the elements between it and the cell (the cell too) that clip what overflows them; null
+  // when nothing is painted. A cell's own box can sit in its column while its text paints past it.
+  window.__p5paint = (cell) => {
+    let L = Infinity, R = -Infinity;
+    const w = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (!n.textContent.trim()) continue;
+      const rg = document.createRange();
+      rg.selectNodeContents(n);
+      const r = rg.getBoundingClientRect();
+      if (!r.width) continue;
+      let l = r.left, rt = r.right;
+      for (let a = n.parentElement; a && cell.contains(a); a = a.parentElement) {
+        if (getComputedStyle(a).overflowX === "visible") continue;
+        const b = a.getBoundingClientRect();
+        l = Math.max(l, b.left); rt = Math.min(rt, b.right);
+      }
+      if (rt > l) { L = Math.min(L, l); R = Math.max(R, rt); }
+    }
+    return L < R ? [L, R] : null;
+  };
+  window.__edit = (p) => {
+    const e = window.__p5, bd = p && p.board;
+    if (!e || !bd) return p;
+    const m = bd.model;
+    if (!m || m.view !== e.view) return p;
+    for (const k of e.check || []) if (!(k in m) && !window.__p5miss.includes(e.view + "." + k)) window.__p5miss.push(e.view + "." + k);
+    Object.assign(m, JSON.parse(JSON.stringify(e.keys || {})));
+    for (const k of e.drop || []) delete m[k];
+    window.__p5pl = bd.picks ? JSON.parse(JSON.stringify(bd.picks.place || null)) : undefined;   // the real service's place
+    if (e.nopicks) delete bd.picks;
+    else if (e.place !== undefined && bd.picks) bd.picks.place = e.place;      // a place the service cannot be brought to
+    else if (e.noplace && bd.picks) {
+      // no place: none in the picks block and none in the model's Picked (T435 ruling 3b: one state, not two)
+      bd.picks.place = null;
+      if (m.picked && typeof m.picked === "object") {
+        m.picked.place = null;
+        if (m.picked.ores === null || m.picked.ores === undefined) m.picked = null;
+      }
+    }
+    if (e.board) Object.assign(bd, JSON.parse(JSON.stringify(e.board)));
+    if (!e.bar && bd.view) bd.view.picked = false;          // as if the view came by itself: no hand-pick bar
+    if (e.bare && bd.readouts) bd.readouts.ship = null;     // no ship band: the bare region
+    window.__p5n++;
+    return p;
+  };
+})();
+"""
+# The page's new blocks read back: each block's head, its words at the right, and its lines as drawn.
+P5_READ = r"""
+(() => {
+  const host = document.getElementById("view-host");
+  const vis = (n) => !!n && n.getClientRects().length > 0 && !n.closest(".is-cut");
+  const txt = (n) => (n ? n.textContent.replace(/\s+/g, " ").trim() : null);
+  const blocks = Array.from(host.querySelectorAll(".hblk, .refpick, .selltab")).filter(vis).map((b) => ({
+    head: txt(b.querySelector(".cap")), asof: txt(b.querySelector(".asof")),
+    lines: Array.from(b.querySelectorAll(".hlist > li > span, .hlist > li > .dl")).filter(vis).map(txt),
+    titles: Array.from(b.querySelectorAll(".hlist > li > span")).filter(vis).map((n) => n.title || null),
+    clamp: Array.from(b.querySelectorAll(".hlist > li > span")).filter(vis).map((n) => n.className),
+    rows: Array.from(b.querySelectorAll(".prow, .sr--p:not(.sr--head)")).filter(vis).map((r) => Array.from(r.children).map(txt)),
+    heads: Array.from(b.querySelectorAll(".sr--head > *")).map(txt), none: txt(b.querySelector(".hblk__none")) }));
+  return { cls: host.className, blocks: blocks, text: txt(host), place: txt(host.querySelector(".place__name")),
+           station: txt(host.querySelector(".refhero__name")), where: txt(document.querySelector("#view-host .act__where")),
+           best: Array.from(host.querySelectorAll(".cargo__best > li")).filter(vis).map(txt),
+           idle: Array.from(host.querySelectorAll(".idle__last .list li")).filter(vis).map((li) => [txt(li.querySelector("b")), txt(li.querySelector("span span")),
+                                                                                                    li.querySelector("span span").className]),
+           pick: Array.from(host.querySelectorAll(".now__place button")).filter(vis).map(txt),
+           empty: [txt(host.querySelector(".empty__t")), txt(host.querySelector(".empty__sub"))],
+           caption: txt(host.querySelector(".now__place > .cap")), sub: txt(host.querySelector(".now__place > .place__sub")),
+           subcls: (host.querySelector(".now__place > .place__sub") || {}).className || null,
+           icons: Array.from(host.querySelectorAll(".hlist > li")).filter(vis).map((li) => [txt(li),
+                    (li.querySelector(":scope > svg use") || { getAttribute: () => null }).getAttribute("href")]),
+           duo: (() => { const n = host.querySelector(".now__duo"); return n ? n.getClientRects().length > 0 : null; })(),
+           arrive: Array.from(host.querySelectorAll(".arrive ol li")).filter(vis).map(txt),
+           panes: Array.from(host.querySelectorAll(".act__ref .cap, .ref > .cap")).filter(vis).map(txt) };
+})()
+"""
+# The NP-R39 and date checks in a region: text past its box, a date cut, a piece cut through, the view
+# scrolling. A date is "in sight" when its box ends inside the box of the line that holds it; in a whole
+# worded line (one span, cut with an ellipsis), when the date's text ends an ellipsis' width short of the
+# span's right edge.
+P5_FIT = r"""
+(() => {
+  const v = document.getElementById("view"), host = document.getElementById("view-host");
+  const drawn = (n) => !!n && n.getClientRects().length > 0;
+  const hr = host.getBoundingClientRect(), out = [], dates = [];
+  for (const el of host.querySelectorAll("*")) {
+    if (el.closest("svg") || !drawn(el)) continue;
+    const b = el.getBoundingClientRect();
+    if (b.width && (b.right > hr.right + 0.5 || b.left < hr.left - 0.5)) out.push("sideways " + el.className + ": " + el.textContent.slice(0, 40));
+  }
+  for (const d of host.querySelectorAll(".fdate")) {
+    if (!drawn(d)) continue;
+    const box = d.closest(".dl, .prow__better, .prow__fig, .sr__here, .clamp1, .hlist li, .prow");
+    const r = d.getBoundingClientRect(), br = box.getBoundingClientRect();
+    dates.push(d.textContent);
+    if (r.right > br.right + 0.5 || r.left < br.left - 0.5) out.push("date cut: " + box.textContent);
+    const at = d.closest(".dl") && d.closest(".dl").querySelector(".dl__at");
+    if (at && at.getBoundingClientRect().left < r.right - 0.5) out.push("place before its date: " + box.textContent);
+  }
+  for (const k of host.querySelectorAll(".dl__keep, .pb__fig, .prow__fig")) {
+    if (!drawn(k)) continue;
+    const box = k.closest(".dl, .prow__better, .prow").getBoundingClientRect(), r = k.getBoundingClientRect();
+    if (r.right > box.right + 0.5) out.push("figure cut: " + k.textContent);
+  }
+  const DATE = /\((Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d+\)/g;
+  for (const s of host.querySelectorAll(".hlist > li > span.clamp1")) {
+    if (!drawn(s) || !s.firstChild) continue;
+    const text = s.textContent, sr = s.getBoundingClientRect(), cutAt = s.scrollWidth > s.clientWidth + 0.5;
+    const em = parseFloat(getComputedStyle(s).fontSize);
+    let m;
+    while ((m = DATE.exec(text))) {
+      const rg = document.createRange();
+      rg.setStart(s.firstChild, m.index); rg.setEnd(s.firstChild, m.index + m[0].length);
+      const r = rg.getBoundingClientRect();
+      dates.push(m[0]);
+      if (r.right > sr.right - (cutAt ? em : 0) + 0.5) out.push("date under the ellipsis: " + text);
+    }
+  }
+  for (const p of host.querySelectorAll(".pieces")) {
+    if (!drawn(p)) continue;
+    const pr = p.getBoundingClientRect();
+    for (const k of p.children) {
+      const r = k.getBoundingClientRect();
+      const inside = r.top >= pr.top - 0.5 && r.bottom <= pr.bottom + 0.5 && r.right <= pr.right + 0.5 && r.left >= pr.left - 0.5;
+      const gone = r.top >= pr.bottom - 0.5;
+      // a piece in sight is whole: inside its line's box, and its own text not wider than its box (T435 FX-6)
+      if (!gone && (!inside || k.scrollWidth > k.clientWidth + 1)) out.push("piece cut through: " + k.textContent);
+    }
+  }
+  // Selling's table rows (T435 FX-5): the three cells of a row do not overlap, and each lies inside the row,
+  // both as boxes and as painted text (fix round 2, N1: a box can fit its column while its text paints past it)
+  for (const row of host.querySelectorAll(".sr--p")) {
+    if (!drawn(row)) continue;
+    const rr = row.getBoundingClientRect(), cells = Array.from(row.children).map((c) => c.getBoundingClientRect());
+    cells.forEach((c, i) => {
+      if (c.left < rr.left - 0.5 || c.right > rr.right + 0.5) out.push("cell past its row: " + row.children[i].textContent);
+      if (c.width && cells.slice(0, i).some((e) => e.width && c.left < e.right - 0.5)) out.push("cells overlap: " + row.textContent);
+    });
+    const ink = Array.from(row.children).map((c) => window.__p5paint(c));
+    ink.forEach((p, i) => {
+      if (!p) return;
+      if (p[0] < rr.left - 0.5 || p[1] > rr.right + 0.5) out.push("text painted past its row: " + row.children[i].textContent);
+      if (p[0] < cells[i].left - 0.5 || p[1] > cells[i].right + 0.5) out.push("text painted past its cell: " + row.children[i].textContent);
+      if (cells.some((c, j) => j !== i && c.width && p[0] < c.right - 0.5 && c.left < p[1] - 0.5)) out.push("text painted into another cell: " + row.textContent);
+    });
+  }
+  const scrolls = v.scrollHeight > v.clientHeight + 1 || v.scrollWidth > v.clientWidth + 1;
+  const vr = v.getBoundingClientRect();
+  return { problems: out, dates: dates, scrolls: scrolls, region: [Math.round(vr.width), Math.round(vr.height)],
+           band: drawn(document.getElementById("band")), bar: drawn(document.getElementById("pickbar")) };
+})()
+"""
+# The pieces of a line, each: wholly in sight, or wholly out of it (wrapped under the line's box).
+P5_PIECES = r"""
+(() => Array.from(document.querySelectorAll("#view-host .pieces")).filter((p) => p.getClientRects().length).map((p) => {
+  const pr = p.getBoundingClientRect();
+  return { title: p.title, box: pr.width, pieces: Array.from(p.children).map((k) => {
+    const r = k.getBoundingClientRect();
+    return { text: k.textContent, width: r.width, seen: r.top >= pr.top - 0.5 && r.bottom <= pr.bottom + 0.5 && r.right <= pr.right + 0.5,
+             gone: r.top >= pr.bottom - 0.5 };
+  }) };
+}))()
+"""
+# The order of giving way (NP-R22): which of the view's new blocks and of what it drew before are cut.
+P5_CUTS = r"""
+((sel) => {
+  const host = document.getElementById("view-host");
+  const all = Array.from(host.querySelectorAll("[data-cut]"));
+  const isNew = (n) => n.matches(sel);
+  const cutNow = (n) => n.classList.contains("is-cut") || !!n.parentElement.closest(".is-cut");
+  return { fresh: all.filter(isNew).map((n) => [n.className, cutNow(n)]),
+           old: all.filter((n) => !isNew(n) && !n.closest(sel)).map((n) => [n.className + " @" + n.dataset.cut, cutNow(n)]),
+           here: (() => { const n = host.querySelector(".hblk--here"); return n ? cutNow(n) : null; })(),
+           picked: (() => { const n = host.querySelector(".hblk--picked"); return n ? cutNow(n) : null; })(),
+           over: document.getElementById("view").classList.contains("is-over") };
+})
+"""
+# Refinery's table rows (T435 FX-1): each row's state and where it ends, the "+N more" line, the region.
+P5_ROWS = r"""
+(() => {
+  const v = document.getElementById("view"), vr = v.getBoundingClientRect(), host = document.getElementById("view-host");
+  const pane = host.querySelector(".refpick");
+  if (!pane) return null;
+  const more = pane.querySelector(".prow__more");
+  return { over: v.classList.contains("is-over"), sh: v.scrollHeight, ch: v.clientHeight, bottom: vr.bottom, height: vr.height,
+           rows: Array.from(pane.querySelectorAll(".prow")).map((r) => ({ drawn: r.getClientRects().length > 0,
+                   bottom: r.getBoundingClientRect().bottom, counted: r.dataset.row !== undefined, two: !!r.querySelector(".prow__better") })),
+           more: more ? { text: more.textContent.trim(), box: more.getClientRects().length > 0, parent: more.parentNode === pane.querySelector(".prow").parentNode } : null,
+           better: Array.from(pane.querySelectorAll(".prow__better")).map((n) => n.textContent.replace(/\s+/g, " ").trim()),
+           old: Array.from(host.querySelectorAll("[data-cut]")).filter((n) => !n.closest(".refpick")).map((n) => [n.className + " @" + n.dataset.cut, n.classList.contains("is-cut")]) };
+})()
+"""
+# Selling's table (T435 FX-5): each drawn row's three cells' boxes, the row's box, the heads.
+P5_COLS = r"""
+(() => {
+  const host = document.getElementById("view-host"), box = (n) => { const r = n.getBoundingClientRect(); return [r.left, r.right]; };
+  const rows = Array.from(host.querySelectorAll(".sr--p")).filter((r) => r.getClientRects().length > 0);
+  return rows.map((r) => ({ head: r.classList.contains("sr--head"), row: box(r), cells: Array.from(r.children).map(box),
+                            paint: Array.from(r.children).map((c) => window.__p5paint(c)),       // fix round 2, N1
+                            text: r.textContent.replace(/\s+/g, " ").trim() }));
+})()
+"""
+# a running refinery order for the hero (T435 FX-1): the model's timer shape, ready in 90 minutes
+def p5_order(n=0):
+    now = int(time.time() * 1000)
+    return {"id": "p5-%d" % n, "kind": "refinery", "label": "Refinery order %d" % n, "where": "here", "where_short": "here",
+            "text": "ready at 6:40 PM", "state": "running", "started_ms": now - 600000, "ready_ms": now + 5400000 + n * 60000, "source": "log"}
+
+
+P5_LONG = "MIC-L1 Shallow Frontier Station"
+P5_REF = ("Refinery: Laranite +3% (Oct 24)", ", Titanium -2% (Nov 2)")
+P5_HERE = {"place": "Lyria", "from": "pick",
+           "lines": ["Rocks here: Iron, Quartz, Laranite", "".join(P5_REF), "Buys Titanium at 9,400 (Nov 26)", "Buys Laranite at 30,200 (Nov 26)"],
+           "parts": [None, list(P5_REF), None, None]}
+P5_PIECES_LINE = ("Refinery best: Hephaestanite +12% (Oct 24)", ", Recycled Material Composite -12% (Nov 22)", ", Laranite +1% (Nov 5)")
+# T435 FX-6: a line too long for Here's line box in every frame (763 px at most), so that its last pieces wrap out of
+# sight there: a piece that shrinks instead (the review's M5b) is caught in the four frames too
+P5_PIECES_LONG = P5_PIECES_LINE + (", Quantainium -3% (Nov 9)", ", Taranite +2% (Nov 12)", ", Bexalite -1% (Nov 14)")
+# two pieces that fit Here's line in portrait (763 px in the frame's layout, measured) and not in a narrower
+# landscape window (672 px at 1400x900 with the terminal's column on); invented names, long on purpose
+P5_TWO_PIECES = ("Refinery best: Hephaestanite +12% (Oct 24)", ", Recycled Material Composite Hull Plating -12% (Nov 22)")
+P5_ARRIVE = ["Titanium: 10% of rocks here", "Laranite: 28% of rocks here", "Hephaestanite: not in this spot's rock mix",
+             "Refinery: Laranite +3%, Titanium -2% (Oct 24)", "Buys Titanium at 9,400 (Nov 26)"]
+P5_DEST = {"short": "Lyria", "name": "Lyria", "sub": "ArcCorp · Stanton"}
+P5_REFINE = [{"ore": "Laranite", "bonus": "+3%", "date": "Oct 24", "positive": True, "better": {"at": "ARC-L2", "bonus": "+7%", "date": "Nov 17"}},
+             {"ore": "Titanium", "bonus": None, "date": None, "positive": None, "better": {"at": "ARC-L2", "bonus": "+5%", "date": "Nov 17"}}]
+P5_EIGHT = [{"ore": o, "bonus": "+%d%%" % (9 - i), "date": "Nov %d" % (10 + i), "positive": True, "better": None}
+            for i, o in enumerate(["Hephaestanite", "Quantainium", "Bexalite", "Taranite", "Borase", "Laranite", "Agricium", "Titanium"])]
+P5_STATION = {"short": "ARC-L1", "name": "ARC-L1 Wide Forest Station"}
+P5_FLAT = "flat price at any quality"
+# T435 FX-1, FX-2: six picked ores (picks.max_ores), each with a better station of the longest name, and the
+# eight best bonuses here (MAX_PLACE_ROWS), every one carrying `better` as the service sends it
+P5_SIX = [{"ore": o, "bonus": "+%d%%" % (6 - i), "date": "Oct %d" % (20 + i), "positive": True,
+           "better": {"at": P5_LONG, "bonus": "+%d%%" % (12 - i), "date": "Nov %d" % (10 + i)}}
+          for i, o in enumerate(["Hephaestanite", "Quantainium", "Bexalite", "Taranite", "Borase", "Laranite"])]
+P5_EIGHT_BETTER = [dict(x, better={"at": "ARC-L2", "bonus": "+12%", "date": "Nov 17"}) for x in P5_EIGHT]
+P5_DONE = [{"text": "Collected the Laranite order", "count": 1}, {"text": "Collected the Titanium order", "count": 2}]
+P5_PRICES_NOTE = "No price table on this PC: prices here and elsewhere are not known."
+
+
+def p5_sell_row(what, here, here_date, best, best_date, at):
+    return {"what": what, "scu": None, "quality": None, "price": None, "uex": here, "uex_date": here_date, "value": None,
+            "best": {"price": best, "at": at, "date": best_date} if best else None, "note": P5_FLAT if here else None}
+
+
+P5_SELL_PICKS = [p5_sell_row("Laranite", "30,200", "Nov 26", "31,000", "Nov 26", "Area 18"),
+                 p5_sell_row("Titanium", "9,400", "Nov 24", "11,200", "Nov 26", "Area 18")]
+P5_SELL_PLACE = [p5_sell_row(w, "{:,}".format(30000 - 3000 * i), "Nov %d" % (20 + i), "{:,}".format(31000 - 3000 * i), "Nov 26", P5_LONG)
+                 for i, w in enumerate(["Hephaestanite", "Quantainium", "Bexalite", "Taranite", "Borase", "Laranite", "Agricium", "Titanium"])]
+P5_SOLD = [{"text": "Laranite · 3.4 SCU", "time": "4:10 PM"}]
+P5_SALVAGE = {"title": "Sell", "asof": "best in Stanton", "rows": [], "foot": None,
+              "lines": ["Recycled Material Composite 7,700 (Nov 26) at Area 18", "Construction Materials 12,000 (Nov 25) at " + P5_LONG]}
+P5_BOUGHT = "Bought 24 SCU of Agricium at 1,200 (4:02 PM)"
+P5_BEST = [{"at": "Area 18", "price": "1,650", "date": "Nov 26", "gain": "+10,800"}, {"at": "ARC-L1", "price": "1,610", "date": "Nov 25", "gain": "+9,800"},
+           {"at": P5_LONG, "price": "1,590", "date": "Nov 26", "gain": "+9,400"}]
+P5_TRADE = {"bought": P5_BOUGHT, "sell": None, "best": P5_BEST}     # Cargo's `trade`, checked by SmallBlocksModelKeys
+P5_NOTES = ["A note from the plan with words enough to fill its line %d" % i for i in range(4)]
+P5_CHECK = {"now": ["here", "picked"], "travel": ["arrive", "arrive_from", "arrive_parts"], "refinery": ["refine", "refine_from", "station"],
+            "selling": ["rows", "rows_from", "prices_note"], "salvage": ["sell"], "cargo": ["trade"], "idle": ["lists"]}
+# PICKS.md "Frames and regions": the region each screen is met in (governing) and its tightest
+P5_GOVERN = {"now": (False, False), "travel": (False, False), "salvage": (False, False), "cargo": (False, False),
+             "refinery": (True, False), "selling": (True, False), "idle": (True, False)}        # (bare, bar)
+P5_TIGHT = {k: (bare, True) for k, (bare, bar) in P5_GOVERN.items()}
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
+class SmallBlocksInTheBrowser(_StreamPage, unittest.TestCase):
+    """The small blocks of Now, Travel, Refinery, Selling, Salvage, Cargo and Idle (plan T277 §4.5 and
+    §4.6, stage P5; PICKS.md S6): one service on run_a.log at the arrival at ARC-L4 in the Golem, with no
+    plan, a played stream, Laranite 600+ and Titanium picked and Lyria picked as the place. Each view is
+    picked by hand and drawn as if it came by itself (no hand-pick bar) unless a test asks for the bar;
+    P5_HOOK writes the keys the service cannot give here (the top of this section)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.scene = Scene("run_a.log", until=SCAN_UNTIL, plan=PICK_NO_PLAN, terminal=True, stream=True)
+        cls.addClassCleanup(cls.scene.stop)
+        cls.scene.start()
+        cls.edge = Edge(find_edge())
+        cls.addClassCleanup(cls.edge.close)
+        cls.page = cls.edge.new_page("about:blank", before=(GUARD, EDIT, P5_HOOK))
+        cls.addClassCleanup(cls.page.close)
+        cls.page.call("Page.navigate", {"url": cls.scene.url})
+        if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait')", 20):
+            raise AssertionError("the page drew nothing")
+        cls.speed = 500
+        cls.shown = None
+        cls.page.js("window.scdash.post('/api/picks/ores', %s)" % json.dumps({"ores": [{"ore": "Laranite", "min_quality": 600},
+                                                                                       {"ore": "Titanium", "min_quality": None}]}))
+        cls.page.js("window.scdash.post('/api/picks/place', {spot: 'lyria'})")
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            cls.page.js("window.__p5 = null; window.scdash.post('/api/view/live', {})")
+        except Exception:
+            pass
+
+    def tearDown(self):
+        self.assertEqual(self.page.js("window.__p5miss"), [], "a key the hook writes is missing from the real model")
+
+    # --- helpers
+    def draw(self, view, keys=None, govern=None, bar=None, bare=None, **opt):
+        """The view drawn from the real model with `keys` written over it, in its governing region (else
+        `bare` and `bar` as given); returns P5_READ."""
+        g_bare, g_bar = govern or P5_GOVERN[view]
+        spec = dict(view=view, keys=keys or {}, check=[k for k in (keys or {}) if k in P5_CHECK[view]],
+                    bar=g_bar if bar is None else bar, bare=g_bare if bare is None else bare, **opt)
+        self.page.js("window.__p5 = %s" % json.dumps(spec))
+        if type(self).shown != view:
+            self.page.js("window.scdash.post('/api/view', {view: %s})" % json.dumps(view))
+            type(self).shown = view
+        band = "(document.getElementById('band').getClientRects().length > 0) === %s" % json.dumps(not spec["bare"])
+        for _ in range(3):                  # the band can need a second message of the stream to show
+            n = self.page.js("window.__p5n")
+            type(self).speed += 1
+            self.scene.stream.seat(speed=float(self.speed), power=_power_all())
+            self.assertTrue(self.page.wait("window.__p5n > %d && document.getElementById('view-host').className === 'v v--%s'" % (n, view), 20),
+                            "the view %s drawn" % view)
+            if self.page.wait(band, 3):
+                break
+        time.sleep(0.5)
+        return self.page.js(P5_READ)
+
+    def block(self, read, head):
+        got = [b for b in read["blocks"] if b["head"] == head]
+        self.assertEqual(len(got), 1, "one block %r in %s" % (head, [b["head"] for b in read["blocks"]]))
+        return got[0]
+
+    def heads(self, read):
+        return [b["head"] for b in read["blocks"]]
+
+    # --- the states of PICKS.md S6, view by view, read back
+    def test_now(self):
+        r = self.draw("now", {"here": P5_HERE})
+        here, picked = self.block(r, "Here"), self.block(r, "Picked")
+        self.assertEqual(here["asof"], "Lyria · picked by hand")
+        self.assertEqual(here["lines"], P5_HERE["lines"], "all four lines, the one with pieces too")
+        self.assertEqual(here["titles"][1], P5_HERE["lines"][1])
+        self.assertEqual(picked["lines"][0], "Laranite 600+, Titanium", "the real service's picks")
+        self.assertTrue(picked["lines"][1].startswith("Place: Lyria (picked "), picked)
+        self.assertEqual(picked["clamp"], ["clamp2", "clamp1"])
+        self.assertTrue(picked["asof"], "Picked's time")
+        self.assertEqual(self.heads(r)[:2], ["Here", "Picked"])
+        self.assertNotIn("No plan loaded", r["text"])
+        # no place known: "Place not known" and a way to pick one, which opens the chooser
+        r = self.draw("now", {"here": None, "location": None}, noplace=True)
+        self.assertEqual((r["caption"], r["place"], r["pick"]), ("Place", "Place not known", ["Pick a place"]))
+        self.assertEqual(self.heads(r), ["Picked"])
+        # T435 ruling 3b: no place in the picks block is no place in Picked either: the ores line alone
+        lines = self.block(r, "Picked")["lines"]
+        self.assertFalse([x for x in lines if x.startswith("Place:")], "no line starting \"Place:\": %s" % lines)
+        self.assertEqual(lines, ["Laranite 600+, Titanium"])
+        self.page.js("document.querySelector('#view-host .now__place button').click()")
+        self.assertTrue(self.page.wait("!document.getElementById('layer').hidden && document.getElementById('layer').textContent.includes('Pick a place')", 10),
+                        "the chooser opens")
+        self.page.js("Array.from(document.querySelectorAll('#layer button')).find((b) => b.textContent.trim() === 'Back').click()")
+        self.assertTrue(self.page.wait("document.getElementById('layer').hidden", 10), "Back closes it")
+        # a place with nothing to say, nothing picked: the place alone
+        r = self.draw("now", {"here": None, "picked": None})
+        self.assertEqual(self.heads(r), [])
+        self.assertTrue(r["place"])
+        self.assertNotIn("No plan loaded", r["text"])
+        # nothing picked: no Picked block
+        r = self.draw("now", {"here": P5_HERE, "picked": None})
+        self.assertEqual(self.heads(r), ["Here"])
+        # the plan's `here` is drawn as built, with its own shape
+        r = self.draw("now", {"here": {"place": "Lyria", "do": "Mine the Laranite rocks by the station", "run": "Run B"}})
+        self.assertNotIn("Here", self.heads(r))
+        self.assertIn("Mine the Laranite rocks by the station", r["text"])
+        # an older service (no `picks`, none of the new keys) and nothing else on the view: "No plan loaded"
+        r = self.draw("now", {"contract": None, "timer": None, "materials": None, "next": None, "steps": []}, drop=["here", "picked"],
+                      nopicks=True, board={"plan": {"loaded": False}, "timers": []})
+        self.assertIn("No plan loaded", r["text"])
+        self.assertEqual(self.heads(r), [])
+
+    def test_now_lead(self):
+        """T435 ruling P1: Now's lead with no plan, read back row by row (caption, name, the line under it)."""
+        lead = lambda r: (r["caption"], r["place"], r["sub"])
+        # the log names the place: "You are at", as built
+        r = self.draw("now", {"here": None, "location": {"name": "Lyria", "short": "Lyria", "body": "ArcCorp"}})
+        self.assertEqual(lead(r), ("You are at", "Lyria", "Near ArcCorp"))
+        # no place from the log; the place picked by hand through the real service (setUpClass): its name, then
+        # its system and "picked by hand"
+        r = self.draw("now", {"here": None, "location": None})
+        pl = self.page.js("window.__p5pl")
+        self.assertEqual((pl["from"], pl["name"], pl["system"]), ("pick", "Lyria", "Stanton"), "the real service's place pick")
+        self.assertEqual(lead(r), ("Place", "Lyria", "Stanton · picked by hand"))
+        self.assertIn("clamp1", r["subcls"])
+        self.assertEqual(r["pick"], [], "no button with a place")
+        # one of the two alone, and neither: no line under the name
+        some = {"spot": "somewhere", "name": "Somewhere", "system": None, "from": "plan", "text": None}
+        r = self.draw("now", {"here": None, "location": None}, place=some)
+        self.assertEqual(lead(r), ("Place", "Somewhere", "from the plan"))
+        r = self.draw("now", {"here": None, "location": None}, place=dict(some, system="Pyro", **{"from": None}))
+        self.assertEqual(lead(r), ("Place", "Somewhere", "Pyro"))
+        r = self.draw("now", {"here": None, "location": None}, place=dict(some, **{"from": None}))
+        self.assertEqual(lead(r), ("Place", "Somewhere", None))
+        # a spot with no name, and no place at all: "Place not known" and the button
+        r = self.draw("now", {"here": None, "location": None}, place=dict(some, name=None))
+        self.assertEqual((lead(r), r["pick"]), (("Place", "Place not known", "Pick a place"), ["Pick a place"]))
+        r = self.draw("now", {"here": None, "location": None}, noplace=True)
+        self.assertEqual((lead(r), r["pick"]), (("Place", "Place not known", "Pick a place"), ["Pick a place"]))
+        # an older service (no `picks`): as built, "Where" and the strip's words or "Not known yet"
+        r = self.draw("now", {"here": None, "location": None}, drop=["picked"], nopicks=True)
+        self.assertEqual(r["caption"], "Where")
+        self.assertTrue(r["place"])
+        self.assertIsNone(r["sub"])
+
+    def test_travel(self):
+        r = self.draw("travel", {"arrive": P5_ARRIVE, "arrive_from": "place", "arrive_parts": [None] * 5, "dest": P5_DEST, "legs": []})
+        b = self.block(r, "On arrival")
+        self.assertEqual((b["asof"], b["lines"]), ("Lyria", P5_ARRIVE))
+        self.assertEqual(r["arrive"], [], "not the plan's list")
+        r = self.draw("travel", {"arrive": [], "arrive_from": None, "arrive_parts": [], "dest": P5_DEST, "legs": []})
+        self.assertEqual(self.heads(r), [])
+        r = self.draw("travel", {"arrive": ["Refuel at the station"], "arrive_from": "plan", "arrive_parts": [None], "dest": P5_DEST, "legs": []})
+        self.assertEqual((self.heads(r), r["arrive"]), ([], ["Refuel at the station"]), "the plan's list as built")
+
+    def test_refinery(self):
+        r = self.draw("refinery", {"refine": P5_REFINE, "refine_from": "picks", "station": P5_STATION})
+        b = self.block(r, "Your picked ores")
+        self.assertEqual(b["asof"], "bonuses crowd-reported")
+        self.assertEqual(b["rows"], [["Laranite", "+3% (Oct 24)", "better: ARC-L2 +7% (Nov 17)"], ["Titanium", "", "best: ARC-L2 +5% (Nov 17)"]])
+        self.assertEqual(r["station"], "ARC-L1")
+        for bad in ("+0%", "no report", "–"):
+            self.assertNotIn(bad, " ".join(" ".join(x) for x in b["rows"]))
+        r = self.draw("refinery", {"refine": P5_EIGHT, "refine_from": "place", "station": P5_STATION})
+        b = self.block(r, "Best bonuses here")
+        self.assertEqual([x[:2] for x in b["rows"]], [[x["ore"], "%s (%s)" % (x["bonus"], x["date"])] for x in P5_EIGHT])
+        noplace = [dict(x, bonus=None, date=None) for x in P5_REFINE]
+        r = self.draw("refinery", {"refine": noplace, "refine_from": "picks", "station": {}}, govern=(True, True))
+        self.assertEqual(r["station"], "?")
+        self.assertEqual([x[2] for x in self.block(r, "Your picked ores")["rows"]], ["best: ARC-L2 +7% (Nov 17)", "best: ARC-L2 +5% (Nov 17)"])
+        r = self.draw("refinery", {"refine": [{"ore": "Laranite", "bonus": "+3%", "date": "2026-10-24", "positive": True}], "refine_from": "plan",
+                                   "station": P5_STATION})
+        self.assertEqual(self.heads(r), [])
+        self.assertIn("Refine here", r["panes"], "the plan's list as built")
+
+    def test_selling(self):
+        r = self.draw("selling", {"rows": P5_SELL_PICKS, "rows_from": "picks", "prices_note": None, "sold": P5_SOLD, "total": None})
+        b = self.block(r, "Your picked ores")
+        self.assertEqual((b["asof"], b["heads"]), (P5_FLAT, ["What", "Here", "Best elsewhere"]))
+        self.assertEqual(b["rows"], [["Laranite", "30,200 (Nov 26)", "best 31,000 (Nov 26) at Area 18"],
+                                     ["Titanium", "9,400 (Nov 24)", "best 11,200 (Nov 26) at Area 18"]])
+        self.assertIn("Sold here this session", r["panes"], "the logged sale under the picks' rows")
+        self.assertLess(r["text"].index("Your picked ores"), r["text"].index("Sold here this session"))
+        r = self.draw("selling", {"rows": P5_SELL_PLACE, "rows_from": "place", "prices_note": None, "sold": P5_SOLD, "total": None})
+        b = self.block(r, "This terminal pays most for")
+        self.assertEqual([x[0] for x in b["rows"]], [x["what"] for x in P5_SELL_PLACE][:len(b["rows"])])
+        self.assertGreaterEqual(len(b["rows"]), 4)
+        r = self.draw("selling", {"rows": P5_SELL_PICKS, "rows_from": "picks", "sold": P5_SOLD, "total": None,
+                                  "prices_note": "No price table on this PC: prices here and elsewhere are not known."})
+        b = self.block(r, "Your picked ores")
+        self.assertEqual((b["none"], b["rows"], b["asof"]), ("No price table on this PC: prices here and elsewhere are not known.", [], None))
+        nowhere = [dict(x, uex=None, uex_date=None, note=None) for x in P5_SELL_PICKS]
+        r = self.draw("selling", {"rows": nowhere, "rows_from": "picks", "prices_note": None, "sold": [], "total": None, "where": None})
+        self.assertEqual(r["where"], "?")
+        self.assertEqual([x[1] for x in self.block(r, "Your picked ores")["rows"]], ["", ""], "no price here: the cell is empty")
+        r = self.draw("selling", {"rows": [dict(P5_SELL_PICKS[0], scu="3", price="30,000", value="90,000")], "rows_from": "plan",
+                                  "prices_note": None, "sold": [], "total": "90,000 aUEC"})
+        self.assertNotIn("Your picked ores", self.heads(r))
+        self.assertIn("The plan's sell list here", r["text"], "the plan's rows as built")
+
+    def test_salvage(self):
+        r = self.draw("salvage", {"sell": P5_SALVAGE})
+        b = self.block(r, "Sell")
+        self.assertEqual((b["asof"], b["lines"]), ("best in Stanton", P5_SALVAGE["lines"]))
+        r = self.draw("salvage", {"sell": None})
+        self.assertEqual(self.heads(r), [])
+        r = self.draw("salvage", {"sell": {"title": "Sell at", "rows": [{"what": "RMC", "note": "Area 18", "price": "7,700"}], "foot": None}})
+        self.assertEqual(self.heads(r), [])
+        self.assertIn("Sell at", r["panes"], "the plan's pane as built")
+
+    def test_cargo(self):
+        trade = P5_TRADE
+        r = self.draw("cargo", {"trade": trade, "next": None, "this_stop": None})
+        self.assertEqual(r["best"], ["Sells best: 1,650 (Nov 26), about +10,800 at Area 18", "1,610 (Nov 25), about +9,800 at ARC-L1",
+                                     "1,590 (Nov 26), about +9,400 at " + P5_LONG])
+        self.assertIn(P5_BOUGHT, r["text"])
+        self.assertLess(r["text"].index(P5_BOUGHT), r["text"].index("Sells best:"), "under the Bought line")
+        r = self.draw("cargo", {"trade": dict(trade, best=[dict(x, gain=None) for x in P5_BEST]), "next": None, "this_stop": None})
+        self.assertEqual(r["best"][0], "Sells best: 1,650 (Nov 26) at Area 18")
+        self.assertFalse(any("about" in x for x in r["best"]))
+        r = self.draw("cargo", {"trade": dict(trade, best=None), "next": None, "this_stop": None})
+        self.assertEqual(r["best"], [])
+        # the Bought line in the Trade pane (a next step leads): the lines under it there
+        r = self.draw("cargo", {"trade": trade, "next": "Fly to Area 18 and sell the Agricium", "this_stop": None})
+        self.assertEqual(len(r["best"]), 3)
+        self.assertLess(r["text"].index(P5_BOUGHT), r["text"].index("Sells best:"))
+
+    def test_idle(self):
+        r = self.draw("idle")
+        picked = [x for x in r["idle"] if x[0] == "Picked"]
+        self.assertEqual(len(picked), 1, r["idle"])
+        self.assertTrue(picked[0][1].startswith("Laranite 600+, Titanium · place: Lyria (picked "), picked)
+        self.assertIn("clamp2", picked[0][2])
+        try:
+            self.page.js("window.scdash.post('/api/picks/ores', {ores: []})")
+            self.page.js("window.scdash.post('/api/picks/place', {spot: null})")
+            time.sleep(0.5)
+            r = self.draw("idle")
+            self.assertEqual([x for x in r["idle"] if x[0] == "Picked"], [], "nothing picked: no line")
+        finally:
+            self.page.js("window.scdash.post('/api/picks/ores', %s)" % json.dumps({"ores": [{"ore": "Laranite", "min_quality": 600},
+                                                                                             {"ore": "Titanium", "min_quality": None}]}))
+            self.page.js("window.scdash.post('/api/picks/place', {spot: 'lyria'})")
+            time.sleep(0.5)
+
+    # --- T435 fix round 1
+    def ref_rows(self, rows, frm, station=P5_STATION, extra=None, bar=True):
+        """Refinery from the tables with a running order in the hero, bare (with the bar unless told);
+        returns (P5_READ, P5_ROWS)."""
+        keys = dict({"refine": rows, "refine_from": frm, "station": station, "timers": [p5_order()], "leave": [], "done_here": [],
+                     "note": None, "sold_ore": False}, **(extra or {}))
+        r = self.draw("refinery", keys, bare=True, bar=bar)
+        return r, self.page.js(P5_ROWS)
+
+    def rows_hold(self, g, tag):
+        """FX-1's checks on one drawing of Refinery's table rows; returns (problems, how many rows are cut)."""
+        bad = []
+        if g["over"]:
+            bad.append(tag + ": the view is over")
+        if g["sh"] > g["ch"] + 1:
+            bad.append("%s: the view scrolls (%d > %d)" % (tag, g["sh"], g["ch"]))
+        drawn = [x["drawn"] for x in g["rows"]]
+        bad += ["%s: row %d ends past the region (%.1f > %.1f)" % (tag, i + 1, x["bottom"], g["bottom"])
+                for i, x in enumerate(g["rows"]) if x["drawn"] and x["bottom"] > g["bottom"] + 0.5]
+        if not all(drawn[:3]):
+            bad.append("%s: rows one to three not all drawn: %s" % (tag, drawn))
+        k = drawn.index(False) if False in drawn else len(drawn)
+        if any(drawn[k:]):
+            bad.append("%s: a row drawn after a cut one: %s" % (tag, drawn))
+        n = len(drawn) - k
+        more = g["more"] or {}
+        if not more.get("parent"):
+            bad.append(tag + ": no \"+N more\" line beside the rows")
+        elif n and (more["text"], more["box"]) != ("+ %d more" % n, True):
+            bad.append("%s: %d cut, the line reads %r" % (tag, n, more))
+        elif not n and more["box"]:
+            bad.append("%s: none cut, the line has a box (%r)" % (tag, more["text"]))
+        return bad, n
+
+    def test_refinery_rows_give_way(self):
+        """T435 FX-1 (ruling 1a): the table's rows after the third are counted rows, the last first, each whole."""
+        bad, seen = [], {}
+        nobonus = [dict(x, bonus=None, date=None, positive=None) for x in P5_SIX]
+        try:
+            for w, hh, term in FOUR_SHAPES:
+                self.shape(w, hh, term)
+                for name, rows, frm, st, bars in (("six", P5_SIX, "picks", P5_STATION, (False, True)),
+                                                  ("eight", P5_EIGHT_BETTER, "place", P5_STATION, (False, True)),
+                                                  ("nostation", nobonus, "picks", {}, (True,))):
+                    for bar in bars:
+                        tag = "%s %s %dx%d %s" % (name, "bare+bar" if bar else "bare", w, hh, term)
+                        r, g = self.ref_rows(rows, frm, st, bar=bar)
+                        self.assertEqual(len(g["rows"]), len(rows), tag)
+                        if name == "nostation":
+                            self.assertEqual(r["station"], "?", tag)
+                            self.assertTrue(all(x.startswith("best: ") for x in g["better"]), g["better"])
+                        got, n = self.rows_hold(g, tag)
+                        bad += got
+                        seen[tag] = (round(g["height"]), n)
+        finally:
+            self.shape(1080, 1920, "on")
+        self.assertEqual(bad, [], seen)
+
+    def test_refinery_rows_go_before_the_panes(self):
+        """T435 FX-1: with two other orders and two "Completed here" lines, from the frame's region down to its
+        tightest in 20 px steps, the rows hold at every step; in portrait, where the panes stand in one column,
+        at the largest height where anything is cut only counted rows are cut."""
+        extra = {"timers": [p5_order(0), p5_order(1), p5_order(2)], "done_here": P5_DONE}
+        bad, seen, cut_seen = [], {}, set()
+        try:
+            for w, hh, term in FOUR_SHAPES:
+                for name, rows, frm in (("six", P5_SIX, "picks"), ("eight", P5_EIGHT_BETTER, "place")):
+                    self.shape(w, hh, term)
+                    g = self.ref_rows(rows, frm, extra=extra, bar=True)[1]
+                    tight = g["height"]
+                    bad += self.rows_hold(g, "%s %dx%d %s, the tightest region (%d)" % (name, w, hh, term, round(tight)))[0]
+                    self.ref_rows(rows, frm, extra=extra, bar=False)
+                    steps, hgt = [], hh
+                    while True:
+                        self.shape(w, hgt, term)
+                        g = self.page.js(P5_ROWS)
+                        if g["height"] < tight - 0.5:
+                            break
+                        tag = "%s %dx%d %s at %d (region %d)" % (name, w, hh, term, hgt, round(g["height"]))
+                        got, n = self.rows_hold(g, tag)
+                        bad += got
+                        steps.append((hgt, round(g["height"]), n, [x[0] for x in g["old"] if x[1]]))
+                        hgt -= 20
+                    seen["%s %dx%d %s" % (name, w, hh, term)] = (round(tight), steps)
+                    first = next((s for s in steps if s[2] or s[3]), None)
+                    if w == 1080 and first is not None:
+                        cut_seen.add(term)
+                        if first[3]:
+                            bad.append("%s %s at %d: a pane went with the rows (%d cut): %s" % (name, term, first[0], first[2], first[3]))
+            # the portrait check is not empty: in each portrait frame something was cut at some step (eight
+            # one-line rows can all fit with the band on; six two-line rows cannot)
+            self.assertEqual(cut_seen, {"on", "off"}, seen)
+            # fix round 2, N2: the rows are counted, not fresh (ruling 1a): in the fit's second pass a counted row
+            # comes back while the level-5 pane stays cut. Six rows, landscape with the column on (at 1060 px) and
+            # portrait with the band off (at 1900 px): a step where the pane is cut and fewer rows are cut than at
+            # the first step that cut any (a fresh row would stay cut while anything older stays dropped)
+            for key in ("six 1920x1080 on", "six 1080x1920 off"):
+                steps = seen[key][1]
+                first = next((s for s in steps if s[2] or s[3]), None)
+                self.assertTrue(first and any(any(o.endswith("@5") for o in s[3]) and s[2] < first[2] for s in steps),
+                                "%s: a counted row comes back while the pane stays cut: %s" % (key, steps))
+        finally:
+            self.shape(1080, 1920, "on")
+            if os.environ.get("SCDASH_P5_LOG"):
+                with open(os.environ["SCDASH_P5_LOG"], "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({"test": "rows_go_before_the_panes", "seen": seen}) + "\n")
+        self.assertEqual(bad, [], seen)
+
+    def test_refinery_better_only_on_picks(self):
+        """T435 FX-2 (ruling 1b): no "better" line on "Best bonuses here", whatever the rows carry."""
+        self.ref_rows(P5_EIGHT_BETTER, "place", bar=False)
+        self.assertEqual(self.page.js(P5_ROWS)["better"], [], "no better line on the place rows")
+        self.ref_rows(P5_REFINE, "picks", bar=False)
+        self.assertEqual(self.page.js(P5_ROWS)["better"], ["better: ARC-L2 +7% (Nov 17)", "best: ARC-L2 +5% (Nov 17)"])
+
+    def test_cargo_s_empty_list_takes_no_room(self):
+        """T435 FX-3: with all three "Sells best" lines cut, the lead block is as high as with no `best`; and at
+        1080x1460 with the band on, in a seat, the review's case keeps its contract card."""
+        hgt = lambda: self.page.js("document.querySelector('#view-host .cargo__lead').getBoundingClientRect().height")
+        crowd = self.crowded("cargo")
+        try:
+            self.shape(1080, 1920, "on")
+            self.draw("cargo", crowd)
+            at = None
+            for hh in range(1920, 1139, -20):
+                self.shape(1080, hh, "on")
+                if self.page.js("Array.from(document.querySelectorAll('#view-host .cargo__best > li')).every((n) => n.classList.contains('is-cut'))"):
+                    at = hh
+                    break
+            self.assertIsNotNone(at, "a height where all three lines are cut")
+            with_best = hgt()
+            self.draw("cargo", dict(crowd, trade=dict(P5_TRADE, best=None)))
+            self.assertAlmostEqual(with_best, hgt(), delta=0.5, msg="the lead block at 1080x%d" % at)
+            self.shape(1080, 1460, "on")
+            self.draw("cargo", crowd)
+            self.assertTrue(self.page.js("(() => { const n = document.querySelector('#view-host .act__main'); "
+                                         "return !!n && n.getClientRects().length > 0 && !!n.querySelector('.contract__head'); })()"),
+                            "the contract card is drawn at 1080x1460")
+        finally:
+            self.shape(1080, 1920, "on")
+
+    def test_selling_s_here_column(self):
+        """T435 FX-5: the Here column is as wide as its widest cell, for the whole table."""
+        bad = []
+        try:
+            for w, hh, term in FOUR_SHAPES:
+                self.shape(w, hh, term)
+                for bar in (False, True):
+                    tag = "%dx%d %s %s" % (w, hh, term, "bare+bar" if bar else "bare")
+                    self.draw("selling", self.longest("selling"), bare=True, bar=bar)
+                    rows = self.page.js(P5_COLS)
+                    data = [x for x in rows if not x["head"]]
+                    if not data:
+                        bad.append(tag + ": no row drawn")
+                        continue
+                    for x in data:
+                        (l0, r0), (l1, r1), (l2, r2) = x["cells"]
+                        if not (l1 >= r0 - 0.5 and l2 >= r1 - 0.5):
+                            bad.append("%s: cells overlap: %s %s" % (tag, x["text"], x["cells"]))
+                        if any(c[0] < x["row"][0] - 0.5 or c[1] > x["row"][1] + 0.5 for c in x["cells"]):
+                            bad.append("%s: a cell past its row: %s" % (tag, x["text"]))
+                    for x in rows:
+                        # fix round 2, N1: where each cell's text is painted, not only its box: inside its own cell,
+                        # and clear of the other cells' boxes and painted text
+                        for i, p in enumerate(x["paint"]):
+                            if p is None:
+                                continue
+                            if p[0] < x["cells"][i][0] - 0.5 or p[1] > x["cells"][i][1] + 0.5:
+                                bad.append("%s: cell %d's text painted past its cell (%.1f-%.1f in %.1f-%.1f): %s"
+                                           % (tag, i, p[0], p[1], x["cells"][i][0], x["cells"][i][1], x["text"]))
+                            for j, c in enumerate(x["cells"]):
+                                q = x["paint"][j]
+                                if j != i and ((c[1] > c[0] and p[0] < c[1] - 0.5 and c[0] < p[1] - 0.5)
+                                               or (q and p[0] < q[1] - 0.5 and q[0] < p[1] - 0.5)):
+                                    bad.append("%s: cell %d's text painted into cell %d: %s" % (tag, i, j, x["text"]))
+                    lefts, rights = [x["cells"][1][0] for x in data], [x["cells"][1][1] for x in data]
+                    if max(lefts) - min(lefts) > 1 or max(rights) - min(rights) > 1:
+                        bad.append("%s: the Here cells' edges differ: %s %s" % (tag, lefts, rights))
+                    head = [x for x in rows if x["head"]]
+                    if len(head) != 1:
+                        bad.append(tag + ": no head line")
+                        continue
+                    for i, (hl, hr_) in enumerate(head[0]["cells"]):
+                        col = [x["cells"][i] for x in data]
+                        if i == 1 and (abs(hl - min(lefts)) > 1 or abs(hr_ - max(rights)) > 1):
+                            bad.append("%s: the head Here is not over its column" % tag)
+                        if i != 1 and abs(hl - col[0][0]) > 1:
+                            bad.append("%s: the head %d is not over its column" % (tag, i))
+                    f = self.page.js(P5_FIT)
+                    bad += ["%s: %s" % (tag, p) for p in f["problems"]]
+        finally:
+            self.shape(1080, 1920, "on")
+        self.assertEqual(bad, [])
+
+    def test_selling_with_nothing_to_list(self):
+        """T435 FX-10 (the user's words): no plan and nothing to list reads "No sell list here", with only the
+        model's no-price-table line under it; with a plan loaded, the plan's words as today."""
+        empty = {"rows": [], "rows_from": None, "sold": [], "total": None}
+        r = self.draw("selling", dict(empty, prices_note=P5_PRICES_NOTE), board={"plan": {"loaded": False}})
+        self.assertEqual(r["empty"], ["No sell list here", P5_PRICES_NOTE])
+        self.assertNotIn("The plan has no sell list for this place.", r["text"])
+        r = self.draw("selling", dict(empty, prices_note=None), board={"plan": {"loaded": False}})
+        self.assertEqual(r["empty"], ["No sell list here", None])
+        self.assertNotIn("The plan has no sell list for this place.", r["text"])
+        r = self.draw("selling", dict(empty, prices_note=None), board={"plan": {"loaded": True}})
+        self.assertEqual(r["empty"], ["Nothing to sell here", "The plan has no sell list for this place."])
+        r = self.draw("selling", dict(empty, prices_note=P5_PRICES_NOTE), board={"plan": {"loaded": True}})
+        self.assertEqual(r["empty"], ["Nothing to sell here", "The plan has no sell list for this place."])
+
+    def test_line_icons(self):
+        """T435 FX-6 (ruling P2, pinned): each line form of PLAN §4.5 draws its icon."""
+        here = dict(P5_HERE, lines=["Rocks here: Iron, Quartz, Laranite", "Refinery: Laranite +3% (Oct 24)",
+                                    "Refinery best: Hephaestanite +12% (Oct 24)", "Buys Titanium at 9,400 (Nov 26)"], parts=None)
+        r = self.draw("now", {"here": here})
+        self.assertEqual(r["icons"], [[x, ic] for x, ic in zip(here["lines"], ("#i-pick", "#i-flask", "#i-flask", "#i-sell"))]
+                         + [[r["icons"][4][0], "#i-pick"], [r["icons"][5][0], "#i-pin"]], "Here's lines, then Picked's ores and place")
+        r = self.draw("travel", {"arrive": P5_ARRIVE, "arrive_from": "place", "arrive_parts": [None] * 5, "dest": P5_DEST, "legs": []})
+        self.assertEqual([x[1] for x in r["icons"]], ["#i-pick", "#i-pick", "#i-pick", "#i-flask", "#i-sell"])
+        r = self.draw("salvage", {"sell": P5_SALVAGE})
+        self.assertEqual([x[1] for x in r["icons"]], ["#i-sell", "#i-sell"])
+        r = self.draw("cargo", {"trade": P5_TRADE, "next": None, "this_stop": None})
+        self.assertEqual([x[1] for x in r["icons"]], ["#i-sell"] * 3)
+
+    def test_the_caps(self):
+        """T435 FX-6: six `here.lines` draw four, seven `arrive` lines five, five `best` entries three."""
+        n = lambda sel: self.page.js("document.querySelectorAll(%s).length" % json.dumps(sel))
+        six = ["Rocks here: Iron %d" % i for i in range(6)]
+        self.draw("now", {"here": dict(P5_HERE, lines=six, parts=None)})
+        self.assertEqual(n("#view-host .hblk--here .hlist > li"), 4)
+        seven = ["Titanium: %d%% of rocks here" % (10 + i) for i in range(7)]
+        self.draw("travel", {"arrive": seven, "arrive_from": "place", "arrive_parts": [None] * 7, "dest": P5_DEST, "legs": []})
+        self.assertEqual(n("#view-host .hblk .hlist > li"), 5)
+        five = P5_BEST + [dict(P5_BEST[0], at="Lorville"), dict(P5_BEST[1], at="Orison")]
+        self.draw("cargo", {"trade": dict(P5_TRADE, best=five), "next": None, "this_stop": None})
+        self.assertEqual(n("#view-host .cargo__best > li"), 3)
+
+    def test_now_duo_leaves_no_box(self):
+        """T435 FX-6: at a height where Here and Picked are both cut, the `.now__duo` block has no box."""
+        try:
+            self.shape(1080, 1920, "on")
+            self.draw("now", self.crowded("now"))
+            at = None
+            for hh in range(1920, 1139, -20):
+                self.shape(1080, hh, "on")
+                c = self.page.js("(%s)(%s)" % (P5_CUTS, json.dumps(".hblk")))
+                if c["here"] and c["picked"]:
+                    at = hh
+                    break
+            self.assertIsNotNone(at, "a height where Here and Picked are both cut")
+            self.assertEqual(self.page.js("document.querySelector('#view-host .now__duo').getClientRects().length"), 0,
+                             "the empty duo at 1080x%d" % at)
+        finally:
+            self.shape(1080, 1920, "on")
+
+    # --- a line with pieces (PICKS.md S6): a piece that does not fit whole is not shown at all
+    def test_pieces(self):
+        # Here is narrowest in landscape with the terminal's column on, where it stands beside Picked; the
+        # window is narrowed until the second piece does not fit (a frame drawn smaller is a frame too)
+        line = "".join(P5_TWO_PIECES)
+        here = dict(P5_HERE, lines=[P5_HERE["lines"][0], line], parts=[None, list(P5_TWO_PIECES)])
+        seen = {}
+        try:
+            for w, hgt, term in ((1080, 1920, "on"), (1920, 1080, "on"), (1700, 1000, "on"), (1554, 900, "on"), (1400, 900, "on"), (1280, 800, "on")):
+                self.shape(w, hgt, term)
+                self.draw("now", {"here": here})
+                got = self.page.js(P5_PIECES)
+                tag = "%dx%d %s" % (w, hgt, term)
+                if not got and w != 1080:
+                    seen[tag] = "Here gave way"         # a smaller frame: the block went first (NP-R22)
+                    continue
+                self.assertEqual(len(got), 1, got)
+                g = got[0]
+                self.assertEqual(g["title"], line, tag)
+                self.assertEqual([p["text"] for p in g["pieces"]], list(P5_TWO_PIECES), tag)
+                self.assertTrue(all(p["seen"] or p["gone"] for p in g["pieces"]), "no piece cut through: %s %s" % (tag, g))
+                self.assertTrue(g["pieces"][0]["seen"], tag)
+                k = next((i for i, p in enumerate(g["pieces"]) if p["gone"]), None)
+                if k is not None:
+                    self.assertTrue(all(p["gone"] for p in g["pieces"][k:]), "what follows a hidden piece is hidden: " + tag)
+                    self.assertGreater(sum(p["width"] for p in g["pieces"][:k + 1]), g["box"], "it really would not fit: " + tag)
+                seen[tag] = (k, round(g["box"]), [round(p["width"]) for p in g["pieces"]])
+                if k == 1:
+                    break
+            self.assertIsNone(seen["1080x1920 on"][0], "every piece fits in portrait: %s" % seen)
+            self.assertIn(1, [x[0] for x in seen.values() if isinstance(x, tuple)], "a width where the second piece does not fit: %s" % seen)
+        finally:
+            self.shape(1080, 1920, "on")
+
+    # --- NP-R22: every new block or line is gone before the first thing the view drew before goes
+    P5_NEW = {"now": ".hblk", "travel": ".hblk", "salvage": ".hblk", "cargo": ".cargo__best > li", "idle": ".idle__last li[data-cut]"}
+
+    def crowded(self, view):
+        con = _contract(_EIGHT, 4, "Mining")
+        return {"now": {"here": P5_HERE, "contract": con, "notes": P5_NOTES},
+                "travel": {"arrive": P5_ARRIVE, "arrive_from": "place", "arrive_parts": [None] * 5, "dest": P5_DEST, "legs": [],
+                           "controls": _CONTROLS},
+                "salvage": {"sell": P5_SALVAGE, "contract": con, "controls": _CONTROLS},
+                "cargo": {"trade": P5_TRADE, "next": None, "this_stop": None, "contract": con,
+                          "controls": _CONTROLS, "keys": [{"where": "F", "what": "Open the cargo grid"}]},
+                "idle": {"next": "Mine six Iron rocks in the belt by the station, then refine every line", "notes": P5_NOTES}}[view]
+
+    def test_order_of_giving_way(self):
+        sweeps = [((1080, hh, term)) for term in ("on", "off") for hh in range(1920, 1139, -60)] + \
+                 [((1920, hh, term)) for term in ("on", "off") for hh in range(1080, 599, -40)]
+        bad = []
+        try:
+            for view, sel in self.P5_NEW.items():
+                self.shape(1080, 1920, "on")
+                self.draw(view, self.crowded(view))
+                drawn_new, gone_new = False, False
+                for w, hh, term in sweeps:
+                    self.shape(w, hh, term)
+                    c = self.page.js("(%s)(%s)" % (P5_CUTS, json.dumps(sel)))
+                    tag = "%s %dx%d %s" % (view, w, hh, term)
+                    self.assertTrue(c["fresh"], "the new blocks are there: " + tag)
+                    fresh_cut = [x[1] for x in c["fresh"]]
+                    drawn_new = drawn_new or not all(fresh_cut)
+                    gone_new = gone_new or all(fresh_cut)
+                    old_cut = [x[0] for x in c["old"] if x[1]]
+                    if old_cut and not all(fresh_cut):
+                        bad.append("%s: %s went while %s stayed" % (tag, old_cut[:2], [x[0] for x in c["fresh"] if not x[1]]))
+                    if c["picked"] and c["here"] is False:
+                        bad.append("%s: Picked went before Here" % tag)
+                self.assertTrue(drawn_new and gone_new, "%s: the sweep saw the new blocks drawn and gone" % view)
+        finally:
+            self.shape(1080, 1920, "on")
+        self.assertEqual(bad, [])
+
+    # --- NP-R39 and "a date is never the part that is cut", at the longest values, in the governing and
+    # the tightest region of each of the four frames
+    def longest(self, view):
+        long_here = dict(P5_HERE, place="Asteroid mining bases in Stanton (51)",
+                         lines=[P5_HERE["lines"][0], "".join(P5_PIECES_LONG), "Buys Hephaestanite at 1,800,000 (Nov 26)", P5_HERE["lines"][3]],
+                         parts=[None, list(P5_PIECES_LONG), None, None])
+        refine = [dict(P5_REFINE[0], ore="Hephaestanite", better=dict(P5_REFINE[0]["better"], at=P5_LONG)),
+                  dict(P5_REFINE[1], better=dict(P5_REFINE[1]["better"], at=P5_LONG))]
+        rows = [dict(x, uex="1,800,000", best=dict(x["best"], price="1,800,000")) for x in P5_SELL_PLACE]
+        best = [dict(x, at=P5_LONG, price="1,800,000", gain="+43,180,000") for x in P5_BEST]
+        dest = {"short": P5_LONG, "name": P5_LONG, "sub": "ArcCorp · Stanton"}
+        return {"now": {"here": long_here},
+                "travel": {"arrive": P5_ARRIVE, "arrive_from": "place", "arrive_parts": [None] * 5, "dest": dest, "legs": []},
+                "refinery": {"refine": refine, "refine_from": "picks", "station": {"short": P5_LONG, "name": P5_LONG}},
+                "selling": {"rows": rows, "rows_from": "place", "prices_note": None, "sold": P5_SOLD, "total": None, "where": P5_LONG},
+                "salvage": {"sell": P5_SALVAGE},
+                "cargo": {"trade": {"bought": P5_BOUGHT, "sell": None, "best": best}, "next": None, "this_stop": None},
+                "idle": {}}[view]
+
+    def test_dates_and_boxes(self):
+        bad = []
+        try:
+            for w, hh, term in FOUR_SHAPES:
+                self.shape(w, hh, term)
+                for view in P5_GOVERN:
+                    for which, (bare, bar) in (("governing", P5_GOVERN[view]), ("tightest", P5_TIGHT[view])):
+                        self.draw(view, self.longest(view), bare=bare, bar=bar)
+                        tag = "%s %s %dx%d %s" % (view, which, w, hh, term)
+                        f = self.page.js(P5_FIT)
+                        self.assertEqual((f["band"], f["bar"]), (not bare, bar), "the region: " + tag)
+                        bad += ["%s: %s" % (tag, x) for x in f["problems"]]
+                        bad += ["%s: under %d px: %s" % (tag, FLOOR_PX, x) for x in self.page.js(SMALL_TYPE)]
+                        if f["scrolls"]:
+                            bad.append(tag + ": the view scrolls")
+                        if view not in ("idle",) and not f["dates"]:
+                            bad.append(tag + ": no date drawn")
+        finally:
+            self.shape(1080, 1920, "on")
+        self.assertEqual(bad, [])
+
+    # --- the captures of S6's states (1080x1920, the band on, the governing region): only with SCDASH_P5_SHOTS
+    # set to a folder outside the repository's tracked files (they are looked at beside the mockup's screens)
+    def test_captures(self):
+        folder = os.environ.get("SCDASH_P5_SHOTS")
+        if not folder:
+            self.skipTest("set SCDASH_P5_SHOTS to a folder to write the captures")
+        out = Path(folder)
+        out.mkdir(parents=True, exist_ok=True)
+        con = _contract(_EIGHT[3:6], 1, "Mining")
+        states = [
+            ("now", "all", {"here": P5_HERE, "contract": con}, {}), ("now", "noplace", {"here": None, "location": None}, {"noplace": True}),
+            ("now", "quiet", {"here": None, "picked": None}, {}), ("now", "nopicked", {"here": P5_HERE, "picked": None}, {}),
+            ("travel", "five", {"arrive": P5_ARRIVE, "arrive_from": "place", "arrive_parts": [None] * 5, "dest": P5_DEST, "legs": []}, {}),
+            ("travel", "none", {"arrive": [], "arrive_from": None, "arrive_parts": [], "dest": P5_DEST, "legs": []}, {}),
+            ("refinery", "picks", {"refine": P5_REFINE, "refine_from": "picks", "station": P5_STATION}, {}),
+            ("refinery", "nopicks", {"refine": P5_EIGHT, "refine_from": "place", "station": P5_STATION}, {}),
+            ("refinery", "noplace", {"refine": [dict(x, bonus=None, date=None) for x in P5_REFINE], "refine_from": "picks", "station": {}},
+             {"govern": (True, True)}),
+            ("selling", "picks", {"rows": P5_SELL_PICKS, "rows_from": "picks", "prices_note": None, "sold": P5_SOLD, "total": None}, {}),
+            ("selling", "nopicks", {"rows": P5_SELL_PLACE, "rows_from": "place", "prices_note": None, "sold": P5_SOLD, "total": None}, {}),
+            ("selling", "noprice", {"rows": P5_SELL_PICKS, "rows_from": "picks", "sold": P5_SOLD, "total": None,
+                                    "prices_note": "No price table on this PC: prices here and elsewhere are not known."}, {}),
+            ("salvage", "two", {"sell": P5_SALVAGE}, {}), ("salvage", "noprice", {"sell": None}, {}),
+            ("cargo", "three", {"trade": P5_TRADE, "next": None, "this_stop": None}, {}),
+            ("cargo", "noqty", {"trade": {"bought": P5_BOUGHT, "sell": None, "best": [dict(x, gain=None) for x in P5_BEST]}, "next": None,
+                                "this_stop": None}, {}),
+            ("cargo", "noprice", {"trade": {"bought": P5_BOUGHT, "sell": None, "best": None}, "next": None, "this_stop": None}, {}),
+            ("idle", "picked", {}, {}),
+        ]
+        self.shape(1080, 1920, "on")
+        for view, state, keys, opt in states:
+            self.draw(view, keys, **opt)
+            self.page.screenshot(out / ("%s-%s.png" % (view, state)))
+        # T435 FX-9: Refinery's table rows at the tight cases (bare + bar), portrait with the band on, landscape with
+        # the column on
+        try:
+            for name, rows, frm, shape in (("six-tight-P", P5_SIX, "picks", (1080, 1920, "on")), ("six-tight-L", P5_SIX, "picks", (1920, 1080, "on")),
+                                           ("eight-tight-L", P5_EIGHT_BETTER, "place", (1920, 1080, "on"))):
+                self.shape(*shape)
+                self.ref_rows(rows, frm, bar=True)
+                self.page.screenshot(out / ("refinery-%s.png" % name))
+        finally:
+            self.shape(1080, 1920, "on")
+
+
+import test_views as _TV            # its invented price table and its plan-free case; as a module, so its tests are not collected here
+
+
+class SmallBlocksModelKeys(_TV.PlanFreeCase):
+    """T435 FX-4: the keys the browser tests write inside Cargo's `trade` and Salvage's `sell` are the keys
+    of the real models, made without a browser with test_views' invented price table (the scene has none,
+    so there its `trade` and `sell` are null and nothing could be checked). PlanFreeCase has no tests of
+    its own, so none is run twice."""
+
+    def test_cargo_trade_keys(self):
+        log = self.log("RR_ARC_L1")
+        log.st.trade.append({"kind": "commodity_buy", "result": None, "commodity": "Alpha Bar", "scu": 2, "per_scu": 4000,
+                             "price": 8000, "at": None, "t": log.t, "shop": None})
+        m, _ = self.model(log, "cargo")
+        trade = m["trade"]
+        self.assertIsInstance(trade, dict, "the real cargo model has a trade block")
+        self.assertEqual(set(P5_TRADE) - set(trade), set(), "every key of the invented trade is the real one's")
+        self.assertTrue(trade["best"], "the real trade has best entries")
+        self.assertEqual(set(P5_BEST[0]), set(trade["best"][0]), "an invented best entry has the real entry's keys")
+        self.assertEqual(set(trade["best"][0]), {"at", "price", "date", "gain"})
+        # a buy the log names no commodity for: the block's other shape, `best` null but sent
+        log = self.log("RR_ARC_L1")
+        log.st.trade.append({"kind": "commodity_buy", "result": None, "commodity": None, "scu": 2, "per_scu": 4000,
+                             "price": 8000, "at": None, "t": log.t, "shop": None})
+        m, _ = self.model(log, "cargo")
+        self.assertIsInstance(m["trade"], dict, "the real cargo model has a trade block")
+        self.assertEqual(set(P5_TRADE) - set(m["trade"]), set(), "every key of the invented trade is the real one's, with no best")
+
+    def test_salvage_sell_keys(self):
+        m, _ = self.model(self.log("RR_ARC_L1"), "salvage")
+        sell = m["sell"]
+        self.assertIsInstance(sell, dict, "the real salvage model has a sell block")
+        self.assertIn("lines", sell)
+        self.assertEqual(set(P5_SALVAGE) - set(sell), set(), "every key of the invented sell is the real one's")
+
+
 if __name__ == "__main__":
     unittest.main()

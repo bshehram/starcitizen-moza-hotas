@@ -226,6 +226,10 @@
     node.dataset.cut = String(n);
     return node;
   }
+  function fresh(node, n) {            // a block a view gained from the tables (stage P5): it goes first, and
+    node.dataset.fresh = "";           // comes back only when nothing more important stays dropped (fit())
+    return cut(node, n);
+  }
   /* A row of a list the fit may drop (an objective, a control past the first six, an ore, another
      contract, a sell line, a note): a "+N more" line in its list then says how many were left out
      (T142: the fit used to drop them without a word). `name` is what a "names" line calls it.
@@ -1030,10 +1034,15 @@
       // leading part of SELL, CRAFTS, FOUND, QUALITY, MOST (NP-R46).
       // A block's type steps are one run as well (taken first, so tried back last, the smallest
       // first): once one stays, the steps taken before it stay, and the text never grows out of order.
-      let kindHeld = false;
+      // A block a view gained from the tables (stage P5, `data-fresh`) is the first to go and does not come
+      // back while anything more important stays dropped (NP-R22): it is tried back last, so it is skipped
+      // once any block or line has stayed dropped.
+      let kindHeld = false, anyHeld = false;
       const stepHeld = new Set();
+      const isFresh = (u) => !isStep(u) && u[0].dataset.fresh !== undefined;
       const holdUnit = (u) => {
         if (isStep(u)) { stepHeld.add(u[0].block); return; }
+        anyHeld = true;
         hold(u[0]);
         if (isKind(u)) kindHeld = true;
       };
@@ -1041,6 +1050,7 @@
       for (let i = dropped.length - 2; i >= 0; i--) {
         const u = dropped[i];
         if (isStep(u) ? stepHeld.has(u[0].block) : isKind(u) ? kindHeld : isHeld(u[0])) continue;
+        if (isFresh(u) && anyHeld) continue;
         markUnit(u, false);
         if (overflows()) {
           markUnit(u, true);
@@ -1336,16 +1346,108 @@
     return B("empty", "empty", { text: text, sub: sub }, (d) => h("div", "", t("p", "empty__t", d.text, 2), d.sub ? t("p", "empty__sub", d.sub, 3) : null));
   }
 
+  // ---------------------------------------------------------------- the small blocks (stage P5)
+  /* With no plan, or where the plan gives no list, Now, Travel, Refinery, Selling, Salvage, Cargo
+     and Idle draw what their models carry from the tables and the picks (plan T277 §4.5, stage P5;
+     the design dashboard/design/picks/PICKS.md S6). Every line, figure and date is the model's; the
+     page adds only its fixed words ("better:", "best", "at", "about", "Sells best:") and the heads.
+     Each new block goes before anything its view drew before (NP-R22): its `data-cut` is above the
+     view's highest level today and under the controls' type steps (CTL_SHRINK, PG-14). */
+  const HERE_MAX = 4;                  // Now's Here: at most four lines (PICKS.md S6)
+  const ARRIVE_MAX = 5;                // Travel's On arrival: at most five
+  const BEST_MAX = 3;                  // Cargo's Sells best: at most three
+  const strList = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === "string" && x) : []);
+  /* One line of a list. `parts` (the model's pieces of a line with several dated figures, which joined
+     give the line) draws the line as its pieces, each unbreakable, in a box one line high that wraps
+     and hides what wraps: a piece that does not fit whole is not shown at all, so a cut never takes a
+     date (PICKS.md S6); the whole line is the title. Without pieces the line is drawn as given. */
+  function pieceLine(text, parts) {
+    const ps = strList(parts);
+    if (ps.length < 2 || ps.join("") !== text) return t("span", "", text, 1);
+    const n = h("span", "pieces", ps.map((x) => h("span", "piece", x)));
+    n.title = text;
+    return n;
+  }
+  /* A line's icon, by what the line is about: a refinery line, a price line, else the rocks. Only a
+     mark beside the model's words; the words are drawn as given. */
+  function lineIcon(text) {
+    return icon(/^Refinery\b/.test(text) ? "flask" : /^(Buys|Sells)\b/.test(text) ? "sell" : "pick");
+  }
+  function hList(lines, parts, max, ic) {          // `ic`: one icon for every line (else by the line)
+    const ps = Array.isArray(parts) ? parts : [];
+    return h("ul", "hlist", lines.slice(0, max).map((x, i) => h("li", "", ic ? icon(ic) : lineIcon(x), pieceLine(x, ps[i]))));
+  }
+  /* A small block (`.hblk`): a head with its words on the right, then its lines. */
+  function hBlock(head, asof, kids, cls) {
+    return h("section", "hblk frame" + (cls ? " " + cls : ""),
+             h("h2", "hblk__h", h("span", "cap", head), asof ? t("span", "asof", asof) : null), kids);
+  }
+  /* A dated figure and then its place, on one line: the figure and its date never shrink, the place
+     after them is what an ellipsis shortens (PICKS.md, "Rules a build could get wrong"); the whole
+     line is the title. `keep`: the texts and nodes before the place, spaces included; `at`: the place
+     or null (then nothing is shortened). */
+  function datedLine(tag, cls, keep, at) {
+    const n = h(tag, "dl" + (cls ? " " + cls : ""), h("span", "dl__keep", keep), at ? h("span", "dl__at", " at " + at) : null);
+    n.title = n.textContent.replace(/\s+/g, " ").trim();
+    return n;
+  }
+  const fdate = (date) => (date ? h("span", "fdate", "(" + date + ")") : null);
+  /* A Refinery row from the tables: the ore; its bonus here with its date (none at all with no report
+     here: no "+0%", no words); then the better station, "better: " (or, with no bonus here, "best: ")
+     with the station and its bonus in bold and the date after, where only the station's name shortens.
+     `place` (the best bonuses here, no picks): no "better" line at all, whatever the row carries (T435
+     ruling 1b: the chosen design draws none there). */
+  function refPickRow(x, place) {
+    const bt = !place && x.better && typeof x.better === "object" && pkStr(x.better.bonus) ? x.better : null;
+    const here = pkStr(x.bonus);
+    let better = null;
+    if (bt) {
+      const k = here ? "better:" : "best:";
+      // the spaces between the parts are text for the title and a reader; the flex gap draws them
+      better = h("p", "prow__better", h("span", "pb__k", k), " ",
+                 h("b", "pb__b", pkStr(bt.at) ? [t("span", "pb__at", bt.at, 1), " "] : null, h("span", "pb__fig", bt.bonus)),
+                 pkStr(bt.date) ? [" ", fdate(bt.date)] : null);
+      better.title = [k, pkStr(bt.at), bt.bonus, pkStr(bt.date) ? "(" + bt.date + ")" : null].filter(Boolean).join(" ");
+    }
+    return h("div", "prow", t("span", "prow__k", x.ore, 1),
+             here ? h("span", "prow__fig", h("b", "num " + (x.positive ? "pos" : "neg"), x.bonus), pkStr(x.date) ? [" ", fdate(x.date)] : null)
+                  : h("span", "prow__fig"),
+             better);
+  }
+
+  /* Cargo's lines under "Bought ...": up to three, the first starting "Sells best: ", each the price,
+     its date, ", about " and the gain when the model has one, then " at " and the place, which alone
+     shortens. Each goes before anything the view drew before (7.5, the last first). */
+  function bestLines(best) {
+    return h("ul", "hlist cargo__best", best.map((x, i) => fresh(h("li", "", icon("sell"),
+      datedLine("span", "", [i ? null : "Sells best: ", h("span", "num", x.price), pkStr(x.date) ? [" ", fdate(x.date)] : null,
+                             pkStr(x.gain) ? ", about " + x.gain : null], pkStr(x.at))), 7.5)));
+  }
+
   // ---------------------------------------------------------------- the views
 
+  /* Now (stage P5 adds, PICKS.md S6): with no plan the view leads with the place: the log's ("You are
+     at"), else, while the message has a `picks` block, the effective place under "Place" with its system
+     and its source's words, or "Place not known" and a way to pick one (T435 ruling P1); then the contract and the timers as
+     built, then Here (the model's digest `here`, told from the plan's `here` by its `lines` list) and
+     Picked (`picked`) side by side where the region allows. Here gives way first (6.5), then Picked (6),
+     both before anything the view drew before (5 and under). "No plan loaded" stays only for a service
+     without `picks`. */
   function vNow(m, b) {
     const out = [];
     const timers = ((b && b.timers) || []).filter((x) => x.state !== "done" || x.source === "quick");
     const main = m.timer || null;
     const others = timers.filter((x) => !main || x.id !== main.id).slice(0, MAX_OTHER_TIMERS);
     const hasPlan = !!(m.next || (m.steps && m.steps.length));
+    const picks = picksOf(b);
+    const pl = picks ? pkObj(picks.place) : null;
+    // T435 ruling P1: with a `picks` block and no place from the log, the lead is the effective place (its
+    // name, then its system and its source's words) or "Place not known"; the block's data holds what it
+    // reads from `picks.place`, so a new pick redraws it
+    const pick = pl && pkStr(pl.spot) && pkStr(pl.name)
+      ? { name: pl.name, sub: [pkStr(pl.system), PICK_SOURCE[pl.from] || null].filter(Boolean).join(" · ") } : null;
     out.push(B("top", "now__top", { next: m.next, steps: m.steps || [], loc: m.location, where: b.strip && b.strip.where,
-                                    timer: main, planned: hasPlan }, (d, live) => {
+                                    timer: main, planned: hasPlan, picks: !!picks, pick: pick }, (d, live) => {
       const row = h("div", "");
       if (d.planned) {
         const left = h("div", "now__next", cap("Next step"), d.next ? lead("p", "next", d.next, "sentence", 3) : null);
@@ -1354,6 +1456,16 @@
             icon(s.state === "done" ? "check" : s.state === "now" ? "now" : "later"), t("span", "", s.text)))));
         }
         row.appendChild(left);
+      } else if (!d.loc && d.picks && d.pick) {
+        // no place from the log, a place the picks block gives (picked by hand, or the plan's): "Place", its
+        // name, and under it its system and where it comes from, as given (T435 ruling P1)
+        row.appendChild(h("div", "now__place", cap("Place"), lead("p", "place__name", d.pick.name, "name", 2),
+                          d.pick.sub ? t("p", "place__sub", d.pick.sub, 1) : null));
+      } else if (!d.loc && d.picks) {
+        // stage P5: no place the dashboard knows, and a picker: the words and a way to pick one (P4b's chooser)
+        row.appendChild(h("div", "now__place", cap("Place"), lead("p", "place__name", PICK_NO_PLACE, "name", 2),
+                          h("p", "place__sub", pkButton("pbtn--sm pbtn--quiet", "pin", "Pick a place",
+                                                         (e) => { if (e.detail < 2) pkOpenPlaces("view"); }))));
       } else {
         const where = d.loc ? (d.loc.name || d.loc.short) : (d.where && d.where.text);
         row.appendChild(h("div", "now__place", cap(d.loc ? "You are at" : "Where"),
@@ -1380,12 +1492,33 @@
       }
       return row;
     }));
-    if (m.here) {
+    const digest = m.here && Array.isArray(m.here.lines) ? m.here : null;      // the tables' digest (stage P5), not the plan's
+    if (m.here && !digest) {
       out.push(B("here", "act__next", m.here, (d) => cut(h("p", "", h("span", "cap", "Here"), t("span", "", d.do, 4),
                                                       d.run ? h("span", "act__next-run", d.run) : null), 3)));
     }
     if (m.materials) out.push(B("mats", "now__mats frame", m.materials, (d) => cut(matsPane(d), 2)));
     if (m.contract) out.push(B("con", "now__contract", m.contract, (d) => cut(contractCard(d, "compact"), 3)));
+    const hereLines = digest ? strList(digest.lines) : [];
+    const picked = m.picked && typeof m.picked === "object" && (pkStr(m.picked.ores) || pkStr(m.picked.place)) ? m.picked : null;
+    if (hereLines.length || picked) {
+      const here = hereLines.length ? { place: digest.place, from: digest.from, lines: hereLines.slice(0, HERE_MAX),
+                                        parts: Array.isArray(digest.parts) ? digest.parts.slice(0, HERE_MAX) : null } : null;
+      out.push(B("duo", "now__duo", { here: here, picked: picked }, (d) => {
+        const n = h("div", "");
+        if (d.here) {
+          const src = PICK_SOURCE[d.here.from] || null;
+          n.appendChild(fresh(hBlock("Here", [pkStr(d.here.place), src].filter(Boolean).join(" · "),
+                                   hList(d.here.lines, d.here.parts, HERE_MAX), "hblk--here"), 6.5));
+        }
+        if (d.picked) {
+          n.appendChild(fresh(hBlock("Picked", pkStr(d.picked.asof), h("ul", "hlist",
+            pkStr(d.picked.ores) ? h("li", "", icon("pick"), t("span", "", d.picked.ores, 2)) : null,
+            pkStr(d.picked.place) ? h("li", "", icon("pin"), t("span", "", d.picked.place, 1)) : null), "hblk--picked"), 6));
+        }
+        return n;
+      }));
+    }
     if (others.length || (m.notes && m.notes.length)) {
       out.push(B("more", "now__more", { others: others, notes: m.notes || [] }, (d, live) => {
         const row = h("div", "");
@@ -1394,7 +1527,8 @@
         return row;
       }));
     }
-    if (!hasPlan && !main && !m.materials && !m.contract && !(b.plan && b.plan.loaded)) {
+    // a service with a `picks` block: no plan is no news, the place leads (stage P5); an older one says so
+    if (!picks && !hasPlan && !main && !m.materials && !m.contract && !(b.plan && b.plan.loaded)) {
       out.push(emptyBlock("No plan loaded", "The plan's steps, materials and timers show here once there is one."));
     }
     return out;
@@ -1436,7 +1570,11 @@
       }
       return n;
     }));
-    const legs = m.legs || [], arrive = m.arrive || [];
+    // stage P5: a list built from the destination (`arrive_from` "place") is the small block "On arrival",
+    // before anything the view drew before (7.5: over a control past the sixth, under the controls' steps)
+    const fromPlace = m.arrive_from === "place";
+    const legs = m.legs || [], arrive = fromPlace ? [] : (m.arrive || []);
+    const placeLines = fromPlace ? strList(m.arrive).slice(0, ARRIVE_MAX) : [];
     if (legs.length || arrive.length) {
       out.push(B("body", "travel__body", { legs: legs, arrive: arrive, run: m.run }, (d) => {
         const row = h("div", "");
@@ -1451,6 +1589,11 @@
         }
         return row;
       }));
+    }
+    if (placeLines.length) {
+      const parts = Array.isArray(m.arrive_parts) ? m.arrive_parts.slice(0, ARRIVE_MAX) : null;
+      out.push(B("arrive", "arrive--place", { at: m.dest ? (m.dest.short || m.dest.name) : null, lines: placeLines, parts: parts },
+        (d) => fresh(hBlock("On arrival", pkStr(d.at), hList(d.lines, d.parts, ARRIVE_MAX)), 7.5)));
     }
     if (m.timer) {
       out.push(B("timer", "timer-line", m.timer, (tm, live) => cut(h("div", "", icon(tm.kind === "refinery" ? "flask" : "clock"),
@@ -1691,7 +1834,11 @@
       out.push(B("main", "act__main", { contract: m.contract, sell: m.sell }, (d) => {
         const row = h("div", "");
         if (d.contract) row.appendChild(contractCard(d.contract, "normal"));
-        if (d.sell) row.appendChild(cut(h("div", "act__ref frame", sellPane(d.sell)), 4));
+        // stage P5: a `sell` from the tables has `lines` (dated, worded by the model): the small block, before
+        // anything the view drew before (7.5); a plan's `sell` is the pane as built
+        const lines = d.sell ? strList(d.sell.lines) : [];
+        if (lines.length) row.appendChild(fresh(hBlock(d.sell.title || "Sell", pkStr(d.sell.asof), hList(lines, null, lines.length, "sell")), 7.5));
+        else if (d.sell) row.appendChild(cut(h("div", "act__ref frame", sellPane(d.sell)), 4));
         return cut(row, 2);
       }));
     }
@@ -1782,10 +1929,14 @@
     // (`step`, not `lead`: that name is the builder lead(), plan T390 stage W2)
     const tr = m.trade || {};
     const step = m.this_stop ? null : (m.next || tr.sell || tr.bought || null);
+    // stage P5: where the bought commodity sells best (`trade.best`), under the "Bought ..." line wherever it is drawn
+    const best = (Array.isArray(tr.best) ? tr.best : []).filter((x) => x && typeof x === "object" && pkStr(x.price)).slice(0, BEST_MAX);
+    const bestInLead = !!step && step === tr.bought;
     if (!m.this_stop && (step || m.grid || m.contract_total)) {
-      out.push(B("lead", "act__hero cargo__lead frame", { lead: step, total: m.contract_total, grid: m.grid }, (d) => h("div", "",
+      out.push(B("lead", "act__hero cargo__lead frame", { lead: step, total: m.contract_total, grid: m.grid, best: bestInLead ? best : [] }, (d) => h("div", "",
         h("div", "cargo__next", cap(d.lead ? "Next step" : "No stop under way"),
-          d.lead ? lead("p", "next", d.lead, "sentence", 3) : h("p", "cargo__none", "No pickup or drop-off is under way.")),
+          d.lead ? lead("p", "next", d.lead, "sentence", 3) : h("p", "cargo__none", "No pickup or drop-off is under way."),
+          d.best.length ? bestLines(d.best) : null),
         d.total || d.grid ? h("div", "figs cargo__figs",
           d.total ? fig("Contract", d.total.big, d.total.unit, d.total.sub) : null,
           d.grid ? fig(d.grid.title || "Cargo grid", d.grid.big, d.grid.unit, d.grid.sub) : null) : null)));
@@ -1806,13 +1957,17 @@
         h("span", "keys", d.map((k) => h("span", "key", t("kbd", "", k.where), t("span", "", k.what))))), 4)));
     }
     if (m.contract || m.trade || m.earned) {
-      out.push(B("main", "act__main", { contract: m.contract, stops: m.stops || [], trade: m.trade, earned: m.earned, used: step }, (d) => {
+      out.push(B("main", "act__main", { contract: m.contract, stops: m.stops || [], trade: m.trade, earned: m.earned, used: step,
+                                        best: bestInLead ? [] : best }, (d) => {
         const row = h("div", "");
         if (d.contract) row.appendChild(contractCard(d.contract, "normal", d.stops));
         const said = d.trade ? [d.trade.bought, d.trade.sell].filter((x) => x && x !== d.used) : [];   // the lead's sentence is not said twice
-        if (said.length || d.earned) {
+        if (said.length || d.earned || d.best.length) {
           const ref = cut(h("div", "act__ref frame"), 4);
-          if (said.length) ref.appendChild(h("div", "ref", cap("Trade"), said.map((x) => t("p", "", x, 3))));
+          // the best prices under the "Bought" line (stage P5), else at the pane's foot
+          const at = d.trade && d.trade.bought && said.indexOf(d.trade.bought) >= 0 ? said.indexOf(d.trade.bought) : said.length - 1;
+          if (said.length || d.best.length) ref.appendChild(h("div", "ref", cap("Trade"), said.map((x, i) => [t("p", "", x, 3), i === at && d.best.length ? bestLines(d.best) : null]),
+                                                         said.length ? null : bestLines(d.best)));
           if (d.earned) ref.appendChild(h("div", "earn", cap("Earned this session"), h("b", "num", d.earned.big), h("span", "earn__u", d.earned.unit || "aUEC")));
           row.appendChild(ref);
         }
@@ -1865,7 +2020,7 @@
     const mine = (m.timers || []).find((x) => x.state === "running") || null;
     out.push(B("hero", "act__hero refhero frame", { st: st, method: m.method, timer: mine }, (d, live) => {
       const n = h("div", "", h("div", "refhero__main", cap("Station"),
-        lead("p", "refhero__name", d.st.short || d.st.name || "Unknown station", "name", 1),
+        lead("p", "refhero__name", d.st.short || d.st.name || "?", "name", 1),      // no station known: "?" (stage P5)
         d.st.name && d.st.name !== d.st.short ? t("p", "refhero__sub", d.st.name) : null,
         d.method ? h("p", "refhero__method", h("span", "cap", "Method"), t("b", "", d.method.name), d.method.detail ? t("span", "refhero__detail", d.method.detail) : null) : null));
       if (d.timer) {
@@ -1877,10 +2032,24 @@
     const refine = m.refine || [], leave = m.leave || [];
     const ts = (m.timers || []).filter((x) => !mine || x.id !== mine.id);
     const done = m.done_here || [];
+    // stage P5: rows from the tables (`refine_from` "picks" or "place"): the picked ores, or the best
+    // bonuses here, each dated (a better station on the picked ores only); drawn where the plan's "Refine here"
+    // stands, the pane with no level as that one, its rows past the third counted (T435 rulings 1a, 1b)
+    const tableHead = m.refine_from === "picks" ? "Your picked ores" : m.refine_from === "place" ? "Best bonuses here" : null;
     if (refine.length || leave.length || ts.length || done.length || m.sold_ore || m.note) {
-      out.push(B("panes", "refpanes", { refine: refine, leave: leave, ts: ts, done: done, sold: m.sold_ore, note: m.note, mine: !!mine }, (d, live) => {
+      out.push(B("panes", "refpanes", { refine: refine, leave: leave, ts: ts, done: done, sold: m.sold_ore, note: m.note, mine: !!mine,
+                                        head: tableHead }, (d, live) => {
         const row = h("div", "");
-        if (d.refine.length) {
+        if (d.refine.length && d.head) {
+          // T435 ruling 1a: the first three rows stand; each after the third is a counted row at 6 (above every
+          // pane this view drew before; at one level the later goes first), a row whole with its second line,
+          // and "+N more" says how many went. Ruling 1b: "better" only on the picked ores' rows.
+          const place = d.head === "Best bonuses here";
+          row.appendChild(h("section", "act__ref frame refpick", h("div", "ref",
+            h("h2", "hblk__h", h("span", "cap", d.head), h("span", "asof", "bonuses crowd-reported")),
+            d.refine.map((x, i) => (i > 2 ? countRow(refPickRow(x, place), 6) : refPickRow(x, place))),
+            moreLine("p", "prow__more", "below", 0))));
+        } else if (d.refine.length) {
           row.appendChild(h("div", "act__ref frame", h("div", "ref", cap("Refine here"),
             d.refine.map((x) => h("p", "rrow rrow--big", t("span", "rrow__k", x.ore), t("span", "rrow__at", x.date ? "reported " + dateWords(x.date) : "no report"),
               x.bonus ? h("b", "num" + (x.positive ? " pos" : " neg"), x.bonus) : h("span", "rrow__nob", "–"))))));
@@ -1901,10 +2070,37 @@
     return out;
   }
 
+  /* Selling (stage P5 adds, PICKS.md S6): rows from the tables (`rows_from` "picks" or "place") are the
+     table "Your picked ores" or "This terminal pays most for": What, Here (the price here and its
+     date, empty with none) and Best elsewhere ("best", the price, its date, "at" and the place, which
+     alone shortens). The rows keep the plan rows' levels (3 + their place past the fourth). With no
+     price table (`prices_note`) the picks' head stands with the model's one line. Picks with no place
+     known: the head's place reads "?". With no plan loaded and nothing to list: "No sell list here",
+     with that one line under it when the model sends it (T435 FX-10); with a plan, the plan's words. */
   function vSelling(m, b) {
-    const out = [headBlock("selling", m.where, b)];
+    const tableHead = m.rows_from === "picks" ? "Your picked ores" : m.rows_from === "place" ? "This terminal pays most for" : null;
+    const out = [headBlock("selling", m.where || (m.rows_from === "picks" ? "?" : null), b)];
     const rows = m.rows || [];
-    if (m.total || rows.length) {
+    const note = m.rows_from === "picks" ? pkStr(m.prices_note) : null;
+    if (tableHead && (rows.length || note)) {
+      const flat = rows.find((x) => pkStr(x.note));
+      out.push(B("rows", "selltab frame", { head: tableHead, note: note, flat: flat ? flat.note : null, rows: note ? [] : rows }, (d) => {
+        const top = h("h2", "sr__from", h("span", "cap", d.head), d.flat && !d.note ? t("span", "asof", d.flat) : null);
+        if (d.note) return h("div", "", top, t("p", "hblk__none", d.note, 2));
+        const head = h("div", "sr sr--p sr--head", h("span", "cap", "What"), h("span", "cap sr__n", "Here"), h("span", "cap", "Best elsewhere"));
+        // one grid for the whole table (`.sr__grid`), each row on its columns by subgrid: the Here column is as
+        // wide as its widest drawn cell, so a long price never paints into What (T435 FX-5)
+        return h("div", "sr__grid", top, head, d.rows.map((x, i) => {
+          const bt = x.best && typeof x.best === "object" && pkStr(x.best.price) ? x.best : null;
+          const r = h("div", "sr sr--p",
+            h("span", "sr__what", t("b", "", x.what, 1)),
+            h("span", "sr__here", pkStr(x.uex) ? [h("span", "sr__price num", x.uex), pkStr(x.uex_date) ? [" ", fdate(x.uex_date)] : null] : null),
+            bt ? datedLine("span", "sr__best", ["best ", h("b", "", bt.price), pkStr(bt.date) ? [" ", fdate(bt.date)] : null], pkStr(bt.at))
+               : h("span", "sr__best"));
+          return i > 3 ? countRow(r, 3 + i) : r;
+        }), moreLine("p", "sr__more", "below", 0));
+      }));
+    } else if (m.total || rows.length) {
       out.push(B("hero", "act__hero sellhero frame", { total: m.total, n: rows.length, from: m.prices_from }, (d) => {
         const parts = (d.total || "").split(" ");
         return h("div", "", h("div", "fig fig--main", cap("The plan's sell list here"),
@@ -1923,6 +2119,10 @@
           return i > 3 ? countRow(r, 3 + i) : r;
         }), moreLine("p", "sr__more", "below", 0));
       }));
+    } else if (picksOf(b) && !(b.plan && b.plan.loaded)) {
+      // no plan loaded (told as Now tells it: the message's plan block) and a service with picks: nothing to
+      // list here, and under it only the model's no-price-table line when it sends one (T435 FX-10, the user's words)
+      out.push(emptyBlock("No sell list here", pkStr(m.prices_note)));
     } else {
       out.push(emptyBlock("Nothing to sell here", "The plan has no sell list for this place."));
     }
@@ -1980,8 +2180,11 @@
             d.notes.length ? moreLine("p", "note__more", "below", 0) : null));
         }
         if (d.lists.length) {
-          row.appendChild(cut(h("div", "idle__last frame", cap("Last session"), h("ul", "list", d.lists.map((x) => h("li", x.ok ? "list--ok" : "",
-            h("b", "", x.label), h("span", "", x.ok ? icon("ok") : null, t("span", "", x.text, 3)))))), 3));
+          // stage P5: the picks' line ("Picked") on two lines, the first of the list to give way (5, over the notes' 4)
+          row.appendChild(cut(h("div", "idle__last frame", cap("Last session"), h("ul", "list", d.lists.map((x) => {
+            const li = h("li", x.ok ? "list--ok" : "", h("b", "", x.label), h("span", "", x.ok ? icon("ok") : null, t("span", "", x.text, x.label === "Picked" ? 2 : 3)));
+            return x.label === "Picked" ? fresh(li, 5) : li;
+          }))), 3));
         }
         return row;
       }));
