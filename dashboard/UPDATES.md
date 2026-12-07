@@ -1065,7 +1065,7 @@ How they look is a Designer's; what they must do:
   (T277), contract families, goods, blueprints, the pin; each with a way to its table and a "Clear".
 - **Cards of what is picked** follow T277's rule for giving way: a kind of line is dropped from every
   card at once, the first card's name and first figures never.
-- **Every contract block on every view** gains one line, "Contract 2 of 3 · pinned" or "Contract 1
+- **Every contract block on every view** gains one line, "Contract 1 of 3 · pinned" or "Contract 1
   of 3", which opens the tracker when clicked.
 - **An estimate is always worded as one**: "est." before the figure, and the source with its date
   once on the block or the table.
@@ -1097,7 +1097,8 @@ How they look is a Designer's; what they must do:
 
 One screen with every contract held: what each asks next, how far it is, what it pays, where it
 leads. At a glance from the seat: how many are held, which one the dashboard is following, and the
-next thing each one wants. It is a new view, **`contracts`** ("Contracts" on the page's rail).
+next thing each one wants. It is a new view, **`contracts`**, named "Contracts" in the page's list
+of views (the desk panel's "Show a view", after "Mission").
 
 ### 6.2 The model
 
@@ -1111,6 +1112,7 @@ next thing each one wants. It is a new view, **`contracts`** ("Contracts" on the
     "status": "active", "leads": true, "pinned": true, "can_pin": true,
     "accepted": {"text": "Accepted 4:30 PM", "ms": 1795738200000},
     "objective": {"text": "Neutralize Example Target", "count": "Objective 2 of 3"},
+    "no_objective": null,
     "progress": {"done": 1, "open": 2, "failed": 0, "text": "1 of 3 done"},
     "where": {"text": "Example Yard", "from": "objective"},
     "time": null,
@@ -1136,10 +1138,16 @@ next thing each one wants. It is a new view, **`contracts`** ("Contracts" on the
 ```
 
 - **`held`**: every active contract of the state, at most 8 rows (`more_held` counts the rest): the
-  pinned one first, then the most recently touched. `leads` marks the one rule `contract` would
-  follow. `can_pin` is false only while the log is being caught up (`hints["caught_up"]`).
+  leading one first (the pinned one while its pin stands, §6.4), then the most recently touched.
+  `leads` marks it: the one rule `contract` would follow, always the first row. `can_pin` is false
+  only while the log is being caught up (`hints["caught_up"]`). The 8 is the most rows a frame
+  draws, not a promise that every frame draws 8: §6.6, "When the region is short".
 - **`objective`, `progress`** come from the objectives the state keeps from the log's notices and
   pushes (§6.3), as today's contract block does. `progress.text` is null with no objective seen.
+  With no open objective the row's `no_objective` says which is true: "No objective in the log yet"
+  when none of the contract's objectives has been seen (about half the hauls, §5.7), "No open
+  objective in the log" when those seen are all done, failed or withdrawn; null beside an
+  `objective`.
 - **`where`** is the place an objective names, read by one fixed rule: the newest objective, open
   ones first, whose text is a stop the existing stop patterns parse (the stop's place), or begins
   with one of the lead-ins seen in the logs, "Go to ", "Return to " or "Clear " (the rest of the
@@ -1163,12 +1171,13 @@ next thing each one wants. It is a new view, **`contracts`** ("Contracts" on the
   type in a word: Complete, Failed, Abandoned, Withdrawn. `pay` is the log's printed amount only.
 - **`carried`**, **`history`**: §6.5; each null when it has nothing.
 - **`last`**: null while the game is live; with no game running, the state's still-active contracts
-  in the carried row's shape (§6.6).
+  in the carried row's shape (§6.6), the pin's row first, marked `pinned` (it stands, it does not
+  wait: §6.4).
 - **`note`** is the line "The contract table is missing: no briefs." while the brief table is
   missing, else null.
 - The longest values: a title of `board.MAX_TEXT` characters (the game writes target and place names
   into titles), a giver of 32 characters ("Highpoint Wilderness Specialists"), 8 held rows, 6 ended,
-  6 carried.
+  6 carried (the pin's row first).
 
 ### 6.3 What the state gains for it (stage FW4)
 
@@ -1225,6 +1234,11 @@ follows the one worked last since the newest accept, else the most recently touc
   the id is neither active nor carried once the log is caught up (the carried row aged out, was
   dismissed, or the log showed the contract's end). So if contracts do outlive a launch (T3, not
   seen), the pin is not lost at each one.
+- **With no game running the pin stands as it stood.** The state is still the last session's and
+  the pinned contract is still active in it: `picks.pin.waiting` is false, and its row under "As the
+  last session ended" is marked pinned and no more. The pin starts to wait when the next session
+  starts (above). Only a carried row is ever marked as waiting, and the page takes the word from
+  `picks.pin.waiting`, as the desk panel does.
 - The carried ids reach the pick's code as a hint, `hints["carried_ids"]`, empty until the ledger
   exists (FW5); until then a pin is dropped at a session start, which nothing can show yet.
 - The user can clear the pin at any time. A pin is the same kind of thing as a view picked by hand:
@@ -1275,13 +1289,26 @@ When 5.0's stream carries the tracked contract and that reading has been seen on
 | A part failed | that part absent, named in `problems`, as on every view. |
 | Unknown | pay, the delivery window, where, the site: "?" where the design gives the figure a fixed place, else absent. |
 
+**When the region is short.** How many held rows a region draws differs by frame and by the lengths
+of the titles and objectives (with 8 held at the longest values the mockup drew 8 in portrait with
+the terminal's band off and 3 in landscape with the terminal's column and the hand-pick bar [seen in
+the mockup, 2026-12-06]), so no limit of the model can be the fit. The page's fit decides, as on
+every view. The head with its count and the leading contract (its marks, title and objective) are
+always drawn. A held row is drawn whole, with its title and its objective line, or counted. A held
+row is counted away only when the region cannot hold it with every other unit that may give way
+dropped, the rows at the end of the model's order first (what still fits in the room left is then
+put back, as on every view), and one line, "+N more held", says how many are not drawn: N is
+`more_held` and the rows the fit put away, so the head's count is always the rows drawn and N
+together. The carried and the ended group count the same way into their own "+N more".
+
 ### 6.7 How it is reached, and when it comes up by itself
 
-By hand: the rail, the "Contract 2 of 3" line of any contract block, the desk panel. By itself: rule
-`contracts` (§5.7): when contracts of different kinds are held, nothing is pinned, and the log has
-not shown one being worked since the newest was accepted; it gives way to that contract's own view
-as soon as the log does (§11, Q1). A view picked by hand over it stays until the set of held
-contracts changes.
+By hand: the desk panel's "Show a view" list (`VIEW_LIST` in `web/app.js`; the page has no other
+list of views), the "Contract 2 of 3" line of any contract block, and the pin's row in the desk
+panel's "Picked". By itself: rule `contracts` (§5.7): when contracts of different kinds are held,
+nothing is pinned, and the log has not shown one being worked since the newest was accepted; it
+gives way to that contract's own view as soon as the log does (§11, Q1). A view picked by hand over
+it stays until the set of held contracts changes.
 
 ### 6.8 How it ties to the activity views
 
@@ -1572,7 +1599,7 @@ Each new block follows its view's own stale and catching-up marks and adds no st
 | Cargo's `trades` | absent | - | a sale's quantity "as logged" | 6 rows; amounts of 9 digits |
 | Crafting's cards | the blueprint table in the view's place | one line | `from` absent | 4 cards of 5 materials; a name of 40 characters; 3 `from` rows |
 | Idle's fleet block | absent | - | never "aboard" | 6 rows |
-| The contract line on every block | absent with one contract | - | - | "Contract 12 of 30 · pinned" |
+| The contract line on every block | absent with one contract | - | - | "Contract 12 of 30"; "Contract 1 of 30 · pinned" |
 | Pay, wherever shown | "?" | "?" | "?" | "est. 1,234,500 aUEC" and, once per block, "est.: SCMDB, Dec 5" |
 | The tracker's rows | §6.6 | §6.6 | §6.6 | 8 held rows, 6 ended, the carried group; §6.2's longest values |
 | The contract table's group mark (§5.4), on a row, a tier choice and a picked family's card | no mark (`group` "none") | the table's own line | "?": none rated not soloable and some contract unrated | "1,000 of 1,234 not soloable, 234 not rated" (today's longest: "30 of 102 not soloable"); a tier choice whose `group` is "all" or "some" |
@@ -1785,7 +1812,7 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
 **The models (stages TR1, CB1, CG1a, CG1b, AC1, AC2a, AC2b)**
 
 - **UP-R32.** The tracker's model holds every active contract (8 rows and a count of the rest), the
-  pinned one first; `pay`, `time`, `where` and `site` are null unless §6.2 names their source.
+  leading one first; `pay`, `time`, `where` and `site` are null unless §6.2 names their source.
 - **UP-R33.** Every view's contract block gains `n`, `of`, `pinned`, `leads`, `time`, `payout`,
   `brief`, `line` and `est_from` and keeps every key it had, each with the value it had; the leading
   contract is the same one on every view.
@@ -1823,8 +1850,10 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
 **The page (stages TR2, CB2, CG2, AC3)**
 
 - **UP-R43.** The tracker draws every state of §6.6; a click on a row's pin sends one request and the
-  next message shows it; in the four frames of T277's design brief nothing is under 18 px, nothing is
-  painted past its box, and nothing scrolls but what the chosen design marks as a list.
+  next message shows it; a held row the region cannot hold is counted into "+N more held", never the
+  leading one, and the head's count is the rows drawn and N together; in the four frames of T277's
+  design brief nothing is under 18 px, nothing is painted past its box, and nothing scrolls but what
+  the chosen design marks as a list.
 - **UP-R44.** The contract, goods and blueprint tables are the catalog component T277's ore table
   uses; a draft survives messages and a view changing under the layer.
 - **UP-R45.** Each activity view draws its new blocks, gives way in the chosen design's order, and
@@ -2057,7 +2086,9 @@ VW-15, Q6 is DP-11 (DP-6 amended with it), Q7 VW-16, (a) VW-17, (b) TM-18 and Q8
 - **M6.** Carried contracts come from the last session in the world only, within 72 hours, in their
   own group, and drive no rule.
 - **M7.** The limits: 6 families, 6 goods, 4 blueprints; `bought` holds two hours; 8 held rows; the
-  history's 7 days over at most 200 summaries. The Designer's measurements (T8) may lower a count.
+  history's 7 days over at most 200 summaries. The Designer's measurements (T8) may lower a count;
+  for the tracker's rows a count is the most a frame draws, and the page's fit counts the rest
+  (§6.6).
 - **M8.** No view for medical, exploration, refueling or racing: their lines go where the user
   already looks.
 - **M9.** The tracker's model is built before Combat's and Cargo's, though the user named Combat
