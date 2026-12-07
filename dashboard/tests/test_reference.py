@@ -747,25 +747,53 @@ class Ships(unittest.TestCase):
 
 
 # ====================================================================== a ship's stock fit (stage FW2d)
-def _fit(guns=(), racks=(), shields=()):
-    """A fit in the table's shape from (size, n) pairs, the largest size first."""
-    return {k: [{'size': s, 'n': n} for s, n in v] for k, v in (('guns', guns), ('racks', racks), ('shields', shields))}
+def _fit(guns=(), racks=(), shields=(), t_guns=(), t_racks=(), unlisted=0):
+    """A fit in the table's shape from (size, n) pairs, the largest size first; the t_ lists are `turrets`'."""
+    def rows(v):
+        return [{'size': s, 'n': n} for s, n in v]
+    return {'guns': rows(guns), 'racks': rows(racks), 'shields': rows(shields),
+            'turrets': {'guns': rows(t_guns), 'racks': rows(t_racks), 'unlisted': unlisted}}
 
 
 # UP-R53: root CLAUDE.md section 11's rows marked [game] for these four ships, written here by hand from that
 # text (Origin M80: "2x S5 + 2x S4 guns, 4 missile racks, 2x S2 shields"; Drake Golem: "2x S1 guns, 2x S1 missile
 # racks, 1x S1 shield"; RSI Salvation: "2x S1 guns, 2x S1 shields, no missile racks"; Anvil Liberator: "no pilot
 # guns: 4x S4 missile racks, ... 2x S3 shields"). Section 11 gives the M80's racks no size; S4 is the records'.
+# The `turrets` parts are from the walk of the records (ruling U56; the Architect's walk, T401's fit3_out.json), not
+# from section 11, which gives the Liberator's turrets (one manned S5, two remote S3) without gun counts and without
+# its two point-defense turrets (its 2 unlisted: each listed with nothing under it, its guns in its own default
+# loadout).
 FIT_KNOWN = {'ORIG_m80': _fit(guns=((5, 2), (4, 2)), racks=((4, 4),), shields=((2, 2),)),
              'DRAK_Golem': _fit(guns=((1, 2),), racks=((1, 2),), shields=((1, 1),)),
              'RSI_Salvation': _fit(guns=((1, 2),), shields=((1, 2),)),
-             'ANVL_Liberator': _fit(racks=((4, 4),), shields=((3, 2),))}
-FIT_ROWS = (1008, 91)       # rows with a fit and without, on BUILD (the builder prints both and the reasons)
+             'ANVL_Liberator': _fit(racks=((4, 4),), shields=((3, 2),), t_guns=((5, 2), (3, 4)), unlisted=2)}
+FIT_ROWS = (1008, 91)       # rows with a fit and without, on BUILD
+# ships.json's _meta.counts on BUILD (ruling U59 row 7): the rows with a fit and, by the first stop the walk meets,
+# those without. On 832c547 (stage FW2d) the reasons were 82, 8 and 1: RSI_Bengal_PU_AI_UEE_FleetWeek_2021 now stops
+# first at a missile turret listed empty whose own loadout holds racks (ruling U60), before its item with no record.
+FIT_COUNTS = {'fit': 1008, 'no_fit': {'unresolved item': 81, 'xml loadout': 8, 'own loadout': 2}}
+# On BUILD: rows whose turrets.guns is not empty, rows whose turrets.racks is not empty, rows with unlisted above 0,
+# and the sum of unlisted (ruling U56's walk, RULINGS-FW2d.md "What I read myself").
+FIT_TURRET_COUNTS = (480, 24, 110, 630)
+# Seven rows read apart from the builder, by the Architect's own walk of the records under the ruled rule (task T401,
+# fit3.py: it shares the builder's record decoder, not its walk), pinned on BUILD (the FW2d-b brief, line 2). The
+# Tumbril Storm's gun sits in a remote turret; the Ballista's and the Nova's missile launchers are ground racks
+# (GroundVehicleMissileLauncher, ruling U57) in turrets; the Ursa Medivac's shield generator has size 0.
+FIT_PINNED = {
+    'TMBL_Storm': _fit(shields=((0, 1),), t_guns=((3, 1),)),
+    'ANVL_Ballista': _fit(shields=((0, 2),), t_guns=((2, 2),), t_racks=((7, 2), (5, 2))),
+    'TMBL_Nova': _fit(shields=((0, 3),), t_guns=((5, 1), (2, 2)), t_racks=((6, 2),)),
+    'RSI_Perseus': _fit(racks=((5, 2),), shields=((3, 2),), t_guns=((8, 4), (3, 8)), unlisted=6),
+    'ORIG_890Jump': _fit(racks=((5, 2),), shields=((4, 2),), t_guns=((4, 4), (3, 4)), t_racks=((4, 4),), unlisted=7),
+    'RSI_Scorpius': _fit(guns=((3, 4),), racks=((4, 4),), shields=((2, 1),), unlisted=1),
+    'RSI_Ursa_Medivac': _fit(shields=((0, 1),), t_guns=((1, 2),)),
+}
 
 
 class ShipFit(unittest.TestCase):
-    """ships.json's `fit` (dashboard/UPDATES.md section 7.1, UP-R53): the class's stock guns, racks and shields
-    read from its default loadout, absent where the loadout does not walk."""
+    """ships.json's `fit` (dashboard/UPDATES.md section 7.1, UP-R53; rulings U56 to U61, stage FW2d-b): where the
+    class's default loadout puts its stock guns, racks and shields, outside turrets or in `turrets`, absent where
+    the loadout does not walk."""
 
     @classmethod
     def setUpClass(cls):
@@ -773,14 +801,39 @@ class ShipFit(unittest.TestCase):
         cls.ships = cls.doc['ships']
         cls.br = import_generator()
 
+    def on_build(self):
+        return (self.doc['_meta']['build'], self.doc['_meta']['change']) == BUILD
+
     def test_up_r53_the_four_known_ships(self):
         for cls_name, want in FIT_KNOWN.items():
             with self.subTest(cls=cls_name):
                 self.assertEqual(self.ships[cls_name].get('fit'), want)
 
+    def test_seven_rows_read_apart_from_the_builder(self):
+        """FIT_PINNED, from the Architect's own walk (task T401), on BUILD."""
+        if not self.on_build():
+            self.skipTest('pinned on build %s' % BUILD[0])
+        for cls_name, want in FIT_PINNED.items():
+            with self.subTest(cls=cls_name):
+                self.assertEqual(self.ships[cls_name].get('fit'), want)
+
+    def check_rows(self, rows, what):
+        """A list of {size, n}: whole numbers, a size from 0 up (the S00 shield generators of ground vehicles have
+        Size 0), a count from 1 up, sizes falling."""
+        self.assertIsInstance(rows, list, what)
+        sizes = []
+        for r in rows:
+            self.assertEqual(set(r), {'size', 'n'}, what)
+            for v in r.values():
+                self.assertIs(type(v), int, what)
+            self.assertGreaterEqual(r['size'], 0, what)
+            self.assertGreaterEqual(r['n'], 1, what)
+            sizes.append(r['size'])
+        self.assertEqual(sizes, sorted(set(sizes), reverse=True), what)
+
     def test_shape(self):
-        """Present only as a whole fit: three lists of {size, n}, whole numbers (a size from 0 up: the S00 shield
-        generators of ground vehicles have Size 0; a count from 1 up), sizes falling; never an empty or null key."""
+        """Present only as a whole fit: exactly guns, racks, shields and turrets; turrets exactly guns, racks and
+        unlisted (a whole number from 0 up); all five lists of {size, n}; never an empty or null key."""
         n_fit = 0
         for k, e in self.ships.items():
             if 'fit' not in e:
@@ -788,22 +841,49 @@ class ShipFit(unittest.TestCase):
             n_fit += 1
             with self.subTest(cls=k):
                 f = e['fit']
-                self.assertEqual(set(f), {'guns', 'racks', 'shields'})
-                for kind, rows in f.items():
-                    self.assertIsInstance(rows, list)
-                    sizes = []
-                    for r in rows:
-                        self.assertEqual(set(r), {'size', 'n'})
-                        for v in r.values():
-                            self.assertIs(type(v), int)
-                        self.assertGreaterEqual(r['size'], 0)
-                        self.assertGreaterEqual(r['n'], 1)
-                        sizes.append(r['size'])
-                    self.assertEqual(sizes, sorted(set(sizes), reverse=True), kind)
-        if (self.doc['_meta']['build'], self.doc['_meta']['change']) == BUILD:
+                self.assertEqual(set(f), {'guns', 'racks', 'shields', 'turrets'})
+                for kind in ('guns', 'racks', 'shields'):
+                    self.check_rows(f[kind], kind)
+                t = f['turrets']
+                self.assertIsInstance(t, dict)
+                self.assertEqual(set(t), {'guns', 'racks', 'unlisted'})
+                self.check_rows(t['guns'], 'turrets.guns')
+                self.check_rows(t['racks'], 'turrets.racks')
+                self.assertIs(type(t['unlisted']), int)
+                self.assertGreaterEqual(t['unlisted'], 0)
+        if self.on_build():
             self.assertEqual((n_fit, len(self.ships) - n_fit), FIT_ROWS)
-        self.assertIn('`fit`', self.doc['_meta']['lookup'])
-        self.assertIn('not what is fitted on a ship now', self.doc['_meta']['lookup'])
+
+    def test_the_counts(self):
+        """_meta.counts `fit` and `no_fit` (ruling U59 row 7) cover the table on every build: `fit` is the rows with
+        one, the reasons are FIT_WHY's and occur, and fit plus no_fit is every row. Pinned on BUILD, with the turret
+        counts of ruling U56's walk."""
+        c = self.doc['_meta']['counts']
+        rows = [e for e in self.ships.values() if isinstance(e, dict)]
+        self.assertEqual(c['fit'], sum(1 for e in rows if 'fit' in e))
+        self.assertEqual(c['fit'] + sum(c['no_fit'].values()), len(rows))
+        for why, n in c['no_fit'].items():
+            self.assertIn(why, self.br.FIT_WHY)
+            self.assertIs(type(n), int)
+            self.assertGreaterEqual(n, 1, 'only the reasons that occur')
+        if self.on_build():
+            self.assertEqual({'fit': c['fit'], 'no_fit': c['no_fit']}, FIT_COUNTS)
+            fits = [e['fit'] for e in rows if 'fit' in e]
+            self.assertEqual((sum(1 for f in fits if f['turrets']['guns']), sum(1 for f in fits if f['turrets']['racks']),
+                              sum(1 for f in fits if f['turrets']['unlisted']), sum(f['turrets']['unlisted'] for f in fits)),
+                             FIT_TURRET_COUNTS)
+
+    def test_the_lookup(self):
+        """The `fit` passage of _meta.lookup (the FW2d-b brief, "The two lookups"): where, never who; no text says a
+        turret's guns are dropped or that an item without a size is no entry."""
+        lk = self.doc['_meta']['lookup']
+        for want in ('`fit` is where the class\'s default loadout', 'not what is fitted on a ship now',
+                     '`turrets` holds what sits inside a turret', '`unlisted`', 'GroundVehicleMissileLauncher',
+                     'Who fires a turret\'s weapons is not in the readable records', 'a gun, rack or shield with no size',
+                     '`_meta.counts` has the rows with a `fit`'):
+            self.assertIn(want, lk)
+        for gone in ('in no turret', 'no entry', 'dropped'):
+            self.assertNotIn(gone, lk)
 
     # ---------------------------------------------------------------- the walk on invented loadouts
     @staticmethod
@@ -814,15 +894,16 @@ class ShipFit(unittest.TestCase):
             e['loadout'] = {'_type': kind or 'SItemPortLoadoutManualParams', 'entries': kids or []}
         return e
 
-    # class -> (Type, SubType, Size, is a turret, own default loadout holds a counted item); missing: no record
-    ITEMS = {'Gimbal_S3': ('Turret', 'GunTurret', 3, False, False), 'Gun_S3': ('WeaponGun', 'Gun', 3, False, False),
-             'Gun_S2': ('WeaponGun', 'Gun', 2, False, False), 'Rack_S2': ('MissileLauncher', 'MissileRack', 2, False, False),
-             'Missile_S1': ('Missile', 'Missile', 1, False, False), 'Shield_S1': ('Shield', 'UNDEFINED', 1, False, False),
-             'Shield_S0': ('Shield', 'UNDEFINED', 0, False, False), 'Gun_Size_Minus_1': ('WeaponGun', 'Gun', -1, False, False),
-             'Remote_Turret': ('Turret', 'TopTurret', 3, True, False), 'Manned_Turret': ('TurretBase', 'MannedTurret', 5, True, False),
-             'Rocket_Pod': ('WeaponGun', 'Rocket', 3, False, False), 'Gun_Sizeless': ('WeaponGun', 'Gun', None, False, False),
-             'Gimbal_With_Own_Gun': ('Turret', 'GunTurret', 3, False, True), 'Turret_With_Own_Gun': ('Turret', 'PDCTurret', 2, True, True),
-             'Snub_Fighter': ('NOITEM_Vehicle', 'Vehicle_Spaceship', 2, False, True), 'Seat': ('Seat', 'UNDEFINED', 1, False, False)}
+    # class -> (Type, SubType, Size, is a turret, the kinds its own default loadout holds); missing: no record
+    NONE, GUNS = frozenset(), frozenset({'guns'})
+    ITEMS = {'Gimbal_S3': ('Turret', 'GunTurret', 3, False, NONE), 'Gun_S3': ('WeaponGun', 'Gun', 3, False, NONE),
+             'Gun_S2': ('WeaponGun', 'Gun', 2, False, NONE), 'Rack_S2': ('MissileLauncher', 'MissileRack', 2, False, NONE),
+             'Missile_S1': ('Missile', 'Missile', 1, False, NONE), 'Shield_S1': ('Shield', 'UNDEFINED', 1, False, NONE),
+             'Shield_S0': ('Shield', 'UNDEFINED', 0, False, NONE),
+             'Remote_Turret': ('Turret', 'TopTurret', 3, True, NONE), 'Manned_Turret': ('TurretBase', 'MannedTurret', 5, True, NONE),
+             'Rocket_Pod': ('WeaponGun', 'Rocket', 3, False, NONE), 'Bomb_Rack': ('BombLauncher', 'BombRack', 3, False, NONE),
+             'Gimbal_With_Own_Gun': ('Turret', 'GunTurret', 3, False, GUNS),
+             'Snub_Fighter': ('NOITEM_Vehicle', 'Vehicle_Spaceship', 2, False, GUNS), 'Seat': ('Seat', 'UNDEFINED', 1, False, NONE)}
 
     def item_of(self, e):
         name = e.get('entityClassName')
@@ -842,31 +923,24 @@ class ShipFit(unittest.TestCase):
                          E('hardpoint_shield_generator', 'Shield_S1'), E('hardpoint_paint'), E('hardpoint_seat', 'Seat')])
         self.assertEqual(got, _fit(guns=((3, 2), (2, 1)), racks=((2, 1),), shields=((1, 1),)))
 
-    def test_a_turrets_guns_and_racks_are_not_the_pilots(self):
+    def test_rockets_bombs_and_a_carried_ship_are_in_no_list(self):
+        """Rocket pods (WeaponGun, Rocket) and bomb racks (BombLauncher, BombRack) are in no list and do not stop the
+        walk; nothing under a carried vehicle counts (ruling U59 row 5)."""
         E = self.entry
-        got = self.walk([E('remote', 'Remote_Turret', [E('turret_left', 'Gimbal_S3', [E('hardpoint_class_2', 'Gun_S3')])]),
-                         E('manned', 'Manned_Turret', [E('w', 'Gimbal_S3', [E('c', 'Gun_S3')]), E('r', 'Rack_S2'),
-                                                       E('s', 'Shield_S1')]),
-                         E('pdc', 'Turret_With_Own_Gun')])
-        self.assertEqual(got, _fit(shields=((1, 1),)), 'a shield counts wherever it sits; a turret\'s own default '
-                                                         'loadout does not stop the walk')
-
-    def test_rockets_a_carried_ship_and_a_sizeless_gun_are_no_entry(self):
-        E = self.entry
-        got = self.walk([E('rockets', 'Rocket_Pod'), E('dock', 'Snub_Fighter', [E('w', 'Gimbal_S3', [E('c', 'Gun_S3')])]),
-                         E('w', 'Gimbal_S3', [E('c', 'Gun_Sizeless')])])
-        self.assertEqual(got, _fit())
+        got = self.walk([E('rockets', 'Rocket_Pod'), E('bombs', 'Bomb_Rack', [E('b', 'Missile_S1')]),
+                         E('dock', 'Snub_Fighter', [E('w', 'Gimbal_S3', [E('c', 'Gun_S3')])]),
+                         E('shield', 'Shield_S1')])
+        self.assertEqual(got, _fit(shields=((1, 1),)))
 
     def test_a_size_0_item_counts_as_size_0(self):
         """A Size 0 item is listed as size 0, never dropped to leave [] for a list that holds an item: the ground
         vehicles' shield generators SHLD_SECO_S00_PIN_SCItem and SHLD_BASL_S00_Castra_SCItem have AttachDef Size 0
-        [game] (the review of FW2d, finding F1). A negative size is no size the record gives: no entry."""
+        [game] (the review of FW2d, finding F1)."""
         E = self.entry
-        got = self.walk([E('hardpoint_shield_generator', 'Shield_S0'), E('hardpoint_shield_generator_2', 'Shield_S1'),
-                         E('w', 'Gimbal_S3', [E('c', 'Gun_Size_Minus_1')])])
+        got = self.walk([E('hardpoint_shield_generator', 'Shield_S0'), E('hardpoint_shield_generator_2', 'Shield_S1')])
         self.assertEqual(got, _fit(shields=((1, 1), (0, 1))))
         self.assertEqual(self.walk([E('hardpoint_shield_generator', 'Shield_S0')]), _fit(shields=((0, 1),)))
-        if (self.doc['_meta']['build'], self.doc['_meta']['change']) == BUILD:
+        if self.on_build():
             self.assertEqual(self.ships['RSI_Ursa_Medivac']['fit']['shields'], [{'size': 0, 'n': 1}])
 
     def test_a_loadout_that_does_not_nest_as_the_rule_expects_gives_no_fit(self):
@@ -885,23 +959,173 @@ class ShipFit(unittest.TestCase):
 
     def test_the_reader_gives_none_and_counts_why(self):
         """FitReader.fit, the one build_ships calls: None (so no `fit` key) for no component, an XML loadout or a
-        loadout that does not walk; each counted by its reason."""
+        loadout that does not walk; each counted by its reason, the last kept in `reason`."""
         dc = _FakeLoadoutDC({'Gimbal_S3': ('Turret', 'GunTurret', 3)})
         fr = self.br.FitReader(dc, _fake_by_short(dc))
         self.assertIsNone(fr.fit(None))
+        self.assertEqual(fr.reason, 'no loadout')
         self.assertIsNone(fr.fit({'_type': 'SEntityComponentDefaultLoadoutParams',
                                   'loadout': {'_type': 'SItemPortLoadoutXMLParams', 'loadoutPath': 'x.xml'}}))
         self.assertIsNone(fr.fit({'loadout': {'_type': 'SItemPortLoadoutManualParams',
                                               'entries': [self.entry('w', 'Gimbal_S3', [self.entry('c', 'Missing')])]}}))
+        self.assertEqual(fr.reason, 'unresolved item')
         self.assertEqual(dict(fr.why), {'no loadout': 1, 'xml loadout': 1, 'unresolved item': 1})
         self.assertEqual(fr.fit({'loadout': {'_type': 'SItemPortLoadoutManualParams', 'entries': [self.entry('w', 'Gimbal_S3')]}}),
                          _fit())
+        self.assertIsNone(fr.reason)
+
+    # ------------------------------------------------- the walk through FitReader (stage FW2d-b, rulings U56 to U61)
+    # Every case about an item's own loadout goes through FitReader with _FakeLoadoutDC(loadouts=...), so the
+    # reader's kinds are under test and not only fit_of fed hand-made flags (the FW2d-b brief, line 6).
+    READER_ITEMS = {
+        'Gimbal': ('Turret', 'GunTurret', 3), 'Gun': ('WeaponGun', 'Gun', 3), 'Gun_S1': ('WeaponGun', 'Gun', 1),
+        'Rack': ('MissileLauncher', 'MissileRack', 2),
+        'Ground_Rack': ('GroundVehicleMissileLauncher', 'GroundVehicleMissileRack', 7),
+        'Missile': ('Missile', 'Missile', 2), 'Shield': ('Shield', 'UNDEFINED', 1), 'Seat': ('Seat', 'UNDEFINED', 1),
+        'Rocket_Pod': ('WeaponGun', 'Rocket', 3), 'Bomb_Rack': ('BombLauncher', 'BombRack', 3),
+        'Remote': ('Turret', 'TopTurret', 3, 'SInteractionLinkParams'),
+        'Manned': ('TurretBase', 'MannedTurret', 5, 'SCItemSeatParams'),
+        'Door_Gun': ('WeaponMount', 'WeaponControl', 1, 'SInteractionLinkParams'),
+    }
+
+    def reader(self, items=None, own=None):
+        dc = _FakeLoadoutDC(dict(self.READER_ITEMS, **(items or {})), own or {})
+        return self.br.FitReader(dc, _fake_by_short(dc))
+
+    @staticmethod
+    def lo(*entries):
+        return {'loadout': {'_type': 'SItemPortLoadoutManualParams', 'entries': list(entries)}}
+
+    def test_a_turrets_guns_and_racks_are_in_turrets_only(self):
+        """Ruling U56: a gun under a remote turret and a rack under a manned turret are in turrets.guns and
+        turrets.racks and in neither guns nor racks; a shield counts in `shields` wherever it sits."""
+        E = self.entry
+        fr = self.reader()
+        got = fr.fit(self.lo(E('remote', 'Remote', [E('turret_left', 'Gimbal', [E('hardpoint_class_2', 'Gun')])]),
+                             E('manned', 'Manned', [E('w', 'Gimbal', [E('c', 'Gun_S1')]),
+                                                    E('r', 'Rack', [E('m', 'Missile')]), E('s', 'Shield')]),
+                             E('nose', 'Gimbal', [E('c', 'Gun_S1')])))
+        self.assertEqual(got, _fit(guns=((1, 1),), shields=((1, 1),), t_guns=((3, 1), (1, 1)), t_racks=((2, 1),)))
+        with self.subTest("the Storm's shape: one remote turret holding one gun"):
+            self.assertEqual(fr.fit(self.lo(E('turret', 'Remote', [E('gun', 'Gun')]))), _fit(t_guns=((3, 1),)))
+        with self.subTest('a door gun is a turret by the same test'):
+            self.assertEqual(fr.fit(self.lo(E('door', 'Door_Gun', [E('gun', 'Gun_S1')]))), _fit(t_guns=((1, 1),)))
+
+    def test_a_ground_rack_is_a_rack(self):
+        """Ruling U57: GroundVehicleMissileLauncher / GroundVehicleMissileRack outside a turret is in `racks`,
+        inside one in turrets.racks, by its own size."""
+        E = self.entry
+        fr = self.reader()
+        self.assertEqual(fr.fit(self.lo(E('rack', 'Ground_Rack', [E('m', 'Missile')]))), _fit(racks=((7, 1),)))
+        self.assertEqual(fr.fit(self.lo(E('turret', 'Manned', [E('rack', 'Ground_Rack')]))), _fit(t_racks=((7, 1),)))
+
+    def test_an_item_listed_empty_by_what_its_own_loadout_holds(self):
+        """Ruling U60's table, each case read by FitReader from the item's own default loadout."""
+        E = self.entry
+        own = {'PDC_Own_Gun': [E('gun', 'Gun_S1')], 'Turret_Own_Rack': [E('rack', 'Rack')],
+               'Turret_Own_Shield': [E('shield', 'Shield')],
+               'Turret_Own_Gun_And_Shield': [E('gun', 'Gun_S1'), E('shield', 'Shield')],
+               'Mount_Own_Gun': [E('gun', 'Gun')], 'Gimbal_Own_Gun': [E('gun', 'Gun')],
+               'Turret_Own_Seat': [E('seat', 'Seat')]}
+        items = {'PDC_Own_Gun': ('Turret', 'PDCTurret', 2, 'SInteractionLinkParams'),
+                 'Turret_Own_Rack': ('Turret', 'MissileTurret', 3, 'SInteractionLinkParams'),
+                 'Turret_Own_Shield': ('Turret', 'TopTurret', 3, 'SInteractionLinkParams'),
+                 'Turret_Own_Gun_And_Shield': ('Turret', 'TopTurret', 3, 'SInteractionLinkParams'),
+                 'Turret_Own_Seat': ('Turret', 'TopTurret', 3, 'SInteractionLinkParams'),
+                 'Mount_Own_Gun': ('Turret', 'GunTurret', 3), 'Gimbal_Own_Gun': ('Turret', 'GunTurret', 3)}
+        fr = self.reader(items, own)
+        with self.subTest('a turret whose own loadout holds only a gun: a fit, unlisted 1'):
+            self.assertEqual(fr.fit(self.lo(E('pdc', 'PDC_Own_Gun'), E('s', 'Shield'))), _fit(shields=((1, 1),), unlisted=1))
+            self.assertEqual(fr.item({'entityClassName': 'PDC_Own_Gun'})[4], frozenset({'guns'}))
+        with self.subTest('two of them: 2'):
+            self.assertEqual(fr.fit(self.lo(E('pdc_1', 'PDC_Own_Gun'), E('pdc_2', 'PDC_Own_Gun'))), _fit(unlisted=2))
+        for name, kinds in (('Turret_Own_Rack', {'racks'}), ('Turret_Own_Shield', {'shields'}),
+                            ('Turret_Own_Gun_And_Shield', {'guns', 'shields'})):
+            with self.subTest('a turret whose own loadout holds %s: own loadout' % sorted(kinds)):
+                fr.why.clear()
+                self.assertIsNone(fr.fit(self.lo(E('turret', name))))
+                self.assertEqual(dict(fr.why), {'own loadout': 1})
+                self.assertEqual(fr.item({'entityClassName': name})[4], frozenset(kinds))
+        with self.subTest('the same guns-only item outside a turret: own loadout'):
+            fr.why.clear()
+            self.assertIsNone(fr.fit(self.lo(E('weapon', 'Gimbal_Own_Gun'))))
+            self.assertEqual(dict(fr.why), {'own loadout': 1})
+        with self.subTest('a mount listed empty inside a turret listed with children, its own loadout a gun: unlisted 1'):
+            self.assertEqual(fr.fit(self.lo(E('turret', 'Remote', [E('left', 'Mount_Own_Gun'),
+                                                                    E('right', 'Gimbal', [E('c', 'Gun')])]))),
+                             _fit(t_guns=((3, 1),), unlisted=1))
+        with self.subTest('own loadout holding nothing counted: goes on'):
+            self.assertEqual(fr.fit(self.lo(E('turret', 'Turret_Own_Seat'))), _fit())
+            self.assertEqual(fr.item({'entityClassName': 'Turret_Own_Seat'})[4], frozenset())
+
+    def test_racks_deep_in_a_turrets_own_loadout_stop_the_walk(self):
+        """A rack two levels down in a turret's own loadout, and a ground rack in one: each 'own loadout'; and an
+        item inside an own loadout whose own loadout holds a rack counts as a rack (ruling U60, `_holds`)."""
+        E = self.entry
+        own = {'Turret_Rack_Deep': [E('arm', 'Gimbal', [E('rack', 'Rack')])],
+               'Turret_Ground_Rack': [E('rack', 'Ground_Rack')],
+               'Inner_Own_Rack': [E('rack', 'Rack')],
+               'Turret_Inner_Item': [E('arm', 'Inner_Own_Rack', [E('c', 'Gun')])]}
+        items = {n: ('Turret', 'TopTurret', 3, 'SInteractionLinkParams') for n in own}
+        items['Inner_Own_Rack'] = ('Turret', 'GunTurret', 3)
+        fr = self.reader(items, own)
+        for name in ('Turret_Rack_Deep', 'Turret_Ground_Rack', 'Turret_Inner_Item'):
+            with self.subTest(item=name):
+                fr.why.clear()
+                self.assertIsNone(fr.fit(self.lo(E('turret', name))))
+                self.assertEqual(dict(fr.why), {'own loadout': 1})
+                self.assertEqual(fr.item({'entityClassName': name})[4], frozenset({'racks'}) if name != 'Turret_Inner_Item'
+                                 else frozenset({'racks', 'guns'}))
+
+    def test_the_first_stop_names_the_reason(self):
+        """The loadout's order, depth first: an empty turret whose own loadout holds a rack listed before an item with
+        no record gives 'own loadout'; listed after it, 'unresolved item'."""
+        E = self.entry
+        fr = self.reader({'Turret_Own_Rack': ('Turret', 'MissileTurret', 3, 'SInteractionLinkParams')},
+                         {'Turret_Own_Rack': [E('rack', 'Rack')]})
+        for entries, why in (((E('turret', 'Turret_Own_Rack'), E('w', 'No_Such_Item')), 'own loadout'),
+                             ((E('w', 'No_Such_Item'), E('turret', 'Turret_Own_Rack')), 'unresolved item')):
+            with self.subTest(why=why):
+                self.assertIsNone(fr.fit(self.lo(*entries)))
+                self.assertEqual(fr.reason, why)
+
+    def test_a_counted_item_with_no_size_stops_the_walk(self):
+        """Ruling U61: a gun, a rack or a shield whose Size is not a whole number from 0 up (None, -1, True, 2.5),
+        outside a turret and (the gun) inside one: 'no size', counted by FitReader; never a list that reads none."""
+        E = self.entry
+        for bad in (None, -1, True, 2.5):
+            items = {'Gun_Bad': ('WeaponGun', 'Gun', bad), 'Rack_Bad': ('MissileLauncher', 'MissileRack', bad),
+                     'Ground_Rack_Bad': ('GroundVehicleMissileLauncher', 'GroundVehicleMissileRack', bad),
+                     'Shield_Bad': ('Shield', 'UNDEFINED', bad)}
+            fr = self.reader(items)
+            cases = {'gun': [E('w', 'Gimbal', [E('c', 'Gun_Bad')])], 'rack': [E('r', 'Rack_Bad')],
+                     'ground rack': [E('r', 'Ground_Rack_Bad')], 'shield': [E('s', 'Shield_Bad')],
+                     'gun in a turret': [E('t', 'Remote', [E('w', 'Gimbal', [E('c', 'Gun_Bad')])])],
+                     'shield in a turret': [E('t', 'Manned', [E('s', 'Shield_Bad')])]}
+            for what, entries in cases.items():
+                with self.subTest(size=repr(bad), item=what):
+                    fr.why.clear()
+                    self.assertIsNone(fr.fit(self.lo(*entries)))
+                    self.assertEqual(dict(fr.why), {'no size': 1})
+        self.assertIn('no size', self.br.FIT_WHY)
+        self.assertEqual(self.br.FIT_WHY['no size'], 'a gun, rack or shield whose record gives no whole Size from 0 up')
+        with self.subTest('an item that is not counted needs no size'):
+            fr = self.reader({'Gimbal_No_Size': ('Turret', 'GunTurret', None), 'Seat_No_Size': ('Seat', 'UNDEFINED', None)})
+            self.assertEqual(fr.fit(self.lo(E('w', 'Gimbal_No_Size', [E('c', 'Gun')]), E('seat', 'Seat_No_Size'))),
+                             _fit(guns=((3, 1),)))
+
+    def test_rockets_and_bombs_through_the_reader(self):
+        """A rocket pod and a bomb rack are in no list and do not stop the walk, outside a turret or in one."""
+        E = self.entry
+        fr = self.reader()
+        self.assertEqual(fr.fit(self.lo(E('rockets', 'Rocket_Pod'), E('bombs', 'Bomb_Rack', [E('b', 'Missile')]),
+                                        E('t', 'Remote', [E('rockets', 'Rocket_Pod')]))), _fit())
 
     def test_the_reader_sees_an_items_own_loadout(self):
-        """FitReader.item's `own`: an item the ship's loadout lists with nothing under it, whose record's own
-        default loadout holds a counted item (a gun, a rack, a shield, at any depth, or an item that itself has such
-        an own loadout), stops the walk with 'own loadout'; one whose own loadout holds nothing counted does not
-        (the review of FW2d, finding F2: `_holds` and `own` had no test)."""
+        """FitReader.item's `own`: the kinds an item's own default loadout holds. An item the ship's loadout lists
+        with nothing under it, outside every turret, whose record's own default loadout holds a counted item (a
+        gun, a rack, a shield, at any depth, or an item that itself has such an own loadout), stops the walk with
+        'own loadout'; one whose own loadout holds nothing counted does not (the review of FW2d, finding F2)."""
         E = self.entry
         items = {'Gimbal': ('Turret', 'GunTurret', 3), 'Gun': ('WeaponGun', 'Gun', 3),
                  'Rack': ('MissileLauncher', 'MissileRack', 2), 'Shield': ('Shield', 'UNDEFINED', 1),
@@ -920,19 +1144,20 @@ class ShipFit(unittest.TestCase):
         def fit(*entries):
             return fr.fit({'loadout': {'_type': 'SItemPortLoadoutManualParams', 'entries': list(entries)}})
 
-        for name in ('Own_Gun', 'Own_Rack', 'Own_Shield_Only', 'Own_Gun_Deeper', 'Own_Item_With_Own_Gun'):
+        for name, kinds in (('Own_Gun', {'guns'}), ('Own_Rack', {'racks'}), ('Own_Shield_Only', {'shields'}),
+                            ('Own_Gun_Deeper', {'guns'}), ('Own_Item_With_Own_Gun', {'guns'})):
             with self.subTest(item=name):
                 fr.why.clear()
                 self.assertIsNone(fit(E('hardpoint_weapon', name)))
                 self.assertEqual(dict(fr.why), {'own loadout': 1})
-                self.assertIs(fr.item({'entityClassName': name})[4], True)
+                self.assertEqual(fr.item({'entityClassName': name})[4], frozenset(kinds))
         for name in ('Own_Seat_Only', 'Own_Snub_With_Gun', 'Gimbal'):
             with self.subTest(item=name):
                 fr.why.clear()
                 self.assertEqual(fit(E('hardpoint_weapon', name), E('hardpoint_shield_generator', 'Shield')),
                                  _fit(shields=((1, 1),)))
                 self.assertEqual(dict(fr.why), {})
-                self.assertIs(fr.item({'entityClassName': name})[4], False)
+                self.assertEqual(fr.item({'entityClassName': name})[4], frozenset())
         with self.subTest("listed with its gun under it: the ship's own loadout says what is there"):
             self.assertEqual(fit(E('hardpoint_weapon', 'Own_Gun', [E('hardpoint_class_2', 'Gun')])), _fit(guns=((3, 1),)))
 
@@ -973,22 +1198,26 @@ def _fake_by_short(dc):
 
 # ====================================================================== the law table (stage FW2d)
 LAW_COUNTS = {'infractions': 40, 'records': 43, 'same_name': 2, 'jurisdictions': 13}     # on BUILD (UP-R13)
+# The overrides the jurisdictions set, counted by field, on BUILD: Klescher's two escalatedPaymentFineMultiplier
+# overrides, 1280 and 64 [game] (ruling U59 row 4; read again at depth 3, 4 and 50 by task T411's probe).
+LAW_OVERRIDES = {'escalatedPaymentFineMultiplier': 2}
 # Three crimes and a shared name, read from the records apart from the builder (FW2d's law2.py, a dump of each
-# InfractionDefinition's name text and defaultParameters, 2026-12-06), with each record's file:
+# InfractionDefinition's name text and defaultParameters, 2026-12-06), with each record's file. `lifetime` is the
+# record's own figure: its unit is named neither by the records nor by the game's text (ruling U58).
 LAW_PINNED = {
     # libs/foundry/records/lawsystem/infractiondefinitions/misdemeanours/vehicletheft.xml
-    'Operating a Stolen Vehicle': {'name': 'Operating a Stolen Vehicle', 'felony': False, 'fine_x': 512, 'hours': 168,
+    'Operating a Stolen Vehicle': {'name': 'Operating a Stolen Vehicle', 'felony': False, 'fine_x': 512, 'lifetime': 168,
                                    'record': 'VehicleTheft', 'src': 'game'},
     # libs/foundry/records/lawsystem/infractiondefinitions/felonies/murder.xml (escalatedPaymentFineMultiplier -1)
-    'Homicide': {'name': 'Homicide', 'felony': True, 'fine_x': None, 'hours': 168, 'record': 'Murder', 'src': 'game'},
+    'Homicide': {'name': 'Homicide', 'felony': True, 'fine_x': None, 'lifetime': 168, 'record': 'Murder', 'src': 'game'},
     # libs/foundry/records/lawsystem/infractiondefinitions/misdemeanours/batteryfirstdegree.xml (isFelony -1)
-    'Battery (First Degree)': {'name': 'Battery (First Degree)', 'felony': None, 'fine_x': 320, 'hours': 168,
+    'Battery (First Degree)': {'name': 'Battery (First Degree)', 'felony': None, 'fine_x': 320, 'lifetime': 168,
                                'record': 'BatteryFirstDegree', 'src': 'game'},
     # .../misdemeanours/felonytrespassing.xml (fine 320) and .../misdemeanours/felonytrespassingdirect.xml (160)
-    'Trespassing (First Degree)': {'name': 'Trespassing (First Degree)', 'felony': False, 'fine_x': None, 'hours': 168,
+    'Trespassing (First Degree)': {'name': 'Trespassing (First Degree)', 'felony': False, 'fine_x': None, 'lifetime': 168,
                                    'record': None, 'src': 'game', 'same_name': [
-                                       {'record': 'FelonyTrespassing', 'felony': False, 'fine_x': 320, 'hours': 168},
-                                       {'record': 'FelonyTrespassingDirect', 'felony': False, 'fine_x': 160, 'hours': 168}]},
+                                       {'record': 'FelonyTrespassing', 'felony': False, 'fine_x': 320, 'lifetime': 168},
+                                       {'record': 'FelonyTrespassingDirect', 'felony': False, 'fine_x': 160, 'lifetime': 168}]},
 }
 ENGLISH_RE = re.compile(r"^[A-Za-z][A-Za-z '&(),.\-]*[A-Za-z)]$")
 
@@ -1001,6 +1230,9 @@ class Law(unittest.TestCase):
         cls.doc = load('law.json')
         cls.inf, cls.jur = cls.doc['infractions'], cls.doc['jurisdictions']
 
+    def on_build(self):
+        return (self.doc['_meta']['build'], self.doc['_meta']['change']) == BUILD
+
     def test_up_r13_counts(self):
         records = [e['record'] for e in self.inf.values() if e['record']] + \
                   [r['record'] for e in self.inf.values() for r in e.get('same_name') or []]
@@ -1008,8 +1240,21 @@ class Law(unittest.TestCase):
         got = {'infractions': len(self.inf), 'records': len(records),
                'same_name': sum(1 for e in self.inf.values() if 'same_name' in e), 'jurisdictions': len(self.jur)}
         self.assertEqual(got['records'], self.doc['_meta']['counts']['records'], 'every record is in an entry')
-        if (self.doc['_meta']['build'], self.doc['_meta']['change']) == BUILD:
+        if self.on_build():
             self.assertEqual(got, LAW_COUNTS)
+            self.assertEqual(self.doc['_meta']['counts']['overrides'], LAW_OVERRIDES)
+
+    def test_no_override_of_the_felony_flag_and_no_infraction_set(self):
+        """On every build (UP-R13; ruling U59 row 4): an override of isFelony would make `felony` wrong inside that
+        jurisdiction unseen, and an entry in a jurisdiction's infractionSets would be crimes `enforces` does not
+        list. Both are counted by the builder; neither may appear."""
+        c = self.doc['_meta']['counts']
+        self.assertIsInstance(c['overrides'], dict)
+        for k, n in c['overrides'].items():
+            self.assertIs(type(n), int, k)
+            self.assertGreaterEqual(n, 1, k)
+        self.assertNotIn('isFelony', c['overrides'])
+        self.assertEqual(c['infraction_sets'], 0)
 
     def test_names_are_the_games_english_text(self):
         for k, e in self.inf.items():
@@ -1019,7 +1264,7 @@ class Law(unittest.TestCase):
                 self.assertRegex(k, ENGLISH_RE)
                 self.assertEqual(e['src'], 'game')
                 self.assertIn(e['felony'], (True, False, None))
-                for f in ('fine_x', 'hours'):
+                for f in ('fine_x', 'lifetime'):
                     self.assertTrue(e[f] is None or (type(e[f]) in (int, float) and e[f] >= 0), f)
                 if e['record'] is None:
                     self.assertGreaterEqual(len(e['same_name']), 2)
@@ -1031,35 +1276,74 @@ class Law(unittest.TestCase):
                 self.assertRegex(k, ENGLISH_RE)
                 self.assertEqual(e['src'], 'game')
 
+    def test_the_lifetime_names_no_unit(self):
+        """Ruling U58: the key is the record's own word, `lifetime`, on every entry and every same_name row; no key
+        `hours` anywhere in the table; the lookup says the unit is not named, and nothing calls the figure hours."""
+        def keys(v):
+            if isinstance(v, dict):
+                for k, x in v.items():
+                    yield k
+                    yield from keys(x)
+            elif isinstance(v, list):
+                for x in v:
+                    yield from keys(x)
+        self.assertNotIn('hours', set(keys(self.doc)))
+        for k, e in self.inf.items():
+            with self.subTest(crime=k):
+                self.assertIn('lifetime', e)
+                for r in e.get('same_name') or []:
+                    self.assertEqual(set(r), {'record', 'felony', 'fine_x', 'lifetime'})
+        lk = self.doc['_meta']['lookup']
+        self.assertIn("in a unit neither the records nor the game's text name", lk)
+        self.assertNotIn('read as hours', lk)
+        self.assertIn('{record, felony, fine_x, lifetime}', lk)
+        self.assertIn('by that name the multiplier of an escalated fine', lk)
+        self.assertIn('only counted by field in `_meta.counts.overrides`', lk)
+
     def test_every_enforced_crime_is_in_the_table(self):
         for k, e in self.jur.items():
             with self.subTest(jurisdiction=k):
                 self.assertEqual(e['enforces'], sorted(e['enforces'], key=str.casefold))
+                self.assertEqual(len(e['enforces']), len(set(e['enforces'])))
                 for c in e['enforces']:
                     self.assertIn(c, self.inf)
                 self.assertTrue(e['parent'] is None or e['parent'] in self.jur)
                 self.assertIs(type(e['respects_parent']), bool)
 
     def test_pinned_crimes(self):
-        if (self.doc['_meta']['build'], self.doc['_meta']['change']) != BUILD:
+        if not self.on_build():
             self.skipTest('pinned on build %s' % BUILD[0])
         for k, want in LAW_PINNED.items():
             with self.subTest(crime=k):
                 self.assertEqual(self.inf[k], want)
 
     def test_the_dashboard_reads_it(self):
-        """RefData.infraction (stage FW3) finds a crime by the name a notice prints, a shared name too."""
+        """RefData.infraction (stage FW3) finds a crime by the name a notice prints, a shared name too, and gives
+        `lifetime`, never `hours` (ruling U58)."""
         sys.path.insert(0, str(REF.parent))
         from scdash.refdata import RefData
         ref = RefData(folder=REF, prices=Path(tempfile.gettempdir()) / 'scdash-no-such-prices.json')
-        self.assertEqual(ref.infraction('Homicide'), {'name': 'Homicide', 'felony': True, 'fine_x': None, 'hours': 168})
+        got = ref.infraction('Homicide')
+        self.assertEqual(got, {'name': 'Homicide', 'felony': True, 'fine_x': None, 'lifetime': 168})
+        self.assertNotIn('hours', got)
         self.assertEqual(ref.infraction('Trespassing (First Degree)')['fine_x'], None)
 
 
 class LawGenerator(unittest.TestCase):
     """build_law on invented records: a shared name, an unset flag, a jurisdiction and its parent."""
 
+    @staticmethod
+    def game(recs, labels):
+        return types.SimpleNamespace(
+            dc=types.SimpleNamespace(records=[{'name': n, 'struct': n.split('.')[0]} for n in recs],
+                                     record=lambda r, depth=8: recs[r['name']]),
+            label=lambda key: labels.get(key[1:], '') if key and key.startswith('@') else key)
+
     def test_build_law(self):
+        """`Top` lists its crimes in an order that is not the sorted one, with a repeat (C, B1, A, B2 and the
+        nameless one): `enforces` is exactly ['Assault', 'Homicide', 'Trespassing'] in every process, since
+        build_law gathers the names in a list, not a set (ruling U62); with the sort taken out it would be
+        ['Homicide', 'Trespassing', 'Assault'] every time."""
         br = import_generator()
         P = {'isFelony': 0, 'escalatedPaymentFineMultiplier': 2.0, 'lifetime': 168.0}
         recs = {'InfractionDefinition.A': {'name': '@crime_a', 'defaultParameters': dict(P, isFelony=-1)},
@@ -1069,31 +1353,59 @@ class LawGenerator(unittest.TestCase):
                 'InfractionDefinition.Nameless': {'name': '@no_text', 'defaultParameters': P},
                 'Jurisdiction.Top': {'name': '@jur_top', 'parentJurisdiction': None, 'respectsParentJurisdictionLaws': False,
                                      'infractions': [{'definition': 'InfractionDefinition.C'},
+                                                     {'definition': 'InfractionDefinition.B1'},
                                                      {'definition': 'InfractionDefinition.A'},
+                                                     {'definition': 'InfractionDefinition.B2'},
                                                      {'definition': 'InfractionDefinition.Nameless'}]},
                 'Jurisdiction.Sub': {'name': '@jur_sub', 'parentJurisdiction': 'Jurisdiction.Top',
                                      'respectsParentJurisdictionLaws': True, 'infractions': []}}
         labels = {'crime_a': 'Assault', 'crime_b': 'Trespassing', 'crime_c': 'Homicide', 'jur_top': 'UEE',
                   'jur_sub': 'Example Corp'}
-        game = types.SimpleNamespace(
-            dc=types.SimpleNamespace(records=[{'name': n, 'struct': n.split('.')[0]} for n in recs],
-                                     record=lambda r, depth=8: recs[r['name']]),
-            label=lambda key: labels.get(key[1:], '') if key and key.startswith('@') else key)
-        inf, jur, counts = br.build_law(game)
-        self.assertEqual(inf['Assault'], {'name': 'Assault', 'felony': None, 'fine_x': 2, 'hours': 168, 'record': 'A',
+        inf, jur, counts = br.build_law(self.game(recs, labels))
+        self.assertEqual(inf['Assault'], {'name': 'Assault', 'felony': None, 'fine_x': 2, 'lifetime': 168, 'record': 'A',
                                           'src': 'game'})
-        self.assertEqual(inf['Homicide']['hours'], None)
-        self.assertEqual(inf['Trespassing'], {'name': 'Trespassing', 'felony': False, 'fine_x': None, 'hours': 168,
+        self.assertEqual(inf['Homicide']['lifetime'], None)
+        self.assertEqual(inf['Trespassing'], {'name': 'Trespassing', 'felony': False, 'fine_x': None, 'lifetime': 168,
                                               'record': None, 'src': 'game', 'same_name': [
-                                                  {'record': 'B1', 'felony': False, 'fine_x': 2, 'hours': 168},
-                                                  {'record': 'B2', 'felony': False, 'fine_x': 4, 'hours': 168}]})
-        self.assertEqual(jur['UEE']['enforces'], ['Assault', 'Homicide'])
+                                                  {'record': 'B1', 'felony': False, 'fine_x': 2, 'lifetime': 168},
+                                                  {'record': 'B2', 'felony': False, 'fine_x': 4, 'lifetime': 168}]})
+        self.assertEqual(jur['UEE']['enforces'], ['Assault', 'Homicide', 'Trespassing'])
         self.assertEqual(jur['Example Corp'], {'name': 'Example Corp', 'enforces': [], 'parent': 'UEE',
                                                'respects_parent': True, 'record': 'Sub', 'src': 'game'})
         self.assertEqual((counts['records'], counts['no_name'], counts['same_name'], counts['felony_unset'],
-                          counts['enforced_unnamed']), (5, 1, 1, 1, 1))
+                          counts['enforced_unnamed'], counts['overrides'], counts['infraction_sets']),
+                         (5, 1, 1, 1, 1, {}, 0))
         for v, want in ((-1.0, None), (512.0, 512), (0.5, 0.5), (float('nan'), None), (True, None), (None, None)):
             self.assertEqual(br.law_figure(v), want, v)
+
+    def test_the_overrides_and_the_sets_are_counted(self):
+        """Ruling U59 row 4: an entry that overrides isFelony to 1 and leaves the other fields at -1 (or an empty
+        list) gives {'isFelony': 1}; a set fine multiplier counts by its own name; a jurisdiction with two entries in
+        infractionSets gives infraction_sets 2. The overrides themselves are not kept."""
+        br = import_generator()
+        unset = {'_type': 'InfractionParameters', 'isFelony': -1, 'graceWarnings': [], 'escalatedPaymentFineMultiplier': -1.0,
+                 'lifetime': -1.0, 'felonyMerits': -1}
+        P = {'isFelony': 0, 'escalatedPaymentFineMultiplier': 2.0, 'lifetime': 168.0}
+        recs = {'InfractionDefinition.A': {'name': '@crime_a', 'defaultParameters': P},
+                'Jurisdiction.Felony': {'name': '@jur_f', 'parentJurisdiction': None, 'respectsParentJurisdictionLaws': False,
+                                        'infractions': [{'definition': 'InfractionDefinition.A',
+                                                         'parameterOverrides': dict(unset, isFelony=1)},
+                                                        {'definition': 'InfractionDefinition.A', 'parameterOverrides': unset}],
+                                        'infractionSets': []},
+                'Jurisdiction.Sets': {'name': '@jur_s', 'parentJurisdiction': None, 'respectsParentJurisdictionLaws': False,
+                                      'infractions': [], 'infractionSets': [{'_type': 'x'}, {'_type': 'y'}]}}
+        labels = {'crime_a': 'Assault', 'jur_f': 'Example Prison', 'jur_s': 'Example Corp'}
+        inf, jur, counts = br.build_law(self.game(recs, labels))
+        self.assertEqual(counts['overrides'], {'isFelony': 1})
+        self.assertEqual(counts['infraction_sets'], 2)
+        self.assertEqual(jur['Example Prison']['enforces'], ['Assault'])
+        self.assertNotIn('parameterOverrides', json.dumps(jur))
+        recs['Jurisdiction.Felony']['infractions'][1]['parameterOverrides'] = dict(
+            unset, escalatedPaymentFineMultiplier=64.0, graceWarnings=[{'_type': 'GraceWarning'}])
+        _inf, _jur, counts = br.build_law(self.game(recs, labels))
+        self.assertEqual(counts['overrides'], {'escalatedPaymentFineMultiplier': 1, 'graceWarnings': 1, 'isFelony': 1})
+        self.assertEqual(br.law_overrides({'_type': 'InfractionParameters', 'isFelony': True, 'lifetime': -1}), [],
+                         'a bool is no number set')
 
 
 # ====================================================================== contract kinds

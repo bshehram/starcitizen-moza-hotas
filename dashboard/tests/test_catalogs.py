@@ -148,7 +148,7 @@ PAY = {"_meta": {"source": "SCMDB", "fetched": "2026-12-05", "build": "4.10.201.
                  "join": "internal name"},
        "pay": {"Guild_Bounty_Easy_01": 15000, "Guild_Bounty_Hard_01": 45000, "Guild_Bounty_Medium_01": 1}}
 LAW = {"_meta": {"build": "x"}, "infractions": {"Assault": {"name": "Assault", "felony": False, "fine_x": 1.5,
-                                                            "hours": 1}},
+                                                            "lifetime": 1}},
        "jurisdictions": {"Example": ["Assault"]}}
 
 
@@ -451,7 +451,7 @@ class PayAndLaw(TablesCase):
 
     def test_infraction(self):
         ref = self.ref(law=LAW)
-        self.assertEqual(ref.infraction("ASSAULT"), {"name": "Assault", "felony": False, "fine_x": 1.5, "hours": 1})
+        self.assertEqual(ref.infraction("ASSAULT"), {"name": "Assault", "felony": False, "fine_x": 1.5, "lifetime": 1})
         self.assertIsNone(ref.infraction("Trespass"))
         self.assertIsNone(self.ref().infraction("Assault"), "no law.json")
 

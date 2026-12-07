@@ -1701,18 +1701,19 @@ class RefData:
         return t
 
     def infraction(self, name):
-        """{"name", "felony", "fine_x", "hours"} of a crime from law.json, by the name the log's notice
+        """{"name", "felony", "fine_x", "lifetime"} of a crime from law.json, by the name the log's notice
         prints (compared through `names.norm()`), or None. `felony` is True, False or None; `fine_x`
-        and `hours` numbers or None; `name` the entry's own, else its key."""
+        and `lifetime` numbers or None (`lifetime` the record's own figure, in a unit neither the
+        records nor the game's text name); `name` the entry's own, else its key."""
         t = self._law_table()
         if not isinstance(name, str) or not name or len(name) > MAX_LOOKUP:
             return None
         k = name if name in t["rows"] else t["norm"].get(norm(name))
         if k is None:
             return None
-        _, own, felony, fine_x, hours = t["rows"][k]
+        _, own, felony, fine_x, lifetime = t["rows"][k]
         return {"name": own if _text_ok(own) else k, "felony": felony if isinstance(felony, bool) else None,
-                "fine_x": _figure_or_none(fine_x), "hours": _figure_or_none(hours)}
+                "fine_x": _figure_or_none(fine_x), "lifetime": _figure_or_none(lifetime)}
 
     # -- the goods catalog's reading of the price table (UPDATES §5.4, stage FW3) ---------------
 
@@ -2022,9 +2023,9 @@ def _pay_hook(d):
 
 
 def _law_hook(d):
-    """law.json: an infraction as ("L", name, felony, fine_x, hours)."""
+    """law.json: an infraction as ("L", name, felony, fine_x, lifetime)."""
     if "felony" in d or "fine_x" in d:
-        return ("L", d.get("name"), d.get("felony"), d.get("fine_x"), d.get("hours"))
+        return ("L", d.get("name"), d.get("felony"), d.get("fine_x"), d.get("lifetime"))
     return d
 
 
