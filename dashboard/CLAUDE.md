@@ -257,8 +257,29 @@ notes each came from.
   damaged file's rename): none was measured. A change in flight at the moment of a stop is saved,
   but its client may see a dropped connection (read in the code, not seen).
 - Documented limits of the name hiding: an overlapping pair of names still reads "another
-  player-Jones"; duplicate keys in `plan.json` are not counted; in a contract against a player,
-  every objective outside the known tables is withheld (it fails closed, by design).
+  player-Jones" (in a text with no gap character; in one with a gap character overlapping names
+  are hidden together, T391); duplicate keys in `plan.json` are not counted; in a contract against
+  a player, every objective outside the known tables is withheld (it fails closed, by design); a
+  name glued to a word with no character between them is not a whole word and shows
+  ("EscortBob_Pilot"). And, stated with T391 (none changes what the user sees today):
+  - **L2, a text already cleaned when the name is learned.** `unmapped.json` keeps cleaned contract
+    titles and scrubs them again at every write, and the summaries on disk (with the ledger made
+    from them) were cleaned in an earlier session. If a dropped character stood beside a name the
+    scrubber did not know yet, the kept text has the name glued to its neighbor, and the later
+    scrub does not find it. Leaving a U+200B where dropped characters sat between two word
+    characters would close it, but would make the published text differ from `clean_text` of the
+    text, and change a title's `contract_key`; not done (the Architect's call in T391, for the lead
+    to confirm).
+  - **L3, a character that shows as nothing and is not in `words.INVISIBLE_CHARS`.** The list is
+    fixed (Unicode 15.0's default-ignorable code points less what `clean_text` drops). If
+    `clean_text` is ever changed to drop more, `test_scrub_gaps.TheGapSet` makes it a gap character
+    or fails. `catalog.cut` still takes out only the five zero-width ones.
+  - **L4, the search's bound.** With seen names of more than 32 different lengths (a crafted flood
+    of names) and a text of more than 200 characters that holds a gap character and is dense with
+    places where a name may start and end (`. . . .`, or gap characters all through), the text from
+    where the bound is reached reads "another player". It hides more, never less; in a held text
+    the replaced tail does not come back.
+  - **L5, dict keys** are cleaned and not matched, as before.
 - `timeline`, the local console tool, still prints shard names, by decision.
 - Left by 6b-B's review (BUILD-HISTORY, "The work queue, in order", item 9; read from the code on
   2026-12-02, not run): a misspelled top-level key such as `"Telemetry"` in `config.json` is only an
@@ -676,7 +697,12 @@ runs on the replay's clock.
   - `.take_lines()` gives the feed lines new or changed since the last call, each once, scrubbed
     as `to_dict(private=False)` scrubs (other players' names read "another player", the
     handle "you"), as copies. About 13 µs a line with 1,000 names held, 40 µs after a
-    forgetting pass (the builder's measurement, 2026-11-28). Lines of a session that ended in
+    forgetting pass (the builder's measurement, 2026-11-28). The scrub alone, 1,000 names held
+    (T391's `checks/timing.py`, best of three runs each, 2026-12-06, the game possibly running):
+    a plain line 7.4 µs (7.0 before T391), after a forgetting pass 19.2 µs (18.7); a line with a
+    gap character, searched in code since T391, 26 µs with a BEL (7.6 before, when it could leak),
+    30 µs with a zero-width character beside a name (7.9), 42 µs with a BEL after a forgetting
+    pass (19.5); a crafted 10,000-character text at most 42 ms (5.9 ms before). Lines of a session that ended in
     the same file are scrubbed with that session's names before its state is replaced. The
     service uses the call only as a signal that something changed; the page's feed comes from
     `State.to_dict(private=False)`.
@@ -694,7 +720,23 @@ runs on the replay's clock.
     `rev`; the page replaces the line it has.
 - `State.to_dict(private=False)`: the state as JSON, with every other player's name the session
   has seen replaced by "another player" in every text (contract titles included). The user's own
-  handle is replaced by "you" the same way. `private=True`
+  handle is replaced by "you" the same way. **In a text that holds a gap character** (T391:
+  `words.GAP`, a character `clean_text` drops or one a page shows as nothing and `clean_text`
+  keeps, `words.INVISIBLE_CHARS`, Unicode's default-ignorable code points; 6,284 in all), every run
+  of them is read both ways, as nothing (the characters on its two sides touch) and as the edge of
+  the text, and every seen name (a known one, a forgotten one, the handle) that is a whole word in
+  either reading is hidden in whole. Put without readings: in the text without its gap characters,
+  a seen name is hidden when each of its sides is the edge of the text, a character that is not a
+  word character (`[A-Za-z0-9_]`), or a place where gap characters sat. Seen names that overlap
+  are hidden together, as one "another player"; "you" only for the handle overlapping no other
+  name. Nothing else is replaced, and outside the replaced spans the text is exactly `clean_text` of
+  it (a kept invisible character stays in its place, beside a replaced name too). Names and the
+  handle are held without gap characters (`state.norm_name`). The search is in code
+  (`state._gap_replace`), compiles nothing, and is bounded: max(32 lookups a character + 256,
+  20,000) a text, reached only with seen names of more than 32 different lengths and a dense text
+  of more than 200 characters; past it the rest of the text is replaced (fails closed). A text with
+  no gap character takes the names pattern exactly as before. Tests: `tests/test_scrub_gaps.py`;
+  what this does not reach: *Known limits*, "Documented limits of the name hiding". `private=True`
   keeps them and adds `me` (handle, player id), for memory only. `build_summary` scrubs the same
   way. Either way, and in everything `timeline` and `status` print or dump, no text carries a C0 or C1
   control character or a bidi control (U+202A-202E, U+2066-2069, U+200E/200F/061C):

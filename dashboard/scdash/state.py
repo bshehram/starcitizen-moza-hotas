@@ -47,6 +47,7 @@ from . import config
 from . import law
 from . import refdata
 from .names import LocationNames, marker_vehicle, norm
+from .words import GAP, GAP_CHARS, spaces
 from .words import clean_all, clean_text, compatible, duration, fit, iso, money, scu, ship_class
 
 ALERT, MAJOR, MINOR = "alert", "major", "minor"
@@ -123,7 +124,8 @@ YOU = "you"                                         # the user's own handle, in 
 MAX_OTHERS = 1000          # other players' names remembered at once (a real session meets dozens)
 MAX_NAME = 100             # a capture longer than this is not a handle
 NOT_REDACTED = {"names", "ref", "me", "_others", "_others_re", "_forgotten_rx", "_forgot_order",
-                "_forgot_sorted", "_kept_lower", "forget_hook", "_forgot_counts", "_kept_counts"}
+                "_forgot_sorted", "_kept_lower", "forget_hook", "_forgot_counts", "_kept_counts",
+                "_forgot_lens"}
 # Forgotten names still hidden in output, as 8-byte hashes (Python's own string hash: the table
 # lives in this process only): 50,000 cost 0.8 MB with the sorted copy. Past that the oldest go.
 MAX_FORGOTTEN = 50000
@@ -137,6 +139,17 @@ HIDE_BUDGET = 8
 # the old run, word parts joined by single hyphens, could not match those).
 _RUN_RE = re.compile("[%s]+" % law.HANDLE_CHARS)
 _PUNCT = ".,;:!?()[]{}\"'"
+# The search in a text that holds a gap character (`words.GAP`; `_gap_replace`, T391): a text may
+# have GAP_BUDGET lookups a character of the text without its gap characters, plus 256, and never
+# fewer than GAP_FLOOR. A start makes at most one lookup for each length a seen name has, so no
+# text reaches the bound while the names held have 32 different lengths or fewer, and no text of
+# 200 characters or fewer reaches it at all (99 lengths at most: 3 to MAX_NAME, and a longer
+# handle's). Past it the rest of the text is replaced whole (fails closed).
+GAP_BUDGET = 32
+GAP_FLOOR = 20000
+_GAP_RUN = re.compile("[%s]+" % GAP_CHARS)
+_WORD = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_")   # the pattern's edge class
+_BOUND = object()                                   # the tag of the span past the bound
 
 
 def _fold(ch):
@@ -167,13 +180,121 @@ def _parts(name):
     return name.count("-") + 1
 
 
-class _Redactor:
-    """A pattern with its own replacement, where `redact` expects a pattern."""
+def norm_name(name):
+    """A name as the scrubber holds it (T391): cleaned (`words.clean_text`), every gap character
+    (`words.GAP`) taken out, trimmed. A name learned with U+200B inside, or wrapped in U+FEFF, is
+    held without it, so the search finds it whether a text writes the character or not."""
+    n = clean_text(name or "")
+    if GAP.search(n) is not None:
+        n = GAP.sub("", n)
+    return n.strip()
 
-    def __init__(self, rx, fn):
-        self.rx, self.fn = rx, fn
+
+def _gap_replace(text, find, word, lens):
+    """`text`, which holds a gap character (`words.GAP`), with every seen name in it replaced, each
+    run of gap characters read both ways: as nothing, and as the edge of the text (T391).
+
+    `j` is the text without its gap characters, `at[i]` the place in the text of `j[i]`, and `cuts`
+    the places in `j` where a run of them sat. A span of `j` may start at 0, after a character that
+    is not a word character (`[A-Za-z0-9_]`, the names pattern's edges) or at a cut, and may end at
+    the end, before such a character or at a cut. From every start, in order and none skipped (a
+    start inside a span already found is tried too: that finds the second of two overlapping
+    names), every length in `lens` (the lengths the seen names have) whose end is a place to end
+    gives a candidate, and `find(j, a, b)` says what `j[a:b]` is, or None. Finds that share a
+    character are one group, replaced as one span from its first start to its last end; finds
+    that only touch are two groups. `word(tags)` gives a group's replacement from its finds' tags,
+    or None to leave the group as the text has it. A replaced span runs from its first character
+    in the text to its last, with the gap characters between; those at its two sides stay outside.
+    Everything else is copied as it is: the caller cleans.
+
+    Bounded: only a candidate counts, at most max(GAP_BUDGET * len(j) + 256, GAP_FLOOR) of them.
+    Past that, everything from the current start to the end is one more span, and its group is
+    replaced with "another player" (fails closed: hidden, never left)."""
+    parts, at, cuts, pos = [], [], set(), 0
+    for g in _GAP_RUN.finditer(text):
+        a, b = g.span()
+        parts.append(text[pos:a])
+        at.extend(range(pos, a))
+        cuts.add(len(at))
+        pos = b
+    parts.append(text[pos:])
+    at.extend(range(pos, len(text)))
+    j = "".join(parts)
+    n = len(j)
+    sizes = sorted({size for size in lens if 0 < size <= n})
+    if not sizes:
+        return text
+    wordch = [c in _WORD for c in j]
+    isend = [False] + [b == n or not wordch[b] or b in cuts for b in range(1, n + 1)]
+    spans, budget = [], max(GAP_BUDGET * n + 256, GAP_FLOOR)
+    for a in range(n):
+        if a and wordch[a - 1] and a not in cuts:
+            continue                                # no edge before it: no name starts here
+        for size in sizes:
+            b = a + size
+            if b > n:
+                break                               # ascending: every later length is longer
+            if not isend[b]:
+                continue                            # no edge after it: no candidate, not counted
+            budget -= 1
+            if budget < 0:                          # the rest of the text is replaced whole
+                spans.append((a, n, _BOUND))
+                break
+            tag = find(j, a, b)
+            if tag is not None:
+                spans.append((a, b, tag))
+        if budget < 0:
+            break
+    if not spans:
+        return text
+    spans.sort(key=lambda x: (x[0], x[1]))
+    out, rp, i = [], 0, 0
+    while i < len(spans):
+        a, b, tag = spans[i]
+        tags = [tag]
+        i += 1
+        while i < len(spans) and spans[i][0] < b:   # shares a character: the same group
+            b = max(b, spans[i][1])
+            tags.append(spans[i][2])
+            i += 1
+        w = OTHER_PLAYER if _BOUND in tags else word(tags)
+        if w is None:
+            continue
+        out.append(text[rp:at[a]])
+        out.append(w)
+        rp = at[b - 1] + 1
+    out.append(text[rp:])
+    return "".join(out)
+
+
+def _held_gap(gone, keep):
+    """The held-text redaction for a text with a gap character (T391): `gone`, the names being
+    forgotten, and `keep`, the names still known and the handle, as keys (`_key`). A group of finds
+    with a name of `gone` in it is replaced whole with "another player", a kept name overlapping it
+    included (neither is cut); a group of kept names only is left exactly as the text has it. A key
+    in both counts as kept, as the plain pattern's `swap` has it. Nothing is cleaned here."""
+    gone = gone - keep
+    lens = sorted({len(k) for k in gone} | {len(k) for k in keep})
+
+    def find(j, a, b):
+        k = _key(j[a:b])
+        return "keep" if k in keep else "gone" if k in gone else None
+
+    def word(tags):
+        return None if all(t == "keep" for t in tags) else OTHER_PLAYER
+    return lambda text: _gap_replace(text, find, word, lens)
+
+
+class _Redactor:
+    """A pattern with its own replacement, where `redact` expects a pattern. With `gap`, a text that
+    holds a gap character goes to it instead (`_held_gap`, T391)."""
+
+    def __init__(self, rx, fn, gap=None):
+        self.rx, self.fn, self.gap = rx, fn, gap
 
     def sub(self, _repl, text):
+        if self.gap is not None and GAP.search(text) is not None:
+            return self.gap(text)
         return self.rx.sub(self.fn, text)
 
 
@@ -272,6 +393,7 @@ class State:
         self._forgot_order = array("q")                       # hashes of forgotten names, oldest first
         self._forgot_sorted = array("q")                      # the same, sorted for lookups
         self._forgot_counts = set()                           # "-" parts counts of forgotten names
+        self._forgot_lens = set()                             # lengths of forgotten names (T391)
         self._kept_lower = None                               # the names known, lower case (scrub)
         self._kept_counts = ()                                # the same of the names known
         self._pending_world = None
@@ -470,7 +592,7 @@ class State:
     def _mine(self, name):
         """Is this name the user's? Before the login line (a log fragment) any name counts."""
         h = self.me["handle"]
-        n = clean_text(name or "").strip()
+        n = norm_name(name)
         mine = h is None or n.lower() == h.lower()
         if not mine:
             self._other(n)
@@ -479,10 +601,11 @@ class State:
     def _other(self, name):
         """Remember another player's name, privately, so no text of ours ever shows it.
 
-        The name is kept as the scrubber will meet it: cleaned the way every text is cleaned
-        before it is scrubbed (a name with U+202E inside matched no cleaned text, and leaked:
-        stage 3 review). The set is bounded (MAX_OTHERS) and fails closed: see `_forget`."""
-        name = clean_text(name or "").strip()
+        The name is kept as the scrubber holds every name (`norm_name`): cleaned the way every
+        text is cleaned (a name with U+202E inside matched no cleaned text, and leaked: stage 3
+        review), and without its gap characters, which the scrubber reads both ways in a text
+        (T391). The set is bounded (MAX_OTHERS) and fails closed: see `_forget`."""
+        name = norm_name(name)
         if not name or name.lower() in NOT_A_NAME or not 3 <= len(name) <= MAX_NAME:
             return
         h = self.me["handle"]
@@ -516,7 +639,7 @@ class State:
         if rx is not None:
             def swap(m, keep=keep):
                 return m.group(0) if _key(m.group(0)) in keep else OTHER_PLAYER
-            fn = _Redactor(rx, swap)
+            fn = _Redactor(rx, swap, _held_gap({_key(n) for n in gone}, keep))
             for key, value in self.__dict__.items():
                 if key not in NOT_REDACTED:
                     redact(fn, value)
@@ -531,6 +654,7 @@ class State:
             del order[:len(order) - MAX_FORGOTTEN]
         self._forgot_sorted = array("q", sorted(order))
         self._forgot_counts.update(_parts(n) for n in names)  # at most MAX_NAME + 1 values
+        self._forgot_lens.update(len(n) for n in names)       # 3 to MAX_NAME: the search's lengths
         if self.forget_hook is not None:
             self.forget_hook(list(names))
 
@@ -555,7 +679,7 @@ class State:
 
         def swap(m, keep=keep):
             return m.group(0) if _key(m.group(0)) in keep else OTHER_PLAYER
-        return redact(_Redactor(rx, swap), obj)
+        return redact(_Redactor(rx, swap, _held_gap({_key(n) for n in names}, keep)), obj)
 
     def _hide_forgotten(self, text, kept, counts):
         """A forgotten name met later in a text that teaches nothing (a contract title naming a
@@ -636,7 +760,16 @@ class State:
         """`obj` (JSON-like) with every other player's name seen in this session replaced by
         "another player", and the user's own handle by "you", in every text, whatever it is and
         wherever it came from. Control and bidi characters are taken out of every text too
-        (`words.clean_text`), so nothing the log says can steer a screen or a console."""
+        (`words.clean_text`), so nothing the log says can steer a screen or a console.
+
+        A text that holds a gap character (`words.GAP`: one `clean_text` drops, or one a page shows
+        as nothing) is searched in code (`_gap_replace`, T391): each run of them is read both as
+        nothing and as the edge of the text, every seen name (known, the handle, forgotten) that is
+        a whole word in some reading is replaced, and names that overlap are replaced together as
+        one "another player"; "you" only for the handle overlapping no other name. Then it is
+        cleaned. The search compiles nothing: a gap text pays only the names pattern's rebuild
+        after a newly learned name, once a call, as a plain text does. A text with none takes the
+        names pattern as before."""
         handle = self.me["handle"]
         if not self._others and not handle and not self._forgot_sorted:
             return clean_all(obj)
@@ -660,9 +793,42 @@ class State:
         def name_for(m):
             return YOU if m.group(0).lower() == mine else OTHER_PLAYER
 
+        searched = []                               # T391: made at the first text with a gap character
+
+        def gap_search():
+            keys = {_key(n) for n in self._others}
+            me = _key(handle) if handle else None
+            lens = {len(k) for k in keys} | ({len(me)} if me else set())
+            table = self._forgot_sorted
+            size = len(table)
+            forgot = self._forgot_lens if size else set()
+
+            def find(j, a, b):
+                n = b - a
+                if n in lens:
+                    k = _key(j[a:b])
+                    if k == me:
+                        return "me"
+                    if k in keys:
+                        return "other"
+                if n in forgot and n >= 3:          # forgotten: by the hash of its lower case, as
+                    h = hash(j[a:b].lower())        # _hide_forgotten looks it up
+                    i = bisect_left(table, h)
+                    if i < size and table[i] == h:
+                        return "other"
+                return None
+            searched.append((find, sorted(lens | forgot)))
+            return searched[0]
+
+        def gap_word(tags):
+            return YOU if tags == ["me"] else OTHER_PLAYER
+
         def walk(x):
             if isinstance(x, str):
-                s = clean_text(x)
+                s = spaces(x)
+                if GAP.search(s) is not None:       # a gap character: every reading (T391)
+                    find, lens = searched[0] if searched else gap_search()
+                    return clean_text(_gap_replace(s, find, gap_word, lens))
                 if hide:                            # first: it leaves known names whole
                     s = hide(s)
                 return rx.sub(name_for, s) if rx is not None else s
@@ -815,7 +981,7 @@ class State:
                                       "(%s)%s" % (_all_of(labels), places, worked)}
 
     def _on_login(self, ev):
-        handle = clean_text(ev.handle).strip()      # as the scrubber meets it in cleaned text
+        handle = norm_name(ev.handle)               # as the scrubber holds every name (T391)
         self.me["handle"] = handle
         self._others.pop(handle, None)
         self._others_re = None                      # the scrubber now knows the handle too

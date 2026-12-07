@@ -61,8 +61,12 @@ class TableError(ValueError):
 
 # The zero-width characters (U+200B-200D, the word joiner U+2060, the byte-order mark U+FEFF): they
 # show as nothing, so a place key of only them would word a bare "at" (review T379 N3). Taken out
-# here, where places and keys are worded, not in `words.clean_text`, where they keep a player's
-# name apart from the word beside it for the scrubber (review T387 F1).
+# here, where places and keys are worded, not in `words.clean_text`, which keeps every character a
+# page shows as nothing (`words.INVISIBLE_CHARS`, these five among them) so that a player's name
+# stays apart from the word beside it (review T387 F1); the name scrubber reads all of them as gap
+# characters (`words.GAP`, T391). The class is `words.ZERO_WIDTH_CHARS`, and a test holds the two
+# equal (dashboard/tests/test_scrub_gaps.py). Only these five are taken out here: a place or key made
+# of the other invisible characters still words as nothing (a stated limit, T391 L3).
 _ZERO_WIDTH = re.compile("[\u200b-\u200d\u2060\ufeff]")
 
 

@@ -7,20 +7,37 @@ import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
 
-# Characters a text from the log must not carry onto a screen or a console: the C0 and C1 control
-# characters (ESC sequences, a bell, a NUL) and the bidirectional controls, which can reverse the
-# order of the dashboard's own words after them (U+202A-202E, U+2066-2069, and the marks
-# U+200E/U+200F/U+061C), and lone surrogates (U+D800 to U+DFFF: a JSON file can hold one as
-# an escape, and it makes every UTF-8 encode raise; stage 3 review, round 3). Tabs and line
-# breaks, U+2028/U+2029 (the line and paragraph separators) among them, become a space (review
-# T379 N3, T387); the rest are dropped. The zero-width characters (U+200B-200D, U+2060, U+FEFF)
-# stay: taken out here they would glue another player's name to the word beside it, and the
-# scrubber, which finds whole words, would miss it (review T387 F1). Where places and keys are
-# worded, `catalog.cut` takes them out. Combining marks stay: an accent written as one is part of
-# a letter.
-_UNSAFE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069"
-                     "\ud800-\udfff]")
+# Characters a text from the log must not carry onto a screen or a console (`UNSAFE_CHARS`, which
+# `clean_text` drops): the C0 and C1 control characters (ESC sequences, a bell, a NUL) and the
+# bidirectional controls, which can reverse the order of the dashboard's own words after them
+# (U+202A-202E, U+2066-2069, and the marks U+200E/U+200F/U+061C), and lone surrogates (U+D800 to
+# U+DFFF: a JSON file can hold one as an escape, and it makes every UTF-8 encode raise; stage 3
+# review, round 3). Tabs and line breaks, U+2028/U+2029 (the line and paragraph separators) among
+# them, become a space (review T379 N3, T387); the rest are dropped. Combining marks stay: an
+# accent written as one is part of a letter.
+#
+# The characters a page shows as nothing stay (`INVISIBLE_CHARS`): Unicode's default-ignorable code
+# points that `clean_text` does not drop, as a fixed list of ours (4,162 code points; checked against
+# Unicode 15.0's DerivedCoreProperties.txt, T391), the five zero-width ones (`ZERO_WIDTH_CHARS`:
+# U+200B-200D, U+2060, U+FEFF) among them. Taken out here they would glue another player's name to
+# the word beside it, and the scrubber, which finds whole words, would miss it (review T387 F1).
+# Where places and keys are worded, `catalog.cut` takes out the five.
+#
+# Both sets together (`GAP_CHARS`, `GAP`) are the name scrubber's gap characters (T391): in a text
+# that holds one, `state.State.scrub` reads every run of them both as nothing and as the edge of the
+# text, so a dropped character cannot glue a name to the word beside it and an invisible one cannot
+# split a name. Everything `clean_text` drops must be a gap character; a test asks `clean_text`
+# about every code point (dashboard/tests/test_scrub_gaps.py).
+UNSAFE_CHARS = ("\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069"
+                "\ud800-\udfff")
+ZERO_WIDTH_CHARS = "\u200b-\u200d\u2060\ufeff"
+INVISIBLE_CHARS = ("\u00ad\u034f\u115f-\u1160\u17b4-\u17b5\u180b-\u180f\u200b-\u200d\u2060-\u2065\u206a-\u206f"
+                   "\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufff8"
+                   "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff")
+GAP_CHARS = UNSAFE_CHARS + INVISIBLE_CHARS
+_UNSAFE = re.compile("[%s]" % UNSAFE_CHARS)
 _SPACES = re.compile("[\t\n\r\u2028\u2029]")
+GAP = re.compile("[%s]" % GAP_CHARS)
 
 
 def clean_text(s):
@@ -31,6 +48,13 @@ def clean_text(s):
     if _UNSAFE.search(s) is None and _SPACES.search(s) is None:
         return s
     return _UNSAFE.sub("", _SPACES.sub(" ", s))
+
+
+def spaces(s):
+    """`s` with tabs and line breaks as a space (`_SPACES`): the first half of `clean_text`. The
+    name scrubber does it before it looks for a gap character (`state.State.scrub`, T391), so a
+    text with none costs the same two searches as `clean_text`."""
+    return _SPACES.sub(" ", s) if _SPACES.search(s) is not None else s
 
 
 def clean_all(obj):
