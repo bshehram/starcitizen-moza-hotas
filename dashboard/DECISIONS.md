@@ -32,9 +32,9 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 
 1. [Scope and platform](#1-scope-and-platform): SP-1 to SP-6
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
-3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-11
-4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-20
-5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-15
+3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
+4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-31
+5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-18
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-10
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-7
@@ -250,6 +250,19 @@ text is contradictory (DP-6's reason) and that no stage built the fetch yet. *Tu
 until the log prints the pay (review T301's and the lead's recommendation). *Source:*
 [`UPDATES.md`][updates] §11 Q6, §5.3.9.
 
+**DP-12. The catalog and the views read one index of the ore table (Dec 5).** `RefData` keeps one
+index of the slim ore table; the catalog, the pick checks and the Mining cards all read it, and the
+catalog opens no file, so the ore table and the cards cannot show two figures for one thing. An ore
+listed twice at one spot counts with the larger share. The catalog is built once per service run, as
+the tables are read. *Who:* Claude's design (plan T277 round 5b, from what stage P2's build found), open to
+change. *Turned down:* the catalog reading `ores.json` itself (P2 as first built); a catalog rebuilt
+when a file changes under a running service (the table and the cards could then disagree). *Source:*
+[`CLAUDE.md`][claude], "The dashboard without a game plan".
+
+**DP-13. Prices only through `RefData`'s lookups, each dated by its own row (Dec 5).** No view reads
+the price table any other way, and every price shown carries the date of the row it came from.
+*Who:* Claude's design (plan T277 round 5c, from what stage P3's build found), open to change.
+
 ## 4. Views and what they show
 
 **VW-1. Views switch by themselves.** A table of rules picks the view, the first that fits winning:
@@ -369,7 +382,8 @@ ship band and the balance" and "The page (stage 3)".
 
 The seven entries below (VW-11 to VW-17) are answers to the plan in [`UPDATES.md`][updates], put to
 the user by the lead through AskUserQuestion on Dec 5, between about 6:00 and 6:45 AM, each with its
-recommendation. None is built yet.
+recommendation. None was built when they were answered; VW-13's `bought` rule has been built since (UPDATES
+stage FW6).
 
 **VW-11. The Contracts screen comes up by itself while the log has not shown which contract is
 worked (Dec 5).** With contracts of different kinds held and none pinned, the planned contract
@@ -439,6 +453,87 @@ and how hard it is alone, or "Not soloable" in its place; always whole, and the 
 room is short. *Who:* the user, Dec 6, about 5:23 PM, as recommended. *Turned down:* the whole brief cut
 to one line (often cut mid-phrase at about 1,000 px). *Source:* [`UPDATES.md`][updates] §6.
 
+The eleven entries below (VW-21 to VW-31) are the dashboard without a game plan (plan T277, in
+git-ignored notes), built in its stages P1 to P5 from Dec 5 to Dec 7 ([`CLAUDE.md`][claude], "The
+dashboard without a game plan"). VW-21 to VW-25 are the user's answers to the plan's questions, put
+by the lead through AskUserQuestion on Dec 4: Q1 to Q5 at about 6:20 PM, Q6 and Q7 (from the plan's
+review T280) at about 7:40 PM. VW-26 to VW-31, with DP-12, DP-13 and PG-16 to PG-18, are the plan's
+own choices that shape what the user sees: the Architect's, never put to the user, open to change,
+except VW-30's words "No sell list here", which are the user's.
+
+**VW-21. With a plan run current, picked ores sit behind a switch (Dec 4).** When the plan's current
+run (or its current objective) gives targets and ores are also picked, Mining shows the plan's
+targets, and a switch over the cards shows the picks instead. The choice is kept with the plan's key,
+so a new run starts on the plan again. *Who:* the user, Dec 4 (Q1, the recommendation). *Turned
+down:* the plan first with the picks added; the picks always winning. *Source:* [`CLAUDE.md`][claude],
+"The dashboard without a game plan".
+
+**VW-22. A picked ore may carry a lowest quality (Dec 4).** Optional, per ore: Any, 600, 700, 800,
+900 or 950. *Who:* the user, Dec 4: a lowest quality (Q2, the recommendation), and 950 among the
+choices (Q6, from review T280, the recommendation). *Turned down:* no lowest quality; 400 as a choice
+(a floor nobody keeps).
+
+**VW-23. With a place known and nothing picked, its rarest ores come first (Dec 4).** Mining's large
+cards go to the place's ores by tier, the rarest first, and by name within a tier. *Who:* the user, Dec
+4 (Q3, the recommendation); the order within a tier is the plan's (round 4). *Turned down:* the most
+common first (the order before); no cards until something is picked.
+
+**VW-24. Four options beyond the request (Dec 4).** O1, a place suggested from the last session
+("Last seen", one click, never assumed); O2, the best price and the best refinery in the system on
+Mining's cards; O3, rules that bring up Refinery and Selling with no plan (VW-25, VW-28); O4, what an
+ore crafts, from the game's blueprint records (`reference/crafting.json`). *Who:* the user, Dec 4 (Q5):
+O1 and O2 as recommended, O3 and O4 against the recommendation, which was "not now". *Turned down:*
+O5, a reading typed in with the ore named (the readings list answers it by eye, and typing needs the
+keyboard and the dashboard's window in front of the game). "The ore of the last scan" could not be
+offered: the log carries no scan result and the telemetry stream no scanner reading.
+
+**VW-25. Selling and Refinery come up by themselves only with no plan run current (Dec 4).** *Who:*
+the user, Dec 4 (Q7, from review T280, the recommendation). *Turned down:* the two rules while a run
+is current too.
+
+**VW-26. At most six picked ores (Dec 4).** One list for every view, not one per view. *Who:* Claude's
+design (the plan's Architect; Q4 was not asked); the design then fitted six as half cards (PG-10).
+*Turned down:* picks per view (three lists to keep in step by hand for one intent).
+
+**VW-27. An arrival is a landing made in play (Dec 5).** A docked location is the stay's arrival only
+when a landing in play reached it. A log-in at a station, a return from the menu and a respawn are
+none, and since Dec 6 neither is a landing a respawn came after, nor one reached by an id changed straight
+from a landing that was not made in play (rounds 5d and 5e; a straight change from one made in
+play keeps that landing's standing). The place picked by hand goes at an arrival elsewhere, and
+Refinery comes up by itself only after one, so neither moves at a log-in. *Who:* Claude's design (plan
+round 4, from review T293 of stage P1), open to change. *Turned down:* the first docked location of a
+stay (the game writes one at every log-in and re-join); telling a log-in from a landing by when the
+place is named (the naming line can come a minute into play).
+
+**VW-28. The two rules' limits: 15 minutes after a sale, 20 after an arrival (Dec 4 to 6).** Selling
+stays up for 15 minutes after a sale logged at the place, and only in the stay the sale was made in,
+so not after a jump and back, the menu or a respawn. Refinery stays up for 20 minutes after the stay's
+arrival at a station with a refinery, with mining earlier in the session or an order the log saw
+complete there at any time in the session, and since Dec 6 only once a pilot seat was left after the
+arrival: a flight through a gateway never brings it up, and at a real stop it comes up as the seat is
+left (in the logs this moved 2 of 19 showings, by 127 s and 227 s, both while still flying in). Both
+count in the log's event time, so a replay chooses the same views, and their `why` times are in the
+build's zone. *Who:* Claude's design (the plan's rounds 2, 5a and 5f), open to change; the plan records
+that the user is to be told of round 5f as information, and no record shows it was. *Turned down:* context keys of their own for the two rules (a hand
+pick would be dropped at a sale and again when the time ran out); Selling because a terminal here buys
+a picked ore (picks last for days, so it would fire at every such station).
+
+**VW-29. One rule names a view's spot (Dec 5).** Mining and Salvage look things up by the effective
+place (the plan leg's spot, the place picked by hand, the log's place, a spot that lists it, its
+body) and name it by one rule: a pick is always named, a body only when it changes what the view
+shows. A last place that gives no spot gives no suggestion, never an earlier spot. *Who:* Claude's
+design (rounds 5a and 5c), open to change.
+
+**VW-30. Selling with picks and no plan (Dec 5 and Dec 7).** Its rows come from the picks or the
+place, each with this place's price and the best price elsewhere (with no place known, the best price
+alone), and one line, `prices_note`, says when there is no price table. With nothing to list and no plan loaded it reads
+"No sell list here", with only that note under it. *Who:* Claude's design (round 5c), open to change;
+the words "No sell list here", the user, Dec 7, asked from the review of stage P5.
+
+**VW-31. Mining's "Rocks here" and "Refinery best" (Dec 5).** "Rocks here" names the place's rocks in
+Mining's order (VW-23), six names and a count of the rest; "Refinery best: " leads the three best
+bonuses. *Who:* Claude's design (round 5c), open to change.
+
 ## 5. The page and its look
 
 **PG-1. "Good and modern": direction B, "Avionics".** Three directions were mocked up as real HTML
@@ -498,7 +593,7 @@ The three entries below (PG-10 to PG-12) are the user's choices of the Designer'
 dashboard without a game plan (plan T277: up to six picked ores, each with a lowest quality, and a
 picked place), made from the design's sheets (portrait 1080x1920 with the terminal's band on, in a
 seat) after its confirming review T305, and answered through AskUserQuestion by about 7:24 AM on
-Dec 5. Each was the Designer's recommendation. None is built yet (T277's stages P4 to P6). *Source*
+Dec 5. Each was the Designer's recommendation. All three are built (T277's stages P4a and P4b, Dec 6). *Source*
 for all three: the filed design, [`design/picks/PICKS.md`](design/picks/PICKS.md), with its captures in
 `design/picks/captures/`.
 
@@ -564,6 +659,23 @@ beside the name in portrait; names starting at 5xl (168 / 136 px). *Source:* `.c
 Combat's ship name follows the same rule in smaller steps, down to 21 px (24 in portrait with the
 terminal off), then a third line, so the game's longest ship name is drawn whole (font plan ruling after
 stage W2, TY-R15; Claude's design, open to the user's change).
+
+**PG-16. A kind of card line leaves every card at once (Dec 5).** A picked-ore card's extra lines
+are kinds, SELL, FOUND, CRAFTS, QUALITY and MOST: when room runs short a kind is dropped from every
+card at once, MOST first and SELL last, and put back as one run, so all the cards show the same lines.
+*Who:* Claude's design (plan T277 round 5), open to change. *Source:* [`CLAUDE.md`][claude], "The page",
+its part on the dashboard without a game plan.
+
+**PG-17. Half cards are for picked ores only (Dec 5).** Only picked ores, four to six of them, are
+drawn as half cards, and a half card carries SELL, FOUND and CRAFTS; a plan's targets and a place's
+ores keep full cards. *Who:* Claude's design (plan T277 round 5), open to change.
+
+**PG-18. The place chooser groups by planet (Dec 5).** Per system, a planet with its moons in orbit
+order, then "Belts and bases" last, as the chosen capture draws it. It cost a stage, PG: each spot's
+planet and each system's planets and moons are written into `ores.json` from the game's star map.
+*Who:* Claude's design (plan T277 round 5b), open to change; the plan records it as a notice for
+the user, with the other option; no record shows it was given or answered. *Turned down:* a head for every moon, as the plan's older
+example had it.
 
 ## 6. Settings: color, light look, layout
 

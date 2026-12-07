@@ -1,29 +1,27 @@
 # `dashboard/` — working notes for Claude
 
-**Next (2026-12-06, 8 PM).** On `main` since the morning: T277's P4a and P4b (the Mining cards, the ore
+**Next (2026-12-07, 11:14 AM).** On `main` since the morning of Dec 6: T277's P4a and P4b (the Mining cards, the ore
 picker, the place chooser); the font plan built whole, W1 to W3 (DECISIONS PG-15: main words step down,
 then wrap, never cut; Combat's ship name a lead of role `cell`); UPDATES.md phase 1 complete with its
 follow-up FW2d-b (`fb13df4`: the stock fit's turrets, law's `lifetime`); phase 2's TR1, the contract
 tracker's model with the view still off (`6d98497`); the tracker's design chosen by the user (DECISIONS
 VW-19, VW-20; filed in `design/updates/tracker/`); the name scrubber matching across gap characters
 (`11fc091`, limits L2 to L5 under "Known limits"); the rig reference's rule RG-7 (its build waits). The
-page chain builds next, in order: T277's P5 (`.claude/scbot/notes/T277/briefs/P5.brief.md`), the rig
+page chain builds next, in order: the rig
 reference's cut rows (queue T407, brief `.claude/scbot/notes/T395/briefs/T395.brief.md`), then TR2 (brief
 `.claude/scbot/notes/UPD2/briefs/TR2.brief.md`, which turns the tracker on). On Dec 7: T432 + T423 landed
-(`96f4f7c`), and T416, a name written with gap characters learned or withheld (DESIGN in
-`.claude/scbot/notes/T416/`, limits L6 to L9 under "Known limits"); P5 is built and in its fix round
-(queue T435). Also queued: T434, T368, T436 and T416's follow-up T438. `python tools/scbot.py queue list`
+(`96f4f7c`), and T416, a name written with gap characters learned or withheld (`a189ad1`; DESIGN in
+`.claude/scbot/notes/T416/`, limits L6 to L9 under "Known limits"); T277's last two stages were built that day, P5 (`dc7fef3`, the
+other views' new blocks, queue T435) and P6 (its docs, queue T439), each with its review. Also queued: T434, T368, T436 and T416's follow-up T438. `python tools/scbot.py queue list`
 has each with its brief.
 
 **Earlier (2026-12-05, about 10:45 AM).** The recorder's reader faults are fixed on `main` (T278, `6884401`:
 each recording merges its own session's log, open reads open, dates are local, no false differed), so its verdicts
-count from here (memory `no-checklists-self-checking`). **The dashboard without a game plan** (plan T277, in the
-git-ignored `.claude/scbot/notes/T277/`, now round 5a): stages P1 (`428d3ef`, the picks in the service), PC
-(`e6ccf96`, the crafting table) PR (`e353e13`, Selling and Refinery by themselves, "Last seen") P2 (the catalog, `b6b63e9`), PG (the chooser's planet groups, `c81b365`) and P3 (the views without a plan, the commit after it) are on `main`, and so is UPDATES phase 1's FW4 (`d4b716d`); the user chose the design on 2026-12-05 ([`DECISIONS.md`](DECISIONS.md)
-PG-10 to PG-12: six half cards, the table, two to a row in wide regions), filed in
-[`design/picks/PICKS.md`](design/picks/PICKS.md). Every stage left is briefed in
-`.claude/scbot/notes/T277/briefs/` and builds from `main` in this order, each landed and reviewed before the next:
-P4a, P4b, P5, P6 in order (queue task T286; plan round 5c); phase 1 of UPDATES.md (briefs in `.claude/scbot/notes/UPD1/`): FW4, FW1, FW2a, FW5, FW6, FW2e, FW3, FW3b and FW2b are on `main` (Dec 6: `33c9531` pay estimates, `663e13e` the contract and goods catalogs, then FW3b: group content from three scales, any one at 7, and the site cell's unlisted contracts; then FW2b: the sites of on-foot contracts, rulings U47 to U50 in `.claude/scbot/notes/UPD1/RULINGS-FW2b.md`; then FW2c: the encounters, who a contract brings), then FW2c-b: rulings U51 to U55 on the tag rule and the people figures, in `.claude/scbot/notes/UPD1/RULINGS-FW2c.md`, is on `main` too, and so is FW2d (`law.json` and ships.json's `fit`; its open points in queue T401): the builder side of phase 1 is complete; P4a and P4b are on `main` (Dec 6: the Mining cards, with the amended design of DECISIONS PG-13 and PG-14 in `design/picks/PICKS.md`; the ore table and picker, the place chooser, the desk panel's Picked), next P5; the font sizing of DECISIONS PG-15 (`design/type/TYPE.md`) is planned in `.claude/scbot/notes/T390/` and builds in stages W1 to W3 (queue T399 first); T321's fix is on `main` (Dec 6: a respawn starts the new stay at its `Spawned!` line and no landing from before it counts as made in play, plan round 5d NP-R59 and NP-R60), and so is T373's (a straight change of the landing id makes no landing, round 5e NP-R61 and NP-R62), and T377's (Refinery by itself needs a pilot seat left since the stay's arrival, so a fly-through of a gateway cannot bring it up, round 5f NP-R63). The band's
+count from here (memory `no-checklists-self-checking`). **The dashboard without a game plan** (plan T277, in git-ignored
+notes) is built in all its stages, each reviewed before it landed: P1 (`428d3ef`, the picks in the service), PC
+(`e6ccf96`, the crafting table), PR (`e353e13`, Selling and Refinery by themselves, "Last seen"), P2 (the catalog, `b6b63e9`), PG (the chooser's planet groups, `c81b365`), P3 (the views without a plan, `19a6d48`), P4a (the Mining cards, `475526b`, Dec 6), P4b (the ore table, the place chooser, the desk panel's Picked, `5e2e79e`, Dec 6), P5 (the other views' new blocks, `dc7fef3`, Dec 7) and P6 (these docs); UPDATES phase 1's FW4 (`d4b716d`) is on `main` too; the user chose the design on 2026-12-05 ([`DECISIONS.md`](DECISIONS.md)
+PG-10 to PG-12: six half cards, the table, two to a row in wide regions; PG-13 and PG-14 on Dec 6), filed in
+[`design/picks/PICKS.md`](design/picks/PICKS.md); what was built is "The dashboard without a game plan" below; phase 1 of UPDATES.md (briefs in `.claude/scbot/notes/UPD1/`): FW4, FW1, FW2a, FW5, FW6, FW2e, FW3, FW3b and FW2b are on `main` (Dec 6: `33c9531` pay estimates, `663e13e` the contract and goods catalogs, then FW3b: group content from three scales, any one at 7, and the site cell's unlisted contracts; then FW2b: the sites of on-foot contracts, rulings U47 to U50 in `.claude/scbot/notes/UPD1/RULINGS-FW2b.md`; then FW2c: the encounters, who a contract brings), then FW2c-b: rulings U51 to U55 on the tag rule and the people figures, in `.claude/scbot/notes/UPD1/RULINGS-FW2c.md`, is on `main` too, and so is FW2d (`law.json` and ships.json's `fit`; its open points in queue T401): the builder side of phase 1 is complete; the font sizing of DECISIONS PG-15 (`design/type/TYPE.md`) is planned in `.claude/scbot/notes/T390/` and builds in stages W1 to W3 (queue T399 first); T321's fix is on `main` (Dec 6: a respawn starts the new stay at its `Spawned!` line and no landing from before it counts as made in play, plan round 5d NP-R59 and NP-R60), and so is T373's (a straight change of the landing id makes no landing, round 5e NP-R61 and NP-R62), and T377's (Refinery by itself needs a pilot seat left since the stay's arrival, so a fly-through of a gateway cannot bring it up, round 5f NP-R63). The band's
 jump rule now needs NAV with the engines on, and item 26 uses it (T292, Dec 5). The flight checklist below is retired: what it asked is read from
 recordings (`scdash.py record --checks`; the user's rule of 2026-12-03).
 
@@ -32,7 +30,7 @@ and its work queue from here on, for every activity in Star Citizen and not only
 choices, views, a contract tracker, alerts and timers, in phases 0 to 6, where phase 0 is T277
 above. Written by T295, reviewed by T301 (round 2: ready to commit after small text changes),
 revised by T304 and T308; the user's answers to it are in [`DECISIONS.md`](DECISIONS.md) (VW-11 to
-VW-17, DP-11, TM-18). Its phase 1 is being built (above), with a stage brief per stage: its §9 has the
+VW-17, DP-11, TM-18). Its phase 1 is built (above), with a stage brief per stage: its §9 has the
 stages, §14 what is still open, and the end of §14 the review's findings left for the stage briefs.
 
 **Where the build stood (2026-12-02, about 9:20 PM).** Every feature is built and on `main`, and so
@@ -67,7 +65,8 @@ by correcting the part a new fact touches; `git log` has the order things happen
 [`DECISIONS.md`](DECISIONS.md), whose §13 is the list of the dashboard's questions still open for
 the user (none since 2026-12-02, when the user answered the last five). The plan for what the
 dashboard still has to learn, every activity and a contract tracker, is [`UPDATES.md`](UPDATES.md)
-(2026-12-05, not built yet; "UPDATES §n" is its section n). The plan the build followed, with every session's account, measurement and review, is
+(2026-12-05; its phase 1 is built, and phase 2's TR1, the contract tracker's model, with the view
+still off; "UPDATES §n" is its section n). The plan the build followed, with every session's account, measurement and review, is
 [`BUILD-HISTORY.md`](BUILD-HISTORY.md): kept whole and no longer kept current (it was `PLAN.md`
 until 2026-12-02; "BUILD-HISTORY §n" in this folder's code and docs, and "PLAN §n" in older notes,
 is its section n). How a crew build is run, and its traps, is in
@@ -110,6 +109,16 @@ What exists, each with its section below:
   reader `scdash.py record` with the retired flight checklist's 54 items as checks (stage R4, "The
   session recorder's reader"). The switch is off in the code and in `config.example.json`, so only
   a `config.json` that turns it on records. Not yet run with the game.
+- **The dashboard without a game plan** (plan T277, stages P1 to P6, 2026-12-05 to 12-07; the user
+  asked on 2026-12-04 that the dashboard not be "beholden to our game plan"): the user's picks, up to
+  six ores, each with an optional lowest quality, and a place picked by hand, kept in the user block
+  and changed through three routes; the catalog of every ore and mining spot (`GET /api/catalog`); the
+  place suggestion ("Last seen"); two view rules that bring up Selling and Refinery with no plan run
+  current; the crafting table (`reference/crafting.json`, written by `tools/gameplan_catalog.py`);
+  what every view says with no plan; and on the page the ore table, the place chooser, the desk
+  panel's "Picked", the picked-ore cards on Mining (full and half) and the other views' new blocks
+  ("The dashboard without a game plan" below, and its part of "The page"). Built and tested; not yet
+  seen on the side monitor.
 
 A plain browser tab at `http://127.0.0.1:<port>/` is a full client but for the terminal ("A
 browser tab instead of the window"). The human-facing page is [`README.md`](README.md), with the
@@ -476,7 +485,7 @@ measurement):
 | `scdash/windowkey.py` | Stage 4b-C, the terminal's window key (standard library only): `write_ticket()` and `remove_ticket()` (`open`'s ticket: its hash and the time in `ticket.json`; removed when nothing was opened, only if the file is still its ticket), `WindowKey` (the service's half: `attach(server, stream)` reads `window.json` at the start, `make_ticket()` for a window the service opens itself, kept in memory, and `drop_ticket()` when that window's launch failed; `enter(ticket)` the route's answer: one lock from the read of a ticket to its use, a good one used up first, a new key whose hash goes to `window.json` (or, when that cannot be written, the old file removed; when neither, a 503 and no key: `_keep`) and to the server's guard, the old key's stream readers ended; five refused in a row drop both tickets), `cookie_name()`, `READ_FAULTS`. Its other halves: in `server.py` the guards `WINDOW_PRIVATE` and `WINDOW_CHANGE`, `window_ok()` (the cookie `scdash_term_<port>` once, its SHA-256 against `window_key_sha256`; fails closed), `ByteStream`'s `admit` and `end_readers()`, `serve_xterm()` and `page_csp(nonce)`; in `service.py`, in a block of its own after the terminal's routes, `_setup_window_key`, `_register_window_key`, `_terminal_enter`, and `PrivateFiles.remove` ("Stage 4b-C" below). |
 | `make_icon.py`, `scdash.ico` | The shortcut's icon and its generator (Pillow, which only this script imports): the ink-blue ground, the panes' corner brackets and a cyan segmented meter, each size drawn on its own pixel grid. |
 | `scdash/server.py` | The web server: `Server` (its file table `files`: the page's three `FILES` plus `rig_files()`, built once; registered routes), the request guard (`READ`, `CHANGE`, `PRIVATE`; stage 4b-C's `WINDOW_PRIVATE`, `WINDOW_CHANGE` and `window_ok()`: the window's key as the cookie `scdash_term_<port>`, its SHA-256 against `window_key_sha256`, failing closed), `Hub` (one event stream, with its own cap; `stalled`, T141: while it says True the stream ends and new ones get 503), `ByteStream` (stage 4b-B: a `Hub` subclass with its own `serve()`, the terminal's output in order: the first 16 KB and the last `replay_kb` kept, pieces under 4 KB joined so the bound holds in memory, one reader, `reset` / `out` / `live` / `taken`, the status beside the bytes; stage 4b-C: `admit`, the key looked at again when a reader attaches, and `end_readers()`), `serve_xterm()` and `page_csp(nonce)` (stage 4b-C, only with the terminal on: `VENDOR_FILES` in the table and a fresh style nonce in each page), `json_text()` / `encodable()` / `scrub()` (JSON that always encodes and parses; `scrub` and `_finite` stop at `MAX_DEPTH` = 64 levels, deeper becomes null, so neither can raise `RecursionError`), `json_depth_over()` (a depth check without recursion, for values read from a file), `_plain()` (no junction, link or other reparse point, and a file with a single name), `error_key()` / `remember()` (a repeating fault logged once). |
-| `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the four changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`; the page's layout: `page_orientation`, `_take_page` (in the live look), `orient` in `_page_vars`, `service.page`; stage 4b-B: the terminal's settings, stream, deciding object and four routes, made in every live instance since stage S4-A (`_setup_terminal`; before, only with `terminal.enabled`), the switch `term_on` and `_take_terminal` ("Stage S4-A" below), `status`'s `terminal` block, the terminal ended first at the stop; stage 4b-C, in a block of its own after the terminal's routes: the window's key (`_setup_window_key`, the `WindowKey`; `_register_window_key`: `enter`, `window.json` read, the stream's `admit`, `serve_xterm`), and `GameWindow` made after the terminal so that it gets the key's `ticket` and `drop_ticket` and the terminal's `busy` as `hold` through its constructor, `PrivateFiles.remove`; stage 6b-B, in a block of its own: the game's stream, `readouts.Readouts` made only in a live instance with `telemetry.enabled` (`_setup_readouts`, its program file beside the followed log), the gate (`_ro_gate`), one sample a turn (`_readouts_turn`), the layout writer (`_write_layout`), `status`'s `telemetry` block, and `state.json` saved only when the state or the user block changed); T141, in a block of its own after `_server_gone`: the main loop's heartbeat (`_beat` at each turn and each read piece, the watchdog `_watchdog_run` / `_watch` and its verdict `_stalled`, `_loop_stalled` as the state Hub's `stalled`, `LOOP_STALE_SECONDS`, `LOOP_CONFIRM_SECONDS`, `WATCH_SECONDS`, `_wait`'s `WAIT_SLICE_SECONDS`, `status`'s `loop`; a start-up warning when the tests' `SCDASH_TEST_NO_GAME` fences the probe), `user_block_from_file()` (the block as stored, bounded), `ProcessProbe` with `fenced_game_name()` (T141: under the tests' `SCDASH_TEST_NO_GAME` a probe never looks for the real game's name), and with `fenced_launcher_name()` (stage L1: the RSI Launcher's name fenced the same way, `Service.launcher_process`; `ProcessProbe(launcher=)` gives its processes' ids from the game check's own snapshot, `launcher_pids`, which `Service._launcher_look`, in a block of its own after the summaries, hands to the window), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), `private_folder()` and `PrivateFiles` (the terminal's own folder, `SCDASH_PRIVATE` or `%LOCALAPPDATA%\scdash\instances\<hex>`, never through a link); settings stage S3, in blocks of their own: the settings pop-up's write (`setting_value`, `unwritable`, `settings_text`, `replace_if_unchanged` before `Service`; `_api_settings`, `_write_setting`, `_look_now`, `_theme_block` with `fixed` in it); clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). Stage M2, in a block of its own after `_telemetry_status`: the rig's reader and the operator mode (`_setup_rig`, `_rig_model`, `_rig_at_start`, `_rig_turn`, `_rig_condition_of`, `_rig_note`, `_rig_detail`, `_rig_status`, `_stop_rig`, `_join_rig`; `RIG_JOIN_SECONDS`, `RIG_LOG_LINES`, `RIG_PRESS_WAIT_SECONDS`), with one line each in `_run`, `_tick`, `_board_inputs`, `_build_board`, `_api_view`, `_next_wait` and `status` ("The rig's inputs"). Stage R3, in a block of its own (`_setup_record` to `_rec_status`, `page_projection`, `iso_ms`, `REC_OFF_WORDS`, `REC_LOOK_SECONDS`, `REC_KEYS_SECONDS`, `REC_EVENT_WORDS`): the session recorder's wiring: the switch read at the start and live (`_rec_take_switch`), the rig reader made again to follow it (`_rec_follow_reader`), the emits, open and close by run of the game with the tail, the marks of window.py and terminal.py (`_rec_event`), the stop and join, `status.record` ("The session recorder in the service"). T207: `expected_joysticks`, from the settings at the start, handed to the reader; a list other than the MOZA pair is said once in the log at the start ("preflight: the joysticks expected are ..." or "... the joystick check is off"). |
+| `scdash/service.py` | The service: `Service` (life cycle, main loop, data files; stage 3: the plan look, the board, the changing routes, the user block and its late merge, the saves as snapshots, unmapped contracts; the base color: `Theme`, the live look `_refresh_theme`, `/theme.css`; the page's layout: `page_orientation`, `_take_page` (in the live look), `orient` in `_page_vars`, `service.page`; stage 4b-B: the terminal's settings, stream, deciding object and four routes, made in every live instance since stage S4-A (`_setup_terminal`; before, only with `terminal.enabled`), the switch `term_on` and `_take_terminal` ("Stage S4-A" below), `status`'s `terminal` block, the terminal ended first at the stop; stage 4b-C, in a block of its own after the terminal's routes: the window's key (`_setup_window_key`, the `WindowKey`; `_register_window_key`: `enter`, `window.json` read, the stream's `admit`, `serve_xterm`), and `GameWindow` made after the terminal so that it gets the key's `ticket` and `drop_ticket` and the terminal's `busy` as `hold` through its constructor, `PrivateFiles.remove`; stage 6b-B, in a block of its own: the game's stream, `readouts.Readouts` made only in a live instance with `telemetry.enabled` (`_setup_readouts`, its program file beside the followed log), the gate (`_ro_gate`), one sample a turn (`_readouts_turn`), the layout writer (`_write_layout`), `status`'s `telemetry` block, and `state.json` saved only when the state or the user block changed); T141, in a block of its own after `_server_gone`: the main loop's heartbeat (`_beat` at each turn and each read piece, the watchdog `_watchdog_run` / `_watch` and its verdict `_stalled`, `_loop_stalled` as the state Hub's `stalled`, `LOOP_STALE_SECONDS`, `LOOP_CONFIRM_SECONDS`, `WATCH_SECONDS`, `_wait`'s `WAIT_SLICE_SECONDS`, `status`'s `loop`; a start-up warning when the tests' `SCDASH_TEST_NO_GAME` fences the probe), `user_block_from_file()` (the block as stored, bounded), `ProcessProbe` with `fenced_game_name()` (T141: under the tests' `SCDASH_TEST_NO_GAME` a probe never looks for the real game's name), and with `fenced_launcher_name()` (stage L1: the RSI Launcher's name fenced the same way, `Service.launcher_process`; `ProcessProbe(launcher=)` gives its processes' ids from the game check's own snapshot, `launcher_pids`, which `Service._launcher_look`, in a block of its own after the summaries, hands to the window), `apply_user_op()`, `visible()` (a label's test), `shown_path()` (paths in `status`), `private_folder()` and `PrivateFiles` (the terminal's own folder, `SCDASH_PRIVATE` or `%LOCALAPPDATA%\scdash\instances\<hex>`, never through a link); settings stage S3, in blocks of their own: the settings pop-up's write (`setting_value`, `unwritable`, `settings_text`, `replace_if_unchanged` before `Service`; `_api_settings`, `_write_setting`, `_look_now`, `_theme_block` with `fixed` in it); clocks and the replay feeder, and the helpers the commands use to talk to an instance (`instance_info`, `probe_health`, `launch_background`). Stage M2, in a block of its own after `_telemetry_status`: the rig's reader and the operator mode (`_setup_rig`, `_rig_model`, `_rig_at_start`, `_rig_turn`, `_rig_condition_of`, `_rig_note`, `_rig_detail`, `_rig_status`, `_stop_rig`, `_join_rig`; `RIG_JOIN_SECONDS`, `RIG_LOG_LINES`, `RIG_PRESS_WAIT_SECONDS`), with one line each in `_run`, `_tick`, `_board_inputs`, `_build_board`, `_api_view`, `_next_wait` and `status` ("The rig's inputs"). Stage R3, in a block of its own (`_setup_record` to `_rec_status`, `page_projection`, `iso_ms`, `REC_OFF_WORDS`, `REC_LOOK_SECONDS`, `REC_KEYS_SECONDS`, `REC_EVENT_WORDS`): the session recorder's wiring: the switch read at the start and live (`_rec_take_switch`), the rig reader made again to follow it (`_rec_follow_reader`), the emits, open and close by run of the game with the tail, the marks of window.py and terminal.py (`_rec_event`), the stop and join, `status.record` ("The session recorder in the service"). T207: `expected_joysticks`, from the settings at the start, handed to the reader; a list other than the MOZA pair is said once in the log at the start ("preflight: the joysticks expected are ..." or "... the joystick check is off"). Plan T277 ("The dashboard without a game plan" below): the picks routes `POST /api/picks/ores`, `/api/picks/place` and `/api/picks/show` (stage P1), `GET /api/catalog` with the catalog built once at the start (`_build_catalog`, stage P2), and `board_hints`, what the service works out beside the state and hands to `board.build` as `hints`: T277's `last_seen`, the place suggestion (`last_seen()` over at most 20 session summaries, worked out at the start and at each session start by `_refresh_last_seen`, stage PR), and `catalog_rev` (stage P2); its other keys are UPDATES phase 1's. |
 | `scdash/telemetry*.py` | Stage 6's telemetry reader, written by another agent. Held for the service by `readouts.py` (stage 6b-A); the service runs it since stage 6b-B ("Stage 6 in the service" below). |
 | `scdash/actions.py` | The actions list's start-up step (`design/actions/ACTIONS.md` §5.5, §5.6): `switch()` (`SCDASH_ACTIONS`, read once), `Step` (the record's rule, the builder run as a child on the `scdash-actions` thread, its exit code turned into the page's reason word, the record written), `serve()` (the route `GET /rig/actions.json`, rig.json's rules), `list_facts()` (the three facts taken from a list), `replay_block()`. Standard library only; the game's files are read in the child. "The actions list's start-up step" below. |
 | `scdash/readouts.py` | The stream held for the service: `Readouts` (the gate: a valid announced port and the game running; `sample()` once a second; `status()`) and `clean()`, the whitelist model. Since stage M3 the rule of the payload's `verified` (`design/modes/MODES.md` §2; the band key's ring until T221, which the page no longer draws, `DECISIONS.md` VW-10): `shown()` (the names of the readings the band shows, from `BAND`, the balance, QT's and VTOL's rows, the speed or the jump rule's six readings (`JUMP_RULE`: since T292, 2026-12-05, the limiter on and ESP off with the quantum drive's light lit, the engines powered and both shield flags off, seen to hold only in the recordings of 2026-11-27, 2026-12-04 and 2026-12-05, in three ships [seen, T292], where the short hops to a marker, which log no arrival, count as jumps by inference [inferred]; `jump` None, the speed's dash, when the pair holds and one of the other four is not sent), and, while the MODE cell draws a master word, `MASTER_FIELD`, or `MASTER_RULE` while `MASTER_RULE_CHECKED` is not True (True since T209, 2026-12-03: the rule's word counts as checked, its readings only where `BAND` draws them); `NEVER_SHOWN` never) and `verified()` (every shown name in `telemetry_readings.VERIFIED`, and `operatormode.CHECKED` while the cell draws an operator part). The only non-telemetry file that imports a telemetry module. The stream's text never reaches the page: a ship's name comes from the reference table, the log, or the fixed word "Ship". Stage R3: `Readouts.readings()`, the newest snapshot's readings dict and its withheld `vtol` from one `latest()`, for the recorder's `tel` line ("The session recorder in the service"). |
@@ -485,23 +494,25 @@ measurement):
 | `scdash/recordread.py` | The session recorder's reader (T220 stage R4, "The session recorder's reader" below): `recordings`, `find_recording` (a name or a piece of one, an exact name or stem first, the newest by default), `read_index`, `Recording` (one file read whole: its lines in `m` order, `problems` (a torn last line, unreadable lines, lines of the wrong shape (`SHAPES`), no head, no end with the index's `why` (only the writer's words, `INDEX_WHYS`, else "other"), each clock step), `steps`, `wall(m)`, `place(walls)` (a log's times in order), `to_m(wall)` (a capture), `covers(wall)`, `length_ms`, the series `tel` and `page` (band keys as `band.<k>`) that `value_at` and `changes` walk, `presses` paired with their releases, `orphans`, `axes` and `mutes` with `cut`, `rules`, `resets`, `masters`, `svcs`, `logs`, `held`, `found`, `lost`, `rigstats`, `drops`), `log_for` (the matching Game.log or backup: by the recording's `log` lines, else by time), `log_entries` (`timeline.run` cut to `LOG_FIELDS`), `captures` (Game Bar names, `CAPTURE_RE`, `TITLES`), `entries` (the merged timeline), `capture_context`, `stats`, `render_list`, `render_text`, `render_checks`, `as_json`, `command` (what `scdash.py record` prints; `tz` for the tests; `validator` for item 28), `vtol_history` (the classes whose VTOL reading went out in earlier recordings), `run_validator` and `parse_validator` (item 28: `tools/validate_actionmaps.py` as a child process, no window, 30 s, its counts line and NOTE alone kept), `SVC_WORDS`. Read only. |
 | `scdash/recordcheck.py` | The checks (T220 DESIGN §7, §8; "The session recorder's reader" below): `BINDINGS` (21 controls against their readings; `confirmed` False on Flight Ready, the speed limiter and G-safe; `differed_ok` False on boost), `preconditions` and `unseen` (DESIGN §7.2's shared preconditions, the window observed whole), `guard` (T262 R10: a power-plant change or a master flip near a press, `OWN`, `GUARD_WHY`; round 3: from `SLOW_MS` before it, and `SLOW`, `SLOW_WHY`: a press of power off, Flight Ready or the NAV key that long before), `muted` (a listed control muted near a press), `evaluate` (§7.2's verdicts, on the recording's clock; a press of the same control again inside one window by T262 R5), `no_change` (what a no-change verdict needs: T262 §1, the watch to `WATCH_MS`; the rule's `nochange`), `watch_why` (T262 R9: the page fresh and the recording unbroken to `FRESH_GUARD_MS` past a moment, for every verdict that rests on a reading not changing), `Context` (one recording, its log and captures placed on its clock, `master_series` by `readouts._master`, every listed press evaluated, `taken` for item 21(a)), `CHECKS` (the 54 items: the 28, U1 to U13, M1 to M13, each `bucket` as §8), `run_checks` (with `validator` for item 28), `rollup` (a toggle agreed only both ways), `binding_verdicts` (§7.3, with `note`), `covering` (a capture of the game's window covering an ask's moment), `knob_skips`, `knob_unjudged` (`KNOB_SKIP_CONFIRMED`), `flips` (T262 R6: each master flip, judged or not, explained or not; `FLIP_NONE_MS`), `unexplained_flips`, `flips_unjudged`, `stays` (spells in one vehicle, begun inside the recording or not), `vtol_went_out` (the classes whose VTOL reading made an outgoing move, the ship powered at both values: `_vtol_moves`, `_outgoing`), `vtol_stats`, `stats_extra`, `moment_after`, `word_after` and `page_why` (a page word is read only when page lines exist and the page was fresh with the band drawn then: M1, U3). |
 | `scdash/operatormode.py` | Stage M2, the operator rule (`design/modes/MODES.md` §2), pure; master- and seat-aware since T218 and its fix round T252: worlds per open point (`LIST`, `KEEP_ON_SWITCH`, `TOGGLE_BACK`, `SCM_RETURN`, `TOGGLE_ENTERS`, each None until settled), per seat record and per master while it is not known, "?" where they disagree: `step()` and `master()` (the events in its docstring), `Tracker` (`press`, `master`, `reset`, `outside` (stage H2: a press made while another window is in front, as `reset`, the master word kept), `seat`, `state` (the rule's whole model), `model` (the board's part, `{"operator", "laser"}`)), `CHECKED` (True since T209: the user's flight of 2026-12-03, the mode knob; the missile toggle not settled, task T216), `TOGGLE_REPORTED` (False: the toggle's GUN/MSL flip not yet reported; `test_readouts` fails when MAIN enters `VERIFIED` while it is False, review T212), `LASER_TRACKING` (False, Q7) and `LASER_START` (unset). Named so because `operator.py` shadowed the standard library's `operator` for any Python started in `scdash/` (seen 2026-12-02). |
-| `web/` | The page: `index.html` (the frame `.stage` around `.app`, the regions, the icon sprite, the switcher and the settings gear in the strip's last cell, the desk panel, the fit note and the settings `<dialog>` outside the frame; it links `/theme.css` after `/style.css`), `app.js` (the stream, the one-second timer, the strip, the alerts, one renderer per view in `RENDERERS`, the fit, the rig reference section, the desk panel, `request()` / `window.scdash.post()`, `applyTheme`, the frame's `applyPage`, `writeFitNote` and `drawnScale()`, the settings pop-up's block: `openSettings`, `renderSettings`, `fillSettings`, `sendSetting`, `windowWords`), `style.css` (the design system, every view's arrangement and the rig section's, every page-level query a container query on the frame `page`, and the fit of a forced layout; its `:root` colors are the default base's and the fixed tokens). No framework, nothing from outside. |
+| `web/` | The page: `index.html` (the frame `.stage` around `.app`, the regions, the icon sprite, the switcher and the settings gear in the strip's last cell, the desk panel, the fit note and the settings `<dialog>` outside the frame; it links `/theme.css` after `/style.css`), `app.js` (the stream, the one-second timer, the strip, the alerts, one renderer per view in `RENDERERS`, the fit, the rig reference section, the desk panel, `request()` / `window.scdash.post()`, `applyTheme`, the frame's `applyPage`, `writeFitNote` and `drawnScale()`, the settings pop-up's block: `openSettings`, `renderSettings`, `fillSettings`, `sendSetting`, `windowWords`), `style.css` (the design system, every view's arrangement and the rig section's, every page-level query a container query on the frame `page`, and the fit of a forced layout; its `:root` colors are the default base's and the fixed tokens; since plan T277 the design's `picks.css`, taken in whole). Since plan T277 `app.js` also holds the ore table (one component, `otab*`, fed by a column list, `ORE_TABLE`), its two homes and its draft (`pk`), the place chooser (`placesDraw`), the desk panel's Picked (`renderPicked`), the picked-ore cards (`oreCard`) and the other views' new blocks ("The page", "The dashboard without a game plan on the page"). No framework, nothing from outside. |
 | `config.example.json` | Every setting with its default and an explanation; copied to `data/config.json` to change one. |
 | `scdash/tail.py` | `Follower`: each poll opens the log, compares its first line, reads past the saved offset in pieces of at most 1 MB, closes it. Holds a partial last line; cuts lines over 64 KB. Part adapted from CSR. |
 | `scdash/records.py` | Line to `Record`: fixed-width time, level part, tag; joins continuation pieces; the one cheap table lookup that drops most lines. Part adapted from CSR. |
 | `scdash/events.py` | Record to typed event, one kind per marker; the key table; `EventParser`; `session_id()`. Several line patterns and the notice cleaning adapted from CSR. |
-| `scdash/state.py` | Events to state (`State.apply`, `build_state`), `clock_facts(state, now)`. Part adapted from CSR. Since T207 `State(names, ref, joysticks=None)` holds the preflight check's devices (`expected_joysticks`, never in `to_dict()`); `match_joysticks(joysticks, expected)` (one listed joystick per entry at most, augmenting paths, a free joystick taken first; the MOZA pair's match as before), `expected_of(state)`, `JOY_OFF_TEXT`, and the word helpers `_and`, `_all_of`. T215: `place_word(code, short=False)`, a location code in words (a parked ship's marker by the ship this state saw at its id, "your parked Anvil Liberator"), used for every feed text, `to_dict()`'s and the summary's place names, the views' place names (`views.alone` gives it a capital where it stands alone) and the downed alert; and the refinery kiosk's answer (`refinery_result`), tied to the newest request only, when it has no answer yet and is at most `REFINERY_ANSWER_SECONDS` old (never an older one: a doubled answer would turn a sale into a refusal, review T224): a refusal is kept in the row's `result` and changes that request's feed line in place. |
+| `scdash/state.py` | Events to state (`State.apply`, `build_state`), `clock_facts(state, now)`. Part adapted from CSR. Since T207 `State(names, ref, joysticks=None)` holds the preflight check's devices (`expected_joysticks`, never in `to_dict()`); `match_joysticks(joysticks, expected)` (one listed joystick per entry at most, augmenting paths, a free joystick taken first; the MOZA pair's match as before), `expected_of(state)`, `JOY_OFF_TEXT`, and the word helpers `_and`, `_all_of`. T215: `place_word(code, short=False)`, a location code in words (a parked ship's marker by the ship this state saw at its id, "your parked Anvil Liberator"), used for every feed text, `to_dict()`'s and the summary's place names, the views' place names (`views.alone` gives it a capital where it stands alone) and the downed alert; and the refinery kiosk's answer (`refinery_result`), tied to the newest request only, when it has no answer yet and is at most `REFINERY_ANSWER_SECONDS` old (never an older one: a doubled answer would turn a sale into a refusal, review T224): a refusal is kept in the row's `result` and changes that request's feed line in place. Plan T277: `stay` (stage P1), the unbroken time at one place key, `{"place", "t", "docked_t"}`, whose `docked_t` is its arrival, a landing made in play (`_arrive`; a log-in at a station, a return from the menu and a respawn are none), ended when the location is left, when the user leaves the world and at every respawn (which starts a new one at its own time); and `mined_t` (stage PR), the event time of the session's first mining evidence, never moved once set ("The dashboard without a game plan" below). |
 | `scdash/names.py` | `LocationNames`: display names from `reference/locations.json` (owned by another agent), raw code when unknown, a fixed name for the codes made per mission or player (`DYNAMIC_NAMES`). T215: a parked ship's marker, `UnattendedVehicleMarker_<id>` (`MARKER_PREFIX`), is "your parked ship", never its id, and `marker_vehicle(code)` gives the id of the vehicle it stands for (its own less one, a pattern read from 38 log-and-marker pairs), which `State.place_word` names. |
-| `reference/` | Generic game data, generated by `reference/build_reference.py` from the installed game's files (`--check` says whether it is current; a run takes about a minute and peaks near 520 MB). `<name>.json` is output only, `<name>.hand.json` is the only place anything is typed. Tables: `locations` (codes, names, positions), `resources`, `ores` (each cluster preset's `clustering`, and `alone`: the reading of a ship rock that does not always cluster), `salvage` (since T063: what the same placement presets put out for salvage, and the readings a scan can give at each spot of `ores`; no hand file; see design/scan/SCAN.md), `refineries` (yields, and `places` with a refinery), `controls` (per operator mode, from the card tables), `ships` (classes as the log prints them, cargo, the fleet's jobs), `contracts` (kind, view and on-foot or in-ship per contract; **`_meta.lookup` is the order a reader must follow**), `shops` (kind, and a place only when the name is unique to one). Prices are built too but live in the git-ignored `data/reference/prices.json`; only `--fetch` (UEX's prices) and `--fetch-pay` (SCMDB's pay estimates into the git-ignored `data/reference/pay.json` and `data/reference/scmdb/`, joined by internal name; nothing written under its floor of 95 % of the calculated contracts; DECISIONS DP-11) go online. Loaded sizes after `json.load`: ships 1.1 MB, contracts 2.3 MB (1.2 MB slimmed), shops 0.3 MB, prices 1.0 MB. `scdash/refdata.py` loads the second-round tables, each when first needed. Each table's caveats: "Reference data: what a reader must know" below. |
+| `reference/` | Generic game data, generated by `reference/build_reference.py` from the installed game's files (`--check` says whether it is current; a run takes about a minute and peaks near 520 MB). `<name>.json` is output only, `<name>.hand.json` is the only place anything is typed. Tables: `locations` (codes, names, positions), `resources`, `ores` (each cluster preset's `clustering`, and `alone`: the reading of a ship rock that does not always cluster), `salvage` (since T063: what the same placement presets put out for salvage, and the readings a scan can give at each spot of `ores`; no hand file; see design/scan/SCAN.md), `refineries` (yields, and `places` with a refinery), `controls` (per operator mode, from the card tables), `ships` (classes as the log prints them, cargo, the fleet's jobs), `contracts` (kind, view and on-foot or in-ship per contract; **`_meta.lookup` is the order a reader must follow**), `shops` (kind, and a place only when the name is unique to one). One table here is not this script's: `crafting.json` (plan T277 stage PC, what each ore crafts) is written by `python tools/gameplan_catalog.py dashboard`. Prices are built too but live in the git-ignored `data/reference/prices.json`; only `--fetch` (UEX's prices) and `--fetch-pay` (SCMDB's pay estimates into the git-ignored `data/reference/pay.json` and `data/reference/scmdb/`, joined by internal name; nothing written under its floor of 95 % of the calculated contracts; DECISIONS DP-11) go online. Loaded sizes after `json.load`: ships 1.1 MB, contracts 2.3 MB (1.2 MB slimmed), shops 0.3 MB, prices 1.0 MB. `scdash/refdata.py` loads the second-round tables, each when first needed. Each table's caveats: "Reference data: what a reader must know" below. |
 | `SURVEY.md` | What salvage, hauling, combat and missions leave in the log, with how each item is known, and the checks to run on new sessions. Stage 3's events come from it. |
-| `scdash/refdata.py` | `RefData`: loaders for the second-round reference tables, each read when first needed and kept slim (contracts by the lookup order in `_meta.lookup`, ships, shops, resources, controls, ores, salvage, refineries, and prices when the git-ignored file exists). About 2.5 MB in all. `spot_scan(spot)` and `salvage_scan(spot)` (T063) are the scan readings lists' lookups, cached per spot: salvage.json read slim is about 110 KB (146 KB peak while read, 3 ms, 2026-12-01), and `spot_scan` over all 79 spots 15 ms. The Salvage view now loads the ores table too, to find its spot (`views._spot`). |
+| `scdash/refdata.py` | `RefData`: loaders for the second-round reference tables, each read when first needed and kept slim (contracts by the lookup order in `_meta.lookup`, ships, shops, resources, controls, ores, salvage, refineries, and prices when the git-ignored file exists). About 2.5 MB in all. `spot_scan(spot)` and `salvage_scan(spot)` (T063) are the scan readings lists' lookups, cached per spot: salvage.json read slim is about 110 KB (146 KB peak while read, 3 ms, 2026-12-01), and `spot_scan` over all 79 spots 15 ms. The Salvage view now loads the ores table too, to find its spot (`views._spot`). Plan T277: the pick lookups (`ore_pick`, `spot_info`, `spot_by_places`, `spot_by_body`, `mining_spot`); the one index of the slim ore table that the catalog and `mining` read (`ore_names`, `spot_keys`, `ore_spots`, `spot_mix`, `ore_reading`, stage P2-fix); `system_planets` and `planet_moons` (stage PG); `best_refinery`; the price table's only readers, `price`, `best_prices`, `best_price` (the first entry of `best_prices`) and `pays_most` (stage P3-fix: no view reads prices any other way, and a price is dated by its own row); and `crafts(ore, card=False)` (stage PC: `reference/crafting.json` worded for the catalog's rows and for a Mining card, read at the service's start). |
 | `scdash/law.py` | The shapes of the notices and contracts that can name a player (law, comms, party and group, the party and friend toasts, money transfers, service beacons and their objectives, player bounties), read from the game's own text and marked seen or not; the game's crime names; the game's nameless texts of these families (`NAMELESS_TEXTS`, keyed by `global.ini` key); which contracts name a player (`player_contract()`: "beacon", "bounty", False or None when nothing is known) and how their titles and objectives are worded (`PLAYER_TITLES`, `PLAYER_OBJECTIVES`, `NEUTRAL_OBJECTIVES`); and the rules for what may be learned as a handle: `learnable()` for a name slot (handle-shaped, `HANDLE_CHARS`, which the scrubber's lookup of forgotten names uses too; not a word of the game or a plural of one; not on a short stoplist), `guessable()` for a guess (also no word of the game's notices). A text with gap characters is read by its bare view (`words.bare`, T416): `token()` takes them out of a word, so `learnable()` and `guessable()` give the name without them, and `player_contract()` reads a title and a marker name both as written and bare. The parser's patterns are `events.NAMED_NOTICES` (worded without the name), `events.TOAST_TITLES` (every title's family) and `events.FAMILIES` (an unknown shape: the family's neutral text, counted). |
 | `scdash/notice_words.txt` | The words of the game's notice texts (3,189, from `global.ini` of 4.10.3, lower case): a word only guessed to be a name is never learned when it is one of them (`law.NOTICE_WORDS`). Regenerate after a patch from the notice keys its header names. |
 | `scdash/plan.py` | `PlanStore(path).refresh()` and `normalize()`: `data/plan.json` read with bounds on everything, the last good copy kept, and a short notice that counts what was left out. `clean_user()` for the user block. `plan.example.json` has one run of each kind. |
-| `scdash/rules.py` | The view rules as a table (`RULES`, first fit wins), the hand pick and the context that keeps or drops it, and the "reference" pick, which nothing drops. |
+| `scdash/picks.py` | Plan T277 stage P1, the user's picks in the user block's `picks`: up to `MAX_PICK_ORES` (6) ores, each with a lowest quality from `QUALITY_STEPS` (600 to 950) or none, the plan key the switch shows them over (`over`), and the place picked by hand with its anchor. `clean` (shape and bounds, for `plan.clean_user` and the service; keys this build does not know are carried through), `plan_key`, `place_record` and `place_dropped` (the place pick goes on a docked arrival, `state.stay["docked_t"]`, never at a log-in, a return from the menu or a respawn), `ores_from_request` (the checks of `POST /api/picks/ores`), and `block`, the payload's `picks` block for `board.build`. Whether a name is an ore or a spot is judged only by an ore table that was read: a missing one judges nothing. The pick groups and the pin beside these keys are `pickgroups.py`'s (UPDATES stage FW1). |
+| `scdash/catalog.py` | Plan T277 stages P2, P2-fix and PG, the catalog: every ore and every mining spot worded for the page's ore table and place chooser. `make(ref, names)` builds it once per service run, as bytes with a 12-character `rev`, served whole on `GET /api/catalog`. It opens no file: every figure comes through the `RefData` the views use, from its one index of the slim ore table (`ore_names`, `spot_keys`, `ore_spots`, `spot_mix`, `ore_reading`, `spot_info`), the places grouped by planet with its moons in orbit order (`system_planets`, `planet_moons`), `best_refinery`, the first dated entry of `best_prices`, and `crafts`, so the table and the cards cannot show two figures for one thing. An ore table that judges nothing raises `TableError`, and the route answers 503 naming it; a missing price or crafting table only nulls its fields. The answer's shape is in [`STATE.md`](STATE.md), "The endpoints". |
+| `scdash/rules.py` | The view rules as a table (`RULES`, first fit wins), the hand pick and the context that keeps or drops it, and the "reference" pick, which nothing drops. Plan T277 stage PR: `sold_here` and `refinery_here`, in that order below every older rule (UPDATES' `bought` follows them, then `else`), with Now's context key, fitting only with no plan run current ("The dashboard without a game plan" below). |
 | `scdash/alerts.py` | Alerts (held while their condition holds, or timed from their event's own time) and timers (the plan's and the user's quick ones; a completion notice clears the earliest refinery timer it can belong to). Since T207 `preflight_alert(pf, state)`, `missing_labels`, `missing_why`, `JOY_OFF_WHY` and `JOY_REFUSED_LINE`: the MOZA pair's words as before; any other list names one missing device by its label and counts two or more (review T210 S1). |
-| `scdash/views.py` | One ready-to-draw model per view, already worded and in display units. Since stage M3 `readouts(ctx)` also words the MODE cell (`_mode`: the master part from the stream's model, the operator part from `ctx.rig`, through `MASTER_WORDS`, `OPERATOR_WORDS`, `MODE_WORDS` for the joined words such as "SCM/GUN", and `LASER_WORDS` while `operatormode.LASER_TRACKING` is on) and sets `verified` from `readouts.shown()` and `readouts.verified()` over what the band draws. `preflight_view` words the check from the state's list (T207): the MOZA pair as before, another list by one label or a count with an order note that makes no claim, an empty one as verdict "off", and a refused one with the quiet `setting` line (review T210 S1, S2, N1). |
-| `scdash/board.py` | **Stage 3's entry point:** `board.build(state, plans, user, now, game_running, tz=None, readouts=None, rig=None)` (stage 6b-B's stream model; stage M2's operator mode, put in the views' context as `ctx.rig` and nothing more) returns the chosen view and why, its model, the strip, alerts, timers, the plan notice and the unmapped contracts. Pure, no clock, scrubbed, every text bounded; a part that fails is left empty and named in `problems`. `pick()`, `add_quick_timer()` and `remove_quick_timer()` make what the service saves in the user block. **[`STATE.md`](STATE.md) describes the payload exactly, with what is unverified:** the page is built from it. Called by the service (`Service._update_board`). |
+| `scdash/views.py` | One ready-to-draw model per view, already worded and in display units. Since stage M3 `readouts(ctx)` also words the MODE cell (`_mode`: the master part from the stream's model, the operator part from `ctx.rig`, through `MASTER_WORDS`, `OPERATOR_WORDS`, `MODE_WORDS` for the joined words such as "SCM/GUN", and `LASER_WORDS` while `operatormode.LASER_TRACKING` is on) and sets `verified` from `readouts.shown()` and `readouts.verified()` over what the band draws. `preflight_view` words the check from the state's list (T207): the MOZA pair as before, another list by one label or a count with an order note that makes no claim, an empty one as verdict "off", and a refused one with the quiet `setting` line (review T210 S1, S2, N1). Plan T277 stage P3: every view's model with no plan run current, looked up by `effective_place(ctx)` (the plan leg's spot, the place picked by hand, the log's place as a spot, through a spot's `places`, or through its body) and the picks in `ctx.picks` ("The dashboard without a game plan" below). |
+| `scdash/board.py` | **Stage 3's entry point:** `board.build(state, plans, user, now, game_running, tz=None, readouts=None, rig=None, hints=None)` (stage 6b-B's stream model; stage M2's operator mode, put in the views' context as `ctx.rig` and nothing more; plan T277 stage P1's `hints`, the service's `board_hints`, read by the payload's `picks` block) returns the chosen view and why, its model, the strip, alerts, timers, the plan notice and the unmapped contracts. Pure, no clock, scrubbed, every text bounded; a part that fails is left empty and named in `problems`. `pick()`, `add_quick_timer()` and `remove_quick_timer()` make what the service saves in the user block. **[`STATE.md`](STATE.md) describes the payload exactly, with what is unverified:** the page is built from it. Called by the service (`Service._update_board`). |
 | `web/rig/` | The rig reference section's data and diagram images, written by `../tools/regen_cards.py` (root [`../CLAUDE.md`](../CLAUDE.md) §8.5): `rig.json` (schema 2; every field is described in [`RIG.md`](RIG.md)) and eight PNGs named after their views (`grip_front`, `grip_side`, `base`, `keypad`, `dials`, `levers`, `right_module`, `left_module`). `tests/test_rig.py` fails until they are regenerated after a card change. Served under `/rig/` by the folder's own contents (`server.rig_files()`): **a new or renamed image needs a restart of the service**. Read by the page's rig reference section, which fetches `rig.json` when it is first opened and an image when its page is drawn. |
 | `scdash/words.py` | Local time, durations, money, ship class names, `fit` and `compatible` (channel name against class; Mk forms normalized), `clean_text`/`clean_all` (control and bidi characters out). |
 | `scdash/summary.py` | `build_summary(state, complete, last_line_t)`: the compact session record for `data/sessions/`. No player names. Its `preflight` carries `"off": true` only while the joystick check is off (T207, review T210 N4). |
@@ -522,6 +533,12 @@ The caveats of each table `reference/build_reference.py` writes (moved here on 2
 plan's section of the same name, now in [`BUILD-HISTORY.md`](BUILD-HISTORY.md)). Everything
 committed is read from the game's own files, except the UEX yield rows named below.
 
+**After a game patch**, with the game closed: `python dashboard/reference/build_reference.py` first
+(its `--check` says whether a table is stale), then `python tools/gameplan_catalog.py dashboard`,
+which writes `reference/crafting.json` and names each ore as the new `ores.json` does. The game plan's
+`python tools/gameplan.py refresh` runs neither: it only stops when the dashboard's tables are from
+another build.
+
 | Table | The caveat |
 | --- | --- |
 | All of them | A generator run took about 80 s and 520 MB before 2026-11-28 (35 s that day). It goes online only with `--fetch` or `--fetch-pay`, never with `--check` or a plain run. `_meta.inputs` covers every hand file and the card tables of `tools/regen_cards.py` (as Python parses them, so a comment there moves nothing); `tests/test_reference.py` fails while it is stale. On 2026-11-28 a rebuild took 35 s and `--check` 37 s, game closed (memory not measured). |
@@ -532,6 +549,7 @@ committed is read from the game's own files, except the UEX yield rows named bel
 | Refining | The game's records hold no numeric cost or time for a method, only a speed and a yield grade with text; nothing was invented. Levski has the shop but not the amenity. `refineries.json` carries UEX yield rows in git, and the user decided on 2026-11-27 that they stay (BUILD-HISTORY §15). |
 | Prices | `data/reference/prices.json`, git-ignored because prices age by the day: built from UEX's tables saved on 2026-11-27. A copied snapshot file gets a new date, and `--check` then says the prices would change. |
 | Controls per mode | The choice of controls is in `controls.hand.json`, each marked flown, unverified or trial as root [`../CLAUDE.md`](../CLAUDE.md) has it. The wording is read from `tools/regen_cards.py` without running it. |
+| What an ore crafts (`crafting.json`, plan T277 stage PC) | Written by `python tools/gameplan_catalog.py dashboard` from the game's blueprint records (`Data\Game2.dcb` and `global.ini` in `Data.p4k`), never with the SCMDB extract, so it is game data alone and the same on a clone with no `gameplan/` folder. Per ore, over the player blueprints that take it: how many, of which kinds (the dashboard's words for the category records: armor, personal weapons, ship weapons, ship components; a category with no word keeps its record name and is listed in `_meta.unmapped_kinds`), up to four stats its quality moves, and up to three items that take the most of it (`top`); an ore no player blueprint takes has no entry. An item with no name, or with a name made from its record, is never in `top`. 18,433 bytes for build 4.10.201.48085 (36 ores, 4,341 uses; the Yormandi eye is listed as no ore) [game, written 2026-12-05]. `--check` answers 0 when the table is current and 1 when it would change, and writes nothing; `_meta.generator` is the hash of the whole tool, so **any edit to `tools/gameplan_catalog.py` makes `dashboard --check` answer 1 until the table is written again with the game closed**. `RefData.crafts` reads it at the service's start and words it; a missing or damaged table only leaves the crafts lines out. `tests/test_reference.py` checks it. |
 
 ## Running
 
@@ -1245,8 +1263,9 @@ or None)`, `("add", timer)`, `("remove", "quick:<id>")`, applied by `apply_user_
   once more), never while catching up, and never for the reference pick (the board never says so
   for one).
 
-**The four changing routes** (`_api_view`, `_api_live`, `_api_timer_add`, `_api_timer_remove`,
-registered in `_register()` behind `CHANGE`). Each checks its body exactly (`body_fields`: an
+**The changing routes** (stage 3's `_api_view`, `_api_live`, `_api_timer_add`, `_api_timer_remove`,
+and every later route registered in `_register()` behind `CHANGE` that runs its change through
+`_locked_change()`, plan T277's picks routes among them). Each checks its body exactly (`body_fields`: an
 unknown or missing field is a 400), then runs in `_locked_change()`:
 
 1. The main loop's lock (an `RLock`), taken with a `CHANGE_LOCK_SECONDS` = 5 s timeout, else 503.
@@ -1319,7 +1338,7 @@ end of the whole catch-up), after the last log's read at start (no game), or whe
 whatever a later step of the turn does: the review's second round had `_flags` raise on every
 turn, which kept every change at 503 for good; nothing can be published in between, because the
 turn holds the lock. So neither a failing log nor a failing later step locks the page out. Until then the
-four changing routes answer 503 "still reading the log: try again in a moment". Before, a change
+changing routes answer 503 "still reading the log: try again in a moment". Before, a change
 in that window published a board built on an empty state, and a pick made then was dropped the
 moment the read came in. The window is between `server.start()` and the end of the first read:
 milliseconds with a small log [`FirstRead`].
@@ -1432,6 +1451,148 @@ Salvage: no rule chose any of them in these sessions (no contract rule fired, an
 from a plan leg; the example plan's legs name other places), so those are judged on the built
 samples and on the user's next sessions.
 
+## The dashboard without a game plan (plan T277, 2026-12-05 to 12-07)
+
+The user, on 2026-12-04, seated in a mining ship with no plan run, found Mining saying "No ores to
+show" and asked for every known ore in a table, a pick of one or several shown as the normal large
+cards, the same for the other views, so that the dashboard is "not beholden to our game plan" [user].
+Plan T277 (git-ignored notes) answered it in nine building stages and one of docs: P1, PC, PR, P2,
+PG and P3 here in the service, P4a, P4b and P5 on the page (its part of "The page" below), and P6,
+these docs. Each was built in a worktree and reviewed before it landed; PG and P3 were built side by
+side on Dec 5, and P6 was written while P5 was in its confirming review. The design the user chose is [`design/picks/PICKS.md`](design/picks/PICKS.md)
+([`DECISIONS.md`](DECISIONS.md) PG-10 to PG-14); the user's answers to the plan are VW-21 to VW-25,
+and the plan's own choices that shape what the user sees VW-26 to VW-31, DP-12, DP-13 and PG-16 to
+PG-18. Every
+shape below is in [`STATE.md`](STATE.md) ("`picks`", "The endpoints", each view's keys); this
+section says what exists and why. Built and tested; not yet seen on the side monitor.
+
+**The picks** (stage P1, `scdash/picks.py`). One list for the whole dashboard, not one per view, in
+the user block's `picks` beside the quick timers: up to six ores (`MAX_PICK_ORES`), each with a lowest
+quality to take or none (the page offers Any, 600, 700, 800, 900 and 950; a stored one is a whole
+number from 1 to 1000), and a place picked by hand. Three changing routes set them, each through
+`_locked_change()` like the older ones: `POST /api/picks/ores` (the whole list in one request: the
+page keeps a draft and sends it once, so six ores are not six waits), `POST /api/picks/place` (a
+spot's key, or null to clear it) and `POST /api/picks/show` (the switch). A refused change changes
+nothing, and no pick touches `data/config.json`. Whether a name is an ore or a spot is judged only
+by an ore table that was read: with none, nothing is refused or dropped for it, and nothing but the
+user ever deletes the ore list.
+
+- **The switch** (DECISIONS VW-21). With a plan run current that gives targets and ores picked,
+  Mining shows the plan's targets, and a switch over the cards shows the picks instead; `over` keeps
+  the plan key (`run:<id>`, else `objective:<id>`, `plan_key`) the picks were shown over, so a new
+  run starts on the plan again.
+- **The place pick** stands above the log's place and is recorded with its anchor, the log's place
+  key when it was made (`place_record`). It goes (`place_dropped`) when the log's location has a
+  place key other than the anchor, when the stay's arrival (below) or a quantum target selected is
+  later than the pick, or when the ore table has no such spot. A log-in at a station, a return from
+  the menu and a respawn are no arrival, so they keep it at the anchor's own place; a jump point is
+  no condition of its own (reaching one takes a quantum target). The strip never shows a hand-picked
+  place as the location: the strip says what the log says (a choice of the plan's Architect, open to
+  change).
+- **The effective place** (`views.effective_place`, stages P1 and P3): the place every view looks
+  things up by, the first of five that gives a spot of `reference/ores.json`: the current plan leg's
+  spot, the place picked by hand, the log's place as a spot or a spot's field, the spot whose
+  `places` list holds the log's place (asteroid bases), and the log's body when that planet or moon
+  is a spot (so New Babbage gives microTech). One rule names it at the head of Mining and Salvage
+  (round 5c): a pick is always named, a body only when it changes what the view shows.
+
+**The place suggestion** (stage PR, option O1, DECISIONS VW-24: `service.last_seen`). At the
+service's start and at each session start (`_refresh_last_seen`), the service walks the session
+summaries in `data/sessions/` newest first, the current session's own left out, at most 20 files of
+at most 1 MiB each. The first summary with a place ends the walk with its last place; one with a jump
+and no place ends it with nothing (the user moved, nobody knows where). A last place that gives no
+spot gives no suggestion, never an earlier spot (round 5a). The hint (`board_hints["last_seen"]`)
+reads "Last seen: <place>, <date>, <time>" in the build's zone, and the page shows it, with a Use
+button, only while no place is known: it is never the place itself, only a pick made from it is.
+
+**The stay, the arrival and `mined_t`** (`scdash/state.py`; stages P1 and PR, with the fix rounds
+T321, T373 and T377). `state.stay` is the unbroken time at one place key, `{"place", "t",
+"docked_t"}`. Its `docked_t` is the stay's **arrival**: a docked location reached by a landing made in
+play (`_arrive`, DECISIONS VW-27). A log-in at a station, a re-join after the menu and a respawn
+write a docked location too, and none of them is an arrival, so `docked_t` stays None after them.
+The stay ends when the location is left and when the user leaves the world, and every respawn starts
+a new one at the respawn's own `Spawned!` time with no arrival; a landing id changed straight from one
+landing to another keeps the standing of the one before it. `state.mined_t` is the event time of the
+session's first mining evidence (the user's own ship aboard with the ship table's job "mining", or a
+seat left in a vehicle of a class with that job: log facts only, the stream's seat never sets it), and
+it never moves once set. Mining in the Hyūn is no evidence while its table job is null.
+
+**The two rules** (stage PR, option O3, DECISIONS VW-24, VW-25, VW-28; `scdash/rules.py`). `sold_here`
+brings up Selling and `refinery_here` Refinery, in that order (a sale just made is the newer
+evidence), below every older rule and above UPDATES' `bought` and `else`. Five limits hold them to the
+place of Now: they stand below every older rule; they carry Now's own context key (`now:<here>`), so
+a view picked by hand outlives them; each needs evidence, not a location, and no plan run current (the
+user's answer, Q7); each needs the user in the game world, on foot, at a known place; and each ends by
+itself. A missing fact never makes one fit.
+
+- `sold_here`: a commodity sale logged at this place that went through, or whose result the log did not
+  give, at most `SALE_HOLD_S` (900 s, 15 minutes) before the session's last event, and **in the stay it
+  was made in** (round 5a): so Selling does not come back after a jump and back, the menu or a respawn.
+- `refinery_here`: docked at a place with a refinery, the stay's arrival at most `STATION_HOLD_S` (1,200
+  s, 20 minutes) before the session's last event, a pilot seat left at or after that arrival
+  (`state.ship_left`, round 5f, NP-R63: a flight through a gateway to its jump point, or into any
+  station's zone, never brings it up, and at a real stop it comes up as the seat is left), no sale here
+  since the arrival, and evidence: mining earlier in the session than the arrival (`mined_t`), else a
+  refinery order the log saw complete at this station. **A completed order counts at any time in the
+  session** (round 5a), so a later arrival at that station in the same session shows Refinery again for
+  its 20 minutes.
+- Their limits are counted in the log's event time (`session["last_t"]`), never the wall clock, so a
+  replay chooses the same views. The times in `view.why` ("A sale was logged here at 4:05 PM") are in
+  the build's `tz` (`_why_time`, round 5a, NP-R50), with the day before the clock when its date is not
+  the last event's.
+
+**The catalog** (stages P2, P2-fix and PG; `scdash/catalog.py`, `GET /api/catalog`; DECISIONS DP-12).
+Every ore (39)
+and every mining spot (79), worded by the service once, built at the start (`_build_catalog`, outside
+the lock) and served whole as bytes, never inside the message: the message carries only its short
+hash, `catalog_rev` (`board_hints`), and the page fetches the catalog the first time the ore table
+or the chooser is on screen, never at page load, and again when the hash changes. One build per service run, like the tables it
+reads (`RefData` reads each once), so the table and the cards cannot disagree. Each ore's row carries
+its modes, tier, where it is found, one rock's cluster reading, its best price and refinery, and what
+it crafts; an ore listed twice at one spot counts with the larger share (round 5b). The places are
+grouped as the chosen capture draws them: a planet with its moons in orbit order, then "Belts and
+bases" last, per system (Stanton, Pyro, Nyx; DECISIONS PG-18), from each spot's `planet` and each
+system's planets and moons that `reference/build_reference.py` writes into `ores.json` from the game's
+star map (stage PG; no new command after a patch). A failure answers 503 with why; the hint stays null.
+
+**What each view says with no plan** (stage P3 and its fix round; `scdash/views.py`; the page's part is
+stage P5's, below). The views read the price table only through `RefData`'s lookups, and a price is
+dated by its own row (DECISIONS DP-13); a view names its spot by one rule (VW-29).
+
+- **Mining**: the picked ores as cards, or with a place known and nothing picked, the place's ores the
+  rarest first, by name within a tier (Q3, DECISIONS VW-23); each card gains where else it is found,
+  its sell price, what it crafts and the most-used item (`crafts`, `found`, `sell`); "Rocks here" in
+  Mining's order, six names and a count of the rest; "Refinery best: " over the three best bonuses;
+  and with no place known, the states the readings list draws without one.
+- **Travel**: `arrive_from` "place": what the destination holds of the picks.
+- **Refinery**: `refine_from` "picks" (the picked ores' bonuses here, and a station better by two
+  points or more: `better`) or "place" (with nothing picked, the eight best bonuses here; their rows carry `better` too,
+  which the page does not draw).
+- **Selling**: `rows_from` "picks" or "place" (what, this place's price and the best price elsewhere,
+  `best`, on every row; with no place known, `best` alone), and `prices_note`, one line when there is
+  no price table.
+- **Salvage**: its scan readings list by the effective place (NP-R43, which settled UPDATES §12 item 3),
+  and `sell.lines`.
+- **Cargo**: `trade.best`, the three best dated prices for the commodity the log saw bought, with the
+  gain. **Now**: the digest `here` (at most four lines on the effective place: its rocks, its refinery
+  and prices) and `picked`. **Idle**: the picks in one line.
+
+### Measured (the dashboard without a game plan, the service, 2026-12-05) [seen]
+
+- **The crafting table** (stage PC's fix round): `reference/crafting.json` 18,433 bytes (36 ores,
+  4,341 uses by player blueprints); the run that writes it 23.8 s, peak working set 737 MB, the game
+  closed.
+- **The catalog** (stage P2): the answer 45,850 bytes with the price table of the checkout it was
+  measured in, 43,612 without one (the plan had guessed 55 to 60 KB); built in 26 to 34 ms over three
+  runs; under `tracemalloc` a peak of 2.56 MB, 1.05 MB kept; the process's private bytes 2.6 MB higher.
+- **The catalog from the one index** (stage P2-fix, the same day): built in 15 to 18 ms (P2's code 17 to
+  18 ms in the same runs); private bytes 1.6 MB higher; under `tracemalloc` a peak of 1.44 MB, 1.13 MB
+  kept. After its first two steps (the one index as the source) the answer, parsed, was equal to P2's
+  (45,850 bytes, 43,612 without prices), `rev` aside; its last two steps changed Nyx's groups,
+  `refine_from` and `prices_from`, and left it at 45,784 bytes (43,539 without prices).
+- **The catalog grouped by planet** (stage PG): 45,295 bytes, 43,050 without prices; 13 groups in
+  place of 31. `tests/test_catalog.py` pins the size measured, with a quarter more as its bound.
+
 ## The page (stage 3, 2026-11-28)
 
 Built from [`STATE.md`](STATE.md) alone, in the tracked mockup's look (`design/avionics/`), with
@@ -1518,8 +1679,11 @@ orientation as in stage 2: since settings stage S2, the frame's orientation ("Th
 which is the window's unless `page.orientation` forces a layout. With the terminal on, its region is a
 column down the right in landscape (`--term-w`: 41 % of the frame's width, at most 780 px) and a band
 across the bottom in portrait, a quarter of the frame's height (`--term-h: max(25cqh, 300px)`, the one
-value to change for another share: 480 of 1920, which leaves the view region 1080 x 1017, still
-*square*). The band was 720 px (37.5 %) until T108 (2026-11-30): the user found it too large and asked
+value to change for another share: 480 of 1920, which leaves the view region 1080 px wide and 1,103
+tall with the strip, the alerts and the feed, 1,006 in a seat (under the ship band), 1,017 with the hand-pick bar and
+920 with both, still *square* [seen 2026-12-05, measured in the built page; the four frames'
+regions, landscape too, are in [`design/picks/PICKS.md`](design/picks/PICKS.md), "Frames and
+regions"]). The band was 720 px (37.5 %) until T108 (2026-11-30): the user found it too large and asked
 for 20 to 25 %. Its floor of 300 px (T142, 2026-12-01) holds only in portrait frames under 1200 px
 tall: there a quarter cut the "missing" state's "Enter: look again" by 13 px (900x1000, 700x1000;
 `test_page_terminal.PortraitBand`). The side monitor's band is 480 px as before.
@@ -1654,6 +1818,75 @@ Combat's "Destroyed" all went; the payload keeps every one of those fields
 (`test_page_static.NoCheckMarks`, `test_page_browser.ChecksAreNotDrawn.test_no_check_marking_anywhere`).
 Selling's `unverified` note (how to read a sale's quantity) is still drawn. The rig reference is
 not fitted: it scrolls its own rows.
+
+**The dashboard without a game plan on the page** (plan T277 stages P4a, P4b and P5, 2026-12-06 to
+12-07; the service's side is "The dashboard without a game plan" above). Built from
+[`design/picks/PICKS.md`](design/picks/PICKS.md) and nothing beside it: its classes and markup, its
+`picks.css` taken into `style.css`, no new color, type size or line width. The mockup's `fit.js` is not
+the page's code: the page's `fit()` keeps its own second pass. A message with no `picks` block (an
+older service) draws every view as before ("No plan loaded" on Now).
+
+- **The picked-ore cards on Mining** (stage P4a; PICKS.md S1 and S4; DECISIONS PG-10, PG-12 to PG-14,
+  PG-16, PG-17; `oreCard(o, half)`, `oreFacts`). One to three picks are full cards; four to six are
+  half cards, and only picks are ever half cards. A full card's new lines are kinds: SELL and FOUND in
+  its first column, CRAFTS, QUALITY and MOST in its second; a half card carries SELL, FOUND and CRAFTS
+  in one column. A line whose key is null is not drawn. Full cards stand two to a row where the view
+  region is 1,500 px wide or more (`.ores--grid`, a container query, never the window's width); in
+  portrait always one to a row. The line over the cards holds the switch (the plan's targets or my
+  picks, `POST /api/picks/show`) when a plan run gives targets, and its short form when not; the head's
+  "Ores" button opens the ore table. With no place known the readings list and the line over the cards
+  say so (`noPlaceBlock`), with a "Pick a place" button.
+- **The fit's rule for a kind of line** (stage P4a; PG-16). Each kind is a unit (`data-group`) that
+  `fit()` drops from every card at once and puts back on every card at once, at its level
+  (`FACT_CUT`: MOST 2.9, QUALITY 2.8, FOUND 2.7, CRAFTS 2.6, SELL 2.5), and the kinds are one run, so
+  whatever stays is a leading part of SELL, CRAFTS, FOUND, QUALITY, MOST (NP-R46). Mining's controls
+  block outlasts the kinds and gives way at 2.15 (PG-13); before it gives way it takes its type steps
+  (PG-14: `data-shrink`, `CTL_STEPS` "18 16 14 12", each a unit at `CTL_SHRINK` (8), above every
+  `data-cut`; taken largest first, given back last in the second pass, smallest first, the stylesheet
+  re-scoping the block's type tokens by `data-step`).
+- **The ore table** (stage P4b; PICKS.md S2; PG-11). One component, the `otab*` functions, fed by a
+  column list (`ORE_TABLE`, `ORE_COLUMNS`): its builders name no column, and each column carries its
+  head, its sort, the region width from which it stands on the first line and its cell (the comment
+  `<otab>` in `app.js` has the whole spec). Two homes: in Mining's place while Mining has nothing to draw
+  cards from (`picks.showing` null), and a layer over the view region (`#layer`) opened from Mining's "Ores" or the desk
+  panel's Picked part, with Back; one table on screen at a time. A click on a column head sorts by it
+  (rows with no value after the rest, ties by name); the filters are "here" and the mode. The **draft**
+  (`pk`: ticks and lowest qualities) is page state: it survives messages, a view changing under the
+  layer and the table being left and opened again; a draft the user has not touched follows the
+  message's picks; one request sends it; Back drops it, keeping the filters and the sort. A seventh tick
+  is refused in place, the draft keeping its six: the count reads "6 of 6 picked" in its full color and
+  the row says "Six at most: untick one to pick <ore>."; a ticked row is never hidden by a filter. The catalog is
+  fetched the first time a home is on screen, with a loading state and, after a failure, "Try again"
+  (NP-R48). Only the rows scroll.
+- **The place chooser** (stage P4b; PICKS.md S3; PG-18; `placesDraw`): a second layer, the places of a
+  system grouped by planet with its moons, then belts and bases; a click sends `POST /api/picks/place`,
+  "Clear" sends null. While no place is known it offers the suggestion, "Last seen: <place>, <date>,
+  <time>", with Use (`pkSuggest`).
+- **The desk panel's "Picked"** (stage P4b; PICKS.md S5; `renderPicked`): the picks as a list of groups
+  (the ores with their lowest quality, the place with where it comes from: `PICK_SOURCE`, "picked by
+  hand", "from the log", "nearby, from the log", "from the plan"), each with its way to the table and a
+  "Clear", drawn to grow with UPDATES' pick groups.
+- **The other views' new blocks** (stage P5; PICKS.md S6; `fresh(node, n)`). Now: with a `picks` block
+  and no place, "Place not known" and "Pick a place"; a place picked by hand and none from the log under
+  "Place", its name, and "<system> · picked by hand"; Here (`here`, at most four lines, a line of
+  `.pieces` when it holds several figures) and Picked side by side in `.now__duo`, stacked below 1,100
+  px. Travel: "On arrival" (`arrive_from` "place", up to five lines). Refinery: `.prow` rows in place
+  of "Refine here" (`refPickRow(x, place)`), "better:" or "best:" only on picked ores, never on the
+  place's eight best bonuses; the first three rows always stand and every row after them is a counted
+  row at level 6, the last first, under a "+N more" line, and a row goes whole. Selling: the What /
+  Here / Best elsewhere table (`.sr__grid`, each row on its columns by `subgrid`) and `prices_note`; with
+  a `picks` block, no plan loaded and nothing to list, "No sell list here" with only the price note
+  under it (the user's words, 2026-12-07). Salvage: the sell lines block (`.hblk`). Cargo: up to three
+  `trade.best` lines under the Bought line, taking no room when every line is cut. Idle: the Picked
+  line, on two lines. Levels: Now's Here 6.5 and Picked 6; Travel's, Salvage's and Cargo's blocks 7.5;
+  Idle's 5; all under `CTL_SHRINK` and above each view's highest older level. A block the tables gave a
+  view is marked `fresh` (`data-fresh`): it goes first, and in the fit's second pass it is not put
+  back once anything else stays dropped (found by P5's order test: Salvage's block came back while the
+  controls stayed dropped).
+- **Tests**: `test_page_browser.py`'s `PicksOnMiningInTheBrowser` (P4a), `PickerInTheBrowser` (P4b),
+  `SmallBlocksInTheBrowser` and `SmallBlocksModelKeys` (P5; its captures only with `SCDASH_P5_SHOTS`
+  set), each in the governing and the tightest region of the four frames (PICKS.md "Frames and
+  regions"); `test_page_static.py`'s checks of the table component and the controls' steps.
 
 **The switcher and the desk panel.** "Live" (pressed while the rules choose), a menu button, "Rig
 reference". The menu opens the desk panel: the eleven views to pick by hand (the one shown
@@ -2023,6 +2256,43 @@ and nothing else until the reference is opened.
 - The first page's image is fetched after `window.scdash.rig()` answers, when its page is drawn,
   so a resource list read at once can lack it on a slow answer: `RigInTheBrowser.setUpClass`
   waits up to 10 s for the `/rig/grip_front.png` entry, then `SETTLE`, then reads (review T064, round 2).
+
+### Measured (the dashboard without a game plan on the page, stages P4a to P5, 2026-12-06 and 12-07) [seen]
+
+- **The regions.** The view region of each of the four frames, bare, with the hand-pick bar, in a seat
+  (under the ship band) and with both, is the table in PICKS.md, "Frames and regions", measured in the
+  built page on 2026-12-05; portrait with the terminal's band on is in "The arrangements" above. Which
+  region governs each screen, and which is its tightest, is there too.
+- **Which kinds of line each frame keeps** (measured by stage P4a's fix round 2, 2026-12-06). The
+  design's table, cards in sight, the kinds every card keeps and the controls' step for one to six
+  picks in the four frames, is PICKS.md's "Measured". With one plan target and the mockup's card values
+  set on the page, the built page keeps exactly what PICKS.md says in all eight frames (four, each with
+  and without the bar, in a seat); with the test scene's own data in four of eight, because its CRAFTS
+  line wraps to two lines (46.8 px against the mockup's 23.4). With three picks it matches in P-on, L-on
+  and L-off, and differs in P-off (eight controls at their own 21 px, the design's 18) and in the four
+  frames with the bar, where the test scene, unlike the mockup, has a plan (its line over the cards
+  holds the switch: 48 px against 27). The table P4a's first build measured on Dec 6 predates PG-13
+  and PG-14 and no longer holds.
+- **Table rows wholly in sight as it opens** (measured by stage P4b, 2026-12-06; in a seat / in a seat
+  with the bar; the page, then PICKS.md):
+
+  | Case | P-on | P-off | L-on | L-off |
+  | --- | --- | --- | --- | --- |
+  | In Mining's place, place from the log, nothing picked | 9/8, 9/8 | 14/13, 14/13 | 7/6, 7/6 | 11/9, 11/9 |
+  | A layer over Now, two picked | 9/7, 8/7 | 15/14, 14/13 | 6/5, 5/4 | 10/8, 9/7 |
+  | A layer over Now, six picked and a seventh refused | 8/7, 6/5 | 14/13, 11/10 | 5/4, 4/4 | 9/7, 6/5 |
+
+  The first row matches the design exactly. The layer shows one to three rows more than the mockup
+  because the real catalog's order puts fewer picked rows, which are taller (their LOWEST line), at
+  the top than the mockup's invented data. The test asserts only a floor of three rows and prints the
+  table.
+- **Refinery's rows in the tightest landscape region** (1140 or 1920 x 805, measured by stage P5's fix
+  round, 2026-12-07): with six two-line rows three stand and "+ 3 more" counts the rest; with eight
+  one-line rows six stand under "+ 2 more". In portrait the fit keeps all six.
+- **The whole suite after stage P5** (P5's worktree after its fix round; the browser guard's count 0
+  before and after; whether the game ran was not recorded): `python dashboard/tests/run_parallel.py` "Ran 3603 tests
+  in 1593.953s", OK (9 skipped, 1 expected failure) [seen 2026-12-07, measured by stage P5's fix
+  round].
 
 ### Measured (the ship band, stage 6b-C, 2026-11-30, 9:48 to 9:53 AM, the game not running) [seen]
 

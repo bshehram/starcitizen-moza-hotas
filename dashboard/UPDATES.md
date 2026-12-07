@@ -62,10 +62,12 @@ of its own: the user plays alone.
   2026-12-06 (`DECISIONS.md` VW-19, VW-20; §6.10): it is filed in `design/updates/tracker/`. No page
   stage of this plan has begun. (When this plan was committed, on 2026-12-05, nothing was built and no
   brief written.)
-- **T277 is being built** and this plan stands on it: P1 (the picks in the service) is on `main`
-  (`428d3ef`), PC (the crafting table) is on `main` (`e6ccf96`), and the user chose D1's design on
-  2026-12-05 (`DECISIONS.md` PG-10 to PG-12; filed in `design/picks/`); PR, P2, P3, P4a and P4b are
-  on `main` too (P4b `5e2e79e` the last), and P5 and P6 follow. §9 says which stage here waits on
+- **T277 is built** and this plan stands on it: P1 (the picks in the service, `428d3ef`), PC (the
+  crafting table, `e6ccf96`), PR, P2, PG, P3, P4a and P4b (`5e2e79e`) are on `main`, with the design
+  the user chose on 2026-12-05 and amended on 2026-12-06 (`DECISIONS.md` PG-10 to PG-12, then PG-13
+  and PG-14; filed in `design/picks/`); P5 (the other
+  views' new blocks, `dc7fef3`) and P6 (its docs: `CLAUDE.md`, "The dashboard without a game plan") were built
+  on 2026-12-07. §9 says which stage here waits on
   which stage there. §12 lists what this plan asked of T277 and what T277 took.
 - **The reads are in.** What the first version called PENDING-1 to PENDING-3 is settled as far as
   the game's records go and written into §5.3 as data; PENDING-4 (each ship's stock fit) is settled
@@ -1938,8 +1940,8 @@ across chains is in the stage's row.
 `STATE.md` is the service chain's, edited by each of its stages in turn for its own keys. DOC comes
 last, after all four.
 
-**Phase 0: T277** (in work). P1 and PC with their fix rounds, PR, P2, P3, then D1's choice, P4, P5,
-P6. This plan's chains touch T277's files, so each waits for T277 to leave them: the builder chain
+**Phase 0: T277** (built: P1 to P4b on `main` by 2026-12-06, P5 and P6 built on 2026-12-07). P1 and
+PC with their fix rounds, PR, P2, PG, P3, then D1's choice, P4a, P4b, P5, P6. This plan's chains touch T277's files, so each waits for T277 to leave them: the builder chain
 for PC's fix round, the service chain for P3, the design chain for D1's chosen design, the page
 chain for P5.
 
@@ -2162,8 +2164,9 @@ Each was for T277's owner to take or leave. Where each stands on 2026-12-05:
 2. **T277 §4.8's line "No pick of salvage, cargo or contract things".** *Stands as T277's own
    scope*: this plan adds the groups beside P1's keys, and T277's text needs no change beyond a
    pointer here, which is its owner's to add.
-3. **Salvage's scan list takes the effective place** (T277's stage P3). *Taken* by T277's plan round 5 (T310, Dec 5: P3 builds it, NP-R43); what follows was the case for it:
-   P3 is not built yet. If P3 does not take it, stage AC2b builds it (UP-R42).
+3. **Salvage's scan list takes the effective place** (T277's stage P3). *Taken*: stage P3 built
+   Salvage's scan list by the effective place (T277's NP-R43, on `main` since `19a6d48`), so stage
+   AC2b's clause "unless T277's P3 built it" is settled.
 4. **The ore table is built as a component fed by a column list.** *Taken into the design*: D1's fix
    round draws the ore table from one list of columns; P4's brief, when written, carries it.
 5. **The desk panel's "Picked" section is drawn to grow.** *Taken into the design*: D1's fix round

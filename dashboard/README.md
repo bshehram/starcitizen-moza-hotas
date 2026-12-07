@@ -292,10 +292,29 @@ The dashboard decides by a fixed order of rules, the first that fits winning:
 4. a quantum target chosen and not yet reached: **Travel**;
 5. at a leg of your plan's current run: the view the leg names (plan file only);
 6. at a place your plan has a sell list for: **Selling** (plan file only);
-7. on an active contract: its kind's view (**Combat**, **Cargo**, **Salvage**, **Mining**, or
+7. two or more active contracts of different kinds, none pinned and none worked since the newest
+   accept: the **Contracts** screen (built, and switched off until that screen exists);
+8. on an active contract: its kind's view (**Combat**, **Cargo**, **Salvage**, **Mining**, or
    **Mission** for any other kind);
-8. in the pilot seat of a ship with one job (a mining ship, a salvage ship): that job's view;
-9. anything else: **Now**.
+9. in the pilot seat of a ship with one job (a mining ship, a salvage ship): that job's view;
+10. seated in your own ship with no single job (the Gatac Hyūn), with the ship band's stream and the
+    rig reader on: the view the throttle's mode knob says, **Mining** or **Salvage**;
+11. with no plan run current, on foot at a station: **Selling** for 15 minutes after a sale logged
+   there, in the same stay; **Refinery** for 20 minutes after you land at a station with a refinery,
+   once you have left the pilot seat, when you mined earlier in the session or the log saw an order
+   complete there;
+12. with no plan run current and no active contract, for two hours after a commodity buy: **Cargo**;
+13. anything else: **Now**.
+
+**Without a plan.** The dashboard does not need a plan file. Pick up to six ores in the ore table
+(**Ores** in Mining's head, or from the desk panel), each with a lowest quality if you want one, and
+pick a place in the place chooser when the log does not say where you are; after a log-in it offers
+the place you were last seen at, which one click takes. Mining then shows your picked ores as cards
+(half cards from four picks on), or with nothing picked the place's rarest ores first, each with
+where else it is found, its best price, what it crafts and the refinery bonus; Travel says what the
+destination holds of them, Refinery and Selling list them with this station's bonus and price, Now
+gives a digest of the place, and Idle lists your picks. While a plan run gives Mining its targets, a
+switch over the cards shows your picks instead.
 
 **The control blocks are the author's MOZA bindings.** Travel, Mining, Salvage, Combat and Cargo
 list the controls for the job in hand, and Travel's arrival steps can say, for example, "Turn the
@@ -427,6 +446,8 @@ The **menu** button in the status strip opens the desk panel:
   bar above the alerts says what Live would show, with the way back.
 - **Quick timers**: type a name (or leave it as "Timer"), then click a duration. Each timer in the
   list has a remove button.
+- **Picked**: the ores you picked, with their lowest quality, and the place you picked, each with
+  the way to its table or chooser and a **Clear**.
 
 **Live**, in the strip, gives the choice back to the dashboard. A click the service could not
 take is said at the bottom right of the page for a few seconds, and the controls are free again.

@@ -223,11 +223,13 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   that differs from what the tool would write.
   - **Commands** (from the project root): `build` rewrites every block, writes
     `dashboard/data/plan.json` whole from the state file, keeps copies in `gameplan/history/`, then
-    checks; `check` changes nothing; `refresh` is the one command after a game patch (C5): it reads the game's
+    checks; `check` changes nothing; `refresh` is the game plan's one command after a game patch (C5; the dashboard's tables come first, below): it reads the game's
     `build_manifest.id` (`--manifest`) and first compares the dashboard's tables the page reads (`ores`,
     `refineries`, `locations`, `contracts`, the price snapshot) with it: one from another build, or stating none,
     is a `STALE` line and it stops before step 1 with exit 1 (those tables have their own routine, the dashboard's
-    `build_reference.py`, which `refresh` never runs). Then it runs `tools/gameplan_catalog.py build` (a child
+    `build_reference.py`, which `refresh` never runs, and neither does it run `gameplan_catalog.py dashboard`:
+    after a patch, with the game closed, run `python dashboard/reference/build_reference.py` first, then
+    `python tools/gameplan_catalog.py dashboard`, then `refresh`). Then it runs `tools/gameplan_catalog.py build` (a child
     process that lowers its own priority and reads `Data.p4k`: one run at a time), `build`, `check`, and last
     compares the blueprint table's build. It stops at the first step that fails, naming it. `cards` writes what the ore catalog needs before `build` can fill
     it: the index's shell (`#ore-index`), one group per way an ore is mined (`#ores-ship`, `#ores-vehicle`,
@@ -407,6 +409,18 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
     that changes nothing keeps the old `generated` date, so two runs give identical bytes. Written through a
     temporary file and a rename, retried for two seconds while a reader holds the old file. `--check` exits
     0 when current and 1 when the file would change or is missing. The run lowers its own priority (below normal on Windows, nice elsewhere), so it may run while the game is up. Two runs at once do not break each other: a run sweeps only the temporary files of runs that have ended (the pid in the name is not running: one Toolhelp snapshot of the process table on Windows, which opens no process, and `os.kill(pid, 0)` elsewhere; when that cannot be read, nothing is swept). Each run still reads `Data.p4k`, so run one at a time.
+  - **`dashboard`** (since 2026-12-05, plan T277 stage PC, for the side-screen dashboard): builds the same
+    catalog in memory, never with the SCMDB extract, and writes the tracked `dashboard/reference/crafting.json`:
+    per ore, how many player blueprints take it, of which kinds, up to four stats its quality moves and up to
+    three items that take the most of it (no item with no name, or with one made from its record). It reads
+    `Data.p4k` and `dashboard/reference/ores.json` (ores are named as it names them), so it needs the game
+    installed (or `--fixture FILE`, an invented record set, which the tests use). `--check` builds in memory
+    and writes nothing: exit 0 when the table is current, 1 when it would change. `_meta.generator` is the
+    hash of the whole tool, so **any edit to `tools/gameplan_catalog.py` makes `dashboard --check` answer 1
+    until the table is written again with the game closed**. A run that changes nothing keeps the file and
+    its `generated` date. After a game patch, with the game closed: `python dashboard/reference/build_reference.py`
+    first, then `python tools/gameplan_catalog.py dashboard` (`tools/gameplan.py refresh` runs neither).
+    The table's caveats and size are in `../dashboard/CLAUDE.md`, "Reference data: what a reader must know".
   - **Facts it rests on [game, 4.10.3]:** a slot is a `CraftingCost_Select` under
     `tiers[].recipe.costs.mandatoryCost.options[]`; a `CraftingCost_Resource` stores SCU
     (`SStandardCargoUnit.standardCargoUnits`), a `CraftingCost_Item` a count (hand-mined gems, Saldynium
@@ -422,8 +436,8 @@ The regeneration and validation scripts. The human-facing usage, requirements, a
   - **`source`** (default / contract / event / temporary / gated / pool-only / none) is worked out: a
     scenario with `schedule.enabled` false counts as a closed gate, which says nothing about what CIG runs
     on the live servers (`ContentUnBlocker_Scenario` is off in the files and may be on in the game). Two more readings, not game facts: an award whose contract template is marked not for release or work in progress, or whose contract has `maxInstances` 0, counts as not released (review T120, 2026-11-30: 10 awards and the Siege of Orison contract `SOO2`); the reward flags `on` are named by the file's `EMissionResult` enum on the assumption that index order is that enum's.
-  - **Tests:** `python -m unittest discover -s tools -p "test_gameplan_catalog.py"` (58 tests, under a
-    second) on the invented `gameplan_catalog_fixture/` (no real item, place, contract or player: keep it
+  - **Tests:** `python -m unittest discover -s tools -p "test_gameplan_catalog.py"` (86 tests, under a
+    second; counted on 2026-12-07) on the invented `gameplan_catalog_fixture/` (no real item, place, contract or player: keep it
     that way). Each rule was taken out once: the review's 49 mutations plus 25 of the fix round: all caught but one equivalent; T121's 20 (the location requirement, the `scmdb` comparison's unreleased set, the sweep): 20 of 20 caught (2026-11-30).
 
 ## Where the detail lives

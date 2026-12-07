@@ -638,6 +638,13 @@ docs** if the name changed.
 
 Requires Python 3 and a zstd decoder - built into Python 3.14+, otherwise `python -m pip install zstandard` (it's in `tools/requirements.txt`). Run from a clone outside the game folder (e.g. on a Mac), the tool can't find `Data.p4k` by itself; pass `--p4k <path>`.
 
+**The dashboard's game tables follow the same patch**, with the game closed:
+`python dashboard/reference/build_reference.py` first (its `--check` says whether a table is stale),
+then `python tools/gameplan_catalog.py dashboard`, which writes the dashboard's crafting table
+(`dashboard/reference/crafting.json`) from the new build and names each ore as the new `ores.json`
+does. `python tools/gameplan.py refresh` runs neither ([`dashboard/CLAUDE.md`](dashboard/CLAUDE.md),
+"Reference data: what a reader must know").
+
 ### How it works (for future Claude)
 
 1. **Where the data is.** `…\StarCitizen\LIVE\Data.p4k` is a ZIP64 archive (~160 GB, ~1.4 million
