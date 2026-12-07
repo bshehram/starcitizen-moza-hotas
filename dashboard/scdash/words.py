@@ -50,6 +50,37 @@ def clean_text(s):
     return _UNSAFE.sub("", _SPACES.sub(" ", s))
 
 
+def bare(text):
+    """(b, at): `text` read as if its gap characters (`GAP`) were not there: its bare view (T416).
+
+    b is `text` with every gap character out; where that leaves two spaces side by side, or a
+    space at the start or the end, the extra space is out too (a notice's text has single spaces
+    and none at its sides, events.notice_text). So in a text that holds a gap character every run
+    of spaces becomes its first space and the spaces at its two sides go, whether or not a gap
+    character stood in the run. at[i] is the index in `text` of b[i]. A text of gap characters
+    only gives ("", []).
+
+    A text with no gap character comes back as it is, the same object, with at None: nothing in
+    it is looked at, double and side spaces included, so every caller takes its old path.
+
+    The shape tests and the handle test read the bare view (law.token, law.player_contract,
+    events._h_notice, the state's objective and title readers); a text that is kept stays as
+    written, and a piece of it is cut by `text[at[i] : at[j-1] + 1]` for b[i:j], j > i, so the
+    gap characters inside the piece stay and the scrubber still sees them (T391)."""
+    if GAP.search(text) is None:
+        return text, None
+    at = []
+    for i, ch in enumerate(text):
+        if GAP.match(ch) is not None:
+            continue
+        if ch == " " and (not at or text[at[-1]] == " "):
+            continue                                # a space at the start, or after a space kept
+        at.append(i)
+    if at and text[at[-1]] == " ":
+        at.pop()                                    # at most one: no two kept spaces stand side by side
+    return "".join(text[i] for i in at), at
+
+
 def spaces(s):
     """`s` with tabs and line breaks as a space (`_SPACES`): the first half of `clean_text`. The
     name scrubber does it before it looks for a gap character (`state.State.scrub`, T391), so a

@@ -9,9 +9,11 @@ VW-19, VW-20; filed in `design/updates/tracker/`); the name scrubber matching ac
 (`11fc091`, limits L2 to L5 under "Known limits"); the rig reference's rule RG-7 (its build waits). The
 page chain builds next, in order: T277's P5 (`.claude/scbot/notes/T277/briefs/P5.brief.md`), the rig
 reference's cut rows (queue T407, brief `.claude/scbot/notes/T395/briefs/T395.brief.md`), then TR2 (brief
-`.claude/scbot/notes/UPD2/briefs/TR2.brief.md`, which turns the tracker on). Also queued: T416 (a second
-scrubber gap, a design pass first), T432 + T423 (built in worktree `T432`, not reviewed), T434, T368,
-T297. `python tools/scbot.py queue list` has each with its brief.
+`.claude/scbot/notes/UPD2/briefs/TR2.brief.md`, which turns the tracker on). On Dec 7: T432 + T423 landed
+(`96f4f7c`), and T416, a name written with gap characters learned or withheld (DESIGN in
+`.claude/scbot/notes/T416/`, limits L6 to L9 under "Known limits"); P5 is built and in its fix round
+(queue T435). Also queued: T434, T368, T436 and T416's follow-up T438. `python tools/scbot.py queue list`
+has each with its brief.
 
 **Earlier (2026-12-05, about 10:45 AM).** The recorder's reader faults are fixed on `main` (T278, `6884401`:
 each recording merges its own session's log, open reads open, dates are local, no false differed), so its verdicts
@@ -293,6 +295,39 @@ notes each came from.
     where the bound is reached reads "another player". It hides more, never less; in a held text
     the replaced tail does not come back.
   - **L5, dict keys** are cleaned and not matched, as before.
+  - **L6, the seven white-space gap characters in a notice** (T416; L6, L7 and L8 are as before
+    T416, apart from L8's marker-name part, which is new with it, as is L9).
+    U+000B, U+000C, U+001C to U+001F and U+0085 are white space to `events.notice_text`, which makes
+    each a space before any shape is tried, and the page shows that space. So in a notice they act
+    as a typed space does: a name split by one is two words (`Bob _Pilot`), and one inside a fixed
+    word breaks the shape (`Vic tim: Bob_Pilot` is a plain notice, shown), as any visible character
+    put there would. Outside a notice (a marker's names) they are gap characters like the rest.
+  - **L7, a gap character where a shape has its space.** `Rescue<U+200B>Bob_Pilot` reads bare as
+    `RescueBob_Pilot`, which is no shape: in a player's contract it is withheld; in a contract not
+    placed it is published as written, and the scrubber hides the name there only if it is seen. A
+    notice is the same (`Bob_Pilot<U+0007>connected.` is published as written). Where a family's cue
+    or a player's contract is there, the text is withheld. It is the limit of a name glued to a word
+    ("EscortBob_Pilot") above.
+  - **L8, lines other than notices, and the frame of a notice's line.** A gap character in a line's
+    tag or in `Added notification "`: the line is not read, nothing is shown. In `MissionId: [..]`:
+    the notice goes to the newest active contract, as a notice with no mission does. In a marker
+    line's own words: the marker is not read and the contract stays not placed. In a marker's
+    generator or contract name: read bare, with one bound: a name still longer than 200 characters
+    after its runs of gap characters are cut to one character each is cut there, as a plain name of
+    that length is, and what is behind the cut is not read (no real name is over 80). For such a
+    name, what stood behind a long run, which was cut away before T416, is now part of the stored
+    name and published where a marker name is (the 'Contract ended' line of a contract with no
+    title), scrubbed as any kept text; and a name taken for a bounty only because the old cut fell
+    right after `_PVP` is no longer one, as its plain name is not.
+  - **L9, a notice that is one shape as written and another without its gap characters** (new with
+    T416). `Con<U+200B>tract Accepted: Bob_Pilot has joined the party` is, as written, a party
+    notice, which was withheld before T416; bare it is a contract titled `Bob_Pilot has joined the
+    party`, and that is how it is read now: the title is published as written, and the name in it
+    shows unless it is seen. The same for `Ent<U+200B>ered Bob_Pilot's party Jurisdiction`, and, in a
+    contract of another kind, `New Obj<U+200B>ective: Bob_Pilot committed theft`. Each is read
+    exactly as its plain text is, which publishes the same words, so nothing shows that the same
+    notice without gap characters does not show. The class is narrow: the bare view must be a kind
+    with a free-text field and the text as written a family's cue. `test_learn_gaps` C19 pins it.
 - `timeline`, the local console tool, still prints shard names, by decision.
 - Left by 6b-B's review (BUILD-HISTORY, "The work queue, in order", item 9; read from the code on
   2026-12-02, not run): a misspelled top-level key such as `"Telemetry"` in `config.json` is only an
@@ -460,7 +495,7 @@ measurement):
 | `reference/` | Generic game data, generated by `reference/build_reference.py` from the installed game's files (`--check` says whether it is current; a run takes about a minute and peaks near 520 MB). `<name>.json` is output only, `<name>.hand.json` is the only place anything is typed. Tables: `locations` (codes, names, positions), `resources`, `ores` (each cluster preset's `clustering`, and `alone`: the reading of a ship rock that does not always cluster), `salvage` (since T063: what the same placement presets put out for salvage, and the readings a scan can give at each spot of `ores`; no hand file; see design/scan/SCAN.md), `refineries` (yields, and `places` with a refinery), `controls` (per operator mode, from the card tables), `ships` (classes as the log prints them, cargo, the fleet's jobs), `contracts` (kind, view and on-foot or in-ship per contract; **`_meta.lookup` is the order a reader must follow**), `shops` (kind, and a place only when the name is unique to one). Prices are built too but live in the git-ignored `data/reference/prices.json`; only `--fetch` (UEX's prices) and `--fetch-pay` (SCMDB's pay estimates into the git-ignored `data/reference/pay.json` and `data/reference/scmdb/`, joined by internal name; nothing written under its floor of 95 % of the calculated contracts; DECISIONS DP-11) go online. Loaded sizes after `json.load`: ships 1.1 MB, contracts 2.3 MB (1.2 MB slimmed), shops 0.3 MB, prices 1.0 MB. `scdash/refdata.py` loads the second-round tables, each when first needed. Each table's caveats: "Reference data: what a reader must know" below. |
 | `SURVEY.md` | What salvage, hauling, combat and missions leave in the log, with how each item is known, and the checks to run on new sessions. Stage 3's events come from it. |
 | `scdash/refdata.py` | `RefData`: loaders for the second-round reference tables, each read when first needed and kept slim (contracts by the lookup order in `_meta.lookup`, ships, shops, resources, controls, ores, salvage, refineries, and prices when the git-ignored file exists). About 2.5 MB in all. `spot_scan(spot)` and `salvage_scan(spot)` (T063) are the scan readings lists' lookups, cached per spot: salvage.json read slim is about 110 KB (146 KB peak while read, 3 ms, 2026-12-01), and `spot_scan` over all 79 spots 15 ms. The Salvage view now loads the ores table too, to find its spot (`views._spot`). |
-| `scdash/law.py` | The shapes of the notices and contracts that can name a player (law, comms, party and group, the party and friend toasts, money transfers, service beacons and their objectives, player bounties), read from the game's own text and marked seen or not; the game's crime names; the game's nameless texts of these families (`NAMELESS_TEXTS`, keyed by `global.ini` key); which contracts name a player (`player_contract()`: "beacon", "bounty", False or None when nothing is known) and how their titles and objectives are worded (`PLAYER_TITLES`, `PLAYER_OBJECTIVES`, `NEUTRAL_OBJECTIVES`); and the rules for what may be learned as a handle: `learnable()` for a name slot (handle-shaped, `HANDLE_CHARS`, which the scrubber's lookup of forgotten names uses too; not a word of the game or a plural of one; not on a short stoplist), `guessable()` for a guess (also no word of the game's notices). The parser's patterns are `events.NAMED_NOTICES` (worded without the name), `events.TOAST_TITLES` (every title's family) and `events.FAMILIES` (an unknown shape: the family's neutral text, counted). |
+| `scdash/law.py` | The shapes of the notices and contracts that can name a player (law, comms, party and group, the party and friend toasts, money transfers, service beacons and their objectives, player bounties), read from the game's own text and marked seen or not; the game's crime names; the game's nameless texts of these families (`NAMELESS_TEXTS`, keyed by `global.ini` key); which contracts name a player (`player_contract()`: "beacon", "bounty", False or None when nothing is known) and how their titles and objectives are worded (`PLAYER_TITLES`, `PLAYER_OBJECTIVES`, `NEUTRAL_OBJECTIVES`); and the rules for what may be learned as a handle: `learnable()` for a name slot (handle-shaped, `HANDLE_CHARS`, which the scrubber's lookup of forgotten names uses too; not a word of the game or a plural of one; not on a short stoplist), `guessable()` for a guess (also no word of the game's notices). A text with gap characters is read by its bare view (`words.bare`, T416): `token()` takes them out of a word, so `learnable()` and `guessable()` give the name without them, and `player_contract()` reads a title and a marker name both as written and bare. The parser's patterns are `events.NAMED_NOTICES` (worded without the name), `events.TOAST_TITLES` (every title's family) and `events.FAMILIES` (an unknown shape: the family's neutral text, counted). |
 | `scdash/notice_words.txt` | The words of the game's notice texts (3,189, from `global.ini` of 4.10.3, lower case): a word only guessed to be a name is never learned when it is one of them (`law.NOTICE_WORDS`). Regenerate after a patch from the notice keys its header names. |
 | `scdash/plan.py` | `PlanStore(path).refresh()` and `normalize()`: `data/plan.json` read with bounds on everything, the last good copy kept, and a short notice that counts what was left out. `clean_user()` for the user block. `plan.example.json` has one run of each kind. |
 | `scdash/rules.py` | The view rules as a table (`RULES`, first fit wins), the hand pick and the context that keeps or drops it, and the "reference" pick, which nothing drops. |
@@ -748,7 +783,26 @@ runs on the replay's clock.
   (`state._gap_replace`), compiles nothing, and is bounded: max(32 lookups a character + 256,
   20,000) a text, reached only with seen names of more than 32 different lengths and a dense text
   of more than 200 characters; past it the rest of the text is replaced (fails closed). A text with
-  no gap character takes the names pattern exactly as before. Tests: `tests/test_scrub_gaps.py`;
+  no gap character takes the names pattern exactly as before. **What is learned from a text that
+  holds a gap character** (T416): a name is seen once a notice, an objective or a contract title of
+  a known shape is read and its slot passes the handle test (`law.learnable`, `law.guessable`).
+  Every shape test and the handle test read the text's **bare view** (`words.bare`: its gap
+  characters out, and the spaces this leaves side by side or at its sides made as `notice_text`
+  leaves them; for a whole notice also the own characters of markup that a gap character had split,
+  and a trailing colon), so the same names are learned as from the text without gap characters, and
+  held without them (`law.token` takes them out of every word). What is kept stays **as written**:
+  a plain or nameless notice's text, a contract's title, an objective's text and the other kept
+  fields of a notice (`events.KEPT_FIELDS`) are cut from the notice, by an index map from the bare
+  view, from their first character to their last with the gap characters between them, so the
+  scrubber still reads every run both ways; of split markup only its own characters are taken out,
+  its gap characters stay (the notice's "cut text"). The bare reading is asked first and stands when
+  it is a shape; when the bare view is no shape at all, the notice text is read again as written,
+  exactly as before T416, so nothing hidden then for want of a shape is newly shown. A contract is
+  a player's when its title or a marker name says so as written or bare; a marker name over 200
+  characters with gap characters in it has each run of them cut to one character before it is cut
+  to 200 (`events._marker_name`). A text with no gap character takes the code it took before
+  (`bare` gives back the same object). Tests: `tests/test_scrub_gaps.py`, and for what is learned
+  `tests/test_learn_gaps.py` (the T416 design's cases C1 to C19);
   what this does not reach: *Known limits*, "Documented limits of the name hiding". `private=True`
   keeps them and adds `me` (handle, player id), for memory only. `build_summary` scrubs the same
   way. Either way, and in everything `timeline` and `status` print or dump, no text carries a C0 or C1

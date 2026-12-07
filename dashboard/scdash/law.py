@@ -125,10 +125,17 @@ shown as they are. A word from a name slot is learned as a name (so the scrubber
 other texts) only when `learnable()` says it can be a handle and is no word of the game; a word
 the parser can only guess at (a shape it does not read) also has to pass `guessable()`: no word of
 the game's notices (NOTICE_WORDS, "Share", "Contract", "Beacon"). When in doubt, nothing is
-learned, and the notice is safe anyway.
+learned, and the notice is safe anyway. A text that holds a gap character (words.GAP: one that
+`clean_text` drops, or one a page shows as nothing) is read as if it were not there, by its bare
+view (`words.bare`, T416): every shape test and the handle test (`token`, so `learnable` and
+`guessable` give the name without gap characters) read the bare view, and `player_contract` reads
+a title and a marker name both as written and bare. What is kept (a title, an objective) stays as
+written, gap characters included, so the scrubber still sees them (T391).
 """
 import re
 from pathlib import Path
+
+from .words import bare, GAP
 
 # Handles: letters, digits, "_" and "-", at least 3 characters [RSI's rule as the reviewer gave it;
 # RSI's rules on where a "-" may stand are not known, so a leading, trailing or doubled "-" is
@@ -211,8 +218,10 @@ def fixed_words():
 
 
 def token(text):
-    """A word as a name would stand in a notice: punctuation and a possessive "'s" off."""
-    t = (text or "").strip().strip(_PUNCT)
+    """A word as a name would stand in a notice: gap characters (words.GAP) out first, then
+    punctuation and a possessive "'s" off. So `learnable` and `guessable`, which call it, read
+    `Bob<U+200B>_Pilot` as `Bob_Pilot` and return the name without gap characters (T416)."""
+    t = GAP.sub("", text or "").strip().strip(_PUNCT)
     if t.lower().endswith("'s"):
         t = t[:-2]
     return t.strip(_PUNCT)
@@ -484,14 +493,27 @@ ONE_WORD_WITHHELD = "A one-word notice the dashboard does not show (it may be a 
 def player_contract(c):
     """"beacon" or "bounty" when a contract record names a player in its objectives (a service
     beacon, a player bounty), False when it is known to be another kind, None when nothing about
-    it is known (no title, no marker: a contract accepted in an earlier launch)."""
+    it is known (no title, no marker: a contract accepted in an earlier launch).
+
+    The title and the two marker names are each read as written and by their bare view
+    (`words.bare`, T416), and a reading that says beacon or bounty decides. The bare view of a
+    marker name is taken of the whole name and cut to 200 afterwards (cut first, a long run of gap
+    characters would leave nothing of the name behind it). A title of gap characters alone is no
+    title. For a text with no gap character `bare` gives the same object back and only today's
+    reading is made."""
     title = c.get("title")
-    names = [n[:200] for n in (c.get("internal"), c.get("giver")) if isinstance(n, str)]
-    if c.get("kind") in PLAYER_KINDS or title in BEACON_TITLES or any(BEACON_MARKER_RE.match(n) for n in names):
+    tb = bare(title)[0] if isinstance(title, str) else title
+    titles = (title,) if tb is title else (title, tb)
+    given = [n for n in (c.get("internal"), c.get("giver")) if isinstance(n, str)]
+    names = [n[:200] for n in given]
+    read = names + [b[:200] for n, b in ((n, bare(n)[0]) for n in given) if b is not n]
+    if (c.get("kind") in PLAYER_KINDS or any(t in BEACON_TITLES for t in titles)
+            or any(BEACON_MARKER_RE.match(n) for n in read)):
         return "beacon"
-    if title in BOUNTY_TITLES or title in PLAYER_TITLE_WORDINGS or any(BOUNTY_MARKER_RE.search(n) for n in names):
+    if (any(t in BOUNTY_TITLES or t in PLAYER_TITLE_WORDINGS for t in titles)
+            or any(BOUNTY_MARKER_RE.search(n) for n in read)):
         return "bounty"
-    return False if (title or names) else None
+    return False if (tb or names) else None
 
 
 def player_title(title):

@@ -47,7 +47,7 @@ from . import config
 from . import law
 from . import refdata
 from .names import LocationNames, marker_vehicle, norm
-from .words import GAP, GAP_CHARS, spaces
+from .words import GAP, GAP_CHARS, bare, spaces
 from .words import clean_all, clean_text, compatible, duration, fit, iso, money, scu, ship_class
 
 ALERT, MAJOR, MINOR = "alert", "major", "minor"
@@ -1877,9 +1877,18 @@ class State:
         if not c:
             return None
         text = ev.text
-        optional = text.upper().startswith("OPTIONAL:")
-        if optional:
+        b, at = bare(text)                   # the prefix is tested on the bare view (T416)
+        optional = b.upper().startswith("OPTIONAL:")
+        if optional and at is None:
             text = text[len("OPTIONAL:"):].strip()
+        elif optional:
+            # The rest as written, never the bare view's (which would glue two words a gap
+            # character kept apart): from the first character after the prefix that the bare view
+            # keeps and that is no space, to the end of the text.
+            k = len("OPTIONAL:")
+            while k < len(b) and b[k] == " ":
+                k += 1
+            text = text[at[k]:] if k < len(b) else ""
         plain = text
         player = law.player_contract(c)
         text = self._objective_words(c, text, player)
@@ -1987,10 +1996,19 @@ class State:
         slot could be a handle is worded "the target" and nothing is learned (round 5: one-word
         NPC names were learned as players); the contract's placement looks at it again. In a
         contract known to be of another kind (False), nothing changes (round 4: "Rescue <player>"
-        reached the page)."""
+        reached the page).
+
+        The shapes and `law.NAMELESS_OBJECTIVES` are tested on the bare view of `text` (words.bare,
+        T416), then on `text` as written when the bare view is no shape and the text holds a gap
+        character; the slot learned is the matching reading's, without gap characters (law.token).
+        Every return that is no wording returns `text` as written, never its bare view, so the
+        scrubber still sees its gap characters (T391)."""
         if player is False:
             return text
-        shape = law.player_objective(text)
+        b = bare(text)[0]
+        shape = law.player_objective(b)
+        if shape is None and b is not text:
+            shape = law.player_objective(text)
         if shape is not None:
             words, slot, who, neutral = shape
             if player:
@@ -2000,15 +2018,22 @@ class State:
             if not who or law.learnable(slot, self.ref.game_words(self.names)):
                 return neutral
             return text
-        if player and text not in law.NAMELESS_OBJECTIVES:
+        if player and text not in law.NAMELESS_OBJECTIVES and b not in law.NAMELESS_OBJECTIVES:
             self.session["withheld"] += 1
             return law.WITHHELD_OBJECTIVE
         return text
 
     def _title_words(self, title):
         """A contract title as the state keeps it: a player bounty's title worded without the
-        player, whose name is learned when it is one word (law.PLAYER_TITLES)."""
-        found = law.player_title(title) if title else None
+        player, whose name is learned when it is one word (law.PLAYER_TITLES). The title's bare view
+        (words.bare, T416) is tested first, then the title as written when the bare view is no
+        player title; a title that is none is returned as written, gap characters included."""
+        if not title:
+            return title
+        b = bare(title)[0]
+        found = law.player_title(b)
+        if found is None and b is not title:
+            found = law.player_title(title)
         if found is None:
             return title
         words, slot = found
@@ -2348,9 +2373,10 @@ class State:
             # shown as the family's neutral text, and counted so `status` can show that shapes
             # are being missed (stage 3 review, round 3).
             self.session["withheld"] += 1
-        elif law.HANDLE_RE.match(ev.text) and law.guessable(ev.text, self.ref.game_words(self.names)):
+        elif law.HANDLE_RE.match(one := bare(ev.text)[0]) and law.guessable(one, self.ref.game_words(self.names)):
             # A notice that is one word that can be a handle (hud_law_InfractionWarning is "%ls",
             # what fills it is not known): not shown, and counted (round 4). Nothing is learned.
+            # The test reads the bare view (T416): "Bob<U+200B>_Pilot" is one word as "Bob_Pilot" is.
             self.session["withheld"] += 1
             return MINOR, law.ONE_WORD_WITHHELD
         return MINOR, ev.text

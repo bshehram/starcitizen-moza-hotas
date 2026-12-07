@@ -23,11 +23,12 @@ session ids or server addresses, and the parser never captures them.
 import hashlib
 import math
 import re
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from typing import ClassVar, Optional
 
 from . import law
 from .records import UNREADABLE, RecordReader
+from .words import GAP, GAP_CHARS, bare
 
 
 # --------------------------------------------------------------------------- event types
@@ -991,12 +992,32 @@ def _h_mission_push(rec, base):
     return MissionEndedPush(*base, m.group(1), m.group(2))
 
 
+# A run of gap characters, its first character in group 1 (`_marker_name`, T416).
+_GAP_RUN = re.compile("([%s])[%s]+" % (GAP_CHARS, GAP_CHARS))
+
+
+def _marker_name(name):
+    """A marker's generator or contract name, cut to `MAX_FIELD` (T416, LR15).
+
+    A name that fits, or holds no gap character (words.GAP), is cut as before: `name[:MAX_FIELD]`.
+    A longer one that holds a gap character first has every run of gap characters cut to the run's
+    first character, so a long run does not push the name behind it out of the cut (law.
+    player_contract reads the name's bare view). A gap character still stands wherever a run stood,
+    so nothing the line kept apart is glued, and no stored name is longer than before."""
+    if len(name) > MAX_FIELD and GAP.search(name) is not None:
+        name = _GAP_RUN.sub(r"\1", name)
+    return name[:MAX_FIELD]
+
+
 def _h_marker(rec, base):
+    """A mission marker line: the mission id, the generator name and the contract name. The two
+    names are cut where they are parsed (`_marker_name`): no real generator or contract name is
+    near `MAX_FIELD`, and the contract lookup runs patterns over them (a 60 KB marker took 8.9 s,
+    stage 3 review). A name over `MAX_FIELD` with gap characters in it has its runs of them cut to
+    one character first (T416)."""
     m = MARKER_RE.search(rec.text)
     if m:
-        # Cut where they are parsed: no real generator or contract name is near this, and the
-        # contract lookup runs patterns over them (a 60 KB marker took 8.9 s, stage 3 review).
-        return MissionMarker(*base, m.group(1), m.group(2)[:MAX_FIELD], m.group(3)[:MAX_FIELD])
+        return MissionMarker(*base, m.group(1), _marker_name(m.group(2)), _marker_name(m.group(3)))
 
 
 def _shop(cls):
@@ -1149,8 +1170,62 @@ NOTICE_KINDS = [
      lambda b, m, mid, oid: HostileTerritory(*b, m.group(1) == "Entering")),
 ]
 
+# The kept pieces of a notice read by its bare view (T416, LR5): event class -> (the field that is
+# kept as the notice wrote it, the group of its NOTICE_KINDS pattern that fills it). Each is free
+# text the state keeps and publishes, so it is cut out of the notice's cut text with its gap
+# characters in (`_read_notice`), for the scrubber to see (T391). Every other field of every event
+# (amounts, counts, flags, a crime, its victim and attacker, a channel's owner, the candidates) is
+# the bare view's.
+KEPT_FIELDS = {
+    ContractAccepted: ("title", 1), ContractComplete: ("title", 1),
+    ContractFailed: ("title", 1), ContractWithdrawn: ("title", 1),
+    ObjectiveNew: ("text", 1), ObjectiveComplete: ("text", 1),
+    ObjectiveFailed: ("text", 1), ObjectiveWithdrawn: ("text", 1),
+    Impounded: ("vehicle", 1),
+    RefineryDone: ("station", 2),
+    BlueprintReceived: ("name", 1),
+    Jurisdiction: ("name", 1),
+    ChannelJoined: ("name", 1), ChannelLeft: ("name", 1),
+    Injury: ("part", 2),
+}
+
+# What the bare reading of a notice answers when its bare view is no shape (`_read_notice`).
+_NO_SHAPE = object()
+
+
+def _cut_markup(text):
+    """The cut text of a notice text that holds a gap character (T416, DESIGN 5.4 step 1).
+
+    `notice_text` took out the markup it could see. Markup that a gap character had split
+    (`<E<U+0007>M4>`, `[B<U+200B>P]`) is found here: the gap characters are taken out of `text`
+    (nothing else), `MARKUP_RE` is run there, and each match whose span in `text` holds a gap
+    character is put back as only the gap characters it held, in their order (`<E<U+0007>M4>`
+    becomes `<U+0007>`). A match with no gap character in it was there before and stays. So the
+    markup's own characters go and a seen name behind it keeps a gap character between it and the
+    word before it. `text` itself is not changed; the result holds every gap character of it."""
+    idx = [i for i, ch in enumerate(text) if GAP.match(ch) is None]
+    joined = "".join(text[i] for i in idx)
+    spans = [(idx[m.start()], idx[m.end() - 1] + 1) for m in MARKUP_RE.finditer(joined)]
+    for x, y in reversed(spans):
+        if GAP.search(text, x, y) is not None:
+            text = text[:x] + "".join(GAP.findall(text, x, y)) + text[y:]
+    return text
+
 
 def _h_notice(rec, base):
+    """A notice line: its event, read from the notice text (`notice_text`).
+
+    A notice text with no gap character (words.GAP) is read by `_read_notice` as it is. One with a
+    gap character is read twice, the bare reading first (T416, DESIGN 5.4):
+
+    1. the cut text (`_cut_markup`: split markup's own characters out, its gap characters kept);
+    2. its bare view (`words.bare`), with the trailing colon taken off as `notice_text` does;
+    3. the bare reading: `_read_notice` on the bare view, every test and every field from it,
+       except the kept pieces (`KEPT_FIELDS`, and a nameless notice's text), which are cut from the
+       cut text as written, gap characters included. When it is a shape, that is the event, even
+       where the text as written would be another shape (DESIGN L9);
+    4. when the bare view is no shape, the as-written reading: `_read_notice` on the notice text,
+       untouched, exactly as a notice is read before T416, ending in the plain notice."""
     m = NOTICE_RE.match(rec.text)
     if m:
         raw = m.group(1)
@@ -1165,6 +1240,28 @@ def _h_notice(rec, base):
     text = notice_text(raw)
     if not text:
         return None
+    if GAP.search(text) is None:
+        return _read_notice(base, text, mid, oid)
+    cut = _cut_markup(text)
+    b, at = bare(cut)                       # at indexes cut; never None: cut holds text's gap characters
+    short = b.rstrip(":").rstrip()          # notice_text's last step, for a colon a gap character hid
+    b, at = short, at[:len(short)]
+    ev = _read_notice(base, b, mid, oid, (cut, at)) if b else _NO_SHAPE
+    if ev is _NO_SHAPE:
+        ev = _read_notice(base, text, mid, oid)     # as written: the notice text untouched
+    return ev
+
+
+def _read_notice(base, text, mid, oid, written=None):
+    """The event a notice text is (the body of `_h_notice`): one string read by every pattern.
+
+    `written` is None for a notice text read as it is (one with no gap character, or the as-written
+    reading of one with a gap character): the result is the event of `text`, and the plain
+    `Notice(text, tip flag)` when nothing matches. For the bare reading (T416) `text` is the bare
+    view and `written` is (cut, at), the cut text and the index in it of each character of `text`
+    (`words.bare`): a field of `KEPT_FIELDS` is then the piece of the cut text from its group's
+    first character to its last, `cut[at[i] : at[j-1] + 1]`, a nameless notice carries the cut text
+    whole, and when nothing matches the answer is `_NO_SHAPE`, not a plain notice."""
     for rx, words in BEFORE_KINDS:
         k = rx.match(text)
         if k:
@@ -1172,8 +1269,15 @@ def _h_notice(rec, base):
     for rx, make in NOTICE_KINDS:
         k = rx.match(text)
         if k:
-            return make(base, k, mid, oid)
-    hint = False                                # a known shape naming someone is never a tip
+            ev = make(base, k, mid, oid)
+            kept = KEPT_FIELDS.get(type(ev)) if written is not None else None
+            if kept is not None:
+                cut, at = written
+                field, group = kept
+                i, j = k.span(group)
+                ev = replace(ev, **{field: cut[at[i]:at[j - 1] + 1] if j > i else ""})
+            return ev
+    hint = False                               # a known shape naming someone is never a tip
     toast = toast_title(text)                   # (title, description, family) or None
     tries = (text, toast[1]) if toast else (text,)
     for t in tries:
@@ -1186,7 +1290,8 @@ def _h_notice(rec, base):
     head, sep, rest = text.partition(": ")
     hint = bool(sep) and len(rest) > 40 and not toast      # a known toast is never a tip either
     if any(law.nameless(t) for t in tries) or (hint and head in law.NAMELESS):
-        return Notice(*base, text, hint)          # the game's own text of these families, no name
+        # The game's own text of these families, no name; read bare, it is kept as the cut text.
+        return Notice(*base, written[0] if written is not None else text, hint)
     if toast:
         title, desc, family = toast
         if BARE_NAME_RE.match(desc):
@@ -1206,6 +1311,8 @@ def _h_notice(rec, base):
             # counted (Notice.withheld) so `status` can show that shapes are being missed. Its
             # candidates are guesses: the state learns one only under law.guessable().
             return Notice(*base, words, hint, candidates(text), family)
+    if written is not None:
+        return _NO_SHAPE                    # the bare view is no shape: _h_notice reads as written
     return Notice(*base, text, hint)
 
 
