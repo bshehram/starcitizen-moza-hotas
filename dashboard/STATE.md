@@ -554,13 +554,30 @@ fifth giver the hint left out can be missed).
 the game's mission type ("Courier", "Mercenary", "Hauling"), else the kind. `setting`: `foot`,
 `ship`, `vehicle` or null (not settled). `status`: `active`, `complete`, `failed`, `withdrawn`,
 `abandoned`. `reward`: aUEC, only when the log printed "Awarded <n> aUEC" (legacy contracts
-only), else null: show no reward then. `objectives`: pickups before drop-offs, a window of at
+only), else null: show no reward then. An award of 0 reads "0"; one below 0 is no figure and reads
+null, as with no award (stage TR1's fix round, review T429; `payout.pay` agrees). `objectives`: pickups before drop-offs, a window of at
 most 8 (3 in the Now view's compact block) that always holds the current row, centered on it
 where it can be; `before` and `after` count the rows cut above and below it, `more` both
 together. `count` ("Objective k of n") counts every objective not withdrawn, cut or not; it is null when there is one
 objective or none is open. `current`: the objective for large type, or null. `stop.amount`:
 `"0/8 SCU"` for a haul, null for a courier. `stop.verified`: false for the hauling shape, which
 no log has shown yet (not drawn since T221).
+
+**Stage TR1 adds nine keys to every contract block** (UPDATES §6.8, rulings U64, U65, U73), each as the
+contract tracker's row (`views.contract_row`, under `contracts` below) has it; every key above keeps
+its name and value, `reward` included (the log's amount as a bare number in words; since the stage's
+fix round null for an award below 0, above), and `setting`
+stays the raw word: `n` (the contract's place in the tracker's order over every active contract, the
+leading one first, so the leading contract is always 1; null when not active), `of` (the number of
+active contracts), `pinned`, `leads`, `time`, `payout`, `brief` (the row's object), `line` ("Contract 2
+of 3"; "Contract 1 of 3 · pinned": a pin that stands leads; null with fewer than two active) and
+`est_from` ("SCMDB, Dec 5" when this block's `payout.pay_from` is "estimate", else null). The block does
+not gain the row's `no_objective`. Which contract a view's block is: Now and Mission show
+`views.leading_contract` (`rules.leading`: the pin while it stands, else the one worked last since
+the newest accept, else the most recently touched); Mining, Salvage, Combat and Cargo show
+`views.own_contract`, the leading contract when it is of their view, else the most recently touched
+of their view (ruling U69). Mission's `others` are the active contracts less the shown one, Combat's
+`on_foot` reads the shown contract, Cargo's stops are the shown contract's.
 
 **Controls** (`controls`): `{"mode", "title", "items": [{"where", "what", "status"}]}`, from
 `reference/controls.json`. `title` such as `"Mining mode · knob detent 4"`. `status`: null,
@@ -907,9 +924,9 @@ No figure for what is aboard: the log cannot see cargo (BUILD-HISTORY §3).
 
 | Key | Notes |
 | --- | --- |
-| `contract` | The most recently active contract, full, or null. |
+| `contract` | The leading contract (`views.leading_contract`, stage TR1), full, or null. |
 | `go_next` | `{"place", "sub"}`: the current objective's place, else the plan leg's, else `place` null with `sub` "Marker set by the contract"; null without a contract. |
-| `others` | `{"count", "items": [{"title", "giver", "objective"}]}`: the other active contracts, at most 4 listed. |
+| `others` | `{"count", "items": [{"title", "giver", "objective"}]}`: the other active contracts (all but the shown one, the most recently touched first), at most 4 listed. |
 
 ```json
 {"view": "mission",
@@ -920,6 +937,61 @@ No figure for what is aboard: the log cannot see cargo (BUILD-HISTORY §3).
  "go_next": {"place": null, "sub": "Marker set by the contract"},
  "others": {"count": 0, "items": []}}
 ```
+
+### `contracts` (stage TR1: the model only; the view is off)
+
+The contract tracker (UPDATES §6; rulings U64 to U69, U72 to U76). `views.contracts_view` builds it,
+but `contracts` is not in `plan.VIEWS` and `rules.TRACKER_ON` is False until stage TR2 draws the page:
+no payload carries it yet. Every name, title, id and amount below is invented.
+
+```json
+{"view": "contracts",
+ "head": {"held": 2, "text": "2 contracts held", "kinds": "1 bounty, 1 delivery", "pinned": true},
+ "held": [
+   {"id": "0f3a9c1e-0000-4000-8000-00000000c0de", "n": 1, "title": "Verified Bounty: Example Target",
+    "giver": "Example Guild", "kind_name": "Bounty", "view": "combat", "setting": "Ship", "status": "active",
+    "leads": true, "pinned": true, "can_pin": true,
+    "accepted": {"text": "Accepted 4:30 PM", "ms": 1795738200000},
+    "objective": {"text": "Go to Example Yard", "count": null}, "no_objective": null,
+    "progress": {"done": 0, "open": 1, "failed": 0, "text": "0 of 1 done"},
+    "where": {"text": "Example Yard", "from": "objective", "current": true}, "time": null,
+    "payout": {"pay": "est. 15,000 aUEC", "pay_from": "estimate", "rep": "+100 with Example Guild",
+               "blueprints": "25%: one of 12 in Example Pool", "partial": null},
+    "brief": {"law": "Lawful", "unlawful": false, "shape": "Ship bounty", "solo": "Manageable alone", "risk": "Ship could be lost",
+              "group": null, "needs": "Journeyman or higher", "marks": "From the start", "site": null},
+    "unmapped": false},
+   {"id": "7b20e1aa-0000-4000-8000-00000000beef", "n": 2, "title": "Inter-Outpost Delivery at Example Outpost",
+    "leads": false, "pinned": false, "objective": null, "no_objective": "No objective in the log yet",
+    "progress": {"done": 0, "open": 0, "failed": 0, "text": null}, "…": "…"}],
+ "more_held": 0, "est_from": "SCMDB, Dec 5", "note": null,
+ "carried": {"text": "Held when the last session ended, Dec 1, 8:14 PM. Not seen in this one.",
+             "rows": [{"id": "3c40e1aa-0000-4000-8000-00000000f00d", "title": "Direct Bulk Cargo Haul",
+                       "giver": "Example Shipping", "kind_name": "Hauling", "progress": "0 of 2 done",
+                       "pinned": false}], "more": 0},
+ "last": null,
+ "ended": {"rows": [{"title": "Courier Run", "giver": "Example Courier", "end": "Complete", "tone": "ok", "text": "4:52 PM",
+                     "pay": "15,250 aUEC"}], "more": 0},
+ "history": {"text": "Last 7 days: 14 completed, 1 failed, 2 abandoned", "at_least": false,
+             "by_giver": [{"giver": "Example Shipping", "done": 8}], "pay": "61,000 aUEC printed by the log"}}
+```
+
+| Key | Notes |
+| --- | --- |
+| `head` | `held` the number of active contracts; `text` "No contract held", "1 contract held", "3 contracts held"; `kinds` the counts by kind word in lower case, the most first, then A to Z ("other" for none), null with none; `pinned` while a pin stands. With no game running: `{"held": 0, "text": "No game running", "kinds": null, "pinned": false}`. |
+| `held` | Every active contract, the leading one first (`views.leading_contract`), then the most recently touched; at most `views.MAX_HELD` (8), `more_held` the rest. Empty with no game running. |
+| a row | `id`, `title`, `giver`, `kind_name`, `view`, `status`, `unmapped` as the contract block words them; `setting` "Ship", "On foot", "Vehicle" or null; `n` its place from 1; `leads` true on the first row only; `pinned` on the pin's contract while it stands; `can_pin` false while the log is being caught up (true only when `hints["caught_up"]` is true); `accepted` the accept time or null; `objective` the block's `current` and `count`, or null; `no_objective` null beside an objective, else "No objective in the log yet" (none seen) or "No open objective in the log" (all seen are done, failed or withdrawn); `progress` over the objectives not withdrawn, `text` null with none seen; `where` the place the row's own objective names (a parsed stop's place, or the rest of a text that begins "Go to ", "Return to ", "Clear "), with `current` true; else the place the newest objective names (open ones first), `current` false (ruling U78); a withdrawn objective is never asked (review T429); `from` "objective"; the text cut to 60 characters; null when no objective names one; `time` `{"window": true, "text": "Delivery window: ?", "ends_ms": null}` when the brief row has a deadline, else null (no figure: `views.DEADLINE_CHECKED`). |
+| `payout` | Never null unless it failed: `pay` the log's award ("15,250 aUEC", `pay_from` "log"; an award of 0 is "0 aUEC", one below 0 counts as no award), else the record's fixed figure above 0 ("record"), else SCMDB's estimate ("est. 15,000 aUEC", "estimate"), else both null; `rep` "+100 with <ladder>" (the figure alone without a ladder name); `blueprints` "25%: one of 12 in Example Pool" or "25 to 100%: 3 pools: Pool One (12), Pool Two (4), +1 more" (no chance: from "one of" or the count; a chance below 0 or above 1 makes the chance "?", as in "?: one of 12 in Example Pool"; a pool with no size or no name reads "?" there); `partial` "Pays 76% at 76 to 99% done, 45% at 51 to 75%, 15% at 26 to 50%". |
+| `brief` | Null without a brief row. `law` "Lawful"/"Unlawful", `unlawful` true/false beside it (null exactly when `law` is; ruling U80); `shape` the family's shape word; `solo`, `risk` the scale words of the row's `mental`, `risk`; `group` "Not soloable" when `mental`, `risk` or `skill` is 7; `needs` the rank band on the family's ladder: null for every rank, "Journeyman or higher" (to the top), "Tracker only", "Journeyman to Hunter", null for a step the ladder lacks; `marks` "From the start", "Not from the start", "At 34% left", "From the start; at 34% left"; `site` on an on-foot contract, `RefData.site_for` with the place `where` was read from (before its cut; every site of the contract when that place fits none): `{"where": "Indoors"/"In the open"/"?", "own": one of five lines (below), "candidates": "1 site"/"12 sites"}`, null with no candidate. `own`: "No people of the site's own", "The site's own people are not hostile by default", "...are hostile by default", "The site's own people, if any, are hostile by default", or "?". |
+| `est_from` | The estimates' source and day ("SCMDB, Dec 5") when any held row's pay is an estimate, else null; null too when the source cannot be read (made in a guard of its own, here and on the block). |
+| `note` | "The contract table is missing: no briefs." while the brief table is missing, else null. |
+| `carried` | `ledger.carried_now`'s rows (the ledger hint less the ids the state holds), the pin's row first, at most `views.MAX_CARRIED_ROWS` (6), `more` the rest; each `{"id", "title", "giver", "kind_name", "progress", "pinned"}` (`title` the row's title, else its internal name, else "Untitled contract", as a held row's); `text` with the time that session ended, or without it when the hint has none. Null with no row or no ledger, and with no game running once the state's own session reached the world. |
+| `last` | Null while the game is live. With no game running, the state's still-active contracts in the carried row's shape, the pin's first, then the most recently touched, at most 6; `text` "As the last session ended, <time>" (the session's end, else its last event). |
+| `ended` | The state's ended contracts, newest end first, at most `views.MAX_ENDED` (6), `more` the rest: `end` "Complete", "Failed", "Abandoned", "Withdrawn" (another status capitalized), `tone` "ok" for complete, "bad" for failed, else null (ruling U80), `text` the end time, `pay` the log's printed amount only ("0 aUEC" for 0; null for one below 0), else null. Null with none. |
+| `history` | `ledger.history_now` in words: `text` "Last 7 days: 14 completed, 1 failed, 2 abandoned" ("Last 7 days, at least: ..." when `at_least`; completed always, the others above 0); `by_giver`; `pay` "61,000 aUEC printed by the log" or null. Null with nothing counted. |
+
+`carried`, `last`, `ended`, `history` and each row's `payout`, `brief` and `time` are each made in a
+guard of their own: a part that raises is null and the rest stands. No text holds a deadline or
+`expected` figure, the word "waiting" (the page takes it from `picks.pin.waiting`), or the user's rank.
 
 ### `refinery`
 
@@ -1734,7 +1806,7 @@ or FW2c (no `sites`, `encounters` empty, null keys) is normal: those answers are
 | `family_group(key, up_to)` | How many of the family's rows the record rates not soloable (ruling U38), over exactly the rows `family_span(key, up_to)` covers (one selection, `_span_rows`): `{"of", "at", "unrated", "tiers": {tier: {"of", "at", "unrated"}}}`, by the three scales `mental`, `risk` and `skill` (stage FW3b; a rating is an int from 1 to 7, and null, a bool, a text, 7.0, a 0 and an 8 are none): `at` the rows with any of the three at the rating 7, whatever the other two hold, `unrated` the rows with none at 7 and any of the three no rating; `knowledge` is not read; `tiers` one entry per tier word the rows carry, in tier order (rows with no tier word count in the top figures only). None exactly where `family_span` is. Stage CB1's cards read the same figures. |
 | `brief(internal)` | `{"contract": the row, "family": family(row's family)}`, the row's `encounter` the object `encounters` holds under its key (no `classes`), None with no key or one that names nothing; a sub row is its parent's row with `sub_of`. None for a contract the table lacks: nothing is inferred from a name. `brief_row(internal)` is the row alone, its `encounter` still the key. |
 | `ladder(key)` | `{"name", "scope", "ranks"}`; None. |
-| `site_for(internal, text)` | `{"candidates", "where", "own_not_hostile"}` over the contract's `sites` whose `name` fits `text` (through `norm()`; each `~mission(...)` filler fits any text), all of them while `text` is None; each fact only when every candidate has the same non-null value. A site whose `own` is null (no own people) counts as `own_not_hostile` false, a faction not read as None (`site_facts(site)`). None for a contract whose `sites` is null and for a table with no `sites` object. |
+| `site_for(internal, text)` | `{"candidates", "where", "own_people", "own_not_hostile"}` over the contract's `sites` whose `name` fits `text` (through `norm()`; each `~mission(...)` filler fits any text), all of them while `text` is None; each fact only when every candidate has the same non-null value. A site whose `own` is null (no own people) counts as `own_not_hostile` false, a faction not read as None (`site_facts(site)`). `own_people` (stage TR1, UP-R63): true for a site whose `own` is an object, false for one whose `own` is null, None for a row without `own` (or with one of another type); agreed over the candidates the same way. None for a contract whose `sites` is null and for a table with no `sites` object. |
 | `pay_estimate(internal)`, `pay_source()` | SCMDB's figure (a number above 0; a sub row without one takes its parent's) and `{"source", "fetched"}`, only when pay.json was read, is well formed (`_meta` with `change`, `source` and a `fetched` day, `pay` an object) and its `_meta.change` equals contracts.json's (read from the head of contracts.json); else None. Whoever words a figure writes "est." and names the source and day. |
 | `infraction(name)` | `{"name", "felony", "fine_x", "lifetime"}` from law.json by the name the log prints (through `norm()`); None. `lifetime` is the record's figure, in a unit neither the records nor the game's text name. |
 | `family_keys()`, `family_contracts(key)`, `scale_word(scale, step)`, `price_commodities()`, `goods_prices(name)` | What the two catalogs read: the families in the table's order, a family's rows, a scale's word (steps from 1), the price table's names A to Z, and a commodity's lowest dated buy, highest dated sell and each place's own prices over the rows that count (a place, a day, a figure above 0). |

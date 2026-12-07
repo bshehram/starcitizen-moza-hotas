@@ -16,19 +16,29 @@ from itertools import islice
 
 from . import catalog
 from . import config
+from . import ledger as ledgerlib
 from . import operatormode
 from . import plan as planlib
 from . import readouts as readoutslib
 from .alerts import JOY_OFF_WHY, JOY_REFUSED_LINE, earned, missing_why, preflight_alert, when
+from .catalogs import LAW_WORDS, SETTING_WORDS
 from .names import is_marker, norm
 from .refdata import rarest_key
-from .rules import SHIP_SEATS, leg_places, same_ship
+from .rules import SHIP_SEATS, leading, leg_places, same_ship
 from .state import _quantity            # a sale's logged unit, read as the feed reads it (T186)
 from .state import expected_of, match_joysticks     # T207: the preflight check's devices
-from .words import hours_minutes, money, number, scu, ship_class, signed_percent, week_day
+from .words import hours_minutes, money, number, parse_time, scu, ship_class, signed_percent, week_day
 
 MAX_OBJS = 8                # objectives shown in a contract block (the mockup was drawn for 2 to 5)
 MAX_OTHERS = 4
+# Stage TR1, the contract tracker (UPDATES §6; rulings U68, U73). A limit is the most rows a frame
+# draws; the page's fit counts what a shorter region cannot hold into the group's "+N more".
+MAX_HELD = 8                # `held` rows; `more_held` counts the rest
+MAX_ENDED = 6               # `ended.rows`
+MAX_CARRIED_ROWS = 6        # `carried.rows` and `last.rows`
+# A delivery window's figure and end are worded only once §5.6 gives the record's unit and a clock
+# (UP-R57); until then a window reads "Delivery window: ?" with no `ends_ms`.
+DEADLINE_CHECKED = False
 # Sentences for a view that leans on a shape no real game log has shown yet. Kept in the payload
 # (`unverified`); since T221 the page draws only Selling's (how to read a figure), not Cargo's: it
 # shows what things do, never whether they were checked (DECISIONS VW-10). Worded for any player
@@ -60,6 +70,8 @@ class Ctx:
         self.progress = facts.progress
         self.rig = None               # stage M2's operator mode, set by board.build (the MODE cell's operator part)
         self.picks = None             # PLAN T277 §4.5: the payload's `picks` block, set by board.build (picks.block)
+        self.ledger = None            # stage TR1: the service's `ledger` hint (ledger.build), set by board.build
+        self.caught_up = False        # stage TR1: the log is caught up (`hints["caught_up"] is True`), set by board.build
 
     def when(self, t):
         return when(t, self.now, self.tz)
@@ -120,11 +132,75 @@ def current_objective(c):
     return live[-1]
 
 
+def leading_contract(ctx):
+    """The leading contract (UPDATES §6.4, §6.8; rulings U18, U69): `rules.leading`, the pinned one
+    while its pin stands, else the one worked last since the newest accept, else the most recently
+    touched; None with none active. Now and Mission show it; nothing here works a lead out again."""
+    return leading(ctx.state, ctx.f.pin)
+
+
+def own_contract(ctx, view):
+    """The contract a view of a kind of its own (Mining, Salvage, Combat, Cargo) shows (ruling U69):
+    the leading contract when its `view` is `view`, else the most recently touched active contract
+    of that view, else None."""
+    lead = leading_contract(ctx)
+    if lead is not None and lead["view"] == view:
+        return lead
+    return next((c for c in ctx.state.current_contracts() if c["view"] == view), None)
+
+
+def _held_order(ctx):
+    """Every active contract in the tracker's order (ruling U73): the leading one first, then the rest
+    in `state.current_contracts()`'s order (the most recently touched first)."""
+    cs = ctx.state.current_contracts()
+    lead = leading_contract(ctx)
+    return cs if lead is None else [lead] + [c for c in cs if c is not lead]
+
+
+def _contract_id(c):
+    return c["mission_id"] or ("title:" + (c["title"] or ""))
+
+
+def _contract_title(c):
+    return c["title"] or c["internal"] or "Untitled contract"
+
+
+def _kind_name(c):
+    return c["type_name"] or (c["kind"] or "").capitalize() or None
+
+
 def contract_block(ctx, c, compact=False):
     """A contract as every view draws it: giver, reward (only when the log printed one), title,
-    the objectives as a checklist with the current one marked, "Objective k of n"."""
+    the objectives as a checklist with the current one marked, "Objective k of n". Stage TR1 adds,
+    from `contract_row`: `n` and `of` (its place in the tracker's order and the number of active
+    contracts), `pinned`, `leads`, `time`, `payout`, `brief`, `line` ("Contract 2 of 3", "Contract 1
+    of 3 · pinned"; null with fewer than two active) and `est_from` (the estimate's source and day when
+    this block's pay is an estimate)."""
     if c is None:
         return None
+    out = _block(ctx, c, compact)
+    order = _held_order(ctx)
+    row = contract_row(ctx, c, order)
+    n, of = row["n"], len(order)
+    out.update(n=n, of=of, pinned=row["pinned"], leads=row["leads"], time=row["time"],
+               payout=row["payout"], brief=row["brief"],
+               line=("Contract %d of %d" % (n, of) + (" · pinned" if row["pinned"] else ""))
+               if n is not None and of >= 2 else None,
+               # its own guard (review T429 F2): a `pay_source` that raises costs this key only
+               est_from=_guard(lambda: _est_from(ctx)) if (row["payout"] or {}).get("pay_from") == "estimate" else None)
+    return out
+
+
+def _award(c):
+    """The log's award as the contract holds it, or None when there is none or it is a figure below 0:
+    a figure below 0 is no figure (the lead's ruling on review T429 F4); 0 is a real one."""
+    r = c.get("reward")
+    return None if r is None or (_num(r) is not None and r < 0) else r
+
+
+def _block(ctx, c, compact):
+    """`contract_block`'s keys before stage TR1, each with the value it had (ruling U64), but `reward`
+    for an award below 0, which is null as with no award (`_award`, review T429 F4)."""
     cur = current_objective(c)
     shown = [o for o in _objective_order(c["objectives"]) if o["state"] != "withdrawn"]
     items, k = [], None
@@ -154,11 +230,11 @@ def contract_block(ctx, c, compact=False):
         at = (k - 1) if k else 0
         start = max(0, min(at - (limit - 1) // 2, n - limit))
     shown_items = items[start:start + limit]
-    return {"id": c["mission_id"] or ("title:" + (c["title"] or "")),
-            "title": c["title"] or c["internal"] or "Untitled contract",
-            "giver": c["giver_name"], "kind": c["kind"], "kind_name": c["type_name"] or (c["kind"] or "").capitalize() or None,
+    return {"id": _contract_id(c),
+            "title": _contract_title(c),
+            "giver": c["giver_name"], "kind": c["kind"], "kind_name": _kind_name(c),
             "view": c["view"], "setting": c["setting"], "status": c["status"],
-            "reward": money(c["reward"]) if c.get("reward") is not None else None,
+            "reward": money(_award(c)) if _award(c) is not None else None,
             "objectives": shown_items, "before": start, "after": max(0, n - start - limit),
             "more": n - len(shown_items),
             "count": "Objective %d of %d" % (k, len(shown)) if k and len(shown) > 1 else None,
@@ -493,7 +569,6 @@ def now_view(ctx):
                 break
     if here is None:
         here = _guard(lambda: _here_digest(ctx))         # PLAN T277 §4.5: the place's digest, no plan
-    cs = ctx.state.current_contracts()
     t = soonest_timer(ctx)
     loc = ctx.state.location
     return {"view": "now",
@@ -503,7 +578,7 @@ def now_view(ctx):
             "materials": materials_block(ctx),
             "here": here,
             "picked": _guard(lambda: _now_picked(ctx)),
-            "contract": contract_block(ctx, cs[0], compact=True) if cs else None,
+            "contract": contract_block(ctx, leading_contract(ctx), compact=True),
             "notes": list((plan or {}).get("notes") or []),
             "location": place_words(ctx, loc["code"]) if loc and loc["left"] is None else None}
 
@@ -1367,8 +1442,7 @@ def _method(ctx, leg):
 
 
 def _contract_of_view(ctx, view):
-    c = next((c for c in ctx.state.current_contracts() if c["view"] == view), None)
-    return contract_block(ctx, c) if c else None
+    return contract_block(ctx, own_contract(ctx, view))
 
 
 def salvage_view(ctx):
@@ -1494,8 +1568,7 @@ def _here_name(ctx):
 
 def combat_view(ctx):
     st = ctx.state
-    cs = st.current_contracts()
-    c = next((x for x in cs if x["view"] == "combat"), None)
+    c = own_contract(ctx, "combat")           # stage TR1 (ruling U69): `on_foot` reads the shown contract
     on_foot = (c is not None and c["setting"] == "foot") or ctx.f.on_foot
     downed = st.health["status"] in ("downed", "dead")
     name = _ship_name(ctx)
@@ -1539,7 +1612,7 @@ def combat_view(ctx):
 
 def cargo_view(ctx):
     st = ctx.state
-    c = next((x for x in st.current_contracts() if x["view"] == "cargo"), None)
+    c = own_contract(ctx, "cargo")            # stage TR1 (ruling U69): the stops are the shown contract's
     stops = []
     if c:
         for o in _objective_order(c["objectives"]):
@@ -1674,7 +1747,7 @@ def _signed_money(x):
 
 def mission_view(ctx):
     cs = ctx.state.current_contracts()
-    c = cs[0] if cs else None
+    c = leading_contract(ctx)                 # stage TR1 (ruling U69): `others` are the rest
     go = None
     if c:
         cur = current_objective(c)
@@ -1687,7 +1760,7 @@ def mission_view(ctx):
         else:
             go = {"place": None, "sub": "Marker set by the contract"}
     others = [{"title": x["title"] or x["internal"] or "Untitled contract", "giver": x["giver_name"],
-               "objective": x["objective"]} for x in cs[1:]]
+               "objective": x["objective"]} for x in cs if x is not c]
     return {"view": "mission",
             "contract": contract_block(ctx, c) if c else None,
             "go_next": go,
@@ -2035,9 +2108,399 @@ def reference_view(ctx, mode="flight", auto="now"):
     return {"view": "reference", "mode": mode, "auto": auto}
 
 
+# ---------------------------------------------------------------------------- the contract tracker
+# Stage TR1 (UPDATES §6, rulings U64 to U69, U72 to U76). The view `contracts` stays off until stage
+# TR2 draws it: it is not in plan.VIEWS and rules.TRACKER_ON is False, so only tests reach
+# `contracts_view`; every view's contract block gains `contract_row`'s keys now.
+
+LEAD_INS = ("Go to ", "Return to ", "Clear ")          # objective texts that name a place [seen 2026-12-05]
+NO_BRIEFS = "The contract table is missing: no briefs."
+NO_OBJECTIVE_YET = "No objective in the log yet"     # ruling U76: no objective of the contract seen
+NO_OPEN_OBJECTIVE = "No open objective in the log"   # ...every one seen is done, failed or withdrawn
+WINDOW_TEXT = "Delivery window: ?"
+MAX_POOL_NAME = 40          # a blueprint pool's name inside `payout.blueprints`
+NOT_SOLOABLE = "Not soloable"
+GROUP_STEP = 7              # a mental, risk or skill rating of 7 is "not soloable" (ruling U38's predicate)
+SITE_WHERE = {"indoors": "Indoors", "open": "In the open"}
+SITE_OWN = {(False, False): "No people of the site's own",
+            (True, True): "The site's own people are not hostile by default",
+            (True, False): "The site's own people are hostile by default",
+            (None, False): "The site's own people, if any, are hostile by default"}   # UP-R63; else "?"
+END_WORDS = {"complete": "Complete", "failed": "Failed", "abandoned": "Abandoned", "withdrawn": "Withdrawn"}
+END_TONES = {"complete": "ok", "failed": "bad"}        # ruling U80: an ended row's `tone`; null for any other
+
+
+def _num(x):
+    """A finite number (not a bool), else None."""
+    return x if isinstance(x, (int, float)) and not isinstance(x, bool) and x == x and abs(x) != float("inf") else None
+
+
+def _whole(x):
+    return x if isinstance(x, int) and not isinstance(x, bool) else None
+
+
+def _est_from(ctx):
+    """'SCMDB, Dec 5': the estimates' source and fetched day as the contract catalog words them
+    (`catalogs.contracts_doc`), or None."""
+    src = ctx.ref.pay_source() or {}
+    source, fetched = catalog.cut(src.get("source"), catalog.TEXT_CHARS), catalog.day(src.get("fetched"))
+    return "%s, %s" % (source, fetched) if source and fetched else None
+
+
+def _progress(c):
+    """{"done", "open", "failed", "text"} over the objectives that are not withdrawn; `text` null with
+    no objective seen."""
+    objs = [o for o in c["objectives"] if o["state"] != "withdrawn"]
+    done = sum(1 for o in objs if o["state"] == "complete")
+    return {"done": done, "open": sum(1 for o in objs if o["state"] == "active"),
+            "failed": sum(1 for o in objs if o["state"] == "failed"),
+            "text": "%d of %d done" % (done, len(objs)) if objs else None}
+
+
+def _place_of(o):
+    """The place an objective names: its stop's place (the stop patterns), else the rest of a text
+    that begins with one of LEAD_INS; None."""
+    stop = o.get("stop") or {}
+    place = stop.get("place") if isinstance(stop.get("place"), str) else None
+    if not place and isinstance(o.get("text"), str):
+        lead = next((x for x in LEAD_INS if o["text"].startswith(x)), None)
+        place = o["text"][len(lead):] if lead else None
+    return place.strip() or None if place else None
+
+
+def _where(c, cur):
+    """(the row's `where`, the place before its cut): the place the row's own objective `cur` names
+    (`current` true, ruling U78), else the newest objective, open ones first, that names one (`current`
+    false); (None, None) with none. A withdrawn objective is never asked, as `_progress` leaves it out
+    (the lead's ruling on review T429 F5). Nothing from a marker, the giver or a table (UPDATES §6.2)."""
+    objs = [o for o in reversed(c["objectives"]) if o["state"] != "withdrawn"]
+    tries = ([(cur, True)] if cur and cur["state"] != "withdrawn" else []) + \
+        [(o, False) for o in [o for o in objs if o["state"] == "active"] + [o for o in objs if o["state"] != "active"]]
+    for o, own in tries:
+        place = _place_of(o)
+        if place:
+            return {"text": _cut(place, MAX_NAME_TEXT), "from": "objective", "current": own}, place
+    return None, None
+
+
+def _time(row):
+    """A delivery window from the brief row's `deadline` (UP-R57): no figure and no end while
+    DEADLINE_CHECKED is False; `expected` is worded nowhere."""
+    if not isinstance(row, dict) or _num(row.get("deadline")) is None:
+        return None
+    return {"window": True, "text": WINDOW_TEXT, "ends_ms": None}
+
+
+def _pay(ctx, c, row):
+    """(pay, pay_from) by §5.3.9's order (UP-R54): the log's award, the record's fixed figure, SCMDB's
+    estimate ("est."), else (None, None). A figure of the record or the estimate counts above 0; the log's
+    counts from 0 (`_award`: below 0 is as no award, review T429 F4)."""
+    r = _num(_award(c))
+    if r is not None:
+        return "%s aUEC" % money(r), "log"
+    fig = _num(row.get("pay")) if isinstance(row, dict) else None
+    if isinstance(row, dict) and row.get("pay_kind") == "fixed" and fig is not None and fig > 0:
+        return "%s aUEC" % money(fig), "record"
+    est = _num(ctx.ref.pay_estimate(c["internal"])) if isinstance(c["internal"], str) else None
+    if est is not None and est > 0:
+        return "est. %s aUEC" % money(est), "estimate"
+    return None, None
+
+
+def _percent_span(chances):
+    """'25%', '25 to 100%' over the chances (0 to 1) that are figures; None with none; "?" when a
+    figure is out of that range (the lead's ruling on review T429 F6: not "150%")."""
+    xs = [x for x in (_num(v) for v in chances) if x is not None]
+    if any(not 0 <= x <= 1 for x in xs):
+        return "?"
+    ps = sorted({round(x * 100) for x in xs})
+    if not ps:
+        return None
+    return "%d%%" % ps[0] if len(ps) == 1 else "%d to %d%%" % (ps[0], ps[-1])
+
+
+def _pool(e):
+    """A pool's name with underscores as spaces, cut to MAX_POOL_NAME; "?" without one."""
+    name = e.get("pool") if isinstance(e.get("pool"), str) else None
+    return _cut(name.replace("_", " ").strip(), MAX_POOL_NAME) if name and name.strip() else "?"
+
+
+def _size(e):
+    n = _whole(e.get("size"))
+    return number(n) if n is not None and n >= 0 else "?"
+
+
+def _blueprints(row):
+    """'25%: one of 12 in Example Pool'; '100%: 3 pools: Example Pool (12), Other Pool (4), +1 more';
+    without any chance the text starts at "one of" or at the count. None with no list."""
+    pools = [e for e in row.get("blueprints") or [] if isinstance(e, dict)] if isinstance(row.get("blueprints"), list) else []
+    if not pools:
+        return None
+    if len(pools) == 1:
+        text = "one of %s in %s" % (_size(pools[0]), _pool(pools[0]))
+    else:
+        named = ", ".join("%s (%s)" % (_pool(e), _size(e)) for e in pools[:2])
+        text = "%d pools: %s%s" % (len(pools), named, ", +%d more" % (len(pools) - 2) if len(pools) > 2 else "")
+    span = _percent_span([e.get("chance") for e in pools])
+    return _cut("%s: %s" % (span, text) if span else text, MAX_LINE)
+
+
+def _partial(row):
+    """'Pays 76% at 76 to 99% done, 45% at 51 to 75%, 15% at 26 to 50%' from the row's `partial_pay`
+    rows [least %, most %, share], in the record's order; None with none ("done" is the Architect's
+    reading of the thresholds [verify])."""
+    parts = []
+    for p in row.get("partial_pay") or [] if isinstance(row.get("partial_pay"), list) else []:
+        if not (isinstance(p, list) and len(p) == 3) or None in [_num(x) for x in p]:
+            continue
+        lo, hi, share = round(p[0]), round(p[1]), round(p[2] * 100)
+        span = "%d%%" % lo if lo == hi else "%d to %d%%" % (lo, hi)
+        parts.append("%d%% at %s%s" % (share, span, " done" if not parts else ""))
+    return _cut("Pays " + ", ".join(parts), MAX_LINE) if parts else None
+
+
+def _payout(ctx, c, b):
+    """`payout` (UPDATES §6.2, ruling U64): {"pay", "pay_from", "rep", "blueprints", "partial"}, each
+    null when not known. `b` is `RefData.brief`'s answer or None."""
+    row = (b or {}).get("contract") or {}
+    fam = (b or {}).get("family") or {}
+    pay, pay_from = _pay(ctx, c, row)
+    rep = None
+    r = _num(row.get("rep"))
+    if r is not None:
+        lad = ctx.ref.ladder(fam.get("ladder")) if isinstance(fam.get("ladder"), str) else None
+        name = (lad or {}).get("name")
+        rep = "{:+,.0f}".format(round(r)) + (" with %s" % _cut(name, MAX_NAME_TEXT) if name else "")
+    return {"pay": pay, "pay_from": pay_from, "rep": rep,
+            "blueprints": _blueprints(row), "partial": _partial(row)}
+
+
+def _needs(ctx, row, fam):
+    """The record's band of ranks in its ladder's words (ruling U67), the requirement only."""
+    lad = ctx.ref.ladder(fam.get("ladder")) if isinstance(fam.get("ladder"), str) else None
+    ranks = (lad or {}).get("ranks")
+    band = row.get("rank")
+    if not ranks or not (isinstance(band, list) and len(band) == 2):
+        return None
+    lo, hi, top = _whole(band[0]), _whole(band[1]), len(ranks) - 1
+    if lo is None or hi is None or not 0 <= lo <= hi <= top:
+        return None
+    if lo == 0 and hi == top:
+        return None
+    if hi == top:
+        return "%s or higher" % ranks[lo]
+    if lo == hi:
+        return "%s only" % ranks[lo]
+    return "%s to %s" % (ranks[lo], ranks[hi])
+
+
+def _marks(row):
+    """'From the start', 'Not from the start', 'At 34% left', 'From the start; at 34% left'; None."""
+    m = row.get("marks") if isinstance(row.get("marks"), dict) else {}
+    parts = []
+    if isinstance(m.get("from_start"), bool):
+        parts.append("From the start" if m["from_start"] else "Not from the start")
+    left = _num(m.get("at_percent_left"))
+    if left is not None:
+        parts.append(("at %d%% left" if parts else "At %d%% left") % round(left))
+    return "; ".join(parts) or None
+
+
+def _site(ctx, c, place):
+    """`brief.site` (rulings U42, U67): `RefData.site_for` with the place the row's `where` was read
+    from (before its cut), on an on-foot contract; when that fits none of the contract's sites, every
+    site it lists; None when neither has a candidate, or the lookup is None."""
+    if c["setting"] != "foot":
+        return None
+    s = ctx.ref.site_for(c["internal"], place)
+    if s is not None and s.get("candidates") == 0 and place is not None:
+        s = ctx.ref.site_for(c["internal"], None)
+    n = _whole((s or {}).get("candidates"))
+    if not n:
+        return None
+    return {"where": SITE_WHERE.get(s.get("where"), "?"),
+            "own": SITE_OWN.get((s.get("own_people"), s.get("own_not_hostile")), "?"),
+            "candidates": "1 site" if n == 1 else "%s sites" % number(n)}
+
+
+def _brief(ctx, c, b, place):
+    """`brief` (ruling U67): null without a brief row; each key null where its source is."""
+    if b is None:
+        return None
+    row = b.get("contract") or {}
+    fam = b.get("family") or {}
+    lawful = fam.get("lawful")
+    steps = [row.get(k) for k in ("mental", "risk", "skill")]
+    return {"law": LAW_WORDS.get(lawful) if isinstance(lawful, bool) else None,
+            "unlawful": (lawful is False) if isinstance(lawful, bool) else None,       # ruling U80
+            "shape": catalog.cut(fam.get("shape_word"), catalog.TEXT_CHARS),
+            "solo": ctx.ref.scale_word("mental", row.get("mental")),
+            "risk": ctx.ref.scale_word("risk", row.get("risk")),
+            "group": NOT_SOLOABLE if any(_whole(x) == GROUP_STEP for x in steps) else None,
+            "needs": _needs(ctx, row, fam),
+            "marks": _marks(row),
+            "site": _site(ctx, c, place)}
+
+
+def contract_row(ctx, c, order=None):
+    """One held contract's row of the tracker (UPDATES §6.2 as rulings U64 to U76 leave it). `order`:
+    `_held_order(ctx)` when the caller has it. `payout` and `brief` are each made in a guard of their
+    own: a part that raises is null and the rest stands."""
+    order = _held_order(ctx) if order is None else order
+    n = next((i + 1 for i, x in enumerate(order) if x is c), None)
+    pin = ctx.f.pin
+    cur = current_objective(c)
+    shown = [o for o in _objective_order(c["objectives"]) if o["state"] != "withdrawn"]
+    k = next((i + 1 for i, o in enumerate(shown) if o is cur), None) if cur else None
+    progress = _progress(c)
+    where, place = _where(c, cur)
+    b = _guard(lambda: ctx.ref.brief(c["internal"])) if isinstance(c["internal"], str) else None
+    t = _num(c.get("accepted"))
+    objective = {"text": cur["text"], "count": "Objective %d of %d" % (k, len(shown)) if k and len(shown) > 1 else None} \
+        if cur else None
+    return {"id": _contract_id(c), "n": n, "title": _contract_title(c), "giver": c["giver_name"],
+            "kind_name": _kind_name(c), "view": c["view"],
+            "setting": SETTING_WORDS.get(c["setting"]) if isinstance(c["setting"], str) else None,
+            "status": c["status"],
+            "leads": bool(order) and order[0] is c,
+            "pinned": pin is not None and c["mission_id"] == pin and bool(ctx.f.pin_stands),
+            "can_pin": bool(ctx.caught_up),
+            "accepted": {"text": "Accepted %s" % ctx.when(t), "ms": ctx.ms(t)} if t is not None else None,
+            "objective": objective,
+            "no_objective": None if objective else (NO_OBJECTIVE_YET if progress["text"] is None else NO_OPEN_OBJECTIVE),
+            "progress": progress,
+            "where": where,
+            "time": _guard(lambda: _time((b or {}).get("contract"))),
+            "payout": _guard(lambda: _payout(ctx, c, b)),
+            "brief": _guard(lambda: _brief(ctx, c, b, place)),
+            "unmapped": c["unmapped"]}
+
+
+def _counted(n, one, many):
+    return "%d %s" % (n, one if n == 1 else many)
+
+
+def _kinds(order):
+    """'2 hauling, 1 bounty': the counts by kind word in lower case, the most first, then A to Z."""
+    by = {}
+    for c in order:
+        k = (_kind_name(c) or "other").lower()
+        by[k] = by.get(k, 0) + 1
+    return ", ".join("%d %s" % (n, k) for k, n in sorted(by.items(), key=lambda kn: (-kn[1], kn[0]))) or None
+
+
+def _small_row(ctx, rid, title, giver, kind_name, counts):
+    """A carried row's shape (UPDATES §6.2): {"id", "title", "giver", "kind_name", "progress", "pinned"}."""
+    done, open_, failed = (_whole(x) or 0 for x in counts)
+    total = done + open_ + failed
+    return {"id": rid, "title": title, "giver": giver, "kind_name": kind_name,
+            "progress": "%d of %d done" % (done, total) if total else None,
+            "pinned": ctx.f.pin is not None and rid == ctx.f.pin}
+
+
+def _pin_first(ctx, rows, key):
+    """`rows` with the pin's row first, the rest in their order (ruling U74)."""
+    pin = ctx.f.pin
+    return sorted(rows, key=lambda r: pin is None or key(r) != pin)
+
+
+def _carried(ctx):
+    """`carried`: `ledger.carried_now`'s rows, the pin's first, at most MAX_CARRIED_ROWS. Null with no
+    row or no ledger; with no game running, null once the state's own session reached the world (it
+    has taken the earlier session's place, ruling U66)."""
+    spawns = _whole(ctx.state.session.get("spawns"))
+    if not ctx.f.live and spawns is not None and spawns > 0:
+        return None
+    rows = _pin_first(ctx, ledgerlib.carried_now(ctx.ledger, ctx.state), lambda r: r.get("id"))
+    if not rows:
+        return None
+    # A row with no title reads as a held row does (the lead's ruling on review T429, choice 4).
+    out = [_small_row(ctx, r.get("id"), r.get("title") or r.get("internal") or "Untitled contract", r.get("giver"),
+                      r["kind"].capitalize() if isinstance(r.get("kind"), str) and r["kind"] else None,
+                      (r.get("done"), r.get("open"), r.get("failed"))) for r in rows[:MAX_CARRIED_ROWS]]
+    end = parse_time((ctx.ledger.get("carried") or {}).get("session_end"))
+    text = "Held when the last session ended%s. Not seen in this one." % (", %s" % ctx.when(end) if end is not None else "")
+    return {"text": text, "rows": out, "more": len(rows) - len(out)}
+
+
+def _last(ctx):
+    """`last` (rulings U66, U74): with no game running, the state's still-active contracts in the
+    carried row's shape, the pin's first, then the most recently touched; null with none."""
+    cs = _pin_first(ctx, ctx.state.current_contracts(), lambda c: c["mission_id"])
+    if not cs:
+        return None
+    rows = []
+    for c in cs[:MAX_CARRIED_ROWS]:
+        p = _progress(c)
+        rows.append(_small_row(ctx, _contract_id(c), _contract_title(c), c["giver_name"], _kind_name(c),
+                               (p["done"], p["open"], p["failed"])))
+    s = ctx.state.session
+    end = (s.get("ended") or {}).get("t") if isinstance(s.get("ended"), dict) else None
+    end = _num(end) if _num(end) is not None else _num(s.get("last_t"))
+    return {"text": "As the last session ended" + (", %s" % ctx.when(end) if end is not None else ""),
+            "rows": rows, "more": len(cs) - len(rows)}
+
+
+def _ended(ctx):
+    """`ended` (ruling U68): the state's contracts with an end status, newest end first, at most
+    MAX_ENDED; `pay` the log's printed amount only. Null with none."""
+    cs = [c for c in ctx.state.contracts.values() if c["status"] not in (None, "active")]
+    if not cs:
+        return None
+    cs.sort(key=lambda c: (_num(c.get("ended")) is not None, _num(c.get("ended")) or 0, c.get("touched") or c.get("t") or 0),
+            reverse=True)
+    rows = []
+    for c in cs[:MAX_ENDED]:
+        t, r = _num(c.get("ended")), _num(_award(c))
+        st = c["status"] if isinstance(c["status"], str) else ""
+        rows.append({"title": _contract_title(c), "giver": c["giver_name"],
+                     "end": END_WORDS.get(st, st.capitalize() or None), "tone": END_TONES.get(st),
+                     "text": ctx.when(t) if t is not None else None,
+                     "pay": "%s aUEC" % money(r) if r is not None else None})
+    return {"rows": rows, "more": len(cs) - len(rows)}
+
+
+def _history(ctx):
+    """`history`: `ledger.history_now` in words; null when it answers None."""
+    h = ledgerlib.history_now(ctx.ledger, ctx.state, ctx.now)
+    if h is None:
+        return None
+    parts = ["%d completed" % h["completed"]] + ["%d %s" % (h[k], k) for k in ("failed", "abandoned", "withdrawn") if h[k] > 0]
+    pay = _num(h.get("pay"))
+    return {"text": ("Last 7 days, at least: " if h["at_least"] else "Last 7 days: ") + ", ".join(parts),
+            "at_least": bool(h["at_least"]),
+            "by_giver": [{"giver": g, "done": n} for g, n in h["by_giver"]],
+            "pay": "%s aUEC printed by the log" % money(pay) if pay is not None else None}
+
+
+def contracts_view(ctx):
+    """The contract tracker's model (UPDATES §6.2, §6.6; dashboard/STATE.md "contracts"). Live: every
+    active contract in `held`, the leading one first (ruling U73). With no game running: `held` empty,
+    the head "No game running", the state's still-active contracts under `last` (ruling U66)."""
+    live = bool(ctx.f.live)
+    rows, more = [], 0
+    if live:
+        order = _held_order(ctx)
+        rows = [contract_row(ctx, c, order) for c in order[:MAX_HELD]]
+        more = len(order) - len(rows)
+        head = {"held": len(order), "text": "No contract held" if not order else _counted(len(order), "contract held", "contracts held"),
+                "kinds": _kinds(order), "pinned": bool(ctx.f.pin_stands)}
+    else:
+        head = {"held": 0, "text": "No game running", "kinds": None, "pinned": False}
+    est = any((r["payout"] or {}).get("pay_from") == "estimate" for r in rows)
+    return {"view": "contracts", "head": head, "held": rows, "more_held": more,
+            "est_from": _guard(lambda: _est_from(ctx)) if est else None,      # review T429 F2: its own guard
+            "note": None if _guard(ctx.ref.has_briefs, True) else NO_BRIEFS,
+            "carried": _guard(lambda: _carried(ctx)),
+            "last": None if live else _guard(lambda: _last(ctx)),
+            "ended": _guard(lambda: _ended(ctx)),
+            "history": _guard(lambda: _history(ctx))}
+
+
 MODELS = {"now": now_view, "travel": travel_view, "mining": mining_view, "salvage": salvage_view,
           "combat": combat_view, "cargo": cargo_view, "mission": mission_view, "refinery": refinery_view,
-          "selling": selling_view, "preflight": preflight_view, "idle": idle_view}
+          "selling": selling_view, "preflight": preflight_view, "idle": idle_view,
+          "contracts": contracts_view}
 
 
 def model(ctx, view, chosen=None):

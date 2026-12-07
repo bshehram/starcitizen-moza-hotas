@@ -1,6 +1,6 @@
 """The reference tables stage 3 reads, loaded slim and only when something asks (BUILD-HISTORY §9, §10).
 
-The service has to stay under 30 MB and idles near 22 MB. A plain `json.load` of contracts.json
+The service has to stay under 45 MB of private working set (UPDATES M19, ruling U40). A plain `json.load` of contracts.json
 holds 2.3 MB, and that memory stays taken even after a slim copy is made and the big one dropped
 [seen 2026-11-27: the private working set did not come back down]. So every table here is read
 through a `json` object hook that turns each entry into a small tuple the moment it is parsed,
@@ -1585,10 +1585,12 @@ class RefData:
                 "ranks": list(ranks) if isinstance(ranks, list) and all(isinstance(r, str) for r in ranks) else None}
 
     def site_facts(self, site):
-        """{"where", "own_not_hostile"} of one site of the table's `sites`, or None. `where` is
-        "indoors", "open" or None; `own_not_hostile` is the site's `own.not_hostile` (True, False,
-        None), False for a site whose `own` is null (no own people: none of them is not hostile),
-        None for a site row without `own`."""
+        """{"where", "own_people", "own_not_hostile"} of one site of the table's `sites`, or None.
+        `where` is "indoors", "open" or None; `own_people` (stage TR1, UP-R63, ruling U42) is True
+        where the site's `own` is an object, False where it is null, None for a site row without
+        `own` or with one of another type; `own_not_hostile` is the site's `own.not_hostile` (True,
+        False, None), False for a site whose `own` is null (no own people: none of them is not
+        hostile), None for a site row without `own`."""
         t = self._brief_table()
         s = t.sites.get(site) if isinstance(site, str) else None
         if s is None:
@@ -1596,21 +1598,23 @@ class RefData:
         where = _field(s, "where")
         own = _field(s, "own", _NO)
         if own is _NO or (own is not None and not isinstance(own, _Obj)):
-            nh = None
+            people, nh = None, None
         elif own is None:
-            nh = False
+            people, nh = False, False
         else:
+            people = True
             nh = _field(own, "not_hostile")
             nh = nh if isinstance(nh, bool) else None
-        return {"where": where if where in ("indoors", "open") else None, "own_not_hostile": nh}
+        return {"where": where if where in ("indoors", "open") else None, "own_people": people,
+                "own_not_hostile": nh}
 
     def site_for(self, internal, text=None):
         """A held contract's site (UPDATES §5.3.7, the last bullet): of the contract's `sites`, the
         candidates are those whose `name` fits `text` (compared through `names.norm()`; the filler
         `~mission(...)` fits any text), or all of them while `text` is None. {"candidates": n,
-        "where", "own_not_hostile"}, each fact only when every candidate has the same non-null value
-        (`site_facts`), else None. None for a contract the table lacks, a contract whose `sites` is
-        null, and a table built before stage FW2b (no `sites` object)."""
+        "where", "own_people", "own_not_hostile"}, each fact only when every candidate has the same
+        non-null value (`site_facts`), else None. None for a contract the table lacks, a contract
+        whose `sites` is null, and a table built before stage FW2b (no `sites` object)."""
         t = self._brief_table()
         row = self.brief_row(internal)
         if row is None or not t.has_sites or not isinstance(row.get("sites"), list):
@@ -1625,6 +1629,7 @@ class RefData:
             cand = [k for k in keys if _name_fits(_field(t.sites.get(k), "name"), want)]
         facts = [self.site_facts(k) or {} for k in cand]
         return {"candidates": len(cand), "where": _agreed([f.get("where") for f in facts]),
+                "own_people": _agreed([f.get("own_people") for f in facts]),
                 "own_not_hostile": _agreed([f.get("own_not_hostile") for f in facts])}
 
     def family_keys(self):

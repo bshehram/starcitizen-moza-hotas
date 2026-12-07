@@ -285,7 +285,7 @@ class MissingTables(TablesCase):
         doc["sites"], doc["encounters"] = {}, {}
         ref = self.ref(briefs=doc)
         self.assertEqual(ref.site_for("Gang_Eliminate_Agree", None),
-                         {"candidates": 2, "where": None, "own_not_hostile": None})
+                         {"candidates": 2, "where": None, "own_people": None, "own_not_hostile": None})
         self.assertIsNone(ref.site_for("Gang_Eliminate_NoList", None))
         self.assertIsNone(ref.brief("Guild_Bounty_Easy_01")["contract"]["encounter"])
         doc["contracts"]["Guild_Bounty_Easy_01"]["encounter"] = "no-such-key"
@@ -389,22 +389,22 @@ class SiteFor(TablesCase):
 
     def test_two_that_agree_give_the_facts(self):
         self.assertEqual(self.ref().site_for("Gang_Eliminate_Agree", None),
-                         {"candidates": 2, "where": "indoors", "own_not_hostile": False})
+                         {"candidates": 2, "where": "indoors", "own_people": True, "own_not_hostile": False})
 
     def test_two_that_differ_give_none_and_count_two(self):
         self.assertEqual(self.ref().site_for("Gang_Eliminate_Differ", None),
-                         {"candidates": 2, "where": None, "own_not_hostile": None})
+                         {"candidates": 2, "where": None, "own_people": True, "own_not_hostile": None})
 
     def test_a_text_that_fits_one(self):
         ref = self.ref()
         self.assertEqual(ref.site_for("Gang_Eliminate_Differ", "Remote Outpost near Example Moon"),
-                         {"candidates": 1, "where": "indoors", "own_not_hostile": False}, "the filler fits any text")
+                         {"candidates": 1, "where": "indoors", "own_people": True, "own_not_hostile": False}, "the filler fits any text")
         self.assertEqual(ref.site_for("Gang_Eliminate_Differ", "EXAMPLE field"),
-                         {"candidates": 1, "where": "open", "own_not_hostile": True})
+                         {"candidates": 1, "where": "open", "own_people": True, "own_not_hostile": True})
         self.assertEqual(ref.site_for("Gang_Eliminate_Differ", "Somewhere Else"),
-                         {"candidates": 0, "where": None, "own_not_hostile": None})
+                         {"candidates": 0, "where": None, "own_people": None, "own_not_hostile": None})
         self.assertEqual(ref.site_for("Gang_Eliminate_Differ", "Remote Outpost"),
-                         {"candidates": 0, "where": None, "own_not_hostile": None}, "the filler still needs its text")
+                         {"candidates": 0, "where": None, "own_people": None, "own_not_hostile": None}, "the filler still needs its text")
 
     def test_a_null_list(self):
         self.assertIsNone(self.ref().site_for("Gang_Eliminate_NoList", None))
@@ -414,8 +414,31 @@ class SiteFor(TablesCase):
         doc["sites"]["Example_Cave_002"]["own"] = None
         doc["sites"]["Example_Field_003"]["own"]["not_hostile"] = None
         ref = self.ref(briefs=doc)
-        self.assertEqual(ref.site_facts("Example_Cave_002"), {"where": "indoors", "own_not_hostile": False})
-        self.assertEqual(ref.site_facts("Example_Field_003"), {"where": "open", "own_not_hostile": None})
+        self.assertEqual(ref.site_facts("Example_Cave_002"), {"where": "indoors", "own_people": False, "own_not_hostile": False})
+        self.assertEqual(ref.site_facts("Example_Field_003"), {"where": "open", "own_people": True, "own_not_hostile": None})
+
+    def test_up_r63_own_people_agreed_over_the_candidates(self):
+        """Stage TR1 (UP-R63, ruling U42): two candidates with `own` null give `own_people` False and
+        `own_not_hostile` False; one null and one whose people are hostile give None and False; a site
+        row without an `own` key gives None and None, and so does one whose `own` is not an object."""
+        doc = briefs_doc()
+        doc["sites"]["Example_Outpost_001"]["own"] = None
+        doc["sites"]["Example_Cave_002"]["own"] = None
+        self.assertEqual(self.ref(briefs=doc).site_for("Gang_Eliminate_Agree", None),
+                         {"candidates": 2, "where": "indoors", "own_people": False, "own_not_hostile": False})
+        doc = briefs_doc()
+        doc["sites"]["Example_Cave_002"]["own"] = None              # Outpost_001's people are hostile
+        self.assertEqual(self.ref(briefs=doc).site_for("Gang_Eliminate_Agree", None),
+                         {"candidates": 2, "where": "indoors", "own_people": None, "own_not_hostile": False})
+        for name, change in (("no own key", lambda s: s.pop("own")), ("own a list", lambda s: s.update(own=[1]))):
+            with self.subTest(name):
+                doc = briefs_doc()
+                change(doc["sites"]["Example_Cave_002"])
+                ref = self.ref(briefs=doc)
+                self.assertEqual(ref.site_facts("Example_Cave_002"),
+                                 {"where": "indoors", "own_people": None, "own_not_hostile": None})
+                self.assertEqual(ref.site_for("Gang_Eliminate_Agree", "Example Cave"),
+                                 {"candidates": 1, "where": "indoors", "own_people": None, "own_not_hostile": None})
 
 
 class PayAndLaw(TablesCase):

@@ -23,6 +23,9 @@
   `{"operator", "laser"}`), or None when the rig's buttons are not read. Put in the views' context
   as `ctx.rig` (stage M3 draws it) and handed to the view rules (rule `operator`, stage FW6), with
   the pin read from `user` (`rules.pinned`). `pick()` takes the same model and user block.
+- `hints["ledger"]` (stage FW5's hint) and `hints["caught_up"]` also go on the views' context, as
+  `ctx.ledger` (the hint when it is an object, else None) and `ctx.caught_up` (True only when the
+  hint is True), for the contract tracker's model (stage TR1).
 
 A pure function of those: the same inputs give the same payload. It reads no clock and no
 file except the reference tables (loaded once, BUILD-HISTORY §9). The payload changes with `now` only at
@@ -102,6 +105,11 @@ def _build(state, plan_obj, notice, user, now, game_running, tz, problems, reado
     ctx.rig = rig                                  # stage M2: the operator mode, for the views (stage M3)
     # PLAN T277 §4.5: the picks block, in its own guard, before the model (the views read it as ctx.picks).
     ctx.picks = _guarded(problems, "picks", lambda: pickslib.block(ctx, u["picks"], hints), pickslib.empty_block())
+    # Stage TR1 (UPDATES §6.5, ruling U72): the ledger hint and whether the log is caught up, for the
+    # contract tracker's model (`views.contracts_view`). The hint is None before the service's first walk.
+    led = hints.get("ledger") if isinstance(hints, dict) else None
+    ctx.ledger = led if isinstance(led, dict) else None
+    ctx.caught_up = isinstance(hints, dict) and hints.get("caught_up") is True
     model = _guarded(problems, "model", lambda: views.model(ctx, view["name"], view),
                      {"view": view["name"], "unavailable": True})
     strip = _guarded(problems, "strip", lambda: views.strip(ctx, view["name"]), None)
