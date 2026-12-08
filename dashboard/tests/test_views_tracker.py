@@ -4,9 +4,10 @@ model (`views.contracts_view`), the one function that makes a held contract's ro
 shows (`views.leading_contract`, `views.own_contract`).
 
 Each class names the requirement it holds. Every title, id, name, place and amount is invented. The
-view `contracts` stays off (`rules.TRACKER_ON` False, not in `plan.VIEWS`): these tests build its
-model from a views context of their own. `SamplesKeepTheirModels` holds ruling U69 over the samples
-(`tests/views_baseline.py`).
+view `contracts` was off until stage TR2 turned it on (`rules.TRACKER_ON` True, `contracts` in
+`plan.VIEWS`, ruling U70): these tests build its model from a views context of their own, and
+`BoardContextTest.test_the_view_is_on` holds it on as committed. `SamplesKeepTheirModels` holds
+ruling U69 over the samples (`tests/views_baseline.py`).
 """
 import itertools
 import json
@@ -18,7 +19,7 @@ import scdash_testlib as lib  # noqa: F401  (puts dashboard/ on sys.path)
 import test_catalogs as TC
 import test_view_rules as VR
 import views_baseline
-from scdash import board, plan, rules, views
+from scdash import board, pickgroups, plan, rules, views
 from scdash import events as E
 from scdash import picks as pickslib
 from scdash.state import ACCEPT_BURST_S, State
@@ -27,6 +28,7 @@ TZ = timezone(timedelta(hours=-8), "PST")
 B, H, H2, M = VR.B, VR.H, VR.H2, VR.M
 SIX = ("now", "mission", "mining", "salvage", "combat", "cargo")
 NEW_KEYS = ("n", "of", "pinned", "leads", "time", "payout", "brief", "line", "est_from")
+TR2_KEYS = ("obj_n", "obj_of", "progress")     # T456: stage TR2's keys of every block (TrackerKeysTest)
 OLD_KEYS = ("id", "title", "giver", "kind", "kind_name", "view", "setting", "status", "reward", "objectives",
             "before", "after", "more", "count", "current", "unmapped")
 WORK = ACCEPT_BURST_S + 30          # an objective this long after the newest accept is work
@@ -109,9 +111,11 @@ class SamplesKeepTheirModels(unittest.TestCase):
         self.assertEqual(got["digests"], want["digests"])
 
     def test_the_strip_table_takes_out_the_nine_new_keys_only(self):
+        # ...and, since T456 (stage TR2), the block's three keys of TR2_KEYS, and nothing else.
         self.assertEqual(views_baseline.TR1_BLOCK_KEYS, NEW_KEYS)
+        self.assertEqual(views_baseline.TR2_BLOCK_KEYS, TR2_KEYS)
         self.assertEqual(views_baseline.STRIP_TABLE,
-                         {v: ["contract." + k for k in NEW_KEYS] for v in SIX})
+                         {v: ["contract." + k for k in NEW_KEYS + TR2_KEYS] for v in SIX})
         # The eleven views of fb13df4's plan.VIEWS (less "reference"), written out, so that a view a later
         # stage adds (TR2, AC3) changes nothing here (review T429 F3).
         self.assertEqual(views_baseline.VIEWS, ("now", "travel", "mining", "salvage", "combat", "cargo", "mission",
@@ -195,7 +199,8 @@ class NoObjectiveTest(unittest.TestCase):
     def test_a_row_with_an_objective_and_every_block(self):
         p = Play().accept(B, VR.BOUNTY).accept(H, VR.HAUL).objective(B, WORK)
         row = tracker(p.st)["held"][0]
-        self.assertEqual(row["objective"], {"text": "Reach Example Outpost", "count": None})
+        self.assertEqual(row["objective"], {"text": "Reach Example Outpost", "count": None,
+                                            "obj_n": None, "obj_of": None})
         self.assertIsNone(row["no_objective"])
         for v, m in models(p.st).items():
             if m.get("contract"):
@@ -358,6 +363,23 @@ class TrackerStatesTest(unittest.TestCase):
         p = Play().accept(B, VR.BOUNTY).accept(H, VR.HAUL)
         self.assertEqual([r["can_pin"] for r in tracker(p.st, caught_up=False)["held"]], [False, False])
         self.assertEqual([r["can_pin"] for r in tracker(p.st, caught_up=True)["held"]], [True, True])
+        self.assertEqual([r["pinnable"] for r in tracker(p.st, caught_up=False)["held"]], [True, True],
+                         "catching up changes can_pin, never pinnable")
+
+    def test_a_contract_held_without_a_mission_id_is_not_pinnable(self):
+        # T453 fix round 1 (review finding 5): a contract the log names by title only has the id "title:<title>",
+        # which the pin route always refuses (pickgroups.contract_of finds no contract of that mission id):
+        # `pinnable` false and `can_pin` false, decided with the route's own test; a mission-id contract beside
+        # it stays pinnable
+        p = Play().accept(B, VR.BOUNTY).ev(E.ContractAccepted, 1.0, title="Example Title Only Contract", mission_id=None)
+        rows = {r["id"]: r for r in tracker(p.st)["held"]}
+        tid = "title:Example Title Only Contract"
+        self.assertEqual(sorted(rows), sorted([B, tid]))
+        self.assertEqual((rows[tid]["pinnable"], rows[tid]["can_pin"]), (False, False))
+        self.assertEqual((rows[B]["pinnable"], rows[B]["can_pin"]), (True, True))
+        for mid_, row in rows.items():
+            self.assertEqual(row["pinnable"], pickgroups.is_active(pickgroups.contract_of(p.st, mid_)),
+                             "the pin route's test of the id the page sends")
 
     def test_no_game_running(self):
         p = Play().accept(B, VR.BOUNTY).accept(H, VR.HAUL)
@@ -835,6 +857,78 @@ class ReviewT429Test(unittest.TestCase):
 
 # ---------------------------------------------------------------------------- board
 
+class TrackerKeysTest(unittest.TestCase):
+    """T456 (stage TR2): the keys the tracker's page draws that the model gave only as words. The
+    numbers of `count` (`obj_n`, `obj_of`) on the block and in the row's `objective`, null exactly
+    when `count` is; and "N of M done" on the block as the row has it (`progress`)."""
+
+    def five(self):
+        """A bounty with five objectives: the fourth open, the rest done, and a sixth withdrawn."""
+        p = Play().accept(B, VR.BOUNTY)
+        for i in range(1, 7):
+            p.obj(B, "Example step %d" % i, "o%d" % i, WORK if i == 1 else 1.0)
+        for i in (1, 2, 3, 5):
+            p.done(B, "Example step %d" % i, "o%d" % i)
+        p.st.contracts[B]["objectives"][5]["state"] = "withdrawn"   # never counted, as `count` leaves it out
+        return p
+
+    def blocks(self, st, mid=B):
+        return {v: m["contract"] for v, m in models(st).items() if (m.get("contract") or {}).get("id") == mid}
+
+    def test_the_numbers_and_the_done_words_on_the_row_and_every_block(self):
+        st = self.five().st
+        row = tracker(st)["held"][0]
+        self.assertEqual(row["objective"], {"text": "Example step 4", "count": "Objective 4 of 5",
+                                            "obj_n": 4, "obj_of": 5})
+        self.assertEqual(row["progress"], {"done": 4, "open": 1, "failed": 0, "text": "4 of 5 done"})
+        blocks = self.blocks(st)
+        self.assertEqual(set(blocks), {"now", "mission", "combat"})
+        for v, blk in blocks.items():
+            for k in OLD_KEYS + NEW_KEYS + TR2_KEYS:
+                self.assertIn(k, blk, (v, k))
+            # the place in the whole list, not in the window (Now's compact block shows 3 rows)
+            self.assertEqual((blk["count"], blk["obj_n"], blk["obj_of"]), ("Objective 4 of 5", 4, 5), v)
+            self.assertEqual(blk["progress"], row["progress"], v)
+            self.assertEqual(blk["progress"]["text"], "4 of 5 done", v)
+        self.assertLess(len(blocks["now"]["objectives"]), 5, "the compact window cuts rows")
+
+    def test_null_exactly_when_count_is_null(self):
+        cases = {
+            "no objective seen": Play().accept(B, VR.BOUNTY),
+            "one objective": Play().accept(B, VR.BOUNTY).obj(B, "Example step 1", "o1", WORK),
+            "every objective done": Play().accept(B, VR.BOUNTY).obj(B, "Example step 1", "o1", WORK)
+                                          .obj(B, "Example step 2", "o2").done(B, "Example step 1", "o1")
+                                          .done(B, "Example step 2", "o2"),
+            "two of three": Play().accept(B, VR.BOUNTY).obj(B, "Example step 1", "o1", WORK)
+                                  .obj(B, "Example step 2", "o2").obj(B, "Example step 3", "o3")
+                                  .done(B, "Example step 1", "o1").done(B, "Example step 3", "o3"),
+            "four of five": self.five(),
+        }
+        seen = set()
+        for name, p in cases.items():
+            with self.subTest(name):
+                row = tracker(p.st)["held"][0]
+                obj = row["objective"]
+                if obj is not None:
+                    self.assertEqual(obj["count"] is None, obj["obj_n"] is None)
+                    self.assertEqual(obj["count"] is None, obj["obj_of"] is None)
+                for v, blk in self.blocks(p.st).items():
+                    self.assertEqual(blk["count"] is None, blk["obj_n"] is None, v)
+                    self.assertEqual(blk["count"] is None, blk["obj_of"] is None, v)
+                    self.assertEqual(blk["count"], (obj or {}).get("count"), v)
+                    if blk["count"] is not None:
+                        self.assertIs(type(blk["obj_n"]), int)
+                        self.assertIs(type(blk["obj_of"]), int)
+                        self.assertEqual(blk["count"], "Objective %d of %d" % (blk["obj_n"], blk["obj_of"]), v)
+                        seen.add((blk["obj_n"], blk["obj_of"]))
+                    self.assertEqual(blk["progress"], row["progress"], v)
+        self.assertEqual(seen, {(2, 3), (4, 5)})
+        none = self.blocks(cases["no objective seen"].st)["combat"]
+        self.assertEqual((none["obj_n"], none["obj_of"], none["progress"]["text"]), (None, None, None))
+        self.assertEqual(self.blocks(cases["every objective done"].st)["combat"]["progress"]["text"], "2 of 2 done")
+        self.assertEqual(self.blocks(cases["two of three"].st)["combat"]["progress"]["text"], "2 of 3 done")
+
+
 class BoardContextTest(unittest.TestCase):
     """board._build puts the ledger hint and `caught_up` on the views' context; the view stays off."""
 
@@ -854,13 +948,17 @@ class BoardContextTest(unittest.TestCase):
         ctx = views.Ctx(p.st, None, rules.Facts(p.st, None, True), p.t)
         self.assertEqual((ctx.ledger, ctx.caught_up), (None, False))
 
-    def test_the_view_stays_off(self):
-        self.assertNotIn("contracts", plan.VIEWS)
-        self.assertFalse(rules.TRACKER_ON)
+    def test_the_view_is_on(self):
+        """Since stage TR2 (ruling U70), as committed with nothing patched: a bounty and a haul held,
+        nothing pinned or worked, and the board shows the tracker with its own model. Until TR2 this
+        test held the view off."""
+        self.assertIn("contracts", plan.VIEWS)
+        self.assertIs(rules.TRACKER_ON, True)
         p = Play().accept(B, VR.BOUNTY).accept(H, VR.HAUL, 300)
         out = board.build(p.st, None, None, p.t + 5)
-        self.assertNotEqual(out["view"]["name"], "contracts")
-        self.assertNotEqual(out["model"]["view"], "contracts")
+        self.assertEqual(out["view"]["name"], "contracts")
+        self.assertEqual(out["model"]["view"], "contracts")
+        self.assertEqual((out["model"]["head"]["held"], len(out["model"]["held"])), (2, 2))
         self.assertIs(views.MODELS["contracts"], views.contracts_view)
 
 

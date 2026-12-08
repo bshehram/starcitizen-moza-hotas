@@ -55,7 +55,7 @@
   const VIEW_LIST = [
     ["now", "Now", "dot"], ["travel", "Travel", "jump"], ["mining", "Mining", "pick"],
     ["salvage", "Salvage", "salv"], ["combat", "Combat", "target"], ["cargo", "Cargo", "box"],
-    ["mission", "Mission", "doc"], ["refinery", "Refinery", "flask"], ["selling", "Selling", "sell"],
+    ["mission", "Mission", "doc"], ["contracts", "Contracts", "flag"], ["refinery", "Refinery", "flask"], ["selling", "Selling", "sell"],
     ["preflight", "Preflight", "stick"], ["idle", "Idle", "moon"], ["reference", "Rig reference", "stick"],
   ];
   const VIEW_LABEL = Object.fromEntries(VIEW_LIST.map((v) => [v[0], v[1]]));
@@ -280,7 +280,10 @@
       if (n.title !== text) n.title = text;
     } else {
       const k = dropped.length + (+n.dataset.base || 0);
-      if (k) text = side === "above" ? k + " more above" : "+ " + k + " more";
+      // `data-word` (the contract tracker, stage TR2): the design's form, "+4 more held" or "+1 more"
+      if (k) text = side === "above" ? k + " more above"
+        : n.dataset.word !== undefined ? "+" + k + " more" + (n.dataset.word ? " " + n.dataset.word : "")
+        : "+ " + k + " more";
     }
     setText(n, text);
     show(n, !!text);
@@ -1233,12 +1236,28 @@
   /* The contract, as every view draws it. `kind`: "compact" (only the current objective),
      "normal" or "full" (Mission: the current one larger). `stops` replaces the objectives with
      a checklist of a haul's stops (Cargo). */
-  function contractCard(c, kind, stops) {
+  /* Stage TR2 (TRACKER.md, "B"): a block with the tracker's keys gains its first line (`line`, a button
+     that picks the Contracts view by hand; absent with one contract), the pay as the model words it
+     (`payout.pay`, its own "aUEC" and "est." in it) in the reward's place, `time.text` and the
+     estimate's source once (`est_from`, after the fixed caption "est.:") in the count line, and the
+     brief's seven parts on one line, which gives way at `briefAt` (2.5, Now's compact block 3.2).
+     `payout.rep`, `blueprints` and `partial` are the tracker's. A block with none of these keys (a
+     service from before the tracker) draws exactly as before. */
+  function contractCard(c, kind, stops, briefAt) {
+    const pay = c.payout && typeof c.payout === "object" ? trkStr(c.payout.pay) : null;
     const head = h("header", "contract__head",
                    h("p", "contract__giver", h("span", "contract__from", "From"), t("b", "", c.giver || "Unknown giver")),
                    c.kind_name ? t("span", "contract__kind", c.kind_name) : null,
-                   c.reward ? h("p", "contract__reward", h("b", "num", c.reward), h("span", "", "aUEC")) : null);
-    const card = h("article", "contract contract--" + kind, head, t("h2", "contract__title", c.title, 2));
+                   pay ? h("p", "contract__pay num", pay)
+                       : c.reward ? h("p", "contract__reward", h("b", "num", c.reward), h("span", "", "aUEC")) : null);
+    let line = null;
+    if (trkStr(c.line)) {
+      line = h("button", "contract__line", icon("flag"), c.line);
+      line.type = "button";
+      line.title = "Open Contracts";
+      line.addEventListener("click", (e) => change("/api/view", { view: "contracts" }, line, "The view", null, e));
+    }
+    const card = h("article", "contract contract--" + kind, line, head, t("h2", "contract__title", c.title, 2));
     if (stops && stops.length) {
       card.appendChild(stopList(stops));
     } else {
@@ -1269,10 +1288,18 @@
       if (kind !== "compact") ol.appendChild(moreLine("li", "obj obj--cut", "below", c.after));
       card.appendChild(ol);
     }
-    if (c.count || c.status !== "active") {
+    const time = c.time && typeof c.time === "object" ? trkStr(c.time.text) : null;
+    const done = c.progress && typeof c.progress === "object" ? trkStr(c.progress.text) : null;   // "4 of 5 done" (T456)
+    const src = trkStr(c.est_from);
+    if (c.count || c.status !== "active" || time || src || done) {
       card.appendChild(h("p", "contract__count", c.count || "",
-                         c.status && c.status !== "active" ? h("span", "contract__status contract__status--" + c.status, c.status) : null));
+                         done ? h("span", "contract__done", done) : null,
+                         time ? h("span", "", time) : null,
+                         c.status && c.status !== "active" ? h("span", "contract__status contract__status--" + c.status, c.status) : null,
+                         src ? h("span", "contract__src", "est.: " + src) : null));
     }
+    const brief = trkBrief("p", "contract__brief clamp1", c.brief, false);
+    if (brief) card.appendChild(cut(brief, briefAt || 2.5));
     return card;
   }
 
@@ -1498,7 +1525,7 @@
                                                       d.run ? h("span", "act__next-run", d.run) : null), 3)));
     }
     if (m.materials) out.push(B("mats", "now__mats frame", m.materials, (d) => cut(matsPane(d), 2)));
-    if (m.contract) out.push(B("con", "now__contract", m.contract, (d) => cut(contractCard(d, "compact"), 3)));
+    if (m.contract) out.push(B("con", "now__contract", m.contract, (d) => cut(contractCard(d, "compact", null, 3.2), 3)));
     const hereLines = digest ? strList(digest.lines) : [];
     const picked = m.picked && typeof m.picked === "object" && (pkStr(m.picked.ores) || pkStr(m.picked.place)) ? m.picked : null;
     if (hereLines.length || picked) {
@@ -4725,7 +4752,9 @@
     show(ui.panelPicked, true);
     const ores = pkStored(), pl = pkPlace();
     const some = ores.length > 0 || !!(pl && pl.from === "pick");
-    const key = JSON.stringify([ores, pl && [pl.spot, pl.name, pl.from, pl.text], pk.clearing]);
+    const pin = pkObj(pk.p.pin);
+    const key = JSON.stringify([ores, pl && [pl.spot, pl.name, pl.from, pl.text], pk.clearing,
+                                pin && [pin.mission, pin.title, pin.text, pin.waiting === true]]);
     if (key === pk.panelKey) return;
     pk.panelKey = key;
     const grp = (group, label, dd) => {
@@ -4739,17 +4768,215 @@
     const list = h("dl", "ppick__list",
       grp("ores", "Ores", h("dd", "clamp2", ores.length ? h("span", "ppick__ores", words) : h("span", "ppick__none", "Nothing picked"))),
       grp("place", "Place", h("dd", "clamp1", pl ? [h("b", "", pkStr(pl.name) || pl.spot), src ? " · " + src : null]
-                                                 : "None picked; the log names none")));
+                                                 : "None picked; the log names none")),
+      pin ? pinGroup(pin) : null);
     const open = pkButton("", "find", some ? "Ore table" : "Pick ores", pkFromPanel);
     const clear = some ? pkButton("pbtn--quiet", "x", "Clear", (e) => pkClear(e.currentTarget, e)) : null;
     for (const b of [open, clear]) if (b && pk.clearing) { b.disabled = true; b.setAttribute("aria-busy", "true"); }
     ui.ppick.textContent = "";
     ui.ppick.append(list, h("div", "ppick__do", open, clear), pk.clearing ? h("p", "ppick__busy", "Clearing…") : "");
   }
+  /* The pin's row (stage TR2, U70; TRACKER.md "C", screen c-pin-tr2): the pinned title, the model's
+     "Pinned 4:20 PM", or while `waiting` is true the design's fixed caption in its place (U74); a button
+     that picks the Contracts view by hand and one that clears the pin. */
+  const PIN_WAITING = "Waiting: not held in this session";
+  function pinGroup(pin) {
+    const when = pin.waiting === true ? PIN_WAITING : pkStr(pin.text);
+    const open = pkButton("pbtn--sm", "flag", "Contracts", (e) => change("/api/view", { view: "contracts" }, e.currentTarget, "The view", closePanel, e));
+    const clear = pkButton("pbtn--sm pbtn--quiet", "x", "Clear", (e) => change("/api/picks/pin", { mission: null }, e.currentTarget, "The pin", null, e));
+    const g = h("div", "ppick__grp", h("dt", "cap", "Pin"),
+                h("dd", "", pkStr(pin.title) ? t("b", "", pin.title) : null, when ? h("span", "ppick__when", when) : null,
+                  h("div", "ppick__acts", open, clear)));
+    g.dataset.group = "pin";
+    return g;
+  }
+
+  // ---------------------------------------------------------------- the contract tracker (stage TR2)
+  /* The Contracts view (dashboard/design/updates/tracker/TRACKER.md; DECISIONS VW-19, VW-20; rulings
+     U73 to U81). The model is views.contracts_view's (STATE.md, "`contracts`"): every word, figure and
+     time is the model's; the page places them and adds only the design's fixed captions. The leading
+     contract is held[0] (U73), one card; every other held contract is a row of one pane. Strong words
+     come from keys, never from a word (U80): `brief.law` while `brief.unlawful` is true, `brief.group`
+     whenever set, an ended row's end word colored by its `tone`. What gives way, highest first: the
+     history 9; ended rows 8.5, then the ended group 8; carried rows 7.6, then the carried group 7.5
+     (none while one of its rows is pinned); the rows' short brief 7 and meta line 6 (each one kind of
+     line); the card's payout parts 5, site 4.8, brief 4.6, place 4.4; last of all held rows after the
+     first at 1, the last first, counted in "+N more held". A group's first row has no level of its own
+     and leaves only with its group (U79). */
+  const TRK_JOIN = " · ";
+  const trkStr = (x) => (typeof x === "string" && x ? x : null);
+  /* When a block of the view was last built: what was under the pointer may have moved then, so the Pin and
+     Dismiss buttons take a click as every other list with row buttons does, through notTaken() (review T453,
+     finding 4). Each of the view's builders passes its node through trkDrawn(). */
+  let trkAt = 0;
+  function trkDrawn(n) {
+    trkAt = Date.now();
+    return n;
+  }
+  function trkBrief(tag, cls, b, short) {   // VW-20, U81: a row's short brief, or the card's seven parts
+    if (!b || typeof b !== "object") return null;
+    const keys = short ? ["law", "shape", trkStr(b.group) ? "group" : "solo"]
+                       : ["law", "shape", "solo", "group", "risk", "needs", "marks"];
+    const parts = [];
+    for (const k of keys) {
+      const w = trkStr(b[k]);
+      if (!w) continue;
+      if (parts.length) parts.push(TRK_JOIN);
+      parts.push((k === "law" && b.unlawful === true) || k === "group" ? h("b", "", w) : w);
+    }
+    if (!parts.length) return null;
+    const n = h(tag, cls, parts);
+    n.title = n.textContent;
+    return n;
+  }
+  function trkMore(base, word) {            // the built "+N more" line in the design's wording
+    const n = moreLine("p", "trk__more", "below", base);
+    n.dataset.word = word;
+    writeMoreOne(n);
+    return n;
+  }
+  function trkPin(c) {                      // a held contract's pin control: one change through change()
+    // `pinnable` false: a contract the pin route can never take (held without a mission id, T453): no Pin at all
+    // (U70); `can_pin` alone decides the busy mark
+    if (c.pinnable === false) return null;
+    const on = c.pinned === true;
+    const b = h("button", "pbtn pbtn--sm trk__pin" + (on ? "" : " pbtn--quiet"), icon(on ? "x" : "pin"), on ? "Unpin" : "Pin");
+    b.type = "button";
+    b.setAttribute("aria-pressed", String(on));
+    if (on) b.title = "Unpin";
+    if (c.can_pin !== true) { b.disabled = true; b.setAttribute("aria-busy", "true"); }  // catching up: the busy mark
+    b.addEventListener("click", (e) => {
+      if (notTaken(e, trkAt)) return;
+      change("/api/picks/pin", { mission: on ? null : c.id }, b, "The pin", null, e);
+    });
+    return b;
+  }
+  function trkLead(c) {                     // VW-19: held[0], the one card
+    const kind = [trkStr(c.kind_name), trkStr(c.setting)].filter(Boolean).join(TRK_JOIN);
+    const pay = c.payout && trkStr(c.payout.pay);
+    const o = c.objective && trkStr(c.objective.text) ? c.objective : null;
+    const acc = c.accepted && trkStr(c.accepted.text);
+    const counts = [o && trkStr(o.count), c.progress && trkStr(c.progress.text), c.time && trkStr(c.time.text)].filter(Boolean);
+    const where = c.where && trkStr(c.where.text);
+    const po = c.payout || {};
+    const payParts = [["Reputation", po.rep], ["Blueprints", po.blueprints], ["Partial pay", po.partial]].filter((x) => trkStr(x[1]));
+    const brief = trkBrief("p", "trk__brief clamp2", c.brief, false);
+    const site = c.brief && c.brief.site && typeof c.brief.site === "object" ? c.brief.site : null;
+    const siteWords = site ? [site.where, site.own, site.candidates].map(trkStr).filter(Boolean).join(TRK_JOIN) : "";
+    const card = h("article", "contract trk__lead",
+      h("div", "trk__marks", h("span", "obj__n", two(c.n)),
+        c.leads === true ? h("span", "trk__tag", "Leading") : null,
+        c.pinned === true ? h("span", "trk__tag", icon("pin"), "Pinned") : null,
+        acc ? h("span", "asof trk__acc", acc) : h("span", "trk__acc"),
+        trkPin(c)),
+      h("header", "contract__head",
+        h("p", "contract__giver", h("span", "contract__from", "From"), t("b", "", c.giver || "Unknown giver")),
+        kind ? t("span", "contract__kind", kind) : null,
+        h("p", "contract__pay num", pay || "?")),
+      t("h2", "contract__title", c.title, 2),
+      // U76: the model's line for no open objective, muted and never a lead; neither key: nothing
+      // the objective's number, the model's `obj_n` (T456); "•" while the model has none, as the design draws it
+      o ? h("ol", "objs", h("li", "obj obj--now", h("span", "obj__n", num(o.obj_n) && o.obj_n > 0 ? two(o.obj_n) : "•"),
+                            lead("span", "obj__t", o.text, "sentence", 2)))
+        : trkStr(c.no_objective) ? h("p", "obj--none", c.no_objective) : null,
+      counts.length ? h("p", "contract__count", counts.map((x) => h("span", "", x))) : null,
+      where ? cut(h("p", "trk__where", icon("pin"), t("span", "", where)), 4.4) : null,
+      payParts.length ? cut(h("dl", "trk__pay", payParts.map((x) => [h("dt", "cap", x[0]), t("dd", "", x[1], 2)])), 5) : null,
+      brief ? cut(brief, 4.6) : null,
+      siteWords ? cut(h("p", "trk__site clamp2", h("span", "cap", "Site"), siteWords), 4.8) : null);
+    return card;
+  }
+  function trkRow(c, drop) {                // VW-19: a held contract after the first, one row; counted at 1 (U73)
+    const o = c.objective && trkStr(c.objective.text) ? c.objective : null;
+    const meta = [trkStr(c.kind_name), trkStr(c.setting), trkStr(c.giver) ? "From " + c.giver : null,
+                  c.accepted && trkStr(c.accepted.text), c.time && trkStr(c.time.text)].filter(Boolean).join(TRK_JOIN);
+    const metaN = meta ? cut(t("p", "trk-trow__meta", meta), 6) : null;
+    if (metaN) metaN.dataset.group = "rmeta";
+    const brief = trkBrief("p", "trk-trow__brief clamp1", c.brief, true);
+    if (brief) { cut(brief, 7); brief.dataset.group = "rbrief"; }
+    const pay = c.payout && trkStr(c.payout.pay);
+    const done = c.progress && trkStr(c.progress.text);
+    return countRow(h("li", "trk-trow", h("span", "obj__n trk-trow__n", two(c.n)),
+      h("div", "trk-trow__main", t("p", "trk-trow__title", c.title),
+        o ? t("p", "trk-trow__obj", o.text)
+          : trkStr(c.no_objective) ? h("p", "trk-trow__obj trk-trow__obj--none", c.no_objective) : null,
+        metaN, brief),
+      h("div", "trk-trow__side", h("b", "trk-trow__pay num", pay || "?"), done ? h("span", "asof trk-trow__done", done) : null),
+      trkPin(c)), 1, "", drop);
+  }
+  /* The carried group (`live`: Dismiss on each row, "waiting" from picks.pin.waiting, U74) or the group
+     of `last` (no game running: no Dismiss, a pinned row "Pinned" and no more). */
+  function trkGroup(g, live, capText, waiting) {
+    const rows = (Array.isArray(g.rows) ? g.rows : []).filter((r) => r && typeof r === "object");
+    if (!rows.length) return null;
+    const ul = h("ul", "trk-crows", rows.map((r, i) => {
+      const meta = [trkStr(r.giver), trkStr(r.kind_name), trkStr(r.progress)].filter(Boolean).join(TRK_JOIN);
+      const tag = r.pinned === true ? h("span", "trk__tag", icon("pin"), live && waiting ? "Pinned · waiting" : "Pinned") : null;
+      let btn = null;
+      if (live) {
+        btn = h("button", "pbtn pbtn--sm pbtn--quiet", icon("x"), "Dismiss");
+        btn.type = "button";
+        btn.addEventListener("click", (e) => {
+          if (notTaken(e, trkAt)) return;
+          change("/api/contracts/dismiss", { mission: r.id }, btn, "The contract", null, e);
+        });
+      }
+      const li = h("li", "trk-crow", h("div", "trk-crow__main", t("p", "trk-crow__title", r.title),
+        meta ? t("p", "trk-crow__meta", meta) : null), tag, btn);
+      return i === 0 || r.pinned === true ? li : countRow(li, 7.6, "", rows.length - 1 - i);   // U79: the first row goes with its group
+    }));
+    const sec = h("section", "trk__carried frame", cap(capText), trkStr(g.text) ? t("p", "trk__sub", g.text, 2) : null, ul, trkMore(g.more, ""));
+    return rows.some((r) => r.pinned === true) ? sec : cut(sec, 7.5);
+  }
+  function trkEnded(g) {
+    const rows = (Array.isArray(g.rows) ? g.rows : []).filter((r) => r && typeof r === "object");
+    if (!rows.length) return null;
+    const ul = h("ul", "trk-erows", rows.map((r, i) => {
+      const li = h("li", "trk-erow", t("span", "trk-erow__title", r.title), t("span", "trk-erow__giver", r.giver || ""),
+        h("span", "trk-erow__end" + (r.tone === "ok" ? " trk-erow__end--ok" : r.tone === "bad" ? " trk-erow__end--bad" : ""), trkStr(r.end) || ""),
+        h("span", "trk-erow__t num", trkStr(r.text) || ""), h("span", "trk-erow__pay num", trkStr(r.pay) || ""));
+      return i === 0 ? li : countRow(li, 8.5, "", rows.length - 1 - i);
+    }));
+    return cut(h("section", "trk__ended", cap("Ended this session"), ul, trkMore(g.more, "")), 8);
+  }
+  function trkHistory(g) {
+    if (!trkStr(g.text)) return null;
+    const gv = (Array.isArray(g.by_giver) ? g.by_giver : []).filter((x) => x && trkStr(x.giver))
+      .map((x) => x.giver + (num(x.done) ? " " + x.done : "")).join(TRK_JOIN);
+    return cut(h("section", "trk__hist", cap("History"), t("p", "", g.text, 2), gv ? t("p", "trk__givers", gv, 2) : null,
+                 trkStr(g.pay) ? t("p", "", g.pay) : null), 9);
+  }
+  function vContracts(m, b) {
+    const hd = m.head && typeof m.head === "object" ? m.head : {};
+    const p = picksOf(b), pin = p && p.pin && typeof p.pin === "object" ? p.pin : null;
+    const out = [B("head", "trk__head", { text: hd.text, kinds: hd.kinds, est: m.est_from }, (d) => trkDrawn(h("header", "",
+      h("h1", "act__kind", icon("flag"), VIEW_LABEL.contracts),
+      lead("p", "trk__count", trkStr(d.text) || "", "name", 1),          // a main word (PG-15)
+      trkStr(d.kinds) ? t("p", "trk__kinds", d.kinds) : null,
+      trkStr(d.est) ? h("span", "asof trk__src", "est.: " + d.est) : null)))];
+    if (trkStr(m.note)) out.push(B("note", "trk__note", m.note, (d) => trkDrawn(h("p", "", icon("warn"), h("span", "", d)))));
+    const held = (Array.isArray(m.held) ? m.held : []).filter((x) => x && typeof x === "object");
+    const data = { held: held, more: m.more_held, carried: m.carried, last: m.last, ended: m.ended, history: m.history,
+                   waiting: !!(pin && pin.waiting === true) };
+    out.push(B("cols", "trk__cols", data, (d) => {
+      const rest = d.held.slice(1);
+      const list = rest.length ? h("section", "trk__list frame",
+        h("ol", "trk-trows", rest.map((c, i) => trkRow(c, rest.length - 1 - i))), trkMore(d.more, "held")) : null;
+      const carried = d.carried && typeof d.carried === "object" ? trkGroup(d.carried, true, "Carried over", d.waiting) : null;
+      const last = d.last && typeof d.last === "object" ? trkGroup(d.last, false, "As the last session ended", false) : null;
+      const ended = d.ended && typeof d.ended === "object" ? trkEnded(d.ended) : null;
+      const hist = d.history && typeof d.history === "object" ? trkHistory(d.history) : null;
+      const empty = !d.held.length && !carried && !last && !ended
+        ? h("div", "trk__empty frame", h("p", "trk__sub", "Nothing held and nothing carried from the last session.")) : null;
+      return trkDrawn(h("div", "", h("div", "trk__col", d.held.length ? trkLead(d.held[0]) : null, empty),
+                        h("div", "trk__col", list, carried, last, ended, hist)));
+    }));
+    return out;
+  }
 
   const RENDERERS = {
     now: vNow, travel: vTravel, mining: vMining, salvage: vSalvage, combat: vCombat, cargo: vCargo,
-    mission: vMission, refinery: vRefinery, selling: vSelling, preflight: vPreflight, idle: vIdle,
+    mission: vMission, contracts: vContracts, refinery: vRefinery, selling: vSelling, preflight: vPreflight, idle: vIdle,
     reference: vReference,
   };
 

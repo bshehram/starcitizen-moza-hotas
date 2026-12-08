@@ -156,8 +156,9 @@ class Endpoints(WiringCase):
                              {"key": "theme.appearance", "value": "dark", "x": 1}, {"key": "page.orientation", "value": "up"}],
 "/api/view": [{"view": "nope"}, {"view": 3}, {}, {"view": "mining", "extra": 1}, {"view": "MINING"},
                          {"view": "live"},
-                         # UP-R58 (stage FW6): the two views no page draws yet, until TR2 and AC3
-                         {"view": "contracts"}, {"view": "crafting"}],
+                         # UP-R58 (stage FW6): the view no page draws yet, until AC3 (`contracts`
+                         # was the other until stage TR2 drew it: accepted below)
+                         {"view": "crafting"}],
            "/api/view/live": [{"view": "now"}, {"x": None}],
            "/api/timers/add": [{"label": "Tea"}, {"minutes": 5}, {"label": "", "minutes": 5},
                                {"label": " ", "minutes": 5}, {"label": "x" * 61, "minutes": 5},
@@ -205,6 +206,11 @@ class Endpoints(WiringCase):
             self.assertEqual(status, 200, raw)
             self.assertEqual(json.loads(raw)["view"], {"name": "reference", "auto": "idle", "picked": True})
             self.assertEqual(board(svc)["view"]["name"], "reference", "the next message has it")
+            # UP-R58 since stage TR2: the hand-view route takes `contracts`, as committed
+            status, _, raw = self.post(port, "/api/view", {"view": "contracts"}, token)
+            self.assertEqual(status, 200, raw)
+            self.assertEqual(json.loads(raw)["view"], {"name": "contracts", "auto": "idle", "picked": True})
+            self.assertEqual(board(svc)["view"]["name"], "contracts", "the next message has it")
             status, _, raw = self.post(port, "/api/timers/add", {"label": "Tea", "minutes": 5}, token)
             self.assertEqual(status, 200, raw)
             tid = json.loads(raw)["timer"]["id"]
@@ -3884,9 +3890,9 @@ class PickGroupRoutes(WiringCase):
         "/api/picks/pin": [
         ({"mission": None, "x": 1}, "unexpected field"),
         ({}, "missing field"),
-        ({"mission": True}, "no such contract held: True"),
-        ({"mission": "y" * 10000}, "no such contract held: " + "y" * 40),
-        ({"mission": "not-held"}, "no such contract held: not-held")]}
+        ({"mission": True}, "no such contract held"),
+        ({"mission": "y" * 10000}, "no such contract held"),
+        ({"mission": "not-held"}, "no such contract held")]}       # no id in the words (review T453)
     GOOD = (("/api/picks/group", {"group": "goods", "items": [{"key": "Titanium"}]}),
             ("/api/picks/group/show", {"group": "goods", "show": "plan"}),
             ("/api/picks/pin", {"mission": None}))
@@ -3928,6 +3934,8 @@ class PickGroupRoutes(WiringCase):
                         self.assertEqual(status, 400, (path, bad if len(json.dumps(bad)) < 200 else "long"))
                         err = json.loads(raw)["error"]
                         self.assertIn(reason, err)
+                        if reason == "no such contract held":
+                            self.assertEqual(err, reason, "the words say what went wrong, no id (review T453)")
                         self.assertLessEqual(len(err), 120, "bounded")
                     status, _, raw = self.post(port, path, self.SNEAKY[path], token)
                     self.assertEqual(status, 400, path)
@@ -4035,7 +4043,7 @@ class PickGroupsInService(WiringCase):
         from scdash.events import ContractComplete
         svc = self.started(MINING_CUT)
         self.assertEqual(svc._api_picks_pin(Req({"mission": pg.M2})),
-                         (400, {"error": "no such contract held: %s" % pg.M2}))
+                         (400, {"error": "no such contract held"}), "the words say what went wrong, no id (review T453)")
         hold(svc)
         self.assertEqual(svc._api_picks_pin(Req({"mission": pg.M1}))[0], 200)
         self.assertTrue(svc.board_hints["caught_up"])

@@ -30,7 +30,7 @@ take the rig's model (`rig`, `operatormode.Tracker`'s `{"operator", "laser"}`, o
 pinned mission id (`pin`, or None); `Facts` keeps both, and neither enters the state. Like the
 stream's model, both must be the same in `choose()` and `pick()` (the board reads them the same
 way in both: `pinned`). Three rows come with them: `contracts` (the tracker, behind
-`TRACKER_ON`, which stays False until the page can draw that view), `operator` (the mode knob in a
+`TRACKER_ON`, which stage TR2 turned on with the page that draws it), `operator` (the mode knob in a
 ship with no single job) and `bought` (Cargo where Now would stand after a commodity buy). The
 leading contract is one function, `leading()`: the pinned one while the pin stands, else the one
 worked last when that was after the newest accept, else the most recently touched. Every limit is
@@ -53,10 +53,10 @@ LEG_WINDOW = 2              # how far ahead of the last leg reached an arrival m
 # from the arrival [user, O3; the figures are the plan's].
 SALE_HOLD_S = 900
 STATION_HOLD_S = 1200
-# Stage FW6 (UPDATES §5.7, §5.5): rule `contracts` brings up the contract tracker, a view no page
-# draws yet. It cannot fit while this is False, and `contracts` is not in plan.VIEWS either; stage
-# TR2 turns both on in the commit that draws the view (UP-R58).
-TRACKER_ON = False
+# Stage FW6 (UPDATES §5.7, §5.5): rule `contracts` brings up the contract tracker. It cannot fit
+# while this is False. Stage TR2 turned it on, with `contracts` in plan.VIEWS, in the commit that
+# draws the view (UP-R58).
+TRACKER_ON = True
 # How long, in event time, rule `bought` holds Cargo after a commodity buy: two hours [user, UPDATES
 # §11 Q3]. A buy exactly this old still fits; one second older does not.
 BOUGHT_HOLD_S = 7200
@@ -545,8 +545,8 @@ def auto(state, plan, game_running, readouts=None, tz=None, rig=None, pin=None):
     """(rule, view, why, context, facts): the first row of RULES that fits. `readouts` is the
     stream's model (`readouts.clean`) or None; `tz` the zone a `why` words its times in (None: this
     computer's); `rig` the rig's model (operatormode's) or None; `pin` the pinned mission id or None
-    (stage FW6). A view that is not in plan.VIEWS becomes Now, the rule keeping its name: with
-    `TRACKER_ON` true before stage TR2, rule `contracts` shows Now."""
+    (stage FW6). A view that is not in plan.VIEWS becomes Now, the rule keeping its name (so did
+    rule `contracts` before stage TR2 put its view in plan.VIEWS, when a test turned it on)."""
     f = Facts(state, plan, game_running, readouts, tz, rig, pin)
     for rule, test, view, why in RULES:
         if test(f):
@@ -596,7 +596,7 @@ LIVE = "live"                          # the pick that ends a hand pick: back to
 def pick(state, plan, view, game_running=True, at=None, readouts=None, rig=None, pin=None):
     """The record the service saves in the user block when the user picks a view by hand:
     {"view", "context", "at"}. None for "live" (save no pick: the rules choose again) and for a
-    name that is not a view (`contracts` and `crafting` until their pages exist, UP-R58).
+    name that is not a view (`crafting` until its page exists, UP-R58).
     `readouts`, `rig` and `pin`: the stream's model, the rig's model and the pinned mission id, as
     `choose()` gets them."""
     if view == LIVE or view not in VIEWS:

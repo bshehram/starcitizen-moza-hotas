@@ -62,8 +62,8 @@ LEG_VIEWS = ("mining", "salvage", "combat", "cargo", "mission", "refinery", "sel
 RUN_KINDS = ("mining", "salvage", "cargo", "combat", "mission", "trade", "other")
 STATUSES = ("planned", "in_progress", "done", "blocked")
 TIMER_KINDS = ("refinery", "other")
-VIEWS = ("now", "travel", "mining", "salvage", "combat", "cargo", "mission", "refinery", "selling",
-         "preflight", "idle", "reference")
+VIEWS = ("now", "travel", "mining", "salvage", "combat", "cargo", "mission", "contracts", "refinery",
+         "selling", "preflight", "idle", "reference")
 REFERENCE = "reference"              # the rig's reference cards: only a hand pick shows them (BUILD-HISTORY §4)
 ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,40}$")
 

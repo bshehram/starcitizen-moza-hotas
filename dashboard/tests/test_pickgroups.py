@@ -19,7 +19,7 @@ from unittest import mock
 import scdash_testlib as lib  # puts dashboard/ on the path
 from scdash import board, pickgroups, picks
 from scdash import plan as P
-from scdash.events import (ContractAccepted, ContractComplete, ContractFailed, ObjectiveNew,
+from scdash.events import (ContractAccepted, ContractComplete, ContractFailed, Login, ObjectiveNew,
                            SessionStart)
 from scdash.refdata import RefData
 from scdash.server import json_text
@@ -524,6 +524,52 @@ class PinTest(unittest.TestCase):
 
     def test_nothing_pinned_is_null(self):
         self.assertIsNone(build(Log(), {"picks": {}}, None, caught())["pin"])
+
+
+def ledger_of(*rows):
+    """The service's `ledger` hint (ledger.build's shape) with these carried rows."""
+    full = [dict({"giver": "Example Shipping", "kind": "hauling", "view": "cargo", "internal": None,
+                  "accepted": "2026-11-30T15:00:00.000Z", "done": 0, "open": 2, "failed": 0}, **r) for r in rows]
+    return {"carried": {"session_end": "2026-11-30T15:30:00.000Z", "rows": full}}
+
+
+class PinTitleTest(unittest.TestCase):
+    """T456 (stage TR2): a waiting pin's `title` from the ledger's carried row of its mission, since the
+    state does not hold it; the state's own title while it holds the contract; null when neither knows."""
+
+    def pin(self, log, **hints):
+        return build(log, pinned(), None, caught(**hints))["pin"]
+
+    def test_a_waiting_pin_has_the_carried_rows_title(self):
+        led = ledger_of({"id": M2, "title": "Another Example Haul"}, {"id": M1, "title": "Direct Bulk Cargo Haul"})
+        p = self.pin(Log(), carried_ids=[M2, M1], ledger=led)
+        self.assertEqual((p["waiting"], p["dropped"], p["title"]), (True, False, "Direct Bulk Cargo Haul"))
+        # caught up or not, carried for this session or not: a title is the contract's, whatever the pin's state
+        self.assertEqual(build(Log(), pinned(), None, {"ledger": led})["pin"]["title"], "Direct Bulk Cargo Haul")
+
+    def test_the_states_title_while_it_holds_the_contract(self):
+        led = ledger_of({"id": M1, "title": "An Older Example Title"})
+        log = Log().accept(M1, "Verified Bounty: Example Target")
+        p = self.pin(log, carried_ids=[M1], ledger=led)
+        self.assertEqual((p["waiting"], p["title"]), (False, "Verified Bounty: Example Target"))
+
+    def test_null_when_neither_knows_and_never_the_internal_name(self):
+        for name, led in (("no ledger", None), ("a ledger that is no object", "x"),
+                          ("rows that are no list", {"carried": {"rows": "x"}}),
+                          ("no row of the mission", ledger_of({"id": M2, "title": "Another Example Haul"})),
+                          ("a row with no title", ledger_of({"id": M1, "title": None, "internal": "Example_Internal"})),
+                          ("an empty title", ledger_of({"id": M1, "title": ""}))):
+            with self.subTest(name):
+                self.assertIsNone(self.pin(Log(), carried_ids=[M1], ledger=led)["title"])
+
+    def test_the_title_is_scrubbed_and_bounded_as_the_carried_rows_are(self):
+        log = Log().apply(Login, handle="Pilot_Example")
+        led = ledger_of({"id": M1, "title": "Escort Pilot_Example to Example Yard‮"},
+                        {"id": M2, "title": "Example Haul " + "t" * 400})
+        self.assertEqual(self.pin(log, carried_ids=[M1, M2], ledger=led)["title"], "Escort you to Example Yard")
+        long = build(log, pinned(M2), None, caught(carried_ids=[M1, M2], ledger=led))["pin"]["title"]
+        self.assertEqual(len(long), board.MAX_TEXT)
+        self.assertTrue(long.startswith("Example Haul ttt") and long.endswith("…"))
 
 
 if __name__ == "__main__":

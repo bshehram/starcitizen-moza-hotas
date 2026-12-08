@@ -758,7 +758,7 @@ class PageInTheBrowser(unittest.TestCase):
     def test_each_view_draws_its_own_model(self):
         """Each view picked shows its own pieces, not the empty frame and not another view's."""
         own = {"now": ".now__top", "travel": ".dest", "mining": ".ores, .empty", "salvage": ".act__head",
-               "combat": ".act__head", "cargo": ".act__head", "mission": ".act__head", "refinery": ".refhero",
+               "combat": ".act__head", "cargo": ".act__head", "mission": ".act__head", "contracts": ".trk__head", "refinery": ".refhero",
                "selling": ".act__head", "preflight": ".fail__head", "idle": ".idle__hello", "reference": ".rig"}
         for name in view_names():
             self.pick(name)
@@ -8799,6 +8799,15 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
             for x in self.page.js(NET_CUTS):
                 if not x["marked"] and x["cls"] not in CUT_BY_DESIGN:
                     bad.append("%s %s: %s" % (name, shape, x))
+        # stage TR2: the Contracts view at the design's longest values (trk_screens' a4-fullest), the four shapes
+        fullest = trk_screens()["a4-fullest"][0]
+        for w, h, term in SHAPES:
+            self.shape(w, h, term)
+            self.show(fullest)
+            looked += self.page.js("document.querySelectorAll('#view-host .trk__lead *').length")
+            for x in self.page.js(NET_CUTS):
+                if not x["marked"] and x["cls"] not in CUT_BY_DESIGN:
+                    bad.append("contracts a4-fullest %dx%d %s: %s" % (w, h, term, x))
         self.assertEqual(bad, [])
         self.assertGreater(looked, 0)
         # the net's own corpus: a cut here is a finding for the Architect (the element, shape, box, size)
@@ -9796,6 +9805,1014 @@ class SmallBlocksModelKeys(_TV.PlanFreeCase):
         self.assertIsInstance(sell, dict, "the real salvage model has a sell block")
         self.assertIn("lines", sell)
         self.assertEqual(set(P5_SALVAGE) - set(sell), set(), "every key of the invented sell is the real one's")
+
+
+# ---------------------------------------------------------------------------- stage TR2: the contract tracker
+
+# The page fed boards of the test's own (as LEAD_FEED), its three changing routes of the tracker answered
+# here and recorded (`reqs`; `answer` is what they get back), and every warning, error and unhandled
+# rejection the page logs kept in `errs` (a view that throws is logged by guarded() with console.warn).
+TRK_FEED = r"""
+(() => {
+  const g = window.__trk = { last: null, fn: null, edit: null, reqs: [], errs: [],
+                             answer: { status: 200, body: { ok: true } } };
+  for (const k of ["warn", "error"]) {
+    const f = console[k].bind(console);
+    console[k] = (...a) => { g.errs.push(k + ": " + a.map(String).join(" ")); return f(...a); };
+  }
+  window.addEventListener("error", (e) => g.errs.push("error: " + e.message));
+  window.addEventListener("unhandledrejection", (e) => g.errs.push("rejection: " + String(e.reason)));
+  const realFetch = window.fetch.bind(window);
+  window.fetch = (url, opt) => {
+    const u = String(url);
+    if (opt && opt.method === "POST" && /^\/api\/(view|picks\/pin|contracts\/dismiss)$/.test(u)) {
+      g.reqs.push({ path: u, body: JSON.parse(opt.body) });
+      return Promise.resolve(new Response(JSON.stringify(g.answer.body),
+                                          { status: g.answer.status, headers: { "Content-Type": "application/json" } }));
+    }
+    return realFetch(url, opt);
+  };
+  const Real = window.EventSource;
+  const W = function (url) {
+    const es = new Real(url);
+    const add = es.addEventListener.bind(es);
+    es.addEventListener = (type, fn, opt) => {
+      if (type !== "state") return add(type, fn, opt);
+      g.fn = fn;
+      return add(type, (e) => { g.last = e.data; fn({ data: g.edit ? JSON.stringify(g.edit(JSON.parse(e.data))) : e.data }); }, opt);
+    };
+    return es;
+  };
+  W.CLOSED = Real.CLOSED; W.OPEN = Real.OPEN; W.CONNECTING = Real.CONNECTING;
+  window.EventSource = W;
+  const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  // the view `view` drawn from `model` as if it came by itself; `picks` (when given) over the board's picks
+  g.show = async (view, model, picks) => {
+    g.edit = (p) => {
+      if (p.board) {
+        p.board.view = Object.assign({}, p.board.view, { name: view, picked: false, auto: view });
+        p.board.model = JSON.parse(JSON.stringify(model));
+        if (picks) p.board.picks = Object.assign({}, p.board.picks || {}, picks);
+      }
+      return p;
+    };
+    if (g.last && g.fn) g.fn({ data: JSON.stringify(g.edit(JSON.parse(g.last))) });
+    await frames();
+    await frames();
+  };
+})();
+"""
+
+TRK_SIX = ("now", "mission", "mining", "salvage", "combat", "cargo")
+TRK_NEW_KEYS = ("n", "of", "pinned", "leads", "time", "payout", "brief", "line", "est_from", "obj_n", "obj_of", "progress")
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
+class ContractsInTheBrowser(unittest.TestCase):
+    """Stage TR2 (dashboard/UPDATES.md phase 2, §6; design/updates/tracker/TRACKER.md; rulings U65, U70, U74,
+    U75): the Contracts view and the contract block on the six views with one, from models that
+    views.contracts_view and views.model make over an invented state (test_views_tracker's `Play`, its
+    invented brief and pay tables); the pin, Dismiss and the block's line send exactly their requests
+    (answered by TRK_FEED, never by the service); the desk panel's pin row. One service on run_a.log."""
+
+    @classmethod
+    def setUpClass(cls):
+        import types
+        import test_catalogs as TC              # imported here: their tests are not collected with this file's
+        import test_views_tracker as TVT
+        holder = types.SimpleNamespace(addCleanup=cls.addClassCleanup)
+        ref = TVT.tables(holder, pay=TC.PAY)
+        cls.TVT, cls.TC, cls.holder, cls.ref = TVT, TC, holder, ref
+        VR = TVT.VR
+        two = TVT.Play(ref).accept(VR.B, VR.BOUNTY).set(VR.B, internal="Guild_Bounty_Easy_01") \
+            .accept(VR.H, VR.HAUL, 300).objective(VR.B, TVT.WORK).marker(VR.H, 30)
+        cls.two = TVT.tracker(two.st)
+        cls.six = TVT.models(two.st)
+        one = TVT.Play(ref).accept(VR.B, VR.BOUNTY).set(VR.B, internal="Guild_Bounty_Easy_01").objective(VR.B, TVT.WORK)
+        cls.six_one = TVT.models(one.st)
+        cls.scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z")
+        cls.addClassCleanup(cls.scene.stop)
+        cls.scene.start()
+        cls.edge = Edge(find_edge())
+        cls.addClassCleanup(cls.edge.close)
+        cls.page = cls.edge.new_page(cls.scene.url, before=(GUARD, TRK_FEED))
+        cls.addClassCleanup(cls.page.close)
+        cls.page.call("Page.bringToFront")
+        if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait') && !!window.__trk.last", 20):
+            raise AssertionError("the page drew nothing")
+        cls.page.size(1080, 1920)
+        cls.page.js("document.documentElement.dataset.terminal = 'off'")
+
+    def setUp(self):
+        self.page.js("window.__trk.answer = {status: 200, body: {ok: true}}")
+
+    def show(self, view, model, picks=None):
+        self.page.js("window.__trk.show(%s, %s, %s)" % (json.dumps(view), json.dumps(model), json.dumps(picks)))
+        self.assertTrue(self.page.wait("document.getElementById('view-host').className === 'v v--%s'" % view, 10), view)
+        time.sleep(0.6)                 # past MOVED_MS: a control redrawn just now takes no click
+        self.page.js("window.__trk.errs = []; window.__trk.reqs = []")
+
+    def click(self, sel):
+        self.assertTrue(self.page.js("(() => { const b = document.querySelector(%s); if (!b) return false; b.click(); return true; })()"
+                                     % json.dumps(sel)), "no %s" % sel)
+        return self.page.js("window.__trk.reqs")
+
+    def text(self, sel, all=False):
+        return self.page.js("Array.from(document.querySelectorAll(%s)).map((n) => n.textContent)" % json.dumps(sel)) if all \
+            else self.page.js("(document.querySelector(%s) || {}).textContent || null" % json.dumps(sel))
+
+    def no_errors(self):
+        self.assertEqual(self.page.js("window.__trk.errs"), [])
+        self.assertFalse(self.page.js("!!document.querySelector('.vfail')"), "the view could not be drawn")
+        self.assertEqual(self.page.js("window.__guard.markup"), [], "no markup from text")
+
+    # --- the view, its card and its rows
+    def test_the_view_draws_the_leading_card_and_the_rows(self):
+        m = self.two
+        self.show("contracts", m)
+        self.no_errors()
+        lead, row = m["held"][0], m["held"][1]
+        self.assertEqual(self.page.js("document.querySelectorAll('.trk__lead').length"), 1)
+        self.assertEqual(self.text(".trk__lead .contract__title"), lead["title"])
+        self.assertEqual(self.text(".trk__lead .obj__t"), lead["objective"]["text"])
+        self.assertEqual(self.text(".trk__lead .contract__pay"), lead["payout"]["pay"])
+        self.assertEqual(self.text(".trk__count"), m["head"]["text"])
+        self.assertEqual(self.page.js("document.querySelector('.trk__head .trk__count').dataset.lead || null"), "name",
+                         "the head's count is a main word, a lead of role name (PG-15; review T453, finding 2)")
+        self.assertEqual(self.text(".trk__src", True), ["est.: " + m["est_from"]], "the source once")
+        self.assertEqual(self.text(".trk-trow__title", True), [row["title"]])
+        self.assertEqual(self.text(".trk-trow .trk-trow__obj--none"), row["no_objective"], "U76: the model's words")
+        self.assertIsNone(row["brief"])
+        self.assertIsNone(self.text(".trk-trow__brief"), "a null brief draws no line")
+        b = lead["brief"]
+        self.assertEqual(self.text(".trk__lead .trk__brief"),
+                         " · ".join(x for x in (b["law"], b["shape"], b["solo"], b["group"], b["risk"], b["needs"], b["marks"]) if x))
+
+    # --- item 1: the contract block on the six views (U65, UP-R54)
+    def test_the_block_on_each_view(self):
+        blk = self.six["now"]["contract"]
+        self.assertEqual(blk["line"], "Contract 1 of 2")
+        b = blk["brief"]
+        brief = " · ".join(x for x in (b["law"], b["shape"], b["solo"], b["group"], b["risk"], b["needs"], b["marks"]) if x)
+        for view in TRK_SIX:
+            with self.subTest(view):
+                m = dict(self.six[view], contract=blk)
+                self.show(view, m)
+                self.no_errors()
+                self.assertEqual(self.text(".contract__line", True), [blk["line"]])
+                self.assertEqual(self.text(".contract__pay", True), [blk["payout"]["pay"]], "the pay as worded")
+                self.assertEqual(self.page.js("document.querySelectorAll('.contract__reward').length"), 0)
+                self.assertEqual(self.text(".contract__src", True), ["est.: " + blk["est_from"]], "the source once")
+                self.assertEqual(self.text(".contract__count .contract__done", True), [blk["progress"]["text"]],
+                                 "the block's progress on its count line (T456)")
+                self.assertEqual(self.text(".contract__brief", True), [brief], "the card's parts, in order")
+                self.assertEqual(self.page.js("document.querySelector('.contract__brief').dataset.cut"),
+                                 "3.2" if view == "now" else "2.5")
+                self.assertEqual(self.click(".contract__line"), [{"path": "/api/view", "body": {"view": "contracts"}}])
+                # one held: no line
+                one = dict(self.six_one[view], contract=self.six_one["now"]["contract"])
+                self.assertIsNone(one["contract"]["line"])
+                self.show(view, one)
+                self.assertEqual(self.page.js("document.querySelectorAll('.contract__line').length"), 0)
+
+    def test_the_card_s_objective_number_and_the_block_s_progress(self):
+        # T456's keys: the leading card's objective number is the model's `obj_n` ("•" while it is null, as the
+        # design draws a contract with no count); the block's count line carries `progress.text`, none when null
+        m = json.loads(json.dumps(self.two))
+        self.assertIsNotNone(self.six["now"]["contract"]["progress"]["text"])
+        m["held"][0]["objective"].update(count="Objective 4 of 5", obj_n=4, obj_of=5)
+        self.show("contracts", m)
+        self.no_errors()
+        self.assertEqual(self.text(".trk__lead .obj--now .obj__n"), "04")
+        m["held"][0]["objective"].update(count=None, obj_n=None, obj_of=None)
+        self.show("contracts", m)
+        self.assertEqual(self.text(".trk__lead .obj--now .obj__n"), "•")
+        blk = json.loads(json.dumps(self.six["mission"]["contract"]))
+        blk["progress"]["text"] = None
+        self.show("mission", dict(self.six["mission"], contract=blk))
+        self.no_errors()
+        self.assertEqual(self.page.js("document.querySelectorAll('.contract__done').length"), 0, "a null progress draws nothing")
+
+    # --- UP-R43, the states of §6.6: each model from views.contracts_view over an invented state
+    def state_models(self):
+        TVT, TC, VR = self.TVT, self.TC, self.TVT.VR
+        led = TVT.LEDGER
+        play = lambda ref=None: TVT.Play(ref or self.ref)
+        two = play().accept(VR.B, VR.BOUNTY).set(VR.B, internal="Guild_Bounty_Easy_01").accept(VR.H, VR.HAUL, 300) \
+            .objective(VR.B, TVT.WORK)
+        out = [("nothing held", TVT.tracker(play().st), None),
+               ("nothing held, a history", TVT.tracker(play().st, ledger=dict(led, carried=None)), None),
+               ("held", TVT.tracker(two.st, ledger=led), None),
+               ("only carried", TVT.tracker(play().st, ledger=led), None)]
+        nob = play(TVT.tables(self.holder, briefs=False)).accept(VR.B, VR.BOUNTY).set(VR.B, internal="Guild_Bounty_Easy_01")
+        nob.obj(VR.B, "Go to Example Yard", "o1", TVT.WORK)
+        out.append(("the brief table missing", TVT.tracker(nob.st), None))
+        out.append(("catching up", TVT.tracker(two.st, caught_up=False), None))
+        last = TVT.tracker(two.st, live=False, ledger=led)
+        last["last"]["rows"][0]["pinned"] = True                # a pin that stands on a row of `last` (U74)
+        out.append(("no game running", last, {"mission": last["last"]["rows"][0]["id"], "title": last["last"]["rows"][0]["title"],
+                                              "text": "Pinned 4:20 PM", "waiting": False, "dropped": False}))
+        with mock.patch.object(TVT.views, "_history", side_effect=ValueError), \
+                mock.patch.object(TVT.views, "_carried", side_effect=KeyError), \
+                mock.patch.object(TVT.views, "_payout", side_effect=RuntimeError):
+            out.append(("a part failed", TVT.tracker(two.st, ledger=led), None))
+        doc = TC.briefs_doc()
+        doc["contracts"]["Gang_Eliminate_Agree"]["deadline"] = 300
+        doc["sites"]["Example_Cave_002"]["where"] = "open"
+        unk = play(TVT.tables(self.holder, briefs=doc)).accept(VR.B, VR.BOUNTY).set(VR.B, internal="Gang_Eliminate_Agree", setting="foot",
+                                                                                     reward=None)
+        out.append(("unknown", TVT.tracker(unk.st), None))
+        return out
+
+    def drawn_faults(self, m):
+        """What of model `m` the view does not draw (its own words), and what it draws of a null key."""
+        host = self.page.js("document.getElementById('view-host').textContent")
+        hd = m["head"]
+        want = [hd["text"]] + [x for x in (hd["kinds"], m["note"]) if x] + (["est.: " + m["est_from"]] if m["est_from"] else [])
+        for c in m["held"]:
+            want += [c["title"], c["objective"]["text"] if c["objective"] else c["no_objective"]]
+            want += [x for x in ((c["payout"] or {}).get("pay"), (c["progress"] or {}).get("text"), (c["time"] or {}).get("text")) if x]
+        for g in (m["carried"], m["last"]):
+            if g:
+                want += [g["text"]] + [r["title"] for r in g["rows"]]
+        if m["ended"]:
+            want += [r["title"] for r in m["ended"]["rows"]]
+        if m["history"]:
+            want.append(m["history"]["text"])
+        bad = ["not drawn: %r" % w for w in want if w not in host]
+        nulls = {".trk__note": m["note"], ".trk__carried": m["carried"] or m["last"], ".trk__ended": m["ended"],
+                 ".trk__hist": m["history"], ".trk__src": m["est_from"], ".trk__kinds": hd["kinds"], ".trk__lead": m["held"],
+                 ".trk-trow": m["held"][1:]}
+        bad += ["drawn for a null: %s" % sel for sel, v in nulls.items()
+                if not v and self.page.js("document.querySelectorAll(%s).length" % json.dumps(sel))]
+        bad += ["a stray word: %s" % w for w in ("null", "undefined", "NaN", "[object") if w in host]
+        return bad
+
+    def test_each_state_of_6_6(self):
+        seen = set()
+        for name, m, pin in self.state_models():
+            with self.subTest(name):
+                seen.add(name)
+                self.show("contracts", m, {"pin": pin})
+                self.no_errors()
+                self.assertEqual(self.drawn_faults(m), [])
+                empty = self.page.js("document.querySelectorAll('.trk__empty').length")
+                self.assertEqual(empty, int(not (m["held"] or m["carried"] or m["last"] or m["ended"])), "the empty block")
+                pins = self.page.js("Array.from(document.querySelectorAll('.trk__pin')).map((b) => b.disabled)")
+                self.assertEqual(pins, [r["can_pin"] is not True for r in m["held"]], "a pin control per held row, disabled by can_pin")
+                if name == "the brief table missing":
+                    self.assertIsNotNone(m["note"])
+                    self.assertEqual(self.page.js("document.querySelectorAll('.trk__brief, .trk-trow__brief').length"), 0)
+                if name == "catching up":
+                    self.assertTrue(pins and all(pins), pins)
+                if name == "no game running":
+                    self.assertEqual(m["head"]["text"], "No game running")
+                    self.assertEqual(self.page.js("document.querySelectorAll('.trk__carried .pbtn').length"), 0, "no Dismiss")
+                    self.assertEqual(self.text(".trk__carried .trk__tag", True), ["Pinned"], "the pinned mark and no more (U74)")
+                    self.assertFalse(self.page.js("/waiting/i.test(document.body.textContent)"), "no waiting word on the page")
+                if name == "a part failed":
+                    self.assertEqual((m["carried"], m["history"], m["held"][0]["payout"]), (None, None, None))
+                    self.assertEqual(self.text(".trk__lead .contract__pay"), "?", "an unknown pay has its fixed place")
+                if name == "unknown":
+                    self.assertIsNone(m["held"][0]["payout"]["pay"])
+                    self.assertEqual(self.text(".trk__lead .contract__pay"), "?")
+                    self.assertIn("Delivery window: ?", self.text(".trk__lead .contract__count"))
+                    self.assertTrue(self.text(".trk__lead .trk__site").startswith("Site?"), self.text(".trk__lead .trk__site"))
+        self.assertEqual(len(seen), 9)
+
+    def test_a_block_from_before_the_tracker_draws_as_before(self):
+        # UP-R45's clause: without the nine keys the block is today's: the reward with "aUEC", no line, pay,
+        # source or brief
+        old = {k: v for k, v in self.six["now"]["contract"].items() if k not in TRK_NEW_KEYS}
+        old["reward"] = "48,500"
+        for view in ("now", "mission"):
+            with self.subTest(view):
+                self.show(view, dict(self.six[view], contract=old))
+                self.no_errors()
+                self.assertEqual(self.text(".contract__reward"), "48,500aUEC")
+                for sel in (".contract__line", ".contract__pay", ".contract__src", ".contract__brief"):
+                    self.assertEqual(self.page.js("document.querySelectorAll(%s).length" % json.dumps(sel)), 0, sel)
+
+    # --- the pin (UP-R43's clause) and Dismiss (UP-R24)
+    def test_the_pin_sends_one_request_each_way(self):
+        m = json.loads(json.dumps(self.two))
+        self.show("contracts", m)
+        lead = m["held"][0]
+        self.assertEqual(self.click(".trk__lead .trk__pin"), [{"path": "/api/picks/pin", "body": {"mission": lead["id"]}}])
+        self.assertEqual(self.click(".trk__lead .trk__pin"), [{"path": "/api/picks/pin", "body": {"mission": lead["id"]}}],
+                         "a click while a change is under way sends nothing")
+        row = m["held"][1]
+        self.show("contracts", m)
+        self.assertEqual(self.click(".trk-trow .trk__pin"), [{"path": "/api/picks/pin", "body": {"mission": row["id"]}}])
+        m["held"][0]["pinned"] = True
+        self.show("contracts", m)
+        self.assertEqual(self.text(".trk__lead .trk__pin"), "Unpin", "the row shows pinned when the message says so")
+        self.assertEqual(self.click(".trk__lead .trk__pin"), [{"path": "/api/picks/pin", "body": {"mission": None}}])
+        m["held"][1]["can_pin"] = False
+        self.show("contracts", m)
+        self.assertTrue(self.page.js("document.querySelector('.trk-trow .trk__pin').disabled"))
+        self.assertEqual(self.click(".trk-trow .trk__pin"), [], "with can_pin false it cannot be clicked")
+
+    # T453 fix round 1 (review finding 5, the lead's ruling): `pinnable` false, a contract held without a mission id,
+    # draws no Pin on the card or on a row (U70: nothing drawn that opens nothing); a pinnable row's Pin is as before;
+    # `can_pin` alone draws the busy mark
+    def test_a_row_that_cannot_be_pinned_has_no_pin(self):
+        TVT, VR = self.TVT, self.TVT.VR
+        p = TVT.Play(self.ref).ev(TVT.E.ContractAccepted, 1.0, title="Example Title Only Contract", mission_id=None) \
+            .accept(VR.B, VR.BOUNTY, 300).set(VR.B, internal="Guild_Bounty_Easy_01").objective(VR.B, TVT.WORK)
+        m = TVT.tracker(p.st)
+        self.assertEqual([(r["id"], r["pinnable"]) for r in m["held"]],
+                         [(VR.B, True), ("title:Example Title Only Contract", False)], "the model's rows (the case is not empty)")
+        pins = "[...document.querySelectorAll(%s)].map((b) => [b.textContent, b.disabled, b.getAttribute('aria-busy')])"
+        self.show("contracts", m)
+        self.no_errors()
+        self.assertEqual(self.text(".trk-trow__title", True), ["Example Title Only Contract"], "the row is drawn")
+        self.assertEqual(self.page.js(pins % json.dumps(".trk-trow .trk__pin")), [], "no Pin on a row that cannot be pinned")
+        self.assertEqual(self.page.js(pins % json.dumps(".trk__lead .trk__pin")), [["Pin", False, None]], "the card's Pin as before")
+        self.assertEqual(self.click(".trk__lead .trk__pin"), [{"path": "/api/picks/pin", "body": {"mission": VR.B}}])
+        # the same on the card: a row after it keeps its Pin
+        m = json.loads(json.dumps(self.two))
+        m["held"][0]["pinnable"] = m["held"][0]["can_pin"] = False
+        self.show("contracts", m)
+        self.assertEqual(self.page.js(pins % json.dumps(".trk__lead .trk__pin")), [], "no Pin on the card")
+        self.assertEqual(self.page.js(pins % json.dumps(".trk-trow .trk__pin")), [["Pin", False, None]])
+        # catching up: pinnable, can_pin false: the Pin drawn, disabled, with its busy mark
+        m = json.loads(json.dumps(self.two))
+        m["held"][1]["can_pin"] = False
+        self.show("contracts", m)
+        self.assertEqual(self.page.js(pins % json.dumps(".trk-trow .trk__pin")), [["Pin", True, "true"]])
+
+    # T453 fix round 1 (review finding 4): Pin and Dismiss take a click through notTaken(), as every other list with
+    # row buttons does: a second click at the same point just after a redraw that slid a row under the pointer sends
+    # nothing; the same click once the rows held still is taken
+    def real_click(self, x, y):
+        for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
+            self.page.call("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left",
+                                                        "buttons": 1 if kind == "mousePressed" else 0, "clickCount": 1})
+
+    def slid(self, m1, m2, sel):
+        """`sel`, a button of m2 that is not in m1's place: m1 drawn and held still, a click at the button's point
+        (nothing there); m2 drawn and at once a second click at the point; then, held still, a third. The
+        requests after the second click and after the third."""
+        self.show("contracts", m2)
+        x, y = self.page.center(sel)
+        self.show("contracts", m1)
+        self.assertFalse(self.page.js("(() => { const n = document.elementFromPoint(%s, %s); return !!n && !!n.closest('button'); })()"
+                                      % (x, y)), "a button under the point before the redraw: the test proves nothing")
+        self.real_click(x, y)
+        self.assertEqual(self.page.js("window.__trk.reqs"), [], "the first click hit nothing")
+        t0 = time.monotonic()
+        self.page.js("window.__trk.show('contracts', %s, null)" % json.dumps(m2))
+        self.real_click(x, y)
+        took = time.monotonic() - t0
+        self.assertLess(took, 0.35, "the second click came %.2f s after the redraw, near MOVED_MS: the test proves nothing" % took)
+        self.assertEqual(self.page.center(sel), [x, y], "the button is not under the point")
+        time.sleep(0.2)
+        second = self.page.js("window.__trk.reqs")
+        time.sleep(0.6)                 # past MOVED_MS
+        self.real_click(x, y)
+        time.sleep(0.2)
+        return second, self.page.js("window.__trk.reqs")
+
+    def test_a_click_on_rows_just_redrawn_is_not_taken(self):
+        m1 = json.loads(json.dumps(self.two))
+        m2 = json.loads(json.dumps(self.two))
+        row = m2["held"][1]
+        new = dict(json.loads(json.dumps(row)), id="e0000009-0000-4000-8000-000000000009", title="Example Inserted Contract", n=2)
+        m2["held"] = [m2["held"][0], new, dict(row, n=3)]
+        m2["head"] = dict(m2["head"], held=3, text="3 contracts held")
+        pin = {"path": "/api/picks/pin", "body": {"mission": row["id"]}}
+        self.assertEqual(self.slid(m1, m2, ".trk-trows > li:nth-child(2) .trk__pin"), ([], [pin]), "the Pin")
+        carried = {"text": "Held when the last session ended, Dec 1, 8:14 PM. Not seen in this one.", "more": 0,
+                   "rows": [{"id": "c100000%d-0000-4000-8000-00000000000%d" % (i, i), "title": "Invented Carried Run %d" % i,
+                             "giver": "Example Shipping", "kind_name": "Hauling", "progress": "0 of 2 done", "pinned": False}
+                            for i in (1, 2)]}
+        m1["carried"] = dict(carried, rows=carried["rows"][1:])
+        m2 = json.loads(json.dumps(self.two))
+        m2["carried"] = carried
+        dismiss = {"path": "/api/contracts/dismiss", "body": {"mission": carried["rows"][1]["id"]}}
+        self.assertEqual(self.slid(m1, m2, ".trk-crows > li:nth-child(2) .pbtn"), ([], [dismiss]), "Dismiss")
+
+    def test_a_refused_pin_shows_the_toast_and_changes_nothing(self):
+        self.show("contracts", self.two)
+        self.page.js("window.__trk.answer = {status: 409, body: {ok: false, error: 'invented refusal'}}")
+        before = self.page.js("document.getElementById('view-host').textContent")
+        self.assertEqual(len(self.click(".trk__lead .trk__pin")), 1)
+        self.assertTrue(self.page.wait("!document.getElementById('toast').hidden", 5), "the toast")
+        self.assertEqual(self.page.js("document.getElementById('view-host').textContent"), before)
+
+    def test_dismiss_and_the_waiting_word(self):
+        m = json.loads(json.dumps(self.two))
+        m["carried"] = {"text": "Held when the last session ended, Dec 1, 8:14 PM. Not seen in this one.", "more": 0,
+                        "rows": [{"id": "c1000001-0000-4000-8000-000000000001", "title": "Invented Carried Haul", "giver": "Example Shipping",
+                                  "kind_name": "Hauling", "progress": "0 of 2 done", "pinned": True},
+                                 {"id": "c1000002-0000-4000-8000-000000000002", "title": "Invented Courier Run", "giver": "Example Courier",
+                                  "kind_name": "Delivery", "progress": "1 of 3 done", "pinned": False}]}
+        pin = {"mission": "c1000001-0000-4000-8000-000000000001", "title": None, "text": "Pinned 4:20 PM", "waiting": True, "dropped": False}
+        self.show("contracts", m, {"pin": pin})
+        self.no_errors()
+        self.assertEqual(self.text(".trk__carried .trk__tag", True), ["Pinned · waiting"], "U74: on the pin's carried row")
+        self.assertEqual(self.click(".trk-crow:nth-child(2) .pbtn"),
+                         [{"path": "/api/contracts/dismiss", "body": {"mission": "c1000002-0000-4000-8000-000000000002"}}])
+        self.show("contracts", m, {"pin": dict(pin, waiting=False)})
+        self.assertEqual(self.text(".trk__carried .trk__tag", True), ["Pinned"], "waiting only from picks.pin.waiting")
+        self.assertFalse(self.page.js("/waiting/i.test(document.getElementById('view-host').textContent"
+                                      " + document.getElementById('panel').textContent)"), "no waiting word anywhere")
+
+    # --- item 2: the desk panel's pin row (U70, U74, UP-R6)
+    def test_the_desk_panel_s_pin_row(self):
+        pin = {"mission": self.two["held"][0]["id"], "title": self.two["held"][0]["title"], "text": "Pinned 4:20 PM",
+               "waiting": False, "dropped": False}
+        self.show("contracts", self.two, {"pin": pin})
+        grp = "#panel .ppick__grp[data-group=pin]"
+        self.assertEqual(self.text(grp + " b"), pin["title"])
+        self.assertEqual(self.text(grp + " .ppick__when"), "Pinned 4:20 PM")
+        self.assertEqual(self.text(grp + " .ppick__acts .pbtn", True), ["Contracts", "Clear"])
+        self.assertEqual(self.page.js("Array.from(document.querySelectorAll('#panel .ppick__grp')).map((g) => g.dataset.group)"),
+                         ["ores", "place", "pin"])
+        self.assertEqual(self.click(grp + " .ppick__acts .pbtn:first-child"), [{"path": "/api/view", "body": {"view": "contracts"}}])
+        self.show("contracts", self.two, {"pin": dict(pin, waiting=True, title="Invented Carried Haul")})
+        self.assertEqual(self.text(grp + " .ppick__when"), "Waiting: not held in this session")
+        self.assertEqual(self.text(grp + " b"), "Invented Carried Haul", "a waiting pin's title, from the ledger (T456)")
+        self.assertEqual(self.click(grp + " .ppick__acts .pbtn:last-child"), [{"path": "/api/picks/pin", "body": {"mission": None}}])
+        self.show("contracts", self.two, {"pin": None})
+        self.assertEqual(self.page.js("document.querySelectorAll(%s).length" % json.dumps(grp)), 0, "no pin, no row")
+
+    # --- VW-19: one card, held[0]; the rows carry no place, payout part or site
+    def three(self):
+        m = json.loads(json.dumps(self.two))
+        third = json.loads(json.dumps(m["held"][0]))
+        third.update(id="a3000003-0000-4000-8000-000000000003", n=3, leads=False, title="Invented Third Contract",
+                     objective={"text": "Reach Invented Yard", "count": None})
+        m["held"].append(third)
+        m["head"] = dict(m["head"], held=3, text="3 contracts held")
+        for c in m["held"]:
+            c["where"] = {"text": "Invented Station Cargo Deck", "from": "objective", "current": True}
+        return m
+
+    def test_vw19_one_card_and_its_objective_the_largest_text(self):
+        m = self.three()
+        self.show("contracts", m)
+        self.no_errors()
+        self.assertEqual(self.text(".trk__lead .contract__title", True), [m["held"][0]["title"]], "exactly one card, held[0]")
+        self.assertEqual(self.text(".trk-trow__title", True), [m["held"][1]["title"], m["held"][2]["title"]])
+        self.assertEqual(self.page.js("document.querySelectorAll('.trk-trow .trk__where, .trk-trow .trk__pay, .trk-trow .trk__site,"
+                                      " .trk-trow .contract__count').length"), 0, "no place, payout part or site on a row")
+        self.assertEqual(self.text(".trk__lead .trk__where"), m["held"][0]["where"]["text"])
+        sizes = self.page.js("""(() => {
+          const px = (n) => parseFloat(getComputedStyle(n).fontSize);
+          const obj = document.querySelector('.trk__lead .obj__t');
+          const texts = Array.from(document.querySelectorAll('#view-host *')).filter((n) => n !== obj && n.getClientRects().length
+            && Array.from(n.childNodes).some((c) => c.nodeType === 3 && c.textContent.trim()));
+          return { obj: px(obj), others: Math.max(...texts.map(px)),
+                   rows: Math.max(...Array.from(document.querySelectorAll('.trk-trow__obj')).map(px)) };
+        })()""")
+        self.assertGreaterEqual(sizes["obj"], sizes["others"], sizes)
+        self.assertGreater(sizes["obj"], sizes["rows"], sizes)
+
+    # --- VW-20, U81, U80: the two forms of the brief, strong words by key, the end word's color by tone
+    def test_vw20_u80_the_brief_and_the_strong_words(self):
+        m = self.three()
+        row = {"law": "Lawful", "unlawful": False, "shape": "Hauling", "solo": "Manageable alone", "risk": None,
+               "group": None, "needs": None, "marks": None, "site": None}
+        m["held"][1]["brief"] = row
+        m["held"][2]["brief"] = dict(row, group="Invented group word")
+        m["ended"] = {"more": 0, "rows": [{"title": "Invented Ended %d" % i, "giver": "Example", "end": "Invented end %d" % i,
+                                           "tone": tone, "text": "4:5%d PM" % i, "pay": None} for i, tone in enumerate(("ok", "bad", None))]}
+        for unlawful in (False, True):
+            m["held"][0]["brief"]["unlawful"] = unlawful
+            m["held"][1]["brief"]["unlawful"] = unlawful
+            self.show("contracts", m)
+            self.no_errors()
+            rows = self.text(".trk-trow__brief", True)
+            self.assertEqual(rows, ["Lawful · Hauling · Manageable alone", "Lawful · Hauling · Invented group word"])
+            strong = self.text(".trk-trow__brief b", True)
+            self.assertEqual(strong, (["Lawful"] if unlawful else []) + ["Invented group word"], "U80: by the keys")
+            self.assertEqual("Lawful" in self.text(".trk__lead .trk__brief b", True), unlawful)
+        colors = self.page.js("""(() => {
+          const probe = (v) => { const s = document.createElement('span'); s.style.color = 'var(' + v + ')';
+            document.getElementById('view-host').appendChild(s); const c = getComputedStyle(s).color; s.remove(); return c; };
+          return { got: Array.from(document.querySelectorAll('.trk-erow__end')).map((n) => getComputedStyle(n).color),
+                   want: [probe('--c-ok'), probe('--c-bad'), probe('--c-text-3')] };
+        })()""")
+        self.assertEqual(colors["got"], colors["want"], "ok, bad and muted, by the tone")
+
+    # --- two columns from the view region's width (1500 px), not the window's
+    def test_two_columns_in_l_off_one_in_l_on(self):
+        self.addCleanup(lambda: (self.page.size(1080, 1920), self.page.js("document.documentElement.dataset.terminal = 'off'")))
+        cols = "getComputedStyle(document.querySelector('.trk__cols')).gridTemplateColumns.split(' ').length"
+        for term, want in (("off", 2), ("on", 1)):
+            self.page.size(1920, 1080)
+            self.page.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
+            self.show("contracts", self.three())
+            self.assertEqual(self.page.js(cols), want, "L-%s" % term)
+        self.page.size(1080, 1920)
+        self.page.js("document.documentElement.dataset.terminal = 'off'")
+        self.show("contracts", self.three())
+        self.assertEqual(self.page.js(cols), 1, "P-off")
+
+    # --- U75: "Contracts" in the desk panel's "Show a view", after Mission
+    def test_the_view_in_show_a_view(self):
+        self.show("now", self.six["now"])
+        views = self.page.js("Array.from(document.querySelectorAll('#picks .pick')).map((b) => b.dataset.view)")
+        self.assertEqual(views[views.index("mission") + 1], "contracts")
+        self.assertEqual(self.click("#picks .pick[data-view=contracts]"), [{"path": "/api/view", "body": {"view": "contracts"}}])
+
+
+# ---------------------------------------------------------------- the design's screens, in the model's shape
+# The tracker mockup's screens (dashboard/design/updates/tracker/TRACKER.md; their data is the mockup's build.py,
+# in the main checkout's git-ignored dashboard/data/design/updates/tracker/), written as views.contracts_view
+# sends them (STATE.md, "`contracts`"). Every word and figure is the mockup's, every name invented; a "?" of the
+# mockup is the model's null, which the page draws as "?". The objective's numbers are the model's `obj_n`, `obj_of`.
+def _trk_cut300(s):
+    while len(s) < 300:
+        s = s + " " + s
+    return s[:300].rstrip()
+
+
+TRK_T_LONG = "Verified Bounty: Example Target With A Long Name at Example Mining Facility Tertiary Yard"
+TRK_T300 = _trk_cut300(TRK_T_LONG + ", then Example Second Target With A Long Name at Example Outpost Delta Ring, and Example Third "
+                       "Target at Example Relay")
+TRK_O300 = _trk_cut300("Neutralize Example Target With A Long Name and every escort ship that answers its call near Example Mining "
+                       "Facility Tertiary Yard, then return to the contract's drop point")
+TRK_PLACE60 = "Example Mining Facility Tertiary Yard, Example Outer Rim Sec"
+TRK_G32 = "Highpoint Wilderness Specialists"
+TRK_EST = "SCMDB, Dec 5"
+TRK_NOOBJ = {"yet": "No objective in the log yet", "open": "No open objective in the log"}
+TRK_B_BOUNTY = dict(law="Lawful", shape="Ship bounty", solo="Manageable alone", risk="Ship could be lost", needs="Journeyman or higher",
+                    marks="From the start")
+TRK_B_HAUL = dict(law="Lawful", shape="Hauling", solo="Manageable alone")
+TRK_B_LONG = dict(law="Unlawful", shape="Courier with a ship fight", solo="Extremely hard to manage alone", group="Not soloable",
+                  risk="Without help Player and Ship die", needs="Junior Contractor to Senior Contractor",
+                  marks="From the start; at 34% left")
+TRK_SITE_LONG = {"where": "In the open", "own": "The site's own people, if any, are hostile by default", "candidates": "37 sites"}
+TRK_SITE_Q = {"where": "?", "own": "?", "candidates": "?"}
+assert (len(TRK_T300), len(TRK_O300), len(TRK_PLACE60), len(TRK_G32)) == (300, 300, 60, 32)
+
+
+def trk_c(n=1, title="Courier Run", giver="FTL Courier", kind="Delivery", setting="Ship", leads=False, pinned=False, can_pin=True,
+          accepted="Accepted 4:30 PM", obj=None, count=None, done=None, where=None, window=None, pay=None, rep=None, bp=None,
+          partial=None, brief=None, site=None, noobj=None):
+    """A held row as views.contract_row makes it, from the mockup's C() (its `time` is `window` here)."""
+    b = None
+    if brief:
+        b = dict(dict.fromkeys(("law", "shape", "solo", "group", "risk", "needs", "marks")), **brief)
+        b.update(unlawful=None if b["law"] is None else b["law"] == "Unlawful", site=site)
+    known = pay not in (None, "?")
+    return {"id": "e%07d-0000-4000-8000-%012d" % (n, n), "n": n, "title": title, "giver": giver, "kind_name": kind,
+            "view": {"Bounty": "combat", "Hauling": "cargo"}.get(kind, "mission"), "setting": setting, "status": "active",
+            "leads": leads, "pinned": pinned, "can_pin": can_pin,
+            "accepted": {"text": accepted, "ms": 1795738200000} if accepted else None,
+            "objective": {"text": obj, "count": count, "obj_n": int(count.split()[1]) if count else None,
+                          "obj_of": int(count.split()[3]) if count else None} if obj else None,
+            "no_objective": None if obj else TRK_NOOBJ[noobj or "yet"],
+            "progress": {"done": 0, "open": 1, "failed": 0, "text": done},
+            "where": {"text": where, "from": "objective", "current": True} if where else None,
+            "time": {"window": True, "text": window, "ends_ms": None} if window else None,
+            "payout": {"pay": pay if known else None, "pay_from": ("estimate" if pay.startswith("est.") else "log") if known else None,
+                       "rep": rep, "blueprints": bp, "partial": partial},
+            "brief": b, "unmapped": False}
+
+
+TRK_BOUNTY = dict(title=TRK_T_LONG, giver="Bounty Hunters Guild", kind="Bounty", obj="Neutralize Example Target", count="Objective 2 of 3",
+                  done="1 of 3 done", where="Example Yard", pay="est. 15,000 aUEC", rep="+100 with Bounty Hunters Guild",
+                  bp="25%: one of 12 in Example Pool", brief=TRK_B_BOUNTY)
+TRK_HAUL_NOOBJ = dict(title="Direct Bulk Cargo Haul", giver="Covalex Shipping", kind="Hauling", accepted="Accepted 4:41 PM",
+                      window="Delivery window: ?", pay="50,250 aUEC", rep="+40 with Covalex Shipping", brief=TRK_B_HAUL)
+TRK_HAUL_PIN = dict(title="Direct Bulk Cargo Haul", giver="Covalex Shipping", kind="Hauling", accepted="Accepted 4:12 PM",
+                    obj="Go to Example Station Cargo Deck", count="Objective 1 of 2", done="0 of 2 done", where="Example Station Cargo Deck",
+                    window="Delivery window: ?", pay="50,250 aUEC", rep="+40 with Covalex Shipping", brief=TRK_B_HAUL, leads=True,
+                    pinned=True)
+TRK_COURIER = dict(title="Courier Run", giver="FTL Courier", kind="Delivery", accepted="Accepted 4:38 PM",
+                   obj="Pick up the parcel at Example Outpost", count="Objective 1 of 3", done="0 of 3 done", pay="15,250 aUEC",
+                   brief=dict(law="Lawful", shape="Delivery", solo="Manageable alone"))
+TRK_CARRY_T = "Held when the last session ended, Dec 1, 8:14 PM. Not seen in this one."
+TRK_LAST_T = "As the last session ended, Dec 1, 8:14 PM"
+TRK_HIST = ("Last 7 days: 14 completed, 1 failed, 2 abandoned", [("Covalex Shipping", 8), ("Bounty Hunters Guild", 4)],
+            "61,000 aUEC printed by the log")
+TRK_HIST_LONG = ("Last 7 days, at least: 114 completed, 12 failed, 21 abandoned, 3 withdrawn",
+                 [("Covalex Shipping", 48), (TRK_G32, 31), ("Bounty Hunters Guild", 22), ("FTL Courier", 13)],
+                 "1,234,500 aUEC printed by the log")
+TRK_ENDED_2 = [("Courier Run", "FTL Courier", "Complete", "4:52 PM", "15,250 aUEC"),
+               ("Box Delivery To Example Station", "Covalex Shipping", "Abandoned", "4:21 PM", None)]
+
+
+def trk_nn(base, n, **k):
+    return trk_c(**dict(base, n=n, **k))
+
+
+def trk_group(text, rows, more=0):
+    return {"text": text, "more": more,
+            "rows": [{"id": "c%07d-0000-4000-8000-%012d" % (i + 1, i + 1), "title": r["title"], "giver": r["giver"],
+                      "kind_name": r["kind"], "progress": r.get("done"), "pinned": bool(r.get("pinned"))} for i, r in enumerate(rows)]}
+
+
+def trk_ended(rows, more=0):
+    return {"more": more, "rows": [{"title": a, "giver": b, "end": w, "tone": "ok" if w == "Complete" else "bad" if w == "Failed" else None,
+                                    "text": tm, "pay": p} for a, b, w, tm, p in rows]}
+
+
+def trk_model(n, text, kinds=None, held=(), more=0, carried=None, last=None, ended=None, history=None, note=None, est=None):
+    held = list(held)
+    hist = None
+    if history:
+        hist = {"text": history[0], "at_least": "at least" in history[0], "by_giver": [{"giver": g, "done": d} for g, d in history[1]],
+                "pay": history[2]}
+    return {"view": "contracts", "head": {"held": n, "text": text, "kinds": kinds, "pinned": any(c["pinned"] for c in held)},
+            "held": held, "more_held": more, "est_from": est, "note": note, "carried": carried, "last": last, "ended": ended,
+            "history": hist}
+
+
+def trk_pin(row, waiting=False):
+    """The board's picks.pin for a held or carried row (a waiting pin's title from the ledger's carried row, T456)."""
+    return {"mission": row["id"], "title": row["title"], "text": "Pinned 4:20 PM", "waiting": waiting, "dropped": False}
+
+
+def trk_screens():
+    """The mockup's screens this stage builds, by the design's names: {name: (model, the board's picks.pin, bare)}.
+    `bare`: no game running, no ship band (the mockup's shell "bare")."""
+    S = {}
+    a2 = dict(n=2, text="2 contracts held", kinds="1 bounty, 1 hauling", est=TRK_EST)
+    S["a1-empty-tr2"] = (trk_model(0, "No contract held", history=TRK_HIST), None, False)
+    S["a1-empty-nohist"] = (trk_model(0, "No contract held"), None, False)
+    S["a2-two"] = (trk_model(held=[trk_nn(TRK_BOUNTY, 1, leads=True), trk_nn(TRK_HAUL_NOOBJ, 2)], **a2), None, False)
+    S["a2-haul-leads"] = (trk_model(held=[trk_nn(TRK_HAUL_NOOBJ, 1, leads=True), trk_nn(TRK_BOUNTY, 2)], **a2), None, False)
+    a3 = dict(n=3, text="3 contracts held", kinds="1 bounty, 1 delivery, 1 hauling", est=TRK_EST,
+              held=[trk_nn(TRK_HAUL_PIN, 1), trk_nn(TRK_BOUNTY, 2), trk_nn(TRK_COURIER, 3)], ended=trk_ended(TRK_ENDED_2),
+              history=TRK_HIST)
+    S["a3-three"] = (trk_model(**a3), trk_pin(a3["held"][0]), False)
+    ended6 = TRK_ENDED_2 + [("Verified Bounty: Example Target", "Bounty Hunters Guild", "Withdrawn", "3:58 PM", None),
+                            ("Direct Bulk Cargo Haul", "Covalex Shipping", "Failed", "3:31 PM", None),
+                            ("Courier Run", "FTL Courier", "Complete", "3:02 PM", "9,800 aUEC"),
+                            ("Assassination: Example Target", "Bounty Hunters Guild", "Complete", "2:47 PM", "31,000 aUEC")]
+    S["a3-three-ended6"] = (trk_model(**dict(a3, ended=trk_ended(ended6))), trk_pin(a3["held"][0]), False)
+    S["a9-partfailed"] = (trk_model(**dict(a3, ended=None)), trk_pin(a3["held"][0]), False)
+    lead4 = trk_c(n=1, title=TRK_T300, giver=TRK_G32, kind="Bounty", setting="On foot", leads=True, pinned=True, accepted="Accepted 11:58 AM",
+                  obj=TRK_O300, count="Objective 12 of 14", done="11 of 14 done", where=TRK_PLACE60, window="Delivery window: ?",
+                  pay="est. 1,234,500 aUEC", rep="+1,250 with " + TRK_G32, bp="100%: 5 pools: Example Pool (12), Other Pool (4), +3 more",
+                  partial="Pays 76% at 76 to 99% done, 45% at 51 to 75%, 15% at 26 to 50%", brief=TRK_B_LONG, site=TRK_SITE_LONG)
+    rows4 = [trk_nn(TRK_BOUNTY, 2, title=TRK_T300, giver=TRK_G32, obj=TRK_O300, count="Objective 12 of 14", done="11 of 14 done",
+                    pay="est. 1,234,500 aUEC", brief=TRK_B_LONG, window="Delivery window: ?"),
+             trk_nn(TRK_HAUL_NOOBJ, 3), trk_nn(TRK_COURIER, 4), trk_nn(TRK_BOUNTY, 5, pay="1,234,500 aUEC"),
+             trk_nn(TRK_HAUL_PIN, 6, leads=False, pinned=False, obj=None, noobj="open", count=None, done="2 of 2 done", where=None),
+             trk_nn(TRK_COURIER, 7, pay=None, brief=None),
+             trk_nn(TRK_BOUNTY, 8, title="Assassination: Example Target", obj="Eliminate Example Target", pay="?")]
+    carry6 = [dict(title="Direct Bulk Cargo Haul", giver="Covalex Shipping", kind="Hauling", done="0 of 2 done"),
+              dict(title=TRK_T300, giver=TRK_G32, kind="Bounty", done="11 of 14 done"),
+              dict(title="Courier Run", giver="FTL Courier", kind="Delivery", done="1 of 3 done"),
+              dict(title="Verified Bounty: Example Target", giver="Bounty Hunters Guild", kind="Bounty", done=None),
+              dict(title="Box Delivery To Example Station", giver="Covalex Shipping", kind="Delivery", done="0 of 1 done"),
+              dict(title="Salvage Contract: Example Wreck", giver="Example Salvage Co", kind="Salvage", done="0 of 2 done")]
+    ended6l = [("Courier Run", "FTL Courier", "Complete", "4:52 PM", "15,250 aUEC"), (TRK_T300, TRK_G32, "Failed", "4:40 PM", None),
+               ("Box Delivery To Example Station", "Covalex Shipping", "Abandoned", "4:21 PM", None),
+               ("Verified Bounty: Example Target", "Bounty Hunters Guild", "Withdrawn", "3:58 PM", None),
+               ("Direct Bulk Cargo Haul", "Covalex Shipping", "Complete", "3:31 PM", "1,234,500 aUEC"),
+               ("Courier Run", "FTL Courier", "Complete", "3:02 PM", "9,800 aUEC")]
+    S["a4-fullest"] = (trk_model(12, "12 contracts held", "5 hauling, 4 bounty, 2 delivery, 1 other", held=[lead4] + rows4, more=4,
+                                 carried=trk_group(TRK_CARRY_T, carry6, 1), ended=trk_ended(ended6l, 2), history=TRK_HIST_LONG,
+                                 est=TRK_EST), trk_pin(lead4), False)
+    c5 = [dict(title="Direct Bulk Cargo Haul", giver="Covalex Shipping", kind="Hauling", done="0 of 2 done", pinned=True),
+          dict(title="Courier Run", giver="FTL Courier", kind="Delivery", done="1 of 3 done")]
+    g5 = trk_group(TRK_CARRY_T, c5)
+    S["a5-carried"] = (trk_model(0, "No contract held", carried=g5, history=TRK_HIST), trk_pin(g5["rows"][0], True), False)
+    nb = dict(brief=None, rep=None, bp=None, partial=None, window=None)
+    S["a6-nobriefs"] = (trk_model(3, "3 contracts held", "1 bounty, 1 delivery, 1 hauling",
+                                  held=[trk_nn(TRK_HAUL_PIN, 1, pay="?", **nb), trk_nn(TRK_BOUNTY, 2, pay="?", **nb), trk_nn(TRK_COURIER, 3, **nb)],
+                                  ended=trk_ended(TRK_ENDED_2), history=TRK_HIST, note="The contract table is missing: no briefs."),
+                        trk_pin(trk_nn(TRK_HAUL_PIN, 1)), False)
+    S["a7-catching"] = (trk_model(held=[trk_nn(TRK_BOUNTY, 1, leads=True, can_pin=False), trk_nn(TRK_HAUL_NOOBJ, 2, can_pin=False)], **a2),
+                        None, False)
+    last3 = [dict(title="Direct Bulk Cargo Haul", giver="Covalex Shipping", kind="Hauling", done="1 of 2 done", pinned=True),
+             dict(title=TRK_T_LONG, giver="Bounty Hunters Guild", kind="Bounty", done="1 of 3 done"),
+             dict(title="Courier Run", giver="FTL Courier", kind="Delivery", done=None)]
+    g8 = trk_group(TRK_LAST_T, last3)
+    S["a8-nogame"] = (trk_model(0, "No game running", last=g8, ended=trk_ended(TRK_ENDED_2), history=TRK_HIST), trk_pin(g8["rows"][0]), True)
+    foot = trk_c(n=1, title="Clear Out Example Outpost", giver="Example Security", kind="Bounty", setting="On foot", leads=True,
+                 accepted="Accepted 5:02 PM", obj="Defeat the hostiles at the site", count="Objective 1 of 2", done="0 of 2 done",
+                 window="Delivery window: ?", pay="?", brief=dict(law="Lawful", shape="Ground bounty", solo="Manageable alone"), site=TRK_SITE_Q)
+    S["a10-unknown"] = (trk_model(2, "2 contracts held", "1 bounty, 1 hauling", held=[foot, trk_nn(TRK_HAUL_NOOBJ, 2, pay="?")]), None, False)
+    c11 = c5[1:] + [dict(title="Box Delivery To Example Station", giver="Covalex Shipping", kind="Delivery", done="0 of 1 done")]
+    S["a11-change"] = (trk_model(held=[trk_nn(TRK_BOUNTY, 1, leads=True), trk_nn(TRK_HAUL_NOOBJ, 2)], carried=trk_group(TRK_CARRY_T, c11), **a2),
+                       None, False)
+    lead12 = trk_nn(TRK_HAUL_PIN, 1, rep="+40 with Covalex Shipping")
+    rows12 = [trk_nn(TRK_BOUNTY, 2, bp=None), trk_nn(TRK_HAUL_NOOBJ, 3), trk_nn(TRK_COURIER, 4),
+              trk_nn(TRK_BOUNTY, 5, obj="Eliminate Example Target near the yard's eastern pad", count="Objective 1 of 2", done="0 of 2 done",
+                     pay="est. 22,000 aUEC"),
+              trk_nn(TRK_HAUL_PIN, 6, leads=False, pinned=False, title="Stellar Cargo Run To Example Port", obj="Go to Example Port Freight Elevator",
+                     where="Example Port Freight Elevator", pay="38,900 aUEC", accepted="Accepted 3:55 PM"),
+              trk_nn(TRK_COURIER, 7, title="Box Delivery To Example Station", obj="Collect the box at Example Outpost Delta",
+                     count="Objective 1 of 2", done="0 of 2 done", pay="9,800 aUEC", accepted="Accepted 3:40 PM"),
+              trk_nn(TRK_BOUNTY, 8, title="Assassination: Example Target", obj="Eliminate Example Target", count="Objective 1 of 1",
+                     done="0 of 1 done", pay="est. 31,000 aUEC", accepted="Accepted 3:21 PM")]
+    S["a12-eight-usual"] = (trk_model(8, "8 contracts held", "3 hauling, 3 bounty, 2 delivery", held=[lead12] + rows12,
+                                      ended=trk_ended(TRK_ENDED_2), history=TRK_HIST, est=TRK_EST), trk_pin(lead12), False)
+    cl = dict(title=TRK_T300, giver=TRK_G32, kind="Bounty", done="11 of 14 done")
+    carry_long = [dict(cl, pinned=True)] + [dict(cl) for _ in range(5)]
+    ended_long = [(TRK_T300, TRK_G32, w, tm, "1,234,500 aUEC" if w == "Complete" else None)
+                  for w, tm in zip(("Complete", "Failed", "Abandoned", "Withdrawn", "Complete", "Complete"),
+                                   ("4:52 PM", "4:40 PM", "4:21 PM", "3:58 PM", "3:31 PM", "3:02 PM"))]
+    g5f = trk_group(TRK_CARRY_T, carry_long, 1)
+    S["a5-carried-fullest"] = (trk_model(0, "No contract held", carried=g5f, history=TRK_HIST_LONG), trk_pin(g5f["rows"][0], True), False)
+    g8f = trk_group(TRK_LAST_T, carry_long, 1)
+    S["a8-nogame-fullest"] = (trk_model(0, "No game running", last=g8f, ended=trk_ended(ended_long, 2), history=TRK_HIST_LONG),
+                              trk_pin(g8f["rows"][0]), True)
+    S["a13-ended-fullest"] = (trk_model(0, "No contract held", ended=trk_ended(ended_long, 2), history=TRK_HIST_LONG), None, False)
+    return S
+
+
+# The design's table, "How many rows fit": held rows drawn of the model's 8, longest (a4-fullest) and usual
+# (a12-eight-usual), by region: (width, height, terminal, the hand-pick bar) -> (longest, usual).
+TRK_REGIONS = (("P-off", 1080, 1920, "off", False), ("L-off", 1920, 1080, "off", False), ("P-on", 1080, 1920, "on", False),
+               ("L-on", 1920, 1080, "on", False), ("P-off", 1080, 1920, "off", True), ("L-off", 1920, 1080, "off", True),
+               ("P-on", 1080, 1920, "on", True), ("L-on", 1920, 1080, "on", True))
+TRK_DESIGN_HELD = {("P-off", False): (8, 8), ("L-off", False): (8, 8), ("P-on", False): (7, 8), ("L-on", False): (5, 6),
+                   ("P-off", True): (8, 8), ("L-off", True): (8, 8), ("P-on", True): (6, 8), ("L-on", True): (3, 5)}
+# The built page's figures below the design's, as measured on Dec 7, 2026 (T453): one row each, in L-on. A
+# measurement the design states that the built page cannot meet: it went to the lead with what takes the room
+# (L-on in a seat 1140x811, with the bar 1140x725; the leading card 419 px at the longest values, 333 at usual
+# lengths; a held row 68 to 69 px; the "+N more held" line 31 px; the first row counted away does not fit even with
+# every other unit hidden, TRK_U73). The test fails when the set changes, better or worse: either is news.
+TRK_BELOW_DESIGN = {("L-on", False, "a4-fullest"): 4, ("L-on", True, "a12-eight-usual"): 4}
+# Each pinned with its figure, held rows drawn (review T453, finding 3): a further drop fails as a change of the set does.
+
+# U79 (review T453, finding 1): a group's first row is never counted away on its own: no `data-cut` and no `data-drop`
+# on the first row of a carried, `last` or ended group
+TRK_FIRST_ROWS = r"""
+(() => Array.from(document.querySelectorAll('#view-host .trk-crows, #view-host .trk-erows'))
+  .filter((ul) => { const f = ul.firstElementChild; return !!f && (f.hasAttribute('data-cut') || f.hasAttribute('data-drop')); })
+  .map((ul) => "the " + ul.className + " group's first row can be counted away by itself (U79)"))()
+"""
+
+# LEAD_FEED with the board's picks.pin of the test's own (`__feed.pin`, when not undefined)
+TRK_SEAT_FEED = LEAD_FEED.replace("        if (g.seat) p.board.readouts = g.seat;\n",
+                                  "        if (g.seat) p.board.readouts = g.seat;\n"
+                                  "        if (g.pin !== undefined) p.board.picks = Object.assign({}, p.board.picks || {}, { pin: g.pin });\n")
+assert TRK_SEAT_FEED != LEAD_FEED
+
+# What the fit left in the Contracts view: the held rows drawn (the leading card counted), their numbers, whether
+# each drawn row shows its title and objective line, the "+N more held" line; each group (carried or `last`, the
+# ended group): drawn, its rows drawn, its first row drawn, its "+N more" line; the leading objective's size; a
+# row's short brief cut on its line; text painted sideways past its box or the view, an element past the view;
+# anything that scrolls; whether the ship band and the hand-pick bar are drawn.
+TRK_FIT = r"""
+(() => {
+  const host = document.getElementById("view-host"), v = document.getElementById("view");
+  const vis = (n) => !!n && n.getClientRects().length > 0 && !n.closest(".is-cut");
+  const lead = host.querySelector(".trk__lead"), rows = Array.from(host.querySelectorAll(".trk-trow")).filter(vis);
+  const mh = host.querySelector(".trk__more[data-word=held]");
+  const grp = (sec) => {
+    if (!sec) return null;
+    const rs = Array.from(sec.querySelectorAll(".trk-crow, .trk-erow")), mo = sec.querySelector(":scope > .trk__more");
+    return { drawn: vis(sec), rows: rs.filter(vis).length, all: rs.length, first: vis(rs[0]),
+             more: vis(mo) && !mo.hidden && mo.textContent.trim() ? mo.textContent.trim() : null };
+  };
+  const hr = host.getBoundingClientRect(), past = [];
+  for (const el of host.querySelectorAll("*")) {
+    if (el.closest("svg") || !vis(el)) continue;
+    const b = el.getBoundingClientRect();
+    if (b.width && (b.left < hr.left - 0.5 || b.right > hr.right + 0.5 || b.bottom > hr.bottom + 0.5))
+      past.push("past the view: " + (el.getAttribute("class") || el.tagName) + ": " + el.textContent.trim().slice(0, 40));
+  }
+  const w = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+  for (let t = w.nextNode(); t; t = w.nextNode()) {
+    const el = t.parentElement;
+    if (!t.textContent.trim() || !vis(el) || el.closest("svg")) continue;
+    let box = el;
+    while (box !== host && /^(inline|contents)$/.test(getComputedStyle(box).display)) box = box.parentElement;
+    const br = box.getBoundingClientRect(), rg = document.createRange();
+    rg.selectNodeContents(t);
+    for (const r of rg.getClientRects()) {
+      if (!r.width) continue;
+      let l = r.left, rt = r.right;
+      for (let a = el; a && host.contains(a); a = a.parentElement) {
+        if (getComputedStyle(a).overflowX === "visible") continue;
+        const b = a.getBoundingClientRect();
+        l = Math.max(l, b.left); rt = Math.min(rt, b.right);
+      }
+      if (rt > l && (l < br.left - 0.5 || rt > br.right + 0.5))
+        past.push("text past its box: " + (box.getAttribute("class") || box.tagName) + ": " + t.textContent.trim().slice(0, 40));
+    }
+  }
+  const scrolls = [v, host].concat(Array.from(host.querySelectorAll("*")).filter((n) => /auto|scroll/.test(getComputedStyle(n).overflowY)))
+    .filter((n) => n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1).map((n) => n.id || n.getAttribute("class"));
+  const obj = host.querySelector(".trk__lead .obj__t");
+  const band = document.getElementById("band"), bar = document.getElementById("pickbar");
+  return {
+    region: [Math.round(v.getBoundingClientRect().width), Math.round(v.getBoundingClientRect().height)],
+    lead: vis(lead), held: (vis(lead) ? 1 : 0) + rows.length,
+    ns: rows.map((r) => r.querySelector(".trk-trow__n").textContent),
+    whole: rows.filter((r) => !(vis(r.querySelector(".trk-trow__title")) && vis(r.querySelector(".trk-trow__obj")))).length === 0,
+    more: vis(mh) && !mh.hidden && mh.textContent.trim() ? mh.textContent.trim() : null,
+    carried: grp(host.querySelector(".trk__carried")), ended: grp(host.querySelector(".trk__ended")),
+    objPx: vis(obj) ? parseFloat(getComputedStyle(obj).fontSize) : null,
+    briefs: Array.from(host.querySelectorAll(".trk-trow__brief")).filter(vis).map((n) => n.scrollWidth > n.clientWidth ? "cut" : "whole"),
+    past: past, scrolls: scrolls,
+    band: !!band && band.getClientRects().length > 0, bar: !!bar && bar.getClientRects().length > 0 && !bar.hidden,
+  };
+})()
+"""
+
+# U73: with every other unit that may give way hidden, the first held row the fit counted away put back: does the
+# view still overflow? Everything is put back as it was, in the same evaluation. Null when no held row is counted.
+TRK_U73 = r"""
+(() => {
+  const host = document.getElementById("view-host"), v = document.getElementById("view");
+  const counted = Array.from(host.querySelectorAll(".trk-trow")).filter((r) => r.classList.contains("is-cut"));
+  if (!counted.length) return null;
+  const first = counted[0], others = Array.from(host.querySelectorAll("[data-cut]")).filter((n) => !n.classList.contains("trk-trow"));
+  const was = others.map((n) => n.classList.contains("is-cut")), more = host.querySelector(".trk__more[data-word=held]");
+  const moreWas = more.hidden;
+  for (const n of others) n.classList.add("is-cut");
+  first.classList.remove("is-cut");
+  if (counted.length === 1 && more.dataset.base === "0") more.hidden = true;
+  const over = v.scrollHeight > v.clientHeight + 1;
+  first.classList.add("is-cut");
+  others.forEach((n, i) => n.classList.toggle("is-cut", was[i]));
+  more.hidden = moreWas;
+  return { over: over, n: first.querySelector(".trk-trow__n").textContent, hidden: others.length };
+})()
+"""
+
+
+@unittest.skipUnless(find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
+class ContractsFitInTheBrowser(_StreamPage, unittest.TestCase):
+    """Stage TR2's frames (UP-R43), the held rows' fit (U73), the groups' first rows (U79), the row's short brief
+    never cut (VW-20), against the design's table "How many rows fit" (TRACKER.md): the mockup's screens in the
+    model's shape (trk_screens), in the eight regions (P-on, P-off, L-on, L-off; in a seat, and in a seat with
+    the hand-pick bar), and the screens of no game running bare (no ship band). One service on run_a.log with a
+    played stream, seated; the page fed through TRK_SEAT_FEED. The figures go to stderr for the stage's report."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.S = trk_screens()
+        cls.scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", plan=RUN_A_PLAN, terminal=True, stream=True,
+                          settings={"keepalive_seconds": 2})
+        cls.addClassCleanup(cls.scene.stop)
+        cls.scene.start()
+        cls.edge = Edge(find_edge())
+        cls.addClassCleanup(cls.edge.close)
+        cls.page = cls.edge.new_page(cls.scene.url, before=(TRK_SEAT_FEED,))
+        cls.addClassCleanup(cls.page.close)
+        cls.page.call("Page.bringToFront")
+        if not cls.page.wait("document.getElementById('view-host') && !document.getElementById('view-wait') && !!window.__feed.last", 20):
+            raise AssertionError("the page drew nothing")
+        cls.page.js("window.__feed.bare = Object.assign({}, JSON.parse(window.__feed.last).board.readouts || {}, {ship: null})")
+        cls.scene.stream.seat(speed=144.0, cls="ORIG_m80", entity="TEST_M80_trk_1", fuel=0.9964, gear="RETRACTED", power=_power_all())
+        if not cls.page.wait("(() => { const p = JSON.parse(window.__feed.last).board; return !!(p.readouts && p.readouts.ship); })()", 20):
+            raise AssertionError("no seat in the state")
+        cls.page.js("window.__feed.seated = JSON.parse(window.__feed.last).board.readouts")
+
+    def tearDown(self):
+        self.page.js("window.__feed.edit = null; window.__feed.pin = undefined")
+
+    def shape(self, w, h, term):
+        self.page.size(w, h)
+        self.page.js("(async () => { document.documentElement.dataset.terminal = %s; await window.__feed.frames();"
+                     " await window.__feed.frames(); })()" % json.dumps(term))
+
+    def show(self, name, picked=False, edit=None):
+        """The screen `name` (its model passed through `edit` when given), drawn and fitted; what TRK_FIT reads."""
+        model, pin, bare = self.S[name]
+        if edit:
+            model = edit(json.loads(json.dumps(model)))
+        self.page.js("window.__feed.seat = window.__feed.%s; window.__feed.pin = %s" % ("bare" if bare else "seated", json.dumps(pin)))
+        self.page.js("window.__feed.show(%s, %s)" % (json.dumps(model), json.dumps(picked)))
+        self.assertTrue(self.page.wait("document.getElementById('view-host').className === 'v v--contracts'", 10), name)
+        self.page.js("(async () => { await window.__feed.frames(); await window.__feed.frames(); })()")
+        got = self.page.js(TRK_FIT)
+        self.assertEqual(got["band"], not bare, "%s: the ship band %s" % (name, "absent" if bare else "drawn"))
+        return got
+
+    def frame_faults(self, tag, got):
+        """UP-R43 in a region: no type under the floor, nothing painted past its box, nothing scrolls."""
+        bad = ["%s: %s" % (tag, x) for x in self.page.js(SMALL_TYPE)]
+        bad += ["%s: %s" % (tag, x) for x in got["past"]]
+        bad += ["%s: scrolls: %s" % (tag, x) for x in got["scrolls"]]
+        return bad
+
+    @staticmethod
+    def more_n(text):
+        return int(re.search(r"\d+", text).group()) if text else 0
+
+    def group_faults(self, tag, g, key):
+        """U79: a group drawn draws its first row; its "+N more" line never shows without a row of it above."""
+        if g is None or not g["drawn"]:
+            return []
+        bad = []
+        if not g["first"]:
+            bad.append("%s: the %s group drawn without its first row" % (tag, key))
+        if g["more"] and not g["rows"]:
+            bad.append("%s: the %s group's %r over no row" % (tag, key, g["more"]))
+        return bad
+
+    def first_row_faults(self, tag):
+        return ["%s: %s" % (tag, x) for x in self.page.js(TRK_FIRST_ROWS)]
+
+    # UP-R43 (the frames), U73 (the fit), U79, VW-20: the 16 figures of the design's table
+    def test_held_rows_in_the_eight_regions(self):
+        figures, bad, below = {}, [], {}
+        for region, w, h, term, picked in TRK_REGIONS:
+            self.shape(w, h, term)
+            for k, name in enumerate(("a4-fullest", "a12-eight-usual")):
+                model = self.S[name][0]
+                got = self.show(name, picked)
+                tag = "%s %s%s" % (name, region, " + bar" if picked else ", in a seat")
+                self.assertEqual(got["bar"], picked, tag)
+                figures[(region, picked, name)] = (got["held"], got["objPx"])
+                bad += self.frame_faults(tag, got)
+                bad += self.group_faults(tag, got["carried"], "carried") + self.group_faults(tag, got["ended"], "ended")
+                bad += self.first_row_faults(tag)
+                if not got["lead"]:
+                    bad.append("%s: the leading card not drawn" % tag)
+                if not got["whole"]:
+                    bad.append("%s: a drawn row without its title or objective line" % tag)
+                if got["ns"] != ["%02d" % i for i in range(2, got["held"] + 1)]:
+                    bad.append("%s: the rows drawn are not the first of the model's order: %s" % (tag, got["ns"]))
+                if got["held"] + self.more_n(got["more"]) != model["head"]["held"]:
+                    bad.append("%s: %d drawn and %r is not the head's %d" % (tag, got["held"], got["more"], model["head"]["held"]))
+                if "cut" in got["briefs"]:
+                    bad.append("%s: a row's short brief cut on its line (VW-20)" % tag)
+                u73 = self.page.js(TRK_U73)
+                if u73 is not None and not u73["over"]:
+                    bad.append("%s: row %s counted away though it fits with every other unit hidden (U73)" % (tag, u73["n"]))
+                if got["held"] < TRK_DESIGN_HELD[(region, picked)][k]:
+                    below[(region, picked, name)] = got["held"]
+                    print("\nTR2 below the design: %s: %d held rows drawn, the design's %d"
+                          % (tag, got["held"], TRK_DESIGN_HELD[(region, picked)][k]), file=sys.stderr)
+        print("\nTR2 held rows drawn (built / design), leading objective px:", file=sys.stderr)
+        for region, w, h, term, picked in TRK_REGIONS:
+            a, u = figures[(region, picked, "a4-fullest")], figures[(region, picked, "a12-eight-usual")]
+            d = TRK_DESIGN_HELD[(region, picked)]
+            print("  %-6s %-9s longest %d / %d (%s px)  usual %d / %d (%s px)" % (region, "+ bar" if picked else "in a seat",
+                  a[0], d[0], a[1], u[0], d[1], u[1]), file=sys.stderr)
+        self.assertEqual(bad, [])
+        self.assertEqual(below, TRK_BELOW_DESIGN, "the figures below the design's table, each with its figure (the lead's question, T453)")
+
+    # the carried, `last` and ended groups at their limits (TRACKER.md, the second table): 6 rows and the model's
+    # "+N more" in every frame; U79 in each
+    def test_the_groups_at_their_limits(self):
+        bad, seen = [], []
+        cases = [("a5-carried-fullest", "carried", "+1"), ("a13-ended-fullest", "ended", "+2")]
+        for region, w, h, term, picked in TRK_REGIONS:
+            self.shape(w, h, term)
+            for name, key, more in cases:
+                got = self.show(name, picked)
+                tag = "%s %s%s" % (name, region, " + bar" if picked else ", in a seat")
+                g = got[key]
+                seen.append("%s: %d %s" % (tag, g["rows"], g["more"]))
+                bad += self.frame_faults(tag, got) + self.group_faults(tag, got["carried"], "carried") + self.group_faults(tag, got["ended"], "ended")
+                bad += self.first_row_faults(tag)
+                if (g["rows"], self.more_n(g["more"])) != (6, int(more[1:])):
+                    bad.append("%s: %d rows and %r, the design's 6 and %s" % (tag, g["rows"], g["more"], more))
+        for region, w, h, term, picked in TRK_REGIONS[:4]:
+            self.shape(w, h, term)
+            got = self.show("a8-nogame-fullest")
+            tag = "a8-nogame-fullest %s, bare" % region
+            seen.append("%s: last %d %s, ended %d %s" % (tag, got["carried"]["rows"], got["carried"]["more"], got["ended"]["rows"],
+                                                      got["ended"]["more"]))
+            bad += self.frame_faults(tag, got) + self.group_faults(tag, got["carried"], "last") + self.group_faults(tag, got["ended"], "ended")
+            bad += self.first_row_faults(tag)
+            for key, more in (("carried", 1), ("ended", 2)):
+                if (got[key]["rows"], self.more_n(got[key]["more"])) != (6, more):
+                    bad.append("%s: the %s group %d and %r, the design's 6 and +%d" % (tag, key, got[key]["rows"], got[key]["more"], more))
+        print("\nTR2 groups at their limits:\n  " + "\n  ".join(seen), file=sys.stderr)
+        self.assertEqual(bad, [])
+
+    # U79 at the region the review found it unguarded (T453 fix round 1, finding 1): 1920x1040 with the terminal off
+    # (region 1920x771, 40 px shorter than L-off), a4-fullest in a seat: the carried group gives way whole or keeps its
+    # first row; never its caption and "+N more" over no row
+    def test_u79_the_carried_group_s_first_row_in_a_short_landscape(self):
+        self.shape(1920, 1040, "off")
+        got = self.show("a4-fullest")
+        tag = "a4-fullest 1920x1040, terminal off, in a seat"
+        self.assertTrue(got["carried"] is not None, "the screen has a carried group (the case is not empty)")
+        self.assertEqual(self.group_faults(tag, got["carried"], "carried") + self.group_faults(tag, got["ended"], "ended")
+                         + self.first_row_faults(tag), [])
+
+    # U79's last clause: a carried group with the pin's row stays, with that row, in L-on with the bar
+    def test_a_carried_group_with_the_pin_s_row_stays(self):
+        def pinned(m):
+            m["carried"]["rows"][0]["pinned"] = True
+            return m
+        self.shape(1920, 1080, "on")
+        got = self.show("a4-fullest", True, pinned)
+        self.assertTrue(got["carried"]["drawn"] and got["carried"]["first"], got["carried"])
+        self.assertTrue(self.page.js("(() => { const r = document.querySelector('#view-host .trk__carried .trk-crow');"
+                                     " return !!r && r.getClientRects().length > 0 && !!r.querySelector('.trk__tag'); })()"),
+                        "the pin's row drawn, with its mark")
+        # without the pin, the same region lets the group go (the case is not empty)
+        got = self.show("a4-fullest", True)
+        self.assertFalse(got["carried"]["drawn"], "without a pinned row the carried group gives way in L-on with the bar")
+
+    # U73: with 3 held in P-on in a seat every row is drawn and the "+N more held" line is absent
+    def test_three_held_no_more_line(self):
+        self.shape(1080, 1920, "on")
+        got = self.show("a3-three")
+        self.assertEqual((got["held"], got["more"]), (3, None))
+        self.assertFalse(self.page.js("(() => { const n = document.querySelector('#view-host .trk__more[data-word=held]');"
+                                      " return !!n && !n.hidden && n.getClientRects().length > 0; })()"))
 
 
 if __name__ == "__main__":

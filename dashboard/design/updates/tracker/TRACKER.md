@@ -43,7 +43,8 @@ view region: the leading card left, the rest right. Top to bottom (one column):
    foot the site line (SITE · where · own people · candidates).
 4. **The other held contracts**: rows of one framed pane (`.trk-trows`), each: number, title (`--t-s`, `--c-text-2`,
    `clamp1`), objective or the model's line (`--t-m`, `clamp1`), the meta line (KIND · setting · From giver ·
-   Accepted · window), the short brief, and at the right the pay (`--t-m`) over "1 of 3 done", then a Pin control.
+   Accepted · window), the short brief, and at the right the pay (`--t-m`) over "1 of 3 done", then a Pin control,
+   except a contract that cannot be pinned (`pinnable` false: no mission id), which has none (review T453).
    "+4 more held" under.
 5. **Carried over** (framed): cap, the line "Held when the last session ended ... Not seen in this one.", rows
    (title, giver · kind · progress, Dismiss); the pin's row first, its tag "PINNED · WAITING" (U74). "+1 more".

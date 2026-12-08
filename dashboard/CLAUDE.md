@@ -67,8 +67,8 @@ by correcting the part a new fact touches; `git log` has the order things happen
 [`DECISIONS.md`](DECISIONS.md), whose §13 is the list of the dashboard's questions still open for
 the user (none since 2026-12-02, when the user answered the last five). The plan for what the
 dashboard still has to learn, every activity and a contract tracker, is [`UPDATES.md`](UPDATES.md)
-(2026-12-05; its phase 1 is built, and phase 2's TR1, the contract tracker's model, with the view
-still off; "UPDATES §n" is its section n). The plan the build followed, with every session's account, measurement and review, is
+(2026-12-05; its phase 1 is built, and so is phase 2: TR1, the contract tracker's model, and TR2,
+the page that draws it, which turned the view on; "UPDATES §n" is its section n). The plan the build followed, with every session's account, measurement and review, is
 [`BUILD-HISTORY.md`](BUILD-HISTORY.md): kept whole and no longer kept current (it was `PLAN.md`
 until 2026-12-02; "BUILD-HISTORY §n" in this folder's code and docs, and "PLAN §n" in older notes,
 is its section n). How a crew build is run, and its traps, is in
@@ -1912,12 +1912,12 @@ older service) draws every view as before ("No plan loaded" on Now).
   regions"); `test_page_static.py`'s checks of the table component and the controls' steps.
 
 **The switcher and the desk panel.** "Live" (pressed while the rules choose), a menu button, "Rig
-reference". The menu opens the desk panel: the eleven views to pick by hand (the one shown
-pressed, the rules' choice tagged "auto"), "Back to Live" when a view is picked, the quick timers
-with a remove button each (the list scrolls past 280 px, so the add buttons stay in sight), a
-name box and the 5 min to 2 h buttons. A view picked by hand puts a quiet bar above the alerts
-with the way back. Every change goes through `change()` and `request()` (the token header,
-`{status, answer}`), one at a time:
+reference". The menu opens the desk panel: the twelve views to pick by hand (Contracts since
+stage TR2; the one shown pressed, the rules' choice tagged "auto"), "Back to Live" when a view is
+picked, the quick timers with a remove button each (the list scrolls past 280 px, so the add
+buttons stay in sight), a name box and the 5 min to 2 h buttons. A view picked by hand puts a
+quiet bar above the alerts with the way back. Every change goes through `change()` and
+`request()` (the token header, `{status, answer}`), one at a time:
 
 - The clicked button is marked busy, and nothing changes on the page until a message carries the
   change. A change that was taken keeps the controls busy until a message has been drawn, plus
@@ -1925,7 +1925,9 @@ with the way back. Every change goes through `change()` and `request()` (the tok
   then sees.
 - The second click of a double click is ignored, and `notTaken()` drops a pointer click at the
   place of the one before it within `MOVED_MS` of the list under it being redrawn (the timer
-  list and the reference rows). A click from the keyboard is always taken.
+  list; the rig reference's rows, numbers and Actions list; the picks' ore table, its ticks and
+  its sorting, and the place chooser; the tracker's Pin and Dismiss buttons). A click from the
+  keyboard is always taken.
 - A refusal (503: the service is reading the log; 403: the page is out of date; 400: the
   service's reason) or no answer within `REQUEST_SECONDS` (8 s) is said in a toast at the bottom
   right for `TOAST_SECONDS` (7 s), and the controls are free again.

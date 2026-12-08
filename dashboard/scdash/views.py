@@ -18,6 +18,7 @@ from . import catalog
 from . import config
 from . import ledger as ledgerlib
 from . import operatormode
+from . import pickgroups
 from . import plan as planlib
 from . import readouts as readoutslib
 from .alerts import JOY_OFF_WHY, JOY_REFUSED_LINE, earned, missing_why, preflight_alert, when
@@ -175,15 +176,19 @@ def contract_block(ctx, c, compact=False):
     from `contract_row`: `n` and `of` (its place in the tracker's order and the number of active
     contracts), `pinned`, `leads`, `time`, `payout`, `brief`, `line` ("Contract 2 of 3", "Contract 1
     of 3 · pinned"; null with fewer than two active) and `est_from` (the estimate's source and day when
-    this block's pay is an estimate)."""
+    this block's pay is an estimate). Stage TR2 adds, from the same row: `obj_n` and `obj_of` (the
+    numbers of `count`, "Objective `obj_n` of `obj_of`", null exactly when `count` is) and `progress`
+    (the row's object, its `text` "1 of 3 done")."""
     if c is None:
         return None
     out = _block(ctx, c, compact)
     order = _held_order(ctx)
     row = contract_row(ctx, c, order)
     n, of = row["n"], len(order)
+    at = row["objective"] or {}
     out.update(n=n, of=of, pinned=row["pinned"], leads=row["leads"], time=row["time"],
                payout=row["payout"], brief=row["brief"],
+               obj_n=at.get("obj_n"), obj_of=at.get("obj_of"), progress=dict(row["progress"]),
                line=("Contract %d of %d" % (n, of) + (" · pinned" if row["pinned"] else ""))
                if n is not None and of >= 2 else None,
                # its own guard (review T429 F2): a `pay_source` that raises costs this key only
@@ -2109,9 +2114,10 @@ def reference_view(ctx, mode="flight", auto="now"):
 
 
 # ---------------------------------------------------------------------------- the contract tracker
-# Stage TR1 (UPDATES §6, rulings U64 to U69, U72 to U76). The view `contracts` stays off until stage
-# TR2 draws it: it is not in plan.VIEWS and rules.TRACKER_ON is False, so only tests reach
-# `contracts_view`; every view's contract block gains `contract_row`'s keys now.
+# Stage TR1 (UPDATES §6, rulings U64 to U69, U72 to U76) made the model; stage TR2 turned the view
+# `contracts` on with the page that draws it (`contracts` in plan.VIEWS, rules.TRACKER_ON True), so a
+# payload carries `contracts_view` when the rules or a hand pick choose it. Every view's contract block
+# carries `contract_row`'s keys (TR1's nine, TR2's `obj_n`, `obj_of` and `progress`).
 
 LEAD_INS = ("Go to ", "Return to ", "Clear ")          # objective texts that name a place [seen 2026-12-05]
 NO_BRIEFS = "The contract table is missing: no briefs."
@@ -2356,15 +2362,24 @@ def contract_row(ctx, c, order=None):
     where, place = _where(c, cur)
     b = _guard(lambda: ctx.ref.brief(c["internal"])) if isinstance(c["internal"], str) else None
     t = _num(c.get("accepted"))
-    objective = {"text": cur["text"], "count": "Objective %d of %d" % (k, len(shown)) if k and len(shown) > 1 else None} \
+    # `count` in words as the block words it; `obj_n` and `obj_of` its two numbers (stage TR2), null
+    # exactly when `count` is: the tracker's card draws the number by itself.
+    counted = bool(k) and len(shown) > 1
+    objective = {"text": cur["text"], "count": "Objective %d of %d" % (k, len(shown)) if counted else None,
+                 "obj_n": k if counted else None, "obj_of": len(shown) if counted else None} \
         if cur else None
+    # `pinnable` (T453 fix round 1, review finding 5): the pin route's own test of the id the page
+    # sends, `pickgroups.contract_of` and `is_active` (service.py `_api_picks_pin`): false for a
+    # contract held without a mission id (its id is "title:<title>"), which the route always refuses.
+    pinnable = pickgroups.is_active(pickgroups.contract_of(ctx.state, _contract_id(c)))
     return {"id": _contract_id(c), "n": n, "title": _contract_title(c), "giver": c["giver_name"],
             "kind_name": _kind_name(c), "view": c["view"],
             "setting": SETTING_WORDS.get(c["setting"]) if isinstance(c["setting"], str) else None,
             "status": c["status"],
             "leads": bool(order) and order[0] is c,
             "pinned": pin is not None and c["mission_id"] == pin and bool(ctx.f.pin_stands),
-            "can_pin": bool(ctx.caught_up),
+            "pinnable": pinnable,
+            "can_pin": pinnable and bool(ctx.caught_up),
             "accepted": {"text": "Accepted %s" % ctx.when(t), "ms": ctx.ms(t)} if t is not None else None,
             "objective": objective,
             "no_objective": None if objective else (NO_OBJECTIVE_YET if progress["text"] is None else NO_OPEN_OBJECTIVE),

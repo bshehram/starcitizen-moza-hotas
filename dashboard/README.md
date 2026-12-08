@@ -293,7 +293,8 @@ The dashboard decides by a fixed order of rules, the first that fits winning:
 5. at a leg of your plan's current run: the view the leg names (plan file only);
 6. at a place your plan has a sell list for: **Selling** (plan file only);
 7. two or more active contracts of different kinds, none pinned and none worked since the newest
-   accept: the **Contracts** screen (built, and switched off until that screen exists);
+   accept: the **Contracts** screen, the contract tracker (every contract held, the one the
+   dashboard follows, what each wants next);
 8. on an active contract: its kind's view (**Combat**, **Cargo**, **Salvage**, **Mining**, or
    **Mission** for any other kind);
 9. in the pilot seat of a ship with one job (a mining ship, a salvage ship): that job's view;
@@ -440,7 +441,7 @@ earliest such first; a timer still counting down stays as it is.
 
 The **menu** button in the status strip opens the desk panel:
 
-- **The eleven views**, to pick one by hand. The one shown is marked, and the one the rules would
+- **The twelve views**, to pick one by hand. The one shown is marked, and the one the rules would
   choose is tagged "auto". A view you pick stays until the situation changes (a new jump, leg,
   contract, ship, place or session) or until you click **Back to Live**. While it is shown, a quiet
   bar above the alerts says what Live would show, with the way back.

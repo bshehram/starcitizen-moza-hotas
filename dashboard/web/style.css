@@ -2409,3 +2409,130 @@ body.is-offline .app > :not(.offline) { opacity: .3; }
 .cargo__best { margin-top: var(--s-3); }
 .cargo__best:not(:has(> :not(.is-cut))) { display: none; }      /* every line gave way: no room kept (T435 FX-3) */
 .cargo__best .num { color: var(--c-text); font-weight: 500; }
+
+/* ================================================================== the contract tracker (stage TR2)
+   The design's tracker.css (dashboard/design/updates/tracker/), taken in whole but for the ended row's end
+   word, colored by the row's `tone` (ruling U80: --ok, --bad, else muted), never by a class made from a word.
+   No new color, size, line width or container. */
+/* ------------------------------------------------------------------ the view */
+.v--contracts { gap: var(--s-4); }
+.trk__cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); align-content: start; min-height: 0; }
+.trk__col { display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
+/* a wide region (L-off): the held contracts left, what is not held right */
+@container view (min-width: 1500px) {
+  .trk__cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-6); }
+  .trk__cols > .trk__col:empty { display: none; }
+}
+
+/* the head: the view's kind, the count (a lead: never cut), the kinds, the estimate's source once */
+.trk__head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s-4); row-gap: var(--s-1); min-width: 0; }
+.trk__head .act__kind { align-self: center; }
+.trk__count { flex: 0 1 auto; font: 500 var(--t-xl)/1.1 var(--f-ui); font-stretch: var(--w-semi); color: var(--c-text); }
+.trk__kinds { flex: 0 1 auto; min-width: 0; color: var(--c-text-2); font-size: var(--t-m); font-stretch: var(--w-semi); }
+.trk__src { margin-left: auto; white-space: nowrap; }                       /* .asof: "est.: SCMDB, Dec 5" */
+.trk__note { display: flex; align-items: baseline; gap: var(--s-2); color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.trk__note .i { font-size: 20px; color: var(--c-warn); vertical-align: -3px; flex: none; }
+
+/* the marks: a row's number, LEADING and PINNED (the rail tag's look: an accent box) */
+.trk__tag { display: inline-flex; align-items: center; gap: var(--s-1); padding: 0 5px; border: 1px solid var(--c-accent);
+            color: var(--c-accent); font: 600 var(--t-cap)/1.3 var(--f-ui); font-stretch: var(--w-cond); letter-spacing: .08em;
+            text-transform: uppercase; white-space: nowrap; }
+.trk__tag .i { font-size: 18px; }
+.trk__tag--quiet { border-color: var(--c-line-2); color: var(--c-text-3); }
+
+/* ------------------------------------------------------------------ the leading contract (a .contract) */
+.trk__lead { display: flex; flex-direction: column; min-width: 0; box-shadow: inset 3px 0 0 var(--c-accent); }
+.trk__marks { display: flex; align-items: center; gap: var(--s-3); min-height: 44px; min-width: 0; margin-bottom: var(--s-2); }
+.trk__marks .obj__n { font-size: var(--t-s); color: var(--c-accent); }
+.trk__marks .trk__acc { margin-left: auto; white-space: nowrap; }            /* .asof: "Accepted 4:30 PM" */
+.trk__pin { flex: none; }
+.trk__lead .contract__title { color: var(--c-text); }
+.trk__lead .obj--now { font-size: var(--t-2xl); line-height: 1.05; padding: var(--s-2) 0; margin: var(--s-2) 0 var(--s-1); }
+.trk__lead .obj--now .obj__n { font-size: var(--t-m); }
+/* U76: the model's line for no open objective, muted, never a lead and never over a row objective's size */
+.trk__lead .obj--none { color: var(--c-text-3); font: 400 var(--t-m)/1.25 var(--f-ui); font-stretch: var(--w-semi); margin: var(--s-3) 0 var(--s-1); padding-left: 54px; }
+.trk__lead .contract__count { padding-left: 54px; flex-wrap: wrap; row-gap: var(--s-1); }
+.trk__where { display: flex; align-items: baseline; gap: var(--s-2); margin-top: var(--s-2); padding-left: 54px; min-width: 0;
+              color: var(--c-text); font: 500 var(--t-m)/1.25 var(--f-ui); font-stretch: var(--w-semi); }
+.trk__where .i { flex: none; font-size: 20px; color: var(--c-text-3); vertical-align: -2px; }
+/* the payout's other parts, as the picks list draws a label and its value */
+.trk__pay { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-1) var(--s-4); align-items: baseline;
+            margin: var(--s-3) 0 0; padding-top: var(--s-3); border-top: var(--hair); }
+.trk__pay dt { color: var(--c-text-3); }
+.trk__pay dd { margin: 0; min-width: 0; color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
+/* the brief on one line and an on-foot contract's site: words joined by " · ", the two that matter to a solo
+   player in the text's own color and weight (never the warning color) */
+.trk__brief, .trk__site { margin-top: var(--s-2); color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.trk__lead .trk__brief { padding-top: var(--s-2); }
+.trk__brief b, .trk__site b { color: var(--c-text); font-weight: 600; }
+.trk__site .cap { margin-right: var(--s-2); }
+
+/* ------------------------------------------------------------------ the other held contracts: rows of one pane */
+.trk__list { padding: var(--s-2) var(--s-5) var(--s-3); --fill: var(--c-pane); }
+.trk-trows { display: grid; margin: 0; padding: 0; list-style: none; }
+.trk-trow { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto auto; align-items: center; column-gap: var(--s-3);
+        padding: var(--s-2) 0; min-width: 0; }
+.trk-trow + .trk-trow { border-top: var(--hair); }
+.trk-trow__n { align-self: start; padding-top: 4px; }                           /* .obj__n */
+.trk-trow__main { display: grid; gap: 2px; min-width: 0; }
+.trk-trow__title { color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.trk-trow__obj { color: var(--c-text); font: 500 var(--t-m)/1.25 var(--f-ui); font-stretch: var(--w-semi); }
+.trk-trow__obj--none { color: var(--c-text-3); font-weight: 400; }
+.trk-trow__meta, .trk-trow__brief { color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.trk-trow__brief b { color: var(--c-text-2); font-weight: 600; }
+.trk-trow__side { display: grid; justify-items: end; gap: 2px; text-align: right; }
+.trk-trow__pay { color: var(--c-text); font: 500 var(--t-m)/1.2 var(--f-ui); font-stretch: var(--w-semi); white-space: nowrap; }
+.trk-trow__done { white-space: nowrap; }                                        /* .asof */
+.trk__more { color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-cond); letter-spacing: .06em; padding: var(--s-2) 0 0 52px; }
+
+/* ------------------------------------------------------------------ carried, last session, ended, history */
+.trk__carried { padding: var(--s-3) var(--s-5) var(--s-3); --fill: var(--c-pane); }
+.trk__sub { margin-top: var(--s-1); color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.trk-crows { display: grid; margin: var(--s-2) 0 0; padding: 0; list-style: none; }
+.trk-crow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: var(--s-3); padding: var(--s-1) 0;
+        min-width: 0; min-height: 52px; }
+.trk-crow + .trk-crow { border-top: var(--hair); }
+.trk-crow__main { display: grid; gap: 2px; min-width: 0; }
+.trk-crow__title { color: var(--c-text); font: 500 var(--t-s)/1.2 var(--f-ui); font-stretch: var(--w-semi); }
+.trk-crow__meta { color: var(--c-text-3); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.trk-crow[aria-busy="true"] { opacity: .55; }
+.trk__ended, .trk__hist { display: grid; gap: var(--s-1); min-width: 0; }
+.trk-erows { display: grid; margin: 0; padding: 0; list-style: none; }
+.trk-erow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, max-content) auto auto auto; align-items: baseline; column-gap: var(--s-3);
+        padding: 3px 0; color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); min-width: 0; }
+.trk-erow + .trk-erow { border-top: var(--hair); }
+.trk-erow__giver { color: var(--c-text-3); max-width: 16em; }
+.trk-erow__end { font-weight: 600; white-space: nowrap; color: var(--c-text-3); }   /* tone null: muted (U80) */
+.trk-erow__end--ok { color: var(--c-ok); }          /* by the row's tone, never its word (U80) */
+.trk-erow__end--bad { color: var(--c-bad); }
+.trk-erow__t { color: var(--c-text-3); white-space: nowrap; }
+.trk-erow__pay { color: var(--c-text); white-space: nowrap; min-width: 0; }
+.trk__hist p { color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.trk__hist .trk__givers { color: var(--c-text-3); }
+.trk__empty { display: grid; gap: var(--s-4); justify-items: start; padding: var(--s-5) var(--s-5) var(--s-5); --fill: var(--c-pane); }
+.trk__empty .trk__sub { margin: 0; }
+
+/* the busy mark while the log is caught up, and a change in flight: the built [aria-busy] dimming */
+.trk__pin:disabled, .trk__pin[aria-busy="true"] { opacity: .55; cursor: progress; }
+
+/* ------------------------------------------------------------------ B: the contract block on every view */
+.contract__line { display: inline-flex; align-items: center; gap: var(--s-2); margin: 0 0 var(--s-2); padding: 0; border: 0;
+                  background: none; color: var(--c-accent); cursor: pointer; font: 600 var(--t-cap)/1.3 var(--f-ui);
+                  font-stretch: var(--w-cond); letter-spacing: .12em; text-transform: uppercase; text-align: left; }
+.contract__line .i { font-size: 18px; }
+.contract__line:hover { color: var(--c-text); }                  /* the built quiet button's hover (.pbtn:hover: the text color) */
+.contract__line:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+.contract__pay { margin-left: auto; color: var(--c-text); font: 500 var(--t-l)/1 var(--f-ui); font-stretch: var(--w-semi);
+                 white-space: nowrap; }
+.contract__count .contract__src { margin-left: auto; letter-spacing: .08em; }
+.contract__brief { margin-top: var(--s-2); padding-left: 54px; color: var(--c-text-2); font-size: var(--t-s); font-stretch: var(--w-semi); }
+.contract--full .contract__brief { padding-left: 64px; }
+.contract__brief b { color: var(--c-text); font-weight: 600; }
+
+/* ------------------------------------------------------------------ C: the desk panel's Picked, every group */
+.ppick__grp > dd { display: grid; gap: var(--s-1); }
+.ppick__fams { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.ppick__fams li { color: var(--c-text); font-size: var(--t-s); }
+.ppick__acts { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-1); }
+.ppick__when { color: var(--c-text-3); }
+.ppick__wait { color: var(--c-text-2); }

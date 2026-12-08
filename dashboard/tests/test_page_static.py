@@ -2129,7 +2129,11 @@ class Leads(unittest.TestCase):
         self.assertIsNone(re.search(r't\("p", "next"', self.js), "a next step still built by t()")
         self.assertRegex(self.js, r'st === "now" \? lead\("span", "obj__t", o\.text, "sentence", 3\) : t\("span", "obj__t", o\.text, 2\)')
         self.assertRegex(self.js, r'h\("span", "obj__n", "•"\), lead\("span", "obj__t", c\.current, "sentence", 3\)')
-        self.assertEqual(len(re.findall(r'lead\("span", "obj__t"', self.js)), 2)
+        # stage TR2: the tracker's leading card, its objective a sentence lead built on 2 lines (TRACKER.md); its
+        # number the model's `obj_n` (T456), "•" without one
+        self.assertRegex(self.js, r'h\("span", "obj__n", num\(o\.obj_n\) && o\.obj_n > 0 \? two\(o\.obj_n\) : "•"\),\s*'
+                                  r'lead\("span", "obj__t", o\.text, "sentence", 2\)')
+        self.assertEqual(len(re.findall(r'lead\("span", "obj__t"', self.js)), 3)
         self.assertEqual(len(re.findall(r't\("span", "obj__t"', self.js)), 1, "only the rows that are not current")
         # no renderer (and not contractCard) hides the builder behind a local of that name: vCargo's `lead`
         # did, and its next step threw "This view could not be drawn" until it was renamed `step`; vCombat's
@@ -2183,6 +2187,44 @@ class Leads(unittest.TestCase):
         self.assertIn(4, counts, "the Here line's four")
         for n in sorted(counts - {1}):
             self.assertRegex(self.css, r"\.clamp%d\s*\{\s*-webkit-line-clamp:\s*%d;\s*\}" % (n, n), "t(..., %d)" % n)
+
+
+class ContractTracker(unittest.TestCase):
+    """Stage TR2 (dashboard/UPDATES.md phase 2; rulings U75, U76, U80; UP-R54): the page places the
+    tracker's words and makes none. Its behavior in the browser is test_page_browser.ContractsInTheBrowser."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.js = strip_js_comments(read("app.js"))
+        cls.literals = [s.strip() for s in string_literals(cls.js)]
+        start = cls.js.index("const TRK_JOIN")
+        cls.tracker = cls.js[start:cls.js.index("const RENDERERS", start)]
+
+    def test_no_est_put_before_a_figure(self):
+        # UP-R54: "est." is the model's, inside its pay text; the page's one caption is "est.:" before the source
+        said = [s for s in string_literals(self.js) if "est." in s]
+        self.assertEqual(sorted(set(said)), ["est.: "], "only the source's caption says est.")
+
+    def test_no_word_of_the_model_stands_in_app_js(self):
+        # U76 (the two lines for no open objective) and U80 (the strong words and the end words come from keys)
+        for word in ("Unlawful", "Not soloable", "Complete", "Failed", "No objective in the log yet",
+                     "No open objective in the log", "Lawful", "Abandoned", "Withdrawn"):
+            self.assertNotIn(word, self.literals, word)
+
+    def test_no_class_made_from_a_model_value(self):
+        # U80: a class is a literal, or a choice between literals; never a literal joined to a value of the model
+        for m in re.finditer(r'"([\w -]*)"\s*\+\s*[^\s(]', self.tracker):
+            self.assertNotRegex(m.group(1), r"(?:--|__)", "a class joined to a value: %s" % m.group(0))
+
+    def test_the_head_s_count_is_a_lead(self):
+        # PG-15 (review T453, finding 2): the head's count is a view's main words, a lead of role "name", never t()
+        self.assertRegex(self.tracker, r'lead\("p", "trk__count", [^\n]*"name", 1\)')
+        self.assertNotRegex(self.tracker, r'\bt\("p", "trk__count"')
+
+    def test_the_view_is_listed_after_mission_with_the_flag(self):
+        # U75: the desk panel's "Show a view" is drawn from VIEW_LIST
+        self.assertRegex(self.js, r'\["mission", "Mission", "doc"\], \["contracts", "Contracts", "flag"\]')
+        self.assertRegex(self.js, r"contracts: vContracts")
 
 
 if __name__ == "__main__":

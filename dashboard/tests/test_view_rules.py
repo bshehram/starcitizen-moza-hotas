@@ -4,12 +4,20 @@ rows, `contracts`, `operator` and `bought`, and the leading contract (`rules.lea
 Each class names the requirement it holds: UP-R27 to R31 and R58, and UPDATES §10 item 7's states.
 Every title, id and place is invented; the titles are ones the real contract table classifies
 (a bounty is Combat, an inter-outpost delivery Cargo, an ATLS collection Mission). Rule `contracts`
-is committed switched off (`rules.TRACKER_ON` False) and its view is not in `plan.VIEWS`: a test
-that wants the rule patches the flag, and one that wants the view's name patches `VIEWS` too.
+was committed switched off (`rules.TRACKER_ON` False, its view not in `plan.VIEWS`) until stage TR2
+turned both on, in the commit that draws the view (ruling U70). The rule's own tests patch the flag
+and the view list as they need them, so they hold whatever is committed. The cases that hold what is
+committed (`TrackerAsCommittedTest`, the replays as committed in `SamplesTest` and `ViewOnTest`,
+and `TrackerInTheServiceTest`, an invented log read by the real service) patch neither, and go red
+when either of TR2's two lines in `scdash/` is put back.
 """
+import contextlib
 import hashlib
 import itertools
+import json
+import types
 import unittest
+from datetime import datetime, timezone
 from unittest import mock
 
 import scdash_testlib as lib
@@ -20,6 +28,7 @@ from scdash.names import LocationNames
 from scdash.refdata import RefData
 from scdash.state import ACCEPT_BURST_S, State
 from scdash.words import parse_time
+from test_service import Case as ServiceCase, Clock
 
 NAMES = LocationNames({
     "RR_ARC_L1": {"name": "ARC-L1 Station", "short": "ARC-L1", "kind": "station", "place": "arc-l1",
@@ -37,7 +46,8 @@ X = "e0000005-0000-4000-8000-00000000000f"          # a mission id the state nev
 GOLD = "f0000101-0000-4000-8000-000000000101"
 HYUN, GOLEM = "Gatac Hyun", "Drake Golem"           # a ship with no table job, and one whose job is mining
 MODEL = {"stale": False, "ship": {}}                # the stream's model with a ship part (the band draws MODE)
-WITH_TRACKER = rules.VIEWS + ("contracts",)
+WITH_TRACKER = rules.VIEWS if "contracts" in rules.VIEWS else rules.VIEWS + ("contracts",)
+WITHOUT_TRACKER = tuple(v for v in rules.VIEWS if v != "contracts")     # plan.VIEWS before stage TR2
 RUN_ONLY = P.normalize({"runs": [{"id": "r1", "name": "Run", "kind": "mining", "status": "in_progress",
                                   "targets": ["Agricium"]}]})[0]
 
@@ -98,9 +108,11 @@ class Play:
 
 
 def choose(st, pin=None, rig=None, readouts=None, plan=None, pick=None, tracker=True, views=True):
-    """rules.choose with the flag (and the view list) patched as asked."""
+    """rules.choose with the flag and the view list patched as asked: `views` False is the list as
+    it was before stage TR2, without `contracts`. Not for a case that holds what is committed: those
+    call rules.choose with nothing patched."""
     with mock.patch.object(rules, "TRACKER_ON", tracker), \
-            mock.patch.object(rules, "VIEWS", WITH_TRACKER if views else rules.VIEWS):
+            mock.patch.object(rules, "VIEWS", WITH_TRACKER if views else WITHOUT_TRACKER):
         return rules.choose(st, plan, pick, True, readouts, None, rig=rig, pin=pin)[0]
 
 
@@ -192,33 +204,51 @@ class TrackerRuleTest(unittest.TestCase):
 
 
 class TrackerAsCommittedTest(unittest.TestCase):
-    """UPDATES §10 item 7's last clause and UP-R58: every state that brings the tracker up with the
-    flag patched true never does as committed; the leading contract's view shows instead."""
+    """UPDATES §10 item 7's last clause and UP-R58, since stage TR2 turned the view on (ruling U70):
+    every state that brings the tracker up with the flag patched true does so as committed, with
+    nothing patched; with the flag patched off the leading contract's view shows instead. Each case
+    goes red when either of TR2's two lines in `scdash/` is put back (`TRACKER_ON` False, or
+    `contracts` out of `plan.VIEWS`). Until TR2 these held the opposite: never the tracker as
+    committed."""
 
     def test_the_flag_and_the_views(self):
-        self.assertIs(rules.TRACKER_ON, False)
-        self.assertNotIn("contracts", rules.VIEWS)
+        self.assertIs(rules.TRACKER_ON, True)
+        self.assertIn("contracts", rules.VIEWS)
         self.assertNotIn("crafting", rules.VIEWS)
-        self.assertNotIn("contracts", P.VIEWS)
+        self.assertIn("contracts", P.VIEWS)
         self.assertNotIn("crafting", P.VIEWS)
+        self.assertIs(rules.VIEWS, P.VIEWS, "the rules read the plan's own list")
 
     def test_each_tracker_state_as_committed(self):
-        states = {
-            "bounty and haul": (bounty_and_haul(), None, "cargo"),
-            "waiting pin": (bounty_and_haul(), X, "cargo"),
-            "haul's burst": (bounty_and_haul().objective(H, 10), None, "cargo"),
-            "third accepted": (bounty_and_haul().objective(B, 120).accept(H2, OTHER_HAUL, 300), None, "cargo"),
-            "worked one ended": (bounty_and_haul().accept(M, COLLECT, 10).objective(B, 120).end(B, 60), None, "mission"),
-            "haul without objectives": (bounty_and_haul().until(T0 + 7200), None, "cargo"),
-        }
-        for name, (p, pin, view) in states.items():
+        """Nothing patched: no `choose()` helper here, `rules.choose` itself."""
+        for name, (p, pin, _) in tracker_states().items():
+            with self.subTest(name):
+                out = rules.choose(p.st, None, None, True, pin=pin)[0]
+                self.assertEqual((out["rule"], out["name"], out["auto"]), ("contracts", "contracts", "contracts"))
+                self.assertEqual(out["why"], "%d contracts of different kinds are held, none pinned or worked since the last accept"
+                                 % len(p.st.current_contracts()))
+
+    def test_each_tracker_state_with_the_flag_patched(self):
+        """Not as committed: the same states with the flag patched. On, the tracker; off, with or
+        without `contracts` in the view list, the leading contract's view (kept from before TR2)."""
+        for name, (p, pin, view) in tracker_states().items():
             with self.subTest(name):
                 self.assertEqual(choose(p.st, pin, tracker=True)["rule"], "contracts", "the state brings it up when on")
                 for views in (True, False):
                     out = choose(p.st, pin, tracker=False, views=views)
                     self.assertEqual((out["rule"], out["name"]), ("contract", view))
-                out = rules.choose(p.st, None, None, True, pin=pin)[0]           # nothing patched at all
-                self.assertNotIn(out["name"], ("contracts", "crafting"))
+
+
+def tracker_states():
+    """Each state that brings the tracker up: name -> (play, pin, the leading contract's view)."""
+    return {
+        "bounty and haul": (bounty_and_haul(), None, "cargo"),
+        "waiting pin": (bounty_and_haul(), X, "cargo"),
+        "haul's burst": (bounty_and_haul().objective(H, 10), None, "cargo"),
+        "third accepted": (bounty_and_haul().objective(B, 120).accept(H2, OTHER_HAUL, 300), None, "cargo"),
+        "worked one ended": (bounty_and_haul().accept(M, COLLECT, 10).objective(B, 120).end(B, 60), None, "mission"),
+        "haul without objectives": (bounty_and_haul().until(T0 + 7200), None, "cargo"),
+    }
 
 
 # ---------------------------------------------------------------------------- §10 item 7
@@ -511,17 +541,19 @@ def reasons(st, f, tracker):
 
 def replay(path, tracker, kw):
     """[(offset, rule, view, context)] at every event of one sample, and the events that differ
-    from the old table: [(sample, offset, old, new, reasons)]."""
+    from the old table: [(sample, offset, old, new, reasons)]. `tracker` True or False patches
+    `rules.TRACKER_ON`; None patches nothing: the rules as committed."""
     events = pipeline.read_whole(path, timeline.load_names()).events
     st, seq, diff = State(timeline.load_names()), [], []
+    on = (rules.TRACKER_ON is True) if tracker is None else tracker
     for ev in events:
         st.apply(ev)
-        with mock.patch.object(rules, "TRACKER_ON", tracker):
+        with mock.patch.object(rules, "TRACKER_ON", tracker) if tracker is not None else contextlib.nullcontext():
             out, f = rules.choose(st, None, None, True, **kw)
             old = old_view(st, kw)
         seq.append((ev.offset, out["rule"], out["name"], out["context"]))
         if out["auto"] != old:
-            diff.append((path.name, ev.offset, old, out["auto"], reasons(st, f, tracker)))
+            diff.append((path.name, ev.offset, old, out["auto"], reasons(st, f, on)))
     return seq, diff
 
 
@@ -552,15 +584,223 @@ class SamplesTest(unittest.TestCase):
                 for tracker in (False, True):
                     self.assertEqual(replay(path, tracker, kw)[0], replay(path, tracker, kw)[0], (path.name, name, tracker))
 
-    def test_r58_no_replay_chooses_the_two_views_no_page_draws(self):
+    def test_r58_with_the_flag_off_no_replay_chooses_either_view(self):
+        """Not as committed (the flag patched off): kept from before stage TR2."""
         for path in sorted(lib.SAMPLES.glob("*.log")):
             for name, kw in VARIANTS:
                 seq = replay(path, False, kw)[0]
                 self.assertFalse([s for s in seq if s[2] in ("contracts", "crafting") or s[1] == "contracts"], (path.name, name))
+
+    def test_r58_no_replay_chooses_the_view_no_page_draws(self):
+        """As committed, nothing patched: since stage TR2 one view no page draws is left,
+        `crafting`; `contracts` is a view the user may pick by hand."""
+        for path in sorted(lib.SAMPLES.glob("*.log")):
+            for name, kw in VARIANTS:
+                seq = replay(path, None, kw)[0]
+                self.assertFalse([s for s in seq if s[2] == "crafting"], (path.name, name))
         st = bounty_and_haul().st
-        for view in ("contracts", "crafting"):
-            self.assertIsNone(rules.pick(st, None, view))
-            self.assertIsNone(board.pick(st, None, view, True, T0, user={}))
+        self.assertIsNone(rules.pick(st, None, "crafting"))
+        self.assertIsNone(board.pick(st, None, "crafting", True, T0, user={}))
+        self.assertEqual(rules.pick(st, None, "contracts"), {"view": "contracts", "context": key_of(B, H), "at": None})
+        rec = board.pick(st, None, "contracts", True, T0, user={})
+        self.assertEqual((rec["view"], rec["context"]), ("contracts", key_of(B, H)))
+        out = rules.choose(st, None, rec, True)[0]
+        self.assertEqual((out["name"], out["picked"]), ("contracts", True))
+
+
+# ---------------------------------------------------------------------------- the view on (stage TR2)
+
+class Recorded(Play):
+    """A `Play` that, after each event, chooses the view as committed (nothing patched) and with the
+    flag patched off: rows of (event time, as committed, flag off, facts)."""
+
+    def __init__(self, pin=None):
+        self.rows, self.pin = [], pin
+        super().__init__()
+
+    def ev(self, cls, dt=1.0, **kw):
+        super().ev(cls, dt, **kw)
+        now, f = rules.choose(self.st, None, None, True, pin=self.pin)
+        with mock.patch.object(rules, "TRACKER_ON", False):
+            off = rules.choose(self.st, None, None, True, pin=self.pin)[0]
+        self.rows.append((self.t, now, off, f))
+        return self
+
+
+def committed_and_off(path, kw):
+    """The same rows over one sample, event by event: (offset, as committed, flag off, facts)."""
+    events = pipeline.read_whole(path, timeline.load_names()).events
+    st, rows = State(timeline.load_names()), []
+    for ev in events:
+        st.apply(ev)
+        now, f = rules.choose(st, None, None, True, **kw)
+        with mock.patch.object(rules, "TRACKER_ON", False):
+            off = rules.choose(st, None, None, True, **kw)[0]
+        rows.append((ev.offset, now, off, f))
+    return rows
+
+
+class ViewOnTest(unittest.TestCase):
+    """UP-R27 and UP-R30 with the view on (stage TR2): the view chosen as committed differs from the
+    one chosen with the flag off only where two active contracts of different kinds are held, no pin
+    stands and none was worked since the newest accept; there it is the tracker. Any other
+    difference fails."""
+
+    def only_the_tracker(self, rows, where):
+        """Checks every row; returns where the tracker came up, in order."""
+        up = []
+        for at, now, off, f in rows:
+            if now == off:
+                continue
+            self.assertEqual((now["rule"], now["name"], now["auto"]), ("contracts", "contracts", "contracts"),
+                             (where, at, "a difference that is not the tracker", off["rule"], off["name"]))
+            self.assertGreaterEqual(len(f.active), 2, (where, at))
+            self.assertGreaterEqual(len({rules._contract_kind(c) for c in f.active}), 2, (where, at))
+            self.assertFalse(f.pin_stands, (where, at))
+            self.assertIsNone(f.worked, (where, at))
+            self.assertNotEqual(off["rule"], "contracts", (where, at))
+            up.append(at)
+        return up
+
+    def session(self, pin=None):
+        """A bounty, a haul, the haul's burst, the bounty worked, a third accepted, the worked one
+        ended (two hauls left), a collection accepted, an hour with nothing worked. `up`: the event
+        times where the tracker should stand."""
+        p, up = Recorded(pin), []
+        p.accept(B, BOUNTY).accept(H, HAUL, 300)
+        up.append(p.t)
+        p.objective(H, 10)                                  # the haul's burst: no work
+        up.append(p.t)
+        p.objective(B, ACCEPT_BURST_S)                      # the bounty worked: Combat
+        p.accept(H2, OTHER_HAUL, 300)                       # a third accepted: the tracker again
+        up.append(p.t)
+        p.end(B, 60)                                        # the two left are hauls: Cargo
+        p.accept(M, COLLECT, 10)                            # a haul and a collection
+        up.append(p.t)
+        p.until(p.t + 3600)
+        up.append(p.t)
+        return p, up
+
+    def test_an_invented_session_brings_it_up_exactly_where_its_state_holds(self):
+        p, up = self.session()
+        self.assertEqual(self.only_the_tracker(p.rows, "invented"), up)
+        self.assertEqual(self.only_the_tracker(self.session(pin=X)[0].rows, "waiting pin"), up)
+
+    def test_a_standing_pin_never_brings_it_up(self):
+        p, _ = self.session(pin=H)
+        self.assertEqual(self.only_the_tracker(p.rows, "pinned"), [])
+        self.assertTrue(all(now == off for _, now, off, _ in p.rows))
+
+    def test_every_sample_differs_only_where_the_tracker_stands(self):
+        """Counted when written (2026-12-07): no sample holds two active contracts at once, so no
+        sample event chooses `contracts` (the invented session above is where one does). A new
+        sample that brings the tracker up adds its events to this list on purpose."""
+        chosen = []
+        for path in sorted(lib.SAMPLES.glob("*.log")):
+            for name, kw in VARIANTS:
+                chosen += [(path.name, name, at) for at in self.only_the_tracker(committed_and_off(path, kw), (path.name, name))]
+        self.assertEqual(chosen, [])
+
+
+# ---------------------------------------------------------------------------- the view on, in the service
+
+class GameLog:
+    """An invented Game.log, built line by line in the game's own shapes (the notice shape the
+    parser tests use: test_review3.notice), one second apart unless told. Every name is invented."""
+
+    HEAD = ["[Notice] <Legacy login response> [CIG-net] User Login Success - Handle[Pilot_Example] - Time[4] [Team_GameServices][Login]",
+            '[CSessionManager::RequestFrontEnd] Started - RequestFrontEndReason="ProcessBootRequest"!',
+            "[CSessionManager::OnClientSpawned] Spawned!",
+            "[Notice] <Join PU> address[192.0.2.1] port[1] shard[pub_example_00000000_001] locationId[5] [Team_GameServices][GIM][Matchmaking]",
+            "[CSessionManager::ConnectCmd] Connect started!",
+            "[CSessionManager::OnClientSpawned] Spawned!"]
+
+    def __init__(self):
+        self.t = T0
+        self.data = b""
+        self.raw('<2026-11-30T16:00:00.000Z> BackupNameAttachment=" Build(1) 30 Nov 26 (08 00 00)"  -- used by backup system')
+        for body in self.HEAD:
+            self.line(body)
+
+    def raw(self, text):
+        self.data += (text + "\r\n").encode("utf-8")
+
+    def line(self, body, dt=1.0):
+        self.t += dt
+        stamp = datetime.fromtimestamp(int(self.t), timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+        self.raw("<%s.%03dZ> %s" % (stamp, int(round((self.t % 1) * 1000)) % 1000, body))
+        return self
+
+    def notice(self, text, mid, oid="", dt=1.0):
+        return self.line('[Notice] <SHUDEvent_OnNotification> Added notification "%s: " [1] to queue. New queue size: 1, '
+                         'MissionId: [%s], ObjectiveId: [%s] [Team_CoreGameplayFeatures][Missions][Comms]' % (text, mid, oid), dt)
+
+    def accept(self, mid, title, dt=1.0):
+        return self.notice("Contract Accepted:  " + title, mid, dt=dt)
+
+    def objective(self, mid, text, dt=1.0):
+        return self.notice("New Objective: " + text, mid, "obj_" + mid[:8], dt)
+
+    def take(self):
+        """The bytes added since the last take."""
+        out, self.data = self.data, b""
+        return out
+
+
+class TrackerInTheServiceTest(ServiceCase):
+    """UP-R58 with the view on (stage TR2), through the real service: an invented log is written to
+    a file, the service reads it as it does the game's (`start_reading`, then `tick`), and the
+    message it sends the page is read. Nothing is patched, so this goes red when either of TR2's two
+    lines in `scdash/` is put back: with `TRACKER_ON` False the board shows the newest contract's
+    view, and with `contracts` out of `plan.VIEWS` the rule shows Now and the hand-view route
+    refuses the name."""
+
+    def sent(self, svc, at):
+        """Read what the log holds now, with the service's clock at `at`; the board it sends."""
+        self.clock.t = at
+        self.drain(svc)
+        return json.loads(svc.hub.latest)["board"]
+
+    def test_a_bounty_and_a_haul_bring_the_view_up_and_the_bounty_s_objective_brings_combat(self):
+        log = GameLog()
+        log.accept(B, BOUNTY).accept(H, HAUL, 300)
+        newest_accept = log.t
+        self.inst.write_log(log.take())
+        self.clock = Clock(log.t + 1)
+        svc = self.make(running=True, clock=self.clock)
+        svc.start_reading()
+
+        b = self.sent(svc, log.t + 1)
+        self.assertEqual({k: b["view"][k] for k in ("name", "rule", "auto", "picked", "context")},
+                         {"name": "contracts", "rule": "contracts", "auto": "contracts", "picked": False,
+                          "context": key_of(B, H)}, "the view comes up by itself")
+        self.assertEqual(b["view"]["why"], "2 contracts of different kinds are held, none pinned or worked since the last accept")
+        self.assertIsNone(b["picks"]["pin"], "nothing pinned")
+        self.assertEqual(b["model"]["view"], "contracts", "the model sent is the tracker's")
+        self.assertEqual(sorted(r["id"] for r in b["model"]["held"]), sorted([B, H]))
+
+        log.objective(H, "Reach Example Outpost", 10)       # the haul's first objective, in its accept's burst
+        self.inst.write_log(log.take(), "ab")
+        b = self.sent(svc, log.t + 1)
+        self.assertEqual((b["view"]["name"], b["view"]["rule"]), ("contracts", "contracts"),
+                         "an objective in the accept's burst is not work")
+
+        log.objective(B, "Locate Example Target", ACCEPT_BURST_S + 1 - (log.t - newest_accept))
+        self.assertGreater(log.t - newest_accept, ACCEPT_BURST_S)
+        self.inst.write_log(log.take(), "ab")
+        b = self.sent(svc, log.t + 1)
+        self.assertEqual({k: b["view"][k] for k in ("name", "rule", "auto", "picked", "context")},
+                         {"name": "combat", "rule": "contract", "auto": "combat", "picked": False,
+                          "context": "contract:" + B}, "the bounty worked: Combat")
+        self.assertEqual(b["model"]["view"], "combat")
+
+        status, answer = svc._api_view(types.SimpleNamespace(json={"view": "contracts"}))
+        self.assertEqual((status, answer), (200, {"ok": True, "view": {"name": "contracts", "auto": "combat", "picked": True}}),
+                         "the hand-view route takes the view")
+        b = self.sent(svc, log.t + 2)
+        self.assertEqual((b["view"]["name"], b["view"]["auto"], b["view"]["picked"]), ("contracts", "combat", True))
+        status, _ = svc._api_view(types.SimpleNamespace(json={"view": "crafting"}))
+        self.assertEqual(status, 400, "the view no page draws yet is still refused")
 
 
 if __name__ == "__main__":

@@ -2038,7 +2038,7 @@ class Service:
         try:
             mission = body_fields(req.json, ("mission",))["mission"]
             if mission is not None and pickgroups.valid_key(mission) is None:
-                raise BadRequest("no such contract held: %s" % pickslib.error_name(mission))
+                raise BadRequest("no such contract held")       # no id in the words (review T453): the toast says it
         except BadRequest as e:
             return 400, {"error": SURROGATES.sub("", str(e))}
 
@@ -2050,7 +2050,7 @@ class Service:
                 self._change_user(("picks_pin", None))
                 return 200, {"ok": True}
             if not pickgroups.is_active(pickgroups.contract_of(state, mission)):
-                return 400, {"error": SURROGATES.sub("", "no such contract held: %s" % pickslib.error_name(mission))}
+                return 400, {"error": "no such contract held"}
             self._change_user(("picks_pin", pickgroups.pin_record(state, mission, now)))
             return 200, {"ok": True}
         return self._locked_change(do)

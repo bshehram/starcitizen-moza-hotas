@@ -60,8 +60,15 @@ of its own: the user plays alone.
   briefs (TR1, TR-D, TR2) are written and reviewed (`.claude/scbot/notes/UPD2/`); TR-D, the
   tracker's design, was drawn, reviewed and fixed (rulings U73 to U76), and the user chose it on
   2026-12-06 (`DECISIONS.md` VW-19, VW-20; §6.10): it is filed in `design/updates/tracker/`. No page
-  stage of this plan has begun. (When this plan was committed, on 2026-12-05, nothing was built and no
+  stage of this plan had begun then. (When this plan was committed, on 2026-12-05, nothing was built and no
   brief written.)
+- **2026-12-08:** phase 2 is on `main` whole: TR1, the tracker's model (`6d98497`, on
+  2026-12-06), and TR2, the page that draws it (the tracker, the pin, dismiss, the contract line
+  on every view, and the pin's row of the desk panel's "Picked"), which turned the view on:
+  `contracts` is in `plan.VIEWS` and `rules.TRACKER_ON` is true. By the lead's rulings TR2 also
+  carries model keys (T456's `obj_n`, `obj_of`, `progress` and the waiting pin's title; a held
+  row's `pinnable`) and the pin route's 400 words without the contract id (review T453): §9's
+  TR2 row lists its files.
 - **T277 is built** and this plan stands on it: P1 (the picks in the service, `428d3ef`), PC (the
   crafting table, `e6ccf96`), PR, P2, PG, P3, P4a and P4b (`5e2e79e`) are on `main`, with the design
   the user chose on 2026-12-05 and amended on 2026-12-06 (`DECISIONS.md` PG-10 to PG-12, then PG-13
@@ -72,8 +79,9 @@ of its own: the user plays alone.
 - **The reads are in.** What the first version called PENDING-1 to PENDING-3 is settled as far as
   the game's records go and written into §5.3 as data; PENDING-4 (each ship's stock fit) is settled
   by FW2d (§5.3.10). What is still open is in §14: none of it blocks a stage.
-- **Next:** phase 2 (§9): TR1, which is being built; TR2 once TR1 (with §6.10's three keys), T277's
-  P5 and the page stages queued before it are in; its design is chosen (§6.10).
+- **Next:** phase 3 (§9), combat; phase 2 is complete. CB1 (the service chain; it waits on TR1,
+  FW3b and FW2d-b, all on `main`) and CB-D (the design chain; it waits on TR-D's chosen design)
+  can run side by side; CB2 follows them (it also waits on TR2 and T277 P4, both on `main`).
 
 ## 3. The facts it rests on
 
@@ -1036,7 +1044,7 @@ byte for byte as it was). **P1's three routes are not touched**: `POST /api/pick
 | --- | --- | --- | --- |
 | `POST /api/picks/group` | `{"group": "contracts" or "goods" or "crafts", "items": [...]}` | sets that group's whole list and stamps `at`; for goods sets the group's `over` to the current plan key | `no such group: <name>`; `items must be a list of at most <n>`; `no such <thing>: <key>` (the key cut to 40 characters and scrubbed); `<key> is listed twice`; `no such tier for <key>: <word>`; 409 `the <table> table is missing: nothing to pick from` |
 | `POST /api/picks/group/show` | `{"group": "goods", "show": "picks" or "plan"}` | for the goods group what P1's `/api/picks/show` does for ores: `"picks"` sets the group's `over` to the current plan key, `"plan"` sets it to null | `no such group: <name>` (any group but goods); `show must be one of: picks, plan` |
-| `POST /api/picks/pin` | `{"mission": "<mission id>"}` or `{"mission": null}` | pins an active contract, or clears the pin; answers the existing 503 while the log is being caught up | `no such contract held: <id cut to 40>` |
+| `POST /api/picks/pin` | `{"mission": "<mission id>"}` or `{"mission": null}` | pins an active contract, or clears the pin; answers the existing 503 while the log is being caught up | `no such contract held` (no id: review T453) |
 | `POST /api/contracts/dismiss` | `{"mission": "<mission id>"}` | takes a carried contract (§6.5) out of the tracker until the log names it again | `no such carried contract` |
 
 Reading routes: `GET /api/catalog/contracts`, `GET /api/catalog/goods`, `GET /api/catalog/blueprints`
@@ -1114,7 +1122,7 @@ of views (the desk panel's "Show a view", after "Mission").
    {"id": "0f3a9c1e-0000-4000-8000-00000000c0de", "n": 1,
     "title": "Verified Bounty: Example Target With A Long Name at Example Mining Facility Tertiary Yard",
     "giver": "Bounty Hunters Guild", "kind_name": "Bounty", "view": "combat", "setting": "Ship",
-    "status": "active", "leads": true, "pinned": true, "can_pin": true,
+    "status": "active", "leads": true, "pinned": true, "pinnable": true, "can_pin": true,
     "accepted": {"text": "Accepted 4:30 PM", "ms": 1795738200000},
     "objective": {"text": "Neutralize Example Target", "count": "Objective 2 of 3"},
     "no_objective": null,
@@ -1144,9 +1152,12 @@ of views (the desk panel's "Show a view", after "Mission").
 
 - **`held`**: every active contract of the state, at most 8 rows (`more_held` counts the rest): the
   leading one first (the pinned one while its pin stands, §6.4), then the most recently touched.
-  `leads` marks it: the one rule `contract` would follow, always the first row. `can_pin` is false
-  only while the log is being caught up (`hints["caught_up"]`). The 8 is the most rows a frame
-  draws, not a promise that every frame draws 8: §6.6, "When the region is short".
+  `leads` marks it: the one rule `contract` would follow, always the first row. `pinnable` is false
+  for a contract held without a mission id (its id "title:<title>", which the pin route never
+  takes; decided with the route's own test, review T453 finding 5), and the page draws no Pin on
+  it; `can_pin` is false while the log is being caught up (`hints["caught_up"]`) and wherever
+  `pinnable` is. The 8 is the most rows a frame draws, not a promise that every frame draws 8:
+  §6.6, "When the region is short".
 - **`objective`, `progress`** come from the objectives the state keeps from the log's notices and
   pushes (§6.3), as today's contract block does. `progress.text` is null with no objective seen.
   With no open objective the row's `no_objective` says which is true: "No objective in the log yet"
@@ -1833,7 +1844,13 @@ are new. T277's own requirements (NP-R1 on) stand beside them.
 - **UP-R58.** Until stage TR2, `rules.TRACKER_ON` is False and `contracts` is not in `plan.VIEWS`;
   until AC3, `crafting` is not in `plan.VIEWS`. As committed by any earlier stage, no replay of any
   sample chooses either view and the hand-view route refuses both names. TR2 and AC3 each turn
-  theirs on in the commit that draws the view, with a browser test that the page draws it.
+  theirs on in the commit that draws the view, with a test that the view is chosen and drawn
+  (TR2: a service test on an invented log, `test_view_rules.TrackerInTheServiceTest`, and the
+  page's browser tests, by the lead's brief). In `scdash/` such a commit changes only the one name
+  in `plan.py` and, in `rules.py`, the constant and the docstrings that said the view was off,
+  apart from what a lead rules into it (TR2: T456's keys and `pinnable` in `views.py` and
+  `pickgroups.py`, and the pin route's 400 words without the contract id in `service.py`, review
+  T453).
 
 **The models (stages TR1, CB1, CG1a, CG1b, AC1, AC2a, AC2b)**
 
@@ -1935,7 +1952,7 @@ across chains is in the stage's row.
 | **Builder** | `dashboard/reference/build_reference.py`, the tables it writes, `tests/test_reference.py`, the reference folder's two docs | FW2a, FW2e, FW2b, FW2c, FW2c-b, FW2d, FW2d-b |
 | **Service** | everything under `dashboard/scdash/`, the tests of those modules, `STATE.md` | FW4, FW1, FW3, FW3b, FW5, FW6, TR1, CB1, CG1a, CG1b, AC1, AC2a, AC2b, RC1, RC2 |
 | **Design** | drafts under `dashboard/data/design/updates/`, then `dashboard/design/updates/` once chosen | TR-D, CB-D, CG-D, AC-D, each after the user's choice of the one before |
-| **Page** | `web/app.js`, `web/style.css`, `web/index.html`, `tests/test_page_browser.py`, `tests/test_page_static.py`; for TR2 and AC3 also the one name in `scdash/plan.py`, for TR2 the one constant in `scdash/rules.py`, and the tests that hold a view off as committed (`tests/test_wiring.py`, `tests/test_view_rules.py`): no service stage edits those lines | TR2, CB2, CG2, AC3 |
+| **Page** | `web/app.js`, `web/style.css`, `web/index.html`, `tests/test_page_browser.py`, `tests/test_page_static.py`; for TR2 and AC3 also the one name in `scdash/plan.py`, for TR2 the one constant in `scdash/rules.py` (and, by the lead's rulings in T453, that file's docstrings that said the view was off, the tracker's model keys in `scdash/views.py` and `scdash/pickgroups.py`, and the pin route's 400 words in `scdash/service.py`, all named in TR2's row), and the tests that hold a view off as committed (`tests/test_wiring.py`, `tests/test_view_rules.py`): no service stage edits those lines | TR2, CB2, CG2, AC3 |
 
 `STATE.md` is the service chain's, edited by each of its stages in turn for its own keys. DOC comes
 last, after all four.
@@ -1969,7 +1986,7 @@ chain for P5.
 | --- | --- | --- | --- | --- |
 | **TR1** | The tracker's model, `contract_row`, `leading_contract`, the brief on every contract block (§6), pay by §5.3.9's order | `scdash/views.py`, `scdash/board.py` (the new view's dispatch), `tests/test_views.py`, `tests/test_views_tracker.py` (new), `STATE.md`; for `own_people`: `scdash/refdata.py` (`site_facts` and `site_for` only) and `tests/test_catalogs.py` (`SiteFor` only) | FW2d-b; FW3, FW3b, FW5, FW6; FW2e on `main` | UP-R32 to R34, R57, R63, R54's wording; the sanitized samples' models, with this stage's new keys taken out, are those of the build before it (digests pinned from `main`), except at an event where the leading contract is not the most recently touched one |
 | **TR-D** | The design: the tracker in every state of §6.6, the contract block's new line, pay with and without "est.", the desk panel's "Picked" groups. A Designer; portrait 1080x1920 first, with the terminal's band on and off, then landscape | the design chain's folders | T277 D1's chosen design (it sets the table's and the cards' look) | a Reviewer's check against §6 and §7.22, and the user's choice from captures. **Done 2026-12-06:** drawn (T410), reviewed (T413), fixed (T421), chosen by the user (`DECISIONS.md` VW-19, VW-20), filed in `design/updates/tracker/` (§6.10). |
-| **TR2** | The page: the tracker, the pin, dismiss, the contract line on every view; of the desk panel's "Picked", the pin's row (the other groups come with their tables: CB2, CG2, AC3). **Turns the view on**: adds `contracts` to `plan.VIEWS` and sets `rules.TRACKER_ON` true, in the same commit | the page chain's files; `scdash/plan.py` (the one name), `scdash/rules.py` (the one constant), `tests/test_wiring.py` (the turned-on case) | TR1 with §6.10's three keys; TR-D (chosen, §6.10); T277 P5; the page stages queued before it | UP-R43, R58's last sentence; captures of each state beside the chosen design's (`design/updates/tracker/`), in the four frames |
+| **TR2** | The page: the tracker, the pin, dismiss, the contract line on every view; of the desk panel's "Picked", the pin's row (the other groups come with their tables: CB2, CG2, AC3). **Turns the view on**: adds `contracts` to `plan.VIEWS` and sets `rules.TRACKER_ON` true, in the same commit | the page chain's files; `scdash/plan.py` (the one name), `scdash/rules.py` (the one constant and the docstrings that said the view was off), `tests/test_wiring.py` (the turned-on case, and the pin route's 400 words); by the lead's rulings (T453): `scdash/views.py` and `scdash/pickgroups.py` (the keys `obj_n`, `obj_of`, `progress` and the waiting pin's title, T456; a held row's `pinnable`, review finding 5) and `scdash/service.py` (the pin route's 400 words, without the contract id: review T453), with `tests/test_views_tracker.py`, `tests/test_pickgroups.py`, `tests/views_baseline.py` and `STATE.md` | TR1 with §6.10's three keys; TR-D (chosen, §6.10); T277 P5; the page stages queued before it | UP-R43, R58's last sentence; captures of each state beside the chosen design's (`design/updates/tracker/`), in the four frames |
 
 **Phase 3: combat.**
 

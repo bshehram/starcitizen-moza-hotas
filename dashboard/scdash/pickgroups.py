@@ -24,6 +24,7 @@ come with stage FW3, the blueprint ones with AC1; until then those two groups ju
 missing table judges nothing: the stored group is kept, not rewritten and not shown, and its route
 answers 409. dashboard/STATE.md, "`picks`", describes the payload keys and the routes.
 """
+from . import ledger as ledgerlib
 from .names import norm
 from .picks import OVER_RE, error_name
 from .plan import current_run
@@ -303,6 +304,17 @@ def is_active(c):
     return isinstance(c, dict) and c.get("status") == "active" and c.get("ended") is None
 
 
+def carried_title(hints, state, mid):
+    """The title of the ledger's carried row of mission `mid` (the service's `hints["ledger"]`, the
+    hint `views.contracts_view` draws its carried rows from, through `ledger.carried_now`), or None
+    with no ledger, no such row or no title. A contract title only, never the row's internal name;
+    board.build scrubs it with the rest of the payload, as it does the carried rows' titles."""
+    for r in ledgerlib.carried_now(hints.get("ledger"), state):
+        if r.get("id") == mid:
+            return _text(r.get("title"))
+    return None
+
+
 def pin_block(ctx, pin, hints):
     """The payload's `pin` (§5.5, §6.4; rulings U13): null with nothing pinned. `waiting` and
     `dropped` are both false until the log is caught up (`hints["caught_up"]` true), and while
@@ -311,13 +323,15 @@ def pin_block(ctx, pin, hints):
     state, both false; held as ended (any status but active or none, or an end time), dropped;
     its id in `hints["carried_ids"]` and not active, waiting; else (neither held nor carried),
     dropped. Judged by the state, not by times, so a pin on a contract that ends in the same
-    second as the pin is dropped."""
+    second as the pin is dropped. `title`: the state's title of the contract while the state holds
+    it; else (stage TR2, a waiting pin above all) the title of the ledger's carried row of that
+    mission (`carried_title`); null when neither knows one."""
     if not isinstance(pin, dict) or valid_key(pin.get("mission")) is None:
         return None
     mid = pin["mission"]
     c = contract_of(ctx.state, mid)
     at = parse_time(pin.get("at"))
-    out = {"mission": mid, "title": _text(c.get("title")) if c else None,
+    out = {"mission": mid, "title": _text(c.get("title")) if c else carried_title(hints, ctx.state, mid),
            "text": "Pinned %s" % ctx.when(at) if at is not None else None, "waiting": False, "dropped": False}
     if hints.get("caught_up") is not True:
         return out

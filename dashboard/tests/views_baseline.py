@@ -32,12 +32,14 @@ feeds.
 
 How it lives on:
 
-- `views_baseline.json` was written by `--write` on the commit its `_meta.commit` names, before
-  stage TR1 changed anything (`_meta.scdash_clean` says the tree's `scdash/` was that commit's). To
-  write it from another commit's code: `git archive <commit> dashboard | tar -x -C <scratch>`, copy
-  this script into `<scratch>/dashboard/tests/`, run it there with `--write --commit <hash>`, and copy
-  the file back (how the file on record was made, from `fb13df4`). The digests do not depend on the
-  folder: the script reads only the tracked tables, the samples and the code beside it.
+- `views_baseline.json` was first written by `--write` at stage TR1, from the code before TR1
+  changed anything, and is written again by a stage that changes a tracked table or a sample (the
+  last bullet). Its `_meta.commit` names the commit whose code wrote it, and `_meta.scdash_clean`
+  says whether the tree's `scdash/` was that commit's. To write it from another commit's code:
+  `git archive <commit> dashboard | tar -x -C <scratch>`, copy this script into
+  `<scratch>/dashboard/tests/`, run it there with `--write --commit <hash>`, and copy the file
+  back. The digests do not depend on the folder: the script reads only the tracked tables, the
+  samples and the code beside it.
   The test `SamplesKeepTheirModels` (`tests/test_views_tracker.py`) runs `digests()` and compares.
   `python dashboard/tests/views_baseline.py` on that commit prints the same digests (the Reviewer's
   check), with this script copied in as above.
@@ -82,11 +84,13 @@ TZ = timezone(timedelta(hours=-8), "PST")
 
 # Stage TR1's new keys of a contract block (UPDATES §6.8, rulings U64, U65).
 TR1_BLOCK_KEYS = ("n", "of", "pinned", "leads", "time", "payout", "brief", "line", "est_from")
+# Stage TR2's new keys of a contract block (T456: the numbers of `count`, and the row's `progress`).
+TR2_BLOCK_KEYS = ("obj_n", "obj_of", "progress")
 # The keys taken out before hashing: {view: [path, ...]}, a path being the keys from the model's
 # top, joined by dots. A key a path names is taken out where it exists; a missing one, or a path
 # through a null, is passed over. A later model stage adds its own new keys here.
 STRIP_TABLE = {
-    view: ["contract." + k for k in TR1_BLOCK_KEYS]
+    view: ["contract." + k for k in TR1_BLOCK_KEYS + TR2_BLOCK_KEYS]
     for view in ("now", "mining", "salvage", "combat", "cargo", "mission")
 }
 
