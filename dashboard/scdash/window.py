@@ -42,10 +42,12 @@ and a process whose id, creation time or name no longer match the record is left
 
 Stage 4b-C (the terminal's window key, dashboard/STATE.md "The terminal"): a launch can carry a
 one-time ticket in the address's fragment (`open_window(ticket=)`), and a close that is due waits
-while the terminal is in use (`GameWindow(hold=)`).
+while the terminal is in use (`GameWindow(hold=)`), but for the RSI Launcher's (T447, below).
 
 Stage L1 (design/modes/MODES.md §3): with `window.close_with_launcher`, the window the service
 opened is also asked to close, once, when the RSI Launcher exits (`GameWindow.launcher_seen`).
+Since T447 (the user's decision of 2026-12-07) that close is made with the terminal in use too: a
+conversation there can be picked up again with /resume.
 
 Stage LW (design/modes/MODES.md §3b): with `window.close_launcher_after_quit`, after a game quit the
 service read live in the log, the RSI Launcher's main window is asked to close, once, when it is the
@@ -922,6 +924,7 @@ class GameWindow:
     terminal's `busy()`, which returns at once). A close that is due while `hold()` says yes is not
     made: it is looked at again HOLD_SECONDS later, with one note when the hold begins, and made on
     the first look that finds the terminal free. A `hold()` that raises counts as yes, logged once.
+    The close the RSI Launcher's exit makes is the exception (T447, below).
     The service passes the three to the constructor, made after the terminal (`Service.__init__`).
 
     T059: `orientation`, a function that gives the page's Layout setting (`page.orientation`) as
@@ -940,11 +943,14 @@ class GameWindow:
     own: the game not running, the close is due now (in place of a close set for the game's exit,
     whatever `close_after_game_minutes` says, 0 included); the game running, nothing, and the game's
     exit sets the close at once (`_l_close`), unless the game comes back first; an opener still
-    deciding sets it when it is done. The hold applies to it as to any close. The launcher seen
-    running again undoes the exit: a close waiting for the game's exit, or one a hold still keeps,
-    is dropped, and the game's own rule applies again. No window of its own: nothing, now or later (a window
-    opened afterwards stays). Seam: `launcher_windows` (the visible windows of some processes, for
-    the line LAUNCHER_BARE_SECONDS gives)."""
+    deciding sets it when it is done. No hold applies to it (T447, the user's decision of
+    2026-12-07, "Close with the launcher"; until then it was held as any close, the design's choice
+    in DECISIONS TL-9): it is made with the terminal in use too, its line then ending ", with the
+    terminal in use" (`_in_use_now`), and it takes the place of a game's close a hold keeps. The
+    launcher seen running again undoes the exit: a close waiting for the game's exit, or one its
+    exit set and not yet made, is dropped, and the game's own rule applies again. No window of its
+    own: nothing, now or later (a window opened afterwards stays). Seam: `launcher_windows` (the
+    visible windows of some processes, for the line LAUNCHER_BARE_SECONDS gives)."""
 
     CLOSE_CHECK_SECONDS = 15.0             # after a close: looks end this long after it, the browser left alone
     CLOSE_LOOK_SECONDS = 1.0               # T215: after a close, a look this often until the window has gone
@@ -1079,14 +1085,16 @@ class GameWindow:
             with self._lk:
                 rec = dict(self._own) if self._own else None
             if rec:
+                if why == "launcher":                  # T447: the launcher's close is not held, its line says
+                    self._close(rec, why, in_use=self._in_use_now())
+                    return
                 if self.hold is not None and self._in_use():   # stage 4b-C: not under a conversation
                     with self._lk:
                         if not self._game and self._close_due is None:
                             self._close_due = self._held_due = mono + self.HOLD_SECONDS
                             self._close_due_wall = time.time() + self.HOLD_SECONDS
                             if not held:
-                                self._note("%s, but the terminal is in use: the window stays open"
-                                           % ("the RSI Launcher has exited" if why == "launcher" else "the game has exited"))
+                                self._note("the game has exited, but the terminal is in use: the window stays open")
                                 self._event("window close held")
                     return
                 self._close(rec, why)
@@ -1101,6 +1109,23 @@ class GameWindow:
                 self._hold_fault_said = True
                 self.log.exception("window: the terminal's busy check failed: the window is kept open")
             return True
+
+    def _in_use_now(self):
+        """T447: whether the terminal is in use, for the line of the close the RSI Launcher's exit
+        makes, which no busy terminal holds (the user's decision of 2026-12-07: a conversation there
+        can be picked up again with /resume). False with no `hold`; a `hold()` that raises is not
+        known, False here too (the line then says nothing of the terminal), logged once as
+        `_in_use` logs it. Only yes or no reaches the line: never what was typed."""
+        if self.hold is None:
+            return False
+        try:
+            return bool(self.hold())
+        except Exception:                              # noqa: BLE001 - the close goes ahead whatever it says
+            if not self._hold_fault_said:
+                self._hold_fault_said = True
+                self.log.exception("window: the terminal's busy check failed: the window closes with the RSI "
+                                   "Launcher all the same")
+            return False
 
     def next_due(self):
         """(mono) the next moment `tick()` has something to do, or None."""
@@ -1287,7 +1312,9 @@ class GameWindow:
                 self._schedule_close(from_opener=True)
                 self._l_close = False                  # stage L1: used by that close, or nothing to close
 
-    def _close(self, rec, why="game"):
+    def _close(self, rec, why="game", in_use=False):
+        """WM_CLOSE to the window it opened (`why`: "game" or "launcher"). `in_use` (T447, the
+        launcher's close alone): the terminal was in use, and the line says so."""
         table = winutil.process_table()
         if _same_process(rec, table) is None:
             with self._lk:
@@ -1307,8 +1334,8 @@ class GameWindow:
             self._check_rec = dict(rec, asked=asked, until=asked + self.CLOSE_CHECK_SECONDS, posted=n)
             self._note("asked the window it opened (%s, pid %d) to close: WM_CLOSE to %d window%s, %s"
                        % (rec["label"], rec["pid"], n, "" if n == 1 else "s",
-                          "after the RSI Launcher exited" if why == "launcher"
-                          else "%g min after the game exited" % self.close_after))
+                          ("after the RSI Launcher exited" + (", with the terminal in use" if in_use else ""))
+                          if why == "launcher" else "%g min after the game exited" % self.close_after))
             self._event("window close asked", {"why": "launcher" if why == "launcher" else "game", "windows": n})
 
     # -------------------------------------------------------------- stage L1: the RSI Launcher
@@ -1379,7 +1406,8 @@ class GameWindow:
     def _launcher_back(self):
         """Under the lock: the launcher running again after an exit was taken. That exit is undone
         (decision 2, and review T170's F1): a close still waiting for the game's exit (`_l_close`),
-        or one its exit set that a busy terminal still holds, is dropped, with one note; the
+        or one its exit set that `tick()` has not made yet (a busy terminal held it until T447), is
+        dropped, with one note; the
         window then follows the game's own rule again (the delay after its exit, when it has
         exited)."""
         if self._l_close:

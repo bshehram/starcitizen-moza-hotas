@@ -671,6 +671,33 @@ class HeldWithTheGame(GameCase):
         self.assertTrue(h.wait_until(lambda: not self.win(svc)["held"], 5))
         self.assertIn("asked the window it opened", self.log())
 
+    def test_with_the_launcher_running_the_games_close_is_still_held(self):
+        """T447's scope (the user's decision of 2026-12-07 drops the hold for the close the RSI
+        Launcher's exit makes, and for no other): close_with_launcher on and the launcher running,
+        the close set for the game's exit waits while the terminal is in use and is made once it is
+        free, its line without the terminal. This passes before T447 too: it guards against dropping
+        the hold for every close."""
+        svc, probe = self.service(close=0.02, terminal=True, launcher=(4242,))
+        svc.gamewin.HOLD_SECONDS = 0.5
+        busy = [True]
+        svc.gamewin.hold = lambda: busy[0]
+        probe.on = True
+        proc = self.owned(svc)
+        probe.on = False
+        self.assertTrue(h.wait_until(lambda: self.win(svc)["held"], 15), self.win(svc))
+        time.sleep(2.5)                                                 # several looks, each held
+        self.assertFalse(self.fake.has(proc, "closed"), "no WM_CLOSE while the terminal is in use")
+        self.assertTrue(self.win(svc)["held"])
+        self.assertTrue(self.win(svc)["launcher"]["running"])
+        self.assertEqual(self.log().count("the game has exited, but the terminal is in use: the window stays open"), 1)
+        busy[0] = False
+        self.fake.wait(proc, "closed", 10)
+        self.assertTrue(h.wait_until(lambda: not self.win(svc)["held"], 5))
+        log = self.log()
+        self.assertIn("to close: WM_CLOSE to 1 window, 0.02 min after the game exited", log)
+        self.assertNotIn("with the terminal in use", log)
+        self.assertNotIn(LAUNCHER_EXITED, log)
+
 
 # ---------------------------------------------------------------------------- stage L1: the RSI Launcher
 
@@ -796,6 +823,24 @@ class WithTheLauncher(GameCase):
         log = self.log()
         self.assertEqual(log.count(LAUNCHER_EXITED), 2, log)
         self.assertEqual(log.count("asked the window it opened"), 2, log)
+
+    def test_9_its_exit_closes_the_window_with_the_terminal_in_use(self):
+        """T447 (the user's decision of 2026-12-07, "Close with the launcher"; T446 [seen]: at 6:21:22 PM
+        that day the launcher exited and the busy terminal kept the window open): the terminal on and
+        in use does not keep the window when the launcher exits, and the close's line says it was in use."""
+        svc, probe = self.service(close=5.0, launcher=(4242,), terminal=True)
+        svc.gamewin.hold = lambda: True                           # the terminal in use throughout
+        probe.on = True
+        proc = self.owned(svc)
+        probe.on = False                                          # the game exits: its close is 5 min away
+        self.assertTrue(h.wait_until(lambda: self.win(svc)["close_due"], 10), self.win(svc))
+        probe.launcher = ()                                       # the launcher has exited
+        self.fake.wait(proc, "closed", 15)
+        self.fake.wait(proc, "exited", 10)
+        log = self.log()
+        self.assertIn("to close: WM_CLOSE to 1 window, after the RSI Launcher exited, with the terminal in use", log)
+        self.assertNotIn("the window stays open", log)
+        self.assertFalse(self.win(svc)["held"])
 
 
 @unittest.skipUnless(winutil.IS_WINDOWS, "Windows")
@@ -1449,7 +1494,7 @@ def launcher_window(mono, own=True, opens=False, **win):
     if own:
         gw._own = dict(REC)
     asked = []
-    gw._close = lambda rec, why="game": asked.append((rec["pid"], why))
+    gw._close = lambda rec, why="game", in_use=False: asked.append((rec["pid"], why))
     return asked, gw
 
 
@@ -1582,30 +1627,25 @@ class LauncherExit(unittest.TestCase):
             self.assertFalse([x for x in notes(gw) if "running again" in x], (game, opener.__name__))
             self.assertEqual((asked, gw.next_due()), ([], None), (game, opener.__name__))
 
-    def test_5_a_busy_terminal_holds_the_close_until_it_is_free(self):
+    def test_5_a_busy_terminal_does_not_hold_the_close(self):
+        """T447 (the user's decision of 2026-12-07, "Close with the launcher"; until then the exit's
+        close waited, like any close, while the terminal was in use): the window is asked to close on
+        the turn that takes the exit, the terminal in use or not, and nothing is held."""
         asked, gw = launcher_window(self.mono)
-        busy = [True]
-        gw.hold = lambda: busy[0]
+        gw.hold = lambda: True
         gw.launcher_seen((11,))
         self.gone(gw)
         gw.tick()
-        self.assertEqual(asked, [])
-        self.assertTrue(gw.status()["held"])
-        self.assertIn("the RSI Launcher has exited, but the terminal is in use: the window stays open", notes(gw)[-1])
-        self.mono.t += gw.HOLD_SECONDS
-        gw.tick()
-        self.assertEqual(asked, [])
-        self.assertEqual(sum("the terminal is in use" in x for x in notes(gw)), 1, "one note for the hold")
-        busy[0] = False
-        self.mono.t += gw.HOLD_SECONDS
-        gw.tick()
         self.assertEqual(asked, [(REC["pid"], "launcher")])
         self.assertFalse(gw.status()["held"])
+        self.assertEqual(gw.next_due(), None)
+        self.assertEqual([x for x in notes(gw) if "the terminal is in use" in x], [], "no hold, no note of one")
 
-    def test_5b_the_launcher_back_drops_a_close_the_hold_keeps(self):
-        """Review T170 F1 (its probe P1): the exit's close, held by a busy terminal, is dropped when
-        the launcher runs again, as the wait for the game's exit is (decision 2); the game's own
-        close, from when the game exited, comes back."""
+    def test_5b_the_launcher_back_drops_its_exits_close_and_the_games_own_close_keeps_the_hold(self):
+        """Review T170 F1 (its probe P1): the exit's close, not made yet, is dropped when the launcher
+        runs again, as the wait for the game's exit is (decision 2); the game's own close, from when
+        the game exited, comes back, and a busy terminal holds it as before (T447 drops the hold for
+        the launcher's close alone): made on the first look that finds the terminal free."""
         asked, gw = launcher_window(self.mono)
         busy = [True]
         gw.hold = lambda: busy[0]
@@ -1613,20 +1653,21 @@ class LauncherExit(unittest.TestCase):
         gw.game_started()
         gw.game_ended()
         gone_at = self.mono.t
-        self.gone(gw)
-        gw.tick()
-        self.assertEqual(asked, [])
-        self.assertTrue(gw.status()["held"])
-        gw.launcher_seen((12,))                                   # the launcher is back (reopened, or an update)
+        self.gone(gw)                                             # the exit is taken: its close is due now ...
+        gw.launcher_seen((12,))                                   # ... and the launcher is back before the turn
         self.assertIn("the RSI Launcher is running again: the close its exit set is dropped",
                       [x for x in notes(gw) if "running again" in x][-1])
-        self.assertFalse(gw.status()["held"])
         self.assertEqual(gw.next_due(), gone_at + 60.0, "the game's own close, from the game's exit")
-        busy[0] = False
         self.mono.t = gone_at + 59
         gw.tick()
-        self.assertEqual(asked, [], "not at the hold's end: the launcher's close is gone")
+        self.assertEqual(asked, [], "the launcher's close is gone")
         self.mono.t = gone_at + 60
+        gw.tick()
+        self.assertEqual(asked, [], "the game's close, held while the terminal is in use")
+        self.assertTrue(gw.status()["held"])
+        self.assertIn("the game has exited, but the terminal is in use: the window stays open", notes(gw)[-1])
+        busy[0] = False
+        self.mono.t += gw.HOLD_SECONDS
         gw.tick()
         self.assertEqual(asked, [(REC["pid"], "game")])
 
@@ -1804,6 +1845,119 @@ class LauncherExit(unittest.TestCase):
         self.assertEqual(asked, [(REC["pid"], "launcher")])
 
 
+@unittest.skipUnless(winutil.IS_WINDOWS, "Windows")
+class LauncherInUse(unittest.TestCase):
+    """T447 (the user's decision of 2026-12-07, "Close with the launcher": a conversation in the
+    terminal can be picked up again with /resume). The finding, T446 [seen]: at 6:21:22 PM that day
+    the launcher exited with the terminal in use, and the close was held. Now the close the RSI
+    Launcher's exit makes is not held, and its line says when the terminal was in use; the close set
+    for the game's exit, the launcher still running, is held as before. `GameWindow` alone, its own
+    `_close` and its line; the process table and WM_CLOSE are the test's, nothing reaches Windows."""
+
+    IN_USE = ("window: asked the window it opened (Edge, pid %d) to close: WM_CLOSE to 1 window, after the RSI "
+              "Launcher exited, with the terminal in use" % REC["pid"])
+    FREE = ("window: asked the window it opened (Edge, pid %d) to close: WM_CLOSE to 1 window, after the RSI "
+            "Launcher exited" % REC["pid"])
+
+    def setUp(self):
+        self.mono = Mono()
+        self.gw = game_window(self.mono, with_game="off", close_with_launcher=True)
+        self.gw.launcher_windows = lambda pids: 1
+        self.gw.browser_windows = lambda pids: 1              # the looks after a close: the window still shown
+        self.gw._own = dict(REC)
+        self.busy = [True]
+        self.gw.hold = lambda: self.busy[0]
+        for p in (mock.patch.object(winutil, "process_table", return_value=[(REC["pid"], "msedge.exe", 50.0)]),
+                  mock.patch.object(winutil, "close_windows", return_value=1)):
+            m = p.start()
+            self.addCleanup(p.stop)
+        self.close = m
+        self.gw.launcher_seen((11,))
+
+    def gone(self, looks=2, step=10.0):
+        for _ in range(looks):
+            self.mono.t += step
+            self.gw.launcher_seen(())
+
+    def asked(self):
+        return [x for x in notes(self.gw) if x.startswith("window: asked the window it opened")]
+
+    def held(self):
+        return [x for x in notes(self.gw) if "the window stays open" in x]
+
+    def hold_the_games_close(self):
+        """The game comes and goes with the launcher running: its close (1 min) is due, then looked
+        at three times more, HOLD_SECONDS apart, each held while the terminal is in use."""
+        self.gw.game_started()
+        self.gw.game_ended()
+        for _ in range(4):
+            self.mono.t = self.gw.next_due()
+            self.gw.tick()
+            self.gw.launcher_seen((11,))                      # the launcher still runs
+        self.assertEqual(self.close.call_count, 0)
+        self.assertTrue(self.gw.status()["held"])
+        self.assertEqual(self.held(),
+                         ["window: the game has exited, but the terminal is in use: the window stays open"])
+
+    def test_its_exit_closes_the_window_with_the_terminal_in_use_and_the_line_says_so(self):
+        for busy, line in ((True, self.IN_USE), (False, self.FREE)):
+            with self.subTest(busy=busy):
+                self.setUp()
+                self.busy[0] = busy
+                self.gone()
+                self.gw.tick()
+                self.assertEqual(self.close.call_count, 1, "asked on the turn that takes the exit")
+                self.assertEqual(self.asked(), [line])
+                self.assertEqual(self.held(), [])
+                self.assertFalse(self.gw.status()["held"])
+
+    def test_its_exit_while_the_game_runs_closes_at_the_games_exit_with_the_terminal_in_use(self):
+        self.gw.game_started()
+        self.gone()
+        self.mono.t += 300
+        self.gw.tick()
+        self.assertEqual(self.close.call_count, 0, "nothing while the game runs")
+        self.gw.game_ended()
+        self.gw.tick()
+        self.assertEqual(self.close.call_count, 1, "at once, with the terminal in use")
+        self.assertEqual(self.asked(), [self.IN_USE])
+        self.assertEqual(self.held(), [])
+
+    def test_a_close_held_for_the_games_exit_is_made_when_the_launcher_exits(self):
+        self.hold_the_games_close()
+        self.gone()
+        self.assertIn("is asked to close now, in place of the close set for the game's exit", notes(self.gw)[-1])
+        self.gw.tick()
+        self.assertEqual(self.close.call_count, 1, "made with the terminal still in use")
+        self.assertEqual(self.asked(), [self.IN_USE])
+        self.assertEqual(len(self.held()), 1, "the launcher's close is not held")
+        self.assertFalse(self.gw.status()["held"])
+
+    def test_the_games_close_with_the_launcher_running_is_held_and_made_once_the_terminal_is_free(self):
+        """The scope of T447: the close for the game's exit keeps the hold (this passes before T447
+        too: it guards against dropping the hold for every close)."""
+        self.hold_the_games_close()
+        self.busy[0] = False
+        self.mono.t = self.gw.next_due()
+        self.gw.tick()
+        self.assertEqual(self.close.call_count, 1, "made on the first look that finds the terminal free")
+        self.assertEqual(self.asked(), ["window: asked the window it opened (Edge, pid %d) to close: WM_CLOSE to 1 "
+                                        "window, 1 min after the game exited" % REC["pid"]])
+        self.assertTrue(self.gw.status()["launcher"]["running"])
+
+    def test_a_busy_check_that_raises_does_not_keep_the_window_and_is_logged_once(self):
+        def boom():
+            raise RuntimeError("the terminal cannot tell")
+        self.gw.hold = boom
+        self.gone()
+        self.gw.tick()
+        self.assertEqual(self.close.call_count, 1)
+        self.assertEqual(self.asked(), [self.FREE], "not known: the line says nothing of the terminal")
+        faults = [x for x in notes(self.gw) if "busy check failed" in x]
+        self.assertEqual(len(faults), 1)
+        self.assertNotIn("kept open", faults[0])
+
+
 class LauncherSettings(unittest.TestCase):
     """Stage L1's two settings, and the service's side of the look: one snapshot gives both."""
 
@@ -1956,7 +2110,8 @@ class LauncherTiming(unittest.TestCase):
         svc.gamewin.launcher_windows = lambda pids: 1
         svc.mono = Mono()
         exits = []                                                # (mono) each close of its window, after the launcher's exit
-        svc.gamewin._close = lambda rec, why="game": exits.append(svc.mono.t) if why == "launcher" else None
+        svc.gamewin._close = lambda rec, why="game", in_use=False: (exits.append(svc.mono.t) if why == "launcher"
+                                                                    else None)
         svc.start_reading()
         svc.gamewin._own = dict(REC)                              # a window of its own: the launcher's exit closes it
         l1_turns(svc, svc.mono.t + 60)                            # a minute with the launcher running

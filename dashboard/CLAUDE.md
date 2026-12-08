@@ -2812,13 +2812,17 @@ the process's creation), so a left-over file does not spoil ownership.
     end and its id go to a new process owning a window with the same handle value. Without a
     handle to the process, which would pin the id, it cannot be closed off entirely.
 - **Held while the terminal is in use** (stage 4b-C, BUILD-HISTORY §12 "The window must not close under a
-  conversation"): with the terminal on, the service gives `GameWindow` the terminal's `busy()` as
-  `hold`, through its constructor (the window is made after the terminal). A close that is due
-  while it says yes sends nothing, is looked at again `HOLD_SECONDS` (60 s) later, and writes one
-  note when the hold begins; the first look that finds it free closes the window with the usual
+  conversation"): the service gives `GameWindow` the terminal's `busy()` as `hold`, through its
+  constructor (the window is made after the terminal); since stage S4 in every live instance, the
+  terminal's switch on or off, and `busy()` says no while it is off (a replay has no `hold`). A
+  close that is due while it says yes sends nothing, is looked at again `HOLD_SECONDS` (60 s)
+  later, and writes one note when the hold begins (`the game has exited, but the terminal is in
+  use: the window stays open`); the first look that finds it free closes the window with the usual
   note. The game back drops the close. A `hold()` that raises holds (logged once). The hold is told
   by `_held_due`, the `_close_due` the hold set, so `game_started()` and `_schedule_close()` needed
-  no change. With the terminal off `hold` is None and `tick()` is as before. `status()` has `held`.
+  no change. `status()` has `held`. **Not the RSI Launcher's close** (T447, the user's decision of
+  Dec 7, DECISIONS TL-12): the close the launcher's exit makes is never held (below, "Closing with
+  the RSI Launcher").
 - **Closing with the RSI Launcher** (stage L1, 2026-12-02, [`design/modes/MODES.md`](design/modes/MODES.md)
   §3; the user's words: "SC Dashboard should exit when RSI Launcher exits only at that time"; Q3
   and Q4 decided that morning). Built (T168), reviewed (T170: "commit after three small fixes")
@@ -2869,12 +2873,17 @@ the process's creation), so a left-over file does not spoil ownership.
     running, nothing then, and the game's exit sets the close at once (`_l_close`, read by
     `_schedule_close`); an opener still deciding sets it when it is done, as for the game. The game
     back before the close drops it, as for any close. No window of its own (one `open` started, or
-    none): nothing, now or later. The hold applies (TL-9), its note naming the launcher, and the
-    close's note says "after the RSI Launcher exited". The same `WM_CLOSE` path as every close: no
-    new way of closing.
+    none): nothing, now or later. No hold applies (T447, the user's decision of Dec 7, DECISIONS
+    TL-12; until then TL-9's hold did, with a note naming the launcher): the close is made with the
+    terminal in use too, and in place of a close for the game's exit that a busy terminal holds.
+    The close's note says "after the RSI Launcher exited", and ", with the terminal in use" after it
+    when the terminal's `busy()` said yes at that turn (`_in_use_now`: yes or no only, never what
+    was typed; a `busy()` that raises is not known, so no clause, logged once). The same `WM_CLOSE`
+    path as every close: no new way of closing.
   - **The launcher running again undoes its exit** (the builder's choice where the design is
     silent, kept by the lead after review T170; `_launcher_back`): a close still waiting for the
-    game's exit is dropped, and so is one the exit set that a busy terminal still holds (T170, F1),
+    game's exit is dropped, and so is one the exit set that `tick()` has not made yet (T170, F1;
+    until T447 a busy terminal could hold that one for as long as it was in use),
     each with one note (`the RSI Launcher is running again: ...`); the window then follows the
     game's own rule again (the delay counted from the game's exit).
   - **A launcher that stays** (review T166, finding 8): whether all seven `RSI Launcher.exe`
@@ -3034,11 +3043,17 @@ display) and two `Opening` tests through the service (the setting changed in `co
 it runs gives a portrait window with "always" and one display; "side" is unchanged). Stage L1's:
 `WithTheLauncher` (through the service with the stand-in window and `LauncherProbe`, a probe that
 gives the launcher's ids per look: the exit closes the window once, the line and `status`; a window
-`open` started is never closed; each exit closes the window of its own then open, once),
+`open` started is never closed; each exit closes the window of its own then open, once; T447's
+`test_9`: closed with the terminal in use, the line saying so),
 `LauncherExit` (no process, `_close` recorded: one look without it, never seen, fast looks over a
-restart, the game running and its exit, the game back first, the launcher back (also during a
-hold), the hold, a pending close replaced, an opener deciding (also across the game's exit), the
-close's note, off and a replay, the line for a launcher with no window), `LauncherSettings`
+restart, the game running and its exit, the game back first, the launcher back (also before the
+turn, the game's own close then held), the terminal in use holding nothing (T447), a pending close
+replaced, an opener deciding (also across the game's exit), the close's note, off and a replay, the
+line for a launcher with no window), T447's `LauncherInUse` (no process, `GameWindow`'s own `_close`
+and its line: the launcher's close made with the terminal in use, the game running or not, in place
+of a game's close a hold keeps, a busy check that raises; the game's close still held with the
+launcher running) and `HeldWithTheGame`'s second test (through the service: the game's close held
+with the launcher running), `LauncherSettings`
 (the two settings, one snapshot for the game and the launcher, never a part of a name, for the game
 check's look and the look alone, the window count, the first look at the start, the service off or
 in a replay) and, since T191, `LauncherTiming` (through the service on a simulated clock at the

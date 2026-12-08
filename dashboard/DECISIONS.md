@@ -40,7 +40,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-8
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-6
 10. [Telemetry](#10-telemetry): TM-1 to TM-18
-11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-11
+11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-12
 12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-14
 13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): none open since Dec 2 (OP-1 to OP-5 answered, each in its group)
 14. [Link targets](#link-targets)
@@ -818,7 +818,7 @@ user does not want to change it; not to be asked again. *Who:* the user, Nov 30,
 **WN-5. The window follows the game.** It opens when the game starts, and a window the service
 opened closes a few minutes after the game exits. It opens by itself only on a side display,
 `window.with_game` = "side"; the code's own default is "off", since tests start stand-in games. A
-busy terminal holds it open (TL-9). *Who:* opening and closing with the game, Claude's defaults
+busy terminal holds it open (TL-9), but not once the RSI Launcher has exited (TL-12). *Who:* opening and closing with the game, Claude's defaults
 (they stood); "side", the user, Nov 28, about 2:15 PM (the recommendation); the code's default and
 the hold, Claude's design. *Turned down:* always, the main screen too; never by itself. *Source:*
 BUILD-HISTORY [§15][p15], [§6][p6].
@@ -1188,7 +1188,9 @@ approvals off; a job object ends all it started; nothing it shows is kept; its o
 **TL-9. Its region, and the window it holds open.** A column down the right in landscape (41 %, at
 most 780 px); a band across the bottom in portrait. **Replaced:** a band of 720 px (37.5 %), which
 the user found too large: now a quarter (T108, Nov 30), with a 300 px floor in short portrait frames
-(T142, Dec 1). The window is not closed after the game while the terminal is in use. *Who:* the user
+(T142, Dec 1). The window is not closed after the game while the terminal is in use. **Replaced**
+for the close the RSI Launcher's exit makes: that one is made with the terminal in use too (TL-12,
+Dec 7). *Who:* the user
 asked for 20 to 25 % (Nov 30); Claude chose a quarter and the 300 px floor; the column and the hold,
 Claude's design. *Source:* BUILD-HISTORY [§11][p11]; [`CLAUDE.md`][claude], "The arrangements".
 
@@ -1203,6 +1205,21 @@ Off; a switch that waits for a restart. *Source:* BUILD-HISTORY [§15][p15], [Wh
 
 **TL-11. A quieter start**: no working folder shown and no prompt suggestions (T110). *Who:* the
 user's ask, Nov 30. *Source:* [`CLAUDE.md`][claude], stage 4b-A; [the top of BUILD-HISTORY][ptop].
+
+**TL-12. The window closes with the RSI Launcher, the terminal in use or not** (T447). When the
+user quits the game and the RSI Launcher exits, the window the service opened is asked to close
+even while its Claude terminal is in use: a conversation there can be picked up again with
+`/resume`. Only that close loses the hold; the close set for the game's exit while the launcher
+stays open (`window.close_after_game_minutes`) is still held while the terminal is in use, as
+TL-9 has it. The close's log line then ends ", with the terminal in use" (yes or no only, never
+what was typed). **Replaced:** TL-9's hold on every close, Claude's design until then. *Why:* on
+Dec 7 at 6:21:22 PM the launcher exited while the terminal counted as in use (a key within the last
+30 minutes), and the window stayed open (T446, from `service.log` and the session recording
+**[seen]**). *Who:* the user, Dec 7 at before 6:28 PM: "Close with the launcher", asked by the lead with
+that finding; that the game's own close keeps the hold is the lead's reading of the answer. Stage
+L1's rule was already theirs (Dec 2: "SC Dashboard should exit when RSI Launcher exits only at
+that time"). *Source:* [`CLAUDE.md`][claude], "Closing with the RSI Launcher";
+[`design/modes/MODES.md`][modesd] §3.
 
 ## 12. Tests and the build process
 

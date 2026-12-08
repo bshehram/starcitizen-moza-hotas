@@ -326,7 +326,9 @@ the game [user]; task T216).
   pending game-exit close. With the game running (Q4, decided): nothing then; the game's exit
   then closes the window at once instead of after `close_after_game_minutes`. The game coming back
   before that keeps the window, as today. A busy terminal holds
-  it as it holds any close (TL-9). An opener still deciding: the close is set when it is done, as
+  it as it holds any close (TL-9; **replaced** on Dec 7 by the user's decision, DECISIONS TL-12,
+  built by T447: the launcher's close is made with the terminal in use too). An opener still
+  deciding: the close is set when it is done, as
   `_schedule_close(from_opener=True)` does. One log line (`window: the RSI Launcher has exited: ...`)
   and `status`'s `window.launcher` (`{"seen", "running", "exited"}`).
 

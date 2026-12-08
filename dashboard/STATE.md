@@ -2181,7 +2181,9 @@ close of the window the service opened with the game: a close that is due while 
 is not made, and is looked at again a minute later, with one note in the log when the hold begins
 ("the game has exited, but the terminal is in use: the window stays open") and `window.held` true
 in `status`; the first look that finds the terminal free closes the window as usual. The game
-coming back drops the close. A `busy()` that raises counts as yes (logged once).
+coming back drops the close. A `busy()` that raises counts as yes (logged once). The close the RSI
+Launcher's exit makes is not held (T447, DECISIONS TL-12): it is made with `busy()` saying yes too,
+and its line ends ", with the terminal in use"; `window.held` stays false for it.
 
 ### The private folder
 
