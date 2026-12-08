@@ -1,0 +1,73 @@
+{
+ "_doc": "The test price table: a fixed table every service instance the dashboard's tests start reads in place of the git-ignored data/reference/prices.json, through SCDASH_TEST_PRICES, which tests/test_service_helpers.py sets (T368). So a browser scene draws the same prices in every checkout (a worktree and a fresh clone have no prices.json). The shape is build_reference.py's; commodity, terminal and place names are the game's own, and every figure and date is invented. No pay.json sits beside it, so the instances have no pay table.",
+ "terminals": {
+  "1": {"terminal": "Admin - MIC-L2", "type": "commodity", "place": "mic-l2", "system": "Stanton", "where": "MIC-L2 Long Forest Station"},
+  "2": {"terminal": "TDD - Trade and Development Division - Area 18", "type": "commodity", "place": "area18", "system": "Stanton", "where": "Area 18"},
+  "3": {"terminal": "Admin - ARC-L4", "type": "commodity", "place": "arc-l4", "system": "Stanton", "where": "ARC-L4 Faint Glen Station"},
+  "4": {"terminal": "TDD - Trade and Development Division - Commons - New Babbage", "type": "commodity", "place": "new-babbage", "system": "Stanton", "where": "New Babbage"},
+  "5": {"terminal": "Admin - Checkmate", "type": "commodity", "place": "checkmate", "system": "Pyro", "where": "Checkmate Station"}
+ },
+ "commodities": {
+  "Laranite": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 28100, "date": "2026-11-24"},
+   {"terminal": 2, "place": "area18", "buy": null, "sell": 30700, "date": "2026-11-26"},
+   {"terminal": 5, "place": "checkmate", "buy": null, "sell": 33300, "date": "2026-11-20"}]},
+  "Titanium": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 8700, "date": "2026-11-24"},
+   {"terminal": 2, "place": "area18", "buy": 9900, "sell": 9100, "date": "2026-11-26"},
+   {"terminal": 4, "place": "new-babbage", "buy": null, "sell": 9300, "date": "2026-11-25"}]},
+  "Agricium": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 25400, "date": "2026-11-23"},
+   {"terminal": 3, "place": "arc-l4", "buy": null, "sell": 26600, "date": "2026-11-26"}]},
+  "Beryl": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 4100, "date": "2026-11-24"},
+   {"terminal": 2, "place": "area18", "buy": null, "sell": 4350, "date": "2026-11-26"}]},
+  "Gold": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 5800, "date": "2026-11-22"},
+   {"terminal": 4, "place": "new-babbage", "buy": null, "sell": 6200, "date": "2026-11-25"}]},
+  "Taranite": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 11300, "date": "2026-11-24"},
+   {"terminal": 2, "place": "area18", "buy": null, "sell": 11900, "date": "2026-11-26"}]},
+  "Quantainium": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 87500, "date": "2026-11-24"},
+   {"terminal": 5, "place": "checkmate", "buy": null, "sell": 91200, "date": "2026-11-21"}]},
+  "Hephaestanite": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 7600, "date": "2026-11-24"},
+   {"terminal": 3, "place": "arc-l4", "buy": null, "sell": 7900, "date": "2026-11-26"}]},
+  "Copper": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 610, "date": "2026-11-24"},
+   {"terminal": 4, "place": "new-babbage", "buy": 700, "sell": 640, "date": "2026-11-25"}]},
+  "Pressurized Ice": {"rows": [
+   {"terminal": 2, "place": "area18", "buy": null, "sell": 410, "date": "2026-11-26"}]},
+  "Tungsten": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 3900, "date": "2026-11-24"},
+   {"terminal": 2, "place": "area18", "buy": null, "sell": 4250, "date": "2026-11-26"}]},
+  "Hadanite": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 7800, "date": "2026-11-24"},
+   {"terminal": 2, "place": "area18", "buy": null, "sell": 8300, "date": "2026-11-26"}]},
+  "Bexalite": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 38200, "date": "2026-11-24"},
+   {"terminal": 2, "place": "area18", "buy": null, "sell": 40100, "date": "2026-11-26"}]},
+  "Corundum": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 2350, "date": "2026-11-24"},
+   {"terminal": 2, "place": "area18", "buy": null, "sell": 2500, "date": "2026-11-26"}]},
+  "Aluminum": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 1050, "date": "2026-11-24"},
+   {"terminal": 2, "place": "area18", "buy": null, "sell": 1120, "date": "2026-11-26"}]},
+  "Quartz": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 1420, "date": "2026-11-24"},
+   {"terminal": 2, "place": "area18", "buy": null, "sell": 1560, "date": "2026-11-26"}]},
+  "Iron": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 1080, "date": "2026-11-24"},
+   {"terminal": 2, "place": "area18", "buy": null, "sell": 1190, "date": "2026-11-26"}]},
+  "Borase": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 31600, "date": "2026-11-24"},
+   {"terminal": 2, "place": "area18", "buy": null, "sell": 33400, "date": "2026-11-26"}]},
+  "Recycled Material Composite": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": null, "sell": 7200, "date": "2026-11-24"},
+   {"terminal": 2, "place": "area18", "buy": null, "sell": 7500, "date": "2026-11-26"}]},
+  "Processed Food": {"rows": [
+   {"terminal": 1, "place": "mic-l2", "buy": 160, "sell": null, "date": "2026-11-24"},
+   {"terminal": 4, "place": "new-babbage", "buy": 150, "sell": 190, "date": "2026-11-25"}]}
+ }
+}

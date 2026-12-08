@@ -186,6 +186,15 @@ if contain_the_run() not in ("on", "off", "not Windows"):
 # `actions` argument of those two (ACTIONS.md §5.5, "Tests and replays").
 ACTIONS_ENV = "SCDASH_ACTIONS"
 ACTIONS_STANDIN = Path(__file__).resolve().parent / "actions_standin.py"
+
+# The price table of every instance `Instance.spawn` starts (T368): tests/prices_fixture.json, through
+# SCDASH_TEST_PRICES (refdata.PRICES_ENV), unless the caller's `env` names the variable itself. A service
+# reads prices from the checkout's git-ignored data/reference/prices.json, not from its own data folder, so
+# before this a browser scene drew this PC's prices in the main checkout and none in a worktree or a fresh
+# clone. Only spawned instances get it: tests in this process that build RefData() still read the
+# checkout's file (test_catalog's real-table tests want it).
+PRICES_ENV = "SCDASH_TEST_PRICES"
+TEST_PRICES = Path(__file__).resolve().parent / "prices_fixture.json"
 os.environ[ACTIONS_ENV] = "off"
 
 
@@ -418,15 +427,17 @@ class Instance:
         handle and can crash it with `crash()`. Waits until it answers. SCDASH_ACTIONS is `actions`
         (`off`, or the stand-in's path). `terminal` (stage 4b-B): the stand-in's mode, or (mode,
         code), given to the service as the terminal's lead through `terminal_host.py`; `env`: more
-        variables for the instance."""
+        variables for the instance (SCDASH_TEST_PRICES is the test price table, PRICES_ENV, unless `env`
+        names it)."""
         cmd = [sys.executable, str(SCRIPT), "run", "--background"] + [str(a) for a in self.args(process=process)]
         if terminal is not None:
             lead = [terminal] if isinstance(terminal, str) else [str(w) for w in terminal]
             cmd = [sys.executable, str(TERMINAL_HOST)] + lead + ["--"] + cmd[2:]
         kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if winutil.IS_WINDOWS else {}
+        child = dict(os.environ, **{ACTIONS_ENV: str(actions), PRICES_ENV: str(TEST_PRICES)})
+        child.update(env or {})
         proc = subprocess.Popen(cmd, cwd=str(REPO), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, env=dict(os.environ, **{ACTIONS_ENV: str(actions)},
-                                                                    **(env or {})), **kw)
+                                stderr=subprocess.DEVNULL, env=child, **kw)
         self.procs.append(proc)
         paths = service.Paths(self.data)
         ok = wait_until(lambda: proc.poll() is not None or service.instance_info(paths, self.port)["healthy"], 20)

@@ -509,6 +509,77 @@ class Scene:
                 raise AssertionError("could not remove %s" % self.inst.dir)
 
 
+class ScenePrices(unittest.TestCase):
+    """T368: a scene's service reads its prices from tests/prices_fixture.json, a tracked table of invented
+    figures, through SCDASH_TEST_PRICES, which test_service_helpers.Instance.spawn sets for every instance
+    it starts. Before, it read the checkout's git-ignored data/reference/prices.json (refdata.RefData takes
+    config.DATA_DIR, not the instance's data folder), so a class could pass in one checkout and fail in
+    another. No browser: the service's own model is read."""
+
+    def ref(self, env, **kw):
+        from scdash import refdata
+        with mock.patch.dict(os.environ, {k: v for k, v in os.environ.items() if k != refdata.PRICES_ENV}, clear=True):
+            if env is not None:
+                os.environ[refdata.PRICES_ENV] = env
+            return refdata.RefData(**kw)
+
+    def test_with_the_variable_unset_or_empty_the_checkouts_file_is_read_as_before(self):
+        from scdash import config, refdata
+        self.assertEqual(refdata.PRICES_ENV, H.PRICES_ENV)
+        for env in (None, ""):
+            self.assertEqual(self.ref(env).prices_path, config.DATA_DIR / "reference" / "prices.json", env)
+            self.assertEqual(self.ref(env).prices_path.with_name("pay.json"), config.DATA_DIR / "reference" / "pay.json")
+
+    def test_the_variable_names_the_file_and_an_argument_comes_first(self):
+        self.assertEqual(self.ref(str(H.TEST_PRICES)).prices_path, H.TEST_PRICES)
+        other = Path(tempfile.gettempdir()) / "scdash-no-such-prices.json"
+        self.assertEqual(self.ref(str(H.TEST_PRICES), prices=other).prices_path, other)
+        ref = self.ref(str(H.TEST_PRICES))
+        self.assertTrue(ref.prices_available())
+        self.assertEqual(ref.price("Laranite", "mic-l2")["sell"], 28100, "the fixture's own figure")
+
+    def selling(self, env=None):
+        """Selling's model from a scene's service at MIC-L2 (the hand pick sends it there)."""
+        from scdash import server, service
+        scene = Scene("run_a.log", until="2026-11-27T00:03:10.000Z", env=env)
+        self.addCleanup(scene.stop)
+        scene.start()
+        run = H.wait_until(lambda: service.read_json(service.Paths(scene.inst.data).run), 10)
+        st, _, raw = H.request(scene.port, "POST", "/api/view", {"Content-Type": "application/json",
+                               server.TOKEN_HEADER: run["token"], "Origin": scene.url.rstrip("/")}, {"view": "selling"})
+        self.assertEqual(st, 200, raw)
+        m = H.wait_until(lambda: (lambda s: s and s["board"]["model"].get("view") == "selling" and s["board"]["model"])(
+            H.state(scene.port)), 15)
+        self.assertTrue(m, "Selling was not drawn")
+        self.assertEqual((m["where"], m["rows_from"], m["prices_note"]), ("MIC-L2 Long Forest Station", "place", None))
+        return m
+
+    def test_a_scenes_service_draws_the_fixtures_prices(self):
+        with open(H.TEST_PRICES, encoding="utf-8") as f:
+            table = json.load(f)
+        here = sorted(((r["sell"], name) for name, c in table["commodities"].items() for r in c["rows"]
+                       if r["place"] == "mic-l2" and r["sell"]), reverse=True)
+        m = self.selling()
+        self.assertEqual([(x["what"], x["uex"]) for x in m["rows"]],
+                         [(name, "{:,}".format(sell)) for sell, name in here][:len(m["rows"])])
+        self.assertEqual(len(m["rows"]), min(8, len(here)), "this terminal's best-paying goods, from the fixture alone")
+
+    def test_a_callers_env_names_another_price_table(self):
+        """T368's review, finding F4: Instance.spawn sets SCDASH_TEST_PRICES to the fixture unless the
+        caller's `env` names the variable itself (as Scene(env=...) hands it on). A table of one invented
+        price at MIC-L2 is all the scene's Selling then lists."""
+        with open(H.TEST_PRICES, encoding="utf-8") as f:
+            terminal = json.load(f)["terminals"]["1"]
+        self.assertEqual(terminal["place"], "mic-l2")
+        folder = Path(tempfile.mkdtemp(prefix="scdash-prices-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        own = folder / "prices.json"
+        own.write_text(json.dumps({"terminals": {"1": terminal}, "commodities": {"Laranite": {"rows": [
+            {"terminal": 1, "place": "mic-l2", "buy": None, "sell": 99900, "date": "2026-11-24"}]}}}), encoding="utf-8")
+        m = self.selling(env={H.PRICES_ENV: str(own)})
+        self.assertEqual([(x["what"], x["uex"]) for x in m["rows"]], [("Laranite", "99,900")])
+
+
 # The script run in the page to find text under the floor: every element that holds text of its
 # own (and every ::before / ::after with content), drawn on the page, outside the terminal region
 # (whose type is sized for the keyboard, BUILD-HISTORY §11). The size is the one drawn: the computed size
@@ -6195,10 +6266,10 @@ class ScanReadingsInTheBrowser(unittest.TestCase):
 
 
 # Plan T277 stage P4a: Mining's picked ores as the design's cards (dashboard/design/picks/PICKS.md S1
-# and S4). Ore and place names are the game's own; every figure is invented. A service instance reads
-# prices.json from the checkout's dashboard/data/reference (refdata.RefData: config.DATA_DIR, not the
-# instance's data folder), so a scene cannot be given an invented price table; every message is
-# rewritten instead (SELLS), each card's `sell` from this table, so no real price ever reaches a check.
+# and S4). Ore and place names are the game's own; every figure is invented. A scene's service reads the
+# tracked test price table, tests/prices_fixture.json (T368: until then the checkout's git-ignored
+# prices.json, so a scene could not be given a table of its own); every message is still rewritten
+# (SELLS), each card's `sell` from this table, so the cards' checks rest on these figures alone.
 PICK_ORES = ["Laranite", "Titanium", "Agricium", "Beryl", "Gold", "Taranite"]   # Taranite is in ARC-L4's mix
 PICK_SELL = {name: {"price": price, "date": "Nov 26", "at": "Area 18"}
              for name, price in (("Laranite", "31,000"), ("Titanium", "9,400"), ("Agricium", "27,500"), ("Beryl", "4,250"),
@@ -6884,8 +6955,9 @@ PICKER_HOOK = r"""
   window.__tagN = 0;
 })();
 """
-# Invented prices for the table's Best price (NP-R33's other case uses none): a scene's service reads
-# no price table of its own (PICK_SELL's note), so the catalog's answer is rewritten on its way in.
+# Invented prices for the table's Best price (NP-R33's other case uses none): a scene's service reads the
+# test price table (tests/prices_fixture.json since T368; PICK_ORES's note), and the catalog's answer is
+# still rewritten on its way in, so the table's checks rest on these figures alone.
 PICKER_PRICES = {"Laranite": 31000, "Quartz": 1550, "Iron": 1200, "Beryl": 4300, "Titanium": 9400, "Agricium": 27100,
                  "Torite": 3100, "Hadanite": 8500, "Quantainium": 88000, "Taranite": 11800}
 PICKER_SELL = r"""
@@ -8830,9 +8902,9 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
 
 
 # Plan T277 stage P5: the other views' small blocks without a plan (dashboard/design/picks/PICKS.md S6).
-# A scene's service reads prices.json from the checkout's dashboard/data/reference, not from its own
-# folder (PICK_ORES's note), so every key that carries a price or a refinery bonus is written by the page
-# hook P5_HOOK with invented figures; what the service gives without a price table (the view picked by
+# A scene's service reads the test price table (tests/prices_fixture.json since T368; PICK_ORES's note),
+# and every key that carries a price or a refinery bonus is still written by the page
+# hook P5_HOOK with invented figures; what the service gives whatever the price table (the view picked by
 # hand, the picks posted, the place pick, Now's `picked`, Idle's "Picked" line) is the real service's.
 # The hook records each new key it writes that the real model did not send (`__p5miss`), and every test
 # fails on one: the hook can never stand in for a model that stopped sending a key. Keys it writes, per
@@ -8840,9 +8912,9 @@ class LeadsWhole(_StreamPage, unittest.TestCase):
 # Refinery `refine`, `refine_from`, `station`; Selling `rows`, `rows_from`, `prices_note`, `where`, `sold`;
 # Salvage `sell`; Cargo `trade`, `next`; Idle none; plus, for the order of giving way only, the blocks the
 # view drew before (`contract`, `controls`, `timer`, `keys`, `notes`, `lists`), which are not checked. The
-# scene has no price table, so its real `trade` and `sell` are null: the keys inside them (`trade.best`,
-# `sell.lines`) are checked without a browser against the real models made with an invented price table,
-# class SmallBlocksModelKeys (T435 FX-4).
+# keys inside `trade` and `sell` (`trade.best`, `sell.lines`) are checked without a browser against the
+# real models made with an invented price table, class SmallBlocksModelKeys (T435 FX-4); until T368 the
+# scene had no price table in a worktree, and its real `trade` and `sell` were null there.
 P5_HOOK = r"""
 (() => {
   window.__p5 = null; window.__p5miss = []; window.__p5n = 0;
@@ -9312,6 +9384,33 @@ class SmallBlocksInTheBrowser(_StreamPage, unittest.TestCase):
                                   "prices_note": None, "sold": [], "total": "90,000 aUEC"})
         self.assertNotIn("Your picked ores", self.heads(r))
         self.assertIn("The plan's sell list here", r["text"], "the plan's rows as built")
+
+    # T368 (from T365's run of Dec 5, before P5): Selling's hero, "The plan's sell list here" with "N lines at the
+    # plan's prices", is drawn for `rows_from` "plan" alone. Rows from the price table ("picks", "place") are
+    # headed by their table (PLAN T277 §4.5, PICKS.md S6) and nothing on the view speaks of the plan; with
+    # `rows_from` null (no rows) there is no hero and no table. One case per value of `rows_from` (STATE.md).
+    def test_sellings_hero_by_rows_from(self):
+        hero = "(() => { const n = document.querySelector('#view-host .sellhero'); return n ? n.textContent : null; })()"
+        plan = [dict(x, scu="3", price="30,000", value="90,000") for x in P5_SELL_PICKS]
+        for rows_from, rows, total, head in (("plan", plan, "180,000 aUEC", None),
+                                             ("picks", P5_SELL_PICKS, None, "Your picked ores"),
+                                             ("place", P5_SELL_PLACE, None, "This terminal pays most for"),
+                                             (None, [], None, None)):
+            with self.subTest(rows_from=rows_from):
+                r = self.draw("selling", {"rows": rows, "rows_from": rows_from, "prices_note": None, "sold": P5_SOLD,
+                                          "total": total})
+                got = self.page.js(hero)
+                tables = [h for h in ("Your picked ores", "This terminal pays most for") if h in self.heads(r)]
+                if rows_from == "plan":
+                    self.assertIsNotNone(got, "the plan's hero")
+                    self.assertIn("The plan's sell list here", got)
+                    self.assertIn("2 lines at the plan's prices", got)
+                    self.assertIn("180,000", got)
+                    self.assertEqual(tables, [])
+                else:
+                    self.assertIsNone(got, "no hero for rows that are not the plan's")
+                    self.assertNotIn("plan's", r["text"], "nothing speaks of the plan")
+                    self.assertEqual(tables, [head] if head else [])
 
     def test_salvage(self):
         r = self.draw("salvage", {"sell": P5_SALVAGE})
@@ -10142,6 +10241,21 @@ class ContractsInTheBrowser(unittest.TestCase):
         m["held"][1]["can_pin"] = False
         self.show("contracts", m)
         self.assertEqual(self.page.js(pins % json.dumps(".trk-trow .trk__pin")), [["Pin", True, "true"]])
+
+    # T465 (from TR2's confirming review): only `pinnable` false takes the Pin away. A row or a card with no
+    # `pinnable` key at all (a model from before T453, or one that leaves the key out) keeps its Pin, as before T453;
+    # the mutant `c.pinnable !== true` survived every test until this one
+    def test_a_row_without_the_pinnable_key_keeps_its_pin(self):
+        m = json.loads(json.dumps(self.two))
+        self.assertEqual([r.get("pinnable") for r in m["held"]], [True, True], "the model's rows (the case is not empty)")
+        for r in m["held"]:
+            del r["pinnable"]
+        pins = "[...document.querySelectorAll(%s)].map((b) => [b.textContent, b.disabled, b.getAttribute('aria-busy')])"
+        self.show("contracts", m)
+        self.no_errors()
+        self.assertEqual(self.page.js(pins % json.dumps(".trk__lead .trk__pin")), [["Pin", False, None]], "the card's Pin")
+        self.assertEqual(self.page.js(pins % json.dumps(".trk-trow .trk__pin")), [["Pin", False, None]], "the row's Pin")
+        self.assertEqual(self.click(".trk-trow .trk__pin"), [{"path": "/api/picks/pin", "body": {"mission": m["held"][1]["id"]}}])
 
     # T453 fix round 1 (review finding 4): Pin and Dismiss take a click through notTaken(), as every other list with
     # row buttons does: a second click at the same point just after a redraw that slid a row under the pointer sends

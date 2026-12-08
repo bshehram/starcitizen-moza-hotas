@@ -107,6 +107,21 @@ FILES = {
     "test_none.py": """
         HELPER = 1        # matches the pattern, holds no tests
         """,
+    # A test's word to whoever reads the run, as test_privacy says that its log tests skip (T368).
+    "test_loud.py": """
+        import sys, unittest
+        class Loud(unittest.TestCase):
+            @classmethod
+            def setUpClass(cls):
+                print("\\n*** test_loud: its tests SKIP, said on stderr ***", file=sys.stderr, flush=True)
+                print("  *** not at the start of its line", flush=True)
+                raise unittest.SkipTest("on purpose, loudly")
+            def test_a(self): pass
+        class Plain(unittest.TestCase):
+            def test_b(self):
+                # on a line of its own: under -v the test's name stands before its output
+                print("\\n*** said by a test that passes, on stdout", flush=True)
+        """,
     "test_slowimport.py": """
         import os, time, unittest
         open(os.environ["T141_LISTING"], "a").write("importing\\n")   # the listing has reached this file
@@ -191,6 +206,43 @@ class Parse(unittest.TestCase):
     def test_no_summary(self):
         self.assertEqual(rp.parse("test_x (m.A.test_x) ... \nTraceback\n"), ({}, ""))
         self.assertEqual(rp.parse("Ran 2 tests in 0.1s\n\n"), ({}, ""))
+
+
+class Loud(unittest.TestCase):
+    """T368's review, finding F1: a line a test prints for the reader, which starts with ***, is
+    repeated at the end of the summary (the console carries no unit's own output)."""
+
+    def test_the_lines_read_from_a_log(self):
+        text = ("test_x (m.A.test_x) ... ok\n\n*** one ***\r\n  *** indented, not taken\nx ***\n***\n"
+                + "*** " + "y" * 400 + "\n")
+        got = rp.loud_lines(text)
+        self.assertEqual(got[:2], ["*** one ***", "***"])
+        self.assertEqual(got[2], ("*** " + "y" * 400)[:rp.LOUD_WIDTH])
+        self.assertEqual(len(got), 3)
+        self.assertEqual(rp.loud_lines(OK_LOG), [])
+
+    def summary_lines(self, units):
+        for u in units:
+            u.outcome, u.result = "ok", {"ran": 1, "verdict": "OK"}
+        lines = []
+        rp.summary(units, units, False, 1.0, 1, Path("logs"), None, rp.Sampler(None), "on", out=lines.append)
+        return lines
+
+    def test_the_summary_repeats_them_last_by_unit_and_counts_the_rest(self):
+        a, b = rp.Unit("test_b.py"), rp.Unit("test_a.py")
+        a.loud = ["*** b%d" % i for i in range(rp.LOUD_MAX)]
+        b.loud = ["*** a"]
+        lines = self.summary_lines([a, b])
+        i = lines.index("\nsaid by the tests (each line of a unit's log that starts with ***):")
+        self.assertGreater(i, next(n for n, x in enumerate(lines) if x.startswith("logs: ")), "after the summary")
+        self.assertEqual(lines[i + 1:i + 4], ["  test_a.py: *** a", "  test_b.py: *** b0", "  test_b.py: *** b1"])
+        self.assertEqual(len(lines) - i - 1, rp.LOUD_MAX + 1, "at most LOUD_MAX lines, then the count")
+        self.assertEqual(lines[-1], "  and 1 more such lines: see the logs")
+
+    def test_no_such_line_no_heading(self):
+        lines = self.summary_lines([rp.Unit("test_a.py")])
+        self.assertFalse([x for x in lines if "said by the tests" in x], lines)
+        self.assertTrue(lines[-1].startswith("logs: "), lines[-1])
 
 
 class Record(unittest.TestCase):
@@ -432,6 +484,23 @@ class WholeRuns(Case):
         self.assertEqual(code, 0, text)
         self.assertNotIn("browser start refused", text)
         self.assertNotIn("msedge.exe", text)
+
+    def test_a_units_loud_lines_reach_the_console_after_the_summary(self):
+        """T368's review, finding F1: test_privacy says on stderr that its log tests skip, and under
+        the runner that line was only in the unit's log. Every line of a log that starts with *** is
+        now repeated after the summary, with its unit; one with anything before the *** is not."""
+        root = self.tree(["test_ok.py", "test_loud.py"])
+        code, text = self.run_to_end(root)
+        self.assertEqual(code, 0, text)
+        tail = text[text.rindex("\nRan "):]
+        self.assertIn("\nsaid by the tests (each line of a unit's log that starts with ***):\n", tail)
+        self.assertIn("\n  test_loud.py: *** test_loud: its tests SKIP, said on stderr ***\n", tail)
+        self.assertIn("\n  test_loud.py: *** said by a test that passes, on stdout", tail)
+        self.assertNotIn("not at the start of its line", text)
+        self.assertEqual(tail.count("\n  test_loud.py: ***"), 2, tail)
+        code, text = self.run_to_end(root, "-p", "test_ok.py")
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("said by the tests", text)
 
     def test_failures_a_crash_and_a_hang_are_reported(self):
         root = self.tree(["test_ok.py", "test_fail.py", "test_exit.py", "test_hang.py"])

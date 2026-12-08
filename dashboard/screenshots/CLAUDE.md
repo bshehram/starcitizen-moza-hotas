@@ -121,3 +121,10 @@ data (`scannable`, privscan2's rule), so it cannot see what pixels show: step 3 
   user's real fleet while the shots use the test fleet. Once the two fleets differ (a ship's job, a
   ship one has and the other lacks), the view times `--find` prints for a log can differ from what a
   shot of that moment shows (review T445, P2).
+- **The prices in the shots are the tests' prices** (T368, Dec 8). `ShotScene` starts its instance
+  through `test_service_helpers.Instance.spawn`, which sets `SCDASH_TEST_PRICES` to
+  `../tests/prices_fixture.json`: every price a shot shows (Selling's rows, a Mining card's `sell`
+  where no hook rewrites it, Salvage's and Cargo's lines) comes from that invented table, not from
+  the PC's `data/reference/prices.json`, so a shot no longer changes when the prices are fetched
+  again, and a capture run from a worktree draws the same prices as from the main checkout. Captures
+  made before T368 showed this PC's real UEX prices of 2026-11-27.

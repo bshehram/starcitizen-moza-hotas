@@ -22,7 +22,9 @@ Units start longest first, by a timing record kept in the system temp folder
 ESTIMATE on the first run. Each unit's output goes to its own log file in the run's folder
 (`scdash-tests/run-<time>-<pid>/`, named on the console; folders over 7 days old are removed at
 the next start). The console gets one line per unit as it ends, then the failing units' unittest
-blocks, a total in unittest's own form, the wall time and what the run used.
+blocks, a total in unittest's own form, the wall time and what the run used, and last every line of
+a unit's log that starts with *** (a test's word to whoever reads the run, such as test_privacy's
+when its log tests skip: the console shows no unit's own output, T368).
 
 Real-browser tests run unless SCDASH_BROWSER_TESTS is set to a value other than empty or "1" (T350
 R22), and every test process carries the
@@ -96,6 +98,9 @@ ESTIMATE = {
     "test_page_browser.py::test_page_browser.PageInTheBrowser": 50,
 }
 OTHER_FILE = 5.0                  # the estimate for any other file
+LOUD = "***"                      # a log line that starts with this is repeated at the end of the summary
+LOUD_MAX = 40                     # at most this many such lines in all; the rest are counted
+LOUD_WIDTH = 300                  # characters of each
 
 # Run in a child process: loads each named file as discover does and prints, per file, its classes
 # (module.qualname) with their test counts, in the order discover runs them.
@@ -305,6 +310,7 @@ class Unit:
         self.outcome = None         # "ok", "failed", "killed", "nostart", "nosummary", "interrupted"
         self.result = {}            # unittest's figures: ran, failures, errors, skipped, ...
         self.note = ""
+        self.loud = []              # its log's lines that start with LOUD, read when it finishes
 
     def argv(self):
         a = [sys.executable, "-u", "-m", "unittest", "discover", "-v", "-s", "dashboard/tests", "-p", self.file]
@@ -456,6 +462,13 @@ def parse(text):
     return result, blocks
 
 
+def loud_lines(text):
+    """The lines of a log that start with LOUD (***), each cut to LOUD_WIDTH: what a test prints for
+    the person reading the run (test_privacy: its log tests skip, and why), which the console would
+    otherwise never show, since it carries no unit's own output (T368's review, finding F1)."""
+    return [line.rstrip()[:LOUD_WIDTH] for line in text.splitlines() if line.startswith(LOUD)]
+
+
 def last_line(text):
     for line in reversed(text.splitlines()):
         if line.strip():
@@ -480,6 +493,7 @@ def finish(u, now):
     u.seconds = now - u.started
     text = read_log(u.log)
     u.result, u.blocks = parse(text)
+    u.loud = loud_lines(text)
     code = u.proc.returncode
     if u.outcome == "killed":
         u.note = "cut after %.0f s; last line of its log: %s" % (u.seconds, last_line(text))
@@ -629,6 +643,13 @@ def summary(units, done, interrupted, wall, jobs, logs, win, sampler, job_state,
     if job_state != "on":
         out("[run_parallel: no job object (%s): a killed run can leave processes behind]" % job_state)
     out("logs: %s" % logs)
+    loud = [(u.label, line) for u in sorted(done, key=lambda u: u.label) for line in u.loud]
+    if loud:                                     # last, so a test's word to the reader is not lost (T368)
+        out("\nsaid by the tests (each line of a unit's log that starts with %s):" % LOUD)
+        for label, line in loud[:LOUD_MAX]:
+            out("  %s: %s" % (label, line))
+        if len(loud) > LOUD_MAX:
+            out("  and %d more such lines: see the logs" % (len(loud) - LOUD_MAX))
     return failed
 
 

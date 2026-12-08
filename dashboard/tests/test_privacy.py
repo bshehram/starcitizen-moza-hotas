@@ -6,7 +6,14 @@ server addresses.
 The values are learned at run time from every log of the newest builds it can read within a
 few seconds (newest first), using every context a name was found in (`sanitize.NAME_CONTEXTS`).
 They are never printed: a failure names the kind of value and the file, not the value. The test
-skips when there is no local game log (a clone on another machine).
+skips when there is no local game log (a clone on another machine), and says so on stderr with the
+places it looked, as well as in the skip's reason.
+
+The game's LIVE folder is found by `find_live` (T368): `SCDASH_LIVE` first, as
+`config.default_live` has it; then the checkout's own place in the game install (the fifth folder
+above it); then, for a linked worktree (`.claude/worktrees/<task>`, where the checkout's place is
+inside the main checkout), the main checkout's place, named by `git rev-parse --git-common-dir`
+(the main checkout's `.git`). Until T368 every worktree skipped the log tests without a word.
 
 A captured word that is a word of the game's own text is not taken for a player's name
 (`player_names`, the rule `law.guessable` keeps for the live page): the game writes such words
@@ -24,14 +31,19 @@ screenshots (dashboard/screenshots/) put megabytes of them here, against short l
 fails closed: a compressed text that cannot be read whole is a hit, and a PNG whose chunks cannot
 be walked is scanned whole. What a PNG shows on its pixels is checked by eye and, for the
 screenshots, through the page's own text when they are made (screenshots/CLAUDE.md)."""
+import io
 import os
 import re
+import shutil
 import struct
 import subprocess
+import sys
+import tempfile
 import time
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
 
 import scdash_testlib as lib
 import sanitize
@@ -92,9 +104,58 @@ def player_names(captured, own):
     return {v for v in captured if v in own or not game_word(v)}
 
 
+def _live_above(checkout):
+    """The game's LIVE folder for a checkout standing at the repo's place in the game install
+    (LIVE/user/client/0/controls/mappings: LIVE is its fifth parent folder), when that folder has a
+    Game.log or a logbackups folder; else None. The rule of `config.default_live`, for any checkout."""
+    parents = Path(checkout).parents
+    if len(parents) > 4:
+        live = parents[4]
+        if (live / "Game.log").exists() or (live / "logbackups").is_dir():
+            return live
+    return None
+
+
+def find_live(checkout=None):
+    """(the game's LIVE folder or None, how it was found or where it was looked for). `checkout` is
+    the repo's root (default: this checkout's). SCDASH_LIVE first, whatever it names; then the
+    checkout's own place; then, when git names another checkout as the main one (a linked worktree:
+    `git rev-parse --git-common-dir` gives the main checkout's .git), that checkout's place."""
+    env = os.environ.get(config.LIVE_ENV)
+    if env:
+        return Path(env), "%s names it" % config.LIVE_ENV
+    checkout = Path(checkout) if checkout else lib.DASHBOARD.parent
+    live = _live_above(checkout)
+    if live is not None:
+        return live, "the checkout's place in the game install"
+    looked = "%s is unset; no Game.log or logbackups five folders above the checkout %s" % (config.LIVE_ENV, checkout)
+    try:
+        r = subprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=str(checkout), capture_output=True,
+                           timeout=30)
+        common = r.stdout.decode("utf-8").strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+        common = ""
+    if not common:
+        return None, looked + "; git named no common git folder for it"
+    common = Path(common)
+    if not common.is_absolute():
+        common = checkout / common
+    common = common.resolve()
+    if common.name != ".git":
+        return None, looked + "; its common git folder %s is not a checkout's .git" % common
+    main = common.parent
+    if main == checkout.resolve():
+        return None, looked + " (it is the main checkout itself)"
+    live = _live_above(main)
+    if live is not None:
+        return live, "the main checkout's place (git's common folder), for the worktree %s" % checkout
+    return None, looked + "; nor above its main checkout %s" % main
+
+
 def identifiers():
-    """{kind: set of values}, or None without local logs."""
-    live = config.default_live()
+    """{kind: set of values}, or None without local logs (`identifiers.why` then says why)."""
+    live, how = find_live()
+    identifiers.why = how
     if live is None:
         return None
     found = {"player name": set()}
@@ -123,6 +184,7 @@ def identifiers():
     identifiers.logs_read = read
     identifiers.logs_available = len([p for p in logs(live) if p.stat().st_size <= 32 * 1024 * 1024])
     if not read:
+        identifiers.why = "no game log could be read in %s (%s)" % (live, how)
         return None
     found["windows user"].update(v for v in (os.environ.get("USERNAME"), Path.home().name) if v)
     found["pc name"].update(v for v in (os.environ.get("COMPUTERNAME"),) if v)
@@ -221,10 +283,13 @@ class PrivacyTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.ids = identifiers()
+        cls.why = "no local game log to read identifiers from: " + identifiers.why
+        if cls.ids is None:                   # said out loud, not only as an "s" in the run's dots (T368)
+            print("\n*** test_privacy: the log tests SKIP, %s ***" % cls.why, file=sys.stderr)
 
     def test_no_identifier_in_publishable_files(self):
         if self.ids is None:
-            self.skipTest("no local game log to read identifiers from")
+            self.skipTest(self.why)
         checks = [(kind, matcher(kind, vs)) for kind, vs in self.ids.items() if vs]
         files = publishable_files()
         self.assertTrue(any(p.name == "scdash.py" for p in files), "file list looks wrong")
@@ -243,7 +308,7 @@ class PrivacyTest(unittest.TestCase):
 
     def test_identifiers_were_found(self):
         if self.ids is None:
-            self.skipTest("no local game log")
+            self.skipTest(self.why)
         for kind in ("player name", "player or character id", "shard", "session id", "server address"):
             self.assertTrue(self.ids[kind], "could not read any %s: the test would be blind" % kind)
         # A long history holds dozens of other players' names, so few names there means the
@@ -254,7 +319,7 @@ class PrivacyTest(unittest.TestCase):
 
     def test_a_slow_machine_still_learns_from_the_minimum(self):
         if self.ids is None:
-            self.skipTest("no local game log")
+            self.skipTest(self.why)
         global BUDGET_S
         saved, BUDGET_S = BUDGET_S, 0.0                 # as if the clock ran out at once
         try:
@@ -262,6 +327,107 @@ class PrivacyTest(unittest.TestCase):
         finally:
             BUDGET_S = saved
         self.assertGreaterEqual(identifiers.logs_read, min(MIN_LOGS, identifiers.logs_available))
+
+
+class FindLive(unittest.TestCase):
+    """`find_live` on folders of its own (T368): a game install's layout in a temporary folder, its
+    repo at the game's place with a linked worktree under .claude/worktrees/, and a repo outside any
+    game install. Git makes the worktree (`--orphan`, so no commit is needed); no real LIVE folder is
+    read."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp(prefix="scdash-findlive-"))
+        cls.addClassCleanup(shutil.rmtree, cls.tmp, ignore_errors=True)   # no commit: git wrote no read-only object
+        cls.live = cls.tmp / "LIVE"
+        cls.main = cls.live / "user" / "client" / "0" / "controls" / "mappings"
+        cls.elsewhere = cls.tmp / "clone" / "mappings"
+        cls.live.mkdir()
+        (cls.live / "Game.log").write_bytes(b"")
+        cls.worktree = cls.main / ".claude" / "worktrees" / "T1"
+        cls.other_tree = cls.elsewhere / ".claude" / "worktrees" / "T1"
+
+        def git(*args):
+            try:
+                r = subprocess.run(["git"] + list(args), capture_output=True, timeout=60)
+            except OSError:
+                raise unittest.SkipTest("git is not installed")
+            if r.returncode != 0:
+                raise AssertionError("git %s: %s" % (" ".join(args), r.stderr.decode("utf-8", "replace")))
+        for repo, tree in ((cls.main, cls.worktree), (cls.elsewhere, cls.other_tree)):
+            repo.mkdir(parents=True)
+            git("-C", str(repo), "init", "-q")
+            git("-C", str(repo), "worktree", "add", "-q", "--orphan", "-b", "t1", str(tree))
+        # A repo whose git folder is kept apart (`git init --separate-git-dir`) in a folder not named
+        # .git, standing at the repo's place in another game install (LIVE2): git names that folder
+        # as the common one for the repo and its worktree, and its parent is no checkout.
+        cls.live2 = cls.tmp / "LIVE2"
+        cls.store = cls.live2 / "user" / "client" / "0" / "controls" / "mappings" / "store"
+        cls.apart = cls.tmp / "apart" / "mappings"
+        cls.apart_tree = cls.apart / ".claude" / "worktrees" / "T1"
+        cls.store.parent.mkdir(parents=True)
+        (cls.live2 / "Game.log").write_bytes(b"")
+        cls.apart.parent.mkdir()
+        git("init", "-q", "--separate-git-dir", str(cls.store), str(cls.apart))
+        git("-C", str(cls.apart), "worktree", "add", "-q", "--orphan", "-b", "t1", str(cls.apart_tree))
+        cls.plain = cls.tmp / "plain"
+        cls.plain.mkdir()
+
+    def find(self, checkout, live_env=None):
+        env = {k: v for k, v in os.environ.items() if k != config.LIVE_ENV}
+        if live_env is not None:
+            env[config.LIVE_ENV] = str(live_env)
+        with mock.patch.dict(os.environ, env, clear=True):
+            return find_live(checkout)
+
+    def test_a_worktree_finds_live_through_its_main_checkout(self):
+        live, how = self.find(self.worktree)
+        self.assertEqual(live, self.live.resolve())
+        self.assertIn("main checkout", how)
+
+    def test_the_main_checkout_finds_its_own_place(self):
+        self.assertEqual(self.find(self.main), (self.live, "the checkout's place in the game install"))
+
+    def test_scdash_live_comes_first(self):
+        for checkout in (self.worktree, self.main, self.plain):
+            self.assertEqual(self.find(checkout, live_env=self.plain), (self.plain, "SCDASH_LIVE names it"))
+
+    def test_a_worktree_of_a_clone_outside_the_game_says_where_it_looked(self):
+        live, why = self.find(self.other_tree)
+        self.assertIsNone(live)
+        self.assertIn(str(self.other_tree), why)
+        self.assertIn("nor above its main checkout %s" % self.elsewhere.resolve(), why)
+
+    def test_a_clone_outside_the_game_and_a_folder_git_does_not_know(self):
+        live, why = self.find(self.elsewhere)
+        self.assertIsNone(live)
+        self.assertIn("it is the main checkout itself", why)
+        live, why = self.find(self.plain)
+        self.assertIsNone(live)
+        self.assertIn("git named no common git folder", why)
+
+    def test_a_common_git_folder_not_named_dot_git_names_no_checkout(self):
+        """T368's review, finding F3: the common git folder of a repo made with --separate-git-dir is
+        the folder it names, and that folder's parent is no checkout, even where it stands at the
+        repo's place in a game install (LIVE2 here): neither the repo nor its worktree finds LIVE2."""
+        for checkout in (self.apart, self.apart_tree):
+            live, why = self.find(checkout)
+            self.assertIsNone(live, "%s: %s" % (checkout, why))
+            self.assertIn("its common git folder %s is not a checkout's .git" % self.store.resolve(), why)
+
+    def test_a_skip_says_why_on_stderr_and_in_its_reason(self):
+        out = io.StringIO()
+        why = "SCDASH_LIVE is unset; looked at nothing (a test)"
+        with mock.patch.object(sys.modules[__name__], "find_live", return_value=(None, why)), \
+                mock.patch.object(sys, "stderr", out):
+            result = unittest.TestResult()
+            # a loader of its own: `-k` (a class run alone, as run_parallel splits a file) sets its
+            # patterns on the default loader, which then loads none of PrivacyTest's tests
+            unittest.TestLoader().loadTestsFromTestCase(PrivacyTest).run(result)
+        self.assertIn("*** test_privacy: the log tests SKIP, no local game log to read identifiers from: " + why,
+                      out.getvalue())
+        self.assertEqual(sorted(reason for _test, reason in result.skipped),
+                         ["no local game log to read identifiers from: " + why] * 3)
 
 
 def _chunk(kind, body):

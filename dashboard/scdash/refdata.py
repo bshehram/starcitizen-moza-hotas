@@ -20,6 +20,13 @@ where a fleet file stands in for it: one given as `RefData(fleet=...)`, else the
 environment variable SCDASH_TEST_FLEET (`FLEET_ENV`), which the dashboard's tests set to their fixed
 test fleet (tests/fleet_fixture.json, plan T442 T1 to T4). The service never sets it.
 
+The price table is the git-ignored data/reference/prices.json, except where a file stands in for it:
+one given as `RefData(prices=...)`, else the file named by the environment variable
+SCDASH_TEST_PRICES (`PRICES_ENV`), which the dashboard's tests set for every service instance they
+start (tests/prices_fixture.json, T368), so a browser scene's prices are the same in every checkout.
+Unset or empty, nothing changes. pay.json is read beside whichever price file is used. The service
+never sets it.
+
 The lookups follow each table's `_meta.lookup` text exactly; `contract()` quotes the order.
 """
 import json
@@ -394,6 +401,11 @@ def _deposit_reading(rocks, mode, entries):
 # whatever the environment says (a test about the user's real fleet).
 FLEET_ENV = "SCDASH_TEST_FLEET"
 
+# The price table's stand-in (T368): a file named by this variable is read in place of
+# data/reference/prices.json when no `prices` is given. Only tests/test_service_helpers.py sets it, for
+# the service instances the tests start; unset or empty, the path is DATA_DIR's as before.
+PRICES_ENV = "SCDASH_TEST_PRICES"
+
 
 class _OwnFleet:
     def __repr__(self):
@@ -405,7 +417,9 @@ OWN_FLEET = _OwnFleet()
 
 class RefData:
     """The reference tables, each read on first use. `folder` is dashboard/reference by default;
-    `prices` is the git-ignored dashboard/data/reference/prices.json (absent: no prices).
+    `prices` is the git-ignored dashboard/data/reference/prices.json (absent: no prices); with no
+    `prices` given, the file the environment's SCDASH_TEST_PRICES names when it is set and not empty
+    (T368), else that path.
 
     `fleet` says where the user's fleet is read from, settled here once into `fleet_file` (a Path,
     or None for ships.json's own `fleet` block): a path (str or Path) names a fleet file; OWN_FLEET
@@ -416,7 +430,11 @@ class RefData:
 
     def __init__(self, folder=None, prices=None, fleet=None):
         self.folder = Path(folder) if folder else config.REFERENCE_DIR
-        self.prices_path = Path(prices) if prices else config.DATA_DIR / "reference" / "prices.json"
+        if prices:
+            self.prices_path = Path(prices)
+        else:
+            env = os.environ.get(PRICES_ENV)
+            self.prices_path = Path(env) if env else config.DATA_DIR / "reference" / "prices.json"
         if fleet is OWN_FLEET:
             self.fleet_file = None
         elif fleet is not None:
