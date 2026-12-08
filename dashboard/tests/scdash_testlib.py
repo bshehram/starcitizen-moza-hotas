@@ -92,6 +92,18 @@ def _without_claude(path):
 
 os.environ["PATH"], PATH_FOLDERS_DROPPED = _without_claude(os.environ.get("PATH", ""))
 
+# No test may read the user's real fleet (plan T442, T4): the fleet changes whenever the user buys or
+# melts a ship, and the behavior tests were written against a fixed one. So SCDASH_TEST_FLEET names
+# the test fleet, tests/fleet_fixture.json, in this process and in every process a test starts (they
+# inherit the environment), whatever value was there before, as SCDASH_SCHTASKS is: every RefData
+# built without a `fleet` argument (refdata.shared() included) reads its fleet from that file instead
+# of ships.json's own `fleet` block. A test about the real fleet builds
+# `RefData(fleet=refdata.OWN_FLEET)` (test_fleet.py's RealFleetTest; test_reference.py reads the JSON
+# files itself). Nothing else sets the variable. Set before anything of scdash is imported.
+FLEET_ENV = "SCDASH_TEST_FLEET"
+TEST_FLEET = TESTS / "fleet_fixture.json"
+os.environ[FLEET_ENV] = str(TEST_FLEET)
+
 from scdash.names import LocationNames  # noqa: E402
 
 # A small names table of our own, so tests do not depend on reference/locations.json.

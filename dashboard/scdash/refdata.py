@@ -15,16 +15,22 @@ here raises.
 
 crafting.json (what an ore crafts; tools/gameplan_catalog.py dashboard) is read at the first `crafts()`.
 
+The fleet (which ships are the user's, and each one's job) is ships.json's own `fleet` block, except
+where a fleet file stands in for it: one given as `RefData(fleet=...)`, else the file named by the
+environment variable SCDASH_TEST_FLEET (`FLEET_ENV`), which the dashboard's tests set to their fixed
+test fleet (tests/fleet_fixture.json, plan T442 T1 to T4). The service never sets it.
+
 The lookups follow each table's `_meta.lookup` text exactly; `contract()` quotes the order.
 """
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 from . import config
 from .names import norm
-from .words import clean_text
+from .words import clean_text, fit
 
 _I = sys.intern
 
@@ -382,13 +388,42 @@ def _deposit_reading(rocks, mode, entries):
     return next((s for s in sigs if s is not None), None)
 
 
+# The fleet's source (plan T442, T1). The environment variable names a fleet file that stands in for
+# ships.json's own `fleet` block; only tests/scdash_testlib.py sets it, for the test process and every
+# process a test starts. OWN_FLEET, given as `RefData(fleet=OWN_FLEET)`, reads the table's own block
+# whatever the environment says (a test about the user's real fleet).
+FLEET_ENV = "SCDASH_TEST_FLEET"
+
+
+class _OwnFleet:
+    def __repr__(self):
+        return "refdata.OWN_FLEET"
+
+
+OWN_FLEET = _OwnFleet()
+
+
 class RefData:
     """The reference tables, each read on first use. `folder` is dashboard/reference by default;
-    `prices` is the git-ignored dashboard/data/reference/prices.json (absent: no prices)."""
+    `prices` is the git-ignored dashboard/data/reference/prices.json (absent: no prices).
 
-    def __init__(self, folder=None, prices=None):
+    `fleet` says where the user's fleet is read from, settled here once into `fleet_file` (a Path,
+    or None for ships.json's own `fleet` block): a path (str or Path) names a fleet file; OWN_FLEET
+    names the table's own block; None (the default) takes the file the environment's
+    SCDASH_TEST_FLEET names when it is set and not empty, else the table's own block. A fleet file
+    is `{"fleet": {<class>: {"name", "job", "note"}}}`, the shape of ships.json's `fleet`; one that
+    cannot be read or has no `fleet` object gives an EMPTY fleet, never the table's own (T2)."""
+
+    def __init__(self, folder=None, prices=None, fleet=None):
         self.folder = Path(folder) if folder else config.REFERENCE_DIR
         self.prices_path = Path(prices) if prices else config.DATA_DIR / "reference" / "prices.json"
+        if fleet is OWN_FLEET:
+            self.fleet_file = None
+        elif fleet is not None:
+            self.fleet_file = Path(fleet)
+        else:
+            env = os.environ.get(FLEET_ENV)
+            self.fleet_file = Path(env) if env else None
         self._contracts = None
         self._ships = None
         self._fleet = None
@@ -505,12 +540,39 @@ class RefData:
             ships = data.get("ships") if ok else None
             fleet = data.get("fleet") if ok else None
             self._ships = {k: v for k, v in (ships or {}).items() if isinstance(v, tuple) and v[0] == "S"}
+            fleet_ok = None
+            if self.fleet_file is not None:
+                # A fleet file stands in for the table's block (T2): unreadable, not an object, or
+                # with no `fleet` object, the fleet is empty; never the table's own.
+                own = _load(self.fleet_file, _ships_hook)
+                fleet = own.get("fleet") if isinstance(own, dict) else None
+                fleet_ok = isinstance(fleet, dict)
+                if not fleet_ok:
+                    fleet = None
             self._fleet = {k: v for k, v in (fleet or {}).items() if isinstance(v, tuple) and v[0] == "F"}
             recs = data.get("operator_records") if ok else None
             self._op_records = {k: dict(v, record=k) for k, v in (recs if isinstance(recs, dict) else {}).items()
                                 if isinstance(k, str) and isinstance(v, dict)}
             self._note("ships", ok)
+            if fleet_ok is not None:
+                self._note("fleet", fleet_ok)
         return self._ships
+
+    def ship_fit(self, name, cls):
+        """How well a ship channel's name fits a vehicle class: 2, 1 or 0, the one name rule the state
+        and the rules ask (plan T442, R1). 2 when the table knows the class (as `ship()` finds it:
+        exact, then without regard to case) and the name is that class's own name (`ship(cls)`'s
+        name, compared by `names.norm`): the game's own answer to what the class is called, which the
+        words rule misses for most classes ("Drake Golem Teach's Special" is DRAK_Golem_Teach, whose
+        possessive the words read as two extra words). Otherwise `words.fit`, the guess kept for a
+        class the table lacks or a name that is not its own. An empty name or class fits with 1, as
+        `words.fit` says. Without the ships table every answer is `words.fit`'s."""
+        if not name or not cls:
+            return 1
+        own = self.ship(cls)
+        if own and own.get("name") and norm(own["name"]) == norm(name):
+            return 2
+        return fit(name, cls)
 
     def ship(self, cls=None, name=None):
         """A vehicle's display name, job (mining, salvage, cargo, combat or None: the fleet's, from

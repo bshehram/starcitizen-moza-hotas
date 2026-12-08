@@ -118,7 +118,7 @@ class Facts:
         # vehicle is that ship (`same_ship`), or say on foot. A seat in any other vehicle, or in
         # one with no usable class, leaves the log's answer (the T036 review: after the seat
         # line, a seat in another ship put the user back in the log's ship).
-        if self.seat in SHIP_SEATS and sh and sh["own"] and same_ship(sh, self.stream_class):
+        if self.seat in SHIP_SEATS and sh and sh["own"] and same_ship(sh, self.stream_class, state.ref):
             seated = True
         elif self.seat == "foot":
             seated = False
@@ -139,17 +139,21 @@ SHIP_SEATS = ("pilot", "seat")
 CLASS_SHAPE = re.compile(r"[A-Za-z0-9_]{1,64}", re.ASCII)
 
 
-def same_ship(sh, cls):
+def same_ship(sh, cls, ref=None):
     """Is the log's ship record `sh` the vehicle of class `cls` the stream is in? Its class,
-    without regard to case, or its name fitting the class (`words.compatible`). With no class
-    the answer is no: `compatible` lets an unknown class fit any name, and the stream must not
-    put the user in a ship the log has not tied to it."""
+    without regard to case, or its name fitting the class: with the reference `ref` given, by the
+    one name rule (`RefData.ship_fit`, the class's own name in the table first, plan T442 R3);
+    with none, by the words alone (`words.compatible`). Both callers pass the table (`Facts`,
+    `views._seat_ship_name`). With no class the answer is no: an unknown class fits any name, and
+    the stream must not put the user in a ship the log has not tied to it."""
     if not sh or not isinstance(cls, str) or not cls:
         return False
     if isinstance(sh.get("class"), str) and sh["class"].lower() == cls.lower():
         return True
     name = sh.get("name")
-    return isinstance(name, str) and bool(name) and compatible(name, cls)
+    if not (isinstance(name, str) and name):
+        return False
+    return ref.ship_fit(name, cls) > 0 if ref is not None else compatible(name, cls)
 
 
 # ---------------------------------------------------------------- the leading contract (stage FW6)

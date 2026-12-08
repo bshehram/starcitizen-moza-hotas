@@ -1,0 +1,16 @@
+{
+ "_doc": "The test fleet: a fixed fleet the dashboard's tests read in place of the real one (dashboard/reference/ships.json `fleet`), through SCDASH_TEST_FLEET, which tests/scdash_testlib.py sets. It never follows the user's fleet. Each class is a key of the real ships table and each name is the game's name of that class (tests/test_fleet.py checks both).",
+ "fleet": {
+  "ANVL_C8R_Pisces": {"name": "Anvil C8R Pisces Rescue", "job": null, "note": "Medical and courier."},
+  "ANVL_Liberator": {"name": "Anvil Liberator", "job": null, "note": "Mothership and home base; carries the others."},
+  "DRAK_Corsair": {"name": "Drake Corsair", "job": null, "note": "Role not stated yet (CIG: expedition)."},
+  "DRAK_Golem": {"name": "Drake Golem", "job": "mining"},
+  "DRAK_Golem_OX": {"name": "Drake Golem OX", "job": "cargo", "note": "Light cargo runs."},
+  "DRAK_Ironclad_Assault": {"name": "Drake Ironclad Assault", "job": null, "note": "Role not stated yet (CIG: heavy dropship)."},
+  "GAMA_Hyun": {"name": "Gatac Hyun", "job": null, "note": "Mines and salvages: two jobs, so it decides no view."},
+  "ORIG_m80": {"name": "Origin M80", "job": "combat"},
+  "RSI_Perseus": {"name": "RSI Perseus", "job": null, "note": "Role not stated yet (CIG: heavy gunship); no pilot guns."},
+  "RSI_Salvation": {"name": "RSI Salvation", "job": "salvage"},
+  "RSI_Ursa_Medivac": {"name": "RSI Ursa Medivac", "job": null, "note": "Ground vehicle, driven on the Xbox controller."}
+ }
+}

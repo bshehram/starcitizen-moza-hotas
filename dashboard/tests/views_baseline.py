@@ -10,7 +10,11 @@ on a held contract, which no sample shows, so a block's `reward` is hashed too),
 a `RefData` of its own: the tracked
 `dashboard/reference/` folder, with `prices` pointed at a path in an empty temporary folder, so
 that `prices.json`, `pay.json` and everything else under the git-ignored `dashboard/data/` are
-missing for it. The digests are then the same on a clean clone and after a price fetch.
+missing for it. The digests are then the same on a clean clone and after a price fetch. Its fleet
+is the tests' fixed test fleet, `tests/fleet_fixture.json`, named here (`fleet=`) rather than
+through SCDASH_TEST_FLEET, which this script does not set (it imports no `scdash_testlib`): the
+digests are the same however the script is run, and do not move when the user's fleet does
+(plan T442, T5b).
 
 After every event it builds, for each of the eleven views `VIEWS` names (written out here, so that
 a view added later changes nothing), the view's model and the status strip (`views.model`,
@@ -193,7 +197,8 @@ def digests():
     over every sample, with a RefData of its own (the module's docstring)."""
     names = LocationNames.load(config.LOCATIONS_FILE)
     with tempfile.TemporaryDirectory(prefix="scdash-baseline-") as empty:
-        ref = RefData(folder=config.REFERENCE_DIR, prices=Path(empty) / "prices.json")
+        ref = RefData(folder=config.REFERENCE_DIR, prices=Path(empty) / "prices.json",
+                      fleet=TESTS / "fleet_fixture.json")
         out = {"_meta": {"left_out": {}, "events": {}}, "digests": {}}
         for name in sample_names() + [INVENTED]:
             d, left, n = digest_sample(name, ref, names)

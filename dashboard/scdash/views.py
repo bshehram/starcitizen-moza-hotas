@@ -376,7 +376,7 @@ SEAT_SHIP_WORD = "Ship"       # the ship cell when neither the table nor the log
 def _seat_ship_name(ctx, log_name):
     """The ship cell while the stream says the user is in a vehicle's seat: the reference
     table's name for the stream's class, else the log's name when its ship record is that
-    vehicle (`same_ship`), else SEAT_SHIP_WORD. The stream's class is only a key: it is never
+    vehicle (`same_ship`, asked through the table), else SEAT_SHIP_WORD. The stream's class is only a key: it is never
     worded, so no text the game sent reaches the page (the T036 review: a class the table did
     not know was worded into the strip)."""
     cls = ctx.f.stream_class
@@ -385,7 +385,7 @@ def _seat_ship_name(ctx, log_name):
         if name:
             return name
     sh = ctx.state.ship
-    if sh and cls and same_ship(sh, cls) and log_name:
+    if sh and cls and same_ship(sh, cls, ctx.ref) and log_name:
         return log_name
     return SEAT_SHIP_WORD
 

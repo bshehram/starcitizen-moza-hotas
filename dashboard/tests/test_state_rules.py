@@ -104,8 +104,10 @@ class ShipTest(unittest.TestCase):
         self.assertEqual(st.ship_left["name"], "Anvil Liberator")
         seats = [x["text"] for x in st.feed if x["kind"] == "seat_left"]
         self.assertEqual(len(seats), 2)
-        # The Pisces was never retrieved here, so its seat exit is read by its class (as on main).
-        self.assertEqual(seats, ["Left the pilot seat of the Anvil C8R Pisces",
+        # The Pisces was never retrieved here, so its seat exit is read by its class: the game's
+        # name of the class, "Anvil C8R Pisces Rescue" (plan T442 R7; the class's words, "Anvil C8R
+        # Pisces", until then).
+        self.assertEqual(seats, ["Left the pilot seat of the Anvil C8R Pisces Rescue",
                                  "Left the pilot seat of the Anvil Liberator"])
         st = run(*evs[:2], at(E.FatalCollision, 12, 100, "ANVL_Liberator", "2", None, True))
         self.assertIn("Crashed the Anvil Liberator", [x["text"] for x in st.feed])
@@ -303,13 +305,14 @@ class ShipTest(unittest.TestCase):
         self.assertEqual(st.ship_left["name"], self.PISCES)
 
     def test_a_ship_read_from_its_lines_alone_gives_no_vehicle_a_name(self):
-        # No channel notice at all: the record is named by the class's words, and that is no name
-        # for a vehicle to carry (only a channel names one).
+        # No channel notice at all: the record is named by the game's name of its class (plan T442
+        # R7: "Anvil C8R Pisces Rescue", the class's words "Anvil C8R Pisces" until then), and that
+        # is no name for a vehicle to carry (only a channel names one).
         st = run(at(E.ShipRetrieved, 10, 10, "1", "XL Hangar"),
                  at(E.SeatLeft, 11, 30, "ANVL_C8R_Pisces", "1"),
                  at(E.ShipRetrieved, 12, 1000, "2", "XL Hangar"),
                  at(E.SeatLeft, 13, 1100, "ANVL_C8R_Pisces", "2"))
-        self.assertEqual((st.ship["name"], st.ship["vehicle_id"]), ("Anvil C8R Pisces", "2"))
+        self.assertEqual((st.ship["name"], st.ship["vehicle_id"]), ("Anvil C8R Pisces Rescue", "2"))
         self.assertEqual((st.vehicles["1"]["name"], st.vehicles["2"]["name"]), (None, None))
 
     def test_the_class_s_own_name_counts_however_it_is_spaced(self):

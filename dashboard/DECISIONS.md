@@ -33,7 +33,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 1. [Scope and platform](#1-scope-and-platform): SP-1 to SP-6
 2. [The service and its safety](#2-the-service-and-its-safety): SV-1 to SV-12
 3. [Data and privacy](#3-data-and-privacy): DP-1 to DP-13
-4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-31
+4. [Views and what they show](#4-views-and-what-they-show): VW-1 to VW-35
 5. [The page and its look](#5-the-page-and-its-look): PG-1 to PG-18
 6. [Settings: color, light look, layout](#6-settings-color-light-look-layout): ST-1 to ST-10
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
@@ -41,7 +41,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-6
 10. [Telemetry](#10-telemetry): TM-1 to TM-18
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-11
-12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-13
+12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-14
 13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): none open since Dec 2 (OP-1 to OP-5 answered, each in its group)
 14. [Link targets](#link-targets)
 
@@ -533,6 +533,44 @@ the words "No sell list here", the user, Dec 7, asked from the review of stage P
 **VW-31. Mining's "Rocks here" and "Refinery best" (Dec 5).** "Rocks here" names the place's rocks in
 Mining's order (VW-23), six names and a count of the rest; "Refinery best: " leads the three best
 bonuses. *Who:* Claude's design (round 5c), open to change.
+
+VW-32 to VW-35, with BP-14, are plan T442 (Dec 7): the fleet's variant ships, such as the Drake Golem
+Teach's Special the user bought that day, and tests that do not hang on the real fleet.
+
+**VW-32. One name rule for ships: the game's table before the words (Dec 7).** Whether a ship
+channel's name ("Drake Golem Teach's Special") can be a vehicle class (`DRAK_Golem_Teach`) is asked in
+one place, `RefData.ship_fit`: the class's own name in `reference/ships.json` (compared by
+`names.norm`, any letter case of the class) is an exact fit, and only otherwise the words rule
+(`words.fit`) guesses. The state, the view rules (`rules.same_ship`) and the ship cell
+(`views._seat_ship_name`) all ask through it. *Why:* the words alone rejected the game's own name of
+920 of 1,099 classes, the Teach's Special among them, so its vehicle lines never tied to the boarded
+ship and its record was replaced by one with another name. *Who:* Claude's design (the Architect of
+T442), open to change. *Turned down:* teaching the words rule possessives (it would still miss most
+names); a job by class-name prefix (`DRAK_Golem_OX` starts with `DRAK_Golem`).
+
+**VW-33. Only the fleet's own class is that ship (Dec 7).** A ship's job (mining, salvage, cargo,
+combat) comes from its own class's entry in the fleet (`ships.hand.json`) and from nothing else: the
+Drake Golem Teach's Special is the mining ship, a plain Drake Golem or another edition of it is not.
+A ship the fleet does not list has no job; the mode knob can still bring Mining or Salvage up in it
+(rule `operator`). *Who:* the user, Dec 7, through the lead: "Only the Teach's Special
+(Recommended)", taking the recommendation. *Turned down:* any edition of a listed ship counting as
+it, by a "same hull" relation read from the game's records.
+
+**VW-34. A ship known only from its lines is named by the game's name of its class (Dec 7).** When
+no channel notice named the ship (it is often missing), the ship record, the feed's lines and the
+"left at" name (`ship_left.name`) use the reference's name for the class (the fleet's, else the game
+table's), and the class's words only for a class the table lacks: "Left the pilot seat of the Anvil
+C8R Pisces" now reads "...Anvil C8R Pisces Rescue", "Origin m80" reads "Origin M80". A vehicle is
+still never given such a name. *Why:* the channel-left notice carries the game's name, so a record
+named by the class's words ("Drake Golem Teach") never matched it and stayed aboard. *Who:* Claude's
+design (the Architect of T442), open to change; it changes words the user reads.
+
+**VW-35. The channel-left notice is matched by `names.norm` (Dec 7).** The notice belongs to the ship
+record when the two names are equal, or the same by `names.norm` and not empty. *Why:* with VW-34 a
+record may be named from the table, whose spelling is not always the channel's (three table names
+hold two spaces, 22 a straight apostrophe the game may print as a curly one). A notice for another
+ship ("Drake Golem" for a "Drake Golem OX" record) still changes nothing. *Who:* Claude's design (the
+Architect of T442, after its review), open to change.
 
 ## 5. The page and its look
 
@@ -1245,6 +1283,21 @@ item, which said to cut the plan to a short record or delete it. *Who:* the user
 fetches the repo, it uses `gh repo clone` or the HTTPS address, never SSH. *Why:* since Nov 27 this
 PC reaches GitHub only over HTTPS, signed in through the GitHub CLI, and holds no SSH key. *Who:*
 the user's instruction. *Source:* BUILD-HISTORY [§16][p16].
+
+**BP-14. The tests read a fixed test fleet (Dec 7).** The dashboard's tests do not read the user's
+fleet: `tests/scdash_testlib.py` sets `SCDASH_TEST_FLEET` to `tests/fleet_fixture.json` (the eleven
+ships of Nov 23, each by the game's name of its class), and every `RefData` built without a `fleet`
+argument, in the test process and in every process a test starts, reads its fleet from that file.
+`tests/views_baseline.py` names the file itself, and the READMEs' captures (`screenshots/capture.py`)
+show the test fleet. Only these tests read the real fleet, on purpose: `test_reference.py`'s fleet
+tests; `test_fleet.py`'s `RealFleetTest`, which ties every ship of the real fleet by its own name
+without naming one; and three of `test_fleet.py`'s `SeamTest` checks, which compare the real fleet's
+classes with what `RefData(fleet=refdata.OWN_FLEET)`, an empty variable and a process without the
+variable read. A fleet file that cannot be read gives an empty fleet, never the real
+one. *Why:* the fleet changes whenever the user buys or melts a ship, and on Dec 7 one such change
+broke 79 behavior tests that were about something else. *Who:* Claude's design (the Architect of
+T442), open to change. *Turned down:* pointing the tests at each new fleet (the next change breaks
+them again); a fixture copy of every reference table (eleven files to keep in step with the game).
 
 ## 13. Standing by default, not yet put to the user
 

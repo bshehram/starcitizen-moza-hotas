@@ -269,7 +269,12 @@ def fit(name, cls):
     'DRAK_Golem' [names and classes seen together in 2026-11: Pisces, Golem, Golem OX, Liberator,
     M80, Ursa Medivac, Avenger Titan, Salvation, Perseus, ROC, Hyun, Corsair]. A longer variant
     name ('Aegis Avenger Titan Renegade') still fits the shorter class with 1, so where two
-    classes compete the exact one (2) wins. An unknown name or class fits with 1."""
+    classes compete the exact one (2) wins. An unknown name or class fits with 1.
+
+    The state and the rules do not ask this directly: they ask `refdata.RefData.ship_fit`, which
+    gives 2 for the class's own name in the reference table first and comes here only after it
+    (plan T442 R1 to R4). The words alone reject the own names of most classes ("Drake Golem
+    Teach's Special" for DRAK_Golem_Teach: the possessive reads as two extra words)."""
     if not name or not cls:
         return 1
     model = _model_words(cls.replace("_", " "), True)

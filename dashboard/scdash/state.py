@@ -48,7 +48,7 @@ from . import law
 from . import refdata
 from .names import LocationNames, marker_vehicle, norm
 from .words import GAP, GAP_CHARS, bare, spaces
-from .words import clean_all, clean_text, compatible, duration, fit, iso, money, scu, ship_class
+from .words import clean_all, clean_text, duration, iso, money, scu, ship_class
 
 ALERT, MAJOR, MINOR = "alert", "major", "minor"
 
@@ -561,8 +561,8 @@ class State:
         """Is this event evidence of mining aboard (PLAN T277 §4.9, `mined_t`)? After its handler,
         the ship record is the user's own, aboard, and the ship table gives it the job "mining"; or
         the event is a `seat_left` line naming a vehicle whose class has that job. The log never
-        records taking a seat, so being aboard the mining ship is the evidence there is. Today only
-        the Golem has that job (ships.hand.json; the Hyun's is null)."""
+        records taking a seat, so being aboard the mining ship is the evidence there is. Which ship
+        has that job is ships.hand.json's (the fleet's `job`, by the ship's own class)."""
         if ev.kind == "seat_left" and (self.ref.ship(ev.vehicle_class, None) or {}).get("job") == "mining":
             return True
         sh = self.ship
@@ -864,18 +864,17 @@ class State:
         v = self.vehicles.get(vid) if vid else None
         if v and v.get("name") and not (cls and self._other_ships_name(v["name"], cls)):
             return v["name"]
-        return ship_class(cls or (v or {}).get("class"))
+        # No channel named it: the game's name of its class (`_class_word`, plan T442 R7).
+        return self._class_word(cls or (v or {}).get("class"))
 
     def _name_fits(self, name, cls):
-        """Could a ship channel's name be this vehicle class: by its words (`words.compatible`),
-        or because it is the class's own name in the reference. The words alone miss the own
-        names of many player ships [game: ships.json, about 80 of about 240 by review T155's
-        count; "Anvil F7C-M Super Hornet Mk II" is ANVL_Hornet_F7CM_Mk2, "Origin 890 Jump"
-        ORIG_890Jump]."""
-        if compatible(name, cls):
-            return True
-        own = self.ref.ship(cls)
-        return bool(own and own.get("name") and norm(own["name"]) == norm(name))
+        """Could a ship channel's name be this vehicle class? Asked through the reference, the
+        one name rule (`RefData.ship_fit`, plan T442 R1, R2): the class's own name in the table
+        first, the words rule (`words.fit`) after it. The words alone miss the own names of most
+        classes [game: ships.json; "Anvil F7C-M Super Hornet Mk II" is ANVL_Hornet_F7CM_Mk2,
+        "Origin 890 Jump" ORIG_890Jump, "Drake Golem Teach's Special" DRAK_Golem_Teach]. Every
+        place the state asks whether a name fits a class comes here, or to `_fit`."""
+        return self.ref.ship_fit(name, cls) > 0
 
     def _other_ships_name(self, name, cls):
         """Is a name given to a vehicle (from a ship channel) another ship's, now that a line gives
@@ -1311,7 +1310,7 @@ class State:
         sh = self.ship
         if not (sh and sh["own"] and sh["aboard"] and cls):
             return 0
-        return fit(sh["name"], cls)
+        return self.ref.ship_fit(sh["name"], cls)
 
     def _new_jump(self, ev, code, vid, cls):
         q = self.quantum
@@ -1396,12 +1395,12 @@ class State:
                 # The record was tied to this vehicle by a guess the class now shows wrong: the
                 # line is the evidence, so the record becomes this vehicle's (see `_vehicle`); its
                 # class is the vehicle's, set below.
-                sh["name"] = (v or {}).get("name") or ship_class(cls)
+                sh["name"] = (v or {}).get("name") or self._class_word(cls)
             if cls and not sh["class"]:
                 sh["class"] = cls
             return
         if sh and sh["own"] and sh["aboard"] and sh["vehicle_id"] is None and (
-                cls is None or compatible(sh["name"], cls)):
+                cls is None or self._name_fits(sh["name"], cls)):
             sh["vehicle_id"], sh["class"] = vid, cls or sh["class"]
             if v is not None and sh["name"] and not v["name"]:
                 v["name"] = sh["name"]
@@ -1420,7 +1419,9 @@ class State:
             v["name"] = sh["name"]
             return
         # Another vehicle: the channel notice is often missing [ref], so the line is the evidence.
-        self.ship = {"name": (v or {}).get("name") or ship_class(cls), "vehicle_id": vid,
+        # Named, with no channel, by the game's name of its class (plan T442 R7), so the channel's
+        # own notices match it (`_on_channel_left`).
+        self.ship = {"name": (v or {}).get("name") or self._class_word(cls), "vehicle_id": vid,
                      "class": cls, "aboard": True, "seated": None, "t": ev.t, "own": True}
 
     def _on_ship_retrieved(self, ev):
@@ -1458,7 +1459,7 @@ class State:
         recent = max(((vid, v) for vid, v in self.vehicles.items() if v["retrieved"] is not None),
                      key=lambda kv: kv[1]["retrieved"], default=None)
         if recent and ev.t - recent[1]["retrieved"] < 600 and recent[1]["name"] in (None, ev.name) \
-                and (recent[1]["class"] is None or compatible(ev.name, recent[1]["class"])):
+                and (recent[1]["class"] is None or self._name_fits(ev.name, recent[1]["class"])):
             vid, v = recent
             v["name"] = ev.name
             self.ship["vehicle_id"], self.ship["class"] = vid, v["class"]
@@ -1467,7 +1468,11 @@ class State:
     def _on_channel_left(self, ev):
         self._mine(ev.owner)                       # remembers another player's name, if it is one
         sh = self.ship
-        if sh and sh["name"] == ev.name:
+        # The notice is the record's when the names are equal, or the same by `names.norm` (and not
+        # empty): a record named from the table (R7) may be spelled otherwise than the channel, as 3
+        # table names hold two spaces and 22 a straight apostrophe the game may print as U+2019
+        # (plan T442 R9). A notice for another ship ("Drake Golem" for a "Drake Golem OX") is not.
+        if sh and (sh["name"] == ev.name or (norm(ev.name) and norm(sh["name"]) == norm(ev.name))):
             sh["aboard"] = False
             return MINOR, "Left the %s" % ev.name
         return None
@@ -1521,6 +1526,9 @@ class State:
         return MAJOR, "Your %s was %s" % (self._ship_word(ev.vehicle_id, ev.vehicle_class), how)
 
     def _class_word(self, cls):
+        """A ship's name made from its class: the reference's name for it (the fleet's, else the game's
+        table's), else the class's words (`words.ship_class`). The one way the state names a ship no
+        channel named (plan T442 R7)."""
         s = self.ref.ship(cls)
         return (s or {}).get("name") or ship_class(cls)
 
@@ -1577,7 +1585,7 @@ class State:
         if not self._mine(ev.actor):
             return None
         self._open_incident(ev, "ship destroyed")
-        return MINOR, "Thrown out of the destroyed %s" % ship_class(ev.vehicle_class)
+        return MINOR, "Thrown out of the destroyed %s" % self._class_word(ev.vehicle_class)
 
     def _on_incapacitated(self, ev):
         self._open_incident(ev, "downed")

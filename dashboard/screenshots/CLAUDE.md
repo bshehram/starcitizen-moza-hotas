@@ -110,3 +110,14 @@ data (`scannable`, privscan2's rule), so it cannot see what pixels show: step 3 
   main tree. The images then show `main`'s page and nothing uncommitted.
 - **A caption that calls a staged shot real**: `test_screenshots` wants "staged" in the caption of
   every shot with something staged, and no "real session" in a sample's.
+- **The fleet in the shots is the tests' fleet, on purpose** (plan T442, T5c, Dec 7). `capture.py`
+  imports `../tests/test_page_browser.py` and `../tests/test_service_helpers.py`, and through them
+  `../tests/scdash_testlib.py`, which sets `SCDASH_TEST_FLEET` to `../tests/fleet_fixture.json` for
+  the run and every service it starts. So a scene's ship, its job and the view that job brings up
+  come from that fixed test fleet (the eleven ships of 2026-11-23), not from the user's fleet in
+  `../reference/ships.json`: the images do not change when the user buys or melts a ship. Nothing in
+  `capture.py` sets or clears it (`../DECISIONS.md` BP-14). **Except `--find`:** it imports none of
+  the test files and builds its State in its own process without the test library, so it reads the
+  user's real fleet while the shots use the test fleet. Once the two fleets differ (a ship's job, a
+  ship one has and the other lacks), the view times `--find` prints for a log can differ from what a
+  shot of that moment shows (review T445, P2).

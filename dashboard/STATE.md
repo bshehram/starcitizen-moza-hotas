@@ -1256,7 +1256,17 @@ New keys, all scrubbed like the rest: `tally` (`destroyed`, `crippled`, `lost`, 
 "body", "where"}` or null), `unmapped_contracts`. Contracts gain `kind`, `view`, `setting`,
 `giver_name`, `type_name`, `lookup` (which step of the table's lookup answered), `unmapped`,
 `touched` and `reward`; their objectives gain `done` and `stop`. `ship` gains `info` (`class`,
-`name`, `job`, `note`, `fleet`, `cargo_scu`, `kind`, `variant`, or null). Trade rows gain `at`
+`name`, `job`, `note`, `fleet`, `cargo_scu`, `kind`, `variant`, or null). The `name` of `ship` is
+the ship channel's name; a ship the state knows from its vehicle lines alone (no channel notice) is
+named by the reference's name for its class, the fleet's and else the game's table's ("Anvil C8R
+Pisces Rescue", "Drake Golem Teach's Special"), and by the class's words only for a class the table
+lacks (`State._class_word`; plan T442 R7: until then by the class's words, "Anvil C8R Pisces"). So is
+`ship_left.name` and the feed's line for a ship no channel named. A vehicle (`vehicles[...]`) is
+never given such a name: only a channel names one. Whether a channel's name is a class's is asked
+through the table first (`RefData.ship_fit`: the class's own name, then the words rule, R1), and a
+channel-left notice is the record's when the names are equal or the same by `names.norm` and not
+empty (R9).
+Trade rows gain `at`
 (the inventory location before the line), `shop_info` (`kind`, `name`, `place`, `place_name`,
 `place_from`), and for commodities `commodity`, `scu`, `per_scu` (purchases) and `scu_verified`.
 `zone` gains `monitored_down` and `t`; `monitored_down` is reset on a return to the menu, a
@@ -1289,8 +1299,9 @@ game writes their landing line a few ms before `Spawned!`), a respawn's place (w
 user is down, or again seconds after `Spawned!`) and a place named with no landing line seen leave it null, and leaving and docking
 again at the same code starts a new stay with a new `docked_t`. `mined_t` (PLAN T277 §4.9, stage
 PR) is the time of the session's **first** mining evidence, or null: the first event after which the
-ship record was the user's own, aboard, with the ship table's job `mining` (`ships.hand.json`; only
-the Golem today), or a `seat_left` line naming a vehicle of a class with that job. It never moves
+ship record was the user's own, aboard, with the ship table's job `mining` (`ships.hand.json`: the
+fleet entry of the ship's own class, and nothing else), or a `seat_left` line naming a vehicle of a
+class with that job. It never moves
 once set, is null in a session with neither, and is reset with the session; no value of the
 telemetry stream sets it. The `refinery_here` rule compares it with `stay.docked_t`, and asks that
 `ship_left.t` is not earlier than `stay.docked_t`: a pilot seat left at or after the arrival
