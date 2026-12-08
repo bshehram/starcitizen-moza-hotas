@@ -34,8 +34,14 @@ The guard runs before anything else, for every request:
   of this server, and a JSON object as the body (exactly one `Content-Type: application/json`, a
   `Content-Length` of ASCII digits, at most 64 KB) in which no object names a key twice, at any
   depth (400 "a field is named twice": `json.loads` would keep the last copy and drop the first
-  unseen; dashboard/UPDATES.md stage FW1). The page gets the token inside the HTML this
-  server serves; no endpoint hands it out, and it never travels in a URL.
+  unseen; dashboard/UPDATES.md stage FW1). A longer body is answered 413 from its head alone,
+  then the server ends its side and reads and drops the body, at most 1 MiB for at most 1 s and
+  never past the deadline (T444, `Handler._drain_refused`): a socket closed on unread bytes
+  resets, and on Windows the reset can destroy the 413 before the client reads it. A 403 or 415
+  the guard gives before it reads the body drains it the same way, when there is exactly one
+  `Content-Length` of ASCII digits (`Server._unread`); a 411 never drains. The page gets
+  the token inside the HTML this server serves; no endpoint hands it out, and it never travels in
+  a URL.
 - **Private reads** (`PRIVATE`, for stage 4b's terminal output) need the token header and a
   `Sec-Fetch-Site: same-origin` that must be present. The page reads such a stream with `fetch()`
   (`openPrivateStream()` in app.js), since an EventSource cannot send headers.
@@ -149,6 +155,11 @@ def page_csp(nonce=None):
 METHODS = ("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
 FETCH_SITES = ("same-origin", "none")        # the only Sec-Fetch-Site values any route accepts
 LENGTH_RE = re.compile(r"[0-9]{1,9}")        # ASCII digits only: str.isdigit() takes "²" too
+# T444: after a refusal made before the body is read (413, and the guard's 403 and 415), the
+# declared body is read and dropped (`Handler._drain_refused`) up to this
+# many bytes and for at most this long, and never past the request's deadline.
+REFUSED_DRAIN_BYTES = 1 << 20                # 1 MiB, 16 times MAX_BODY
+REFUSED_DRAIN_SECONDS = 1.0
 HEAD_END = re.compile(rb"\n\r?\n")           # the empty line that ends a request head
 ACCEPT_BATCH = 16                            # connections taken per turn, before the waiting ones are read
 FAULT_REPORT_SECONDS = 60.0                  # a front-end fault that repeats: one log line this often at most
@@ -348,10 +359,14 @@ def remember(kinds, key, now, again, cap):
 
 
 class Refused(Exception):
-    def __init__(self, status, reason):
+    """A request refused with `status`. `unread` (T444): the bytes of a declared body the guard
+    did not read, which the worker drains after its answer (`Handler._drain_refused`)."""
+
+    def __init__(self, status, reason, unread=0):
         super().__init__(reason)
         self.status = status
         self.reason = reason
+        self.unread = unread
 
 
 class _KeyTwice(ValueError):
@@ -1278,10 +1293,45 @@ class Handler(http.server.BaseHTTPRequestHandler):
             app.count("refused")
             if not self.expired:
                 self._reply(r.status, {"error": r.reason})
+                if r.unread > 0:
+                    self._drain_refused(r.unread)
         except Exception:                            # noqa: BLE001 - one request must not stop the server
             app.log_debug("handler failed for %s %r" % (self.command, self.path[:200]), exc=True)
             if not self.expired:
                 self._reply(500, {"error": "internal error"})
+
+    def _drain_refused(self, declared):
+        """T444: after the answer to a body refused unread (413, and the guard's 403 and 415, all
+        raised before the body is read; `Server._unread`), end our side of the connection and read
+        and drop the body, so the client reads the answer. A socket closed while its
+        client's bytes are unread or still coming answers with a reset, and on Windows a reset
+        that reaches the client before it has read the answer throws the answer away (seen: status
+        0 for a 413 under load, 2026-12-07; dashboard/tests/test_refused_body.py).
+
+        It ends at the first of: the `declared` length read; REFUSED_DRAIN_BYTES read; the client's
+        end; a read error; REFUSED_DRAIN_SECONDS after it began; the request's deadline (the
+        watcher still holds this request, so it cuts the socket at 5 s after the connection came
+        in). A client that sends more than that is reset, as before. One read at a time
+        (`read1`), each given what is left of the time, so a body that trickles cannot stretch
+        it."""
+        try:
+            self.connection.shutdown(socket.SHUT_WR)    # the answer is whole: the client sees its end now
+        except OSError:
+            return
+        left = min(declared, REFUSED_DRAIN_BYTES)
+        end = time.monotonic() + REFUSED_DRAIN_SECONDS
+        while left > 0 and not self.expired:
+            wait = end - time.monotonic()
+            if wait <= 0:
+                return
+            try:
+                self.connection.settimeout(wait)
+                got = self.rfile.read1(min(65536, left))
+            except (OSError, ValueError):               # a timeout, a reset, the deadline's cut
+                return
+            if not got:
+                return
+            left -= len(got)
 
 
 for _m in METHODS:
@@ -1412,47 +1462,58 @@ class Server:
         """Exactly one Host header, and it is this server (the front end asks before a worker does)."""
         return len(hosts) == 1 and hosts[0].strip().lower() in self._allowed_hosts
 
+    @staticmethod
+    def _unread(h):
+        """T444: what a refusal made before the body is read leaves unread, for the worker to
+        drain after its answer (`Handler._drain_refused`): the declared length when there is
+        exactly one `Content-Length` of ASCII digits (LENGTH_RE), else 0, and nothing is drained.
+        So a 411, which is exactly a missing, doubled or invalid length, never drains."""
+        lengths = h.headers.get_all("Content-Length") or []
+        if len(lengths) == 1 and LENGTH_RE.fullmatch(lengths[0].strip()):
+            return int(lengths[0].strip())
+        return 0
+
     def check_basics(self, h):
         """What every request needs, whatever its route."""
         if not self.host_ok(h.headers.get_all("Host") or []):
-            raise Refused(403, "wrong host")
+            raise Refused(403, "wrong host", unread=self._unread(h))
         if not h.path.startswith("/"):
             raise Refused(400, "bad target")
         sites = h.headers.get_all("Sec-Fetch-Site") or []
         if len(sites) > 1 or (sites and sites[0].strip().lower() not in FETCH_SITES):
-            raise Refused(403, "not from this page")
+            raise Refused(403, "not from this page", unread=self._unread(h))
         origins = h.headers.get_all("Origin") or []      # absent is fine; if sent, it must be ours
         if len(origins) > 1 or (origins and origins[0].strip().lower() not in self.origins):
-            raise Refused(403, "wrong origin")
+            raise Refused(403, "wrong origin", unread=self._unread(h))
 
     def check_guard(self, h, guard, target):
         query = parse_qs(target.query, keep_blank_values=True)
         if guard.token_header:
             tokens = h.headers.get_all(TOKEN_HEADER) or []
             if len(tokens) != 1 or not self._token_ok(tokens[0]):
-                raise Refused(403, "token missing, doubled or wrong")
+                raise Refused(403, "token missing, doubled or wrong", unread=self._unread(h))
         if guard.window and not self.window_ok(h):         # stage 4b-C
-            raise Refused(403, "not the dashboard window")
+            raise Refused(403, "not the dashboard window", unread=self._unread(h))
         if guard.same_origin and (h.headers.get("Sec-Fetch-Site") or "").strip().lower() != "same-origin":
-            raise Refused(403, "not same-origin")
+            raise Refused(403, "not same-origin", unread=self._unread(h))
         if guard.origin:
             origins = h.headers.get_all("Origin") or []
             if len(origins) != 1 or origins[0].strip().lower() not in self.origins:
-                raise Refused(403, "wrong origin")
+                raise Refused(403, "wrong origin", unread=self._unread(h))
             site = h.headers.get("Sec-Fetch-Site")
             if site is not None and site.strip().lower() != "same-origin":
-                raise Refused(403, "not same-origin")
+                raise Refused(403, "not same-origin", unread=self._unread(h))
         body = None
         if guard.json_body:
             ctypes = h.headers.get_all("Content-Type") or []         # doubled: refused, like every other header
             if len(ctypes) != 1 or ctypes[0].split(";")[0].strip().lower() != "application/json":
-                raise Refused(415, "JSON body required")
+                raise Refused(415, "JSON body required", unread=self._unread(h))
             lengths = h.headers.get_all("Content-Length") or []
             if len(lengths) != 1 or not LENGTH_RE.fullmatch(lengths[0].strip()):
                 raise Refused(411, "length required")
             n = int(lengths[0].strip())
             if n > config.MAX_BODY:
-                raise Refused(413, "body too large")
+                raise Refused(413, "body too large", unread=n)      # none of it read: drained after the answer
             raw = h.rfile.read(n) if n else b""
             if len(raw) != n:
                 raise Refused(400, "body cut short")

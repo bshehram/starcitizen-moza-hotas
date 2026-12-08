@@ -1679,7 +1679,7 @@ disk yet when the answer goes out:
 | 404 | No such path (a request path is only looked up in a fixed table: no file outside it can be reached). |
 | 405 | A method the path does not take (`HEAD` included). |
 | 411 | No `Content-Length`, or one that is not ASCII digits. |
-| 413 | A body over 64 KB. |
+| 413 | A body over 64 KB. Answered from the head; the body is then read and dropped (at most 1 MiB, 1 s), so the client reads the 413 (T444). The worker's 403s and its 415 drain a body the same way when there is exactly one valid Content-Length (not the front end's 403 for a wrong Host). |
 | 415 | No `Content-Type: application/json`, or two of them. |
 | 431 | A request head over 16 KB or 40 header lines. |
 | 503 | Busy or not ready: 16 requests at once; 4 pages on the stream; `/api/state` before the first message; on a changing route, the four reasons in the table above (before the first read, shutting down, the lock held over 5 s, a pick while catching up). Try again. |
