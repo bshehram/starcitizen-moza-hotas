@@ -299,6 +299,19 @@ role prompts.
   the work keeps its decisions (the dashboard's in `../dashboard/DECISIONS.md`). A rule from the
   docs is not a fact until someone has seen it: the joystick-order check was built on one, raised a
   false alarm with the user in the pilot seat, and was corrected the same hour.
+- **A Read of any file under a `dashboard/` folder loads that folder's `dashboard/CLAUDE.md` into the
+  reader's context (about 40k tokens), once per folder** (Dec 7-8: TR2's first Worker lost a fifth of
+  its budget to a Read of a mockup file in the main checkout, and stopped at its line with the stage
+  half done; TR2 then took five Workers). Briefs say: read in the worktree only, the main checkout's
+  `dashboard/` with `grep` and `sed -n`, big files in parts, and test output summarized with `grep`,
+  never printed whole (another Worker lost about 90 KB to one run's subtest failures). A lead edits
+  files under `dashboard/` with a byte-level script, not the Edit tool, which needs a Read first.
+- **A stage the plan sizes as one Worker often needs two or three.** Split it in the brief into parts
+  with no shared file that run side by side in one worktree (TR2's parts A and B), and put every model
+  key the design draws in the model stage, not the page stage (TR2 needed T456 mid-stage).
+- **A restart of VS Code ends the crew's background runs, not their transcripts** (Dec 8, about
+  10:20 AM): message each crew member to resume; it checks its runs and starts the killed ones again.
+  A reviewer's whole suite then runs a second time, so allow for it.
 
 ## Still to do with the user
 
