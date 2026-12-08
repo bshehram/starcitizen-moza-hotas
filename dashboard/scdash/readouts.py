@@ -48,17 +48,28 @@ HOLD_S = 10.0
 # whose VTOL the stream has shown moving. The one switch for it: the
 # Architect's reading of BUILD-HISTORY §4 item 14, which the lead puts to the user (False hides it).
 SHOW_VTOL = True
-# "Moving" is any VTOL word other than DEPLOYED: a ship without VTOL always reads DEPLOYED. Since
-# 2026-12-04 (DECISIONS.md TM-17, the user's choice) `Readouts` remembers, by the vehicle's class
+# "Moving" is a change of the VTOL word within one stay (the vehicle's part, from its first message to
+# the seat left, the stream lost or another vehicle's key): two VTOL words read past the stay's settle
+# second (SETTLE_S, whose first message can be partial) that differ, whatever lies between them (a
+# reading UNSPECIFIED is no word and changes nothing). The stay's first word alone moves nothing, so
+# a reading that never changes in a stay draws no row, whatever word it is: since 2026-12-08
+# (DECISIONS.md TM-19, the user's choice; T461 found the cause). Before, any word other than DEPLOYED
+# counted, and the Liberator, whose reading never moves (DEPLOYED after a retrieval and in flight,
+# RETRACTED after a bed respawn, the VTOL switch moving neither) [seen 2026-12-07, four recordings,
+# T461; and run-2026-12-05T13-24-39, the switch pressed at 5:49:40 to 5:49:42 AM while it read
+# RETRACTED, no change], was taken for a VTOL ship by a stay that began RETRACTED. A power-on DEPLOYED
+# to RETRACTING is a change, so the Golem keeps its row [seen 2026-11-27 and 2026-12-07, recordings].
+# The cost, accepted by the user: a VTOL ship sat in with its VTOL already in, of a class not yet seen
+# changing in this run, draws no row until its VTOL moves.
+# Since 2026-12-04 (DECISIONS.md TM-17, the user's choice) `Readouts` remembers, by the vehicle's class
 # (`_class`, what the band names the ship by; never an entity's or a player's id), every class whose
 # VTOL it has seen moving, for the life of the object (the service's run; nothing is written), so the
 # row survives a seat change, a message without the vehicle's name and a lost stream: before, it went
-# with the vehicle's key and came back only when the VTOL moved again (T265). At most
-# MAX_VTOL_CLASSES are kept, the one whose VTOL moved longest ago out first. A vehicle without a class
-# keeps the old rule: the row once its VTOL has moved since the vehicle's part appeared. The
-# Liberator draws no row: the likeliest reading (T265) is that its VTOL thrusters are fixed and always
-# on, so its reading never leaves DEPLOYED [inferred: its thrusters are FixedThruster, not
-# onlyActiveInVTOL, game data; no recording of a Liberator flight yet].
+# with the vehicle's key and came back only when the VTOL moved again (T265). Only such a change
+# remembers a class (TM-19): the stay's class, also when it is named only on a later message of the
+# stay, and each change of the stay makes it the newest again. At most MAX_VTOL_CLASSES are kept, the
+# one whose VTOL moved longest ago out first. A vehicle without a class keeps the old rule: the row
+# once its VTOL has moved since the vehicle's part appeared.
 MAX_VTOL_CLASSES = 64
 
 MAX_BALANCE = 10 ** 15
@@ -429,7 +440,8 @@ class Readouts:
         self._fresh = None            # the last model made from a snapshot, for the stale hold
         self._since = None            # when the vehicle part was first seen (the clock's time)
         self._vehicle = None          # that vehicle's key (`_key`)
-        self._vtol_moved = False      # the stream has shown its VTOL other than DEPLOYED
+        self._vtol_moved = False      # the stream has shown this stay's VTOL word change (TM-19)
+        self._vtol_word = None        # this stay's last VTOL word read past its settle second
         self._vtol_classes = {}       # the classes whose VTOL it has shown so, oldest first (kept for life)
         self._events = 0              # stream events taken (counted, not used: BUILD-HISTORY §4 item 15)
         self._seat_entries = 0        # of them, ACTOR_ENTER_SEAT: the model's `seat_entries` (stage M1)
@@ -540,13 +552,17 @@ class Readouts:
         if r.get("in_vehicle") is True:
             key = _key(r.get("vehicle_entity"))
             if self._since is None or key != self._vehicle:
-                self._since, self._vehicle, self._vtol_moved = now - age, key, False
+                self._since, self._vehicle, self._vtol_moved, self._vtol_word = now - age, key, False, None
             cls = _class(r.get("vehicle_class"))
             v = w.get("vtol") if "vtol" in w else r.get("vtol")
-            if isinstance(v, str) and v in VTOL and v != "DEPLOYED":
-                self._vtol_moved = True
-                self._remember_vtol(cls)
             hide = now - self._since < SETTLE_S
+            if isinstance(v, str) and v in VTOL and not hide:     # a change within the stay (TM-19)
+                if self._vtol_word is not None and v != self._vtol_word:
+                    self._vtol_moved = True
+                    self._remember_vtol(cls)
+                self._vtol_word = v
+            if self._vtol_moved and cls is not None and cls not in self._vtol_classes:
+                self._remember_vtol(cls)      # a stay that moved, its class named only on a later message
             vtol_ok = self._vtol_moved or (cls is not None and cls in self._vtol_classes)
         else:
             self._forget_vehicle()
@@ -566,9 +582,10 @@ class Readouts:
             del self._vtol_classes[next(iter(self._vtol_classes))]
 
     def _forget_vehicle(self):
-        """The vehicle's part is gone (the seat left, the stream lost): its key, its settle second
-        and its own VTOL flag go; the classes remembered stay (MAX_VTOL_CLASSES above)."""
-        self._since, self._vehicle, self._vtol_moved = None, None, False
+        """The vehicle's part is gone (the seat left, the stream lost): its key, its settle second,
+        its own VTOL flag and its last VTOL word go; the classes remembered stay (MAX_VTOL_CLASSES
+        above)."""
+        self._since, self._vehicle, self._vtol_moved, self._vtol_word = None, None, False, None
 
     # -- status --------------------------------------------------------------
 

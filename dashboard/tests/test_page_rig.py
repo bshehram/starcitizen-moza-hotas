@@ -1167,8 +1167,15 @@ class RigLayoutWithTheBand(unittest.TestCase):
 
     def band(self, on):
         if on == "on":
+            # the VTOL out at 185 m/s first, so the stay's VTOL changes and the band keeps its VTOL row
+            # whatever ran before (DECISIONS.md TM-19: a reading that never changes in a stay draws none)
+            self.scene.stream.seat(speed=185.0, gear="RETRACTED", vtol="DEPLOYED", power=T._power_all())
+            self.assertTrue(self.page.wait("(() => { const n = document.querySelector('#band .rd__n');"
+                                           " return !!n && n.textContent === '185'; })()", 20), "the band at 185 m/s")
             self.scene.stream.seat(speed=186.0, gear="RETRACTED", vtol="RETRACTED", power=T._power_all())
-            want = "document.getElementById('band').getClientRects().length > 0"
+            want = ("(() => { const n = document.querySelector('#band .rd__n'), v = document.querySelector('#band .rd--vtol');"
+                    " return document.getElementById('band').getClientRects().length > 0 && !!n && n.textContent === '186'"
+                    " && !!v && !v.hidden; })()")
         else:
             self.scene.stream.foot()
             want = "document.getElementById('band').getClientRects().length === 0"

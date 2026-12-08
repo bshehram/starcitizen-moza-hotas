@@ -39,7 +39,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 7. [The window, the side monitor and autostart](#7-the-window-the-side-monitor-and-autostart): WN-1 to WN-8
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-8
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-6
-10. [Telemetry](#10-telemetry): TM-1 to TM-18
+10. [Telemetry](#10-telemetry): TM-1 to TM-19
 11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-12
 12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-14
 13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): none open since Dec 2 (OP-1 to OP-5 answered, each in its group)
@@ -985,7 +985,7 @@ asked shortly before 1:58 PM, from review T077's finding C. *Turned down:* the d
 
 **TM-7. Where the readings go.** The balance is a strip cell; the rest a band under the strip while
 seated; VTOL only on a ship whose VTOL the stream has shown moving (since Dec 4 remembered by its
-class for the service's run, TM-17). *Who:* T029's design; the VTOL
+class for the service's run, TM-17; since Dec 8 moving is a change within one stay, TM-19). *Who:* T029's design; the VTOL
 rule, "the recommendation, kept, not formally asked" until it was put to the user with OP-4's builders'
 choices and kept by the user, Dec 2, about 4:32 PM. *Source:* BUILD-HISTORY [§4 item 14][p4tel], [the
 work queue][pqueue] item 9.
@@ -1123,10 +1123,12 @@ seat and sitting down again with VTOL out, one message without the vehicle's nam
 hid the row until the VTOL moved again. Now `readouts.Readouts` remembers every class whose VTOL it
 has seen moving for as long as the service runs: the class the band names the ship by, never an
 entity's or a player's id, in memory only (nothing written), at most 64, the one whose VTOL moved
-longest ago going first. A vehicle with no class keeps the old rule. The Liberator still draws no
+longest ago going first. A vehicle with no class keeps the old rule. **Replaced** for what counts as
+moving, which was any word other than DEPLOYED: a change of the VTOL word within one stay, the only
+thing that remembers a class (TM-19, Dec 8). The Liberator still draws no
 row: the likeliest reading is that its VTOL thrusters are fixed and always on, so its reading never
-leaves DEPLOYED [inferred, T265, from the game's data; the first recorded Liberator flight settles
-it]. *Who:* the user, Dec 4, about 1:50 PM (T265's option 2), not T265's recommendation. *Turned
+leaves DEPLOYED [inferred, T265, from the game's data; the first recorded Liberator flights
+settled it in part on Dec 7: the reading never moves, but reads RETRACTED after a bed respawn, TM-19]. *Who:* the user, Dec 4, about 1:50 PM (T265's option 2), not T265's recommendation. *Turned
 down:* that recommendation, the rule kept as it was with the reason written down; a per-class flag
 from the game's files (forced on, the Liberator's row would read "Out" for ever, and T262 had turned
 down a hand-kept class list). *Source:* T265's notes (git-ignored); [`CLAUDE.md`][claude], "The
@@ -1138,6 +1140,25 @@ game's own HUD and sound say them sooner and closer to the eye. *Who:* the user,
 about 6:00 and 6:45 AM (the recommendation), a question review T301 raised on the plan in
 [`UPDATES.md`][updates]. *Turned down:* missile, hit and shield warnings as alerts. *Source:*
 [`UPDATES.md`][updates] §11 (b), §13.
+
+**TM-19. The VTOL row only for a VTOL reading that changes within one stay (Dec 8).** TM-17's
+"shown moving" is now a change of the stream's `vtol` word between two messages of one stay (the
+vehicle's part, from its first message to the seat left, the stream lost or another vehicle's key),
+both read past the stay's settle second; a reading UNSPECIFIED is no word, and only such a change
+remembers the class (TM-17's memory kept; the stay's class, also when a later message of the stay
+first names it). **Replaced:** any word other than DEPLOYED, which took a stay's first word for a
+move. *Why:* on Dec 7 the band drew a VTOL row ("Out", 20 minutes from 8:14 PM) for the Liberator,
+whose reading never moves: DEPLOYED after a retrieval and in flight, RETRACTED after a bed respawn
+(four recordings of Dec 7 **[seen]**, T461), and the MTQ's VTOL switch moved neither: pressed in
+DEPLOYED stays on Dec 7, and at 5:49:40 to 5:49:42 AM on Dec 5 while it read RETRACTED (recording
+`run-2026-12-05T13-24-39`) **[seen]**, with no change. The stay begun RETRACTED after the 7:48 PM respawn marked its class, and the later stay drew
+the row from memory: the recording's check U1 read `differed`. A power-on DEPLOYED to RETRACTING is
+a change, so the Golem keeps its row **[seen, recordings of Nov 27 and Dec 7]**. *Cost, accepted by
+the user:* a VTOL ship sat in with its VTOL already in, of a class the service has not seen change
+in this run, draws no row until its VTOL moves. *Who:* the user, Dec 8, by 6:06 AM: "Yes, change
+it", asked by the lead with T461's finding and that cost; that the settle second's word is not read
+(its first message can be partial, `SETTLE_S`) is Claude's design (T464). *Source:* T461's and
+T464's notes (git-ignored); [`CLAUDE.md`][claude], "The ship band and the balance".
 
 ## 11. The Claude terminal
 

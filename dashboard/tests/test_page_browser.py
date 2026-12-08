@@ -3960,6 +3960,12 @@ class _StreamPage:
                    "speed %d" % speed)
         return self.band()
 
+    def vtol_out_first(self, speed, **kw):
+        """`seat_until(speed, **kw)` with the VTOL out, so the caller's next seat of that vehicle with
+        another VTOL word is a change within the stay, which draws the VTOL row whatever ran before
+        (DECISIONS.md TM-19: a reading that never changes in a stay draws none)."""
+        return self.seat_until(speed, **dict(kw, vtol="DEPLOYED"))
+
     def shape(self, w, h, term):
         self.page.size(w, h)
         self.page.js("document.documentElement.dataset.terminal = %s" % json.dumps(term))
@@ -4230,6 +4236,10 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
             parts = (["if (p.board.readouts.ship) p.board.readouts.ship.mode = {text: %s};" % json.dumps(word)] if word else []) \
                 + (["p.board.readouts.stale = true;"] if stale else [])
             return "(p) => { if (p.board && p.board.readouts) { %s } return p; }" % " ".join(parts) if parts else "null"
+        # LONGEST's ship moves its VTOL within one stay first, so its states draw the VTOL row (TM-19)
+        ironclad = {k: x for k, x in LONGEST.items() if k not in ("speed", "balance")}
+        self.vtol_out_first(2091, **ironclad)
+        self.assertIn("VTOL", self.seat_until(2092, **ironclad)["band"]["order"])
         drawn, gave = [], set()
         for what, speed, kw, want in states:
             for word in words:
@@ -4364,7 +4374,9 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
 
     # 5. nothing under 18 px with the band shown
     def test_nothing_under_18_px_with_the_band(self):
-        self.seat_until(int(LONGEST["speed"]), **{k: v for k, v in LONGEST.items() if k != "speed"})
+        self.vtol_out_first(2093, **{k: v for k, v in LONGEST.items() if k != "speed"})
+        b = self.seat_until(int(LONGEST["speed"]), **{k: v for k, v in LONGEST.items() if k != "speed"})
+        self.assertIn("VTOL", b["band"]["order"], "the longest band, its VTOL row included (TM-19)")
         problems = []
         for w, h, term in FOUR_SHAPES + ((1280, 720, "on"), (1280, 720, "off"), (980, 1300, "on"), (980, 1300, "off")):
             self.shape(w, h, term)
@@ -4374,7 +4386,9 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
 
     # 8. the views still fit with the band
     def test_mining_combat_and_now_still_fit_with_the_band(self):
-        self.seat_until(int(LONGEST["speed"]), **{k: v for k, v in LONGEST.items() if k != "speed"})
+        self.vtol_out_first(2094, **{k: v for k, v in LONGEST.items() if k != "speed"})
+        b = self.seat_until(int(LONGEST["speed"]), **{k: v for k, v in LONGEST.items() if k != "speed"})
+        self.assertIn("VTOL", b["band"]["order"], "the longest band, its VTOL row included (TM-19)")
         for name in ("mining", "combat", "now"):
             self.pick(name)
             for w, h, term in FOUR_SHAPES:
@@ -4731,9 +4745,11 @@ class ReadoutsInTheBrowser(_StreamPage, unittest.TestCase):
             g = stacked("speed", ("mode_k", "flight_k"), ("mode_v", "flight_v"), "mode", "no VTOL, %dx%d %s" % (w, h, term))
             self.assertAlmostEqual(g["grid"], g["flex"], delta=0.5, msg="the Gear cell as wide as Gear alone: %dx%d %s %s" % (w, h, term, g))
             self.assertIsNone(g["vtol_v"])
-        # a VTOL ship: VTOL's row under Gear, each row's tone its own
+        # a VTOL ship: VTOL's row under Gear, each row's tone its own; its VTOL moves within the stay, so
+        # the row is this test's own whatever ran before (DECISIONS.md TM-19)
         e = "TEST_Liberator_rows_%d" % int(time.time())
-        self.seat_until(752, entity=e, vtol="RETRACTING", gear="RETRACTED")
+        self.vtol_out_first(7520, entity=e, gear="RETRACTED")
+        self.assertIn("VTOL", self.seat_until(752, entity=e, vtol="RETRACTING", gear="RETRACTED")["band"]["order"])
         for w, h, term in FOUR_SHAPES:
             self.shape(w, h, term)
             stacked("speed", ("gear_k", "vtol_k"), ("gear_v", "vtol_v"), "gear", "VTOL, %dx%d %s" % (w, h, term))

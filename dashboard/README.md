@@ -499,7 +499,8 @@ order:
   row for quantum fuel under it when the game sends that reading (so far it never has).
 - **Speed**, in m/s (a dash during a quantum jump, when the game's figure is frozen).
 - **Gear**: Up, Down or Moving, with a **VTOL** row under it on a ship whose VTOL the stream has
-  shown.
+  shown moving. A ship you sit in with its VTOL already in gets the row once its VTOL moves, unless
+  a ship of its kind moved its VTOL earlier while the dashboard was running.
 - **Lights** and **LAMP** (light amplification): On or Off.
 - **Pwr**: four lamps, the master power and the weapons, thrusters and shields power. Shields read
   off in NAV mode, which is normal. The master power lamp has not been compared with the cockpit

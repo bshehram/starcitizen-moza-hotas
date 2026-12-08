@@ -351,18 +351,19 @@ notes each came from.
 - **Two log lines for one MOZA device** (T207, read from the code; no sample has them): each listed
   joystick now stands for one entry at most (`state.match_joysticks`), so the second line reads
   "other device" on the Preflight view, where before T207 both read "Found".
-- **The Liberator draws no VTOL row** (T265, 2026-12-04): the band has shown none in the Liberator
-  (the user's report, Dec 4: "not for [the Liberator] but yes for golem etc"), though the stream
-  was connected in all three Liberator sessions (Dec 2 twice, Dec 4) **[seen in `service.log`,
-  read by T265]** and nothing kept its readings. The likeliest reading is that its
-  `vtol` never left DEPLOYED, because its four VTOL thrusters are fixed maneuvering thrusters,
-  always on, not a mode it switches (`FixedThruster`, `onlyActiveInVTOL` false **[game,
-  Game2.dcb]**), unlike the Golem's turning nacelles, whose reading moves even at power-on **[seen
-  2026-11-27, recordings]**: **[inferred]**. If so the band is right to draw nothing, and no rule
-  read from the stream can give the Liberator a truthful row ("When the VTOL row is drawn" above).
-  The first recorded Liberator flight settles it (the session recorder keeps `vtol` in its `tel`
-  lines since stage R3, with `record.enabled` on: "The session recorder in the service" below). Whether the MTQ's
-  VTOL switch does anything in the Liberator is **[verify]**.
+- **The Liberator draws no VTOL row** (T265, 2026-12-04; T461 and DECISIONS TM-19, 2026-12-08): its
+  `vtol` reading never moves. Four recordings of 2026-12-07 **[seen, read by T461]**: DEPLOYED after
+  a retrieval and in flight, RETRACTED after a bed respawn (through the power-up, quantum travel and
+  a landing); seven presses of the MTQ's VTOL switch in its DEPLOYED stays that day, and four at
+  5:49:40 to 5:49:42 AM on 2026-12-05 while it read RETRACTED (recording `run-2026-12-05T13-24-39`)
+  **[seen]**, moved neither. Its four VTOL thrusters are
+  fixed maneuvering thrusters, always on, not a mode it switches (`FixedThruster`, `onlyActiveInVTOL`
+  false **[game, Game2.dcb]**), unlike the Golem's turning nacelles, whose reading moves even at
+  power-on **[seen 2026-11-27 and 2026-12-07, recordings]**. Until TM-19 a stay begun RETRACTED
+  counted as a move, and on 2026-12-07 the band drew the row ("Out") from 8:14 PM for the rest of
+  that service's run (the recording's check U1 read `differed`); since TM-19 only a change within one
+  stay counts, so no rule read from the stream gives the Liberator a row ("When the VTOL row is
+  drawn" above). Whether the VTOL switch does anything else in the Liberator is **[verify]**.
 
 **The page:**
 
@@ -2026,9 +2027,16 @@ and hidden through the attribute (`roShow`). The tests are `ReadoutsWithoutAStre
 stage 6b-B's `PlayedStream`) and `ShipBand` in `test_page_static.py`.
 
 **When the VTOL row is drawn** (the service's rule, `readouts.Readouts._from`; [`DECISIONS.md`](DECISIONS.md)
-TM-7 and TM-17). The block's `vtol` is sent only for a vehicle whose class the stream has shown with
-a VTOL reading other than DEPLOYED (In, or either moving word) since the service started: a ship
-without VTOL always reads DEPLOYED, so it never gets the row. Since 2026-12-04 (the user's choice,
+TM-7, TM-17 and TM-19). The block's `vtol` is sent only for a vehicle whose class the stream has shown
+moving since the service started: since 2026-12-08 (the user's choice, TM-19) a change of the `vtol`
+word within one stay, between two messages read past the stay's settle second (a reading UNSPECIFIED
+is no word). The stay's first word alone moves nothing, so a reading that never changes draws no
+row, whatever its word: a ship without VTOL always reads DEPLOYED, and the Liberator's reading never
+moves (RETRACTED after a bed respawn, DEPLOYED otherwise **[seen 2026-12-07, T461]**). Before, any
+word other than DEPLOYED counted, so a stay begun RETRACTED marked the Liberator. A Golem powered up
+in its seat changes DEPLOYED to RETRACTING and gets its row. The cost, accepted by the user: a VTOL
+ship sat in with its VTOL already in, of a class not yet seen changing in this run, draws no row until
+its VTOL moves. Only such a change remembers a class. Since 2026-12-04 (the user's choice,
 TM-17) `Readouts` keeps those classes for its whole life, which is the service's run: the row
 survives leaving the seat and sitting down again with VTOL out, a seat of another role in the same
 ship, one message without the vehicle's name (the settle second still blanks the band, then the row
@@ -2039,7 +2047,12 @@ or a player's id; the classes live in the object alone, nothing is written to di
 and at most `MAX_VTOL_CLASSES` (64) are kept, the one whose VTOL moved longest ago going first. A
 vehicle with no class keeps the old rule: the row once its VTOL has moved since its part appeared,
 gone with the seat. `SHOW_VTOL` False hides the row everywhere. Tests: in `test_readouts.py`,
-`test_vtol_only_after_it_has_moved`, `test_the_stream_lost_forgets_the_vehicle`, and six for TM-17
+`test_vtol_only_after_it_has_moved`, `test_the_stream_lost_forgets_the_vehicle`, eight for TM-19 (a
+reading that starts RETRACTED and never moves, the Liberator of 2026-12-07; a word read in the settle
+second; another vehicle's last word; only a change shows the row and remembers the class, these four
+failing on main at `8ac7522`; a power-on change; a class remembered shows its row at once; a change
+on a message without the class, remembered from the next; each change makes the class the newest),
+and six for TM-17
 (VTOL out with the seat left and taken again, a message without the vehicle's name, another class
 that has not moved, a class that never moved, a vehicle with no class, the cap) and one that only a
 class-shaped name is kept, each failing on main at `13e3713`; the one for no class keeps the old
@@ -2048,7 +2061,13 @@ and in the browser
 `ReadoutsInTheBrowser.test_vtol_absent_until_it_moved_then_it_stays` (a seat change at the end).
 Because the service remembers classes, a browser test that needs no VTOL row on a ship uses a class
 no test of its service moves (`TEST_Vtol_Probe`, `ORIG_m80`): the default Golem's VTOL moves in
-others. The Liberator draws no row (*Known limits*, "The Liberator draws no VTOL row").
+others. A browser test that needs the row moves the VTOL within its own stay first (since TM-19 a
+reading that never changes in a stay draws none), so it holds whatever ran before it, and checks
+that the row is drawn: through `_StreamPage.vtol_out_first`, the three that seat the ship of
+`LONGEST` (`test_the_band_s_lines_at_1920_and_1080_nothing_cut`,
+`test_nothing_under_18_px_with_the_band`, `test_mining_combat_and_now_still_fit_with_the_band`) and
+`test_the_two_row_cells`; and in `test_page_rig.py`, `RigLayoutWithTheBand.band("on")` (its Golem's
+VTOL out at 185 m/s, then in at 186). The Liberator draws no row (*Known limits*, "The Liberator draws no VTOL row").
 
 **The rig reference** (`app.js`, after the views and before `RENDERERS`; schema in
 [`RIG.md`](RIG.md)). `vReference` returns one block whose node is made once and kept, so the

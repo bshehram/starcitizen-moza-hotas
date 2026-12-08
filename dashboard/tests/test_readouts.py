@@ -847,8 +847,11 @@ class ReadoutsTest(unittest.TestCase):
         """The vehicle goes with the stream (its settle second comes again); since TM-17 (2026-12-04)
         the classes whose VTOL moved stay, so its row comes back without the VTOL moving again."""
         r, rd, clock = held()
-        rd.snap, rd.age = snap(seated(vtol="RETRACTED")), 0.0
+        rd.snap, rd.age = snap(seated(vtol="DEPLOYED")), 0.0
         r.sample()
+        clock.t += 1
+        self.assertIsNone(r.sample()["ship"]["vtol"])
+        rd.snap, rd.age = snap(seated(vtol="RETRACTED")), 0.0   # a change within the stay (TM-19)
         clock.t += 1
         self.assertEqual(r.sample()["ship"]["vtol"], "in")
         rd.snap, rd.age = None, None                          # the connection ends
@@ -914,9 +917,10 @@ class ReadoutsTest(unittest.TestCase):
         self.assertEqual(at(vtol="RETRACTED", **third), "in")
 
     # TM-17 (2026-12-04, the user's choice; T265 found the losses): every class whose VTOL the stream
-    # has shown other than DEPLOYED is remembered for the object's life (the service's run), so the
-    # row survives a seat change. Each test below fails on main at 13e3713, where the row went with
-    # the vehicle's key, except the one for a vehicle without a class, which keeps that old rule.
+    # has shown moving is remembered for the object's life (the service's run), so the row survives a
+    # seat change; "moving" was any word other than DEPLOYED until TM-19 (2026-12-08), a change within
+    # one stay since. Each test below fails on main at 13e3713, where the row went with the vehicle's
+    # key, except the one for a vehicle without a class, which keeps that old rule.
 
     def _at(self, r, rd, clock, **kw):
         """One second in a seat (`seated`'s keywords): the model's VTOL word or None, and "hidden"
@@ -998,6 +1002,113 @@ class ReadoutsTest(unittest.TestCase):
             self.assertEqual(self._at(r, rd, clock, vtol="DEPLOYED"), "out", round_)
         self.assertNotIn("ANVL_Liberator", r._vtol_classes)
 
+    # TM-19 (2026-12-08, the user's choice; T461 found the cause): the VTOL counts as moving only when its
+    # word changes within one stay, between two words read past the settle second, and only such a
+    # change remembers the class. The tests marked "main" fail on main at 8ac7522, where any word other
+    # than DEPLOYED counted; the two after them hold on main and keep the rule from going too far.
+
+    def test_a_class_whose_reading_starts_retracted_and_never_moves_shows_none(self):
+        """The Liberator on 2026-12-07 (T461) [seen, four recordings]: a stay begun after a bed respawn
+        reads RETRACTED with the power plant off, then on, then through a flight, never moving; on foot;
+        a stay after a fresh retrieval reads DEPLOYED. No row after the settle second in either stay, and
+        the class is not remembered (main: "in" all through the first stay, remembered, and "out" in the
+        second, the "differed" of the recording's U1)."""
+        r, rd, clock = held()
+        lib_ = dict(cls="ANVL_Liberator", entity="TEST_Liberator_1")
+        first = [self._at(r, rd, clock, vtol=v, power=p, gear=g, **lib_)
+                 for v, p, g in (("RETRACTED", (), "DEPLOYED"), ("RETRACTED", (), "DEPLOYED"),
+                                 ("RETRACTED", POWER_ALL, "DEPLOYED"), ("RETRACTED", POWER_ALL, "RETRACTING"),
+                                 (None, POWER_ALL, "RETRACTED"), ("RETRACTED", POWER_ALL, "RETRACTED"),
+                                 ("RETRACTED", POWER_ALL, "DEPLOYING"), ("RETRACTED", POWER_ALL, "DEPLOYED"))]
+        self.assertEqual(first, ["hidden", None, None, None, None, None, None, None])
+        self.assertNotIn("ANVL_Liberator", r._vtol_classes)
+        self._foot(r, rd, clock)
+        second = [self._at(r, rd, clock, vtol="DEPLOYED", power=p, **lib_) for p in ((), (), POWER_ALL, POWER_ALL)]
+        self.assertEqual(second, ["hidden", None, None, None])
+        self.assertEqual(r._vtol_classes, {})
+
+    def test_a_word_read_in_the_settle_second_is_not_the_stay_s_first(self):
+        """The settle second's message can be partial (SETTLE_S), so its VTOL word is not read: a stay
+        whose first message reads DEPLOYED and every later one RETRACTED has no change (main: "in")."""
+        r, rd, clock = held()
+        lib_ = dict(cls="ANVL_Liberator", entity="TEST_Liberator_1")
+        seen = [self._at(r, rd, clock, vtol=v, **lib_) for v in ("DEPLOYED", "RETRACTED", "RETRACTED", "RETRACTED")]
+        self.assertEqual(seen, ["hidden", None, None, None])
+        self.assertEqual(r._vtol_classes, {})
+
+    def test_another_vehicle_s_word_is_not_this_stay_s(self):
+        """Straight from one vehicle to another, no foot between: the new key starts a new stay and its
+        own first word, so the last word of the vehicle before is no change (main: "in", then "out")."""
+        r, rd, clock = held()
+        one = dict(cls="ANVL_Liberator", entity="TEST_Liberator_1")
+        two = dict(cls="ANVL_Liberator", entity="TEST_Liberator_2")
+        seen = [self._at(r, rd, clock, vtol=v, **one) for v in ("RETRACTED", "RETRACTED", "RETRACTED")]
+        seen += [self._at(r, rd, clock, vtol=v, **two) for v in ("DEPLOYED", "DEPLOYED", "DEPLOYED")]
+        self.assertEqual(seen, ["hidden", None, None, "hidden", None, None])
+        self.assertEqual(r._vtol_classes, {})
+
+    def test_only_a_change_in_the_stay_shows_the_row_and_remembers_the_class(self):
+        """A Golem sat in with its VTOL already in (the cost the user accepted, TM-19): no row while the
+        reading stays RETRACTED, the class not remembered (main: "in", remembered); then the VTOL moves
+        out within the stay: the row, and the class remembered."""
+        r, rd, clock = held()
+        seen = [self._at(r, rd, clock, vtol=v, power=POWER_ALL)
+                for v in ("RETRACTED", "RETRACTED", "RETRACTED", None, "RETRACTED")]
+        self.assertEqual(seen, ["hidden", None, None, None, None])
+        self.assertEqual(r._vtol_classes, {})
+        seen = [self._at(r, rd, clock, vtol=v, power=POWER_ALL) for v in ("DEPLOYING", "DEPLOYED", "DEPLOYED")]
+        self.assertEqual(seen, ["moving", "out", "out"])
+        self.assertEqual(list(r._vtol_classes), ["DRAK_Golem"])
+
+    def test_a_power_on_change_shows_the_row_and_remembers_the_class(self):
+        """The Golem powered up in the stay (DEPLOYED with the plant off, then on, then RETRACTING) [seen
+        2026-11-27 and 2026-12-07, recordings]: the row from the change on, and the class remembered.
+        Holds on main too."""
+        r, rd, clock = held()
+        seen = [self._at(r, rd, clock, vtol=v, power=p)
+                for v, p in (("DEPLOYED", ()), ("DEPLOYED", ()), ("DEPLOYED", POWER_ALL), ("RETRACTING", POWER_ALL),
+                             ("RETRACTED", POWER_ALL), ("RETRACTED", POWER_ALL))]
+        self.assertEqual(seen, ["hidden", None, None, "moving", "in", "in"])
+        self.assertEqual(list(r._vtol_classes), ["DRAK_Golem"])
+
+    def test_a_class_remembered_shows_its_row_at_once_in_a_stay_that_never_changes(self):
+        """A class whose VTOL changed in an earlier stay: a later stay of it, another Golem or the same,
+        shows the row right after its settle second, whatever its one word (TM-17 kept). Holds on main
+        too."""
+        r, rd, clock = held()
+        self._golem_moved(r, rd, clock)
+        for entity, v, want in (("TEST_Golem_2000", "RETRACTED", "in"), ("TEST_Golem_1000", "DEPLOYED", "out"),
+                                ("TEST_Golem_3000", "DEPLOYED", "out")):
+            self._foot(r, rd, clock)
+            seen = [self._at(r, rd, clock, vtol=v, entity=entity) for _ in range(3)]
+            self.assertEqual(seen, ["hidden", want, want], entity)
+        self.assertEqual(list(r._vtol_classes), ["DRAK_Golem"])
+
+    def test_a_change_on_a_message_without_the_class_remembers_it_from_the_next(self):
+        """The one message where the word changes names no class (the vehicle's name kept, so the same
+        stay): the row from the change, and the class remembered once a later message names it, so the
+        next stay draws the row at once (review T464-review F2, probe p8)."""
+        r, rd, clock = held()
+        seen = [self._at(r, rd, clock, vtol=v, **kw) for v, kw in
+                (("DEPLOYED", {}), ("DEPLOYED", {}), ("RETRACTED", dict(cls="")), ("RETRACTED", {}))]
+        self.assertEqual(seen, ["hidden", None, "in", "in"])
+        self.assertEqual(list(r._vtol_classes), ["DRAK_Golem"])
+        self._foot(r, rd, clock)
+        self.assertEqual([self._at(r, rd, clock, vtol="DEPLOYED") for _ in range(2)], ["hidden", "out"])
+
+    def test_each_change_in_a_stay_makes_its_class_the_newest(self):
+        """The memory's order is by the newest change, so a second change in one stay refreshes the
+        class's place (review T464-review F3, mutant X2: only a stay's first change did). Another class
+        can be remembered between two changes of one stay only through a message naming it, so the test
+        names one: TEST_Other, while the stay has moved (F2's path), then the Golem's second change."""
+        r, rd, clock = held()
+        seen = [self._at(r, rd, clock, vtol=v, **kw) for v, kw in
+                (("DEPLOYED", {}), ("DEPLOYED", {}), ("RETRACTED", {}), ("RETRACTED", dict(cls="TEST_Other")))]
+        self.assertEqual(seen, ["hidden", None, "in", "in"])
+        self.assertEqual(list(r._vtol_classes), ["DRAK_Golem", "TEST_Other"])
+        self.assertEqual(self._at(r, rd, clock, vtol="DEPLOYING"), "moving")   # the second change
+        self.assertEqual(list(r._vtol_classes), ["TEST_Other", "DRAK_Golem"])
+
     def test_a_vehicle_without_a_class_keeps_the_rule_of_its_seat(self):
         """Nothing to remember it by: its row once its VTOL moved since its part appeared, gone with
         the seat (the rule before TM-17). On main at 13e3713 its behavior part passes and its last
@@ -1020,7 +1131,8 @@ class ReadoutsTest(unittest.TestCase):
         for i, cls in enumerate(("C" * 65, "DRAK_Gölem", "DRAK Golem", "DRAK-Golem", c64)):
             ship = dict(cls=cls, entity="TEST_Shape_%d" % i)
             self._foot(r, rd, clock, seconds=1)
-            self.assertEqual([self._at(r, rd, clock, vtol="RETRACTED", **ship) for _ in range(2)], ["hidden", "in"], cls)
+            self.assertEqual([self._at(r, rd, clock, vtol=v, **ship) for v in ("DEPLOYED", "DEPLOYED", "RETRACTED")],
+                             ["hidden", None, "in"], cls)    # a change within the stay (TM-19)
             self._foot(r, rd, clock, seconds=1)
             want = "out" if cls == c64 else None              # main: None for c64 too
             self.assertEqual([self._at(r, rd, clock, vtol="DEPLOYED", **ship) for _ in range(2)], ["hidden", want], cls)
@@ -1033,9 +1145,11 @@ class ReadoutsTest(unittest.TestCase):
         def ship(i):
             return dict(cls="TEST_Class_%d" % i, entity="TEST_Entity_%d" % i)
 
-        def moved(i):
+        def moved(i):                                         # a change within the stay (TM-19)
             self._foot(r, rd, clock, seconds=1)
-            self.assertEqual([self._at(r, rd, clock, vtol="RETRACTED", **ship(i)) for _ in range(2)], ["hidden", "in"])
+            known = "TEST_Class_%d" % i in r._vtol_classes   # a class kept shows its row at once
+            self.assertEqual([self._at(r, rd, clock, vtol=v, **ship(i)) for v in ("DEPLOYED", "DEPLOYED", "RETRACTED")],
+                             ["hidden", "out" if known else None, "in"])
 
         def row(i):
             self._foot(r, rd, clock, seconds=1)
