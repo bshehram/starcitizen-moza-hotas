@@ -1189,8 +1189,11 @@ KEPT_FIELDS = {
     Injury: ("part", 2),
 }
 
-# What the bare reading of a notice answers when its bare view is no shape (`_read_notice`).
+# What the bare reading of a notice answers when its bare view is no shape (`_read_notice`):
+# `_NO_SHAPE_TIP` when the tip test says tip for the bare view, `_NO_SHAPE` when it does not
+# (T438, LR16: `_h_notice` then hands that answer to the as-written reading as `tip`).
 _NO_SHAPE = object()
+_NO_SHAPE_TIP = object()
 
 
 def _cut_markup(text):
@@ -1225,7 +1228,10 @@ def _h_notice(rec, base):
        cut text as written, gap characters included. When it is a shape, that is the event, even
        where the text as written would be another shape (DESIGN L9);
     4. when the bare view is no shape, the as-written reading: `_read_notice` on the notice text,
-       untouched, exactly as a notice is read before T416, ending in the plain notice."""
+       untouched, exactly as a notice is read before T416, ending in the plain notice. That plain
+       notice is a tip (never shown) when the tip test says tip for the bare view (the bare reading
+       answered `_NO_SHAPE_TIP`, passed on as `tip=True`) or for the text as written (T438, LR16);
+       a shape the as-written reading finds stands as it is."""
     m = NOTICE_RE.match(rec.text)
     if m:
         raw = m.group(1)
@@ -1247,12 +1253,13 @@ def _h_notice(rec, base):
     short = b.rstrip(":").rstrip()          # notice_text's last step, for a colon a gap character hid
     b, at = short, at[:len(short)]
     ev = _read_notice(base, b, mid, oid, (cut, at)) if b else _NO_SHAPE
-    if ev is _NO_SHAPE:
-        ev = _read_notice(base, text, mid, oid)     # as written: the notice text untouched
+    if ev is _NO_SHAPE or ev is _NO_SHAPE_TIP:
+        # As written: the notice text untouched. The bare view's tip flag reaches only its last line.
+        ev = _read_notice(base, text, mid, oid, tip=ev is _NO_SHAPE_TIP)
     return ev
 
 
-def _read_notice(base, text, mid, oid, written=None):
+def _read_notice(base, text, mid, oid, written=None, tip=False):
     """The event a notice text is (the body of `_h_notice`): one string read by every pattern.
 
     `written` is None for a notice text read as it is (one with no gap character, or the as-written
@@ -1261,7 +1268,13 @@ def _read_notice(base, text, mid, oid, written=None):
     view and `written` is (cut, at), the cut text and the index in it of each character of `text`
     (`words.bare`): a field of `KEPT_FIELDS` is then the piece of the cut text from its group's
     first character to its last, `cut[at[i] : at[j-1] + 1]`, a nameless notice carries the cut text
-    whole, and when nothing matches the answer is `_NO_SHAPE`, not a plain notice."""
+    whole, and when nothing matches the answer is `_NO_SHAPE`, or `_NO_SHAPE_TIP` when the tip test
+    says tip for the bare view, not a plain notice.
+
+    `tip` (T438, LR16) is True only for the as-written reading after a bare reading that answered
+    `_NO_SHAPE_TIP`. It reaches nothing but the plain notice at the end, which is then a tip when
+    either reading's tip test says so (`hint or tip`): this reading's own tip test, its family
+    search and every shape it finds are as without it."""
     for rx, words in BEFORE_KINDS:
         k = rx.match(text)
         if k:
@@ -1312,8 +1325,9 @@ def _read_notice(base, text, mid, oid, written=None):
             # candidates are guesses: the state learns one only under law.guessable().
             return Notice(*base, words, hint, candidates(text), family)
     if written is not None:
-        return _NO_SHAPE                    # the bare view is no shape: _h_notice reads as written
-    return Notice(*base, text, hint)
+        # The bare view is no shape: _h_notice reads as written, told whether the bare view is a tip.
+        return _NO_SHAPE_TIP if hint else _NO_SHAPE
+    return Notice(*base, text, hint or tip)
 
 
 REDACTED = "A law notice the dashboard does not show (it may name a player)"

@@ -8,12 +8,17 @@ test read the bare view of the text (gap characters out), and every text that is
 written, so the scrubber still sees its gap characters (dashboard/CLAUDE.md, "Interfaces from stage
 1"; the design is .claude/scbot/notes/T416/DESIGN.md, revision 2).
 
-The cases are named as the design names them: C1 to C19, each in a test's name; the placements of a
-gap character are p1 to p11 (`PLACEMENTS`). Every character is built with chr() here and every name
+The cases are named as the design names them: C1 to C20, each in a test's name; the placements of a
+gap character are p1 to p12 (`PLACEMENTS`). C1 to C19 and p1 to p11 are the T416 design's; C20 (a
+tip with a gap character between its colon and the space, requirement LR16), C16 read over the whole
+table (LR17) and p12 (a gap character between a colon and its space) come from T438's rulings
+(.claude/scbot/notes/T438/RULINGS.md). Every character is built with chr() here and every name
 is invented. The tests of a case that leaked before T416 assert what shows or what is learned and
 read none of the new names (`words.bare`, `events.KEPT_FIELDS`), so run against the code before
-T416 they fail by their own assertion; only C14 and the table check of C9 (b) read them.
+T416 they fail by their own assertion; only C14 and the table check of C9 (b) read them. The same
+holds for C20's first test against the code before T438.
 """
+import copy
 import dataclasses
 import json
 import random
@@ -77,6 +82,7 @@ PLACEMENTS = {
     "p9": lambda s, a, z: s.replace(" ", " " + a + " "),                  # between two spaces, at every space
     "p10": lambda s, a, z: a + " " + s,                                   # before the text, with a space
     "p11": lambda s, a, z: s + " " + z,                                   # after it, with a space
+    "p12": lambda s, a, z: s.replace(": ", ":" + a + " "),                # between a colon and its space (T438)
 }
 ALL = tuple(PLACEMENTS)
 
@@ -219,7 +225,7 @@ def with_gaps(lines, at, p, pair):
 class ObjectiveTest(GapCase):
     def test_c2_objective_shapes_every_placement(self):
         """C2: each of the 14 objective shapes, not placed, in a beacon, in a player bounty and in a
-        contract placed afterwards (_look_again), p1 to p11, each kind: as the plain text."""
+        contract placed afterwards (_look_again), p1 to p12, each kind: as the plain text."""
         self.assertEqual(len(law.PLAYER_OBJECTIVES), 14)
         runs = []
         for _key, rx, _words, _who in law.PLAYER_OBJECTIVES:
@@ -307,7 +313,7 @@ class ContractTest(GapCase):
             self.assertIsNone(law.player_contract({"title": a, "internal": None, "giver": None}), kind)
 
     def test_c5_player_bounty_titles(self):
-        """C5: both player bounty title shapes through the four contract notices, p1 to p11."""
+        """C5: both player bounty title shapes through the four contract notices, p1 to p12."""
         runs = []
         for t in ("Apprehend Suspect: Bob_Pilot", "Escapee Bounty Assignment: Bob_Pilot"):
             for k in ("Accepted", "Complete", "Failed", "Withdrawn"):
@@ -444,7 +450,7 @@ TOAST_SAMPLES = [
     "%s committed Homicide against your ship" % N, "%s has joined the wing leader" % N,
     "The party of %s is full" % N, "Transfer Sent by %s" % N, "A beacon was set by %s" % N,
 ]
-NOTICE_PLACEMENTS = ("p1", "p4", "p5", "p6", "p9", "p10", "p11")
+NOTICE_PLACEMENTS = ("p1", "p4", "p5", "p6", "p9", "p10", "p11", "p12")
 
 
 class NamedNoticeTest(GapCase):
@@ -458,7 +464,7 @@ class NamedNoticeTest(GapCase):
 
     def test_c7_named_notices(self):
         """C7: the named notices, the crime and charge notices, the ship channel notices and the
-        "Please rate" toast, at p1, p4, p5, p6, p9, p10, p11, each kind: as the plain text."""
+        "Please rate" toast, at p1, p4, p5, p6, p9, p10, p11, p12, each kind: as the plain text."""
         self.assertEqual(len(NAMED_SAMPLES), 66)
         self.run_samples(NAMED_SAMPLES)
 
@@ -472,7 +478,7 @@ class NamedNoticeTest(GapCase):
 
     def test_c8_toasts_bare_name_one_word_families(self):
         """C8: the toasts, the bare name under a title, the one-word notice and the five family
-        samples, at p1, p4, p5, p6, p9, p10, p11, each kind: as the plain text."""
+        samples, at p1, p4, p5, p6, p9, p10, p11, p12, each kind: as the plain text."""
         self.run_samples(TOAST_SAMPLES)
 
 
@@ -719,6 +725,99 @@ class BareViewTest(unittest.TestCase):
 
 # ------------------------------------------------------------------ C15, C16
 
+def player_kind_places(data):
+    """Every dict in a contracts table, at any depth, whose `kind` is one of law.PLAYER_KINDS, as
+    (path, dict), the path being the keys and list indexes from the top. `_meta` is not searched."""
+    out, todo = [], [((k,), v) for k, v in data.items() if k != "_meta"]
+    while todo:
+        path, node = todo.pop()
+        if isinstance(node, dict):
+            if node.get("kind") in law.PLAYER_KINDS:
+                out.append((path, node))
+            todo.extend((path + (k,), v) for k, v in node.items())
+        elif isinstance(node, list):
+            todo.extend((path + (i,), v) for i, v in enumerate(node))
+    return sorted(out, key=lambda x: [str(p) for p in x[0]])
+
+
+def beacon_guard_problems(data):
+    """LR17 (T438): one line per place of `player_kind_places` that a marker name read bare could
+    miss, each starting with the place (`contracts/Invented_Haul_A/also/0: ...`); [] when there is
+    none. The lookup (refdata.contract) reads marker names as written, and law.player_contract
+    knows a beacon by BEACON_MARKER_RE as written or bare, so a player kind is safe only where that
+    pattern also matches every name the lookup gives it under:
+    (a) a row contracts[X]: X, and when the row has `subs` n, every sub-contract name X_0 to X_<n-1>;
+    (b) a row generators[G]: G;
+    (c) an entry of a row's `also` list, contracts[X]["also"][i]: its `generator`, or X and every
+        sub-contract name of X as in (a).
+    A player kind anywhere else (a title, a title pattern, a rule, a type, a key not known today)
+    is a problem."""
+    def ok(name):
+        return isinstance(name, str) and law.BEACON_MARKER_RE.match(name) is not None
+
+    def contract_names(name):               # the row's name and each sub-contract's (<name>_<n>)
+        subs = data["contracts"][name].get("subs")
+        return [name] + ["%s_%d" % (name, i) for i in range(subs if isinstance(subs, int) else 0)]
+
+    problems = []
+    for path, row in player_kind_places(data):
+        where = "/".join(str(p) for p in path)
+        if len(path) == 2 and path[0] == "contracts":
+            bad = [n for n in contract_names(path[1]) if not ok(n)]
+            if bad:
+                problems.append("%s: BEACON_MARKER_RE does not match %s" % (where, ", ".join(bad)))
+        elif len(path) == 2 and path[0] == "generators":
+            if not ok(path[1]):
+                problems.append("%s: BEACON_MARKER_RE does not match the generator's name" % where)
+        elif len(path) == 4 and path[0] == "contracts" and path[2] == "also":
+            if not ok(row.get("generator")) and not all(ok(n) for n in contract_names(path[1])):
+                problems.append("%s: BEACON_MARKER_RE matches neither the entry's generator nor every "
+                                "name of its contract" % where)
+        else:
+            problems.append("%s: a player kind in a place the guard does not know" % where)
+    return problems
+
+
+SB = law.PLAYER_KINDS[0]
+BASE_TABLE = {   # the shape of reference/contracts.json, a few invented rows; `_meta` is never searched
+    "_meta": {"kind": SB}, "types": {}, "titles": {}, "title_patterns": [], "rules": [],
+    "generators": {"BeaconContractGenerator": {"kind": SB, "view": "mission"},
+                   "Invented_Hauling": {"kind": "hauling", "view": "cargo"}},
+    "contracts": {"ReviveBeacon": {"kind": SB, "generator": "BeaconContractGenerator", "view": "mission"},
+                  "Invented_Haul_A": {"kind": "hauling", "generator": "Invented_Hauling", "view": "cargo"}},
+}
+
+
+def _also(generator):
+    return [{"generator": generator, "view": "mission", "kind": SB}]
+
+
+INVENTED_TABLES = [   # (label, the number of problems, the change made to a copy of BASE_TABLE)
+    ("the base table", 0, lambda d: None),
+    ("a contracts row with no beacon's name", 1,
+     lambda d: d["contracts"].update(Invented_Medical_Assist={"kind": SB})),
+    ("a generators row", 1, lambda d: d["generators"].update(Invented_Assist_Generator={"kind": SB})),
+    ("a titles row", 1, lambda d: d["titles"].update({"Invented Assistance": {"kind": SB}})),
+    ("a title_patterns row", 1, lambda d: d["title_patterns"].append({"kind": SB, "pattern": "^Invented .+$"})),
+    ("a rules row", 1, lambda d: d["rules"].append({"kind": SB, "pattern": "(?i)invented"})),
+    ("an also entry, an invented generator", 1,
+     lambda d: d["contracts"]["Invented_Haul_A"].update(also=_also("Invented_Assist_Generator"))),
+    ("an also entry, the beacon generator", 0,
+     lambda d: d["contracts"]["Invented_Haul_A"].update(also=_also("BeaconContractGenerator"))),
+    ("an also entry under a beacon-named row", 0,
+     lambda d: d["contracts"]["ReviveBeacon"].update(also=_also("Invented_Assist_Generator"))),
+    ("the same, the row with subs 2 (the row and its also entry)", 2,
+     lambda d: d["contracts"]["ReviveBeacon"].update(subs=2, also=_also("Invented_Assist_Generator"))),
+    ("a beacon row with subs 2 (ReviveBeacon_0 is no match)", 1,
+     lambda d: d["contracts"]["ReviveBeacon"].update(subs=2)),
+    ("ServiceBeaconInvented with subs 2", 0,
+     lambda d: d["contracts"].update(ServiceBeaconInvented={"kind": SB, "subs": 2})),
+    ("a player kind under types", 1, lambda d: d["types"].update(Invented={"name": "Invented", "kind": SB})),
+    ("a player kind under a key not known today", 1,
+     lambda d: d["contracts"]["Invented_Haul_A"].update(variants={"x": {"kind": SB}})),
+]
+
+
 class WhiteSpaceAndReferenceTest(GapCase):
     def test_c15_white_space_gap_characters_stay_spaces(self):
         """C15: U+001F and U+0085 in a notice are a space, as before T416 (L6, LR12, mutant M16)."""
@@ -730,23 +829,26 @@ class WhiteSpaceAndReferenceTest(GapCase):
                 objs = [o["text"] for c in r.state.contracts.values() for o in c["objectives"]]
                 self.assertEqual(objs, [want], "U+%04X %s" % (ord(w), want))
 
-    def test_c16_player_kinds_only_from_beacon_markers(self):
-        """C16: in reference/contracts.json a kind of law.PLAYER_KINDS is given only by rows of
-        `contracts` and `generators` whose name BEACON_MARKER_RE matches (LR14)."""
+    def test_c16_the_real_table_gives_player_kinds_only_under_beacon_names(self):
+        """C16 (LR14, read whole by T438's LR17): in reference/contracts.json every place that gives
+        a kind of law.PLAYER_KINDS is one a marker name read bare still reaches."""
         path = Path(__file__).resolve().parents[1] / "reference" / "contracts.json"
         data = json.loads(path.read_text(encoding="utf-8"))
-        found = []
-        for table, rows in data.items():
-            if table == "_meta":
-                continue
-            items = rows.items() if isinstance(rows, dict) else enumerate(rows)
-            for name, row in items:
-                if isinstance(row, dict) and row.get("kind") in law.PLAYER_KINDS:
-                    found.append((table, name))
-        self.assertTrue(found)
-        for table, name in found:
-            self.assertIn(table, ("contracts", "generators"), name)
-            self.assertTrue(law.BEACON_MARKER_RE.match(name), name)
+        self.assertTrue(player_kind_places(data))
+        self.assertEqual(beacon_guard_problems(data), [])
+
+    def test_c16_the_guard_can_fail(self):
+        """C16: the guard on invented tables, built in memory from a small base table (no file is
+        written, the reference is not copied): each way a player kind can sit outside a beacon's
+        names gives its problems, and each allowed place gives none."""
+        for label, want, change in INVENTED_TABLES:
+            data = copy.deepcopy(BASE_TABLE)
+            change(data)
+            with self.subTest(table=label):
+                problems = beacon_guard_problems(data)
+                self.assertEqual(len(problems), want, problems)
+                for line in problems:
+                    self.assertRegex(line, r"^(contracts|generators|titles|title_patterns|rules|types)/.+: ")
 
 
 # ------------------------------------------------------------------ C17, C19
@@ -778,6 +880,69 @@ class EndToEndTest(GapCase):
                     r = self.as_plain(lines, plain)
                     self.assertIn(NAME, public(read(lines)))
                     self.assertEqual((r.state.session["withheld"], sorted(r.state._others)), (0, []))
+
+
+# ------------------------------------------------------------------ C20 (T438, LR16)
+
+TOPIC = "Trading Tip"
+TIP_LONG = "%s says the best prices are found at the far station today"
+TIP_LATER = "%s says the best prices are found at the far station: today"   # a second ': ' further on
+TIP_CUE = "Bob_Pilot has joined the party and wants to fly with you today"
+
+
+class TipTest(GapCase):
+    """C20: a tip ("Topic: a long sentence") is never shown. A gap character between its colon and
+    the space takes the ': ' out of the text as written, so before T438 the bare view was a tip, the
+    text as written was not, and the notice was shown whole as a plain notice, a name in it too. Now
+    the plain notice it ends as is a tip when either reading's tip test says so (LR16)."""
+
+    def test_c20_a_tip_with_a_gap_character_after_its_colon(self):
+        """C20: the tip at the colon, each kind, the sentence with and without a later ': ', and with
+        a name seen before: as the plain text (no feed line, the name in no public output)."""
+        for kind, (a, _z) in KINDS.items():
+            for sentence in (TIP_LONG, TIP_LATER):
+                with self.subTest(kind=kind, sentence=sentence[-12:]):
+                    self.as_plain([notice("%s:%s %s" % (TOPIC, a, sentence % NAME))],
+                                  [notice("%s: %s" % (TOPIC, sentence % NAME))], full=True)
+            with self.subTest(kind=kind, seen=True):
+                self.as_plain([SEEN, notice("%s:%s %s" % (TOPIC, a, TIP_LONG % SEEN_NAME))],
+                              [SEEN, notice("%s: %s" % (TOPIC, TIP_LONG % SEEN_NAME))], full=True)
+
+    def test_c20_a_shape_found_as_written_still_stands(self):
+        """C20: a shape the as-written reading finds is not made a tip (mutants M25, M28): a family's
+        cue in the sentence is the family's neutral line, counted as withheld and not as a tip; a
+        reward whose bare view is no shape and a tip (the gap character glues "aUEC" to the next
+        word) is the reward as written, and keeps its amount."""
+        for kind, (a, _z) in TWO.items():
+            with self.subTest(kind=kind, text="a family's cue"):
+                r = read([notice("%s:%s %s" % (TOPIC, a, TIP_CUE))])
+                feed, _cs, _others, withheld, tips = view(r)
+                self.assertEqual((feed[-1], withheld, tips), (E.REDACTED_PARTY, 1, 0))
+                self.assertNotIn(NAME, public(r, full=True))
+            with self.subTest(kind=kind, text="a reward"):
+                r = read([notice("Awarded 1500 aUEC%sbonus: this is a long sentence of more than forty "
+                                 "characters" % a)])
+                self.assertEqual(view(r)[0][-1], "Awarded 1,500 aUEC")
+
+    def test_c20_a_tip_only_as_written_stays_a_tip(self):
+        """C20: a text that is a tip only as written (30 gap characters make its sentence long
+        enough) stays a tip (mutant M26). Its plain text is short, no tip, and shows: this pins
+        "never less hidden than before T438", not "as the plain text"."""
+        empty = view(read([]))[0]
+        for kind, (a, _z) in TWO.items():
+            with self.subTest(kind=kind):
+                r = read([notice("%s: %s says hi%s" % (TOPIC, NAME, a * 30))])
+                self.assertEqual(view(r)[0], empty)
+                self.assertNotIn(NAME, public(r, full=True))
+
+    def test_c20_no_tip_in_either_reading_is_shown(self):
+        """C20: a short sentence after the colon is no tip in either reading, and is shown as its
+        plain text is (mutant M27)."""
+        for kind, (a, _z) in TWO.items():
+            with self.subTest(kind=kind):
+                r = self.as_plain([notice("%s:%s prices are low today" % (TOPIC, a))],
+                                  [notice("%s: prices are low today" % TOPIC)])
+                self.assertEqual(view(r)[0][-1], "%s: prices are low today" % TOPIC)
 
 
 if __name__ == "__main__":

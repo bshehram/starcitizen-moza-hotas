@@ -11,8 +11,9 @@ built on before Dec 6: the font plan W1 to W3, UPDATES phase 1 and TR1 (the trac
 **Next, in order:** T452, the window closing with the launcher whoever opened it (a restarted service, the
 shortcut: on Dec 7 a mid-game restart left the window unowned and it stayed open; Architect first); TR2
 (brief `.claude/scbot/notes/UPD2/briefs/TR2.brief.md`, which turns the tracker on); T450 (the recording checks
-U12 and item 27 after TL-12); T448 (settle NAV/? from a HUD capture); T438, T444, T368, T434; T436's load
-runs with the game closed. `python tools/scbot.py queue list` has each with its brief.
+U12 and item 27 after TL-12); T448 (settle NAV/? from a HUD capture); T444, T368, T434; T436's load
+runs with the game closed. Done Dec 7 evening: T438 (a tip with a gap character after its colon is
+still a tip, LR16; the beacon guard reads every depth, LR17). `python tools/scbot.py queue list` has each with its brief.
 
 **Earlier (2026-12-05, about 10:45 AM).** The recorder's reader faults are fixed on `main` (T278, `6884401`:
 each recording merges its own session's log, open reads open, dates are local, no false differed), so its verdicts
@@ -446,7 +447,10 @@ measurement):
   `test_task.StartThroughTheTask.test_the_stop_marker_is_removed_first` ("Started through the
   logon task" missing from the output: once in a whole-suite run at -j 10 on 2026-12-02 with LW
   applied, which touches neither `task.py` nor `scdash.py`; the class 13 of 13 alone and the next
-  whole run OK).
+  whole run OK), and
+  `test_page_browser.PickerInTheBrowser.test_the_catalog_is_fetched_when_a_home_shows_and_after_another_revision`
+  (its 20 s wait for `#layer .vfail`: once in a whole-suite run at -j 4 on 2026-12-07 beside another
+  build's browser tests, T455; the class 25 of 25 alone right after).
 
 **Tools and reference:**
 
@@ -814,12 +818,14 @@ runs on the replay's clock.
   scrubber still reads every run both ways; of split markup only its own characters are taken out,
   its gap characters stay (the notice's "cut text"). The bare reading is asked first and stands when
   it is a shape; when the bare view is no shape at all, the notice text is read again as written,
-  exactly as before T416, so nothing hidden then for want of a shape is newly shown. A contract is
-  a player's when its title or a marker name says so as written or bare; a marker name over 200
+  exactly as before T416, so nothing hidden then for want of a shape is newly shown. A notice that
+  is no shape in either reading is a tip, never shown, when the tip test says so for its bare view
+  or for the text as written (T438). A contract is a player's when its title or a marker name says
+  so as written or bare; a marker name over 200
   characters with gap characters in it has each run of them cut to one character before it is cut
   to 200 (`events._marker_name`). A text with no gap character takes the code it took before
   (`bare` gives back the same object). Tests: `tests/test_scrub_gaps.py`, and for what is learned
-  `tests/test_learn_gaps.py` (the T416 design's cases C1 to C19);
+  `tests/test_learn_gaps.py` (the T416 design's cases C1 to C19, and C20 of T438);
   what this does not reach: *Known limits*, "Documented limits of the name hiding". `private=True`
   keeps them and adds `me` (handle, player id), for memory only. `build_summary` scrubs the same
   way. Either way, and in everything `timeline` and `status` print or dump, no text carries a C0 or C1
