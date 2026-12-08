@@ -153,6 +153,22 @@ def read(lines, first=FIRST):
     return r
 
 
+def setUpModule():
+    """The process's one-time loads, made before anything is timed (T436). The first board.build of a
+    process loads reference tables (the contracts' brief table, through picks.block: 0.06 s on an
+    idle PC) and the first notice that may name a player loads the game's words (refdata.game_words:
+    0.03 s); timed, the brief table fell on the first line, whatever it was, which took 0.16 to
+    0.21 s in three whole-suite runs at -j 10 on 2026-12-06 and 0.06 s alone, and the game's words
+    on the first notice that may name a player ("notice attacked words", 0.04 s). This forgives
+    those loads and nothing else: each line is still timed once, against the same LIMIT_S. The
+    warm-up's texts are not the hostile lines', so no per-key cache (refdata's lookups,
+    NAMES._found) holds an answer from the warm-up for a line before it is timed (a line may still
+    be answered from an entry an earlier hostile line made, as before T436). A first run that was slow because a cache was empty was not forgiven before
+    either, and a later lazy load that is not warmed here shows as a slow line, never as a hidden one."""
+    r = read([T + notice("Contract Accepted:  Warm Up Job"), T + notice("Warm_Up committed a warm-up against you")])
+    board.build(r.state, None, None, 1.8e9, game_running=True)
+
+
 class HostileLinesTest(unittest.TestCase):
     def test_no_line_takes_more_than_a_fraction_of_a_second(self):
         slow = []

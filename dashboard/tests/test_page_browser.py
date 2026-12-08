@@ -5810,18 +5810,26 @@ class LiveTextsBeforeTheFit(unittest.TestCase):
 
     def test_the_watch_counts_a_text_written_after_the_last_measure_only(self):
         """The watch itself, on a probe in the view: written after a measure, it is late; measured
-        again once written (as the fit does after it writes a "+ N more"), it is not."""
-        p = self.page
-        measure = "document.getElementById('view').scrollHeight"
-        try:
-            p.js("document.getElementById('view-host').appendChild(document.createElement('span')).className = 'fitwatch-probe'")
-            p.js(measure)
-            p.js("document.querySelector('.fitwatch-probe').textContent = 'written'")
-            self.assertIn("fitwatch-probe", p.js(LATE_TEXT), "written after the last measure")
-            p.js(measure)
-            self.assertNotIn("fitwatch-probe", p.js(LATE_TEXT), "measured with its text")
-        finally:
-            p.js("document.querySelectorAll('.fitwatch-probe').forEach((n) => n.remove())")
+        again once written (as the fit does after it writes a "+ N more"), it is not.
+
+        The steps run in one evaluation, so nothing of the page's own runs between them (T436). As
+        separate calls, a fit of the page's own (a message drawn, the view region resized, a live
+        text that changed its length) could measure the view between the write and the read, or a
+        render could take the probe out, and the probe read as not late: once in a whole-suite run
+        at -j 10, the test running right after the previous test's post of the live view."""
+        r = self.page.js("""(() => {
+          const probe = document.getElementById('view-host').appendChild(document.createElement('span'));
+          probe.className = 'fitwatch-probe';
+          try {
+            document.getElementById('view').scrollHeight;
+            probe.textContent = 'written';
+            const late = %s;
+            document.getElementById('view').scrollHeight;
+            return {late, measured: %s};
+          } finally { probe.remove(); }
+        })()""" % (LATE_TEXT, LATE_TEXT))
+        self.assertIn("fitwatch-probe", r["late"], "written after the last measure")
+        self.assertNotIn("fitwatch-probe", r["measured"], "measured with its text")
 
 
 # ---------------------------------------------------------------- the scan readings list (T063)
