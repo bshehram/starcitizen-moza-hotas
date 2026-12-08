@@ -204,10 +204,12 @@ role prompts.
   until the lead paused them. Say in such a brief when its load may run, and hold it while the user
   plays.
 - **A restart of the live service while the game runs leaves the dashboard window without an owner.**
-  The new instance did not open the window, so it closes it neither at the game's exit nor at the
-  RSI Launcher's (seen 2026-12-07, 7:31 PM: "the service has no window of its own open, so nothing is
-  closed"). Until queue T452 lands, restart it with the game closed, or tell the user the window
-  stays open after this run.
+  The new instance did not open the window, so it does not close it at the game's exit. Since T452
+  (DECISIONS TL-13) it still closes it at the RSI Launcher's exit: that close finds the window by its
+  profile folder (before T452 it closed nothing then either: seen 2026-12-07, 7:31 PM, "the service
+  has no window of its own open, so nothing is closed"). Only the game's own close, a few minutes
+  after the game exits while the launcher stays open, is lost for that run: tell the user when that
+  matters.
 - **What the tenth session did with unreviewed work at its close:** `T145`'s fix was built but not
   yet reviewed, so the lead kept it only on the branch `wip-dashboard` and put the main tree back to
   `main`, so that a restart of the dashboard's live service (which runs the code on disk) would never
@@ -222,7 +224,10 @@ role prompts.
   holds an unfinished `service.py`, run the service from an export of `main` in a scratch folder
   (`scdash.py start --data <repo>/dashboard/data --live <LIVE>` from there, which starts it
   directly); it holds the data folder's lock, so the task's relaunch every five minutes should exit
-  at once (the life cycle in `../dashboard/CLAUDE.md`, step 2) **[verify: not tried]**.
+  at once (the life cycle in `../dashboard/CLAUDE.md`, step 2) **[verify: not tried]**. Since T452
+  such an instance, with the default profile, also finds the user's dashboard window by that profile
+  folder and asks it to close at the RSI Launcher's exit, though it never opened it (DECISIONS TL-13,
+  plan case 22): so unreviewed code is not run that way while that window is open.
 - **The dashboard's suite uses temporary folders and free ports and never touches port 47826, the
   live data folder or the real Task Scheduler,** so it cannot disturb the live service or its
   data. It may run while the user plays (*While the game runs* below). The routine

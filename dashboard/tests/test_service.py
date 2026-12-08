@@ -1223,21 +1223,90 @@ class Bounds(unittest.TestCase):
 
 
 class NothingEndsAProcess(unittest.TestCase):
-    """Nothing in scdash signals, suspends or ends another program's process, and no handle is
-    ever opened to one (BUILD-HISTORY §8). The one thing scdash ends is the Claude terminal's job: the
-    program it started itself in a pseudo-console, and everything that program started (stage 4b).
-    The calls that start and end it (CreateProcessW, CreatePseudoConsole, TerminateJobObject; and
-    AssignProcessToJobObject, which nothing uses: the job holds the program from birth) are in
-    winutil.py alone, and the winutil functions that use them are called from terminal.py alone.
-    The one process handle scdash holds is the one CreateProcessW returned for that program;
-    otherwise it uses `GetCurrentProcess()`, this process's own pseudo-handle. Its messages to
+    """Nothing in scdash signals, suspends or ends another program's process (BUILD-HISTORY §8). The
+    one thing scdash ends is the Claude terminal's job: the program it started itself in a
+    pseudo-console, and everything that program started (stage 4b). The calls that start and end it
+    (CreateProcessW, CreatePseudoConsole, TerminateJobObject; and AssignProcessToJobObject, which
+    nothing uses: the job holds the program from birth) are in winutil.py alone, and the winutil
+    functions that use them are called from terminal.py alone. Two kinds of process handle are held:
+    the one CreateProcessW returned for that program, and (plan T452, DECISIONS TL-13) one handle to
+    each of the RSI Launcher's processes that can only wait for its end (`winutil.open_to_wait`,
+    `OpenProcess` with SYNCHRONIZE and nothing else, called from `window.EndWatch` alone; never to the
+    game); otherwise it uses `GetCurrentProcess()`, this process's own pseudo-handle. Its messages to
     other programs are two, both `WM_CLOSE`, the request Alt+F4 (or a click on a window's X) makes:
-    posted by `winutil.close_windows` to the visible windows of a browser the service started itself
-    (`window.GameWindow`, stage 4), and by `winutil.close_launcher_window` to the RSI Launcher's
-    main window, once, after a game quit read in the log, with `window.close_launcher_after_quit`
-    (`window.LauncherWatch`, stage LW, design/modes/MODES.md §3b). Each is called from one place.
-    The window decides, and nothing waits for it. No other way of sending a window or a thread a
-    message is used."""
+    posted by `winutil.close_windows` to the visible windows of the dashboard's browser (`window.GameWindow`:
+    at the game's exit the browser the service started itself, stage 4; at the RSI Launcher's exit, since
+    plan T452, the browser running from the dashboard's profile folder, whoever started it), and by
+    `winutil.close_launcher_window` to the RSI Launcher's main window, once, after a game quit read in
+    the log, with `window.close_launcher_after_quit` (`window.LauncherWatch`, stage LW,
+    design/modes/MODES.md §3b). Each is called from one place. The window decides, and nothing waits
+    for it. No other way of sending a window or a thread a message is used."""
+
+    def test_the_one_process_handle_is_a_wait_on_the_launcher(self):
+        """Plan T452 W-R8 (and W-R21's last line), by `ast`: `OpenProcess` is named only inside
+        `winutil.open_to_wait`, and called there with `_SYNCHRONIZE` and `False` (no inheritance);
+        `_SYNCHRONIZE` is 0x00100000; `open_to_wait` is named only in `window.EndWatch` (besides its
+        own definition); `profile_browser` only in `window.GameWindow._found`. Strings (docstrings)
+        are not names; a name or an attribute anywhere else fails."""
+        import ast
+
+        class Where(ast.NodeVisitor):
+            def __init__(self, name):
+                self.name, self.stack, self.seen = name, [], []
+
+            def visit_ClassDef(self, node):
+                self.stack.append(node.name)
+                self.generic_visit(node)
+                self.stack.pop()
+
+            def visit_FunctionDef(self, node):
+                self.stack.append(node.name)
+                if node.name in ("open_to_wait", "profile_browser", "OpenProcess") and len(self.stack) == 1:
+                    self.seen.append((node.name, self.name, "def"))
+                self.generic_visit(node)
+                self.stack.pop()
+            visit_AsyncFunctionDef = visit_FunctionDef
+
+            def note(self, word):
+                if word in ("OpenProcess", "open_to_wait", "profile_browser") or word.startswith("OpenProcess"):
+                    self.seen.append((word, self.name, ".".join(self.stack)))
+
+            def visit_Name(self, node):
+                self.note(node.id)
+
+            def visit_Attribute(self, node):
+                self.note(node.attr)
+                self.generic_visit(node)
+
+        seen, calls = [], []
+        for f in self.files():
+            tree = ast.parse(f.read_text(encoding="utf-8"))
+            w = Where(f.name)
+            w.visit(tree)
+            seen += w.seen
+            if f.name == "winutil.py":
+                fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "open_to_wait")
+                calls = [c for c in ast.walk(fn) if isinstance(c, ast.Call)
+                         and c.args and isinstance(c.args[0], ast.Name) and c.args[0].id == "_SYNCHRONIZE"]
+        where = {}
+        for word, fname, place in seen:
+            where.setdefault(word, set()).add((fname, place))
+        self.assertEqual(where.get("OpenProcess"), {("winutil.py", "open_to_wait")}, where.get("OpenProcess"))
+        self.assertEqual(where.get("open_to_wait"), {("winutil.py", "def"), ("window.py", "EndWatch.watch")},
+                         where.get("open_to_wait"))
+        self.assertEqual(where.get("profile_browser"), {("winutil.py", "def"), ("window.py", "GameWindow._found")},
+                         where.get("profile_browser"))
+        self.assertEqual(len(calls), 1, "one call with _SYNCHRONIZE")
+        self.assertEqual(len(calls[0].args), 3)
+        self.assertIsInstance(calls[0].args[1], ast.Constant)
+        self.assertIs(calls[0].args[1].value, False, "the handle is not inherited")
+        from scdash import winutil as wu
+        if wu.IS_WINDOWS:
+            self.assertEqual(wu._SYNCHRONIZE, 0x00100000)
+        code = (lib.DASHBOARD / "scdash" / "winutil.py").read_text(encoding="utf-8")
+        body = code[code.index("def open_to_wait("):code.index("def new_event(")]
+        for word in ("PROCESS_QUERY", "GetExitCodeProcess", "PROCESS_ALL_ACCESS", "PROCESS_TERMINATE"):
+            self.assertNotIn(word, body)
 
     TERMINAL_CALLS = ("TerminateJobObject", "CreateProcessW", "CreatePseudoConsole", "AssignProcessToJobObject")
 
@@ -1374,9 +1443,13 @@ class NothingEndsAProcess(unittest.TestCase):
         self.assertEqual(sorted(found), [("close_launcher_window", "window.py", "LauncherWatch._watch_loop"),
                                          ("close_windows", "window.py", "GameWindow._close")])
 
-    def test_no_process_handle_is_ever_opened(self):
+    def test_no_process_handle_is_opened_outside_winutil(self):
+        """Rewritten for plan T452 (until then: no file named OpenProcess at all). No file but
+        winutil.py names OpenProcess, even in a comment; inside winutil.py, the one place it is named
+        as code is `open_to_wait` (test_the_one_process_handle_is_a_wait_on_the_launcher)."""
         for f in sorted((lib.DASHBOARD / "scdash").glob("*.py")) + [lib.DASHBOARD / "scdash.py"]:
-            self.assertNotIn("OpenProcess", f.read_text(encoding="utf-8"), f.name)
+            if f.name != "winutil.py":
+                self.assertNotIn("OpenProcess", f.read_text(encoding="utf-8"), f.name)
 
     def test_the_terminal_alone_starts_and_ends_its_tree(self):
         import ast

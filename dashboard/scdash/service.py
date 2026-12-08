@@ -1359,6 +1359,7 @@ class Service:
                                                      else config.LAUNCHER_PROCESS)
         self.launcher_looked = mode == "live" and wset.get("close_with_launcher") is True
         self._l_retry = 0.0              # stage L1 (T191): no look for the launcher alone before this (mono): one failed
+        self._l_now = False              # plan T452: the wait saw the launcher's last process end: a whole check now
         self.probe = probe or ProcessProbe(self.settings["game_process"],
                                            launcher=self.launcher_process if self.launcher_looked else None)
         self.feeder = feeder
@@ -1497,7 +1498,9 @@ class Service:
                                             hold=self.terminal.busy if wk else None,
                                             drop_ticket=wk.drop_ticket if wk else None,
                                             orientation=lambda: self.page_orientation,   # T059: the live Layout setting
-                                            on_event=self._rec_event)                    # stage R3: the recorder's marks
+                                            on_event=self._rec_event,                    # stage R3: the recorder's marks
+                                            on_launcher_end=self._launcher_ended,        # plan T452: the wait's wake-up
+                                            launcher_name=self.launcher_process)         # ... and the name it watches
         self._setup_after_quit()         # stage LW: the launcher's window after a game quit (a block of its own)
         self._setup_readouts(readouts)   # stage 6b-B: the game's stream, live with telemetry.enabled (or a test's)
         self._setup_rig(riginput)        # stage M2: the rig's buttons, live with rig_input.enabled (or a test's)
@@ -4060,16 +4063,20 @@ class Service:
         self._beat()                                   # under the lock: a turn that cannot start is no turn
         now = self.clock.now()
         mono = self.mono()
-        if mono >= self._next_probe:
+        waited = self._l_now                           # plan T452: the wait asked for a look (taken and cleared)
+        if waited:
+            self._l_now = False
+        if mono >= self._next_probe or waited or self._launcher_alone(mono):
+            # The whole check: the game's change first, then the launcher's look from the same snapshot,
+            # so the launcher's exit is never taken on a stale game state (plan T452, W-R12). A look for
+            # the launcher alone that found none while it was armed comes here too, in the same turn.
             self._next_probe = mono + self.settings["process_check_seconds"]
             running = self._probe()
             if running and not self.game_running:
                 self._game_appeared(now)
             elif not running and self.game_running:
                 self._game_gone()
-            self._launcher_look()                      # stage L1: the same snapshot's launcher, after the game's change
-        else:
-            self._launcher_alone(mono)                 # stage L1 (T191): between the game checks, when one is due
+            self._launcher_look(waited=waited)         # stage L1: the same snapshot's launcher, after the game's change
         try:
             self.gamewin.tick()                        # a close that is due (fast: no waiting)
         except Exception:                              # noqa: BLE001 - never stops the turn
@@ -4227,13 +4234,15 @@ class Service:
 
     # ------------------------------------------------------------------ stage L1: the RSI Launcher
 
-    def _launcher_look(self):
+    def _launcher_look(self, waited=False):
         """Stage L1 (design/modes/MODES.md §3): what the game check's own snapshot (or, since T191, a
         look for the launcher alone, `_launcher_alone`) found of the RSI Launcher (the probe's
         `launcher_pids`, taken once), handed to the window
         (`GameWindow.launcher_seen`). Nothing in a replay or with window.close_with_launcher off,
         and nothing for a look that did not read the list (a probe that raised, or one without
-        the field): only a look that found no launcher counts toward its exit. Never stops the turn."""
+        the field): only a look that found no launcher counts toward its exit. `waited` (plan T452):
+        this look is the one the wait on the launcher's end asked for (`_launcher_ended`), handed on
+        for the window's mark. Never stops the turn."""
         if not self.launcher_looked:
             return
         pids = getattr(self.probe, "launcher_pids", None)
@@ -4241,15 +4250,27 @@ class Service:
             return
         self.probe.launcher_pids = None
         try:
-            self.gamewin.launcher_seen(pids)
+            if waited:
+                self.gamewin.launcher_seen(pids, waited=True)
+            else:
+                self.gamewin.launcher_seen(pids)
         except Exception:                              # noqa: BLE001 - never stops the turn
             self._error("the RSI Launcher's look")
+
+    def _launcher_ended(self):
+        """Plan T452: called by the window's wait on the launcher's processes (`window.EndWatch`, from
+        its thread, or from `watch()` in the main loop) as the last of them ends: the next turn makes
+        the whole process check at once (`_tick`), and the main loop is woken for it. Nothing else."""
+        self._l_now = True
+        self._wake.set()
 
     def _launcher_due(self):
         """Stage L1 (T191): when the next look for the launcher alone is due (mono), or None: none is
         made (a replay, the setting off, a probe that cannot look for it alone) or wanted
         (`GameWindow.launcher_look_due`: while the launcher is seen and its exit not taken). Never
-        before `_l_retry`, which a look that failed sets."""
+        before `_l_retry`, which a look that failed sets. Plan T452: with `_l_now` set, now."""
+        if self.launcher_looked and self._l_now:
+            return self.mono()
         if not self.launcher_looked or not callable(getattr(self.probe, "look_for_launcher", None)):
             return None
         due = self.gamewin.launcher_look_due()
@@ -4260,19 +4281,27 @@ class Service:
         (`_launcher_due`), handed to the window as the game check's is (`_launcher_look`). The
         probe's `look_for_launcher`: one snapshot of the process list, no process opened; the game's
         state is not touched (its own check keeps `process_check_seconds`). A look that fails counts
-        for nothing and is tried again GameWindow.LAUNCHER_LOOK_SECONDS later. Never stops the turn."""
+        for nothing and is tried again GameWindow.LAUNCHER_LOOK_SECONDS later. Plan T452: a look that
+        finds none while the launcher is armed is not handed on: True, and the turn makes the whole
+        check at once, whose own snapshot the window gets (the game's change first). Never stops the
+        turn."""
         due = self._launcher_due()
         if due is None or mono < due:
-            return
+            return False
         try:
             self.probe.look_for_launcher()
         except Exception:                              # noqa: BLE001 - never stops the turn
             self.probe.launcher_pids = None
             self._error("the RSI Launcher's look")
-        if getattr(self.probe, "launcher_pids", None) is None:
+        pids = getattr(self.probe, "launcher_pids", None)
+        if pids is None:
             self._l_retry = mono + self.gamewin.LAUNCHER_LOOK_SECONDS
-            return
+            return False
+        if not pids and self.gamewin.launcher_armed():
+            self.probe.launcher_pids = None
+            return True
         self._launcher_look()
+        return False
 
     # ------------------------------------------------------------------ stage LW: the launcher's window after a quit
 

@@ -1115,16 +1115,42 @@ def c26(ctx):
     return R(roll([R(v) for _, v, _ in out]), [line for _, _, line in out])
 
 
+def _launcher_ask(x):
+    """A `window close asked` mark for the launcher's exit (a mark with no `why` is read as one, as item 27
+    read it before T452)."""
+    return x.get("why") in (None, "launcher")
+
+
+def _launcher_hold(ctx, g, until=None):
+    """The first `window close held` mark H that comes 0 to QUIT_WINDOW_MS after the `launcher gone` mark
+    `g` (and not after `until`, when given), with no launcher ask from `g` to just before H: a busy
+    terminal held the launcher's close (T452 PLAN §7, rulings 2 and 3). Before TL-12 that hold was made
+    in the very turn that took the launcher's exit; since TL-12 the launcher's close is asked whatever
+    the terminal does, so on a build since then no hold can follow G within a second [inferred, PLAN §7].
+    A hold later than that is not this one: the launcher closed by hand in play, then the game's own
+    close held by a busy terminal, which TL-9 keeps (the plan review's finding F5). None when none."""
+    top = g["m"] + QUIT_WINDOW_MS if until is None else min(until, g["m"] + QUIT_WINDOW_MS)
+    asks = [x["m"] for x in _svc(ctx, "window close asked") if _launcher_ask(x)]
+    return next((h for h in _svc(ctx, "window close held")
+                 if g["m"] <= h["m"] <= top and not any(g["m"] <= m < h["m"] for m in asks)), None)
+
+
 def c27(ctx):
-    """Item 27 read as window.py writes the marks (T278, fault B): "launcher post" is LW's WM_CLOSE at P;
-    the launcher's own exit X is not marked; "launcher gone" G is L1 *taking* the exit, at least
-    GONE_AFTER_MS after the first look that found no launcher process, so X <= G - 5 s (and X >= P: the
-    post needs the launcher's window in front); the window close is asked in that same turn (A).
-    The launcher part: X - P <= G - P - 5 s, so `agreed` when G - P <= 8 s; past that the marks bound X
-    only by L1's look schedule (5 to 10 s, not recorded): `seen`, never `differed` (the mark that would
-    settle it: one at the first look without the launcher). The window part: A - X lies between
-    A - G + 5 s and A - P: `agreed` when A - P <= 10 s, `differed` when A - G + 5 s > 10 s with no close
-    held by a busy terminal (item U12), else `seen`."""
+    """Item 27 read as window.py writes the marks since T452 (PLAN §7, ruling 3): "launcher post" P is
+    LW's WM_CLOSE; "launcher gone" G is the launcher's end itself, with `waited` true when the wait on
+    its process saw it, false when a look (every LAUNCHER_LOOK_MS) did, up to 5 s after the end; the
+    launcher's window close A is asked in that same turn, and D is the window closed.
+    - P, G or A missing: `seen`, which ones came.
+    - G without the `waited` key, a recording from before T452, whose G was the exit taken 5 to 10 s after
+      the launcher's end: the whole item `seen` (C-R4: nothing rests on that old 5 s any more).
+    - The launcher part, g = G - P: `agreed` when g <= LAUNCHER_MS, whatever `waited` says; past that
+      `seen`, never `differed` (finding F5): how long the launcher takes to close is not the dashboard's
+      doing, and nothing measured yet rules out 3.1 s for a healthy quit.
+    - The window part, a = A - G: a < 0 `seen` (the marks out of order); a hold on the launcher's close
+      (U12's signature, `_launcher_hold`'s rule with the hold not after A) `differed`; a > QUIT_WINDOW_MS
+      `differed`; else `agreed` with `waited` true and `seen` with it false (the end seen by a look).
+    `waited` and the marks' fields are read as bools by key (`is True`), never by truthiness. Times in the
+    words are to the millisecond (the review of stage C): "3.0 s" for 3,001 ms read against its own 3 s."""
     quits = [e for e in ctx.log if e["kind"] == "quit"]
     if not quits:
         return NOT_YET
@@ -1134,36 +1160,44 @@ def c27(ctx):
         return next((x for x in _svc(ctx, word) if x["m"] >= after and pick(x)), None)
     post = first("launcher post", q - QUIT_SLACK_MS)
     gone = first("launcher gone", post["m"]) if post else None
-    asked = first("window close asked", gone["m"], lambda x: x.get("why") in (None, "launcher")) if gone else None
+    # A is looked for from P, so that an ask before G (out of order) is seen as one
+    asked = first("window close asked", post["m"], _launcher_ask) if gone else None
     done = first("window closed", asked["m"]) if asked else None
     if not (post and gone and asked):
         return R("seen", ["%s quit; marks after it: post %s, launcher gone %s, close asked %s"
                           % (ctx.at(q), *("yes" if x else "no" for x in (post, gone, asked)))])
-    g, a_g, a_p = gone["m"] - post["m"], asked["m"] - gone["m"], asked["m"] - post["m"]
-    ev = ["launcher post %s, launcher gone %.1f s after it, window close asked %.1f s after that%s"
-          % (ctx.at(post["m"]), g / 1000, a_g / 1000,
+    g, a = gone["m"] - post["m"], asked["m"] - gone["m"]
+    if "waited" not in gone:
+        return R("seen", ["launcher post %s, launcher gone %.1f s after it" % (ctx.at(post["m"]), g / 1000),
+                          "recorded before T452: its launcher gone mark is the exit taken 5 to 10 s after the "
+                          "launcher's end"])
+    waited = gone.get("waited") is True
+    look = LAUNCHER_LOOK_MS // 1000
+    ev = ["launcher post %s, launcher gone %.3f s after it (%s), window close asked %d ms after that%s"
+          % (ctx.at(post["m"]), g / 1000, "by the wait on its process" if waited else "by a look", a,
              ", closed %.1f s after the ask" % ((done["m"] - asked["m"]) / 1000) if done else ", no closed mark")]
-    if g < GONE_AFTER_MS or a_g < 0:                    # both parts rest on window.py's order
-        return R("seen", ev + ["the marks do not fit window.py's order: L1 takes the exit at least %d s after the "
-                               "launcher's end, the post comes before that end and the close is asked after the "
-                               "exit" % (GONE_AFTER_MS // 1000)])
-    if g <= LAUNCHER_MS + GONE_AFTER_MS:
-        launcher = R("agreed", ["the launcher closed at most %.1f s after the post" % ((g - GONE_AFTER_MS) / 1000)])
+    if g <= LAUNCHER_MS:
+        launcher = R("agreed", ["the launcher closed %s%.3f s after the post" % ("" if waited else "at most ", g / 1000)])
+    elif waited:
+        launcher = R("seen", ["the launcher took %.3f s to close after the post, over %d s: how long it takes is "
+                              "not the dashboard's doing" % (g / 1000, LAUNCHER_MS // 1000)])
     else:
-        launcher = R("seen", ["the launcher closed at most %.1f s after the post: whether within %d s the marks cannot "
-                              "show (L1 takes the exit 5 to 10 s after the launcher's end, by looks not recorded)"
-                              % ((g - GONE_AFTER_MS) / 1000, LAUNCHER_MS // 1000)])
-    held = [x for x in _svc(ctx, "window close held") if gone["m"] <= x["m"] <= asked["m"]]
-    lo, hi = a_g + GONE_AFTER_MS, a_p
-    if held:
-        window = R("seen", ["a busy terminal held the close (%s): the wait is item U12's" % ctx.at(held[0]["m"])])
-    elif lo > WINDOW_MAX_MS:
-        window = R("differed", ["the window close was asked at least %.1f s after the launcher closed" % (lo / 1000)])
-    elif hi <= WINDOW_MAX_MS:
-        window = R("agreed", ["the window close was asked %.1f to %.1f s after the launcher closed" % (lo / 1000, hi / 1000)])
+        launcher = R("seen", ["the launcher was gone %.3f s after the post, seen by a look, up to %d s after its end: "
+                              "whether it closed within %d s the marks cannot show" % (g / 1000, look, LAUNCHER_MS // 1000)])
+    held = _launcher_hold(ctx, gone, asked["m"])
+    if a < 0:
+        window = R("seen", ["the marks out of order: the window close was asked %d ms before the launcher was "
+                            "seen gone" % -a])
+    elif held:
+        window = R("differed", ["a busy terminal held the launcher's close (%s, %d ms after the launcher was seen gone)"
+                                % (ctx.at(held["m"]), held["m"] - gone["m"])])
+    elif a > QUIT_WINDOW_MS:
+        window = R("differed", ["the window close was asked %.3f s after the launcher was seen gone" % (a / 1000)])
+    elif waited:
+        window = R("agreed", ["the window close was asked %d ms after the launcher's end" % a])
     else:
-        window = R("seen", ["the window close was asked %.1f to %.1f s after the launcher closed: whether within %d s "
-                            "needs when the launcher closed" % (lo / 1000, hi / 1000, WINDOW_MAX_MS // 1000)])
+        window = R("seen", ["the window close was asked at once, but the launcher's end was seen by a look, up to "
+                            "%d s late" % look])
     out = _parts(launcher=launcher, window=window)
     out["evidence"] = ev + out["evidence"]
     return out
@@ -1179,10 +1213,12 @@ JUMP_NEAR_MS = 10_000                  # item 26: an arrival this close to a jum
                                        # in the recordings of Dec 4 and 5 each of the 5 came 0.2 to 0.9 s before
                                        # its jump's end [seen, T292]
 QUIT_SLACK_MS = 2000                  # item 27: a post this long before the quit's log time is still its own
-GONE_AFTER_MS = 5000                   # window.GameWindow.LAUNCHER_GONE_SECONDS: L1 takes the exit at least this
-                                       # long after the first look without the launcher (a test holds them equal)
 LAUNCHER_MS = 3000                     # item 27: the launcher closed within 3 s of the post
-WINDOW_MAX_MS = 10000                  # item 27: the window 5 to 10 s after the launcher (5 is L1's own floor)
+QUIT_WINDOW_MS = 1000                  # item 27: the window close asked within 1 s of the launcher gone mark; item U12
+                                       # and item 27: a hold this soon after that mark is a hold on the launcher's
+                                       # close (T452 PLAN §7, where it is WINDOW_MS: that name is the presses' 3 s here)
+LAUNCHER_LOOK_MS = 5000                # window.GameWindow.LAUNCHER_LOOK_SECONDS: a launcher gone mark made by a look
+                                       # (`waited` false) comes up to this long after its end (a test holds them equal)
 COUNTS = VALIDATOR_COUNTS              # the validator's counts line (recordread.parse_validator)
 PROBLEMS = ("MISMATCH", "INPUT-DIFF", "LEFTOVER")
 
@@ -1366,11 +1402,24 @@ def u11(ctx):
 
 
 def u12(ctx):
-    held = _svc(ctx, "window close held")
-    if not held:
+    """Quit while the panel works (T452 PLAN §7, ruling 2): since TL-12 the window closes with the launcher
+    whether the terminal is in use or not, so that is what this item checks. In order, the first that fits:
+    a hold on the launcher's close (`_launcher_hold`: a `window close held` mark 0 to QUIT_WINDOW_MS after a
+    `launcher gone` mark, no launcher ask between) is `differed`, as a recording from before T447 reads;
+    else the first launcher ask made with the terminal in use (`in_use` true, read by key) is `agreed`
+    when a `window closed` mark follows it and `seen` when none does; else not yet."""
+    for g in _svc(ctx, "launcher gone"):
+        h = _launcher_hold(ctx, g)
+        if h is not None:
+            return R("differed", ["%s close held %d ms after the launcher was seen gone: the launcher's close was held"
+                                  % (ctx.at(h["m"]), h["m"] - g["m"])])
+    asked = next((x for x in _svc(ctx, "window close asked") if _launcher_ask(x) and x.get("in_use") is True), None)
+    if asked is None:
         return NOT_YET
-    done = [x for x in _svc(ctx, "window closed") if x["m"] >= held[0]["m"]]
-    return R("agreed" if done else "seen", ["%s close held; %s" % (ctx.at(held[0]["m"]), ("closed at %s" % ctx.at(done[0]["m"])) if done else "no close after it")])
+    done = [x for x in _svc(ctx, "window closed") if x["m"] >= asked["m"]]
+    if not done:
+        return R("seen", ["%s close asked with the terminal in use; no closed mark" % ctx.at(asked["m"])])
+    return R("agreed", ["%s close asked with the terminal in use; closed at %s" % (ctx.at(asked["m"]), ctx.at(done[0]["m"]))])
 
 
 def u13(ctx):

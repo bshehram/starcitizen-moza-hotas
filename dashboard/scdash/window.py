@@ -36,18 +36,24 @@ can never disagree about whether a window is open:
 
 `GameWindow` is the service's half: it opens the window when the game starts (in a thread of its
 own, so the main loop never waits on a browser) and, `close_after_game_minutes` after the game has
-gone, asks the window it opened itself to close: `WM_CLOSE` posted to that process's visible
-top-level windows, the request Alt+F4 makes (`winutil.close_windows`). It never ends a process,
+gone, asks the window it opened itself to close; when the RSI Launcher exits, it asks the
+dashboard's window to close whoever opened it, found by its profile folder (T452, DECISIONS TL-13):
+`WM_CLOSE` posted to that process's visible top-level windows, the request Alt+F4 makes
+(`winutil.close_windows`). It never ends a process,
 and a process whose id, creation time or name no longer match the record is left alone.
 
 Stage 4b-C (the terminal's window key, dashboard/STATE.md "The terminal"): a launch can carry a
 one-time ticket in the address's fragment (`open_window(ticket=)`), and a close that is due waits
 while the terminal is in use (`GameWindow(hold=)`), but for the RSI Launcher's (T447, below).
 
-Stage L1 (design/modes/MODES.md §3): with `window.close_with_launcher`, the window the service
-opened is also asked to close, once, when the RSI Launcher exits (`GameWindow.launcher_seen`).
-Since T447 (the user's decision of 2026-12-07) that close is made with the terminal in use too: a
-conversation there can be picked up again with /resume.
+Stage L1 (design/modes/MODES.md §3): with `window.close_with_launcher`, the dashboard's window is
+also asked to close, once, when the RSI Launcher exits (`GameWindow.launcher_seen`). Since T447 (the
+user's decision of 2026-12-07) that close is made with the terminal in use too: a conversation there
+can be picked up again with /resume. Since plan T452 (DECISIONS TL-13, the user's "Yes, always
+close") it goes to the dashboard's window whoever opened it, recognized by the profile folder its
+browser runs from (`winutil.profile_browser`, `GameWindow._found`), and it is asked as the
+launcher's last process ends (`EndWatch`, a wait on its processes), within a second where it was 5
+to 10 s. Under the tests' variable the default profile folder is never looked up (`FENCE_ENV`).
 
 Stage LW (design/modes/MODES.md §3b): with `window.close_launcher_after_quit`, after a game quit the
 service read live in the log, the RSI Launcher's main window is asked to close, once, when it is the
@@ -55,6 +61,7 @@ foreground window (`LauncherWatch`, `winutil.close_launcher_window`): the one me
 sends a window it did not open.
 """
 import hashlib
+import importlib
 import math
 import os
 import re
@@ -110,15 +117,14 @@ WITH_GAME = ("off", "side", "always")
 # opening back, with its wait for the old page to reconnect (BUILD-HISTORY §11).
 OPEN_AT_SERVICE_START = False
 
-# Stage L1: the RSI Launcher's exit is this many looks in a row that find no process of its name,
-# after this service saw one, the last of them at least GameWindow.LAUNCHER_GONE_SECONDS (5 s)
-# after the first. While the launcher is seen and its exit not taken, a look is made at least every
-# GameWindow.LAUNCHER_LOOK_SECONDS (5 s; between the game checks, a look for the launcher alone),
-# and one at the moment the exit can be taken: so the exit is taken 5 to 10 s after its last
-# process ended (T191: the user's "cut that timeout down in half" after the first real quit, where
-# it was 10 to 20 s), and an absence shorter than 5 s, like the 3.4 s close and restart seen on
-# 2026-12-02, is ridden through however the looks fall (review T170, F3; MODES.md §3).
-LAUNCHER_GONE_LOOKS = 2
+# Stage L1, plan T452 (DECISIONS TL-13): the RSI Launcher's exit is the first look that finds no
+# process of its name, after a look by this service found one. A wait on its processes
+# (`EndWatch`) asks for that look as its last process ends; while the launcher is seen and its exit
+# not taken, a look is also made at least every GameWindow.LAUNCHER_LOOK_SECONDS (5 s; between the
+# game checks, a look for the launcher alone), the fallback. Until T452 the exit was two looks in a
+# row without it, 5 s apart (LAUNCHER_GONE_LOOKS, LAUNCHER_GONE_SECONDS: 5 to 10 s after its last
+# process ended, T191), which rode through the 3.4 s close and restart seen on 2026-12-02 (review
+# T170, F3); now such a restart closes the window when the game is not running (plan T452, D-1).
 # Stage L1, review T166 finding 8: whether every one of the launcher's processes ends at a quit has
 # not been seen; one that stays keeps the launcher "running". When its processes have shown no
 # visible window for this long while one of its name is still there, one line says so.
@@ -852,6 +858,84 @@ def open_window(browser, profile, url, pages, retry_ms, place, say=None, max_pag
 
 # ---------------------------------------------------------------------------- the service's half
 
+# Plan T452 (F1): the tests' fence on the lookup of the dashboard's browser by its profile folder. The
+# variable the tests set for every process (`service.GAME_FENCE_ENV`; this module cannot import
+# `service`, so a test holds the two equal, as for `riginput.FENCE_ENV`). Under it the default profile
+# folder, the one the user's real dashboard window runs from, is never looked up: a test instance
+# that takes a launcher exit can never find that window and ask it to close.
+FENCE_ENV = "SCDASH_TEST_NO_GAME"
+FENCE_LINE = ("%s is set: the dashboard's browser is never looked up by the default profile folder (the tests' "
+              "fence)" % FENCE_ENV)
+
+
+def _folder_key(path):
+    """A folder as `_inside` compares folders: without a `\\\\?\\` prefix, resolved where it can be,
+    in the case Windows compares, with no separator at its end."""
+    text = _plain(path)
+    try:
+        text = _plain(Path(text).resolve())
+    except (OSError, ValueError, RuntimeError):
+        pass
+    return os.path.normcase(text).rstrip("\\/")
+
+
+_FOLDERID_LOCAL_APPDATA = "F1B32785-6FBA-4FCF-9D55-7B8E7F157091"     # Windows' known folder LocalAppData
+
+
+def _start_variable(name):
+    """`name` as the environment this process started with holds it, or None. That environment is
+    `nt.environ` (`posix.environ` off Windows): `os.environ` is made from it at the start, and a
+    change to `os.environ`, a test's patch included, does not reach it. The name is matched in any
+    letter case, as Windows matches it."""
+    start = getattr(importlib.import_module(os.name), "environ", None) or {}
+    for key, value in start.items():
+        if os.fsdecode(key).upper() == name.upper():
+            return os.fsdecode(value) or None
+    return None
+
+
+def real_default_profiles():
+    """Plan T452 (W-R21; review T452-W F3): the user's real default profile folder, spelled as
+    `profile_dir(None)` spells it but from sources a test's patch of the current environment does
+    not move: the environment the process started with (`_start_variable`: LOCALAPPDATA, else the
+    home folder's `.scdash`), and Windows' own known folder LocalAppData (`winutil._known_folder`,
+    which reads no environment variable). A source that has nothing (the variable unset, off
+    Windows) gives nothing; a source that raises raises (the fence then holds)."""
+    out = []
+    base = _start_variable("LOCALAPPDATA")
+    if base:
+        out.append(Path(base) / "scdash" / "browser")
+    else:
+        home = _start_variable("USERPROFILE") or _start_variable("HOME")
+        if home:
+            out.append(Path(home) / ".scdash" / "browser")
+    known = winutil._known_folder(_FOLDERID_LOCAL_APPDATA)
+    if known:
+        out.append(Path(known) / "scdash" / "browser")
+    return out
+
+
+def profile_fenced(folder, live=None):
+    """Plan T452 (W-R21): is the lookup of `folder` fenced? False when FENCE_ENV is unset or empty.
+    With it set: True when `folder` is the default profile folder (`profile_dir(None, live=live)`),
+    compared as `_inside` compares folders, so a setting that spells the default out, in any letter
+    case, is fenced too; True as well when the default cannot be worked out. The default is also the
+    real one (`real_default_profiles`: the start environment's and Windows' known folder), so a test
+    that moves LOCALAPPDATA and spells the user's real folder out is fenced as well (review T452-W
+    F3). Another folder (a test's temporary one) is never fenced."""
+    if not os.environ.get(FENCE_ENV):
+        return False
+    try:
+        default = profile_dir(None, live=live)
+    except Exception:                                  # noqa: BLE001 - a default not known is fenced
+        return True
+    try:
+        key = _folder_key(folder)
+        return any(key == _folder_key(d) for d in [default] + real_default_profiles())
+    except Exception:                                  # noqa: BLE001 - a folder that cannot be compared is fenced
+        return True
+
+
 def _same_process(rec, table):
     """The process table's entry for the recorded process: same id, creation time to the
     millisecond, same name. None for anything else (gone, or the id now someone else's)."""
@@ -934,32 +1018,36 @@ class GameWindow:
     word that is not a forced layout is "Follow the window": today's landscape window.
 
     Stage L1 (design/modes/MODES.md §3), with `close_with_launcher` true (false, the default, does
-    nothing): `launcher_seen(pids)` after each look at the process list, given the processes of
-    the launcher's name in that look. Its exit is LAUNCHER_GONE_LOOKS looks in a row with none
-    after this service saw one, the last at least LAUNCHER_GONE_SECONDS after the first; it counts
-    once, and only a launcher seen again arms it again. While it is armed, `launcher_look_due()`
-    says when the service makes the next look (every LAUNCHER_LOOK_SECONDS, and at the moment the
-    exit can be taken: 5 to 10 s after the launcher's last process ended). Then, with a window of its
-    own: the game not running, the close is due now (in place of a close set for the game's exit,
-    whatever `close_after_game_minutes` says, 0 included); the game running, nothing, and the game's
-    exit sets the close at once (`_l_close`), unless the game comes back first; an opener still
-    deciding sets it when it is done. No hold applies to it (T447, the user's decision of
+    nothing): `launcher_seen(pids, waited=False)` after each look at the process list, given the
+    processes of the launcher's name in that look. Plan T452 (DECISIONS TL-13): its exit is the
+    first look with none after this service saw one; it counts once, and only a launcher seen again
+    arms it again. The wait on its processes (`end_watch`, an `EndWatch`, made only with the setting
+    in a live instance) asks the service for that look as the last of them ends
+    (`on_launcher_end`), so the close is asked within a second; while it is armed,
+    `launcher_look_due()` says when the service makes the next look by the clock (every
+    LAUNCHER_LOOK_SECONDS, the fallback). Then, whoever opened the window: the game not running, the
+    close is due now (in place of a close set for the game's exit, whatever
+    `close_after_game_minutes` says, 0 included), and `tick()` makes it to the dashboard's browser
+    found by its profile folder (`_found`), else the window this run opened, else nothing; the game
+    running, nothing, and the game's exit sets the close at once (`_l_close`), unless the game comes
+    back first; an opener still deciding sets it when it is done. No hold applies to it (T447, the user's decision of
     2026-12-07, "Close with the launcher"; until then it was held as any close, the design's choice
     in DECISIONS TL-9): it is made with the terminal in use too, its line then ending ", with the
     terminal in use" (`_in_use_now`), and it takes the place of a game's close a hold keeps. The
     launcher seen running again undoes the exit: a close waiting for the game's exit, or one its
-    exit set and not yet made, is dropped, and the game's own rule applies again. No window of its
-    own: nothing, now or later (a window opened afterwards stays). Seam: `launcher_windows` (the
-    visible windows of some processes, for the line LAUNCHER_BARE_SECONDS gives)."""
+    exit set and not yet made, is dropped, and the game's own rule applies again. The game's own
+    close stays with a window this run opened (`_own`). Until T452 the launcher's close, too, went
+    only to `_own`: a restarted service, or a window the shortcut opened, was never closed. Seams:
+    `launcher_windows` (the visible windows of some processes, for the line LAUNCHER_BARE_SECONDS
+    gives), `end_watch`."""
 
     CLOSE_CHECK_SECONDS = 15.0             # after a close: looks end this long after it, the browser left alone
     CLOSE_LOOK_SECONDS = 1.0               # T215: after a close, a look this often until the window has gone
     HOLD_SECONDS = 60.0                    # stage 4b-C: a held close is looked at again this much later
-    LAUNCHER_GONE_SECONDS = 5.0            # stage L1: an exit needs this long from the first look without the launcher
-    LAUNCHER_LOOK_SECONDS = 5.0            # stage L1 (T191): while it is armed, a look at least this often
+    LAUNCHER_LOOK_SECONDS = 5.0          # stage L1 (T191): while it is armed, a look at least this often
 
     def __init__(self, settings, live, port, pages, log, mono=None, ticket=None, hold=None, drop_ticket=None,
-                 orientation=None, on_event=None):
+                 orientation=None, on_event=None, on_launcher_end=None, launcher_name=None):
         w = settings.get("window") if isinstance(settings.get("window"), dict) else {}
         self.with_game = w.get("with_game") if w.get("with_game") in WITH_GAME else "off"
         try:
@@ -1012,14 +1100,24 @@ class GameWindow:
         self._l_seen = False             # this service has seen the launcher running
         self._l_armed = False            # seen since its last exit: an absence now can be an exit
         self._l_running = None           # the last look found one (None before any look)
-        self._l_missing = 0              # looks in a row with none, while armed
         self._l_last_seen = None         # (mono) the last look that found it
-        self._l_first_missing = None     # (mono) the first look of the present run without it
         self._l_last_look = None         # (mono) the last look, whatever it found (T191: when the next is due)
         self._l_exited = None            # (wall clock) its last exit
         self._l_close = False            # it exited while the game ran or an opener decided: the next close is at once
         self._l_bare_since = None        # (mono) its processes have shown no visible window since
         self._l_bare_said = False        # the line for that stretch is written
+        # Plan T452: the launcher's close goes to the dashboard's browser found by its profile folder
+        # (`_found`), whoever opened it; the RSI Launcher's name, for the name fences there.
+        lname = w.get("launcher_process")
+        self.launcher_name = ((launcher_name if isinstance(launcher_name, str) else
+                               (lname if isinstance(lname, str) and lname else config.LAUNCHER_PROCESS)) or "").lower()
+        self._fence_said = False         # line F written (once per GameWindow)
+        self._unfound_said = set()       # the kinds of "could not be told" lines written (once each)
+        # ... and the wait on the launcher's processes (`EndWatch`): made only with close_with_launcher in
+        # a live instance, else None (as tests set it where they hand `launcher_seen` made-up ids).
+        self.on_launcher_end = on_launcher_end   # the service's wake-up (`Service._launcher_ended`), or None
+        self.end_watch = (EndWatch(self._launcher_end, log, game=self.game_process, launcher=self.launcher_name)
+                          if self.with_launcher and self.enabled else None)
         # Stage LW: the watch on the launcher's window after a game quit (`LauncherWatch`), given by
         # the service; `status()` shows it as `after_quit`, and `stop()` ends a watch that runs.
         self.after_quit = None
@@ -1081,13 +1179,23 @@ class GameWindow:
                 look, self._check_due, self._check_rec = self._check_rec, None, None
         if look:
             self._look_after_close(look, mono)
+        if close and why == "launcher":
+            # Plan T452: the dashboard's browser found by its profile folder, whoever opened it, else the
+            # window this run opened, else nothing (L3). T447: never held; its line says the terminal.
+            rec = self._found()
+            if rec is None:
+                with self._lk:
+                    rec = dict(self._own) if self._own else None
+            if rec is None:
+                with self._lk:
+                    self._note("no dashboard window is open: nothing was closed after the RSI Launcher's exit")
+                return
+            self._close(rec, why, in_use=self._in_use_now())
+            return
         if close:
             with self._lk:
                 rec = dict(self._own) if self._own else None
             if rec:
-                if why == "launcher":                  # T447: the launcher's close is not held, its line says
-                    self._close(rec, why, in_use=self._in_use_now())
-                    return
                 if self.hold is not None and self._in_use():   # stage 4b-C: not under a conversation
                     with self._lk:
                         if not self._game and self._close_due is None:
@@ -1135,10 +1243,12 @@ class GameWindow:
 
     def stop(self):
         """The service is stopping: a wait in the opener ends, and so does a watch after a quit
-        (stage LW). Nothing is closed."""
+        (stage LW) and the wait on the launcher's end (plan T452). Nothing is closed."""
         self._cancel.set()
         if self.after_quit is not None:
             self.after_quit.stop()
+        if self.end_watch is not None:
+            self.end_watch.stop()
 
     def status(self):
         """The `window` block of `/api/status`."""
@@ -1151,6 +1261,8 @@ class GameWindow:
             launcher = ({"seen": self._l_seen, "running": self._l_running,             # stage L1
                          "exited": iso(self._l_exited) if self._l_exited else None}
                         if self.with_launcher and self.enabled else None)
+        if launcher is not None:                       # plan T452: the handles the wait holds
+            launcher["watched"] = self.end_watch.status()["watched"] if self.end_watch is not None else 0
         alive = False
         if own:
             try:
@@ -1186,15 +1298,18 @@ class GameWindow:
         self._last, self._last_at = text, time.time()
 
     def _schedule_close(self, from_opener=False):
-        if self._own is None or self._game:
+        if self._game:
             return
         if not from_opener and self._opening:
             return                                     # the opener sets it when it is done (it sees the game gone)
         if self._l_close:                              # stage L1: the launcher exited before: at once, whatever the delay
+            # Plan T452 (F6): with or without a window of its own; `tick()` finds the dashboard's window.
             self._l_close = False
             self._close_due, self._close_due_wall, self._close_why = self.mono(), time.time(), "launcher"
-            self._note("the game is not running, and the RSI Launcher has exited: the window it opened (%s, pid %d) "
-                       "is asked to close now" % (self._own["label"], self._own["pid"]))
+            self._note("the game is not running, and the RSI Launcher has exited: the dashboard window, if one is "
+                       "open, is asked to close now")
+            return
+        if self._own is None:
             return
         if self.close_after <= 0:
             return
@@ -1312,47 +1427,78 @@ class GameWindow:
                 self._schedule_close(from_opener=True)
                 self._l_close = False                  # stage L1: used by that close, or nothing to close
 
+    def _is_own(self, rec):
+        """Under the lock: is `rec` the window this run opened (`_own`: the same pid and creation time)?"""
+        own = self._own
+        return (own is not None and own.get("pid") == rec.get("pid") and own.get("created") is not None
+                and rec.get("created") is not None and abs(own["created"] - rec["created"]) < 0.001)
+
+    @staticmethod
+    def _which(rec, own):
+        """`<W>` of plan T452 §4.6: the window it opened, or the dashboard window it found open."""
+        return "%s (%s, pid %d)" % ("the window it opened" if own else "the dashboard window it found open",
+                                    rec["label"], rec["pid"])
+
     def _close(self, rec, why="game", in_use=False):
-        """WM_CLOSE to the window it opened (`why`: "game" or "launcher"). `in_use` (T447, the
-        launcher's close alone): the terminal was in use, and the line says so."""
+        """WM_CLOSE to the window it opened, or (the launcher's close, plan T452) to the dashboard's
+        browser found by its profile folder (`why`: "game" or "launcher"). `in_use` (T447, the
+        launcher's close alone): the terminal was in use, and the line says so. `_own` is forgotten
+        only for its own record (F6)."""
+        with self._lk:
+            own = self._is_own(rec)
         table = winutil.process_table()
         if _same_process(rec, table) is None:
             with self._lk:
-                self._own = None
+                if self._is_own(rec):
+                    self._own = None
                 self._note("the window's browser (pid %d) is gone, or its id now belongs to another program: "
                            "nothing to close" % rec["pid"])
             return
-        if rec["pid"] == os.getpid() or (rec.get("name") or "").lower() == self.game_process:
+        name = (rec.get("name") or "").lower()
+        if rec["pid"] == os.getpid() or name == self.game_process or (self.launcher_name and name == self.launcher_name):
             with self._lk:
-                self._own = None
-                self._note("refused to close pid %d: it is not a browser this service started" % rec["pid"])
+                if self._is_own(rec):
+                    self._own = None
+                self._note("refused to close pid %d: %s" % (rec["pid"], "it is not a browser this service started"
+                                                            if own else "it is not the dashboard's browser"))
             return
         n = winutil.close_windows(rec["pid"], verify=lambda: _same_process(rec, winutil.process_table()) is not None)
         with self._lk:
             asked = self.mono()
             self._check_due = asked + min(self.CLOSE_LOOK_SECONDS, self.CLOSE_CHECK_SECONDS)
-            self._check_rec = dict(rec, asked=asked, until=asked + self.CLOSE_CHECK_SECONDS, posted=n)
-            self._note("asked the window it opened (%s, pid %d) to close: WM_CLOSE to %d window%s, %s"
-                       % (rec["label"], rec["pid"], n, "" if n == 1 else "s",
+            self._check_rec = dict(rec, asked=asked, until=asked + self.CLOSE_CHECK_SECONDS, posted=n, own=own)
+            self._note("asked %s to close: WM_CLOSE to %d window%s, %s"
+                       % (self._which(rec, own), n, "" if n == 1 else "s",
                           ("after the RSI Launcher exited" + (", with the terminal in use" if in_use else ""))
                           if why == "launcher" else "%g min after the game exited" % self.close_after))
-            self._event("window close asked", {"why": "launcher" if why == "launcher" else "game", "windows": n})
+            self._event("window close asked", {"why": "launcher" if why == "launcher" else "game", "windows": n,
+                                               "own": bool(own), "in_use": bool(in_use and why == "launcher")})
 
     # -------------------------------------------------------------- stage L1: the RSI Launcher
 
-    def launcher_seen(self, pids):
+    def launcher_seen(self, pids, waited=False):
         """Stage L1 (design/modes/MODES.md §3): one look at the process list, the game check's own
         snapshot, found these processes with the launcher's name (`pids`; empty: none). Nothing with
-        `close_with_launcher` off, or in a replay. The exit, LAUNCHER_GONE_LOOKS looks in a row with
-        none after a look that found one, the last at least LAUNCHER_GONE_SECONDS after the first
-        (review T170, F3: two looks can fall inside a 3.4 s restart; two looks 5 s apart cannot fall
-        inside an absence shorter than 5 s, however the looks are spaced; T191), is taken once
-        (`_launcher_exited`); a look that finds one again undoes it (`_launcher_back`) and arms the
-        next. Fast: with a launcher running, one pass over the top-level windows (`launcher_windows`,
-        0.17 ms median measured by review T170), for the line LAUNCHER_BARE_SECONDS gives."""
+        `close_with_launcher` off, or in a replay. Plan T452: the exit is the first look that finds
+        none after a look that found one (the two looks 5 s apart that rode through a restart of the
+        launcher, review T170 F3 and T191, are gone: DECISIONS TL-13); it is taken once
+        (`_launcher_exited`; `waited`: this look is the one the wait on the launcher's end asked for);
+        a look that finds one again undoes it (`_launcher_back`) and arms the next. Before the lock,
+        the wait (`end_watch`) is given the ids found, or let go when none was found. Fast: with a
+        launcher running, one pass over the top-level windows (`launcher_windows`, 0.17 ms median
+        measured by review T170), for the line LAUNCHER_BARE_SECONDS gives."""
         if not self.with_launcher or not self.enabled:
             return
         pids = tuple(pids or ())
+        ew = self.end_watch
+        if ew is not None:
+            try:
+                if pids:
+                    ew.watch(pids)                     # outside the lock: opens and one snapshot
+                else:
+                    ew.clear()
+            except Exception:                          # noqa: BLE001 - the wait is an aid; the looks decide
+                self.log.exception("window: the wait for the RSI Launcher's end could not take this look")
         shown = None
         if pids:
             try:
@@ -1367,41 +1513,42 @@ class GameWindow:
                 if not self._l_armed:
                     self._launcher_back()
                 self._l_seen = self._l_armed = True
-                self._l_missing = 0
                 self._l_last_seen = mono
                 self._launcher_bare(shown, len(pids), mono)
                 return
             self._l_bare_since, self._l_bare_said = None, False
             if not self._l_armed:
                 return                                 # never seen by this service, or its exit already taken
-            if not self._l_missing:
-                self._l_first_missing = mono
-            self._l_missing += 1
-            if self._l_missing < LAUNCHER_GONE_LOOKS or mono - self._l_first_missing < self.LAUNCHER_GONE_SECONDS:
-                return                                 # a restart (3.4 s seen) is ridden through, however fast the looks
-            self._l_armed, self._l_missing = False, 0
+            self._l_armed = False                      # plan T452: one look without it is the exit
             self._l_exited = time.time()
-            self._launcher_exited()
+            self._launcher_exited(waited)
+
+    def launcher_armed(self):
+        """Plan T452: the launcher was seen and its exit not taken (a look that finds none now is its
+        exit). The service then makes its whole process check in that turn, the game first."""
+        with self._lk:
+            return bool(self.with_launcher and self.enabled and self._l_armed)
 
     def launcher_look_due(self):
         """Stage L1 (T191): when (`mono`) the service makes its next look for the launcher, between
         its game checks if need be, or None: no look is wanted (the setting off, a replay, the
         launcher not seen, or its exit taken: the game check's looks alone then, which see it come).
-        While it is armed: LAUNCHER_LOOK_SECONDS after the last look, whatever it found, and, once
-        a look found none, no later than the moment the exit can be taken (the first look without
-        it and LAUNCHER_GONE_SECONDS). So the exit is taken 5 to 10 s after the launcher's last
-        process ended, at any `process_check_seconds`."""
+        While it is armed: LAUNCHER_LOOK_SECONDS after the last look, whatever it found. Plan T452:
+        these looks are the fallback; the wait on the launcher's end (`end_watch`) asks for a look as
+        its last process ends."""
         if not self.with_launcher or not self.enabled:
             return None
         with self._lk:
             if not self._l_armed or self._l_last_look is None:
                 return None
-            due = self._l_last_look + self.LAUNCHER_LOOK_SECONDS
-            if self._l_missing:
-                exit_at = self._l_first_missing + self.LAUNCHER_GONE_SECONDS
-                if exit_at > self._l_last_look:
-                    due = min(due, exit_at)
-            return due
+            return self._l_last_look + self.LAUNCHER_LOOK_SECONDS
+
+    def _launcher_end(self):
+        """Plan T452: the wait saw the launcher's last watched process end (from its thread, or from
+        `watch()` in the main loop): the service is asked for a look now. Nothing else."""
+        cb = self.on_launcher_end
+        if cb is not None:
+            cb()
 
     def _launcher_back(self):
         """Under the lock: the launcher running again after an exit was taken. That exit is undone
@@ -1418,25 +1565,69 @@ class GameWindow:
             self._note("the RSI Launcher is running again: the close its exit set is dropped")
             self._schedule_close()                     # the game's own close, from when the game exited
 
-    def _launcher_exited(self):
-        """Under the lock: the launcher's exit, taken once. One note, `the RSI Launcher has exited: ...`."""
-        self._event("launcher gone")
-        own = self._own
-        what = "the window it opened (%s, pid %d)" % (own["label"], own["pid"]) if own else None
-        if own is None and not self._opening:
-            self._note("the RSI Launcher has exited: the service has no window of its own open, so nothing is closed")
-        elif self._game:
+    def _launcher_exited(self, waited=False):
+        """Under the lock: the launcher's exit, taken once. One mark, `launcher gone` with `waited`
+        (the look was the one the wait asked for), and one note, `the RSI Launcher has exited: ...`.
+        Plan T452: with or without a window of its own (`tick()` finds the dashboard's window when
+        the close is made, `_found`)."""
+        self._event("launcher gone", {"waited": bool(waited)})
+        if self._game:
             self._l_close = True
-            self._note("the RSI Launcher has exited: the game still runs, so %s is asked to close as soon as the "
-                       "game exits" % (what or "the window being opened"))
+            self._note("the RSI Launcher has exited: the game still runs, so the dashboard window, if one is open, "
+                       "is asked to close as soon as the game exits")
         elif self._opening:
             self._l_close = True
             self._note("the RSI Launcher has exited: the window being opened is asked to close once the opener is done")
         else:
             replaced = self._close_due is not None
             self._close_due, self._close_due_wall, self._close_why = self.mono(), time.time(), "launcher"
-            self._note("the RSI Launcher has exited: %s is asked to close now%s"
-                       % (what, ", in place of the close set for the game's exit" if replaced else ""))
+            self._note("the RSI Launcher has exited: the dashboard window, if one is open, is asked to close now%s"
+                       % (", in place of the close set for the game's exit" if replaced else ""))
+
+    def _found(self):
+        """Plan T452 (DECISIONS TL-13): the dashboard's window found by its profile folder, whoever
+        opened it, asked for at the moment the launcher's close is made, never stored. A record
+        `{"pid", "created", "name", "label", "found": True}` only when, in this order: the profile
+        folder setting is not refused; the folder is not fenced (`profile_fenced`: then nothing is
+        looked up at all, line F once); exactly one process owns Chromium's singleton window for it
+        (`winutil.profile_browser`, the one caller); one snapshot of the process table lists that id
+        with a creation time; and its name is neither the game's nor the launcher's. Anything else is
+        None, with one line per kind (none for "nothing found"). Outside the lock: a lookup and a
+        snapshot."""
+        try:
+            folder = profile_dir(self.profile_setting, live=self.live_dir)
+        except Exception:                              # noqa: BLE001 - Refused, or anything that is not a folder
+            self._unfound("the profile folder setting is refused")
+            return None
+        if profile_fenced(folder, live=self.live_dir):
+            if not self._fence_said:
+                self._fence_said = True
+                self.log.info("window: %s", FENCE_LINE)
+            return None
+        pids = winutil.profile_browser(folder)
+        if not pids:
+            return None
+        if len(pids) != 1:
+            self._unfound("two processes claim it")
+            return None
+        row = next(((p, n, c) for p, n, c in winutil.process_table() if p == pids[0]), None)
+        if row is None or row[2] is None:
+            self._unfound("its process is not in the process list")
+            return None
+        name = (row[1] or "").lower()
+        if not name or name == self.game_process or name == self.launcher_name:
+            self._unfound("it has the game's or the launcher's name")
+            return None
+        return {"pid": row[0], "created": row[2], "name": row[1], "label": browser_label(row[1]), "found": True}
+
+    def _unfound(self, why):
+        """One line per kind (`why`, fixed words) of a dashboard browser that could not be told by its
+        profile folder: only a window this service opened is closed then."""
+        if why in self._unfound_said:
+            return
+        self._unfound_said.add(why)
+        self.log.info("window: the dashboard's browser could not be told from its profile folder (%s): only a window "
+                      "this service opened is closed", why)
 
     def _launcher_bare(self, shown, n, mono):
         """Under the lock (review T166, finding 8): the launcher's processes (`n`) show no visible
@@ -1477,14 +1668,16 @@ class GameWindow:
                     self._check_due = min(mono + self.CLOSE_LOOK_SECONDS, rec["until"])
                     self._check_rec = rec
                 return
-            if self._own and self._own.get("pid") == rec["pid"] and self._own.get("created") == rec["created"]:
+            if self._is_own(rec):
                 self._own = None
+            own = rec.get("own", True)                 # plan T452: a found record's words
             if still:
-                self._note("the browser it opened (%s, pid %d) still runs %g s after the close request: left alone"
-                           % (rec["label"], rec["pid"], self.CLOSE_CHECK_SECONDS))
+                self._note("%s still runs %g s after the close request: left alone"
+                           % ("the browser it opened (%s, pid %d)" % (rec["label"], rec["pid"]) if own
+                              else "the browser of " + self._which(rec, False), self.CLOSE_CHECK_SECONDS))
             else:
-                self._note("the window it opened (%s, pid %d) has closed, %.1f s after the close request"
-                           % (rec["label"], rec["pid"], mono - rec["asked"]))
+                self._note("%s has closed, %.1f s after the close request"
+                           % (self._which(rec, own), mono - rec["asked"]))
                 self._event("window closed", {"after_s": round(mono - rec["asked"], 1)})
 
 
@@ -1713,3 +1906,293 @@ class LauncherWatch:
                     why = "the last try was refused: %s" % words
             cancel.wait(self.LOOK_SECONDS)
         finish("the watch ended before its time (a newer quit, or the service stopping): nothing more is posted")
+
+
+# ---------------------------------------------------------------------------- plan T452: the wait on the launcher's end
+
+END_WATCH_MAX = 62                 # handles held at most (the wake event makes 63, under WaitForMultipleObjects' 64)
+END_WATCH_REMEMBER = 256           # ids remembered at most (signaled, refused, or not kept), each opened no more
+END_WATCH_JOIN_SECONDS = 5.0       # stop(): the thread is waited for this long at most
+ACCESS_DENIED = 5
+
+
+class EndWatch:
+    """Plan T452 §4.3 (DECISIONS TL-13): a wait on the RSI Launcher's processes, so that the look that
+    takes its exit is made as its last process ends, not a poll later. The handles decide nothing:
+    the process table alone says the launcher is gone; a handle only asks for a look (`on_end()`).
+
+    `watch(pids)` (the main loop, after each look that found the launcher's processes): each id not
+    held and not remembered is opened with `api.open_to_wait` (SYNCHRONIZE only), outside the lock; one
+    `table()` snapshot after the opens; a handle is kept only if that snapshot lists its id under the
+    launcher's name (any case) and that name is not the game's (an id cannot be reused while a handle
+    to it is open, so that row is the process the handle holds). A handle not kept is closed by
+    `watch()` before it returns, and its id remembered. An open refused with access denied: the id
+    remembered, counted in `refused`, one line for the first since the last `clear()`. Any other
+    failure, or an id not kept: that process has ended; if nothing is held when `watch()` is done,
+    `on_end()` is called once, by `watch()`. Nothing with the launcher's name empty or the game's, after
+    `stop()`, or once the thread has died. At most END_WATCH_MAX held; never 0, 4 or this process.
+
+    Remembered ids (at most END_WATCH_REMEMBER) are skipped by every later `watch()`; an id a later
+    `watch()` is not given is forgotten, and all are at `clear()`. So each id is opened at most once
+    while it stays listed, and causes at most one `on_end()`: a process that ended but stays listed,
+    or one that can never be opened, is left to the looks by the clock instead of a look loop.
+
+    One thread, `scdash-launcher-end` (a daemon), waits with no time-out on the wake event and the held
+    handles (`api.wait_any`, its own list: the event first, then a copy of the held set taken under the
+    lock) and reads the index it gets back against that list. **One rule for handles:** a handle leaves
+    the held set once, under the lock, and is closed once, by whoever took it out, never while a wait on
+    it is pending. The thread takes a signaled handle out (if the held set still holds it under that id)
+    and closes it after its wait; when that empties the held set it writes line E and calls `on_end()`.
+    With the thread running, `clear()` and `stop()` move what they take out to a to-close list and set
+    the wake event; the thread closes that list before its next wait and in its last step. With no
+    thread running they close what they took out themselves. A wait that fails, or any raise in the
+    thread: logged once with the traceback, everything closed, the watch dead for this run (the looks
+    by the clock go on). `on_end()` is never called by `clear()` or `stop()`, always outside the lock;
+    a raise in it is logged and changes nothing.
+
+    Seams: `table` (the process table), `api` (`open_to_wait`, `new_event`, `set_event`, `wait_any`,
+    `close_wait`: the `winutil` module by default), `mono`."""
+
+    def __init__(self, on_end, log, game="", launcher="", table=None, api=None, mono=None):
+        self.on_end = on_end
+        self.log = log
+        self.game = (game or "").lower() if isinstance(game, str) else ""
+        self.launcher = (launcher or "").lower() if isinstance(launcher, str) else ""
+        self.table = table or winutil.process_table
+        self.api = api or winutil
+        self.mono = mono or time.monotonic
+        self._lk = threading.Lock()
+        self._held = {}                  # pid -> handle (the held set)
+        self._remembered = {}            # pid -> True, in the order remembered (signaled, failed, refused, not kept)
+        self._to_close = []              # handles taken out while the thread runs: it closes them
+        self._event = None               # the wake event (made with the thread, closed by its last step)
+        self._running = False            # the thread runs: set when started, cleared in its last locked step
+        self._thread = None
+        self._stopped = False
+        self._dead = False               # the thread died or could not start: nothing more for this run
+        self._refused = 0                # opens refused (access denied) since the last clear()
+        self._refused_said = False
+        self._signaled = 0               # handles signaled since the held set was last empty
+        self._first_signal = None        # (mono) the first of them
+        self._fail_said = False
+        self._start_error = None         # what the last failed _start() raised, for _failed
+
+    # -------------------------------------------------------------- what the window calls
+
+    def watch(self, pids):
+        """One look found these ids under the launcher's name (see the class)."""
+        me = os.getpid()
+        with self._lk:
+            if self._stopped or self._dead or not self.launcher or self.launcher == self.game:
+                return
+            given = {p for p in (pids or ()) if isinstance(p, int) and not isinstance(p, bool)}
+            for p in [p for p in self._remembered if p not in given]:
+                del self._remembered[p]
+            room = END_WATCH_MAX - len(self._held)
+            todo = [p for p in sorted(given) if p not in self._held and p not in self._remembered
+                    and p > 0 and p != winutil.SYSTEM_PID and p != me][:max(0, room)]
+        if not todo:
+            return
+        opened, ended, refused = [], [], []
+        for p in todo:
+            try:
+                handle, err = self.api.open_to_wait(p)
+            except Exception:                          # noqa: BLE001 - an open that raises is an open that failed
+                handle, err = None, -1
+            if handle:
+                opened.append((p, handle))
+            elif err == ACCESS_DENIED:
+                refused.append(p)
+            else:
+                ended.append(p)
+        kept = []
+        if opened:
+            try:
+                rows = {pid: (name or "").lower() for pid, name, _c in self.table()}
+            except Exception:                          # noqa: BLE001 - nothing can be told: nothing is kept
+                rows = {}
+            for p, handle in opened:
+                name = rows.get(p)
+                if name and name == self.launcher and name != self.game:
+                    kept.append((p, handle))
+                else:
+                    self._close(handle)                # never in the held set, never waited on
+                    ended.append(p)
+        say_refused, late, start_failed = None, [], None
+        with self._lk:
+            for p in ended + refused:
+                self._remember(p)
+            if refused:
+                self._refused += len(refused)
+                if not self._refused_said:
+                    self._refused_said, say_refused = True, refused[0]
+            if self._stopped or self._dead:
+                late = [h for _p, h in kept]
+            elif kept:
+                for p, handle in kept:
+                    self._held[p] = handle
+                if self._running:
+                    self.api.set_event(self._event)    # the thread takes the new set
+                else:
+                    if not self._start():
+                        start_failed = self._start_error
+                        late = list(self._held.values())
+                        self._held.clear()
+            call = bool(ended) and not self._held and not self._stopped
+        for handle in late:
+            self._close(handle)
+        if say_refused is not None:
+            self.log.info("window: the RSI Launcher's process %d could not be opened to wait for its end (access "
+                          "denied): it is looked for every 5 s instead", say_refused)
+        if start_failed is not None:
+            self._failed(start_failed)
+        if call:
+            self._call_end()
+
+    def clear(self):
+        """A look found no process of the launcher's name: every handle given up, every id forgotten.
+        Nothing is called."""
+        with self._lk:
+            if self._stopped:
+                return
+            out = list(self._held.values())
+            self._held.clear()
+            self._remembered.clear()
+            self._refused, self._refused_said = 0, False
+            self._signaled, self._first_signal = 0, None
+            if self._running:
+                self._to_close.extend(out)
+                if out:
+                    self.api.set_event(self._event)
+                out = []
+        for handle in out:
+            self._close(handle)
+
+    def stop(self):
+        """The service is stopping: the thread ends (joined for at most END_WATCH_JOIN_SECONDS), every
+        handle is closed, and a later `watch()` opens nothing."""
+        with self._lk:
+            self._stopped = True
+            out = list(self._held.values())
+            self._held.clear()
+            th = self._thread
+            if self._running:
+                self._to_close.extend(out)
+                self.api.set_event(self._event)
+                out = []
+        for handle in out:
+            self._close(handle)
+        if th is not None and th is not threading.current_thread():
+            th.join(END_WATCH_JOIN_SECONDS)
+
+    def status(self):
+        """`{"watched": handles held, "refused": opens refused since the last clear()}`."""
+        with self._lk:
+            return {"watched": len(self._held), "refused": self._refused}
+
+    # -------------------------------------------------------------- inside
+
+    def _remember(self, pid):
+        """Under the lock: `pid` is not opened again while it stays listed."""
+        self._remembered.pop(pid, None)
+        self._remembered[pid] = True
+        while len(self._remembered) > END_WATCH_REMEMBER:
+            del self._remembered[next(iter(self._remembered))]
+
+    def _close(self, handle):
+        try:
+            self.api.close_wait(handle)
+        except Exception:                              # noqa: BLE001 - a close that fails changes nothing here
+            pass
+
+    def _start(self):
+        """Under the lock: the wake event and the thread. False when either cannot be made (the event,
+        if made, closed again); the error is kept in `_start_error` for `_failed`."""
+        try:
+            self._event = self.api.new_event()
+        except Exception as exc:                       # noqa: BLE001 - see _failed
+            self._event = None
+            self._dead = True
+            self._start_error = exc
+            return False
+        self._running = True
+        th = threading.Thread(target=self._run, name="scdash-launcher-end", daemon=True)
+        try:
+            th.start()
+        except Exception as exc:                       # noqa: BLE001 - see _failed
+            self._running = False
+            self._dead = True
+            self._close(self._event)
+            self._event = None
+            self._start_error = exc
+            return False
+        self._thread = th
+        return True
+
+    def _failed(self, exc):
+        """Logged once, with the traceback of `exc` (the error the wait, the thread or its start raised:
+        each caller hands it the error it caught, so the line is never written from outside an
+        `except` with nothing to show): the watch is dead for this run, the looks go on."""
+        if self._fail_said:
+            return
+        self._fail_said = True
+        self.log.error("window: the wait for the RSI Launcher's end failed: its exit is seen by the looks, "
+                       "every 5 s", exc_info=(type(exc), exc, exc.__traceback__))
+
+    def _call_end(self):
+        try:
+            self.on_end()
+        except Exception:                              # noqa: BLE001 - logged, the watch goes on
+            self.log.exception("window: the wake-up after the RSI Launcher's end failed")
+
+    def _run(self):
+        try:
+            while True:
+                with self._lk:
+                    closing, self._to_close = self._to_close, []
+                    stopped = self._stopped
+                    items = list(self._held.items())
+                    event = self._event
+                for handle in closing:                 # taken out by clear() or stop(): this thread closes them
+                    self._close(handle)
+                if stopped:
+                    break
+                listed = [event] + [h for _p, h in items]
+                i = self.api.wait_any(listed)
+                if i is None or i == 0:
+                    continue                           # the wake event: take the set afresh
+                pid, handle = items[i - 1]
+                took, last, n, first = False, False, 0, None
+                with self._lk:
+                    if self._held.get(pid) == handle:
+                        del self._held[pid]
+                        self._remember(pid)
+                        took = True
+                        now = self.mono()
+                        if self._first_signal is None:
+                            self._first_signal = now
+                        self._signaled += 1
+                        if not self._held:
+                            last, n, first = True, self._signaled, now - self._first_signal
+                            self._signaled, self._first_signal = 0, None
+                if took:
+                    self._close(handle)
+                if last:
+                    self.log.info("window: the RSI Launcher's last process ended (%d watched, the first of them %.1f s "
+                                  "before the last): looking now", n, first)
+                    self._call_end()
+        except Exception as exc:                       # noqa: BLE001 - a thread of its own: log it, never raise
+            with self._lk:
+                self._dead = True
+            self._failed(exc)
+        finally:
+            with self._lk:
+                self._running = False
+                rest = list(self._held.values()) + self._to_close
+                self._held.clear()
+                self._to_close = []
+                event, self._event = self._event, None
+            for handle in rest:
+                self._close(handle)
+            if event is not None:
+                self._close(event)

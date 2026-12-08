@@ -673,7 +673,7 @@ player usually changes:
 | `joysticks.expected` | the MOZA AB6 and MTQ | The joysticks the launch check expects; an empty list turns it off ([The joystick check](#the-joystick-check)). |
 | `window.with_game` | `"off"` | `"side"` or `"always"` opens the window when the game starts ([With the game](#with-the-game-and-the-launcher)). |
 | `window.close_after_game_minutes` | `5` | Closes the window the service opened this long after the game exits; 0 never. |
-| `window.close_with_launcher` | `false` | Also closes it when the RSI Launcher exits. |
+| `window.close_with_launcher` | `false` | Also closes it when the RSI Launcher exits, whoever opened it. |
 | `window.close_launcher_after_quit` | `false` | Asks the launcher's window to close after you quit the game. |
 | `window.browser`, `window.profile` | `null` | The window's browser and its profile folder ([The window](#the-window)). |
 | `theme.base`, `theme.appearance` | `"0,0,255"`, `"dark"` | The colors (above; also in the pop-up). |
@@ -837,13 +837,21 @@ with what it decided last.
   then.
 - `"close_after_game_minutes"`: how long after the game exits the service asks the window to close,
   as Alt+F4 would (default 5; 0 never). If the game starts again in the meantime, the window stays.
-  Only a window the service opened itself is closed: one you opened with `open` or the shortcut, or
-  one the service found already open, is left alone. Nothing is ever forced shut.
-- `"close_with_launcher"`: `true` also asks the window the service opened to close when the RSI
-  Launcher exits: once per exit, a few seconds after its last process has gone. The service looks
-  for the launcher every 5 seconds or so and takes it as gone once two looks, at least 5 seconds
-  apart, have found none of its processes (a launcher that restarts within 5 seconds is ignored,
-  and one that comes back undoes its exit). If the game is still running then, nothing happens
+  Only a window the service opened itself is closed then: one you opened with `open` or the
+  shortcut, or one the service found already open, is left alone (the RSI Launcher's exit is
+  different: see `close_with_launcher`). Nothing is ever forced shut.
+- `"close_with_launcher"`: `true` also asks the dashboard's window to close when the RSI Launcher
+  exits, whoever opened it: the service, `open`, the shortcut or you. The window is told from every
+  other window by the browser profile folder it runs from (see "The window's browser profile"), never
+  by its title, so no other Edge window is touched, and a dashboard tab in your everyday browser is
+  left alone. The close is asked as the launcher's last process ends, within about a second, once
+  per exit: the service waits on the launcher's processes with handles that can only wait (they
+  read and change nothing), and looks for the launcher every 5 seconds or so as well. Two things
+  follow. The launcher closes and comes back by itself while it starts (once seen back 3.4 seconds
+  later): that closes a window you opened before play, and the window comes back with the game.
+  And a window stays open when the service started after the launcher had already gone (that run
+  never saw a launcher exit), until a launcher is started and quits. A launcher that comes back
+  undoes its exit while the game runs. If the game is still running when it exits, nothing happens
   until the game exits, and the window closes at once instead of after the delay above. A launcher that only hides in the tray is still running. `false` (the
   default) never looks for it. `"launcher_process"` names its program (`"RSI Launcher.exe"`).
 - `"close_launcher_after_quit"`: `true` asks the RSI Launcher's main window to close, as a click on
@@ -854,7 +862,7 @@ with what it decided last.
   launcher's Window Behavior set to quit when its window is closed, the launcher then exits (and
   `close_with_launcher` closes the dashboard's window); with the launcher's default it hides to the
   tray. Every quit closes it, a quit meant to relaunch too. It is the one message the service ever
-  sends to a window it did not open. `false` (the default) sends nothing.
+  sends to a window that is not the dashboard's. `false` (the default) sends nothing.
 
 ## Optional: the telemetry stream
 

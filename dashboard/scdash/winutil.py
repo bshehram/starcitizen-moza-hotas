@@ -24,13 +24,17 @@ For `open` and `shortcut` (stage 4, `window.py`):
 - `app_path()`: where a program registered itself under App Paths, Microsoft's documented place
   for an installed program's location (how Edge and Chrome are found).
 - `message_box()`: a plain message box, for `open` run without a console (from the shortcut).
-- `close_windows()`: the service's request to the window it opened itself to close (below).
+- `close_windows()`: the service's request to the dashboard's window to close: the one it opened
+  itself, or (stage W of T452) the one found by its profile folder's singleton window (below).
 - `desktop_folder()`, `write_shortcut()`, `read_shortcut()`: a `.lnk` file through the shell's own
   ShellLink object.
 
-No handle is ever opened to another program's process, the game's or any other. The calls that
-take a process handle use `GetCurrentProcess()`, a pseudo-handle for this process, or the handle
-`CreateProcessW` returned for the terminal's own program. Nothing here, or anywhere in scdash, ends
+One kind of handle is opened to another program's process, never to the game's (plan T452, DECISIONS
+TL-13): `open_to_wait(pid)`, SYNCHRONIZE and nothing else, to the RSI Launcher's processes, so the
+service learns of the launcher's end as it ends; it can only wait, and reads and changes nothing
+(the block "T452: the launcher's end" below). Every other call that takes a process handle uses
+`GetCurrentProcess()`, a pseudo-handle for this process, or the handle `CreateProcessW` returned for
+the terminal's own program. Nothing here, or anywhere in scdash, ends
 or signals another program's process; the one thing scdash ends is the terminal's job, the program
 it started itself and everything that program started (the block "the terminal (stage 4b)" at the
 end: `pseudo_console()`, `start_in_pseudo_console()`, `kill_on_close_job()`, `end_job()`, called from
@@ -39,7 +43,9 @@ One message reaches another program: `close_windows(pid)` posts `WM_CLOSE`, the 
 Alt+F4 makes, to the visible top-level windows of one process. Only the service calls it, for
 the browser it started itself for the window, a few minutes after the game has exited, and only
 once that process's id, creation time and name still match what it recorded at the launch
-(`window.GameWindow`). The window may refuse; the browser's process is never ended.
+(`window.GameWindow`); and, when the RSI Launcher exits, for the dashboard's browser found by its
+profile folder (`profile_browser`), whoever started it (plan T452). The window may refuse; the
+browser's process is never ended.
 """
 import os
 import socket
@@ -775,6 +781,130 @@ def close_launcher_window(launcher, game, hwnd):
     if not _user32.PostMessageW(hwnd, _WM_CLOSE, 0, 0):
         return False, "PostMessageW failed"
     return True, "WM_CLOSE posted to the launcher's window (pid %d)" % pid
+
+
+# ------------------------------------------------------------------------- T452: the launcher's end, and the profile's browser
+# Plan T452 (DECISIONS TL-13). Two things, both for the close the RSI Launcher's exit makes:
+#
+# - `profile_browser(profile)`, read only: the processes that own Chromium's singleton window for a
+#   profile folder, a message-only window of class PROFILE_CLASS titled with the folder (how a second
+#   launch of a Chromium browser finds the first). The dashboard's window is the browser running from
+#   its profile folder, whoever started it. No handle to any process, nothing sent to any window.
+# - The handle API of `window.EndWatch` (`open_to_wait`, `new_event`, `set_event`, `wait_any`,
+#   `close_wait`): one handle to each of the launcher's processes, opened with SYNCHRONIZE and nothing
+#   else, so the service learns of the launcher's last process ending as it ends. It can only wait:
+#   it reads nothing of the process and can change nothing. `open_to_wait` is the one place
+#   OpenProcess is named (tests/test_service.py, NothingEndsAProcess). Its handles are closed with
+#   `close_wait`, never with the terminal's `close_handle`.
+
+PROFILE_CLASS = "Chrome_MessageWindow"             # Chromium's process singleton window (its title: the profile folder)
+_PROFILE_MAX = 64                                  # windows of that class and title looked at, at most
+
+if IS_WINDOWS:
+    _user32.FindWindowExW.argtypes = [wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR]
+    _user32.FindWindowExW.restype = wintypes.HWND
+    _HWND_MESSAGE = (-3) & ((1 << (8 * ctypes.sizeof(ctypes.c_void_p))) - 1)   # (HWND)-3: the message-only parent
+
+
+def profile_browser(profile):
+    """The ids of the processes that own a message-only window of class PROFILE_CLASS whose title is
+    `profile` (Windows compares it without regard to case, the whole title, never a part of it):
+    `FindWindowExW` under HWND_MESSAGE in a loop, each window's process by
+    `GetWindowThreadProcessId`. A sorted tuple of distinct ids, never 0, 4 or this process. Read
+    only: no process is opened and nothing is sent to any window. `()` off Windows, for an empty
+    folder, or when nothing is found. Called from `window.GameWindow._found()` alone."""
+    if not IS_WINDOWS:
+        return ()
+    text = str(profile) if profile is not None else ""
+    if not text or "\0" in text:
+        return ()
+    found, after = set(), None
+    for _ in range(_PROFILE_MAX):
+        hwnd = _user32.FindWindowExW(_HWND_MESSAGE, after, PROFILE_CLASS, text)
+        if not hwnd:
+            break
+        pid = _window_pid(hwnd)
+        if pid not in (0, SYSTEM_PID) and pid != os.getpid():
+            found.add(pid)
+        after = hwnd
+    return tuple(sorted(found))
+
+
+WAIT_MAX = 64                                      # handles one WaitForMultipleObjects takes, at most
+_WAIT_INFINITE = 0xFFFFFFFF
+_WAIT_ABANDONED_0 = 0x80
+_WAIT_TIMEOUT = 0x102
+_ERROR_INVALID_PARAMETER = 87
+
+if IS_WINDOWS:
+    _CreateEventW = _kernel32.CreateEventW
+    _CreateEventW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+    _CreateEventW.restype = wintypes.HANDLE
+    _SetEvent = _kernel32.SetEvent
+    _SetEvent.argtypes = [wintypes.HANDLE]
+    _SetEvent.restype = wintypes.BOOL
+    _WaitForMultipleObjects = _kernel32.WaitForMultipleObjects
+    _WaitForMultipleObjects.argtypes = [wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE), wintypes.BOOL,
+                                        wintypes.DWORD]
+    _WaitForMultipleObjects.restype = wintypes.DWORD
+
+
+def open_to_wait(pid):
+    """A handle to process `pid` that can only wait for its end: `OpenProcess` with SYNCHRONIZE and
+    nothing else, not inheritable. `(handle, 0)`, or `(None, Windows error code)`: 5 is access denied,
+    any other code is taken by the caller as a process that has ended. Never for ids 0 or 4 or this
+    process (`(None, 87)`). The one place OpenProcess is named; called from `window.EndWatch` alone.
+    Close the handle with `close_wait`."""
+    if not IS_WINDOWS or isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0 or pid == SYSTEM_PID \
+            or pid == os.getpid():
+        return None, _ERROR_INVALID_PARAMETER
+    fn = _kernel32.OpenProcess
+    fn.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    fn.restype = wintypes.HANDLE
+    handle = fn(_SYNCHRONIZE, False, pid)
+    if not handle:
+        return None, ctypes.get_last_error() or _ERROR_INVALID_PARAMETER
+    return handle, 0
+
+
+def new_event():
+    """An unnamed auto-reset event, not set (the wake-up of `window.EndWatch`'s wait). Raises OSError."""
+    if not IS_WINDOWS:
+        raise OSError("not on Windows")
+    handle = _CreateEventW(None, False, False, None)
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return handle
+
+
+def set_event(handle):
+    """Set an event `new_event` made."""
+    if IS_WINDOWS:
+        _SetEvent(handle)
+
+
+def wait_any(handles, ms=None):
+    """`WaitForMultipleObjects` on `handles` (at most WAIT_MAX), any one of them: the index of the one
+    signaled, None on a time-out (`ms`; None waits as long as it takes). Raises OSError when the wait
+    fails, ValueError for no handle or too many."""
+    n = len(handles)
+    if not IS_WINDOWS or n == 0 or n > WAIT_MAX:
+        raise ValueError("wait_any takes 1 to %d handles" % WAIT_MAX)
+    arr = (wintypes.HANDLE * n)(*handles)
+    r = _WaitForMultipleObjects(n, arr, False, _WAIT_INFINITE if ms is None else max(0, min(int(ms), 0xFFFFFFFE)))
+    if r < n:
+        return r
+    if _WAIT_ABANDONED_0 <= r < _WAIT_ABANDONED_0 + n:     # only a mutex is abandoned; counted as signaled
+        return r - _WAIT_ABANDONED_0
+    if r == _WAIT_TIMEOUT:
+        return None
+    raise ctypes.WinError(ctypes.get_last_error())
+
+
+def close_wait(handle):
+    """Close a handle `open_to_wait` or `new_event` gave, once. Not the terminal's `close_handle`."""
+    if IS_WINDOWS and handle:
+        _CloseHandle(handle)
 
 
 # ------------------------------------------------------------------------- shortcuts

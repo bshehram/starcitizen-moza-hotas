@@ -62,7 +62,7 @@ Asked by the lead, each answer the recommendation; Q5 decided by the lead.
 | --- | --- | --- |
 | Q1 | Where the operator part comes from | The rig's controls: the MTQ knob and the two toggles, read-only, shown only after a press in the current seat, cleared at a seat change, marked not yet checked (the user) |
 | Q2 | Where the indicator sits | The ship band's first cell (the user) |
-| Q3 | Which window the launcher closes | Only the window the service opened (the user) |
+| Q3 | Which window the launcher closes | Only the window the service opened (the user). **Replaced** on Dec 7 for the launcher's close by DECISIONS TL-13: the dashboard's window whoever opened it (the user: "Yes, always close") |
 | Q4 | The launcher exits while the game runs | Keep the window; close it as soon as the game exits (the user) |
 | Q5 | The QT row on 4.10 | Keep it as built (the lead) |
 | Q7 (by about 12:35 PM, Dec 2) | The laser's fracture or extract rests on an assumed start state (review T166, finding 2) | "MINING until checked": in Mining the cell shows `MINING`; the fracture and extract tracking is built behind a flag (`operatormode.LASER_TRACKING`, False) that is switched on only after the user reports the game's start state from a Golem session (the user) |
@@ -303,11 +303,15 @@ the game [user]; task T216).
 - Today's window was the service's own: opened at 8:00:58 with the game, asked to close at 8:30:57,
   closed at 8:31:12 **[seen: data/service.log]**. The service owns only a window it started, in
   memory (WN-5; "the service never owns or closes one `open` started", `test_window_game.Race`).
+  **Replaced** for the launcher's close by DECISIONS TL-13 (T452, Dec 7): it still owns only a window
+  it started, and never closes one `open` started at the game's exit, but the launcher's exit closes
+  the dashboard's window found by its profile folder, whoever started it (`Race` now says so).
 
 **Design** (stage L1):
 - **The setting:** `window.close_with_launcher`, true or false: false is the code's default (as
   `with_game` is "off": tests start stand-ins), true closes the window the service opened (Q3,
-  decided: never a window opened by hand). A value that is not a boolean is false with a note.
+  decided: never a window opened by hand; **replaced** by DECISIONS TL-13, Dec 7: the dashboard's
+  window whoever opened it). A value that is not a boolean is false with a note.
   `window.launcher_process`, default `"RSI Launcher.exe"`. The lead sets the live value to true
   after review.
 - **Seeing it:** the same process-table snapshot as the game check (`process_check_seconds`, 10 s),
@@ -315,14 +319,19 @@ the game [user]; task T216).
   exit is not taken, also a look for it alone between the game checks, at least every 5 s
   (`LAUNCHER_LOOK_SECONDS`), the same kind of snapshot. Under the tests' `SCDASH_TEST_NO_GAME` the name is
   fenced as the game's is (`fenced_game_name`), so no test sees the user's launcher.
-- **The event, once:** this service saw the launcher running at least once, then two looks in a row
+- **The event, once** (**replaced** by DECISIONS TL-13, T452, Dec 7: the first look that finds none
+  is the exit, and a wait on the launcher's processes makes that look as the last one ends, so a
+  3.4 s restart is an exit when a look falls in it; the rest of this bullet is history): this
+  service saw the launcher running at least once, then two looks in a row
   find none (`LAUNCHER_GONE_LOOKS` = 2), the second at least 5 s after the first
   (`LAUNCHER_GONE_SECONDS`), so 5 to 10 s after its last process ended; any absence under 5 s, like
   the 3.4 s restart, is ridden through. (It was 10 to 20 s, 10 s after the last look that found it,
   until the user asked on 2026-12-02 after the first real quit to cut it in half: T191.) The
   event fires once; a service started after the launcher closed sees none; a window opened by hand
   afterwards stays; the launcher started and quit again is a new event.
-- **What it does:** with the game not running and a window owned, the close is due now, replacing a
+- **What it does** ("a window owned" **replaced** by DECISIONS TL-13, T452, Dec 7: the dashboard's
+  window found by its profile folder, else the one owned)**:** with the game not running and a window
+  owned, the close is due now, replacing a
   pending game-exit close. With the game running (Q4, decided): nothing then; the game's exit
   then closes the window at once instead of after `close_after_game_minutes`. The game coming back
   before that keeps the window, as today. A busy terminal holds
@@ -488,7 +497,9 @@ a `PostMessageW` anywhere but the two functions.
   are cells the user asked for.
 - **Also closing a window opened by hand** (Q3's other option), by a page that closes itself with
   `window.close()` on a message from the service: not chosen; it was unproven (Chromium's rule for
-  a script closing a window it did not open, [ref: `LocalDOMWindow::close`, not read]).
+  a script closing a window it did not open, [ref: `LocalDOMWindow::close`, not read]). **Chosen on
+  Dec 7** (the user: "Yes, always close"), by another means: the dashboard's browser found by its
+  profile folder and sent the same `WM_CLOSE`, no page script (DECISIONS TL-13).
 - **Closing mid-flight when the launcher exits, or ignoring the launcher while the game runs** (Q4's
   other options): the user chose to keep the window and close it as soon as the game exits.
 - **A permanent `QT` dash, or no QT row** (Q5's other options): the row stays as built.
@@ -500,7 +511,11 @@ a `PostMessageW` anywhere but the two functions.
 - Tracking the NAV button (`js2_button5`) for the master mode: a toggle with no start state; the
   stream gives the state itself.
 - Treating the knob's resting detent as the mode: the game did not receive it (§1).
-- A launcher exit counted from one look: a 3.4 s restart was seen today.
+- A launcher exit counted from one look: a 3.4 s restart was seen today. **Now the design**
+  (DECISIONS TL-13, T452, Dec 7): "the exact same time" the user asked for leaves no wait to ride a
+  restart through, so a launcher that restarts at its start closes a window opened by hand before
+  play, which comes back with the game (told to the user). The way back, a short wait before the
+  exit counts, gives up that much of "the exact same time" (plan T452, D-1).
 - Closing a hand-opened window with `WM_CLOSE` from a record on disk: dropped in stage 4 (a writable
   record would choose whose windows close).
 - Stopping the service with the launcher: the logon task starts it again within five minutes, and it

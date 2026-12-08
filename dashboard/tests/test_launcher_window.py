@@ -878,84 +878,226 @@ class ThroughTheService(LWCase):
 
 # ---------------------------------------------------------------------------- stage L1's timing, with a real stand-in
 
-class LauncherExitTiming(LWCase):
-    """T191 (the user, 7:10 PM on 2026-12-02: "cut that timeout down in half"): stage L1 through the
-    service with its real look at the process list (`service.ProcessProbe`, `look_for_launcher`
-    between the game checks) and the stand-in launcher a real process, ended through its handle; the
-    service's turns run on a simulated clock at the times its own `_next_wait()` gives, the clock
-    standing still while a stand-in ends or starts. process_check_seconds is the default, 10 s."""
+class RefusingApi:
+    """Plan T452 W-R14: `winutil`'s handle API with every open refused (access denied)."""
 
-    def make(self):
+    def __getattr__(self, name):
+        return getattr(winutil, name)
+
+    def open_to_wait(self, pid):
+        return None, 5
+
+
+E_LINE = "window: the RSI Launcher's last process ended (3 watched, the first of them "
+
+
+class LauncherExitTiming(LWCase):
+    """Plan T452 W-R12 to W-R14 (review F2), rewritten from T191's (which ran the service's turns on a
+    simulated clock and pinned the exit 5 to 10 s after the launcher's end, two looks): a real service
+    **in its own thread on the real clock** (`ts.run_in_thread`), its real look at the process list
+    (`service.ProcessProbe`), three stand-in launcher processes (this Python under another name, ended
+    through the handles this test holds), and a stand-in window (test_window_game's, with Chromium's
+    singleton window titled with a temporary profile folder). process_check_seconds is 10 and the
+    window's LAUNCHER_LOOK_SECONDS 30 (set before the loop starts), so no look by the clock can fall in
+    the measured second: only the wait on the launcher's processes can make the close come in time.
+
+    How it is timed: each mark of the window is stamped with `time.monotonic()` in this process (the
+    service's); the test waits for a game check to have just run (the next is about 10 s away), ends
+    two of the three stand-ins and sees no `launcher gone` mark for 0.5 s, reads `t0` and ends the
+    third. The `window close asked` mark must come at most 1.0 s after `t0`, after a `launcher gone`
+    mark with `waited` true, and line E must be in the log. The stand-in window's WM_CLOSE file must
+    appear (within 5 s, not timed)."""
+
+    def make(self, with_game="always", game=None, look=30.0, refuse=False):
+        import test_window_game as tw                  # its stand-in window; imported here, not at the top
         inst = h.Instance()
         self.addCleanup(inst.cleanup)
         inst.write_log(h.log_bytes())
-        s = ts.settings(game_process=self.game, process_check_seconds=10.0)
-        s["window"] = dict(config.DEFAULTS["window"], close_with_launcher=True, launcher_process=launcher_name())
-        svc = Service(inst.data, inst.log, s, names=lib.NAMES, clock=ts.Clock(time.time()))
-        self.addCleanup(svc.close)
-        self.addCleanup(svc.after_quit.stop)
+        self.inst = inst
+        self.fake = tw.StandIns(inst.dir)
+        self.addCleanup(self.fake.cleanup)
+        self.profile = inst.dir / "profile"
+        s = ts.settings(game_process=game.name if game else self.game, process_check_seconds=10.0, port=inst.port,
+                        poll_seconds=0.25, retry_ms=500, state_save_seconds=2.0)
+        s["window"] = dict(config.DEFAULTS["window"])
+        s["window"].update({"close_with_launcher": True, "launcher_process": launcher_name(), "profile": str(self.profile),
+                            "browser": str(self.fake.program), "with_game": with_game,     # the stand-in, named
+                            "close_after_game_minutes": 5.0})
+        svc = Service(inst.data, inst.log, s, names=lib.NAMES)
+        self.addCleanup(svc.close)                     # its log let go even when make() fails below (review T452-W)
         self.assertIsInstance(svc.probe, service.ProcessProbe)
         self.assertEqual(svc.probe.launcher, launcher_name())
-        svc.mono = ts.Mono(1000.0)
-        exits = []                                                 # (mono) each exit taken
-        taken = svc.gamewin._launcher_exited
-        svc.gamewin._launcher_exited = lambda: (exits.append(svc.mono.t), taken())[1]
-        svc.start_reading()
-        self.assertTrue(svc.gamewin.status()["launcher"]["running"], "the stand-in is seen")
-        return svc, exits
+        svc.gamewin.launcher = self.fake.launcher
+        svc.gamewin.monitors = lambda: tw.DISPLAYS[1]
+        svc.gamewin.LAUNCHER_LOOK_SECONDS = look
+        self.assertIsNotNone(svc.gamewin.end_watch)
+        if refuse:
+            svc.gamewin.end_watch.api = RefusingApi()
+        self.marks = []
+        svc.gamewin._on_event = lambda what, fields: self.marks.append((time.monotonic(), what, dict(fields)))
+        self.checks = []
+        real = svc.probe.running
 
-    def turns(self, svc, until, stop=None):
-        mono = svc.mono
-        while True:
-            at = round(mono.t + svc._next_wait(), 6)
-            if at > until:
-                mono.t = until
-                return False
-            mono.t = at
-            svc.tick()
-            if stop is not None and stop():
-                return True
+        def running():
+            r = real()
+            self.checks.append(time.monotonic())
+            return r
+        svc.probe.running = running
+        t, out = ts.run_in_thread(svc)
+        self.addCleanup(self.stop_service, svc, t)
+        self.assertTrue(h.wait_until(lambda: service.port_answering(inst.port), 15), "the service answers")
+        self.assertTrue(h.wait_until(lambda: self.checks, 15), "the service has looked")
+        return svc
+
+    def stop_service(self, svc, t):
+        svc.request_stop()
+        t.join(30)
+        if t.is_alive():
+            raise AssertionError("the in-process service did not stop")
+
+    def log_text(self):
+        p = self.inst.data / "service.log"
+        return p.read_text(encoding="utf-8") if p.exists() else ""
+
+    def launchers(self, n=3):
+        return [self.start([{"name": "main", "show": "hidden"}]) for _ in range(n)]
 
     def end(self, s):
         s.proc.terminate()                                         # through the handle this test holds
         s.proc.wait(10)
 
-    def after_a_look(self, svc):
-        self.turns(svc, svc.mono.t + 30)
-        self.assertTrue(self.turns(svc, svc.mono.t + 30, lambda: svc.gamewin._l_last_seen == svc.mono.t))
+    def marks_of(self, what):
+        return [(t, f) for t, w, f in self.marks if w == what]
 
-    def test_the_exit_is_taken_5_to_10_s_after_the_stand_ins_process_ended(self):
-        for phase in (0.01, 2.5, 4.99, 7.5):
-            with self.subTest(phase=phase):
-                s = self.start([{"name": "main", "show": "hidden"}])
-                svc, exits = self.make()
-                self.after_a_look(svc)
-                ended = svc.mono.t + phase
-                self.turns(svc, ended)
-                self.end(s)
-                self.assertTrue(self.turns(svc, ended + 60, lambda: exits), "its exit was taken")
-                took = round(exits[0] - ended, 6)
-                self.assertTrue(5.0 <= took <= 10.0, "%g s after its process ended" % took)
+    def watched(self, svc, n, seconds=15.0):
+        self.assertTrue(h.wait_until(lambda: svc.gamewin.status()["launcher"]["watched"] == n, seconds, 0.02),
+                        svc.gamewin.status())
 
-    def test_a_close_and_restart_of_4_s_is_ridden_through(self):
-        for phase in (0.01, 2.5, 4.99, 7.5):
-            with self.subTest(phase=phase):
-                first = self.start([{"name": "main", "show": "hidden"}])
-                svc, exits = self.make()
-                self.after_a_look(svc)
-                ended = svc.mono.t + phase
-                self.turns(svc, ended)
-                self.end(first)
-                self.turns(svc, ended + 4.0)
-                second = self.start([{"name": "main", "show": "hidden"}])     # the launcher again, 4 s later
-                self.turns(svc, svc.mono.t + 60)
-                self.assertEqual(exits, [], "ridden through")
-                self.assertTrue(svc.gamewin.status()["launcher"]["running"])
-                ended = svc.mono.t
-                self.end(second)
-                self.assertTrue(self.turns(svc, ended + 60, lambda: exits), "its real exit was taken")
-                took = round(exits[0] - ended, 6)
-                self.assertTrue(5.0 <= took <= 10.0, "%g s after its process ended" % took)
+    def owned(self, svc):
+        self.assertTrue(h.wait_until(lambda: svc.gamewin.status()["own"] is not None, 20), svc.gamewin.status())
+        proc = self.fake.procs[-1]
+        self.fake.wait(proc, "window")
+        return proc
+
+    def measure(self, svc, ls, also=None, watched=3, bound=1.0):
+        """After a fresh game check: end two of the launchers, nothing for 0.5 s, then `t0` and the
+        third (and `also()` first, in the same moment). Returns the mark's delay and the marks."""
+        n = len(self.checks)
+        self.assertTrue(h.wait_until(lambda: len(self.checks) > n, 15, 0.01), "a game check")
+        for s in ls[:-1]:
+            self.end(s)
+        time.sleep(0.5)
+        self.assertEqual(self.marks_of("launcher gone"), [], "the last process still runs: no exit")
+        if watched:
+            self.assertEqual(svc.gamewin.status()["launcher"]["watched"], 1)
+        t0 = time.monotonic()
+        if also is not None:
+            also()
+        self.end(ls[-1])
+        self.assertTrue(h.wait_until(lambda: self.marks_of("window close asked"), 12, 0.01),
+                        "no close asked within 12 s of the launcher's end")
+        asked_t, asked = self.marks_of("window close asked")[0]
+        took = asked_t - t0
+        self.assertLessEqual(took, bound, "the close asked %.3f s after the launcher's end" % took)
+        gone = self.marks_of("launcher gone")
+        self.assertEqual(len(gone), 1, self.marks)
+        self.assertLessEqual(gone[0][0], asked_t)
+        return took, gone[0][1], asked
+
+    def test_the_close_is_asked_within_a_second_of_the_launchers_end(self):
+        """(a): the game not running; the window the service opened."""
+        ls = self.launchers()
+        g = self.game_process()
+        svc = self.make(game=g)
+        g.start()                                                  # after the service's start: it opens the window
+        proc = self.owned(svc)
+        g.stop()
+        self.assertTrue(h.wait_until(lambda: not svc.game_running and svc.gamewin.status()["close_due"], 15))
+        self.watched(svc, 3)
+        took, gone, asked = self.measure(svc, ls)
+        self.assertEqual(gone, {"waited": True})
+        self.assertEqual(asked, {"why": "launcher", "windows": 1, "own": True, "in_use": False})
+        self.assertTrue(h.wait_until(lambda: E_LINE in self.log_text(), 5), self.log_text())
+        self.fake.wait(proc, "closed", 5)
+        self.watched(svc, 0, 5)
+        print("\nT452 timing (a): %.3f s" % took, file=sys.stderr)
+
+    def test_within_a_second_when_the_game_ends_in_the_same_moment(self):
+        """(b): the stand-in game ended with the launcher's last process; line L2 is never written."""
+        ls = self.launchers()
+        g = self.game_process()
+        svc = self.make(game=g)
+        g.start()                                                  # after the service's start: it opens the window
+        proc = self.owned(svc)
+        self.watched(svc, 3)
+        took, gone, asked = self.measure(svc, ls, also=g.stop)
+        self.assertEqual(gone, {"waited": True})
+        self.assertEqual(asked["own"], True)
+        log = self.log_text()
+        self.assertNotIn("the game still runs", log)
+        self.assertIn("window: the RSI Launcher has exited: the dashboard window, if one is open, is asked to close now, "
+                      "in place of the close set for the game's exit\n", log)
+        self.assertTrue(h.wait_until(lambda: E_LINE in self.log_text(), 5))
+        self.fake.wait(proc, "closed", 5)
+        print("\nT452 timing (b): %.3f s" % took, file=sys.stderr)
+
+    def test_within_a_second_for_a_window_the_service_did_not_open(self):
+        """(c): a window the test started before the service (a restarted service, the shortcut)."""
+        ls = self.launchers()
+        svc = None
+        import test_window_game as tw
+        holder = tw.StandIns(self.dir)
+        self.addCleanup(holder.cleanup)
+        svc = self.make(with_game="off")
+        old = holder.start_other(self.profile, self.inst.port, page=True)
+        self.watched(svc, 3)
+        took, gone, asked = self.measure(svc, ls)
+        self.assertEqual(gone, {"waited": True})
+        self.assertEqual(asked, {"why": "launcher", "windows": 1, "own": False, "in_use": False})
+        self.assertTrue(h.wait_until(lambda: E_LINE in self.log_text(), 5))
+        holder.wait(old, "closed", 5)
+        self.assertEqual(self.fake.launched, [])
+        print("\nT452 timing (c): %.3f s" % took, file=sys.stderr)
+
+    def test_a_close_and_restart_asks_the_window_at_the_close(self):
+        """Case 9: the launcher's last process ends and a new one starts seconds later: the window
+        is asked at the close (the 5 s ride-through is gone, plan D-1)."""
+        ls = self.launchers(1)
+        svc = self.make(with_game="off")
+        import test_window_game as tw
+        holder = tw.StandIns(self.dir)
+        self.addCleanup(holder.cleanup)
+        old = holder.start_other(self.profile, self.inst.port, page=True)
+        self.watched(svc, 1)
+        t0 = time.monotonic()
+        self.end(ls[0])
+        time.sleep(1.5)                                            # the launcher again 1.5 s later (3.4 s was seen)
+        again = self.launchers(1)
+        self.assertTrue(h.wait_until(lambda: self.marks_of("window close asked"), 12, 0.01))
+        self.assertLessEqual(self.marks_of("window close asked")[0][0] - t0, 1.0, "asked at the close, not after the restart")
+        holder.wait(old, "closed", 5)
+        self.assertTrue(h.wait_until(lambda: svc.gamewin.status()["launcher"]["running"], 15), "armed again")
+        self.watched(svc, 1)
+        self.end(again[0])
+
+    def test_every_open_refused_the_looks_take_the_exit(self):
+        """W-R14, case 16: with every open refused (access denied) the watch holds nothing, and the
+        looks (here every 0.5 s) take the exit: at most 0.5 s plus 1.0 s after the end, `waited`
+        false, no line E, the "could not be opened" line once for the three."""
+        ls = self.launchers()
+        svc = self.make(with_game="off", look=0.5, refuse=True)
+        import test_window_game as tw
+        holder = tw.StandIns(self.dir)
+        self.addCleanup(holder.cleanup)
+        old = holder.start_other(self.profile, self.inst.port, page=True)
+        self.assertTrue(h.wait_until(lambda: "could not be opened to wait for its end" in self.log_text(), 15))
+        took, gone, asked = self.measure(svc, ls, watched=None, bound=1.5)
+        self.assertEqual(gone, {"waited": False})
+        log = self.log_text()
+        self.assertNotIn("the RSI Launcher's last process ended", log)
+        self.assertEqual(log.count("could not be opened to wait for its end (access denied): it is looked for every "
+                                   "5 s instead"), 1, log)
+        holder.wait(old, "closed", 5)
 
 
 class TheSetting(unittest.TestCase):

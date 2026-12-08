@@ -13,6 +13,7 @@ end, and the instance is stopped through `request_stop`. The settings name the s
 `window.browser`, and a test of its own scans every test file for a setting that turns
 `with_game` on without naming a browser."""
 import ast
+import ctypes
 import json
 import os
 import re
@@ -23,6 +24,7 @@ import threading
 import time
 import unittest
 import uuid
+from ctypes import wintypes
 from pathlib import Path
 from unittest import mock
 
@@ -143,9 +145,30 @@ try:
     hwnd = user32.CreateWindowExW(0x08000000 | 0x00000080, wc.lpszClassName, behave["title"], 0x80000000,
                                   -20000, -20000, 1, 1, None, None, hinst, None)
     user32.ShowWindow(hwnd, 4)                             # SW_SHOWNOACTIVATE
+    for _ in range(int(behave.get("visible", 1)) - 1):    # plan T452: more visible windows, the same way
+        user32.ShowWindow(user32.CreateWindowExW(0x08000000 | 0x00000080, wc.lpszClassName, behave["title"],
+                                                 0x80000000, -20000, -20000, 1, 1, None, None, hinst, None), 4)
     # A second top-level window, never shown: a browser has hidden ones too, and they are not asked.
     hidden.append(user32.CreateWindowExW(0x08000000 | 0x00000080, wc.lpszClassName, behave["title"], 0x80000000,
                                          -20000, -20000, 1, 1, None, None, hinst, None))
+    # Plan T452 §6: Chromium's process singleton, a message-only window (never shown, never the focus)
+    # of class Chrome_MessageWindow titled with the profile folder; `singleton_title` another title,
+    # `singleton_toplevel` a top-level window instead (never shown), `singleton: false` none. Never
+    # titled with `forbid` (the harness's default profile folder, the user's real one).
+    if behave.get("singleton", True):
+        stitle = behave.get("singleton_title", opts.get("user-data-dir", ""))
+        forbid = behave.get("forbid") or ""
+        if forbid and stitle.rstrip("\\/").lower() == forbid.rstrip("\\/").lower():
+            mark("singleton", "refused")
+        else:
+            sc = WNDCLASSW()
+            sc.lpfnWndProc = proc
+            sc.hInstance = hinst
+            sc.lpszClassName = "Chrome_MessageWindow"
+            user32.RegisterClassW(ctypes.byref(sc))
+            parent = None if behave.get("singleton_toplevel") else (-3) & ((1 << (8 * ctypes.sizeof(ctypes.c_void_p))) - 1)
+            single = user32.CreateWindowExW(0, "Chrome_MessageWindow", stitle, 0, 0, 0, 0, 0, parent, None, hinst, None)
+            mark("singleton", str(single or 0))
     user32.SetTimer(hwnd, 1, 100, None)
     mark("window", str(hwnd or 0))
     msg = wintypes.MSG()
@@ -162,6 +185,16 @@ finally:
 
 FLAGS = subprocess.CREATE_NO_WINDOW if winutil.IS_WINDOWS else 0
 TITLE_PREFIX = "scdash-stand-in-"
+
+
+def _default_profile():
+    try:
+        return str(window.profile_dir(None))
+    except Exception:                                   # noqa: BLE001 - no default: nothing to forbid
+        return ""
+
+
+DEFAULT_PROFILE = _default_profile()       # the user's real dashboard profile folder: never a stand-in's singleton
 PYTHON = str(Path(sys.executable).with_name("python.exe")) if winutil.IS_WINDOWS else sys.executable
 
 
@@ -197,6 +230,7 @@ class StandIns:
     def behave(self, name="service", **kw):
         kw.setdefault("title", self.title)
         kw["calls"] = str(self.calls)
+        kw["forbid"] = DEFAULT_PROFILE           # plan T452 rule 2: no singleton ever titled with the real folder
         path = self.dir / ("%s.json" % name)
         path.write_text(json.dumps(kw), encoding="utf-8")
         return path
@@ -266,7 +300,7 @@ class GameCase(unittest.TestCase):
         svc.gamewin.monitors = lambda: DISPLAYS[displays]
         svc.gamewin.CLOSE_CHECK_SECONDS = 1.5
         svc.gamewin.launcher_windows = lambda pids: 1        # stage L1: no real window is ever counted
-        svc.gamewin.LAUNCHER_GONE_SECONDS = 0.5              # stage L1: looks 0.2 s apart, not 10 s
+        svc.gamewin.end_watch = None                         # plan T452: the probe's made-up ids reach no real opener
         t, out = ts.run_in_thread(svc)
         self.addCleanup(self.stop, svc, t)
         self.assertTrue(h.wait_until(lambda: service.port_answering(self.inst.port), 15), "the service answers")
@@ -741,12 +775,14 @@ class WithTheLauncher(GameCase):
     Launcher's exit asks the window the service opened to close, once per exit; a window `open`
     started is never closed. The game-exit delay is 5 min in each, so only the launcher can close."""
 
-    def test_1_seen_then_gone_two_looks_closes_its_window_once(self):
+    def test_1_seen_then_gone_one_look_closes_its_window_once(self):
+        """Rewritten for plan T452 (W-R7): one look without the launcher is the exit (two before);
+        line L1, and the window, found by its profile folder, is the one it opened."""
         svc, probe = self.service(close=5.0, launcher=(4242,))
         probe.on = True
         proc = self.owned(svc)
         self.assertTrue(probe.wait_looks(2))
-        self.assertEqual(self.win(svc)["launcher"], {"seen": True, "running": True, "exited": None})
+        self.assertEqual(self.win(svc)["launcher"], {"seen": True, "running": True, "exited": None, "watched": 0})
         probe.on = False                                          # the game exits: its close is 5 min away
         self.assertTrue(h.wait_until(lambda: self.win(svc)["close_due"], 10), self.win(svc))
         self.assertTrue(probe.wait_looks(3))
@@ -757,8 +793,8 @@ class WithTheLauncher(GameCase):
         self.assertTrue(probe.wait_looks(6))                      # more looks without it: nothing more
         log = self.log()
         self.assertEqual(log.count(LAUNCHER_EXITED), 1, log)
-        self.assertIn(LAUNCHER_EXITED + "the window it opened (", log)
-        self.assertIn("is asked to close now, in place of the close set for the game's exit", log)
+        self.assertIn(LAUNCHER_EXITED + "the dashboard window, if one is open, is asked to close now, in place of the "
+                      "close set for the game's exit\n", log)
         self.assertEqual(log.count("asked the window it opened"), 1, log)
         self.assertIn("to close: WM_CLOSE to 1 window, after the RSI Launcher exited", log)
         st = self.win(svc)
@@ -767,7 +803,11 @@ class WithTheLauncher(GameCase):
         self.assertIsNone(st["close_due"])
         self.assertEqual(h.status(self.inst.port)["window"]["launcher"], st["launcher"], "/api/status says the same")
 
-    def test_7_a_window_opened_by_open_is_never_closed(self):
+    def test_7_a_window_opened_by_open_with_no_singleton_is_not_found(self):
+        """Rewritten for plan T452: a window `open` started is closed at the launcher's exit when it is
+        found by its profile folder (case 5: FoundByItsProfile, with a stand-in that has Chromium's
+        singleton window). test_open's stand-in browser has no window at all, so nothing is found:
+        lines L1 and L3, nothing sent, nothing launched."""
         self.cli_fake = to.FakeBrowser(self.inst.dir)
         self.addCleanup(self.cli_fake.release)
         self.cli_fake.behave(lockfile=True, page=True, linger=60)
@@ -787,7 +827,9 @@ class WithTheLauncher(GameCase):
             self.assertTrue(probe.wait_looks(6))
             self.assertEqual(close.call_count, 0)
         log = self.log()
-        self.assertIn(LAUNCHER_EXITED + "the service has no window of its own open, so nothing is closed", log)
+        self.assertIn(LAUNCHER_EXITED + "the dashboard window, if one is open, is asked to close now\n", log)
+        self.assertIn("window: no dashboard window is open: nothing was closed after the RSI Launcher's exit\n", log)
+        self.assertNotIn("the service has no window of its own open", log)
         self.assertNotIn("asked the window", log)
         self.assertIsNone(self.win(svc)["own"])
         self.assertIsNone(self.win(svc)["close_due"])
@@ -841,6 +883,129 @@ class WithTheLauncher(GameCase):
         self.assertIn("to close: WM_CLOSE to 1 window, after the RSI Launcher exited, with the terminal in use", log)
         self.assertNotIn("the window stays open", log)
         self.assertFalse(self.win(svc)["held"])
+
+
+FOUND_ASKED = re.compile(r"window: asked the dashboard window it found open \([^,]+, pid (\d+)\) to close: WM_CLOSE to "
+                         r"(\d+) windows?, after the RSI Launcher exited\n")
+L3_LINE = "window: no dashboard window is open: nothing was closed after the RSI Launcher's exit\n"
+
+
+class FoundByItsProfile(GameCase):
+    """Plan T452 W-R4, W-R6, cases 3 to 6, 12 to 14, through the service in this process: the
+    launcher's exit closes the dashboard's browser found by its profile folder (a temporary one),
+    whoever started it. Every test also runs a bystander: a stand-in showing the same page from
+    another profile folder, with a visible window; it never gets WM_CLOSE."""
+
+    def setUp(self):
+        super().setUp()
+        self.by = self.fake.start_other(self.inst.dir / "bystander-profile", self.inst.port, page=True)
+        self.addCleanup(self.no_close_to_the_bystander)
+        self.marks = []
+
+    def no_close_to_the_bystander(self):
+        self.assertFalse(self.fake.has(self.by, "closed"), "the bystander was asked to close")
+
+    def service(self, *a, **kw):
+        svc, probe = super().service(*a, **kw)
+        svc.gamewin._on_event = lambda what, fields: self.marks.append((what, dict(fields)))
+        return svc, probe
+
+    def exit_launcher(self, probe):
+        probe.launcher = ()
+        self.assertTrue(probe.wait_looks(2))
+
+    def closes(self):
+        return [f for w, f in self.marks if w == "window close asked"]
+
+    def test_a_window_started_before_the_service_is_closed_at_the_launchers_exit(self):
+        """Cases 4 and 5: a window the service did not open (a restarted service, the shortcut)."""
+        old = self.fake.start_other(self.profile, self.inst.port, page=True)
+        svc, probe = self.service(close=5.0, launcher=(4242,))
+        self.assertTrue(probe.wait_looks(2))
+        self.assertIsNone(self.win(svc)["own"])
+        self.exit_launcher(probe)
+        self.fake.wait(old, "closed", 15)
+        self.fake.wait(old, "exited", 10)
+        log = self.log()
+        self.assertIn(LAUNCHER_EXITED + "the dashboard window, if one is open, is asked to close now\n", log)
+        m = FOUND_ASKED.search(log)
+        self.assertTrue(m, log)
+        self.assertEqual((int(m.group(1)), m.group(2)), (old.pid, "1"))
+        self.assertTrue(h.wait_until(lambda: "the dashboard window it found open (" in self.log()
+                                     and "has closed, " in self.log(), 10), self.log())
+        self.assertEqual(self.closes(), [{"why": "launcher", "windows": 1, "own": False, "in_use": False}])
+        self.assertEqual(self.fake.launched, [])
+
+    def test_already_open_at_the_game_start_then_the_exit_closes_it(self):
+        """Cases 3 and 6: the game start found the window "already open"; the game ends; the
+        launcher's exit closes it."""
+        old = self.fake.start_other(self.profile, self.inst.port, page=True, lockfile=True)
+        svc, probe = self.service(close=5.0, launcher=(4242,))
+        self.assertTrue(h.wait_until(lambda: self.fake.has(old, "page"), 15))
+        probe.on = True
+        self.assertTrue(h.wait_until(lambda: "already open" in self.win(svc)["last"], 20), self.win(svc))
+        probe.on = False
+        self.assertTrue(h.wait_until(lambda: not svc.game_running, 10))
+        self.exit_launcher(probe)
+        self.fake.wait(old, "closed", 15)
+        self.assertEqual([f["own"] for f in self.closes()], [False])
+        self.assertEqual(self.fake.launched, [])
+
+    def test_the_games_own_close_adopts_nothing(self):
+        """W-R6: a found-only window, the game ends, the launcher stays: the game's close (here
+        1.2 s) sends nothing, as before."""
+        old = self.fake.start_other(self.profile, self.inst.port, page=True, lockfile=True)
+        svc, probe = self.service(close=0.02, launcher=(4242,))
+        self.assertTrue(h.wait_until(lambda: self.fake.has(old, "page"), 15))
+        probe.on = True
+        self.assertTrue(h.wait_until(lambda: "already open" in self.win(svc)["last"], 20), self.win(svc))
+        probe.on = False
+        self.assertTrue(h.wait_until(lambda: not svc.game_running, 10))
+        time.sleep(3.0)
+        self.assertTrue(probe.wait_looks(2))
+        self.assertFalse(self.fake.has(old, "closed"))
+        self.assertEqual(self.closes(), [])
+
+    def test_no_window_is_line_l3(self):
+        """Case 12 (and 13: a tab in another browser has no singleton of this folder)."""
+        svc, probe = self.service(close=5.0, launcher=(4242,))
+        self.assertTrue(probe.wait_looks(2))
+        self.exit_launcher(probe)
+        self.assertTrue(h.wait_until(lambda: L3_LINE in self.log(), 10), self.log())
+        self.assertEqual(self.closes(), [])
+
+    def test_two_visible_windows_of_the_found_browser_are_both_asked(self):
+        """Case 14."""
+        old = self.fake.start_other(self.profile, self.inst.port, visible=2)
+        svc, probe = self.service(close=5.0, launcher=(4242,))
+        self.assertTrue(probe.wait_looks(2))
+        self.exit_launcher(probe)
+        self.fake.wait(old, "closed", 15)
+        m = FOUND_ASKED.search(self.log())
+        self.assertTrue(m, self.log())
+        self.assertEqual(m.group(2), "2")
+        self.assertEqual([f["windows"] for f in self.closes()], [2])
+
+    def test_no_singleton_not_opened_by_it_is_not_closed(self):
+        old = self.fake.start_other(self.profile, self.inst.port, page=True, singleton=False)
+        svc, probe = self.service(close=5.0, launcher=(4242,))
+        self.assertTrue(probe.wait_looks(2))
+        self.exit_launcher(probe)
+        self.assertTrue(h.wait_until(lambda: L3_LINE in self.log(), 10), self.log())
+        time.sleep(0.5)
+        self.assertFalse(self.fake.has(old, "closed"))
+
+    def test_no_singleton_opened_by_it_is_closed_through_own(self):
+        self.fake.behave(lockfile=True, page=True, singleton=False)
+        svc, probe = self.service(close=5.0, launcher=(4242,))
+        probe.on = True
+        proc = self.owned(svc)
+        probe.on = False
+        self.assertTrue(h.wait_until(lambda: self.win(svc)["close_due"], 10), self.win(svc))
+        self.exit_launcher(probe)
+        self.fake.wait(proc, "closed", 15)
+        self.assertIn("window: asked the window it opened (", self.log())
+        self.assertEqual([f["own"] for f in self.closes()], [True])
 
 
 @unittest.skipUnless(winutil.IS_WINDOWS, "Windows")
@@ -1007,8 +1172,9 @@ class OwnTicketOfAFailedLaunch(unittest.TestCase):
 
 class Race(GameCase):
     """The service's opener against `open` from the command line, on one profile (T037's probe):
-    exactly one window, whichever comes first, and the service never owns or closes one `open`
-    started. The service runs in this process with the stand-in launcher; `open` is a real command
+    exactly one window, whichever comes first; the service never owns one `open` started, and never
+    closes one at the game's exit (since plan T452, DECISIONS TL-13, the RSI Launcher's exit closes it,
+    found by its profile folder: FoundByItsProfile). The service runs in this process with the stand-in launcher; `open` is a real command
     with test_open.py's `.cmd` stand-in browser. No real browser, nothing shown."""
 
     def setUp(self):
@@ -1113,6 +1279,10 @@ class Log:
 
     exception = info
 
+    def error(self, fmt, *a, exc_info=None):            # plan T452: EndWatch's failure line, with its error
+        self.lines.append(fmt % a)
+        self.errors = getattr(self, "errors", []) + [exc_info]
+
 
 class Mono:
     def __init__(self):
@@ -1215,7 +1385,9 @@ def game_window(mono, side=False, orientation=None, **win):
                          "profile": NO_PROFILE, "close_after_game_minutes": 1.0}, **win),
          "retry_ms": 500, "game_process": "StarCitizen.exe"}
     extra = {"orientation": orientation} if orientation is not None else {}
-    return window.GameWindow(s, live=True, port=lambda: 1, pages=lambda: 0, log=Log(), mono=mono, **extra)
+    gw = window.GameWindow(s, live=True, port=lambda: 1, pages=lambda: 0, log=Log(), mono=mono, **extra)
+    gw.end_watch = None              # plan T452: the tests' made-up ids (11, 12, ...) never reach the real opener
+    return gw
 
 
 class Ended:
@@ -1481,6 +1653,949 @@ class Findings(unittest.TestCase):
         self.assertEqual(gw2.next_due(), mono.t + 60.0)
 
 
+# ---------------------------------------------------------------------------- plan T452: the tests' fence
+
+class ProfileFence(unittest.TestCase):
+    """Plan T452, W-R21 (review F1), written and run first: under the tests' variable the default
+    profile folder, the one the user's real dashboard window runs from, is never looked up, so no test
+    instance can find that window and ask it to close. `winutil.profile_browser` is replaced by a
+    recorder that returns `()` in every test of this class, so the class itself never makes the real
+    lookup, with the fence or without."""
+
+    def setUp(self):
+        self.calls = []
+        p = mock.patch.object(winutil, "profile_browser", side_effect=self.record)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def record(self, folder):
+        self.calls.append(str(folder))
+        return ()
+
+    def window(self, **win):
+        return game_window(Mono(), **dict({"close_with_launcher": True}, **win))
+
+    def fence_lines(self, gw):
+        return [x for x in gw.log.lines if x == "window: " + window.FENCE_LINE]
+
+    def test_the_fence_variable_is_the_services(self):
+        self.assertEqual(window.FENCE_ENV, service.GAME_FENCE_ENV)
+        self.assertEqual(window.FENCE_ENV, lib.GAME_FENCE_ENV)
+        self.assertTrue(os.environ.get(window.FENCE_ENV), "the run has the variable set")
+        self.assertEqual(window.FENCE_LINE, "SCDASH_TEST_NO_GAME is set: the dashboard's browser is never looked up "
+                                            "by the default profile folder (the tests' fence)")
+
+    def test_the_default_profile_is_never_looked_up_under_the_fence(self):
+        gw = self.window(profile=None)
+        self.assertIsNone(gw._found())
+        self.assertIsNone(gw._found())
+        self.assertEqual(self.calls, [], "the default folder was looked up")
+        self.assertEqual(len(self.fence_lines(gw)), 1, "line F once in two lookups")
+
+    def test_the_default_spelled_out_in_any_case_is_fenced(self):
+        default = str(window.profile_dir(None))
+        for spelled in (default, default.upper(), default.lower(), default + "\\"):
+            with self.subTest(spelled=spelled):
+                gw = self.window(profile=spelled)
+                self.assertIsNone(gw._found())
+                self.assertEqual(self.calls, [])
+                self.assertEqual(len(self.fence_lines(gw)), 1)
+
+    def test_the_real_default_is_fenced_with_localappdata_moved(self):
+        """Review T452-W F3: a test that moves LOCALAPPDATA and spells the user's real default folder
+        out (as it was before the move) is fenced too: the real default comes from the environment the
+        process started with and from Windows' known folder, which the move does not reach. Each source
+        is tried alone, the other made empty."""
+        real = str(window.profile_dir(None))
+        self.assertIn(window._folder_key(real), [window._folder_key(p) for p in window.real_default_profiles()],
+                      "the real defaults are spelled as profile_dir(None) spells the default")
+        alone = {"both": {},
+                 "the start environment": {"known": None},
+                 "the known folder": {"start": None}}
+        if not winutil.IS_WINDOWS:
+            del alone["the known folder"]
+        for source, off in alone.items():
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as d:
+                self.calls.clear()                       # each source on its own
+                patches = [mock.patch.dict(os.environ, {"LOCALAPPDATA": d})]
+                if "known" in off:
+                    patches.append(mock.patch.object(winutil, "_known_folder", return_value=None))
+                if "start" in off:
+                    patches.append(mock.patch.object(window, "_start_variable", return_value=None))
+                for p in patches:
+                    p.start()
+                try:
+                    self.assertNotEqual(window._folder_key(window.profile_dir(None)), window._folder_key(real), "the current default moved")
+                    gw = self.window(profile=real)
+                    self.assertIsNone(gw._found())
+                    self.assertTrue(window.profile_fenced(real))
+                    self.assertFalse(window.profile_fenced(d), "the moved folder's own temporary folder is not")
+                finally:
+                    for p in reversed(patches):
+                        p.stop()
+                self.assertEqual(self.calls, [], "the user's real default folder was looked up")
+                self.assertEqual(len(self.fence_lines(gw)), 1)
+
+    def test_a_default_that_cannot_be_worked_out_is_fenced(self):
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch.object(window, "profile_dir", side_effect=window.Refused("no default")):
+                self.assertTrue(window.profile_fenced(d))
+            self.assertFalse(window.profile_fenced(d), "a temporary folder is not fenced")
+        self.assertTrue(window.profile_fenced(window.profile_dir(None)))
+
+    def test_a_temporary_folder_is_looked_up(self):
+        with tempfile.TemporaryDirectory() as d:
+            gw = self.window(profile=d)
+            self.assertIsNone(gw._found())
+            self.assertEqual(self.calls, [str(window.profile_dir(d))])
+            self.assertEqual(self.fence_lines(gw), [])
+
+    def test_without_the_variable_nothing_is_fenced(self):
+        default = str(window.profile_dir(None))
+        with mock.patch.dict(os.environ):
+            os.environ.pop(window.FENCE_ENV, None)
+            self.assertFalse(window.profile_fenced(default))
+            gw = self.window(profile=None)
+            self.assertIsNone(gw._found())
+        self.assertEqual(self.calls, [default], "without the variable the default is looked up (here: the recorder)")
+        self.assertEqual(self.fence_lines(gw), [])
+
+    def test_two_launcher_exits_and_ticks_never_look_up_the_default(self):
+        gw = self.window(profile=None)
+        for _ in range(2):
+            gw.launcher_seen((11,))                        # end_watch None (game_window): no id reaches an opener
+            gw.launcher_seen(())
+            gw.tick()
+        self.assertEqual(self.calls, [])
+        self.assertEqual(len(self.fence_lines(gw)), 1, "line F once in two exits")
+        self.assertEqual(gw.log.lines.count("window: no dashboard window is open: nothing was closed after the RSI "
+                                            "Launcher's exit"), 2, "then L3 at each")
+
+    def test_through_a_service_built_as_the_old_tests_build_theirs(self):
+        """The old tests' form (plan T452 fact 15: test_launcher_window, test_recorder_service): the
+        window block from `config.DEFAULTS`, the profile left at its default; an exit and a turn."""
+        inst = h.Instance()
+        self.addCleanup(inst.cleanup)
+        inst.write_log(h.log_bytes())
+        s = ts.settings(process_check_seconds=10.0)
+        s["window"] = dict(config.DEFAULTS["window"], close_with_launcher=True)
+        probe = LauncherProbe(False, (11,))
+        svc = Service(inst.data, inst.log, s, probe=probe, names=lib.NAMES)
+        self.addCleanup(svc.close)
+        svc.gamewin.end_watch = None                       # the probe's made-up ids reach no real opener
+        svc.gamewin._own = dict(REC)
+        svc.mono = Mono()
+        svc.start_reading()
+        l1_turns(svc, svc.mono.t + 20)
+        probe.launcher = ()
+        l1_turns(svc, svc.mono.t + 20)
+        self.assertTrue(svc.gamewin.status()["launcher"]["exited"], "the exit was taken")
+        self.assertEqual(self.calls, [], "the default folder was looked up")
+
+
+# ---------------------------------------------------------------------------- plan T452: the wait, on a fake handle API
+
+class FakeHandles:
+    """Plan T452 §6 (review F3): the handle API `window.EndWatch` takes as `api`, keeping the books on
+    every handle so that the two faults a counter cannot see fail a test: a handle closed twice, and a
+    handle closed while a wait on it is pending. Errors go to `errors`; every test ends with it empty.
+
+    `open_to_wait(pid)` gives a new handle and 0, or `(None, code)` for an id in `refuse` (5: access
+    denied; anything else: the process has ended), and counts the opens of each id in `opens`. A
+    process handle is signaled for good once `end(pid)` is called (or at its open, for an id already
+    ended); the event `new_event()` gives is auto-reset. `wait_any(handles)` marks its handles as
+    under a wait, blocks until one of them is signaled, and returns its index; `hook`, when set, runs in
+    the waiting thread after the wait's marks are taken off and before it returns (the moment between
+    the thread's wake-up and its lock); `wait_raises`, when set, is raised by the next wait."""
+
+    def __init__(self):
+        self.cv = threading.Condition()
+        self.handles = {}            # handle -> {"pid", "kind", "closed", "signaled"}
+        self.next_handle = 1000
+        self.opens = {}
+        self.refuse = {}
+        self.ended = set()
+        self.under = {}              # handle -> waits pending on it
+        self.waiting = 0             # waits in progress
+        self.waits = 0               # waits begun, in all
+        self.errors = []
+        self.hook = None
+        self.wait_raises = None
+        self.closes = {}             # handle -> closes asked
+
+    def _new(self, kind, pid):
+        self.next_handle += 4
+        h = self.next_handle
+        self.handles[h] = {"pid": pid, "kind": kind, "closed": False, "signaled": kind == "proc" and pid in self.ended}
+        return h
+
+    def open_to_wait(self, pid):
+        with self.cv:
+            self.opens[pid] = self.opens.get(pid, 0) + 1
+            if pid in self.refuse:
+                return None, self.refuse[pid]
+            return self._new("proc", pid), 0
+
+    def new_event(self):
+        with self.cv:
+            return self._new("event", None)
+
+    def set_event(self, h):
+        with self.cv:
+            rec = self.handles.get(h)
+            if rec is None or rec["closed"]:
+                self.errors.append("set_event on a closed or unknown handle %r" % (h,))
+                return
+            rec["signaled"] = True
+            self.cv.notify_all()
+
+    def end(self, pid):
+        """The process `pid` ends: every handle to it is signaled."""
+        with self.cv:
+            self.ended.add(pid)
+            for rec in self.handles.values():
+                if rec["kind"] == "proc" and rec["pid"] == pid:
+                    rec["signaled"] = True
+            self.cv.notify_all()
+
+    def wait_any(self, handles, ms=None):
+        handles = list(handles)
+        with self.cv:
+            if self.wait_raises is not None:
+                exc, self.wait_raises = self.wait_raises, None
+                raise exc
+            for h in handles:
+                rec = self.handles.get(h)
+                if rec is None or rec["closed"]:
+                    self.errors.append("wait_any given a closed or unknown handle %r" % (h,))
+            for h in handles:
+                self.under[h] = self.under.get(h, 0) + 1
+            self.waiting += 1
+            self.waits += 1
+            self.cv.notify_all()
+            try:
+                while True:
+                    hit = next((i for i, h in enumerate(handles)
+                                if self.handles.get(h, {}).get("signaled") and not self.handles[h]["closed"]), None)
+                    if hit is not None:
+                        if self.handles[handles[hit]]["kind"] == "event":
+                            self.handles[handles[hit]]["signaled"] = False      # auto-reset
+                        break
+                    if not self.cv.wait(10.0):
+                        self.errors.append("a wait never returned in 10 s")
+                        raise OSError("the fake wait gave up")
+            finally:
+                for h in handles:
+                    self.under[h] -= 1
+                self.waiting -= 1
+                self.cv.notify_all()
+        if self.hook is not None:
+            hook, self.hook = self.hook, None
+            hook()
+        return hit
+
+    def close_wait(self, h):
+        with self.cv:
+            self.closes[h] = self.closes.get(h, 0) + 1
+            rec = self.handles.get(h)
+            if rec is None:
+                self.errors.append("close of an unknown handle %r" % (h,))
+                return
+            if rec["closed"]:
+                self.errors.append("a second close of handle %r (pid %r)" % (h, rec["pid"]))
+            if self.under.get(h, 0) > 0:
+                self.errors.append("a close of handle %r (pid %r) while a wait on it is pending" % (h, rec["pid"]))
+            rec["closed"] = True
+            self.cv.notify_all()
+
+    def open_handles(self):
+        with self.cv:
+            return [h for h, rec in self.handles.items() if not rec["closed"]]
+
+    def until(self, test, seconds=5.0):
+        """Wait (on the fake's own condition) until `test()` holds; False after `seconds`."""
+        end = time.monotonic() + seconds
+        with self.cv:
+            while not test():
+                left = end - time.monotonic()
+                if left <= 0:
+                    return False
+                self.cv.wait(left)
+            return True
+
+
+class WatchLog:
+    """A log for EndWatch: info lines and error lines, each error's `exc_info` kept."""
+
+    def __init__(self):
+        self.lines, self.errors = [], []
+
+    def info(self, fmt, *a):
+        self.lines.append(fmt % a)
+
+    def error(self, fmt, *a, exc_info=None):
+        self.lines.append(fmt % a)
+        self.errors.append(exc_info)
+
+    def exception(self, fmt, *a):
+        self.lines.append(fmt % a)
+        self.errors.append(sys.exc_info())
+
+
+END_LINE = re.compile(r"^window: the RSI Launcher's last process ended \((\d+) watched, the first of them "
+                      r"(\d+\.\d) s before the last\): looking now$")
+REFUSED_LINE = ("window: the RSI Launcher's process %d could not be opened to wait for its end (access denied): "
+                "it is looked for every 5 s instead")
+FAILED_LINE = "window: the wait for the RSI Launcher's end failed: its exit is seen by the looks, every 5 s"
+LAUNCHER_NAME = "t452-launcher.exe"
+
+
+class EndWatchAlone(unittest.TestCase):
+    """Plan T452 §4.3, W-R9 to W-R11, on `FakeHandles` and a fake process table: what `watch()` opens
+    and keeps, when `on_end()` is called, and the one rule for handles (each closed once, never while
+    a wait on it is pending)."""
+
+    def setUp(self):
+        self.fake = FakeHandles()
+        self.rows = {}                       # pid -> name: the fake process table
+        self.ends = []
+        self.log = WatchLog()
+        self.mono = Mono()
+        self.watches = []
+
+    def tearDown(self):
+        for w in self.watches:
+            w.stop()
+        self.assertEqual(self.fake.errors, [])
+        self.assertEqual(self.fake.open_handles(), [], "a handle left open after stop()")
+
+    def table(self):
+        return [(pid, name, 1.0) for pid, name in self.rows.items()]
+
+    def watch(self, launcher=LAUNCHER_NAME, game="t452-game.exe", on_end=None):
+        w = window.EndWatch(on_end or (lambda: self.ends.append(time.monotonic())), self.log, game=game,
+                            launcher=launcher, table=self.table, api=self.fake, mono=self.mono)
+        self.watches.append(w)
+        return w
+
+    def listed(self, *pids, name=LAUNCHER_NAME):
+        for p in pids:
+            self.rows[p] = name
+
+    def held(self, w):
+        return w.status()["watched"]
+
+    def until_ends(self, n, seconds=5.0):
+        end = time.monotonic() + seconds
+        while len(self.ends) < n and time.monotonic() < end:
+            time.sleep(0.005)
+        return len(self.ends) >= n
+
+    # -------------------------------------------------------------- what watch() opens and keeps (W-R9)
+
+    def test_a_handle_whose_id_is_listed_under_another_name_or_the_games_is_closed_and_not_held(self):
+        w = self.watch()
+        self.listed(11, name="notepad.exe")
+        self.listed(12, name="T452-GAME.EXE")
+        self.listed(13, name="T452-Launcher.EXE")               # any case: kept
+        w.watch([11, 12, 13])
+        self.assertEqual(self.held(w), 1)
+        for pid in (11, 12):
+            hs = [h for h, r in self.fake.handles.items() if r["pid"] == pid]
+            self.assertEqual(len(hs), 1)
+            self.assertTrue(self.fake.handles[hs[0]]["closed"], "closed by watch() before it returned")
+        w.watch([11, 12, 13])
+        self.assertEqual(self.fake.opens, {11: 1, 12: 1, 13: 1}, "not opened again while listed")
+
+    def test_an_id_the_snapshot_does_not_list_with_nothing_held_is_one_on_end(self):
+        w = self.watch()
+        w.watch([21])                                    # no row: it ended between the look and the open
+        self.assertEqual(len(self.ends), 1)
+        self.assertEqual(self.held(w), 0)
+        w.watch([21])
+        self.assertEqual((len(self.ends), self.fake.opens), (1, {21: 1}), "remembered: no second open, no second call")
+
+    def test_an_ended_id_beside_a_held_one_calls_nothing(self):
+        w = self.watch()
+        self.listed(31)
+        w.watch([31, 32])
+        self.assertEqual((self.held(w), self.ends), (1, []))
+
+    def test_the_launchers_name_empty_or_the_games_opens_nothing(self):
+        for launcher, game in (("", "t452-game.exe"), ("T452-GAME.exe", "t452-game.exe"), (None, None)):
+            with self.subTest(launcher=launcher):
+                w = self.watch(launcher=launcher, game=game)
+                self.listed(41, name=launcher or "x.exe")
+                w.watch([41])
+                self.assertEqual(self.fake.opens, {})
+                self.assertEqual(self.held(w), 0)
+
+    def test_seventy_ids_hold_62(self):
+        w = self.watch()
+        pids = list(range(1000, 1070))
+        self.listed(*pids)
+        w.watch(pids)
+        self.assertEqual(self.held(w), window.END_WATCH_MAX)
+        self.assertEqual(window.END_WATCH_MAX, 62)
+        self.assertEqual(len(self.fake.opens), 62, "the rest not even opened")
+        w.watch(pids)
+        self.assertEqual(self.held(w), 62)
+        self.assertEqual(sum(self.fake.opens.values()), 62)
+
+    def test_zero_four_and_this_process_are_never_opened(self):
+        w = self.watch()
+        self.listed(0, 4, os.getpid())
+        w.watch([0, 4, os.getpid(), True, "12", None, -3])
+        self.assertEqual(self.fake.opens, {})
+        self.assertEqual(self.ends, [])
+
+    def test_access_denied_is_remembered_said_once_and_calls_nothing(self):
+        w = self.watch()
+        self.fake.refuse.update({51: 5, 52: 5})
+        self.listed(51, 52)
+        w.watch([51, 52])
+        w.watch([51, 52])
+        self.assertEqual(self.fake.opens, {51: 1, 52: 1})
+        self.assertEqual(self.log.lines, [REFUSED_LINE % 51])
+        self.assertEqual(w.status(), {"watched": 0, "refused": 2})
+        self.assertEqual(self.ends, [], "an id refused is not an end")
+        w.clear()
+        self.assertEqual(w.status(), {"watched": 0, "refused": 0})
+        w.watch([52])
+        self.assertEqual(self.fake.opens, {51: 1, 52: 2}, "after clear() it is tried again")
+        self.assertEqual(self.log.lines, [REFUSED_LINE % 51, REFUSED_LINE % 52], "said again after a clear()")
+
+    # -------------------------------------------------------------- on_end (W-R10)
+
+    def test_the_last_handle_signaled_is_one_on_end_and_line_e(self):
+        w = self.watch()
+        self.listed(61, 62, 63)
+        w.watch([61, 62, 63])
+        self.assertEqual(self.held(w), 3)
+        self.mono.t = 100.0
+        self.fake.end(61)
+        self.assertTrue(self.until_watched(w, 2))
+        self.mono.t = 100.3
+        self.fake.end(62)
+        self.assertTrue(self.until_watched(w, 1))
+        self.mono.t = 100.7
+        self.assertEqual(self.ends, [])
+        self.fake.end(63)
+        self.assertTrue(self.until_ends(1))
+        time.sleep(0.05)
+        self.assertEqual(len(self.ends), 1)
+        lines = [x for x in self.log.lines if END_LINE.match(x)]
+        self.assertEqual(lines, ["window: the RSI Launcher's last process ended (3 watched, the first of them 0.7 s "
+                                 "before the last): looking now"])
+        self.assertEqual(self.held(w), 0)
+
+    def until_watched(self, w, n, seconds=5.0):
+        end = time.monotonic() + seconds
+        while self.held(w) != n and time.monotonic() < end:
+            time.sleep(0.002)
+        return self.held(w) == n
+
+    def test_clear_and_stop_call_nothing(self):
+        w = self.watch()
+        self.listed(71, 72)
+        w.watch([71, 72])
+        w.clear()
+        self.assertTrue(self.fake.until(lambda: not [h for h in self.fake.open_handles()
+                                                     if self.fake.handles[h]["kind"] == "proc"]))
+        w.watch([71, 72])
+        w.stop()
+        time.sleep(0.05)
+        self.assertEqual(self.ends, [])
+
+    def test_an_id_listed_after_its_end_or_never_openable_is_opened_once_in_50_looks(self):
+        w = self.watch()
+        self.listed(81, 82)
+        self.fake.refuse[82] = 31                        # any error but 5: taken as ended
+        w.watch([81, 82])
+        self.fake.end(81)
+        self.assertTrue(self.until_ends(1))
+        for _ in range(50):
+            w.watch([81, 82])                            # both still listed by every look
+        time.sleep(0.05)
+        self.assertEqual(self.fake.opens, {81: 1, 82: 1})
+        self.assertEqual(len(self.ends), 1)
+
+    def test_a_watch_raising_on_end_is_logged_and_changes_nothing(self):
+        def boom():
+            self.ends.append("x")
+            raise RuntimeError("on_end")
+        w = self.watch(on_end=boom)
+        self.listed(91)
+        w.watch([91])
+        self.fake.end(91)
+        self.assertTrue(self.until_ends(1))
+        self.listed(92)
+        w.watch([91, 92])
+        self.assertEqual(self.held(w), 1, "the watch goes on")
+
+    # -------------------------------------------------------------- the one rule for handles (W-R11)
+
+    def test_clear_while_the_thread_waits_hands_the_handles_to_it(self):
+        w = self.watch()
+        self.listed(101, 102)
+        w.watch([101, 102])
+        self.assertTrue(self.fake.until(lambda: self.fake.waiting == 1))
+        w.clear()                                        # under the wait: the thread closes them after it
+        self.assertTrue(self.fake.until(lambda: all(self.fake.handles[h]["closed"] for h in self.fake.handles
+                                                    if self.fake.handles[h]["kind"] == "proc")))
+        self.assertEqual(self.held(w), 0)
+        self.assertEqual(self.ends, [])
+
+    def test_clear_between_the_wake_up_and_the_lock_closes_each_once_and_calls_nothing(self):
+        self.between(lambda w: w.clear())
+
+    def test_stop_between_the_wake_up_and_the_lock_closes_each_once_and_calls_nothing(self):
+        self.between(lambda w: w.stop())
+
+    def between(self, act):
+        w = self.watch()
+        self.listed(111)
+        w.watch([111])
+        self.assertTrue(self.fake.until(lambda: self.fake.waiting == 1))
+        self.fake.hook = lambda: act(w)                  # the last handle signaled; then act, then the lock
+        self.fake.end(111)
+        self.assertTrue(self.fake.until(lambda: all(r["closed"] for r in self.fake.handles.values()
+                                                    if r["kind"] == "proc")))
+        time.sleep(0.05)
+        self.assertEqual(self.ends, [])
+        self.assertFalse([x for x in self.log.lines if END_LINE.match(x)])
+        self.assertTrue(all(n == 1 for n in self.fake.closes.values()), self.fake.closes)
+
+    def test_clear_then_a_new_watch_between_the_wake_up_and_the_lock_keeps_the_new_one(self):
+        """Review T452-W F1: the hand at the wake-up is the one the wait was given (`items`, taken
+        before the wait), never the held set as it is after it. Between the wake-up and the lock the
+        hook clears the watch and watches 153 alone: the signal of 151 must not take 153's handle, so
+        153 stays watched, and the wake-up comes only when 153 ends, once."""
+        w = self.watch()
+        self.listed(151, 152, 153)
+        w.watch([151, 152])
+        self.assertTrue(self.fake.until(lambda: self.fake.waiting == 1))
+        self.fake.hook = lambda: (w.clear(), w.watch([153]))
+        self.fake.end(151)                               # wakes the thread; the hook runs before its lock
+        self.assertTrue(self.fake.until(lambda: self.fake.waiting == 1 and self.fake.hook is None
+                                        and 153 in self.fake.opens))
+        time.sleep(0.2)
+        self.assertEqual(self.held(w), 1, w.status())
+        self.assertEqual(self.ends, [], "no wake-up while 153 runs")
+        self.fake.end(153)
+        self.assertTrue(self.until_ends(1), "the wake-up after 153's end")
+        time.sleep(0.1)
+        self.assertEqual(len(self.ends), 1, self.ends)
+        self.assertEqual(self.held(w), 0)
+        self.assertFalse([x for x in self.log.lines if "failed" in x], self.log.lines)
+        self.assertTrue(all(n == 1 for n in self.fake.closes.values()), self.fake.closes)
+
+    def test_clear_and_stop_with_no_thread_running_close_themselves(self):
+        for act in ("clear", "stop"):
+            with self.subTest(act=act):
+                w = self.watch()
+                h, _ = self.fake.open_to_wait(121)
+                w._held[121] = h                         # held with no thread started (white box: the branch)
+                getattr(w, act)()
+                self.assertTrue(self.fake.handles[h]["closed"])
+                self.assertEqual(self.fake.closes[h], 1)
+                self.assertIsNone(w._thread)
+
+    def test_after_stop_watch_opens_nothing(self):
+        w = self.watch()
+        self.listed(131, 132)
+        w.watch([131])
+        w.stop()
+        self.assertFalse(w._thread.is_alive(), "joined by stop()")
+        w.watch([132])
+        w.clear()
+        self.assertEqual(self.fake.opens, {131: 1})
+        self.assertEqual(self.held(w), 0)
+
+    def test_the_thread_is_a_daemon_named_and_joined_by_stop(self):
+        w = self.watch()
+        self.listed(141)
+        w.watch([141])
+        th = w._thread
+        self.assertTrue(th.daemon)
+        self.assertEqual(th.name, "scdash-launcher-end")
+        self.assertIn(th, threading.enumerate())
+        w.stop()
+        self.assertFalse(th.is_alive())
+        self.assertNotIn("scdash-launcher-end", [t.name for t in threading.enumerate() if t.is_alive()])
+
+    def test_a_wait_that_raises_closes_everything_once_says_so_once_and_the_watch_is_dead(self):
+        w = self.watch()
+        self.fake.wait_raises = OSError("the wait failed")
+        self.listed(151, 152)
+        w.watch([151, 152])
+        self.assertTrue(self.fake.until(lambda: not self.fake.open_handles()))
+        w._thread.join(5)
+        self.assertEqual(self.log.lines, [FAILED_LINE])
+        self.assertIsInstance(self.log.errors[0][1], OSError, "logged with the error that failed")
+        self.assertIsNotNone(self.log.errors[0][2], "with its traceback")
+        w.watch([151, 152, 153])
+        self.assertEqual(self.fake.opens, {151: 1, 152: 1}, "dead: nothing opened")
+        self.assertEqual(w.status()["watched"], 0)
+        self.assertEqual(self.ends, [])
+
+    def test_a_watch_whose_thread_cannot_start_closes_what_it_kept_and_says_why_once(self):
+        """The lead's ruling on T457's first report: the start's failure is logged with the error that
+        made it (no `log.exception` outside an `except`, which logged `NoneType: None`)."""
+        w = self.watch()
+        self.listed(161)
+        with mock.patch.object(self.fake, "new_event", side_effect=OSError("no event")):
+            w.watch([161])
+        self.assertEqual(self.log.lines, [FAILED_LINE])
+        exc_info = self.log.errors[0]
+        self.assertIsInstance(exc_info[1], OSError)
+        self.assertEqual(str(exc_info[1]), "no event")
+        self.assertIsNotNone(exc_info[2], "the traceback of the failed start")
+        self.assertTrue(self.fake.until(lambda: not self.fake.open_handles()))
+        w.watch([161, 162])
+        self.assertEqual(self.fake.opens, {161: 1}, "dead for this run")
+
+    def test_a_thread_start_that_fails_closes_the_event_too(self):
+        w = self.watch()
+        self.listed(171)
+        with mock.patch.object(threading.Thread, "start", side_effect=RuntimeError("can't start new thread")):
+            w.watch([171])
+        self.assertEqual(self.log.lines, [FAILED_LINE])
+        self.assertEqual(str(self.log.errors[0][1]), "can't start new thread")
+        self.assertEqual(self.fake.open_handles(), [])
+
+    def test_200_rounds_leave_no_handle_open(self):
+        w = self.watch()
+        for i in range(200):
+            pids = [2000 + 3 * i, 2001 + 3 * i, 2002 + 3 * i]
+            self.listed(*pids)
+            w.watch(pids)
+            self.fake.end(pids[i % 3])
+            if i % 2:
+                time.sleep(0.001)
+            w.clear()
+        self.assertTrue(self.fake.until(lambda: [h for h in self.fake.open_handles()
+                                                 if self.fake.handles[h]["kind"] == "proc"] == []))
+        self.assertEqual(self.fake.errors, [])
+        self.assertTrue(all(n == 1 for h, n in self.fake.closes.items()), "each closed once")
+
+
+@unittest.skipUnless(winutil.IS_WINDOWS, "the wait on a process is Windows")
+class EndWatchReal(unittest.TestCase):
+    """Plan T452 W-R10, case 15, with the real handle API (`winutil`) and the real process table:
+    three real child processes of this test under a stand-in launcher's name (this Python copied
+    under another name, as test_launcher_window's stand-in launcher is). `on_end` comes at most 0.5 s
+    after the last of them ended, whether it exited by itself or was ended through its own handle by
+    the test. No made-up id reaches the real opener: only these three ids are given."""
+
+    @classmethod
+    def setUpClass(cls):
+        import test_launcher_window as tlw            # its helper; imported here, not at the top
+        cls.folder = Path(tempfile.mkdtemp(prefix="scdash-t452-endwatch-"))
+        cls.exe = tlw._copy_python(cls.folder, "scdash-t452-launcher-%s.exe" % uuid.uuid4().hex[:8])
+        if cls.exe is None:
+            h.remove_tree(cls.folder)
+            raise unittest.SkipTest("this Python cannot be copied under another name")
+
+    @classmethod
+    def tearDownClass(cls):
+        h.remove_tree(cls.folder)
+
+    def setUp(self):
+        self.procs = []
+        self.ends = []
+        self.log = WatchLog()
+
+    def tearDown(self):
+        for p in self.procs:
+            if p.poll() is None:
+                p.kill()                                   # through its own handle: a process this test started
+            p.wait(10)
+            if p.stdin:
+                p.stdin.close()
+
+    def sleeper(self):
+        p = subprocess.Popen([str(self.exe), "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=FLAGS)
+        self.procs.append(p)
+        return p
+
+    def run_case(self, last_by):
+        w = window.EndWatch(lambda: self.ends.append(time.monotonic()), self.log, game="t452-game.exe",
+                            launcher=self.exe.name)
+        self.addCleanup(w.stop)
+        ps = [self.sleeper() for _ in range(3)]
+        time.sleep(0.3)                                    # listed in the process table
+        w.watch([p.pid for p in ps])
+        self.assertEqual(w.status()["watched"], 3)
+        ps[0].stdin.close()                                # exits by itself
+        ps[1].kill()                                       # ended through the test's own handle
+        for p in ps[:2]:
+            p.wait(10)
+        time.sleep(0.5)
+        self.assertEqual(self.ends, [], "the last process still runs")
+        self.assertEqual(w.status()["watched"], 1)
+        t0 = time.monotonic()
+        if last_by == "exit":
+            ps[2].stdin.close()
+        else:
+            ps[2].kill()
+        end = time.monotonic() + 5
+        while not self.ends and time.monotonic() < end:
+            time.sleep(0.005)
+        self.assertEqual(len(self.ends), 1)
+        self.assertLessEqual(self.ends[0] - t0, 0.5, "on_end %.3f s after the last process was ended"
+                             % (self.ends[0] - t0))
+        self.assertEqual(w.status()["watched"], 0)
+        self.assertTrue([x for x in self.log.lines if END_LINE.match(x) and "(3 watched" in x], self.log.lines)
+        w.stop()
+        self.assertFalse(w._thread.is_alive())
+
+    def test_on_end_within_half_a_second_of_the_last_exit(self):
+        self.run_case("exit")
+
+    def test_on_end_within_half_a_second_when_the_last_is_ended(self):
+        self.run_case("kill")
+
+
+@unittest.skipUnless(winutil.IS_WINDOWS, "message-only windows are Windows")
+class ProfileBrowser(unittest.TestCase):
+    """Plan T452 W-R1: `winutil.profile_browser(profile)` gives exactly the processes owning a
+    message-only window of class Chrome_MessageWindow titled with the folder (any letter case), and
+    nothing else, never this process. Real stand-ins, temporary folders only; nothing is sent to any
+    window."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="scdash-t452-pb-"))
+        self.addCleanup(h.remove_tree, self.tmp)
+        self.fake = StandIns(self.tmp)
+        self.addCleanup(self.fake.cleanup)
+        self.profile = self.tmp / "profiles" / "dash"
+        self.profile.mkdir(parents=True)
+
+    def start(self, folder, **behave):
+        p = self.fake.start_other(folder, 9, **behave)       # --app on a port nothing answers: no page
+        self.fake.wait(p, "singleton")
+        return p
+
+    def own_window(self, title, toplevel=False):
+        """A window of this test process itself, of the class and the title: never returned."""
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        k = ctypes.WinDLL("kernel32")
+        k.GetModuleHandleW.restype = wintypes.HMODULE
+        hinst = k.GetModuleHandleW(None)
+        if not _OWN_CLASS:                       # registered once; its window procedure kept for the whole run
+            u.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            u.DefWindowProcW.restype = ctypes.c_ssize_t
+            proc = WNDPROC_T(lambda hw, m, wp, lp: u.DefWindowProcW(hw, m, wp, lp))
+            wc = WNDCLASS_T()
+            wc.lpfnWndProc = proc
+            wc.hInstance = hinst
+            wc.lpszClassName = "Chrome_MessageWindow"
+            u.RegisterClassW(ctypes.byref(wc))
+            _OWN_CLASS.append((proc, wc))
+        u.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                                      ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND,
+                                      wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID]
+        u.CreateWindowExW.restype = wintypes.HWND
+        parent = None if toplevel else (-3) & ((1 << (8 * ctypes.sizeof(ctypes.c_void_p))) - 1)
+        hwnd = u.CreateWindowExW(0, "Chrome_MessageWindow", title, 0, 0, 0, 0, 0, parent, None, hinst, None)
+        self.assertTrue(hwnd)
+        u.DestroyWindow.argtypes = [wintypes.HWND]
+        self.addCleanup(u.DestroyWindow, hwnd)
+        return hwnd
+
+    def test_only_the_owners_of_the_singleton_titled_with_the_folder(self):
+        p = str(self.profile)
+        right = self.start(p)
+        other = self.start(str(self.tmp / "profiles" / "elsewhere"))
+        suffix = self.start(p + "2")
+        parent = self.start(str(self.profile.parent))
+        empty = self.start(p, singleton_title="")
+        toplevel = self.start(p, singleton_toplevel=True)
+        upper = self.start(p.upper())
+        self.own_window(p)
+        self.assertEqual(winutil.profile_browser(p), tuple(sorted([right.pid, upper.pid])))
+        self.assertEqual(winutil.profile_browser(self.profile), tuple(sorted([right.pid, upper.pid])), "a Path")
+        self.assertEqual(winutil.profile_browser(p.lower()), tuple(sorted([right.pid, upper.pid])))
+        self.assertEqual(winutil.profile_browser(p + "2"), (suffix.pid,))
+        self.assertEqual(winutil.profile_browser(str(self.profile.parent)), (parent.pid,))
+        self.assertEqual(winutil.profile_browser(str(self.tmp / "profiles" / "elsewhere")), (other.pid,))
+        self.assertNotIn(empty.pid, winutil.profile_browser(p))
+        self.assertNotIn(toplevel.pid, winutil.profile_browser(p))
+        self.assertEqual(winutil.profile_browser(""), ())
+        self.assertEqual(winutil.profile_browser(None), ())
+        self.assertEqual(winutil.profile_browser(p[:-1]), (), "a part of the title is not the title")
+
+    def test_a_window_of_this_process_is_never_returned(self):
+        p = str(self.profile)
+        self.own_window(p)
+        self.assertEqual(winutil.profile_browser(p), ())
+
+    def test_it_sends_nothing_and_opens_no_process(self):
+        p = str(self.profile)
+        right = self.start(p)
+        with mock.patch.object(winutil._user32, "PostMessageW", side_effect=AssertionError("posted")), \
+                mock.patch.object(winutil._kernel32, "OpenProcess", side_effect=AssertionError("opened")):
+            self.assertEqual(winutil.profile_browser(p), (right.pid,))
+        self.assertFalse(self.fake.has(right, "closed"))
+
+
+_OWN_CLASS = []                        # ProfileBrowser.own_window's class: (its procedure, its record), kept
+WNDPROC_T = (ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+             if winutil.IS_WINDOWS else None)
+if winutil.IS_WINDOWS:
+    class WNDCLASS_T(ctypes.Structure):
+        _fields_ = [("style", wintypes.UINT), ("lpfnWndProc", WNDPROC_T), ("cbClsExtra", ctypes.c_int),
+                    ("cbWndExtra", ctypes.c_int), ("hInstance", wintypes.HINSTANCE), ("hIcon", wintypes.HICON),
+                    ("hCursor", wintypes.HANDLE), ("hbrBackground", wintypes.HBRUSH),
+                    ("lpszMenuName", wintypes.LPCWSTR), ("lpszClassName", wintypes.LPCWSTR)]
+
+
+class Found(unittest.TestCase):
+    """Plan T452 W-R2, W-R3, W-R5, W-R23 with no process: `winutil.profile_browser` and
+    `process_table` patched, `close_windows` recorded. A temporary profile folder (never the
+    default)."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="scdash-t452-found-")
+        self.addCleanup(h.remove_tree, Path(self.tmp))
+        self.pids = ()
+        self.rows = []
+        self.posted = []
+        for name, fn in (("profile_browser", lambda folder: self.pids), ("process_table", lambda: list(self.rows)),
+                         ("close_windows", lambda pid, verify=None: self.posted.append(pid) or 1)):
+            p = mock.patch.object(winutil, name, side_effect=fn)
+            p.start()
+            self.addCleanup(p.stop)
+        self.mono = Mono()
+
+    def window(self, **win):
+        gw = game_window(self.mono, **dict({"close_with_launcher": True, "profile": self.tmp,
+                                            "launcher_process": LAUNCHER_NAME}, **win))
+        self.assertEqual(gw.launcher_name, LAUNCHER_NAME)
+        return gw
+
+    def unfound(self, gw):
+        return [x for x in gw.log.lines if "could not be told from its profile folder" in x]
+
+    def test_one_id_and_its_row_is_a_found_record(self):
+        gw = self.window()
+        self.pids, self.rows = (700,), [(700, "msedge.exe", 12.5), (701, "msedge.exe", 13.0)]
+        self.assertEqual(gw._found(), {"pid": 700, "created": 12.5, "name": "msedge.exe", "label": "Edge",
+                                       "found": True})
+        self.assertEqual(self.unfound(gw), [])
+
+    def test_each_other_outcome_is_none_with_its_line_once(self):
+        cases = [
+            ("two processes claim it", (700, 701), [(700, "msedge.exe", 1.0), (701, "msedge.exe", 2.0)], {}),
+            ("its process is not in the process list", (700,), [(701, "msedge.exe", 1.0)], {}),
+            ("its process is not in the process list", (700,), [(700, "msedge.exe", None)], {}),
+            ("the profile folder setting is refused", (700,), [(700, "msedge.exe", 1.0)], {"profile": "relative\\x"}),
+            ("it has the game's or the launcher's name", (700,), [(700, "StarCitizen.EXE", 1.0)], {}),
+            ("it has the game's or the launcher's name", (700,), [(700, LAUNCHER_NAME.upper(), 1.0)], {}),
+        ]
+        for why, pids, rows, win in cases:
+            with self.subTest(why=why, rows=rows):
+                gw = self.window(**win)
+                if "game_process" not in win:
+                    gw.game_process = "starcitizen.exe"
+                self.pids, self.rows = pids, rows
+                self.assertIsNone(gw._found())
+                self.assertIsNone(gw._found())
+                self.assertEqual(self.unfound(gw), ["window: the dashboard's browser could not be told from its profile "
+                                                    "folder (%s): only a window this service opened is closed" % why])
+
+    def test_nothing_found_is_none_with_no_line(self):
+        gw = self.window()
+        self.assertIsNone(gw._found())
+        self.assertEqual(gw.log.lines, [])
+
+    def due(self, gw):
+        gw._close_due, gw._close_why = self.mono.t, "launcher"
+
+    def test_found_and_own_both_alive_only_the_found_one_is_asked(self):
+        gw = self.window()
+        gw._own = dict(REC)
+        self.pids, self.rows = (700,), [(700, "msedge.exe", 12.5), (REC["pid"], REC["name"], REC["created"])]
+        self.due(gw)
+        gw.tick()
+        self.assertEqual(self.posted, [700])
+        self.assertIn("window: asked the dashboard window it found open (Edge, pid 700) to close: WM_CLOSE to 1 window, "
+                      "after the RSI Launcher exited", gw.log.lines)
+        self.assertEqual(gw._own, REC, "_own is not forgotten for another record")
+
+    def test_only_own_alive_it_is_asked(self):
+        gw = self.window()
+        gw._own = dict(REC)
+        self.rows = [(REC["pid"], REC["name"], REC["created"])]
+        self.due(gw)
+        gw.tick()
+        self.assertEqual(self.posted, [REC["pid"]])
+        self.assertIn("window: asked the window it opened (Edge, pid %d) to close: WM_CLOSE to 1 window, after the RSI "
+                      "Launcher exited" % REC["pid"], gw.log.lines)
+
+    def test_the_found_record_of_owns_process_is_named_as_its_own(self):
+        gw = self.window()
+        gw._own = dict(REC)
+        self.pids, self.rows = (REC["pid"],), [(REC["pid"], REC["name"], REC["created"])]
+        self.due(gw)
+        gw.tick()
+        self.assertEqual(self.posted, [REC["pid"]])
+        self.assertTrue([x for x in gw.log.lines if x.startswith("window: asked the window it opened (Edge")])
+
+    def test_the_games_close_goes_to_own_never_to_a_found_record(self):
+        """W-R6 (mutant 6): a close due for the game's exit takes `_own` alone, as before plan T452;
+        a found record of another process is never asked, with `_own` or without it."""
+        gw = self.window()
+        gw._own = dict(REC)
+        self.pids, self.rows = (700,), [(700, "msedge.exe", 12.5), (REC["pid"], REC["name"], REC["created"])]
+        gw._close_due, gw._close_why = self.mono.t, "game"
+        gw.tick()
+        self.assertEqual(self.posted, [REC["pid"]])
+        gw._own = None
+        gw._close_due, gw._close_why = self.mono.t, "game"
+        gw.tick()
+        self.assertEqual(self.posted, [REC["pid"]], "no _own: nothing, the found one never")
+
+    def test_neither_is_line_l3_and_nothing_sent(self):
+        gw = self.window()
+        self.due(gw)
+        gw.tick()
+        self.assertEqual(self.posted, [])
+        self.assertEqual(gw.log.lines[-1], "window: no dashboard window is open: nothing was closed after the RSI "
+                                           "Launcher's exit")
+
+    def test_close_refuses_the_games_the_launchers_name_and_this_process(self):
+        gw = self.window()
+        gw.game_process = "starcitizen.exe"
+        for pid, name in ((700, LAUNCHER_NAME), (701, "StarCitizen.exe"), (os.getpid(), "python.exe")):
+            with self.subTest(name=name):
+                rec = {"pid": pid, "created": 5.0, "name": name, "label": "Edge", "found": True}
+                self.rows = [(pid, name, 5.0)]
+                gw._close(rec, "launcher")
+                self.assertEqual(self.posted, [])
+                self.assertEqual(gw.log.lines[-1], "window: refused to close pid %d: it is not the dashboard's browser"
+                                 % pid)
+
+    def test_own_is_kept_when_a_found_record_is_gone_or_refused(self):
+        """W-R23 (F6): `_close()`'s two early returns forget `_own` only for its own record."""
+        gw = self.window()
+        gw._own = dict(REC)
+        gone = {"pid": 700, "created": 5.0, "name": "msedge.exe", "label": "Edge", "found": True}
+        self.rows = [(REC["pid"], REC["name"], REC["created"])]
+        gw._close(gone, "launcher")
+        self.assertEqual(gw._own, REC, "after a found record whose browser is gone")
+        self.assertIn("nothing to close", gw.log.lines[-1])
+        refused = {"pid": 701, "created": 5.0, "name": LAUNCHER_NAME, "label": "Edge", "found": True}
+        self.rows.append((701, LAUNCHER_NAME, 5.0))
+        gw._close(refused, "launcher")
+        self.assertEqual(gw._own, REC, "after a found record refused")
+        self.rows = []
+        gw._close(dict(REC), "launcher")
+        self.assertIsNone(gw._own, "its own record, gone: forgotten")
+
+
 # ---------------------------------------------------------------------------- stage L1, no processes
 
 def launcher_window(mono, own=True, opens=False, **win):
@@ -1511,8 +2626,9 @@ class LauncherExit(unittest.TestCase):
     def setUp(self):
         self.mono = Mono()
 
-    def gone(self, gw, looks=2, step=10.0):
-        """Looks that find no launcher, `step` seconds apart (process_check_seconds' default)."""
+    def gone(self, gw, looks=1, step=10.0):
+        """Looks that find no launcher, `step` seconds apart (process_check_seconds' default). Plan T452:
+        the first is the exit."""
         for _ in range(looks):
             self.mono.t += step
             gw.launcher_seen(())
@@ -1520,19 +2636,61 @@ class LauncherExit(unittest.TestCase):
     def exited_lines(self, gw):
         return [x for x in notes(gw) if x.startswith("window: the RSI Launcher has exited: ")]
 
-    def test_2_one_look_without_it_then_back_does_nothing(self):
+    def test_2_one_look_without_it_is_the_exit_and_back_arms_the_next(self):
+        """Plan T452, W-R7 (rewritten: until T452 two looks 5 s apart made the exit): the first look
+        that finds no launcher after one found it is the exit, taken once; a look that finds it again
+        arms the next."""
         asked, gw = launcher_window(self.mono)
         gw.launcher_seen((11,))
-        for _ in range(3):
-            self.gone(gw, 1)                                      # one look without it, 10 s on (a 3.4 s restart) ...
-            self.mono.t += 10
-            gw.launcher_seen((12, 13))                            # ... and it is back: the count starts again
-            gw.tick()
-        self.assertEqual((asked, gw.next_due(), self.exited_lines(gw)), ([], None, []))
-        self.assertEqual(gw.status()["launcher"], {"seen": True, "running": True, "exited": None})
-        self.gone(gw)
+        self.assertEqual(gw.status()["launcher"], {"seen": True, "running": True, "exited": None, "watched": 0})
+        self.gone(gw, 1)
+        self.assertEqual(self.exited_lines(gw), ["window: the RSI Launcher has exited: the dashboard window, if one "
+                                                 "is open, is asked to close now"])
         gw.tick()
-        self.assertEqual(asked, [(REC["pid"], "launcher")], "two looks in a row without it are its exit")
+        self.assertEqual(asked, [(REC["pid"], "launcher")], "one look without it is its exit")
+        self.gone(gw, 3)                                          # taken once
+        gw.tick()
+        self.assertEqual((len(asked), len(self.exited_lines(gw))), (1, 1))
+        gw._own = dict(REC)
+        gw.launcher_seen((12, 13))                                # seen again: armed again
+        self.gone(gw, 1)
+        gw.tick()
+        self.assertEqual((len(asked), len(self.exited_lines(gw))), (2, 2))
+
+    def test_2b_a_failed_look_counts_for_nothing(self):
+        """W-R7: a look that did not read the list is never handed on (the service's `_launcher_look`
+        skips it), so the window sees no look: the launcher stays running, armed."""
+        asked, gw = launcher_window(self.mono)
+        gw.launcher_seen((11,))
+        self.mono.t += 10
+        gw.tick()
+        self.assertEqual((asked, self.exited_lines(gw), gw.launcher_armed()), ([], [], True))
+
+    def test_2c_a_look_with_no_launcher_lets_the_wait_go(self):
+        """Review T452-W F5: a look that finds no launcher clears the wait (`EndWatch.clear`): every
+        handle it held is given up and its count of refused opens is 0 again, so the next launcher's
+        processes are watched afresh. The wait here is a real `EndWatch` on `FakeHandles`."""
+        asked, gw = launcher_window(self.mono)
+        fake, rows = FakeHandles(), {31: LAUNCHER_NAME, 32: LAUNCHER_NAME}
+        ew = window.EndWatch(lambda: None, WatchLog(), game="t452-game.exe", launcher=LAUNCHER_NAME,
+                             table=lambda: [(p, n, 1.0) for p, n in rows.items()], api=fake, mono=self.mono)
+        self.addCleanup(ew.stop)
+        gw.end_watch = ew
+        fake.refuse[32] = 5                              # access denied: counted as refused
+        gw.launcher_seen((31, 32))
+        self.assertEqual(ew.status(), {"watched": 1, "refused": 1})
+        self.assertEqual(gw.status()["launcher"]["watched"], 1)
+        held = [h for h, r in fake.handles.items() if r["kind"] == "proc" and r["pid"] == 31]
+        self.assertEqual(len(held), 1)
+        rows.clear()
+        self.mono.t += 10
+        gw.launcher_seen(())                             # no launcher: the exit, and the wait let go
+        self.assertEqual(ew.status(), {"watched": 0, "refused": 0})
+        self.assertEqual(gw.status()["launcher"]["watched"], 0)
+        self.assertTrue(fake.until(lambda: fake.handles[held[0]]["closed"]), "31's handle given up")
+        self.assertEqual(fake.closes[held[0]], 1)
+        ew.stop()
+        self.assertEqual((fake.errors, fake.open_handles()), ([], []))
 
     def test_3_never_seen_does_nothing(self):
         """A service started after the launcher closed, or one that never saw it."""
@@ -1540,7 +2698,7 @@ class LauncherExit(unittest.TestCase):
         self.gone(gw, 6)
         gw.tick()
         self.assertEqual((asked, gw.next_due(), notes(gw)), ([], None, []))
-        self.assertEqual(gw.status()["launcher"], {"seen": False, "running": False, "exited": None})
+        self.assertEqual(gw.status()["launcher"], {"seen": False, "running": False, "exited": None, "watched": 0})
 
     def test_4_gone_while_the_game_runs_closes_at_the_games_exit(self):
         for delay in (1.0, 0):                                    # 0: never after the game, but the launcher closes it
@@ -1549,16 +2707,17 @@ class LauncherExit(unittest.TestCase):
             gw.game_started()
             self.gone(gw)
             self.assertEqual(len(self.exited_lines(gw)), 1)
-            self.assertIn("the game still runs, so the window it opened (Edge, pid %d) is asked to close as soon as "
-                          "the game exits" % REC["pid"], notes(gw)[-1])
+            self.assertEqual("window: the RSI Launcher has exited: the game still runs, so the dashboard window, if one "
+                             "is open, is asked to close as soon as the game exits", notes(gw)[-1])   # line L2
             self.mono.t += 300
             gw.tick()
             self.assertEqual((asked, gw.next_due()), ([], None), "nothing while the game runs")
             gw.game_ended()
             self.assertEqual(gw.next_due(), self.mono.t, "at once, not after the delay")
+            self.assertEqual("window: the game is not running, and the RSI Launcher has exited: the dashboard window, if "
+                             "one is open, is asked to close now", notes(gw)[-1])                     # line L4
             gw.tick()
             self.assertEqual(asked, [(REC["pid"], "launcher")], delay)
-            self.assertIn("the game is not running, and the RSI Launcher has exited: the window it opened", notes(gw)[-1])
 
     def test_4b_the_game_back_first_keeps_the_window(self):
         asked, gw = launcher_window(self.mono)
@@ -1582,15 +2741,34 @@ class LauncherExit(unittest.TestCase):
         gw.game_ended()
         self.assertEqual(gw.next_due(), self.mono.t + 60.0, "the game's own delay")
 
-    def test_4d_no_window_of_its_own_while_the_game_runs_leaves_nothing_behind(self):
+    def test_4d_no_window_of_its_own_while_the_game_runs_closes_the_found_one(self):
+        """Plan T452, W-R15 and W-R23 (rewritten: until T452 an exit with no window of its own closed
+        nothing, now or later): the launcher exits in play with `_own` None (L2), then the game ends:
+        line L4 word for word, and the close goes to the window found by its profile folder."""
         asked, gw = launcher_window(self.mono, own=False)
+        found = dict(REC, pid=515151, found=True)
+        gw._found = lambda: dict(found)
         gw.launcher_seen((11,))
         gw.game_started()
         self.gone(gw)
-        self.assertIn("no window of its own open, so nothing is closed", notes(gw)[-1])
-        gw._own = dict(REC)                                       # a window that is its own later on
+        self.assertEqual("window: the RSI Launcher has exited: the game still runs, so the dashboard window, if one "
+                         "is open, is asked to close as soon as the game exits", notes(gw)[-1])
         gw.game_ended()
-        self.assertEqual(gw.next_due(), self.mono.t + 60.0, "not at once")
+        self.assertEqual(gw.next_due(), self.mono.t, "at once")
+        self.assertEqual("window: the game is not running, and the RSI Launcher has exited: the dashboard window, if "
+                         "one is open, is asked to close now", notes(gw)[-1])
+        gw.tick()
+        self.assertEqual(asked, [(515151, "launcher")])
+
+    def test_4d2_no_window_found_and_none_of_its_own_is_line_l3(self):
+        asked, gw = launcher_window(self.mono, own=False)
+        gw._found = lambda: None
+        gw.launcher_seen((11,))
+        self.gone(gw)
+        gw.tick()
+        self.assertEqual(asked, [])
+        self.assertEqual(notes(gw)[-1], "window: no dashboard window is open: nothing was closed after the RSI "
+                                        "Launcher's exit")
 
     def test_4e_the_game_back_while_an_opener_decides_drops_it(self):
         asked, gw = launcher_window(self.mono)
@@ -1623,6 +2801,9 @@ class LauncherExit(unittest.TestCase):
             opener(gw)
             if game:
                 gw.game_ended()
+            gw.tick()                                             # plan T452: the exit's close is made, and finds none
+            self.assertEqual(notes(gw)[-1], "window: no dashboard window is open: nothing was closed after the RSI "
+                                            "Launcher's exit", (game, opener.__name__))
             gw.launcher_seen((12,))
             self.assertFalse([x for x in notes(gw) if "running again" in x], (game, opener.__name__))
             self.assertEqual((asked, gw.next_due()), ([], None), (game, opener.__name__))
@@ -1671,22 +2852,28 @@ class LauncherExit(unittest.TestCase):
         gw.tick()
         self.assertEqual(asked, [(REC["pid"], "game")])
 
-    def test_3b_fast_looks_still_ride_through_a_restart(self):
-        """Review T170 F3: with process_check_seconds at 2, two looks fit inside the 3.4 s restart
-        seen on 2026-12-02; the exit also needs 5 s between the first look without the launcher and
-        the last (T191; it was 10 s since a look last found it)."""
+    def test_3b_a_restart_of_the_launcher_is_an_exit(self):
+        """Plan T452, D-1 (rewritten: until T452 the 3.4 s close and restart seen on 2026-12-02 was
+        ridden through, review T170 F3 and T191): the game not running, a look without the launcher
+        is its exit, however soon it comes back; the game running, the launcher back drops the close
+        set for the game's exit."""
         asked, gw = launcher_window(self.mono)
         gw.launcher_seen((11,))
-        self.gone(gw, 2, step=2.0)                                # two looks 2 s apart without it: a restart, not an exit
-        self.mono.t += 2.0
-        gw.launcher_seen((12,))                                   # back after the restart
-        self.gone(gw, 3, step=2.0)                                # three looks without it, the last 4 s after the first
+        self.gone(gw, 1, step=2.0)                                # the restart's first look without it
         gw.tick()
-        self.assertEqual((asked, self.exited_lines(gw)), ([], []))
-        self.gone(gw, 1, step=2.0)                                # 6 s after the first: its exit
-        self.assertEqual(len(self.exited_lines(gw)), 1)
-        gw.tick()
+        self.assertEqual(asked, [(REC["pid"], "launcher")], "closed at the restart")
+        self.mono.t += 1.4
+        gw.launcher_seen((12,))                                   # back 3.4 s later
         self.assertEqual(asked, [(REC["pid"], "launcher")])
+        asked2, gw2 = launcher_window(self.mono)
+        gw2.launcher_seen((11,))
+        gw2.game_started()
+        self.gone(gw2, 1, step=2.0)
+        gw2.launcher_seen((12,))                                  # back while the game runs: the close is dropped
+        self.assertIn("the RSI Launcher is running again: the window is no longer closed at the game's exit",
+                      notes(gw2)[-1])
+        gw2.game_ended()
+        self.assertEqual(gw2.next_due(), self.mono.t + 60.0, "the game's own delay")
 
     def test_4g_an_exit_in_the_game_then_its_end_while_an_opener_decides(self):
         """Review T170 F2 (its probe P2, mutant X1): the launcher exits while the game runs, the game
@@ -1957,6 +3144,32 @@ class LauncherInUse(unittest.TestCase):
         self.assertEqual(len(faults), 1)
         self.assertNotIn("kept open", faults[0])
 
+    def test_a_busy_check_that_raises_is_logged_once(self):
+        """T447's review, mutant M12 (plan T452 W-R16): `hold()` raising at two exits of the launcher
+        writes the fault line once, and each close goes ahead with no clause."""
+        def boom():
+            raise RuntimeError("the terminal cannot tell")
+        self.gw.hold = boom
+        for _ in range(2):
+            self.gone(looks=1)
+            self.gw.tick()
+            self.gw.launcher_seen((11,))                          # the launcher again: armed for the next exit
+        self.assertEqual(self.close.call_count, 2)
+        self.assertEqual(self.asked(), [self.FREE, self.FREE])
+        self.assertEqual(len([x for x in notes(self.gw) if "busy check failed" in x]), 1, notes(self.gw))
+
+    def test_a_found_record_gets_the_clause_too(self):
+        """Plan T452 W-R16: TL-12 holds for a found record as for an own one."""
+        self.gw._own = None
+        with mock.patch.object(winutil, "profile_browser", return_value=(700,)), \
+                mock.patch.object(winutil, "process_table", return_value=[(700, "msedge.exe", 9.0)]):
+            self.gone(looks=1)
+            self.gw.tick()
+        self.assertEqual(self.close.call_count, 1)
+        self.assertIn("window: asked the dashboard window it found open (Edge, pid 700) to close: WM_CLOSE to 1 window, "
+                      "after the RSI Launcher exited, with the terminal in use", notes(self.gw))
+        self.assertEqual(self.held(), [])
+
 
 class LauncherSettings(unittest.TestCase):
     """Stage L1's two settings, and the service's side of the look: one snapshot gives both."""
@@ -2042,6 +3255,41 @@ class LauncherSettings(unittest.TestCase):
         finally:
             svc.close()
 
+    def test_off_or_a_replay_makes_no_watch_no_thread_and_no_lookup(self):
+        """Plan T452 W-R18: with close_with_launcher off, and in a replay, no EndWatch is made, no
+        thread named scdash-launcher-end runs, and neither `open_to_wait` nor `profile_browser` is
+        called through a whole game start and exit and the launcher's exit. On, live: a watch is made."""
+        profile = tempfile.mkdtemp(prefix="scdash-t452-wr18-")
+        self.addCleanup(h.remove_tree, Path(profile))
+        for value, mode in ((False, "live"), (True, "replay"), (True, "live")):
+            with self.subTest(close_with_launcher=value, mode=mode):
+                inst = h.Instance()
+                self.addCleanup(inst.cleanup)
+                inst.write_log(h.log_bytes())
+                s = ts.settings(process_check_seconds=10.0)
+                s["window"] = dict(config.DEFAULTS["window"], close_with_launcher=value, profile=profile)
+                probe = LauncherProbe(False, (11,))
+                with mock.patch.object(winutil, "open_to_wait", side_effect=AssertionError("opened")) as opened, \
+                        mock.patch.object(winutil, "profile_browser", side_effect=AssertionError("looked up")) as looked:
+                    svc = Service(inst.data, inst.log, s, mode=mode, probe=probe, names=lib.NAMES)
+                    self.addCleanup(svc.close)
+                    if value and mode == "live":
+                        self.assertIsInstance(svc.gamewin.end_watch, window.EndWatch)
+                        continue
+                    self.assertIsNone(svc.gamewin.end_watch)
+                    svc.mono = Mono()
+                    svc.start_reading()
+                    l1_turns(svc, svc.mono.t + 30)
+                    probe.on = True                               # the game starts ...
+                    l1_turns(svc, svc.mono.t + 30)
+                    probe.on = False                              # ... and exits
+                    l1_turns(svc, svc.mono.t + 30)
+                    probe.launcher = ()                           # the launcher exits
+                    l1_turns(svc, svc.mono.t + 30)
+                    self.assertEqual((opened.call_count, looked.call_count), (0, 0))
+                    self.assertNotIn("scdash-launcher-end", [t.name for t in threading.enumerate()])
+                    self.assertFalse((svc.gamewin.status()["launcher"] or {}).get("watched"))
+
     def test_10c_off_the_service_never_looks(self):
         inst = h.Instance()
         self.addCleanup(inst.cleanup)
@@ -2087,11 +3335,13 @@ def l1_turns(svc, until, stop=None):
 
 
 class LauncherTiming(unittest.TestCase):
-    """T191 (the user, 7:10 PM on 2026-12-02, after the first real quit: "cut that timeout down in
-    half"): through the service, its turns run on a simulated clock at the times its own
-    `_next_wait()` gives, the RSI Launcher's exit is taken 5 to 10 s after its last process ended,
-    at any process_check_seconds, and an absence shorter than 5 s (a close and restart: 3.4 s was
-    seen) is ridden through wherever it falls between the looks. The launcher's processes are
+    """T191, rewritten for plan T452 (W-R7, W-R14): through the service, its turns run on a simulated
+    clock at the times its own `_next_wait()` gives, with the wait on the launcher's processes off
+    (`end_watch` None: the probe's ids are made up), the RSI Launcher's exit is taken by the looks
+    alone: the first look that finds none after one that found it, at most 5 s after its last process
+    ended, at any process_check_seconds. A close and restart is an exit when a look falls in the
+    absence (the 5 s ride-through is gone, plan D-1). Until T452 the exit was taken 5 to 10 s after the
+    end (two looks) and an absence under 5 s was ridden through. The launcher's processes are
     LauncherProbe's to give; the game is not running. The service owns a window (REC; its close is
     recorded, nothing reaches Windows), and what is timed is that window's close."""
 
@@ -2108,6 +3358,7 @@ class LauncherTiming(unittest.TestCase):
         svc = Service(inst.data, inst.log, s, probe=probe, names=lib.NAMES)
         self.addCleanup(svc.close)
         svc.gamewin.launcher_windows = lambda pids: 1
+        svc.gamewin.end_watch = None                              # plan T452: the made-up ids reach no real opener
         svc.mono = Mono()
         exits = []                                                # (mono) each close of its window, after the launcher's exit
         svc.gamewin._close = lambda rec, why="game", in_use=False: (exits.append(svc.mono.t) if why == "launcher"
@@ -2120,6 +3371,49 @@ class LauncherTiming(unittest.TestCase):
                         "a look that found it")
         return svc, probe, exits
 
+    def test_a_look_alone_that_finds_none_makes_the_whole_check_the_game_first(self):
+        """Review T452-W F4 (W-R12's second half): the launcher armed, the game running; between two
+        game checks a look for the launcher alone is due, and by then both the launcher and the game
+        have ended. That look is not handed on: the same turn makes the whole check, which sees the
+        game's end first, so the window never says "the game still runs" and is asked to close in
+        that turn, for the launcher."""
+        inst = h.Instance()
+        self.addCleanup(inst.cleanup)
+        inst.write_log(h.log_bytes())
+        s = ts.settings(process_check_seconds=10.0)
+        s["window"] = dict(config.DEFAULTS["window"], close_with_launcher=True)
+        probe = LauncherProbe(True, (11,))
+        svc = Service(inst.data, inst.log, s, probe=probe, names=lib.NAMES)
+        self.addCleanup(svc.close)
+        gw = svc.gamewin
+        gw.launcher_windows = lambda pids: 1
+        gw.end_watch = None                                       # the made-up ids reach no real opener
+        svc.mono = Mono()
+        asked, said = [], []
+        gw._close = lambda rec, why="game", in_use=False: asked.append((svc.mono.t, why))
+        note = gw._note
+        gw._note = lambda text, *a, **k: (said.append(text), note(text, *a, **k))
+        svc.start_reading()
+        gw._own = dict(REC)
+        l1_turns(svc, svc.mono.t + 30)
+        self.assertTrue(svc.game_running and gw.launcher_armed(), gw.status())
+        n = probe.looks
+        self.assertTrue(l1_turns(svc, svc.mono.t + 30, lambda: probe.looks > n), "a game check")
+        due = svc._launcher_due()
+        self.assertTrue(due is not None and svc.mono.t < due < svc._next_probe, "a look alone falls before the next check")
+        check_at = svc._next_probe                                # the next game check by the clock
+        l1_turns(svc, round(due - 0.001, 6))                      # the turns before it (the log's polls)
+        looks, alone = probe.looks, probe.alone
+        probe.launcher, probe.on = (), False                      # both end before that look
+        self.assertTrue(l1_turns(svc, due + 1.0, lambda: probe.alone > alone), "the look alone is made")
+        at = svc.mono.t                                           # the first turn at or after it is due
+        self.assertTrue(due <= at < check_at, (due, at, check_at))
+        self.assertEqual((probe.alone, probe.looks), (alone + 1, looks + 1), "the look alone, then the whole check")
+        self.assertFalse(svc.game_running)
+        self.assertEqual(asked, [(at, "launcher")], "the close asked in that turn")
+        self.assertFalse([x for x in said if "the game still runs" in x], said)
+        self.assertEqual(gw.status()["launcher"]["exited"] is not None, True)
+
     def ends_at(self, svc, probe, at):
         """The launcher's last process ends at `at` (the turns before it run)."""
         l1_turns(svc, at)
@@ -2129,7 +3423,7 @@ class LauncherTiming(unittest.TestCase):
         self.assertTrue(l1_turns(svc, since + 60, lambda: exits), "its exit was taken within a minute")
         return round(exits[0] - since, 6)
 
-    def test_the_exit_is_taken_5_to_10_s_after_its_last_process_ended(self):
+    def test_the_exit_is_taken_within_5_s_after_its_last_process_ended(self):
         for check in self.CHECKS:
             for phase in self.PHASES:
                 with self.subTest(check=check, phase=phase):
@@ -2137,10 +3431,12 @@ class LauncherTiming(unittest.TestCase):
                     gone_at = svc.mono.t + phase
                     self.ends_at(svc, probe, gone_at)
                     took = self.took(svc, exits, gone_at)
-                    self.assertTrue(5.0 <= took <= 10.0, "%g s after it ended" % took)
+                    self.assertTrue(0.0 < took <= 5.0, "%g s after it ended" % took)
                     self.assertEqual(len(exits), 1)
+                    l1_turns(svc, svc.mono.t + 30)
+                    self.assertEqual(len(exits), 1, "taken once")
 
-    def test_an_absence_under_5_s_is_ridden_through_and_the_next_exit_still_taken_in_time(self):
+    def test_a_close_and_restart_is_an_exit_when_a_look_falls_in_it_and_the_next_exit_is_taken_in_time(self):
         for check in self.CHECKS:
             for phase in self.PHASES:
                 for gap in (3.4, 4.0, 4.9):
@@ -2149,14 +3445,18 @@ class LauncherTiming(unittest.TestCase):
                         gone_at = svc.mono.t + phase
                         self.ends_at(svc, probe, gone_at)
                         l1_turns(svc, gone_at + gap)
+                        if exits:
+                            self.assertTrue(gone_at < exits[0] <= gone_at + gap, "taken at a look inside the absence")
                         probe.launcher = (12,)                    # the launcher back: a close and restart
                         l1_turns(svc, svc.mono.t + 60)
-                        self.assertEqual(exits, [], "ridden through")
-                        self.assertTrue(svc.gamewin.status()["launcher"]["running"])
+                        self.assertLessEqual(len(exits), 1, "one exit for one absence")
+                        self.assertTrue(svc.gamewin.status()["launcher"]["running"], "armed again")
+                        before = len(exits)
                         gone_at = svc.mono.t + phase
                         self.ends_at(svc, probe, gone_at)         # then it really exits
-                        took = self.took(svc, exits, gone_at)
-                        self.assertTrue(5.0 <= took <= 10.0, "%g s after it ended" % took)
+                        self.assertTrue(l1_turns(svc, gone_at + 60, lambda: len(exits) > before))
+                        took = round(exits[-1] - gone_at, 6)
+                        self.assertTrue(0.0 < took <= 5.0, "%g s after it ended" % took)
 
     def test_the_game_check_keeps_its_cadence_and_looks_alone_come_only_while_it_is_armed(self):
         svc, probe, exits = self.make(10.0)
@@ -2187,6 +3487,8 @@ class LauncherTiming(unittest.TestCase):
                 probe = LauncherProbe(False, () if value and mode == "live" else (11,))
                 svc = Service(inst.data, inst.log, s, mode=mode, probe=probe, names=lib.NAMES)
                 self.addCleanup(svc.close)
+                if svc.gamewin is not None:
+                    svc.gamewin.end_watch = None                  # plan T452: the made-up ids reach no real opener
                 svc.mono = Mono()
                 svc.start_reading()
                 l1_turns(svc, svc.mono.t + 60)

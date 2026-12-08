@@ -528,9 +528,10 @@ def items():
         "26": (B(tel=NAV_TEL).tel(1000, speed_limiter=True, esp=False)
                .page(1100, band=dict(BASE_BAND, dash=True), master="NAV").tel(6000, speed_limiter=False, esp=True),
                {"log": [{"t": T0 + 6500, "kind": "quantum_arrived", "vehicle_class": "MISC_Test"}]}, "agreed"),
-        # T278 (fault B): the marks as window.py writes them, L1 taking the exit 5 to 10 s after the launcher
-        "27": (B().add(500, "svc", what="launcher post").add(7500, "svc", what="launcher gone")
-               .add(7500, "svc", what="window close asked", why="launcher").add(7900, "svc", what="window closed"),
+        # T452 (PLAN §7): the marks as window.py writes them since T452, the launcher gone mark the launcher's
+        # end itself (seen by the wait on its process), the close asked in the same turn
+        "27": (B().add(500, "svc", what="launcher post").add(3000, "svc", what="launcher gone", waited=True)
+               .add(3000, "svc", what="window close asked", why="launcher").add(3400, "svc", what="window closed"),
                {"log": [{"t": T0 + 100, "kind": "quit"}]}, "agreed"),
         "28": (B(), {}, "seen"),
         "U1": (B(tel={"in_vehicle": False}).tel(1000, in_vehicle=True, vehicle_class="ORIG_M80", vtol="DEPLOYED"), {}, "consistent"),
@@ -544,7 +545,9 @@ def items():
         "U9": (B().press("MTQ", 1, PRESS, hold=80), {}, "seen"),
         "U10": (B(tel={"vehicle_class": "RSI_Perseus"}).press("MTQ", 53, PRESS), {}, "seen"),
         "U11": (B().add(500, "svc", what="service started", fg="game").add(900, "svc", what="actions", took_ms=800), {}, "agreed"),
-        "U12": (B().add(500, "svc", what="window close held").add(4000, "svc", what="window closed"), {}, "agreed"),
+        # T452 (PLAN §7): since TL-12 the launcher's close is asked with the terminal in use, and the window closes
+        "U12": (B().add(500, "svc", what="window close asked", why="launcher", windows=1, own=True, in_use=True)
+                .add(900, "svc", what="window closed"), {}, "agreed"),
         "U13": (B(), {"log": [{"t": T0 + 600, "kind": "contract_accepted"}]}, "seen"),
         "M1": (B().press("MTQ", 19, PRESS).page(PRESS + 100, op="SCN", mode="SCM/SCN"), {}, "agreed"),
         "M2": (B().press("AB6", 4, PRESS).add(PRESS + 50, "rule", seq=1, take="in", op=["SCN", "?"], master="SCM"), {}, "seen"),
@@ -1365,7 +1368,9 @@ class FirstUseFaults(Case):
         path, how = recordread.log_for(rec, live)
         self.assertEqual((path.name, how), ("Game.log", "by time"))
 
-    # -- B: item 27 reads the marks as window.py writes them
+    # -- B: item 27 read T278's marks, the launcher gone mark the exit taken 5 to 10 s after the launcher's end.
+    # Since T452 (PLAN §7, C-R4) such a recording (no `waited` key on the mark) reads `seen`, whole: none of
+    # T278's verdicts, which rested on that old 5 s, is given any more. The shapes are T278's own cases.
     def quit_marks(self, gone, asked, held=None):
         b = Build().add(500, "svc", what="launcher post").add(gone, "svc", what="launcher gone")
         if held is not None:
@@ -1373,26 +1378,20 @@ class FirstUseFaults(Case):
         b.add(asked, "svc", what="window close asked", why="launcher").add(asked + 400, "svc", what="window closed")
         return recordcheck.c27(self.ctx(b, log=[{"t": T0 + 100, "kind": "quit"}]))
 
-    def test_b_launcher_gone_and_the_ask_in_one_turn(self):
-        r = self.quit_marks(9500, 9500)                 # as seen on 2026-12-04: 9.0 s, then 0.0 s
-        self.assertEqual((r["verdict"], r["parts"]), ("seen", {"launcher": "seen", "window": "agreed"}))
-        self.assertTrue(any("at most 4.0 s after the post" in e for e in r["evidence"]), r)
-        r = self.quit_marks(7500, 7500)
-        self.assertEqual((r["verdict"], r["parts"]), ("agreed", {"launcher": "agreed", "window": "agreed"}))
+    def test_b_a_recording_from_before_t452_is_seen_whole(self):
+        for gone, asked, held in ((9500, 9500, None), (7500, 7500, None), (7500, 13500, None), (7500, 13500, 8000),
+                                  (7500, 9000, None), (9500, 12500, None), (2500, 9500, None), (3000, 3000, None)):
+            with self.subTest(gone=gone, asked=asked, held=held):
+                r = self.quit_marks(gone, asked, held)
+                self.assertEqual((r["verdict"], r["parts"]), ("seen", None), r)
+                self.assertIn("recorded before T452: its launcher gone mark is the exit taken 5 to 10 s after the "
+                              "launcher's end", r["evidence"])
 
-    def test_b_a_late_ask_differs_unless_a_busy_terminal_held_it(self):
-        self.assertEqual(self.quit_marks(7500, 13500)["parts"]["window"], "differed")
-        self.assertEqual(self.quit_marks(7500, 13500, held=8000)["parts"]["window"], "seen")
-        self.assertEqual(self.quit_marks(7500, 9000)["parts"]["window"], "agreed")   # 6.5 to 8.5 s after the launcher
-        self.assertEqual(self.quit_marks(9500, 12500)["parts"]["window"], "seen")    # 8 to 12 s: past 10 s not known
-
-    def test_b_marks_that_do_not_fit_window_py_say_so(self):
-        r = self.quit_marks(2500, 9500)                 # gone 2 s after the post: L1 cannot take an exit so soon
-        self.assertEqual((r["verdict"], r["parts"]), ("seen", None))
-
-    def test_b_the_floor_is_window_py_s(self):
+    def test_b_the_look_is_window_py_s(self):
         from scdash import window
-        self.assertEqual(recordcheck.GONE_AFTER_MS, int(window.GameWindow.LAUNCHER_GONE_SECONDS * 1000))
+        self.assertEqual(recordcheck.LAUNCHER_LOOK_MS, int(window.GameWindow.LAUNCHER_LOOK_SECONDS * 1000))
+        self.assertFalse(hasattr(recordcheck, "GONE_AFTER_MS"))
+        self.assertFalse(hasattr(recordcheck, "WINDOW_MAX_MS"))
 
     # -- C: open, not cut short
     def test_c_an_open_recording_is_open(self):
@@ -1621,7 +1620,7 @@ class ReviewFixes(Case):
 
     # -- item 27
     def test_b5_a_close_the_game_s_rule_asked_is_not_the_launcher_s(self):
-        b = Build().add(500, "svc", what="launcher post").add(7500, "svc", what="launcher gone") \
+        b = Build().add(500, "svc", what="launcher post").add(7500, "svc", what="launcher gone", waited=True) \
                    .add(7500, "svc", what="window close asked", why="game") \
                    .add(13500, "svc", what="window close asked", why="launcher").add(13900, "svc", what="window closed")
         r = recordcheck.c27(self.ctx(b, log=[{"t": T0 + 100, "kind": "quit"}]))
@@ -1747,3 +1746,224 @@ class JumpRule(Case):
         self.assertEqual(len(r["evidence"]), 2, r)
         self.assertIn("a jump (no quantum arrival in the log)", r["evidence"][0])
         self.assertIn("no jump by the jump rule in the readings around it", r["evidence"][1])
+
+
+# ---------------------------------------------------------------------------- the quit's checks after TL-12 (T452)
+
+QUIT = [{"t": T0 + 100, "kind": "quit"}]
+HELD_WORDS = "a busy terminal held the launcher's close"
+BEFORE_T452 = "recorded before T452: its launcher gone mark is the exit taken 5 to 10 s after the launcher's end"
+
+
+class QuitAfterTL12(Case):
+    """T452 PLAN §7 (queue T450): items U12 and 27 after TL-12 (the window closes with the launcher, the terminal
+    in use or not) and after stage W (the `launcher gone` mark is the launcher's end itself, with `waited`;
+    `window close asked` carries `own` and `in_use`). Times are invented, in ms on the recording's clock. The
+    new tests here fail against the code before T452 (its `u12` waits for a held mark, its `c27` takes the
+    gone mark 5 s after the launcher's end and has a held branch of `seen`)."""
+
+    # -- item U12
+    def u12(self, b):
+        return recordcheck.u12(self.ctx(b))
+
+    def test_u12_a_hold_within_a_second_of_the_launcher_gone_mark_differs(self):
+        for after in (0, 500, 1000):
+            with self.subTest(after=after):
+                b = Build().add(1000, "svc", what="launcher gone", waited=True) \
+                           .add(1000 + after, "svc", what="window close held")
+                r = self.u12(b)
+                self.assertEqual(r["verdict"], "differed", r)
+                self.assertIn("close held %d ms after the launcher was seen gone: the launcher's close was held" % after,
+                              r["evidence"][0])
+
+    def test_u12_a_hold_that_is_not_the_launcher_s_does_not_differ(self):
+        cases = {
+            "1,001 ms after": Build().add(1000, "svc", what="launcher gone", waited=True)
+                                     .add(2001, "svc", what="window close held"),
+            # F5: the launcher closed by hand in play, then the game's own close held by a busy terminal (TL-9)
+            "five minutes after": Build().add(1000, "svc", what="launcher gone", waited=False)
+                                         .add(301_000, "svc", what="window close held"),
+            "a launcher ask between": Build().add(1000, "svc", what="launcher gone", waited=True)
+                                             .add(1200, "svc", what="window close asked", why="launcher", in_use=False)
+                                             .add(1500, "svc", what="window close held"),
+            "before the gone mark": Build().add(900, "svc", what="window close held")
+                                           .add(1000, "svc", what="launcher gone", waited=True),
+        }
+        for name, b in cases.items():
+            with self.subTest(name):
+                self.assertIs(self.u12(b), recordcheck.NOT_YET)
+
+    def test_u12_a_game_ask_between_does_not_hide_the_hold(self):
+        b = Build().add(1000, "svc", what="launcher gone").add(1200, "svc", what="window close asked", why="game",
+                                                               in_use=False).add(1500, "svc", what="window close held")
+        self.assertEqual(self.u12(b)["verdict"], "differed")
+
+    def test_u12_not_yet(self):
+        cases = {
+            "no mark": Build(),
+            "a launcher ask with in_use false": Build().add(500, "svc", what="window close asked", why="launcher",
+                                                            in_use=False).add(900, "svc", what="window closed"),
+            "a launcher ask with no in_use": Build().add(500, "svc", what="window close asked", why="launcher")
+                                                   .add(900, "svc", what="window closed"),
+            "a launcher ask with in_use 1, not a bool": Build().add(500, "svc", what="window close asked",
+                                                                    why="launcher", in_use=1)
+                                                              .add(900, "svc", what="window closed"),
+            "a game ask with in_use true": Build().add(500, "svc", what="window close asked", why="game", in_use=True)
+                                                 .add(900, "svc", what="window closed"),
+        }
+        for name, b in cases.items():
+            with self.subTest(name):
+                self.assertIs(self.u12(b), recordcheck.NOT_YET)
+
+    def test_u12_agreed_and_seen(self):
+        ask = dict(what="window close asked", why="launcher", windows=1, own=False, in_use=True)
+        r = self.u12(Build().add(1000, "svc", what="launcher gone", waited=True).add(1000, "svc", **ask)
+                     .add(1800, "svc", what="window closed"))
+        self.assertEqual(r["verdict"], "agreed", r)
+        self.assertIn("close asked with the terminal in use; closed at", r["evidence"][0])
+        r = self.u12(Build().add(1000, "svc", what="launcher gone", waited=True).add(1000, "svc", **ask))
+        self.assertEqual(r["verdict"], "seen", r)
+        self.assertIn("close asked with the terminal in use; no closed mark", r["evidence"][0])
+
+    def test_u12_the_closed_mark_must_follow_the_ask(self):
+        # the review of stage C (its mutant M14, every closed mark accepted): a window closed before the in-use
+        # launcher ask, and none after it, is not that ask's close
+        ask = dict(what="window close asked", why="launcher", windows=1, own=False, in_use=True)
+        r = self.u12(Build().add(500, "svc", what="window closed").add(1000, "svc", what="launcher gone", waited=True)
+                     .add(1000, "svc", **ask))
+        self.assertEqual(r["verdict"], "seen", r)
+        self.assertIn("close asked with the terminal in use; no closed mark", r["evidence"][0])
+
+    def test_u12_a_held_launcher_close_then_a_good_one_differs(self):
+        b = Build().add(1000, "svc", what="launcher gone").add(1000, "svc", what="window close held") \
+                   .add(60_000, "svc", what="launcher gone", waited=True) \
+                   .add(60_000, "svc", what="window close asked", why="launcher", in_use=True) \
+                   .add(60_500, "svc", what="window closed")
+        self.assertEqual(self.u12(b)["verdict"], "differed")
+
+    # -- item 27
+    def c27(self, g, a, waited="absent", held=None, closed=True):
+        """P at 500, G at P + g, A (the launcher's ask) at G + a, D 400 ms after A; `held` a hold at G + held."""
+        gone = {} if waited == "absent" else {"waited": waited}
+        b = Build().add(500, "svc", what="launcher post").add(500 + g, "svc", what="launcher gone", **gone)
+        if held is not None:
+            b.add(500 + g + held, "svc", what="window close held")
+        b.add(500 + g + a, "svc", what="window close asked", why="launcher", windows=1, own=True, in_use=False)
+        if closed:
+            b.add(500 + g + a + 400, "svc", what="window closed")
+        return recordcheck.c27(self.ctx(b, log=QUIT))
+
+    def test_27_the_table(self):
+        for waited in (True, False, "absent"):
+            for g in (2900, 3000, 3100, 9000):
+                for a in (-1, 0, 1000, 1001):
+                    with self.subTest(waited=waited, g=g, a=a):
+                        r = self.c27(g, a, waited)
+                        if waited == "absent":
+                            self.assertEqual((r["verdict"], r["parts"]), ("seen", None), r)
+                            self.assertIn(BEFORE_T452, r["evidence"])
+                            continue
+                        launcher = "agreed" if g <= 3000 else "seen"            # never differed (F5)
+                        window = {-1: "seen", 1001: "differed"}.get(a, "agreed" if waited else "seen")
+                        self.assertEqual(r["parts"], {"launcher": launcher, "window": window}, r)
+                        want = "differed" if "differed" in (launcher, window) else \
+                            "seen" if "seen" in (launcher, window) else "agreed"
+                        self.assertEqual(r["verdict"], want, r)
+                        text = " | ".join(r["evidence"])
+                        if g > 3000 and waited:
+                            self.assertIn("the launcher took %.3f s to close after the post" % (g / 1000), text)
+                        if g > 3000 and not waited:
+                            self.assertIn("seen by a look, up to 5 s after its end", text)
+                        if a == -1:
+                            self.assertIn("the marks out of order", text)
+                        if a == 1001:
+                            self.assertIn("the window close was asked 1.001 s after the launcher was seen gone", text)
+                        if a in (0, 1000) and not waited:
+                            self.assertIn("the launcher's end was seen by a look, up to 5 s late", text)
+                        self.assertNotIn(BEFORE_T452, text)
+
+    def test_27_the_launcher_part_is_never_differed(self):
+        for waited in (True, False):
+            for g in (3001, 5000, 20_000, 120_000):
+                with self.subTest(waited=waited, g=g):
+                    self.assertEqual(self.c27(g, 0, waited)["parts"]["launcher"], "seen")
+
+    def test_27_the_words_never_round_across_a_limit(self):
+        # the review of stage C: 3,001 ms past the 3 s limit read "took 3.0 s ... over 3 s", 1,001 ms "asked 1.0 s"
+        for waited, words in ((True, "the launcher took 3.001 s to close after the post, over 3 s"),
+                              (False, "the launcher was gone 3.001 s after the post, seen by a look")):
+            with self.subTest(waited=waited):
+                text = " | ".join(self.c27(3001, 1001, waited)["evidence"])
+                self.assertIn(words, text)
+                self.assertIn("launcher gone 3.001 s after it", text)
+                self.assertIn("the window close was asked 1.001 s after the launcher was seen gone", text)
+
+    def test_27_waited_is_read_as_a_bool_by_key(self):
+        for value in (1, "true", None):
+            with self.subTest(waited=value):
+                r = self.c27(2000, 0, value)
+                self.assertEqual(r["parts"], {"launcher": "agreed", "window": "seen"}, r)
+
+    def test_27_a_hold_on_the_launcher_s_close(self):
+        for held, a in ((0, 800), (500, 800), (800, 800), (1000, 2000)):
+            with self.subTest(held=held, a=a):
+                r = self.c27(2000, a, True, held=held)
+                self.assertEqual((r["verdict"], r["parts"]["window"]), ("differed", "differed"), r)
+                self.assertIn(HELD_WORDS, " | ".join(r["evidence"]))
+
+    def test_27_a_hold_that_is_not_the_launcher_s_is_judged_by_a_alone(self):
+        r = self.c27(2000, 2000, True, held=1001)            # between G and A, later than 1 s after G
+        self.assertEqual(r["parts"]["window"], "differed", r)
+        text = " | ".join(r["evidence"])
+        self.assertNotIn(HELD_WORDS, text)
+        self.assertIn("the window close was asked 2.000 s after the launcher was seen gone", text)
+        for held in (900, -10):                              # after A; before G
+            with self.subTest(held=held):
+                r = self.c27(2000, 800, True, held=held)
+                self.assertEqual(r["parts"], {"launcher": "agreed", "window": "agreed"}, r)
+
+    def test_27_each_missing_mark(self):
+        self.assertIs(recordcheck.c27(self.ctx(Build())), recordcheck.NOT_YET)     # no quit
+        cases = {
+            "post no, launcher gone no, close asked no": Build(),
+            "post yes, launcher gone no, close asked no": Build().add(500, "svc", what="launcher post")
+                                                                .add(900, "svc", what="window close asked", why="launcher"),
+            "post yes, launcher gone yes, close asked no": Build().add(500, "svc", what="launcher post")
+                                                                 .add(900, "svc", what="launcher gone", waited=True)
+                                                                 .add(900, "svc", what="window close asked", why="game"),
+        }
+        for words, b in cases.items():
+            with self.subTest(words):
+                r = recordcheck.c27(self.ctx(b, log=QUIT))
+                self.assertEqual((r["verdict"], r["parts"]), ("seen", None), r)
+                self.assertIn(words, r["evidence"][0])
+        r = self.c27(2000, 0, True, closed=False)                # no closed mark: said, not judged
+        self.assertEqual(r["verdict"], "agreed", r)
+        self.assertIn("no closed mark", r["evidence"][0])
+
+    def test_27_the_sample_recording_as_it_is(self):
+        # the sample holds a quit and no launcher mark at all: `seen` for the missing marks, as before T452
+        doc = json.loads(run_cmd(copy_sample(self), checks=True, json_=True))
+        r = [c for c in doc["checks"] if c["id"] == "27"][0]
+        self.assertEqual(r["verdict"], "seen", r)
+        self.assertIn("post no, launcher gone no, close asked no", " | ".join(r["evidence"]))
+
+    def test_c_r6_the_launcher_closed_in_play_then_the_game_s_close_held(self):
+        # a recording of the new build: the launcher closed by hand in play (G, line L2), no launcher ask, the
+        # game's own close held by a busy terminal five minutes later: differed on neither item
+        b = Build().add(1000, "svc", what="launcher gone", waited=True) \
+                   .add(300_000, "svc", what="window close held")
+        ctx = self.ctx(b, log=[{"t": T0 + 299_000, "kind": "quit"}])
+        self.assertIs(recordcheck.u12(ctx), recordcheck.NOT_YET)
+        self.assertEqual(recordcheck.c27(ctx)["verdict"], "seen")
+        b.add(299_500, "svc", what="launcher post")              # and with a post before the held mark
+        ctx = self.ctx(b, log=[{"t": T0 + 299_000, "kind": "quit"}])
+        self.assertIs(recordcheck.u12(ctx), recordcheck.NOT_YET)
+        self.assertEqual(recordcheck.c27(ctx)["verdict"], "seen")
+
+    def test_the_54_stay_54(self):
+        ids = [c["id"] for c in recordcheck.CHECKS]
+        self.assertEqual(len(ids), 54)
+        self.assertEqual({c["id"]: c["bucket"] for c in recordcheck.CHECKS}, BUCKETS)
+        titles = {c["id"]: c["label"] for c in recordcheck.CHECKS}
+        self.assertEqual((titles["27"], titles["U12"]), ("Quit: launcher and window close", "Quit while the panel works"))

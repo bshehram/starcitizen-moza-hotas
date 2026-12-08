@@ -83,7 +83,43 @@ class HelperBrowser(unittest.TestCase):
         self.assertEqual(after["bad"], before["bad"], "a failed sign-in was counted while the browser ran")
 
 
-class AnswerCheck(unittest.TestCase):
+def _singletons(pid):
+    """Diagnostics for ProfileSingleton: the message-only windows of class Chrome_MessageWindow that
+    process `pid` owns, as (class, title) with every title only said to be empty or not (a title is a
+    path; it is never printed)."""
+    from scdash import winutil
+    u = winutil._user32
+    out, after = [], None
+    for _ in range(64):
+        hwnd = u.FindWindowExW(winutil._HWND_MESSAGE, after, winutil.PROFILE_CLASS, None)
+        if not hwnd:
+            break
+        after = hwnd
+        if winutil._window_pid(hwnd) == pid:
+            n = u.GetWindowTextLengthW(hwnd)
+            out.append((winutil.PROFILE_CLASS, "a title of %d characters" % n if n else "no title"))
+    return out
+
+
+@unittest.skipUnless(T.find_edge() and sys.platform == "win32", "needs Edge on Windows (set SCDASH_EDGE)")
+@browser_gate.real_browser
+class ProfileSingleton(unittest.TestCase):
+    """Plan T452 W-R19: a real test browser started through the harness (`tools/headless.py`) owns
+    Chromium's process singleton, a message-only window of class Chrome_MessageWindow whose title is
+    its profile folder as given to it, so `winutil.profile_browser(<its profile>)` gives its browser
+    process's id: the rule the RSI Launcher's close finds the dashboard's browser by (DECISIONS TL-13).
+    A temporary profile folder (the harness's own); nothing is sent to the browser's windows."""
+
+    def test_profile_browser_finds_the_test_browser_by_its_profile_folder(self):
+        from scdash import winutil
+        edge = T.Edge(T.find_edge())
+        try:
+            found = winutil.profile_browser(edge.prof)
+            pid = edge.proc.pid
+            seen = _singletons(pid) if found != (pid,) else []
+        finally:
+            edge.close()
+        self.assertEqual(found, (pid,), "the browser's own singleton windows: %r" % (seen,))
     NOW = 1796471643.0                                     # 2026-12-06, an invented "now"
 
     def check(self, pm, raw=None):

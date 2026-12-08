@@ -40,7 +40,7 @@ month first. "Q1" or "F5" is a question or finding number of the design or revie
 8. [The rig reference](#8-the-rig-reference): RG-1 to RG-8
 9. [The game's actions list](#9-the-games-actions-list): AC-1 to AC-6
 10. [Telemetry](#10-telemetry): TM-1 to TM-19
-11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-12
+11. [The Claude terminal](#11-the-claude-terminal): TL-1 to TL-13
 12. [Tests and the build process](#12-tests-and-the-build-process): BP-1 to BP-14
 13. [Standing by default, not yet put to the user](#13-standing-by-default-not-yet-put-to-the-user): none open since Dec 2 (OP-1 to OP-5 answered, each in its group)
 14. [Link targets](#link-targets)
@@ -118,7 +118,11 @@ normal priority; only new bytes read, in pieces of at most 1 MB. *Why:* the user
 much as possible". *Who:* Claude's design. *Source:* BUILD-HISTORY [§6][p6], [§9][p9].
 
 **SV-6. Read-only toward the game.** No game file is written, moved or locked; no handle is opened to
-the game's process; `Game.log` is opened with full sharing and closed on every poll, and its first
+the game's process (the one handle the service opens to another program is a wait on the RSI
+Launcher's processes, TL-13: `SYNCHRONIZE` and nothing else, so it reads and changes nothing; it is
+never kept to the game's process, and can be opened to it only when a launcher process's id goes to
+the game in the few milliseconds between a look and the open, that handle then closed after the one
+snapshot that follows); `Game.log` is opened with full sharing and closed on every poll, and its first
 line is compared each time. *Why:* the game empties the log in place at each launch, and the
 publisher's anti-cheat notices are aimed at programs that change game files. Proved across real
 launches on Nov 27. *Who:* Claude's design. *Source:* BUILD-HISTORY [§8][p8].
@@ -147,7 +151,9 @@ not raise old alerts or let an old notice clear a newer timer. *Who:* Claude's d
 "idempotent"; the event-time rules from the review of Nov 27. *Source:* BUILD-HISTORY [§7][p7].
 
 **SV-11. It ends no process it did not start.** It never signals or ends another program, and closes
-only a window it opened itself. The actions list's child ends itself at its own time limit. *Why:* a
+only a window it opened itself, or, at the RSI Launcher's exit, the dashboard's own window found by its
+profile folder, whoever opened it (TL-13; a close is the `WM_CLOSE` request Alt+F4 makes, never an
+end). The actions list's child ends itself at its own time limit. *Why:* a
 test can then check the rule bluntly. *Who:* Claude's design; the child's own limit is review T018's
 decision, which ACTIONS.md records as not yet seen by the lead. *Source:* BUILD-HISTORY [§8][p8];
 [ACTIONS.md §13][act13].
@@ -818,7 +824,8 @@ user does not want to change it; not to be asked again. *Who:* the user, Nov 30,
 **WN-5. The window follows the game.** It opens when the game starts, and a window the service
 opened closes a few minutes after the game exits. It opens by itself only on a side display,
 `window.with_game` = "side"; the code's own default is "off", since tests start stand-in games. A
-busy terminal holds it open (TL-9), but not once the RSI Launcher has exited (TL-12). *Who:* opening and closing with the game, Claude's defaults
+busy terminal holds it open (TL-9), but not once the RSI Launcher has exited (TL-12). The launcher's
+exit closes it whoever opened it (TL-13). *Who:* opening and closing with the game, Claude's defaults
 (they stood); "side", the user, Nov 28, about 2:15 PM (the recommendation); the code's default and
 the hold, Claude's design. *Turned down:* always, the main screen too; never by itself. *Source:*
 BUILD-HISTORY [§15][p15], [§6][p6].
@@ -1241,6 +1248,30 @@ that finding; that the game's own close keeps the hold is the lead's reading of 
 L1's rule was already theirs (Dec 2: "SC Dashboard should exit when RSI Launcher exits only at
 that time"). *Source:* [`CLAUDE.md`][claude], "Closing with the RSI Launcher";
 [`design/modes/MODES.md`][modesd] §3.
+
+**TL-13. The window closes with the RSI Launcher whoever opened it, and at once** (T452). When the RSI
+Launcher exits, the dashboard's window is asked to close whether this run of the service opened it, an
+earlier run did, or the shortcut or `open` did. It is recognized by the profile folder its browser runs
+from (Chromium's own marker for `window.profile`), never by a title or a command line, so no other Edge
+window can be taken for it; a dashboard tab in the user's own browser is left alone. The exit is the
+first look that finds no launcher process, and a wait on the launcher's processes (a handle that can
+only wait) makes that look happen as the last one ends: the close is asked within a second, where it
+was 5 to 10 s. **This entry supersedes MODES.md's Decided Q3 of Dec 2** ("Which window the launcher
+closes: Only the window the service opened", the user), for the launcher's close. **Also replaced:**
+the two looks 5 s apart that rode through a restart of the launcher (T170, T191): a launcher that
+closes and comes back now closes the window; and "no handle to any process", for the launcher's
+processes alone (SV-6, none to the game's, stands). **Kept:** the game's own close stays with a window
+this run opened; a launcher that exits while the game runs waits for the game's exit (Q4); TL-12.
+**Two things that follow, told to the user:** a window opened by hand before play closes when the
+launcher restarts itself at its own start (MODES.md §3 records one closing and coming back 3.4 s
+later), and comes back with the game; and a window stays open when the service started after the
+launcher had already gone, because that run never saw a launcher exit. *Why:* on Dec 7 a service
+restarted in play at 7:12 PM owned no window, and at 7:31 PM the launcher's exit closed nothing
+**[seen]**. *Who:* the user, Dec 7 at about 7:31 PM: "can we please fix this so SC dashboard exits at
+the exact same time we kill the RSI launcher"; that a window opened by hand closes too: the user's
+answer, Dec 7, 2026, by 8:36 PM: "Yes, always close"; the recognition rule, the wait and the end of
+the ride-through, Claude's design (plan T452). *Source:* [`CLAUDE.md`][claude], "Closing with the RSI
+Launcher"; [`design/modes/MODES.md`][modesd] §3.
 
 ## 12. Tests and the build process
 
